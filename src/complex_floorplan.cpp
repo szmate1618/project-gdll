@@ -5,6 +5,7 @@
 #include "house_polygon.hpp"
 #include "model_merge.hpp"
 #include "open_building_layout.hpp"
+#include "building_use.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -100,16 +101,20 @@ std::size_t complexDoorCapacity(const BuildingSections& building,std::size_t sto
     return storeys*bays+6*(exteriorDoors+2*building.passages.size());
 }
 std::optional<HouseFloorplan> generateComplexFloorplan(const Model& model,const HouseSource& source,
-        const std::vector<DoorPanel>& entrances,const BuildingSections& building,ComplexLayout mode) {
+        const std::vector<DoorPanel>& entrances,const BuildingSections& building,ComplexLayout mode,const BuildingStoreys* evidencedStoreys) {
     if (source.doors.empty() || building.sections.empty()) return {};
+    const auto& use=buildingUse(model,source.name);
+    if ((!evidencedStoreys && utilityBuilding(use)) || buildingUsePolicy(use)==BuildingUsePolicy::OpenShelter) return {};
     float eaves=std::numeric_limits<float>::lowest();
     for (const auto& section:building.sections) eaves=std::max(eaves,section.shell.eaves);
     const auto windowFaces=building_shell::faces(model,source.windows);
-    auto storeys=inferBuildingStoreys(eaves,building_shell::windowHeads(windowFaces),source,entrances,50);
+    auto storeys=evidencedStoreys ? std::optional<BuildingStoreys>(*evidencedStoreys) :
+        inferBuildingStoreys(eaves,building_shell::windowHeads(windowFaces),source,entrances,50);
     if (!storeys) return {};
     while (!storeys->upperFloors.empty() && storeys->ceiling-storeys->upperFloors.back()<2.4f) storeys->upperFloors.pop_back();
     if (storeys->upperFloors.size()>15) return {};
     HouseFloorplan result;
+    result.osmBuildingType=use.type;
     result.kind=HouseFloorplan::Kind::ComplexBuilding; result.name=source.name;
     result.floor=storeys->floor; result.ceiling=storeys->ceiling; result.upperFloors=storeys->upperFloors;
     result.footprint=building.footprint; result.courtyards=building.courtyards;
@@ -121,7 +126,7 @@ std::optional<HouseFloorplan> generateComplexFloorplan(const Model& model,const 
         wing.name=source.name+"_section_"+std::to_string(index); wing.floor=result.floor; wing.ceiling=shell.eaves-.02f;
         for (const auto floor:result.upperFloors) if (wing.ceiling-floor>=2.4f) wing.upperFloors.push_back(floor);
         const auto windows=windowsForSection(windowFaces,shell);
-        for (const auto& window:windows) for (const auto floor:wing.upperFloors)
+        if (!evidencedStoreys) for (const auto& window:windows) for (const auto floor:wing.upperFloors)
             if (window.bottom<floor-.02f && window.top>floor+.02f) return {};
         HouseSource wingSource=source; wingSource.name=wing.name; wingSource.firstDoor=source.firstDoor+result.doors.size(); wingSource.doors.clear();
         std::vector<house_layout::Entrance> accesses;

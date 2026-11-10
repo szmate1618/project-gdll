@@ -21,7 +21,7 @@ struct BuildingSections {
 // wing merging. Holes remain voids; section frames may have different axes.
 // Returns no result for disconnected, invalid or excessively complex inputs.
 std::optional<BuildingSections> prepareBuildingSections(const Model& model, const HouseSource& source,
-    const BuildingFootprints& footprints);
+    const BuildingFootprints& footprints, float minimumArea = 25);
 std::optional<std::pair<glm::vec2,glm::vec2>> sharedSectionBoundary(
     const std::vector<glm::vec2>& first, const std::vector<glm::vec2>& second);
 }

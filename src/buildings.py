@@ -15,6 +15,7 @@ import trimesh
 from trimesh.visual.material import PBRMaterial
 
 from .building_details import CRAWL_OPENING_MATERIAL, DOOR_MATERIAL, WINDOW_MATERIAL, RoadIndex, facade_details
+from .building_use import building_use_metadata
 from .palace_floorplan import palace_frame, palace_tags, palace_facade_details
 from .palace_roof import roof_surface as palace_roof_surface, roof_details as palace_roof_details
 from .police_station_floorplan import (definition as station_definition, station_frame, station_tags,
@@ -243,6 +244,7 @@ def add_buildings(scene: trimesh.Scene, features: list, elevation, config: dict,
             except (ValueError, IndexError, TypeError, ShapelyError) as error:
                 raise ValueError(f"Building {feature['id']} component {index}: {error}") from error
             name = f"building_{feature['id'].replace('/', '_')}_{index}"
+            wall.metadata["osm_building"] = building_use_metadata(feature.get("tags", {}))
             if detailed_wall is not None:
                 distance = float(options.get("detail_distance_m", 120.0))
                 wall.metadata["building_detail"] = {"version": 2, "distance_m": distance,

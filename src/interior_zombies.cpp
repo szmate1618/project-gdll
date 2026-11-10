@@ -63,6 +63,7 @@ void InteriorZombies::update(const FloorplanLayer& floors, ZombieLayer& zombies,
     std::set<std::string> resident;
     std::vector<std::size_t> nearby;
     for (const auto& [name, plan] : floors.resident()) {
+        if (plan.osmBuildingType=="roof" || plan.osmBuildingType=="carport") continue;
         if (!hasInteriorZombieEncounter(name)) continue;
         resident.insert(name);
         if (state.resident.count(name)) continue;

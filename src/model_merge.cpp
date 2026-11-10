@@ -6,6 +6,7 @@ namespace viewer {
 void appendStaticModel(Model& destination, Model&& source) {
     if (source.draws.empty()) return;
     destination.authoredFloorplans.insert(source.authoredFloorplans.begin(), source.authoredFloorplans.end());
+    destination.buildingUses.insert(source.buildingUses.begin(), source.buildingUses.end());
     const auto imageOffset = static_cast<int>(destination.images.size());
     const auto textureOffset = static_cast<int>(destination.textures.size());
     const auto materialOffset = static_cast<int>(destination.materials.size());

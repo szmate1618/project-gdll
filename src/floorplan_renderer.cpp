@@ -28,6 +28,7 @@ void Renderer::applyInteriorSunOcclusion(const Camera& camera) {
         const auto eye = camera.position();
         for (const auto& entry : floorplanSource_->resident()) {
             const auto& plan = entry.second;
+            if (plan.osmBuildingType=="roof" || plan.osmBuildingType=="carport") continue;
             if (eye.y < plan.basementFloor.value_or(plan.floor) || eye.y > plan.ceiling) continue;
             if (!plan.volumes.empty()) {
                 // Contact shadow containment follows the occupied wing. A

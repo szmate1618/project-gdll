@@ -192,6 +192,36 @@ void complexBuildings(multiplayer::Scene& server,multiplayer::Scene& client) {
         world.leave(player); world.step();
     }
 }
+void utilityBuildings(multiplayer::Scene& server,multiplayer::Scene& client) {
+    for (const auto type:{"industrial","garage","garages"}) {
+        for (auto* scene:{&server,&client}) {
+            scene->floorplans.reset(); scene->collision.reset(); scene->doors.reset();
+            scene->model=section_fixture::lShape(2);
+            scene->model.buildingUses["building_sections"]={type,""};
+            auto panels=viewer::prepareDoorPanels(scene->model);
+            scene->spawnEye=panels[0].center+panels[0].outward*2.f+glm::vec3(0,.6f,0);
+            scene->doors=std::make_unique<viewer::DoorLayer>(std::move(panels),scene->physics);
+            scene->collision=std::make_unique<viewer::CollisionWorld>(scene->model,std::vector<viewer::TrunkCollider>{},scene->doors.get());
+            scene->floorplans=std::make_unique<viewer::FloorplanLayer>(scene->model,*scene->doors,*scene->collision);
+        }
+        multiplayer::World world(server); const auto player=world.join(); server.doors->setAngle(0,1.5f); world.step();
+        multiplayer::Snapshots playback;
+        require(playback.push(world.snapshot(player),1),"Typed-building snapshot must be accepted");
+        playback.apply(client,1); client.floorplans->update({client.spawnEye});
+        require(server.floorplans->residentCount()==1 && client.floorplans->residentCount()==1,"Both peers must stream typed wings");
+        const auto& a=server.floorplans->resident().begin()->second; const auto& b=client.floorplans->resident().begin()->second;
+        require(a.osmBuildingType==type && b.osmBuildingType==type && a.kind==b.kind && a.upperFloors.empty() &&
+                b.upperFloors.empty() && a.doors.empty() && b.doors.empty() && a.rooms.size()==b.rooms.size(),
+            "Peers must preserve source use and avoid window-derived utility storeys");
+        for (std::size_t i=0;i<a.structure.primitives.size();++i) {
+            const auto& first=a.structure.primitives[i]; const auto& second=b.structure.primitives[i];
+            require(first.indices==second.indices && first.vertices.size()==second.vertices.size(),"Typed topology must match between peers");
+            for (std::size_t j=0;j<first.vertices.size();++j)
+                require(first.vertices[j].position==second.vertices[j].position,"Typed coordinates must match between peers");
+        }
+        world.leave(player); world.step();
+    }
+}
 void encounters(multiplayer::Scene& server, multiplayer::Scene& client) {
     std::string name;
     for (int n = 0; n < 1000; ++n) {
@@ -368,7 +398,7 @@ int main(int argc, char** argv) {
         world.leave(player); world.step();
         require(server.floorplans->residentCount() == 0, "The server must evict when no player remains nearby");
         require(server.doors->restraint(door).broken, "Server eviction must not repair a broken restraint");
-        irregular(server, client); prefab(server,client); smallBuilding(server,client); lowRise(server,client); complexBuildings(server,client); encounters(server, client);
+        irregular(server, client); prefab(server,client); smallBuilding(server,client); lowRise(server,client); complexBuildings(server,client); utilityBuildings(server,client); encounters(server, client);
         midnightEncounter(server);
         playerHouseMembership(server);
         playerScentEmission(server);

@@ -50,9 +50,10 @@ struct HouseInteriorVolume {
 };
 struct HouseFloorplan {
     static constexpr std::size_t basementStorey = std::numeric_limits<std::size_t>::max();
-    enum class Kind { FamilyHouse, PrefabApartmentBlock, AuthoredPalace, AuthoredBuilding, BasicBuilding, SmallBuilding, LowRiseBuilding, ComplexBuilding };
+    enum class Kind { FamilyHouse, PrefabApartmentBlock, AuthoredPalace, AuthoredBuilding, BasicBuilding, SmallBuilding, LowRiseBuilding, ComplexBuilding, IndustrialBuilding, Garage, GarageBlock };
     Kind kind = Kind::FamilyHouse;
     std::string name;
+    std::string osmBuildingType; // Explicit source use survives every geometry fallback.
     glm::vec3 minimum{0}, maximum{0};
     float floor = 0, ceiling = 0;
     std::vector<float> upperFloors;

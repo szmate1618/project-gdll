@@ -123,6 +123,18 @@ void testIndexWidthsAndHierarchy(Fixtures& files) {
         require(near(vertex.normal.z, 1), "Missing normals should be generated with triangle winding");
 
         if (width == 1) {
+            auto tagged=document;
+            tagged["nodes"][1]["name"]="building_way_1_0_walls";
+            tagged["nodes"][2]["name"]="building_way_2_0_walls";
+            tagged["meshes"][0]["extras"]["osm_building"]={{"version",1},{"type","garage"},{"levels","2"}};
+            const auto typed=viewer::loadModel(files.write("osm-building",tagged,bytes));
+            require(typed.buildingUses.size()==2 && typed.buildingUses.at("building_way_1_0").type=="garage" &&
+                    typed.buildingUses.at("building_way_2_0").levels=="2","OSM use must survive shared meshes and transformed instances");
+            tagged["meshes"][0]["extras"]["osm_building"]["version"]=2;
+            expectError(files.write("osm-building-version",tagged,bytes),"osm_building");
+            tagged["meshes"][0]["extras"]["osm_building"]["version"]=1;
+            tagged["meshes"][0]["extras"]["osm_building"]["levels"]=2;
+            expectError(files.write("osm-building-levels",tagged,bytes),"osm_building");
             auto basement = document;
             basement["meshes"][0]["extras"]["building_floor"] = {1, 2, 3};
             const auto loaded = viewer::loadModel(files.write("basement-datum", basement, bytes));

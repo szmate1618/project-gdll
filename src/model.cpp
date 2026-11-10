@@ -510,6 +510,22 @@ Model convert(const tinygltf::Model& source) {
         }
         if (node.mesh >= 0) {
             const auto& mesh = at(source.meshes, node.mesh, "node mesh");
+            if (mesh.extras.IsObject() && mesh.extras.Has("osm_building")) {
+                const auto& use=mesh.extras.Get("osm_building");
+                if (!use.IsObject() || !use.Has("version") || !use.Get("version").IsNumber() ||
+                        use.Get("version").GetNumberAsDouble()!=1 || !use.Has("type") || !use.Get("type").IsString() ||
+                        !use.Has("levels") || !use.Get("levels").IsString()) fail("Invalid osm_building metadata");
+                const auto name=node.name.empty() ? mesh.name : node.name;
+                const std::string suffix="_walls";
+                if (name.rfind("building_",0)!=0 || name.size()<=suffix.size() ||
+                        name.compare(name.size()-suffix.size(),suffix.size(),suffix)) fail("OSM building use must belong to building walls");
+                Model::BuildingUse metadata{use.Get("type").Get<std::string>(),use.Get("levels").Get<std::string>()};
+                const auto identity=name.substr(0,name.size()-suffix.size());
+                const auto found=output.buildingUses.find(identity);
+                if (found!=output.buildingUses.end() && (found->second.type!=metadata.type || found->second.levels!=metadata.levels))
+                    fail("Conflicting OSM building use metadata");
+                output.buildingUses[identity]=std::move(metadata);
+            }
             if (mesh.extras.IsObject() && mesh.extras.Has("authored_floorplan")) {
                 const auto name = node.name.empty() ? mesh.name : node.name;
                 const std::string suffix = "_walls";

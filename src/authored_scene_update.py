@@ -12,7 +12,7 @@ from .tree_map import load_tree_map
 from .verify import inspect_glb
 
 
-def update_authored_building(map_path: Path, config: dict, companions, prepare_patch, name):
+def update_authored_building(map_path: Path, config: dict, companions, prepare_patch, name, *, report_key=None):
     """Validate and back up the map, navigation and matching placement companions.
 
     Trees, poles, vehicles and guardrails can retain their positions because the
@@ -55,7 +55,8 @@ def update_authored_building(map_path: Path, config: dict, companions, prepare_p
             staged = staging / f"companion-{len(changes)}{path.suffix}"
             staged.write_bytes(prepared)
             changes[path] = staged
-        report.update({name + "_interior": stats, "update": name + "_interior", "verification": stats["verification"]})
+        key = report_key or name + "_interior"
+        report.update({key: stats, "update": key, "verification": stats["verification"]})
         (staging / report_path.name).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
         changes[report_path] = staging / report_path.name
         for path in staging.iterdir():

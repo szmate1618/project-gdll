@@ -20,7 +20,7 @@ fitting between them. `house_layout_geometry` emits their planes and door
 panels. `floorplan_layer` owns streaming. Rendering and collision consume the
 same generated result separately.
 
-Buildings that do not produce a specialized family-house, small-building, low-rise, complex, apartment or authored
+Buildings that do not produce a specialized family-house, small-building, low-rise, complex, utility, apartment or authored
 layout still receive a walkable ground floor through
 [`basic_floorplan.cpp`](../src/basic_floorplan.cpp). The slab projects the
 published roof triangles to the main-floor datum, retaining concave boundaries
@@ -46,9 +46,10 @@ at least one prepared exterior door and an approximately orthogonal wall perimet
   boundaries fail. Repeated wall-triangle edges are deduplicated within 8 cm.
 
 The rectangle follows transformed wall edges rather than world axes. Node
-transforms, including reflections, are applied once. Sheds, apartment blocks
-and long narrow buildings usually fail these limits. Small shops
-can pass; distinguishing their use needs further rules or additional data.
+transforms, including reflections, are applied once. Explicit OSM use filters
+run before these dimensions: a tagged shop, shed or apartment building cannot
+become a family house just because it fits. Untyped buildings can still receive
+a house layout when their geometry fits.
 
 The highest exterior door heads establish the facade generator's main floor
 datum, 2.1 metres below the head. Main doors stop at this datum even downhill.
@@ -156,10 +157,63 @@ generate lazily through the normal open-door streaming trigger. Client, server
 and viewer share generation, collision and navigation without a new sidecar or
 map regeneration.
 
+## Explicit OSM use, industrial buildings and garages
+
+Original building use is separate from the geometric layout category.
+`osm_building` wall extras (version 1) retain the original `building` and
+`building:levels` strings. The loader indexes these by stable building identity;
+`HouseFloorplan::osmBuildingType` retains the source type even when only the
+basic slab can be fitted. No source cache is read by the viewer or multiplayer.
+Older maps without this metadata retain the existing geometric heuristics.
+
+Authored layouts remain first. For other buildings, explicit source use has
+priority over dimensions: houses cannot become prefab apartments, apartments
+cannot become family houses, and other explicit nonresidential types never
+receive either residential layout. `building=residential` permits either
+residential topology; missing/`yes` tags retain geometric inference. Neutral
+small, low-rise and complex topologies remain available to other uses while
+preserving their explicit type. Roof/carport structures retain only the basic
+floor and do not count as enclosed interiors for lighting or encounters.
+
+`industrial`, `garage` and `garages` use `utility_floorplan` before all geometric
+heuristics. Defaults are an open industrial hall, an open private garage, and
+an open garage block, respectively. Complex footprints use connected open
+sections with their actual boundaries, courtyard voids and local roof heights.
+No residential partitions or service rooms are invented. Existing prepared
+lower doorways retain their supporting basement floors under the shared
+basement policy; utility use alone never creates a basement.
+Original mapped building components remain separate. The present facade doors
+are generated, so their spacing is not evidence for subdividing garage blocks
+into private bays; blocks stay open until mapped bay/entrance evidence is available.
+
+Utility layouts default to one ground floor regardless of roof height or the
+number of generated window rows. Only a valid integer original `building:levels`
+between 1 and 16 permits additional floors. Floors align to compatible window
+rows or fit uniformly within the usable roof height; they may not cut windows.
+Every retained level needs 2.4 m headroom, and fitted stairs/passages
+must pass the shared supported-navigation check. Small garages use the same
+geometry validation with a 1 m² preparation floor instead of the old 25 m² / 4 m
+classification limits; actual doorway and player clearance decide access.
+Unsupported geometry/levels retain a basic slab and the original source use,
+never a different use inferred from its shape.
+
+New map generation embeds use metadata automatically. To update an existing
+published map from its recorded cached OSM source without rebuilding geometry:
+
+```sh
+.venv/bin/python tools/apply_building_use.py
+```
+
+The updater preserves binary geometry and transforms, validates the staged map,
+rebakes matching navigation, refreshes matching active tree/pole/car/guardrail
+fingerprints, backs up originals under `output/building-use-backups/`, and
+publishes with rollback. It uses `config.json` and the OSM path in `report.json`;
+`--map`, `--config` and `--osm` support other prepared inputs.
+
 ## Complex footprints and connected wings
 
-`ComplexBuilding` is a final specialized fallback after authored, prefab,
-family-house, small-building and low-rise interiors. It handles deep L/U
+`ComplexBuilding` is a final specialized fallback after authored, source-use,
+prefab, family-house, small-building and low-rise interiors. It handles deep L/U
 footprints, courtyard rings and walls outside the existing common-axis tolerance.
 The original generators retain priority and their dimension limits.
 

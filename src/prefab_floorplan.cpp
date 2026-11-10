@@ -2,6 +2,7 @@
 #include "apartment_layout.hpp"
 #include "house_polygon.hpp"
 #include "house_basement.hpp"
+#include "building_use.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +11,7 @@
 
 namespace viewer {
 std::optional<PrefabBlock> classifyPrefabBlock(const Model& model, const HouseSource& source) {
+    if (!permitsApartmentLayout(buildingUse(model,source.name))) return {};
     auto shell = building_shell::inspect(model, source);
     if (!shell || !shell->closed) return std::nullopt;
     const auto size = shell->high - shell->low;
@@ -33,9 +35,10 @@ std::size_t prefabDoorCapacity(const PrefabBlock& block, std::size_t exteriorDoo
 }
 std::optional<HouseFloorplan> generatePrefabFloorplan(const Model& model, const HouseSource& source,
     const std::vector<DoorPanel>& entrances, const PrefabBlock& block) {
-    if (source.doors.empty()) return std::nullopt;
+    if (source.doors.empty() || !permitsApartmentLayout(buildingUse(model,source.name))) return std::nullopt;
     const auto& shell = block.shell;
     HouseFloorplan result;
+    result.osmBuildingType=buildingUse(model,source.name).type;
     result.kind = HouseFloorplan::Kind::PrefabApartmentBlock;
     result.name = source.name; result.floor = shell.floor; result.ceiling = shell.eaves - .02f;
     // Classification is shell-only. Window heads may align the already chosen

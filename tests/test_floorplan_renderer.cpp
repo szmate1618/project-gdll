@@ -261,6 +261,29 @@ void renderComplex(const std::filesystem::path& capture) {
         viewer::Renderer::checkErrors("complex courtyard/angled interior rendering");
     }
 }
+void renderUtility(const std::filesystem::path& capture) {
+    for (const auto type:{"industrial","garage","garages"}) {
+        auto model=std::string(type)=="garage" ? house_fixture::outlined({{-1.5f,-2.5f},{-1.5f,2.5f},{1.5f,2.5f},{1.5f,-2.5f}},glm::mat4(1),1) :
+            house_fixture::house(glm::mat4(1),true,3);
+        model.buildingUses["building_house"]={type,""};
+        auto physics=std::make_shared<viewer::PhysicsWorld>();
+        viewer::DoorLayer doors(viewer::prepareDoorPanels(model),physics);
+        viewer::CollisionWorld collision(model,{},&doors);
+        viewer::FloorplanLayer layer(model,doors,collision);
+        doors.setAngle(0,1.5f); layer.update({doors.panel(0).center});
+        require(layer.residentCount()==1,"Typed rendering fixtures must retain their open interior");
+        const auto& plan=layer.resident().begin()->second;
+        require(plan.osmBuildingType==type && plan.upperFloors.empty() && plan.doors.empty() &&
+                plan.kind!=viewer::HouseFloorplan::Kind::BasicBuilding,"Source-tagged halls/garages must render their specialized open layout");
+        viewer::Renderer renderer(model,VIEWER_SHADER_DIR); renderer.resize(width,height);
+        renderer.setHaze(false); renderer.setGroundFog(false); renderer.setShadows(true);
+        renderer.updateDoors(doors); renderer.updateFloorplans(layer);
+        viewer::Camera camera; camera.setPosition({0,plan.floor+1.65f,0}); camera.setOrientation(-90,-12);
+        renderer.render(camera);
+        if (!capture.empty()) renderer.writeScreenshot(capture.string()+"."+type+".ppm");
+        viewer::Renderer::checkErrors("OSM industrial/garage interior rendering");
+    }
+}
 } // namespace
 int main(int argc, char** argv) {
     if (!glfwInit()) return 77;
@@ -277,6 +300,7 @@ int main(int argc, char** argv) {
         renderIrregular(argc > 1 ? argv[1] : std::filesystem::path{});
         renderApartment(argc > 1 ? argv[1] : std::filesystem::path{});
         renderComplex(argc > 1 ? argv[1] : std::filesystem::path{});
+        renderUtility(argc > 1 ? argv[1] : std::filesystem::path{});
         std::cout << "Floorplan rendering tests passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; result = 1; }
     glfwDestroyWindow(window); glfwTerminate();

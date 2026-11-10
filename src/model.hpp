@@ -73,6 +73,10 @@ struct DrawInstance {
 };
 
 struct Model {
+    struct BuildingUse {
+        std::string type, levels; // Original OSM building / building:levels values; empty means absent.
+    };
+    std::map<std::string, BuildingUse> buildingUses; // Stable building identity, independent of layout geometry.
     std::map<std::string, std::shared_ptr<const AuthoredFloorplan>> authoredFloorplans;
     std::vector<ImageData> images;
     std::vector<Texture> textures;

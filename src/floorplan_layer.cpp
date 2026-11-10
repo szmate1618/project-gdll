@@ -12,6 +12,8 @@
 #include "small_building_floorplan.hpp"
 #include "low_rise_floorplan.hpp"
 #include "complex_floorplan.hpp"
+#include "building_use.hpp"
+#include "utility_floorplan.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -133,6 +135,13 @@ FloorplanLayer::FloorplanLayer(const Model& model, DoorLayer& doors, CollisionWo
             source.firstDoor = doors.reserveRuntimeDoors(count);
             continue;
         }
+        const auto& use=buildingUse(model,source.name);
+        if (utilityBuilding(use)) {
+            if (auto sections=prepareBuildingSections(model,source,*data.footprints,1))
+                data.complex.emplace(source.name,std::move(*sections));
+            source.firstDoor=doors.reserveRuntimeDoors(0);
+            continue;
+        }
         const auto upperStoreys = houseUpperStoreyCount(model, source);
         auto sections=prepareBuildingSections(model,source,*data.footprints);
         if (auto block = classifyPrefabBlock(model, source)) {
@@ -207,17 +216,30 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
         if (data.resident.count(name) || data.rejected.count(name)) continue;
         const auto block = data.blocks.find(name);
         const auto authored = data.source->authoredFloorplans.find(name);
-        auto plan = authored != data.source->authoredFloorplans.end() ?
-            generateAuthoredFloorplan(*authored->second, data.sources.at(name), data.entrances) :
-            block == data.blocks.end() ? generateHouseFloorplan(*data.source, data.sources.at(name), data.entrances) :
-            generatePrefabFloorplan(*data.source, data.sources.at(name), data.entrances, block->second);
-        if (!plan) plan = generateSmallBuildingFloorplan(*data.source, data.sources.at(name), data.entrances);
-        if (!plan) {
+        const auto& use=buildingUse(*data.source,name);
+        const bool heuristic=!utilityBuilding(use) && buildingUsePolicy(use)!=BuildingUsePolicy::OpenShelter;
+        std::optional<HouseFloorplan> plan;
+        if (authored!=data.source->authoredFloorplans.end())
+            plan=generateAuthoredFloorplan(*authored->second,data.sources.at(name),data.entrances);
+        else if (utilityBuilding(use)) {
+            const auto sections=data.complex.find(name);
+            plan=generateUtilityFloorplan(*data.source,data.sources.at(name),data.entrances,
+                sections==data.complex.end() ? nullptr : &sections->second);
+            if (plan) {
+                CollisionWorld support(plan->structure);
+                HouseNavigationGraph navigation(*plan,*data.doors,support,0);
+                if (!navigation.reachesAllRooms(data.sources.at(name).doors)) plan.reset();
+            }
+        } else if (heuristic) plan=block==data.blocks.end() ?
+            generateHouseFloorplan(*data.source,data.sources.at(name),data.entrances) :
+            generatePrefabFloorplan(*data.source,data.sources.at(name),data.entrances,block->second);
+        if (!plan && heuristic) plan = generateSmallBuildingFloorplan(*data.source, data.sources.at(name), data.entrances);
+        if (!plan && heuristic) {
             const auto building = data.lowRise.find(name);
             if (building != data.lowRise.end())
                 plan = generateLowRiseFloorplan(*data.source, data.sources.at(name), data.entrances, building->second);
         }
-        if (!plan) {
+        if (!plan && heuristic) {
             const auto building=data.complex.find(name);
             if (building!=data.complex.end()) for (const auto mode:{ComplexLayout::Rooms,ComplexLayout::OpenSections}) {
                 auto candidate=generateComplexFloorplan(*data.source,data.sources.at(name),data.entrances,building->second,mode);
@@ -230,6 +252,7 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
         }
         if (!plan) plan = generateBasicFloorplan(*data.source, data.sources.at(name), data.entrances, *data.footprints);
         if (!plan) { data.rejected.insert(name); continue; }
+        plan->osmBuildingType=use.type;
         for (const auto& door : plan->doors) data.doors->installRuntimeDoor(door.id, door.panel);
         data.resident.emplace(name, std::move(*plan)); changed = true;
     }

@@ -4,6 +4,7 @@
 #include "building_storeys.hpp"
 #include "house_basement.hpp"
 #include "house_polygon.hpp"
+#include "building_use.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -15,6 +16,7 @@ bool HouseFloorplan::contains(glm::vec2 p) const {
     return true;
 }
 bool HouseFloorplan::containsInterior(glm::vec3 p) const {
+    if (osmBuildingType=="roof" || osmBuildingType=="carport") return false;
     if (!contains({p.x,p.z})) return false;
     if (volumes.empty()) return p.y>=basementFloor.value_or(floor) && p.y<=ceiling;
     return std::any_of(volumes.begin(),volumes.end(),[&](const auto& volume) {
@@ -30,7 +32,7 @@ std::size_t houseUpperStoreyCount(const Model& model, const HouseSource& source)
 
 std::optional<HouseFloorplan> generateHouseFloorplan(const Model& model, const HouseSource& source,
                                                    const std::vector<DoorPanel>& entrances) {
-    if (source.doors.empty()) return std::nullopt;
+    if (source.doors.empty() || !permitsHouseLayout(buildingUse(model,source.name))) return std::nullopt;
     const auto geometry = building_shell::inspect(model, source);
     if (!geometry) return std::nullopt;
     const auto& shell = *geometry;
@@ -48,6 +50,7 @@ std::optional<HouseFloorplan> generateHouseFloorplan(const Model& model, const H
     if (!storeys) return std::nullopt;
     const float floor = storeys->floor;
     HouseFloorplan result;
+    result.osmBuildingType=buildingUse(model,source.name).type;
     result.name = source.name; result.floor = floor; result.ceiling = storeys->ceiling;
     result.upperFloors = storeys->upperFloors;
     const float ceiling = result.upperFloors.empty() ? result.ceiling : result.upperFloors.front();

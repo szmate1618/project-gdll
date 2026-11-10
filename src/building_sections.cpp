@@ -88,7 +88,7 @@ std::optional<std::pair<glm::vec2,glm::vec2>> sharedSectionBoundary(const Polygo
     return shared(first,second);
 }
 std::optional<BuildingSections> prepareBuildingSections(const Model& model,const HouseSource& source,
-        const BuildingFootprints& footprints) {
+        const BuildingFootprints& footprints,float minimumArea) {
     const auto* input=footprints.rings(source.name);
     if (!input || input->empty() || input->size()>16 || source.roofs.empty() || source.walls.empty()) return {};
     std::vector<Polygon> rings;
@@ -104,7 +104,7 @@ std::optional<BuildingSections> prepareBuildingSections(const Model& model,const
             if (other!=outer && other!=it && house_polygon::contains(*other,it->front())) return {};
         result.courtyards.push_back(*it); expected-=house_polygon::area(*it);
     }
-    if (expected<25 || expected>10000) return {};
+    if (expected<minimumArea || expected>10000) return {};
     const auto origin=outer->front();
     glm::vec2 u(1,0); float longest=0;
     for (const auto& ring:rings) for (std::size_t i=0;i<ring.size();++i) {
