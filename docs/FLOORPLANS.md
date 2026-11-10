@@ -160,8 +160,9 @@ map regeneration.
 ## Explicit OSM use, industrial buildings and garages
 
 Original building use is separate from the geometric layout category.
-`osm_building` wall extras (version 1) retain the original `building` and
-`building:levels` strings. The loader indexes these by stable building identity;
+`osm_building` wall extras retain the original `building` and
+`building:levels` strings. Version 2 adds direct source-object activity tags;
+version 1 maps remain supported. The loader indexes these by stable building identity;
 `HouseFloorplan::osmBuildingType` retains the source type even when only the
 basic slab can be fitted. No source cache is read by the viewer or multiplayer.
 Older maps without this metadata retain the existing geometric heuristics.
@@ -170,7 +171,7 @@ Authored layouts remain first. For other buildings, explicit source use has
 priority over dimensions: houses cannot become prefab apartments, apartments
 cannot become family houses, and other explicit nonresidential types never
 receive either residential layout. `building=residential` permits either
-residential topology; missing/`yes` tags retain geometric inference. Neutral
+residential topology; missing/`yes` tags without activity evidence retain geometric inference. Neutral
 small, low-rise and complex topologies remain available to other uses while
 preserving their explicit type. Roof/carport structures retain only the basic
 floor and do not count as enclosed interiors for lighting or encounters.
@@ -209,6 +210,55 @@ rebakes matching navigation, refreshes matching active tree/pole/car/guardrail
 fingerprints, backs up originals under `output/building-use-backups/`, and
 publishes with rollback. It uses `config.json` and the OSM path in `report.json`;
 `--map`, `--config` and `--osm` support other prepared inputs.
+
+## Secondary activity evidence
+
+`building_activity` identifies activity independently of the original building
+category. A `building=commercial` with `shop=car_repair` stays commercial and
+receives an open workshop layout. `HouseFloorplan::activity` and
+`activityEvidence` record the selected activity and exact source `key=value`,
+including on basic-floor fallbacks. Explicit residential categories retain
+their residential layout eligibility even if an activity is also recorded;
+one tenant's use must not turn a whole apartment building into a workshop.
+
+Version 2 metadata retains `shop`, `amenity`, `healthcare`, `industrial`, `craft`,
+`office`, `service`, `man_made`, `building:use`, `building:usage` and `parking`.
+Names, operators, land-use context and disused/abandoned tags are retained for
+review but do not independently classify a building. Only tags directly on the
+source building feature are used: no nearby business, POI point, or site-wide
+industrial polygon is assigned to every building it touches. The existing-map
+updater adds these tags from the recorded cache without a new download.
+
+Strong evidence selects these open layout variants through `utility_floorplan`:
+
+| Evidence | Activity/layout |
+| --- | --- |
+| `shop=car_repair`, or repair/inspection service tags on a vehicle business | Workshop |
+| `building=warehouse`, `industrial=warehouse` | Storage hall |
+| Other explicit `industrial=*` | Industrial hall |
+| Production crafts such as carpentry, metal construction or welding | Workshop |
+| `shop=tyres` without repair evidence | Tyre retail space |
+| `shop=car`, `car_parts`, `hardware`, `doityourself` | Showroom, parts shop or hardware shop, respectively |
+| Other `shop=*`, `building=retail` | Open retail space |
+| `office=*`, `building=office` | Open office space |
+| `building=commercial` without a more specific activity | Open business space |
+| `amenity=car_wash` | Vehicle wash space |
+| `amenity=fuel` | Fuel-station service area; not a private garage |
+| Healthcare, hospitality or public-service amenities, or waterworks infrastructure | Open service space, retaining the activity subtype |
+| Enclosed `amenity=parking` with `parking=multi-storey/underground` | Parking space; never inferred private garages |
+
+These variants identify use and provide open floor geometry with activity
+labels. They do not invent machinery, fixtures, stockrooms, repair bays, office
+partitions or vehicle ramps. They retain the same source-level storey evidence,
+roof/footprint clipping, prepared lower-door support and supported-access checks
+as industrial/garage layouts. Explicit garage/garage-block categories retain
+their layout priority. Source `building:use/usage` industrial, warehouse or garage
+values can refine otherwise unspecified use.
+
+Tanks, gasometers, silos and water towers identified by building/man-made tags,
+and man-made chimneys, receive no procedural interior or basic-floor fallback.
+Their exterior scene and collision remain intact. No room or encounter is
+created inside these special structures.
 
 ## Complex footprints and connected wings
 

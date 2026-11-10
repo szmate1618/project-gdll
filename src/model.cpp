@@ -513,16 +513,26 @@ Model convert(const tinygltf::Model& source) {
             if (mesh.extras.IsObject() && mesh.extras.Has("osm_building")) {
                 const auto& use=mesh.extras.Get("osm_building");
                 if (!use.IsObject() || !use.Has("version") || !use.Get("version").IsNumber() ||
-                        use.Get("version").GetNumberAsDouble()!=1 || !use.Has("type") || !use.Get("type").IsString() ||
+                        (use.Get("version").GetNumberAsDouble()!=1 && use.Get("version").GetNumberAsDouble()!=2) || !use.Has("type") || !use.Get("type").IsString() ||
                         !use.Has("levels") || !use.Get("levels").IsString()) fail("Invalid osm_building metadata");
                 const auto name=node.name.empty() ? mesh.name : node.name;
                 const std::string suffix="_walls";
                 if (name.rfind("building_",0)!=0 || name.size()<=suffix.size() ||
                         name.compare(name.size()-suffix.size(),suffix.size(),suffix)) fail("OSM building use must belong to building walls");
                 Model::BuildingUse metadata{use.Get("type").Get<std::string>(),use.Get("levels").Get<std::string>()};
+                // tinygltf drops empty extras objects. Missing activity_tags
+                // therefore means the source supplied no secondary evidence.
+                if (use.Get("version").GetNumberAsDouble()==2 && use.Has("activity_tags")) {
+                    if (!use.Get("activity_tags").IsObject()) fail("Invalid osm_building activity_tags");
+                    for (const auto& tag:use.Get("activity_tags").Get<tinygltf::Value::Object>()) {
+                        if (!tag.second.IsString()) fail("Invalid osm_building activity tag value");
+                        metadata.activityTags.emplace(tag.first,tag.second.Get<std::string>());
+                    }
+                }
                 const auto identity=name.substr(0,name.size()-suffix.size());
                 const auto found=output.buildingUses.find(identity);
-                if (found!=output.buildingUses.end() && (found->second.type!=metadata.type || found->second.levels!=metadata.levels))
+                if (found!=output.buildingUses.end() && (found->second.type!=metadata.type || found->second.levels!=metadata.levels ||
+                        found->second.activityTags!=metadata.activityTags))
                     fail("Conflicting OSM building use metadata");
                 output.buildingUses[identity]=std::move(metadata);
             }

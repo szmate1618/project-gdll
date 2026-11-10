@@ -19,7 +19,8 @@ class BuildingUseTests(unittest.TestCase):
     def fixture(self):
         scene = trimesh.Scene()
         feature = {"id": "way/1", "geometry": box(0, 0, 8, 12),
-                   "tags": {"building": "industrial", "height": "12", "building:levels": "2"}}
+                   "tags": {"building": "industrial", "height": "12", "building:levels": "2",
+                            "shop": "car_repair", "service": "inspection;repair", "name": "Workshop"}}
         add_buildings(scene, [feature], lambda x, y: np.zeros_like(x), {})
         return scene.export(file_type="glb"), feature
 
@@ -37,7 +38,7 @@ class BuildingUseTests(unittest.TestCase):
         after, updated_binary = read_glb(patched)
         expected = copy.deepcopy(before)
         walls = next(m for m in expected["meshes"] if m.get("name") == "building_way_1_0_walls")
-        walls["extras"]["osm_building"] = {"version": 1, "type": "garage", "levels": ""}
+        walls["extras"]["osm_building"] = building_use_metadata({"building": "garage"})
         self.assertEqual(after, expected)
         self.assertEqual(updated_binary, binary)
         self.assertEqual(stats["buildings"], 1)

@@ -69,13 +69,29 @@ std::optional<HouseFloorplan> generateUtilityFloorplan(const Model& model,const 
         plan=std::move(result);
     }
     if (!plan) return {};
-    plan->osmBuildingType=use.type;
+    applyBuildingUse(*plan,use);
     const auto policy=buildingUsePolicy(use);
     plan->kind=policy==BuildingUsePolicy::Industrial ? HouseFloorplan::Kind::IndustrialBuilding :
-        policy==BuildingUsePolicy::Garage ? HouseFloorplan::Kind::Garage : HouseFloorplan::Kind::GarageBlock;
+        policy==BuildingUsePolicy::Garage ? HouseFloorplan::Kind::Garage :
+        policy==BuildingUsePolicy::GarageBlock ? HouseFloorplan::Kind::GarageBlock : HouseFloorplan::Kind::ActivityBuilding;
     for (auto& room:plan->rooms) {
         room.kind=HouseRoom::Kind::OpenRoom;
-        room.label=policy==BuildingUsePolicy::Industrial ? "industrial hall" : policy==BuildingUsePolicy::Garage ? "garage" : "garage block";
+        room.label=buildingActivityName(plan->activity);
+        const auto shop=use.activityTags.find("shop");
+        if (plan->activity==BuildingActivity::Retail && shop!=use.activityTags.end()) {
+            if (shop->second=="car") room.label="vehicle showroom";
+            else if (shop->second=="car_parts") room.label="parts shop";
+            else if (shop->second=="tyres") room.label="tyre shop";
+            else if (shop->second=="hardware" || shop->second=="doityourself") room.label="hardware shop";
+            else room.label=shop->second=="vacant" ? "vacant shop" : shop->second;
+        }
+        if (plan->activity==BuildingActivity::Service) {
+            for (const auto* key:{"amenity","healthcare"}) {
+                const auto found=use.activityTags.find(key);
+                if (found!=use.activityTags.end() && plan->activityEvidence==std::string(key)+"="+found->second) room.label=found->second;
+            }
+        }
+        std::replace(room.label.begin(),room.label.end(),'_',' ');
     }
     return plan;
 }

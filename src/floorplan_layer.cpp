@@ -127,6 +127,9 @@ FloorplanLayer::FloorplanLayer(const Model& model, DoorLayer& doors, CollisionWo
     for (auto& entry : data.sources) {
         auto& source = entry.second;
         source.name = entry.first;
+        if (excludesBuildingInterior(buildingUse(model,source.name)) && !model.authoredFloorplans.count(source.name)) {
+            data.rejected.insert(source.name); continue;
+        }
         if (source.doors.empty()) continue;
         const auto authored = model.authoredFloorplans.find(source.name);
         if (authored != model.authoredFloorplans.end()) {
@@ -252,7 +255,7 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
         }
         if (!plan) plan = generateBasicFloorplan(*data.source, data.sources.at(name), data.entrances, *data.footprints);
         if (!plan) { data.rejected.insert(name); continue; }
-        plan->osmBuildingType=use.type;
+        applyBuildingUse(*plan,use);
         for (const auto& door : plan->doors) data.doors->installRuntimeDoor(door.id, door.panel);
         data.resident.emplace(name, std::move(*plan)); changed = true;
     }

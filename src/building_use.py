@@ -6,8 +6,12 @@ from .glb import read_glb, pack_glb
 
 
 def building_use_metadata(tags):
-    return {"version": 1, "type": str(tags.get("building", "")),
-            "levels": str(tags.get("building:levels", ""))}
+    activity_keys = ("shop", "amenity", "healthcare", "industrial", "craft", "office", "service",
+                     "man_made", "building:use", "building:usage", "parking", "landuse", "name", "operator",
+                     "disused:shop", "disused:amenity", "abandoned:shop", "disused:building", "abandoned:building")
+    return {"version": 2, "type": str(tags.get("building", "")),
+            "levels": str(tags.get("building:levels", "")),
+            "activity_tags": {key: str(tags[key]) for key in activity_keys if key in tags}}
 
 
 def prepare_building_use_patch(original, payload):

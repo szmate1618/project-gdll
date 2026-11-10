@@ -13,7 +13,7 @@ namespace viewer {
 std::optional<HouseFloorplan> generateSmallBuildingFloorplan(const Model& model, const HouseSource& source,
         const std::vector<DoorPanel>& entrances) {
     const auto& use=buildingUse(model,source.name);
-    if (source.doors.empty() || utilityBuilding(use) || buildingUsePolicy(use)==BuildingUsePolicy::OpenShelter) return {};
+    if (source.doors.empty() || utilityBuilding(use) || excludesBuildingInterior(use) || buildingUsePolicy(use)==BuildingUsePolicy::OpenShelter) return {};
     const auto shell = building_shell::inspect(model, source, 25);
     if (!shell || !shell->closed) return {};
     const auto size = shell->high - shell->low;
@@ -27,7 +27,7 @@ std::optional<HouseFloorplan> generateSmallBuildingFloorplan(const Model& model,
         building_shell::windowHeads(building_shell::faces(model, source.windows)), source, entrances);
     if (!storeys) return {};
     HouseFloorplan result;
-    result.osmBuildingType=use.type;
+    applyBuildingUse(result,use);
     result.kind = HouseFloorplan::Kind::SmallBuilding;
     result.name = source.name; result.floor = storeys->floor; result.ceiling = storeys->ceiling;
     result.upperFloors = storeys->upperFloors;

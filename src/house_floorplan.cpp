@@ -50,7 +50,7 @@ std::optional<HouseFloorplan> generateHouseFloorplan(const Model& model, const H
     if (!storeys) return std::nullopt;
     const float floor = storeys->floor;
     HouseFloorplan result;
-    result.osmBuildingType=buildingUse(model,source.name).type;
+    applyBuildingUse(result,buildingUse(model,source.name));
     result.name = source.name; result.floor = floor; result.ceiling = storeys->ceiling;
     result.upperFloors = storeys->upperFloors;
     const float ceiling = result.upperFloors.empty() ? result.ceiling : result.upperFloors.front();

@@ -1,4 +1,6 @@
 #include "building_use.hpp"
+#include "building_activity.hpp"
+#include "house_floorplan.hpp"
 #include <cmath>
 #include <cstdlib>
 
@@ -22,15 +24,20 @@ BuildingUsePolicy buildingUsePolicy(const Model::BuildingUse& use) {
 }
 bool permitsHouseLayout(const Model::BuildingUse& use) {
     const auto policy=buildingUsePolicy(use);
-    return policy==BuildingUsePolicy::Unknown || policy==BuildingUsePolicy::House || policy==BuildingUsePolicy::Residential;
+    return !excludesBuildingInterior(use) && ((policy==BuildingUsePolicy::Unknown && !activityLayout(use)) ||
+        policy==BuildingUsePolicy::House || policy==BuildingUsePolicy::Residential);
 }
 bool permitsApartmentLayout(const Model::BuildingUse& use) {
     const auto policy=buildingUsePolicy(use);
-    return policy==BuildingUsePolicy::Unknown || policy==BuildingUsePolicy::Apartments || policy==BuildingUsePolicy::Residential;
+    return !excludesBuildingInterior(use) && ((policy==BuildingUsePolicy::Unknown && !activityLayout(use)) ||
+        policy==BuildingUsePolicy::Apartments || policy==BuildingUsePolicy::Residential);
 }
 bool utilityBuilding(const Model::BuildingUse& use) {
-    const auto policy=buildingUsePolicy(use);
-    return policy==BuildingUsePolicy::Industrial || policy==BuildingUsePolicy::Garage || policy==BuildingUsePolicy::GarageBlock;
+    return activityLayout(use);
+}
+void applyBuildingUse(HouseFloorplan& plan,const Model::BuildingUse& use) {
+    const auto activity=identifyBuildingActivity(use);
+    plan.osmBuildingType=use.type; plan.activity=activity.kind; plan.activityEvidence=activity.evidence;
 }
 std::optional<std::size_t> utilityStoreyCount(const Model::BuildingUse& use) {
     if (use.levels.empty()) return 1;

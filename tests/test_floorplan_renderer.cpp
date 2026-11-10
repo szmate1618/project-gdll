@@ -262,10 +262,13 @@ void renderComplex(const std::filesystem::path& capture) {
     }
 }
 void renderUtility(const std::filesystem::path& capture) {
-    for (const auto type:{"industrial","garage","garages"}) {
-        auto model=std::string(type)=="garage" ? house_fixture::outlined({{-1.5f,-2.5f},{-1.5f,2.5f},{1.5f,2.5f},{1.5f,-2.5f}},glm::mat4(1),1) :
+    const std::vector<viewer::Model::BuildingUse> uses{{"industrial",""},{"garage",""},{"garages",""},
+        {"yes","",{{"shop","car_repair"}}},{"commercial","",{{"shop","car_parts"}}}};
+    for (const auto& use:uses) {
+        const auto& type=use.type;
+        auto model=type=="garage" ? house_fixture::outlined({{-1.5f,-2.5f},{-1.5f,2.5f},{1.5f,2.5f},{1.5f,-2.5f}},glm::mat4(1),1) :
             house_fixture::house(glm::mat4(1),true,3);
-        model.buildingUses["building_house"]={type,""};
+        model.buildingUses["building_house"]=use;
         auto physics=std::make_shared<viewer::PhysicsWorld>();
         viewer::DoorLayer doors(viewer::prepareDoorPanels(model),physics);
         viewer::CollisionWorld collision(model,{},&doors);

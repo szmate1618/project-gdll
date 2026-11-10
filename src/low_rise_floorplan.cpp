@@ -13,7 +13,7 @@
 namespace viewer {
 std::optional<LowRiseBuilding> classifyLowRiseBuilding(const Model& model, const HouseSource& source) {
     const auto& use=buildingUse(model,source.name);
-    if (utilityBuilding(use) || buildingUsePolicy(use)==BuildingUsePolicy::OpenShelter) return {};
+    if (utilityBuilding(use) || excludesBuildingInterior(use) || buildingUsePolicy(use)==BuildingUsePolicy::OpenShelter) return {};
     auto shell = building_shell::inspect(model, source);
     if (!shell || !shell->closed) return {};
     const auto size = shell->high - shell->low;
@@ -38,13 +38,13 @@ std::size_t lowRiseDoorCapacity(const LowRiseBuilding& building, std::size_t sto
 std::optional<HouseFloorplan> generateLowRiseFloorplan(const Model& model, const HouseSource& source,
         const std::vector<DoorPanel>& entrances, const LowRiseBuilding& building) {
     const auto& use=buildingUse(model,source.name);
-    if (utilityBuilding(use) || buildingUsePolicy(use)==BuildingUsePolicy::OpenShelter) return {};
+    if (utilityBuilding(use) || excludesBuildingInterior(use) || buildingUsePolicy(use)==BuildingUsePolicy::OpenShelter) return {};
     const auto& shell = building.shell;
     const auto faces = building_shell::faces(model, source.windows);
     const auto storeys = inferBuildingStoreys(shell.eaves, building_shell::windowHeads(faces), source, entrances, 12);
     if (!storeys) return {};
     HouseFloorplan result;
-    result.osmBuildingType=buildingUse(model,source.name).type;
+    applyBuildingUse(result,buildingUse(model,source.name));
     result.kind = HouseFloorplan::Kind::LowRiseBuilding;
     result.name = source.name; result.floor = storeys->floor; result.ceiling = storeys->ceiling;
     result.upperFloors = storeys->upperFloors;

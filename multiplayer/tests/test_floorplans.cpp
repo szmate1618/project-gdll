@@ -193,11 +193,14 @@ void complexBuildings(multiplayer::Scene& server,multiplayer::Scene& client) {
     }
 }
 void utilityBuildings(multiplayer::Scene& server,multiplayer::Scene& client) {
-    for (const auto type:{"industrial","garage","garages"}) {
+    const std::vector<viewer::Model::BuildingUse> uses{{"industrial",""},{"garage",""},{"garages",""},
+        {"commercial","",{{"shop","car_repair"}}},{"yes","",{{"shop","car_parts"}}},{"warehouse",""}};
+    for (const auto& use:uses) {
+        const auto& type=use.type;
         for (auto* scene:{&server,&client}) {
             scene->floorplans.reset(); scene->collision.reset(); scene->doors.reset();
             scene->model=section_fixture::lShape(2);
-            scene->model.buildingUses["building_sections"]={type,""};
+            scene->model.buildingUses["building_sections"]=use;
             auto panels=viewer::prepareDoorPanels(scene->model);
             scene->spawnEye=panels[0].center+panels[0].outward*2.f+glm::vec3(0,.6f,0);
             scene->doors=std::make_unique<viewer::DoorLayer>(std::move(panels),scene->physics);
@@ -210,7 +213,8 @@ void utilityBuildings(multiplayer::Scene& server,multiplayer::Scene& client) {
         playback.apply(client,1); client.floorplans->update({client.spawnEye});
         require(server.floorplans->residentCount()==1 && client.floorplans->residentCount()==1,"Both peers must stream typed wings");
         const auto& a=server.floorplans->resident().begin()->second; const auto& b=client.floorplans->resident().begin()->second;
-        require(a.osmBuildingType==type && b.osmBuildingType==type && a.kind==b.kind && a.upperFloors.empty() &&
+        require(a.osmBuildingType==type && b.osmBuildingType==type && a.kind==b.kind && a.activity==b.activity &&
+                a.activityEvidence==b.activityEvidence && !a.activityEvidence.empty() && a.upperFloors.empty() &&
                 b.upperFloors.empty() && a.doors.empty() && b.doors.empty() && a.rooms.size()==b.rooms.size(),
             "Peers must preserve source use and avoid window-derived utility storeys");
         for (std::size_t i=0;i<a.structure.primitives.size();++i) {

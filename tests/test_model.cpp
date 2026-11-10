@@ -130,7 +130,23 @@ void testIndexWidthsAndHierarchy(Fixtures& files) {
             const auto typed=viewer::loadModel(files.write("osm-building",tagged,bytes));
             require(typed.buildingUses.size()==2 && typed.buildingUses.at("building_way_1_0").type=="garage" &&
                     typed.buildingUses.at("building_way_2_0").levels=="2","OSM use must survive shared meshes and transformed instances");
-            tagged["meshes"][0]["extras"]["osm_building"]["version"]=2;
+            auto activities=tagged;
+            activities["meshes"][0]["extras"]["osm_building"]["version"]=2;
+            activities["meshes"][0]["extras"]["osm_building"]["activity_tags"]={{"shop","car_repair"},{"service","inspection;repair"}};
+            const auto refined=viewer::loadModel(files.write("osm-building-activities",activities,bytes));
+            require(refined.buildingUses.at("building_way_1_0").type=="garage" &&
+                    refined.buildingUses.at("building_way_1_0").activityTags.at("shop")=="car_repair",
+                "Activity metadata must preserve the explicit category and exact direct source tags");
+            auto emptyActivities=activities;
+            emptyActivities["meshes"][0]["extras"]["osm_building"]["activity_tags"]=Json::object();
+            const auto noActivity=viewer::loadModel(files.write("osm-building-empty-activity",emptyActivities,bytes));
+            require(noActivity.buildingUses.at("building_way_1_0").activityTags.empty(),
+                "Empty source activity maps must remain valid when tinygltf omits empty extras objects");
+            activities["meshes"][0]["extras"]["osm_building"]["activity_tags"]["shop"]=12;
+            expectError(files.write("osm-building-bad-activity",activities,bytes),"activity tag");
+            activities["meshes"][0]["extras"]["osm_building"]["version"]=3;
+            expectError(files.write("osm-building-unknown-version",activities,bytes),"osm_building");
+            tagged["meshes"][0]["extras"]["osm_building"]["version"]=3;
             expectError(files.write("osm-building-version",tagged,bytes),"osm_building");
             tagged["meshes"][0]["extras"]["osm_building"]["version"]=1;
             tagged["meshes"][0]["extras"]["osm_building"]["levels"]=2;

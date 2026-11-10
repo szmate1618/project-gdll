@@ -9,12 +9,13 @@
 namespace viewer {
 std::optional<HouseFloorplan> generateBasicFloorplan(const Model& model, const HouseSource& source,
         const std::vector<DoorPanel>& entrances, const BuildingFootprints& footprints) {
+    if (excludesBuildingInterior(buildingUse(model,source.name))) return {};
     const auto roof = building_shell::faces(model, source.roofs);
     const auto walls = building_shell::faces(model, source.walls);
     const auto* rings = footprints.rings(source.name);
     if (roof.empty() || walls.empty() || !rings || rings->empty()) return {};
     HouseFloorplan result;
-    result.osmBuildingType=buildingUse(model,source.name).type;
+    applyBuildingUse(result,buildingUse(model,source.name));
     result.kind = HouseFloorplan::Kind::BasicBuilding;
     result.name = source.name;
     result.floor = std::numeric_limits<float>::lowest();

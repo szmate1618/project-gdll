@@ -85,8 +85,10 @@ int main() {
             check(section_fixture::lShape(2,transform,true),"building_sections","industrial",Kind::IndustrialBuilding);
             check(section_fixture::angled(2,transform),"building_sections","garage",Kind::Garage);
         }
-        for (const auto type:{"school","commercial","apartments","warehouse","unknown_explicit_type","roof"})
+        for (const auto type:{"school","apartments","unknown_explicit_type","roof"})
             check(house_fixture::house(),"building_house",type,Kind::BasicBuilding);
+        for (const auto type:{"commercial","retail","warehouse","service","office"})
+            check(house_fixture::house(),"building_house",type,Kind::ActivityBuilding);
         for (const auto type:{"yes","house","residential","farm"})
             check(house_fixture::house(),"building_house",type,Kind::FamilyHouse,"",2);
         check(apartment_fixture::block(24,20,5),"building_prefab","apartments",Kind::PrefabApartmentBlock,"",5);

@@ -38,7 +38,7 @@ std::optional<HouseFloorplan> generatePrefabFloorplan(const Model& model, const 
     if (source.doors.empty() || !permitsApartmentLayout(buildingUse(model,source.name))) return std::nullopt;
     const auto& shell = block.shell;
     HouseFloorplan result;
-    result.osmBuildingType=buildingUse(model,source.name).type;
+    applyBuildingUse(result,buildingUse(model,source.name));
     result.kind = HouseFloorplan::Kind::PrefabApartmentBlock;
     result.name = source.name; result.floor = shell.floor; result.ceiling = shell.eaves - .02f;
     // Classification is shell-only. Window heads may align the already chosen

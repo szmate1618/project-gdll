@@ -104,7 +104,7 @@ std::optional<HouseFloorplan> generateComplexFloorplan(const Model& model,const 
         const std::vector<DoorPanel>& entrances,const BuildingSections& building,ComplexLayout mode,const BuildingStoreys* evidencedStoreys) {
     if (source.doors.empty() || building.sections.empty()) return {};
     const auto& use=buildingUse(model,source.name);
-    if ((!evidencedStoreys && utilityBuilding(use)) || buildingUsePolicy(use)==BuildingUsePolicy::OpenShelter) return {};
+    if ((!evidencedStoreys && utilityBuilding(use)) || excludesBuildingInterior(use) || buildingUsePolicy(use)==BuildingUsePolicy::OpenShelter) return {};
     float eaves=std::numeric_limits<float>::lowest();
     for (const auto& section:building.sections) eaves=std::max(eaves,section.shell.eaves);
     const auto windowFaces=building_shell::faces(model,source.windows);
@@ -114,7 +114,7 @@ std::optional<HouseFloorplan> generateComplexFloorplan(const Model& model,const 
     while (!storeys->upperFloors.empty() && storeys->ceiling-storeys->upperFloors.back()<2.4f) storeys->upperFloors.pop_back();
     if (storeys->upperFloors.size()>15) return {};
     HouseFloorplan result;
-    result.osmBuildingType=use.type;
+    applyBuildingUse(result,use);
     result.kind=HouseFloorplan::Kind::ComplexBuilding; result.name=source.name;
     result.floor=storeys->floor; result.ceiling=storeys->ceiling; result.upperFloors=storeys->upperFloors;
     result.footprint=building.footprint; result.courtyards=building.courtyards;
