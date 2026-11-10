@@ -79,7 +79,10 @@ house_layout::Layout wingLayout(const HouseFloorplan& plan,const building_shell:
         }
         reserved.push_back(approach);
     }
-    if (auto layout=generateOpenBuildingLayout(plan,shell,accesses,reserved)) return *layout;
+    if (auto layout=generateOpenBuildingLayout(plan,shell,accesses,reserved)) {
+        for (auto& room:layout->rooms) room.polygon=shell.outline;
+        return *layout;
+    }
     // Another connected wing can supply the staircase. Final navigation
     // validation rejects any upper room that cannot actually reach an entrance.
     house_layout::Layout layout;
@@ -87,6 +90,7 @@ house_layout::Layout wingLayout(const HouseFloorplan& plan,const building_shell:
         std::vector<std::size_t> doors;
         if (level==0) for (const auto& entry:accesses) doors.push_back(entry.id);
         layout.rooms.push_back({HouseRoom::Kind::OpenRoom,bounds,std::move(doors),level});
+        layout.rooms.back().polygon=shell.outline;
     }
     return layout;
 }
@@ -156,8 +160,7 @@ std::optional<HouseFloorplan> generateComplexFloorplan(const Model& model,const 
         if (!fitsSection(layout,shell)) return {};
         addHouseBasement(wing,layout,wingSource,entrances,shell);
         if (wing.basementFloor) {
-            if (result.basementFloor && std::abs(*result.basementFloor-*wing.basementFloor)>.05f) return {};
-            result.basementFloor=wing.basementFloor;
+            result.basementFloor=std::min(result.basementFloor.value_or(*wing.basementFloor),*wing.basementFloor);
         }
         for (auto& room:layout.rooms) {
             room.entrances.erase(std::remove_if(room.entrances.begin(),room.entrances.end(),[&](auto id) { return id>=entrances.size(); }),room.entrances.end());
@@ -175,6 +178,9 @@ std::optional<HouseFloorplan> generateComplexFloorplan(const Model& model,const 
         }
         const auto first=result.rooms.size();
         house_layout::buildGeometry(wing,wingSource,layout,shell.origin,shell.u,shell.v,{shell.low,shell.high},shell.outline);
+        for (auto& room:wing.rooms) {
+            room.floorElevation=wing.floorHeight(room.storey);
+        }
         result.volumes.push_back({wing.footprint,wing.basementFloor.value_or(wing.floor),wing.ceiling});
         for (auto& stair:wing.stairs) { stair.room+=first; result.stairs.push_back(std::move(stair)); }
         result.rooms.insert(result.rooms.end(),std::make_move_iterator(wing.rooms.begin()),std::make_move_iterator(wing.rooms.end()));
@@ -186,6 +192,7 @@ std::optional<HouseFloorplan> generateComplexFloorplan(const Model& model,const 
         const auto first=roomRanges[passage.first],second=roomRanges[passage.second];
         for (std::size_t a=first.first;a<first.second;++a) for (std::size_t b=second.first;b<second.second;++b) {
             if (result.rooms[a].storey!=result.rooms[b].storey) continue;
+            if (std::abs(result.roomFloor(result.rooms[a])-result.roomFloor(result.rooms[b]))>.005f) continue;
             const auto span=sharedSectionBoundary(result.rooms[a].polygon,result.rooms[b].polygon);
             if (span && glm::distance(span->first,span->second)>=.8f) result.passages.push_back({a,b,span->first,span->second});
         }

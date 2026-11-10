@@ -3,6 +3,7 @@
 #include "server/world.hpp"
 #include "zombie_replication_fixture.hpp"
 #include "session_settings.hpp"
+#include "house_navigation.hpp"
 #include "../../tests/house_fixture.hpp"
 #include "../../tests/apartment_fixture.hpp"
 #include "../../tests/section_fixture.hpp"
@@ -152,11 +153,11 @@ void lowRise(multiplayer::Scene& server, multiplayer::Scene& client) {
     }
 }
 void complexBuildings(multiplayer::Scene& server,multiplayer::Scene& client) {
-    for (int variant=0;variant<4;++variant) {
+    for (int variant=0;variant<5;++variant) {
         for (auto* scene:{&server,&client}) {
             scene->floorplans.reset(); scene->collision.reset(); scene->doors.reset();
             scene->model=variant==0 ? section_fixture::lShape(2) : variant==1 ? section_fixture::courtyard(3) :
-                variant==2 ? section_fixture::angled(2) : section_fixture::lShape(2,glm::mat4(1),true);
+                variant==2 ? section_fixture::angled(2) : variant==3 ? section_fixture::lShape(2,glm::mat4(1),true) : section_fixture::mixedBasements();
             auto panels=viewer::prepareDoorPanels(scene->model);
             scene->spawnEye=panels[0].center+panels[0].outward*2.f+glm::vec3(0,.6f,0);
             scene->doors=std::make_unique<viewer::DoorLayer>(std::move(panels),scene->physics);
@@ -178,6 +179,20 @@ void complexBuildings(multiplayer::Scene& server,multiplayer::Scene& client) {
                 a.rooms.size()==b.rooms.size() && a.doors.size()==b.doors.size() && a.stairs.size()==b.stairs.size() &&
                 a.passages.size()==b.passages.size() && a.volumes.size()==b.volumes.size() && a.courtyards==b.courtyards &&
                 a.structure.primitives.size()==b.structure.primitives.size(),"Peers must generate identical connected section topology");
+        for (std::size_t i=0;i<a.rooms.size();++i)
+            require(a.rooms[i].polygon==b.rooms[i].polygon && a.rooms[i].floorElevation==b.rooms[i].floorElevation,
+                "Peers must retain the same room boundaries and per-wing basement elevations");
+        const auto* authority=server.floorplans->navigationGraph(a.name);
+        const auto* replica=client.floorplans->navigationGraph(b.name);
+        require(authority && replica && authority->nodes().size()==replica->nodes().size(),
+            "Peers must prepare the same shared-space navigation nodes");
+        for (std::size_t i=0;i<authority->nodes().size();++i) {
+            require(authority->nodes()[i].point==replica->nodes()[i].point && authority->edges()[i].size()==replica->edges()[i].size(),
+                "Shared-space navigation must be deterministic between peers");
+            for (std::size_t j=0;j<authority->edges()[i].size();++j)
+                require(authority->edges()[i][j].to==replica->edges()[i][j].to && authority->edges()[i][j].points==replica->edges()[i][j].points,
+                    "Shared-space graph connections and paths must match between peers");
+        }
         for (std::size_t i=0;i<a.passages.size();++i)
             require(a.passages[i].firstRoom==b.passages[i].firstRoom && a.passages[i].secondRoom==b.passages[i].secondRoom &&
                     a.passages[i].a==b.passages[i].a && a.passages[i].b==b.passages[i].b,"Section passage identities must match exactly between peers");

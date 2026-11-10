@@ -1,0 +1,68 @@
+Interior coverage after continuous complex-wing navigation
+=========================================================
+
+Map: output/godollo.glb (existing publication, no regeneration)
+SHA256: b8226a9e5708254199eefefc696f7640db82ed49c6b9380b0b8e6cac2a991b1d
+Baseline code: 8ceebf9 (secondary OSM activity tags)
+Source OSM cache: data/raw/osm/osm_ed47d3dc0ff40039.json
+
+The audit enumerates wall-bearing building sources using the runtime's layout
+priority. Utility/activity and complex layouts must pass HouseNavigationGraph's
+reachesAllRooms check against every exterior door. A basic ground slab is not
+counted as a specialized interior. Authored interiors are counted separately.
+Explicit OSM building-use and activity priorities are unchanged.
+
+Category                 Before       After
+Family house               6908        6908
+Prefab apartment block      124         124
+Small building              428         428
+General low-rise            479         479
+Complex footprint           316         772
+Industrial                  116         162
+Garage                       80          80
+Garage block                 15          15
+Activity                    124         195
+Procedural total           8590        9163
+Authored                      2           2
+Basic fallback             1384         811
+Excluded structures           4           4
+Total building shells      9980        9980
+
+Procedural coverage: 86.1% -> 91.8%, net gain 573 buildings.
+Including authored interiors: 9165 buildings (91.8%).
+
+Of the original 552 rejected complex candidates, 459 now pass, leaving 93.
+At baseline, 522 could generate geometry but failed navigation, 26 were
+rejected for different basement datums, and four lost an open section when
+clipping it against its own envelope. Thin construction regions were being
+treated as independent rooms with artificial clearance requirements at seams.
+Shared spaces, supported component hubs, exact open-section polygons and
+per-wing basement elevations remove those false barriers.
+
+Across all categories, 582 previously basic buildings gain interiors:
+459 complex, 50 industrial, 71 activity, one garage and one garage block.
+The shared navigation also checks that a prepared lower doorway is within the
+character's step limit of its retained floor. Nine previously accepted layouts
+fail this physical-height check: three complex, four industrial, one garage
+and one garage block. They retain source use metadata and basic floors.
+
+The remaining complex candidates still fail room/door reachability. The audit
+does not claim their upper floors or disconnected approaches are accessible.
+Generation limits, actual exterior boundaries and courtyard holes are retained.
+
+Validation:
+- Viewer, multiplayer client and dedicated server built.
+- 18 focused CPU suites passed, including shared-space clearance, courtyards,
+  unsupported floors, transformed/reflected geometry, physical basement-stair
+  walking, streamed regeneration and independent peer navigation equality.
+- GPU floorplan renderer suite passed.
+- Existing full-town map rendered two hidden fixed-step frames successfully.
+- Existing multiplayer asset collection/fingerprint validation passed.
+
+Local audit artifacts: build/complex-connectivity-20261110/
+Coverage: count.cpp, coverage.log, categories.csv, complex.csv
+Original rejected candidates: baseline-rejections.csv
+Final candidate diagnostics: checked-rejections.csv
+Previously accepted height failures: lost.log
+Build/test output: final-build.log, final-tests.log, renderer-tests.log,
+viewer-smoke.log

@@ -104,6 +104,14 @@ inline viewer::Model lShape(int levels,const glm::mat4& transform=glm::mat4(1),b
     return building({{0,0},{0,24},{8,24},{8,8},{24,8},{24,0}},{},
         {{{{0,0},{0,24},{8,24},{8,0}},height},{{{8,0},{8,8},{24,8},{24,0}},mixed ? 3.5f : height}}, {0,4},transform);
 }
+inline viewer::Model mixedBasements(const glm::mat4& transform=glm::mat4(1)) {
+    auto model=lShape(2,transform);
+    interior_fixture::quad(model,{0,-2.6f,15.5f},{0,-2.6f,16.5f},{0,-.5f,16.5f},{0,-.5f,15.5f},"building_sections_doors",transform);
+    interior_fixture::quad(model,{16.5f,-3.6f,0},{15.5f,-3.6f,0},{15.5f,-1.5f,0},{16.5f,-1.5f,0},"building_sections_doors",transform);
+    // A flat exterior sheet would cover the basement stair cutouts.
+    model.draws.erase(std::remove_if(model.draws.begin(),model.draws.end(),[](const auto& draw) {return draw.name=="terrain";}),model.draws.end());
+    interior_fixture::bounds(model);return model;
+}
 inline viewer::Model uShape(int levels,const glm::mat4& transform=glm::mat4(1)) {
     const float h=levels*3.f+.5f;
     return building({{0,0},{0,24},{8,24},{8,8},{16,8},{16,24},{24,24},{24,0}},{},

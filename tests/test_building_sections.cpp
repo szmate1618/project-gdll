@@ -196,6 +196,39 @@ void activationOrder() {
                 "Section doors must retain the same reserved IDs in opposite activation orders");
     }
 }
+void basementLevels(const glm::mat4& transform) {
+    auto model=section_fixture::mixedBasements(transform);
+    auto physics=std::make_shared<viewer::PhysicsWorld>();
+    viewer::DoorLayer doors(viewer::prepareDoorPanels(model),physics);
+    viewer::CollisionWorld collision(model,{},&doors);viewer::FloorplanLayer floors(model,doors,collision);
+    doors.setAngle(0,1.5f);floors.update({doors.panel(0).center});
+    require(floors.residentCount()==1,"Mixed basement wings must retain an interior");
+    const auto& plan=floors.resident().begin()->second;
+    require(plan.kind==viewer::HouseFloorplan::Kind::ComplexBuilding,"Different prepared lower-door levels must not reject a whole complex building");
+    std::vector<float> levels;
+    for(const auto& room:plan.rooms) if(room.storey==viewer::HouseFloorplan::basementStorey) {
+        require(room.floorElevation.has_value(),"Complex basement rooms must retain their own physical floor height");levels.push_back(plan.roomFloor(room));
+    }
+    require(levels.size()==2 && std::abs(levels[0]-levels[1])>.9f,"Two basement wings must not be flattened to one inferred datum");
+    const auto* graph=floors.navigationGraph(plan.name);
+    require(graph && graph->reachesAllRooms({0,1,2}),"Every mixed-level basement needs an actual entrance or supported stair route");
+    for(const auto& node:graph->nodes()) if(node.kind==viewer::HouseNavigationGraph::Kind::RoomCenter)
+        require(collision.walkingGroundAt(node.point.x,node.point.z,node.point.y-.06f,node.point.y+.06f).has_value(),"Mixed basement centers must stand on their own emitted floor");
+    for(const auto& passage:plan.passages)
+        require(std::abs(plan.roomFloor(plan.rooms[passage.firstRoom])-plan.roomFloor(plan.rooms[passage.secondRoom]))<.005f,
+            "Open passages must not bridge different basement heights");
+    for(const auto& door:plan.doors) doors.setAngle(door.id,door.panel.inward ? -1.5f : 1.5f);
+    for(const auto& stair:plan.stairs) {
+        auto direction=stair.top-stair.bottom;direction.y=0;direction=glm::normalize(direction);
+        viewer::FPSController player;player.teleport(stair.bottom-direction*.5f+glm::vec3(0,.03f,0));
+        viewer::FPSInput input;input.forward=1;input.yawDegrees=glm::degrees(std::atan2(direction.z,direction.x));bool arrived=false;
+        for(int frame=0;frame<360;++frame) {
+            player.update(1.f/60,input,collision);
+            if(glm::dot(player.feet()-stair.top,direction)>.35f && player.feet().y>=stair.top.y-.1f){arrived=true;break;}
+        }
+        require(arrived,"Players must physically climb every retained mixed-basement stair");
+    }
+}
 }
 int main() {
     try {
@@ -209,6 +242,7 @@ int main() {
         }
         check(section_fixture::lShape(2,glm::mat4(1),true),false,true);
         check(section_fixture::lShape(2,moved,true),false,true);
+        basementLevels(glm::mat4(1));basementLevels(moved);
         std::cout<<"Complex wings, courtyards, angled sections, roof limits, walking and connectivity tests passed\n";
         return 0;
     } catch (const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }

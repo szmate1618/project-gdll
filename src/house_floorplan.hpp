@@ -23,6 +23,7 @@ struct HouseRoom {
     bool staircase = false;
     std::size_t storey = 0; // Ground = 0; upper levels = 1..N; basement uses basementStorey.
     std::string label{}; // Optional evidence-based room name for authored layouts.
+    std::optional<float> floorElevation{}; // Runtime Y; complex wings may have distinct basement datums.
     const char* name() const {
         return kind == Kind::Anteroom ? "anteroom" : kind == Kind::SmallRoom ? "small_rooms" :
             kind == Kind::StairArea ? "stair_area" : kind == Kind::Apartment ? "apartment" :
@@ -69,6 +70,7 @@ struct HouseFloorplan {
         if (storey == basementStorey) return floor + .01f;
         return storey < upperFloors.size() ? upperFloors[storey] : ceiling;
     }
+    float roomFloor(const HouseRoom& room) const { return room.floorElevation ? *room.floorElevation : floorHeight(room.storey); }
     std::vector<glm::vec2> footprint; // Actual outer shell boundary, X/Z metres.
     std::vector<std::vector<glm::vec2>> courtyards; // Open voids within authored shells.
     bool contains(glm::vec2 p) const; // Horizontal shell membership, excluding courtyards.

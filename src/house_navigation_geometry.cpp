@@ -41,14 +41,18 @@ void cornerCandidates(const std::vector<glm::vec2>& polygon, std::vector<glm::ve
 }
 
 bool HouseNavigationRoom::walkable(glm::vec2 point) const {
-    if (!house_polygon::contains(polygon, point)) return false;
+    if (space) {
+        if (std::none_of(space->regions.begin(),space->regions.end(),[&](const auto& region) { return house_polygon::contains(region,point); })) return false;
+        for (const auto& wall:space->walls) if (pointDistance(point,wall.first,wall.second)<clearance*clearance) return false;
+    } else if (!house_polygon::contains(polygon, point)) return false;
     const auto nearEdge = [&](const auto& ring) {
         for (std::size_t i = 0; i < ring.size(); ++i)
             if (pointDistance(point, ring[i], ring[(i + 1) % ring.size()]) < clearance * clearance) return true;
         return false;
     };
-    if (nearEdge(polygon)) return false;
+    if (!space && nearEdge(polygon)) return false;
     for (const auto& ring : blocked) if (house_polygon::contains(ring, point) || nearEdge(ring)) return false;
+    if (space) for (const auto& ring:space->blocked) if (house_polygon::contains(ring,point) || nearEdge(ring)) return false;
     return true;
 }
 bool HouseNavigationRoom::clearSegment(glm::vec2 from, glm::vec2 to) const {
@@ -58,9 +62,50 @@ bool HouseNavigationRoom::clearSegment(glm::vec2 from, glm::vec2 to) const {
             if (segmentDistance(from, to, ring[i], ring[(i + 1) % ring.size()]) < clearance * clearance) return true;
         return false;
     };
-    if (nearEdge(polygon)) return false;
+    if (space) {
+        for (const auto& wall:space->walls) if (segmentDistance(from,to,wall.first,wall.second)<clearance*clearance) return false;
+    } else if (nearEdge(polygon)) return false;
     for (const auto& ring : blocked) if (nearEdge(ring)) return false;
+    if (space) for (const auto& ring:space->blocked) if (nearEdge(ring)) return false;
     return true;
+}
+void prepareHouseNavigationVisibility(const std::shared_ptr<HouseNavigationSpace>& space) {
+    HouseNavigationRoom geometry; geometry.space=space;
+    std::vector<glm::vec2> candidates;
+    for (const auto& region:space->regions) cornerCandidates(region,candidates);
+    for (const auto& hole:space->blocked) cornerCandidates(hole,candidates);
+    for (const auto& wall:space->walls) for (const bool reverse:{false,true}) {
+        const auto point=reverse ? wall.second : wall.first,other=reverse ? wall.first : wall.second;
+        const auto axis=glm::normalize(other-point);const glm::vec2 normal(-axis.y,axis.x);
+        bool end=true;
+        for (const auto& neighbor:space->walls) for (const bool flipped:{false,true}) {
+            const auto a=flipped ? neighbor.second : neighbor.first,b=flipped ? neighbor.first : neighbor.second;
+            if (glm::distance(a,point)>.005f || glm::distance(b,point)<.0001f) continue;
+            if (glm::dot(glm::normalize(b-point),axis)<.999f) end=false;
+        }
+        if (!end) continue;
+        // Openings can end inside a straight polygon edge. Add clearance
+        // candidates around those jambs as well as the original corners.
+        for (int x=-1;x<=1;++x) for (int z=-1;z<=1;++z) if (x || z)
+            candidates.push_back(point+glm::normalize(axis*float(x)+normal*float(z))*.55f);
+    }
+    std::sort(candidates.begin(),candidates.end(),[](auto a,auto b) { return a.x<b.x || (a.x==b.x && a.y<b.y); });
+    candidates.erase(std::unique(candidates.begin(),candidates.end(),[](auto a,auto b) { return glm::distance(a,b)<.005f; }),candidates.end());
+    for (const auto p:candidates) {
+        // A construction cut deep inside an open floor contributes no routing
+        // corner. Retain only candidates near real walls or blocked openings.
+        bool near=false;
+        for (const auto& wall:space->walls) near|=pointDistance(p,wall.first,wall.second)<.6f*.6f;
+        for (const auto& hole:space->blocked) for (std::size_t i=0;i<hole.size();++i)
+            near|=pointDistance(p,hole[i],hole[(i+1)%hole.size()])<.6f*.6f;
+        if (near && geometry.walkable(p)) space->waypoints.push_back(p);
+    }
+    space->links.resize(space->waypoints.size());
+    for (std::size_t i=0;i<space->waypoints.size();++i) for (std::size_t j=i+1;j<space->waypoints.size();++j)
+        if (geometry.clearSegment(space->waypoints[i],space->waypoints[j])) {
+            const float length=glm::distance(space->waypoints[i],space->waypoints[j]);
+            space->links[i].push_back({j,length}); space->links[j].push_back({i,length});
+        }
 }
 std::optional<glm::vec3> HouseNavigationRoom::center(const std::vector<glm::vec2>& anchors, const CollisionWorld& world) const {
     glm::vec2 ideal(0), low(std::numeric_limits<float>::max()), high(-low);
@@ -71,13 +116,34 @@ std::optional<glm::vec3> HouseNavigationRoom::center(const std::vector<glm::vec2
         candidates.push_back(glm::mix(low, high, glm::vec2(x / 17.f, z / 17.f)));
     cornerCandidates(polygon, candidates);
     for (const auto& ring : blocked) cornerCandidates(ring, candidates);
+    if (space) for (const auto& ring:space->blocked) cornerCandidates(ring,candidates);
     std::stable_sort(candidates.begin(), candidates.end(), [&](auto a, auto b) {
         return glm::dot(a - ideal, a - ideal) < glm::dot(b - ideal, b - ideal);
     });
+    bool ownClearance=false;
     for (const auto p : candidates) {
-        if (!walkable(p)) continue;
+        if (!house_polygon::contains(polygon,p) || !walkable(p)) continue;
+        ownClearance=true;
         const auto ground = world.staticGroundAt(p.x, p.y, floor - .05f, floor + .05f);
         if (ground && ground->normal.y > .99f) return glm::vec3(p.x, ground->height + .004f, p.y);
+    }
+    // A shallow construction fringe need not have its own body-sized center:
+    // it is part of the adjoining open room. Use a supported representative
+    // in that same walking space. Never conceal a missing floor where the
+    // original region does have room for an upright body.
+    if (space && !ownClearance) {
+        candidates=space->waypoints;
+        for (const auto& region:space->regions) {
+            glm::vec2 center(0);for (const auto p:region) center+=p/float(region.size());
+            candidates.push_back(center);
+        }
+        for (float radius:{.4f,.55f,.8f,1.2f}) for (int x=-1;x<=1;++x) for (int z=-1;z<=1;++z)
+            if (x || z) candidates.push_back(ideal+glm::vec2(x,z)*radius);
+        std::stable_sort(candidates.begin(),candidates.end(),[&](auto a,auto b) { return glm::dot(a-ideal,a-ideal)<glm::dot(b-ideal,b-ideal); });
+        for (const auto p:candidates) if (walkable(p)) {
+            const auto ground=world.staticGroundAt(p.x,p.y,floor-.05f,floor+.05f);
+            if (ground && ground->normal.y>.99f) return glm::vec3(p.x,ground->height+.004f,p.y);
+        }
     }
     return std::nullopt;
 }
@@ -86,10 +152,14 @@ std::vector<glm::vec3> HouseNavigationRoom::path(glm::vec2 from, glm::vec2 to) c
     if (clearSegment(from, to)) return {world(from), world(to)};
     if (!walkable(from) || !walkable(to)) return {};
     std::vector<glm::vec2> corners;
-    cornerCandidates(polygon, corners);
+    const bool shared=space && blocked.empty();
+    if (shared) corners=space->waypoints;
+    else if (space) for (const auto& region:space->regions) cornerCandidates(region,corners);
+    else cornerCandidates(polygon, corners);
     for (const auto& ring : blocked) cornerCandidates(ring, corners);
+    if (space && !shared) for (const auto& ring:space->blocked) cornerCandidates(ring,corners);
     std::vector<glm::vec2> points{from, to};
-    for (const auto p : corners) if (walkable(p)) points.push_back(p);
+    for (const auto p : corners) if (shared || walkable(p)) points.push_back(p);
     const auto none = points.size();
     std::vector<float> distance(points.size(), std::numeric_limits<float>::infinity());
     std::vector<std::size_t> previous(points.size(), none);
@@ -100,12 +170,18 @@ std::vector<glm::vec3> HouseNavigationRoom::path(glm::vec2 from, glm::vec2 to) c
         const auto [cost, node] = pending.top(); pending.pop();
         if (cost != distance[node]) continue;
         if (node == 1) break;
-        for (std::size_t next = 0; next < points.size(); ++next) {
-            if (next == node || !clearSegment(points[node], points[next])) continue;
-            const float candidate = cost + glm::distance(points[node], points[next]);
+        const auto visit=[&](std::size_t next,float length) {
+            const float candidate=cost+length;
             if (candidate < distance[next]) {
                 distance[next] = candidate; previous[next] = node; pending.emplace(candidate, next);
             }
+        };
+        if (shared && node>=2) {
+            for (const auto& link:space->links[node-2]) visit(link.to+2,link.length);
+            if (clearSegment(points[node],to)) visit(1,glm::distance(points[node],to));
+        } else for (std::size_t next = 0; next < points.size(); ++next) {
+            if (next == node || !clearSegment(points[node], points[next])) continue;
+            visit(next,glm::distance(points[node],points[next]));
         }
     }
     if (!std::isfinite(distance[1])) return {};

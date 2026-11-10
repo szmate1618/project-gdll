@@ -2,6 +2,7 @@
 #include "house_floorplan.hpp"
 #include "house_polygon.hpp"
 #include "door_layer.hpp"
+#include "character_step.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -19,7 +20,7 @@ std::size_t storeyAt(const HouseFloorplan& plan, float height) {
     std::size_t selected = 0; float best = std::numeric_limits<float>::max();
     for (const auto& room : plan.rooms) {
         const auto level = room.storey;
-        const float distance = std::abs(floorAt(plan, level) - height);
+        const float distance = std::abs(plan.roomFloor(room) - height);
         if (distance < best) { best = distance; selected = level; }
     }
     return selected;
@@ -52,10 +53,12 @@ void HouseNavigationGraph::connect(std::size_t from, std::size_t to, std::vector
 HouseNavigationGraph::HouseNavigationGraph(const HouseFloorplan& plan, const DoorLayer& doors,
         const CollisionWorld& world, std::uint64_t generation) : generation_(generation) {
     rooms_.resize(plan.rooms.size());
+    const auto spaces=prepareHouseNavigationSpaces(plan);
     for (std::size_t room = 0; room < rooms_.size(); ++room) {
         auto& geometry = rooms_[room].geometry;
-        geometry.polygon = plan.rooms[room].polygon; geometry.floor = floorAt(plan, plan.rooms[room].storey);
-        for (const auto& stair : plan.stairs) {
+        geometry.polygon = plan.rooms[room].polygon; geometry.floor = plan.roomFloor(plan.rooms[room]);
+        geometry.space=spaces[room];
+        if (!geometry.space) for (const auto& stair : plan.stairs) {
             if (std::abs(stair.bottom.y - geometry.floor) < .08f) geometry.blocked.push_back(stair.ramp);
             if (std::abs(stair.top.y - geometry.floor) < .08f) geometry.blocked.push_back(stair.opening);
         }
@@ -63,6 +66,7 @@ HouseNavigationGraph::HouseNavigationGraph(const HouseFloorplan& plan, const Doo
     const auto attach = [&](std::size_t node, glm::vec3 normal, std::optional<glm::vec3> landing) {
         for (std::size_t room = 0; room < rooms_.size(); ++room) {
             if (plan.rooms[room].storey != nodes_[node].storey) continue;
+            if (std::abs(rooms_[room].geometry.floor-nodes_[node].point.y)>.08f) continue;
             std::optional<glm::vec3> anchor;
             if (landing) {
                 if (house_polygon::contains(rooms_[room].geometry.polygon, xz(*landing))) anchor = *landing;
@@ -76,15 +80,20 @@ HouseNavigationGraph::HouseNavigationGraph(const HouseFloorplan& plan, const Doo
         }
     };
     std::map<std::size_t, std::size_t> doorNodes;
-    const auto addDoor = [&](std::size_t id, const DoorPanel& panel, std::size_t storey) {
+    const auto addDoor = [&](std::size_t id, const DoorPanel& panel, std::size_t storey,float floor) {
         if (doorNodes.count(id)) return;
-        auto point = panel.center; point.y = floorAt(plan, storey) + .004f;
+        // A lower leaf can sit higher than another doorway in the same wing.
+        // Its drawn threshold must be reachable from the retained floor; a
+        // projected graph node must not conceal a step beyond character reach.
+        if (storey==HouseFloorplan::basementStorey &&
+                std::abs(panel.center.y-panel.halfExtents.y-.01f-floor)>CharacterStepConfig{}.maxRise+.002f) return;
+        auto point = panel.center; point.y = floor + .004f;
         const auto node = addNode({Kind::Door, point, storey, id});
         doorNodes.emplace(id, node); attach(node, panel.outward, std::nullopt);
     };
-    for (const auto& door : plan.doors) addDoor(door.id, door.panel, door.storey);
+    for (const auto& door : plan.doors) addDoor(door.id, door.panel, door.storey,floorAt(plan,door.storey));
     for (const auto& room : plan.rooms)
-        for (const auto id : room.entrances) if (doors.present(id)) addDoor(id, doors.panel(id), room.storey);
+        for (const auto id : room.entrances) if (doors.present(id)) addDoor(id, doors.panel(id), room.storey,plan.roomFloor(room));
     for (const auto& stair : plan.stairs) {
         const auto bottom = addNode({Kind::RampBottom, stair.bottom, storeyAt(plan, stair.bottom.y), std::nullopt});
         const auto top = addNode({Kind::RampTop, stair.top, storeyAt(plan, stair.top.y), std::nullopt});
@@ -94,6 +103,8 @@ HouseNavigationGraph::HouseNavigationGraph(const HouseFloorplan& plan, const Doo
     }
     const auto passage = [&](std::size_t first,std::size_t second,glm::vec2 start,glm::vec2 end) {
         if (first>=rooms_.size() || second>=rooms_.size() || plan.rooms[first].storey!=plan.rooms[second].storey) return;
+        if (std::abs(rooms_[first].geometry.floor-rooms_[second].geometry.floor)>.005f) return;
+        if (rooms_[first].geometry.space && rooms_[first].geometry.space==rooms_[second].geometry.space) return;
         const auto edge=end-start;
         if (glm::length(edge)<.75f) return;
         const auto axis=glm::normalize(edge); const glm::vec2 normal(-axis.y,axis.x);
@@ -131,16 +142,26 @@ HouseNavigationGraph::HouseNavigationGraph(const HouseFloorplan& plan, const Doo
             }
         }
     }
+    std::vector<std::vector<std::size_t>> sharedGroups;
     for (std::size_t room = 0; room < rooms_.size(); ++room) {
         auto& data = rooms_[room];
         std::vector<glm::vec2> anchors;
         for (const auto& member : data.members) anchors.push_back(xz(member.anchor));
         auto center = data.geometry.center(anchors, world);
+        const bool supported=bool(center);
         if (!center) {
             glm::vec2 middle(0); for (const auto p : data.geometry.polygon) middle += p / float(data.geometry.polygon.size());
             center = glm::vec3(middle.x, data.geometry.floor + .004f, middle.y);
         }
         data.center = addNode({Kind::RoomCenter, *center, plan.rooms[room].storey, std::nullopt});
+        if (!supported) continue;
+        if (data.geometry.space) {
+            auto group=std::find_if(sharedGroups.begin(),sharedGroups.end(),[&](const auto& entry) {
+                return rooms_[entry.front()].geometry.space==data.geometry.space;
+            });
+            if (group==sharedGroups.end()) sharedGroups.push_back({room}); else group->push_back(room);
+            continue;
+        }
         data.members.push_back({data.center, *center});
         for (std::size_t a = 0; a < data.members.size(); ++a) for (std::size_t b = a + 1; b < data.members.size(); ++b) {
             const auto& first = data.members[a]; const auto& second = data.members[b];
@@ -151,6 +172,30 @@ HouseNavigationGraph::HouseNavigationGraph(const HouseFloorplan& plan, const Doo
             std::vector<glm::vec3> points{nodes_[first.node].point};
             for (const auto point : path) append(points, point);
             append(points, nodes_[second.node].point); connect(first.node, second.node, std::move(points));
+        }
+    }
+    for (const auto& group:sharedGroups) {
+        const auto& geometry=rooms_[group.front()].geometry;
+        std::vector<std::size_t> hubs;
+        for (const auto room:group) {
+            const auto center=rooms_[room].center;
+            bool joined=false;
+            for (const auto hub:hubs) {
+                auto path=geometry.path(xz(nodes_[center].point),xz(nodes_[hub].point));
+                if (path.empty()) continue;
+                connect(center,hub,std::move(path)); joined=true; break;
+            }
+            if (!joined) hubs.push_back(center);
+        }
+        // Each actual walking component gets a room-center hub. Thin section
+        // fringes no longer require fictional doors at construction cuts.
+        // Separate clearance components still need their own real entrances.
+        for (const auto room:group) for (const auto& member:rooms_[room].members) for (const auto hub:hubs) {
+            auto path=geometry.path(xz(member.anchor),xz(nodes_[hub].point));
+            if (path.empty()) continue;
+            std::vector<glm::vec3> points{nodes_[member.node].point};
+            for (const auto point:path) append(points,point);
+            append(points,nodes_[hub].point); connect(member.node,hub,std::move(points));
         }
     }
 }
@@ -208,10 +253,13 @@ HouseNavigationPath HouseNavigationGraph::route(glm::vec3 from, glm::vec3 sound)
         auto path = rooms_[*room].geometry.path(xz(from), xz(nodes_[center].point));
         // A body already in an aperture has no wall clearance at the room's
         // polygon boundary. First use that doorway's known inward anchor.
-        if (path.empty()) for (const auto& member : rooms_[*room].members) {
-            if (nodes_[member.node].kind != Kind::Door || glm::distance(xz(from), xz(nodes_[member.node].point)) > .2f) continue;
-            auto inward = rooms_[*room].geometry.path(xz(member.anchor), xz(nodes_[center].point));
-            if (!inward.empty()) { path = {from}; path.insert(path.end(), inward.begin(), inward.end()); break; }
+        if (path.empty()) for (std::size_t candidate=0;candidate<rooms_.size() && path.empty();++candidate) {
+            if (candidate!=*room && (!rooms_[*room].geometry.space || rooms_[*room].geometry.space!=rooms_[candidate].geometry.space)) continue;
+            for (const auto& member:rooms_[candidate].members) {
+                if (nodes_[member.node].kind!=Kind::Door || glm::distance(xz(from),xz(nodes_[member.node].point))>.2f) continue;
+                auto inward=rooms_[*room].geometry.path(xz(member.anchor),xz(nodes_[center].point));
+                if (!inward.empty()) {path={from};path.insert(path.end(),inward.begin(),inward.end());break;}
+            }
         }
         if (!path.empty()) starts.emplace(center, std::move(path));
     }

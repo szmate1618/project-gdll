@@ -281,7 +281,8 @@ ceiling conservatively. Upper floors derived from window rows are retained only
 where the local roof permits at least 2.4 m of headroom. Mixed-height wings can
 therefore have different numbers of floors. Entrance-level footprint tracing
 ignores upper wall faces at roof-height steps. Missing window rows do not invent
-upper storeys, and incompatible floor datums retain the basic fallback.
+upper storeys. Ground and upper-floor datums must agree across wings; prepared
+lower-door elevations may differ between basement wings.
 
 Shared section boundaries are explicit open passages. They reserve approaches
 for room layouts; section cuts do not automatically become physical walls.
@@ -289,6 +290,23 @@ Room fitting reuses corridor/landing templates or simpler house subdivision,
 with neutral room labels. Awkward sections remain open rooms. A neighbouring
 wing can provide an upper floor's staircase if a safe flight cannot fit locally.
 Internal doors occupy a deterministic capacity reserved before activation.
+
+Navigation joins rooms across explicit open seams into a continuous walking
+space on each physical floor. Clearance is measured from actual exterior walls,
+courtyard edges, remaining partitions and stair cutouts. A sweep cut through an
+open floor does not create another wall or doorway. Thin construction fringes
+without a body-sized standing position share a supported representative in
+their connected space; an occupiable room without floor support still fails.
+Separate walking components retain separate graph hubs and must each reach a
+real entrance. An immutable visibility graph is prepared once per shared space
+and reused for its room, door and staircase paths.
+
+Each complex room retains its wing's actual floor elevation. Basement wings
+keep their independently prepared lower-door datums and staircase geometry;
+only equal-height floors receive flat seam connections. A lower doorway above
+the player step limit cannot pass validation by projecting its node down onto
+the floor. Shared spaces permit an upper room to use a neighbouring wing's
+existing staircase without inventing a flight or dropping that upper storey.
 
 Before installation, a navigation graph must connect every retained room and
 every exterior doorway approach to an entrance through supported room paths,
@@ -304,6 +322,12 @@ Preparation is bounded to 25–10,000 m², at most 128 boundary vertices across
 interior-sun boundary capacity. Only footprint/section metadata is cached at
 startup; rooms and meshes remain lazily streamed as one building with the
 existing open-door trigger and 20/30 m activation/eviction distances.
+
+Regression fixtures cover narrow construction tiles, partial openings and real
+partitions, courtyard routes, unsupported floors, reflected/transformed wings,
+and distinct basement elevations. The walking tests physically climb every
+retained stair in the mixed-basement fixture; multiplayer tests independently
+compare generated room elevations and navigation paths on both peers.
 
 ## Prefab apartment blocks
 
@@ -559,7 +583,9 @@ endpoint connects to that room's doors and other ramp endpoints on its level,
 and each bottom connects to its corresponding top. Apartment common-space
 openings use shared portal nodes without a physical panel ID. Same-level edge
 paths keep body clearance around concave boundaries, ramps and floor cutouts;
-ramp edges follow the actual centerline. Graphs are released with their
+ramp edges follow the actual centerline. Complex wing seams share continuous
+floor spaces while retaining logical room identities and real door nodes.
+Graphs are released with their
 interiors and acquire a fresh generation when rebuilt.
 
 An ordinary zombie entering investigation checks the player's cached house and
