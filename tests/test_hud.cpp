@@ -3,6 +3,7 @@
 #include "player_medical.hpp"
 #include "inventory/item_config.hpp"
 #include "ground_items.hpp"
+#include "weapons.hpp"
 #include "collision_world.hpp"
 #include "inventory/inventory_config.hpp"
 #include "minimap.hpp"
@@ -317,9 +318,11 @@ int main(int argc, char** argv) {
             clear(); hud.draw(state, 1280, 720); checkState();
             require(iconChanged(pixels(1280, 720), 430, 648, 22, 22), "Skill selection failed to change its icon");
             state.mode = "ITEM";
-            for (int slot = 1; slot < 6; ++slot) {
+            for (int slot = 1; slot < static_cast<int>(viewer::equipmentSlotCount); ++slot) {
                 state.slot = slot;
                 clear(); hud.draw(state, 1280, 720); checkState();
+                require(!Rml::GetContext("game-hud")->GetDocument(0)->GetElementById("weapon")->GetClassNames().empty(),
+                    "Every equipment slot must have a HUD icon class");
                 require(iconChanged(pixels(1280, 720), 1048, 633, 66, 44), "Equipment state failed to change its icon");
             }
             state.slot = 0;
@@ -1729,6 +1732,19 @@ int main(int argc, char** argv) {
             click("crafting-close");
             require(hud.takeScreenRequest() == viewer::HudScreen::Gameplay,
                 "Closing the crafting frame must request ordinary gameplay");
+            crafting.slot = static_cast<int>(viewer::craftedSlot);
+            crafting.equipment = "Broom";
+            draw();
+            require(gameplay->GetElementById("weapon")->IsClassSet("axe"),
+                "Acquiring a crafted item must select its directional melee icon while crafting");
+            crafting.screen = viewer::HudScreen::Gameplay;
+            crafting.objectHandling = false;
+            crafting.mode = "ITEM";
+            crafting.mouseCaptured = true;
+            draw();
+            require(gameplay->GetElementById("weapon")->IsClassSet("axe") &&
+                    gameplay->GetElementById("weapon-icon")->IsVisible(true),
+                "Closing Crafting with a crafted item equipped must show its directional melee icon");
         }
         {
             auto inventory = viewer::loadPlayerInventory(std::filesystem::path(VIEWER_HUD_DIR).parent_path());
