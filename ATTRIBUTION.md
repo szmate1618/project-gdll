@@ -106,9 +106,11 @@ rotational kinetic energy relation in OpenStax, *University Physics Volume 1*,
 [section 10.4](https://openstax.org/books/university-physics-volume-1/pages/10-4-moment-of-inertia-and-rotational-kinetic-energy)
 and [section 10.5](https://openstax.org/books/university-physics-volume-1/pages/10-5-calculating-moments-of-inertia).
 These support calculating rotational load from the distribution of mass about
-the grip. The effective arm inertia, material weights and speed/impulse limits
+the grip. The effective arm inertia, material weights and speed calibration
 are this project's gameplay choices, not a biomechanical model from those
-sources. Equations and implementation assumptions are documented in
+sources. The speed matches the catalog sword, while a 2.8 kg reference axe
+maximizes stationary square-on fallback damage for its geometry. Equations
+and implementation assumptions are documented in
 [Crafted object swing speed](docs/CRAFTED_SWINGS.md).
 
 Blunt impact damage also uses a finite-target effective contact mass, based on

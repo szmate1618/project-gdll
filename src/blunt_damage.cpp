@@ -22,8 +22,7 @@ BluntImpact bluntImpact(float inertiaKgM2, glm::vec3 swingAxis, glm::vec3 contac
     const double closingSpeed = std::max(0.0, glm::dot(glm::dvec3(relativeVelocity), normal));
     if (closingSpeed <= 0) return {};
     const double lever = glm::dot(axis, glm::cross(glm::dvec3(contactOffset), normal));
-    constexpr double targetMassKg = 1;
-    const double mass = 1 / (lever * lever / inertiaKgM2 + 1 / targetMassKg);
+    const double mass = 1 / (lever * lever / inertiaKgM2 + 1 / bluntTargetEffectiveMassKg);
     const double energy = .5 * mass * closingSpeed * closingSpeed;
     constexpr double transferFraction = .5;
     constexpr double thresholdJoules = .5;

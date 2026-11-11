@@ -1,8 +1,12 @@
 #include "crafted_swing.hpp"
+#include "blunt_damage.hpp"
 #include "inventory/item.hpp"
+#include "inventory/item_config.hpp"
+#include "sword_melee.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 
@@ -23,6 +27,56 @@ viewer::ItemModelPart box() {
 }
 viewer::CraftedSwingProperties properties(viewer::ItemModelConfig model, viewer::ItemGrip grip = {}) {
     return viewer::craftedSwingProperties(prototype().withCrafting(std::move(model), {grip}));
+}
+viewer::ItemModelConfig fellingAxe() {
+    viewer::ItemModelConfig model; model.massKg = 2.8f;
+    auto part = box(); part.name = "handle"; part.massKg = .6f;
+    part.center = {0, .46f, 0}; part.size = {.035f, .92f, .035f};
+    model.parts.push_back(part);
+    part.name = "head"; part.material = "steel"; part.massKg = 2.2f;
+    part.center = {0, .92f, 0}; part.size = {.22f, .14f, .05f};
+    model.parts.push_back(part);
+    return model;
+}
+viewer::BluntImpact axeTipImpact(const viewer::ItemModelConfig& model) {
+    const auto swing = properties(model);
+    return viewer::bluntImpact(swing.inertiaKgM2, {0, 0, 1}, {0, .92f, 0},
+        {-.92f * swing.maxAngularSpeed, 0, 0}, {-1, 0, 0});
+}
+void swordSpeedAnchor() {
+    const auto sword = viewer::loadItem(std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/weapons", "sword");
+    const auto direct = viewer::craftedSwingProperties(sword.inventory().model, {});
+    near(direct.maxAngularSpeed, glm::radians(viewer::swordCutArcDegrees) / viewer::swordCutSeconds,
+        "The catalog sword must retain the native sword's angular speed");
+    near(direct.playbackRate, 1, "The catalog sword must anchor the ordinary playback rate");
+    const auto saved = viewer::craftedSwingProperties(sword.withCrafting(sword.inventory().model, {viewer::ItemGrip{}}));
+    near(saved.playbackRate, 1, "Saving the native grip must preserve the sword's playback rate");
+    near(saved.inertiaKgM2, direct.inertiaKgM2,
+        "Saved-grip and replicated-model paths must agree on sword inertia");
+}
+void fellingAxeDamagePeak() {
+    const auto reference = fellingAxe();
+    const auto peak = axeTipImpact(reference);
+    require(peak.damage > 0 && peak.damage < 1,
+        "The reference axe damage must remain measurable without health clamping hiding the optimum");
+    // Preserve shape and balance while varying total mass. The sweep includes
+    // 2.7 and 2.9 kg to check both sides of the 2.8 kg calibration point.
+    for (int tenthsKg = 5; tenthsKg <= 80; ++tenthsKg) {
+        if (tenthsKg == 28) continue;
+        auto model = reference;
+        model.massKg = tenthsKg / 10.f;
+        const float scale = model.massKg / reference.massKg;
+        for (auto& part : model.parts) part.massKg = *part.massKg * scale;
+        const auto impact = axeTipImpact(model);
+        require(impact.energyJoules < peak.energyJoules,
+            "Lighter and heavier copies must transfer less collision energy than the reference felling axe");
+        require(impact.damage < peak.damage,
+            "The reference felling axe must maximize fallback damage across the mass sweep");
+    }
+    const auto endGrip = properties(reference);
+    const auto chokedGrip = properties(reference, {{0, .2f, 0}, {1, 0, 0, 0}});
+    require(chokedGrip.inertiaKgM2 < endGrip.inertiaKgM2 && chokedGrip.maxAngularSpeed > endGrip.maxAngularSpeed,
+        "Moving the grip toward the axe head must reduce load and increase angular speed");
 }
 void analyticalBox() {
     viewer::ItemModelConfig model;
@@ -124,15 +178,22 @@ void limitsAndMissingData() {
     viewer::ItemModelConfig model; model.massKg = .001f;
     auto part = box(); part.size = glm::vec3(1e-6f); model.parts.push_back(part);
     const auto tiny = properties(model);
-    require(std::isfinite(tiny.maxAngularSpeed) && tiny.maxAngularSpeed > 0 && tiny.maxAngularSpeed < 11 &&
+    require(std::isfinite(tiny.maxAngularSpeed) && tiny.maxAngularSpeed > 0 &&
         std::isfinite(tiny.playbackRate) && tiny.playbackRate > 0,
         "Negligible inertia must retain a finite bounded swing speed");
-    model.massKg = 1000; model.parts.front().size = glm::vec3(4);
+    model.parts.front().size = glm::vec3(1e-9f);
+    near(properties(model).maxAngularSpeed, tiny.maxAngularSpeed,
+        "Further reducing negligible inertia must converge to the unloaded speed");
+    model.massKg = 250; model.parts.front().size = glm::vec3(4);
     const auto heavy = properties(model);
     require(heavy.maxAngularSpeed > 0 && heavy.playbackRate > 0,
         "A large valid object must remain finite without a speed floor");
-    near(heavy.inertiaKgM2 * heavy.maxAngularSpeed, 8,
-        "Heavy objects must respect the angular impulse ceiling");
+    require(heavy.inertiaKgM2 * heavy.maxAngularSpeed > 8,
+        "Heavy objects must not retain the former angular impulse ceiling");
+    model.massKg *= 4;
+    const float heavySpeedRatio = properties(model).maxAngularSpeed / heavy.maxAngularSpeed;
+    require(heavySpeedRatio > .49f && heavySpeedRatio < .51f,
+        "Quadrupling a very heavy object's mass must approximately halve its speed under a fixed work budget");
     bool rejected = false;
     try { (void)viewer::craftedSwingProperties(prototype()); }
     catch (const std::invalid_argument&) { rejected = true; }
@@ -146,7 +207,8 @@ void limitsAndMissingData() {
 
 int main() {
     try {
-        analyticalBox(); taperedFrustum(); materialsAndMass(); frameInvariance(); authoredMasses(); limitsAndMissingData();
+        analyticalBox(); taperedFrustum(); materialsAndMass(); frameInvariance(); authoredMasses();
+        swordSpeedAnchor(); fellingAxeDamagePeak(); limitsAndMissingData();
         std::cout << "Crafted swing inertia and angular speed checks passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

@@ -18,7 +18,9 @@ struct CraftedSwingProperties {
 // Uses authored component masses, or distributes legacy total mass by volume
 // and approximate material density. Includes each primitive's size, taper, rotation and offset
 // from the first saved grip. Requires a complete model with a saved grip.
-// Strength and effective arm inertia are gameplay tuning, not a human study fit.
+// Speed matches the native sword at its catalog inertia. Effective arm inertia
+// puts peak square-on blunt damage at the 2.8 kg reference axe described in
+// docs/CRAFTED_SWINGS.md; both anchors are gameplay tuning, not a human study fit.
 CraftedSwingProperties craftedSwingProperties(const Item& item);
 // For validated replicated models, without restoring/copying their visual mesh.
 CraftedSwingProperties craftedSwingProperties(const ItemModelConfig& model, const ItemGrip& grip);

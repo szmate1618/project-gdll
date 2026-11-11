@@ -3,6 +3,10 @@
 #include <glm/vec3.hpp>
 
 namespace viewer {
+// Shared with swing calibration: changing the effective target also moves the
+// inertia that maximizes collision energy. This is gameplay tuning, in kg.
+inline constexpr double bluntTargetEffectiveMassKg = 1;
+
 struct BluntImpact {
     float effectiveMassKg = 0;
     float energyJoules = 0;

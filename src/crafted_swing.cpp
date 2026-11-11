@@ -1,9 +1,9 @@
 #include "crafted_swing.hpp"
+#include "blunt_damage.hpp"
 #include "inventory/item.hpp"
 #include "inventory/item_mass.hpp"
 #include "sword_melee.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <stdexcept>
@@ -60,13 +60,19 @@ CraftedSwingProperties craftedSwingProperties(const ItemModelConfig& model, cons
     }
     if (!std::isfinite(totalMass) || totalMass <= 0)
         throw std::invalid_argument("Invalid crafted swing mass distribution");
-    constexpr double effectiveArmInertia = .35; // kg*m^2, game tuning.
-    constexpr double referenceObjectInertia = .20; // kg*m^2.
-    constexpr double maxAngularImpulse = 8; // N*m*s, heavy-object strength ceiling.
+    // Gameplay anchors, not fitted biomechanics. The sword value comes from
+    // sword.inventory.toml about the native swing origin; a catalog test guards
+    // it against drift. The 2.8 kg reference axe has a .6 kg, .92 m handle and
+    // a 2.2 kg head, striking square-on at .92 m. See docs/CRAFTED_SWINGS.md.
+    constexpr double referenceSwordInertia = .3648740333333334; // kg*m^2.
+    constexpr double referenceAxeInertia = 2.043887916666667; // kg*m^2.
+    constexpr double referenceAxeLever = .92; // m.
+    // For pure rotation, collision energy peaks at I^2 = I_arm * M_target * r^2.
+    constexpr double effectiveArmInertia = referenceAxeInertia * referenceAxeInertia /
+        (bluntTargetEffectiveMassKg * referenceAxeLever * referenceAxeLever);
     const double referenceSpeed = glm::radians(double(swordCutArcDegrees)) / swordCutSeconds;
-    double speed = referenceSpeed *
-        std::sqrt((effectiveArmInertia + referenceObjectInertia) / (effectiveArmInertia + inertia));
-    if (inertia > 0) speed = std::min(speed, maxAngularImpulse / inertia);
+    const double speed = referenceSpeed *
+        std::sqrt((effectiveArmInertia + referenceSwordInertia) / (effectiveArmInertia + inertia));
     if (!std::isfinite(inertia) || inertia < 0 || !std::isfinite(speed) || speed <= 0)
         throw std::invalid_argument("Invalid crafted swing inertia");
     return {model.massKg, glm::vec3(weightedCenter / totalMass), static_cast<float>(inertia),

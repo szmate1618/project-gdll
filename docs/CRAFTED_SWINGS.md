@@ -44,18 +44,51 @@ primitive volumes.
 
 ```text
 omegaReference = radians(swordCutArcDegrees) / swordCutSeconds  # about 8.73 rad/s
-omegaEnergy = omegaReference * sqrt((0.35 + 0.20) / (0.35 + I))
-omegaMax = min(omegaEnergy, 8 / I)
+I_sword = 0.3648740333333334  # kg*m^2, current catalog sword at its native origin
+I_axe = 2.043887916666667     # kg*m^2, reference felling axe below
+r_axe = 0.92                 # m, grip-to-contact lever for square-on impact
+M_target = 1                # kg, shared with blunt damage
+I_arm = I_axe^2 / (M_target * r_axe^2)  # about 4.93558 kg*m^2
+omegaMax = omegaReference * sqrt((I_arm + I_sword) / (I_arm + I))
 playbackRate = omegaMax / omegaReference
 ```
 
-The 0.35 kg·m² effective arm inertia, 0.20 kg·m² reference object inertia and
-8 N·m·s angular impulse ceiling are tuning choices, not fitted human performance
-data. The square-root term represents a fixed rotational energy budget and
-bounds the unloaded speed at about 10.94 rad/s; the angular impulse ceiling
-bounds heavy loads. Local tangential speed at distance `r` is `omegaMax * r` in m/s.
-The fixed-grip approximation omits hand translation, gravity and aerodynamic
-drag.
+These are gameplay calibration anchors, not fitted human performance data.
+A crafted copy of the catalog sword's physical parts, held at its native
+origin, has playback rate 1: a 130-degree cut in 0.26 seconds, with about
+9.08 m/s at the 1.04 m blade tip. The catalog regression detects changes that
+would invalidate the stored reference inertia. Equal total mass and length
+alone do not imply equal speed: balance and grip still determine inertia.
+
+The reference felling axe is 2.8 kg total, held at the handle butt. Its parts
+are boxes in grip-local metres:
+
+| Part | Mass | Center | Size |
+| --- | --- | --- | --- |
+| Handle | 0.6 kg | (0, 0.46, 0) | (0.035, 0.92, 0.035) |
+| Head | 2.2 kg | (0, 0.92, 0) | (0.22, 0.14, 0.05) |
+
+For a stationary target, pure rotation and square-on contact at the head's
+0.92 m lever, the finite-target collision energy below is proportional to
+`I / ((I_arm + I) * (I + M_target*r_axe^2))`. It peaks where
+`I^2 = I_arm * M_target * r_axe^2`. Solving for `I_arm` puts the peak at the
+reference axe's inertia. Both lighter and heavier copies of this geometry
+and balance deal less fallback damage. Varying only the head mass also peaks
+at the reference, provided the contact lever remains fixed.
+
+The reference swings at about 7.60 rad/s (7.00 m/s at the head), producing
+17.31 J of collision energy and 0.8154 normalized base damage. This is damage
+energy against the effective target, not the object's total kinetic energy.
+It remains below health clamping so the optimum is measurable. Different
+lengths, balance, grips, contacts or relative movement can change the optimum;
+the existing 1.5 kg catalog axe is not the calibration fixture.
+
+The square-root term represents an effective rotational energy budget of
+about 201.83 J for the player-plus-object system. It bounds unloaded speed at
+about 9.04 rad/s and slows heavy objects without a speed floor or a fixed
+angular-momentum ceiling. Local tangential speed at distance `r` is
+`omegaMax * r` in m/s. The fixed-grip approximation omits hand translation,
+gravity and aerodynamic drag.
 
 `Weapons` configures the rate when an object is equipped. `SwordMelee` latches
 it when a cut starts, applying it to windup, cut, recovery and the next-cut gate.
@@ -64,9 +97,11 @@ stalls. Contact angles and snapshot poses retain the existing canonical
 animation seconds; local and remote multiplayer playback derive their rate
 from the transmitted equipped definition. Sword and axe timing keep rate 1.
 
-Analytical geometry, grip changes, material distribution, speed bounds and
-coordinate invariance are checked in `tests/test_crafted_swing.cpp`. Melee and
-multiplayer playback regressions also cover the scaled timing.
+Analytical geometry, grip changes, material distribution, speed bounds,
+coordinate invariance, the real sword speed anchor and the reference axe's
+damage maximum across a 0.5-8 kg mass sweep are checked in
+`tests/test_crafted_swing.cpp`. Melee and multiplayer playback regressions also
+cover the scaled timing.
 
 ## Blunt impact damage and explicit overrides
 
