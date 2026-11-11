@@ -357,6 +357,45 @@ void axeAuthority(const Options& options) {
     world.submit(id, Commands{{command}}); world.step();
     require(wire(world.snapshot(id)).players[0].sword.elapsed == -1, "Cancellation must clear authoritative axe motion");
 }
+void currentVelocityForCraftedContact(const Options& options) {
+    const auto healthAfterCut = [&](float publishedVelocityX) {
+        Scene scene(options); openScene(scene);
+        scene.zombies.instances.resize(1);
+        auto& zombie = scene.zombies.instances[0];
+        // Fit both the axe's physical sweep and the nearby eye-to-feet query.
+        zombie.restRoot = zombie.restTransform = zombie.transform =
+            glm::translate(glm::mat4(1), {0, 0, -1.25f});
+        scene.zombies.rebuildSpatialIndex();
+        World world(scene); const auto id = world.join();
+        for (int tick = 0; tick < 5; ++tick) world.step();
+        // The world is mutable; its inspection API exposes players as const.
+        auto& player = const_cast<ServerPlayer&>(world.players().at(id));
+        require(player.started, "Velocity fixture must finish the input startup buffer");
+        const auto* reference = player.inventory.find("reference_axe");
+        require(reference && player.weapons.equipCrafted(
+                    reference->withCrafting(reference->inventory().model, {viewer::ItemGrip{}})),
+                "Velocity fixture must equip the physical reference axe");
+        const auto feet = player.controller.feet();
+        for (std::uint64_t sequence = 1; sequence <= 50; ++sequence) {
+            // Vary only last tick's published value. This stationary cut must
+            // use the displacement solved for the current command instead.
+            player.velocity = {publishedVelocityX, 0, 0};
+            auto command = fists(sequence, true);
+            command.slot = static_cast<std::uint8_t>(viewer::craftedSlot);
+            command.drag = sequence == 1 ? glm::vec2(-40, 0) : glm::vec2(0);
+            world.submit(id, Commands{{command}}); world.step();
+        }
+        require(glm::distance(player.controller.feet(), feet) < 1e-5f && player.shots == 1,
+                "Velocity fixture must retain identical stationary movement and one physical swing");
+        const auto* injury = scene.zombies.damage().injury(0);
+        require(injury && injury->health < 1 && !zombie.ragdoll,
+                "The stationary crafted cut must inflict a surviving physical injury");
+        return injury->health;
+    };
+    const float toward = healthAfterCut(-3), away = healthAfterCut(3);
+    require(std::abs(toward - away) < 1e-6f,
+            "Crafted contact damage must use current solved velocity rather than stale published velocity");
+}
 void swordCorpseUpgrade(const Options& options) {
     Scene scene(options); openScene(scene);
     // The shoulder starts above the blade and falls through its plane after the fatal torso hit.
@@ -429,7 +468,7 @@ int main(int argc,char** argv) {
     try {
         require(argc==2,"Expected test map");
         Options options; options.map=argv[1]; options.zombieCount=0; options.trees=options.forests=false;
-        poseProtocol(); swordAuthority(options); axeAuthority(options); swordCorpseUpgrade(options); authoritativeHits(options); rejectedPunches(options); movingTargetContactsMatchSnapshot(options);
+        poseProtocol(); swordAuthority(options); axeAuthority(options); currentVelocityForCraftedContact(options); swordCorpseUpgrade(options); authoritativeHits(options); rejectedPunches(options); movingTargetContactsMatchSnapshot(options);
         runningPunchStartsAtSolvedEye(options); simultaneousSharedImpact(options); seatedFists(options); interpolation(options);
         std::cout<<"Multiplayer melee authority, shared contacts, replication and cleanup passed\n";
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

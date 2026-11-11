@@ -528,19 +528,19 @@ void World::step() {
                 if (consumed) player.weapons.craftedMelee().drag(command.drag);
                 if (player.weapons.craftedMelee().update(now)) ++player.shots;
                 player.craftedCombat.update(player.weapons.craftedMelee(), *player.weapons.craftedItem(), player.camera,
-                    now, now, *scene_.collision, &scene_.zombies, &scene_.dogs, player.velocity);
+                    now, now, *scene_.collision, &scene_.zombies, &scene_.dogs, playerVelocity);
             }
             if (player.weapons.slot() == viewer::axeSlot) {
                 if (consumed) player.weapons.axe().drag(command.drag);
                 if (player.weapons.axe().update(now)) ++player.shots;
                 player.axeCombat.update(player.weapons.axe(), player.camera, now, now,
-                    *scene_.collision, &scene_.zombies, &scene_.dogs, player.weapons.meleeItem(), player.velocity);
+                    *scene_.collision, &scene_.zombies, &scene_.dogs, player.weapons.meleeItem(), playerVelocity);
             }
             if (player.weapons.slot() == viewer::swordSlot) {
                 if (consumed) player.weapons.sword().drag(command.drag);
                 if (player.weapons.sword().update(now)) ++player.shots;
                 player.swordCombat.update(player.weapons.sword(), player.camera, now, now,
-                    *scene_.collision, &scene_.zombies, &scene_.dogs, player.weapons.meleeItem(), player.velocity);
+                    *scene_.collision, &scene_.zombies, &scene_.dogs, player.weapons.meleeItem(), playerVelocity);
             }
             if (canThrow && player.weapons.fireAttempt(now, [&] {
                     if (player.weapons.slot() != viewer::punchSlot)
