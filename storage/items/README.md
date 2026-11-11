@@ -21,13 +21,21 @@ The starter backpack contains:
 | Reference Axe | 2×5 | 1 | `crafting` |
 | Cleaver | 2×3 | 1 | `crafting` |
 | Knife | 1×3 | 1 | `crafting` |
+| Screwdriver | 1×2 | 1 | `crafting` |
+| Hammer | 2×3 | 1 | `crafting` |
+| Paring knife | 1×2 | 1 | `crafting` |
+| Utility knife | 1×3 | 1 | `crafting` |
+| Hunting knife | 1×3 | 1 | `crafting` |
+| Machete | 1×5 | 1 | `crafting` |
 
 Tape and wire define `stackable = true`, `quantity_unit = "m"` and
 `max_stack = 50.0`. Their root inventory `quantity` is a length in metres and
 may be fractional; it is not a count of rolls or spools. Counted stacks such as
 nails omit `quantity_unit` and use an integer `max_stack` and `quantity`.
-The broom, cleaver and knife are single, nonstackable items. The inventory cell
+The broom, tools and blades are single, nonstackable items. The inventory cell
 footprint is separate from the model's physical dimensions.
+The screwdriver and paring knife start in the backpack's left and right side
+pockets; the other tools and blades are in its main grid.
 
 ## Primitive item models
 
@@ -71,6 +79,16 @@ blade and a rotated frustum cutting edge (48 triangles). The 30 cm knife has a
 brown wooden box handle, steel ferrule and a tapered steel blade (36 triangles).
 Their handles retain the `wood` material separately from the `steel` blades.
 Both use the same per-part collision and Set grip crafting path as the broom.
+
+The screwdriver is 24 cm long, with a red polymer handle, steel shaft and flat
+tip. The 32 cm hammer has a tapered wooden handle, steel striking face and two
+separate tapered claws. The additional paring, utility and hunting knives are
+23, 28 and 31 cm long, with different wooden handle colors, blade widths and
+tip tapers. The hunting knife has a wider guard and a short point above its
+straight blade. The 60 cm machete has a 14 cm wooden handle and a broad 46 cm
+steel blade. All working ends point along local +Y, and each item has its own
+mass and impact acoustic profile. Retrieve them from Crafting and use Set grip
+to make an equippable tool with the existing swing controls.
 
 Crafting retrieves one nail at a time. Its tip snaps onto a wood/cardboard hit,
 and rotation pivots at that point. A parked nail uses an enclosing sphere for

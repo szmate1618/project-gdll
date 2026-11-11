@@ -96,6 +96,24 @@ item = "cleaver"
 [equipment.knife]
 item = "knife"
 
+[equipment.screwdriver]
+item = "screwdriver"
+
+[equipment.hammer]
+item = "hammer"
+
+[equipment.paring_knife]
+item = "paring_knife"
+
+[equipment.utility_knife]
+item = "utility_knife"
+
+[equipment.hunting_knife]
+item = "hunting_knife"
+
+[equipment.machete]
+item = "machete"
+
 # Owned item IDs or skill:<ID> references registered in skills.toml.
 [hotbar]
 0 = "skill:object_handling"
@@ -240,8 +258,8 @@ y = 2
 
 [placements.nails]
 storage = "backpack/tactical_backpack/main"
-x = 5
-y = 3
+x = 3
+y = 7
 
 [placements.broom]
 storage = "backpack/tactical_backpack/main"
@@ -262,3 +280,34 @@ y = 6
 storage = "backpack/tactical_backpack/main"
 x = 2
 y = 6
+
+[placements.screwdriver]
+storage = "backpack/tactical_backpack/left_side"
+x = 0
+y = 0
+
+[placements.hammer]
+storage = "backpack/tactical_backpack/main"
+x = 5
+y = 3
+
+[placements.paring_knife]
+storage = "backpack/tactical_backpack/right_side"
+x = 0
+y = 0
+
+[placements.utility_knife]
+storage = "backpack/tactical_backpack/main"
+x = 4
+y = 6
+
+[placements.hunting_knife]
+storage = "backpack/tactical_backpack/main"
+x = 7
+y = 6
+
+[placements.machete]
+storage = "backpack/tactical_backpack/main"
+x = 3
+y = 9
+rotation = 90

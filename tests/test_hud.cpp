@@ -1607,7 +1607,9 @@ int main(int argc, char** argv) {
             std::set<std::string> listed;
             for (int index = 1; index < materials->GetNumChildren(); ++index)
                 listed.insert(materials->GetChild(index)->GetAttribute<Rml::String>("data-item", ""));
-            require(materials->GetNumChildren() == 8 && listed == std::set<std::string>{"duct_tape", "wire_spool", "nails", "broom", "reference_axe", "cleaver", "knife"},
+            const std::set<std::string> craftingItems{"duct_tape", "wire_spool", "nails", "broom", "reference_axe", "cleaver", "knife",
+                "screwdriver", "hammer", "paring_knife", "utility_knife", "hunting_knife", "machete"};
+            require(materials->GetNumChildren() == static_cast<int>(craftingItems.size()) + 1 && listed == craftingItems,
                 "Crafting must list tagged supplies once each and exclude ordinary inventory");
             require(materials->GetInnerRML().find("10 m") != std::string::npos &&
                     materials->GetInnerRML().find("20 m") != std::string::npos,

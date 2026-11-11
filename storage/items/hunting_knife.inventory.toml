@@ -1,0 +1,49 @@
+schema_version = 2
+id = "hunting_knife"
+name = "Hunting knife"
+type = "equipment"
+tags = ["crafting"]
+width = 1
+height = 3
+
+[model]
+mass_kg = 0.26
+
+# A 31 cm knife: 12 cm wooden handle and a broader 19 cm blade along +Y.
+# Component weights are gameplay estimates and sum to the model mass.
+[[model.parts]]
+name = "handle"
+mass_kg = 0.055
+shape = "box"
+material = "wood"
+center = [0.0, -0.060, 0.0]
+size = [0.029, 0.120, 0.022]
+color = [0.33, 0.19, 0.10]
+
+[[model.parts]]
+name = "guard"
+mass_kg = 0.020
+shape = "box"
+material = "steel"
+center = [0.0, 0.0, 0.0]
+size = [0.050, 0.010, 0.027]
+color = [0.42, 0.45, 0.48]
+
+[[model.parts]]
+name = "blade"
+mass_kg = 0.160
+shape = "box"
+material = "steel"
+center = [0.0, 0.0675, 0.0]
+size = [0.038, 0.135, 0.0045]
+color = [0.68, 0.72, 0.75]
+
+[[model.parts]]
+name = "point"
+mass_kg = 0.025
+shape = "frustum"
+material = "steel"
+center = [0.0, 0.1625, 0.0]
+size = [0.038, 0.055, 0.0045]
+top_size = [0.002, 0.001]
+color = [0.73, 0.77, 0.80]

@@ -240,6 +240,12 @@ component masses, including through assembly and regripping.
 These fields describe the item; crafting recipes and disassembly rules remain
 separate responsibilities.
 
+The starter tools include a screwdriver, hammer, paring knife, utility knife,
+hunting knife and machete alongside the existing broom, cleaver and knife.
+Their primitive models retain separate handle and metal-part materials and
+use the same Crafting retrieval and Set grip workflow. Dimensions, footprints
+and model details are listed in [the item catalog](../storage/items/README.md).
+
 Runtime collision uses one shape per authored model part. Boxes retain their
 offsets and dimensions; frusta use boxes spanning their widest footprint.
 Each shape retains its part material. `wood` and `cardboard` material names,

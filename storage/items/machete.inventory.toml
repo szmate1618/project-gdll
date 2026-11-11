@@ -1,0 +1,50 @@
+schema_version = 2
+id = "machete"
+name = "Machete"
+type = "equipment"
+tags = ["crafting"]
+width = 1
+height = 5
+
+[model]
+mass_kg = 0.63
+
+# A 60 cm machete: 14 cm handle and a broad 46 cm steel blade along +Y.
+# Component weights are gameplay estimates and sum to the model mass.
+[[model.parts]]
+name = "handle"
+mass_kg = 0.100
+shape = "box"
+material = "wood"
+center = [0.0, -0.070, 0.0]
+size = [0.034, 0.140, 0.025]
+color = [0.36, 0.21, 0.10]
+
+[[model.parts]]
+name = "guard"
+mass_kg = 0.025
+shape = "box"
+material = "steel"
+center = [0.0, 0.0, 0.0]
+size = [0.052, 0.010, 0.030]
+color = [0.39, 0.42, 0.45]
+
+[[model.parts]]
+name = "blade"
+mass_kg = 0.430
+shape = "frustum"
+material = "steel"
+center = [0.0, 0.170, 0.0]
+size = [0.045, 0.340, 0.004]
+top_size = [0.065, 0.0037]
+color = [0.59, 0.63, 0.66]
+
+[[model.parts]]
+name = "point"
+mass_kg = 0.075
+shape = "frustum"
+material = "steel"
+center = [0.0, 0.400, 0.0]
+size = [0.065, 0.120, 0.0037]
+top_size = [0.006, 0.001]
+color = [0.70, 0.74, 0.77]

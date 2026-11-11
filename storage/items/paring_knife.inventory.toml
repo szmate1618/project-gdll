@@ -1,0 +1,40 @@
+schema_version = 2
+id = "paring_knife"
+name = "Paring knife"
+type = "equipment"
+tags = ["crafting"]
+width = 1
+height = 2
+
+[model]
+mass_kg = 0.115
+
+# A 23 cm knife: 10 cm wooden handle and 13 cm blade along local +Y.
+# Component weights are gameplay estimates and sum to the model mass.
+[[model.parts]]
+name = "handle"
+mass_kg = 0.035
+shape = "box"
+material = "wood"
+center = [0.0, -0.050, 0.0]
+size = [0.024, 0.100, 0.018]
+color = [0.48, 0.29, 0.14]
+
+[[model.parts]]
+name = "ferrule"
+mass_kg = 0.008
+shape = "box"
+material = "steel"
+center = [0.0, 0.0, 0.0]
+size = [0.029, 0.007, 0.021]
+color = [0.44, 0.47, 0.50]
+
+[[model.parts]]
+name = "blade"
+mass_kg = 0.072
+shape = "frustum"
+material = "steel"
+center = [0.0, 0.065, 0.0]
+size = [0.027, 0.130, 0.003]
+top_size = [0.001, 0.0008]
+color = [0.74, 0.78, 0.81]
