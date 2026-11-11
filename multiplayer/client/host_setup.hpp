@@ -1,6 +1,7 @@
 #pragma once
 
 #include "server/options.hpp"
+#include "race_scenario_config.hpp"
 #include <array>
 #include <vector>
 
@@ -24,6 +25,7 @@ struct HostScenario {
     bool traveling = false;
     std::optional<std::size_t> authoredDogs{}; // Empty retains the host's ordinary dog-count control.
     HostScenarioCategory category = HostScenarioCategory::Test;
+    std::optional<viewer::RaceScenarioConfig> race{};
 };
 
 // A session draft. Selecting an authored scenario never changes its file.
@@ -31,16 +33,21 @@ class HostSetup {
 public:
     explicit HostSetup(const Options& defaults, const std::vector<std::filesystem::path>& scenarioDirectories);
     const std::vector<HostScenario>& scenarios() const { return scenarios_; }
+    const std::vector<viewer::VehicleConfig>& raceCars() const { return raceCars_; }
     std::size_t selected = 0;
     std::string port;
+    std::string raceSeed = "42", raceGenerator = "default", raceCar, raceLaps = "3";
     bool birds;
     std::size_t dogCount;
     double startHour, dayLengthSeconds;
+    void selectScenario(std::size_t index);
     void restoreOptions();
     // Revalidates files; offline play ignores the host port and requests an ephemeral one.
     ServerOptions options(bool singlePlayer = false) const;
 private:
     Options defaults_;
     std::vector<HostScenario> scenarios_;
+    std::vector<viewer::VehicleConfig> raceCars_;
+    std::optional<std::size_t> raceSelection_;
 };
 } // namespace multiplayer

@@ -56,6 +56,26 @@
                     <select id="host-start-time"></select>
                     <label id="host-cycle-label" for="host-day-cycle">DAY / NIGHT CYCLE</label>
                     <select id="host-day-cycle"></select>
+                </div>
+                <div id="host-race-settings">
+                    <div id="race-name"></div>
+                    <div id="race-detail"></div>
+                    <div id="race-level"></div>
+                    <div id="race-generation">
+                        <label id="race-seed-label" for="race-seed">NUMERIC SEED</label>
+                        <input id="race-seed" type="text" maxlength="20" value="42" />
+                        <label id="race-generator-label" for="race-generator">GENERATOR</label>
+                        <select id="race-generator"></select>
+                    </div>
+                    <div id="race-route-summary"></div>
+                    <label id="race-car-label" for="race-car">CAR</label>
+                    <select id="race-car"></select>
+                    <label id="race-laps-label" for="race-laps">LAPS</label>
+                    <input id="race-laps" type="text" maxlength="4" value="3" />
+                    <div id="race-car-note">Every player uses the same car.</div>
+                    <div id="race-requirements"></div>
+                </div>
+                <div id="host-common-settings">
                     <label id="setup-port-label" for="setup-port">UDP PORT</label>
                     <input id="setup-port" type="text" maxlength="5" value="27020" />
                     <div id="host-capacity">UP TO 8 PLAYERS</div>

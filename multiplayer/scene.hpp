@@ -13,6 +13,7 @@
 #include "undergrowth.hpp"
 #include "zombie_layer.hpp"
 #include "zombie_scenario_config.hpp"
+#include "race_scenario_config.hpp"
 #include "weapons.hpp"
 #include "inventory/player_inventory.hpp"
 #include "vegetation_selection.hpp"
@@ -29,6 +30,8 @@
 namespace multiplayer {
 struct Options {
     std::filesystem::path map = "output/godollo.glb";
+    std::string sessionLevel; // Portable content-root map key negotiated before loading.
+    bool raceMode = false;
     std::filesystem::path zombieAssets = resourceRoot() / "assets/zombies/models";
     std::string address = "127.0.0.1:27020";
     std::uint16_t port = 27020;
@@ -75,7 +78,8 @@ enum class SceneRole { Authority, Replica };
 struct Scene {
     explicit Scene(const Options& options, const ZombiePopulationLoader& populationLoader = {},
                    const std::optional<viewer::ZombieScenarioConfig::Player>& player = std::nullopt,
-                   SceneRole role = SceneRole::Authority, const DogPopulationLoader& dogPopulationLoader = {});
+                   SceneRole role = SceneRole::Authority, const DogPopulationLoader& dogPopulationLoader = {},
+                   const std::optional<viewer::RaceScenarioConfig>& raceConfig = std::nullopt);
     std::filesystem::path mapPath;
     viewer::Model model;
     std::shared_ptr<viewer::PhysicsWorld> physics;
@@ -87,6 +91,7 @@ struct Scene {
 
     std::unique_ptr<viewer::VehicleLayer> vehicles;
     std::optional<std::vector<viewer::VehiclePlacement>> vehiclePlacements;
+    std::optional<viewer::RaceScenarioConfig> race; // Authority owns rules/grid; replicas receive poses and progress.
     std::optional<viewer::TreeLayer> trees;
     std::optional<viewer::ForestLayer> forests;
     viewer::UndergrowthIndex undergrowth;

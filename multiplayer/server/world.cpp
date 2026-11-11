@@ -188,7 +188,8 @@ World::World(Scene& scene) : scene_(scene), birds_(scene), vehicleSeats_(scene),
     scene.zombies.setHouseNavigation(scene.floorplans.get());
     scene.zombies.setRagdollCleanupHeight(scene.model.boundsMin.y - 10.f);
     physicsScene_.prewarmGround(scene.spawnEye);
-    if (!scene.vehicles->count()) {
+    if (scene.race) race_ = std::make_unique<RaceSession>(scene);
+    else if (!scene.vehicles->count()) {
         if (scene.vehiclePlacements) {
             viewer::placeVehicles(*scene.vehicles, *scene.vehiclePlacements);
             std::cout << "Loaded " << scene.vehicles->count() << " parked cars with repeatable server-selected types (seed "
@@ -210,13 +211,18 @@ std::uint32_t World::join(const std::string& characterName) {
     player.controller.setDayLengthSeconds(scene_.dayNight.dayLengthSeconds);
     player.characterName = characterName.empty() ? "Player " + std::to_string(id) : characterName;
     player.undergrowth = viewer::UndergrowthEmitter(id);
-    auto spawn = scene_.spawnEye;
-    spawn.x += static_cast<float>((id - 1) % maxPlayers) * 1.0f;
-    if (!player.controller.spawn(spawn, *scene_.collision)) { players_.erase(id); throw std::runtime_error("No safe player spawn"); }
-    player.camera.setPosition(player.controller.eyePosition());
-    player.camera.setOrientation(scene_.spawnOrientation.x, scene_.spawnOrientation.y);
-    player.held.movement.yawDegrees = scene_.spawnOrientation.x;
-    player.held.pitch = scene_.spawnOrientation.y;
+    try {
+        if (race_) race_->join(id, vehicleSeats_, player.controller, player.camera, viewer::SimulationClock::instance().seconds());
+        else {
+            auto spawn = scene_.spawnEye;
+            spawn.x += static_cast<float>((id - 1) % maxPlayers) * 1.0f;
+            if (!player.controller.spawn(spawn, *scene_.collision)) throw std::runtime_error("No safe player spawn");
+            player.camera.setPosition(player.controller.eyePosition());
+            player.camera.setOrientation(scene_.spawnOrientation.x, scene_.spawnOrientation.y);
+        }
+    } catch (...) { vehicleSeats_.leave(id); players_.erase(id); throw; }
+    player.held.movement.yawDegrees = player.camera.yawDegrees();
+    player.held.pitch = player.camera.pitchDegrees();
     player.lastPacketTick = tick_;
     sleepPlan_.join(id, viewer::SimulationClock::instance().seconds());
     return id;
@@ -225,6 +231,7 @@ void World::leave(std::uint32_t id) {
     const auto it = players_.find(id);
     if (it != players_.end()) {
         vehicleSeats_.leave(id);
+        if (race_) race_->leave(id);
         it->second.handInventory.release(it->second.interaction, *scene_.groundItems, it->second.weapons);
         players_.erase(it);
         sleepPlan_.leave(id, viewer::SimulationClock::instance().seconds());
@@ -608,6 +615,7 @@ void World::step() {
         const auto car = vehicleSeats_.car(id);
         if (car != noVehicle) player.velocity = scene_.vehicles->velocity(car);
     }
+    if (race_) race_->update(now, vehicleSeats_);
     for (const auto& noise : scene_.grenades->update(now, *scene_.collision, &scene_.zombies, now, scene_.vehicles.get()))
         emitNoise(noise, now);
     for (const auto& noise : scene_.doors->takeNoises()) emitNoise(noise, now);
@@ -702,6 +710,7 @@ Snapshot World::snapshot(std::uint32_t id) {
             static_cast<float>(player.weaponReload.remaining(viewer::SimulationClock::instance().seconds())),
             static_cast<float>(player.weaponReload.duration()), {}, bool(player.inventory.held()) || !player.pendingInventoryActions.empty(), {}});
         s.players.back().damageEvents = player.vitals.damageEvents();
+        if (race_) s.players.back().race = race_->progress(playerId);
         s.players.back().sword = viewer::directionalMeleeSlot(player.weapons.slot()) ?
             player.weapons.directionalMelee().pose(viewer::SimulationClock::instance().seconds()) : viewer::SwordPose{};
         if (const auto* crafted = player.weapons.craftedItem())

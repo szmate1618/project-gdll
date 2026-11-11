@@ -1,8 +1,11 @@
 #include "session_settings.hpp"
+#include "race_level.hpp"
 
 namespace multiplayer {
 SessionSettings sessionSettings(const Options& options, const Scene& scene) {
     SessionSettings settings;
+    settings.sessionLevel = options.sessionLevel;
+    settings.raceMode = options.raceMode;
     settings.zombieCount = static_cast<std::uint32_t>(scene.zombies.instances.size());
     settings.dogCount = static_cast<std::uint32_t>(scene.dogs.instances.size());
     settings.zombieRadius = options.zombieRadius;
@@ -17,6 +20,9 @@ SessionSettings sessionSettings(const Options& options, const Scene& scene) {
 }
 Options applySessionSettings(const Options& local, const SessionSettings& settings) {
     auto result = local;
+    result.sessionLevel = settings.sessionLevel;
+    result.raceMode = settings.raceMode;
+    if (!settings.sessionLevel.empty()) result.map = resolveSessionLevel(local.map, settings.sessionLevel);
     result.zombieCount = settings.zombieCount; result.replicaZombieCount = settings.zombieCount;
     result.dogCount = settings.dogCount;
     result.zombieRadius = settings.zombieRadius;

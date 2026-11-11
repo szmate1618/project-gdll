@@ -1,5 +1,7 @@
 #pragma once
 
+#include "race_scenario_config.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -48,6 +50,7 @@ struct ZombieScenarioConfig {
         float placementSearchRadius = 100.f;
     };
     std::vector<DogPack> dogPacks;
+    std::optional<RaceScenarioConfig> race;
 
     // Validates counts and movement settings, including direct C++ callers.
     std::size_t count() const;
@@ -55,7 +58,8 @@ struct ZombieScenarioConfig {
     bool needsNavigation() const;
 };
 
-// Format version 6 (also the default); named dog packs require version 6.
+// Format version 6 (also the default); version 7 adds an optional racing mission.
+// Named dog packs require version 6 or later.
 // Version 5 remains supported. Explicit version 4 retains uniform
 // sampling without nearby adjustment. All locations use world X/Z meters.
 // Throws std::runtime_error with the file path for malformed/unsupported settings.

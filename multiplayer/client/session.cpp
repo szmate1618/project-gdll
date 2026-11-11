@@ -21,6 +21,7 @@
 #include "crafted_swing.hpp"
 
 #include "vehicle_player.hpp"
+#include "race_progress.hpp"
 #include "inventory/inventory_config.hpp"
 #ifdef MP_GRAPHICS
 #include "players.hpp"
@@ -854,6 +855,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     if (!ready) {
                         in.slot = p.slot;
                         if (!options.explicitLook) in.camera.setOrientation(p.yaw, p.pitch);
+                        if (options.raceMode && in.driver.occupied())
+                            in.driver.toggleThirdPerson(*scene.vehicles, in.camera, *scene.collision);
                         std::cout << "Spawned as player " << self << std::endl;
                     }
                     const auto& sleep = snapshot->sleepPlan;
@@ -1181,7 +1184,12 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         hudState.reserve = static_cast<int>(ownState.reserve);
                     }
                 }
-                if (in.driver.occupied()) hudState.prompt = "Enter: exit vehicle";
+                if (ownState.race) {
+                    hudState.equipment = raceProgressLabel(*ownState.race);
+                    hudState.mode = "RACING";
+                    hudState.prompt = in.driver.occupied() ? "WASD: drive / Space: brake / Enter: exit / Alt: camera" : "Return to your race car to continue";
+                }
+                else if (in.driver.occupied()) hudState.prompt = "Enter: exit vehicle";
                 else if (in.handling())
                     hudState.prompt = "Hold left: drag; right-drag: rotate; F: throw; G: backpack; H: equip";
                 else if (birds.ready() && ownState.health>0)
@@ -1225,7 +1233,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                                 return true;
                             }) : std::optional<viewer::VehicleSeatRef>{};
                     const auto title = "Godollo | Player " + std::to_string(self) + " | " +
-                        (in.driver.occupied() ? (in.driver.driving() ? "Driving | WASD, Space brake, Enter exit, Alt camera" : "Passenger | Mouse look, Enter exit, Alt camera") :
+                        (ownState.race ? raceProgressLabel(*ownState.race) : in.driver.occupied() ? (in.driver.driving() ? "Driving | WASD, Space brake, Enter exit, Alt camera" : "Passenger | Mouse look, Enter exit, Alt camera") :
                          in.handling() ? "Object handling" : "Combat") + (ownState.slot==viewer::punchSlot ? " | Fists: left click punch" : ownState.slot==viewer::swordSlot ? " | Sword: left click + drag" : ownState.slot==viewer::axeSlot ? " | Axe: left click + drag" :
                             " | Ammo " + std::to_string(ownState.loaded) + "/" + std::to_string(ownState.reserve))
                         + (entry ? " | " + viewer::vehicleEntryLabel(*scene.vehicles, *entry) : "")

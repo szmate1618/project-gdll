@@ -24,6 +24,9 @@
 #host-scenario-settings { position: absolute; width: 100%; height: 100%; }
 #host-scenario-settings > div, #host-scenario-settings > label, #host-scenario-settings > button,
 #host-scenario-settings > input, #host-scenario-settings > select { position: absolute; }
+#host-common-settings { position: absolute; left: 0dp; top: 261dp; width: 100%; height: 34dp; }
+#host-common-settings > label, #host-common-settings > input, #host-common-settings > div,
+#host-common-settings > button { position: absolute; }
 #host-scenario-name { left: 20dp; top: 14dp; right: 20dp; font-size: 17dp; }
 #host-scenario-detail { left: 20dp; top: 42dp; right: 20dp; height: 29dp; overflow: auto; font-size: 12dp; }
 #host-population { left: 20dp; top: 76dp; font-size: 11dp; }
@@ -43,13 +46,38 @@
 #host-screen selectarrow { width: 24dp; }
 #host-screen selectbox { margin-top: 2dp; max-height: 170dp; overflow: auto; }
 #host-screen option { padding: 8dp 10dp; }
-#setup-port-label { left: 20dp; top: 268dp; font-size: 10dp; }
-#setup-port { left: 90dp; top: 261dp; width: 92dp; height: 29dp; padding: 5dp 9dp; font-size: 13dp; }
-#host-capacity { left: 200dp; top: 268dp; font-size: 10dp; }
-#host-reset { right: 20dp; top: 262dp; height: 28dp; padding: 6dp 8dp; font-size: 9dp; }
+#setup-port-label { left: 20dp; top: 7dp; font-size: 10dp; }
+#setup-port { left: 90dp; top: 0dp; width: 92dp; height: 29dp; padding: 5dp 9dp; font-size: 13dp; }
+#host-capacity { left: 200dp; top: 7dp; font-size: 10dp; }
+#host-reset { right: 20dp; top: 1dp; height: 28dp; padding: 6dp 8dp; font-size: 9dp; }
+#host-race-settings { display: none; position: absolute; width: 100%; height: 100%; }
+.racing #host-scenario-settings { display: none; }
+.racing #host-race-settings { display: block; }
+#host-race-settings > div, #host-race-settings > label, #host-race-settings > input,
+#host-race-settings > select { position: absolute; }
+#race-name { left: 20dp; top: 14dp; right: 20dp; font-size: 17dp; }
+#race-detail { left: 20dp; top: 42dp; right: 20dp; height: 29dp; overflow: auto; font-size: 12dp; }
+#race-level { left: 20dp; top: 76dp; right: 20dp; height: 17dp; font-size: 11dp; overflow: auto; }
+#race-generation { left: 20dp; top: 101dp; width: 485dp; height: 49dp; display: none; }
+.generated-race #race-generation { display: block; }
+#race-generation > label, #race-generation > input, #race-generation > select { position: absolute; }
+#race-seed-label, #race-generator-label { top: 0dp; font-size: 10dp; }
+#race-seed-label, #race-seed { left: 0dp; }
+#race-generator-label, #race-generator { left: 250dp; }
+#race-seed, #race-generator { top: 18dp; width: 235dp; height: 30dp; font-size: 13dp; }
+#race-seed, #race-laps { padding: 5dp 10dp; }
+#race-route-summary { left: 20dp; top: 108dp; right: 20dp; font-size: 12dp; line-height: 22dp; }
+.generated-race #race-route-summary { display: none; }
+#race-car-label, #race-laps-label { top: 158dp; font-size: 10dp; }
+#race-car-label, #race-car { left: 20dp; }
+#race-laps-label, #race-laps { left: 270dp; }
+#race-car, #race-laps { top: 176dp; width: 235dp; height: 30dp; font-size: 13dp; }
+#race-car-note { left: 20dp; top: 213dp; right: 20dp; font-size: 10dp; }
+#race-requirements { left: 20dp; top: 235dp; right: 20dp; height: 24dp; overflow: auto; font-size: 10dp; }
 #host-list-empty, #host-category-empty { display: none; }
 .empty-category #host-list-empty { display: block; position: absolute; left: 60dp; top: 222dp; width: 250dp; font-size: 12dp; line-height: 20dp; }
 .empty-category #host-scenario-settings { display: none; }
+.empty-category #host-common-settings { display: none; }
 .empty-category #host-category-empty { display: block; position: absolute; left: 28dp; right: 28dp; top: 56dp; }
 #host-category-empty > div { display: block; }
 #host-empty-kicker { font-size: 10dp; letter-spacing: 1dp; }
@@ -75,10 +103,12 @@
 .modern #host-screen .host-category span, .modern #host-screen .host-scenario span, .modern #host-scenario-detail,
 .modern #host-requirements, .modern #host-map, .modern #host-dogs-label, .modern #host-network-note,
 .modern #host-list-empty, .modern #host-empty-kicker, .modern #host-empty-detail, .modern #host-empty-hint { color: #bfc2bd; }
+.modern #race-detail, .modern #race-level, .modern #race-car-note, .modern #race-requirements { color: #bfc2bd; }
 .modern #host-screen #host-start { background-color: #f5f6f2; color: #2b2d2f; }
 .modern #host-screen #host-start:hover, .modern #host-screen #host-start:focus { background-color: #d7dad4; }
 .modern #host-screen #host-start:disabled { background-color: #383a3c; color: #bfc2bd; border-color: #f5f6f226; cursor: default; }
 .modern #host-requirements.unavailable { color: #ec6962; }
+.modern #race-requirements.unavailable { color: #ec6962; }
 .classic.hosting #menu-title { font-size: 30dp; }
 .classic #host-screen button { background-color: #0f1f26; color: #d9e6f0; }
 .classic #host-screen button:hover, .classic #host-screen button:focus, .classic #host-screen .host-scenario.selected,
@@ -92,3 +122,4 @@
 .classic #host-screen #host-start:disabled { background-color: #0b1116; color: #73828b; cursor: default; }
 .classic #host-list-empty, .classic #host-empty-kicker, .classic #host-empty-detail, .classic #host-empty-hint { color: #99b0bf; }
 .classic #host-requirements.unavailable { color: #ff9999; }
+.classic #race-requirements.unavailable { color: #ff9999; }

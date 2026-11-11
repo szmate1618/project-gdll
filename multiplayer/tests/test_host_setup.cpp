@@ -30,9 +30,10 @@ int main(int argc, char** argv) {
         defaults.dogCount = 1000;
         defaults.birds = true; defaults.port = 31234; defaults.dayNight = {7.25, 3600};
         multiplayer::HostSetup setup(defaults, {directory, directory});
-        require(setup.scenarios().size() == 5, "Catalog did not deduplicate paths or retain invalid entries");
+        require(setup.scenarios().size() == 6, "Catalog did not deduplicate paths or retain invalid entries");
         for (const auto& scenario : setup.scenarios())
-            require(scenario.category == multiplayer::HostScenarioCategory::Test,
+            require((scenario.path.empty() && scenario.category == multiplayer::HostScenarioCategory::Racing) ||
+                    scenario.category == multiplayer::HostScenarioCategory::Test,
                     "Existing scenarios and the default session must belong to Test scenarios");
         auto options = setup.options();
         require(options.scene.dogCount == 1000,"Host defaults lost dog count");
@@ -50,6 +51,7 @@ int main(int argc, char** argv) {
         }
         setup.port = "65535";
         for (std::size_t i = 1; i < setup.scenarios().size(); ++i) {
+            if (setup.scenarios()[i].path.empty()) continue; // Generated racing is checked below.
             setup.selected = i;
             if (setup.scenarios()[i].path.stem() == "idle") {
                 setup.birds = false; setup.startHour = 0; setup.dayLengthSeconds = 0;
@@ -82,10 +84,14 @@ int main(int argc, char** argv) {
         const char* idle = "[zombies.residents]\ncount = 7\n";
         write(catalog / "legacy.toml", idle);
         write(catalog / "test-scenarios/check/scenario.toml", idle);
-        write(catalog / "racing/time-trial/scenario.toml", idle);
+        write(catalog / "racing/time-trial/scenario.toml",
+            "version=7\nlevel='assets/test.glb'\nseed=91\n"
+            "[race]\nvehicle='toyota_corolla_1999'\nlaps=5\n"
+            "start_finish=[[110,-65],[130,-65]]\ncheckpoints=[[[110,-50],[130,-50]]]\n"
+            "[[race.starts]]\nposition=[120,-70]\nyaw=90\n[zombies.residents]\ncount=7\n");
         write(catalog / "training-missions/basic.toml", idle);
         multiplayer::HostSetup categorized(defaults, {catalog, catalog / "racing", catalog});
-        require(categorized.scenarios().size() == 5, "Categorized catalog lost scenarios or duplicated overlapping roots");
+        require(categorized.scenarios().size() == 6, "Categorized catalog lost scenarios or duplicated overlapping roots");
         std::array<std::size_t, 3> categoryCounts{};
         for (std::size_t i = 0; i < categorized.scenarios().size(); ++i) {
             const auto& scenario = categorized.scenarios()[i];
@@ -93,16 +99,38 @@ int main(int argc, char** argv) {
             if (scenario.name == "time trial") {
                 require(scenario.category == multiplayer::HostScenarioCategory::Racing,
                         "Nested racing scenario was assigned the wrong category");
-                categorized.selected = i;
-                require(categorized.options().scenario == std::filesystem::weakly_canonical(catalog / "racing/time-trial/scenario.toml"),
+                categorized.selectScenario(i);
+                require(categorized.raceCar == "toyota_corolla_1999" && categorized.raceLaps == "5",
+                        "Authored race selection must initialize its vehicle and lap count");
+                categorized.raceLaps = "12";
+                categorized.raceCar = categorized.raceCars().back().id;
+                const auto race = categorized.options();
+                require(race.scenario == std::filesystem::weakly_canonical(catalog / "racing/time-trial/scenario.toml"),
                         "Selecting a categorized scenario must preserve its source path");
+                require(race.generatedScenario && race.generatedScenario->race && race.generatedScenario->count() == 7 &&
+                        race.generatedScenario->race->laps == 12 && race.generatedScenario->race->vehicle == categorized.raceCar &&
+                        race.scene.raceMode && race.scene.map.filename() == "test.glb",
+                        "Installed race overrides, ambient population, or level selection were lost");
             } else if (scenario.name == "basic") {
                 require(scenario.category == multiplayer::HostScenarioCategory::Training,
                         "Direct training scenario was assigned the wrong category");
-            } else require(scenario.category == multiplayer::HostScenarioCategory::Test,
+            } else if (!scenario.path.empty() || scenario.category != multiplayer::HostScenarioCategory::Racing)
+                require(scenario.category == multiplayer::HostScenarioCategory::Test,
                            "Legacy or explicitly categorized test scenario was assigned the wrong category");
         }
-        require(categoryCounts == std::array<std::size_t, 3>{3, 1, 1}, "Category contents are incorrect");
+        require(categoryCounts == std::array<std::size_t, 3>{3, 2, 1}, "Category contents are incorrect");
+        categorized.selectScenario(1);
+        for (const auto* seed : {"", "-1", "1.2", "4294967296", "word"}) {
+            categorized.raceSeed = seed;
+            rejects([&] { categorized.options(); }, "Invalid random race seed accepted");
+        }
+        categorized.raceSeed = "0";
+        for (const auto* laps : {"", "0", "1001", "-1", "2.5"}) {
+            categorized.raceLaps = laps;
+            rejects([&] { categorized.options(); }, "Invalid race lap count accepted");
+        }
+        categorized.raceLaps = "3"; categorized.raceGenerator = "unsupported";
+        rejects([&] { categorized.options(); }, "Unknown race generator accepted");
         multiplayer::SessionSettings settings;
         settings.zombieCount = 1234; settings.spawn = glm::vec2(12, -34); settings.look = {45, -20};
         settings.startHour = 23.99999999; settings.dayLengthSeconds = 0;

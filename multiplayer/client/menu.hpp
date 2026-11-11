@@ -41,6 +41,7 @@ private:
     GameMode setupMode_ = GameMode::Menu;
     std::unique_ptr<CharacterCreation> characterCreation_;
     GameMode choice_ = GameMode::Menu;
+    std::optional<ServerOptions> launchOptions_;
     std::string status_;
 };
 }

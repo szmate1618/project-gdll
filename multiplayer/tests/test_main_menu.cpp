@@ -46,6 +46,11 @@ int main(int argc, char** argv) {
         std::ofstream(directory / "scenarios/idle.toml") << "[zombies.residents]\ncount = 7\n";
         std::ofstream(directory / "scenarios/yards.toml") << "version=6\n[dogs.yards]\ncount=75\n";
         std::ofstream(directory / "scenarios/z-recover.toml") << "[zombies.residents]\ncount = -1\n";
+        std::filesystem::create_directories(directory / "scenarios/racing");
+        std::ofstream(directory / "scenarios/racing/circuit.toml") <<
+            "version = 7\nlevel = 'assets/test.glb'\n[race]\nvehicle = 'toyota_corolla_1999'\nlaps = 5\n"
+            "start_finish = [[0,0],[8,0]]\ncheckpoints = [[[12,0],[12,8]]]\n"
+            "[[race.starts]]\nposition = [2,-5]\nyaw = 0\n";
         std::unique_ptr<multiplayer::CharacterCreation> creation; // Must outlive the borrowed editor binding.
         multiplayer::MenuView menu(ui);
         multiplayer::Options hostDefaults;
@@ -124,16 +129,44 @@ int main(int argc, char** argv) {
         require(menu.takeCommand() == multiplayer::MenuCommand::StartHost && menu.hostOptions().scenario.filename() == "z-recover.toml",
                 "Repairing a catalog-time scenario error must allow retry without restarting the menu");
         menu.pointer(160.f / 960, 315.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
-        for (const float categoryX : {480.f, 760.f}) {
-            menu.pointer(categoryX / 960, 150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
-            draw(multiplayer::MenuScreen::Host);
-            bool rejected = false;
-            try { (void)menu.hostOptions(); } catch (const std::exception&) { rejected = true; }
-            require(rejected, "An empty category must not use the previous scenario's options");
-            menu.pointer(820.f / 960, 550.f / 600); menu.button(0,true,0); menu.button(0,false,0);
-            key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
-            require(menu.takeCommand() == multiplayer::MenuCommand::None, "Empty categories must block Start clicks and Enter");
-        }
+        menu.pointer(480.f / 960, 150.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
+        menu.pointer(490.f / 960, 324.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("bad"); draw(multiplayer::MenuScreen::Host);
+        std::string raceError;
+        try { (void)menu.hostOptions(); } catch (const std::exception& error) { raceError = error.what(); }
+        require(raceError.find("seed") != std::string::npos, "Random races must validate the numeric seed before generating");
+        key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("42"); key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
+        menu.pointer(740.f / 960, 381.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("0"); draw(multiplayer::MenuScreen::Host);
+        raceError.clear();
+        try { (void)menu.hostOptions(); } catch (const std::exception& error) { raceError = error.what(); }
+        require(raceError.find("lap count") != std::string::npos, "Racing must validate the lap input before starting");
+        key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("7"); key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
+        menu.pointer(160.f / 960, 315.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
+        auto race = menu.hostOptions();
+        require(race.scenario.filename() == "circuit.toml" && race.generatedScenario && race.generatedScenario->race &&
+                race.generatedScenario->race->vehicle == "toyota_corolla_1999" && race.generatedScenario->race->laps == 5,
+                "Installed races must supply their authored car, laps and level");
+        menu.pointer(490.f / 960, 381.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        key(GLFW_KEY_DOWN); key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
+        menu.pointer(740.f / 960, 381.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("8"); key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
+        race = menu.hostOptions();
+        require(race.generatedScenario->race->vehicle != "toyota_corolla_1999" && race.generatedScenario->race->laps == 8,
+                "Installed race car and lap controls must override defaults for every player");
+        draw(multiplayer::MenuScreen::SinglePlayer);
+        const auto offlineRace = menu.hostOptions(true);
+        require(offlineRace.scene.port == 0 && offlineRace.generatedScenario->race->laps == 8,
+                "Single Player must share the racing draft and request an offline port");
+        draw(multiplayer::MenuScreen::Host);
+        menu.pointer(760.f / 960, 150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        draw(multiplayer::MenuScreen::Host);
+        bool rejected = false;
+        try { (void)menu.hostOptions(); } catch (const std::exception&) { rejected = true; }
+        require(rejected, "An empty category must not use the previous scenario's options");
+        menu.pointer(820.f / 960, 550.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
+        require(menu.takeCommand() == multiplayer::MenuCommand::None, "Empty categories must block Start clicks and Enter");
         menu.pointer(200.f / 960, 150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         draw(multiplayer::MenuScreen::Host);
         require(menu.hostOptions().scenario.filename() == "idle.toml" && menu.hostOptions().scene.dogCount == 10,
@@ -146,7 +179,7 @@ int main(int argc, char** argv) {
                 "Single Player must use selected scenario/settings with an ephemeral port despite stale hosting input");
         key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::SinglePlayer);
         require(menu.takeCommand() == multiplayer::MenuCommand::StartHost, "Single Player setup Enter must activate Start playing");
-        menu.pointer(480.f / 960, 150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        menu.pointer(760.f / 960, 150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         draw(multiplayer::MenuScreen::SinglePlayer);
         menu.pointer(820.f / 960, 550.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::SinglePlayer);
@@ -314,7 +347,11 @@ int main(int argc, char** argv) {
         capture("-host-classic", multiplayer::MenuScreen::Host);
         theme(true); capture("-host-modern", multiplayer::MenuScreen::Host);
         menu.pointer(480.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
-        capture("-racing-empty-modern", multiplayer::MenuScreen::Host);
+        draw(multiplayer::MenuScreen::Host);
+        menu.pointer(160.f / 960,245.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        capture("-racing-random-modern", multiplayer::MenuScreen::Host);
+        menu.pointer(160.f / 960,315.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        capture("-racing-installed-modern", multiplayer::MenuScreen::Host);
         menu.pointer(760.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         theme(false); capture("-training-empty-classic", multiplayer::MenuScreen::Host);
         menu.pointer(200.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);

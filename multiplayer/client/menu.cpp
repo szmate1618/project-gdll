@@ -35,13 +35,21 @@ void GameMenu::handleCommand() {
     case MenuCommand::SinglePlayer:
     case MenuCommand::Host:
         setupMode_ = command == MenuCommand::SinglePlayer ? GameMode::SinglePlayer : GameMode::Host;
+        launchOptions_.reset();
         status_.clear();
         glfwSetWindowTitle(window_, setupMode_ == GameMode::SinglePlayer ? "Godollo | Single player" : "Godollo | Host game");
         break;
     case MenuCommand::StartHost:
         try {
-            (void)hostOptions(); status_.clear();
-            if (prepareCharacter()) choice_ = setupMode_;
+            launchOptions_.reset();
+            status_ = "Preparing scenario...";
+            draw(status_, false);
+            auto options = view_->hostOptions(setupMode_ == GameMode::SinglePlayer);
+            status_.clear();
+            if (prepareCharacter()) {
+                launchOptions_ = std::move(options);
+                choice_ = setupMode_;
+            }
         } catch (const std::exception& error) { status_ = error.what(); }
         break;
     case MenuCommand::Join: if (prepareCharacter()) choice_ = GameMode::Join; break;
@@ -75,7 +83,11 @@ void GameMenu::leaveCharacterCreation() {
         setupMode_ == GameMode::Host ? "Godollo | Host game" : "Godollo | Choose a game mode");
 }
 bool GameMenu::closed() const { return glfwWindowShouldClose(window_); }
-ServerOptions GameMenu::hostOptions() { return view_->hostOptions(setupMode_ == GameMode::SinglePlayer); }
+ServerOptions GameMenu::hostOptions() {
+    // A generated course is prepared once when Start is activated, then handed to the server.
+    if (launchOptions_) return *launchOptions_;
+    return view_->hostOptions(setupMode_ == GameMode::SinglePlayer);
+}
 void GameMenu::callbacks() {
     glfwSetWindowUserPointer(window_, this); glfwSetKeyCallback(window_, key);
     glfwSetCharCallback(window_, character); glfwSetMouseButtonCallback(window_, click);

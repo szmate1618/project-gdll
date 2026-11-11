@@ -1,6 +1,7 @@
 #include "vehicle_seats.hpp"
 #include "vehicle_player.hpp"
 #include <cmath>
+#include <stdexcept>
 
 namespace multiplayer {
 std::uint32_t VehicleSeats::car(std::uint32_t player) const {
@@ -10,6 +11,13 @@ std::uint32_t VehicleSeats::car(std::uint32_t player) const {
 std::uint8_t VehicleSeats::seat(std::uint32_t player) const {
     const auto it = occupants_.find(player);
     return it == occupants_.end() ? noVehicleSeat : static_cast<std::uint8_t>(it->second.seat);
+}
+bool VehicleSeats::occupied(std::size_t car) const {
+    for (const auto& [id, occupied] : occupants_) {
+        (void)id;
+        if (occupied.car == car) return true;
+    }
+    return false;
 }
 void VehicleSeats::leave(std::uint32_t player) {
     const auto it = occupants_.find(player);
@@ -35,12 +43,22 @@ bool VehicleSeats::toggle(std::uint32_t player, viewer::FPSController& controlle
             return true;
         });
     if (!nearest) return false;
-    if (nearest->seat == 0) scene_.vehicles->setDriven(nearest->car, true);
-    occupants_.emplace(player, *nearest);
-    const auto forward = scene_.vehicles->pose(nearest->car).chassis.rotation * glm::vec3(0, 0, -1);
+    assign(player, nearest->car, nearest->seat, controller, camera);
+    return true;
+}
+void VehicleSeats::assign(std::uint32_t player, std::size_t car, std::size_t seat,
+                          viewer::FPSController& controller, viewer::Camera& camera) {
+    if (occupants_.count(player)) throw std::runtime_error("Player already occupies a vehicle");
+    (void)scene_.vehicles->config(car).seats.at(seat);
+    for (const auto& [id, occupied] : occupants_) {
+        (void)id;
+        if (occupied.car == car && occupied.seat == seat) throw std::runtime_error("Vehicle seat is occupied");
+    }
+    if (seat == 0) scene_.vehicles->setDriven(car, true);
+    occupants_.emplace(player, viewer::VehicleSeatRef{car, seat});
+    const auto forward = scene_.vehicles->pose(car).chassis.rotation * glm::vec3(0, 0, -1);
     camera.setOrientation(glm::degrees(std::atan2(forward.z, forward.x)), 0);
     updateSeat(player, controller, camera);
-    return true;
 }
 void VehicleSeats::drive(std::uint32_t player, const Command& command) {
     if (seat(player) == 0)

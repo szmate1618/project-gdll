@@ -472,6 +472,8 @@ void physicsParity(const Options& o) {
     server.vehicles->add({0, .8f, 0}); local.vehicles->add({0, .8f, 0});
     World world(server); const auto id = world.join();
     viewer::PhysicsScene localScene(local.physics, *local.collision, local.model.boundsMin, local.model.boundsMax);
+    // Match World's initial ground residency so both solves use the same mesh sections.
+    localScene.prewarmGround(local.spawnEye);
     const auto localStep = [&] {
         local.physics->step(tickSeconds, [&](float seconds) {
             local.vehicles->beforeStep(seconds); viewer::prepareVehicleScene(*local.vehicles, localScene);

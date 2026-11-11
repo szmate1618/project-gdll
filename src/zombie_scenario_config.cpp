@@ -1,4 +1,5 @@
 #include "zombie_scenario_config.hpp"
+#include "race_scenario_parse.hpp"
 
 #include <toml++/toml.hpp>
 
@@ -94,7 +95,8 @@ float placementRadius(const toml::table& table, const std::filesystem::path& pat
 } // namespace
 
 std::size_t ZombieScenarioConfig::count() const {
-    if (hordes.empty() && dogPacks.empty()) throw std::invalid_argument("Scenario requires at least one named zombie horde or dog pack");
+    if (race) validateRaceScenarioConfig(*race);
+    if (hordes.empty() && dogPacks.empty() && !race) throw std::invalid_argument("Scenario requires at least one named zombie horde or dog pack");
     (void)dogCount();
     std::size_t total = 0;
     for (const auto& horde : hordes) {
@@ -141,16 +143,18 @@ ZombieScenarioConfig loadZombieScenarioConfig(const std::filesystem::path& path)
     } catch (const toml::parse_error& error) {
         invalid(path, std::string("invalid scenario TOML: ") + error.what());
     }
-    checkKeys(document, {"version", "seed", "zombies", "dogs", "player"}, path);
+    checkKeys(document, {"version", "seed", "zombies", "dogs", "player", "level", "race"}, path);
     std::int64_t version = 6;
     if (document.contains("version")) {
         version = requiredInteger(document.get("version"), path, "version");
         if (version == 3)
             invalid(path, "scenario version 3 requires migration: set version = 4 and add movement = 'travel' "
                 "to each zombie group to preserve its existing routes");
-        if (version != 4 && version != 5 && version != 6)
-            invalid(path, "unsupported scenario version; expected version = 4, 5 or 6 with world X/Z meters only");
+        if (version != 4 && version != 5 && version != 6 && version != 7)
+            invalid(path, "unsupported scenario version; expected version = 4, 5, 6 or 7 with world X/Z meters only");
     }
+    if (version < 7 && (document.contains("race") || document.contains("level")))
+        invalid(path, "race and level require version = 7");
     const auto* zombies = document["zombies"].as_table();
     const auto* dogs = document["dogs"].as_table();
     if (document.contains("zombies") && (!zombies || zombies->empty()))
@@ -159,9 +163,10 @@ ZombieScenarioConfig loadZombieScenarioConfig(const std::filesystem::path& path)
         if (version < 6) invalid(path, "dogs require version = 6");
         if (!dogs || dogs->empty()) invalid(path, "expected at least one [dogs.PACK_NAME] table");
     }
-    if (!zombies && !dogs) invalid(path, "expected [zombies.HORDE_NAME] or [dogs.PACK_NAME] tables");
-
     ZombieScenarioConfig config;
+    if (document.contains("race")) config.race = parseRaceScenarioConfig(document, path);
+    else if (document.contains("level")) invalid(path, "level requires a [race] table");
+    if (!zombies && !dogs && !config.race) invalid(path, "expected [zombies.HORDE_NAME] or [dogs.PACK_NAME] tables");
     if (document.contains("player")) {
         const auto* player = document["player"].as_table();
         if (!player) invalid(path, "player must be a [player] table");

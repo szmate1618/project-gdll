@@ -159,6 +159,7 @@ std::string sceneFingerprint(const Options& o, std::size_t count, glm::vec3 spaw
     // Preserve the default session identity; disabled cars must also differ
     // on maps without a placement sidecar (which normally spawn a fallback car).
     if (!o.cars) identity += "no-cars";
+    if (o.raceMode) identity += "race";
     // File hashes are fixed-width hex strings; paths are deliberately excluded.
     for (const auto& file : content) identity += viewer::fileSha256(file);
     unsigned char digest[EVP_MAX_MD_SIZE]; unsigned int bytes = 0;
@@ -181,7 +182,7 @@ viewer::Model loadSessionMap(const std::filesystem::path& path) {
 }
 Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
              const std::optional<viewer::ZombieScenarioConfig::Player>& playerSpawn, SceneRole role,
-             const DogPopulationLoader& dogPopulationLoader) :
+             const DogPopulationLoader& dogPopulationLoader, const std::optional<viewer::RaceScenarioConfig>& raceConfig) :
     mapPath(o.map), model(loadSessionMap(o.map)), physics(std::make_shared<viewer::PhysicsWorld>(resourceRoot() / "storage")),
     dayNight(o.dayNight),
     initialWeapons(resourceRoot() / "storage/weapons", resourceRoot() / "inventory.toml", true),
@@ -214,7 +215,8 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     grenades = std::make_unique<viewer::Grenades>(physics);
 
     vehicles = std::make_unique<viewer::VehicleLayer>(physics, viewer::loadVehicleConfigs(resourceRoot() / "vehicles"));
-    if (o.cars) {
+    race = raceConfig;
+    if (o.cars && !o.raceMode) {
         vehiclePlacements = viewer::loadVehiclePlacements(o.map);
         if (vehiclePlacements) content.push_back(adjacent("abandoned_cars.instances.json"));
     } else {

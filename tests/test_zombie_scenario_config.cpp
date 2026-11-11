@@ -129,9 +129,9 @@ void strictConfigParsing() {
     for (const auto& root : {"version = 4.0\n", "version = '4'\n", "typo = 1\n",
                              "seed = -1\n", "seed = 4294967296\n", "seed = 42.0\n", "seed = true\n"})
         fixture.invalid(std::string(root) + zombieSettings);
-    for (const auto* version : {"1", "2", "7"})
+    for (const auto* version : {"1", "2", "8"})
         fixture.invalid(std::string("version = ") + version + "\n" + zombieSettings,
-                        "expected version = 4, 5 or 6 with world X/Z meters only");
+                        "expected version = 4, 5, 6 or 7 with world X/Z meters only");
     fixture.invalid("version = 3\n" + zombieSettings, "movement = 'travel'");
     fixture.invalid("version = 3\n" + zombieSettings, "set version = 4");
     for (const auto* version : {"", "version = 4\n"})

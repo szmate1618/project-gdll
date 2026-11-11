@@ -42,7 +42,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 70; // Per-part masses and explicit custom melee damage.
+constexpr std::uint32_t protocolVersion = 71; // Negotiated race levels and authoritative race progress.
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
 constexpr std::uint64_t signalLifetimeTicks = 6 * 60, signalCooldownTicks = 60;
@@ -67,6 +67,8 @@ struct RequestSessionSettings {};
 // Only world settings travel here. Local paths, graphics and audio stay local;
 // the normal content fingerprint is still checked after the client loads.
 struct SessionSettings {
+    std::string sessionLevel;
+    bool raceMode = false;
     std::uint32_t zombieCount = 0, dogCount = 0;
     float zombieRadius = 100;
     double startHour = 12, dayLengthSeconds = 1200;
@@ -152,6 +154,11 @@ struct GroundItemState {
     std::vector<GroundPanelState> panels{}; // Empty, or 36 canonical canopy panels.
     std::optional<viewer::CraftedItemData> crafted{};
 };
+struct RaceProgress {
+    std::uint32_t completedLaps = 0, totalLaps = 0, nextCheckpoint = 0, checkpointCount = 0;
+    double seconds = 0;
+    bool finished = false;
+};
 struct PlayerState {
     std::uint32_t id = 0;
     std::uint64_t resolved = 0;
@@ -183,6 +190,7 @@ struct PlayerState {
     std::uint64_t damageEvents = 0; // Monotonic successful direct hits, independent of blood loss.
     bool holdingProp = false; // Allows the owner to rotate a grip without moving the local camera.
     std::optional<viewer::CraftedItemData> equippedCrafted{}; // Complete held model, independent of inventory transaction snapshots.
+    std::optional<RaceProgress> race{};
 };
 struct ZombieState {
     std::uint32_t id = 0, asset = 0;

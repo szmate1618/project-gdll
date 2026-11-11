@@ -16,10 +16,12 @@ public:
 private:
     Rml::Element& element(const char* id) const;
     void selectCategory(HostScenarioCategory category);
+    void refreshRace(const HostScenario& scenario);
     void refresh();
     void syncOptions();
     Rml::ElementDocument& document_;
     HostSetup setup_;
     HostScenarioCategory category_ = HostScenarioCategory::Test;
+    std::array<std::size_t, hostScenarioCategories.size()> categorySelections_{};
 };
 } // namespace multiplayer

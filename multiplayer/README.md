@@ -44,8 +44,12 @@ Both Linux and Windows packages include the menu and font resources.
 **Single Player** and **Host Game** open a shared setup screen before starting the
 session. Choose a category: **Test scenarios**, **Racing**, or **Training missions**.
 Existing scenarios, including **Default session** for the launcher's ordinary
-population, appear under **Test scenarios**. The other categories show an empty
-state until missions are installed; an empty category cannot start a session.
+population, appear under **Test scenarios**. **Racing** offers installed courses
+and **Random race**, with numeric seed, generator, shared car, and lap controls.
+Racers start in separate cars in third person. See the
+[racing format and generation guide](../docs/RACING.md). **Training missions**
+shows an empty state until missions are installed; an empty category cannot
+start a session.
 Select a scenario from the list. The screen shows its population, initial
 movement and navigation requirements. Malformed scenarios and missing navigation/placement images show
 an explanation; starting rechecks the files and reports errors without losing the

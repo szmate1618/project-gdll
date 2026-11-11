@@ -347,16 +347,19 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         tree_path = destination / "output" / tree["assets"]["tree"]["path"]
         self.assertEqual(self.digest(tree_path), tree["assets"]["tree"]["sha256"])
 
-    def navigation_publication(self):
-        replay = self.json("output/town.navigation.json", {"map_sha256": self.digest(self.map)})
+    def navigation_publication(self, map_path=None):
+        map_path = map_path or self.map
+        replay = self.json(map_path.with_suffix(".navigation.json").relative_to(self.root),
+                           {"map_sha256": self.digest(map_path)})
         header = bytearray(128)
         struct.pack_into("<8sII8dQQ", header, 0, b"GDNAV02\0", 4, 1,
                          -200, -200, 200, 200, .3, .002, .05, .005, 64, 36)
         header[96:] = bytes.fromhex(self.digest(replay))
-        mesh = self.write("output/town.navmesh", header + struct.pack("<8d", -200, -200, 200, -200, 200, 200, -200, 200)
+        mesh = self.write(map_path.with_suffix(".navmesh").relative_to(self.root),
+                          header + struct.pack("<8d", -200, -200, 200, -200, 200, 200, -200, 200)
                           + struct.pack("<9I", 4, 0, 1, 2, 3, *([0xffffffff] * 4)))
-        metadata = self.json("output/town.navmesh.json", {
-            "format": "GDNAV02", "map_sha256": self.digest(self.map), "output_sha256": self.digest(mesh),
+        metadata = self.json(mesh.with_name(mesh.name + ".json").relative_to(self.root), {
+            "format": "GDNAV02", "map_sha256": self.digest(map_path), "output_sha256": self.digest(mesh),
             "source": replay.name, "source_sha256": self.digest(replay)})
         return mesh, replay, metadata
 
@@ -373,6 +376,92 @@ class MultiplayerAssetPackTests(unittest.TestCase):
                 name = path.relative_to(self.root).as_posix()
                 self.assertEqual(archive.read(name), path.read_bytes())
             self.assertNotIn("scenarios/example/preview.png", archive.namelist())
+
+    def racing_scenario(self, level, name="scenarios/racing/circuit.toml"):
+        return self.write(name, (f'version = 7\nlevel = {json.dumps(level)}\n'
+            '[race]\nvehicle = "car"\nlaps = 3\nstart_finish = [[0,0],[8,0]]\n'
+            'checkpoints = [[[12,0],[12,8]]]\n[[race.starts]]\nposition = [2,-5]\nyaw = 0\n').encode())
+
+    def test_flat_races_include_distinct_levels_and_fingerprinted_companions(self):
+        self.package()
+        with zipfile.ZipFile(self.output) as archive:
+            main_credits = {name: archive.read(name) for name in
+                            ("credits/assets/MAP.txt", "credits/assets/VEGETATION.txt")}
+        level = self.write("levels/race/course.glb", glb({"scenes": [{"extras": {
+            "attribution": "Race level embedded notice", "sources": {"osm": {},
+            "sentinel": {"datetime": "2022-08-13T09:47:43Z"}}}}]}))
+        map_hash = self.digest(level)
+        tree = self.json("levels/race/trees.instances.json", {
+            "map": {"map_sha256": map_hash}, "source": {"default_preparation": "osm-tuned2"},
+            "assets": {"tree": {"path": "../../assets/tree.glb", "sha256": self.digest(self.tree)}}})
+        poles = self.json("levels/race/poles.instances.json", {"map": {"map_sha256": map_hash}})
+        guardrails = self.write("levels/race/guardrails.glb", glb({"scenes": [{"extras": {"map_sha256": map_hash}}]}))
+        forest = self.json("levels/race/osm/forest_patches.json", {
+            "source": {"map_sha256": map_hash}, "runtime": {"tree_asset": "../../../assets/tree.glb",
+            "side_texture": "../../../assets/side.png", "top_texture": "../../../assets/top.png"}})
+        cars = self.json("levels/race/abandoned_cars.instances.json", {
+            "schema": "godollo.abandoned-car-placements", "version": 1, "map": {"map_sha256": map_hash}, "instances": []})
+        notice = self.write("levels/race/ATTRIBUTION.md", b"Race level author notice")
+        navigation = self.navigation_publication(level)
+        flat = self.racing_scenario("levels/race/course.glb")
+        nested = self.racing_scenario("levels/race/course.glb", "scenarios/racing/second/scenario.toml")
+        main_race = self.racing_scenario("output/town.glb", "scenarios/racing/town.toml")
+        self.package()
+        with zipfile.ZipFile(self.output) as archive:
+            manifest = json.loads(archive.read("asset-pack.json"))
+            for path in (flat, nested, main_race):
+                self.assertIn(path.relative_to(self.root).as_posix(), manifest["scenarios"])
+            for path in (level, tree, poles, guardrails, forest, cars, notice, *navigation):
+                name = path.relative_to(self.root).as_posix()
+                self.assertEqual(archive.read(name), path.read_bytes())
+                self.assertEqual(manifest["files"][name], self.digest(path))
+            self.assertEqual(len(archive.namelist()), len(set(archive.namelist())))
+            self.assertEqual(manifest["map"], "output/town.glb")
+            self.assertIsNone(manifest["navigation"])
+            for name, data in main_credits.items():
+                self.assertEqual(archive.read(name), data)
+            race_notice = "credits/assets/levels/levels/race/course.glb.map.txt"
+            vegetation_notice = "credits/assets/levels/levels/race/course.glb.vegetation.txt"
+            self.assertIn(b"Race level embedded notice", archive.read(race_notice))
+            self.assertIn(b"Sentinel data 2022", archive.read(race_notice))
+            for name in (race_notice, vegetation_notice):
+                self.assertEqual(manifest["files"][name], hashlib.sha256(archive.read(name)).hexdigest())
+        previous = self.output.read_bytes()
+        poles.write_text(json.dumps({"map": {"map_sha256": "stale"}}))
+        with self.assertRaisesRegex(ValueError, "Stale map fingerprint"):
+            self.package()
+        self.assertEqual(self.output.read_bytes(), previous)
+
+    def test_missing_race_level_preserves_previous_archive(self):
+        self.package()
+        previous = self.output.read_bytes()
+        self.racing_scenario("levels/missing.glb")
+        with self.assertRaisesRegex(ValueError, "Missing runtime asset"):
+            self.package()
+        self.assertEqual(self.output.read_bytes(), previous)
+
+    def test_race_levels_require_portable_paths_without_parent_segments_or_symlinks(self):
+        self.package()
+        previous = self.output.read_bytes()
+        invalid = ("", "../outside.glb", "output/../output/town.glb", "output/./town.glb", "output//town.glb",
+                   "/output/town.glb", "C:/output/town.glb", "output\\town.glb", "output/town.gltf", "bad\0.glb")
+        for value in invalid:
+            with self.subTest(level=value):
+                self.racing_scenario(value)
+                with self.assertRaises(ValueError):
+                    self.package()
+                self.assertEqual(self.output.read_bytes(), previous)
+        for value in ("output/" + "a" * 230 + ".glb", "output/" + "é" * 115 + ".glb"):
+            self.racing_scenario(value)
+            with self.assertRaisesRegex(ValueError, "portable root-relative"):
+                self.package()
+            self.assertEqual(self.output.read_bytes(), previous)
+        alias = self.root / "output/alias.glb"
+        alias.symlink_to(self.map)
+        self.racing_scenario("output/alias.glb")
+        with self.assertRaisesRegex(ValueError, "symlink"):
+            self.package()
+        self.assertEqual(self.output.read_bytes(), previous)
 
     def test_scenario_density_references_are_included_and_missing_image_preserves_archive(self):
         self.write("scenarios/example/scenario.toml", b"version = 6\n[zombies.horde]\ncount = 1\n"

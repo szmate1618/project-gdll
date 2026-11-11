@@ -4,6 +4,7 @@
 #include "world.hpp"
 #include "character_appearances.hpp"
 #include "session_settings.hpp"
+#include "race_level.hpp"
 #include "zombie_navigation.hpp"
 #include "zombie_scenario.hpp"
 #include "dog_scenario.hpp"
@@ -18,16 +19,23 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
                const std::function<void(double)>& simulationMilliseconds) {
     if (shouldStop()) return;
     auto& options = serverOptions.scene;
+    std::optional<viewer::ZombieScenarioConfig> selectedScenario = serverOptions.generatedScenario;
+    if (!selectedScenario && !serverOptions.scenario.empty()) selectedScenario = viewer::loadZombieScenarioConfig(serverOptions.scenario);
+    if (selectedScenario) {
+        (void)selectedScenario->count();
+        if (selectedScenario->race) configureRaceSession(options, *selectedScenario->race);
+    }
     auto navmesh = options.map;
     navmesh.replace_extension(".navmesh");
     multiplayer::ZombiePopulationLoader populationLoader;
     multiplayer::DogPopulationLoader dogPopulationLoader;
     std::optional<viewer::ZombieScenarioConfig::Player> scenarioPlayer;
-    if (!serverOptions.scenario.empty()) {
-        const auto scenario = viewer::loadZombieScenarioConfig(serverOptions.scenario);
+    if (selectedScenario) {
+        const auto& scenario = *selectedScenario;
         if (scenario.count() > multiplayer::maxOutdoorZombies)
             throw std::runtime_error("Scenario exceeds the multiplayer zombie limit");
         options.zombieCount = scenario.count();
+        if (scenario.race) options.dogCount = scenario.dogCount();
         if (!scenario.dogPacks.empty()) {
             options.dogCount = scenario.dogCount();
             dogPopulationLoader = [scenario](const auto& source, const auto& collision, const auto& model) {
@@ -35,13 +43,15 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
             };
         }
         scenarioPlayer = scenario.player;
-        if (!options.spawn && scenario.player)
+        if (!scenario.race && !options.spawn && scenario.player)
             options.spawn = glm::vec2(scenario.player->spawn[0], scenario.player->spawn[1]);
-        populationLoader = [scenario, navmesh](const auto& source, const auto& collision, const auto& model, std::size_t dormant) {
-            return viewer::loadZombieScenario(source, collision, model, navmesh, scenario, dormant);
-        };
+        if (!scenario.hordes.empty())
+            populationLoader = [scenario, navmesh](const auto& source, const auto& collision, const auto& model, std::size_t dormant) {
+                return viewer::loadZombieScenario(source, collision, model, navmesh, scenario, dormant);
+            };
     }
-    multiplayer::Scene scene(options, populationLoader, scenarioPlayer, SceneRole::Authority, dogPopulationLoader);
+    multiplayer::Scene scene(options, populationLoader, scenarioPlayer, SceneRole::Authority, dogPopulationLoader,
+        selectedScenario ? selectedScenario->race : std::nullopt);
     const auto configuration = sessionSettings(options, scene);
     if (shouldStop()) return;
     multiplayer::World world(scene);

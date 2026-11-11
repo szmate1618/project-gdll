@@ -87,16 +87,14 @@ class RuntimeAssets:
         return document
 
 
-def collect_assets(root, map_path, zombies, *, dogs=None, trees=True, forests=True, vegetation="osm-tuned2"):
-    assets = RuntimeAssets(root)
-    # The baked descriptor embeds every mesh, animation frame and atlas texel.
-    # Preserve its provenance without shipping source archives or editing models.
-    for name in ("flock.json", "README.md", "sources.json"):
-        assets.add(root / "assets/pigeon" / name)
+def collect_level_assets(assets, map_path, *, trees, forests, vegetation, write_credits=False):
+    """Collect one level's fingerprinted companions into the shared runtime set."""
+    root = assets.root
     document = assets.model(map_path)
     map_hash = assets.files[map_path.resolve()]
-    assets.generated["credits/assets/MAP.txt"] = map_credits(
-        document, map_path.relative_to(root).as_posix(), map_hash)
+    credit_base = "credits/assets/levels/" + map_path.relative_to(root).as_posix()
+    map_notice = "credits/assets/MAP.txt" if write_credits else credit_base + ".map.txt"
+    assets.generated[map_notice] = map_credits(document, map_path.relative_to(root).as_posix(), map_hash)
     adjacent = map_path.parent
     tree_path, forest_path = vegetation_paths(root, map_path, vegetation)
     vegetation_layers = []
@@ -144,8 +142,28 @@ def collect_assets(root, map_path, zombies, *, dogs=None, trees=True, forests=Tr
         if not shrub.exists() and alternate and shrub.with_name(alternate).is_file():
             shrub = shrub.with_name(alternate)
         assets.add(shrub)
-    assets.generated["credits/assets/VEGETATION.txt"] = vegetation_credits(
-        vegetation if trees else "none", vegetation_layers)
+    vegetation_notice = "credits/assets/VEGETATION.txt" if write_credits else credit_base + ".vegetation.txt"
+    assets.generated[vegetation_notice] = vegetation_credits(vegetation if trees else "none", vegetation_layers)
+    car_placements = adjacent / "abandoned_cars.instances.json"
+    if car_placements.exists():
+        document = assets.document(car_placements)
+        if document.get("schema") != "godollo.abandoned-car-placements" or document.get("version") != 1:
+            raise ValueError("Unsupported vehicle placement schema/version")
+        if document["map"]["map_sha256"] != map_hash:
+            raise ValueError("Vehicle placement map fingerprint mismatch")
+    # Preserve supplied notices for custom maps as well as the authoritative
+    # metadata-derived MAP.txt. The sidecar never supplies its acquisition year.
+    if (adjacent / "ATTRIBUTION.md").exists():
+        assets.add(adjacent / "ATTRIBUTION.md")
+
+
+def collect_assets(root, map_path, zombies, *, dogs=None, trees=True, forests=True, vegetation="osm-tuned2"):
+    assets = RuntimeAssets(root)
+    # The baked descriptor embeds every mesh, animation frame and atlas texel.
+    # Preserve its provenance without shipping source archives or editing models.
+    for name in ("flock.json", "README.md", "sources.json"):
+        assets.add(root / "assets/pigeon" / name)
+    collect_level_assets(assets, map_path, trees=trees, forests=forests, vegetation=vegetation, write_credits=True)
     if zombies is not None:
         models = sorted(zombies.glob("*.glb")) if zombies.is_dir() else [zombies]
         if not models or (zombies.is_dir() and list(zombies.glob("*.gltf"))):
@@ -204,13 +222,6 @@ def collect_assets(root, map_path, zombies, *, dogs=None, trees=True, forests=Tr
                 assets.model(path, level["sha256"])
         assets.add(root / "assets/vehicles/CREDITS.md")
         assets.add(root / "assets/vehicles/sources.json")
-    car_placements = adjacent / "abandoned_cars.instances.json"
-    if car_placements.exists():
-        document = assets.document(car_placements)
-        if document.get("schema") != "godollo.abandoned-car-placements" or document.get("version") != 1:
-            raise ValueError("Unsupported vehicle placement schema/version")
-        if document["map"]["map_sha256"] != map_hash:
-            raise ValueError("Vehicle placement map fingerprint mismatch")
     weapon_definitions = root / "storage/weapons"
     for name in ("pistol", "submachine_gun", "sniper", "shotgun", "he_grenade", "molotov", "stake"):
         for suffix in ("gameplay.toml", "inventory.toml", "tags.txt"):
@@ -240,11 +251,16 @@ def collect_assets(root, map_path, zombies, *, dogs=None, trees=True, forests=Tr
         assets.add(root / "credits/assets" / name)
     for name in SOFTWARE_CREDIT_FILES:
         assets.add(root / "credits/software" / name)
-    # Preserve supplied notices for custom maps as well as the authoritative
-    # metadata-derived MAP.txt. The sidecar never supplies its acquisition year.
-    if (adjacent / "ATTRIBUTION.md").exists():
-        assets.add(adjacent / "ATTRIBUTION.md")
     return assets
+
+
+def race_level_path(assets, value):
+    if (not isinstance(value, str) or not value or len(value.encode("utf-8")) > 240
+            or "\\" in value or ":" in value or "\0" in value
+            or Path(value).is_absolute() or Path(value).suffix != ".glb"
+            or any(part in ("", ".", "..") for part in value.split("/"))):
+        raise ValueError(f"Race level must be a portable root-relative .glb path: {value!r}")
+    return assets.reference(assets.root, value)
 
 
 def package_assets(root, map_path, output, zombies, *, dogs=None, trees=True, forests=True, vegetation="osm-tuned2"):
@@ -256,10 +272,22 @@ def package_assets(root, map_path, output, zombies, *, dogs=None, trees=True, fo
     assets = collect_assets(root, map_path, zombies, dogs=dogs, trees=trees, forests=forests, vegetation=vegetation)
     navigation = collect_navigation(assets, map_path)
     scenarios = []
-    for path in sorted((root / "scenarios").rglob("scenario.toml")):
+    scenario_root = root / "scenarios"
+    scenario_files = set(scenario_root.rglob("scenario.toml"))
+    for directory in (scenario_root, *(scenario_root / category for category in
+                                      ("test-scenarios", "racing", "training-missions"))):
+        scenario_files.update(directory.glob("*.toml"))
+    levels = {map_path}
+    for path in sorted(scenario_files):
         scenarios.append(assets.add(path).relative_to(root).as_posix())
         with path.open("rb") as stream:
             scenario = tomllib.load(stream)
+        if "race" in scenario:
+            level = race_level_path(assets, scenario.get("level"))
+            if level not in levels:
+                collect_level_assets(assets, level, trees=trees, forests=forests, vegetation=vegetation)
+                collect_navigation(assets, level)
+                levels.add(level)
         for population in ("zombies", "dogs"):
             for group in scenario.get(population, {}).values():
                 for key in ("spawn_density", "destination_density"):

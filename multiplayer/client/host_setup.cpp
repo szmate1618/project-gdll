@@ -1,13 +1,30 @@
 #include "host_setup.hpp"
+#include "asset_validation.hpp"
+#include "race_level.hpp"
+#include "race_scenario_generator.hpp"
 #include "zombie_scenario_config.hpp"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <map>
+#include <limits>
 #include <stdexcept>
 
 namespace multiplayer {
 namespace {
+std::uint32_t raceNumber(const std::string& text, const char* name, std::uint32_t minimum, std::uint32_t maximum) {
+    std::uint32_t value = 0;
+    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || value < minimum || value > maximum)
+        throw std::runtime_error(std::string("Race ") + name + " must be an integer from " + std::to_string(minimum) + " to " + std::to_string(maximum) + '.');
+    return value;
+}
+std::filesystem::path generatedLevel(const std::filesystem::path& map) {
+    auto key = std::filesystem::absolute(map).lexically_normal().lexically_relative(
+        std::filesystem::absolute(resourceRoot()).lexically_normal());
+    if (key.empty() || *key.begin() == "..") key = map.filename();
+    return key;
+}
 viewer::ZombieScenarioConfig validateScenario(const std::filesystem::path& path, const std::filesystem::path& map) {
     auto scenario = viewer::loadZombieScenarioConfig(path);
     if (scenario.count() > maxOutdoorZombies) throw std::runtime_error("Scenario exceeds the multiplayer population limit.");
@@ -29,7 +46,14 @@ viewer::ZombieScenarioConfig validateScenario(const std::filesystem::path& path,
 HostSetup::HostSetup(const Options& defaults, const std::vector<std::filesystem::path>& directories) :
     port(std::to_string(defaults.port)), birds(defaults.birds), dogCount(defaults.dogCount), startHour(defaults.dayNight.startHour),
     dayLengthSeconds(defaults.dayNight.dayLengthSeconds), defaults_(defaults) {
+    raceCars_ = viewer::loadVehicleConfigs(resourceRoot() / "vehicles");
+    raceCar = raceCars_.front().id;
     scenarios_.push_back({{}, "Default session", "Normal population near the starting area.", {}, defaults.zombieCount, false});
+    HostScenario random;
+    random.category = HostScenarioCategory::Racing;
+    random.name = "Random race";
+    random.description = "Generate a repeatable road circuit on the current level from a numeric seed.";
+    scenarios_.push_back(std::move(random));
     std::map<std::filesystem::path, HostScenarioCategory> paths;
     const auto scan = [&](const std::filesystem::path& directory, HostScenarioCategory category) {
         if (!std::filesystem::is_directory(directory)) return;
@@ -59,18 +83,44 @@ HostSetup::HostSetup(const Options& defaults, const std::vector<std::filesystem:
         try {
             const auto config = viewer::loadZombieScenarioConfig(file);
             item.count = config.count(); item.traveling = config.needsNavigation();
+            item.race = config.race;
             if (!config.dogPacks.empty()) item.authoredDogs = config.dogCount();
-            item.description = std::to_string(config.hordes.size()) + " zombie groups. " +
-                (item.traveling ? "Includes scripted travel." : "No initial scripted travel.");
+            auto level = defaults.map;
+            if (category == HostScenarioCategory::Racing) {
+                if (!config.race) throw std::runtime_error("A racing scenario requires a level and a [race] definition.");
+                level = resolveSessionLevel(defaults.map, config.race->level.generic_string());
+                item.description = std::to_string(config.race->checkpoints.size()) + " checkpoints / " +
+                    std::to_string(config.race->starts.size()) + " starting positions.";
+            } else {
+                if (config.race) throw std::runtime_error("Install racing scenarios in the scenarios/racing folder.");
+                item.description = std::to_string(config.hordes.size()) + " zombie groups. " +
+                    (item.traveling ? "Includes scripted travel." : "No initial scripted travel.");
+            }
             if (item.authoredDogs) item.description += " " + std::to_string(*item.authoredDogs) + " dogs placed by the scenario.";
-            validateScenario(file, defaults.map);
+            validateScenario(file, level);
         } catch (const std::exception& error) { item.error = error.what(); }
         scenarios_.push_back(std::move(item));
+    }
+}
+void HostSetup::selectScenario(std::size_t index) {
+    const auto& scenario = scenarios_.at(index);
+    if (selected == index) return;
+    selected = index;
+    if (scenario.category == HostScenarioCategory::Racing && raceSelection_ != index) {
+        raceSelection_ = index;
+        if (scenario.race) {
+            raceCar = scenario.race->vehicle;
+            raceLaps = std::to_string(scenario.race->laps);
+        }
     }
 }
 void HostSetup::restoreOptions() {
     dogCount = defaults_.dogCount;
     birds = defaults_.birds; startHour = defaults_.dayNight.startHour; dayLengthSeconds = defaults_.dayNight.dayLengthSeconds;
+    raceSeed = "42"; raceGenerator = "default";
+    const auto& scenario = scenarios_.at(selected);
+    raceCar = scenario.race ? scenario.race->vehicle : raceCars_.front().id;
+    raceLaps = scenario.race ? std::to_string(scenario.race->laps) : "3";
 }
 ServerOptions HostSetup::options(bool singlePlayer) const {
     if (selected >= scenarios_.size()) throw std::runtime_error("Choose a scenario.");
@@ -88,8 +138,35 @@ ServerOptions HostSetup::options(bool singlePlayer) const {
     result.scene.port = static_cast<std::uint16_t>(value); result.scene.birds = birds;
     result.scene.dogCount = dogCount;
     result.scene.dayNight = {startHour, dayLengthSeconds};
+    if (scenarios_[selected].category == HostScenarioCategory::Racing) {
+        const auto laps = raceNumber(raceLaps, "lap count", 1, 1000);
+        const auto car = std::find_if(raceCars_.begin(), raceCars_.end(), [&](const auto& candidate) { return candidate.id == raceCar; });
+        if (car == raceCars_.end()) throw std::runtime_error("Choose an installed race car.");
+        viewer::ZombieScenarioConfig config;
+        if (result.scenario.empty()) {
+            const auto seed = raceNumber(raceSeed, "seed", 0, std::numeric_limits<std::uint32_t>::max());
+            if (raceGenerator != "default") throw std::runtime_error("Choose the Default race generator.");
+            validateSessionGlb(defaults_.map);
+            const auto model = viewer::loadModel(defaults_.map);
+            const viewer::CollisionWorld collision(model);
+            config.seed = seed;
+            config.race = viewer::generateRaceScenario(model, collision,
+                {generatedLevel(defaults_.map), seed, *car, laps, viewer::raceMaximumPlayers});
+        } else {
+            config = viewer::loadZombieScenarioConfig(result.scenario);
+            if (!config.race) throw std::runtime_error("This file has no race definition.");
+            config.race->vehicle = car->id;
+            config.race->laps = laps;
+        }
+        viewer::validateRaceScenarioConfig(*config.race);
+        configureRaceSession(result.scene, *config.race);
+        if (!result.scenario.empty()) validateScenario(result.scenario, result.scene.map);
+        result.generatedScenario = std::move(config);
+        return result;
+    }
     if (!result.scenario.empty()) {
         const auto scenario = validateScenario(result.scenario, result.scene.map);
+        if (scenario.race) throw std::runtime_error("Choose racing scenarios from the Racing category.");
         if (!scenario.dogPacks.empty()) result.scene.dogCount = scenario.dogCount();
     }
     return result;

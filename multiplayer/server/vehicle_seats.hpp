@@ -12,7 +12,11 @@ public:
     explicit VehicleSeats(Scene& scene) : scene_(scene) {}
     std::uint32_t car(std::uint32_t player) const;
     std::uint8_t seat(std::uint32_t player) const;
+    bool occupied(std::size_t car) const; // Any driver or passenger reserves the car against grid reset.
     bool toggle(std::uint32_t player, viewer::FPSController& controller, viewer::Camera& camera);
+    // Explicit authored driver/passenger placement, with the same ownership rules.
+    void assign(std::uint32_t player, std::size_t car, std::size_t seat,
+                viewer::FPSController& controller, viewer::Camera& camera);
     void leave(std::uint32_t player);
     void drive(std::uint32_t player, const Command& command);
     void updateSeat(std::uint32_t player, viewer::FPSController& controller, viewer::Camera& camera) const;

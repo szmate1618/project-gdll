@@ -1,4 +1,5 @@
 #include "protocol.hpp"
+#include "race_level.hpp"
 #include "interaction_camera.hpp"
 #include "weapons.hpp"
 #include "zombie_skeleton.hpp"
@@ -369,6 +370,9 @@ void payload(Wire& w, Welcome& welcome) {
 }
 void payload(Wire&, RequestSessionSettings&) {}
 void payload(Wire& w, SessionSettings& settings) {
+    w.text(settings.sessionLevel, 240); w.flag(settings.raceMode);
+    if ((!settings.sessionLevel.empty() && !validSessionLevel(settings.sessionLevel)) ||
+        (settings.raceMode && settings.sessionLevel.empty())) throw std::runtime_error("Invalid session level");
     w.integer(settings.zombieCount); w.integer(settings.dogCount); w.number(settings.zombieRadius);
     w.number(settings.startHour); w.number(settings.dayLengthSeconds);
     bool spawn = settings.spawn.has_value(); w.flag(spawn);
@@ -618,6 +622,18 @@ void payload(Wire& w, Snapshot& s) {
     w.integer(s.tick);
     w.list(s.players, maxPlayers, [&](PlayerState& p) {
         w.integer(p.id); w.integer(p.resolved); w.number(p.health); w.integer(p.damageEvents);
+        bool racing = p.race.has_value(); w.flag(racing);
+        if (racing) {
+            if (w.reading) p.race.emplace();
+            auto& race = *p.race;
+            w.integer(race.completedLaps); w.integer(race.totalLaps);
+            w.integer(race.nextCheckpoint); w.integer(race.checkpointCount);
+            w.number(race.seconds); w.flag(race.finished);
+            if (!race.totalLaps || race.totalLaps > 1000 || race.completedLaps > race.totalLaps ||
+                !race.checkpointCount || race.checkpointCount > 1024 || race.nextCheckpoint > race.checkpointCount || race.seconds < 0 ||
+                race.finished != (race.completedLaps == race.totalLaps))
+                throw std::runtime_error("Invalid race progress");
+        } else if (w.reading) p.race.reset();
         if (p.health < 0 || p.health > 1) throw std::runtime_error("Invalid player health");
         medicalRecords(w, p.medical);
         if (p.medical && std::abs(p.health - p.medical->health()) > 1e-5f)
