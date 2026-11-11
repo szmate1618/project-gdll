@@ -38,13 +38,14 @@ target_include_directories(multiplayer_paths PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(multiplayer_paths PUBLIC viewer_application_paths)
 viewer_warnings(multiplayer_paths)
 
-add_library(multiplayer_core STATIC server/dog_replication.cpp client/dog_playback.cpp client/flashlights.cpp protocol.cpp session_settings.cpp race_level.cpp race_progress.cpp server/race_session.cpp client/session_setup.cpp client/host_setup.cpp inventory_state.cpp ragdoll_pose_codec.cpp character_appearance_data.cpp character_appearances.cpp scene.cpp resources.cpp asset_validation.cpp network.cpp fragments.cpp
+add_library(multiplayer_core STATIC server/dog_replication.cpp client/dog_playback.cpp client/flashlights.cpp protocol.cpp session_settings.cpp procedural_race_session.cpp race_level.cpp race_progress.cpp server/race_session.cpp client/session_setup.cpp client/host_setup.cpp inventory_state.cpp ragdoll_pose_codec.cpp character_appearance_data.cpp character_appearances.cpp scene.cpp resources.cpp asset_validation.cpp network.cpp fragments.cpp
     outgoing_snapshots.cpp signals.cpp server/birds.cpp server/world.cpp server/vehicle_seats.cpp server/replication.cpp server/zombie_selection.cpp
     server/sounds.cpp server/vehicle_replication.cpp client/prediction.cpp client/snapshots.cpp client/vehicle_playback.cpp client/ragdoll_interpolation.cpp
     client/blood_playback.cpp client/ragdoll_playback.cpp client/zombie_prediction.cpp client/zombie_presentation_clock.cpp client/firearm_hits.cpp client/weapon_feedback.cpp client/weapon_audio.cpp client/sound_cues.cpp client/remote_weapon_playback.cpp)
 target_include_directories(multiplayer_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(multiplayer_core PUBLIC viewer_sleep_world)
 target_link_libraries(multiplayer_core PUBLIC viewer_race_generator)
+target_link_libraries(multiplayer_core PUBLIC viewer_procedural_race)
 target_include_directories(multiplayer_core SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 target_link_libraries(multiplayer_core PUBLIC multiplayer_paths viewer_sword_combat viewer_fps viewer_zombies viewer_dogs viewer_interaction
     viewer_objects viewer_stakes viewer_vehicles viewer_forests viewer_vegetation viewer_poles viewer_guardrails viewer_weapons viewer_inventory viewer_grenades viewer_undergrowth viewer_birds viewer_sun_lighting ${mp_transport})
@@ -236,6 +237,15 @@ if(BUILD_TESTING)
     viewer_warnings(test_multiplayer_racing)
     add_test(NAME multiplayer_racing COMMAND test_multiplayer_racing "${CMAKE_CURRENT_BINARY_DIR}/race-fixture")
     set_tests_properties(multiplayer_racing PROPERTIES TIMEOUT 30)
+    add_executable(test_multiplayer_procedural_racing tests/test_procedural_racing.cpp)
+    target_link_libraries(test_multiplayer_procedural_racing PRIVATE multiplayer_server_runtime)
+    if(TARGET viewer_minimap)
+        target_link_libraries(test_multiplayer_procedural_racing PRIVATE viewer_minimap)
+        target_compile_definitions(test_multiplayer_procedural_racing PRIVATE TEST_PROCEDURAL_MINIMAP)
+    endif()
+    viewer_warnings(test_multiplayer_procedural_racing)
+    add_test(NAME multiplayer_procedural_racing COMMAND test_multiplayer_procedural_racing "${CMAKE_CURRENT_BINARY_DIR}/procedural-race-fixture")
+    set_tests_properties(multiplayer_procedural_racing PROPERTIES TIMEOUT 40)
     add_executable(test_multiplayer_transport tests/test_transport.cpp)
     target_link_libraries(test_multiplayer_transport PRIVATE multiplayer_core)
     viewer_warnings(test_multiplayer_transport)
@@ -311,7 +321,8 @@ if(BUILD_TESTING)
             add_test(NAME multiplayer_game_menu COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/game_menu.py" "$<TARGET_FILE:godollo_client>"
                 "$<TARGET_FILE:godollo_server>" "${VIEWER_TEST_ASSET}" "${CMAKE_CURRENT_BINARY_DIR}/menu-fixture")
-            set_tests_properties(multiplayer_game_menu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90
+            # Repeated scene loads, captures and the deliberate disconnect timeout run in sequence.
+            set_tests_properties(multiplayer_game_menu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 150
                 ENVIRONMENT "ALSOFT_DRIVERS=null;ALSOFT_LOGLEVEL=0")
         endif()
         add_executable(test_players_render tests/test_players_render.cpp client/players.cpp)

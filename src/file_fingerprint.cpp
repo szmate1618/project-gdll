@@ -6,6 +6,25 @@
 #include <stdexcept>
 
 namespace viewer {
+namespace {
+std::string hexDigest(const unsigned char* digest, unsigned int size) {
+    constexpr char hex[] = "0123456789abcdef";
+    std::string result;
+    result.reserve(size * 2);
+    for (unsigned int i = 0; i < size; ++i) {
+        result.push_back(hex[digest[i] >> 4]);
+        result.push_back(hex[digest[i] & 15]);
+    }
+    return result;
+}
+}
+std::string dataSha256(std::string_view data) {
+    std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
+    unsigned int size = 0;
+    if (EVP_Digest(data.data(), data.size(), digest.data(), &size, EVP_sha256(), nullptr) != 1 || size != 32)
+        throw std::runtime_error("Cannot hash in-memory data");
+    return hexDigest(digest.data(), size);
+}
 std::string fileSha256(const std::filesystem::path& path) {
     std::ifstream stream(path, std::ios::binary);
     if (!stream) throw std::runtime_error("Cannot open fingerprinted file '" + path.string() + "'");
@@ -24,14 +43,7 @@ std::string fileSha256(const std::filesystem::path& path) {
     unsigned int size = 0;
     if (EVP_DigestFinal_ex(context.get(), digest.data(), &size) != 1 || size != 32)
         throw std::runtime_error("Cannot finalize SHA-256 for '" + path.string() + "'");
-    constexpr char hex[] = "0123456789abcdef";
-    std::string result;
-    result.reserve(64);
-    for (unsigned int i = 0; i < size; ++i) {
-        result.push_back(hex[digest[i] >> 4]);
-        result.push_back(hex[digest[i] & 15]);
-    }
-    return result;
+    return hexDigest(digest.data(), size);
 }
 
 }

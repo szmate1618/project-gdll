@@ -32,6 +32,7 @@ struct Options {
     std::filesystem::path map = "output/godollo.glb";
     std::string sessionLevel; // Portable content-root map key negotiated before loading.
     bool raceMode = false;
+    std::optional<ProceduralRaceDescriptor> proceduralRace{};
     std::filesystem::path zombieAssets = resourceRoot() / "assets/zombies/models";
     std::string address = "127.0.0.1:27020";
     std::uint16_t port = 27020;
@@ -67,7 +68,8 @@ Options parseOptions(int argc, char** argv, bool server,
 void applySettingsDefaults(Options& options, const viewer::Settings& settings);
 // Count includes dormant slots, after checking the map extent.
 std::string sceneFingerprint(const Options& options, std::size_t count, glm::vec3 spawnEye,
-                             const std::vector<std::filesystem::path>& content);
+                             const std::vector<std::filesystem::path>& content,
+                             const std::string& generatedGeometryFingerprint = {});
 using ZombiePopulationLoader = std::function<viewer::ZombieLayer(
     const std::filesystem::path&, const viewer::CollisionWorld&, const viewer::Model&, std::size_t dormant)>;
 using DogPopulationLoader = std::function<viewer::DogLayer(

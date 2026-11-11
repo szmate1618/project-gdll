@@ -456,6 +456,13 @@ struct Graphics {
         const auto shaders = multiplayer::resourceRoot() / "shaders";
         renderer = std::make_unique<viewer::Renderer>(scene.model, shaders, scene.trees ? &*scene.trees : nullptr,
             &scene.zombies, scene.forests ? &*scene.forests : nullptr, &scene.dogs);
+        if (options.proceduralRace) {
+            viewer::Atmosphere atmosphere;
+            // Generated terrain has its own local height datum. Keep a fixed
+            // valley fog layer whose top reaches the starting grid's eye level.
+            atmosphere.groundFog.baseHeight = scene.spawnEye.y - atmosphere.groundFog.height;
+            renderer->setAtmosphere(atmosphere);
+        }
         in.distantSceneCache = options.distantSceneCache;
         renderer->setDistantSceneCache(in.distantSceneCache);
         renderer->setDistantSceneDistance(viewer::distantSceneryDistances[options.graphics.distantScenery]);

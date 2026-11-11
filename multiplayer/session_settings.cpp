@@ -6,12 +6,14 @@ SessionSettings sessionSettings(const Options& options, const Scene& scene) {
     SessionSettings settings;
     settings.sessionLevel = options.sessionLevel;
     settings.raceMode = options.raceMode;
+    settings.proceduralRace = options.proceduralRace;
     settings.zombieCount = static_cast<std::uint32_t>(scene.zombies.instances.size());
     settings.dogCount = static_cast<std::uint32_t>(scene.dogs.instances.size());
     settings.zombieRadius = options.zombieRadius;
     settings.startHour = options.dayNight.startHour;
     settings.dayLengthSeconds = options.dayNight.dayLengthSeconds;
     settings.spawn = options.spawn; settings.look = scene.spawnOrientation;
+    if (options.proceduralRace) settings.spawn = glm::vec2(scene.spawnEye.x, scene.spawnEye.z);
     settings.trees = options.trees; settings.forests = options.forests;
     settings.cars = options.cars; settings.birds = options.birds;
     settings.vegetation = static_cast<std::uint8_t>(options.vegetation.source);
@@ -19,9 +21,15 @@ SessionSettings sessionSettings(const Options& options, const Scene& scene) {
     return settings;
 }
 Options applySessionSettings(const Options& local, const SessionSettings& settings) {
+    if (settings.proceduralRace) {
+        validateProceduralRaceDescriptor(*settings.proceduralRace);
+        if (!settings.raceMode || !settings.sessionLevel.empty())
+            throw std::runtime_error("Conflicting procedural session level");
+    }
     auto result = local;
     result.sessionLevel = settings.sessionLevel;
     result.raceMode = settings.raceMode;
+    result.proceduralRace = settings.proceduralRace;
     if (!settings.sessionLevel.empty()) result.map = resolveSessionLevel(local.map, settings.sessionLevel);
     result.zombieCount = settings.zombieCount; result.replicaZombieCount = settings.zombieCount;
     result.dogCount = settings.dogCount;

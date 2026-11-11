@@ -131,6 +131,20 @@ int main(int argc, char** argv) {
         }
         categorized.raceLaps = "3"; categorized.raceGenerator = "unsupported";
         rejects([&] { categorized.options(); }, "Unknown race generator accepted");
+        categorized.raceGenerator = "default";
+        categorized.raceSeed = "4294967295";
+        categorized.raceLaps = "8";
+        const auto generated = categorized.options(true);
+        require(generated.scene.proceduralRace && !generated.generatedScenario && generated.scenario.empty() &&
+                generated.scene.proceduralRace->version == 1 && generated.scene.proceduralRace->seed == UINT32_MAX &&
+                generated.scene.proceduralRace->laps == 8 && generated.scene.proceduralRace->players == 8 &&
+                generated.scene.proceduralRace->vehicle == categorized.raceCar && generated.scene.raceMode &&
+                generated.scene.cars && generated.scene.port == 0 && generated.scene.zombieCount == 0 &&
+                generated.scene.dogCount == 0 && !generated.scene.trees && !generated.scene.forests,
+                "Default must prepare a self-contained terrain race without reading the launcher's missing map");
+        categorized.restoreOptions();
+        require(categorized.raceGenerator == "default" && categorized.raceSeed == "42",
+                "Restoring options must select the new Default terrain generator");
         multiplayer::SessionSettings settings;
         settings.zombieCount = 1234; settings.spawn = glm::vec2(12, -34); settings.look = {45, -20};
         settings.startHour = 23.99999999; settings.dayLengthSeconds = 0;

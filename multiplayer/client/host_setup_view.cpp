@@ -63,7 +63,9 @@ HostSetupView::HostSetupView(Rml::ElementDocument& document, const Options& defa
     cycle.Add("20-minute day", settingValue(1200.)); cycle.Add("Fixed time", settingValue(0.));
     if (defaults.dayNight.dayLengthSeconds != 0 && defaults.dayNight.dayLengthSeconds != 1200)
         cycle.Add(std::to_string(int(defaults.dayNight.dayLengthSeconds)) + "-second day", settingValue(defaults.dayNight.dayLengthSeconds));
-    dynamic_cast<Rml::ElementFormControlSelect&>(element("race-generator")).Add("Default", "default");
+    auto& generators = dynamic_cast<Rml::ElementFormControlSelect&>(element("race-generator"));
+    generators.Add("Default", "default");
+    generators.Add("In-town", "in-town");
     auto& cars = dynamic_cast<Rml::ElementFormControlSelect&>(element("race-car"));
     for (const auto& car : setup_.raceCars()) cars.Add(car.name, car.id);
     text(element("host-map"), "Map: " + defaults.map.filename().string());
@@ -114,8 +116,15 @@ bool HostSetupView::canStart() const {
 }
 void HostSetupView::refreshRace(const HostScenario& scenario) {
     text(element("race-name"), scenario.name);
-    text(element("race-detail"), scenario.race ? "Choose the shared car and lap count for this circuit." : scenario.description);
-    text(element("race-level"), scenario.race ? "Level: " + scenario.race->level.generic_string() : "Level: current level");
+    if (scenario.path.empty()) {
+        const bool inTown = setup_.raceGenerator == "in-town";
+        text(element("race-detail"), inTown ? "Find a repeatable circuit on the current level's roads." :
+            "Generate a new landscape and racing circuit from this seed.");
+        text(element("race-level"), inTown ? "Level: current level" : "Level: generated landscape");
+    } else {
+        text(element("race-detail"), scenario.race ? "Choose the shared car and lap count for this circuit." : scenario.description);
+        text(element("race-level"), scenario.race ? "Level: " + scenario.race->level.generic_string() : "Level: unavailable");
+    }
     text(element("race-route-summary"), scenario.race ?
         std::to_string(scenario.race->checkpoints.size()) + " checkpoints / " +
         std::to_string(scenario.race->starts.size()) + " starting positions" : "Race details could not be loaded.");
@@ -171,7 +180,8 @@ void HostSetupView::refresh() {
     text(element("host-birds"), setup_.birds ? "BIRDS: ON" : "BIRDS: OFF");
     element("host-birds").SetClass("active", setup_.birds);
     text(element("host-summary"), empty ? "Choose another category to start a session." : racing ?
-        scenario.name + " / " + setup_.raceLaps + " laps / Same car for every player" :
+        scenario.name + " / " + (scenario.path.empty() ? (setup_.raceGenerator == "in-town" ? "In-town / " : "Default / ") : "") +
+        setup_.raceLaps + " laps / Same car for every player" :
         scenario.name + " / " + std::to_string(dogCount) + " dogs / Birds " + (setup_.birds ? "on" : "off") + " / " + hourLabel(setup_.startHour));
 }
 void HostSetupView::ProcessEvent(Rml::Event& event) {

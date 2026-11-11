@@ -13,7 +13,7 @@ struct RaceGenerationOptions {
     std::uint32_t laps = 3;
     std::size_t playerCount = raceMaximumPlayers;
 };
-// The default random algorithm uses transformed roads in the loaded map and
+// The In-town algorithm uses transformed roads in the loaded map and
 // checks the rendered ground and static clearance. Same input and seed produce
 // the same course. Throws std::runtime_error when no suitable cycle exists.
 RaceScenarioConfig generateRaceScenario(const Model& model, const CollisionWorld& collision,

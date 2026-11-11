@@ -19,6 +19,11 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
                const std::function<void(double)>& simulationMilliseconds) {
     if (shouldStop()) return;
     auto& options = serverOptions.scene;
+    if (options.proceduralRace) {
+        if (serverOptions.generatedScenario || !serverOptions.scenario.empty())
+            throw std::runtime_error("Choose a procedural race or an installed scenario");
+        configureProceduralRaceSession(options, *options.proceduralRace);
+    }
     std::optional<viewer::ZombieScenarioConfig> selectedScenario = serverOptions.generatedScenario;
     if (!selectedScenario && !serverOptions.scenario.empty()) selectedScenario = viewer::loadZombieScenarioConfig(serverOptions.scenario);
     if (selectedScenario) {

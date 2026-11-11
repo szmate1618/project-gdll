@@ -1,0 +1,119 @@
+#include "procedural_race_session.hpp"
+#include "server/runtime.hpp"
+#include "server/world.hpp"
+#include "session_settings.hpp"
+#include "client/session_setup.hpp"
+#include "network.hpp"
+#ifdef TEST_PROCEDURAL_MINIMAP
+#include "minimap.hpp"
+#include "minimap_roads.hpp"
+#endif
+#include <chrono>
+#include <iostream>
+#include <thread>
+
+namespace {
+using namespace multiplayer;
+void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
+template<class F> void rejects(F run, const char* message) {
+    try { run(); } catch (const std::exception&) { return; }
+    throw std::runtime_error(message);
+}
+ProceduralRaceDescriptor descriptor() {
+    ProceduralRaceDescriptor result;
+    result.vehicle = viewer::loadVehicleConfigs(resourceRoot()/"vehicles").front().id;
+    return result;
+}
+Options options(const std::filesystem::path& missingMap, const ProceduralRaceDescriptor& descriptor) {
+    Options result; result.map=missingMap; result.trees=result.forests=true;
+    configureProceduralRaceSession(result,descriptor);
+    return result;
+}
+void wireChecks(const ProceduralRaceDescriptor& descriptor) {
+    SessionSettings settings; settings.raceMode=true; settings.proceduralRace=descriptor;
+    settings.trees=settings.forests=false;
+    const auto bytes=encode(settings); const auto copy=std::get<SessionSettings>(decode(bytes.data(),bytes.size()));
+    require(copy.proceduralRace && copy.proceduralRace->version==viewer::proceduralRaceVersion &&
+        copy.proceduralRace->seed==descriptor.seed && copy.proceduralRace->vehicle==descriptor.vehicle &&
+        copy.proceduralRace->laps==descriptor.laps && copy.proceduralRace->players==descriptor.players,
+        "Procedural descriptor did not survive the wire");
+    settings.proceduralRace->version=0; rejects([&]{encode(settings);},"Unsupported terrain algorithm version was accepted");
+    settings.proceduralRace=descriptor; settings.proceduralRace->players=9;
+    rejects([&]{encode(settings);},"Oversized procedural starting grid was accepted");
+    settings.proceduralRace=descriptor; settings.sessionLevel="outside.glb";
+    rejects([&]{encode(settings);},"Procedural descriptor accepted an installed map at the same time");
+    settings.sessionLevel.clear(); settings.proceduralRace->vehicle="../outside";
+    rejects([&]{encode(settings);},"Invalid procedural vehicle ID was accepted");
+}
+void sceneChecks(const std::filesystem::path& missingMap, const ProceduralRaceDescriptor& descriptor) {
+    auto authorityOptions=options(missingMap,descriptor);
+    Scene authority(authorityOptions);
+    require(authority.mapPath.empty() && authority.race && authority.race->starts.size()==descriptor.players &&
+        !authority.model.primitives.empty() && !authority.trees && !authority.forests,
+        "Procedural scene did not adopt the generated world and grid");
+    require(!std::filesystem::exists(missingMap),"Procedural scene unexpectedly wrote a map file");
+    const auto settings=sessionSettings(authorityOptions,authority);
+    Options local; local.map=missingMap.parent_path()/"other-client-missing.glb";
+    const auto configured=applySessionSettings(local,settings);
+    Scene replica(configured,{},std::nullopt,SceneRole::Replica);
+    require(authority.fingerprint==replica.fingerprint && authority.model.boundsMin==replica.model.boundsMin &&
+        authority.model.boundsMax==replica.model.boundsMax,"Clients regenerated a different terrain world");
+    require(replica.vehicles->count()==0 && replica.mapPath.empty(),"Replica tried to load a procedural map file or author cars");
+    const auto normal=applySessionSettings(configured,SessionSettings{});
+    require(!normal.proceduralRace && !normal.raceMode,"Ordinary session retained a previous procedural descriptor");
+    rejects([&]{sceneFingerprint(authorityOptions,0,authority.spawnEye,{});},"Procedural scene skipped actual geometry hashing");
+    const auto geometryA=sceneFingerprint(authorityOptions,0,authority.spawnEye,{},std::string(64,'a'));
+    const auto geometryB=sceneFingerprint(authorityOptions,0,authority.spawnEye,{},std::string(64,'b'));
+    require(geometryA!=geometryB,"Actual generated geometry is missing from the handshake identity");
+    auto changed=authorityOptions; ++changed.proceduralRace->seed;
+    require(sceneFingerprint(changed,0,authority.spawnEye,{},std::string(64,'a'))!=geometryA,
+        "Procedural algorithm descriptor is missing from the handshake identity");
+#ifdef TEST_PROCEDURAL_MINIMAP
+    require(viewer::findMinimapSource(authority.model).has_value(),"Generated terrain cannot supply its minimap");
+    require(!viewer::prepareMinimapRoads(authority.model).vertices.empty(),"Generated track is missing from the minimap");
+#endif
+    World world(authority); const auto player=world.join(); const auto snapshot=world.snapshot(player);
+    require(authority.vehicles->count()==descriptor.players && snapshot.players.front().vehicle==0 &&
+        snapshot.players.front().seat==0 && snapshot.players.front().race,
+        "Generated terrain did not spawn a racer in its selected car");
+    for (int i=0;i<12;++i) world.step();
+    require(world.snapshot(player).players.front().vehicle==0,"Procedural grid lost its driver during physics stepping");
+}
+void liveChecks(const std::filesystem::path& missingMap, const ProceduralRaceDescriptor& descriptor) {
+    ServerOptions selected; selected.scene=options(missingMap,descriptor);
+    LocalServer server(selected,{true,1});
+    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(20);
+    while (!server.state().port && !server.state().finished && std::chrono::steady_clock::now()<deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    require(server.state().error.empty() && server.state().port,"Procedural terrain server did not initialize without a map file");
+    Options local; local.map=missingMap.parent_path()/"uninstalled-client-map.glb";
+    local.address="127.0.0.1:"+std::to_string(server.state().port);
+    const auto configured=discoverSession(local,{},{});
+    require(configured && configured->proceduralRace && configured->sessionLevel.empty(),
+        "Client did not discover procedural inputs before scene loading");
+    Scene replica(*configured,{},std::nullopt,SceneRole::Replica);
+    Network network; const auto connection=network.connect(local.address); bool seated=false;
+    while (!seated && std::chrono::steady_clock::now()<deadline) {
+        const auto messages=network.receive();
+        for (const auto& event:network.events)
+            if (event.state==k_ESteamNetworkingConnectionState_Connected) network.send(connection,Hello{replica.fingerprint},true);
+        for (const auto& [sender,message]:messages) {
+            (void)sender;
+            if (const auto* snapshot=std::get_if<Snapshot>(&message)) seated=snapshot->tick>=3 && !snapshot->players.empty() &&
+                snapshot->players.front().vehicle==0 && snapshot->players.front().seat==0 && snapshot->players.front().race.has_value();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    require(seated,"Procedural terrain fingerprint handshake did not publish the seated racer");
+    server.requestStop();
+}
+}
+int main(int argc,char** argv) {
+    try {
+        if (argc!=2) throw std::runtime_error("Procedural race scratch directory missing");
+        const auto missing=std::filesystem::absolute(argv[1])/"no-installed-level.glb";
+        require(!std::filesystem::exists(missing),"Procedural runtime fixture unexpectedly contains a map");
+        const auto selected=descriptor(); wireChecks(selected); sceneChecks(missing,selected); liveChecks(missing,selected);
+        std::cout<<"Procedural terrain generation, descriptor validation, geometry handshake, minimap and live seated spawn passed\n";
+    } catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }
+}

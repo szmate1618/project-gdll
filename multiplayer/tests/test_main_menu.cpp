@@ -130,6 +130,12 @@ int main(int argc, char** argv) {
                 "Repairing a catalog-time scenario error must allow retry without restarting the menu");
         menu.pointer(160.f / 960, 315.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
         menu.pointer(480.f / 960, 150.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
+        const auto initialRandomRace = menu.hostOptions();
+        require(initialRandomRace.scene.proceduralRace && !initialRandomRace.generatedScenario &&
+                initialRandomRace.scene.proceduralRace->version == 1 && initialRandomRace.scene.proceduralRace->seed == 42 &&
+                initialRandomRace.scene.proceduralRace->laps == 3 && initialRandomRace.scene.proceduralRace->players == 8 &&
+                initialRandomRace.scene.proceduralRace->vehicle == "toyota_corolla_1999",
+                "Random races must initially select Default with a seeded terrain descriptor");
         menu.pointer(490.f / 960, 324.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("bad"); draw(multiplayer::MenuScreen::Host);
         std::string raceError;
@@ -142,6 +148,25 @@ int main(int argc, char** argv) {
         try { (void)menu.hostOptions(); } catch (const std::exception& error) { raceError = error.what(); }
         require(raceError.find("lap count") != std::string::npos, "Racing must validate the lap input before starting");
         key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("7"); key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
+        menu.pointer(740.f / 960, 324.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        key(GLFW_KEY_DOWN); key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
+        menu.pointer(490.f / 960, 324.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("bad"); draw(multiplayer::MenuScreen::Host);
+        raceError.clear();
+        try { (void)menu.hostOptions(); } catch (const std::exception& error) { raceError = error.what(); }
+        require(raceError.find("seed") != std::string::npos, "In-town races must validate the seed before reading the current map");
+        key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("42"); key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
+        menu.pointer(740.f / 960, 381.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("0"); draw(multiplayer::MenuScreen::Host);
+        raceError.clear();
+        try { (void)menu.hostOptions(); } catch (const std::exception& error) { raceError = error.what(); }
+        require(raceError.find("lap count") != std::string::npos, "In-town races must validate laps before reading the current map");
+        key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("7"); key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
+        menu.pointer(740.f / 960, 324.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        key(GLFW_KEY_UP); key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
+        const auto proceduralRace = menu.hostOptions();
+        require(proceduralRace.scene.proceduralRace && proceduralRace.scene.proceduralRace->laps == 7,
+                "Switching back to Default must retain the race draft and use the terrain generator");
         menu.pointer(160.f / 960, 315.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
         auto race = menu.hostOptions();
         require(race.scenario.filename() == "circuit.toml" && race.generatedScenario && race.generatedScenario->race &&
@@ -350,6 +375,9 @@ int main(int argc, char** argv) {
         draw(multiplayer::MenuScreen::Host);
         menu.pointer(160.f / 960,245.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         capture("-racing-random-modern", multiplayer::MenuScreen::Host);
+        menu.pointer(740.f / 960,324.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        key(GLFW_KEY_DOWN); key(GLFW_KEY_ENTER);
+        capture("-racing-in-town-modern", multiplayer::MenuScreen::Host);
         menu.pointer(160.f / 960,315.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         capture("-racing-installed-modern", multiplayer::MenuScreen::Host);
         menu.pointer(760.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);

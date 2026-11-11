@@ -2,13 +2,27 @@
 
 Single Player and Host Game share the **Racing** category. Choose an installed
 course from `scenarios/racing/`, or **Random race**. Random races take an unsigned
-32-bit numeric seed, a generator (**Default**), a car, and a lap count from
+32-bit numeric seed, a generator (**Default** or **In-town**), a car, and a lap count from
 1 to 1,000. Every player receives their own car of the selected type. Installed
 courses supply car/lap defaults, which the menu can override without editing the
 file. Drivers start seated and in third person; **Alt** changes the camera and
 **Enter** retains the usual vehicle exit/entry behavior.
 
-The default generator uses the launcher's current GLB level. It finds a circuit
+**Default** creates a fresh landscape and racing circuit from the seed. It is
+selected initially and generates its own terrain and track for the race.
+The level is a 1 km square park with seeded rolling terrain, a closed Bézier
+circuit, a graded road corridor, and a level eight-car starting straight.
+The host shares the generator version, seed, car, lap count, and player count
+so each client can build the same level locally. The generated geometry still
+passes the ordinary content fingerprint handshake.
+
+Version 1 uses integer geometry in 1/1024 m units before creating rendering
+buffers. The terrain triangles supply collision; the road ribbon is clipped to
+those triangles and lifted by 4/1024 m for rendering. Its surface is also painted
+into the generated terrain imagery used by the minimap. Fog placement uses this
+level's local starting elevation rather than the town's height datum.
+
+**In-town** uses the launcher's current GLB level. It finds a circuit
 in the level's rendered road geometry, checks ground support and vehicle
 clearance, and lays out eight starting slots. Identical level geometry, seed,
 car, and algorithm produce the same course. Maps without a suitable circuit

@@ -2,6 +2,8 @@
 #include "asset_validation.hpp"
 #include "race_level.hpp"
 #include "race_scenario_generator.hpp"
+#include "procedural_race_session.hpp"
+#include "procedural_race.hpp"
 #include "zombie_scenario_config.hpp"
 #include <algorithm>
 #include <charconv>
@@ -52,7 +54,7 @@ HostSetup::HostSetup(const Options& defaults, const std::vector<std::filesystem:
     HostScenario random;
     random.category = HostScenarioCategory::Racing;
     random.name = "Random race";
-    random.description = "Generate a repeatable road circuit on the current level from a numeric seed.";
+    random.description = "Generate a repeatable circuit from a numeric seed.";
     scenarios_.push_back(std::move(random));
     std::map<std::filesystem::path, HostScenarioCategory> paths;
     const auto scan = [&](const std::filesystem::path& directory, HostScenarioCategory category) {
@@ -135,6 +137,7 @@ ServerOptions HostSetup::options(bool singlePlayer) const {
         throw std::runtime_error("Choose a valid starting time and day/night cycle.");
     if (dogCount > viewer::maxDogs) throw std::runtime_error("Choose between 0 and " + std::to_string(viewer::maxDogs) + " dogs.");
     ServerOptions result; result.scene = defaults_; result.scenario = scenarios_[selected].path;
+    result.scene.proceduralRace.reset();
     result.scene.port = static_cast<std::uint16_t>(value); result.scene.birds = birds;
     result.scene.dogCount = dogCount;
     result.scene.dayNight = {startHour, dayLengthSeconds};
@@ -145,7 +148,17 @@ ServerOptions HostSetup::options(bool singlePlayer) const {
         viewer::ZombieScenarioConfig config;
         if (result.scenario.empty()) {
             const auto seed = raceNumber(raceSeed, "seed", 0, std::numeric_limits<std::uint32_t>::max());
-            if (raceGenerator != "default") throw std::runtime_error("Choose the Default race generator.");
+            if (raceGenerator == "default") {
+                ProceduralRaceDescriptor descriptor;
+                descriptor.version = viewer::proceduralRaceVersion;
+                descriptor.seed = seed;
+                descriptor.vehicle = car->id;
+                descriptor.laps = laps;
+                descriptor.players = static_cast<std::uint32_t>(viewer::raceMaximumPlayers);
+                configureProceduralRaceSession(result.scene, descriptor);
+                return result;
+            }
+            if (raceGenerator != "in-town") throw std::runtime_error("Choose a supported race generator.");
             validateSessionGlb(defaults_.map);
             const auto model = viewer::loadModel(defaults_.map);
             const viewer::CollisionWorld collision(model);

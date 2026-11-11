@@ -32,6 +32,7 @@ std::filesystem::path resolveSessionLevel(const std::filesystem::path& currentMa
 }
 void configureRaceSession(Options& options, const viewer::RaceScenarioConfig& race) {
     viewer::validateRaceScenarioConfig(race);
+    options.proceduralRace.reset();
     options.sessionLevel = race.level.generic_string();
     options.map = resolveSessionLevel(options.map, options.sessionLevel);
     options.raceMode = true;

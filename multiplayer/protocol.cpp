@@ -371,8 +371,17 @@ void payload(Wire& w, Welcome& welcome) {
 void payload(Wire&, RequestSessionSettings&) {}
 void payload(Wire& w, SessionSettings& settings) {
     w.text(settings.sessionLevel, 240); w.flag(settings.raceMode);
+    bool procedural = settings.proceduralRace.has_value(); w.flag(procedural);
+    if (procedural) {
+        if (w.reading) settings.proceduralRace.emplace();
+        auto& descriptor = *settings.proceduralRace;
+        w.integer(descriptor.version); w.integer(descriptor.seed); w.integer(descriptor.laps); w.integer(descriptor.players);
+        w.text(descriptor.vehicle, 128);
+        validateProceduralRaceDescriptor(descriptor);
+        if (!settings.raceMode || !settings.sessionLevel.empty()) throw std::runtime_error("Conflicting procedural session level");
+    } else if (w.reading) settings.proceduralRace.reset();
     if ((!settings.sessionLevel.empty() && !validSessionLevel(settings.sessionLevel)) ||
-        (settings.raceMode && settings.sessionLevel.empty())) throw std::runtime_error("Invalid session level");
+        (settings.raceMode && settings.sessionLevel.empty() && !procedural)) throw std::runtime_error("Invalid session level");
     w.integer(settings.zombieCount); w.integer(settings.dogCount); w.number(settings.zombieRadius);
     w.number(settings.startHour); w.number(settings.dayLengthSeconds);
     bool spawn = settings.spawn.has_value(); w.flag(spawn);

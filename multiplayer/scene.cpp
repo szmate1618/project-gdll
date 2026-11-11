@@ -134,7 +134,8 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
 }
 
 std::string sceneFingerprint(const Options& o, std::size_t count, glm::vec3 spawnEye,
-                             const std::vector<std::filesystem::path>& content) {
+                             const std::vector<std::filesystem::path>& content,
+                             const std::string& generatedGeometryFingerprint) {
     // Fixed-width little-endian settings avoid platform/locale-dependent float formatting.
     static_assert(sizeof(float) == sizeof(std::uint32_t) && std::numeric_limits<float>::is_iec559);
     std::string identity;
@@ -160,6 +161,17 @@ std::string sceneFingerprint(const Options& o, std::size_t count, glm::vec3 spaw
     // on maps without a placement sidecar (which normally spawn a fallback car).
     if (!o.cars) identity += "no-cars";
     if (o.raceMode) identity += "race";
+    if (o.proceduralRace) {
+        validateProceduralRaceDescriptor(*o.proceduralRace);
+        if (generatedGeometryFingerprint.size() != 64)
+            throw std::runtime_error("Generated terrain geometry must be fingerprinted before joining");
+        identity += "procedural-terrain";
+        integer(o.proceduralRace->version); integer(o.proceduralRace->seed);
+        integer(o.proceduralRace->laps); integer(o.proceduralRace->players);
+        integer(static_cast<std::uint32_t>(o.proceduralRace->vehicle.size()));
+        identity += o.proceduralRace->vehicle;
+        identity += generatedGeometryFingerprint;
+    }
     // File hashes are fixed-width hex strings; paths are deliberately excluded.
     for (const auto& file : content) identity += viewer::fileSha256(file);
     unsigned char digest[EVP_MAX_MD_SIZE]; unsigned int bytes = 0;
@@ -183,20 +195,31 @@ viewer::Model loadSessionMap(const std::filesystem::path& path) {
 Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
              const std::optional<viewer::ZombieScenarioConfig::Player>& playerSpawn, SceneRole role,
              const DogPopulationLoader& dogPopulationLoader, const std::optional<viewer::RaceScenarioConfig>& raceConfig) :
-    mapPath(o.map), model(loadSessionMap(o.map)), physics(std::make_shared<viewer::PhysicsWorld>(resourceRoot() / "storage")),
+    mapPath(o.proceduralRace ? std::filesystem::path{} : o.map), model(o.proceduralRace ? viewer::Model{} : loadSessionMap(o.map)),
+    physics(std::make_shared<viewer::PhysicsWorld>(resourceRoot() / "storage")),
     dayNight(o.dayNight),
     initialWeapons(resourceRoot() / "storage/weapons", resourceRoot() / "inventory.toml", true),
     initialInventory(viewer::loadPlayerInventory(resourceRoot())) {
+    std::string generatedGeometryFingerprint;
+    if (o.proceduralRace) {
+        if (!o.raceMode || !o.cars || !o.sessionLevel.empty() || o.zombieCount || o.dogCount || raceConfig)
+            throw std::runtime_error("Conflicting procedural race session settings");
+        auto generated = generateSessionRace(*o.proceduralRace);
+        model = std::move(generated.model);
+        race = std::move(generated.race);
+        generatedGeometryFingerprint = std::move(generated.geometryFingerprint);
+    }
     if (o.zombieCount > (role == SceneRole::Replica ? maxZombies : maxOutdoorZombies))
         throw std::runtime_error("Zombie population exceeds multiplayer capacity");
     static_assert(maxZombies == maxOutdoorZombies + viewer::interiorZombieReserve);
-    std::vector<std::filesystem::path> content{o.map};
+    std::vector<std::filesystem::path> content;
+    if (!o.proceduralRace) content.push_back(o.map);
     const auto adjacent = [&](const char* name) { return o.map.parent_path() / name; };
-    if (std::filesystem::exists(adjacent("poles.instances.json"))) {
+    if (!o.proceduralRace && std::filesystem::exists(adjacent("poles.instances.json"))) {
         viewer::appendPoleLayer(model, viewer::loadPoleLayer(adjacent("poles.instances.json"), o.map));
         content.push_back(adjacent("poles.instances.json"));
     }
-    if (std::filesystem::exists(adjacent("guardrails.glb"))) {
+    if (!o.proceduralRace && std::filesystem::exists(adjacent("guardrails.glb"))) {
         viewer::appendStaticModel(model, viewer::loadGuardrailLayer(adjacent("guardrails.glb"), o.map).model);
         content.push_back(adjacent("guardrails.glb"));
     }
@@ -215,15 +238,16 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     grenades = std::make_unique<viewer::Grenades>(physics);
 
     vehicles = std::make_unique<viewer::VehicleLayer>(physics, viewer::loadVehicleConfigs(resourceRoot() / "vehicles"));
-    race = raceConfig;
-    if (o.cars && !o.raceMode) {
+    if (!o.proceduralRace) race = raceConfig;
+    if (o.cars && !o.raceMode && !o.proceduralRace) {
         vehiclePlacements = viewer::loadVehiclePlacements(o.map);
         if (vehiclePlacements) content.push_back(adjacent("abandoned_cars.instances.json"));
     } else {
         // An explicitly empty population also suppresses the server's fallback car.
         vehiclePlacements.emplace();
     }
-    const auto vegetation = viewer::vegetationPaths(o.vegetation, o.map, resourceRoot() / "forest_patches.json");
+    const auto vegetation = o.proceduralRace ? viewer::VegetationPaths{} :
+        viewer::vegetationPaths(o.vegetation, o.map, resourceRoot() / "forest_patches.json");
     if (o.trees && !vegetation.trees.empty() &&
             (vegetation.requireTrees || std::filesystem::exists(vegetation.trees))) {
         trees = viewer::loadTreeLayer(vegetation.trees, o.map);
@@ -255,9 +279,11 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     collision->setVehicles(vehicles.get());
     floorplans = std::make_unique<viewer::FloorplanLayer>(model, *doors, *collision);
     const auto center = (model.boundsMin + model.boundsMax) * .5f;
-    const auto scenarioSpawn = playerSpawn ? glm::vec2(playerSpawn->spawn[0], playerSpawn->spawn[1]) : glm::vec2(center.x, center.z);
+    const auto scenarioSpawn = o.proceduralRace ? race->starts.front().position :
+        playerSpawn ? glm::vec2(playerSpawn->spawn[0], playerSpawn->spawn[1]) : glm::vec2(center.x, center.z);
     const auto spawn = o.spawn.value_or(scenarioSpawn);
     if (playerSpawn) spawnOrientation = {playerSpawn->orientation[0], playerSpawn->orientation[1]};
+    if (o.proceduralRace) spawnOrientation = {race->starts.front().yawDegrees, 0};
     viewer::FPSController player;
     if (!player.spawn({spawn.x, model.boundsMax.y + 2, spawn.y}, *collision))
         throw std::runtime_error("No safe spawn near requested location");
@@ -345,7 +371,7 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
         if (extension == ".glb" || extension == ".gltf") validateSessionGlb(path);
     }
     if (o.birds) content.push_back(resourceRoot() / "assets/pigeon/flock.json");
-    fingerprint = sceneFingerprint(o, zombies.instances.size(), spawnEye, content);
+    fingerprint = sceneFingerprint(o, zombies.instances.size(), spawnEye, content, generatedGeometryFingerprint);
     std::cout << "Scene ready: " << zombies.instances.size() << " zombies, " << dogs.instances.size() << " dogs, fingerprint " << fingerprint << '\n';
 }
 } // namespace multiplayer

@@ -20,6 +20,7 @@
 #include "map_mark.hpp"
 
 #include "vehicle_config.hpp"
+#include "procedural_race_session.hpp"
 #include "boid/simulation.hpp"
 #include <glm/gtc/quaternion.hpp>
 #include <cstdint>
@@ -42,7 +43,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 71; // Negotiated race levels and authoritative race progress.
+constexpr std::uint32_t protocolVersion = 72; // Versioned procedural terrain descriptors before scene loading.
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
 constexpr std::uint64_t signalLifetimeTicks = 6 * 60, signalCooldownTicks = 60;
@@ -69,6 +70,7 @@ struct RequestSessionSettings {};
 struct SessionSettings {
     std::string sessionLevel;
     bool raceMode = false;
+    std::optional<ProceduralRaceDescriptor> proceduralRace{};
     std::uint32_t zombieCount = 0, dogCount = 0;
     float zombieRadius = 100;
     double startHour = 12, dayLengthSeconds = 1200;
