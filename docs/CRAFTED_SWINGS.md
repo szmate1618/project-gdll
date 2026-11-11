@@ -6,6 +6,8 @@ It is a gameplay model, with the same effective-inertia approach as
 [object throwing](../ATTRIBUTION.md#mass-dependent-object-throwing).
 The [broom-and-stone experiments](CRAFTED_SWING_EXPERIMENTS.md) record contact
 assumptions, movement comparisons and the hypothetical doubled sword speed.
+The [human swing-speed research](SWING_RESEARCH.md) distinguishes measured
+results, study limitations and provisional calibration recommendations.
 
 ## Mass distribution and grip
 
@@ -59,6 +61,36 @@ catalog parts are the axe geometry below, and it omits a `damage` override so
 the calibrated speed and physical blunt damage apply. The native `axe` skill
 continues to use its separate 1.5 kg axe. The reference sword retains the native
 sword animation and its configured damage override.
+
+## Horizontal swing geometry
+
+With a level view, player-local X points right, Y points up, and forward is -Z.
+For top-down bearings, use 0 degrees forward and positive angles toward the
+player's right. A horizontal leftward drag (`direction = (-1, 0)`) starts the
+blade 65 degrees to the right of forward and finishes 65 degrees to the left:
+
+| Phase | Blade bearing from grip | Sword-tip bearing from player origin |
+| --- | ---: | ---: |
+| Start of cut | +65 degrees | +39.107 degrees |
+| Halfway | 0 degrees | 0 degrees |
+| End of cut | -65 degrees | -39.107 degrees |
+
+The blade sweeps 130 degrees around the grip. Windup holds its starting
+orientation; recovery then blends back to guard. These endpoints describe the
+active cut, before a contact stop or recovery. Bearings use the horizontal
+projection; the grip remains 0.72 m ahead of the player and 0.06 m below the eye.
+The player-origin tip bearings differ from blade orientation because that grip
+is translated forward. For blade length `L = 1.04 m`:
+
+```text
+tipRight = L * sin(bladeBearing)
+tipForward = 0.72 + L * cos(bladeBearing)
+playerToTipBearing = atan2(tipRight, tipForward)
+```
+
+The guard's blade points forward in top view after recovery. The changing guard
+translation and vertical pitch are separate from the cut's horizontal arc.
+These are the transforms in `swordMotion()`, not proposed speed-retune changes.
 
 ## Speed limit
 
