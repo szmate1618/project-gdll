@@ -4,6 +4,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -22,6 +23,131 @@ viewer::ZombieLayer target(float distance = 3) {
     zombie.transform = zombie.restTransform = zombie.restRoot =
         glm::translate(glm::mat4(1), glm::vec3(0, 0, -distance));
     return layer;
+}
+
+viewer::ZombieLayer anatomicalTarget() {
+    auto layer = target();
+    auto& asset = layer.assets[0];
+    struct Bone { const char* name; int parent; glm::vec3 origin; };
+    const std::array<Bone, 21> bones{{
+        {"pelvis", -1, {0, .85f, 0}}, {"torso", 0, {0, 1.15f, 0}},
+        {"head", 1, {0, 1.65f, 0}}, {"hair", 2, {0, 1.75f, 0}},
+        {"upper_arm_left", 1, {-.4f, 1.25f, 0}}, {"lower_arm_left", 4, {-.7f, 1.2f, 0}},
+        {"hand_left", 5, {-1, 1.2f, 0}}, {"finger_left", 6, {-1.15f, 1.2f, 0}},
+        {"upper_arm_right", 1, {.4f, 1.25f, 0}}, {"lower_arm_right", 8, {.7f, 1.2f, 0}},
+        {"hand_right", 9, {1, 1.2f, 0}}, {"finger_right", 10, {1.15f, 1.2f, 0}},
+        {"upper_leg_left", 0, {-.15f, .7f, 0}}, {"lower_leg_left", 12, {-.15f, .35f, 0}},
+        {"foot_left", 13, {-.15f, .08f, .1f}}, {"toe_left", 14, {-.15f, .05f, .2f}},
+        {"upper_leg_right", 0, {.15f, .7f, 0}}, {"lower_leg_right", 16, {.15f, .35f, 0}},
+        {"foot_right", 17, {.15f, .08f, .1f}}, {"toe_right", 18, {.15f, .05f, .2f}},
+        {"unmapped_hand", -1, {0, 2, 0}}
+    }};
+    for (const auto& bone : bones) {
+        viewer::SkeletonBone node; node.name = bone.name; node.parent = bone.parent;
+        node.referenceWorld = glm::translate(glm::mat4(1), bone.origin);
+        node.inverseBind = glm::inverse(node.referenceWorld);
+        asset.skeleton.push_back(node);
+    }
+    asset.ragdollBones = {0, 1, 2, 4, 5, 8, 9, 12, 13, 16, 17};
+    asset.frameCount = 2; asset.duration = 1;
+    for (int frame = 0; frame < 2; ++frame)
+        for (const auto& bone : asset.skeleton) asset.boneFrames.push_back(bone.referenceWorld);
+    asset.model.boundsMin = {-1.3f, 0, -.2f}; asset.model.boundsMax = {1.3f, 2.1f, .3f};
+    layer.capsuleAssets.resize(1);
+    for (const int bone : {1, 2, 6, 14}) {
+        viewer::ZombieBoneCapsule capsule;
+        capsule.bone = bone; capsule.a = {0, -.04f, 0}; capsule.b = {0, .04f, 0}; capsule.radius = .06f;
+        capsule.headshot = bone == 2;
+        layer.capsuleAssets[0].capsules.push_back(capsule);
+    }
+    layer.rebuildSpatialIndex();
+    return layer;
+}
+
+void damageRegions() {
+    using viewer::ShotCaliber;
+    using Region = viewer::ZombieDamageRegion;
+    viewer::ZombieDamage damage;
+    require(damage.hit(0, ShotCaliber::low, Region::limb) == .95f &&
+            damage.hit(0, ShotCaliber::low, Region::limb) == .90f,
+            "Successive low-caliber limb hits must each remove exactly five percent health");
+    require(damage.hit(1, ShotCaliber::high, Region::limb) == .9f,
+            "High-caliber limb hits must remove ten percent health");
+    require(damage.hit(2, ShotCaliber::low, Region::torso) == .9f &&
+            damage.hit(3, ShotCaliber::low, Region::head) == .8f,
+            "Torso and head regions must retain their ordinary and doubled firearm damage");
+    require(std::abs(damage.hit(4, .037f, Region::limb) - .9815f) < 1e-6f &&
+            std::abs(damage.hit(4, ShotCaliber::low, Region::limb) - .9315f) < 1e-6f,
+            "A limb bullet must preserve fractional health left by an earlier continuous limb impact");
+    require(std::abs(damage.hit(5, .037f, Region::torso) - .963f) < 1e-6f &&
+            std::abs(damage.hit(6, .037f, Region::head) - .926f) < 1e-6f,
+            "Continuous torso and head damage must use the same regional multipliers");
+
+    auto layer = anatomicalTarget();
+    auto asset = layer.assets[0];
+    require(viewer::zombieDamageRegion(asset, 0) == Region::torso &&
+            viewer::zombieDamageRegion(asset, 1) == Region::torso,
+            "Pelvis and torso bones must retain full base damage");
+    require(viewer::zombieDamageRegion(asset, 2) == Region::head &&
+            viewer::zombieDamageRegion(asset, 3) == Region::head,
+            "The head and its hair descendants must receive head damage");
+    for (int bone = 4; bone <= 19; ++bone)
+        require(viewer::zombieDamageRegion(asset, bone) == Region::limb,
+                "All mapped arm and leg chains, including hands, fingers, feet and toes, must count as limbs");
+    require(viewer::zombieDamageRegion(asset, -1) == Region::torso &&
+            viewer::zombieDamageRegion(asset, 20) == Region::torso &&
+            viewer::zombieDamageRegion(asset, 99) == Region::torso,
+            "Proxy, unmapped and unavailable bones must preserve the torso fallback");
+    require(viewer::zombieDamageRegion(asset, -1, true) == Region::head &&
+            viewer::zombieDamageRegion(asset, 6, true) == Region::head,
+            "An explicit head contact must retain precedence even when its bone mapping is unavailable");
+    asset.ragdollBones[std::size_t(viewer::RagdollPart::upperArmLeft)] = -1;
+    require(viewer::zombieDamageRegion(asset, 7) == Region::limb,
+            "A partial rig must still classify fingers through its mapped lower arm");
+    asset.ragdollBones[std::size_t(viewer::RagdollPart::lowerArmLeft)] = -1;
+    require(viewer::zombieDamageRegion(asset, 7) == Region::torso,
+            "A chain without a mapped limb ancestor must retain ordinary damage");
+    asset.skeleton[20].parent = 20;
+    require(viewer::zombieDamageRegion(asset, 20) == Region::torso,
+            "Cyclic unmapped ancestry must terminate with the torso fallback");
+}
+
+void anatomicalContacts() {
+    const viewer::CollisionWorld world(viewer::Model{});
+    const glm::vec3 direction(0, 0, -1);
+    // The fixture has no joint colliders: each case exercises ordinary health
+    // damage rather than the separate dismemberment policy.
+    for (const int bone : {1, 2, 6, 14}) {
+        const float multiplier = bone == 2 ? 2.f : bone == 1 ? 1.f : .5f;
+        auto prototype = anatomicalTarget();
+        const auto center = glm::vec3(prototype.assets[0].skeleton[std::size_t(bone)].referenceWorld[3]);
+        const glm::vec3 origin(center.x, center.y, 0);
+        for (const auto caliber : {viewer::ShotCaliber::low, viewer::ShotCaliber::high}) {
+            auto direct = anatomicalTarget();
+            require(direct.shoot(origin, direction, 0, caliber), "A standalone shot must hit the selected anatomical capsule");
+            const float amount = (caliber == viewer::ShotCaliber::low ? .1f : .2f) * multiplier;
+            require(direct.damage().injury(0) && std::abs(direct.damage().injury(0)->health - (1 - amount)) < 1e-6f,
+                    "Standalone firearm queries must preserve the contacted bone through regional damage");
+        }
+        for (const auto override : {std::optional<float>{}, std::optional<float>(.037f)}) {
+            auto reported = anatomicalTarget();
+            const auto trace = reported.traceShot(0, reported.instances[0], origin, direction, 0);
+            require(trace && trace->claim.bone == bone && trace->claim.joint == -1,
+                    "Reported contacts must identify the selected body bone without claiming a joint");
+            require(reported.applyReportedShot(trace->claim, origin, direction, 0, world, viewer::ShotCaliber::low, 0, override),
+                    "A reported firearm or configured melee contact must apply to the selected capsule");
+            const float amount = override.value_or(.1f) * multiplier;
+            require(reported.damage().injury(0) && std::abs(reported.damage().injury(0)->health - (1 - amount)) < 1e-6f,
+                    "Reported firearms and configured melee contacts must share regional damage");
+        }
+        auto blunt = anatomicalTarget();
+        const auto trace = blunt.traceMeleeBody(0, origin, origin + direction * 4.f, 0);
+        require(trace && trace->claim.bone == bone && trace->claim.joint == -1,
+                "Finite melee queries must preserve the selected anatomical bone");
+        require(blunt.applyBluntHit(trace->claim, origin + direction * trace->distance, direction, .037f, 0, world) &&
+                blunt.damage().injury(0) && std::abs(blunt.damage().injury(0)->health - (1 - .037f * multiplier)) < 1e-6f,
+                "Continuous blunt contacts must apply the same head, torso and limb multipliers");
+    }
 }
 
 void injuryRecordsAndDeath() {
@@ -213,7 +339,8 @@ void configuredPellets() {
 
 int main() {
     try {
-        injuryRecordsAndDeath(); continuousBluntDamage(); configuredContactDamage(); missesAndExplosions(); damageLooking(); configuredPellets();
+        injuryRecordsAndDeath(); damageRegions(); anatomicalContacts(); continuousBluntDamage();
+        configuredContactDamage(); missesAndExplosions(); damageLooking(); configuredPellets();
         std::cout << "Zombie damage tests passed\n";
         return 0;
     } catch (const std::exception& error) {

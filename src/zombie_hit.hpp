@@ -26,6 +26,7 @@ struct ZombieShotHit {
     bool headshot;
     int joint = -1;
     std::optional<ZombieWoundRegion> woundRegion;
+    int bone = -1; // Anatomical hit bone for health multipliers; -1 is the body proxy.
 };
 
 // Trusted intersection result, independent of the firing weapon and damage.

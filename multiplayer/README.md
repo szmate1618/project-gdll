@@ -764,6 +764,8 @@ a hit twice. The server accepts shots using its equipped weapon, switching and
 reload timers, ammunition and firing interval. It validates the weapon slot,
 pellet count and contact data, then applies server-defined damage and reconstructs
 the contact under the current bone pose for wounds, blood and ragdoll reactions.
+The reported bone selects the same head/torso/limb health multiplier as melee
+and standalone shooting: 2x, 1x or 0.5x, including hand/foot descendants.
 The shot origin remains the server player's camera; distant sniper targets need
 no special origin allowance. The server trusts the reported intersection and
 does not repeat the ray test against a newer zombie pose. This policy suits

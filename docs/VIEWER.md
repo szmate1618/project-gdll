@@ -1777,8 +1777,11 @@ existing simulation thread.
 
 Unmapped fallback rigs use a standard head region. Each zombie starts at 1.0 health. The
 `ZombieDamage` class stores a record by stable zombie ID only after a confirmed,
-unblocked hit. Low-caliber bullets/pellets deal 0.1 damage; high caliber deals 0.2.
-Headshots double those values. If multiple damage volumes intersect the ray, the first
+unblocked hit. Low-caliber bullets/pellets deal 0.1 base damage; high caliber deals 0.2.
+Head hits use twice the base damage, torso/pelvis hits use the base damage, and
+arm/leg hits use half the base damage (0.05 low caliber, 0.1 high caliber).
+Hands, fingers, feet and toes inherit their mapped limb's multiplier. Melee
+health damage uses the same regional multipliers. If multiple damage volumes intersect the ray, the first
 surface entered determines the region. Each shotgun pellet applies damage
 separately, including repeated hits on the same zombie. Surviving zombies retain
 their behavior, navigation and living collision membership. At zero HP the layer
@@ -2795,7 +2798,8 @@ Each [weapon TOML](../storage/weapons/) defines `name`, `ammo_type`,
 `shot_interval_seconds`, `draw_time_seconds`, `reload_time_seconds`, `automatic`, `has_scope`, `pellets`, `spread_degrees`
 (cone half-angle), `magazine_capacity`, `ammo_per_shot`, and `muzzle_position`.
 Firearms also require `caliber = "low"` or `"high"`. The pistol and SMG use low,
-the sniper uses high, and the shotgun uses low per pellet (0.1 body / 0.2 head damage).
+the sniper uses high, and the shotgun uses low per pellet (0.1 torso / 0.2 head /
+0.05 limb damage).
 The optional `hip_fire_inaccuracy_degrees` array supplies the standing, walking
 and running normal standard deviations described above; omitted values default to zero.
 The muzzle is a required three-number array in the prepared model's local meters:

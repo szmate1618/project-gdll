@@ -252,7 +252,7 @@ cut, preserving its rig, pose and wounds. Existing corpses are not acquired by
 new cuts, and cancellation stops pending contacts. Joint tests use finite blade
 segments independently of the bullet query's joint precedence.
 The sword's inventory descriptor explicitly sets `damage = 0.2` (20 base
-damage); zombie head contacts double it. Removing that override uses the
+damage); zombie head contacts double it and arm/leg contacts halve it. Removing that override uses the
 [physical blunt impact model](../../docs/CRAFTED_SWINGS.md#blunt-impact-damage-and-explicit-overrides)
 and the descriptor's approximate component masses. Native cutting and joint
 checks remain separate from body damage. The standalone viewer and multiplayer server share

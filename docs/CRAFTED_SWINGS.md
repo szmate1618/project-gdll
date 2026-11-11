@@ -156,8 +156,11 @@ gameplay energy-to-health conversion directly, with no minimum energy threshold
 or upper damage clamp. Every positive collision energy yields positive damage;
 remaining health is floored at zero. Twice the collision energy gives twice the
 damage, including above 100% base damage. A 5 J collision gives about 1.55% damage.
-Head multipliers apply afterward, so the reference broom hit gives 10% head
-damage. Explicit TOML overrides retain their configured values.
+Zombie health multipliers apply afterward: head hits use 2x, torso/pelvis hits
+use 1x, and arm/leg hits use 0.5x. The reference broom therefore deals 10% head,
+5% torso or 2.5% limb damage for otherwise equal contacts. Hands, fingers, feet
+and toes inherit their mapped limb's multiplier. Explicit TOML overrides keep
+their configured base value and receive the same regional multipliers.
 
 For a stationary target and pure rotation this finite-target approximation
 keeps collision energy below the weapon's rotational energy, while faster tip
@@ -169,12 +172,19 @@ sword ray contacts approximate a square-on impact because that query has no
 surface normal; crafted primitives and axe sweeps return a contact normal.
 
 Contact velocity uses the latched animation rate and solved player movement;
-target locomotion is subtracted. Zombie base damage receives the existing
-head multiplier and retains fractional health loss. Generic crafted and fallback
+target locomotion is subtracted. Zombie base damage receives the shared
+head/torso/limb multipliers and retains fractional health loss. Generic crafted and fallback
 hits use a direct blunt-hit path without bullet penetration cavities; configured
 native sword/axe hits retain their existing cutting effects and reactions.
 Dogs receive the same base model.
 Each crafted cut still stops at its first solid contact.
+
+Firearms use the same regional health multipliers. Low-caliber bullets and
+shotgun pellets deal 20% head, 10% torso and 5% limb damage; high-caliber bullets
+deal 40%, 20% and 10%, respectively. Standalone and reported multiplayer hits
+preserve the struck bone until health damage is applied. Custom rigs without
+mapped limb geometry retain their torso/head proxy behavior. Severing a joint
+remains a separate cutting effect rather than ordinary health damage.
 
 Component masses and damage overrides survive acquisition, ground physics,
 assembly, regripping, saving and multiplayer transfer. New custom saves use

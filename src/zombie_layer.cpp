@@ -250,7 +250,7 @@ bool ZombieLayer::applyReportedShot(const ZombieHitClaim& claim, glm::vec3 origi
         glm::any(glm::greaterThan(point, bounds.maximum + glm::vec3(margin)))) return false;
     const float distance = glm::length(point - origin);
     if (!std::isfinite(distance)) return false;
-    const ZombieShotHit hit{claim.zombie, distance, claim.headshot, claim.joint, claim.woundRegion};
+    const ZombieShotHit hit{claim.zombie, distance, claim.headshot, claim.joint, claim.woundRegion, claim.bone};
     return applyShotHit(hit, std::move(pose), point, direction, seconds, &world, caliber, excludedMistObserver, damageOverride);
 }
 
@@ -275,11 +275,12 @@ bool ZombieLayer::applyShotHit(const ZombieShotHit& hit, std::vector<glm::mat4> 
             markRenderChanged(hit.zombie, false);
         }
     }
+    const auto region = zombieDamageRegion(assets[instances[hit.zombie].asset], hit.bone, hit.headshot);
     if (hit.joint >= 0)
         activateRagdoll(hit.zombie, std::move(selectedPose), direction * 4.0f, animationSeconds,
                         hit.joint, caliber);
-    else if ((damageOverride ? damage_.hit(hit.zombie, *damageOverride, hit.headshot) :
-                              damage_.hit(hit.zombie, caliber, hit.headshot)) == 0)
+    else if ((damageOverride ? damage_.hit(hit.zombie, *damageOverride, region) :
+                              damage_.hit(hit.zombie, caliber, region)) == 0)
         activateRagdoll(hit.zombie, std::move(selectedPose), direction * 4.0f, animationSeconds);
     else
         reactToDamage(hit.zombie, direction);
@@ -307,13 +308,13 @@ bool ZombieLayer::applyBluntHit(const ZombieHitClaim& claim, glm::vec3 point, gl
     constexpr float margin = .1f;
     if (glm::any(glm::lessThan(point, bounds.minimum - glm::vec3(margin))) ||
         glm::any(glm::greaterThan(point, bounds.maximum + glm::vec3(margin)))) return false;
-    if (damage_.hit(claim.zombie, damage, claim.headshot) == 0)
+    if (damage_.hit(claim.zombie, damage, zombieDamageRegion(asset, claim.bone, claim.headshot)) == 0)
         activateRagdoll(claim.zombie, sampleZombiePose(asset, instance, seconds), direction * 4.f, seconds);
     else
         reactToDamage(claim.zombie, direction);
     bloodMist_.emit(point - direction * .02f, BloodMistSize::small, seconds);
     // Blunt contacts retain surface blood effects, but never open a cavity.
-    const ZombieShotHit hit{claim.zombie, 0, claim.headshot, -1, std::nullopt};
+    const ZombieShotHit hit{claim.zombie, 0, claim.headshot, -1, std::nullopt, claim.bone};
     emitBloodParticles(hit, point, direction, seconds, &world);
     return true;
 }

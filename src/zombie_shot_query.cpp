@@ -108,7 +108,7 @@ std::optional<ZombieShotHit> ZombieLayer::traceShotInstance(std::size_t id, cons
     // the actual joint collider, including when the surface is entered first.
     if (jointHit >= 0) { distance = jointDistance; bone = geometry.joints[std::size_t(jointHit)].bone; }
     if (!surfaceHit && jointHit < 0) return std::nullopt;
-    return ZombieShotHit{id, distance, headshot, jointHit, jointHit < 0 ? woundRegion : std::nullopt};
+    return ZombieShotHit{id, distance, headshot, jointHit, jointHit < 0 ? woundRegion : std::nullopt, bone};
 }
 
 std::optional<ZombieShotTrace> ZombieLayer::traceShot(std::size_t id, const ZombieInstance& displayed,
