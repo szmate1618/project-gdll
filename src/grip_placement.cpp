@@ -23,11 +23,13 @@ b3Vec3 vector(glm::vec3 v) { return {v.x,v.y,v.z}; }
 template<class V> glm::vec3 vector(V v) { return {float(v.x),float(v.y),float(v.z)}; }
 glm::quat quatFromPhysics(b3Quat q) { return {q.s,q.v.x,q.v.y,q.v.z}; }
 glm::quat aligned(glm::vec3 normal,glm::quat previous) {
-    const auto z=-glm::normalize(normal);
-    auto y=previous*glm::vec3(0,1,0); y-=z*glm::dot(y,z);
-    if (glm::length(y)<.01f) { y=std::abs(z.y)<.9f ? glm::vec3(0,1,0) : glm::vec3(1,0,0); y-=z*glm::dot(y,z); }
-    y=glm::normalize(y); const auto x=glm::normalize(glm::cross(y,z));
-    return glm::normalize(glm::quat_cast(glm::mat3(x,glm::cross(z,x),z)));
+    // The hand's knuckles run along +Y; its forearm extends along -Y.
+    // Keep that forearm outward and preserve the across-palm tangent when moving.
+    const auto y=-glm::normalize(normal);
+    auto x=previous*glm::vec3(1,0,0); x-=y*glm::dot(x,y);
+    if (glm::length(x)<.01f) { x=std::abs(y.x)<.9f ? glm::vec3(1,0,0) : glm::vec3(0,0,1); x-=y*glm::dot(x,y); }
+    x=glm::normalize(x); const auto z=glm::normalize(glm::cross(x,y));
+    return glm::normalize(glm::quat_cast(glm::mat3(glm::cross(y,z),y,z)));
 }
 struct Ray { b3BodyId body{}; glm::vec3 point{0},normal{0}; float fraction=1; };
 float hit(b3ShapeId shape,b3Pos point,b3Vec3 normal,float fraction,std::uint64_t,int,int,void* context) {

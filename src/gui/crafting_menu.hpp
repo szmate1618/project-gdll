@@ -33,7 +33,7 @@ private:
     Rml::ElementDocument& document_;
     const PlayerInventory& inventory_;
     glm::vec2 pointer_{-1};
-    std::string pressed_;
+    std::string pressed_, pendingItem_;
     std::string signature_;
     bool expanded_ = true, claimed_ = false;
     bool retrieving_ = false;

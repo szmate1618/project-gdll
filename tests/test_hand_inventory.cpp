@@ -12,6 +12,10 @@ int main() {
     try {
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
         auto inventory = viewer::loadPlayerInventory(root);
+        // Reserve room for the pistol's later backpack pickup independently of
+        // how many crafting tools the starter loadout carries.
+        viewer::InventoryDrag clearBackpack(inventory);
+        require(clearBackpack.pickUp("reference_axe") && clearBackpack.release(), "Could not clear fixture backpack space");
         viewer::Weapons weapons(root / "storage/weapons", root / "inventory.toml", true);
         auto physics = std::make_shared<viewer::PhysicsWorld>();
         viewer::BoxLayer boxes(physics);
@@ -125,6 +129,8 @@ int main() {
             "A lost grip must end the original-location return privilege and commit ownership");
         {
             auto swapInventory = viewer::loadPlayerInventory(root);
+            viewer::InventoryDrag clearSwapBackpack(swapInventory);
+            require(clearSwapBackpack.pickUp("reference_axe") && clearSwapBackpack.release(), "Could not clear swap fixture backpack space");
             viewer::Weapons swapWeapons(root / "storage/weapons", root / "inventory.toml", true);
             viewer::GroundItems swapGround(physics);
             viewer::PlayerInteraction swapInteraction;
@@ -159,26 +165,47 @@ int main() {
             viewer::HandInventory craftHand(craftInventory);
             viewer::Camera craftCamera; craftCamera.setPosition({10,2,0});
             craftInteraction.setCraftingMode(true, &craftGround);
+            for (const auto* id : {"pistol", "duct_tape"}) {
+                const auto source = craftInventory.placements().at(id);
+                const int originalQuantity = craftInventory.quantity(id);
+                require(craftHand.begin(id, true) && craftHand.remaining() == 0 && craftHand.duration() == 0,
+                        "Leaving a Crafting drawer must start placement without an access delay");
+                craftHand.update(0,craftCamera,craftInteraction,boxes,craftGround,craftWeapons,collision);
+                require(craftInteraction.grabbing() && craftGround.count() == 1 &&
+                        craftGround.poses().front().entry.item.id() == id &&
+                        craftGround.poses().front().entry.quantity == originalQuantity &&
+                        glm::distance(craftInteraction.heldProp()->center(),
+                            craftCamera.position()+craftCamera.direction()*.7f) < 1e-5f,
+                        "A dragged Crafting item must expose its 3D world pose on the first update");
+                require(craftHand.store(craftInteraction,craftGround,craftWeapons) && craftGround.count() == 0 &&
+                        craftInventory.placements().at(id).storage == source.storage &&
+                        craftInventory.placements().at(id).x == source.x &&
+                        craftInventory.placements().at(id).y == source.y &&
+                        craftInventory.placements().at(id).rotation == source.rotation &&
+                        craftInventory.quantity(id) == originalQuantity && craftWeapons.state(0).loaded == 12,
+                        "Returning an immediate preview must restore its inventory placement, quantity and magazine");
+            }
             const int quantity = craftInventory.quantity("nails");
             require(craftHand.begin("nails", true) && craftInventory.quantity("nails") == quantity-1 &&
                     craftInventory.placements().count("nails"),
                     "Crafting must retrieve one nail while leaving its stack in inventory");
+            require(craftHand.remaining() == 0, "A single nail must also be available immediately");
             craftHand.finishCraftingPlacement(craftInteraction,craftGround,craftWeapons);
-            craftHand.update(craftHand.duration(),craftCamera,craftInteraction,boxes,craftGround,craftWeapons,collision);
+            craftHand.update(0,craftCamera,craftInteraction,boxes,craftGround,craftWeapons,collision);
             require(!craftHand.active() && craftInteraction.grabbing() && craftGround.count() == 1 &&
                     craftGround.poses()[0].entry.quantity == 1,
-                    "Releasing during retrieval must park exactly one nail when access completes");
+                    "A same-frame drag release must immediately park exactly one nail");
             const auto parked = craftInteraction.heldProp()->center();
             for (int frame=0;frame<60;++frame) physics->step(1.f/60);
             require(glm::distance(craftInteraction.heldProp()->center(),parked) < .001f,
-                    "Inventory crafting items must remain suspended after retrieval release");
+                    "Inventory crafting items must remain suspended after placement release");
             require(craftHand.store(craftInteraction,craftGround,craftWeapons) &&
                     craftInventory.quantity("nails") == quantity && craftGround.count() == 0,
                     "Returning a placed nail must merge just one nail back into its stack");
             require(craftHand.begin("nails",true), "Could not begin cancelled nail retrieval");
             craftHand.release(craftInteraction,craftGround,craftWeapons);
             require(craftInventory.quantity("nails") == quantity,
-                    "Cancelling before access completes must refund the reserved nail");
+                    "Cancelling before the first preview update must refund the reserved nail");
             require(craftHand.begin("nails",true), "Could not begin reserved nail return");
             craftHand.update(craftHand.duration(),craftCamera,craftInteraction,boxes,craftGround,craftWeapons,collision);
             require(craftHand.store(craftInteraction,craftGround,craftWeapons) &&

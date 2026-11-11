@@ -21,13 +21,13 @@ public:
     std::vector<InventoryDragAction> takeActions();
 private:
     bool contains(Rml::Element& element) const;
-    void populate();
+    void populate(bool crafting);
     Rml::ElementDocument& document_;
     PlayerInventory& inventory_;
     Rml::Element *drawer_, *list_, *status_, *tab_, *close_;
     Rml::Element* pressedToggle_ = nullptr;
     glm::vec2 pointer_{-1};
-    std::string signature_, statusText_;
+    std::string signature_, statusText_, pendingItem_;
     bool open_ = false, pressed_ = false, crafting_ = false;
     std::uint32_t seenRejections_ = 0;
     double rejectionUntil_ = -1;

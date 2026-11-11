@@ -148,15 +148,29 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
     require(player.weapons.slot()==viewer::craftedSlot && wire(world.snapshot(id)).players.front().equippedCrafted->grips.size()==1,
             "A retained custom item must switch back with its saved grip");
 
-    // Starting the permanent tool during timed retrieval must cancel that
-    // reservation, so a later timer cannot replace the authored hand ghost.
+    // Returning an immediate Crafting preview restores its source before the
+    // permanent tool begins editing the separate world object.
     cursor=player.camera.position()+glm::vec3(0,0,-1.2f);
     const auto second=scene.groundItems->add(broom,0,{},cursor);
     scene.physics->parkCraftingProp(bodyOf(scene.physics,*scene.groundItems->prop(second)));
     const auto pistolPlacement=player.inventory.placements().at("pistol");
     send(craft({{Action::HandPickUp,"pistol",""}},true));
+    require(player.handInventory.active() && player.handInventory.remaining()==0 &&
+            player.interaction.heldProp() && scene.groundItems->count()==2,
+            "Leaving a Crafting drawer must create its physical equippable preview immediately");
+    send(craft({{Action::HandStore,"",""}}));
+    require(!player.handInventory.active() && !player.inventory.held() &&
+            player.inventory.placements().at("pistol").storage==pistolPlacement.storage &&
+            scene.groundItems->count()==1,
+            "Returning an immediate equippable preview must restore its reserved source without a ghost prop");
+    // Ordinary handling retains its retrieval timer. Starting the permanent
+    // tool must still cancel that pending reservation before it can publish.
+    Command retrieve;
+    retrieve.objectHandling=retrieve.left=true;
+    retrieve.inventoryActions={{Action::HandPickUp,"pistol",""}};
+    send(retrieve);
     require(player.handInventory.active() && player.handInventory.remaining()>0 && scene.groundItems->count()==1,
-            "The pending-retrieval fixture must still be waiting for authoritative inventory access");
+            "Ordinary object handling must still wait for authoritative inventory access");
     send(craft({{Action::SetGripBegin,"",""}},true));
     require(player.interaction.settingGrip() && !player.handInventory.active() && !player.inventory.held() &&
             player.inventory.placements().at("pistol").storage==pistolPlacement.storage && scene.groundItems->count()==1,

@@ -208,8 +208,9 @@ are shown in metres, including fractional lengths.
 
 Drag an item from either drawer or grab it directly in the game view. Crafting
 uses the cursor's ray through the visible scene, so the camera stays still while
-you select and position a part. Storage retrieval still takes its calculated
-access time. Releasing left mouse parks the item at its current position;
+you select and position a part. The item becomes a rendered 3D part immediately
+when the cursor leaves its source drawer; moving within the drawer does not
+retrieve it. Releasing left mouse parks the item at its current position;
 it keeps that position when you select another part or close the frame. These
 parts do not push nearby objects or obstruct the player. F explicitly drops or
 throws the selected item back into ordinary physics. Regular Object handling
@@ -217,7 +218,8 @@ outside Crafting keeps its hold-to-grab, release-to-drop behavior.
 
 **Set grip** is always at the top of the Crafting drawer and does not consume
 an inventory item. Drag its green, half-transparent PSX hand onto a prop. The
-palm heel meets the surface; release left mouse to keep the marker attached,
+palm heel meets the surface, with the forearm initially perpendicular to it and
+pointing outward; release left mouse to keep the marker attached,
 and hold right mouse while moving to rotate it around that contact point.
 Closing Crafting, selecting another item/tool, or pressing G/H finishes the edit.
 The joined prop parts become one equippable item with their materials, primitive

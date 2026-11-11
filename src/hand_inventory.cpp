@@ -15,7 +15,9 @@ bool HandInventory::begin(const std::string& item, bool crafting) {
         if (!inventory_.consume(item, 1)) { singleNail_ = false; return false; }
     } else if (!drag_.pickUp(item)) return false;
     item_ = item;
-    remaining_ = duration_ = access.seconds;
+    // Crafting begins at the drawer boundary, where the part must already be
+    // visible in the world. Ordinary object handling retains storage access time.
+    remaining_ = duration_ = crafting ? 0 : access.seconds;
     return true;
 }
 void HandInventory::release(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons) {

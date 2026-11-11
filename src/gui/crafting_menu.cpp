@@ -14,6 +14,7 @@ void CraftingMenu::open() {
 }
 void CraftingMenu::close() {
     pressed_.clear();
+    pendingItem_.clear();
     claimed_ = false;
     retrieving_ = false;
     gripTool_ = false;
@@ -82,35 +83,46 @@ std::vector<HudPointerEvent> CraftingMenu::process(const HudState& state,const s
             if (retrieving_ || gripTool_) actions_.push_back({InventoryDragActionKind::HandRelease,"",""});
             const bool owned=retrieving_ || gripTool_;
             retrieving_=gripTool_=false;
-            pressed_.clear(); claimed_ = false;
+            pressed_.clear(); pendingItem_.clear(); claimed_ = false;
             if (owned) continue;
+        }
+        if (event.action == HudPointerAction::Move && !state.mouseCaptured && claimed_ && !pendingItem_.empty() &&
+            inside && !contains("crafting-drawer")) {
+            const auto item=std::exchange(pendingItem_,{});
+            if (item=="tool:set_grip") {
+                actions_.push_back({InventoryDragActionKind::SetGripBegin,"",""});
+                gripTool_=true;
+            } else {
+                actions_.push_back({InventoryDragActionKind::HandPickUp,item,""});
+                retrieving_=true;
+            }
         }
         if (event.action == HudPointerAction::Press && inMenu) {
             claimed_ = true;
             pressed_ = control();
             const auto item=itemAtPointer();
             if (!state.mouseCaptured && item=="tool:set_grip" && state.weaponSwitchRemaining<=0 && state.reloadRemaining<=0) {
-                actions_.push_back({InventoryDragActionKind::SetGripBegin,"",""});
-                gripTool_=true;
+                pendingItem_=item;
                 continue;
             }
             if (!state.mouseCaptured && !item.empty() && !state.handInventoryActive &&
                 state.weaponSwitchRemaining<=0 && state.reloadRemaining<=0) {
-                actions_.push_back({InventoryDragActionKind::HandPickUp,item,""});
-                retrieving_=true;
+                pendingItem_=item;
             }
             continue;
         }
         if (event.action == HudPointerAction::Release && claimed_) {
             const auto pressed = std::exchange(pressed_, {});
             claimed_ = false;
+            pendingItem_.clear();
+            const bool store=contains("crafting-drawer") || contains("equipment-drawer");
             if (std::exchange(gripTool_,false)) {
-                actions_.push_back({contains("crafting-list") || contains("equipment-list") ?
+                actions_.push_back({store ?
                     InventoryDragActionKind::HandRelease : InventoryDragActionKind::HandEndDrag,"",""});
                 continue;
             }
             if (std::exchange(retrieving_,false)) {
-                actions_.push_back({contains("crafting-list") || contains("equipment-list") ?
+                actions_.push_back({store ?
                     InventoryDragActionKind::HandStore : InventoryDragActionKind::HandEndDrag,"",""});
                 continue;
             }

@@ -37,21 +37,24 @@ bool EquipmentDrawer::contains(Rml::Element& element) const {
     return pointer_.x >= origin.x && pointer_.x < origin.x + size.x &&
         pointer_.y >= origin.y && pointer_.y < origin.y + size.y;
 }
-void EquipmentDrawer::populate() {
+void EquipmentDrawer::populate(bool crafting) {
     std::ostringstream html;
     for (const auto& [id, item] : inventory_.items()) {
         const auto found = inventory_.placements().find(id);
         if (found == inventory_.placements().end()) continue;
         const auto& placement = found->second;
-        const auto access = inventoryAccess(inventory_.layout().at(placement.storage), inventoryRectangle(item, placement));
         const auto encode = [](const std::string& value) { return Rml::StringUtilities::EncodeRml(value); };
         html << "<div class=\"equipment-row\" item=\"" << encode(id) << "\"><div class=\"equipment-name\">"
              << encode(item.inventory().name);
         if (item.inventory().stackable)
             html << (item.inventory().quantityUnit == "m" ? " · " : " × ")
                  << formatItemQuantity(item.inventory(), inventory_.quantity(id));
-        html << "</div><div class=\"equipment-access\">" << std::fixed << std::setprecision(1)
-             << access.seconds << "s · " << encode(storageName(inventory_.storage(), placement.storage)) << "</div></div>";
+        html << "</div><div class=\"equipment-access\">";
+        if (!crafting) {
+            const auto access=inventoryAccess(inventory_.layout().at(placement.storage),inventoryRectangle(item,placement));
+            html << std::fixed << std::setprecision(1) << access.seconds << "s · ";
+        }
+        html << encode(storageName(inventory_.storage(),placement.storage)) << "</div></div>";
     }
     if (html.str().empty()) html << "<div class=\"equipment-empty\">No equipment</div>";
     const auto next = html.str();
@@ -69,18 +72,19 @@ void EquipmentDrawer::process(const HudState& state, const std::vector<HudPointe
     if (crafting != crafting_) {
         open_ = crafting;
         pressedToggle_ = nullptr;
+        pendingItem_.clear();
         crafting_ = crafting;
     }
     const bool visible = state.objectHandling && hudShowsGameplay(state.screen);
     drawer_->SetClass("available", visible);
     const bool sleepOpen = document_.IsClassSet("sleep-expanded");
     if (!visible || (!crafting && (state.mouseCaptured || sleepOpen))) open_ = false;
-    if (visible) populate();
+    if (visible) populate(crafting);
     auto* context = document_.GetContext();
     for (const auto& event : events) {
         if (event.action == HudPointerAction::Cancel) {
             if (pressed_ || state.handInventoryActive) actions_.push_back({InventoryDragActionKind::HandRelease, "", ""});
-            pressed_ = false; pressedToggle_ = nullptr;
+            pressed_ = false; pressedToggle_ = nullptr; pendingItem_.clear();
             if (!crafting) open_ = false;
             pointer_ = {-1,-1};
         }
@@ -90,6 +94,13 @@ void EquipmentDrawer::process(const HudState& state, const std::vector<HudPointe
             context->ProcessMouseMove(int(pointer_.x), int(pointer_.y), 0);
             if (!crafting) open_ = contains(*drawer_);
             drawer_->SetClass("expanded", open_);
+            if (crafting && !pendingItem_.empty() && !contains(*drawer_)) {
+                const auto dimensions=context->GetDimensions();
+                if (pointer_.x>=0 && pointer_.y>=0 && pointer_.x<dimensions.x && pointer_.y<dimensions.y) {
+                    actions_.push_back({InventoryDragActionKind::HandPickUp,std::exchange(pendingItem_,{}),""});
+                    pressed_=true;
+                }
+            }
         }
         if (crafting && event.action == HudPointerAction::Press) {
             if (contains(*tab_)) pressedToggle_ = tab_;
@@ -109,13 +120,17 @@ void EquipmentDrawer::process(const HudState& state, const std::vector<HudPointe
                 auto* row = list_->GetChild(index);
                 if (!row->HasAttribute("item") || !contains(*row)) continue;
                 if (!state.handInventoryActive && state.weaponSwitchRemaining <= 0 && state.reloadRemaining <= 0) {
-                    actions_.push_back({InventoryDragActionKind::HandPickUp, row->GetAttribute<Rml::String>("item", ""), ""});
-                    pressed_ = true;
+                    const auto item=row->GetAttribute<Rml::String>("item", "");
+                    if (crafting) pendingItem_=item;
+                    else {
+                        actions_.push_back({InventoryDragActionKind::HandPickUp,item,""});
+                        pressed_ = true;
+                    }
                 }
                 break;
             }
             if (crafting) {
-                if (!pressed_) pressedToggle_=drawer_; // Consume inactive rows/scrollbar chrome.
+                if (!pressed_ && pendingItem_.empty()) pressedToggle_=drawer_; // Consume inactive rows/scrollbar chrome.
                 continue;
             }
         }
@@ -127,10 +142,11 @@ void EquipmentDrawer::process(const HudState& state, const std::vector<HudPointe
             continue;
         }
         if (event.action == HudPointerAction::Release) {
+            if (!pendingItem_.empty()) { pendingItem_.clear(); continue; }
             if (crafting) {
-                auto* craftingList=document_.GetElementById("crafting-list");
-                const bool store=(open_ && contains(*list_)) ||
-                    (craftingList && craftingList->IsVisible(true) && contains(*craftingList));
+                auto* craftingDrawer=document_.GetElementById("crafting-drawer");
+                const bool store=(open_ && contains(*drawer_)) ||
+                    (craftingDrawer && craftingDrawer->IsVisible(true) && contains(*craftingDrawer));
                 actions_.push_back({store ? InventoryDragActionKind::HandStore : InventoryDragActionKind::HandEndDrag,"",""});
             } else actions_.push_back({contains(*drawer_) && open_ ? InventoryDragActionKind::HandStore : InventoryDragActionKind::HandRelease, "", ""});
             pressed_ = false;

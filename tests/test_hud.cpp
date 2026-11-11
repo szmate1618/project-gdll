@@ -1586,6 +1586,16 @@ int main(int argc, char** argv) {
                 const auto size = element.GetBox().GetSize(Rml::BoxArea::Border);
                 move(point.x + size.x * .5f, point.y + size.y * .5f);
             };
+            const auto leaveDrawer = [&](Rml::Element& drawer, bool right) {
+                const auto point=drawer.GetAbsoluteOffset(Rml::BoxArea::Border);
+                const auto size=drawer.GetBox().GetSize(Rml::BoxArea::Border);
+                move(point.x+(right ? size.x+1 : -1),point.y+size.y*.5f);
+            };
+            const auto moveToHeader = [&](Rml::Element& drawer) {
+                const auto point=drawer.GetAbsoluteOffset(Rml::BoxArea::Border);
+                const auto size=drawer.GetBox().GetSize(Rml::BoxArea::Border);
+                move(point.x+size.x*.5f,point.y+12);
+            };
             const auto click = [&](const char* id) {
                 moveTo(*page(id)->GetElementById(id));
                 hud.pointerButton(0, true); hud.pointerButton(0, false); draw();
@@ -1625,23 +1635,34 @@ int main(int argc, char** argv) {
             crafting.mouseCaptured = false;
             draw();
             auto* list = gameplay->GetElementById("equipment-list");
+            require(list->GetInnerRML().find("s · ")==std::string::npos,
+                "Instant Crafting drawer retrieval must not display the ordinary timed access label");
             auto* row = list->GetChild(0);
             require(row && row->HasAttribute("item"), "Crafting inventory fixture must contain an equippable item");
             moveTo(*row); hud.pointerButton(0,true); draw();
             auto actions = hud.takeInventoryActions();
+            require(actions.empty(), "Pressing a Crafting inventory row must wait for the cursor to leave its drawer");
+            moveToHeader(*equipment); draw();
+            require(hud.takeInventoryActions().empty(), "Dragging within the inventory drawer must not retrieve an item");
+            leaveDrawer(*equipment,false); draw();
+            actions=hud.takeInventoryActions();
             require(actions.size() == 1 && actions.front().kind == viewer::InventoryDragActionKind::HandPickUp &&
                     !actions.front().item.empty() && !inventory.held(),
-                "Crafting inventory must retrieve equippable items through the existing physical transaction");
+                "Crossing the inventory drawer edge must immediately request the physical item");
             crafting.handInventoryActive = true;
             moveTo(*gameplay->GetElementById("crafting-panel")); hud.pointerButton(0,false); draw();
             actions = hud.takeInventoryActions();
             require(actions.size() == 1 && actions.front().kind == viewer::InventoryDragActionKind::HandStore,
                 "Releasing an inventory drag inside the Crafting list must return the held item to storage");
             crafting.handInventoryActive = false;
-            moveTo(*list->GetChild(0)); hud.pointerButton(0,true); draw();
+            moveTo(*list->GetChild(0)); hud.pointerButton(0,true); hud.pointerButton(0,false); draw();
+            require(hud.takeInventoryActions().empty(), "Clicking an inventory row without leaving its drawer must keep it in storage");
+            moveTo(*list->GetChild(0)); hud.pointerButton(0,true);
+            leaveDrawer(*equipment,false); hud.pointerButton(0,false); draw();
             actions = hud.takeInventoryActions();
-            require(actions.size() == 1 && actions.front().kind == viewer::InventoryDragActionKind::HandPickUp,
-                "The crafting inventory must permit another retrieval after an item is released");
+            require(actions.size() == 2 && actions[0].kind == viewer::InventoryDragActionKind::HandPickUp &&
+                    actions[1].kind == viewer::InventoryDragActionKind::HandEndDrag,
+                "An inventory drag completed in one render frame must retrieve before parking the item");
             crafting.handInventoryActive = true;
             move(width * .5f, height * .5f); draw();
             require(equipment->IsClassSet("expanded") && hud.takeInventoryActions().empty(),
@@ -1671,6 +1692,9 @@ int main(int argc, char** argv) {
             require(materials->GetChild(0)->HasAttribute("data-tool"),
                 "Set grip must always be the first crafting tool without an inventory item");
             moveTo(*materials->GetChild(0)); hud.pointerButton(0,true); draw();
+            require(hud.takeInventoryActions().empty(), "Set grip must wait until its drag leaves the Crafting drawer");
+            auto* materialDrawer=gameplay->GetElementById("crafting-drawer");
+            leaveDrawer(*materialDrawer,true); draw();
             actions=hud.takeInventoryActions();
             require(actions.size()==1 && actions.front().kind==viewer::InventoryDragActionKind::SetGripBegin &&
                 actions.front().item.empty(),"The grip tool must start an independent editor without retrieving inventory");
@@ -1678,33 +1702,43 @@ int main(int argc, char** argv) {
             actions=hud.takeInventoryActions();
             require(actions.size()==1 && actions.front().kind==viewer::InventoryDragActionKind::HandEndDrag,
                 "Releasing Set grip onto the world must retain its surface placement");
-            moveTo(*materials->GetChild(0)); hud.pointerButton(0,true); hud.pointerButton(0,false); draw();
+            moveTo(*materials->GetChild(0)); hud.pointerButton(0,true);
+            leaveDrawer(*materialDrawer,true);
+            moveToHeader(*materialDrawer); hud.pointerButton(0,false); draw();
             actions=hud.takeInventoryActions();
             require(actions.size()==2 && actions[0].kind==viewer::InventoryDragActionKind::SetGripBegin &&
                 actions[1].kind==viewer::InventoryDragActionKind::HandRelease,
                 "Returning the grip tool to the drawer must cancel its editor without a storage transaction");
 
             moveTo(*materials->GetChild(1)); hud.pointerButton(0,true); draw();
+            require(hud.takeInventoryActions().empty(), "Pressing a material row must keep it in storage inside its drawer");
+            moveToHeader(*materialDrawer); draw();
+            require(hud.takeInventoryActions().empty(), "Leaving the material list for its drawer header must not retrieve an item");
+            leaveDrawer(*materialDrawer,true); draw();
             actions=hud.takeInventoryActions();
             require(actions.size()==1 && actions.front().kind==viewer::InventoryDragActionKind::HandPickUp &&
-                !actions.front().item.empty(),"Crafting material rows must retrieve real equippable items");
+                !actions.front().item.empty(),"Crossing the Crafting drawer edge must immediately request the physical material");
             crafting.handInventoryActive=true;
             move(width*.5f,height*.5f); hud.pointerButton(0,false); draw();
             actions=hud.takeInventoryActions();
             require(actions.size()==1 && actions.front().kind==viewer::InventoryDragActionKind::HandEndDrag,
                 "Releasing a Crafting material over the world must finish its drag without dropping it");
             crafting.handInventoryActive=false;
+            moveTo(*materials->GetChild(1)); hud.pointerButton(0,true); draw();
+            hud.cancelPointerInteraction(); draw();
+            require(hud.takeInventoryActions().empty(), "Cancelling a material drag inside its drawer must leave inventory untouched");
             move(width*.5f,height*.5f); hud.pointerButton(0,true); hud.pointerButton(0,false); draw();
             actions=hud.takeInventoryActions();
             require(actions.size()==2 && actions[0].kind==viewer::InventoryDragActionKind::HandGrabWorld &&
                 actions[1].kind==viewer::InventoryDragActionKind::HandEndDrag,
                 "An unclaimed world click must route a physical grab/drive and a non-dropping release");
             move(width*.5f,height*.5f); hud.pointerButton(0,true); hud.pointerButton(0,false);
-            moveTo(*materials->GetChild(1)); hud.pointerButton(0,true); hud.pointerButton(0,false); draw();
+            moveTo(*materials->GetChild(1)); hud.pointerButton(0,true);
+            leaveDrawer(*materialDrawer,true); hud.pointerButton(0,false); draw();
             actions=hud.takeInventoryActions();
             require(actions.size()==4 && actions[0].kind==viewer::InventoryDragActionKind::HandGrabWorld &&
                 actions[1].kind==viewer::InventoryDragActionKind::HandEndDrag &&
-                actions[2].kind==viewer::InventoryDragActionKind::HandPickUp && actions[3].kind==viewer::InventoryDragActionKind::HandStore,
+                actions[2].kind==viewer::InventoryDragActionKind::HandPickUp && actions[3].kind==viewer::InventoryDragActionKind::HandEndDrag,
                 "World and material gestures received together must retain their physical action order");
             for (const auto point:{glm::vec2{600,10},glm::vec2{600,700},glm::vec2{2,300}}) {
                 move(point.x,point.y); hud.pointerButton(0,true); hud.pointerButton(0,false); draw();

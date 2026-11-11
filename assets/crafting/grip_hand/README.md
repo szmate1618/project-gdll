@@ -19,9 +19,12 @@ texture, or UV data is needed at runtime. Flat normals are rebuilt from the
 triangles. The green preview uses 50% opacity.
 
 The palm-heel surface near the wrist is the origin `(0, 0, 0)`, in metres.
-Local **+Z points into the held object**, **+Y points toward the knuckles**,
+Local **+Z points out of the palm**, **+Y points toward the knuckles**,
 and **+X runs across the palm**. This contact frame is shared with placement
 and saved grip data; do not recenter the mesh around its bounds.
+Initial surface placement aligns the forearm (**-Y**) with the outward surface
+normal, keeping it perpendicular to the surface. Right-drag can then adjust
+the hand around the same palm-heel contact.
 
 ## Rebuild offline
 

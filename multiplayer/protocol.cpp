@@ -708,7 +708,8 @@ void payload(Wire& w, Snapshot& s) {
         if (!entry.panels.empty() && entry.panels.size()!=36) throw std::runtime_error("Invalid canopy panel count");
         if (!entry.id || (entry.slot != 255 && entry.slot >= viewer::weaponIds.size()) || entry.readyAt < 0 ||
             std::abs(glm::length(entry.rotation) - 1) > .001f ||
-            glm::any(glm::lessThan(entry.halfExtents, glm::vec3(.01f))) ||
+            // Authored parts such as nails are thinner than one centimetre.
+            glm::any(glm::lessThanEqual(entry.halfExtents, glm::vec3(0))) ||
             glm::any(glm::greaterThan(entry.halfExtents, glm::vec3(2)))) throw std::runtime_error("Invalid ground item");
     });
     dogStates(w,s.dogs);

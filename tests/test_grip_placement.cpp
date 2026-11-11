@@ -67,8 +67,8 @@ void palmAttachmentRotationAndRelease() {
         "The always-present grip tool must begin without acquiring or creating an inventory item");
     fixture.grips.move(id,camera);
     const auto snapped=fixture.grips.previews().front();
-    require(glm::distance(snapped.position,{0,1,.013f})<1e-5f && glm::dot(snapped.rotation*glm::vec3(0,0,1),glm::vec3(0,0,-1))>.99999f,
-        "The palm heel must coincide with the hit surface, with hand +Z pointing into the object");
+    require(glm::distance(snapped.position,{0,1,.013f})<1e-5f && glm::dot(snapped.rotation*glm::vec3(0,-1,0),glm::vec3(0,0,1))>.99999f,
+        "The palm heel must coincide with the hit surface, with the forearm perpendicular and pointing outward");
     fixture.grips.release(id);
     require(fixture.grips.active(id) && fixture.savedCount()==0 && !fixture.items.poses()[0].entry.item.crafted(),
         "Mouse release must retain a preview without prematurely saving the item");
@@ -89,6 +89,31 @@ void palmAttachmentRotationAndRelease() {
     fixture.grips.cancel(id);
     require(!fixture.grips.active(id) && fixture.grips.previews().empty() && fixture.savedCount()==0 && prop.valid(),
         "Cancelling must clear the ghost and preserve the source object without a save");
+}
+
+void forearmFollowsSurfaceNormal() {
+    Fixture fixture;
+    const glm::vec3 center{0,1,0};
+    const auto box=fixture.boxes.add(center,glm::vec3(.4f));
+    const auto id=fixture.grips.begin(cameraAt({0,1,.9f},center));
+    const glm::quat rotations[]={{1,0,0,0},glm::angleAxis(.63f,glm::normalize(glm::vec3(1,2,-1)))};
+    const glm::vec3 localNormals[]={{1,0,0},{0,1,0},{0,0,1},{-1,0,0},{0,-1,0},{0,0,-1}};
+    for (const auto q:rotations) {
+        fixture.boxes.setPose(box,center,q);
+        for (const auto localNormal:localNormals) {
+            const auto normal=q*localNormal;
+            const auto contact=center+normal*.2f;
+            const auto camera=cameraAt(contact+normal*.7f,contact).aimed(-normal);
+            fixture.grips.move(id,camera);
+            const auto pose=fixture.grips.previews().front();
+            require(glm::distance(pose.position,contact)<1e-5f && glm::dot(pose.rotation*glm::vec3(0,-1,0),normal)>.99999f,
+                "The wrist must extend outward perpendicular to wall, top, underside and sloped contact surfaces");
+            fixture.grips.move(id,camera);
+            require(sameRotation(fixture.grips.rotation(id),pose.rotation),
+                "A stationary surface contact must retain its grip orientation");
+        }
+    }
+    fixture.grips.cancel(id);
 }
 
 struct ExpectedPart { glm::vec3 center,size; glm::quat rotation; std::string material; float massKg; };
@@ -349,7 +374,7 @@ void unsupportedJoinedOwnerDoesNotDuplicate() {
 
 int main() {
     try {
-        palmAttachmentRotationAndRelease(); finishedAssemblyPreservesEveryPart(); mixedVisualAssemblyPreservesBothSources();
+        palmAttachmentRotationAndRelease(); forearmFollowsSurfaceNormal(); finishedAssemblyPreservesEveryPart(); mixedVisualAssemblyPreservesBothSources();
         genericBoxAndCancellation(); unsupportedJoinedOwnerDoesNotDuplicate();
         std::cout<<"Grip placement and assembly persistence checks passed\n";
     } catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }

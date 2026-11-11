@@ -644,6 +644,9 @@ visible with Object handling active, Inventory on the right and Crafting on the
 left. The existing interaction-mode text remains at the bottom. F5 or Escape
 closes it; Tab switches cursor and mouse look. Its item list includes carried
 supplies tagged `crafting` or `bind`, with tape and wire quantities in metres.
+Dragging an item out of either drawer immediately creates its 3D placement
+preview. Set grip initially places the hand with its forearm perpendicular to
+the contacted surface.
 
 The lower right ground grid scrolls through equippable items within two metres.
 Placing an item there drops it physically; clicking a ground item and then free

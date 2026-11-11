@@ -112,6 +112,24 @@ void protocol() {
     require(copy.players[0].inventoryPlacements.at(0).rotation == 90 &&
             copy.players[0].inventoryPlacements[0].storage == "backpack/tactical_backpack/main",
             "Snapshot lost authoritative storage placements");
+    {
+        Snapshot thin;
+        GroundItemState nail;
+        nail.id=1; nail.item="nails"; nail.prototype="nail"; nail.quantity=1;
+        nail.halfExtents={.006f,.05f,.0045f};
+        thin.groundItems.push_back(nail);
+        const auto encoded=encode(thin);
+        const auto decoded=std::get<Snapshot>(decode(encoded.data(),encoded.size()));
+        require(decoded.groundItems.size()==1 && decoded.groundItems[0].halfExtents==nail.halfExtents,
+            "A free unsnapped nail must retain its authored thin bounds through snapshot encoding");
+        for (int axis=0;axis<3;++axis) {
+            for (const float extent : {0.f,-.001f,2.001f,std::numeric_limits<float>::quiet_NaN(),
+                    std::numeric_limits<float>::infinity()}) {
+                auto invalid=thin; invalid.groundItems[0].halfExtents[axis]=extent;
+                rejects([&] { encode(invalid); }, "Invalid ground item half extents encoded");
+            }
+        }
+    }
     Command inventoryCommand; inventoryCommand.sequence = 1; inventoryCommand.objectHandling = true; inventoryCommand.throwHeld = true;
     inventoryCommand.preserveEquippedSlot = true;
     inventoryCommand.inventoryActions = {
@@ -1022,19 +1040,25 @@ void serverCraftingGestures(const std::filesystem::path& asset) {
         "A released crafting item must remain parked without firing or falling");
     send({{Action::HandRelease,"",""}});
     send({{Action::HandPickUp,"nails",""}});
-    require(player.handInventory.active(),"Crafting nail retrieval must begin an authoritative transaction");
+    require(player.handInventory.active() && player.handInventory.remaining()==0 && player.interaction.heldProp() &&
+            player.inventory.quantity("nails")==19 && scene.groundItems->count()==1 &&
+            world.snapshot(id).groundItems.size()==1,
+        "Leaving a Crafting drawer must immediately publish one held physical nail despite duplicate commands");
     send({{Action::HandEndDrag,"",""}});
-    for(int tick=0;tick<600 && player.handInventory.active();++tick) send();
     require(!player.handInventory.active() && player.inventory.quantity("nails")==19 && scene.groundItems->count()==1 &&
             scene.groundItems->poses().front().entry.quantity==1,
         "A completed Crafting nail gesture must publish one physical nail and preserve the remaining stack");
     send({{Action::HandPickUp,"nails",""}});
-    require(player.handInventory.active() && player.handInventory.remaining()>0,
-        "A second nail must retain its timed retrieval before leaving Crafting");
+    require(player.handInventory.active() && player.handInventory.remaining()==0 && scene.groundItems->count()==2,
+        "A second Crafting nail must become physical in the first authoritative update");
+    send({{Action::HandStore,"",""}});
+    require(!player.handInventory.active() && !player.interaction.grabbing() &&
+            player.inventory.quantity("nails")==19 && scene.groundItems->count()==1,
+        "Returning an immediate Crafting preview to a drawer must restore exactly one nail");
+    send({{Action::HandPickUp,"nails",""}});
     send({},false,false);
-    for(int tick=0;tick<600 && player.handInventory.active();++tick) send({},false,false);
     require(!player.handInventory.active() && player.inventory.quantity("nails")==18 && scene.groundItems->count()==2,
-        "A retrieval begun before closing Crafting must complete exactly once after the frame closes");
+        "Closing Crafting must commit its immediate nail preview exactly once");
     const auto completed=scene.groundItems->poses();
     for(int tick=0;tick<20;++tick) send({},false,false);
     const auto settled=scene.groundItems->poses();
@@ -1042,6 +1066,10 @@ void serverCraftingGestures(const std::filesystem::path& asset) {
         require(completed[index].entry.quantity==1 && settled[index].entry.quantity==1 &&
                 glm::distance(completed[index].body.center,settled[index].body.center)<.001f,
             "Nails completed after Crafting closes must remain parked with single-item quantities");
+    send({{Action::HandPickUp,"nails",""},{Action::HandEndDrag,"",""}});
+    require(!player.handInventory.active() && player.interaction.grabbing() &&
+            player.inventory.quantity("nails")==17 && scene.groundItems->count()==3,
+        "Leaving a drawer and releasing in one command must create and park exactly one physical nail");
 }
 void serverBindingSnapshots(const std::filesystem::path& asset) {
     using namespace multiplayer;
