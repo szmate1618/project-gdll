@@ -1,0 +1,25 @@
+#pragma once
+
+#include <glm/vec3.hpp>
+
+namespace viewer {
+class Item;
+struct ItemGrip;
+struct ItemModelConfig;
+
+struct CraftedSwingProperties {
+    float massKg = 0;
+    glm::vec3 centerOfMass{0}; // Metres in the first saved grip's palm frame.
+    float inertiaKgM2 = 0; // About grip-local +Z, the directional cut's axis.
+    float maxAngularSpeed = 0; // Radians/second during the cut.
+    float playbackRate = 1; // Relative to the ordinary directional melee animation.
+};
+
+// Distributes the authoritative total mass by primitive volume and approximate
+// material density. Includes each primitive's size, taper, rotation and offset
+// from the first saved grip. Requires a complete model with a saved grip.
+// Strength and effective arm inertia are gameplay tuning, not a human study fit.
+CraftedSwingProperties craftedSwingProperties(const Item& item);
+// For validated replicated models, without restoring/copying their visual mesh.
+CraftedSwingProperties craftedSwingProperties(const ItemModelConfig& model, const ItemGrip& grip);
+} // namespace viewer

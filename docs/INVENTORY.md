@@ -74,6 +74,11 @@ custom item, including when no backpack space is available. Saved definitions
 use schema-versioned TOML under `userdata/crafted_items/` and validate a temporary
 file before replacing the prior definition.
 
+Crafted swing speed follows the object's mass distribution about that grip:
+heavy parts farther from the palm slow the cut and recovery. The
+[swing model](CRAFTED_SWINGS.md) describes the primitive inertia calculation,
+material-based mass estimates and strength tuning.
+
 Mutable magazine rounds and cooldowns remain in `Weapons`. Reserve ammunition
 is the quantity of matching ammo stacks in `PlayerInventory`; combat's reserve
 count is a display cache. Mutable storage locations also belong to that model. Changing one player's placement

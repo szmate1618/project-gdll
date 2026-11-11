@@ -32,7 +32,7 @@ void CraftedCombat::update(SwordMelee& swing,const Item& item,const Camera& came
         startedAt_=swing.startedAt(); sampled_=swordWindupSeconds; stopped_=false;
     }
     if (stopped_) return;
-    const float end=std::clamp(static_cast<float>(seconds-startedAt_),swordWindupSeconds,swordWindupSeconds+swordCutSeconds);
+    const float end=std::clamp(static_cast<float>(swing.elapsed(seconds)),swordWindupSeconds,swordWindupSeconds+swordCutSeconds);
     if (end<=sampled_) return;
     const auto parts=craftedMeleeParts(item);
     float reach=1.2f;

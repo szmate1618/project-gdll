@@ -99,6 +99,18 @@ The implementation is in [object_throw.cpp](src/object_throw.cpp). It adds an
 impulse without replacing existing body motion. Grenade throws and hinged-door
 shoves retain their existing launch and impulse rules, respectively.
 
+### Inertia-dependent crafted swings
+
+The physical background is the moment of inertia, parallel-axis theorem and
+rotational kinetic energy relation in OpenStax, *University Physics Volume 1*,
+[section 10.4](https://openstax.org/books/university-physics-volume-1/pages/10-4-moment-of-inertia-and-rotational-kinetic-energy)
+and [section 10.5](https://openstax.org/books/university-physics-volume-1/pages/10-5-calculating-moments-of-inertia).
+These support calculating rotational load from the distribution of mass about
+the grip. The effective arm inertia, material weights and speed/impulse limits
+are this project's gameplay choices, not a biomechanical model from those
+sources. Equations and implementation assumptions are documented in
+[Crafted object swing speed](docs/CRAFTED_SWINGS.md).
+
 **PROJ**, by Frank Warmerdam, Gerald Evenden and PROJ contributors, converts
 geographic coordinates during Python map/asset preparation through `pyproj`.
 The C++ viewer, server and client use world meter locations and do not depend

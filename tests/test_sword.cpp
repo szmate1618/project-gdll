@@ -74,6 +74,34 @@ void heldSwings() {
         require(sword.update(4), "A physical release must rearm a cancelled hold");
     }
 }
+void scaledTiming() {
+    viewer::SwordMelee sword;
+    sword.setPlaybackRate(.5f);
+    sword.trigger(true); sword.drag({-40, 0});
+    require(sword.update(1) && sword.playbackRate() == .5f,
+            "A new cut must latch its configured swing speed");
+    require(std::abs(sword.pose(1.4).elapsed - .2f) < 1e-6f,
+            "A slower swing must advance the rendered pose at its physical speed");
+    sword.stopAt(.18f);
+    sword.setPlaybackRate(2.f);
+    const auto sampled = sword.pose(1.4);
+    const auto advanced = viewer::advanceMeleePose(sampled, .2, sword.playbackRate());
+    require(std::abs(advanced.elapsed - sword.pose(1.6).elapsed) < 1e-6f && advanced.stoppedElapsed == .18f,
+            "Network playback must preserve the active speed and contact clamp");
+    sword.drag({40, 0});
+    require(!sword.update(1.6) && sword.pose(2.09).elapsed >= 0 && sword.pose(2.11).elapsed < 0,
+            "The speed of an active cut must also govern its full recovery");
+    require(!sword.update(2.11), "Movement during a slowed recovery must not queue the next cut");
+    sword.drag({40, 0});
+    require(sword.update(2.11) && sword.playbackRate() == 2.f &&
+            std::abs(sword.pose(2.21).elapsed - .2f) < 1e-6f,
+            "A changed playback rate must begin with the next fresh cut");
+    const double ready = sword.startedAt() + viewer::swordDurationSeconds / sword.playbackRate();
+    sword.drag({-40, 0});
+    require(!sword.update(ready - 1e-6), "A fast swing must retain its recovery until the boundary");
+    sword.drag({-40, 0});
+    require(sword.update(ready + 1e-6), "A fast swing must accept a fresh cut after its recovery boundary");
+}
 void geometryAndItem() {
     const auto item = viewer::loadItem(std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/weapons", "sword");
     require(item.gameplay().melee && item.gameplay().ammoPerShot == 0 && item.hasTag("bladed"),
@@ -308,7 +336,7 @@ void corpseMovementAndLifetime() {
 }
 }
 int main() {
-    try { gestures(); heldSwings(); geometryAndItem(); contacts(); bodyThenJoint(); cancelAfterBody();
+    try { gestures(); heldSwings(); scaledTiming(); geometryAndItem(); contacts(); bodyThenJoint(); cancelAfterBody();
         finiteBladeQueries(); wallAfterBody(); corpseMovementAndLifetime(); dogQueries(); swordDogs();
         std::cout << "Sword gesture, geometry and contact checks passed\n"; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

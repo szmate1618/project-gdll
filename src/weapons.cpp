@@ -1,5 +1,6 @@
 #include "weapons.hpp"
 #include "throw_charge.hpp"
+#include "crafted_swing.hpp"
 #include "inventory/item_config.hpp"
 #include "inventory/player_inventory.hpp"
 
@@ -109,6 +110,7 @@ bool Weapons::equipCrafted(const Item& item) {
 void Weapons::synchronizeCrafted(const Item* item) {
     if (!item || item->grips().empty() || item->inventory().model.parts.empty()) { clearCrafted(); return; }
     craftedItem_ = *item;
+    crafted_.setPlaybackRate(craftedSwingProperties(*item).playbackRate);
     auto& state = weapons_[craftedSlot];
     state.owned = true;
     state.config.name = item->inventory().name;

@@ -16,7 +16,7 @@ void SwordMelee::drag(glm::vec2 pixels) {
 }
 bool SwordMelee::update(double seconds) {
     if (!std::isfinite(seconds) || !held_ || !armed_) return false;
-    if (seconds < startedAt_ + swordDurationSeconds) {
+    if (elapsed(seconds) < swordDurationSeconds) {
         drag_ = {}; // Recovery motion never queues or contributes to the next cut.
         return false;
     }
@@ -25,6 +25,7 @@ bool SwordMelee::update(double seconds) {
     drag_ = {}; // Another cut needs fresh movement, even while the button stays held.
     startedAt_ = seconds;
     stoppedElapsed_ = -1;
+    playbackRate_ = nextPlaybackRate_;
     return true;
 }
 void SwordMelee::cancel() {
@@ -37,10 +38,13 @@ void SwordMelee::stopAt(float elapsed) {
         elapsed <= swordWindupSeconds + swordCutSeconds &&
         (stoppedElapsed_ < 0 || elapsed < stoppedElapsed_)) stoppedElapsed_ = elapsed;
 }
+void SwordMelee::setPlaybackRate(float rate) {
+    if (std::isfinite(rate) && rate > 0) nextPlaybackRate_ = rate;
+}
 SwordPose SwordMelee::pose(double seconds) const {
-    const double elapsed = seconds - startedAt_;
-    return {direction_, std::isfinite(elapsed) && elapsed >= 0 && elapsed < swordDurationSeconds ?
-        static_cast<float>(elapsed) : -1.f, stoppedElapsed_};
+    const double animationElapsed = elapsed(seconds);
+    return {direction_, std::isfinite(animationElapsed) && animationElapsed >= 0 && animationElapsed < swordDurationSeconds ?
+        static_cast<float>(animationElapsed) : -1.f, stoppedElapsed_};
 }
 glm::mat4 swordRestPose() {
     return glm::translate(glm::mat4(1), {.30f, -.20f, -.95f}) *
@@ -51,7 +55,7 @@ WeaponMotionPose swordMotion(const SwordPose& pose) {
     if (pose.elapsed < 0) return motion;
     const float swingElapsed = pose.stoppedElapsed < 0 ? pose.elapsed : std::min(pose.elapsed, pose.stoppedElapsed);
     const float cut = std::clamp((swingElapsed - swordWindupSeconds) / swordCutSeconds, 0.f, 1.f);
-    const float angle = glm::radians(65.f - 130.f * cut);
+    const float angle = glm::radians(swordCutArcDegrees * (.5f - cut));
     const auto axis = glm::vec3(-pose.direction.y, pose.direction.x, 0);
     const auto swing = glm::translate(glm::mat4(1), {0.f, -.06f, -.72f}) *
         glm::rotate(glm::mat4(1), angle, axis) *
@@ -71,9 +75,9 @@ WeaponMotionPose swordMotion(const SwordPose& pose) {
 glm::mat4 swordTransform(const SwordPose& pose) {
     return animatedWeaponPose(swordRestPose(), swordMotion(pose));
 }
-SwordPose advanceMeleePose(SwordPose pose, double secondsSinceSample) {
-    if (pose.elapsed >= 0 && std::isfinite(secondsSinceSample))
-        pose.elapsed += static_cast<float>(std::max(0.0, secondsSinceSample));
+SwordPose advanceMeleePose(SwordPose pose, double secondsSinceSample, float playbackRate) {
+    if (pose.elapsed >= 0 && std::isfinite(secondsSinceSample) && std::isfinite(playbackRate) && playbackRate > 0)
+        pose.elapsed += static_cast<float>(std::max(0.0, secondsSinceSample) * playbackRate);
     if (pose.elapsed >= swordDurationSeconds) pose.elapsed = -1;
     return pose;
 }

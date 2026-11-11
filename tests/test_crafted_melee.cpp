@@ -1,5 +1,6 @@
 #include "crafted_combat.hpp"
 #include "crafted_melee_geometry.hpp"
+#include "crafted_swing.hpp"
 #include "collision_world.hpp"
 #include "dog_layer.hpp"
 #include "melee_sweep.hpp"
@@ -101,27 +102,54 @@ void equipment() {
     weapons.clearCrafted();
     require(!weapons.craftedItem() && weapons.slot()==viewer::handlingSlot && !weapons.equip(viewer::craftedSlot),
             "Dropping a custom item must clear ownership and return to object handling");
+
+    auto heavyModel=item.inventory().model; heavyModel.massKg=30;
+    const auto heavy=item.withCrafting(heavyModel,item.grips());
+    const auto lightRate=viewer::craftedSwingProperties(item).playbackRate;
+    const auto heavyRate=viewer::craftedSwingProperties(heavy).playbackRate;
+    require(heavyRate<lightRate && weapons.equipCrafted(heavy),"A heavier crafted tool must equip with a slower swing");
+    weapons.trigger(false); weapons.trigger(true); weapons.craftedMelee().drag({-40,0});
+    require(weapons.craftedMelee().update(10) && weapons.craftedMelee().playbackRate()==heavyRate,
+            "Equipping a crafted tool must apply its geometry-dependent swing speed");
+    weapons.synchronizeCrafted(&heavy);
+    require(weapons.craftedMelee().startedAt()==10 && weapons.craftedMelee().playbackRate()==heavyRate,
+            "Repeated equipped snapshots must preserve the active crafted swing speed");
+    auto farGrips=heavy.grips(); farGrips.front().position.y=-1;
+    const auto endHeld=heavy.withCrafting(heavyModel,farGrips);
+    require(viewer::craftedSwingProperties(endHeld).playbackRate<heavyRate && weapons.equipCrafted(endHeld),
+            "Moving the saved grip farther from the same tool's mass must reduce swing speed");
+    weapons.trigger(false); weapons.trigger(true); weapons.craftedMelee().drag({-40,0});
+    require(weapons.craftedMelee().update(20) && weapons.craftedMelee().playbackRate()<heavyRate,
+            "Re-equipping with a different grip must apply its new swing speed");
 }
 void stoppedCuts() {
     float reference=-1;
-    const auto item=tool(); const auto camera=eye();
+    const auto camera=eye();
     const viewer::CollisionWorld world(viewer::Model{});
-    for (const bool coarse:{true,false}) {
+    for (const float mass:{.3f,30.f}) for (const bool coarse:{true,false}) {
+        auto model=tool().inventory().model; model.massKg=mass;
+        const auto item=tool().withCrafting(model,tool().grips());
+        const float rate=viewer::craftedSwingProperties(item).playbackRate;
         auto zombies=bodies(); viewer::SwordMelee swing; viewer::CraftedCombat combat;
+        swing.setPlaybackRate(rate);
         swing.trigger(true); swing.drag({-40,0}); require(swing.update(1),"Custom cut did not start");
-        if (coarse) combat.update(swing,item,camera,2,2,world,&zombies,nullptr);
-        else for (int step=1;step<=60;++step)
-            combat.update(swing,item,camera,1+step/120.,1+step/120.,world,&zombies,nullptr);
-        const auto pose=swing.pose(1.3);
+        const double windup=1+.5*viewer::swordWindupSeconds/rate;
+        combat.update(swing,item,camera,windup,windup,world,&zombies,nullptr);
+        require(!zombies.damage().injury(0),"A slower crafted swing must not damage actors before its scaled windup");
+        if (coarse) combat.update(swing,item,camera,1+1/rate,1+1/rate,world,&zombies,nullptr);
+        else for (int step=6;step<=60;++step)
+            combat.update(swing,item,camera,1+step/(120.*rate),1+step/(120.*rate),world,&zombies,nullptr);
+        const auto pose=swing.pose(1+.3/rate);
         require(pose.stoppedElapsed>=viewer::swordWindupSeconds && pose.stoppedElapsed<.3f,
                 "The actual crafted volume must stop at its first contact even through a frame stall");
         require(zombies.damage().injury(0) && std::abs(zombies.damage().injury(0)->health-.8f)<1e-6f &&
                 !zombies.damage().injury(1),"One crafted swing must damage the first body once and stop");
-        combat.update(swing,item,camera,3,3,world,&zombies,nullptr);
+        combat.update(swing,item,camera,1+2/rate,1+2/rate,world,&zombies,nullptr);
         require(std::abs(zombies.damage().injury(0)->health-.8f)<1e-6f && !zombies.damage().injury(1),
                 "A stopped crafted cut must not continue damaging during recovery");
         if (reference<0) reference=pose.stoppedElapsed;
-        else require(std::abs(reference-pose.stoppedElapsed)<.003f,"Crafted contacts must be independent of update cadence");
+        else require(std::abs(reference-pose.stoppedElapsed)<.003f,
+                "Crafted contacts must be independent of swing speed and update cadence");
     }
     auto zombies=bodies(); viewer::SwordMelee swing; viewer::CraftedCombat combat;
     swing.trigger(true); swing.drag({-40,0}); swing.update(1);

@@ -1,5 +1,6 @@
 #include "client/remote_weapon_playback.hpp"
 #include "weapons.hpp"
+#include "crafted_swing.hpp"
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -64,6 +65,36 @@ void eyeMount() {
     require(!playback.sample(player, 0), "Switching player retained an equipped weapon mesh");
     player.weaponSwitchRemaining = 0; player.reloadRemaining = 1;
     require(bool(playback.sample(player, 0)), "Reloading hid the equipped firearm");
+}
+
+void craftedSwingSpeed() {
+    viewer::ItemInventoryConfig inventory;
+    inventory.name="Heavy crafted tool"; inventory.type="equipment"; inventory.width=inventory.height=1;
+    viewer::ItemModelConfig model; model.massKg=30;
+    viewer::ItemModelPart part; part.name="head"; part.material="wood";
+    part.center={0,1,0}; part.size={.2f,.4f,.2f}; model.parts.push_back(part);
+    const auto item=viewer::Item("heavy_tool",inventory,{}, {"wood"}).withCrafting(model,{{}});
+    const float rate=viewer::craftedSwingProperties(item).playbackRate;
+    require(rate<.5f,"The remote speed fixture must describe a slow heavy tool");
+    PlayerState player; player.id=2; player.slot=static_cast<std::uint8_t>(viewer::craftedSlot);
+    player.equippedCrafted=viewer::captureCraftedItem(item);
+    player.sword={{-1,0},0}; player.swordSampleSeconds=10;
+    RemoteWeaponPlayback playback;
+    const auto slow=playback.sample(player,10.6);
+    require(slow && slow->motion.localTransform!=glm::mat4(1),
+            "A heavy remote tool must continue its swing beyond the ordinary recovery duration");
+    const auto finished=playback.sample(player,10+(viewer::swordDurationSeconds+.01f)/rate);
+    require(finished && finished->motion.localTransform==glm::mat4(1),
+            "A heavy remote tool must recover at its physical swing rate");
+
+    viewer::SwordMelee local; local.setPlaybackRate(rate);
+    local.trigger(true); local.drag({-40,0}); require(local.update(10),"Local comparison swing did not start");
+    const double sampleSeconds=10+.2/rate;
+    const auto remote=playback.sample(player,sampleSeconds);
+    const auto expected=viewer::swordMotion(local.pose(sampleSeconds)).localTransform;
+    for (int column=0;column<4;++column)
+        require(remote && glm::length(remote->motion.localTransform[column]-expected[column])<1e-5f,
+                "Remote crafted playback must advance at the same speed as the local swing");
 }
 
 void tickTimedFeedback() {
@@ -139,7 +170,7 @@ void membershipAndFutureEvents() {
 
 int main() {
     try {
-        eyeMount(); tickTimedFeedback(); sourceAndWeaponIdentity(); membershipAndFutureEvents();
+        eyeMount(); craftedSwingSpeed(); tickTimedFeedback(); sourceAndWeaponIdentity(); membershipAndFutureEvents();
         std::cout << "Remote weapon mounts, shot clocks, lights and membership passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

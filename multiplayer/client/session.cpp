@@ -18,6 +18,7 @@
 #include "weapon_motion.hpp"
 #include "weapon_accuracy.hpp"
 #include "action_selection.hpp"
+#include "crafted_swing.hpp"
 
 #include "vehicle_player.hpp"
 #include "inventory/inventory_config.hpp"
@@ -1083,7 +1084,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     !in.weaponSwitching && viewer::weaponViewVisible(weaponDefinitions.equipped().config, ownState.loaded, ownState.weaponCoolingDown))
                     graphics.weapon->draw(ownState.slot, renderWidth, renderHeight, flash,
                                           (ownState.slot == viewer::axeSlot || ownState.slot == viewer::craftedSlot) && !in.temporaryHandling() ?
-                                              viewer::swordMotion(viewer::advanceMeleePose(ownState.sword, now - ownStateReceivedAt)) :
+                                              viewer::swordMotion(viewer::advanceMeleePose(ownState.sword, now - ownStateReceivedAt,
+                                                  ownState.slot == viewer::craftedSlot && weaponDefinitions.craftedItem() ?
+                                                      viewer::craftedSwingProperties(*weaponDefinitions.craftedItem()).playbackRate : 1.f)) :
                                           ownState.slot == viewer::swordSlot && !in.temporaryHandling() ? viewer::swordMotion(in.sword.pose(now)) :
                                           in.weaponMotion.pose(ownState.slot, now, in.temporaryHandling()), weaponDefinitions.craftedItem());
                 const auto overlayViewport = renderer.beginOverlay(width, height);
