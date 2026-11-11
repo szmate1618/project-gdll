@@ -47,6 +47,7 @@ struct FPSInput {
     bool jump = false;
     bool crouch = false; // Held; airborne this tucks legs without moving eyes.
     bool toggleProne = false; // One press event, not the held key state.
+    float swingMovementScale = 1; // Derived per update; scales the ordinary stance/direction speed cap.
 };
 
 // Complete movement state for network reconciliation; positions denote feet.

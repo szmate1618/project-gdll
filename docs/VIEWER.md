@@ -233,6 +233,9 @@ Swing speed follows the weight distribution around the grip. Items without an
 explicit damage setting use impact-based blunt damage: faster tip contacts hurt
 more than midpoint contacts, and glancing hits are weaker. Component weights
 and damage overrides are described in the [swing model](CRAFTED_SWINGS.md).
+Swinging also reduces movement speed with grip-relative inertia, reaching zero
+at 17.4374 kg·m². Existing momentum brakes gradually at a fixed 19.2 m/s²;
+impact speed includes player movement relative to the struck zombie or dog.
 
 Retrieving nails in Crafting takes one nail from the counted stack. Move its tip
 onto a wood or cardboard part to snap it to the surface. Right-drag changes its angle about

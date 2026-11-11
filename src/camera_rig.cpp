@@ -48,9 +48,9 @@ void CameraRig::frame(float aspect) {
 }
 
 void CameraRig::update(float dt, float forward, float right, float up, bool run, bool jump,
-                       bool crouch, bool toggleProne) {
+                       bool crouch, bool toggleProne, float swingMovementScale) {
     if (walking()) {
-        player_.update(dt, {forward, right, camera_.yawDegrees(), run, jump, crouch, toggleProne}, world_);
+        player_.update(dt, {forward, right, camera_.yawDegrees(), run, jump, crouch, toggleProne, swingMovementScale}, world_);
         camera_.setPosition(player_.eyePosition());
     } else camera_.move(forward, right, up, dt, run);
 }

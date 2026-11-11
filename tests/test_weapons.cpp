@@ -1,4 +1,6 @@
 #include "weapons.hpp"
+#include "crafted_swing.hpp"
+#include "swing_movement.hpp"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -9,6 +11,48 @@
 namespace {
 void require(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
 void click(viewer::Weapons& weapons) { weapons.trigger(false); weapons.trigger(true); }
+void swingMovementLoad() {
+    viewer::Weapons weapons(VIEWER_WEAPON_CONFIGS, VIEWER_INVENTORY, true);
+    require(weapons.swingMovementScale(1.) == 1, "Idle equipment must allow ordinary movement");
+    for (const auto slot : {viewer::swordSlot, viewer::axeSlot}) {
+        require(weapons.equip(slot), "The movement fixture must equip each native directional weapon");
+        const auto inertia = viewer::craftedSwingProperties(weapons.meleeItem()->inventory().model, {}).inertiaKgM2;
+        const float expected = viewer::swingMovementScale(inertia);
+        weapons.trigger(false); weapons.trigger(true); weapons.directionalMelee().drag({40, 0});
+        require(weapons.directionalMelee().update(1), "The movement fixture must start a native swing");
+        for (const double seconds : {1., 1.2, 1.4})
+            require(std::abs(weapons.swingMovementScale(seconds) - expected) < 1e-6f,
+                    "Native physical inertia must limit movement throughout windup, cut and recovery");
+        require(weapons.swingMovementScale(2.) == 1, "Completed native swings must restore ordinary movement");
+    }
+    viewer::ItemInventoryConfig definition;
+    definition.name = "Movement fixture"; definition.type = "equipment"; definition.width = definition.height = 1;
+    const viewer::Item prototype("movement_fixture", definition, {}, {});
+    viewer::ItemModelConfig model;
+    model.massKg = 3 * viewer::swingStopInertiaKgM2;
+    viewer::ItemModelPart cube;
+    cube.name = "load"; cube.material = "steel"; cube.size = {1, 1, 1};
+    model.parts.push_back(cube); // A unit cube has I = mass / 6 around its centre.
+    const auto partial = prototype.withCrafting(model, {{}});
+    require(weapons.equipCrafted(partial) && weapons.swingMovementScale(1.) == 1,
+            "Carrying a crafted object without swinging must not limit movement");
+    weapons.trigger(false); weapons.trigger(true); weapons.craftedMelee().drag({40, 0});
+    require(weapons.craftedMelee().update(3), "The movement fixture must start a crafted swing");
+    const float rate = weapons.craftedMelee().playbackRate();
+    for (const float elapsed : {0.f, .2f, .4f})
+        require(std::abs(weapons.swingMovementScale(3. + elapsed / rate) - .5f) < 1e-6f,
+                "Half the stopping inertia must halve normal movement through scaled animation phases");
+    require(weapons.swingMovementScale(3. + .56 / rate) == 1,
+            "Crafted movement load must finish at the scaled recovery endpoint");
+    model.massKg *= 4;
+    weapons.synchronizeCrafted(prototype.withCrafting(model, {{}}));
+    require(weapons.swingMovementScale(viewer::SwordPose{{1, 0}, .2f}) == 0,
+            "Changing the equipped geometry must refresh the movement load for predicted poses");
+    weapons.cancelTrigger();
+    require(weapons.swingMovementScale(3.) == 1, "Cancelling a swing must remove its movement limit");
+    require(weapons.equip(0) && weapons.swingMovementScale(viewer::SwordPose{{1, 0}, .2f}) == 1,
+            "A different equipment slot must not inherit a stale directional movement limit");
+}
 void chargedGrenades() {
     for (const auto duration : {0.0, .1, .2, .5, 1.0, 2.0, 3.0}) {
         viewer::Weapons weapons(VIEWER_WEAPON_CONFIGS, VIEWER_INVENTORY);
@@ -313,11 +357,27 @@ void fixtures(const std::filesystem::path& scratch) {
         std::ofstream(scratch / "weapons/pistol.gameplay.toml") << badConfig;
         invalid();
     }
+    std::ofstream(scratch / "weapons/pistol.gameplay.toml") << customConfig;
+    for (const auto* id : {"sword", "axe"}) {
+        const auto path = scratch / "weapons" / (std::string(id) + ".inventory.toml");
+        std::ifstream input(path);
+        std::string descriptor{std::istreambuf_iterator<char>(input), {}};
+        const auto model = descriptor.find("\n[model]");
+        require(model != std::string::npos, "The native fixture must start with physical geometry");
+        descriptor.erase(model);
+        std::ofstream(path) << descriptor;
+    }
+    viewer::Weapons legacy(scratch / "weapons", inventory, true);
+    for (const auto slot : {viewer::swordSlot, viewer::axeSlot})
+        require(legacy.equip(slot) && legacy.meleeItem()->inventory().model.parts.empty() &&
+                legacy.meleeItem()->inventory().meleeDamage.has_value() &&
+                legacy.swingMovementScale(viewer::SwordPose{{1, 0}, .2f}) == 1,
+                "Configured native weapons without optional physical parts must still load and swing normally");
 }
 } // namespace
 int main() {
     try {
-        firing(); pelletPattern(); dryFire(); punchesNeedNoAmmo(); physicalActionAcceptance(); chargedGrenades();
+        firing(); pelletPattern(); dryFire(); punchesNeedNoAmmo(); physicalActionAcceptance(); chargedGrenades(); swingMovementLoad();
         viewer::Weapons grenades(VIEWER_WEAPON_CONFIGS, VIEWER_INVENTORY);
         require(grenades.equip(4) && grenades.equipped().config.grenade.has_value(), "Key 5 must equip HE grenades");
         const auto visibleAt = [&](double seconds) {

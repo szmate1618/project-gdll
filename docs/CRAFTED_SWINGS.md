@@ -4,6 +4,8 @@
 equippable crafted object from its saved primitive geometry and first grip.
 It is a gameplay model, with the same effective-inertia approach as
 [object throwing](../ATTRIBUTION.md#mass-dependent-object-throwing).
+The [broom-and-stone experiments](CRAFTED_SWING_EXPERIMENTS.md) record contact
+assumptions, movement comparisons and the hypothetical doubled sword speed.
 
 ## Mass distribution and grip
 
@@ -126,6 +128,48 @@ coordinate invariance, the real sword speed anchor and the reference axe's
 raw collision-energy maximum across a 0.5-8 kg mass sweep are checked in
 `tests/test_crafted_swing.cpp`, using the actual reference item definitions.
 Melee and multiplayer playback regressions also cover the scaled timing.
+
+## Movement during a swing
+
+Directional sword, axe and crafted swings reduce the normal horizontal target
+speed during windup, cut and recovery. Holding an idle item has no effect.
+The physical inertia about the grip determines the multiplier, including for
+items with an explicit damage override:
+
+```text
+speedScale = clamp(1 - I / 17.4374224, 0, 1)
+targetSpeed = normalMovementSpeed * speedScale
+```
+
+Legacy native definitions without optional physical parts keep ordinary movement.
+
+`swingStopInertiaKgM2` in `src/swing_movement.hpp` is the hardcoded stopping
+threshold: the reference broom plus ten 1 kg stones centered 1.30 m from its
+opposite-end grip, including the stones' intrinsic inertia. Half this inertia
+allows half the ordinary speed; this inertia or greater permits no movement
+once existing momentum has slowed. Normal speed still includes stance,
+direction, movement stats, injury and stamina.
+
+An active swing brakes excess horizontal speed at the separate hardcoded
+`swingDecelerationMetresPerSecondSquared = 19.2`, the default unpenalized braking
+rate in m/s². Movement stats, injury and stamina do not change this rate.
+Braking preserves the existing world direction until speed reaches the cap;
+any remaining fixed-step time then uses ordinary steering and acceleration.
+Speed never snaps to the cap. Ending or cancelling the swing restores the
+ordinary speed target, with ordinary acceleration back toward it.
+
+Standalone movement and authoritative multiplayer derive this limit from the
+equipped definition and active swing. Client prediction retains its locally
+derived limit when replaying pending movement commands; the wire command does
+not carry this value, and the server independently recomputes it.
+
+For a square-on tip contact halfway through the cut, time since triggering is
+`(swordWindupSeconds + swordCutSeconds / 2) / playbackRate`: 0.22 canonical
+seconds scaled by the object's swing rate. Starting with sideways speed `u`,
+maintaining the same input and ignoring changes in stamina, speed at contact is
+`max(u * speedScale, u - 19.2 * timeToContact)`. Impact velocity below still
+subtracts the target's actual locomotion vector before projecting onto the
+contact normal.
 
 ## Blunt impact damage and explicit overrides
 

@@ -3,6 +3,7 @@
 #include "player_body_pose.hpp"
 #include "box_layer.hpp"
 #include "zombie_replication_fixture.hpp"
+#include "swing_movement.hpp"
 #include "../../tests/sword_fixture.hpp"
 #include <box3d/box3d.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -396,6 +397,47 @@ void currentVelocityForCraftedContact(const Options& options) {
     require(std::abs(toward - away) < 1e-6f,
             "Crafted contact damage must use current solved velocity rather than stale published velocity");
 }
+void authoritativeSwingMovement(const Options& options) {
+    for (const float fraction : {.5f, 2.f}) {
+        Scene scene(options); openScene(scene);
+        scene.zombies.instances.clear(); scene.zombies.rebuildSpatialIndex();
+        World world(scene); const auto id = world.join();
+        for (int tick = 0; tick < 5; ++tick) world.step();
+        auto& player = const_cast<ServerPlayer&>(world.players().at(id));
+        viewer::ItemInventoryConfig definition;
+        definition.name = "Swing movement fixture"; definition.type = "equipment";
+        definition.width = definition.height = 1;
+        viewer::ItemModelConfig model;
+        model.massKg = 6 * viewer::swingStopInertiaKgM2 * fraction;
+        viewer::ItemModelPart cube; cube.name = "load"; cube.material = "steel"; cube.size = {1, 1, 1};
+        model.parts.push_back(cube);
+        const auto item = viewer::Item("swing_movement_fixture", definition, {}, {}).withCrafting(model, {{}});
+        require(player.weapons.equipCrafted(item), "The server fixture must equip the physical swing load");
+        auto command = fists(1, true);
+        command.slot = static_cast<std::uint8_t>(viewer::craftedSlot);
+        command.drag = {40, 0}; command.movement.right = 1; command.movement.run = true;
+        world.submit(id, Commands{{command}}); world.step();
+        require(player.shots == 1, "The server movement fixture must start one real crafted swing");
+        auto movement = player.controller.movementState();
+        movement.horizontalVelocity = {5.25f, 0}; player.controller.restoreMovement(movement);
+        command.drag = {};
+        for (std::uint64_t sequence = 2; sequence <= 31; ++sequence) {
+            command.sequence = sequence;
+            command.movement.swingMovementScale = 1; // An unrestricted client request cannot bypass the server load.
+            world.submit(id, Commands{{command}}); world.step();
+            const float expected = std::max(5.25f * std::max(0.f, 1 - fraction),
+                5.25f - viewer::swingDecelerationMetresPerSecondSquared * (sequence - 1) * tickSeconds);
+            require(std::abs(glm::length(player.controller.movementState().horizontalVelocity) - expected) < 2e-4f,
+                    "The authoritative weapon must determine gradual swing braking and the maintained speed cap");
+        }
+        player.weapons.cancelTrigger();
+        command.sequence = 32; command.left = false; command.movement.swingMovementScale = 0;
+        const auto speed = glm::length(player.controller.movementState().horizontalVelocity);
+        world.submit(id, Commands{{command}}); world.step();
+        require(glm::length(player.controller.movementState().horizontalVelocity) > speed && player.shots == 1,
+                "Ending the swing must restore acceleration and ignore a stale client movement restriction");
+    }
+}
 void swordCorpseUpgrade(const Options& options) {
     Scene scene(options); openScene(scene);
     // The shoulder starts above the blade and falls through its plane after the fatal torso hit.
@@ -468,7 +510,7 @@ int main(int argc,char** argv) {
     try {
         require(argc==2,"Expected test map");
         Options options; options.map=argv[1]; options.zombieCount=0; options.trees=options.forests=false;
-        poseProtocol(); swordAuthority(options); axeAuthority(options); currentVelocityForCraftedContact(options); swordCorpseUpgrade(options); authoritativeHits(options); rejectedPunches(options); movingTargetContactsMatchSnapshot(options);
+        poseProtocol(); swordAuthority(options); axeAuthority(options); currentVelocityForCraftedContact(options); authoritativeSwingMovement(options); swordCorpseUpgrade(options); authoritativeHits(options); rejectedPunches(options); movingTargetContactsMatchSnapshot(options);
         runningPunchStartsAtSolvedEye(options); simultaneousSharedImpact(options); seatedFists(options); interpolation(options);
         std::cout<<"Multiplayer melee authority, shared contacts, replication and cleanup passed\n";
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

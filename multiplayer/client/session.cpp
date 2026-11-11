@@ -59,7 +59,7 @@ namespace {
 struct Input {
     viewer::Camera camera;
     viewer::WeaponMotion weaponMotion;
-    viewer::SwordMelee sword;
+    viewer::SwordMelee sword; // Local timing prediction for every directional melee slot.
     viewer::ShotInaccuracy shotInaccuracy;
     viewer::ActionSelection actionSelection;
     viewer::ActionShortcuts actions;
@@ -639,8 +639,10 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     float remoteTravel = 0;
     glm::vec3 visualOffset(0);
     multiplayer::PlayerState ownState;
-#ifdef MP_GRAPHICS
     double ownStateReceivedAt = 0;
+    std::uint64_t localMeleeCommand = 0;
+    float meleePlaybackRate = 1;
+#ifdef MP_GRAPHICS
     double lastDamageSeconds = -1;
     auto titleTime = start;
     std::size_t intervalFrames = 0;
@@ -764,7 +766,11 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         std::optional<viewer::Item>(viewer::restoreCraftedItem(*p.equippedCrafted)) : std::nullopt;
                     weaponDefinitions.synchronizeCrafted(crafted);
                     inventoryWeapons.synchronizeCrafted(crafted);
+                    meleePlaybackRate = p.slot == viewer::craftedSlot && crafted ?
+                        viewer::craftedSwingProperties(*crafted).playbackRate : 1.f;
+                    in.sword.setPlaybackRate(meleePlaybackRate);
                     if (!ready || p.slot != ownState.slot || p.vehicle != ownState.vehicle || p.seat != ownState.seat) {
+                        in.sword.cancel(); localMeleeCommand = 0;
                         if (ready && p.slot != ownState.slot) {
                             in.suppressLeftUntilRelease |= in.leftHeld;
                             in.suppressRightUntilRelease |= in.rightHeld;
@@ -793,6 +799,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #endif
                     in.weaponSwitching = p.weaponSwitchRemaining > 0;
                     in.weaponReloading = p.reloadRemaining > 0;
+                    if (in.weaponSwitching || in.weaponReloading || p.vehicle != multiplayer::noVehicle ||
+                        (localMeleeCommand && p.resolved >= localMeleeCommand && p.sword.elapsed < 0 &&
+                         in.sword.pose(now).elapsed >= 0)) in.sword.cancel();
                     if (in.weaponSwitching) while (in.camera.viewMode() != viewer::Camera::ViewMode::original)
                         in.camera.cycleViewMode();
                     // Commands mask firing while busy. A synthetic false is
@@ -806,8 +815,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     }
 #ifdef MP_GRAPHICS
                     graphics.weaponFeedback.reconcile(p);
-                    ownStateReceivedAt = now;
 #endif
+                    ownStateReceivedAt = now;
                     prediction.reconcile(p,*scene.collision);
                     const bool walking=p.vehicle==multiplayer::noVehicle && ownState.vehicle==multiplayer::noVehicle;
                     in.driver.followCar(p.vehicle==multiplayer::noVehicle?std::optional<std::size_t>{}:p.vehicle,
@@ -895,10 +904,24 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             while (accumulator >= 1.0 / 60) {
                 auto nextCommand = command(in, graphics.window, options.bot, now, swayScale());
                 if (nextCommand.crafting && !in.crafting()) in.craftingExitSequence = prediction.nextSequence();
-                in.sword.trigger(nextCommand.slot == viewer::swordSlot && nextCommand.left && !nextCommand.objectHandling);
-                if (nextCommand.slot != viewer::swordSlot || nextCommand.cancelInteraction ||
-                    nextCommand.objectHandling || nextCommand.reload || in.actionSelection.open() || in.weaponSwitching || in.driver.occupied()) in.sword.cancel();
-                else { in.sword.drag(nextCommand.drag); in.sword.update(now); }
+                const bool directional = viewer::directionalMeleeSlot(in.equippedSlot);
+                const auto confirmedSwing = viewer::advanceMeleePose(ownState.sword, now - ownStateReceivedAt, meleePlaybackRate);
+                const auto movementSwing = !localMeleeCommand ? confirmedSwing : in.sword.pose(now);
+                // The server moves before starting this command's new cut.
+                // Keep this derived value in the pending input for reconciliation;
+                // the wire omits it and the server computes its own value.
+                nextCommand.movement.swingMovementScale = in.weaponSwitching || in.weaponReloading || in.driver.occupied() ?
+                    1.f : weaponDefinitions.swingMovementScale(movementSwing);
+                in.sword.trigger(directional && nextCommand.slot == in.equippedSlot &&
+                    nextCommand.left && !nextCommand.objectHandling && !nextCommand.crafting);
+                if (!directional || nextCommand.slot != in.equippedSlot || nextCommand.cancelInteraction ||
+                    nextCommand.objectHandling || nextCommand.crafting || nextCommand.reload || in.actionSelection.open() ||
+                    in.weaponSwitching || in.weaponReloading || in.driver.occupied()) {
+                    in.sword.cancel(); localMeleeCommand = prediction.nextSequence();
+                } else if (localMeleeCommand || confirmedSwing.elapsed < 0) {
+                    in.sword.drag(nextCommand.drag);
+                    if (in.sword.update(now)) localMeleeCommand = prediction.nextSequence();
+                }
 #ifdef MP_GRAPHICS
                 const auto& equipped = weaponDefinitions.equipped();
                 if (graphics.renderer && nextCommand.left && !nextCommand.objectHandling && nextCommand.slot != viewer::handlingSlot && !nextCommand.reload &&

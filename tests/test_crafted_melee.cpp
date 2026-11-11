@@ -229,10 +229,40 @@ void physicalDamage() {
     require(stickDamage(.95f,0.f)==0,
         "An explicit zero damage value must disable damage without bypassing contact stopping");
 }
+void relativeVelocity() {
+    const auto item=prototype(std::nullopt).withCrafting(tool().inventory().model,{{}});
+    const float rate=viewer::craftedSwingProperties(item).playbackRate;
+    const viewer::CollisionWorld world(viewer::Model{});
+    const auto damage=[&](glm::vec3 playerVelocity,glm::vec3 targetVelocity) {
+        auto zombies=bodies(); zombies.instances.resize(1); zombies.rebuildSpatialIndex();
+        zombies.instances[0].locomotionVelocity=targetVelocity;
+        viewer::SwordMelee swing; viewer::CraftedCombat combat;
+        swing.setPlaybackRate(rate); swing.trigger(true); swing.drag({-40,0});
+        require(swing.update(1),"Relative-velocity fixture must start its physical crafted cut");
+        combat.update(swing,item,eye(),1+1/rate,1+1/rate,world,&zombies,nullptr,playerVelocity);
+        const auto* injury=zombies.damage().injury(0);
+        require(injury && injury->health>0 && injury->health<1 && !zombies.instances[0].ragdoll &&
+                swing.pose(1+.3/rate).stoppedElapsed>=viewer::swordWindupSeconds,
+            "Relative-velocity comparisons must use a real, stopped, nonlethal zombie contact");
+        return 1-injury->health;
+    };
+    // This leftward cut first contacts the target from +X. Keep the same
+    // contact geometry while changing only the measured locomotion velocities.
+    const float stationary=damage({},{});
+    const float approaching=damage({},{1,0,0}),receding=damage({},{-1,0,0});
+    require(approaching>stationary && stationary>receding,
+        "A zombie moving toward the strike must take more damage and one moving away must take less");
+    const glm::vec3 sharedVelocity(.8f,0,-.3f);
+    require(std::abs(damage(sharedVelocity,sharedVelocity)-stationary)<1e-6f,
+        "Matching player and zombie translation must cancel while preserving rotational swing damage");
+    require(std::abs(damage({-1,0,0},{})-approaching)<1e-6f &&
+            std::abs(damage({1,0,0},{})-receding)<1e-6f,
+        "Equivalent player-relative-to-zombie velocities must produce the same contact damage");
+}
 }
 int main() {
     try {
-        geometry(); equipment(); stoppedCuts(); worldAndDogs(); physicalDamage();
+        geometry(); equipment(); stoppedCuts(); worldAndDogs(); physicalDamage(); relativeVelocity();
         std::cout<<"Crafted grip geometry, equipment and actual-volume combat checks passed\n";
     } catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }
 }

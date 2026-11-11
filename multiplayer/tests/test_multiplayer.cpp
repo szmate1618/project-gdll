@@ -420,6 +420,41 @@ void prediction() {
             decoded.commands.back().firearmShot->muzzlePosition == glm::vec3(1, 2, 3),
             "Local mist or muzzle metadata was lost from the stored/retried shot command");
 }
+void swingMovementPrediction() {
+    using namespace multiplayer;
+    const auto model = ground(); const viewer::CollisionWorld collision(model);
+    viewer::FPSController server;
+    require(server.spawn({0, 1.7f, 0}, collision), "Swing movement prediction fixture must spawn");
+    auto moving = server.movementState(); moving.horizontalVelocity = {5.25f, 0};
+    server.restoreMovement(moving);
+    PlayerState state; state.id = 1; state.movement = server.movementState();
+    Prediction client; client.reconcile(state, collision);
+    for (int tick = 0; tick < 90; ++tick) {
+        Command command; command.movement.right = 1; command.movement.run = true;
+        command.movement.swingMovementScale = tick < 30 ? .5f : tick < 60 ? 0.f : 1.f;
+        client.advance(command, collision);
+        if (tick < 20) server.update(tickSeconds, command.movement, collision);
+        if (tick == 59)
+            require(glm::length(client.controller().movementState().horizontalVelocity) < 1e-5f,
+                "A zero swing movement cap must stop maintained running before recovery");
+    }
+    const auto expected = client.controller().movementState();
+    const auto retry = client.commandsToSend();
+    require(retry.commands.front().movement.swingMovementScale == .5f,
+        "Pending prediction inputs must retain their locally derived swing movement cap");
+    const auto bytes = encode(retry);
+    const auto received = std::get<Commands>(decode(bytes.data(), bytes.size()));
+    require(received.commands.front().movement.swingMovementScale == 1,
+        "Derived swing movement caps must remain local rather than become client-authoritative wire input");
+    state.resolved = 20; state.movement = server.movementState();
+    client.reconcile(state, collision);
+    const auto actual = client.controller().movementState();
+    require(glm::distance(actual.feet, expected.feet) < 1e-5f &&
+        glm::distance(actual.horizontalVelocity, expected.horizontalVelocity) < 1e-5f &&
+        actual.exertion.stamina == expected.exertion.stamina && actual.exertion.load == expected.exertion.load &&
+        client.outstanding() == 70,
+        "Reconciliation must replay the captured swing caps through braking, a full stop, and recovery");
+}
 void partialPosturePrediction() {
     using namespace multiplayer;
     const auto model = ground(); viewer::CollisionWorld collision(model);
@@ -1644,7 +1679,7 @@ void inputRecovery(const std::filesystem::path& asset) {
 }
 int main(int argc, char** argv) {
     try {
-        protocol(); bindingLineProtocol(); playerHealthProtocol(); fragments(); prediction(); injuryPrediction(); seatedExertionPrediction(); partialPosturePrediction(); predictionPresentation(); physicsPoses(); multiplayerPerception(); occludedShooting();
+        protocol(); bindingLineProtocol(); playerHealthProtocol(); fragments(); prediction(); injuryPrediction(); seatedExertionPrediction(); swingMovementPrediction(); partialPosturePrediction(); predictionPresentation(); physicsPoses(); multiplayerPerception(); occludedShooting();
         if (argc != 2) throw std::runtime_error("Test asset argument missing");
         remotePostureInterpolation(argv[1]); triggerResets(argv[1]); serverCommands(argv[1]); replicationViewOrdering(argv[1]); catchUpWeapons(argv[1]); queuedInputTimeout(argv[1]); inputRecovery(argv[1]); serverObjectHandling(argv[1]); serverCraftingGestures(argv[1]); serverBindingSnapshots(argv[1]); serverAutomaticObjectThrows(argv[1]); temporaryObjectHandling(argv[1]); serverGrenades(argv[1]); serverMolotov(argv[1]); serverMolotov(argv[1],true); serverChargedGrenades(argv[1]); serverUndergrowth(argv[1]); serverMedical(argv[1]); serverInventoryAmmo(argv[1]); serverGroundInventory(argv[1]); serverGroundShortcuts(argv[1]); serverHandInventory(argv[1]);
         std::cout << "Multiplayer core checks passed\n"; return 0;

@@ -63,6 +63,10 @@ public:
     bool equipCrafted(const Item& item);
     const Item* craftedItem() const { return craftedItem_ ? &*craftedItem_ : nullptr; }
     const Item* meleeItem() const;
+    // Physical movement load applies throughout an active directional swing.
+    // The pose overload also supports locally predicted multiplayer animation.
+    float swingMovementScale(double seconds) const;
+    float swingMovementScale(const SwordPose& pose) const;
     void synchronizeCrafted(const Item* item); // Does not restart an active swing.
     void synchronizeCrafted(const std::optional<Item>& item) { synchronizeCrafted(item ? &*item : nullptr); }
     void clearCrafted();
@@ -95,6 +99,7 @@ private:
     SwordMelee sword_, axe_, crafted_;
     std::optional<Item> craftedItem_;
     std::array<std::optional<Item>,2> meleeItems_; // Immutable sword/axe physical definitions.
+    std::array<float,3> swingMovementScales_{{1,1,1}}; // Sword, axe, crafted; derived when definitions change.
     std::size_t slot_ = 0;
     bool held_ = false, pressed_ = false;
     bool emptyClicked_ = false;

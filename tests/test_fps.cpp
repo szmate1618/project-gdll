@@ -1,5 +1,6 @@
 #include "collision_world.hpp"
 #include "fps_controller.hpp"
+#include "swing_movement.hpp"
 
 #include <cmath>
 #include <cstdlib>
@@ -278,6 +279,86 @@ void testAxisAccelerationBudget() {
             "Turning the camera must steer existing world momentum gradually");
 }
 
+void testSwingMovementCap() {
+    const auto scale = [](float inertia) { return viewer::swingMovementScale(inertia); };
+    const float stopInertia = viewer::swingStopInertiaKgM2;
+    require(scale(0) == 1 && std::abs(scale(stopInertia * .25f) - .75f) < 1e-6f &&
+            std::abs(scale(stopInertia * .5f) - .5f) < 1e-6f &&
+            scale(stopInertia) == 0 && scale(stopInertia * 2) == 0,
+            "Swing movement must fall linearly to zero at the configured inertia threshold");
+
+    viewer::Model model; floor(model);
+    const viewer::CollisionWorld world(model);
+    for (const bool impaired : {false, true}) {
+        viewer::FPSConfig config;
+        if (impaired) { config.walkSpeed = 4; config.runSpeed = 9; }
+        config.exertion.runningDrain = config.exertion.walkingRecovery = config.exertion.strainRate = 0;
+        for (const glm::vec2 heading : {glm::vec2(1, 0), {0, -1}, {.6f, .8f}}) {
+            viewer::FPSController player(config);
+            require(player.spawn({0, 1.7f, 0}, world), "Swing braking fixture must spawn");
+            auto state = player.movementState();
+            state.horizontalVelocity = heading * 6.f;
+            if (impaired) {
+                state.exertion.stamina = 0;
+                state.injuryMovement = {.75f, .5f, .5f, .5f};
+            }
+            player.restoreMovement(state);
+            viewer::FPSInput input;
+            input.forward = -1; input.right = 1; input.yawDegrees = 37; input.run = true;
+            input.swingMovementScale = .5f;
+            player.update(1.f / 120, input, world);
+            require(glm::distance(player.movementState().horizontalVelocity, heading * 5.84f) < 1e-5f,
+                "Starting a swing must brake gradually, without turning or snapping existing world momentum to its cap");
+            run(player, world, 5.f / 120, input);
+            require(glm::distance(player.movementState().horizontalVelocity, heading * 5.04f) < 1e-5f,
+                "Swing braking must remain 19.2 m/s squared across stats, injury, exhaustion and diagonal directions");
+        }
+
+        viewer::FPSController ordinary(config), swinging(config);
+        require(ordinary.spawn({0, 1.7f, 0}, world) && swinging.spawn({0, 1.7f, 0}, world),
+            "Swing acceleration fixture must spawn");
+        for (auto* player : {&ordinary, &swinging}) {
+            auto state = player->movementState();
+            if (impaired) {
+                state.exertion.stamina = 0;
+                state.injuryMovement = {.75f, .5f, .5f, .5f};
+            }
+            player->restoreMovement(state);
+        }
+        viewer::FPSInput input; input.forward = 1; input.yawDegrees = 0; input.run = true;
+        ordinary.update(1.f / 120, input, world);
+        input.swingMovementScale = .5f;
+        swinging.update(1.f / 120, input, world);
+        require(ordinary.movementState().horizontalVelocity == swinging.movementState().horizontalVelocity,
+            "Below the swing speed cap, ordinary acceleration and impairment must remain unchanged");
+        run(swinging, world, 2, input);
+        require(std::abs(glm::length(swinging.movementState().horizontalVelocity) - ordinary.movementSpeed(true) * .5f) < 1e-5f,
+            "The swing cap must multiply the ordinary configured and impaired running speed");
+    }
+
+    auto player = spawned(world);
+    auto state = player.movementState(); state.horizontalVelocity = {6, 0}; player.restoreMovement(state);
+    viewer::FPSInput input; input.forward = 1; input.yawDegrees = 0; input.run = true;
+    input.swingMovementScale = 0;
+    run(player, world, .1f, input);
+    require(std::abs(player.movementState().horizontalVelocity.x - 4.08f) < 1e-5f,
+        "Even a swing with zero permitted speed must take elapsed time to stop a running player");
+    run(player, world, .225f, input);
+    require(player.movementState().horizontalVelocity == glm::vec2(0),
+        "At the inertia threshold, holding movement must not restart the player during the swing");
+    input.swingMovementScale = 1;
+    run(player, world, 1, input);
+    require(std::abs(player.movementState().horizontalVelocity.x - 6) < 1e-5f,
+        "Ending a swing must immediately restore the ordinary speed target and acceleration");
+
+    player = spawned(world);
+    state = player.movementState(); state.horizontalVelocity = {1.58f, 0}; player.restoreMovement(state);
+    input = {}; input.right = 1; input.yawDegrees = 0; input.swingMovementScale = .5f;
+    player.update(1.f / 120, input, world);
+    require(glm::distance(player.movementState().horizontalVelocity, glm::vec2(1.4434315f, .02828427f)) < 1e-5f,
+        "Reaching the cap mid-step must leave only the unused time for ordinary turning and acceleration");
+}
+
 void testGravityJumpAndCeiling() {
     viewer::Model model;
     floor(model);
@@ -486,6 +567,7 @@ int main() {
         testFlatMovementAndTime();
         testDirectionalSpeedsAndAcceleration();
         testAxisAccelerationBudget();
+        testSwingMovementCap();
         testGravityJumpAndCeiling();
         testWallsAndBuildingSpawn();
         testSlopesAndEdges();

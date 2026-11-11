@@ -1,6 +1,7 @@
 #include "weapons.hpp"
 #include "throw_charge.hpp"
 #include "crafted_swing.hpp"
+#include "swing_movement.hpp"
 #include "inventory/item_config.hpp"
 #include "inventory/player_inventory.hpp"
 
@@ -49,6 +50,12 @@ Weapons::Weapons(const std::filesystem::path& definitions, const std::filesystem
     axe.owned = enableMelee;
     meleeItems_[1] = loadItem(definitions, "axe");
     axe.config = meleeItems_[1]->gameplay();
+    // Configured legacy tools may omit the optional physical primitives.
+    for (std::size_t index = 0; index < meleeItems_.size(); ++index) {
+        const auto& model = meleeItems_[index]->inventory().model;
+        if (!model.parts.empty())
+            swingMovementScales_[index] = viewer::swingMovementScale(craftedSwingProperties(model, {}).inertiaKgM2);
+    }
     weapons_[craftedSlot].config = axe.config;
     weapons_[craftedSlot].config.id = "crafted";
     weapons_[craftedSlot].config.name = "Crafted item";
@@ -115,16 +122,26 @@ const Item* Weapons::meleeItem() const {
     if (slot_ == axeSlot) return &*meleeItems_[1];
     return nullptr;
 }
+float Weapons::swingMovementScale(double seconds) const {
+    return swingMovementScale(directionalMelee().pose(seconds));
+}
+float Weapons::swingMovementScale(const SwordPose& pose) const {
+    if (!directionalMeleeSlot(slot_) || !(pose.elapsed >= 0 && pose.elapsed < swordDurationSeconds)) return 1;
+    return swingMovementScales_[slot_ - swordSlot];
+}
 void Weapons::synchronizeCrafted(const Item* item) {
     if (!item || item->grips().empty() || item->inventory().model.parts.empty()) { clearCrafted(); return; }
     craftedItem_ = *item;
-    crafted_.setPlaybackRate(craftedSwingProperties(*item).playbackRate);
+    const auto swing = craftedSwingProperties(*item);
+    crafted_.setPlaybackRate(swing.playbackRate);
+    swingMovementScales_[2] = viewer::swingMovementScale(swing.inertiaKgM2);
     auto& state = weapons_[craftedSlot];
     state.owned = true;
     state.config.name = item->inventory().name;
 }
 void Weapons::clearCrafted() {
     craftedItem_.reset();
+    swingMovementScales_[2] = 1;
     weapons_[craftedSlot].owned = false;
     crafted_.cancel();
     if (slot_ == craftedSlot) { slot_ = handlingSlot; cancelTrigger(); }

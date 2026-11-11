@@ -403,6 +403,9 @@ void World::step() {
             const auto previousFeet = player.controller.feet();
             const viewer::UndergrowthMotion shrubBefore{previousFeet, player.controller.bodyHeight(),
                 player.controller.config().radius, player.controller.grounded(), false};
+            // Derive this from server-owned equipment and swing timing, never
+            // from the client's movement request.
+            command.movement.swingMovementScale = player.weapons.swingMovementScale(now);
             player.controller.update(tickSeconds / inputs, command.movement, *scene_.collision);
             const auto& controller = player.controller;
             const bool running = command.movement.run && controller.stance() == viewer::PlayerStance::Standing;

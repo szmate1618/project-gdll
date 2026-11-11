@@ -1,4 +1,5 @@
 #include "fps_controller.hpp"
+#include "swing_movement.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -41,7 +42,23 @@ glm::vec3 FPSController::updateHorizontalMovement(float dt, const FPSInput& inpu
         exertion_.load += config_.exertion.directionLoad * turn * std::min(1.f, speed / config_.runSpeed);
     }
     movementIntent_ = intent;
-    target *= movementSpeed(input.run, input.forward, input.right);
+    const float swingScale = std::isfinite(input.swingMovementScale) ?
+        std::clamp(input.swingMovementScale, 0.f, 1.f) : 1.f;
+    const float targetSpeed = movementSpeed(input.run, input.forward, input.right) * swingScale;
+    target *= targetSpeed;
+
+    // An active swing sheds excess speed radially at the fixed swing braking
+    // rate before ordinary steering. Spend only the time needed to reach the
+    // cap; injuries, stamina and configured acceleration do not alter this rate.
+    if (swingScale < 1 && speed > targetSpeed) {
+        const float brakingSeconds = std::min(dt, (speed - targetSpeed) /
+            swingDecelerationMetresPerSecondSquared);
+        const float reducedSpeed = std::max(targetSpeed,
+            speed - swingDecelerationMetresPerSecondSquared * brakingSeconds);
+        horizontalVelocity_ *= reducedSpeed / speed;
+        dt -= brakingSeconds;
+        if (dt <= 0) return {horizontalVelocity_.x, 0, horizontalVelocity_.y};
+    }
 
     // Project world momentum onto the current input axes; looking around must
     // not rotate the existing velocity with the camera.
