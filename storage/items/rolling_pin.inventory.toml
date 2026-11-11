@@ -1,0 +1,59 @@
+schema_version = 2
+id = "rolling_pin"
+name = "Rolling pin"
+type = "equipment"
+tags = ["crafting"]
+width = 1
+height = 3
+
+[model]
+mass_kg = 0.50
+
+# A 42 cm wooden rolling pin; the barrel and both handles follow local Y.
+# Component weights are gameplay estimates and sum to the model mass.
+[[model.parts]]
+name = "barrel"
+mass_kg = 0.38
+shape = "box"
+material = "wood"
+center = [0.0, 0.0, 0.0]
+size = [0.065, 0.240, 0.065]
+color = [0.70, 0.51, 0.29]
+
+[[model.parts]]
+name = "lower_shoulder"
+mass_kg = 0.01
+shape = "frustum"
+material = "wood"
+center = [0.0, -0.125, 0.0]
+size = [0.025, 0.010, 0.025]
+top_size = [0.065, 0.065]
+color = [0.67, 0.47, 0.26]
+
+[[model.parts]]
+name = "upper_shoulder"
+mass_kg = 0.01
+shape = "frustum"
+material = "wood"
+center = [0.0, 0.125, 0.0]
+size = [0.065, 0.010, 0.065]
+top_size = [0.025, 0.025]
+color = [0.67, 0.47, 0.26]
+
+[[model.parts]]
+name = "lower_handle"
+mass_kg = 0.05
+shape = "box"
+material = "wood"
+center = [0.0, -0.170, 0.0]
+size = [0.025, 0.080, 0.025]
+color = [0.57, 0.37, 0.18]
+
+[[model.parts]]
+name = "upper_handle"
+mass_kg = 0.05
+shape = "box"
+material = "wood"
+center = [0.0, 0.170, 0.0]
+size = [0.025, 0.080, 0.025]
+color = [0.57, 0.37, 0.18]

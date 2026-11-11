@@ -1,0 +1,7 @@
+schema_version = 1
+material = "metal"
+hollowness = 0.85
+size = 0.40
+gain = 0.50
+min_speed = 0.70
+noise_db = 42.0

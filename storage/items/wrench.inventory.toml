@@ -1,0 +1,49 @@
+schema_version = 2
+id = "wrench"
+name = "Spanner"
+type = "equipment"
+tags = ["crafting"]
+width = 1
+height = 2
+
+[model]
+mass_kg = 0.22
+
+# A 25 cm fixed open-ended spanner. Local +Y points toward the open jaw.
+# Separate jaw sides leave a 25 mm opening in both the model and collision.
+[[model.parts]]
+name = "handle"
+mass_kg = 0.10
+shape = "frustum"
+material = "steel"
+center = [0.0, -0.035, 0.0]
+size = [0.026, 0.180, 0.009]
+top_size = [0.018, 0.009]
+color = [0.43, 0.47, 0.50]
+
+[[model.parts]]
+name = "jaw_bridge"
+mass_kg = 0.06
+shape = "box"
+material = "steel"
+center = [0.0, 0.0675, 0.0]
+size = [0.055, 0.025, 0.009]
+color = [0.58, 0.62, 0.65]
+
+[[model.parts]]
+name = "jaw_left"
+mass_kg = 0.03
+shape = "box"
+material = "steel"
+center = [-0.020, 0.1025, 0.0]
+size = [0.015, 0.045, 0.009]
+color = [0.58, 0.62, 0.65]
+
+[[model.parts]]
+name = "jaw_right"
+mass_kg = 0.03
+shape = "box"
+material = "steel"
+center = [0.020, 0.1025, 0.0]
+size = [0.015, 0.045, 0.009]
+color = [0.58, 0.62, 0.65]

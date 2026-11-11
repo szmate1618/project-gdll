@@ -90,6 +90,40 @@ steel blade. All working ends point along local +Y, and each item has its own
 mass and impact acoustic profile. Retrieve them from Crafting and use Set grip
 to make an equippable tool with the existing swing controls.
 
+## Household item catalog
+
+These additional definitions are available in `storage/items/` without adding
+anything to the starting inventory, hotbar, or world. They use the same Crafting
+retrieval, binding, Set grip, and mass-based swing behavior when acquired.
+
+| Definition ID | Item | Inventory cells | Mass |
+| --- | --- | --- | --- |
+| `rolling_pin` | Wooden rolling pin | 1×3 | 0.50 kg |
+| `chopping_board` | Wooden chopping board | 2×3 | 0.60 kg |
+| `furniture_slat` | Loose wooden furniture slat | 1×4 | 0.30 kg |
+| `wooden_spoon` | Wooden spoon | 1×2 | 0.055 kg |
+| `metal_ruler` | Metal ruler | 1×3 | 0.07 kg |
+| `wrench` | Spanner | 1×2 | 0.22 kg |
+| `metal_spatula` | Metal spatula | 1×3 | 0.12 kg |
+| `plastic_dustpan` | Plastic dustpan | 2×3 | 0.22 kg |
+| `baking_tray` | Baking tray | 2×3 | 0.60 kg |
+| `hardback_book` | Hardback book | 1×2 | 0.45 kg |
+| `twine_spool` | Spool of twine | 1×1 | 0.18 kg |
+
+All eleven carry `crafting`; twine also carries `bind`, is stackable in metres,
+and accepts up to 50 m per spool. Twine uses the existing tape/wire binding
+interaction. Each definition has a primitive model, explicit component weights,
+and an impact acoustic profile. Wood parts and the book's cardboard covers
+accept nails. The spanner's jaw, dustpan scoop, and baking tray retain open
+spaces through separate solid parts. Their broad faces lie in local X/Y;
+the dustpan and tray open toward local +Z. Tool heads point along local +Y.
+
+These are rigid physical parts: the spanner has fixed jaws, the book stays
+closed, and the dustpan and tray provide geometry rather than item storage.
+Named model parts do not add cutting or disassembly behavior.
+
+## Fastening and binding
+
 Crafting retrieves one nail at a time. Its tip snaps onto a wood/cardboard hit,
 and rotation pivots at that point. A parked nail uses an enclosing sphere for
 selection. Clicking it drives it 9.9 cm inward; the actual nail parts determine

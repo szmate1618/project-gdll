@@ -1,0 +1,58 @@
+schema_version = 2
+id = "plastic_dustpan"
+name = "Plastic dustpan"
+type = "equipment"
+tags = ["crafting"]
+width = 2
+height = 3
+
+[model]
+mass_kg = 0.22
+
+# A 24 cm wide, 35 cm long dustpan. The scoop opens toward local +Z;
+# its front edge is +Y and its handle extends toward -Y.
+# Separate bottom and walls preserve the empty scoop in collision geometry.
+[[model.parts]]
+name = "bottom"
+mass_kg = 0.110
+shape = "box"
+material = "plastic"
+center = [0.0, 0.035, -0.002]
+size = [0.240, 0.220, 0.004]
+color = [0.16, 0.38, 0.52]
+
+[[model.parts]]
+name = "left_wall"
+mass_kg = 0.025
+shape = "box"
+material = "plastic"
+center = [-0.117, 0.035, 0.0275]
+size = [0.006, 0.220, 0.055]
+color = [0.20, 0.44, 0.59]
+
+[[model.parts]]
+name = "right_wall"
+mass_kg = 0.025
+shape = "box"
+material = "plastic"
+center = [0.117, 0.035, 0.0275]
+size = [0.006, 0.220, 0.055]
+color = [0.20, 0.44, 0.59]
+
+[[model.parts]]
+name = "back_wall"
+mass_kg = 0.025
+shape = "box"
+material = "plastic"
+center = [0.0, -0.072, 0.0275]
+size = [0.228, 0.006, 0.055]
+color = [0.20, 0.44, 0.59]
+
+[[model.parts]]
+name = "handle"
+mass_kg = 0.035
+shape = "box"
+material = "plastic"
+center = [0.0, -0.140, 0.0125]
+size = [0.035, 0.130, 0.025]
+color = [0.12, 0.29, 0.40]

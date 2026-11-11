@@ -117,7 +117,9 @@ int main() {
     try {
         const std::filesystem::path items=std::filesystem::path(VIEWER_ITEM_ROOT)/"storage/items";
         for (const auto* id : {"duct_tape","wire_spool","nail","broom","reference_axe","cleaver","knife",
-                              "screwdriver","hammer","paring_knife","utility_knife","hunting_knife","machete"}) {
+                              "screwdriver","hammer","paring_knife","utility_knife","hunting_knife","machete",
+                              "rolling_pin","chopping_board","furniture_slat","wooden_spoon","hardback_book",
+                              "metal_ruler","wrench","metal_spatula","plastic_dustpan","baking_tray","twine_spool"}) {
             const auto item=viewer::loadItem(items,id);
             const auto& config=item.inventory().model;
             require(!config.parts.empty() && config.massKg>0,"An authored item model was not loaded");

@@ -1,0 +1,20 @@
+schema_version = 2
+id = "metal_ruler"
+name = "Metal ruler"
+type = "equipment"
+tags = ["crafting"]
+width = 1
+height = 3
+
+[model]
+mass_kg = 0.07
+
+# A rigid 30 cm steel ruler, with its long edge along local +Y.
+[[model.parts]]
+name = "ruler"
+mass_kg = 0.07
+shape = "box"
+material = "steel"
+center = [0.0, 0.0, 0.0]
+size = [0.030, 0.300, 0.001]
+color = [0.65, 0.69, 0.72]

@@ -1,0 +1,20 @@
+schema_version = 2
+id = "furniture_slat"
+name = "Wooden furniture slat"
+type = "equipment"
+tags = ["crafting"]
+width = 1
+height = 4
+
+[model]
+mass_kg = 0.30
+
+# A loose 60 cm furniture slat; its length follows local +Y.
+[[model.parts]]
+name = "slat"
+mass_kg = 0.30
+shape = "box"
+material = "wood"
+center = [0.0, 0.0, 0.0]
+size = [0.045, 0.600, 0.018]
+color = [0.58, 0.39, 0.20]

@@ -1,0 +1,48 @@
+schema_version = 2
+id = "hardback_book"
+name = "Hardback book"
+type = "equipment"
+tags = ["crafting"]
+width = 1
+height = 2
+
+[model]
+mass_kg = 0.45
+
+# A closed 15 x 22.5 cm book with its covers in the local X/Y plane.
+# Component weights are gameplay estimates and sum to the model mass.
+[[model.parts]]
+name = "pages"
+mass_kg = 0.38
+shape = "box"
+material = "paper"
+center = [0.0, 0.0, 0.0]
+size = [0.144, 0.218, 0.030]
+color = [0.83, 0.79, 0.65]
+
+[[model.parts]]
+name = "front_cover"
+mass_kg = 0.025
+shape = "box"
+material = "cardboard"
+center = [0.0, 0.0, -0.0165]
+size = [0.150, 0.225, 0.003]
+color = [0.20, 0.28, 0.35]
+
+[[model.parts]]
+name = "back_cover"
+mass_kg = 0.025
+shape = "box"
+material = "cardboard"
+center = [0.0, 0.0, 0.0165]
+size = [0.150, 0.225, 0.003]
+color = [0.20, 0.28, 0.35]
+
+[[model.parts]]
+name = "spine"
+mass_kg = 0.020
+shape = "box"
+material = "fiber"
+center = [-0.073, 0.0, 0.0]
+size = [0.004, 0.225, 0.036]
+color = [0.16, 0.23, 0.29]

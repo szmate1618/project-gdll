@@ -1,0 +1,57 @@
+schema_version = 2
+id = "baking_tray"
+name = "Baking tray"
+type = "equipment"
+tags = ["crafting"]
+width = 2
+height = 3
+
+[model]
+mass_kg = 0.60
+
+# A 30 x 40 cm shallow steel tray, opening toward local +Z.
+# The four separate rims leave the cavity empty for rendering and collision.
+[[model.parts]]
+name = "bottom"
+mass_kg = 0.50
+shape = "box"
+material = "steel"
+center = [0.0, 0.0, -0.0003]
+size = [0.300, 0.400, 0.0006]
+color = [0.36, 0.39, 0.42]
+
+[[model.parts]]
+name = "left_rim"
+mass_kg = 0.03
+shape = "box"
+material = "steel"
+center = [-0.1495, 0.0, 0.015]
+size = [0.001, 0.400, 0.030]
+color = [0.45, 0.48, 0.51]
+
+[[model.parts]]
+name = "right_rim"
+mass_kg = 0.03
+shape = "box"
+material = "steel"
+center = [0.1495, 0.0, 0.015]
+size = [0.001, 0.400, 0.030]
+color = [0.45, 0.48, 0.51]
+
+[[model.parts]]
+name = "front_rim"
+mass_kg = 0.02
+shape = "box"
+material = "steel"
+center = [0.0, 0.1995, 0.015]
+size = [0.298, 0.001, 0.030]
+color = [0.45, 0.48, 0.51]
+
+[[model.parts]]
+name = "back_rim"
+mass_kg = 0.02
+shape = "box"
+material = "steel"
+center = [0.0, -0.1995, 0.015]
+size = [0.298, 0.001, 0.030]
+color = [0.45, 0.48, 0.51]

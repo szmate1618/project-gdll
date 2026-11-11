@@ -1,0 +1,43 @@
+schema_version = 2
+id = "twine_spool"
+name = "Spool of twine"
+type = "equipment"
+tags = ["crafting", "bind"]
+width = 1
+height = 1
+stackable = true
+quantity_unit = "m"
+max_stack = 50.0
+
+[model]
+mass_kg = 0.18
+
+# An angular 8 x 10 x 8 cm reel, using the existing tape/wire binding behavior.
+# Mass is for one physical spool, as with the other metre-based supplies.
+[[model.parts]]
+name = "wound_twine"
+mass_kg = 0.14
+shape = "frustum"
+material = "fiber"
+center = [0.0, 0.0, 0.0]
+size = [0.070, 0.080, 0.070]
+top_size = [0.064, 0.064]
+color = [0.72, 0.62, 0.43]
+
+[[model.parts]]
+name = "lower_flange"
+mass_kg = 0.02
+shape = "box"
+material = "wood"
+center = [0.0, -0.045, 0.0]
+size = [0.080, 0.010, 0.080]
+color = [0.47, 0.30, 0.15]
+
+[[model.parts]]
+name = "upper_flange"
+mass_kg = 0.02
+shape = "box"
+material = "wood"
+center = [0.0, 0.045, 0.0]
+size = [0.080, 0.010, 0.080]
+color = [0.57, 0.39, 0.21]

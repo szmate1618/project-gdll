@@ -1,0 +1,42 @@
+schema_version = 2
+id = "wooden_spoon"
+name = "Wooden spoon"
+type = "equipment"
+tags = ["crafting"]
+width = 1
+height = 2
+
+[model]
+mass_kg = 0.055
+
+# A 32 cm wooden spoon with a low-poly head pointing along local +Y.
+# Component weights are gameplay estimates and sum to the model mass.
+[[model.parts]]
+name = "handle"
+mass_kg = 0.025
+shape = "frustum"
+material = "wood"
+center = [0.0, -0.040, 0.0]
+size = [0.018, 0.240, 0.012]
+top_size = [0.014, 0.010]
+color = [0.67, 0.48, 0.27]
+
+[[model.parts]]
+name = "lower_head"
+mass_kg = 0.015
+shape = "frustum"
+material = "wood"
+center = [0.0, 0.100, 0.0]
+size = [0.014, 0.040, 0.010]
+top_size = [0.055, 0.012]
+color = [0.72, 0.53, 0.31]
+
+[[model.parts]]
+name = "upper_head"
+mass_kg = 0.015
+shape = "frustum"
+material = "wood"
+center = [0.0, 0.140, 0.0]
+size = [0.055, 0.040, 0.012]
+top_size = [0.030, 0.006]
+color = [0.72, 0.53, 0.31]

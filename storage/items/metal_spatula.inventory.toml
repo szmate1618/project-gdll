@@ -1,0 +1,49 @@
+schema_version = 2
+id = "metal_spatula"
+name = "Metal spatula"
+type = "equipment"
+tags = ["crafting"]
+width = 1
+height = 3
+
+[model]
+mass_kg = 0.12
+
+# A 32 cm kitchen spatula, with a nailable wooden handle and a thin steel head.
+# Local +Y runs from the handle butt toward the broad end of the blade.
+[[model.parts]]
+name = "handle"
+mass_kg = 0.055
+shape = "box"
+material = "wood"
+center = [0.0, -0.090, 0.0]
+size = [0.028, 0.140, 0.022]
+color = [0.57, 0.34, 0.16]
+
+[[model.parts]]
+name = "ferrule"
+mass_kg = 0.005
+shape = "box"
+material = "steel"
+center = [0.0, -0.020, 0.0]
+size = [0.030, 0.012, 0.024]
+color = [0.47, 0.51, 0.54]
+
+[[model.parts]]
+name = "neck"
+mass_kg = 0.025
+shape = "box"
+material = "steel"
+center = [0.0, 0.0275, 0.0]
+size = [0.016, 0.095, 0.003]
+color = [0.55, 0.59, 0.62]
+
+[[model.parts]]
+name = "blade"
+mass_kg = 0.035
+shape = "frustum"
+material = "steel"
+center = [0.0, 0.1175, 0.0]
+size = [0.040, 0.085, 0.0015]
+top_size = [0.075, 0.0015]
+color = [0.69, 0.72, 0.74]
