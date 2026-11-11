@@ -45,6 +45,7 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(directory / "scenarios");
         std::ofstream(directory / "scenarios/idle.toml") << "[zombies.residents]\ncount = 7\n";
         std::ofstream(directory / "scenarios/yards.toml") << "version=6\n[dogs.yards]\ncount=75\n";
+        std::ofstream(directory / "scenarios/z-recover.toml") << "[zombies.residents]\ncount = -1\n";
         std::unique_ptr<multiplayer::CharacterCreation> creation; // Must outlive the borrowed editor binding.
         multiplayer::MenuView menu(ui);
         multiplayer::Options hostDefaults;
@@ -80,7 +81,7 @@ int main(int argc, char** argv) {
         draw(multiplayer::MenuScreen::Host);
         key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
         require(menu.takeCommand() == multiplayer::MenuCommand::StartHost, "Host setup Enter must activate Start hosting");
-        menu.pointer(490.f / 960, 435.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        menu.pointer(490.f / 960, 465.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         draw(multiplayer::MenuScreen::Host);
         key(GLFW_KEY_END); key(GLFW_KEY_BACKSPACE); draw(multiplayer::MenuScreen::Host);
         require(menu.port() == "2702", "Host port must support caret editing");
@@ -90,30 +91,70 @@ int main(int argc, char** argv) {
         theme(true); draw(multiplayer::MenuScreen::Host);
         require(near(color(5, 5), {43, 45, 47}), "Clicking Modern must select the modern theme");
         require(menu.port() == "34567", "Theme change must preserve input values");
-        menu.pointer(490.f / 960, 435.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        menu.pointer(490.f / 960, 465.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         key(GLFW_KEY_HOME); key(GLFW_KEY_DELETE); draw(multiplayer::MenuScreen::Host);
         require(menu.port() == "4567", "Host port must retain editable text after changing themes");
         key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
-        menu.pointer(440.f / 960, 330.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
+        menu.pointer(440.f / 960, 370.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
         require(menu.hostOptions().scene.birds, "Bird switch must update authoritative host options");
-        menu.pointer(740.f / 960,335.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        menu.pointer(740.f / 960,370.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         key(GLFW_KEY_DOWN); key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
         require(menu.hostOptions().scene.dogCount==10,"Dog dropdown must update authoritative host options");
-        menu.pointer(490.f / 960, 397.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        menu.pointer(490.f / 960, 425.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         key(GLFW_KEY_DOWN); key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
         require(menu.hostOptions().scene.dayNight.startHour == 18, "Starting time dropdown must update host time");
-        menu.pointer(740.f / 960, 397.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        menu.pointer(740.f / 960, 425.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         key(GLFW_KEY_DOWN); key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
         require(menu.hostOptions().scene.dayNight.dayLengthSeconds == 0, "Cycle dropdown must support fixed time");
-        menu.pointer(160.f / 960, 240.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
+        menu.pointer(160.f / 960, 315.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
         require(menu.hostOptions().scenario.filename() == "idle.toml", "Scenario selection must reach the server launch options");
-        menu.pointer(160.f / 960, 300.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
+        menu.pointer(160.f / 960, 390.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
         require(menu.hostOptions().scenario.filename() == "yards.toml" && menu.hostOptions().scene.dogCount == 75,
                 "Selecting an authored dog scenario must display and use its fixed dog population");
-        menu.pointer(740.f / 960,335.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
+        menu.pointer(740.f / 960,370.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
         require(menu.hostOptions().scene.dogCount == 75,"The manual dropdown must not override authored dog packs");
-        menu.pointer(160.f / 960, 240.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
+        menu.pointer(160.f / 960, 315.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
         require(menu.hostOptions().scene.dogCount == 10,"Leaving an authored scenario must restore the manual dog selection");
+        menu.pointer(160.f / 960, 460.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
+        bool invalidScenario = false;
+        try { (void)menu.hostOptions(); } catch (const std::exception&) { invalidScenario = true; }
+        require(invalidScenario, "A broken catalog scenario must still be validated at launch");
+        std::ofstream(directory / "scenarios/z-recover.toml") << "[zombies.residents]\ncount = 3\n";
+        menu.pointer(820.f / 960, 550.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
+        require(menu.takeCommand() == multiplayer::MenuCommand::StartHost && menu.hostOptions().scenario.filename() == "z-recover.toml",
+                "Repairing a catalog-time scenario error must allow retry without restarting the menu");
+        menu.pointer(160.f / 960, 315.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
+        for (const float categoryX : {480.f, 760.f}) {
+            menu.pointer(categoryX / 960, 150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+            draw(multiplayer::MenuScreen::Host);
+            bool rejected = false;
+            try { (void)menu.hostOptions(); } catch (const std::exception&) { rejected = true; }
+            require(rejected, "An empty category must not use the previous scenario's options");
+            menu.pointer(820.f / 960, 550.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+            key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
+            require(menu.takeCommand() == multiplayer::MenuCommand::None, "Empty categories must block Start clicks and Enter");
+        }
+        menu.pointer(200.f / 960, 150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        draw(multiplayer::MenuScreen::Host);
+        require(menu.hostOptions().scenario.filename() == "idle.toml" && menu.hostOptions().scene.dogCount == 10,
+                "Returning to Test scenarios must retain the selected scenario and manual settings");
+        menu.connection("invalid", menu.address());
+        draw(multiplayer::MenuScreen::SinglePlayer);
+        const auto offline = menu.hostOptions(true);
+        require(offline.scene.port == 0 && offline.scenario.filename() == "idle.toml" && offline.scene.birds &&
+                offline.scene.dogCount == 10 && offline.scene.dayNight.startHour == 18 && offline.scene.dayNight.dayLengthSeconds == 0,
+                "Single Player must use selected scenario/settings with an ephemeral port despite stale hosting input");
+        key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::SinglePlayer);
+        require(menu.takeCommand() == multiplayer::MenuCommand::StartHost, "Single Player setup Enter must activate Start playing");
+        menu.pointer(480.f / 960, 150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        draw(multiplayer::MenuScreen::SinglePlayer);
+        menu.pointer(820.f / 960, 550.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::SinglePlayer);
+        require(menu.takeCommand() == multiplayer::MenuCommand::None, "Single Player must also block empty category launches");
+        menu.pointer(200.f / 960, 150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        draw(multiplayer::MenuScreen::SinglePlayer);
+        menu.connection("4567", menu.address());
+        draw(multiplayer::MenuScreen::Host);
         key(GLFW_KEY_ESCAPE); draw(multiplayer::MenuScreen::Host);
         require(menu.takeCommand() == multiplayer::MenuCommand::Back, "Host setup Escape must return to the main menu");
         draw();
@@ -269,10 +310,16 @@ int main(int argc, char** argv) {
         require(menu.takeCommand() == multiplayer::MenuCommand::SinglePlayer, "Resized menu hit testing must follow its layout");
         require(glGetError() == GL_NO_ERROR, "Menu/HUD transitions must not introduce GL errors");
         draw(multiplayer::MenuScreen::Host);
-        menu.pointer(160.f / 960,300.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
+        menu.pointer(160.f / 960,390.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
         capture("-host-classic", multiplayer::MenuScreen::Host);
         theme(true); capture("-host-modern", multiplayer::MenuScreen::Host);
-        std::cout << "Menu themes, roster, named saves, explicit selection, native preview, unsaved guards, retirement and resize passed.\n";
+        menu.pointer(480.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        capture("-racing-empty-modern", multiplayer::MenuScreen::Host);
+        menu.pointer(760.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        theme(false); capture("-training-empty-classic", multiplayer::MenuScreen::Host);
+        menu.pointer(200.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        theme(true); capture("-single-player-modern", multiplayer::MenuScreen::SinglePlayer);
+        std::cout << "Menu themes, scenario categories, offline setup, empty launch guards, roster, named saves, native preview, unsaved guards, retirement and resize passed.\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
     glfwDestroyWindow(window); glfwTerminate();
     return result;

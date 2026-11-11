@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
-#include <set>
+#include <map>
 #include <stdexcept>
 
 namespace multiplayer {
@@ -30,18 +30,30 @@ HostSetup::HostSetup(const Options& defaults, const std::vector<std::filesystem:
     port(std::to_string(defaults.port)), birds(defaults.birds), dogCount(defaults.dogCount), startHour(defaults.dayNight.startHour),
     dayLengthSeconds(defaults.dayNight.dayLengthSeconds), defaults_(defaults) {
     scenarios_.push_back({{}, "Default session", "Normal population near the starting area.", {}, defaults.zombieCount, false});
-    std::set<std::filesystem::path> paths;
-    for (const auto& directory : directories) {
-        if (!std::filesystem::is_directory(directory)) continue;
+    std::map<std::filesystem::path, HostScenarioCategory> paths;
+    const auto scan = [&](const std::filesystem::path& directory, HostScenarioCategory category) {
+        if (!std::filesystem::is_directory(directory)) return;
         for (const auto& entry : std::filesystem::directory_iterator(directory)) {
+            // Category directories are scanned separately with their own category.
+            if (entry.is_directory() && std::any_of(hostScenarioCategories.begin(), hostScenarioCategories.end(),
+                [&](const auto& info) { return entry.path().filename() == info.directory; })) continue;
             const auto file = entry.is_directory() ? entry.path() / "scenario.toml" : entry.path();
-            if (file.extension() == ".toml" && std::filesystem::is_regular_file(file))
-                paths.insert(std::filesystem::weakly_canonical(file));
+            if (file.extension() != ".toml" || !std::filesystem::is_regular_file(file)) continue;
+            const auto [position, inserted] = paths.emplace(std::filesystem::weakly_canonical(file), category);
+            // An explicit category also wins when the same file is found through a legacy root.
+            if (!inserted && position->second == HostScenarioCategory::Test) position->second = category;
         }
+    };
+    for (const auto& directory : directories) {
+        const auto info = std::find_if(hostScenarioCategories.begin(), hostScenarioCategories.end(),
+            [&](const auto& category) { return directory.filename() == category.directory; });
+        scan(directory, info == hostScenarioCategories.end() ? HostScenarioCategory::Test : info->category);
+        for (const auto& category : hostScenarioCategories) scan(directory / category.directory, category.category);
     }
-    for (const auto& file : paths) {
+    for (const auto& [file, category] : paths) {
         HostScenario item;
         item.path = file;
+        item.category = category;
         item.name = (file.filename() == "scenario.toml" ? file.parent_path().filename() : file.stem()).string();
         std::replace(item.name.begin(), item.name.end(), '-', ' ');
         try {
@@ -60,12 +72,14 @@ void HostSetup::restoreOptions() {
     dogCount = defaults_.dogCount;
     birds = defaults_.birds; startHour = defaults_.dayNight.startHour; dayLengthSeconds = defaults_.dayNight.dayLengthSeconds;
 }
-ServerOptions HostSetup::options() const {
+ServerOptions HostSetup::options(bool singlePlayer) const {
     if (selected >= scenarios_.size()) throw std::runtime_error("Choose a scenario.");
     unsigned value = 0;
-    const auto parsed = std::from_chars(port.data(), port.data() + port.size(), value);
-    if (parsed.ec != std::errc{} || parsed.ptr != port.data() + port.size() || value < 1 || value > 65535)
-        throw std::runtime_error("UDP port must be between 1 and 65535.");
+    if (!singlePlayer) {
+        const auto parsed = std::from_chars(port.data(), port.data() + port.size(), value);
+        if (parsed.ec != std::errc{} || parsed.ptr != port.data() + port.size() || value < 1 || value > 65535)
+            throw std::runtime_error("UDP port must be between 1 and 65535.");
+    }
     if (!std::isfinite(startHour) || startHour < 0 || startHour >= 24 || !std::isfinite(dayLengthSeconds) ||
         dayLengthSeconds < 0 || (dayLengthSeconds > 0 && dayLengthSeconds < 1) || dayLengthSeconds > 86400)
         throw std::runtime_error("Choose a valid starting time and day/night cycle.");

@@ -2,6 +2,7 @@
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
 #include <RmlUi/Core/Elements/ElementFormControlSelect.h>
+#include <algorithm>
 #include <iomanip>
 #include <limits>
 #include <locale>
@@ -28,6 +29,16 @@ std::string settingValue(double value) {
 }
 HostSetupView::HostSetupView(Rml::ElementDocument& document, const Options& defaults,
                            const std::vector<std::filesystem::path>& directories) : document_(document), setup_(defaults, directories) {
+    std::string categories;
+    for (const auto& category : hostScenarioCategories) {
+        const auto count = std::count_if(setup_.scenarios().begin(), setup_.scenarios().end(), [&](const auto& scenario) {
+            return scenario.category == category.category;
+        });
+        categories += "<button class=\"host-category\" data-category=\"" + std::to_string(int(category.category)) + "\">" +
+            category.name + "<span>" + (count ? std::to_string(count) + (count == 1 ? " scenario" : " scenarios") : "No scenarios yet") +
+            "</span></button>";
+    }
+    element("host-categories").SetInnerRML(categories);
     std::string rows;
     for (std::size_t i = 0; i < setup_.scenarios().size(); ++i) {
         const auto& scenario = setup_.scenarios()[i];
@@ -68,14 +79,52 @@ void HostSetupView::syncOptions() {
     dynamic_cast<Rml::ElementFormControlSelect&>(element("host-start-time")).SetValue(settingValue(setup_.startHour));
     dynamic_cast<Rml::ElementFormControlSelect&>(element("host-day-cycle")).SetValue(settingValue(setup_.dayLengthSeconds));
 }
+void HostSetupView::selectCategory(HostScenarioCategory category) {
+    if (category_ == category) return;
+    category_ = category;
+    const auto& scenarios = setup_.scenarios();
+    if (scenarios[setup_.selected].category != category_) {
+        const auto found = std::find_if(scenarios.begin(), scenarios.end(), [&](const auto& scenario) {
+            return scenario.category == category_;
+        });
+        if (found != scenarios.end()) setup_.selected = std::size_t(found - scenarios.begin());
+    }
+    element("host-scenario-list").SetScrollTop(0);
+    refresh();
+}
+bool HostSetupView::canStart() const {
+    const auto& scenario = setup_.scenarios().at(setup_.selected);
+    // Starting revalidates files, including requirements restored since the catalog was loaded.
+    return scenario.category == category_;
+}
 void HostSetupView::refresh() {
     const auto& scenario = setup_.scenarios().at(setup_.selected);
+    const bool empty = scenario.category != category_;
+    element("host-screen").SetClass("empty-category", empty);
+    auto& categories = element("host-categories");
+    for (int i = 0; i < categories.GetNumChildren(); ++i)
+        categories.GetChild(i)->SetClass("selected", hostScenarioCategories[std::size_t(i)].category == category_);
+    for (const auto& category : hostScenarioCategories) if (category.category == category_) {
+        text(element("host-empty-title"), category.name);
+        text(element("host-empty-detail"), std::string("There are no ") +
+            (category_ == HostScenarioCategory::Racing ? "racing scenarios" : "training missions") + " available yet.");
+    }
+    auto& start = element("host-start");
+    const bool disabled = !canStart();
+    if (disabled) start.SetAttribute("disabled", true); else start.RemoveAttribute("disabled");
+    start.SetPseudoClass("disabled", disabled);
+    start.SetProperty("tab-index", disabled ? "none" : "auto");
+    if (disabled && document_.GetContext()->GetFocusElement() == &start) start.Blur();
     auto& dogs = dynamic_cast<Rml::ElementFormControlSelect&>(element("host-dogs"));
     dogs.SetDisabled(scenario.authoredDogs.has_value());
     const auto dogCount = scenario.authoredDogs.value_or(setup_.dogCount);
     if (dogs.GetValue() != std::to_string(dogCount)) dogs.SetValue(std::to_string(dogCount));
     auto& list = element("host-scenario-list");
-    for (int i = 0; i < list.GetNumChildren(); ++i) list.GetChild(i)->SetClass("selected", std::size_t(i) == setup_.selected);
+    for (int i = 0; i < list.GetNumChildren(); ++i) {
+        auto& row = *list.GetChild(i);
+        row.SetClass("selected", !empty && std::size_t(i) == setup_.selected);
+        row.SetClass("outside-category", setup_.scenarios()[std::size_t(i)].category != category_);
+    }
     text(element("host-scenario-name"), scenario.name);
     text(element("host-scenario-detail"), scenario.description);
     text(element("host-population"), std::to_string(scenario.count) + " zombies / " +
@@ -85,7 +134,8 @@ void HostSetupView::refresh() {
     element("host-requirements").SetClass("unavailable", !scenario.error.empty());
     text(element("host-birds"), setup_.birds ? "BIRDS: ON" : "BIRDS: OFF");
     element("host-birds").SetClass("active", setup_.birds);
-    text(element("host-summary"), scenario.name + " / " + std::to_string(dogCount) + " dogs / Birds " + (setup_.birds ? "on" : "off") + " / " + hourLabel(setup_.startHour));
+    text(element("host-summary"), empty ? "Choose another category to start a session." :
+        scenario.name + " / " + std::to_string(dogCount) + " dogs / Birds " + (setup_.birds ? "on" : "off") + " / " + hourLabel(setup_.startHour));
 }
 void HostSetupView::ProcessEvent(Rml::Event& event) {
     if (event.GetId() == Rml::EventId::Change) {
@@ -104,6 +154,10 @@ void HostSetupView::ProcessEvent(Rml::Event& event) {
     }
     if (event.GetId() != Rml::EventId::Click) return;
     for (auto* target = event.GetTargetElement(); target && target != &document_; target = target->GetParentNode()) {
+        if (target->HasAttribute("data-category")) {
+            selectCategory(static_cast<HostScenarioCategory>(std::stoi(target->GetAttribute<Rml::String>("data-category", "0"))));
+            return;
+        }
         if (target->HasAttribute("data-scenario")) {
             setup_.selected = std::stoul(target->GetAttribute<Rml::String>("data-scenario", "0"));
             refresh(); return;
@@ -112,8 +166,10 @@ void HostSetupView::ProcessEvent(Rml::Event& event) {
         if (target->GetId() == "host-reset") { setup_.restoreOptions(); syncOptions(); refresh(); return; }
     }
 }
-ServerOptions HostSetupView::options() {
+ServerOptions HostSetupView::options(bool singlePlayer) {
+    if (setup_.scenarios().at(setup_.selected).category != category_)
+        throw std::runtime_error("Choose a scenario in this category.");
     setup_.port = dynamic_cast<Rml::ElementFormControlInput&>(element("setup-port")).GetValue();
-    return setup_.options();
+    return setup_.options(singlePlayer);
 }
 } // namespace multiplayer

@@ -38,7 +38,7 @@ private:
     std::unique_ptr<MenuView> view_;
     bool cancelled_ = false;
     bool creating_ = false;
-    bool hosting_ = false;
+    GameMode setupMode_ = GameMode::Menu;
     std::unique_ptr<CharacterCreation> characterCreation_;
     GameMode choice_ = GameMode::Menu;
     std::string status_;

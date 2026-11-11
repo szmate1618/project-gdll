@@ -31,6 +31,9 @@ int main(int argc, char** argv) {
         defaults.birds = true; defaults.port = 31234; defaults.dayNight = {7.25, 3600};
         multiplayer::HostSetup setup(defaults, {directory, directory});
         require(setup.scenarios().size() == 5, "Catalog did not deduplicate paths or retain invalid entries");
+        for (const auto& scenario : setup.scenarios())
+            require(scenario.category == multiplayer::HostScenarioCategory::Test,
+                    "Existing scenarios and the default session must belong to Test scenarios");
         auto options = setup.options();
         require(options.scene.dogCount == 1000,"Host defaults lost dog count");
         setup.dogCount = 1500;
@@ -42,6 +45,8 @@ int main(int argc, char** argv) {
                 options.scene.dayNight.startHour == 7.25, "Host defaults lost command-line settings");
         for (const auto* port : {"", "0", "65536", "-1", "12x", " 123", "+123"}) {
             setup.port = port; rejects([&] { setup.options(); }, "Invalid port accepted");
+            require(setup.options(true).scene.port == 0,
+                    "Single player must ignore the hosting port and request an ephemeral port");
         }
         setup.port = "65535";
         for (std::size_t i = 1; i < setup.scenarios().size(); ++i) {
@@ -69,6 +74,35 @@ int main(int argc, char** argv) {
         setup.restoreOptions();
         require(setup.dogCount == 1000 && setup.birds && setup.startHour == 7.25 && setup.dayLengthSeconds == 3600 && setup.port == "65535",
                 "Restore options changed connection settings or lost launch defaults");
+
+        const auto catalog = directory / "catalog";
+        std::filesystem::create_directories(catalog / "test-scenarios/check");
+        std::filesystem::create_directories(catalog / "racing/time-trial");
+        std::filesystem::create_directories(catalog / "training-missions");
+        const char* idle = "[zombies.residents]\ncount = 7\n";
+        write(catalog / "legacy.toml", idle);
+        write(catalog / "test-scenarios/check/scenario.toml", idle);
+        write(catalog / "racing/time-trial/scenario.toml", idle);
+        write(catalog / "training-missions/basic.toml", idle);
+        multiplayer::HostSetup categorized(defaults, {catalog, catalog / "racing", catalog});
+        require(categorized.scenarios().size() == 5, "Categorized catalog lost scenarios or duplicated overlapping roots");
+        std::array<std::size_t, 3> categoryCounts{};
+        for (std::size_t i = 0; i < categorized.scenarios().size(); ++i) {
+            const auto& scenario = categorized.scenarios()[i];
+            ++categoryCounts[static_cast<std::size_t>(scenario.category)];
+            if (scenario.name == "time trial") {
+                require(scenario.category == multiplayer::HostScenarioCategory::Racing,
+                        "Nested racing scenario was assigned the wrong category");
+                categorized.selected = i;
+                require(categorized.options().scenario == std::filesystem::weakly_canonical(catalog / "racing/time-trial/scenario.toml"),
+                        "Selecting a categorized scenario must preserve its source path");
+            } else if (scenario.name == "basic") {
+                require(scenario.category == multiplayer::HostScenarioCategory::Training,
+                        "Direct training scenario was assigned the wrong category");
+            } else require(scenario.category == multiplayer::HostScenarioCategory::Test,
+                           "Legacy or explicitly categorized test scenario was assigned the wrong category");
+        }
+        require(categoryCounts == std::array<std::size_t, 3>{3, 1, 1}, "Category contents are incorrect");
         multiplayer::SessionSettings settings;
         settings.zombieCount = 1234; settings.spawn = glm::vec2(12, -34); settings.look = {45, -20};
         settings.startHour = 23.99999999; settings.dayLengthSeconds = 0;

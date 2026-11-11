@@ -39,12 +39,15 @@ Plex Sans Condensed Medium for headings, and Plex Mono for numeric readouts.
 and [SIL Open Font License 1.1](../credits/assets/IBM_PLEX_OFL.txt).
 Both Linux and Windows packages include the menu and font resources.
 
-### Host Game setup
+### Single Player and Host Game setup
 
-**Host Game** opens a setup screen before starting the server. Choose **Default
-session** for the launcher's ordinary population, or select an installed scenario
-from the list. The screen shows the population, initial movement and navigation
-requirements. Malformed scenarios and missing navigation/placement images show
+**Single Player** and **Host Game** open a shared setup screen before starting the
+session. Choose a category: **Test scenarios**, **Racing**, or **Training missions**.
+Existing scenarios, including **Default session** for the launcher's ordinary
+population, appear under **Test scenarios**. The other categories show an empty
+state until missions are installed; an empty category cannot start a session.
+Select a scenario from the list. The screen shows its population, initial
+movement and navigation requirements. Malformed scenarios and missing navigation/placement images show
 an explanation; starting rechecks the files and reports errors without losing the
 draft. Scenario selection never edits the source TOML.
 
@@ -54,29 +57,34 @@ read-only for that scenario. Dog-only scenarios need no zombie groups; scenarios
 without dog packs keep the manual count. See the
 [dog scenario format](../docs/ZOMBIE_NAVIGATION_RUNTIME.md#density-placed-dog-packs-version-6).
 
-Set **Birds** (flocks and bird attacks), **Starting time**, **Day / night cycle**
-(20-minute day or fixed time), and **UDP port**, then choose **Start hosting**.
+Set **Birds** (flocks and bird attacks), **Starting time**, and **Day / night cycle**
+(20-minute day or fixed time). Choose **Start playing** for a private offline
+session. Host Game also offers **UDP port**; choose **Start hosting** to admit friends.
 Launch-time bird/clock/port settings initialize the controls; custom launch-time
 clock values remain selectable. **Restore option defaults** restores those bird
 and clock defaults while preserving the selected scenario and port. **Tab** and
 **Shift+Tab** move between controls; **Enter/Space** activates buttons and arrows
 operate the dropdowns. **Escape** closes a dropdown or finishes port editing,
 then returns to the main menu. Character selection, when required, returns to
-the hosting setup. Startup cancellation, errors and leaving a hosted game retain
+the session setup. Startup cancellation, errors and leaving a local or hosted game retain
 the draft for retry during this launch.
 
 The scenario list reads `scenarios/` in the installed resource directory and
 beside the map (or beside its containing `output/` directory), deduplicating
-matching paths. Prepared content packs already include these files. Travelling
-groups need the map's `.navmesh`; the menu never downloads or generates one.
-There is no scenario editor or separate scenario submenu.
+matching paths. Existing `NAME.toml` and `NAME/scenario.toml` definitions belong to
+**Test scenarios**. Category folders use the same forms under
+`scenarios/test-scenarios/`, `scenarios/racing/`, or
+`scenarios/training-missions/`; for example,
+`scenarios/racing/circuit/scenario.toml`. Prepared content packs already include
+these files. Travelling groups need the map's `.navmesh`; the menu never downloads or generates one.
+The menu does not edit scenario definitions.
 
 Joining clients first read the host's world settings through a short-lived
 connection, then load their local map/assets and perform the normal fingerprint
 handshake. Population, spawn, clock, vegetation, cars and birds follow the host;
 local asset paths, display/audio preferences and explicit camera-look overrides
 remain local. Scenario definitions, placements and navigation stay server-owned.
-The hosting UI is in [host-game.rcss](../ui/host-game.rcss),
+The shared setup UI is in [host-game.rcss](../ui/host-game.rcss),
 [HostSetup](client/host_setup.hpp) and [HostSetupView](client/host_setup_view.hpp).
 
 ## Characters
@@ -517,10 +525,10 @@ Open the game menu from the repository root:
 Click a mode, press 1–5, or use the arrow keys and Enter. The main menu has the
 join-address field; the UDP port is on Host Game setup. Backspace edits text and
 Enter finishes editing. The map and initial scene options come from the command
-line. Hosting overrides apply to hosted sessions; joining follows the host's
+line. Setup options apply to single-player and hosted sessions; joining follows the host's
 world settings automatically.
 
-- **Single Player** starts a private server on IPv4 loopback at an automatically
+- **Single Player** opens setup, then starts a private server on IPv4 loopback at an automatically
   selected high UDP port. It admits one connection and rejects additional
   clients, including clients on the same machine, while that player is connected.
   It needs neither internet access nor an online service and has no discovery

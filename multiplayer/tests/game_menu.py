@@ -206,11 +206,17 @@ with log.open("w") as output:
         wait_for(lambda: "Choose a game mode" in title(window), "Character creation did not restore menu")
         for cycle in range(2):
             key("1")
+            wait_for(lambda: "| Single player" in title(window), "Single-player setup did not open")
+            if cycle == 0:
+                capture("single-player-setup")
+            key("Return")
             wait_for(lambda: "| Player" in title(window), "Single-player did not become playable")
             if cycle == 0:
                 time.sleep(.15)
                 capture("single-player")
             abandon_mission()
+            wait_for(lambda: "| Single player" in title(window), "Single-player leave did not preserve setup")
+            key("Escape")
             wait_for(lambda: "Choose a game mode" in title(window), "Leaving single-player did not restore menu")
         key("4")
         wait_for(lambda: "| Characters" in title(window), "Character preview could not reopen after gameplay")

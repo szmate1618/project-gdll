@@ -37,26 +37,36 @@
             <div id="session-hint">ESC DURING PLAY LEAVES THE SESSION.</div>
         </div>
         <div id="host-screen">
-            <div id="host-scenarios-heading">SCENARIO</div>
+            <div id="host-categories"></div>
+            <div id="host-scenarios-heading">CHOOSE A SCENARIO</div>
             <div id="host-scenario-list"></div>
+            <div id="host-list-empty">No scenarios in this category.</div>
             <div id="host-options-panel">
-                <div id="host-scenario-name"></div>
-                <div id="host-scenario-detail"></div>
-                <div id="host-population"></div>
-                <div id="host-requirements"></div>
-                <div id="host-map"></div>
-                <div id="host-options-heading">SESSION OPTIONS</div>
-                <button id="host-birds">BIRDS: OFF</button>
-                <label id="host-dogs-label" for="host-dogs">DOGS</label>
-                <select id="host-dogs"></select>
-                <label id="host-time-label" for="host-start-time">STARTING TIME</label>
-                <select id="host-start-time"></select>
-                <label id="host-cycle-label" for="host-day-cycle">DAY / NIGHT CYCLE</label>
-                <select id="host-day-cycle"></select>
-                <label id="setup-port-label" for="setup-port">UDP PORT</label>
-                <input id="setup-port" type="text" maxlength="5" value="27020" />
-                <div id="host-capacity">UP TO 8 PLAYERS</div>
-                <button id="host-reset">RESTORE OPTION DEFAULTS</button>
+                <div id="host-scenario-settings">
+                    <div id="host-scenario-name"></div>
+                    <div id="host-scenario-detail"></div>
+                    <div id="host-population"></div>
+                    <div id="host-requirements"></div>
+                    <div id="host-map"></div>
+                    <div id="host-options-heading">SESSION OPTIONS</div>
+                    <button id="host-birds">BIRDS: OFF</button>
+                    <label id="host-dogs-label" for="host-dogs">DOGS</label>
+                    <select id="host-dogs"></select>
+                    <label id="host-time-label" for="host-start-time">STARTING TIME</label>
+                    <select id="host-start-time"></select>
+                    <label id="host-cycle-label" for="host-day-cycle">DAY / NIGHT CYCLE</label>
+                    <select id="host-day-cycle"></select>
+                    <label id="setup-port-label" for="setup-port">UDP PORT</label>
+                    <input id="setup-port" type="text" maxlength="5" value="27020" />
+                    <div id="host-capacity">UP TO 8 PLAYERS</div>
+                    <button id="host-reset">RESTORE OPTION DEFAULTS</button>
+                </div>
+                <div id="host-category-empty">
+                    <div id="host-empty-kicker">NO SCENARIOS YET</div>
+                    <div id="host-empty-title"></div>
+                    <div id="host-empty-detail"></div>
+                    <div id="host-empty-hint">Choose Test scenarios to explore the current sessions.</div>
+                </div>
             </div>
             <div id="host-summary"></div>
             <button id="host-back">BACK</button>

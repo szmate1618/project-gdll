@@ -117,8 +117,10 @@ struct MenuView::Impl final : Rml::EventListener {
                 if (id == "theme-modern") { theme(true); return; }
                 if (id == "character-back" && !editor) { command = MenuCommand::Back; return; }
                 if (id == "loading-cancel") { command = MenuCommand::Cancel; return; }
-                if (screen == MenuScreen::Host && id == "host-back") { command = MenuCommand::Back; return; }
-                if (screen == MenuScreen::Host && id == "host-start") { command = MenuCommand::StartHost; return; }
+                if (screen == MenuScreen::Host || screen == MenuScreen::SinglePlayer) {
+                    if (id == "host-back") { command = MenuCommand::Back; return; }
+                    if (id == "host-start" && host && host->canStart()) { command = MenuCommand::StartHost; return; }
+                }
             }
             if (screen != MenuScreen::Choose) continue;
             for (int i = 0; i < int(actionIds.size()); ++i) if (id == actionIds[i]) {
@@ -142,7 +144,7 @@ struct MenuView::Impl final : Rml::EventListener {
     void key(const Input& input) {
         const int code = input.code, mods = modifiers(input.mods);
         const bool pressed = input.action != GLFW_RELEASE;
-        if (screen == MenuScreen::Host) {
+        if (screen == MenuScreen::Host || screen == MenuScreen::SinglePlayer) {
             if (pressed && code == GLFW_KEY_ESCAPE) {
                 auto* select = dynamic_cast<Rml::ElementFormControlSelect*>(context->GetFocusElement());
                 if (select && select->IsSelectBoxVisible()) select->CancelSelectBox();
@@ -152,7 +154,8 @@ struct MenuView::Impl final : Rml::EventListener {
             }
             if (pressed && editing() && (code == GLFW_KEY_ENTER || code == GLFW_KEY_KP_ENTER)) { blur(); return; }
             if (pressed && (code == GLFW_KEY_ENTER || code == GLFW_KEY_KP_ENTER) && !context->GetFocusElement()) {
-                command = MenuCommand::StartHost; return;
+                if (host && host->canStart()) command = MenuCommand::StartHost;
+                return;
             }
             const auto translated = inputKey(code);
             if (translated != Rml::Input::KI_UNKNOWN) {
@@ -236,9 +239,9 @@ MenuView::~MenuView() = default;
 void MenuView::configureHost(const Options& defaults, const std::vector<std::filesystem::path>& directories) {
     impl_->host = std::make_unique<HostSetupView>(*impl_->document, defaults, directories);
 }
-ServerOptions MenuView::hostOptions() {
+ServerOptions MenuView::hostOptions(bool singlePlayer) {
     if (!impl_->host) throw std::runtime_error("Host setup is not configured");
-    return impl_->host->options();
+    return impl_->host->options(singlePlayer);
 }
 void MenuView::editCharacter(CharacterCreation& creation) {
     if (!impl_->editor) impl_->editor = std::make_unique<CharacterEditor>(*impl_->document, creation);
@@ -251,15 +254,22 @@ std::string MenuView::port() const { return impl_->port->GetValue(); }
 std::string MenuView::address() const { return impl_->address->GetValue(); }
 void MenuView::draw(MenuScreen screen, const std::string& message, const std::string& face, int width, int height) {
     auto& self = *impl_;
-    const bool enteringHost = self.screen != screen && screen == MenuScreen::Host;
+    const bool setup = screen == MenuScreen::Host || screen == MenuScreen::SinglePlayer;
+    const bool enteringSetup = self.screen != screen && setup;
     if (self.screen != screen) { self.blur(); self.screen = screen; }
     self.document->SetClass("creating", screen == MenuScreen::Character);
     self.document->SetClass("loading", screen == MenuScreen::Loading);
-    self.document->SetClass("hosting", screen == MenuScreen::Host);
+    self.document->SetClass("hosting", setup);
+    self.document->SetClass("single-player", screen == MenuScreen::SinglePlayer);
     self.document->SetClass("has-message", !message.empty());
-    setText(self.element("menu-title"), screen == MenuScreen::Character ? "CHARACTERS" : screen == MenuScreen::Host ? "HOST GAME" : "GODOLLO");
+    setText(self.element("menu-title"), screen == MenuScreen::Character ? "CHARACTERS" :
+        screen == MenuScreen::SinglePlayer ? "SINGLE PLAYER" : screen == MenuScreen::Host ? "HOST GAME" : "GODOLLO");
     setText(self.element("menu-subtitle"), screen == MenuScreen::Character ? "YOUR CHARACTERS / LOCAL STUDIO" :
-        screen == MenuScreen::Host ? "CHOOSE A SCENARIO AND SESSION OPTIONS" : "CHOOSE YOUR NEXT SESSION");
+        setup ? "CHOOSE A CATEGORY, SCENARIO AND SESSION OPTIONS" : "CHOOSE YOUR NEXT SESSION");
+    setText(self.element("host-start"), screen == MenuScreen::SinglePlayer ? "START PLAYING" : "START HOSTING");
+    setText(self.element("host-network-note"), screen == MenuScreen::SinglePlayer ?
+        "A private, offline session. Your scenario and session options are kept when you return." :
+        "Friends join by IP address and UDP port. Internet play may need router/firewall setup.");
     setText(self.element("menu-message"), message);
     setText(self.element("loading-message"), message);
     if (!self.editor) setText(self.element("face-name"), face);
@@ -270,7 +280,7 @@ void MenuView::draw(MenuScreen screen, const std::string& message, const std::st
         self.context->SetDensityIndependentPixelRatio(std::min(float(width) / 960, float(height) / 600));
     }
     self.runtime->renderer().render(*self.context, width, height, [&] {
-        if (enteringHost) self.element("host-start").Focus();
+        if (enteringSetup && self.host && self.host->canStart()) self.element("host-start").Focus();
         self.processInput();
     });
 }

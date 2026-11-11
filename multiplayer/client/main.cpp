@@ -64,9 +64,9 @@ int main(int argc, char** argv) {
                 if (mode == multiplayer::GameMode::SinglePlayer || mode == multiplayer::GameMode::Host) {
                     multiplayer::ServerOptions authoritative; authoritative.scene = options;
 #ifdef MP_GRAPHICS
-                    if (menu && mode == multiplayer::GameMode::Host) {
+                    if (menu) {
                         authoritative = menu->hostOptions(); options = authoritative.scene;
-                        // Host configuration owns world settings, never local display preferences.
+                        // Setup owns world settings, never local display preferences.
                         multiplayer::applySettingsDefaults(options, {game.scene.graphics, game.scene.audioSettings});
                         options.settingsFile = game.scene.settingsFile;
                     }
