@@ -1,6 +1,7 @@
 #include "scenario_coordinates.hpp"
 #include "zombie_scenario_config.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -27,9 +28,20 @@ void rejects(Function&& function, const char* message) {
 
 class ConfigFixture {
 public:
-    ConfigFixture() : path_(std::filesystem::current_path() / "scenario-config-test-fixtures/scenario.toml") {
-        std::filesystem::create_directories(path_.parent_path());
+    ConfigFixture() : path_(std::filesystem::temp_directory_path() /
+        ("scenario-config-test-fixtures-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())) /
+        "scenario.toml") {
+        require(std::filesystem::create_directory(directory()), "Could not create a new scenario fixture directory");
     }
+
+    ~ConfigFixture() {
+        std::error_code ignored;
+        std::filesystem::remove_all(directory(), ignored);
+    }
+    ConfigFixture(const ConfigFixture&) = delete;
+    ConfigFixture& operator=(const ConfigFixture&) = delete;
+
+    std::filesystem::path directory() const { return path_.parent_path(); }
 
     viewer::ZombieScenarioConfig parse(const std::string& text) const {
         std::ofstream(path_) << text;
@@ -55,6 +67,22 @@ private:
 
 const std::string zombieSettings = "[zombies.crossing_horde]\ncount = 1000\nmovement = 'travel'\n";
 const std::string worldRectangle = "spawn = [-30, -10, 50, 70]\n";
+
+void fixtureCleanup() {
+    std::filesystem::path directory;
+    {
+        const ConfigFixture fixture;
+        directory = fixture.directory();
+        (void)fixture.parse(zombieSettings);
+    }
+    require(!std::filesystem::exists(directory), "A successful scenario fixture must remove its temporary files");
+    rejects([&] {
+        const ConfigFixture fixture;
+        directory = fixture.directory();
+        (void)fixture.parse("[malformed");
+    }, "Malformed fixture data must throw");
+    require(!std::filesystem::exists(directory), "A failing scenario fixture must remove its temporary files");
+}
 
 void strictConfigParsing() {
     const ConfigFixture fixture;
@@ -186,7 +214,7 @@ void dogPacks() {
             "Dog-only scenarios must sum dog counts without spawning zombies or requiring travel navigation");
     const auto& pack = dogs.dogPacks.back();
     require(pack.name == "yards" && pack.count == 80 && pack.spawn == viewer::ZombieHordeConfig::Rectangle{-100,-20,100,40} &&
-            pack.spawnDensity == std::filesystem::current_path()/"scenario-config-test-fixtures/../density/houses.png" &&
+            pack.spawnDensity == fixture.directory()/"../density/houses.png" &&
             pack.placementSearchRadius == 12.5f,
             "Dog packs must retain independent world bounds, relative density paths and repair radius");
     const auto mixed = fixture.parse(zombieSettings+"[dogs.yards]\ncount = 1500\n");
@@ -219,8 +247,8 @@ void densityAndNearbySettings() {
     const auto weighted = fixture.parse("version = 5\n" + zombieSettings +
         "spawn_density = 'density/spawn.png'\ndestination_density = '../shared/end.png'\nplacement_search_radius = 12.5\n");
     const auto& horde = weighted.hordes.front();
-    require(horde.spawnDensity == std::filesystem::current_path() / "scenario-config-test-fixtures/density/spawn.png" &&
-            horde.destinationDensity == std::filesystem::current_path() / "scenario-config-test-fixtures/../shared/end.png" &&
+    require(horde.spawnDensity == fixture.directory() / "density/spawn.png" &&
+            horde.destinationDensity == fixture.directory() / "../shared/end.png" &&
             horde.placementSearchRadius == 12.5f && !horde.spawn && !horde.destination,
             "Density paths must resolve relative to their scenario, independently of rectangle settings");
     require(fixture.parse(zombieSettings + "placement_search_radius = 0\n").hordes.front().placementSearchRadius == 0,
@@ -275,6 +303,7 @@ void invalidRectangles() {
 
 int main(int argc, char** argv) {
     try {
+        fixtureCleanup();
         strictConfigParsing();
         movementModes();
         dogPacks();
