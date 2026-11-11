@@ -25,6 +25,7 @@ void stickContacts() {
     require(heavier.damage > tip.damage, "Greater inertia at unchanged contact speed must increase damage");
     const auto slower = viewer::bluntImpact(inertia, {0,0,1}, {1,0,0}, {0,3,0}, {0,1,0});
     near(slower.energyJoules, tip.energyJoules * .25f, "Half closing speed must give one quarter of the collision energy");
+    near(slower.damage, tip.damage * .25f, "Half closing speed must give one quarter of the damage");
 }
 void directionAndBounds() {
     const auto straight = viewer::bluntImpact(1, {0,0,1}, {1,0,0}, {0,6,0}, {0,1,0});
@@ -37,10 +38,13 @@ void directionAndBounds() {
     for (const auto velocity : {glm::vec3(0), glm::vec3(0,-6,0), glm::vec3(6,0,0)})
         require(viewer::bluntImpact(1,{0,0,1},{1,0,0},velocity,{0,1,0}).damage == 0,
             "Stationary, separating and purely sliding contacts must not damage");
-    require(viewer::bluntImpact(1,{0,0,1},{1,0,0},{0,.1f,0},{0,1,0}).damage == 0,
-        "Small incidental contacts must stay below the damage threshold");
-    require(viewer::bluntImpact(1,{0,0,1},{1,0,0},{0,1000,0},{0,1,0}).damage == 1,
-        "Extreme impacts must clamp normalized damage");
+    require(viewer::bluntImpact(1,{0,0,1},{1,0,0},{0,.01f,0},{0,1,0}).damage > 0,
+        "Even a small positive collision energy must produce damage without a threshold");
+    const auto hard = viewer::bluntImpact(1,{0,0,1},{1,0,0},{0,30,0},{0,1,0});
+    const auto harder = viewer::bluntImpact(1,{0,0,1},{1,0,0},{0,60,0},{0,1,0});
+    require(hard.damage > 1, "Large collision energies must retain damage above a full health bar");
+    near(harder.damage, hard.damage * 4,
+        "Doubling closing speed must quadruple damage even above a full health bar");
     require(viewer::bluntImpact(0,{0,0,1},{1,0,0},{0,6,0},{0,1,0}).damage == 0 &&
         viewer::bluntImpact(1,{0,0,1},{1,0,0},{0,6,0},{}).damage == 0 &&
         viewer::bluntImpact(1,{0,0,1},{1,0,0},{0,std::numeric_limits<float>::infinity(),0},{0,1,0}).damage == 0,

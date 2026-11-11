@@ -24,10 +24,12 @@ BluntImpact bluntImpact(float inertiaKgM2, glm::vec3 swingAxis, glm::vec3 contac
     const double lever = glm::dot(axis, glm::cross(glm::dvec3(contactOffset), normal));
     const double mass = 1 / (lever * lever / inertiaKgM2 + 1 / bluntTargetEffectiveMassKg);
     const double energy = .5 * mass * closingSpeed * closingSpeed;
-    constexpr double transferFraction = .5;
-    constexpr double thresholdJoules = .5;
-    constexpr double damagePerJoule = .1; // 5 J collision energy gives 0.2 base damage.
-    const double damage = std::clamp(damagePerJoule * (transferFraction * energy - thresholdJoules), 0.0, 1.0);
+    // Reference Broom Stick: full-speed square-on tip hit, held at the opposite
+    // end (1.30 m lever), against the 10 kg effective target. The catalog swing
+    // regression guards this energy anchor against geometry/calibration drift.
+    constexpr double referenceBroomEnergyJoules = 16.14369;
+    constexpr double referenceBroomDamage = .05;
+    const double damage = referenceBroomDamage * energy / referenceBroomEnergyJoules;
     return {static_cast<float>(mass), static_cast<float>(energy), static_cast<float>(damage)};
 }
 } // namespace viewer

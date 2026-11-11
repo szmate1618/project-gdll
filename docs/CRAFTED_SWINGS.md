@@ -95,11 +95,10 @@ and balance transfer less collision energy. Varying only the head mass also peak
 at the reference, provided the contact lever remains fixed.
 
 The reference swings at about 5.08 rad/s (4.67 m/s at the head), producing
-21.21 J of collision energy and 101.04% uncapped base damage. This is damage
+21.21 J of collision energy and 6.57% base damage. This is damage
 energy against the effective target, not the object's total kinetic energy.
-Runtime base damage still clamps at 100%, so compare raw collision energy
-when checking the unique optimum. Different lengths, balance, grips, contacts
-or relative movement can change the optimum;
+Damage is proportional to collision energy, so both share the same optimum.
+Different lengths, balance, grips, contacts or relative movement can change it;
 the existing 1.5 kg catalog axe is not the calibration fixture.
 
 The square-root term represents an effective rotational energy budget of
@@ -145,13 +144,20 @@ q = dot(swingAxis, cross(contactOffset, normalIntoTarget))
 closingSpeed = max(0, dot(weaponVelocity - targetVelocity, normalIntoTarget))
 contactMass = 1 / (q*q / weaponInertia + 1 / targetEffectiveMass)
 impactEnergy = 0.5 * contactMass * closingSpeed*closingSpeed
-damage = clamp(0.1 * (0.5 * impactEnergy - 0.5), 0, 1)
+damage = 0.05 * impactEnergy / 16.14369
 ```
 
 Vectors share world metre coordinates; inertia is kg·m², speeds are m/s and
-energy is joules. The effective target mass is 10 kg. The 50% transfer fraction,
-0.5 J deposited-energy threshold and 0.1 normalized damage per deposited joule
-are gameplay tuning: a square-on 5 J collision gives 0.2 base damage.
+energy is joules. The effective target mass is 10 kg. A full-speed tip hit from
+the Reference Broom Stick, held at the opposite end with a 1.30 m lever, produces
+about 16.14369 J and 0.05 base damage (5% of full health). The proportional scale
+is about 0.00309719 normalized damage per collision joule. It includes the
+gameplay energy-to-health conversion directly, with no minimum energy threshold
+or upper damage clamp. Every positive collision energy yields positive damage;
+remaining health is floored at zero. Twice the collision energy gives twice the
+damage, including above 100% base damage. A 5 J collision gives about 1.55% damage.
+Head multipliers apply afterward, so the reference broom hit gives 10% head
+damage. Explicit TOML overrides retain their configured values.
 
 For a stationary target and pure rotation this finite-target approximation
 keeps collision energy below the weapon's rotational energy, while faster tip

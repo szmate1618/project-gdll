@@ -10,13 +10,14 @@ inline constexpr double bluntTargetEffectiveMassKg = 10;
 struct BluntImpact {
     float effectiveMassKg = 0;
     float energyJoules = 0;
-    float damage = 0; // Normalized base health loss, before body-region modifiers.
+    float damage = 0; // Base health loss: 1 is full health; uncapped, before body-region modifiers.
 };
 
 // Fixed-grip rotational impact against the effective target mass above. All
 // vectors share a world-space metre frame; relativeVelocity is weapon minus
 // target m/s, and normalIntoTarget points from the weapon into the target.
 // The target mass and energy-to-health mapping are gameplay tuning.
+// Positive collision energy scales linearly from a 5% reference broom hit.
 BluntImpact bluntImpact(float inertiaKgM2, glm::vec3 swingAxis, glm::vec3 contactOffset,
                        glm::vec3 relativeVelocity, glm::vec3 normalIntoTarget);
 } // namespace viewer

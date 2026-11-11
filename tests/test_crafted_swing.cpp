@@ -60,6 +60,15 @@ void broomCatalogAnchor() {
         top = std::max(top, part.center.y + part.size.y / 2);
     }
     near(top - bottom, 1.3, "Renaming the reference broom must preserve its overall length");
+    require(!broom.inventory().meleeDamage, "The reference broom must retain physical fallback damage");
+    const viewer::ItemGrip grip{{0, .65f, 0}, {1, 0, 0, 0}};
+    const auto swing = viewer::craftedSwingProperties(broom.withCrafting(model, {grip}));
+    const float tipSpeed = 1.3f * swing.maxAngularSpeed;
+    const auto impact = viewer::bluntImpact(swing.inertiaKgM2, {0, 0, 1}, {0, -1.3f, 0},
+        {-tipSpeed, 0, 0}, {-1, 0, 0});
+    near(tipSpeed, 10.48548, "The reference broom tip must retain its calibrated maximum speed");
+    near(impact.energyJoules, 16.14369, "The actual reference broom must retain its calibrated tip collision energy");
+    near(impact.damage, .05, "The reference broom's maximum-speed tip hit must deal five percent base damage");
 }
 void fellingAxeDamagePeak() {
     const auto axe = viewer::loadItem(std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/items", "reference_axe");
@@ -90,9 +99,10 @@ void fellingAxeDamagePeak() {
         "The reference felling axe must retain its calibrated swing speed");
     near(peak.energyJoules, 21.207588,
         "The reference felling axe must retain its calibrated collision energy");
+    near(peak.damage, .0656839,
+        "The reference felling axe damage must use the broom-calibrated linear energy scale");
     // Preserve shape and balance while varying total mass. The sweep includes
-    // 2.7 and 2.9 kg to check both sides of the 2.8 kg calibration point. Compare
-    // energy because normalized health damage can clamp at nearby masses.
+    // 2.7 and 2.9 kg to check both sides of the 2.8 kg calibration point.
     for (int tenthsKg = 5; tenthsKg <= 80; ++tenthsKg) {
         if (tenthsKg == 28) continue;
         auto model = reference;
@@ -102,6 +112,8 @@ void fellingAxeDamagePeak() {
         const auto impact = axeTipImpact(model);
         require(impact.energyJoules < peak.energyJoules,
             "Lighter and heavier copies must transfer less collision energy than the reference felling axe");
+        require(impact.damage < peak.damage,
+            "The linear damage scale must preserve the reference axe's collision-energy optimum");
     }
     const auto chokedGrip = properties(reference, {{0, .2f, 0}, {1, 0, 0, 0}});
     require(chokedGrip.inertiaKgM2 < endGrip.inertiaKgM2 && chokedGrip.maxAngularSpeed > endGrip.maxAngularSpeed,
