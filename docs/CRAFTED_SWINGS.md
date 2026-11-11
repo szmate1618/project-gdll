@@ -40,6 +40,24 @@ volume and inertia exactly, up to floating-point error: the integrands have
 degree at most four. The optional visual mesh does not replace the physical
 primitive volumes.
 
+## Reference items
+
+The catalog exposes the calibration objects with explicit reference labels.
+Their stable IDs remain suitable for existing inventory and skill references.
+
+| Display name | Catalog ID | Mass | Physical dimensions |
+| --- | --- | --- | --- |
+| Reference Broom Stick | `broom` | 0.63 kg | 1.30 m overall; 1.15 m wooden handle |
+| Reference Sword | `sword` | 1.25 kg | 1.27 m overall; 1.04 m blade |
+| Reference Axe | `reference_axe` | 2.80 kg | 0.99 m overall; 0.92 m handle |
+
+The broom and reference axe start in the crafting inventory. Retrieve the axe,
+use Set grip at its handle butt (model origin), then equip it with H. Its two
+catalog parts are the axe geometry below, and it omits a `damage` override so
+the calibrated speed and physical blunt damage apply. The native `axe` skill
+continues to use its separate 1.5 kg axe. The reference sword retains the native
+sword animation and its configured damage override.
+
 ## Speed limit
 
 ```text
@@ -47,8 +65,8 @@ omegaReference = radians(swordCutArcDegrees) / swordCutSeconds  # about 8.73 rad
 I_sword = 0.3648740333333334  # kg*m^2, current catalog sword at its native origin
 I_axe = 2.043887916666667     # kg*m^2, reference felling axe below
 r_axe = 0.92                 # m, grip-to-contact lever for square-on impact
-M_target = 1                # kg, shared with blunt damage
-I_arm = I_axe^2 / (M_target * r_axe^2)  # about 4.93558 kg*m^2
+M_target = 10               # kg, shared with blunt damage
+I_arm = I_axe^2 / (M_target * r_axe^2)  # about 0.493558 kg*m^2
 omegaMax = omegaReference * sqrt((I_arm + I_sword) / (I_arm + I))
 playbackRate = omegaMax / omegaReference
 ```
@@ -60,8 +78,8 @@ origin, has playback rate 1: a 130-degree cut in 0.26 seconds, with about
 would invalidate the stored reference inertia. Equal total mass and length
 alone do not imply equal speed: balance and grip still determine inertia.
 
-The reference felling axe is 2.8 kg total, held at the handle butt. Its parts
-are boxes in grip-local metres:
+The `storage/items/reference_axe.inventory.toml` felling axe is 2.8 kg total,
+held at the handle butt. Its parts are boxes in grip-local metres:
 
 | Part | Mass | Center | Size |
 | --- | --- | --- | --- |
@@ -73,22 +91,29 @@ For a stationary target, pure rotation and square-on contact at the head's
 `I / ((I_arm + I) * (I + M_target*r_axe^2))`. It peaks where
 `I^2 = I_arm * M_target * r_axe^2`. Solving for `I_arm` puts the peak at the
 reference axe's inertia. Both lighter and heavier copies of this geometry
-and balance deal less fallback damage. Varying only the head mass also peaks
+and balance transfer less collision energy. Varying only the head mass also peaks
 at the reference, provided the contact lever remains fixed.
 
-The reference swings at about 7.60 rad/s (7.00 m/s at the head), producing
-17.31 J of collision energy and 0.8154 normalized base damage. This is damage
+The reference swings at about 5.08 rad/s (4.67 m/s at the head), producing
+21.21 J of collision energy and 101.04% uncapped base damage. This is damage
 energy against the effective target, not the object's total kinetic energy.
-It remains below health clamping so the optimum is measurable. Different
-lengths, balance, grips, contacts or relative movement can change the optimum;
+Runtime base damage still clamps at 100%, so compare raw collision energy
+when checking the unique optimum. Different lengths, balance, grips, contacts
+or relative movement can change the optimum;
 the existing 1.5 kg catalog axe is not the calibration fixture.
 
 The square-root term represents an effective rotational energy budget of
-about 201.83 J for the player-plus-object system. It bounds unloaded speed at
-about 9.04 rad/s and slows heavy objects without a speed floor or a fixed
+about 32.69 J for the player-plus-object system. It bounds unloaded speed at
+about 11.51 rad/s and slows heavy objects without a speed floor or a fixed
 angular-momentum ceiling. Local tangential speed at distance `r` is
 `omegaMax * r` in m/s. The fixed-grip approximation omits hand translation,
 gravity and aerodynamic drag.
+
+The 10 kg effective target is a gameplay collision-response setting, not the
+target's total body mass. Changing it also recalibrates effective arm inertia
+and the work budget to preserve both the sword speed and reference axe optimum.
+Compared with the previous 1 kg setting, heavy objects therefore swing more
+slowly; this is more than a change to damage at the same speed.
 
 `Weapons` configures the rate when an object is equipped. `SwordMelee` latches
 it when a cut starts, applying it to windup, cut, recovery and the next-cut gate.
@@ -99,9 +124,9 @@ from the transmitted equipped definition. Sword and axe timing keep rate 1.
 
 Analytical geometry, grip changes, material distribution, speed bounds,
 coordinate invariance, the real sword speed anchor and the reference axe's
-damage maximum across a 0.5-8 kg mass sweep are checked in
-`tests/test_crafted_swing.cpp`. Melee and multiplayer playback regressions also
-cover the scaled timing.
+raw collision-energy maximum across a 0.5-8 kg mass sweep are checked in
+`tests/test_crafted_swing.cpp`, using the actual reference item definitions.
+Melee and multiplayer playback regressions also cover the scaled timing.
 
 ## Blunt impact damage and explicit overrides
 
@@ -124,14 +149,14 @@ damage = clamp(0.1 * (0.5 * impactEnergy - 0.5), 0, 1)
 ```
 
 Vectors share world metre coordinates; inertia is kg·m², speeds are m/s and
-energy is joules. The effective target mass is 1 kg. The 50% transfer fraction,
+energy is joules. The effective target mass is 10 kg. The 50% transfer fraction,
 0.5 J deposited-energy threshold and 0.1 normalized damage per deposited joule
 are gameplay tuning: a square-on 5 J collision gives 0.2 base damage.
 
 For a stationary target and pure rotation this finite-target approximation
 keeps collision energy below the weapon's rotational energy, while faster tip
 contacts transfer more than midpoint contacts. For example, a uniform 2 kg,
-1 m stick at 6 rad/s gives about 3.27 J at its midpoint and 7.20 J at its tip.
+1 m stick at 6 rad/s gives about 9.47 J at its midpoint and 11.25 J at its tip.
 Glancing and separating contacts use normal closing speed; unresolved initial
 overlaps have no reliable impact normal and do no fallback damage. Native
 sword ray contacts approximate a square-on impact because that query has no

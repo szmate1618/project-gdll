@@ -89,6 +89,10 @@ void itemDamagePolicy() {
         auto inventory = native.inventory(); inventory.meleeDamage = configured;
         const viewer::Item item(native.id(), inventory, native.gameplay(), native.tags());
         auto zombies = bodies(); viewer::SwordMelee axe; viewer::AxeCombat combat;
+        // A full-speed fallback hit kills this rig and removes its injury
+        // record. Slow only that case to retain a fractional-damage comparison.
+        const float rate = configured ? 1.f : .5f;
+        axe.setPlaybackRate(rate);
         axe.trigger(true); axe.drag({-40, 0}); axe.update(1);
         combat.update(axe, eye(), 2, 2, world, &zombies, nullptr, &item);
         const auto* injury = zombies.damage().injury(0);
@@ -105,6 +109,7 @@ void itemDamagePolicy() {
             const glm::vec3 velocity(.8f, 0, -.3f);
             moving.instances[0].locomotionVelocity = velocity;
             viewer::SwordMelee movingAxe; viewer::AxeCombat movingCombat;
+            movingAxe.setPlaybackRate(rate);
             movingAxe.trigger(true); movingAxe.drag({-40, 0}); movingAxe.update(1);
             movingCombat.update(movingAxe, eye(), 2, 2, world, &moving, nullptr, &item, velocity);
             require(moving.damage().injury(0) && std::abs(moving.damage().injury(0)->health - injury->health) < 1e-6f,

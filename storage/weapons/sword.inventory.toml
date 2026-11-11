@@ -1,6 +1,6 @@
 schema_version = 2
 id = "sword"
-name = "Sword"
+name = "Reference Sword"
 type = "weapon"
 weapon = "sword"
 width = 1

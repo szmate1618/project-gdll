@@ -12,12 +12,13 @@ void near(float value, float expected, const char* message) {
     require(std::abs(value - expected) < 1e-5f, message);
 }
 void stickContacts() {
-    // Uniform 2 kg, 1 metre rod, pivoted at one end, at 6 rad/s.
+    // Uniform 2 kg, 1 metre rod, pivoted at one end, at 6 rad/s,
+    // against the calibrated 10 kg effective target.
     const float inertia = 2.f / 3;
     const auto middle = viewer::bluntImpact(inertia, {0,0,1}, {.5f,0,0}, {0,3,0}, {0,1,0});
     const auto tip = viewer::bluntImpact(inertia, {0,0,1}, {1,0,0}, {0,6,0}, {0,1,0});
-    near(middle.energyJoules, 36.f / 11, "Mid-stick energy must account for the finite target response");
-    near(tip.energyJoules, 7.2f, "Tip energy must use its actual higher contact speed");
+    near(middle.energyJoules, 180.f / 19, "Mid-stick energy must account for the finite target response");
+    near(tip.energyJoules, 11.25f, "Tip energy must use its actual higher contact speed");
     require(tip.damage > middle.damage && tip.energyJoules < 12,
         "A tip hit must hurt more while remaining within the stationary swing's 12 J budget");
     const auto heavier = viewer::bluntImpact(inertia * 2, {0,0,1}, {1,0,0}, {0,6,0}, {0,1,0});

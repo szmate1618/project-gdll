@@ -53,8 +53,11 @@ struct Fixture {
 void starterInventory() {
     const auto inventory = viewer::loadInventoryContents(VIEWER_ITEM_ROOT);
     const std::array<const char*, 6> expected{"pistol", "submachine_gun", "shotgun", "sniper", "he_grenade", "molotov"};
-    require(inventory.owned.size() == 29 && inventory.quantities.size() == 16,
-        "Starting ownership must include weapons, consumables, shelter items and six crafting supplies");
+    require(inventory.owned.size() == 30 && inventory.quantities.size() == 16,
+        "Starting ownership must include weapons, consumables, shelter items, crafting supplies and the reference axe");
+    require(inventory.owned.at("reference_axe").inventory().name == "Reference Axe" &&
+        inventory.owned.at("reference_axe").hasTag("crafting"),
+        "The reference axe must be available in the starter crafting inventory");
     for (std::size_t slot = 0; slot < expected.size(); ++slot) {
         require(inventory.hotbar[slot + 2] == expected[slot], "Weapon hotbar order must match slots 2–7");
         const auto& item = inventory.owned.at(expected[slot]);

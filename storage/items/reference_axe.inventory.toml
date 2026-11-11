@@ -1,0 +1,30 @@
+schema_version = 2
+id = "reference_axe"
+name = "Reference Axe"
+type = "equipment"
+tags = ["crafting"]
+width = 2
+height = 5
+
+[model]
+mass_kg = 2.8
+
+# Calibration geometry: 0.92 m handle, 0.99 m overall height. The handle butt
+# is the model origin; component weights match the reference swing fixture.
+[[model.parts]]
+name = "handle"
+shape = "box"
+material = "wood"
+mass_kg = 0.6
+center = [0.0, 0.46, 0.0]
+size = [0.035, 0.92, 0.035]
+color = [0.27, 0.13, 0.055]
+
+[[model.parts]]
+name = "head"
+shape = "box"
+material = "steel"
+mass_kg = 2.2
+center = [0.0, 0.92, 0.0]
+size = [0.22, 0.14, 0.05]
+color = [0.28, 0.31, 0.34]

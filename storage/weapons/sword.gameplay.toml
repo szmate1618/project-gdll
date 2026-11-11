@@ -1,4 +1,4 @@
-name = "Sword"
+name = "Reference Sword"
 kind = "melee"
 ammo_type = "none"
 shot_interval_seconds = 0.55

@@ -1,6 +1,6 @@
 schema_version = 2
 id = "broom"
-name = "Broom"
+name = "Reference Broom Stick"
 type = "equipment"
 tags = ["crafting"]
 width = 1

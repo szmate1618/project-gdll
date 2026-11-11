@@ -1607,7 +1607,7 @@ int main(int argc, char** argv) {
             std::set<std::string> listed;
             for (int index = 1; index < materials->GetNumChildren(); ++index)
                 listed.insert(materials->GetChild(index)->GetAttribute<Rml::String>("data-item", ""));
-            require(materials->GetNumChildren() == 7 && listed == std::set<std::string>{"duct_tape", "wire_spool", "nails", "broom", "cleaver", "knife"},
+            require(materials->GetNumChildren() == 8 && listed == std::set<std::string>{"duct_tape", "wire_spool", "nails", "broom", "reference_axe", "cleaver", "knife"},
                 "Crafting must list tagged supplies once each and exclude ordinary inventory");
             require(materials->GetInnerRML().find("10 m") != std::string::npos &&
                     materials->GetInnerRML().find("20 m") != std::string::npos,
@@ -1733,7 +1733,7 @@ int main(int argc, char** argv) {
             require(hud.takeScreenRequest() == viewer::HudScreen::Gameplay,
                 "Closing the crafting frame must request ordinary gameplay");
             crafting.slot = static_cast<int>(viewer::craftedSlot);
-            crafting.equipment = "Broom";
+            crafting.equipment = "Reference Broom Stick";
             draw();
             require(gameplay->GetElementById("weapon")->IsClassSet("axe"),
                 "Acquiring a crafted item must select its directional melee icon while crafting");

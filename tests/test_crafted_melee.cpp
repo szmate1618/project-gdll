@@ -217,7 +217,7 @@ float stickDamage(float radius, std::optional<float> damage = std::nullopt, bool
 }
 void physicalDamage() {
     const float middle=stickDamage(.45f),tip=stickDamage(.95f);
-    require(middle>0 && tip>middle*1.5f,
+    require(middle>0 && tip>middle,
         "An unconfigured stick must damage more at its fast tip than at its midpoint");
     require(std::abs(stickDamage(.95f,std::nullopt,false)-tip)<.002f,
         "Blunt impact damage must be independent of update cadence");

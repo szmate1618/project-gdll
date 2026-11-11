@@ -109,7 +109,7 @@ These support calculating rotational load from the distribution of mass about
 the grip. The effective arm inertia, material weights and speed calibration
 are this project's gameplay choices, not a biomechanical model from those
 sources. The speed matches the catalog sword, while a 2.8 kg reference axe
-maximizes stationary square-on fallback damage for its geometry. Equations
+maximizes stationary square-on collision energy for its geometry. Equations
 and implementation assumptions are documented in
 [Crafted object swing speed](docs/CRAFTED_SWINGS.md).
 

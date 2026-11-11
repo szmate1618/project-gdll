@@ -231,7 +231,7 @@ bool Weapons::pickUp(const WeaponItem& item) {
 }
 std::string Weapons::status() const {
     if (slot_ == stakeSlot) return "Stake | F to throw";
-    if (slot_ == swordSlot) return "Sword | left click + drag to cut";
+    if (slot_ == swordSlot) return equipped().config.name + " | left click + drag to cut";
     if (slot_ == axeSlot) return "Axe | left click + drag to chop";
     if (slot_ == craftedSlot) return weapons_[craftedSlot].config.name + " | left click + drag to swing";
     if (slot_ == handlingSlot) return "Object handling";

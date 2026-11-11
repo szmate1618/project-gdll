@@ -227,10 +227,11 @@ fixed at ten rays in a 60° full cone, two metres of reach and ten seconds of
 client-side fire. It has no explosive fuse or blast radius. Bottle and spare
 1×2 stacks start in the backpack; ammo uses the separate `molotovs` type.
 
-## Prototype sword
+## Reference sword
 
 The `skill:sword` shortcut creates the sword while equipped; it needs no stored
-instance, ammunition or reload. Its item definition is `sword.inventory.toml`
+instance, ammunition or reload. It is labeled Reference Sword in the inventory,
+skill list and equipped status. Its item definition is `sword.inventory.toml`
 (1×5 cells, tags `sword, melee, bladed, one_handed`); gameplay uses `kind = "melee"`
 with zero magazine capacity and zero ammo per shot. It cannot be discarded.
 The runtime model has a one-metre blade with a narrow six-sided outline,

@@ -17,7 +17,8 @@ The starter backpack contains:
 | Duct tape | 1×1 | 10 m | `crafting`, `bind` |
 | Spool of wire | 1×1 | 20 m | `crafting`, `bind` |
 | Nails | 1×1 | 20 | `crafting`, `nail` |
-| Broom | 1×6 | 1 | `crafting` |
+| Reference Broom Stick | 1×6 | 1 | `crafting` |
+| Reference Axe | 2×5 | 1 | `crafting` |
 | Cleaver | 2×3 | 1 | `crafting` |
 | Knife | 1×3 | 1 | `crafting` |
 
@@ -56,6 +57,14 @@ metadata and identify nailable wood/cardboard surfaces; the separate acoustic
 profile describes the overall object's impacts. Collision uses each primitive
 separately, with rectangular boxes around frusta. The space beside the broom's
 narrow handle stays empty.
+
+The Reference Axe (`reference_axe`) is the swing calibration fixture: a 0.6 kg
+wooden handle, 0.92 m long, and a 2.2 kg steel head centered 0.92 m from the
+handle butt. Total mass is 2.8 kg and overall height is 0.99 m. It starts in
+the backpack main grid; the bottle and spare Molotov stack occupy the front
+utility pocket. Retrieve the axe through Crafting, use Set grip at the handle
+butt, then equip it with H. Its component geometry and omitted damage override
+use the [calibrated physical swing and blunt impact model](../../docs/CRAFTED_SWINGS.md).
 
 The 32 cm cleaver has a dark wooden box handle, steel ferrule, rectangular steel
 blade and a rotated frustum cutting edge (48 triangles). The 30 cm knife has a

@@ -3,9 +3,9 @@
 #include <glm/vec3.hpp>
 
 namespace viewer {
-// Shared with swing calibration: changing the effective target also moves the
-// inertia that maximizes collision energy. This is gameplay tuning, in kg.
-inline constexpr double bluntTargetEffectiveMassKg = 1;
+// Effective contact response, not the target's total body mass. Swing calibration
+// shares this value to retain the reference axe's energy optimum. Units: kg.
+inline constexpr double bluntTargetEffectiveMassKg = 10;
 
 struct BluntImpact {
     float effectiveMassKg = 0;
@@ -13,7 +13,7 @@ struct BluntImpact {
     float damage = 0; // Normalized base health loss, before body-region modifiers.
 };
 
-// Fixed-grip rotational impact against a 1 kg effective target region. All
+// Fixed-grip rotational impact against the effective target mass above. All
 // vectors share a world-space metre frame; relativeVelocity is weapon minus
 // target m/s, and normalIntoTarget points from the weapon into the target.
 // The target mass and energy-to-health mapping are gameplay tuning.

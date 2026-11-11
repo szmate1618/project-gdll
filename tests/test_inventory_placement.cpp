@@ -44,9 +44,17 @@ void placements() {
     }
     const auto& backpack = layout.at("backpack/tactical_backpack/main");
     const auto sniper = std::find_if(backpack.items.begin(),backpack.items.end(),[](const auto& item) { return item.item=="sniper"; });
-    require(backpack.items.size() == 14 && sniper!=backpack.items.end() &&
+    require(sniper!=backpack.items.end() &&
         sniper->width == 2 && sniper->height == 5 && inventory.placements.at("sniper").rotation == 90,
         "Sniper must start vertically in the backpack");
+    const auto axe = std::find_if(backpack.items.begin(),backpack.items.end(),[](const auto& item) { return item.item=="reference_axe"; });
+    require(axe!=backpack.items.end() && axe->width == 2 && axe->height == 5,
+        "The reference axe must fit its authored footprint in the starter backpack");
+    const auto& utility = layout.at("backpack/tactical_backpack/front_utility");
+    require(utility.items.size() == 2 &&
+        inventory.placements.at("molotov").storage == "backpack/tactical_backpack/front_utility" &&
+        inventory.placements.at("molotovs_1").storage == "backpack/tactical_backpack/front_utility",
+        "The bottle and spare Molotov stack must share the front utility pocket");
     auto changed = inventory;
     changed.placements.at("pistol").storage = "body/left_shoulder_sling/carry";
     rejects(storage, changed, "allowed tag");

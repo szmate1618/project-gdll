@@ -1318,7 +1318,7 @@ void serverInventoryAmmo(const std::filesystem::path& asset) {
     // Leave one vest cell free and make the reserve pistol stack slower to access.
     Command reserve;
     reserve.inventoryActions = {{Action::PickUp, "pistol_rounds_2", "", 0, 0, 0},
-        {Action::Drop, "", "backpack/tactical_backpack/main", 7, 6, 0}};
+        {Action::Drop, "", "backpack/tactical_backpack/main", 3, 8, 0}};
     submit(reserve);
     for (int i = 0; i < 600 && player.inventoryDrag.pending(); ++i) world.step();
     require(!player.inventory.held(), "Reserve stack setup must complete");
@@ -1354,7 +1354,7 @@ void serverInventoryAmmo(const std::filesystem::path& asset) {
     submit(fire);
     Command outward;
     outward.inventoryActions = {{Action::PickUp, "pistol_rounds_1", "", 0, 0, 0},
-        {Action::Drop, "", "backpack/tactical_backpack/main", 6, 4, 0}};
+        {Action::Drop, "", "backpack/tactical_backpack/main", 2, 9, 0}};
     submit(outward);
     require(bool(player.inventoryDrag.pending()), "Jitter fixture must have a pending first move");
     // The client completed its first timer before this delayed server did.
@@ -1423,7 +1423,7 @@ void serverGroundInventory(const std::filesystem::path& asset) {
     submit({{Action::TakeGround,"",original.storage,original.x,original.y,0,groundId}});
     require(player.inventory.ammoCount("pistol_rounds")==120, "Duplicate pickup duplicated ammunition");
     const auto farId=scene.groundItems->add(*player.inventory.find("pistol_rounds_1"),7,{},player.controller.feet()+glm::vec3(5,0,0));
-    submit({{Action::TakeGround,"","backpack/tactical_backpack/main",6,4,0,farId}});
+    submit({{Action::TakeGround,"","backpack/tactical_backpack/main",3,8,0,farId}});
     require(scene.groundItems->count()==1 && player.inventory.ammoCount("pistol_rounds")==120,
         "Server must reject out-of-reach ground items even for a valid destination");
     const auto pistolPlacement=player.inventory.placements().at("pistol");
@@ -1464,6 +1464,9 @@ void serverGroundShortcuts(const std::filesystem::path& asset) {
         scene.groundItems->erase(entry.id);
         scene.groundItems->add(entry.item, entry.quantity, entry.weapon, player.camera.position() + direction * .8f);
     };
+    // Keep a spare backpack rectangle for the G/H pickup scenarios.
+    placeAtAim("reference_axe", {0, 0, -1});
+    scene.groundItems->erase(scene.groundItems->poses().back().entry.id);
     placeAtAim("pistol", {0, 0, -1});
     const auto beforePickup = player.weapons.slot();
     submit({{Action::PickUpBackpack, "", ""}}, -90);
@@ -1516,6 +1519,14 @@ void serverHandInventory(const std::filesystem::path& asset) {
         const auto decoded = std::get<Commands>(decode(bytes.data(), bytes.size()));
         world.submit(id, decoded); world.submit(id, decoded); world.step();
     };
+    // Keep room for the regrabbed pistol independently of the starter loadout.
+    submit({{Action::HandPickUp,"reference_axe",""}});
+    for (int tick = 0; tick < 600 && !player.interaction.grabbing(); ++tick) submit();
+    require(player.interaction.grabbing(), "Could not retrieve the reference axe to clear fixture storage");
+    submit({{Action::HandRelease,"",""}}, false);
+    require(!player.inventory.owns("reference_axe") && scene.groundItems->count() == 1,
+        "Shortcut fixture must release the reference axe before clearing its ground prop");
+    scene.groundItems->erase(scene.groundItems->poses().back().entry.id);
     const auto original = player.inventory.placements().at("pistol");
     submit({{Action::HandPickUp,"pistol",""}});
     require(player.handInventory.active() && player.handInventory.remaining() > 0 && scene.groundItems->count() == 0,

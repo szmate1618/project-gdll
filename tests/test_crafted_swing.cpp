@@ -28,16 +28,6 @@ viewer::ItemModelPart box() {
 viewer::CraftedSwingProperties properties(viewer::ItemModelConfig model, viewer::ItemGrip grip = {}) {
     return viewer::craftedSwingProperties(prototype().withCrafting(std::move(model), {grip}));
 }
-viewer::ItemModelConfig fellingAxe() {
-    viewer::ItemModelConfig model; model.massKg = 2.8f;
-    auto part = box(); part.name = "handle"; part.massKg = .6f;
-    part.center = {0, .46f, 0}; part.size = {.035f, .92f, .035f};
-    model.parts.push_back(part);
-    part.name = "head"; part.material = "steel"; part.massKg = 2.2f;
-    part.center = {0, .92f, 0}; part.size = {.22f, .14f, .05f};
-    model.parts.push_back(part);
-    return model;
-}
 viewer::BluntImpact axeTipImpact(const viewer::ItemModelConfig& model) {
     const auto swing = properties(model);
     return viewer::bluntImpact(swing.inertiaKgM2, {0, 0, 1}, {0, .92f, 0},
@@ -45,6 +35,7 @@ viewer::BluntImpact axeTipImpact(const viewer::ItemModelConfig& model) {
 }
 void swordSpeedAnchor() {
     const auto sword = viewer::loadItem(std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/weapons", "sword");
+    require(sword.inventory().name == "Reference Sword", "The native sword must use its reference display name");
     const auto direct = viewer::craftedSwingProperties(sword.inventory().model, {});
     near(direct.maxAngularSpeed, glm::radians(viewer::swordCutArcDegrees) / viewer::swordCutSeconds,
         "The catalog sword must retain the native sword's angular speed");
@@ -54,13 +45,54 @@ void swordSpeedAnchor() {
     near(saved.inertiaKgM2, direct.inertiaKgM2,
         "Saved-grip and replicated-model paths must agree on sword inertia");
 }
+void broomCatalogAnchor() {
+    const auto broom = viewer::loadItem(std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/items", "broom");
+    require(broom.inventory().name == "Reference Broom Stick", "The broom must use its reference display name");
+    const auto& model = broom.inventory().model;
+    near(model.massKg, .63, "Renaming the reference broom must preserve its total mass");
+    require(model.parts.size() == 3, "The reference broom must retain its three physical components");
+    // These catalog components are aligned with model Y, including the brush
+    // frustum whose height is independent of its tapered horizontal footprint.
+    float bottom = model.parts.front().center.y - model.parts.front().size.y / 2;
+    float top = model.parts.front().center.y + model.parts.front().size.y / 2;
+    for (const auto& part : model.parts) {
+        bottom = std::min(bottom, part.center.y - part.size.y / 2);
+        top = std::max(top, part.center.y + part.size.y / 2);
+    }
+    near(top - bottom, 1.3, "Renaming the reference broom must preserve its overall length");
+}
 void fellingAxeDamagePeak() {
-    const auto reference = fellingAxe();
+    const auto axe = viewer::loadItem(std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/items", "reference_axe");
+    require(axe.inventory().name == "Reference Axe", "The calibration axe must use its reference display name");
+    require(axe.hasTag("crafting") && !axe.inventory().meleeDamage,
+        "The reference axe must use Set grip and physical fallback damage");
+    const auto& reference = axe.inventory().model;
+    near(reference.massKg, 2.8, "The reference axe must retain its calibrated total mass");
+    require(reference.parts.size() == 2, "The reference axe must have its calibrated handle and head");
+    const auto handle = std::find_if(reference.parts.begin(), reference.parts.end(),
+        [](const auto& part) { return part.name == "handle"; });
+    const auto head = std::find_if(reference.parts.begin(), reference.parts.end(),
+        [](const auto& part) { return part.name == "head"; });
+    require(handle != reference.parts.end() && head != reference.parts.end() && handle->massKg && head->massKg,
+        "The reference axe must declare separate handle and head masses");
+    near(*handle->massKg, .6, "The reference axe handle must retain its calibrated mass");
+    near(*head->massKg, 2.2, "The reference axe head must retain its calibrated mass");
+    near(handle->size.y, .92, "The reference axe must retain its calibrated handle length");
+    const float bottom = std::min(handle->center.y - handle->size.y / 2, head->center.y - head->size.y / 2);
+    const float top = std::max(handle->center.y + handle->size.y / 2, head->center.y + head->size.y / 2);
+    near(bottom, 0, "The reference axe's calibrated grip must remain at the handle butt origin");
+    near(top - bottom, .99, "The reference axe must retain its calibrated overall height");
+    const auto endGrip = viewer::craftedSwingProperties(axe.withCrafting(reference, {viewer::ItemGrip{}}));
+    near(endGrip.inertiaKgM2, 2.0438879167,
+        "The actual reference axe catalog geometry must preserve its calibrated grip inertia");
     const auto peak = axeTipImpact(reference);
-    require(peak.damage > 0 && peak.damage < 1,
-        "The reference axe damage must remain measurable without health clamping hiding the optimum");
+    near(endGrip.maxAngularSpeed, 5.07577,
+        "The reference felling axe must retain its calibrated swing speed");
+    near(peak.energyJoules, 21.207588,
+        "The reference felling axe must retain its calibrated collision energy");
     // Preserve shape and balance while varying total mass. The sweep includes
-    // 2.7 and 2.9 kg to check both sides of the 2.8 kg calibration point.
+    // 2.7 and 2.9 kg to check both sides of the 2.8 kg calibration point. Compare
+    // energy because normalized health damage can clamp at nearby masses.
     for (int tenthsKg = 5; tenthsKg <= 80; ++tenthsKg) {
         if (tenthsKg == 28) continue;
         auto model = reference;
@@ -70,10 +102,7 @@ void fellingAxeDamagePeak() {
         const auto impact = axeTipImpact(model);
         require(impact.energyJoules < peak.energyJoules,
             "Lighter and heavier copies must transfer less collision energy than the reference felling axe");
-        require(impact.damage < peak.damage,
-            "The reference felling axe must maximize fallback damage across the mass sweep");
     }
-    const auto endGrip = properties(reference);
     const auto chokedGrip = properties(reference, {{0, .2f, 0}, {1, 0, 0, 0}});
     require(chokedGrip.inertiaKgM2 < endGrip.inertiaKgM2 && chokedGrip.maxAngularSpeed > endGrip.maxAngularSpeed,
         "Moving the grip toward the axe head must reduce load and increase angular speed");
@@ -208,7 +237,7 @@ void limitsAndMissingData() {
 int main() {
     try {
         analyticalBox(); taperedFrustum(); materialsAndMass(); frameInvariance(); authoredMasses();
-        swordSpeedAnchor(); fellingAxeDamagePeak(); limitsAndMissingData();
+        swordSpeedAnchor(); broomCatalogAnchor(); fellingAxeDamagePeak(); limitsAndMissingData();
         std::cout << "Crafted swing inertia and angular speed checks passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

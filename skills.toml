@@ -3,5 +3,5 @@
 [melee]
 punch = "Punch"
 object_handling = "Object handling"
-sword = "Sword"
+sword = "Reference Sword"
 axe = "Axe"

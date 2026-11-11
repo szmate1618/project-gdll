@@ -136,7 +136,7 @@ int main() {
             "Pickup lost or duplicated ammo");
         require(!ground.take(id, inventory, weapons, placement, center), "A second pickup duplicated a removed item");
         const auto foreign = ground.add(*inventory.find("pistol_rounds_1"), 7, {}, {.5f,.5f,0});
-        auto freePlacement = placement; freePlacement.storage = "backpack/tactical_backpack/main"; freePlacement.x = 6; freePlacement.y = 4;
+        auto freePlacement = placement; freePlacement.storage = "backpack/tactical_backpack/main"; freePlacement.x = 3; freePlacement.y = 8;
         require(ground.take(foreign, inventory, weapons, freePlacement, {0,0,0}), "A second player's same-ID ammo stack must be transferable");
         require(inventory.ammoCount("pistol_rounds") == 127, "Renaming an acquired stack lost its quantity");
         bool renamed = false;
@@ -205,7 +205,7 @@ int main() {
             viewer::Weapons modeledWeapons(root/"storage/weapons",root/"inventory.toml",true);
             auto modeledPhysics=std::make_shared<viewer::PhysicsWorld>();
             viewer::GroundItems modeled(modeledPhysics);
-            for (const auto* instance : {"duct_tape","wire_spool","nails","broom","cleaver","knife"}) {
+            for (const auto* instance : {"duct_tape","wire_spool","nails","broom","reference_axe","cleaver","knife"}) {
                 const auto* item=modeledInventory.find(instance);
                 require(item && !item->inventory().model.parts.empty(),"A modeled starter item is unavailable");
                 const auto location=modeledInventory.placements().at(instance);
