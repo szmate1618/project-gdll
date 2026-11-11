@@ -9,6 +9,8 @@ targets are defined in `cmake/Inventory.cmake` for graphical and headless builds
 | Validate and atomically save complete crafted definitions and local palm frames | `src/inventory/crafted_item.hpp/.cpp` |
 | Read item descriptors, tags and optional weapon gameplay | `src/inventory/item_config.hpp/.cpp` |
 | Parse weapon gameplay settings for both items and combat | `src/weapon_config.hpp/.cpp` |
+| Resolve component masses for physics and swing inertia | `src/inventory/item_mass.hpp/.cpp` |
+| Calculate grip inertia, swing speed and fallback blunt impact damage | `src/crafted_swing.hpp/.cpp`, `src/blunt_damage.hpp/.cpp` |
 | Read player ownership, placements and shortcuts | `src/inventory/inventory_config.hpp/.cpp` |
 | Read storage catalogs and equipped loadout | `src/inventory/storage_config.hpp/.cpp` |
 | Own player items, equipped storage, placements and held item; answer queries | `src/inventory/player_inventory.hpp/.cpp` |
@@ -78,6 +80,11 @@ Crafted swing speed follows the object's mass distribution about that grip:
 heavy parts farther from the palm slow the cut and recovery. The
 [swing model](CRAFTED_SWINGS.md) describes the primitive inertia calculation,
 material-based mass estimates and strength tuning.
+
+An optional top-level `damage = 0.2` in an item inventory TOML overrides base
+melee damage (full health is 1.0); an explicit zero disables damage. Omitting it
+uses the [blunt impact calculation](CRAFTED_SWINGS.md#blunt-impact-damage-and-explicit-overrides).
+Custom saves and multiplayer records retain this setting with component masses.
 
 Mutable magazine rounds and cooldowns remain in `Weapons`. Reserve ammunition
 is the quantity of matching ammo stacks in `PlayerInventory`; combat's reserve
@@ -224,6 +231,12 @@ Optional `[model]` / `[[model.parts]]` entries describe physical geometry and
 named part materials in the same item descriptor. Part coordinates are local
 Y-up metres. A broom's `handle` and `head` parts carry `material = "wood"`;
 there is no separate component list to keep synchronized with its model.
+Each part can also declare a positive `mass_kg`. Specify weights for every part
+or none; their sum must match `[model].mass_kg`. The broom's 0.63 kg is split
+between its brush (0.12 kg), head (0.11 kg) and handle (0.40 kg). Catalog weights
+are gameplay estimates. Legacy items without part weights use volume/material
+estimates normalized to their total mass. Ground physics preserves these same
+component masses, including through assembly and regripping.
 These fields describe the item; crafting recipes and disassembly rules remain
 separate responsibilities.
 

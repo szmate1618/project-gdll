@@ -23,6 +23,12 @@ struct MeleeCollider {
     VisibilityBounds bounds;
 };
 MeleeCollider meleeCollider(const glm::vec3* points, int count, float radius, const glm::dmat4& frame);
-struct MeleeSweepHit { float fraction; glm::vec3 point; };
+struct MeleeSweepHit {
+    float fraction;
+    glm::vec3 point;
+    // Unit world normal from the moving weapon into the target. Initial
+    // overlaps without a separating plane have zero normal.
+    glm::vec3 normal{0};
+};
 std::optional<MeleeSweepHit> castMeleeShape(const MeleeSweep& sweep, const MeleeCollider& target);
 } // namespace viewer

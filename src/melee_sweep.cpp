@@ -69,6 +69,7 @@ std::optional<MeleeSweepHit> castMeleeShape(const MeleeSweep& sweep, const Melee
     for (int i = 0; i < sweep.count; ++i)
         angularPadding = std::max(angularPadding, glm::length(delta[i] - translation) + 2 * B3_LINEAR_SLOP);
     const auto initial = b3ShapeDistance(&input, &cache, nullptr, 0);
+    glm::vec3 contactNormal(0);
     if (initial.distance > angularPadding + B3_LINEAR_SLOP) {
         b3ShapeCastPairInput cast{};
         cast.proxyA = input.proxyA; cast.proxyB = input.proxyB;
@@ -84,8 +85,15 @@ std::optional<MeleeSweepHit> castMeleeShape(const MeleeSweep& sweep, const Melee
     for (int iteration = 0; iteration < 32; ++iteration) {
         for (int i = 0; i < sweep.count; ++i) moving[i] = b3(start[i] + fraction * delta[i]);
         const auto distance = b3ShapeDistance(&input, &cache, nullptr, 0);
+        if (distance.distance > 0) {
+            // Box3D returns target-to-weapon in the target's metric frame.
+            // Normals use the inverse transpose, including nonuniform scale/shear.
+            const auto normal = glm::transpose(glm::dmat3(target.inverse)) * -glm::dvec3(vec(distance.normal));
+            const double length = glm::length(normal);
+            if (std::isfinite(length) && length > 1e-12) contactNormal = glm::vec3(normal / length);
+        }
         if (distance.distance <= tolerance)
-            return MeleeSweepHit{fraction, glm::vec3(target.frame * glm::dvec4(vec(distance.pointA), 1))};
+            return MeleeSweepHit{fraction, glm::vec3(target.frame * glm::dvec4(vec(distance.pointA), 1)), contactNormal};
         float approach = 0;
         for (int i = 0; i < sweep.count; ++i)
             approach = std::max(approach, -glm::dot(vec(distance.normal), delta[i]));

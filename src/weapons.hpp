@@ -62,6 +62,7 @@ public:
     // compartment can hold it. Ground/inventory transactions own acquisition.
     bool equipCrafted(const Item& item);
     const Item* craftedItem() const { return craftedItem_ ? &*craftedItem_ : nullptr; }
+    const Item* meleeItem() const;
     void synchronizeCrafted(const Item* item); // Does not restart an active swing.
     void synchronizeCrafted(const std::optional<Item>& item) { synchronizeCrafted(item ? &*item : nullptr); }
     void clearCrafted();
@@ -93,6 +94,7 @@ private:
     std::array<WeaponState, equipmentSlotCount> weapons_;
     SwordMelee sword_, axe_, crafted_;
     std::optional<Item> craftedItem_;
+    std::array<std::optional<Item>,2> meleeItems_; // Immutable sword/axe physical definitions.
     std::size_t slot_ = 0;
     bool held_ = false, pressed_ = false;
     bool emptyClicked_ = false;

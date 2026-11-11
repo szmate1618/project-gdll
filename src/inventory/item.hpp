@@ -22,6 +22,9 @@ struct ItemInventoryConfig {
     // Quantities and maxStack use integer quanta: counts, or millimetres for "m".
     std::string quantityUnit = "count";
     ItemModelConfig model{};
+    // Explicit base melee damage in normalized health units; absent uses impact
+    // physics, while an authored zero is a harmless item.
+    std::optional<float> meleeDamage{};
 };
 
 int itemQuantityScale(const ItemInventoryConfig& inventory);

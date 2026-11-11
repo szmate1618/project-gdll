@@ -111,6 +111,12 @@ are this project's gameplay choices, not a biomechanical model from those
 sources. Equations and implementation assumptions are documented in
 [Crafted object swing speed](docs/CRAFTED_SWINGS.md).
 
+Blunt impact damage also uses a finite-target effective contact mass, based on
+rigid-body constraint mechanics described by Erin Catto in
+[Understanding Constraints, GDC 2014](https://box2d.org/files/ErinCatto_UnderstandingConstraints_GDC2014.pdf).
+The fixed-grip specialization, effective target mass and energy-to-health
+conversion are project gameplay approximations, not human injury predictions.
+
 **PROJ**, by Frank Warmerdam, Gerald Evenden and PROJ contributors, converts
 geographic coordinates during Python map/asset preparation through `pyproj`.
 The C++ viewer, server and client use world meter locations and do not depend

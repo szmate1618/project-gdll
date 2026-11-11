@@ -1,4 +1,5 @@
 #include "ground_items.hpp"
+#include "inventory/item_mass.hpp"
 #include "canopy.hpp"
 #include "camera.hpp"
 #include "door_layer.hpp"
@@ -25,7 +26,9 @@ std::vector<PropCollider> modelColliders(const Item& item,bool nailPreview=false
         return {{PropColliderShape::Sphere,{},glm::vec3(radius),0}};
     }
     std::vector<PropCollider> parts;
-    for (const auto& part:model.parts) {
+    const auto masses=itemPartMasses(model);
+    for (std::size_t index=0;index<model.parts.size();++index) {
+        const auto& part=model.parts[index];
         auto size=part.size;
         if (part.shape==ItemModelShape::Frustum) {
             size.x=std::max(size.x,part.topSize.x); size.z=std::max(size.z,part.topSize.y);
@@ -33,7 +36,7 @@ std::vector<PropCollider> modelColliders(const Item& item,bool nailPreview=false
         auto material = propMaterialId(part.material);
         if (!item.custom() && !material && item.hasTag("wood")) material = propMaterialId("wood");
         else if (!item.custom() && !material && item.hasTag("cardboard")) material = propMaterialId("cardboard");
-        parts.push_back({PropColliderShape::Box,part.center-center,size*.5f,material,part.rotation});
+        parts.push_back({PropColliderShape::Box,part.center-center,size*.5f,material,part.rotation,masses[index]});
     }
     return parts;
 }
@@ -432,13 +435,16 @@ void GroundItems::synchronize(const std::vector<GroundItemPose>& poses) {
                 canopies_.emplace(pose.entry.id,std::make_unique<Canopy>(bodies_.prop(index),true));
             entries_.push_back(pose.entry);
         } else {
-            const bool changedModel=itemModelGeometryKey(entries_[index].item.inventory().model)!=
-                itemModelGeometryKey(pose.entry.item.inventory().model);
-            entries_[index]=pose.entry;
-            if (!pose.entry.item.inventory().model.parts.empty() && (changedModel ||
+            const auto& previousModel=entries_[index].item.inventory().model;
+            const auto& model=pose.entry.item.inventory().model;
+            const bool changedModel=itemModelGeometryKey(previousModel)!=itemModelGeometryKey(model);
+            const bool changedMass=!model.parts.empty() && (bodies_.mass(index)!=model.massKg || previousModel.parts.empty() ||
+                itemPartMasses(previousModel)!=itemPartMasses(model));
+            if (!model.parts.empty() && (changedModel || changedMass ||
                 (pose.entry.item.hasTag("nail") && previewSphere(pose.entry.item,bodies_.pose(index).halfExtents)!=
                     previewSphere(pose.entry.item,pose.body.halfExtents))))
-                bodies_.replaceColliders(index,modelColliders(pose.entry.item,previewSphere(pose.entry.item,pose.body.halfExtents)));
+                bodies_.replaceColliders(index,modelColliders(pose.entry.item,previewSphere(pose.entry.item,pose.body.halfExtents)),model.massKg);
+            entries_[index]=pose.entry;
         }
         bodies_.setPose(index,pose.body.center,pose.body.rotation);
         if (const auto canopy=canopies_.find(pose.entry.id); canopy!=canopies_.end()) canopy->second->synchronize(pose.panels);

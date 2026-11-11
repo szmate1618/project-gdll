@@ -26,6 +26,7 @@ std::optional<PropItemGeometry> captureBoxPropItem(const BoxLayer& boxes,const P
         part.name="part_"+std::to_string(result.model.parts.size());
         part.center=collider.center; part.size=collider.halfExtents*2.f; part.rotation=collider.rotation;
         part.material=materialName(collider.materialId); part.color=color;
+        part.massKg=collider.massKg;
         if (part.material!="unknown" && std::find(result.tags.begin(),result.tags.end(),part.material)==result.tags.end())
             result.tags.push_back(part.material);
         result.model.parts.push_back(std::move(part));

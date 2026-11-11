@@ -106,6 +106,20 @@ void frameInvariance() {
     require(glm::distance(rebased.centerOfMass, original.centerOfMass) < 1e-5f,
         "Grip-local center of mass must survive a rigid model-frame change");
 }
+void authoredMasses() {
+    viewer::ItemModelConfig model; model.massKg = 2;
+    auto part = box(); part.size = glm::vec3(.1f); part.center = {0,.2f,0}; part.massKg = 1.8f;
+    model.parts.push_back(part);
+    part.name = "head"; part.material = "steel"; part.center.y = 1.2f; part.massKg = .2f;
+    model.parts.push_back(part);
+    const auto gripHeavy = properties(model);
+    near(gripHeavy.centerOfMass.y, .3, "Authored weights must override material density estimates");
+    near(gripHeavy.inertiaKgM2, .363333333, "Each authored component mass must contribute to inertia");
+    std::swap(model.parts[0].massKg, model.parts[1].massKg);
+    const auto headHeavy = properties(model);
+    require(headHeavy.inertiaKgM2 > gripHeavy.inertiaKgM2 && headHeavy.maxAngularSpeed < gripHeavy.maxAngularSpeed,
+        "An explicitly heavy head must slow the same object independently of material labels");
+}
 void limitsAndMissingData() {
     viewer::ItemModelConfig model; model.massKg = .001f;
     auto part = box(); part.size = glm::vec3(1e-6f); model.parts.push_back(part);
@@ -132,7 +146,7 @@ void limitsAndMissingData() {
 
 int main() {
     try {
-        analyticalBox(); taperedFrustum(); materialsAndMass(); frameInvariance(); limitsAndMissingData();
+        analyticalBox(); taperedFrustum(); materialsAndMass(); frameInvariance(); authoredMasses(); limitsAndMissingData();
         std::cout << "Crafted swing inertia and angular speed checks passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

@@ -7,6 +7,7 @@
 #include <box3d/types.h>
 #include <glm/gtc/quaternion.hpp>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace viewer {
@@ -55,8 +56,10 @@ public:
     std::size_t add(glm::vec3 center, glm::vec3 size, const BoxSpawnMotion& motion = {});
     std::size_t addCompound(glm::vec3 center, const std::vector<PropCollider>& parts,
         const BoxSpawnMotion& motion = {});
-    // Replaces shapes on the same body, preserving its identity and mass.
-    void replaceColliders(std::size_t index, const std::vector<PropCollider>& parts);
+    // Replaces shapes on the same body, preserving its identity. An omitted
+    // mass keeps the existing total; an authored mass also updates its inertia.
+    void replaceColliders(std::size_t index, const std::vector<PropCollider>& parts,
+        std::optional<float> massKg = {});
     // Dense removal moves the last box into this slot. Owners must update their
     // matching records and release any grips referencing these two indices.
     void remove(std::size_t index);

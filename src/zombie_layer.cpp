@@ -215,9 +215,10 @@ bool ZombieLayer::shootImpl(glm::vec3 origin, glm::vec3 direction, double animat
 
 bool ZombieLayer::applyReportedShot(const ZombieHitClaim& claim, glm::vec3 origin, glm::vec3 direction,
                                     double seconds, const CollisionWorld& world, ShotCaliber caliber,
-                                    std::uint32_t excludedMistObserver) {
+                                    std::uint32_t excludedMistObserver, std::optional<float> damageOverride) {
     if (claim.zombie >= instances.size() || !finite(origin) || !finite(direction) || !finite(claim.point) ||
         !std::isfinite(seconds) || claim.bone < -1 || claim.joint < -1) return false;
+    if (damageOverride && (!std::isfinite(*damageOverride) || *damageOverride <= 0 || *damageOverride > 1)) return false;
     const float length = glm::length(direction);
     if (!std::isfinite(length) || length < 1e-6f) return false;
     direction /= length;
@@ -250,12 +251,13 @@ bool ZombieLayer::applyReportedShot(const ZombieHitClaim& claim, glm::vec3 origi
     const float distance = glm::length(point - origin);
     if (!std::isfinite(distance)) return false;
     const ZombieShotHit hit{claim.zombie, distance, claim.headshot, claim.joint, claim.woundRegion};
-    return applyShotHit(hit, std::move(pose), point, direction, seconds, &world, caliber, excludedMistObserver);
+    return applyShotHit(hit, std::move(pose), point, direction, seconds, &world, caliber, excludedMistObserver, damageOverride);
 }
 
 bool ZombieLayer::applyShotHit(const ZombieShotHit& hit, std::vector<glm::mat4> selectedPose,
                                glm::vec3 point, glm::vec3 direction, double animationSeconds,
-                               const CollisionWorld* occlusion, ShotCaliber caliber, std::uint32_t excludedMistObserver) {
+                               const CollisionWorld* occlusion, ShotCaliber caliber, std::uint32_t excludedMistObserver,
+                               std::optional<float> damageOverride) {
     bool openedWound = false;
     if (hit.woundRegion && (*hit.woundRegion != ZombieWoundRegion::head || caliber == ShotCaliber::high)) {
         const auto& instance = instances[hit.zombie];
@@ -276,7 +278,8 @@ bool ZombieLayer::applyShotHit(const ZombieShotHit& hit, std::vector<glm::mat4> 
     if (hit.joint >= 0)
         activateRagdoll(hit.zombie, std::move(selectedPose), direction * 4.0f, animationSeconds,
                         hit.joint, caliber);
-    else if (damage_.hit(hit.zombie, caliber, hit.headshot) == 0)
+    else if ((damageOverride ? damage_.hit(hit.zombie, *damageOverride, hit.headshot) :
+                              damage_.hit(hit.zombie, caliber, hit.headshot)) == 0)
         activateRagdoll(hit.zombie, std::move(selectedPose), direction * 4.0f, animationSeconds);
     else
         reactToDamage(hit.zombie, direction);
@@ -284,6 +287,34 @@ bool ZombieLayer::applyShotHit(const ZombieShotHit& hit, std::vector<glm::mat4> 
     // Offset slightly toward the incoming bullet so the billboard clears the surface.
     bloodMist_.emit(point-direction*std::min(.025f,hit.distance),mistSize,animationSeconds,excludedMistObserver);
     emitBloodParticles(hit,point,direction,animationSeconds,occlusion);
+    return true;
+}
+
+bool ZombieLayer::applyBluntHit(const ZombieHitClaim& claim, glm::vec3 point, glm::vec3 direction,
+                              float damage, double seconds, const CollisionWorld& world) {
+    if (claim.zombie >= instances.size() || !finite(point) || !finite(direction) || !finite(claim.point) ||
+        !std::isfinite(damage) || damage <= 0 || !std::isfinite(seconds) || claim.bone < -1 || claim.joint != -1)
+        return false;
+    const float length = glm::length(direction);
+    if (!std::isfinite(length) || length < 1e-6f) return false;
+    direction /= length;
+    const auto& instance = instances[claim.zombie];
+    if (instance.removed || instance.ragdoll || instance.asset >= assets.size()) return false;
+    const auto& asset = assets[instance.asset];
+    if (claim.bone >= 0 && std::size_t(claim.bone) >= asset.skeleton.size()) return false;
+    ensureHitGeometry();
+    const auto bounds = zombieShotBounds(instance, hitGeometry_[instance.asset]);
+    constexpr float margin = .1f;
+    if (glm::any(glm::lessThan(point, bounds.minimum - glm::vec3(margin))) ||
+        glm::any(glm::greaterThan(point, bounds.maximum + glm::vec3(margin)))) return false;
+    if (damage_.hit(claim.zombie, damage, claim.headshot) == 0)
+        activateRagdoll(claim.zombie, sampleZombiePose(asset, instance, seconds), direction * 4.f, seconds);
+    else
+        reactToDamage(claim.zombie, direction);
+    bloodMist_.emit(point - direction * .02f, BloodMistSize::small, seconds);
+    // Blunt contacts retain surface blood effects, but never open a cavity.
+    const ZombieShotHit hit{claim.zombie, 0, claim.headshot, -1, std::nullopt};
+    emitBloodParticles(hit, point, direction, seconds, &world);
     return true;
 }
 

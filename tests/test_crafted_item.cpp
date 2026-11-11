@@ -49,18 +49,39 @@ int main() {
         std::ifstream input(path,std::ios::binary);
         const std::string bytes{std::istreambuf_iterator<char>(input),{}};
         require(bytes.find('\r')==std::string::npos,"Crafted save must use LF on every platform");
+        require(loaded.inventory().model.parts[0].massKg==.12f && loaded.inventory().model.parts[1].massKg==.11f &&
+                loaded.inventory().model.parts[2].massKg==.40f && !loaded.inventory().meleeDamage,
+            "Saving must preserve each component mass without inventing a damage override");
         auto updated=grips; updated[0].position.x=.1f;
         viewer::saveCraftedItem(path,base.withCrafting(model,updated).renamed(item.id()));
         require(viewer::loadCraftedItem(path).grips()[0].position.x==.1f,"Atomic replacement retained an obsolete grip");
         for (const auto& entry:std::filesystem::directory_iterator(directory))
             require(entry.path()==path,"Saving left a temporary definition behind");
-        auto legacy=bytes;
-        const auto schemaPosition=legacy.find("schema_version = 2");
-        require(schemaPosition!=std::string::npos,"New custom saves must explicitly declare schema 2");
-        legacy.replace(schemaPosition,std::string("schema_version = 2").size(),"schema_version = 1");
-        std::ofstream(directory/"legacy.toml")<<legacy;
-        require(viewer::loadCraftedItem(directory/"legacy.toml").grips().size()==2,
-            "Existing schema 1 grip definitions must remain readable");
+        require(bytes.find("schema_version = 3")!=std::string::npos,"New custom saves must explicitly declare schema 3");
+        auto legacyModel=model;
+        for (auto& part:legacyModel.parts) part.massKg.reset();
+        const auto legacyPath=directory/"legacy.toml";
+        viewer::saveCraftedItem(legacyPath,base.withCrafting(legacyModel,grips));
+        std::ifstream legacyInput(legacyPath,std::ios::binary);
+        const std::string legacyBytes{std::istreambuf_iterator<char>(legacyInput),{}};
+        legacyInput.close();
+        for (const auto* schema : {"1", "2"}) {
+            auto legacy=legacyBytes;
+            legacy.replace(legacy.find("schema_version = 3"),std::string("schema_version = 3").size(),
+                std::string("schema_version = ")+schema);
+            { std::ofstream output(legacyPath); output<<legacy; }
+            const auto restored=viewer::loadCraftedItem(legacyPath);
+            require(restored.grips().size()==2 && !restored.inventory().model.parts[0].massKg && !restored.inventory().meleeDamage,
+                "Existing schema 1/2 definitions must load with inferred masses and damage");
+        }
+        for (const float amount : {0.f,.35f}) {
+            auto config=base.inventory(); config.meleeDamage=amount;
+            const auto overridden=viewer::Item("override",config,{},base.tags()).withCrafting(model,grips);
+            viewer::saveCraftedItem(directory/"override.toml",overridden);
+            require(viewer::loadCraftedItem(directory/"override.toml").inventory().meleeDamage==amount &&
+                    overridden.withModel(model).inventory().meleeDamage==amount,
+                "Explicit damage, including harmless zero, must survive crafting, model replacement and persistence");
+        }
         auto invalid=viewer::captureCraftedItem(item);
         invalid.grips[0].rotation={0,0,0,0};
         rejects([&] { viewer::restoreCraftedItem(invalid); },"A zero grip orientation was accepted");
@@ -70,6 +91,14 @@ int main() {
         rejects([&] { viewer::restoreCraftedItem(invalid); },"A nonfinite part was accepted");
         invalid=viewer::captureCraftedItem(item); invalid.model.parts[0].size.x=5;
         rejects([&] { viewer::restoreCraftedItem(invalid); },"An oversized model was accepted");
+        invalid=viewer::captureCraftedItem(item); invalid.model.parts[0].massKg.reset();
+        rejects([&] { viewer::restoreCraftedItem(invalid); },"Partial explicit part masses were accepted");
+        invalid=viewer::captureCraftedItem(item); invalid.model.parts[0].massKg=.2f;
+        rejects([&] { viewer::restoreCraftedItem(invalid); },"Part masses disagreeing with the total were accepted");
+        invalid=viewer::captureCraftedItem(item); invalid.model.parts[0].massKg=-.12f;
+        rejects([&] { viewer::restoreCraftedItem(invalid); },"A negative component mass was accepted");
+        invalid=viewer::captureCraftedItem(item); invalid.meleeDamage=std::numeric_limits<float>::quiet_NaN();
+        rejects([&] { viewer::restoreCraftedItem(invalid); },"A nonfinite damage override was accepted");
         const auto nail=viewer::loadItem(root/"storage/items","nail").withCrafting(model,grips);
         const auto tape=viewer::loadItem(root/"storage/items","duct_tape").withCrafting(model,grips);
         require(!nail.hasTag("nail") && !tape.hasTag("bind") && tape.hasTag("crafting") && tape.hasTag("melee"),
@@ -105,7 +134,7 @@ int main() {
         rejects([&] { viewer::restoreCraftedItem(invalid); },"A zero visual normal was accepted");
         invalid=viewer::captureCraftedItem(ungripped); invalid.model.mesh[1].position=invalid.model.mesh[0].position;
         rejects([&] { viewer::restoreCraftedItem(invalid); },"A degenerate visual triangle was accepted");
-        std::ofstream(directory/"invalid.toml")<<"schema_version=3\n";
+        std::ofstream(directory/"invalid.toml")<<"schema_version=4\n";
         rejects([&] { viewer::loadCraftedItem(directory/"invalid.toml"); },"An incompatible crafted save schema was accepted");
         std::filesystem::remove_all(directory);
         std::cout<<"Crafted item persistence checks passed\n";

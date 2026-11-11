@@ -14,12 +14,12 @@ bool sameCrafting(const viewer::Item& item,const viewer::CraftedItemData& data) 
     if (!item.custom()) return false;
     const auto a=viewer::captureCraftedItem(item);
     if (a.id!=data.id || a.prototype!=data.prototype || a.name!=data.name || a.acoustics!=data.acoustics ||
-        a.width!=data.width || a.height!=data.height || a.tags!=data.tags || a.model.massKg!=data.model.massKg ||
+        a.width!=data.width || a.height!=data.height || a.tags!=data.tags || a.meleeDamage!=data.meleeDamage || a.model.massKg!=data.model.massKg ||
         a.model.parts.size()!=data.model.parts.size() || a.model.mesh.size()!=data.model.mesh.size() || a.grips.size()!=data.grips.size()) return false;
     for (std::size_t i=0;i<a.model.parts.size();++i) {
         const auto& p=a.model.parts[i]; const auto& q=data.model.parts[i];
         if (p.name!=q.name || p.material!=q.material || p.shape!=q.shape || p.center!=q.center || p.size!=q.size ||
-            p.color!=q.color || p.topSize!=q.topSize || !sameRotation(p.rotation,q.rotation)) return false;
+            p.color!=q.color || p.topSize!=q.topSize || p.massKg!=q.massKg || !sameRotation(p.rotation,q.rotation)) return false;
     }
     for (std::size_t i=0;i<a.grips.size();++i)
         if (a.grips[i].position!=data.grips[i].position || !sameRotation(a.grips[i].rotation,data.grips[i].rotation)) return false;

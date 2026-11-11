@@ -1,4 +1,5 @@
 #include "melee_contact_mesh.hpp"
+#include "melee_sweep.hpp"
 #include "physics_world.hpp"
 
 #include <array>
@@ -7,6 +8,7 @@
 #include <limits>
 #include <map>
 #include <stdexcept>
+#include <glm/gtc/matrix_transform.hpp>
 
 namespace {
 void require(bool condition, const char* message) {
@@ -129,6 +131,35 @@ void refitUpdatesEveryBranchOfTheTree() {
         }
     require(hits > 30, "Ray comparison must exercise actual grid triangles");
 }
+
+void sweepContactNormals() {
+    const glm::vec3 center(0);
+    const auto sphere = viewer::meleeCollider(&center, 1, .5f, glm::dmat4(1));
+    const glm::vec3 start(2, 0, 0), end(-2, 0, 0);
+    const auto direct = viewer::castMeleeShape(viewer::meleeSweep(&start, 1, glm::mat4(1),
+        glm::translate(glm::mat4(1), end - start)), sphere);
+    require(direct && std::abs(direct->point.x - .5f) < .001f &&
+            glm::distance(direct->normal, glm::vec3(-1, 0, 0)) < 1e-5f,
+            "A sphere contact normal must point from the moving weapon into its target");
+
+    const std::array<glm::vec3, 3> triangle{{{-2, -2, 0}, {2, -2, 0}, {0, 2, 0}}};
+    glm::dmat4 frame(1);
+    frame[0] = {2, 0, .5, 0}; frame[1] = {.2, 1.5, -.3, 0}; frame[2] = {0, 0, .7, 0};
+    frame[3] = {3, -2, 1, 1};
+    const auto surface = viewer::meleeCollider(triangle.data(), 3, 0, frame);
+    const auto outward = glm::vec3(glm::normalize(glm::transpose(glm::dmat3(surface.inverse)) * glm::dvec3(0, 0, 1)));
+    const auto origin = glm::vec3(frame[3]);
+    const auto approach = origin + outward;
+    const auto affine = viewer::castMeleeShape(viewer::meleeSweep(&approach, 1, glm::mat4(1),
+        glm::translate(glm::mat4(1), -2.f * outward)), surface);
+    require(affine && glm::distance(affine->point, origin) < .001f &&
+            glm::distance(affine->normal, -outward) < 1e-4f,
+            "Scaled and sheared targets must transform contact normals with the inverse transpose");
+    const auto overlapping = viewer::castMeleeShape(viewer::meleeSweep(&center, 1, glm::mat4(1),
+        glm::translate(glm::mat4(1), {1, 0, 0})), sphere);
+    require(overlapping && overlapping->fraction == 0 && overlapping->normal == glm::vec3(0),
+            "An initial overlap without a separating plane must not invent an impact direction");
+}
 }
 
 int main() {
@@ -137,6 +168,7 @@ int main() {
         rejectedUpdatesKeepTheOldSurface();
         refitMatchesFreshGeometryAndEdges();
         refitUpdatesEveryBranchOfTheTree();
+        sweepContactNormals();
         std::cout << "Melee contact mesh refit checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n'; return 1;

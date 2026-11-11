@@ -13,9 +13,10 @@
 
 namespace {
 void require(bool value,const char* message) { if (!value) throw std::runtime_error(message); }
-viewer::Item prototype() {
+viewer::Item prototype(std::optional<float> damage = .2f) {
     viewer::ItemInventoryConfig config;
     config.name="Test crafted tool"; config.type="equipment"; config.width=config.height=1;
+    config.meleeDamage=damage;
     return viewer::Item("custom_tool",config,{}, {"wood","crafting"});
 }
 viewer::Item tool(bool tiny=false) {
@@ -185,10 +186,53 @@ void worldAndDogs() {
     require(!zombies.damage().injury(0) && swing.pose(1.3).stoppedElapsed<0,
             "Cancelling a custom swing must prevent later damage");
 }
+float stickDamage(float radius, std::optional<float> damage = std::nullopt, bool coarse = true,
+                  float rateScale = 1) {
+    viewer::ItemModelConfig model; model.massKg=2;
+    viewer::ItemModelPart stick;
+    stick.name="stick"; stick.material="wood"; stick.size={.04f,1,.04f};
+    stick.center={0,.5f,0}; stick.massKg=2; model.parts.push_back(stick);
+    const auto item=prototype(damage).withCrafting(model,{{}});
+    viewer::DogLayer dogs;
+    auto& asset=dogs.assets.emplace_back(); auto& mesh=asset.model.primitives.emplace_back();
+    const float z=-.72f-radius;
+    for (const glm::vec3 point:{glm::vec3(0,1.2f,z-.02f),{0,1.7f,z-.02f},
+                                {0,1.7f,z+.02f},{0,1.2f,z+.02f}}) {
+        viewer::Vertex vertex; vertex.position=point; mesh.vertices.push_back(vertex);
+    }
+    mesh.indices={0,1,2,0,2,3}; asset.animation.resize(1);
+    dogs.assetBounds.push_back({{-.001f,1.2f,z-.02f},{.001f,1.7f,z+.02f}});
+    dogs.instances.resize(1); dogs.rebuildSpatialIndex();
+    const viewer::CollisionWorld world(viewer::Model{});
+    viewer::SwordMelee swing; viewer::CraftedCombat combat;
+    const float rate=viewer::craftedSwingProperties(item).playbackRate*rateScale;
+    swing.setPlaybackRate(rate); swing.trigger(true); swing.drag({-40,0});
+    require(swing.update(1),"Blunt stick swing did not start");
+    if (coarse) combat.update(swing,item,eye(),1+1/rate,1+1/rate,world,nullptr,&dogs);
+    else for (int step=1;step<=60;++step)
+        combat.update(swing,item,eye(),1+step/(120.*rate),1+step/(120.*rate),world,nullptr,&dogs);
+    require(swing.pose(1+.3/rate).stoppedElapsed>=viewer::swordWindupSeconds,
+        "Both mid-stick and tip contacts must hit and stop the actual crafted volume");
+    return 1-dogs.instances[0].health;
+}
+void physicalDamage() {
+    const float middle=stickDamage(.45f),tip=stickDamage(.95f);
+    require(middle>0 && tip>middle*1.5f,
+        "An unconfigured stick must damage more at its fast tip than at its midpoint");
+    require(std::abs(stickDamage(.95f,std::nullopt,false)-tip)<.002f,
+        "Blunt impact damage must be independent of update cadence");
+    require(stickDamage(.95f,std::nullopt,true,.5f)<tip,
+        "A slower actual swing must deal less damage even with the same mass and contact point");
+    require(std::abs(stickDamage(.45f,.137f)-.137f)<1e-6f &&
+            std::abs(stickDamage(.95f,.137f)-.137f)<1e-6f,
+        "An explicitly configured damage value must override the physical model at every contact point");
+    require(stickDamage(.95f,0.f)==0,
+        "An explicit zero damage value must disable damage without bypassing contact stopping");
+}
 }
 int main() {
     try {
-        geometry(); equipment(); stoppedCuts(); worldAndDogs();
+        geometry(); equipment(); stoppedCuts(); worldAndDogs(); physicalDamage();
         std::cout<<"Crafted grip geometry, equipment and actual-volume combat checks passed\n";
     } catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }
 }

@@ -26,5 +26,6 @@ struct PropCollider {
     glm::vec3 halfExtents{.5f};
     std::uint64_t materialId = 0;
     glm::quat rotation{1,0,0,0};
+    float massKg = 0; // Component kg, scaled to the body total; zero uses legacy volume weighting.
 };
 } // namespace viewer

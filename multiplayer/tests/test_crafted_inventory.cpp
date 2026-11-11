@@ -43,7 +43,8 @@ void ungrippedTransfers(const viewer::PlayerInventory& catalog,const std::filesy
         "A replica must accept an imported object without a catalog entry or combat grip");
     const auto* restored=replica.find(item.id());
     require(restored && restored->custom() && !restored->crafted() && restored->inventory().width==2 && restored->inventory().height==3 &&
-            restored->tags()==item.tags() && restored->inventory().model.mesh.size()==3 && restored->inventory().model.mesh[1].color==model.mesh[1].color,
+            restored->tags()==item.tags() && restored->inventory().model.mesh.size()==3 && restored->inventory().model.mesh[1].color==model.mesh[1].color &&
+            !restored->inventory().meleeDamage && !restored->inventory().model.parts[0].massKg,
         "An imported object's footprint, tags, and exact colored visual triangles must survive inventory replication");
     require(multiplayer::applyInventory(replica,catalog,*decoded.players[0].inventoryState,&changed) && !changed,
         "Identical ungripped definitions must not continually rebuild the inventory");
@@ -143,7 +144,9 @@ int main() {
         const auto& base=*catalog.find("broom");
         auto model=base.inventory().model;
         model.parts[0].rotation=glm::angleAxis(.35f,glm::vec3(0,0,1));
-        const auto custom=base.withCrafting(model,{{{0,.45f,.015f},glm::angleAxis(.7f,glm::vec3(0,1,0))}}).renamed("crafted_broom_1");
+        auto definition=base.inventory(); definition.meleeDamage=.35f;
+        const auto custom=viewer::Item(base.id(),definition,base.gameplay(),base.tags()).withCrafting(model,
+            {{{0,.45f,.015f},glm::angleAxis(.7f,glm::vec3(0,1,0))}}).renamed("crafted_broom_1");
         viewer::InventoryContents empty; empty.skills=catalog.skills();
         viewer::PlayerInventory owner(catalog.storage(),empty), replicaInventory(catalog.storage(),empty);
         const auto reference=viewer::backpackStorageReference(catalog.storage().backpack->id);
@@ -158,6 +161,10 @@ int main() {
         require(decoded.players[0].equippedCrafted && decoded.players[0].inventoryState->items[0].crafted &&
                 decoded.gripPreviews.size()==1 && decoded.gripPreviews[0].position==glm::vec3(1,2,3),
             "Wire transfer discarded the held model, inventory custom data, or ghost grip");
+        require(decoded.players[0].equippedCrafted->meleeDamage==.35f &&
+                decoded.players[0].equippedCrafted->model.parts[0].massKg==.12f &&
+                decoded.players[0].inventoryState->items[0].crafted->model.parts[2].massKg==.40f,
+            "Equipped and inventory definitions must transfer exact part masses and damage overrides");
         auto retained=snapshot; retained.players[0].slot=static_cast<std::uint8_t>(viewer::axeSlot);
         require(roundTrip(retained).players[0].equippedCrafted->id==custom.id(),
             "Switching to the axe must retain the custom equipment definition");
@@ -182,6 +189,19 @@ int main() {
         require(multiplayer::applyInventory(replicaInventory,catalog,edited,&changed) && changed &&
                 replicaInventory.find(custom.id())->grips()[0].position.x==.02f,
             "An edited grip on the same item ID must update the replica");
+        auto massEdited=multiplayer::captureInventory(replicaInventory);
+        auto& massParts=massEdited.items[0].crafted->model.parts;
+        *massParts[0].massKg+=.01f; *massParts[2].massKg-=.01f;
+        require(multiplayer::applyInventory(replicaInventory,catalog,massEdited,&changed) && changed &&
+                replicaInventory.find(custom.id())->inventory().model.parts[0].massKg==massParts[0].massKg,
+            "Changing only component masses on a stable item must refresh the replica's definition");
+        auto damageEdited=multiplayer::captureInventory(replicaInventory);
+        damageEdited.items[0].crafted->meleeDamage=0;
+        require(multiplayer::applyInventory(replicaInventory,catalog,damageEdited,&changed) && changed &&
+                replicaInventory.find(custom.id())->inventory().meleeDamage==0,
+            "An explicit zero damage override must update and survive inventory replication");
+        require(multiplayer::applyInventory(replicaInventory,catalog,damageEdited,&changed) && !changed,
+            "Repeated component weights and damage overrides must not rebuild identical replica definitions");
 
         viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
         viewer::GroundItems ground(std::make_shared<viewer::PhysicsWorld>()), replicaGround(std::make_shared<viewer::PhysicsWorld>(),true);
@@ -194,8 +214,10 @@ int main() {
         const auto transferred=roundTrip(groundSnapshot);
         multiplayer::applyGround(replicaGround,catalog,transferred.groundItems);
         require(replicaGround.count()==1 && replicaGround.poses()[0].entry.item.crafted() &&
-                replicaGround.poses()[0].entry.item.grips()[0].position==custom.grips()[0].position,
-            "A ground item snapshot must retain the authored grip and actual model");
+                replicaGround.poses()[0].entry.item.grips()[0].position==custom.grips()[0].position &&
+                replicaGround.poses()[0].entry.item.inventory().meleeDamage==.35f &&
+                replicaGround.poses()[0].entry.item.inventory().model.parts[0].massKg==.12f,
+            "A ground item snapshot must retain the authored grip, component masses, damage and actual model");
 
         // Generated world props have no starting catalog entry.
         auto generated=viewer::captureCraftedItem(custom); generated.id="crafted_crate_1"; generated.prototype="world_crate";
@@ -210,6 +232,12 @@ int main() {
         rejects([&] { multiplayer::encode(invalid); },"Wire accepted more than 64 custom model parts");
         invalid=snapshot; invalid.players[0].equippedCrafted->model.parts[0].center.x=std::numeric_limits<float>::quiet_NaN();
         rejects([&] { multiplayer::encode(invalid); },"Wire accepted a nonfinite custom model coordinate");
+        invalid=snapshot; invalid.players[0].equippedCrafted->model.parts[0].massKg.reset();
+        rejects([&] { multiplayer::encode(invalid); },"Wire accepted incomplete authored component weights");
+        invalid=snapshot; invalid.players[0].equippedCrafted->model.parts[0].massKg=.5f;
+        rejects([&] { multiplayer::encode(invalid); },"Wire accepted component masses disagreeing with total mass");
+        invalid=snapshot; invalid.players[0].equippedCrafted->meleeDamage=1.1f;
+        rejects([&] { multiplayer::encode(invalid); },"Wire accepted an out-of-range damage override");
         invalid=snapshot; invalid.gripPreviews[0].rotation={0,0,0,0};
         rejects([&] { multiplayer::encode(invalid); },"Wire accepted a nonrigid ghost grip");
         invalid=snapshot; invalid.gripPreviews.resize(33);

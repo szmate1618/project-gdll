@@ -13,8 +13,10 @@ mass_kg = 0.006
 
 # Local Y is the nail's length axis. The head and tapered rectangular shaft
 # together span exactly 0.10 m, without rounded edges.
+# Component weights are gameplay estimates and sum to the model mass.
 [[model.parts]]
 name = "shaft"
+mass_kg = 0.0045
 shape = "frustum"
 material = "steel"
 center = [0.0, -0.0015, 0.0]
@@ -24,6 +26,7 @@ color = [0.55, 0.58, 0.61]
 
 [[model.parts]]
 name = "head"
+mass_kg = 0.0015
 shape = "box"
 material = "steel"
 center = [0.0, 0.0485, 0.0]

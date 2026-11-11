@@ -4,6 +4,7 @@
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <cstdint>
+#include <cmath>
 #include <fstream>
 #include <stdexcept>
 
@@ -114,6 +115,12 @@ Item loadItem(const Path& directory, const std::string& id) {
     };
     item.width = dimension("width");
     item.height = dimension("height");
+    if (table.contains("damage")) {
+        const auto damage=table["damage"].value<double>();
+        if (!damage || !std::isfinite(*damage) || *damage<0 || *damage>1)
+            invalid(file,"damage must be finite and between 0 and 1");
+        item.meleeDamage=static_cast<float>(*damage);
+    }
     if (table.contains("model")) item.model = loadItemModelConfig(file);
     return Item(id, std::move(item), std::move(gameplay),
         readTags(table, file, directory / (id + ".tags.txt")));

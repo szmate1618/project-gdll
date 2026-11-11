@@ -17,8 +17,8 @@ void bodyLocalCaptureAndParkedMass() {
     viewer::BoxLayer boxes(physics),foreign(physics);
     viewer::BoxSpawnMotion motion; motion.mass=12; motion.rotation=glm::angleAxis(.7f,glm::vec3(0,1,0));
     const std::vector<viewer::PropCollider> parts{
-        {viewer::PropColliderShape::Box,{-.3f,0,0},{.2f,.3f,.1f},viewer::propMaterialId("wood"),glm::angleAxis(.4f,glm::vec3(1,0,0))},
-        {viewer::PropColliderShape::Box,{.3f,.1f,0},{.1f,.2f,.1f},viewer::propMaterialId("cardboard")}};
+        {viewer::PropColliderShape::Box,{-.3f,0,0},{.2f,.3f,.1f},viewer::propMaterialId("wood"),glm::angleAxis(.4f,glm::vec3(1,0,0)),1},
+        {viewer::PropColliderShape::Box,{.3f,.1f,0},{.1f,.2f,.1f},viewer::propMaterialId("cardboard"),{1,0,0,0},3}};
     const auto index=boxes.addCompound({1,2,3},parts,motion);
     const auto prop=boxes.prop(index);
     const auto capture=viewer::captureBoxPropItem(boxes,prop,"Crate");
@@ -28,15 +28,20 @@ void bodyLocalCaptureAndParkedMass() {
             std::abs(glm::dot(capture->model.parts[0].rotation,parts[0].rotation))>.99999f &&
             capture->model.parts[0].material=="wood" && capture->model.parts[1].material=="cardboard",
             "Captured geometry must stay body-local and preserve rotated material-classified parts");
+    require(capture->model.parts[0].massKg==3.f && capture->model.parts[1].massKg==9.f,
+            "Capture must preserve component mass proportions even when volume suggests the opposite");
     require(prop.valid() && boxes.active(index) && !viewer::captureBoxPropItem(foreign,prop),
             "Capturing a borrowed prop must not change ownership or match a different owner");
     {
         viewer::PhysicsGrab grip(prop,{},180); grip.setCraftingMode(true);
-        require(viewer::captureBoxPropItem(boxes,prop)->model.massKg==12,
+        const auto held=viewer::captureBoxPropItem(boxes,prop);
+        require(held->model.massKg==12 && held->model.parts[0].massKg==3.f && held->model.parts[1].massKg==9.f,
                 "Temporarily kinematic Crafting props must retain their original item mass");
         grip.park();
     }
-    require(viewer::captureBoxPropItem(boxes,prop)->model.massKg==12,"Parked props must retain their item mass after the hand releases them");
+    const auto parked=viewer::captureBoxPropItem(boxes,prop);
+    require(parked->model.massKg==12 && parked->model.parts[0].massKg==3.f && parked->model.parts[1].massKg==9.f,
+            "Parked props must retain their component masses after the hand releases them");
     boxes.retire(index);
     require(!prop.valid() && !viewer::captureBoxPropItem(boxes,prop),"Retired props must no longer be capturable");
 }

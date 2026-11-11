@@ -12,6 +12,7 @@ mass_kg = 0.63
 # The brush flares toward the floor; all positions and dimensions are metres.
 [[model.parts]]
 name = "brush"
+mass_kg = 0.12
 shape = "frustum"
 material = "fiber"
 center = [0.0, -0.59, 0.0]
@@ -21,6 +22,7 @@ color = [0.62, 0.52, 0.28]
 
 [[model.parts]]
 name = "head"
+mass_kg = 0.11
 shape = "box"
 material = "wood"
 center = [0.0, -0.5075, 0.0]
@@ -29,6 +31,7 @@ color = [0.42, 0.24, 0.10]
 
 [[model.parts]]
 name = "handle"
+mass_kg = 0.40
 shape = "box"
 material = "wood"
 center = [0.0, 0.075, 0.0]

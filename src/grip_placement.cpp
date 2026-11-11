@@ -4,6 +4,7 @@
 #include "item_model_geometry.hpp"
 #include "inventory/crafted_item.hpp"
 #include "inventory/item_footprint.hpp"
+#include "inventory/item_mass.hpp"
 #include "object_interaction.hpp"
 #include "physics_world.hpp"
 #include <box3d/box3d.h>
@@ -111,8 +112,12 @@ struct GripPlacement::Impl {
         const auto* source=items.find(PhysicsProp(world,body));
         if (source && !source->item.inventory().model.parts.empty()) {
             auto result=source->item.inventory().model.parts;
+            const auto masses=itemPartMasses(source->item.inventory().model);
             const auto bounds=itemModelBounds(source->item.inventory().model);
-            for (auto& part:result) part.center-=(bounds.minimum+bounds.maximum)*.5f;
+            for (std::size_t index=0;index<result.size();++index) {
+                result[index].center-=(bounds.minimum+bounds.maximum)*.5f;
+                result[index].massKg=masses[index];
+            }
             return result;
         }
         std::vector<ItemModelPart> result;
@@ -120,6 +125,7 @@ struct GripPlacement::Impl {
             for (const auto& collider:boxes->colliders(*index)) {
                 ItemModelPart part; part.name="part"; part.center=collider.center; part.rotation=collider.rotation;
                 part.size=collider.halfExtents*2.f; part.color={.48f,.34f,.22f}; part.material=material(collider.materialId);
+                part.massKg=collider.massKg;
                 result.push_back(part);
             }
             return result;
@@ -136,6 +142,7 @@ struct GripPlacement::Impl {
             for (int vertex=0;vertex<hull->vertexCount;++vertex) { minimum=glm::min(minimum,vector(vertices[vertex])); maximum=glm::max(maximum,vector(vertices[vertex])); }
             ItemModelPart part; part.name="part"; part.center=(minimum+maximum)*.5f; part.size=maximum-minimum;
             part.color={.48f,.34f,.22f}; part.material=material(b3Shape_GetSurfaceMaterial(shape).userMaterialId);
+            part.massKg=b3Shape_ComputeMassData(shape).mass;
             result.push_back(part);
         }
         return result;
@@ -169,17 +176,14 @@ struct GripPlacement::Impl {
                 model.mesh.insert(model.mesh.end(),vertices.begin(),vertices.end());
             }
             for (auto part:localParts) {
+                model.massKg+=*part.massKg;
                 part.center=offset+localQ*part.center; part.rotation=glm::normalize(localQ*part.rotation);
                 part.name="part_"+std::to_string(model.parts.size()); model.parts.push_back(std::move(part));
             }
             if (model.parts.size()>64) throw std::runtime_error("Crafted assemblies support at most 64 model parts");
-            std::vector<b3ShapeId> shapes(static_cast<std::size_t>(b3Body_GetShapeCount(body)));
-            const int count=b3Body_GetShapes(body,shapes.data(),static_cast<int>(shapes.size()));
-            for (int i=0;i<count;++i) model.massKg+=b3Shape_ComputeMassData(shapes[static_cast<std::size_t>(i)]).mass;
             if (const auto id=items.idOf(PhysicsProp(world,body))) groundIds.insert(*id);
             else if (boxes) if (const auto index=boxes->indexOf(PhysicsProp(world,body))) ordinary.push_back(*index);
         }
-        model.massKg=std::max(.001f,model.massKg);
         const auto bounds=itemModelBounds(model); const auto center=(bounds.minimum+bounds.maximum)*.5f;
         for (auto& part:model.parts) part.center-=center;
         for (auto& vertex:model.mesh) vertex.position-=center;

@@ -7,12 +7,14 @@ namespace viewer {
 class CollisionWorld;
 struct ZombieLayer;
 class DogLayer;
+class Item;
 // Server/standalone ownership. Tests finite swept blade segments against nearby
 // posed actors; each actor takes ordinary damage and severs at most once per cut.
 class SwordCombat {
 public:
     void update(const SwordMelee& sword, const Camera& camera, double seconds,
-        double animationSeconds, const CollisionWorld& world, ZombieLayer* zombies, DogLayer* dogs);
+        double animationSeconds, const CollisionWorld& world, ZombieLayer* zombies, DogLayer* dogs,
+        const Item* item = nullptr, glm::vec3 playerVelocity = glm::vec3(0));
 private:
     double startedAt_ = -std::numeric_limits<double>::infinity();
     float sampled_ = swordWindupSeconds;

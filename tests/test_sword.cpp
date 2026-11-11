@@ -172,6 +172,47 @@ viewer::DogLayer dogTargets() {
     return dogs;
 }
 
+void itemDamagePolicy() {
+    const auto native = viewer::loadItem(std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/weapons", "sword");
+    const viewer::CollisionWorld world(viewer::Model{});
+    viewer::Camera camera; camera.setPosition({0, 1.5f, 0}); camera.setOrientation(-90, 0);
+    for (const auto configured : {std::optional<float>(.137f), std::optional<float>(0), std::optional<float>{}}) {
+        auto inventory = native.inventory(); inventory.meleeDamage = configured;
+        const viewer::Item item(native.id(), inventory, native.gameplay(), native.tags());
+        auto zombies = sword_fixture::population();
+        viewer::SwordMelee sword; viewer::SwordCombat combat;
+        sword.trigger(true); sword.drag({-40, 0}); sword.update(1);
+        combat.update(sword, camera, 1.22, 1.22, world, &zombies, nullptr, &item);
+        const auto* injury = zombies.damage().injury(0);
+        if (configured && *configured == 0) {
+            combat.update(sword, camera, 1.4, 1.4, world, &zombies, nullptr, &item);
+            require(!injury && !zombies.instances[0].ragdoll && zombies.instances[0].severedJoint == -1,
+                    "An explicit zero sword damage must suppress both ordinary injury and cutting kills");
+        } else if (configured) {
+            require(injury && std::abs(injury->health - .863f) < 1e-6f,
+                    "A native sword must honor its configured continuous damage exactly");
+        } else {
+            require(injury && injury->health < 1 && std::abs(injury->health - .8f) > 1e-4f,
+                    "A native sword without configured damage must use contact-based impact damage");
+            auto moving = sword_fixture::population();
+            const glm::vec3 velocity(.8f, 0, -.3f);
+            moving.instances[0].locomotionVelocity = velocity;
+            viewer::SwordMelee movingSword; viewer::SwordCombat movingCombat;
+            movingSword.trigger(true); movingSword.drag({-40, 0}); movingSword.update(1);
+            movingCombat.update(movingSword, camera, 1.22, 1.22, world, &moving, nullptr, &item, velocity);
+            require(moving.damage().injury(0) && std::abs(moving.damage().injury(0)->health - injury->health) < 1e-6f,
+                    "Common player and target translation must cancel from native sword impact damage");
+        }
+    }
+    auto inventory = native.inventory(); inventory.meleeDamage = .137f;
+    const viewer::Item item(native.id(), inventory, native.gameplay(), native.tags());
+    auto dogs = dogTargets(); viewer::SwordMelee sword; viewer::SwordCombat combat;
+    sword.trigger(true); sword.drag({-40, 0}); sword.update(1);
+    combat.update(sword, camera, 1.4, 1.4, world, nullptr, &dogs, &item);
+    require(std::abs(dogs.instances[0].health - .863f) < 1e-6f,
+            "Native sword damage overrides must also apply to dog contacts");
+}
+
 void dogQueries() {
     auto dogs = dogTargets();
     const viewer::CollisionWorld world(viewer::Model{});
@@ -337,7 +378,7 @@ void corpseMovementAndLifetime() {
 }
 int main() {
     try { gestures(); heldSwings(); scaledTiming(); geometryAndItem(); contacts(); bodyThenJoint(); cancelAfterBody();
-        finiteBladeQueries(); wallAfterBody(); corpseMovementAndLifetime(); dogQueries(); swordDogs();
+        finiteBladeQueries(); wallAfterBody(); corpseMovementAndLifetime(); dogQueries(); swordDogs(); itemDamagePolicy();
         std::cout << "Sword gesture, geometry and contact checks passed\n"; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

@@ -81,6 +81,39 @@ void stoppedCuts() {
         axe.cancel(); require(axe.pose(3).elapsed < 0 && axe.pose(3).stoppedElapsed < 0, "Cancellation must clear the stopped pose");
     }
 }
+
+void itemDamagePolicy() {
+    const auto native = viewer::loadItem(std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/weapons", "axe");
+    const viewer::CollisionWorld world(viewer::Model{});
+    for (const auto configured : {std::optional<float>(.137f), std::optional<float>(0), std::optional<float>{}}) {
+        auto inventory = native.inventory(); inventory.meleeDamage = configured;
+        const viewer::Item item(native.id(), inventory, native.gameplay(), native.tags());
+        auto zombies = bodies(); viewer::SwordMelee axe; viewer::AxeCombat combat;
+        axe.trigger(true); axe.drag({-40, 0}); axe.update(1);
+        combat.update(axe, eye(), 2, 2, world, &zombies, nullptr, &item);
+        const auto* injury = zombies.damage().injury(0);
+        if (configured && *configured == 0)
+            require(!injury && !zombies.instances[0].ragdoll,
+                    "An explicit zero axe damage must not fall back to calculated damage");
+        else if (configured)
+            require(injury && std::abs(injury->health - .863f) < 1e-6f,
+                    "A native axe must honor its configured continuous damage exactly");
+        else {
+            require(injury && injury->health < 1 && std::abs(injury->health - .8f) > 1e-4f,
+                    "A native axe without configured damage must use its swept contact impact");
+            auto moving = bodies();
+            const glm::vec3 velocity(.8f, 0, -.3f);
+            moving.instances[0].locomotionVelocity = velocity;
+            viewer::SwordMelee movingAxe; viewer::AxeCombat movingCombat;
+            movingAxe.trigger(true); movingAxe.drag({-40, 0}); movingAxe.update(1);
+            movingCombat.update(movingAxe, eye(), 2, 2, world, &moving, nullptr, &item, velocity);
+            require(moving.damage().injury(0) && std::abs(moving.damage().injury(0)->health - injury->health) < 1e-6f,
+                    "Common player and target translation must cancel from native axe impact damage");
+        }
+        require(axe.pose(1.3).stoppedElapsed >= viewer::swordWindupSeconds && !zombies.damage().injury(1),
+                "Native damage selection must preserve the axe's first-contact stop policy");
+    }
+}
 void leadingEdge() {
     auto zombies = sword_fixture::population(); const auto camera = eye();
     zombies.dismembermentAssets[0].joints.resize(1);
@@ -191,7 +224,7 @@ void dogContacts() {
 }
 }
 int main() {
-    try { geometry(); volumeSweeps(); stoppedCuts(); leadingEdge(); handleCannotSever(); occlusionAndCancellation(); dogContacts();
+    try { geometry(); volumeSweeps(); stoppedCuts(); itemDamagePolicy(); leadingEdge(); handleCannotSever(); occlusionAndCancellation(); dogContacts();
         std::cout << "Axe geometry, leading edge and blocked swing checks passed\n"; return 0;
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

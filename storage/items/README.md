@@ -32,6 +32,12 @@ footprint is separate from the model's physical dimensions.
 
 The same inventory TOML describes each item's low-poly model through a `[model]`
 table with a positive `mass_kg`, followed by separate `[[model.parts]]` records.
+Every catalog part also declares its positive `mass_kg`; their weights sum to
+the model total. These are gameplay estimates and control the center of mass,
+swing speed and fallback blunt damage. All-or-none component weights are
+supported for older/custom descriptors. An optional top-level `damage` in
+`[0, 1]` overrides base melee damage; omitting it uses physical impact damage.
+Place that field before `[model]` so it belongs to the item itself.
 Every part has a unique `name`, `shape`, `material`, `center`, `size` and RGB
 `color`. Coordinates and full dimensions are in metres in the runtime frame:
 X right/east, Y up, Z forward/south. Colors are normalized values from 0 to 1.

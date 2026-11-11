@@ -19,6 +19,9 @@ public:
     // Creates the first record at full health (1.0), then applies this individual hit.
     // Returns remaining health, clamped to zero. Headshots double base damage.
     float hit(std::size_t zombie, ShotCaliber caliber, bool headshot);
+    // Continuous normalized damage, preserving light impacts below one tenth.
+    // Zero, negative and nonfinite amounts leave health and sparse records intact.
+    float hit(std::size_t zombie, float amount, bool headshot = false);
     void remove(std::size_t zombie) { injuries_.erase(zombie); }
 
 private:

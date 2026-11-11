@@ -1,4 +1,5 @@
 #include "inventory/inventory_config.hpp"
+#include "inventory/item_config.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -176,6 +177,32 @@ void craftingDefinitionsAndQuantities() {
     require(contents.quantities.at("tape") == 12 && viewer::formatItemQuantity(contents.owned.at("tape").inventory(),12) == "12",
         "Counted equipment stacks must retain the existing integer quantity contract");
 }
+void meleeDamageOverrides() {
+    Fixture fixture;
+    const auto directory=fixture.root/"storage/items";
+    const auto file=directory/"test_damage.inventory.toml";
+    const std::string descriptor="schema_version=2\nid='test_damage'\nname='Test damage'\ntype='equipment'\n"
+        "tags=['crafting']\nwidth=1\nheight=1\n";
+    { std::ofstream output(file); output<<descriptor; }
+    require(!viewer::loadItem(directory,"test_damage").inventory().meleeDamage,
+        "Omitting damage must select the impact-based fallback");
+    for (const float amount : {0.f,.35f,1.f}) {
+        { std::ofstream output(file); output<<descriptor<<"damage="<<amount<<'\n'; }
+        require(viewer::loadItem(directory,"test_damage").inventory().meleeDamage==amount,
+            "An explicit damage override, including zero, must be retained");
+    }
+    for (const auto* value : {"-0.1", "1.1", "nan", "inf", "'strong'"}) {
+        { std::ofstream output(file); output<<descriptor<<"damage="<<value<<'\n'; }
+        bool rejected=false;
+        try { (void)viewer::loadItem(directory,"test_damage"); }
+        catch (const std::runtime_error& error) {
+            rejected=true;
+            require(std::string(error.what()).find(file.string())!=std::string::npos,
+                "Invalid damage errors must identify the descriptor");
+        }
+        require(rejected,"An invalid explicit damage override was accepted");
+    }
+}
 void invalidInventory() {
     Fixture fixture;
     for (const auto* angle : {"0", "90", "180", "270"}) {
@@ -260,7 +287,7 @@ void invalidDefinitions() {
 } // namespace
 int main() {
     try {
-        starterInventory(); ammoDefinitionsAndStacks(); craftingDefinitionsAndQuantities(); invalidInventory(); invalidDefinitions();
+        starterInventory(); ammoDefinitionsAndStacks(); craftingDefinitionsAndQuantities(); meleeDamageOverrides(); invalidInventory(); invalidDefinitions();
         std::cout << "Item definitions and inventory shortcuts passed\n";
         return 0;
     } catch (const std::exception& error) {

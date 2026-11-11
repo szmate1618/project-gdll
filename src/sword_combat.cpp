@@ -3,19 +3,23 @@
 #include "zombie_layer.hpp"
 #include "dog_layer.hpp"
 #include "dog_hit_query.hpp"
+#include "blunt_damage.hpp"
+#include "crafted_swing.hpp"
+#include "inventory/item.hpp"
 #include <algorithm>
 #include <cmath>
 
 namespace viewer {
 void SwordCombat::update(const SwordMelee& sword, const Camera& camera, double seconds,
-        double animationSeconds, const CollisionWorld& world, ZombieLayer* zombies, DogLayer* dogs) {
+        double animationSeconds, const CollisionWorld& world, ZombieLayer* zombies, DogLayer* dogs,
+        const Item* item, glm::vec3 playerVelocity) {
     if (!std::isfinite(sword.startedAt())) { startedAt_ = sword.startedAt(); return; }
     if (startedAt_ != sword.startedAt()) {
         startedAt_ = sword.startedAt(); sampled_ = swordWindupSeconds;
         hitZombies_.clear(); hitDogs_.clear();
         severedZombies_.clear(); createdCorpses_.clear();
     }
-    const float end = std::clamp(static_cast<float>(seconds - startedAt_),
+    const float end = std::clamp(static_cast<float>(sword.elapsed(seconds)),
         swordWindupSeconds, swordWindupSeconds + swordCutSeconds);
     if (end <= sampled_) return;
     std::vector<std::size_t> candidates;
@@ -25,6 +29,26 @@ void SwordCombat::update(const SwordMelee& sword, const Camera& camera, double s
             candidates.push_back(id);
     DogMeleeQuery dogContacts(dogs, camera.position(), 2.5f, animationSeconds);
     const auto eyeToWorld = glm::inverse(camera.view());
+    const auto frame = [&](float elapsed) {
+        auto pose = sword.pose(startedAt_); pose.elapsed = elapsed;
+        return eyeToWorld * swordTransform(pose);
+    };
+    const auto grip = frame(swordWindupSeconds);
+    const auto axis = -glm::normalize(glm::vec3(grip[2]));
+    const auto angularVelocity = axis * (glm::radians(swordCutArcDegrees) / swordCutSeconds * sword.playbackRate());
+    const auto explicitDamage = item ? item->inventory().meleeDamage : std::optional<float>(.2f);
+    const float inertia = explicitDamage ? 0 : craftedSwingProperties(item->inventory().model, ItemGrip{}).inertiaKgM2;
+    const auto velocityAt = [&](glm::vec3 point) {
+        return playerVelocity + glm::cross(angularVelocity, point - glm::vec3(grip[3]));
+    };
+    const auto damageAt = [&](glm::vec3 point, glm::vec3 targetVelocity) {
+        if (explicitDamage) return *explicitDamage;
+        const auto velocity = velocityAt(point);
+        // Blade rays supply a contact point but no surface normal. Treat the
+        // cut as square-on, retaining its tangential normal under translation.
+        const auto offset = point - glm::vec3(grip[3]);
+        return bluntImpact(inertia, axis, offset, velocity - targetVelocity, glm::cross(angularVelocity, offset)).damage;
+    };
     const auto segment = [&](glm::vec3 a, glm::vec3 b) {
         const float length = glm::distance(a, b);
         if (length < 1e-6f) return;
@@ -40,7 +64,7 @@ void SwordCombat::update(const SwordMelee& sword, const Camera& camera, double s
             const auto joint = zombies->traceMeleeJoint(id, a, b, animationSeconds);
             const auto body = hitZombies_.count(id) ? std::nullopt : zombies->traceMeleeBody(id, a, b, animationSeconds);
             const auto sever = [&] {
-                if (!joint) return false;
+                if (!joint || (explicitDamage && *explicitDamage == 0)) return false;
                 const auto point = a + direction * joint->distance;
                 if (!clear(point) || !zombies->severJoint(id, joint->joint, point, direction, animationSeconds, world)) return false;
                 severedZombies_.insert(id);
@@ -48,10 +72,22 @@ void SwordCombat::update(const SwordMelee& sword, const Camera& camera, double s
             };
             const bool jointFirst = joint && (!body || joint->distance <= body->distance);
             if (jointFirst && sever()) continue;
-            if (body && clear(a + direction * body->distance) &&
-                zombies->applyReportedShot(body->claim, a, direction, animationSeconds, world, ShotCaliber::high)) {
-                hitZombies_.insert(id);
-                if (instance.ragdoll) createdCorpses_.emplace(id, instance.ragdollHandle);
+            if (body) {
+                const auto point = a + direction * body->distance;
+                if (clear(point)) {
+                    const float damage = damageAt(point, instance.locomotionVelocity);
+                    const auto velocity = velocityAt(point);
+                    const auto incoming = glm::length(velocity) > 1e-6f ? glm::normalize(velocity) : direction;
+                    // Configured sword hits retain their wound effects and
+                    // original reaction direction for later corpse contacts.
+                    const bool applied = damage == 0 || (explicitDamage ?
+                        zombies->applyReportedShot(body->claim, a, direction, animationSeconds, world, ShotCaliber::high, 0, damage) :
+                        zombies->applyBluntHit(body->claim, point, incoming, damage, animationSeconds, world));
+                    if (applied) {
+                        hitZombies_.insert(id);
+                        if (instance.ragdoll) createdCorpses_.emplace(id, instance.ragdollHandle);
+                    }
+                }
             }
             if (!jointFirst) sever();
         }
@@ -59,13 +95,11 @@ void SwordCombat::update(const SwordMelee& sword, const Camera& camera, double s
             const auto hit = dogContacts.trace(a, b, world);
             if (hit && hit->distance <= length && !hitDogs_.count(hit->dog) &&
                 world.lineOfSight(camera.position(), a + direction * hit->distance)) {
-                dogs->damage(hit->dog, .2f); hitDogs_.insert(hit->dog);
+                const auto point = a + direction * hit->distance;
+                dogs->damage(hit->dog, damageAt(point, dogs->instances[hit->dog].locomotionVelocity));
+                hitDogs_.insert(hit->dog);
             }
         }
-    };
-    const auto frame = [&](float elapsed) {
-        auto pose = sword.pose(startedAt_); pose.elapsed = elapsed;
-        return eyeToWorld * swordTransform(pose);
     };
     auto previous = frame(sampled_);
     // At most 47 samples per cut, independent of frame rate or input cadence.

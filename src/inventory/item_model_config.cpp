@@ -1,4 +1,5 @@
 #include "item_model_config.hpp"
+#include "item_mass.hpp"
 
 #include <toml++/toml.hpp>
 #include <glm/common.hpp>
@@ -63,6 +64,10 @@ ItemModelConfig loadItemModelConfig(const std::filesystem::path& file) {
         else if (shape == "frustum") part.shape = ItemModelShape::Frustum;
         else invalid(file, part.name + ".shape must be 'box' or 'frustum'");
         part.material = label(*entry, "material", file);
+        if (const auto* mass=entry->get("mass_kg")) {
+            part.massKg=number(*mass,file,part.name+".mass_kg");
+            if (*part.massKg<=0) invalid(file,part.name+".mass_kg must be positive");
+        }
         if (!std::all_of(part.material.begin(), part.material.end(), [](char c) {
             return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
         })) invalid(file, part.name + ".material must be a lowercase material ID");
@@ -93,6 +98,8 @@ ItemModelConfig loadItemModelConfig(const std::filesystem::path& file) {
         }
         result.parts.push_back(std::move(part));
     }
+    try { (void)itemPartMasses(result); }
+    catch (const std::invalid_argument& error) { invalid(file,error.what()); }
     if (glm::any(glm::greaterThan(maximum - minimum, glm::vec3(4))))
         invalid(file, "combined bounds exceed the 4 metre physical-body limit");
     return result;

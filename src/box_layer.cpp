@@ -37,25 +37,43 @@ glm::vec3 colliderEnvelope(const std::vector<PropCollider>& parts) {
     if (glm::any(glm::greaterThan(half,glm::vec3(2)))) throw std::invalid_argument("Prop colliders exceed the 4 metre body limit");
     return half;
 }
+double colliderVolume(const PropCollider& part) {
+    const auto h=glm::dvec3(part.halfExtents);
+    return part.shape==PropColliderShape::Sphere ? 4.1887902047863905*h.x*h.x*h.x : 8*h.x*h.y*h.z;
+}
 float colliderVolume(const std::vector<PropCollider>& parts) {
     double volume=0;
-    for (const auto& part:parts) {
-        const auto h=glm::dvec3(part.halfExtents);
-        volume+=part.shape==PropColliderShape::Sphere ? 4.1887902047863905*h.x*h.x*h.x : 8*h.x*h.y*h.z;
-    }
+    for (const auto& part:parts) volume+=colliderVolume(part);
     if (!std::isfinite(volume) || volume<=0 || !std::isfinite(static_cast<float>(volume)) || static_cast<float>(volume)<=0)
         throw std::invalid_argument("Invalid prop collider volume");
     return static_cast<float>(volume);
 }
-void createColliders(b3BodyId body, const std::vector<PropCollider>& parts, float mass,
+std::vector<PropCollider> massedColliders(const std::vector<PropCollider>& parts,float mass) {
+    const bool authored=parts.front().massKg>0;
+    double total=0;
+    for (const auto& part:parts) {
+        if (!std::isfinite(part.massKg) || part.massKg<0 || (part.massKg>0)!=authored)
+            throw std::invalid_argument("Prop collider masses must be positive for every part or omitted for all parts");
+        total+=authored ? part.massKg : colliderVolume(part);
+    }
+    std::vector<PropCollider> result=parts;
+    for (auto& part:result) {
+        const double weight=authored ? part.massKg : colliderVolume(part);
+        part.massKg=static_cast<float>(mass*weight/total);
+        const float density=static_cast<float>(part.massKg/colliderVolume(part));
+        if (!std::isfinite(part.massKg) || part.massKg<=0 || !std::isfinite(density) || density<=0)
+            throw std::invalid_argument("Invalid prop collider mass");
+    }
+    return result;
+}
+void createColliders(b3BodyId body, const std::vector<PropCollider>& parts,
     b3Filter filter, float friction, void* owner) {
     auto definition=b3DefaultShapeDef();
-    definition.density=mass/colliderVolume(parts);
-    if (!std::isfinite(definition.density)) throw std::invalid_argument("Invalid prop collider density");
     definition.filter=filter; definition.baseMaterial.friction=friction;
     definition.userData=owner; definition.updateBodyMass=false;
     definition.enableCustomFiltering=true;
     for (const auto& part:parts) {
+        definition.density=static_cast<float>(part.massKg/colliderVolume(part));
         definition.baseMaterial.userMaterialId=part.materialId;
         b3ShapeId shape{};
         if (part.shape==PropColliderShape::Sphere) {
@@ -205,8 +223,9 @@ std::size_t BoxLayer::addCompound(glm::vec3 center,const std::vector<PropCollide
     if (index==impl_->entries.capacity()) impl_->entries.reserve(std::max(std::size_t(8),index*2));
     auto entry=std::make_unique<Impl::Entry>();
     entry->owner=impl_.get(); entry->halfExtents=half; entry->index=index;
-    entry->damping={motion.linearDamping,motion.angularDamping}; entry->parts=parts;
+    entry->damping={motion.linearDamping,motion.angularDamping};
     entry->mass=motion.mass>0 ? motion.mass : glm::clamp(volume*70.f,8.f,55.f);
+    entry->parts=massedColliders(parts,entry->mass);
     auto definition=b3DefaultBodyDef();
     definition.type=b3_dynamicBody; definition.position={center.x,center.y,center.z};
     definition.rotation={{motion.rotation.x,motion.rotation.y,motion.rotation.z},motion.rotation.w};
@@ -216,7 +235,7 @@ std::size_t BoxLayer::addCompound(glm::vec3 center,const std::vector<PropCollide
     const auto body=b3CreateBody(impl_->world->id(),&definition);
     entry->body=body;
     try {
-        createColliders(body,parts,entry->mass,motion.filter,motion.friction,entry.get());
+        createColliders(body,entry->parts,motion.filter,motion.friction,entry.get());
         b3Body_ApplyMassFromShapes(body);
         impl_->world->impacts().track(body,motion.acoustics,motion.acousticScale);
     } catch (...) { b3DestroyBody(body); throw; }
@@ -226,21 +245,24 @@ std::size_t BoxLayer::addCompound(glm::vec3 center,const std::vector<PropCollide
     ++impl_->revision;
     return index;
 }
-void BoxLayer::replaceColliders(std::size_t index,const std::vector<PropCollider>& parts) {
+void BoxLayer::replaceColliders(std::size_t index,const std::vector<PropCollider>& parts,std::optional<float> massKg) {
     const auto half=colliderEnvelope(parts);
     (void)colliderVolume(parts);
     auto& entry=*impl_->entries.at(index);
     if (!active(index)) throw std::logic_error("Cannot replace retired prop colliders");
+    const float mass=massKg.value_or(entry.mass);
+    if (!std::isfinite(mass) || mass<=0) throw std::invalid_argument("Invalid replacement prop mass");
+    auto replacement=massedColliders(parts,mass);
     std::vector<b3ShapeId> oldShapes(static_cast<std::size_t>(b3Body_GetShapeCount(entry.body)));
     b3Body_GetShapes(entry.body,oldShapes.data(),static_cast<int>(oldShapes.size()));
     if (oldShapes.empty()) throw std::logic_error("Prop body has no collider shapes");
     const auto filter=b3Shape_GetFilter(oldShapes.front());
     const float friction=b3Shape_GetFriction(oldShapes.front());
     // Build replacements first: malformed parts cannot erase the last good shape.
-    createColliders(entry.body,parts,entry.mass,filter,friction,&entry);
+    createColliders(entry.body,replacement,filter,friction,&entry);
     for (const auto shape:oldShapes) b3DestroyShape(shape,false);
     b3Body_ApplyMassFromShapes(entry.body);
-    entry.parts=parts; entry.halfExtents=half;
+    entry.parts=std::move(replacement); entry.halfExtents=half; entry.mass=mass;
     b3Body_SetAwake(entry.body,true);
     ++impl_->revision;
 }

@@ -3,6 +3,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,9 @@ struct ItemModelPart {
     glm::vec3 color{1};
     glm::vec2 topSize{1};
     glm::quat rotation{1,0,0,0}; // Part-local orientation in the item frame.
+    // Kilograms. Either every part specifies a mass summing to the model total,
+    // or all omit it for legacy material/volume estimation.
+    std::optional<float> massKg{};
 };
 
 struct ItemModelVertex {

@@ -43,10 +43,12 @@ Weapons::Weapons(const std::filesystem::path& definitions, const std::filesystem
     punch.config.shotIntervalSeconds = .5;
     auto& sword = weapons_[swordSlot];
     sword.owned = enableMelee;
-    sword.config = loadItem(definitions, "sword").gameplay();
+    meleeItems_[0] = loadItem(definitions, "sword");
+    sword.config = meleeItems_[0]->gameplay();
     auto& axe = weapons_[axeSlot];
     axe.owned = enableMelee;
-    axe.config = loadItem(definitions, "axe").gameplay();
+    meleeItems_[1] = loadItem(definitions, "axe");
+    axe.config = meleeItems_[1]->gameplay();
     weapons_[craftedSlot].config = axe.config;
     weapons_[craftedSlot].config.id = "crafted";
     weapons_[craftedSlot].config.name = "Crafted item";
@@ -106,6 +108,12 @@ bool Weapons::equipCrafted(const Item& item) {
     if (reloading_ || item.grips().empty() || item.inventory().model.parts.empty()) return false;
     synchronizeCrafted(&item);
     return equip(craftedSlot);
+}
+const Item* Weapons::meleeItem() const {
+    if (slot_ == craftedSlot) return craftedItem();
+    if (slot_ == swordSlot) return &*meleeItems_[0];
+    if (slot_ == axeSlot) return &*meleeItems_[1];
+    return nullptr;
 }
 void Weapons::synchronizeCrafted(const Item* item) {
     if (!item || item->grips().empty() || item->inventory().model.parts.empty()) { clearCrafted(); return; }

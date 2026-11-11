@@ -8,12 +8,13 @@ class CollisionWorld;
 struct ZombieLayer;
 class DogLayer;
 
-// Uses the saved primitive volumes and palm frame, sharing the axe's input,
-// windup, directional motion and first-contact recovery policy.
+// Sweeps saved primitive volumes in the palm frame, using the item's swing
+// rate and damage override or contact energy. Stops at the first solid contact.
 class CraftedCombat {
 public:
     void update(SwordMelee& swing,const Item& item,const Camera& camera,double seconds,
-                double animationSeconds,const CollisionWorld& world,ZombieLayer* zombies,DogLayer* dogs);
+                double animationSeconds,const CollisionWorld& world,ZombieLayer* zombies,DogLayer* dogs,
+                glm::vec3 playerVelocity = glm::vec3(0));
 private:
     double startedAt_=-std::numeric_limits<double>::infinity();
     float sampled_=swordWindupSeconds;

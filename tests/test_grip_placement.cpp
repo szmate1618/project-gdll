@@ -4,6 +4,7 @@
 #include "ground_items.hpp"
 #include "inventory/crafted_item.hpp"
 #include "inventory/item_config.hpp"
+#include "inventory/item_mass.hpp"
 #include "item_model_geometry.hpp"
 #include "physics_world.hpp"
 #include <box3d/box3d.h>
@@ -90,12 +91,16 @@ void palmAttachmentRotationAndRelease() {
         "Cancelling must clear the ghost and preserve the source object without a save");
 }
 
-struct ExpectedPart { glm::vec3 center,size; glm::quat rotation; std::string material; };
+struct ExpectedPart { glm::vec3 center,size; glm::quat rotation; std::string material; float massKg; };
 void appendExpected(std::vector<ExpectedPart>& result,const viewer::GroundItemPose& pose) {
     const auto bounds=viewer::itemModelBounds(pose.entry.item.inventory().model);
     const auto center=(bounds.minimum+bounds.maximum)*.5f;
-    for (const auto& part:pose.entry.item.inventory().model.parts)
-        result.push_back({pose.body.center+pose.body.rotation*(part.center-center),part.size,pose.body.rotation*part.rotation,part.material});
+    const auto& model=pose.entry.item.inventory().model;
+    const auto masses=viewer::itemPartMasses(model);
+    for (std::size_t index=0;index<model.parts.size();++index) {
+        const auto& part=model.parts[index];
+        result.push_back({pose.body.center+pose.body.rotation*(part.center-center),part.size,pose.body.rotation*part.rotation,part.material,masses[index]});
+    }
 }
 void join(const std::shared_ptr<viewer::PhysicsWorld>& world,b3BodyId a,b3BodyId b) {
     auto definition=b3DefaultRevoluteJointDef(); definition.base.bodyIdA=a; definition.base.bodyIdB=b;
@@ -130,6 +135,8 @@ void requirePrimitiveColliders(b3BodyId body,const viewer::ItemModelConfig& mode
             if (allVertices) {
                 require(b3Shape_GetSurfaceMaterial(shape).userMaterialId==viewer::propMaterialId(part.material),
                     "Completed assemblies must use each part's material instead of inheriting a wooden root tag");
+                require(part.massKg && std::abs(b3Shape_ComputeMassData(shape).mass-*part.massKg)<1e-5f,
+                    "Completed assemblies must retain each primitive's physical mass after recentering and replacement");
                 matched[index]=true; found=true;
             }
         }
@@ -158,9 +165,9 @@ void finishedAssemblyPreservesEveryPart() {
     std::vector<ExpectedPart> expected;
     for (const auto& pose:fixture.items.poses()) appendExpected(expected,pose);
     const auto boxPose=fixture.boxes.pose(boxIndex);
-    for (const auto& part:colliders)
+    for (const auto& part:fixture.boxes.colliders(boxIndex))
         expected.push_back({boxPose.center+boxPose.rotation*part.center,part.halfExtents*2.f,boxPose.rotation*part.rotation,
-            part.materialId==viewer::propMaterialId("wood") ? "wood" : "unknown"});
+            part.materialId==viewer::propMaterialId("wood") ? "wood" : "unknown",part.massKg});
     const auto camera=cameraAt(origin+q*glm::vec3(0,0,.8f),origin);
     const auto id=fixture.grips.begin(camera); fixture.grips.move(id,camera);
     const auto preview=fixture.grips.previews()[0]; fixture.grips.release(id); fixture.grips.finish(id);
@@ -182,7 +189,8 @@ void finishedAssemblyPreservesEveryPart() {
         for (std::size_t index=0;index<expected.size();++index) {
             const auto& before=expected[index];
             if (!matched[index] && glm::distance(saved.body.center+saved.body.rotation*(part.center-modelCenter),before.center)<2e-5f &&
-                glm::distance(part.size,before.size)<1e-6f && sameRotation(saved.body.rotation*part.rotation,before.rotation) && part.material==before.material) {
+                glm::distance(part.size,before.size)<1e-6f && sameRotation(saved.body.rotation*part.rotation,before.rotation) && part.material==before.material &&
+                part.massKg && std::abs(*part.massKg-before.massKg)<1e-5f) {
                 matched[index]=true; found=true; break;
             }
         }
@@ -191,7 +199,17 @@ void finishedAssemblyPreservesEveryPart() {
     const auto reloaded=viewer::loadCraftedItem(fixture.directory/(item.id()+".toml"));
     require(reloaded.inventory().model.parts.size()==expected.size() && reloaded.grips()[0].position==item.grips()[0].position,
         "Reloading the saved assembly must retain its complete geometry and local grip");
+    for (std::size_t index=0;index<item.inventory().model.parts.size();++index)
+        require(reloaded.inventory().model.parts[index].massKg==item.inventory().model.parts[index].massKg,
+            "Reloading a joined assembly must retain every component mass");
     requirePrimitiveColliders(bodyOf(fixture.world,*fixture.items.prop(saved.entry.id)),item.inventory().model);
+    const auto edited=fixture.grips.begin(camera); fixture.grips.move(edited,camera); fixture.grips.finish(edited);
+    const auto regripped=fixture.items.poses().front();
+    require(fixture.items.count()==1 && fixture.savedCount()==1 && regripped.entry.item.id()==item.id(),
+        "Changing a completed assembly's grip must replace its existing body and durable definition");
+    for (std::size_t index=0;index<item.inventory().model.parts.size();++index)
+        require(regripped.entry.item.inventory().model.parts[index].massKg==item.inventory().model.parts[index].massKg,
+            "Regripping a parked completed assembly must preserve component masses instead of recomputing them from volume");
 }
 
 void mixedVisualAssemblyPreservesBothSources() {

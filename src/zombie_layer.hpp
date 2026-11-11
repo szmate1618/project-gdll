@@ -131,8 +131,15 @@ struct ZombieLayer {
         glm::vec3 origin, glm::vec3 direction, double seconds, const ZombieWound* displayedWound) const;
     // Server-owned effects for a trusted client intersection. Does not retest
     // its ray against the newer authoritative pose or current occluders.
+    // An optional normalized damage override retains configured melee wound
+    // effects; absent overrides keep the firearm's caliber-based damage.
     bool applyReportedShot(const ZombieHitClaim& claim, glm::vec3 origin, glm::vec3 direction,
-        double seconds, const CollisionWorld& world, ShotCaliber caliber, std::uint32_t excludedMistObserver = 0);
+        double seconds, const CollisionWorld& world, ShotCaliber caliber, std::uint32_t excludedMistObserver = 0,
+        std::optional<float> damageOverride = std::nullopt);
+    // An authoritative melee contact. Applies continuous damage and the usual
+    // head multiplier without projectile penetration wounds or joint severing.
+    bool applyBluntHit(const ZombieHitClaim& claim, glm::vec3 point, glm::vec3 direction,
+        float damage, double seconds, const CollisionWorld& world);
     // Finite blade queries. Body hits exclude joint precedence used by bullets;
     // joint queries also accept a corpse's current physical pose.
     std::optional<ZombieShotTrace> traceMeleeBody(std::size_t id, glm::vec3 start, glm::vec3 end, double seconds) const;
@@ -293,7 +300,7 @@ private:
                    const CollisionWorld* occlusion, ShotCaliber caliber);
     bool applyShotHit(const ZombieShotHit& hit, std::vector<glm::mat4> pose, glm::vec3 point,
                      glm::vec3 direction, double seconds, const CollisionWorld* world, ShotCaliber caliber,
-                     std::uint32_t excludedMistObserver = 0);
+                     std::uint32_t excludedMistObserver = 0, std::optional<float> damageOverride = std::nullopt);
     ZombieDamage damage_;
     ZombieWounds wounds_;
     BloodMist bloodMist_;

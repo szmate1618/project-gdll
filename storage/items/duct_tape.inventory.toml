@@ -12,8 +12,10 @@ max_stack = 50.0
 [model]
 mass_kg = 0.25
 
+# Component weights are gameplay estimates and sum to the model mass.
 [[model.parts]]
 name = "tape"
+mass_kg = 0.25
 shape = "box"
 material = "plastic"
 center = [0.0, 0.0, 0.0]

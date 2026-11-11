@@ -928,19 +928,19 @@ bool updateWeapons(AppState& app, double seconds) {
     if (app.weapons.slot() == viewer::craftedSlot && app.weapons.craftedItem()) {
         app.weapons.craftedMelee().update(seconds);
         app.craftedCombat.update(app.weapons.craftedMelee(), *app.weapons.craftedItem(), app.rig.camera(),
-            seconds, app.displayedAnimationSeconds, app.world, app.zombies, app.dogs);
+            seconds, app.displayedAnimationSeconds, app.world, app.zombies, app.dogs, app.playerVelocity);
         return false;
     }
     if (app.weapons.slot() == viewer::axeSlot) {
         app.weapons.axe().update(seconds);
         app.axeCombat.update(app.weapons.axe(), app.rig.camera(), seconds, app.displayedAnimationSeconds,
-            app.world, app.zombies, app.dogs);
+            app.world, app.zombies, app.dogs, app.weapons.meleeItem(), app.playerVelocity);
         return false;
     }
     if (app.weapons.slot() == viewer::swordSlot) {
         app.weapons.sword().update(seconds);
         app.swordCombat.update(app.weapons.sword(), app.rig.camera(), seconds, app.displayedAnimationSeconds,
-            app.world, app.zombies, app.dogs);
+            app.world, app.zombies, app.dogs, app.weapons.meleeItem(), app.playerVelocity);
         return false;
     }
     if (app.weapons.slot() == viewer::punchSlot) {

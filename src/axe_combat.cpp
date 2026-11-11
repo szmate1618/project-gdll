@@ -4,6 +4,9 @@
 #include "zombie_layer.hpp"
 #include "dog_hit_query.hpp"
 #include "zombie_melee_query.hpp"
+#include "blunt_damage.hpp"
+#include "crafted_swing.hpp"
+#include "inventory/item.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -12,7 +15,7 @@ namespace {
 struct AxeContact {
     std::size_t id;
     float elapsed;
-    glm::vec3 origin, point, direction;
+    glm::vec3 point, direction, normal;
     std::optional<ZombieHitClaim> body;
     int joint = -1;
 };
@@ -36,7 +39,8 @@ glm::vec3 motionDirection(const MeleeSweep& sweep, glm::vec3 fallback) {
 }
 
 void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
-        double animationSeconds, const CollisionWorld& world, ZombieLayer* zombies, DogLayer* dogs) {
+        double animationSeconds, const CollisionWorld& world, ZombieLayer* zombies, DogLayer* dogs,
+        const Item* item, glm::vec3 playerVelocity) {
     if (!std::isfinite(seconds) || !std::isfinite(animationSeconds)) return;
     if (!std::isfinite(axe.startedAt())) { startedAt_ = axe.startedAt(); return; }
     if (startedAt_ != axe.startedAt()) {
@@ -44,7 +48,7 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
         severed_.clear(); hitDogs_.clear(); createdCorpses_.clear();
     }
     if (stopped_) return;
-    const float end = std::clamp(static_cast<float>(seconds - startedAt_),
+    const float end = std::clamp(static_cast<float>(axe.elapsed(seconds)),
         swordWindupSeconds, swordWindupSeconds + swordCutSeconds);
     if (end <= sampled_) return;
     std::vector<std::size_t> candidates;
@@ -62,6 +66,17 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
         auto pose = axe.pose(startedAt_); pose.elapsed = elapsed;
         return eyeToWorld * swordTransform(pose);
     };
+    const auto grip = frame(swordWindupSeconds);
+    const auto axis = -glm::normalize(glm::vec3(grip[2]));
+    const auto angularVelocity = axis * (glm::radians(swordCutArcDegrees) / swordCutSeconds * axe.playbackRate());
+    const auto explicitDamage = item ? item->inventory().meleeDamage : std::optional<float>(.2f);
+    const float inertia = explicitDamage ? 0 : craftedSwingProperties(item->inventory().model, ItemGrip{}).inertiaKgM2;
+    const auto damageAt = [&](glm::vec3 point, glm::vec3 targetVelocity, glm::vec3 normal) {
+        if (explicitDamage) return *explicitDamage;
+        const auto offset = point - glm::vec3(grip[3]);
+        return bluntImpact(inertia, axis, offset,
+            playerVelocity + glm::cross(angularVelocity, offset) - targetVelocity, normal).damage;
+    };
     const auto contacts = [&](const MeleeSweep& shape, bool cutting, float start, float finish) {
         std::vector<AxeContact> found;
         const auto direction = motionDirection(shape, camera.direction());
@@ -69,7 +84,7 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
             const auto point = hit.hit.point;
             const auto origin = point - direction * .02f;
             if (!world.lineOfSight(origin, point) || !world.lineOfSight(camera.position(), point)) continue;
-            found.push_back({hit.id, glm::mix(start, finish, hit.hit.fraction), origin, point, direction, hit.body, hit.joint});
+            found.push_back({hit.id, glm::mix(start, finish, hit.hit.fraction), point, direction, hit.hit.normal, hit.body, hit.joint});
         }
         return found;
     };
@@ -89,7 +104,7 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
         const auto handleHits = contacts(handleSweep, false, sampled_, next);
         main.insert(main.end(), handleHits.begin(), handleHits.end());
         std::sort(main.begin(), main.end(), order);
-        auto cuts = contacts(edgeSweep, true, sampled_, next);
+        auto cuts = explicitDamage && *explicitDamage == 0 ? std::vector<AxeContact>{} : contacts(edgeSweep, true, sampled_, next);
         std::sort(cuts.begin(), cuts.end(), order);
         const float stop = main.empty() ? next : main.front().elapsed;
         if (zombies) for (const auto& hit : cuts) {
@@ -103,8 +118,14 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
         }
         if (!main.empty()) {
             const auto& hit = main.front();
-            if (hit.body && !zombies->instances[hit.id].ragdoll)
-                zombies->applyReportedShot(*hit.body, hit.origin, hit.direction, animationSeconds, world, ShotCaliber::high);
+            if (hit.body && !zombies->instances[hit.id].ragdoll) {
+                const float damage = damageAt(hit.point, zombies->instances[hit.id].locomotionVelocity, hit.normal);
+                if (damage > 0 && explicitDamage)
+                    zombies->applyReportedShot(*hit.body, hit.point - hit.direction * .02f, hit.direction,
+                        animationSeconds, world, ShotCaliber::high, 0, damage);
+                else if (damage > 0)
+                    zombies->applyBluntHit(*hit.body, hit.point, hit.direction, damage, animationSeconds, world);
+            }
             axe.stopAt(stop); stopped_ = true; sampled_ = stop;
             return;
         }
@@ -114,7 +135,8 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
                 const auto origin = hit.hit.point - direction * .02f;
                 if (!hitDogs_.count(hit.dog) && world.lineOfSight(origin, hit.hit.point) &&
                     world.lineOfSight(camera.position(), hit.hit.point)) {
-                    dogs->damage(hit.dog, .2f); hitDogs_.insert(hit.dog);
+                    dogs->damage(hit.dog, damageAt(hit.hit.point, dogs->instances[hit.dog].locomotionVelocity, hit.hit.normal));
+                    hitDogs_.insert(hit.dog);
                 }
             }
         }

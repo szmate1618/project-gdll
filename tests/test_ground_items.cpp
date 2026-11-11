@@ -10,6 +10,7 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <utility>
 
 namespace {
 void require(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
@@ -18,8 +19,8 @@ void compoundQueries() {
     viewer::BoxLayer boxes(physics);
     viewer::BoxSpawnMotion motion; motion.mass=2;
     const std::vector<viewer::PropCollider> parts{
-        {viewer::PropColliderShape::Box,{-.4f,0,0},{.1f,.2f,.1f},viewer::propMaterialId("wood")},
-        {viewer::PropColliderShape::Box,{.4f,0,0},{.1f,.2f,.1f},viewer::propMaterialId("cardboard")}};
+        {viewer::PropColliderShape::Box,{-.4f,0,0},{.1f,.2f,.1f},viewer::propMaterialId("wood"),{1,0,0,0},.25f},
+        {viewer::PropColliderShape::Box,{.4f,0,0},{.1f,.2f,.1f},viewer::propMaterialId("cardboard"),{1,0,0,0},1.75f}};
     const auto index=boxes.addCompound({0,1,0},parts,motion);
     const auto original=boxes.prop(index);
     require(boxes.query({-1,0,-1},{1,2,1}).size()==1,"Compound broadphase queries must report each body once");
@@ -40,6 +41,17 @@ void compoundQueries() {
     require(ray.hit && ray.userMaterialId==viewer::propMaterialId("wood"),"Box3D shape queries lost authored material classification");
     const auto body=b3Shape_GetBody(ray.shapeId);
     require(b3Body_GetShapeCount(body)==2,"Each model part must create a separate physical shape on one body");
+    require(std::abs(b3Body_GetLocalCenter(body).x-.3f)<1e-5f,
+        "Equal-size parts with unequal authored masses must move the body's center of mass toward its heavier component");
+    auto invalidMasses=parts; invalidMasses.front().massKg=0;
+    bool rejected=false;
+    try { boxes.replaceColliders(index,invalidMasses); } catch (const std::invalid_argument&) { rejected=true; }
+    require(rejected && b3Body_GetShapeCount(body)==2 && std::abs(b3Body_GetLocalCenter(body).x-.3f)<1e-5f,
+        "Partially authored replacement masses must be rejected before changing the existing physics");
+    rejected=false;
+    try { boxes.replaceColliders(index,parts,0); } catch (const std::invalid_argument&) { rejected=true; }
+    require(rejected && boxes.mass(index)==2 && std::abs(b3Body_GetMass(body)-2)<1e-5f && b3Body_GetShapeCount(body)==2,
+        "An invalid replacement total mass must leave both metadata and physical colliders unchanged");
     physics->beginCraftingHold(body);
     contacts.clear(); boxes.appendContacts({-.4f,.8f,0},.05f,.3f,0,contacts);
     boxes.appendContacts(viewer::CollisionBox{{-.4f,1,0},{.05f,.05f,.05f}},0,contacts);
@@ -61,10 +73,41 @@ void compoundQueries() {
     require(boxes.prop(index)==original && b3Body_GetShapeCount(body)==2 &&
         !boxes.raycast({0,1,1},{0,0,-1},2),"Restoring primitive parts must restore their original empty space");
 }
+void replicatedMassChanges() {
+    viewer::ItemInventoryConfig config;
+    config.name="Weighted beam"; config.type="equipment"; config.width=config.height=1;
+    viewer::ItemModelConfig model; model.massKg=2;
+    viewer::ItemModelPart part; part.name="left"; part.material="wood";
+    part.center={-.4f,0,0}; part.size={.2f,.4f,.2f}; part.massKg=.25f; model.parts.push_back(part);
+    part.name="right"; part.center.x=.4f; part.massKg=1.75f; model.parts.push_back(part);
+    const auto item=viewer::Item("weighted_beam",config,{}, {"crafting"}).withModel(model);
+    const auto replicaPhysics=std::make_shared<viewer::PhysicsWorld>();
+    viewer::GroundItems authority(std::make_shared<viewer::PhysicsWorld>()),replica(replicaPhysics,true);
+    const auto id=authority.add(item,0,{}, {0,1,0});
+    auto snapshots=authority.poses(); replica.synchronize(snapshots);
+    const auto prop=*replica.prop(id);
+    const auto ray=b3World_CastRayClosest(replicaPhysics->id(),{-.4f,1,1},{0,0,-2},b3DefaultQueryFilter());
+    require(ray.hit,"The replicated beam must expose its physical shapes to world queries");
+    const auto body=b3Shape_GetBody(ray.shapeId);
+    require(std::abs(b3Body_GetLocalCenter(body).x-.3f)<1e-5f && std::abs(prop.mass()-2)<1e-5f,
+        "A replicated authored mass distribution must determine physical mass and center of mass");
+    std::swap(model.parts[0].massKg,model.parts[1].massKg);
+    snapshots[0].entry.item=item.withModel(model); replica.synchronize(snapshots);
+    require(replica.prop(id)==prop && std::abs(b3Body_GetLocalCenter(body).x+.3f)<1e-5f &&
+            replica.poses()[0].entry.item.inventory().model.parts[0].massKg==1.75f,
+        "A mass-only snapshot edit must refresh physical inertia while retaining the existing body identity");
+    model.massKg=3.5f;
+    for (auto& component:model.parts) *component.massKg*=1.75f;
+    snapshots[0].entry.item=item.withModel(model); replica.synchronize(snapshots);
+    require(replica.prop(id)==prop && std::abs(prop.mass()-3.5f)<1e-5f &&
+            std::abs(b3Body_GetLocalCenter(body).x+.3f)<1e-5f &&
+            replica.poses()[0].entry.item.inventory().model.massKg==3.5f,
+        "A total-mass snapshot edit must update physical mass together with the transmitted component weights");
+}
 }
 int main() {
     try {
-        compoundQueries();
+        compoundQueries(); replicatedMassChanges();
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
         auto inventory = viewer::loadPlayerInventory(root);
         viewer::Weapons weapons(root / "storage/weapons", root / "inventory.toml", true);

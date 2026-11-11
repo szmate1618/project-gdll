@@ -4,7 +4,9 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
+#include <cmath>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 namespace {
@@ -61,6 +63,63 @@ void injuryRecordsAndDeath() {
                     "Shooting a corpse must not recreate an injury record");
         }
     }
+}
+
+void continuousBluntDamage() {
+    viewer::ZombieDamage damage;
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    for (const float amount : {0.f, -.1f, nan, std::numeric_limits<float>::infinity()})
+        require(damage.hit(0, amount) == 1 && !damage.injury(0),
+                "Zero and invalid impacts must not allocate or mutate an injury");
+    require(std::abs(damage.hit(0, .003f) - .997f) < 1e-6f,
+            "A light blunt impact must retain damage below a tenth of health");
+    require(std::abs(damage.hit(0, .06f, true) - .877f) < 1e-6f,
+            "Blunt head contacts must retain continuous damage and the head multiplier");
+    require(std::abs(damage.hit(0, viewer::ShotCaliber::low, false) - .777f) < 1e-6f,
+            "A later bullet must subtract its damage without erasing fractional blunt wounds");
+    require(std::abs(damage.hit(0, 0.f) - .777f) < 1e-6f,
+            "A zero impact must also preserve an existing injury");
+
+    auto layer = target();
+    const viewer::CollisionWorld world(viewer::Model{});
+    viewer::ZombieHitClaim claim; claim.zombie = 0; claim.point = {0, .9f, 0};
+    const glm::vec3 point(0, .9f, -3), direction(-1, 0, 0);
+    require(!layer.applyBluntHit(claim, point, direction, 0, 0, world) && !layer.damage().injury(0),
+            "A zero authoritative contact must leave a living target untouched");
+    require(layer.applyBluntHit(claim, point, direction, .037f, 0, world) &&
+            std::abs(layer.damage().injury(0)->health - .963f) < 1e-6f && !layer.instances[0].ragdoll,
+            "Blunt contacts must apply their actual damage without early ragdoll activation");
+    require(layer.behaviors.find(0) && layer.behaviors.find(0)->state == viewer::ZombieState::looking &&
+            layer.behaviors.find(0)->lookDirection == glm::vec2(1, 0) && !layer.wounds().find(0),
+            "A surviving blunt hit must provoke the ordinary reaction without bullet cavities");
+    require(!layer.applyBluntHit(claim, point + glm::vec3(10, 0, 0), direction, 1, 0, world) &&
+            std::abs(layer.damage().injury(0)->health - .963f) < 1e-6f,
+            "An implausible target contact must not apply damage");
+    claim.headshot = true;
+    require(layer.applyBluntHit(claim, point, direction, .05f, 0, world) &&
+            std::abs(layer.damage().injury(0)->health - .863f) < 1e-6f,
+            "Authoritative head contacts must use the ordinary head multiplier");
+    require(layer.applyBluntHit(claim, point, direction, 1, 0, world) && layer.instances[0].ragdoll &&
+            layer.instances[0].physicsRagdoll && layer.instances[0].severedJoint == -1 &&
+            !layer.behaviors.contains(0) && !layer.damage().injury(0) && !layer.wounds().find(0),
+            "A lethal blunt contact must clean up living state without severing or opening wounds");
+    require(!layer.applyBluntHit(claim, point, direction, 1, 0, world) && !layer.damage().injury(0),
+            "A corpse must not reacquire a living injury record");
+}
+
+void configuredContactDamage() {
+    auto layer = target();
+    const viewer::CollisionWorld world(viewer::Model{});
+    const glm::vec3 origin(0, .9f, 0), direction(0, 0, -1);
+    const auto trace = layer.traceMeleeBody(0, origin, {0, .9f, -4}, 0);
+    require(bool(trace), "Configured contact fixture must intersect a living body");
+    for (const float damage : {0.f, -.1f, 1.1f, std::numeric_limits<float>::quiet_NaN()})
+        require(!layer.applyReportedShot(trace->claim, origin, direction, 0, world, viewer::ShotCaliber::high, 0, damage) &&
+                !layer.damage().injury(0) && layer.bloodMist().sample(0).empty(),
+                "Invalid configured damage must be rejected before applying hit effects");
+    require(layer.applyReportedShot(trace->claim, origin, direction, 0, world, viewer::ShotCaliber::high, 0, .037f) &&
+            std::abs(layer.damage().injury(0)->health - .963f) < 1e-6f && layer.bloodMist().sample(0).size() == 1,
+            "Configured native contacts must honor fractional damage while preserving their existing hit effects");
 }
 
 void missesAndExplosions() {
@@ -154,7 +213,7 @@ void configuredPellets() {
 
 int main() {
     try {
-        injuryRecordsAndDeath(); missesAndExplosions(); damageLooking(); configuredPellets();
+        injuryRecordsAndDeath(); continuousBluntDamage(); configuredContactDamage(); missesAndExplosions(); damageLooking(); configuredPellets();
         std::cout << "Zombie damage tests passed\n";
         return 0;
     } catch (const std::exception& error) {

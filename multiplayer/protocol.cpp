@@ -151,12 +151,20 @@ void craftedItem(Wire& w,std::optional<viewer::CraftedItemData>& data) {
         w.vector(part.center); w.vector(part.size); w.vector(part.color);
         w.number(part.topSize.x); w.number(part.topSize.y);
         w.number(part.rotation.w); w.number(part.rotation.x); w.number(part.rotation.y); w.number(part.rotation.z);
+        bool hasMass=part.massKg.has_value(); w.flag(hasMass);
+        if (hasMass) {
+            float mass=part.massKg.value_or(0); w.number(mass); part.massKg=mass;
+        } else if (w.reading) part.massKg.reset();
     });
     itemMesh(w,item.model.mesh);
     w.list(item.grips,8,[&](viewer::ItemGrip& grip) {
         w.vector(grip.position);
         w.number(grip.rotation.w); w.number(grip.rotation.x); w.number(grip.rotation.y); w.number(grip.rotation.z);
     });
+    bool hasDamage=item.meleeDamage.has_value(); w.flag(hasDamage);
+    if (hasDamage) {
+        float damage=item.meleeDamage.value_or(0); w.number(damage); item.meleeDamage=damage;
+    } else if (w.reading) item.meleeDamage.reset();
     (void)viewer::restoreCraftedItem(item);
 }
 void movement(Wire& w, viewer::FPSState& s) {

@@ -1,4 +1,5 @@
 #include "item.hpp"
+#include "item_mass.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -18,6 +19,7 @@ void validateModel(ItemModelConfig& model) {
         throw std::invalid_argument("Invalid custom model");
     glm::vec3 minimum(std::numeric_limits<float>::infinity()), maximum(-minimum);
     std::set<std::string> names;
+    (void)itemPartMasses(model);
     for (auto& part:model.parts) {
         if (part.name.empty() || part.name.size()>128 || !names.insert(part.name).second || part.material.empty() || part.material.size()>64 ||
             !finite(part.center) || glm::any(glm::greaterThan(glm::abs(part.center),glm::vec3(4))) ||
@@ -92,7 +94,8 @@ Item::Item(std::string id, ItemInventoryConfig inventory, WeaponConfig gameplay,
     const bool quantity = inventory_.quantityUnit == "count" ||
         (inventory_.quantityUnit == "m" && equipment && inventory_.stackable);
     if (id_.empty() || inventory_.name.empty() || (!weapon && !ammo && !medical && !equipment) ||
-        !quantity ||
+        !quantity || (inventory_.meleeDamage && (!std::isfinite(*inventory_.meleeDamage) ||
+            *inventory_.meleeDamage<0 || *inventory_.meleeDamage>1)) ||
         inventory_.width < 1 || inventory_.width > 16 || inventory_.height < 1 || inventory_.height > 16)
         throw std::invalid_argument("Invalid inventory/gameplay components for item " + id_);
 }

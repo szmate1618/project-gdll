@@ -5,3 +5,44 @@ type = "weapon"
 weapon = "sword"
 width = 1
 height = 5
+damage = 0.2
+
+# Approximate physical parts for fallback blunt damage; the visual mesh is procedural.
+[model]
+mass_kg = 1.25
+
+[[model.parts]]
+name = "blade"
+shape = "box"
+material = "steel"
+mass_kg = 1.0
+center = [0.0, 0.52, 0.0]
+size = [0.052, 1.04, 0.012]
+color = [0.78, 0.82, 0.87]
+
+[[model.parts]]
+name = "guard"
+shape = "box"
+material = "steel"
+mass_kg = 0.1
+center = [0.0, 0.0, 0.0]
+size = [0.26, 0.03, 0.036]
+color = [0.32, 0.29, 0.19]
+
+[[model.parts]]
+name = "grip"
+shape = "box"
+material = "wood"
+mass_kg = 0.1
+center = [0.0, -0.1025, 0.0]
+size = [0.038, 0.175, 0.036]
+color = [0.16, 0.085, 0.04]
+
+[[model.parts]]
+name = "pommel"
+shape = "box"
+material = "steel"
+mass_kg = 0.05
+center = [0.0, -0.21, 0.0]
+size = [0.06, 0.04, 0.048]
+color = [0.32, 0.29, 0.19]

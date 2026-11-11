@@ -229,6 +229,10 @@ Press **G** on the finished item to acquire and equip it, including when the
 backpack is full. Close Crafting to use the normal axe-style left-click and drag
 swing controls. Rendering and melee contacts use the saved geometry and grip;
 **F** drops that same item for another player to pick up.
+Swing speed follows the weight distribution around the grip. Items without an
+explicit damage setting use impact-based blunt damage: faster tip contacts hurt
+more than midpoint contacts, and glancing hits are weaker. Component weights
+and damage overrides are described in the [swing model](CRAFTED_SWINGS.md).
 
 Retrieving nails in Crafting takes one nail from the counted stack. Move its tip
 onto a wood or cardboard part to snap it to the surface. Right-drag changes its angle about

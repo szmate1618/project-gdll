@@ -59,6 +59,7 @@ void DogLayer::updateBehavior(float dt, const std::vector<ZombiePlayer>& players
     selectWanderers(now);
     for (std::size_t id = 0; id < instances.size(); ++id) {
         auto& dog = instances[id]; auto& behavior = behaviors[id];
+        dog.locomotionVelocity = glm::vec3(0);
         if (dog.dead || dog.removed || dog.asset >= assets.size()) {
             cancelHunt(id); behavior.fetch.reset(); spatial_.erase(id); doorways_.erase(id); continue;
         }
@@ -170,6 +171,7 @@ void DogLayer::updateBehavior(float dt, const std::vector<ZombiePlayer>& players
             if (hunting && !huntingNavigation_->movementClear(id,feet,next)) next = feet;
             const auto moved = glm::vec2(next.x-feet.x,next.z-feet.z);
             if (next != feet) {
+                dog.locomotionVelocity = (next-feet)/dt;
                 // Physical progress is independent of the animation speed gate.
                 dog.root[3] = glm::vec4(next,1);
                 dog.transform = dog.root;

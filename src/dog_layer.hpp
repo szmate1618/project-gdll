@@ -46,6 +46,7 @@ struct DogInstance {
     bool walking = false, running = false, attacking = false, dead = false, removed = false;
     std::optional<glm::vec3> home; // Original authoritative spawn; never reset by AI/index rebuilds.
     double nextHuntSeconds = 0;
+    glm::vec3 locomotionVelocity{0}; // Solved world-space m/s, authoritative contact response only.
 };
 struct DogAttackHit { std::size_t dog; std::uint32_t player; float damage; };
 struct DogShotTrace { std::size_t dog; float distance; };

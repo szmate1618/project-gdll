@@ -1,5 +1,7 @@
 #include "crafted_combat.hpp"
 #include "crafted_melee_geometry.hpp"
+#include "crafted_swing.hpp"
+#include "blunt_damage.hpp"
 #include "collision_world.hpp"
 #include "dog_hit_query.hpp"
 #include "zombie_melee_query.hpp"
@@ -13,7 +15,7 @@ enum class ContactType { World, Zombie, Dog };
 struct CraftedContact {
     ContactType type;
     float fraction;
-    glm::vec3 point,direction;
+    glm::vec3 point,direction,normal;
     std::size_t id=0;
     std::optional<ZombieHitClaim> body;
 };
@@ -24,7 +26,8 @@ glm::vec3 direction(const MeleeSweep& sweep,glm::vec3 fallback) {
 }
 }
 void CraftedCombat::update(SwordMelee& swing,const Item& item,const Camera& camera,double seconds,
-        double animationSeconds,const CollisionWorld& world,ZombieLayer* zombies,DogLayer* dogs) {
+        double animationSeconds,const CollisionWorld& world,ZombieLayer* zombies,DogLayer* dogs,
+        glm::vec3 playerVelocity) {
     if (!std::isfinite(seconds) || !std::isfinite(animationSeconds) || item.grips().empty() ||
         item.inventory().model.parts.empty()) return;
     if (!std::isfinite(swing.startedAt())) { startedAt_=swing.startedAt(); return; }
@@ -35,6 +38,7 @@ void CraftedCombat::update(SwordMelee& swing,const Item& item,const Camera& came
     const float end=std::clamp(static_cast<float>(swing.elapsed(seconds)),swordWindupSeconds,swordWindupSeconds+swordCutSeconds);
     if (end<=sampled_) return;
     const auto parts=craftedMeleeParts(item);
+    const auto properties=craftedSwingProperties(item);
     float reach=1.2f;
     for (const auto& part:parts) for (const auto point:part) reach=std::max(reach,glm::length(point)+1.2f);
     std::vector<std::size_t> candidates;
@@ -69,24 +73,35 @@ void CraftedCombat::update(SwordMelee& swing,const Item& item,const Camera& came
             const auto shape=meleeSweep(part.data(),static_cast<int>(part.size()),previous,current);
             const auto motion=direction(shape,camera.direction());
             for (const auto& solid:solids) if (const auto hit=castMeleeShape(shape,solid))
-                accept({ContactType::World,hit->fraction,hit->point,motion,0,{}});
+                accept({ContactType::World,hit->fraction,hit->point,motion,hit->normal,0,{}});
             for (const auto& hit:zombieContacts.cast(shape,false)) {
                 if (!world.lineOfSight(camera.position(),hit.hit.point) ||
                     !world.lineOfSight(hit.hit.point-motion*.02f,hit.hit.point)) continue;
-                accept({ContactType::Zombie,hit.hit.fraction,hit.hit.point,motion,hit.id,hit.body});
+                accept({ContactType::Zombie,hit.hit.fraction,hit.hit.point,motion,hit.hit.normal,hit.id,hit.body});
             }
             for (const auto& hit:dogContacts.cast(shape)) {
                 if (!world.lineOfSight(camera.position(),hit.hit.point) ||
                     !world.lineOfSight(hit.hit.point-motion*.02f,hit.hit.point)) continue;
-                accept({ContactType::Dog,hit.hit.fraction,hit.hit.point,motion,hit.dog,{}});
+                accept({ContactType::Dog,hit.hit.fraction,hit.hit.point,motion,hit.hit.normal,hit.dog,{}});
             }
         }
         if (first) {
             const auto& hit=*first;
-            if (hit.type==ContactType::Zombie && hit.body && !zombies->instances[hit.id].ragdoll)
-                zombies->applyReportedShot(*hit.body,hit.point-hit.direction*.02f,hit.direction,animationSeconds,world,ShotCaliber::high);
-            else if (hit.type==ContactType::Dog) dogs->damage(hit.id,.2f);
             sampled_=glm::mix(sampled_,next,hit.fraction);
+            const auto contactFrame=frame(sampled_);
+            const auto offset=hit.point-glm::vec3(contactFrame[3]);
+            const auto axis=glm::normalize(glm::vec3(contactFrame[2]));
+            const float angularSpeed=glm::radians(swordCutArcDegrees)/swordCutSeconds*swing.playbackRate();
+            const auto velocity=playerVelocity+glm::cross(-axis*angularSpeed,offset);
+            const auto targetVelocity=hit.type==ContactType::Zombie ? zombies->instances[hit.id].locomotionVelocity :
+                hit.type==ContactType::Dog ? dogs->instances[hit.id].locomotionVelocity : glm::vec3(0);
+            const auto impact=bluntImpact(properties.inertiaKgM2,axis,offset,velocity-targetVelocity,hit.normal);
+            const float damage=item.inventory().meleeDamage.value_or(impact.damage);
+            const auto incoming=glm::length(velocity-targetVelocity)>1e-6f ?
+                glm::normalize(velocity-targetVelocity) : hit.direction;
+            if (hit.type==ContactType::Zombie && hit.body && !zombies->instances[hit.id].ragdoll)
+                zombies->applyBluntHit(*hit.body,hit.point,incoming,damage,animationSeconds,world);
+            else if (hit.type==ContactType::Dog) dogs->damage(hit.id,damage);
             swing.stopAt(sampled_); stopped_=true;
             return;
         }

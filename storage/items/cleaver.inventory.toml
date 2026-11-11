@@ -10,8 +10,10 @@ height = 3
 mass_kg = 0.72
 
 # Local +Y runs from the wooden handle toward the blade. Total length: 0.32 m.
+# Component weights are gameplay estimates and sum to the model mass.
 [[model.parts]]
 name = "handle"
+mass_kg = 0.12
 shape = "box"
 material = "wood"
 center = [0.0, -0.06, 0.0]
@@ -20,6 +22,7 @@ color = [0.34, 0.19, 0.10]
 
 [[model.parts]]
 name = "ferrule"
+mass_kg = 0.02
 shape = "box"
 material = "steel"
 center = [0.0, 0.0, 0.0]
@@ -28,6 +31,7 @@ color = [0.45, 0.48, 0.50]
 
 [[model.parts]]
 name = "blade"
+mass_kg = 0.50
 shape = "box"
 material = "steel"
 center = [0.020, 0.10, 0.0]
@@ -38,6 +42,7 @@ color = [0.63, 0.67, 0.70]
 # Rotation is a w,x,y,z quaternion: -90 degrees around Z.
 [[model.parts]]
 name = "edge"
+mass_kg = 0.08
 shape = "frustum"
 material = "steel"
 center = [0.0725, 0.10, 0.0]

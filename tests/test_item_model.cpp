@@ -88,6 +88,28 @@ color=[0.4,0.3,0.2]
         }
         require(rejected,"Invalid item geometry was accepted");
     }
+    auto authored=valid;
+    authored.insert(authored.find("name=\"body\"")+std::string("name=\"body\"").size(),"\nmass_kg=0.2");
+    { std::ofstream output(file); output<<authored; }
+    require(viewer::loadItemModelConfig(file).parts[0].massKg==.2f,
+        "An explicitly authored part mass must reach the physical model");
+    for (const auto* mass : {"0", "-0.1", "nan", "inf", "'heavy'", "0.1"}) {
+        auto text=authored;
+        const auto field=text.find("mass_kg=0.2",text.find("[[model.parts]]"));
+        text.replace(field,std::string("mass_kg=0.2").size(),std::string("mass_kg=")+mass);
+        { std::ofstream output(file); output<<text; }
+        bool rejected=false;
+        try { (void)viewer::loadItemModelConfig(file); }
+        catch (const std::runtime_error&) { rejected=true; }
+        require(rejected,"Invalid or mismatched per-part masses were accepted");
+    }
+    auto unweighted=valid.substr(valid.find("[[model.parts]]"));
+    unweighted.replace(unweighted.find("body"),4,"second");
+    { std::ofstream output(file); output<<authored<<unweighted; }
+    bool partialRejected=false;
+    try { (void)viewer::loadItemModelConfig(file); }
+    catch (const std::runtime_error&) { partialRejected=true; }
+    require(partialRejected,"An incomplete mixture of authored and inferred part masses must be rejected");
 }
 } // namespace
 
@@ -113,6 +135,8 @@ int main() {
                 int woodenParts=0;
                 for (const auto& part:config.parts) if (part.material=="wood") ++woodenParts;
                 require(woodenParts==2,"The broom head and handle must retain separate wood-material parts");
+                require(config.parts[0].massKg==.12f && config.parts[1].massKg==.11f && config.parts[2].massKg==.40f,
+                    "Broom brush, head and handle weights must be authored independently");
             }
         }
         require(viewer::loadItemModelConfig(items/"support_stake.inventory.toml").parts.empty(),
