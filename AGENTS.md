@@ -97,6 +97,14 @@ Use this guide as a navigation aid; read the relevant code for current behavior.
 
 ## Preserve these contracts
 
+### Attribute and stat percentages
+
+- Unless stated otherwise, percentage buffs, nerfs, and penalties refer to the
+  affected attribute/stat's base value. For players, this is the value after
+  allocation and dependent recalculation.
+  Percentages used to calculate a base stat itself follow that formula's inputs.
+  See [percentage conventions](docs/PLAYER_ATTRIBUTES.md#percentage-conventions).
+
 ### Geography and generated data
 
 - `config.json` is the user's area/configuration. Derive the frame through

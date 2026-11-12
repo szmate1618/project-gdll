@@ -46,6 +46,20 @@ endurance. Its healing rate and movement's pain tolerance come from base stats.
 stamina and stamina regeneration from the movement checkpoint. Medical snapshots
 and movement replay receive the same authoritative attributes.
 
+## Percentage conventions
+
+Unless stated otherwise, percentages describing attribute/stat buffs, nerfs,
+penalties, or other modifiers refer to the individual player's **base stat**,
+after allocation and dependent recalculation and before runtime effects. For
+example, with a base stat of `150`, a `10%` modifier represents `15` units even
+when the current modified value is `90`. An effect using another reference,
+such as the current value, must state that explicitly.
+
+Calculating a base stat itself is the exception: percentages inside its defining
+formula use that formula's specified inputs. This convention establishes the
+percentage reference; each mechanic's documented rules determine how multiple
+effects combine.
+
 ## Muscle mass
 
 Each muscle-mass attribute independently changes stamina capacity: `+0.25` at
