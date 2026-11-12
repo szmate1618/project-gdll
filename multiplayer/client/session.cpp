@@ -1159,6 +1159,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 hudState.position = in.driver.occupied() ? in.driver.eyePosition(*scene.vehicles) : in.camera.position();
                 hudState.yawDegrees = viewCamera.yawDegrees();
                 hudState.showLocalMapPlayer = prediction.ready();
+                hudState.raceCheckpoints.assign(options.raceCheckpoints.begin(), options.raceCheckpoints.end());
                 if (!snapshots.empty()) hudState.mapMarks = snapshots.latest().mapMarks;
                 for (const auto& player : snapshots.players()) {
                     if (player.id == self) continue;

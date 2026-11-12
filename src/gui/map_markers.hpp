@@ -9,6 +9,7 @@ using MapMarkerProjection = std::function<std::optional<MapView::Marker>(glm::dv
 // All vertices are absolute framebuffer pixels. Border players become dots on
 // the minimap; persistent marks remain X symbols in both map presentations.
 void appendMapMarkers(Rml::Mesh& mesh, Rml::Element& element, const std::vector<MapPlayer>& players,
-    const std::vector<MapMark>& marks, const MapMarkerProjection& project,
+    const std::vector<MapMark>& marks, const std::vector<glm::dvec2>& checkpoints,
+    const MapMarkerProjection& project,
     double scale, bool minimap, std::uint64_t selected = 0);
 }

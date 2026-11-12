@@ -94,6 +94,16 @@ void settingsChecks(const std::filesystem::path& root, const viewer::RaceScenari
     const auto bytes=encode(settings); settings=std::get<SessionSettings>(decode(bytes.data(),bytes.size()));
     Options local; local.map=root/"output/default.glb"; local.trees=local.forests=false;
     const auto configured=applySessionSettings(local,settings);
+    require(configured.raceCheckpoints.size()==race.checkpoints.size(),"Race checkpoint markers were lost during discovery");
+    for (std::size_t i=0; i<race.checkpoints.size(); ++i)
+        require(glm::length(configured.raceCheckpoints[i]-(race.checkpoints[i].a+race.checkpoints[i].b)*.5f)<.001f,
+            "Race marker is not at the checkpoint center");
+    auto invalid=settings; invalid.raceCheckpoints.resize(1025);
+    rejects([&]{encode(invalid);},"Network accepted too many race checkpoint markers");
+    invalid=settings; invalid.raceMode=false;
+    rejects([&]{encode(invalid);},"Network accepted checkpoint markers outside race mode");
+    invalid=settings; invalid.raceCheckpoints.front().x=1e8f;
+    rejects([&]{encode(invalid);},"Network accepted an out-of-bounds checkpoint marker");
     Scene replica(configured,{},std::nullopt,SceneRole::Replica);
     require(replica.mapPath==options.map && replica.fingerprint==authority.fingerprint,"Negotiated race level did not preserve the content fingerprint");
     require(replica.vehicles->count()==0 && authority.vehiclePlacements->empty(),"Race scene loaded ordinary parked cars");

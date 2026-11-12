@@ -1017,6 +1017,36 @@ int main(int argc, char** argv) {
                     isColor(colorAt(fullMap, 1280, 720, 400, 640), {20,30,220}) &&
                     isColor(colorAt(fullMap, 1280, 720, 870, 640), {220,210,20}),
                     "Full map is missing imagery, has the wrong orientation or changes original RGB colors");
+            {
+                const auto violetPixels = [](const std::vector<unsigned char>& image) {
+                    std::size_t count = 0;
+                    for (std::size_t i = 0; i < image.size(); i += 3)
+                        if (isColor({image[i], image[i+1], image[i+2]}, {181,138,230})) ++count;
+                    return count;
+                };
+                state.raceCheckpoints = {{60,-40}, {-60,40}};
+                clear(); hud.draw(state, 1280, 720); checkState();
+                const auto checkpoints = pixels(1280,720);
+                require(violetPixels(checkpoints) > 60 && violetPixels(checkpoints) < 180,
+                        "Full map must show small violet checkpoint circles");
+                if (argc > 1) capture((std::string(argv[1])+"-race-map.ppm").c_str(), checkpoints,1280,720);
+                state.raceCheckpoints.push_back({10000,10000});
+                clear(); hud.draw(state, 1280, 720); checkState();
+                require(checkpoints == pixels(1280,720), "Offscreen checkpoints must not pile up on the map border");
+                state.screen = viewer::HudScreen::Gameplay;
+                clear(); hud.draw(state, 1280, 720); checkState();
+                const auto minimapCheckpoints = pixels(1280,720);
+                require(violetPixels(minimapCheckpoints) > 30 && violetPixels(minimapCheckpoints) < 120,
+                        "Minimap must show small violet checkpoint circles");
+                if (argc > 1) capture((std::string(argv[1])+"-race-minimap.ppm").c_str(),minimapCheckpoints,1280,720);
+                state.raceCheckpoints.pop_back();
+                clear(); hud.draw(state, 1280, 720); checkState();
+                require(minimapCheckpoints == pixels(1280,720), "Offscreen checkpoints must not pile up on the minimap border");
+                state.raceCheckpoints.clear();
+                state.screen = viewer::HudScreen::Map;
+                clear(); hud.draw(state, 1280, 720); checkState();
+                require(fullMap == pixels(1280,720), "Removing race markers must clear the map circles");
+            }
             hud.setMinimapRoads(minimapRoadFixture());
             state.position = {1000, 0, 1000};
             clear(); hud.draw(state, 1280, 720); checkState();

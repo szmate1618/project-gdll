@@ -447,6 +447,13 @@ void payload(Wire& w, SessionSettings& settings) {
         std::abs(settings.look.x) > 180 || std::abs(settings.look.y) > 89 || settings.vegetation > 4 ||
         (settings.spawn && (std::abs(settings.spawn->x) > 1e7f || std::abs(settings.spawn->y) > 1e7f)))
         throw std::runtime_error("Invalid host session settings");
+    w.list(settings.raceCheckpoints, 1024, [&](glm::vec2& point) {
+        w.number(point.x); w.number(point.y);
+        if (std::abs(point.x) > 1e7f || std::abs(point.y) > 1e7f)
+            throw std::runtime_error("Invalid race checkpoint map position");
+    });
+    if (!settings.raceMode && !settings.raceCheckpoints.empty())
+        throw std::runtime_error("Checkpoint map positions require race mode");
 }
 // Signed fixed-point values use explicit zigzag encoding, independent of
 // signed shifts, machine endianness and compiler struct padding.

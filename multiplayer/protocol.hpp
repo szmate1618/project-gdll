@@ -45,7 +45,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 78; // Canonical procedural height/course data delivered during session discovery.
+constexpr std::uint32_t protocolVersion = 80; // Race checkpoint map markers in session discovery.
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
 constexpr std::uint64_t signalLifetimeTicks = 6 * 60, signalCooldownTicks = 60;
@@ -72,6 +72,7 @@ struct RequestSessionSettings {};
 struct SessionSettings {
     std::string sessionLevel;
     bool raceMode = false;
+    std::vector<glm::vec2> raceCheckpoints; // Gate centers, runtime X/Z metres; presentation only.
     std::optional<ProceduralRaceDescriptor> proceduralRace{};
     // Authority samples once; reliable discovery sends the canonical world
     // inputs before clients build native geometry and check its fingerprint.

@@ -2,6 +2,7 @@
    Primary white #f5f6f2: text, item outlines and progress.
    Grey backdrop #2b2d2f and surfaces #383a3c anchor the menu screens.
    Coral #ec6962 accents menu navigation and selection markers.
+   Violet #b58ae6 marks race checkpoints on the map and minimap.
    Gameplay vitals and equipment retain their HUD tints; inventory placement
    keeps green/yellow/red feedback for valid space, swaps and rejection.
    Hex suffixes vary opacity; satellite imagery retains its geographic colors. */
@@ -75,7 +76,7 @@ body.loadout { background-color: #2b2d2fed; }
 .signal-marker.move { border-color: #59c49c; color: #59c49c; }
 .signal-marker.backup { border-color: #e7cd65; color: #e7cd65; }
 #satellite-overview { background-color: #2b2d2f; border-color: #f5f6f24d; map-line-color: #e7cd65; }
-#satellite-overview, #minimap { map-self-color: #59c49c; map-player-color: #f5f6f2; map-mark-color: #e7cd65; map-selected-mark-color: #ec6962; }
+#satellite-overview, #minimap { map-self-color: #59c49c; map-player-color: #f5f6f2; map-mark-color: #e7cd65; map-selected-mark-color: #ec6962; map-checkpoint-color: #b58ae6; }
 #map-tools button, .map-distance-label { color: #f5f6f2; background-color: #2b2d2fed; border-color: #f5f6f24d; }
 #map-tools button:hover, #map-tools button:focus { border-color: #f5f6f2b0; background-color: #f5f6f21a; }
 #map-tools button:focus { border-bottom-color: #ec6962; }

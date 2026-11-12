@@ -32,6 +32,7 @@ struct Options {
     std::filesystem::path map = "output/godollo.glb";
     std::string sessionLevel; // Portable content-root map key negotiated before loading.
     bool raceMode = false;
+    std::vector<glm::vec2> raceCheckpoints; // Host-provided map marker centers for the client HUD.
     std::optional<ProceduralRaceDescriptor> proceduralRace{};
     // Received once during discovery. Replicas reconstruct from these samples;
     // only the authority evaluates the procedural terrain function.

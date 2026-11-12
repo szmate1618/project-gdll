@@ -118,6 +118,10 @@ count. Checkpoints are ordered; crossing every checkpoint and then the finish
 line completes one lap. The initial departure over the finish does not award a
 lap. The server tracks progress while a player drives their assigned car and
 shows lap, next checkpoint, elapsed time, and completion in the HUD.
+Small violet (`#b58ae6`) circles mark checkpoint centers on the map and minimap.
+They keep a fixed screen size as the map zooms; checkpoints outside the visible
+area are hidden. The host sends the marker positions during session discovery,
+including for authored courses and late joins.
 
 ## Zombies and dogs
 

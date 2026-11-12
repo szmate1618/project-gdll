@@ -31,6 +31,7 @@ private:
     MapView view_;
     std::vector<MapPlayer> players_;
     std::vector<MapMark> marks_;
+    std::vector<glm::dvec2> checkpoints_;
     std::uint64_t selectedMark_ = 0;
     std::optional<std::uint64_t> removal_;
     std::vector<Rml::Element*> labels_;

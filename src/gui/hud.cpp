@@ -80,6 +80,7 @@ public:
     explicit SatelliteMapElement(const Rml::String& tag) : Rml::Element(tag) {}
     std::vector<MapPlayer> players;
     std::vector<MapMark> marks;
+    std::vector<glm::dvec2> checkpoints;
     glm::dvec2 center{0};
     bool available = false;
     HudRenderInterface* renderer = nullptr; // Shared UI runtime; outlives this element.
@@ -91,7 +92,7 @@ protected:
         if (!available) return;
         const double density = GetContext()->GetDensityIndependentPixelRatio();
         Rml::Mesh mesh;
-        appendMapMarkers(mesh, *this, players, marks, [&](glm::dvec2 world, double yaw) {
+        appendMapMarkers(mesh, *this, players, marks, checkpoints, [&](glm::dvec2 world, double yaw) {
             return minimapMarker(world, yaw, center, {offset.x, offset.y}, {size.x, size.y}, density);
         }, density, true);
         if (!mesh.indices.empty()) {
@@ -387,6 +388,7 @@ struct Hud::Impl {
         minimap.available = hasSatelliteImage;
         minimap.center = {state.position.x, state.position.z};
         minimap.players = state.mapPlayers; minimap.marks = state.mapMarks;
+        minimap.checkpoints = state.raceCheckpoints;
         if (state.showLocalMapPlayer) minimap.players.push_back({minimap.center,state.yawDegrees,"YOU",true});
         // Coordinates remain local metres; the reference's latitude/longitude
         // cannot be inferred from a runtime position without map georeferencing.

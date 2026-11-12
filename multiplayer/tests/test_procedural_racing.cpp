@@ -62,12 +62,17 @@ void sceneChecks(const std::filesystem::path& missingMap, const ProceduralRaceDe
         "Authority did not publish its canonical height field");
     Options local; local.map=missingMap.parent_path()/"other-client-missing.glb";
     const auto configured=applySessionSettings(local,settings);
+    require(configured.raceCheckpoints.size()==authority.race->checkpoints.size(),
+        "Generated race checkpoint markers were lost during discovery");
+    for (std::size_t i=0;i<configured.raceCheckpoints.size();++i)
+        require(glm::length(configured.raceCheckpoints[i]-(authority.race->checkpoints[i].a+authority.race->checkpoints[i].b)*.5f)<.001f,
+            "Generated race map marker is not centered on its gate");
     Scene replica(configured,{},std::nullopt,SceneRole::Replica);
     require(authority.fingerprint==replica.fingerprint && authority.model.boundsMin==replica.model.boundsMin &&
         authority.model.boundsMax==replica.model.boundsMax,"Clients reconstructed a different terrain world");
     require(replica.vehicles->count()==0 && replica.mapPath.empty(),"Replica tried to load a procedural map file or author cars");
     const auto normal=applySessionSettings(configured,SessionSettings{});
-    require(!normal.proceduralRace && !normal.proceduralRaceData && !normal.raceMode,
+    require(!normal.proceduralRace && !normal.proceduralRaceData && !normal.raceMode && normal.raceCheckpoints.empty(),
         "Ordinary session retained a previous procedural descriptor or terrain");
     auto missingTerrain=configured; missingTerrain.proceduralRaceData.reset();
     rejects([&]{Scene invalid(missingTerrain,{},std::nullopt,SceneRole::Replica);},

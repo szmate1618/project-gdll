@@ -6,6 +6,8 @@ SessionSettings sessionSettings(const Options& options, const Scene& scene) {
     SessionSettings settings;
     settings.sessionLevel = options.sessionLevel;
     settings.raceMode = options.raceMode;
+    if (scene.race) for (const auto& gate : scene.race->checkpoints)
+        settings.raceCheckpoints.push_back((gate.a + gate.b) * .5f);
     settings.proceduralRace = options.proceduralRace;
     settings.proceduralRaceData = scene.proceduralRaceData;
     settings.zombieCount = static_cast<std::uint32_t>(scene.zombies.instances.size());
@@ -32,6 +34,7 @@ Options applySessionSettings(const Options& local, const SessionSettings& settin
     auto result = local;
     result.sessionLevel = settings.sessionLevel;
     result.raceMode = settings.raceMode;
+    result.raceCheckpoints = settings.raceCheckpoints;
     result.proceduralRace = settings.proceduralRace;
     result.proceduralRaceData = settings.proceduralRaceData;
     if (!settings.sessionLevel.empty()) result.map = resolveSessionLevel(local.map, settings.sessionLevel);

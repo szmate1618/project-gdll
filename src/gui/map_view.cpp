@@ -38,6 +38,7 @@ public:
     HudRenderInterface* renderer = nullptr;
     const std::vector<MapPlayer>* players = nullptr;
     const std::vector<MapMark>* marks = nullptr;
+    const std::vector<glm::dvec2>* checkpoints = nullptr;
     const std::uint64_t* selected = nullptr;
 protected:
     void OnRender() override {
@@ -87,7 +88,7 @@ protected:
         const auto& points = view->points();
         for (std::size_t i = 1; i < points.size(); ++i) line(view->screenAt(points[i-1]), view->screenAt(points[i]), false);
         if (const auto preview = view->preview()) line(view->screenAt(points.back()), view->screenAt(*preview), true);
-        if (players && marks) appendMapMarkers(mesh, *this, *players, *marks, [&](glm::dvec2 world, double yaw) {
+        if (players && marks && checkpoints) appendMapMarkers(mesh, *this, *players, *marks, *checkpoints, [&](glm::dvec2 world, double yaw) {
             return view->marker(world, yaw);
         }, scale, false, selected ? *selected : 0);
         for (std::size_t i = 0; i < points.size(); ++i) {
@@ -110,7 +111,7 @@ protected:
 };
 }
 void registerMapViewElement() {
-    for (const auto* name : {"map-line-color", "map-self-color", "map-player-color", "map-mark-color", "map-selected-mark-color"})
+    for (const auto* name : {"map-line-color", "map-self-color", "map-player-color", "map-mark-color", "map-selected-mark-color", "map-checkpoint-color"})
         Rml::StyleSheetSpecification::RegisterProperty(name, "white", false).AddParser("color");
     static Rml::ElementInstancerGeneric<MapElement> instancer;
     Rml::Factory::RegisterElementInstancer("satellite-map", &instancer);
@@ -119,7 +120,7 @@ MapViewUi::MapViewUi(Rml::ElementDocument& document, HudRenderInterface& rendere
     auto* map = dynamic_cast<MapElement*>(document.GetElementById("satellite-overview"));
     total_ = document.GetElementById("map-total"); hint_ = document.GetElementById("map-hint");
     if (!map || !total_ || !hint_) throw std::runtime_error("Incomplete map view layout");
-    map_ = map; map->view = &view_; map->renderer = &renderer; map->players = &players_; map->marks = &marks_; map->selected = &selectedMark_;
+    map_ = map; map->view = &view_; map->renderer = &renderer; map->players = &players_; map->marks = &marks_; map->checkpoints = &checkpoints_; map->selected = &selectedMark_;
 }
 void MapViewUi::setSource(const std::optional<MinimapSource>& source) { view_.setSource(source); }
 void MapViewUi::process(const std::vector<HudPointerEvent>& events, int width, int height,
@@ -133,6 +134,7 @@ void MapViewUi::process(const std::vector<HudPointerEvent>& events, int width, i
     const auto pointer = [&] { return glm::dvec2(presentation.scenePointer(normalizedPointer_.x,normalizedPointer_.y,width,height)); };
     view_.move(pointer());
     marks_ = state.mapMarks;
+    checkpoints_ = state.raceCheckpoints;
     if (std::none_of(marks_.begin(), marks_.end(), [&](const auto& mark) { return mark.id == selectedMark_; })) selectedMark_ = 0;
     players_ = state.mapPlayers;
     if (state.showLocalMapPlayer) players_.push_back({{state.position.x,state.position.z},state.yawDegrees,"YOU",true});
