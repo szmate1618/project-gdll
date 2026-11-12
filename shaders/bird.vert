@@ -13,6 +13,7 @@ uniform vec3 uEyesight; // Saturation, opaque distance, invisible distance.
 uniform vec3 uEye;
 out vec2 vUv;
 out vec3 vNormal;
+out vec3 vWorldPosition;
 flat out float vOpacity;
 
 void main() {
@@ -32,7 +33,8 @@ void main() {
     vec3 right = normalize(cross(reference, forward));
     vec3 up = cross(forward, right);
     mat3 rotation = mat3(right, up, forward);
-    gl_Position = uProjectionView * vec4(aPosition + rotation * position, 1);
+    vWorldPosition = aPosition + rotation * position;
+    gl_Position = uProjectionView * vec4(vWorldPosition, 1);
     vNormal = rotation * normal;
     vUv = aUv;
 }

@@ -2443,9 +2443,11 @@ int run(const Options& options) {
                 bodyRenderer.drawPose(presentedBody, viewCamera.projection(float(renderWidth) / renderHeight) *
                                        viewCamera.view(), renderWidth, renderHeight,
                                        (1.f - presentationAlpha) * viewer::PhysicsWorld::fixedStepSeconds);
-            if (birdRenderer)
+            if (birdRenderer) {
+                const auto cameraAtmosphere = renderer.cameraAtmosphere();
                 birdRenderer->draw(viewCamera, float(renderWidth) / renderHeight,
-                    app.displayedAnimationSeconds, birds->birds(), dayNightTint);
+                    app.displayedAnimationSeconds, birds->birds(), dayNightTint, &cameraAtmosphere);
+            }
         }, simulationClock.seconds());
         if (app.collisionDebug && !sleepPlan.state().asleep(1))
             debug->draw(viewCamera, overlay, renderWidth, renderHeight);

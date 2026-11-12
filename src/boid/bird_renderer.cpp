@@ -67,6 +67,11 @@ BirdRenderer::BirdRenderer(const std::filesystem::path& shaderDirectory, const s
         eyesightEnabledLocation_ = glGetUniformLocation(program_, "uEyesightEnabled");
         eyesightLocation_ = glGetUniformLocation(program_, "uEyesight");
         eyeLocation_ = glGetUniformLocation(program_, "uEye");
+        hazeColorLocation_ = glGetUniformLocation(program_, "uHazeColor");
+        hazeDensityLocation_ = glGetUniformLocation(program_, "uHazeDensity");
+        hazeStartLocation_ = glGetUniformLocation(program_, "uHazeStart");
+        groundFogLocation_ = glGetUniformLocation(program_, "uGroundFog");
+        actorFogScaleLocation_ = glGetUniformLocation(program_, "uActorFogScale");
         glUseProgram(program_);
         glUniform1i(glGetUniformLocation(program_, "uAnimation"), 0);
         glUniform1i(glGetUniformLocation(program_, "uAtlas"), 1);
@@ -121,7 +126,8 @@ void BirdRenderer::release() noexcept {
 }
 
 BirdDrawStats BirdRenderer::draw(const Camera& camera, float aspect, double seconds,
-                                 const std::vector<FlockBird>& birds, const glm::vec3& tint) {
+                                 const std::vector<FlockBird>& birds, const glm::vec3& tint,
+                                 const Atmosphere* atmosphere) {
     BirdDrawStats stats;
     if (birds.empty()) return stats;
     const auto projection = camera.projection(aspect);
@@ -151,6 +157,15 @@ BirdDrawStats BirdRenderer::draw(const Camera& camera, float aspect, double seco
     glUniform1i(eyesightEnabledLocation_, playerAttributes_.has_value());
     glUniform3f(eyesightLocation_, eyesight.saturation, eyesight.opaqueDistance, eyesight.invisibleDistance);
     glUniform3fv(eyeLocation_, 1, glm::value_ptr(camera.position()));
+    glUniform1f(actorFogScaleLocation_, eyesight.fogScale);
+    glUniform1f(hazeDensityLocation_, atmosphere ? atmosphere->density : 0.f);
+    if (atmosphere) {
+        glUniform3fv(hazeColorLocation_, 1, glm::value_ptr(atmosphere->color));
+        glUniform1f(hazeStartLocation_, atmosphere->startDistance);
+        const auto& fog = atmosphere->groundFog;
+        glUniform4f(groundFogLocation_, fog.baseHeight, 1.f / glm::max(fog.height, .001f),
+                    fog.density, fog.startDistance);
+    } else glUniform4f(groundFogLocation_, 0, 0, 0, 0);
     glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, atlas_);
     glBindSampler(0, 0); glBindSampler(1, 0);
     glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE); glDisable(GL_CULL_FACE);

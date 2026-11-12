@@ -17,8 +17,9 @@ collision, damage, or weapon accuracy. The shared policy is in
 | 1.0 | 1.0 | 100 m | 200 m |
 | 2.0 | 2.0 | 100 m | 200 m |
 
-Above `1.0`, range stays fixed while saturation increases. Below `1.0`, both
-distance limits scale proportionally. Between the two limits, opacity is linear:
+Above `1.0`, range stays fixed while saturation increases and fog weakens.
+Below `1.0`, both distance limits scale proportionally. Between the two limits,
+opacity is linear:
 `clamp((invisibleDistance - distance) / (invisibleDistance - opaqueDistance), 0, 1)`.
 Distance is from the camera to the actor root, so an entire actor fades together.
 Saturation scales the linear-light color's difference from its luminance.
@@ -29,6 +30,14 @@ capped at `4.0` beyond that. The curve uses physical camera-to-root distance,
 including through scopes. Dogs and birds retain the base eyesight saturation
 multiplier. The 100/200 m opacity fade and the range cap above eyesight `1.0` are
 unchanged.
+
+Fog contributes its normal amount at eyesight `1.0` and below. Above `1.0`,
+its color contribution to zombies, dogs, and birds decreases linearly: `75%`
+at `1.5`, and `50%` at `2.0`. This scales the final fog blend, rather than its
+physical density, and applies to both distance haze and the ground-fog layer.
+Scenery retains the full scene fog. The factor is independent of scope zoom.
+Birds now receive the scene's fog, including day/night color and enabled layers,
+in both standalone and multiplayer play; asset previews can omit atmosphere.
 
 ## Scopes
 
@@ -76,8 +85,9 @@ are introduced by this change.
 ctest --test-dir build -R 'viewer_(player_attributes|player_eyesight|actor_eyesight|bird_eyesight_renderer)' --output-on-failure
 ```
 
-The focused tests cover bounds, defaults, linear fades, saturation, scope scaling,
-actor root boundaries, invisible-depth protection, foreground occlusion, batching,
+The focused tests cover bounds, defaults, linear fades, saturation, fog
+attenuation, scope scaling, actor root boundaries, invisible-depth protection,
+foreground occlusion, batching,
 GL state, and both camera depth conventions. Multiplayer tests cover attribute
 roundtrips, invalid wire values, authoritative ownership, scoped dog interest,
 and version-dependent scene fingerprints.

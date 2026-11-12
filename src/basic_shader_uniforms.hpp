@@ -22,6 +22,7 @@ struct BasicShaderUniforms {
     GLint skinningLocation_ = -1, skinningBonesLocation_ = -1, skinningBoneCountLocation_ = -1;
     GLint zombieWoundsLocation_ = -1, zombieTriangleOffsetLocation_ = -1, zombieCullBackfacesLocation_ = -1;
     GLint zombieSaturationRampLocation_ = -1;
+    GLint actorFogScaleLocation_ = -1;
     GLint shadowPassLocation_ = -1, shadowsLocation_ = -1, shadowMapLocation_ = -1, sunMatrixLocation_ = -1;
     GLint eyeLocation_ = -1, sunDirectionLocation_ = -1, sunColorLocation_ = -1;
     GLint skyAmbientLocation_ = -1, groundAmbientLocation_ = -1;

@@ -27,11 +27,12 @@ void require(bool condition, const char* message) {
 struct Asset {
     std::filesystem::path path = std::filesystem::temp_directory_path() /
         ("bird-eyesight-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".json");
-    Asset() {
+    explicit Asset(Pixel color = {200,50,20,255}) {
         std::ofstream file(path);
         file << "{\"schema\":\"godollo.pigeon-flock\",\"version\":1,\"duration\":1,\"frame_count\":2,\"atlas_rgba\":[";
         for (int pixel = 0; pixel < 256; ++pixel)
-            file << (pixel ? "," : "") << "200,50,20,255";
+            file << (pixel ? "," : "") << int(color[0]) << ',' << int(color[1]) << ','
+                 << int(color[2]) << ',' << int(color[3]);
         file << "],\"levels\":[";
         for (int level = 0; level < 3; ++level) {
             if (level) file << ',';
@@ -177,6 +178,72 @@ void checkState(const Asset& asset) {
     glDepthMask(GL_TRUE);
     require(glGetError() == GL_NO_ERROR, "OpenGL error in bird eyesight state check");
 }
+
+void checkFog(const Asset& asset) {
+    // Neutral surface and fog isolate the fog contribution from the existing
+    // eyesight saturation rule. At 20 m even quarter eyesight is fully opaque.
+    Target target;
+    viewer::BirdRenderer renderer(VIEWER_SHADER_DIR, asset.path);
+    viewer::Camera camera; camera.setPosition({0,0,0}); camera.setOrientation(-90,0);
+    viewer::FlockBird bird; bird.position = {0,0,-20}; bird.velocity = {0,0,1};
+    const auto render = [&](const viewer::Atmosphere* atmosphere) {
+        target.clear();
+        const auto stats = renderer.draw(camera,1,0,{bird},glm::vec3(1),atmosphere);
+        require(instances(stats) == 1 && target.centerDepth() < 1,
+                "Fog must retain the bird's batch and scene depth");
+        return target.pixel();
+    };
+    const auto clear = render(nullptr);
+    const auto linear = [](float color) {
+        return color <= .04045f ? color / 12.92f : std::pow((color + .055f) / 1.055f,2.4f);
+    };
+    const auto srgb = [](float color) {
+        return color <= .0031308f ? 12.92f * color : 1.055f * std::pow(color,1.f/2.4f) - .055f;
+    };
+    viewer::Atmosphere atmosphere;
+    atmosphere.color = glm::vec3(.65f);
+    atmosphere.startDistance = 0;
+    atmosphere.groundFog.baseHeight = 1;
+    atmosphere.groundFog.height = 8;
+    atmosphere.groundFog.startDistance = 0;
+    const float halfDepth = std::log(2.f) / 20.f;
+    const auto expect = [&](const Pixel& pixel, float fogContribution) {
+        for (std::size_t channel = 0; channel < 3; ++channel) {
+            const float base = linear(clear[channel] / 255.f);
+            const float expected = srgb(base + (.65f - base) * fogContribution) * 255.f;
+            require(std::abs(float(pixel[channel]) - expected) <= 2.f,
+                    "Bird haze/ground-fog contribution must scale linearly with player eyesight");
+        }
+        require(pixel[3] == 255, "Fog must preserve opaque bird alpha");
+    };
+    for (int source = 0; source < 3; ++source) {
+        // Haze alone, a horizontal ray below the ground layer, then both.
+        // Each case has total optical depth ln(2), giving 50 percent fog.
+        atmosphere.density = source == 0 ? halfDepth : source == 2 ? halfDepth * .5f : 0;
+        atmosphere.groundFog.density = source == 1 ? halfDepth : source == 2 ? halfDepth * .5f : 0;
+        renderer.clearPlayerAttributes();
+        expect(render(&atmosphere),.5f);
+        for (int view = 0; view < 3; ++view) {
+            for (const auto& setting : {std::pair<float,float>{.25f,1}, {.5f,1}, {1,1}, {1.5f,.75f}, {2,.5f}}) {
+                viewer::PlayerAttributes attributes; attributes.setEyesight(setting.first);
+                renderer.setPlayerAttributes(attributes);
+                expect(render(&atmosphere),.5f * setting.second);
+            }
+            camera.cycleViewMode();
+        }
+    }
+    renderer.clearPlayerAttributes();
+    require(render(nullptr) == clear,
+            "Omitting the atmosphere after a fogged draw must restore the exact fog-free preview");
+    atmosphere.density = 0;
+    atmosphere.groundFog.density = halfDepth;
+    camera.setPosition({0,20,0}); bird.position.y = 20;
+    require(render(&atmosphere) == clear, "Birds entirely above the ground-fog layer must stay clear");
+    camera.setPosition({0,0,0}); bird.position.y = 0;
+    atmosphere.startDistance = atmosphere.groundFog.startDistance = 30;
+    atmosphere.density = halfDepth;
+    require(render(&atmosphere) == clear, "Birds inside both fog clear distances must stay clear");
+}
 } // namespace
 
 int main() {
@@ -190,7 +257,8 @@ int main() {
     int result = 0;
     try {
         Asset asset; checkRendering(asset); checkState(asset);
-        std::cout << "Bird eyesight opacity/saturation/scope/depth/batching checks passed ("
+        Asset neutral({96,96,96,255}); checkFog(neutral);
+        std::cout << "Bird eyesight opacity/saturation/fog/scope/depth/batching checks passed ("
                   << glGetString(GL_RENDERER) << ")\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
     glfwDestroyWindow(window); glfwTerminate();

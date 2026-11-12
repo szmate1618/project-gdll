@@ -13,6 +13,7 @@ in vec3 vWorldPosition;
 #ifdef ACTOR_EYESIGHT
 flat in float vActorOpacity;
 flat in float vActorSaturation;
+uniform float uActorFogScale;
 #endif
 uniform vec3 uForestVisibility; // World X/Z center, horizontal radius; zero disables.
 #if !TOWN_GEOMETRY
@@ -289,6 +290,11 @@ void main() {
         float opticalDepth = max(uHazeDensity, 0.0) * max(distanceFromEye - uHazeStart, 0.0)
                            + groundFogDepth(distanceFromEye);
         float transmission = exp(-opticalDepth);
+#ifdef ACTOR_EYESIGHT
+        // Eyesight attenuates the fog contribution, retaining the scene's
+        // density and height profile for every other surface.
+        transmission = mix(1.0, transmission, uActorFogScale);
+#endif
         linearColor = mix(uHazeColor, linearColor, transmission);
     }
 #ifdef ACTOR_EYESIGHT

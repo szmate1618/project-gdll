@@ -201,6 +201,9 @@ public:
     void setHaze(bool enabled) { haze_ = enabled; }
     void setGroundFog(bool enabled) { groundFog_ = enabled; }
     void setAtmosphere(const Atmosphere& atmosphere) { atmosphere_ = atmosphere; }
+    // Effective camera fog, including day/night color and enabled layers, for
+    // renderers drawn by the scene callback. Does not apply player eyesight.
+    Atmosphere cameraAtmosphere() const;
     const SceneRenderStats& sceneStats() const { return sceneStats_; }
     void setVehicleAssets(const std::filesystem::path& directory);
     void setVehicleInstancing(bool enabled) { vehicleInstancing_ = enabled; }

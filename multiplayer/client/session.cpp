@@ -1115,8 +1115,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     graphics.players->draw(viewCamera, snapshots.players(), self, renderWidth, renderHeight,
                                            snapshots.animationSeconds(), dayNightTint);
                     graphics.body->drawPose(ownBody,viewCamera.projection(renderAspect)*viewCamera.view(),renderWidth,renderHeight);
+                    const auto cameraAtmosphere = renderer.cameraAtmosphere();
                     graphics.birds->draw(viewCamera,renderAspect,snapshots.animationSeconds(),birds.sample(snapshots.animationSeconds()),
-                                         dayNightTint);
+                                         dayNightTint, &cameraAtmosphere);
                 });
                 if (!in.inSleepSession && prediction.ready() && !in.driver.occupied() && in.equippedSlot != viewer::handlingSlot &&
                     in.camera.viewMode() == viewer::Camera::ViewMode::original &&

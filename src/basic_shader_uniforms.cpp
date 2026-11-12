@@ -32,6 +32,7 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     zombieTriangleOffsetLocation_ = glGetUniformLocation(program, "uZombieTriangleOffset");
     zombieCullBackfacesLocation_ = glGetUniformLocation(program, "uZombieCullBackfaces");
     zombieSaturationRampLocation_ = glGetUniformLocation(program, "uZombieSaturationRamp");
+    actorFogScaleLocation_ = glGetUniformLocation(program, "uActorFogScale");
     shadowPassLocation_ = glGetUniformLocation(program, "uShadowPass");
     shadowsLocation_ = glGetUniformLocation(program, "uShadows");
     shadowMapLocation_ = glGetUniformLocation(program, "uShadowMap");

@@ -511,6 +511,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             applyLighting(camera, shadowView, lighting, flashlight, flashlightCasting);
             glUniform3f(eyesightActorLocations_[wounds ? 1 : 0], actorEyesight_.saturation,
                 actorEyesight_.opaqueDistance, actorEyesight_.invisibleDistance);
+            glUniform1f(actorFogScaleLocation_, actorEyesight_.fogScale);
             glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
             glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));
         }

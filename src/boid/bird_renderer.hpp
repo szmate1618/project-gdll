@@ -2,6 +2,7 @@
 
 #include "camera.hpp"
 #include "bird_assets.hpp"
+#include "atmosphere.hpp"
 #include "opengl.hpp"
 #include "player_attributes.hpp"
 
@@ -34,8 +35,10 @@ public:
 
     // At most three instanced draws; restores every GL state changed here.
     // Tint multiplies the existing display-space palette and directional shade.
+    // Supply the scene's effective atmosphere; omission keeps asset previews clear.
     BirdDrawStats draw(const Camera& camera, float aspect, double seconds,
-                       const std::vector<FlockBird>& birds, const glm::vec3& tint = glm::vec3(1.0f));
+                       const std::vector<FlockBird>& birds, const glm::vec3& tint = glm::vec3(1.0f),
+                       const Atmosphere* atmosphere = nullptr);
 
 private:
     void release() noexcept;
@@ -49,6 +52,8 @@ private:
     GLint projectionViewLocation_ = -1, frameLocation_ = -1, frameCountLocation_ = -1, vertexCountLocation_ = -1;
     GLint dayNightTintLocation_ = -1;
     GLint eyesightEnabledLocation_ = -1, eyesightLocation_ = -1, eyeLocation_ = -1;
+    GLint hazeColorLocation_ = -1, hazeDensityLocation_ = -1, hazeStartLocation_ = -1;
+    GLint groundFogLocation_ = -1, actorFogScaleLocation_ = -1;
     std::optional<PlayerAttributes> playerAttributes_;
     float radius_ = 0, duration_ = 0;
     std::size_t frameCount_ = 0;

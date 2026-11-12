@@ -32,12 +32,12 @@ viewer::Primitive quad(float halfWidth, float halfHeight, float z) {
     return mesh;
 }
 
-viewer::AnimatedModel actorAsset(float offsetZ) {
+viewer::AnimatedModel actorAsset(float offsetZ, glm::vec4 color) {
     viewer::AnimatedModel asset;
     asset.frameCount = 2; asset.duration = 1; asset.skeleton.resize(1);
     viewer::Material material;
     material.unlit = material.doubleSided = true;
-    material.baseColor = {.35f,.30f,.25f,1};
+    material.baseColor = color;
     asset.model.materials.push_back(material);
     auto mesh = quad(8,4,offsetZ);
     viewer::AnimatedPrimitive animation;
@@ -106,10 +106,11 @@ struct Fixture {
     viewer::Camera camera;
     std::unique_ptr<viewer::Renderer> renderer;
 
-    Fixture(bool dog, float distance, viewer::SceneDepthMode mode, float offsetZ = 0)
+    Fixture(bool dog, float distance, viewer::SceneDepthMode mode, float offsetZ = 0,
+            glm::vec4 color = {.35f,.30f,.25f,1})
         : canine(dog), rootDistance(distance) {
         const auto transform = glm::translate(glm::mat4(1),{0,0,-distance});
-        auto asset = actorAsset(offsetZ);
+        auto asset = actorAsset(offsetZ,color);
         if (canine) {
             dogs.assetBounds.push_back({asset.model.boundsMin,asset.model.boundsMax});
             dogs.assets.push_back(std::move(asset)); dogs.lodAssets.emplace_back();
@@ -246,6 +247,59 @@ void checkHighSaturationScope(bool canine, viewer::SceneDepthMode mode) {
         requireColor(pixel(),opaque,background,canine ? 1.5f : 4.f,1.f);
     }
 }
+
+void checkFogStrength(bool canine, viewer::SceneDepthMode mode) {
+    // Neutral actor/fog colors isolate fog from the existing saturation rules.
+    // Each enabled layer contributes log(2) optical depth at the actor's root.
+    constexpr float distance = 20.f, fogColor = .8f;
+    for (const auto& layers : {std::pair<bool,bool>{true,false}, {false,true}, {true,true}}) {
+        Fixture fixture(canine,distance,mode,0,{.3f,.3f,.3f,1});
+        const auto clearActor = fixture.opaqueReference();
+        viewer::DayNightLighting lighting;
+        lighting.fogColor = glm::vec3(fogColor);
+        fixture.renderer->setDayNightLighting(lighting);
+        viewer::Atmosphere atmosphere;
+        atmosphere.startDistance = 0;
+        atmosphere.density = std::log(2.f) / distance;
+        atmosphere.groundFog.baseHeight = 10;
+        atmosphere.groundFog.density = atmosphere.density;
+        atmosphere.groundFog.startDistance = 0;
+        fixture.renderer->setAtmosphere(atmosphere);
+        fixture.renderer->setHaze(layers.first);
+        fixture.renderer->setGroundFog(layers.second);
+        fixture.renderer->render(fixture.camera,.5);
+        const auto world = pixel(0,0);
+        const auto fullFogActor = pixel();
+        const float fullFog = layers.first && layers.second ? .75f : .5f;
+
+        const auto check = [&](float scale) {
+            const auto actual = pixel();
+            for (std::size_t channel = 0; channel < 3; ++channel) {
+                const float clear = linear(clearActor[channel]);
+                const float expected = srgb(clear + (fogColor-clear) * fullFog * scale);
+                require(std::abs(float(actual[channel])-expected) <= 2.f,
+                    "Actor fog contribution must scale linearly with player eyesight");
+            }
+        };
+        check(1);
+        for (const auto& setting : {std::pair<float,float>{.25f,1}, {.5f,1}, {1,1}, {1.5f,.75f}, {2,.5f}}) {
+            viewer::PlayerAttributes attributes; attributes.setEyesight(setting.first);
+            fixture.renderer->setPlayerAttributes(attributes);
+            fixture.renderer->render(fixture.camera,.5);
+            check(setting.second);
+            require(pixel(0,0) == world, "Player eyesight must not change fog on scenery");
+            if (setting.first <= 1) {
+                const auto actual = pixel();
+                for (std::size_t channel = 0; channel < 3; ++channel)
+                    require(std::abs(int(actual[channel])-int(fullFogActor[channel])) <= 1,
+                        "Eyesight at or below one must preserve the existing fog contribution");
+            }
+        }
+        fixture.camera.cycleViewMode();
+        fixture.renderer->render(fixture.camera,.5);
+        check(.5f);
+    }
+}
 } // namespace
 
 int main() {
@@ -270,10 +324,11 @@ int main() {
                 checkScopeAndRoot(canine,mode);
                 checkOpaqueOcclusion(canine,mode);
                 checkHighSaturationScope(canine,mode);
+                checkFogStrength(canine,mode);
             }
         }
         viewer::Renderer::checkErrors("Zombie and dog eyesight rendering");
-        std::cout << "Zombie/dog eyesight color, opacity, scope, root and depth checks passed\n";
+        std::cout << "Zombie/dog eyesight color, opacity, fog, scope, root and depth checks passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
     glfwDestroyWindow(window); glfwTerminate();
     return result;

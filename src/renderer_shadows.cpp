@@ -126,6 +126,14 @@ DayNightLighting Renderer::lightingForFrame() const {
     return result;
 }
 
+Atmosphere Renderer::cameraAtmosphere() const {
+    auto result = atmosphere_;
+    result.color = lightingForFrame().fogColor;
+    if (!haze_) result.density = 0.f;
+    if (!groundFog_) result.groundFog.density = 0.f;
+    return result;
+}
+
 void Renderer::applyLighting(const Camera& camera, const SunShadowView& shadowView,
                              const DayNightLighting& lighting, const FlashlightView& flashlight, bool flashlightCasting) {
     glUniform1i(shadowPassLocation_, GL_FALSE);
