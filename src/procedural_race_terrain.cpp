@@ -1,6 +1,7 @@
 #include "procedural_race_terrain.hpp"
 #include <array>
 #include <cmath>
+#include <stdexcept>
 
 namespace viewer::procedural_race_detail {
 namespace {
@@ -30,23 +31,30 @@ double noise(double x, double z, std::uint32_t salt) {
 }
 
 double terrainHeight(std::uint32_t seed, double x, double z) {
-    constexpr double scale = 250., height = 60., persistence = .5, lacunarity = 2., warp = .35, ridgeMix = .15;
-    const double px = x/scale, pz = z/scale;
-    // The brief specifies two independent warp fields, but not their original
-    // offsets or seed construction. These constants are part of our version.
-    const double qx = px+warp*noise(px+17.17,pz-9.23,seed^0x68bc21ebu);
-    const double qz = pz+warp*noise(px-31.41,pz+11.73,seed^0x02e5be93u);
-    double octaveX = qx, octaveZ = qz, amplitude = 1, amplitudeSum = 0, sum = 0;
+    constexpr double scale = 250., height = 60., baseHeight = 0., persistence = .5, lacunarity = 2., warp = .35, ridgeMix = .15;
+    constexpr double coordinateLimit = 0x1p28 / 32.; // lacunarity^(octaves-1), with six octaves.
+    if (!std::isfinite(x) || !std::isfinite(z)) throw std::invalid_argument("Terrain coordinates must be finite");
+    const double u = x/scale, v = z/scale;
+    if (std::abs(u)>coordinateLimit || std::abs(v)>coordinateLimit)
+        throw std::invalid_argument("Terrain coordinates exceed the noise lattice range");
+    const double qx = u+warp*noise(u*.45+23.17,v*.45-41.73,seed^0xa511e9b3u);
+    const double qz = v+warp*noise(u*.45-71.31,v*.45+17.89,seed^0x63d83595u);
+    double octaveX = qx+13.37, octaveZ = qz-29.53, amplitude = 1, amplitudeSum = 0, sum = 0;
     for (std::uint32_t octave = 0; octave < 6; ++octave) {
-        sum += amplitude*noise(octaveX,octaveZ,seed+octave*0x9e3779b9u);
+        const auto octaveSeed = seed^((octave+1)*0x9e3779b9u);
+        sum += amplitude*noise(octaveX,octaveZ,octaveSeed);
         amplitudeSum += amplitude; amplitude *= persistence;
         const double nextX = lacunarity*(.8*octaveX-.6*octaveZ)+19.19;
         const double nextZ = lacunarity*(.6*octaveX+.8*octaveZ)-7.73;
         octaveX = nextX; octaveZ = nextZ;
     }
-    // Smoothstep makes the absolute-value ridge's crest differentiable.
-    const double ridge = 1-std::abs(noise(qx,qz,seed^0xb5297a4du));
-    const double smoothRidge = ridge*ridge*(3-2*ridge);
-    return height*lerp(sum/amplitudeSum,2*smoothRidge-1,ridgeMix);
+    const double hills = sum/amplitudeSum;
+    constexpr double ridgeEpsilon = .08;
+    const double ridgeNormalizer = std::sqrt(1+ridgeEpsilon*ridgeEpsilon)-ridgeEpsilon;
+    const double n = noise(qx*.7+51.71,qz*.7-83.23,seed^0xb5297a4du);
+    const double smoothAbs = (std::sqrt(n*n+ridgeEpsilon*ridgeEpsilon)-ridgeEpsilon)/ridgeNormalizer;
+    const double ridge = 1-smoothAbs;
+    const double ridges = 2*ridge*ridge-1;
+    return baseHeight+height*lerp(hills,ridges,ridgeMix);
 }
 } // namespace viewer::procedural_race_detail

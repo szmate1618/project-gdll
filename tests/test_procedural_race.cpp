@@ -111,7 +111,7 @@ void canonicalChecks() {
     const viewer::ProceduralRaceOptions options;
     const auto data=canonicalFixture(); viewer::validateProceduralRaceData(data);
     const auto original=viewer::buildProceduralRace(options,data);
-    require(original.geometryFingerprint=="2a25afc3c07faab028e4a0466b7bf6eddfa8751caf6fb047878d20e173d54cd9",
+    require(original.geometryFingerprint=="d6585a88c87899928b7a68cdb9acf9bbde83626d6843c69df47976486b555ef5",
             "Canonical reconstruction changed or differs across platforms");
     require(original.data.heights==data.heights && original.data.course.size()==data.course.size(),
             "Reconstruction must retain the authoritative canonical samples");

@@ -7,7 +7,7 @@
 #include <string>
 
 namespace viewer {
-inline constexpr std::uint32_t proceduralRaceVersion = 2;
+inline constexpr std::uint32_t proceduralRaceVersion = 3;
 inline constexpr int proceduralRaceGridSide = 201;
 inline constexpr int proceduralRaceUnitsPerMeter = 1024;
 inline constexpr std::size_t proceduralRaceMaximumCoursePoints = 1024;

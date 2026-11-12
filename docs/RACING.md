@@ -18,14 +18,22 @@ seed, car, lap count, and player count. Clients reconstruct the native level
 from those samples before the ordinary content fingerprint handshake. Late
 joins receive the same original world, independently of the cars' current poses.
 
-Version 2 evaluates hashed eight-gradient noise in double precision, with
+Version 3 ports the supplied JavaScript `createTerrainNoise` function with its
+original default options and the selected seed. It evaluates hashed
+eight-gradient noise in double precision, with
 quintic interpolation, `tanh` remapping, two domain-warp fields, six rotated
 fractal octaves, and a smooth ridge blend. The default landscape scale is 250 m
-and its height multiplier is 60 m. This follows the supplied terrain brief's
-design; its unavailable reference JavaScript and fixtures are needed for any
-claim of exact numerical reproduction. The host's math library may affect its
-generated samples; matching floating-point noise evaluation across operating
-systems is unnecessary for players to share a world within a session.
+and its height multiplier is 60 m. Warp seeds, offsets, octave seed construction,
+rotation order, and the epsilon-smoothed ridge formula follow the original.
+The [original source and reference samples](../tests/reference/terrain-noise/)
+check the raw evaluator against JavaScript within 1e-8 m, including the original
+65 × 65 grid, other seeds, and negative, off-grid and boundary coordinates.
+Reference generation uses Node; normal C++ checks use the committed samples.
+Floating-point contraction and fast-math reassociation are disabled for this
+evaluator. The host's math library may still affect its last few bits; all
+players share the host's canonical samples rather than evaluating noise locally.
+Road grading and final 1/1024 m quantization still shape the playable surface
+after evaluating the original terrain function.
 
 The canonical payload contains 201 × 201 signed 32-bit heights after road
 grading, in Z-major order, spanning X/Z from -500 to +500 m in 5 m steps.
