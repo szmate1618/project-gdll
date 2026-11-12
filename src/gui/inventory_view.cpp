@@ -49,9 +49,9 @@ std::string gridMarkup(const InventoryContainer& container, double cell, const s
             "dp;height:" + number(rectangle.height * cell) + "dp;font-size:" + number(std::min(10.0, cell * .48)) + "dp'>";
         if (rectangle.width > 1 || rectangle.height > 1)
             result += "<div class='storage-item-label'>" + Rml::StringUtilities::EncodeRml(item.inventory().name) + "</div>";
-        if (item.inventory().stackable)
+        if (item.inventory().stackable || item.inventory().liquidContainer)
             result += "<span class='storage-item-quantity' id='quantity-" + Rml::StringUtilities::EncodeRml(ground ? "ground-" + rectangle.item : item.id()) + "'>" +
-                quantityBadge(item.inventory(), quantity(rectangle.item)) + "</span>";
+                (item.inventory().liquidContainer ? number(item.liquidFillLitres())+" L" : quantityBadge(item.inventory(), quantity(rectangle.item))) + "</span>";
         result += "</div>";
     }
     return result + "</div>";
@@ -130,10 +130,10 @@ void populateInventory(Rml::ElementDocument& document, const PlayerInventory& in
 
 void refreshInventoryQuantities(Rml::ElementDocument& document, const PlayerInventory& inventory) {
     for (const auto& [id, item] : inventory.items()) {
-        if (!item.inventory().stackable) continue;
+        if (!item.inventory().stackable && !item.inventory().liquidContainer) continue;
         auto* element = document.GetElementById("quantity-" + id);
         if (!element) continue; // The held stack is drawn by the drag ghost.
-        const auto quantity = quantityBadge(item.inventory(), inventory.quantity(id));
+        const auto quantity = item.inventory().liquidContainer ? number(item.liquidFillLitres())+" L" : quantityBadge(item.inventory(), inventory.quantity(id));
         if (element->GetInnerRML() != quantity) element->SetInnerRML(quantity);
     }
 }
@@ -153,7 +153,8 @@ void populateInventoryDetails(Rml::ElementDocument& document, const PlayerInvent
     set("inventory-item-name", item.inventory().name);
     const auto tagged = [&](const char* tag) { return std::find(item.tags().begin(), item.tags().end(), tag) != item.tags().end(); };
     set("inventory-type", tagged("long_gun") ? "Primary weapon" : tagged("handgun") ? "Handgun" : tagged("grenade") ? "Grenade" : item.inventory().type);
-    set("inventory-quantity", item.inventory().stackable ?
+    set("inventory-quantity", item.inventory().liquidContainer ?
+        number(item.liquidFillLitres())+" / "+number(item.inventory().liquidContainer->capacityLitres)+" L" : item.inventory().stackable ?
         formatItemQuantity(item.inventory(), ground ? ground->quantity : inventory.quantity(selected)) + " / " + formatItemQuantity(item.inventory(), item.inventory().maxStack) : "1");
     std::string tags;
     for (const auto& tag : item.tags()) { if (!tags.empty()) tags += ", "; tags += tag; }

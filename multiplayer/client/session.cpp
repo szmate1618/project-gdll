@@ -739,6 +739,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 if (!self || !snapshots.push(*snapshot, now, network.estimatedOneWaySeconds(connection))) continue;
                 scene.groundItems->setBindingLines(snapshot->bindingLines);
                 scene.groundItems->setGripPreviews(snapshot->gripPreviews);
+                scene.groundItems->setLiquidEffects(snapshot->liquidDrops,snapshot->liquidStains);
                 lastSnapshot = now; ++received; mostPlayers = std::max(mostPlayers, snapshot->players.size());
                 const bool wasResting = in.inSleepSession;
                 in.inSleepSession = snapshot->sleepPlan.inSleepSession(self);

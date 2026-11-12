@@ -17,8 +17,8 @@
 
 namespace viewer {
 namespace {
-std::vector<PropCollider> modelColliders(const Item& item,bool nailPreview=false) {
-    const auto& model=item.inventory().model;
+std::vector<PropCollider> modelColliders(const Item& item,int quantity,bool nailPreview=false) {
+    const auto model=itemStackModel(item,quantity);
     const auto bounds=itemModelBounds(model);
     const auto center=(bounds.minimum+bounds.maximum)*.5f;
     if (nailPreview && item.hasTag("nail")) {
@@ -51,7 +51,7 @@ bool insertGroundItem(const GroundItem& entry, PlayerInventory& inventory, Weapo
     if (entry.weapon && weapons.state(entry.weapon->slot).owned) return false;
     std::string itemId = entry.item.id();
     if (inventory.owns(itemId)) {
-        if (!entry.item.inventory().stackable) return false;
+        if (!entry.item.inventory().stackable && !entry.item.inventory().liquidContainer) return false;
         itemId = "ground_" + std::to_string(entry.id);
         while (inventory.owns(itemId)) itemId += "_";
     }
@@ -69,8 +69,12 @@ GroundItems::GroundItems(std::shared_ptr<PhysicsWorld> world, bool replica)
     : bodies_(std::move(world)), nextId_(replica ? std::uint64_t(1) << 63 : 1), replica_(replica) {
     sizes_.fill(glm::vec3(.15f, .1f, .3f));
     sizes_[stakeSlot] = {.06f, .04f, 1.5f};
+    liquidEffects_=std::make_unique<LiquidEffects>(bodies_.physicsWorld(),replica);
+    if (!replica_) bodies_.physicsWorld()->registerStepCallbacks(this,[this] { prepareLiquids(); },[] {});
 }
-GroundItems::~GroundItems() = default;
+GroundItems::~GroundItems() {
+    if (!replica_) bodies_.physicsWorld()->unregisterStepCallbacks(this);
+}
 void GroundItems::setModels(const std::array<Model, weaponIds.size()>& models) {
     for (std::size_t i = 0; i < models.size(); ++i) {
         centers_[i] = (models[i].boundsMin + models[i].boundsMax) * .5f;
@@ -88,16 +92,14 @@ std::uint64_t GroundItems::add(const Item& item, int quantity, std::optional<Wea
     motion.rotation = rotation;
     motion.angularVelocity = angularVelocity;
     motion.acoustics = item.inventory().acoustics.empty() ? "crate" : item.inventory().acoustics;
-    constexpr std::array<float,weaponIds.size()> masses{1,3,3.5f,5,.4f,0,1.2f};
-    motion.mass = weapon ? masses.at(weapon->slot) : .3f;
+    motion.mass = itemMassKg(item,quantity);
+    if (motion.mass<=0) throw std::invalid_argument("Cannot spawn an empty item stack");
     motion.friction = 1;
     motion.continuous = true;
     if (item.hasTag("wood")) motion.materialId=propMaterialId("wood");
     else if (item.hasTag("cardboard")) motion.materialId=propMaterialId("cardboard");
     auto size = weapon ? sizes_.at(weapon->slot) : glm::vec3(.16f,.08f,.12f);
-    if (!item.inventory().model.parts.empty()) {
-        motion.mass = item.inventory().model.massKg;
-    } else if (item.hasTag("stake")) { size = sizes_[stakeSlot]; motion.mass = 1.2f; }
+    if (item.inventory().model.parts.empty() && item.hasTag("stake")) size = sizes_[stakeSlot];
     if (item.hasTag("canopy")) {
         auto cloth = Canopy::motion(bodies_.physicsWorld(),replica_);
         cloth.velocity = velocity; cloth.angularVelocity = angularVelocity; cloth.rotation = rotation;
@@ -106,12 +108,16 @@ std::uint64_t GroundItems::add(const Item& item, int quantity, std::optional<Wea
         size = {Canopy::panelSize,Canopy::thickness,Canopy::panelSize};
     }
     const bool modeled=!item.inventory().model.parts.empty() && !item.hasTag("canopy");
-    const auto index = modeled ? bodies_.addCompound(center,modelColliders(item),motion) : bodies_.add(center,size,motion);
+    const auto index = modeled ? bodies_.addCompound(center,modelColliders(item,quantity),motion) : bodies_.add(center,size,motion);
     const auto id = nextId_++;
     try {
         if (item.hasTag("canopy")) canopies_.emplace(id,std::make_unique<Canopy>(bodies_.prop(index),replica_));
         entries_.push_back({id,item,quantity,weapon});
-    } catch (...) { canopies_.erase(id); bodies_.remove(index); throw; }
+        attachLiquidOpening(index);
+    } catch (...) {
+        if (entries_.size()>index) entries_.pop_back();
+        liquidOpenings_.erase(id); canopies_.erase(id); bodies_.remove(index); throw;
+    }
     return id;
 }
 bool GroundItems::drop(PlayerInventory& inventory, InventoryDrag& drag, Weapons& weapons,
@@ -123,6 +129,7 @@ bool GroundItems::drop(PlayerInventory& inventory, InventoryDrag& drag, Weapons&
     const auto center = feet + glm::vec3(0, .65f, 0) + forward * .55f;
     if (!collision.lineOfSight(feet + glm::vec3(0, .65f, 0), center + forward * .3f)) return false;
     const auto& item = inventory.items().at(drag.held()->item);
+    if (itemMassKg(item,inventory.quantity(item.id()))<=0) return false;
     std::optional<WeaponItem> weapon;
     for (std::size_t i = 0; i < weaponIds.size(); ++i)
         if (item.id() == weaponIds[i]) {
@@ -190,6 +197,7 @@ bool GroundItems::takeImpl(std::uint64_t id, PlayerInventory& inventory, Weapons
 }
 void GroundItems::remove(std::size_t index) {
     reserved_.erase(entries_[index].id);
+    liquidOpenings_.erase(entries_[index].id);
     canopies_.erase(entries_[index].id);
     bodies_.remove(index);
     if (index + 1 < entries_.size()) entries_[index] = std::move(entries_.back());
@@ -220,7 +228,7 @@ void GroundItems::setNailPreviewSphere(const PhysicsProp& prop,bool enabled) {
     if (!index || !entries_[*index].item.hasTag("nail") || entries_[*index].item.inventory().model.parts.empty()) return;
     const auto& item=entries_[*index].item;
     if (previewSphere(item,bodies_.pose(*index).halfExtents)==enabled) return;
-    bodies_.replaceColliders(*index,modelColliders(item,enabled));
+    bodies_.replaceColliders(*index,modelColliders(item,entries_[*index].quantity,enabled));
 }
 NailPlacement& GroundItems::nails() {
     if (!nails_) nails_=std::make_unique<NailPlacement>(*this,bodies_.physicsWorld());
@@ -400,6 +408,7 @@ void GroundItems::removeBelow(float cutoffY) {
 }
 void GroundItems::prepare(PhysicsScene& scene, DoorLayer* doors) {
     scene.prepare(bodies_);
+    liquidEffects_->prepare(scene);
     bodies_.dampOnGroundContact(12, 14);
     for (auto& [id,canopy] : canopies_) { (void)id; canopy->prepare(scene); }
     if (doors) for (std::size_t i=0; i<entries_.size(); ++i) doors->activateNear(bodies_.pose(i).center,8);
@@ -414,7 +423,11 @@ std::vector<GroundItemPose> GroundItems::poses() const {
 }
 void GroundItems::synchronize(const std::vector<GroundItemPose>& poses) {
     std::map<std::uint64_t,const GroundItemPose*> incoming;
-    for (const auto& pose : poses) incoming.emplace(pose.entry.id,&pose);
+    for (const auto& pose : poses) {
+        if (itemMassKg(pose.entry.item,pose.entry.quantity)<=0)
+            throw std::invalid_argument("Cannot replicate an empty item stack");
+        incoming.emplace(pose.entry.id,&pose);
+    }
     for (std::size_t i=0; i<entries_.size();)
         if (!incoming.count(entries_[i].id)) remove(i); else ++i;
     std::map<std::uint64_t,std::size_t> slots;
@@ -425,10 +438,10 @@ void GroundItems::synchronize(const std::vector<GroundItemPose>& poses) {
         if (found==slots.end()) {
             auto motion=pose.entry.item.hasTag("canopy") ? Canopy::motion(bodies_.physicsWorld(),true) : BoxSpawnMotion{};
             motion.rotation=pose.body.rotation;
-            if (!pose.entry.item.inventory().model.parts.empty()) motion.mass=pose.entry.item.inventory().model.massKg;
+            if (!pose.entry.item.hasTag("canopy")) motion.mass=itemMassKg(pose.entry.item,pose.entry.quantity);
             motion.acoustics=pose.entry.item.inventory().acoustics.empty() ? "crate" : pose.entry.item.inventory().acoustics;
             const bool modeled=!pose.entry.item.inventory().model.parts.empty() && !pose.entry.item.hasTag("canopy");
-            if (modeled) bodies_.addCompound(pose.body.center,modelColliders(pose.entry.item,
+            if (modeled) bodies_.addCompound(pose.body.center,modelColliders(pose.entry.item,pose.entry.quantity,
                 previewSphere(pose.entry.item,pose.body.halfExtents)),motion);
             else bodies_.add(pose.body.center,pose.body.halfExtents*2.f,motion);
             if (pose.entry.item.hasTag("canopy"))
@@ -437,16 +450,20 @@ void GroundItems::synchronize(const std::vector<GroundItemPose>& poses) {
         } else {
             const auto& previousModel=entries_[index].item.inventory().model;
             const auto& model=pose.entry.item.inventory().model;
+            const float mass=itemMassKg(pose.entry.item,pose.entry.quantity);
             const bool changedModel=itemModelGeometryKey(previousModel)!=itemModelGeometryKey(model);
-            const bool changedMass=!model.parts.empty() && (bodies_.mass(index)!=model.massKg || previousModel.parts.empty() ||
-                itemPartMasses(previousModel)!=itemPartMasses(model));
+            const bool changedMass=bodies_.mass(index)!=mass || (!model.parts.empty() && (previousModel.parts.empty() ||
+                itemPartMasses(previousModel)!=itemPartMasses(model)));
             if (!model.parts.empty() && (changedModel || changedMass ||
                 (pose.entry.item.hasTag("nail") && previewSphere(pose.entry.item,bodies_.pose(index).halfExtents)!=
                     previewSphere(pose.entry.item,pose.body.halfExtents))))
-                bodies_.replaceColliders(index,modelColliders(pose.entry.item,previewSphere(pose.entry.item,pose.body.halfExtents)),model.massKg);
+                bodies_.replaceColliders(index,modelColliders(pose.entry.item,pose.entry.quantity,previewSphere(pose.entry.item,pose.body.halfExtents)),mass);
+            else if (model.parts.empty() && !pose.entry.item.hasTag("canopy") && changedMass)
+                bodies_.replaceColliders(index,bodies_.colliders(index),mass);
             entries_[index]=pose.entry;
         }
         bodies_.setPose(index,pose.body.center,pose.body.rotation);
+        attachLiquidOpening(index);
         if (const auto canopy=canopies_.find(pose.entry.id); canopy!=canopies_.end()) canopy->second->synchronize(pose.panels);
         nextId_=std::max(nextId_,pose.entry.id+1);
     }

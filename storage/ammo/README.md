@@ -2,12 +2,10 @@
 
 These files describe separate reserve-ammunition items for the current weapons.
 They extend the [inventory item schema](../weapons/README.md#inventory-schema-v2)
-with `type = "ammo"` and optional stacking fields. This is a data definition
-only: the current C++ loader still reads weapon items only and does not load
-this directory, validate the new fields, or implement stacks. Existing weapon
-definitions, ownership, placements, reserve counts and combat behavior remain
-unchanged. Packaging and multiplayer fingerprint integration are deferred with
-loader support.
+with `type = "ammo"` and quantity fields. The inventory loader creates the
+configured reserve stacks from root `inventory.toml`; their quantities and
+placements belong to runtime inventory state. Reloads consume matching stored
+stacks. The item descriptors also provide per-round or per-throwable masses.
 
 ## Ammo item schema (v2 extension)
 
@@ -21,12 +19,15 @@ width = 1
 height = 1
 stackable = true
 max_stack = 60
+
+[model]
+mass_kg = 0.012
 ```
 
 The filename is `<id>.inventory.toml`, with a matching `<id>.tags.txt` sidecar
 in this directory. `id` is a unique item identifier; `name` is its display name.
 `ammo_type` matches a weapon gameplay file's `ammo_type` and the corresponding
-reserve key in root `inventory.toml`'s `[ammo]` table. Ammo items omit `weapon`
+item referenced from root `inventory.toml`'s `[ammo.<stack ID>]` entries. Ammo items omit `weapon`
 and have no gameplay file; firing behavior stays in the weapon definition.
 Each unit represents one round, shell or grenade, rather than a magazine or box.
 
@@ -42,17 +43,38 @@ values.
 | `stackable` | Boolean | `false` | Whether multiple units of the same item may share one footprint |
 | `max_stack` | Integer | `1` | Maximum number of units in one occupied footprint |
 
-A non-stackable item must have `max_stack = 1`. A stackable item must specify
-`max_stack` of at least 2. Only units with the same item ID may stack; matching
-tags or matching `ammo_type` alone do not make different items interchangeable.
-An occupied stack holds between 1 and `max_stack` units; zero units removes it.
+A non-stackable item uses the default `max_stack = 1`. A stackable item must
+specify a positive integer `max_stack`. Ammo stacks with the same `ammo_type`
+may merge; matching tags alone do not make stacks compatible.
+Inventory stacks may retain their identity at zero quantity, with zero mass.
+An empty stack cannot be dropped or retrieved as a physical object.
 The limit is per stack, not a total inventory capacity or magazine capacity.
 Current quantity belongs to inventory state, not the item definition.
 
-These fields are optional additions to schema version 2. Existing weapon files
-can omit them and describe non-stackable items with a limit of 1. The defaults
-and constraints above specify the future loader contract; C++ does not enforce
-them yet. Root `[weapons]` values still mean loaded rounds, not stack quantities.
+These fields extend schema version 2. Weapon files omit them and describe
+non-stackable items with a limit of 1. Root `[weapons]` values mean loaded
+rounds, not stack quantities.
+
+## Unit masses
+
+`[model].mass_kg` is a gameplay estimate for one round, shell or throwable.
+Multiply by the remaining quantity to obtain a reserve stack's current mass.
+Molotov bottles are individual liquid containers and do not stack. Their 0.80 kg
+full mass includes a 0.245 kg bottle and 0.75 L of gasoline at 0.74 kg/L; pouring
+changes their current mass. The other mass-only tables retain generic ammo models.
+
+| Ammo item | Mass per unit |
+| --- | --- |
+| `pistol_rounds` | 0.012 kg |
+| `smg_rounds` | 0.012 kg |
+| `shotgun_shells` | 0.045 kg |
+| `sniper_rounds` | 0.025 kg |
+| `he_grenades` | 0.40 kg |
+| `molotovs` | 0.80 kg |
+
+Firearm mass is fixed independently of its loaded round count. A loaded HE
+grenade or Molotov is already included in its weapon item's complete mass, so
+it is counted once.
 
 ## Ammo types and tags
 
@@ -63,6 +85,7 @@ them yet. Root `[weapons]` values still mean loaded rounds, not stack quantities
 | `shotgun_shells` | Shotgun | 24 | `ammo, shotgun_ammo` |
 | `sniper_rounds` | Sniper | 30 | `ammo, sniper_ammo` |
 | `he_grenades` | HE grenade | 6 | `ammo, grenade_ammo, explosive` |
+| `molotovs` | Molotov cocktail | 1 (nonstackable bottle) | `ammo, grenade_ammo, incendiary` |
 
 Tags follow the existing comma-separated sidecar format: unique, nonempty
 values containing lowercase letters, digits and underscores. `ammo` is the
@@ -70,5 +93,5 @@ common category; the other tags distinguish ammo families. Ammo does not carry
 `handgun` or `long_gun`, so weapon-only holsters and slings do not accept it.
 
 `he_grenades` describes reserve grenades for the existing `he_grenade` weapon
-definition. It is not another weapon or an additional starting supply. No ammo
-placements or stack quantities are added to root `inventory.toml` in this step.
+definition. `molotovs` similarly supplies the `molotov` weapon. Their reserve
+quantities and starting placements are configured in root `inventory.toml`.

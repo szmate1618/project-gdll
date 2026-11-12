@@ -25,6 +25,7 @@ public:
     double duration() const { return duration_; }
     std::uint32_t rejectedStores() const { return rejectedStores_; }
 private:
+    void syncLiquidFill(const GroundItems& ground);
     PlayerInventory& inventory_;
     InventoryDrag drag_;
     std::string item_;

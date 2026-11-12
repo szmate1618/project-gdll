@@ -54,7 +54,10 @@ void placements() {
     require(utility.items.size() == 2 &&
         inventory.placements.at("molotov").storage == "backpack/tactical_backpack/front_utility" &&
         inventory.placements.at("molotovs_1").storage == "backpack/tactical_backpack/front_utility",
-        "The bottle and spare Molotov stack must share the front utility pocket");
+        "The equipped bottle and one spare Molotov must share the front utility pocket");
+    require(inventory.placements.at("molotovs_2").storage=="backpack/tactical_backpack/top_quick_access" &&
+            !inventory.owned.at("molotovs_1").inventory().stackable && !inventory.owned.at("molotovs_2").inventory().stackable,
+        "Spare Molotov bottles must occupy separate nonstackable storage footprints");
     auto changed = inventory;
     changed.placements.at("pistol").storage = "body/left_shoulder_sling/carry";
     rejects(storage, changed, "allowed tag");

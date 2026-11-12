@@ -33,7 +33,8 @@ struct ItemModelVertex {
 };
 
 struct ItemModelConfig {
-    float massKg = .3f; // One physical inventory stack's mass, in kilograms.
+    // Kilograms per item/metre; an empty shell for liquid containers.
+    float massKg = .3f;
     std::vector<ItemModelPart> parts; // Empty preserves the generic item model.
     // Optional flat triangle list, at most 4095 vertices. Replaces primitive
     // visuals; parts still define the physical collision geometry.

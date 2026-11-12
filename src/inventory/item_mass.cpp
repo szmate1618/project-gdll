@@ -1,7 +1,9 @@
 #include "item_mass.hpp"
+#include "item.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string_view>
 
@@ -21,6 +23,29 @@ double volume(const ItemModelPart& part) {
     return part.size.y * (2 * bottomWidth * bottomDepth + bottomWidth * topDepth +
         topWidth * bottomDepth + 2 * topWidth * topDepth) / 6;
 }
+}
+
+float itemMassKg(const Item& item, int quantity) {
+    const auto& inventory = item.inventory();
+    if (quantity < 0 || ((inventory.stackable || inventory.liquidContainer) && quantity > inventory.maxStack))
+        throw std::invalid_argument("Invalid item mass quantity");
+    const double units = inventory.stackable ? double(quantity) / itemQuantityScale(inventory) : 1;
+    const double mass = inventory.model.massKg * units + (inventory.liquidContainer ?
+        double(item.liquidFillLitres())*inventory.liquidContainer->densityKgPerLitre : 0);
+    if (!std::isfinite(inventory.model.massKg) || inventory.model.massKg <= 0 ||
+        !std::isfinite(mass) || mass > std::numeric_limits<float>::max())
+        throw std::invalid_argument("Item mass must be finite and positive");
+    return static_cast<float>(mass);
+}
+
+ItemModelConfig itemStackModel(const Item& item, int quantity) {
+    auto model = item.inventory().model;
+    const float mass = itemMassKg(item, quantity);
+    const float scale = mass / model.massKg;
+    model.massKg = mass;
+    for (auto& part : model.parts)
+        if (part.massKg) *part.massKg *= scale;
+    return model;
 }
 
 std::vector<float> itemPartMasses(const ItemModelConfig& model) {

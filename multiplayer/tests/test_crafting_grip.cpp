@@ -3,6 +3,7 @@
 #include "grip_placement.hpp"
 #include "simulation_clock.hpp"
 #include <box3d/box3d.h>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -13,6 +14,10 @@ namespace {
 using namespace multiplayer;
 using Action=viewer::InventoryDragActionKind;
 void require(bool value,const char* message) { if (!value) throw std::runtime_error(message); }
+viewer::GroundItemPose craftedGround(const viewer::GroundItems& items) {
+    for (const auto& pose:items.poses()) if (pose.entry.item.crafted()) return pose;
+    throw std::runtime_error("The authored ground assembly is missing");
+}
 struct Scratch {
     std::filesystem::path directory=std::filesystem::temp_directory_path()/
         ("gd-crafting-grip-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -37,6 +42,9 @@ b3BodyId bodyOf(const std::shared_ptr<viewer::PhysicsWorld>& world,const viewer:
     return query.body;
 }
 void openScene(Scene& scene) {
+    // This focused fixture supplies its interacting props explicitly.
+    for (const auto& pose:scene.groundItems->poses())
+        if (pose.entry.item.prototype()=="gasoline_can" || pose.entry.item.prototype()=="bottle") scene.groundItems->erase(pose.entry.id);
     viewer::Model model; auto& mesh=model.primitives.emplace_back();
     for (const glm::vec3 point:{glm::vec3(-100,0,-100),{-100,0,100},{100,0,100},{100,0,-100}}) {
         viewer::Vertex vertex; vertex.position=point; mesh.vertices.push_back(vertex);
@@ -104,7 +112,7 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
     require(!player.interaction.settingGrip() && scene.groundItems->gripPreviews().empty() &&
             scene.groundItems->count()==1 && !scene.groundItems->prop(original),
             "Closing Crafting must replace the edited world item with one saved custom assembly");
-    const auto savedPose=scene.groundItems->poses().front();
+    const auto savedPose=craftedGround(*scene.groundItems);
     const auto& saved=savedPose.entry.item;
     require(saved.crafted() && saved.grips().size()==1 && !savedPose.entry.weapon &&
             saved.inventory().model.parts.size()==broom.inventory().model.parts.size(),
@@ -118,8 +126,10 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
             glm::distance(loaded.grips()[0].position,saved.grips()[0].position)<1e-6f,
             "Crafting completion must durably save the resulting item with its grip");
     const auto groundSnapshot=wire(world.snapshot(id));
-    require(groundSnapshot.groundItems.size()==1 && groundSnapshot.groundItems[0].crafted &&
-            groundSnapshot.groundItems[0].crafted->id==saved.id(),
+    const auto replicated=std::find_if(groundSnapshot.groundItems.begin(),groundSnapshot.groundItems.end(),[&](const auto& entry) {
+        return entry.id==savedPose.entry.id;
+    });
+    require(replicated!=groundSnapshot.groundItems.end() && replicated->crafted && replicated->crafted->id==saved.id(),
             "A completed ground assembly must replicate as a self-contained custom definition");
     Command pickup; pickup.inventoryActions={{Action::PickUpBackpack,"",""}};
     pickup.preserveEquippedSlot=true;
@@ -177,15 +187,15 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
             "Starting Set grip must cancel an unfinished retrieval and restore its reserved source");
     send(craft({{Action::HandEndDrag,"",""}}));
     send();
-    require(scene.groundItems->count()==1 && scene.groundItems->poses().front().entry.item.crafted(),
+    require(scene.groundItems->count()==1 && craftedGround(*scene.groundItems).entry.item.crafted(),
             "A tool started during retrieval must still finish the actual edited object");
-    const auto secondCustom=scene.groundItems->poses().front().entry.item.id();
+    const auto secondCustom=craftedGround(*scene.groundItems).entry.item.id();
     for (int tick=0;tick<120;++tick) send();
     require(!player.handInventory.active() && !player.interaction.settingGrip() && player.inventory.owns("pistol") &&
-            scene.groundItems->count()==1 && scene.groundItems->poses().front().entry.item.id()==secondCustom,
+            scene.groundItems->count()==1 && craftedGround(*scene.groundItems).entry.item.id()==secondCustom,
             "The cancelled retrieval timer must not create a ghost prop or replace the saved assembly later");
     require(std::filesystem::exists(directory/(secondCustom+".toml")),"The second authored grip was not durably saved");
-    const auto beforeReturn=scene.groundItems->poses().front();
+    const auto beforeReturn=craftedGround(*scene.groundItems);
     send(craft({{Action::SetGripBegin,"",""}},true));
     send(craft({{Action::HandEndDrag,"",""}}));
     require(player.interaction.settingGrip(),"Could not park the hand ghost for a drawer return");
@@ -193,8 +203,8 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
     send(craft({{Action::HandGrabWorld,"",""}},true));
     send(craft({{Action::HandStore,"",""}}));
     require(!player.interaction.settingGrip() && scene.groundItems->gripPreviews().empty() &&
-            scene.groundItems->count()==1 && scene.groundItems->poses().front().entry.id==beforeReturn.entry.id &&
-            scene.groundItems->poses().front().entry.item.grips()[0].position==beforeReturn.entry.item.grips()[0].position,
+            scene.groundItems->count()==1 && craftedGround(*scene.groundItems).entry.id==beforeReturn.entry.id &&
+            craftedGround(*scene.groundItems).entry.item.grips()[0].position==beforeReturn.entry.item.grips()[0].position,
             "Returning a dragged grip ghost to the drawer must cancel it without replacing or saving the target");
 }
 }

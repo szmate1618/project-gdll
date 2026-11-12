@@ -35,6 +35,8 @@ constexpr std::uint64_t hardImpactCategory = 1ull << 24;
 // physical contact mask excludes the surface/bone they penetrate.
 constexpr std::uint64_t embeddedPropQueryCategory = 1ull << 25;
 constexpr std::uint64_t canopyBodyCategory = 1ull << 26;
+constexpr std::uint64_t liquidDropCategory = 1ull << 27;
+constexpr std::uint64_t liquidOpeningCategory = 1ull << 28;
 class PhysicsImpacts;
 class CorpseSettling;
 

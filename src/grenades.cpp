@@ -228,12 +228,16 @@ bool Grenades::throwFrom(glm::vec3 eyes, glm::vec3 direction, glm::vec3 playerVe
     definition.linearDamping = .08f; definition.angularDamping = .2f;
     const auto body = b3CreateBody(impl_->physics->id(), &definition);
     auto shape = b3DefaultShapeDef();
-    shape.density = .45f / (8 * .5f * radius * radius * std::sin(glm::radians(45.0f)) * halfHeight * 2);
+    const auto* hull = config.kind==GrenadeKind::he ? impl_->hull : impl_->bottleHull;
+    // The filled bottle weighs 800 g. Its taller collider must not double the
+    // mass by reusing the HE grenade's density.
+    const float mass = config.kind==GrenadeKind::he ? .45f : .8f;
+    shape.density = mass / b3ComputeHullMass(hull,1).mass;
     shape.baseMaterial.friction = .5f;
     shape.baseMaterial.restitution = config.kind==GrenadeKind::he ? restitution : 0;
     shape.filter.categoryBits = grenadeBodyCategory;
     shape.filter.maskBits &= ~ragdollFloorCategory;
-    b3CreateHullShape(body, &shape, config.kind==GrenadeKind::he ? impl_->hull : impl_->bottleHull);
+    b3CreateHullShape(body, &shape, hull);
     try { impl_->physics->impacts().track(body, config.kind==GrenadeKind::he ? "he_grenade" : "molotov"); }
     catch (...) { b3DestroyBody(body); throw; }
     try { impl_->active.push_back({impl_->nextId++, body, seconds + config.fuseSeconds, config.blastRadius,config.kind,glm::normalize(direction),{}}); }

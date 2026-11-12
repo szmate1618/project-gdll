@@ -740,6 +740,10 @@ Snapshot World::snapshot(std::uint32_t id) {
         if (!state.inventoryDragging) state.inventoryState = captureInventory(observer.inventory);
     }
     s.groundItems = captureGround(*scene_.groundItems, observer.controller.feet());
+    for (const auto& drop:scene_.groundItems->liquidDrops())
+        if (glm::distance(drop.center,observer.controller.feet())<100) s.liquidDrops.push_back(drop);
+    for (const auto& stain:scene_.groundItems->liquidStains())
+        if (glm::distance(stain.point,observer.controller.feet())<100) s.liquidStains.push_back(stain);
     for (const auto& grip : scene_.groundItems->gripPreviews())
         if (glm::distance(observer.camera.position(),grip.position)<80) s.gripPreviews.push_back(grip);
     const auto& bindings = scene_.groundItems->bindingLines();

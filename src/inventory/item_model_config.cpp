@@ -49,6 +49,7 @@ ItemModelConfig loadItemModelConfig(const std::filesystem::path& file) {
     ItemModelConfig result;
     result.massKg = number(*mass, file, "mass_kg");
     if (result.massKg <= 0) invalid(file, "mass_kg must be positive");
+    if (!model->contains("parts")) return result;
     const auto* parts = (*model)["parts"].as_array();
     if (!parts || parts->empty() || parts->size() > 64) invalid(file, "parts must contain 1–64 part tables");
     std::set<std::string> names;

@@ -5,3 +5,6 @@ type = "weapon"
 weapon = "shotgun"
 width = 4
 height = 2
+
+[model]
+mass_kg = 3.5

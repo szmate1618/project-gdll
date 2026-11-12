@@ -37,6 +37,7 @@ void Renderer::drawDroppedWeapons(const glm::mat4& projectionView) {
     if (droppedSource_) for (const auto& pose : droppedSource_->poses())
         if (frustum.intersects(pose.minimum,pose.maximum)) visible[pose.slot].push_back(pose.transform);
     if (groundSource_) for (const auto& pose : groundSource_->poses()) {
+        if (pose.entry.item.inventory().liquidContainer) continue;
         if (!pose.panels.empty()) {
             for (const auto& panel : pose.panels) {
                 const auto half=glm::vec3(glm::length(panel.halfExtents));

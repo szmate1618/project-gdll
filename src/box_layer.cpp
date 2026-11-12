@@ -255,9 +255,12 @@ void BoxLayer::replaceColliders(std::size_t index,const std::vector<PropCollider
     auto replacement=massedColliders(parts,mass);
     std::vector<b3ShapeId> oldShapes(static_cast<std::size_t>(b3Body_GetShapeCount(entry.body)));
     b3Body_GetShapes(entry.body,oldShapes.data(),static_cast<int>(oldShapes.size()));
-    if (oldShapes.empty()) throw std::logic_error("Prop body has no collider shapes");
-    const auto filter=b3Shape_GetFilter(oldShapes.front());
-    const float friction=b3Shape_GetFriction(oldShapes.front());
+    const auto solid=std::find_if(oldShapes.begin(),oldShapes.end(),[](b3ShapeId shape) { return !b3Shape_IsSensor(shape); });
+    if (solid==oldShapes.end()) throw std::logic_error("Prop body has no solid collider shapes");
+    // Aperture sensors have their own query-only filter. Shell replacements
+    // must retain the solid body's collision and interaction category.
+    const auto filter=b3Shape_GetFilter(*solid);
+    const float friction=b3Shape_GetFriction(*solid);
     // Build replacements first: malformed parts cannot erase the last good shape.
     createColliders(entry.body,replacement,filter,friction,&entry);
     for (const auto shape:oldShapes) b3DestroyShape(shape,false);

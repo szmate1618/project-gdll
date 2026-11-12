@@ -52,6 +52,7 @@ class DogLayer;
 class RainRenderer;
 class TunnelVisionRenderer;
 class BloodMistRenderer;
+class LiquidRenderer;
 class BindingRenderer;
 class GripRenderer;
 class FireRenderer;
@@ -673,6 +674,7 @@ private:
     Material fallback_;
     std::unique_ptr<RainRenderer> rain_;
     std::unique_ptr<BloodMistRenderer> bloodMist_;
+    std::unique_ptr<LiquidRenderer> liquids_;
     std::unique_ptr<BindingRenderer> bindings_;
     std::unique_ptr<GripRenderer> grips_;
     std::unique_ptr<FireRenderer> fire_;

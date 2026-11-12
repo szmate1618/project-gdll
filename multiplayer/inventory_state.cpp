@@ -35,7 +35,7 @@ viewer::Item restore(const viewer::PlayerInventory& catalog,const std::string& i
         if (crafted->id!=id || crafted->prototype!=prototype) throw std::runtime_error("Custom item identity disagrees with transfer");
         return viewer::restoreCraftedItem(*crafted);
     }
-    const auto* definition=catalog.find(prototype);
+    const auto* definition=catalog.definition(prototype);
     if (!definition) throw std::runtime_error("Unknown item prototype");
     return definition->renamed(id);
 }
@@ -46,6 +46,7 @@ InventoryState captureInventory(const viewer::PlayerInventory& inventory) {
     for (const auto& [id, item] : inventory.items()) {
         state.items.push_back({id, item.prototype(), static_cast<std::uint32_t>(inventory.quantity(id)), inventory.placements().at(id)});
         if (item.custom()) state.items.back().crafted=viewer::captureCraftedItem(item);
+        if (item.inventory().liquidContainer) state.items.back().liquidFillLitres=item.liquidFillLitres();
     }
     return state;
 }
@@ -62,16 +63,21 @@ bool applyInventory(viewer::PlayerInventory& inventory, const viewer::PlayerInve
     }
     viewer::InventoryContents contents;
     contents.skills = catalog.skills();
+    contents.definitions = catalog.definitions();
     contents.hotbar = state.hotbar;
     for (const auto& entry : state.items) {
         if (contents.owned.count(entry.id)) return false;
         std::optional<viewer::Item> item;
-        try { item=restore(catalog,entry.id,entry.prototype,entry.crafted); }
+        try {
+            item=restore(catalog,entry.id,entry.prototype,entry.crafted);
+            if (entry.liquidFillLitres.has_value()!=item->inventory().liquidContainer.has_value()) return false;
+            if (entry.liquidFillLitres) *item=item->withLiquidFill(*entry.liquidFillLitres);
+        }
         catch (const std::exception&) { return false; }
         if (entry.quantity>static_cast<std::uint32_t>(item->inventory().maxStack) || (entry.crafted && entry.quantity!=0)) return false;
         contents.owned.emplace(entry.id,*item);
         contents.placements.emplace(entry.id, entry.placement);
-        if (item->inventory().stackable) contents.quantities.emplace(entry.id, static_cast<int>(entry.quantity));
+        if (item->inventory().stackable || item->inventory().type=="ammo") contents.quantities.emplace(entry.id, static_cast<int>(entry.quantity));
     }
     if (!inventory.synchronizeContents(std::move(contents))) return false;
     if (layoutChanged) *layoutChanged = changed;
@@ -88,6 +94,7 @@ std::vector<GroundItemState> captureGround(const viewer::GroundItems& ground, gl
             entry.weapon ? static_cast<std::uint8_t>(entry.weapon->slot) : std::uint8_t(255),
             pose.body.center, pose.body.halfExtents, pose.body.rotation});
         if (entry.item.custom()) result.back().crafted=viewer::captureCraftedItem(entry.item);
+        if (entry.item.inventory().liquidContainer) result.back().liquidFillLitres=entry.item.liquidFillLitres();
         for (const auto& panel : pose.panels) result.back().panels.push_back({panel.center,panel.rotation});
     }
     return result;
@@ -96,9 +103,13 @@ void applyGround(viewer::GroundItems& ground, const viewer::PlayerInventory& cat
     std::vector<viewer::GroundItemPose> poses;
     std::set<std::uint64_t> ids;
     for (const auto& entry : state) {
-        const auto item=restore(catalog,entry.item,entry.prototype,entry.crafted);
+        auto item=restore(catalog,entry.item,entry.prototype,entry.crafted);
+        if (entry.liquidFillLitres.has_value()!=item.inventory().liquidContainer.has_value())
+            throw std::runtime_error("Liquid fill disagrees with ground item type");
+        if (entry.liquidFillLitres) item=item.withLiquidFill(*entry.liquidFillLitres);
         const auto* prototype=catalog.find(entry.prototype);
         if (!ids.insert(entry.id).second || entry.quantity > static_cast<std::uint32_t>(item.inventory().maxStack) ||
+            (item.inventory().stackable && entry.quantity==0) ||
             (entry.slot == 255) != (item.inventory().type!="weapon") ||
             (item.hasTag("canopy") ? entry.panels.size()!=viewer::Canopy::panelCount : !entry.panels.empty()) ||
             (entry.crafted && entry.quantity!=0) ||

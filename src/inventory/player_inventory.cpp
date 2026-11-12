@@ -9,13 +9,13 @@ PlayerInventory::PlayerInventory(StorageLoadout storage, InventoryContents conte
     : storage_(std::move(storage)), contents_(std::move(contents)), layout_(buildInventoryLayout(storage_, contents_)), configuredHotbar_(contents_.hotbar) {
     for (const auto& [id, item] : items()) {
         const auto count = contents_.quantities.find(id);
-        if (item.inventory().stackable && (count == contents_.quantities.end() || count->second < 0 ||
+        if ((item.inventory().stackable || item.inventory().type=="ammo") && (count == contents_.quantities.end() || count->second < 0 ||
             count->second > item.inventory().maxStack))
             throw std::invalid_argument("Missing or invalid stack quantity for " + id);
     }
     for (const auto& [id, count] : contents_.quantities) {
         (void)count;
-        if (!owns(id) || !find(id)->inventory().stackable)
+        if (!owns(id) || (!find(id)->inventory().stackable && find(id)->inventory().type!="ammo"))
             throw std::invalid_argument("Quantity references non-stack item " + id);
     }
     for (const auto& id : hotbar())
@@ -30,6 +30,12 @@ const Item* PlayerInventory::find(const std::string& id) const {
     const auto found = contents_.owned.find(id);
     return found == contents_.owned.end() ? nullptr : &found->second;
 }
+const Item* PlayerInventory::definition(const std::string& prototype) const {
+    if (const auto* item=find(prototype)) return item;
+    if (!contents_.definitions) return nullptr;
+    const auto found=contents_.definitions->find(prototype);
+    return found==contents_.definitions->end() ? nullptr : &found->second;
+}
 int PlayerInventory::quantity(const std::string& id) const {
     const auto found = contents_.quantities.find(id);
     return found == contents_.quantities.end() ? 0 : found->second;
@@ -38,11 +44,24 @@ bool PlayerInventory::consume(const std::string& id, int amount) {
     const auto found = contents_.quantities.find(id);
     if (amount < 0 || found == contents_.quantities.end() || amount > found->second) return false;
     found->second -= amount;
+    if (amount>0 && found->second==0 && !find(id)->inventory().stackable) {
+        contents_.quantities.erase(found);
+        contents_.owned.erase(id); contents_.placements.erase(id);
+        for (auto& shortcut:contents_.hotbar) if (shortcut==id) shortcut.clear();
+        rebuild();
+    }
+    return true;
+}
+bool PlayerInventory::setLiquidFill(const std::string& id, float litres) {
+    const auto found=contents_.owned.find(id);
+    if (found==contents_.owned.end()) return false;
+    try { found->second=found->second.withLiquidFill(litres); }
+    catch (const std::invalid_argument&) { return false; }
     return true;
 }
 bool PlayerInventory::setQuantity(const std::string& id, int amount) {
     const auto* item = find(id);
-    if (!item || !item->inventory().stackable || amount < 0 || amount > item->inventory().maxStack) return false;
+    if (!item || (!item->inventory().stackable && item->inventory().type!="ammo") || amount < 0 || amount > item->inventory().maxStack) return false;
     contents_.quantities.at(id) = amount;
     return true;
 }
@@ -50,6 +69,7 @@ int PlayerInventory::ammoCount(std::string_view ammoType) const {
     int result = 0;
     for (const auto& [id, item] : items())
         if (item.inventory().type == "ammo" && item.inventory().ammoType == ammoType) {
+            if (item.inventory().liquidContainer && item.liquidFillLitres()<=0) continue;
             const int count = quantity(id);
             if (count > std::numeric_limits<int>::max() - result) return std::numeric_limits<int>::max();
             result += count;
@@ -83,7 +103,7 @@ bool PlayerInventory::insert(const Item& item, int quantity, const ItemPlacement
     candidate.placements.emplace(item.id(), placement);
     for (std::size_t i = 0; i < candidate.hotbar.size(); ++i)
         if (candidate.hotbar[i].empty() && configuredHotbar_[i] == item.id()) candidate.hotbar[i] = item.id();
-    if (item.inventory().stackable) candidate.quantities.emplace(item.id(), quantity);
+    if (item.inventory().stackable || item.inventory().type=="ammo") candidate.quantities.emplace(item.id(), quantity);
     return synchronizeContents(std::move(candidate));
 }
 bool PlayerInventory::hasTag(std::string_view tag) const {

@@ -120,7 +120,7 @@ struct ExpectedPart { glm::vec3 center,size; glm::quat rotation; std::string mat
 void appendExpected(std::vector<ExpectedPart>& result,const viewer::GroundItemPose& pose) {
     const auto bounds=viewer::itemModelBounds(pose.entry.item.inventory().model);
     const auto center=(bounds.minimum+bounds.maximum)*.5f;
-    const auto& model=pose.entry.item.inventory().model;
+    const auto model=viewer::itemStackModel(pose.entry.item,pose.entry.quantity);
     const auto masses=viewer::itemPartMasses(model);
     for (std::size_t index=0;index<model.parts.size();++index) {
         const auto& part=model.parts[index];
@@ -178,7 +178,7 @@ void finishedAssemblyPreservesEveryPart() {
     auto tape=viewer::loadItem(root/"storage/items","duct_tape");
     auto tapeConfig=tape.inventory(); tapeConfig.model.parts[0].rotation=glm::angleAxis(.4f,glm::vec3(0,0,1));
     tape=viewer::Item(tape.id(),tapeConfig,{},tape.tags());
-    const auto tapeProp=*fixture.items.prop(fixture.items.add(tape,1000,{},origin+q*glm::vec3(.35f,.1f,0),{},q*glm::angleAxis(.55f,glm::vec3(0,1,0))));
+    const auto tapeProp=*fixture.items.prop(fixture.items.add(tape,2500,{},origin+q*glm::vec3(.35f,.1f,0),{},q*glm::angleAxis(.55f,glm::vec3(0,1,0))));
     const auto partQ=glm::angleAxis(.65f,glm::vec3(0,0,1));
     const std::vector<viewer::PropCollider> colliders{
         {viewer::PropColliderShape::Box,{-.1f,0,0},{.12f,.035f,.04f},viewer::propMaterialId("wood"),partQ},

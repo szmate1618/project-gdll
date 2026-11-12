@@ -1,0 +1,138 @@
+schema_version = 2
+id = "bottle"
+name = "Empty bottle (0.75 L)"
+type = "liquid_container"
+tags = ["crafting", "liquid_container", "bottle"]
+width = 1
+height = 2
+
+[liquid_container]
+capacity_litres = 0.75
+initial_fill_litres = 0.0
+density_kg_per_litre = 0.74
+footprint = [[-0.025, -0.025], [0.025, -0.025], [0.025, 0.025], [-0.025, 0.025]]
+bottom = -0.15
+top = 0.15
+opening = [[-0.01, -0.01], [0.01, -0.01], [0.01, 0.01], [-0.01, 0.01]]
+rim_height = 0.008
+opening_depth = 0.005
+
+[model]
+mass_kg = 0.245 # Empty container; current liquid adds its own mass.
+
+[[model.parts]]
+name = "base"
+shape = "box"
+material = "plastic"
+mass_kg = 0.010424011
+center = [0, -0.151, 0]
+size = [0.054000000000000006, 0.002, 0.054000000000000006]
+color = [0.17, 0.32, 0.16]
+
+[[model.parts]]
+name = "left_wall"
+shape = "box"
+material = "plastic"
+mass_kg = 0.057911171
+center = [-0.026000000000000002, 0.0, 0]
+size = [0.002, 0.3, 0.054000000000000006]
+color = [0.17, 0.32, 0.16]
+
+[[model.parts]]
+name = "right_wall"
+shape = "box"
+material = "plastic"
+mass_kg = 0.057911171
+center = [0.026000000000000002, 0.0, 0]
+size = [0.002, 0.3, 0.054000000000000006]
+color = [0.17, 0.32, 0.16]
+
+[[model.parts]]
+name = "front_wall"
+shape = "box"
+material = "plastic"
+mass_kg = 0.053621454
+center = [0, 0.0, -0.026000000000000002]
+size = [0.05, 0.3, 0.002]
+color = [0.17, 0.32, 0.16]
+
+[[model.parts]]
+name = "back_wall"
+shape = "box"
+material = "plastic"
+mass_kg = 0.053621454
+center = [0, 0.0, 0.026000000000000002]
+size = [0.05, 0.3, 0.002]
+color = [0.17, 0.32, 0.16]
+
+[[model.parts]]
+name = "roof_left"
+shape = "box"
+material = "plastic"
+mass_kg = 0.003281633
+center = [-0.018500000000000003, 0.151, 0]
+size = [0.017, 0.002, 0.054000000000000006]
+color = [0.17, 0.32, 0.16]
+
+[[model.parts]]
+name = "roof_right"
+shape = "box"
+material = "plastic"
+mass_kg = 0.003281633
+center = [0.018500000000000003, 0.151, 0]
+size = [0.017, 0.002, 0.054000000000000006]
+color = [0.17, 0.32, 0.16]
+
+[[model.parts]]
+name = "roof_front"
+shape = "box"
+material = "plastic"
+mass_kg = 0.00121542
+center = [0, 0.151, -0.018500000000000003]
+size = [0.02, 0.002, 0.017]
+color = [0.17, 0.32, 0.16]
+
+[[model.parts]]
+name = "roof_back"
+shape = "box"
+material = "plastic"
+mass_kg = 0.00121542
+center = [0, 0.151, 0.018500000000000003]
+size = [0.02, 0.002, 0.017]
+color = [0.17, 0.32, 0.16]
+
+[[model.parts]]
+name = "rim_left"
+shape = "box"
+material = "plastic"
+mass_kg = 0.000686355
+center = [-0.011, 0.154, 0]
+size = [0.002, 0.008, 0.024]
+color = [0.17, 0.32, 0.16]
+
+[[model.parts]]
+name = "rim_right"
+shape = "box"
+material = "plastic"
+mass_kg = 0.000686355
+center = [0.011, 0.154, 0]
+size = [0.002, 0.008, 0.024]
+color = [0.17, 0.32, 0.16]
+
+[[model.parts]]
+name = "rim_front"
+shape = "box"
+material = "plastic"
+mass_kg = 0.000571962
+center = [0, 0.154, -0.011]
+size = [0.02, 0.008, 0.002]
+color = [0.17, 0.32, 0.16]
+
+[[model.parts]]
+name = "rim_back"
+shape = "box"
+material = "plastic"
+mass_kg = 0.000571961
+center = [0, 0.154, 0.011]
+size = [0.02, 0.008, 0.002]
+color = [0.17, 0.32, 0.16]

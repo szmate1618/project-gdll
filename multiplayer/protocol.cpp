@@ -88,6 +88,13 @@ struct Wire {
         for (auto& value : values) item(value);
     }
 };
+void liquidFill(Wire& w,std::optional<float>& fill) {
+    bool present=fill.has_value(); w.flag(present);
+    if (!present) { if (w.reading) fill.reset(); return; }
+    float litres=fill.value_or(0); w.number(litres);
+    if (litres<0 || litres>1000) throw std::runtime_error("Invalid liquid container fill");
+    fill=litres;
+}
 void itemMesh(Wire& w,std::vector<viewer::ItemModelVertex>& mesh) {
     auto count=static_cast<std::uint32_t>(mesh.size()); w.integer(count);
     if ((!w.reading && mesh.size()>4095) || count>4095 || count%3) throw std::runtime_error("Invalid custom mesh size");
@@ -717,6 +724,7 @@ void payload(Wire& w, Snapshot& s) {
                 w.text(entry.id, 128); w.text(entry.prototype, 128); w.integer(entry.quantity);
                 inventoryPlacement(w, entry.placement);
                 craftedItem(w,entry.crafted);
+                liquidFill(w,entry.liquidFillLitres);
                 if (entry.crafted && (entry.crafted->id!=entry.id || entry.crafted->prototype!=entry.prototype || entry.quantity!=0))
                     throw std::runtime_error("Custom inventory definition disagrees with its instance");
             });
@@ -741,6 +749,7 @@ void payload(Wire& w, Snapshot& s) {
             if (std::abs(glm::length(panel.rotation)-1)>.001f) throw std::runtime_error("Invalid canopy panel rotation");
         });
         craftedItem(w,entry.crafted);
+        liquidFill(w,entry.liquidFillLitres);
         if (entry.crafted && (entry.crafted->id!=entry.item || entry.crafted->prototype!=entry.prototype || entry.quantity!=0 || entry.slot!=255 || !entry.panels.empty()))
             throw std::runtime_error("Custom ground definition disagrees with its instance");
         if (!entry.panels.empty() && entry.panels.size()!=36) throw std::runtime_error("Invalid canopy panel count");
@@ -811,6 +820,17 @@ void payload(Wire& w, Snapshot& s) {
             std::abs(glm::length(impact.direction)-1)>.001f) throw std::runtime_error("Invalid molotov impact");
     });
     uniqueIds(s.molotovImpacts);
+    w.list(s.liquidDrops,128,[&](viewer::LiquidDropPose& drop) {
+        w.integer(drop.id); w.vector(drop.center); w.number(drop.radius);
+        if (!drop.id || drop.radius<=0 || drop.radius>.1f) throw std::runtime_error("Invalid liquid droplet");
+    });
+    w.list(s.liquidStains,256,[&](viewer::LiquidStain& stain) {
+        w.vector(stain.point); w.vector(stain.normal); w.number(stain.radius); w.number(stain.opacity);
+        if (std::abs(glm::length(stain.normal)-1)>.001f || stain.normal.y<=0 ||
+            stain.radius<=0 || stain.radius>1 || stain.opacity<0 || stain.opacity>1)
+            throw std::runtime_error("Invalid liquid stain");
+    });
+    uniqueIds(s.liquidDrops);
     w.list(s.woundContents, 1024 * viewer::ZombieCavityPhysics::maxObjectCount,
         [&](glm::mat4& transform) { w.matrix(transform); });
     w.list(s.bloodMist, viewer::BloodMist::capacity, [&](viewer::BloodMistBurst& burst) {

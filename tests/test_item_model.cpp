@@ -61,6 +61,18 @@ void invalidModels() {
     std::filesystem::create_directory(directory);
     struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{directory};
     const auto file=directory/"item.inventory.toml";
+    { std::ofstream output(file); output<<"[model]\nmass_kg=0.8\n"; }
+    const auto massOnly=viewer::loadItemModelConfig(file);
+    require(massOnly.massKg==.8f && massOnly.parts.empty(),
+        "A mass-only descriptor must retain its mass and the generic rendering path");
+    for (const auto* fields : {"", "mass_kg=0", "mass_kg=-1", "mass_kg=nan", "mass_kg='heavy'",
+                              "mass_kg=0.8\nparts=[]", "mass_kg=0.8\nparts='body'"}) {
+        { std::ofstream output(file); output<<"[model]\n"<<fields<<'\n'; }
+        bool rejected=false;
+        try { (void)viewer::loadItemModelConfig(file); }
+        catch (const std::runtime_error&) { rejected=true; }
+        require(rejected,"An invalid mass-only descriptor or explicitly invalid parts were accepted");
+    }
     const std::string valid=R"([model]
 mass_kg=0.2
 [[model.parts]]

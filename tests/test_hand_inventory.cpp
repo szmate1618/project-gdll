@@ -26,6 +26,12 @@ int main() {
         viewer::HandInventory hand(inventory);
         viewer::Camera camera;
         camera.setPosition({0,1.65f,0});
+        {
+            const auto quantity=inventory.quantity("pistol_rounds_1");
+            require(inventory.setQuantity("pistol_rounds_1",0) && !hand.begin("pistol_rounds_1") && !hand.active(),
+                "An empty stack must not start a physical retrieval");
+            require(inventory.setQuantity("pistol_rounds_1",quantity),"Could not restore the ammo stack fixture");
+        }
         const auto original = inventory.placements().at("pistol");
         const auto update = [&](double seconds) { hand.update(seconds, camera, interaction, boxes, ground, weapons, collision); };
         {

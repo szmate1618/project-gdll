@@ -4,6 +4,7 @@
 #include "inventory_placement.hpp"
 #include <array>
 #include <optional>
+#include <memory>
 
 namespace viewer {
 struct ItemPlacement {
@@ -17,6 +18,7 @@ struct InventoryContents {
     std::array<std::string, 10> hotbar; // Owned item IDs or skill:<registered ID>.
     std::map<std::string, std::string> skills; // Registered action labels; no storage or combat state.
     std::map<std::string, int> quantities; // Stack ID -> item quanta (counts or millimetres); empty stacks remain placed.
+    std::shared_ptr<const std::map<std::string, Item>> definitions{}; // Read-only native world-item prototypes.
 };
 struct HeldInventoryItem {
     std::string item;
@@ -40,8 +42,11 @@ public:
     PlayerInventory(StorageLoadout storage, InventoryContents contents);
     bool owns(const std::string& id) const;
     const Item* find(const std::string& id) const;
+    const Item* definition(const std::string& prototype) const;
+    const auto& definitions() const { return contents_.definitions; }
     int quantity(const std::string& id) const; // Raw item quanta; use formatItemQuantity for display.
     bool setQuantity(const std::string& id, int amount);
+    bool setLiquidFill(const std::string& id, float litres);
     bool consume(const std::string& id, int amount);
     int ammoCount(std::string_view ammoType) const;
     // Apply a complete authoritative layout between local drag transactions.

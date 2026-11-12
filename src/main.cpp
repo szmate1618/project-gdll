@@ -2031,6 +2031,13 @@ int run(const Options& options) {
     groundItems.setModels(droppedModels);
     groundItems.calibrateStorage(app.inventory);
     groundItems.setWorldBoxes(boxes);
+    auto liquidSpawn=app.rig.player().feet();
+    if (!app.rig.hasPlayer()) {
+        viewer::FPSController placement;
+        const auto center=(model.boundsMin+model.boundsMax)*.5f;
+        if (placement.spawn({center.x,model.boundsMax.y+2,center.z},collision)) liquidSpawn=placement.feet();
+    }
+    groundItems.addStartingLiquids(app.inventory,collision,liquidSpawn,app.rig.camera().direction());
     if (doodads) groundItems.registerPropSource(&*doodads,[&](const viewer::PhysicsProp& prop) {
         return doodads->captureItem(prop);
     },[&](const viewer::PhysicsProp& prop) { return doodads->eraseItem(prop); });

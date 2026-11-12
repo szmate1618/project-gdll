@@ -4,10 +4,18 @@
 #include <cmath>
 
 namespace viewer {
+void HandInventory::syncLiquidFill(const GroundItems& ground) {
+    if (!active() || !groundId_) return;
+    const auto prop=ground.prop(*groundId_);
+    const auto* entry=prop ? ground.find(*prop) : nullptr;
+    if (entry && entry->item.inventory().liquidContainer)
+        inventory_.setLiquidFill(item_,entry->item.liquidFillLitres());
+}
 bool HandInventory::begin(const std::string& item, bool crafting) {
     if (active() || inventory_.held()) return false;
     const auto placement = inventory_.placements().find(item);
     if (placement == inventory_.placements().end()) return false;
+    if (inventory_.find(item)->inventory().stackable && inventory_.quantity(item)==0) return false;
     const auto access = inventoryAccess(inventory_.layout().at(placement->second.storage),
         inventoryRectangle(*inventory_.find(item), placement->second));
     singleNail_ = crafting && inventory_.find(item)->hasTag("nail");
@@ -21,6 +29,7 @@ bool HandInventory::begin(const std::string& item, bool crafting) {
     return true;
 }
 void HandInventory::release(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons) {
+    syncLiquidFill(ground);
     if (!active()) { interaction.cancel(); return; }
     interaction.cancel();
     if (singleNail_) {
@@ -47,6 +56,7 @@ void HandInventory::release(PlayerInteraction& interaction, GroundItems& ground,
 void HandInventory::update(double dt, const Camera& camera, PlayerInteraction& interaction,
     BoxLayer& boxes, GroundItems& ground, Weapons& weapons, const CollisionWorld& collision) {
     if (!active() || !std::isfinite(dt) || dt < 0) return;
+    syncLiquidFill(ground);
     if (groundId_) {
         const auto prop = ground.prop(*groundId_);
         if (!prop || !(interaction.heldProp() == prop)) release(interaction, ground, weapons);
@@ -59,6 +69,9 @@ void HandInventory::update(double dt, const Camera& camera, PlayerInteraction& i
         release(interaction, ground, weapons); return;
     }
     const auto& item = *inventory_.find(item_);
+    if (!singleNail_ && item.inventory().stackable && inventory_.quantity(item.id())==0) {
+        release(interaction, ground, weapons); return;
+    }
     std::optional<WeaponItem> weapon;
     for (std::size_t slot = 0; slot < weaponIds.size(); ++slot)
         if (item.id() == weaponIds[slot]) {
@@ -79,6 +92,7 @@ void HandInventory::update(double dt, const Camera& camera, PlayerInteraction& i
     if (restoreMode) interaction.setCraftingMode(false);
 }
 bool HandInventory::finishCraftingPlacement(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons) {
+    syncLiquidFill(ground);
     if (!active()) return false;
     if (!groundId_) { finishWhenRetrieved_ = true; return false; }
     if (!ground.prop(*groundId_)) { release(interaction, ground, weapons); return false; }
@@ -95,6 +109,7 @@ bool HandInventory::finishCraftingPlacement(PlayerInteraction& interaction, Grou
     return true;
 }
 bool HandInventory::store(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons) {
+    syncLiquidFill(ground);
     if (interaction.settingGrip()) { interaction.cancel(); return true; }
     if (active() && groundId_ && !(interaction.heldProp() == ground.prop(*groundId_)))
         release(interaction, ground, weapons);
@@ -132,6 +147,7 @@ bool HandInventory::store(PlayerInteraction& interaction, GroundItems& ground, W
 }
 bool HandInventory::pickUp(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons,
     const Camera& camera, const CollisionWorld& collision) {
+    syncLiquidFill(ground);
     const auto gripped=interaction.heldProp();
     if (gripped) if (const auto* entry=ground.find(*gripped); entry && !entry->item.grips().empty()) {
         if (active()) {

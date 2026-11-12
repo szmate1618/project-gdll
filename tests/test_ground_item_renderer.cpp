@@ -2,6 +2,8 @@
 #include "inventory/inventory_config.hpp"
 #include "inventory/item_config.hpp"
 #include "inventory/crafted_item.hpp"
+#include "liquid_renderer.hpp"
+#include "liquid_effects.hpp"
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <iostream>
@@ -174,10 +176,79 @@ int main(int argc, char** argv) {
         };
         verifyCustomMesh(viewer::SceneDepthMode::Conventional24);
         if (renderer.reversedDepthSupported()) verifyCustomMesh(viewer::SceneDepthMode::Reversed32);
+
+        viewer::GroundItems fullCan(std::make_shared<viewer::PhysicsWorld>());
+        viewer::GroundItems emptyCan(std::make_shared<viewer::PhysicsWorld>());
+        viewer::GroundItems tiltedCan(std::make_shared<viewer::PhysicsWorld>());
+        viewer::GroundItems bottleSource(std::make_shared<viewer::PhysicsWorld>());
+        const auto gasoline=viewer::loadItem(root/"storage/items","gasoline_can");
+        fullCan.add(gasoline,0,{}, {0,.3f,0});
+        emptyCan.add(gasoline.withLiquidFill(0),0,{}, {0,.3f,0});
+        tiltedCan.add(gasoline,0,{}, {0,.3f,0},{},glm::angleAxis(glm::radians(58.f),glm::vec3(0,0,1)));
+        bottleSource.add(*inventory.find("molotov"),0,viewer::WeaponItem{5,1,0},{0,.25f,0});
+        camera.setPosition({.65f,.7f,1}); camera=camera.aimed(glm::vec3(0,.3f,0)-camera.position());
+        const auto verifyContainers=[&](viewer::SceneDepthMode mode) {
+            renderer.setSceneDepthMode(mode);
+            renderer.setGroundItems(replacement,models); renderer.render(camera); const auto backdrop=pixels();
+            renderer.setGroundItems(emptyCan,models); renderer.render(camera); const auto emptyContainer=pixels();
+            renderer.setGroundItems(fullCan,models); renderer.render(camera); const auto fullContainer=pixels();
+            require(changed(backdrop,emptyContainer)>300,"The hollow liquid container shell did not render");
+            require(changed(emptyContainer,fullContainer)>150,"Dark liquid was not visible through the transparent container");
+            renderer.render(camera);
+            require(changed(fullContainer,pixels())==0,"A quiet liquid container produced unstable cached geometry");
+            renderer.setGroundItems(tiltedCan,models); renderer.render(camera);
+            require(changed(fullContainer,pixels())>300,"Tilting the liquid container did not redraw its clipped contents");
+            renderer.setGroundItems(bottleSource,models); renderer.render(camera);
+            require(changed(backdrop,pixels())>100,"A bottle without item primitives lost its transparent shell");
+        };
+        verifyContainers(viewer::SceneDepthMode::Conventional24);
+        if (renderer.reversedDepthSupported()) verifyContainers(viewer::SceneDepthMode::Reversed32);
+
+        // Isolate one parcel over white to verify the requested 30% opacity;
+        // rendering both sphere faces would incorrectly compound that opacity.
+        renderer.setSceneDepthMode(viewer::SceneDepthMode::Conventional24);
+        renderer.setGroundItems(replacement,models);
+        camera.setPosition({0,.5f,2}); camera.setOrientation(-90,0);
+        renderer.render(camera);
+        viewer::LiquidRenderer parcels(root/"shaders");
+        glClearColor(1,1,1,1); glClearDepth(1); glDepthMask(GL_TRUE);
+        glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_ONE,GL_ONE,GL_ONE,GL_ZERO);
+        glCullFace(GL_FRONT); glFrontFace(GL_CW);
+        parcels.draw(camera,800.f/600,{},{{1,{0,.5f,0},.2f}},{});
+        const auto sphere=pixels();
+        const auto centerPixel=std::size_t((300*800+400)*3);
+        require(sphere[centerPixel]>174 && sphere[centerPixel]<191,
+            "A spherical liquid parcel must blend at 30 percent opacity");
+        GLint frontFace=0,cullMode=0,blendSource=0; GLboolean depthWrite=GL_FALSE;
+        glGetIntegerv(GL_FRONT_FACE,&frontFace); glGetIntegerv(GL_CULL_FACE_MODE,&cullMode);
+        glGetIntegerv(GL_BLEND_SRC_RGB,&blendSource); glGetBooleanv(GL_DEPTH_WRITEMASK,&depthWrite);
+        require(frontFace==GL_CW && cullMode==GL_FRONT && blendSource==GL_ONE && depthWrite==GL_TRUE &&
+                !glIsEnabled(GL_DEPTH_TEST) && !glIsEnabled(GL_CULL_FACE) && glIsEnabled(GL_BLEND),
+            "The transparent liquid pass leaked OpenGL state");
+        glCullFace(GL_BACK); glFrontFace(GL_CCW); glDisable(GL_BLEND); glEnable(GL_DEPTH_TEST);
+        camera.setPosition({0,1.2f,2}); camera=camera.aimed(glm::vec3(0,.05f,0)-camera.position());
+        renderer.render(camera); const auto cleanFloor=pixels();
+        parcels.draw(camera,800.f/600,{}, {}, {{{0,.05f,0},{0,1,0},.25f,.3f}});
+        require(changed(cleanFloor,pixels())>150,"Landed liquid did not leave a floor stain");
+        renderer.render(camera);
+        parcels.draw(camera,800.f/600,{}, {}, {{{0,-.1f,0},{0,1,0},.25f,.3f}});
+        require(changed(cleanFloor,pixels())==0,"Liquid stains rendered through opaque ground");
         renderer.setGroundItems(materials,models);
         require(glGetError()==GL_NO_ERROR,"Ground item rendering generated a GL error");
         if (argc>1) {
-            camera.setPosition({1.7f,1.1f,2.8f}); camera.setOrientation(-115,-12);
+            renderer.setGroundItems(fullCan,models);
+            camera.setPosition({.65f,.7f,1}); camera=camera.aimed(glm::vec3(0,.3f,0)-camera.position());
+            renderer.render(camera); renderer.writeScreenshot(std::string(argv[1])+"-upright.ppm");
+            renderer.setGroundItems(tiltedCan,models);
+            renderer.render(camera); renderer.writeScreenshot(std::string(argv[1])+"-tilted.ppm");
+            camera.setPosition({0,.5f,2}); camera.setOrientation(-90,0);
+            renderer.setGroundItems(replacement,models); renderer.render(camera);
+            parcels.draw(camera,800.f/600,{},{{1,{0,.45f,0},.1f}},{{{0,.05f,0},{0,1,0},.25f,.3f}});
+            renderer.writeScreenshot(std::string(argv[1])+"-parcel.ppm");
+            renderer.setGroundItems(tiltedCan,models);
+            camera.setPosition({.65f,.7f,1}); camera=camera.aimed(glm::vec3(0,.3f,0)-camera.position());
             renderer.render(camera); renderer.writeScreenshot(argv[1]);
         }
         std::cout<<"Ground item rendering checks passed\n";

@@ -1,10 +1,13 @@
 #include "inventory/inventory_config.hpp"
 #include "inventory/item_config.hpp"
+#include "inventory/item_mass.hpp"
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 namespace {
@@ -53,7 +56,7 @@ struct Fixture {
 void starterInventory() {
     const auto inventory = viewer::loadInventoryContents(VIEWER_ITEM_ROOT);
     const std::array<const char*, 6> expected{"pistol", "submachine_gun", "shotgun", "sniper", "he_grenade", "molotov"};
-    require(inventory.owned.size() == 36 && inventory.quantities.size() == 16,
+    require(inventory.owned.size() == 37 && inventory.quantities.size() == 17,
         "Starting ownership must include weapons, consumables, shelter items, crafting supplies and the reference axe");
     require(inventory.owned.at("reference_axe").inventory().name == "Reference Axe" &&
         inventory.owned.at("reference_axe").hasTag("crafting"),
@@ -128,6 +131,72 @@ void ammoDefinitionsAndStacks() {
     fixture.replace("storage/ammo/pistol_rounds.inventory.toml", "max_stack = 0", "max_stack = 60");
     fixture.replace("storage/ammo/pistol_rounds.inventory.toml", "stackable = true", "stackable = false");
     fixture.rejects("pistol_rounds.inventory.toml", "stackable");
+}
+void unitAndStackMasses() {
+    const std::filesystem::path root(VIEWER_ITEM_ROOT);
+    const auto rounds=viewer::loadItem(root/"storage/ammo","pistol_rounds");
+    const auto tape=viewer::loadItem(root/"storage/items","duct_tape");
+    const auto wire=viewer::loadItem(root/"storage/items","wire_spool");
+    const auto molotov=viewer::loadItem(root/"storage/weapons","molotov");
+    const auto bottles=viewer::loadItem(root/"storage/ammo","molotovs");
+    require(std::abs(viewer::itemMassKg(rounds,60)-.72f)<1e-6f &&
+            std::abs(viewer::itemMassKg(rounds,7)-.084f)<1e-6f,
+        "Ammunition mass must sum individual cartridges for full and partial stacks");
+    require(viewer::itemMassKg(rounds,0)==0 && viewer::itemMassKg(tape,0)==0,
+        "An empty count or metre stack must have no contents mass");
+    require(std::abs(viewer::itemMassKg(tape,250)-.00125f)<1e-7f &&
+            std::abs(viewer::itemMassKg(wire,20000)-.4f)<1e-6f,
+        "Metre stack mass must use displayed metres rather than raw millimetres");
+    require(std::abs(viewer::itemMassKg(molotov,0)-.8f)<1e-6f &&
+            std::abs(viewer::itemMassKg(bottles,1)-.8f)<1e-6f && !bottles.inventory().stackable,
+        "Equipped and spare Molotovs must use the same individual bottle mass");
+    require(std::abs(viewer::itemMassKg(rounds,13)+viewer::itemMassKg(rounds,47)-viewer::itemMassKg(rounds,60))<1e-6f,
+        "Splitting and merging a stack must conserve mass");
+    viewer::ItemInventoryConfig config;
+    config.name="Weighted parts"; config.type="equipment"; config.width=config.height=1;
+    config.stackable=true; config.maxStack=10; config.model.massKg=.4f;
+    viewer::ItemModelPart part; part.name="light"; part.material="wood"; part.massKg=.1f;
+    config.model.parts.push_back(part);
+    part.name="heavy"; part.massKg=.3f; config.model.parts.push_back(part);
+    const auto modeled=viewer::Item("weighted_parts",config,{}, {"crafting"});
+    const auto stack=viewer::itemStackModel(modeled,5);
+    require(std::abs(stack.massKg-2)<1e-6f && stack.parts[0].massKg && stack.parts[1].massKg &&
+            std::abs(*stack.parts[0].massKg-.5f)<1e-6f && std::abs(*stack.parts[1].massKg-1.5f)<1e-6f &&
+            modeled.inventory().model.parts[0].massKg==.1f,
+        "Stack models must scale every component mass while preserving the unit definition");
+}
+void liquidContainers() {
+    const std::filesystem::path root(VIEWER_ITEM_ROOT);
+    const auto can=viewer::loadItem(root/"storage/items","gasoline_can");
+    require(can.inventory().type=="liquid_container" && !can.inventory().stackable &&
+            can.inventory().liquidContainer && can.inventory().liquidContainer->capacityLitres==20.5f &&
+            can.liquidFillLitres()==20 && std::abs(viewer::itemMassKg(can,0)-16)<1e-5f,
+        "The gasoline can must have a 20.5 litre cavity and mass from its dry shell and current fuel");
+    const auto poured=can.withLiquidFill(3.25f).renamed("poured_can");
+    require(poured.liquidFillLitres()==3.25f && can.liquidFillLitres()==20 &&
+            std::abs(viewer::itemMassKg(poured,0)-3.605f)<1e-5f,
+        "Fill must belong to each container instance and survive renaming");
+    for (const auto fill : {-1.f,20.501f,std::numeric_limits<float>::quiet_NaN()}) {
+        bool rejected=false;
+        try { (void)can.withLiquidFill(fill); } catch (const std::invalid_argument&) { rejected=true; }
+        require(rejected,"Liquid fill must be finite and fit the cavity");
+    }
+    Fixture fixture;
+    fixture.inventory("[weapons]\n[equipment.can]\nitem='gasoline_can'\nfill_litres=12.5\n");
+    require(viewer::loadInventoryContents(fixture.root).owned.at("can").liquidFillLitres()==12.5f,
+        "Initial inventory must support per-instance liquid fill in litres");
+    fixture.inventory("[weapons]\n[equipment.can]\nitem='gasoline_can'\nfill_litres=20.6\n");
+    fixture.rejects("inventory.toml","fill_litres");
+    for (const auto& replacement : {std::pair{"capacity_litres = 20.5","capacity_litres = 21.0"},
+                                    std::pair{"initial_fill_litres = 20.0","initial_fill_litres = -1.0"},
+                                    std::pair{"opening_depth = 0.005","opening_depth = 0.5"}}) {
+        Fixture malformed;
+        malformed.replace("storage/items/gasoline_can.inventory.toml",replacement.first,replacement.second);
+        malformed.rejects("gasoline_can.inventory.toml","");
+    }
+    Fixture stacked;
+    stacked.replace("storage/items/gasoline_can.inventory.toml","height = 3","height = 3\nstackable = true\nmax_stack = 2");
+    stacked.rejects("gasoline_can.inventory.toml","cannot stack");
 }
 void craftingDefinitionsAndQuantities() {
     Fixture fixture;
@@ -290,7 +359,7 @@ void invalidDefinitions() {
 } // namespace
 int main() {
     try {
-        starterInventory(); ammoDefinitionsAndStacks(); craftingDefinitionsAndQuantities(); meleeDamageOverrides(); invalidInventory(); invalidDefinitions();
+        starterInventory(); ammoDefinitionsAndStacks(); unitAndStackMasses(); liquidContainers(); craftingDefinitionsAndQuantities(); meleeDamageOverrides(); invalidInventory(); invalidDefinitions();
         std::cout << "Item definitions and inventory shortcuts passed\n";
         return 0;
     } catch (const std::exception& error) {

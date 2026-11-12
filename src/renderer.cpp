@@ -4,6 +4,7 @@
 #include "door_layer.hpp"
 #include "rain_renderer.hpp"
 #include "blood_mist_renderer.hpp"
+#include "liquid_renderer.hpp"
 #include "binding_renderer.hpp"
 #include "grip_renderer.hpp"
 #include "fire_renderer.hpp"
@@ -192,6 +193,7 @@ void Renderer::release() noexcept {
     releaseDoodads();
     releaseDroppedWeapons();
     bloodMist_.reset();
+    liquids_.reset();
     bindings_.reset();
     grips_.reset();
     fire_.reset();
@@ -651,6 +653,11 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     if (fireSource_ && fireSource_->hasEffects(fireSeconds_)) {
         if (!fire_) fire_ = std::make_unique<FireRenderer>(shaderDirectory_);
         fire_->draw(camera,float(width_)/float(height_),*fireSource_,fireSeconds_);
+    }
+    if (groundSource_) {
+        if (!liquids_) liquids_ = std::make_unique<LiquidRenderer>(shaderDirectory_);
+        liquids_->draw(camera,float(width_)/float(height_),groundSource_->poses(),
+                       groundSource_->liquidDrops(),groundSource_->liquidStains(),lighting.unlitColor);
     }
     if (!transparentScene_.empty()) {
         selectTownShader(); // Camera lighting and matrices were prepared with the opaque town pass.

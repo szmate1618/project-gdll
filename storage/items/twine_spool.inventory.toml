@@ -10,13 +10,13 @@ quantity_unit = "m"
 max_stack = 50.0
 
 [model]
-mass_kg = 0.18
+mass_kg = 0.0036
 
 # An angular 8 x 10 x 8 cm reel, using the existing tape/wire binding behavior.
 # Mass is for one physical spool, as with the other metre-based supplies.
 [[model.parts]]
 name = "wound_twine"
-mass_kg = 0.14
+mass_kg = 0.0028
 shape = "frustum"
 material = "fiber"
 center = [0.0, 0.0, 0.0]
@@ -26,7 +26,7 @@ color = [0.72, 0.62, 0.43]
 
 [[model.parts]]
 name = "lower_flange"
-mass_kg = 0.02
+mass_kg = 0.0004
 shape = "box"
 material = "wood"
 center = [0.0, -0.045, 0.0]
@@ -35,7 +35,7 @@ color = [0.47, 0.30, 0.15]
 
 [[model.parts]]
 name = "upper_flange"
-mass_kg = 0.02
+mass_kg = 0.0004
 shape = "box"
 material = "wood"
 center = [0.0, 0.045, 0.0]

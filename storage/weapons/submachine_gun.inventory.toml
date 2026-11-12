@@ -5,3 +5,6 @@ type = "weapon"
 weapon = "submachine_gun"
 width = 3
 height = 2
+
+[model]
+mass_kg = 3

@@ -6,3 +6,6 @@ width = 1
 height = 1
 stackable = true
 max_stack = 10
+
+[model]
+mass_kg = 0.03

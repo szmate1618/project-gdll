@@ -29,6 +29,8 @@ private:
     friend class NailPlacement;
     friend class BindingPlacement;
     friend class GripPlacement;
+    friend class GroundItems;
+    friend class LiquidEffects;
     b3BodyId body() const;
     std::shared_ptr<PhysicsWorld> world_;
     b3BodyId body_;

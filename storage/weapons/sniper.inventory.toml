@@ -5,3 +5,6 @@ type = "weapon"
 weapon = "sniper"
 width = 5
 height = 2
+
+[model]
+mass_kg = 5

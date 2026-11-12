@@ -444,7 +444,14 @@ include(cmake/Inventory.cmake)
 add_library(viewer_item_models STATIC src/item_model_geometry.cpp src/crafted_melee_geometry.cpp)
 target_link_libraries(viewer_item_models PUBLIC viewer_model viewer_items)
 viewer_warnings(viewer_item_models)
+add_library(viewer_liquid_geometry STATIC src/liquid_geometry.cpp)
+target_link_libraries(viewer_liquid_geometry PUBLIC viewer_items)
+viewer_warnings(viewer_liquid_geometry)
 if(BUILD_TESTING)
+    add_executable(test_liquid_geometry tests/test_liquid_geometry.cpp)
+    target_link_libraries(test_liquid_geometry PRIVATE viewer_liquid_geometry)
+    viewer_warnings(test_liquid_geometry)
+    add_test(NAME viewer_liquid_geometry COMMAND test_liquid_geometry)
     add_executable(test_item_model tests/test_item_model.cpp)
     target_link_libraries(test_item_model PRIVATE viewer_item_models)
     target_compile_definitions(test_item_model PRIVATE VIEWER_ITEM_ROOT="${PROJECT_SOURCE_DIR}")
@@ -469,7 +476,8 @@ if(BUILD_TESTING)
 endif()
 
 add_library(viewer_objects STATIC src/building_shell.cpp src/building_use.cpp src/building_activity.cpp src/utility_floorplan.cpp src/building_sections.cpp src/building_storeys.cpp src/building_footprints.cpp src/player_house.cpp src/house_navigation.cpp src/house_navigation_geometry.cpp src/house_navigation_space.cpp src/prefab_floorplan.cpp src/apartment_layout.cpp src/house_polygon.cpp src/house_floorplan.cpp src/basic_floorplan.cpp src/small_building_floorplan.cpp src/low_rise_floorplan.cpp src/complex_floorplan.cpp src/open_building_layout.cpp src/authored_floorplan.cpp src/house_basement.cpp src/house_layout.cpp src/house_layout_rules.cpp src/house_upper_layout.cpp src/house_layout_geometry.cpp src/floorplan_layer.cpp src/interior_objects.cpp src/physics_scene.cpp src/dropped_weapons.cpp src/ground_items.cpp src/ground_item_acquisition.cpp src/canopy.cpp src/hand_inventory.cpp src/nail_placement.cpp src/binding_geometry.cpp src/binding_placement.cpp src/grip_placement.cpp src/crafting_interaction.cpp)
-target_link_libraries(viewer_objects PUBLIC viewer_collision viewer_physics viewer_weapons viewer_visibility viewer_interaction viewer_item_models viewer_application_paths)
+target_sources(viewer_objects PRIVATE src/ground_item_liquids.cpp src/liquid_effects.cpp)
+target_link_libraries(viewer_objects PUBLIC viewer_collision viewer_physics viewer_weapons viewer_visibility viewer_interaction viewer_item_models viewer_application_paths viewer_liquid_geometry)
 viewer_warnings(viewer_objects)
 include(cmake/Doodads.cmake)
 
@@ -554,6 +562,7 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src
     src/floorplan_renderer.cpp
     src/doodad_renderer.cpp
     src/dropped_weapon_renderer.cpp
+    src/liquid_renderer.cpp
     src/grenade_renderer.cpp
     src/vehicle_renderer.cpp src/vehicle_visibility.cpp
     src/weapon_overlay.cpp src/player_body_renderer.cpp
@@ -856,6 +865,16 @@ if(BUILD_TESTING AND GD_VIEWER)
     target_compile_definitions(test_ground_items PRIVATE VIEWER_ITEM_ROOT="${PROJECT_SOURCE_DIR}")
     viewer_warnings(test_ground_items)
     add_test(NAME viewer_ground_items COMMAND test_ground_items)
+    add_executable(test_liquid_containers tests/test_liquid_containers.cpp)
+    target_link_libraries(test_liquid_containers PRIVATE viewer_objects)
+    target_compile_definitions(test_liquid_containers PRIVATE VIEWER_ITEM_ROOT="${PROJECT_SOURCE_DIR}")
+    viewer_warnings(test_liquid_containers)
+    add_test(NAME viewer_liquid_containers COMMAND test_liquid_containers)
+    add_executable(test_liquid_reload tests/test_liquid_reload.cpp)
+    target_link_libraries(test_liquid_reload PRIVATE viewer_weapons)
+    target_compile_definitions(test_liquid_reload PRIVATE VIEWER_ITEM_ROOT="${PROJECT_SOURCE_DIR}")
+    viewer_warnings(test_liquid_reload)
+    add_test(NAME viewer_liquid_reload COMMAND test_liquid_reload)
     add_executable(test_world_item_acquisition tests/test_world_item_acquisition.cpp)
     target_link_libraries(test_world_item_acquisition PRIVATE viewer_objects)
     target_compile_definitions(test_world_item_acquisition PRIVATE VIEWER_ITEM_ROOT="${PROJECT_SOURCE_DIR}")

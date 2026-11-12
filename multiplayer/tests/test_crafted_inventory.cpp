@@ -134,11 +134,45 @@ void fullBottleBackpack(const viewer::PlayerInventory& catalog) {
     rejects([&] { multiplayer::decode(malformed.data(),malformed.size()); },"Mesh decoding accepted an out-of-range dictionary index");
     std::cout<<"80-bottle snapshot: "<<bytes.size()<<" bytes; raw mesh streams alone: "<<rawMeshBytes<<" bytes\n";
 }
+void liquidTransfers(const viewer::PlayerInventory& catalog) {
+    const auto* definition=catalog.definition("gasoline_can");
+    require(definition && !catalog.owns("gasoline_can"),"A world container must resolve independently of starting ownership");
+    const auto can=definition->withLiquidFill(7.35f).renamed("gas_can_1");
+    viewer::InventoryContents empty; empty.skills=catalog.skills(); empty.definitions=catalog.definitions();
+    viewer::PlayerInventory owner(catalog.storage(),empty),replica(catalog.storage(),empty);
+    const auto storage=viewer::backpackStorageReference(catalog.storage().backpack->id);
+    require(owner.insert(can,0,{storage,0,0,0}),"Could not store a partially filled can");
+    multiplayer::Snapshot snapshot; multiplayer::PlayerState player; player.id=1;
+    player.inventoryState=multiplayer::captureInventory(owner); snapshot.players.push_back(player);
+    snapshot.liquidDrops.push_back({1,{1,2,3},.023f});
+    snapshot.liquidStains.push_back({{1,0,3},{0,1,0},.12f,.3f});
+    const auto decoded=roundTrip(snapshot);
+    require(multiplayer::applyInventory(replica,catalog,*decoded.players[0].inventoryState) &&
+            replica.find(can.id())->liquidFillLitres()==7.35f &&
+            decoded.liquidDrops.size()==1 && decoded.liquidDrops[0].radius==.023f &&
+            decoded.liquidStains.size()==1 && decoded.liquidStains[0].opacity==.3f,
+        "Container fill and current spill effects must survive the snapshot wire");
+    auto malformed=*decoded.players[0].inventoryState; malformed.items[0].liquidFillLitres=21;
+    require(!multiplayer::applyInventory(replica,catalog,malformed) && replica.find(can.id())->liquidFillLitres()==7.35f,
+        "An overfilled snapshot must leave the last valid container state unchanged");
+    viewer::GroundItems ground(std::make_shared<viewer::PhysicsWorld>()),replicaGround(std::make_shared<viewer::PhysicsWorld>(),true);
+    const auto id=ground.add(can,0,{}, {0,1,0});
+    multiplayer::Snapshot dropped; dropped.groundItems=multiplayer::captureGround(ground,{});
+    multiplayer::applyGround(replicaGround,catalog,roundTrip(dropped).groundItems);
+    require(replicaGround.poses()[0].entry.item.liquidFillLitres()==7.35f &&
+            std::abs(replicaGround.prop(id)->mass()-(1.2f+7.35f*.74f))<1e-5f,
+        "Ground container replicas must retain the fill and its physical liquid mass");
+    auto invalid=snapshot; invalid.liquidDrops.resize(129);
+    rejects([&] { multiplayer::encode(invalid); },"Wire accepted unbounded liquid droplets");
+    invalid=snapshot; invalid.liquidStains[0].opacity=1.1f;
+    rejects([&] { multiplayer::encode(invalid); },"Wire accepted an invalid liquid stain opacity");
+}
 }
 int main() {
     try {
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
         const auto catalog=viewer::loadPlayerInventory(root);
+        liquidTransfers(catalog);
         ungrippedTransfers(catalog,root);
         fullBottleBackpack(catalog);
         const auto& base=*catalog.find("broom");

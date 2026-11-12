@@ -57,7 +57,11 @@ quantity = 5
 
 [ammo.molotovs_1]
 item = "molotovs"
-quantity = 2
+quantity = 1
+
+[ammo.molotovs_2]
+item = "molotovs"
+quantity = 1
 
 [medical.bandages]
 item = "bandage"
@@ -310,4 +314,10 @@ y = 6
 storage = "backpack/tactical_backpack/main"
 x = 3
 y = 9
+rotation = 90
+
+[placements.molotovs_2]
+storage = "backpack/tactical_backpack/top_quick_access"
+x = 0
+y = 0
 rotation = 90

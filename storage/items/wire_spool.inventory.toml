@@ -10,12 +10,12 @@ quantity_unit = "m"
 max_stack = 50.0
 
 [model]
-mass_kg = 0.4
+mass_kg = 0.02
 
 # Component weights are gameplay estimates and sum to the model mass.
 [[model.parts]]
 name = "wire"
-mass_kg = 0.4
+mass_kg = 0.02
 shape = "box"
 material = "steel"
 center = [0.0, 0.0, 0.0]

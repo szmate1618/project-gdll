@@ -84,7 +84,7 @@ std::vector<std::unique_ptr<StaticBody>> meshBodies(const std::shared_ptr<Physic
         // as another door contact would jam them at the jamb. These meshes
         // support props, corpses, detached limbs and living physical attacks.
         // Door hinge behavior remains independent of these meshes.
-        shape.filter.maskBits = interiorBoxCategory | grenadeBodyCategory | zombieContentsCategory | vehicleBodyCategory | playerBodyCategory | zombieAttackBodyCategory | detachedLimbCategory | ragdollBodyCategory;
+        shape.filter.maskBits = interiorBoxCategory | grenadeBodyCategory | zombieContentsCategory | vehicleBodyCategory | playerBodyCategory | zombieAttackBodyCategory | detachedLimbCategory | ragdollBodyCategory | liquidDropCategory;
         if (!b3Shape_IsValid(b3CreateMeshShape(mesh->body, &shape, mesh->mesh, {1, 1, 1})))
             throw std::runtime_error("Cannot create scene physics shape");
         result.push_back(std::move(mesh));
@@ -277,7 +277,7 @@ void PhysicsScene::ensureNear(glm::vec3 minimum, glm::vec3 maximum) {
             if (!b3Body_IsValid(trunk->body)) throw std::runtime_error("Cannot create tree physics body");
             auto shape = b3DefaultShapeDef();
             shape.filter.categoryBits = ordinaryBodyCategory | hardImpactCategory;
-            shape.filter.maskBits = vehicleBodyCategory | playerBodyCategory | interiorBoxCategory | grenadeBodyCategory;
+            shape.filter.maskBits = vehicleBodyCategory | playerBodyCategory | interiorBoxCategory | grenadeBodyCategory | liquidDropCategory;
             const b3Capsule capsule{{0, t.radius, 0}, {0, t.height - t.radius, 0}, t.radius};
             if (!b3Shape_IsValid(b3CreateCapsuleShape(trunk->body, &shape, &capsule)))
                 throw std::runtime_error("Cannot create tree physics shape");

@@ -4,3 +4,6 @@ name = "Tent canopy (3 × 3 m)"
 type = "equipment"
 width = 2
 height = 2
+
+[model]
+mass_kg = 2.88

@@ -32,6 +32,9 @@ Tape and wire define `stackable = true`, `quantity_unit = "m"` and
 `max_stack = 50.0`. Their root inventory `quantity` is a length in metres and
 may be fractional; it is not a count of rolls or spools. Counted stacks such as
 nails omit `quantity_unit` and use an integer `max_stack` and `quantity`.
+Mass follows that quantity: tape is 0.005 kg/m, wire is 0.02 kg/m and each nail
+is 0.006 kg. The starting 10 m of tape, 20 m of wire and 20 nails weigh
+0.05 kg, 0.40 kg and 0.12 kg respectively.
 The broom, tools and blades are single, nonstackable items. The inventory cell
 footprint is separate from the model's physical dimensions.
 The screwdriver and paring knife start in the backpack's left and right side
@@ -41,6 +44,9 @@ pockets; the other tools and blades are in its main grid.
 
 The same inventory TOML describes each item's low-poly model through a `[model]`
 table with a positive `mass_kg`, followed by separate `[[model.parts]]` records.
+Masses apply to one item or one metre of a length stack; the current count or
+length scales the total and component masses without changing model dimensions.
+A mass-only table keeps the existing generic model, as used by shelter items.
 Every catalog part also declares its positive `mass_kg`; their weights sum to
 the model total. These are gameplay estimates and control the center of mass,
 swing speed and fallback blunt damage. All-or-none component weights are
@@ -108,7 +114,7 @@ retrieval, binding, Set grip, and mass-based swing behavior when acquired.
 | `plastic_dustpan` | Plastic dustpan | 2×3 | 0.22 kg |
 | `baking_tray` | Baking tray | 2×3 | 0.60 kg |
 | `hardback_book` | Hardback book | 1×2 | 0.45 kg |
-| `twine_spool` | Spool of twine | 1×1 | 0.18 kg |
+| `twine_spool` | Spool of twine | 1×1 | 0.0036 kg/m (0.18 kg for 50 m) |
 
 All eleven carry `crafting`; twine also carries `bind`, is stackable in metres,
 and accepts up to 50 m per spool. Twine uses the existing tape/wire binding
@@ -137,9 +143,9 @@ separation. The probing planes themselves stay invisible.
 
 ## Shelter equipment
 
-- `canopy`: 2×2 packed cells, unfolding into a 3×3 m sheet of 36 rigid panels.
+- `canopy`: 2×2 packed cells, 2.88 kg, unfolding into a 3×3 m sheet of 36 rigid panels.
 - `support_stake`: 1×6 cells, a 1.5 m wooden support with the same point-first
-  flight and embedding as the equippable stake. Two start in the backpack.
+  flight and embedding as the equippable stake. Each weighs 1.2 kg; two start in the backpack.
 
 Use the Object handling equipment drawer to take these items into the hand.
 G stores them in the backpack. The ordinary stake remains equippable on slot 8.

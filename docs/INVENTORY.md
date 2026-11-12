@@ -227,8 +227,14 @@ to convert authored quantities and `formatItemQuantity` for labels such as
 The fingerprinted descriptor determines the unit; network quantities retain
 their integer representation.
 
-Optional `[model]` / `[[model.parts]]` entries describe physical geometry and
-named part materials in the same item descriptor. Part coordinates are local
+`[model].mass_kg` is the mass of one item, or one displayed metre for a length
+stack. Current stack mass scales with count or length. Firearm mass is fixed
+independently of loaded rounds; the HE grenade and Molotov weapon definitions
+each describe one complete throwable. Catalog masses are gameplay estimates.
+A mass-only `[model]` table keeps the existing generic or
+weapon visuals, while optional `[[model.parts]]` entries describe physical
+geometry and named part materials in the same descriptor. An explicitly supplied
+parts array must be nonempty. Part coordinates are local
 Y-up metres. A broom's `handle` and `head` parts carry `material = "wood"`;
 there is no separate component list to keep synchronized with its model.
 Each part can also declare a positive `mass_kg`. Specify weights for every part
@@ -331,3 +337,31 @@ through the Object handling equipment drawer and ordinary ground-inventory
 transfers. The starter canopy uses 2×2 cells while folded; its deployed size and
 articulated physics are independent of its stored footprint. The two starter
 support stakes each use 1×6 cells. See [canopy handling](VIEWER.md#tent-canopy-and-support-stakes).
+
+## Liquid containers
+
+`type = "liquid_container"` identifies a nonstackable container. Bottles used
+as Molotov weapons or reserve ammo retain their combat category and also carry
+a `[liquid_container]` definition. Each bottle is a separate item; the two
+starter reserves occupy the utility pocket and top quick-access pocket.
+Reloading moves the selected bottle's remaining fill into the equipped
+throwable and consumes that reserve instance. Empty bottles remain containers
+but do not count as fueled reserves.
+
+The gasoline can is a simple hollow box with a raised rim. Its inner footprint
+is 0.25 × 0.205 m and its inner height is 0.40 m, giving exactly 20.5 litres.
+It starts with 20 litres; its empty shell weighs 1.2 kg and gasoline adds
+0.74 kg per litre. `[model].mass_kg` records the empty shell for containers.
+The current fill belongs to the item instance and survives inventory/ground
+transfers and multiplayer snapshots. The inventory displays current and maximum
+fill in litres; an empty container remains a usable item.
+The can and an empty bottle start on the ground in front of the player. Use
+Object handling to grab and tilt them. Liquid containers stay separate from
+solid assemblies when saving a crafted grip.
+
+The liquid surface stays horizontal as the container rotates. Its polygonal
+column is clipped at the height that preserves the current volume. The opening
+has a matching polygonal column extending 5 mm into the cavity and through the
+raised rim. Contact between the free surface and that column releases a
+0.05-litre spherical parcel. Containers render with 80% opacity, the liquid is
+dark, and spilled parcels render with 30% opacity before leaving ground stains.

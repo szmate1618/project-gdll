@@ -12,6 +12,7 @@ std::optional<WeaponReloadPlan> planWeaponReload(const WeaponState& weapon, cons
     std::optional<Source> best;
     for (const auto& [id, item] : inventory.items()) {
         if (item.inventory().type != "ammo" || item.inventory().ammoType != weapon.config.ammoType) continue;
+        if (item.inventory().liquidContainer && item.liquidFillLitres()<=0) continue;
         const int quantity = inventory.quantity(id);
         const auto location = inventory.locationOf(id);
         if (quantity <= 0 || !location || !location->placement) continue;
@@ -52,9 +53,17 @@ int WeaponReload::update(Weapons& weapons, PlayerInventory& inventory, double se
     auto& weapon = weapons.weapons_[operation.slot];
     const auto* source = inventory.find(operation.source);
     if (!source || source->inventory().type != "ammo" || source->inventory().ammoType != weapon.config.ammoType) return 0;
+    std::optional<float> liquidFill;
+    if (source->inventory().liquidContainer) {
+        liquidFill=source->liquidFillLitres();
+        const auto* destination=inventory.find(weapon.config.id);
+        if (*liquidFill<=0 || !destination || !destination->inventory().liquidContainer ||
+            *liquidFill>destination->inventory().liquidContainer->capacityLitres) return 0;
+    }
     const int rounds = std::min({operation.rounds, inventory.quantity(operation.source),
         weapon.config.magazineCapacity - weapon.loaded});
     if (rounds <= 0 || !inventory.consume(operation.source, rounds)) return 0;
+    if (liquidFill) inventory.setLiquidFill(weapon.config.id,*liquidFill);
     weapon.loaded += rounds;
     weapons.syncAmmo(inventory);
     return rounds;

@@ -113,9 +113,10 @@ struct GripPlacement::Impl {
     std::vector<ItemModelPart> parts(b3BodyId body) {
         const auto* source=items.find(PhysicsProp(world,body));
         if (source && !source->item.inventory().model.parts.empty()) {
-            auto result=source->item.inventory().model.parts;
-            const auto masses=itemPartMasses(source->item.inventory().model);
-            const auto bounds=itemModelBounds(source->item.inventory().model);
+            const auto model=itemStackModel(source->item,source->quantity);
+            auto result=model.parts;
+            const auto masses=itemPartMasses(model);
+            const auto bounds=itemModelBounds(model);
             for (std::size_t index=0;index<result.size();++index) {
                 result[index].center-=(bounds.minimum+bounds.maximum)*.5f;
                 result[index].massKg=masses[index];
@@ -151,6 +152,11 @@ struct GripPlacement::Impl {
     }
     void save(Editor& editor) {
         const auto bodies=assembly(editor.target,*world);
+        for (const auto body:bodies) {
+            const auto* source=items.find(PhysicsProp(world,body));
+            if (source && source->item.inventory().liquidContainer)
+                throw std::runtime_error("Liquid containers must remain separate from solid crafted items");
+        }
         const bool hasVisualMesh=std::any_of(bodies.begin(),bodies.end(),[&](b3BodyId body) {
             const auto* source=items.find(PhysicsProp(world,body));
             return source && !source->item.inventory().model.mesh.empty();

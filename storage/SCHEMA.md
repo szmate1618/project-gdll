@@ -145,8 +145,17 @@ converted once to integer millimetres. Negative/nonfinite values, quantities
 above the maximum, and amounts that require submillimetre precision are rejected.
 Counted ammo and medical definitions retain their integer-only quantities.
 
-Optional `[model]` mass and `[[model.parts]]` geometry/material fields live in
-the same descriptor. Each part has a name and material; those fields also serve
+`[model].mass_kg` records the mass of one item in kilograms, or one displayed
+metre for `quantity_unit = "m"`. Stack mass is this value times its count or
+length. Firearm mass is fixed independently of loaded rounds. Catalog weights
+are gameplay estimates. All catalog descriptors declare their mass; descriptors
+without `[model]` retain the legacy 0.3 kg per-unit default.
+A mass-only `[model]` table preserves
+the item's existing generic or weapon model. Geometry is optional, but an
+explicit `parts` array must contain 1–64 part tables.
+
+`[[model.parts]]` geometry/material fields live in the same descriptor. Each
+part has a name and material; those fields also serve
 as component metadata, such as the wooden `handle` and `head` of a broom. Model
 coordinates and sizes use local Y-up metres, independently of inventory cells
 or stack quantities. See [item definitions](items/README.md) for authored models.
@@ -219,3 +228,25 @@ specify `item` and `quantity`, and use ordinary placements. `bandage` carries th
 `medical` and `bandage` tags. The starter `bandages` stack contains four dressings;
 the Health page applies one to a selected bleeding injury immediately. These
 shared definitions are fingerprinted, packaged and kept in LF form.
+
+## Liquid container definitions and fill
+
+Ordinary containers use inventory schema 2 with `type = "liquid_container"`.
+They cannot stack. Weapon bottles and reserve bottle ammo may retain their
+`weapon`/`ammo` category while declaring the same capability. Nonstackable
+liquid ammo has a single reload unit; reloading consumes the whole instance.
+
+`[liquid_container]` declares `capacity_litres`, `initial_fill_litres`,
+`density_kg_per_litre`, `footprint`, `bottom`, `top`, `opening`, `rim_height`,
+and optional `opening_depth` (default 0.005 m). The two polygons contain convex,
+counterclockwise `[x,z]` pairs in model-local metres. The cavity extrudes its
+footprint between `bottom` and `top`; its computed volume must match capacity.
+The opening must lie inside the footprint. Its collider extends from
+`top - opening_depth` through `top + rim_height`.
+
+For containers, `[model].mass_kg` is the empty shell mass. Current mass adds
+`fill_litres × density_kg_per_litre`. Starting `[equipment.<id>]` and
+`[ammo.<id>]` entries may override `fill_litres` without changing the shared
+definition. Fill is finite and bounded from zero to the container's capacity.
+The native item catalog includes world containers even when the player does
+not own them, allowing transfers to preserve their prototype and fill.

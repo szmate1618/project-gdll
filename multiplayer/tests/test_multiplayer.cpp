@@ -19,6 +19,15 @@
 
 namespace {
 void require(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
+void clearExampleLiquids(multiplayer::Scene& scene) {
+    // Interaction fixtures construct their own targets and storage transfers.
+    for (const auto& pose:scene.groundItems->poses())
+        if (pose.entry.item.prototype()=="gasoline_can" || pose.entry.item.prototype()=="bottle") scene.groundItems->erase(pose.entry.id);
+}
+viewer::GroundItemPose groundPose(const viewer::GroundItems& items,const std::string& item) {
+    for (const auto& pose:items.poses()) if (pose.entry.item.id()==item) return pose;
+    throw std::runtime_error("Expected ground item is missing: "+item);
+}
 template<class F> void rejects(F run, const char* message) {
     bool rejected = false;
     try { run(); } catch (const std::exception&) { rejected = true; }
@@ -1050,12 +1059,17 @@ void serverCraftingGestures(const std::filesystem::path& asset) {
     using namespace multiplayer;
     using Action = viewer::InventoryDragActionKind;
     Options options; options.map=asset; options.trees=options.forests=false; options.zombieCount=0;
-    Scene scene(options); scene.model=ground();
+    Scene scene(options); clearExampleLiquids(scene); scene.model=ground();
     scene.collision=std::make_unique<viewer::CollisionWorld>(scene.model);
     scene.collision->setBoxes(scene.boxes.get()); scene.spawnEye={0,1.7f,1};
     World world(scene); const auto id=world.join();
     for (int tick=0;tick<5;++tick) world.step();
     const auto& player=world.players().at(id);
+    const auto nailPoses=[&] {
+        std::vector<viewer::GroundItemPose> result;
+        for (const auto& pose:scene.groundItems->poses()) if (pose.entry.item.hasTag("nail")) result.push_back(pose);
+        return result;
+    };
     const auto target=player.camera.position()+glm::vec3(.45f,0,-1);
     const auto box=scene.boxes->add(target,glm::vec3(.25f));
     std::uint64_t sequence=0;
@@ -1082,11 +1096,16 @@ void serverCraftingGestures(const std::filesystem::path& asset) {
     send({{Action::HandPickUp,"nails",""}});
     require(player.handInventory.active() && player.handInventory.remaining()==0 && player.interaction.heldProp() &&
             player.inventory.quantity("nails")==19 && scene.groundItems->count()==1 &&
-            world.snapshot(id).groundItems.size()==1,
+            [&] {
+                const auto snapshot=world.snapshot(id);
+                return std::count_if(snapshot.groundItems.begin(),snapshot.groundItems.end(),[](const auto& entry) {
+                    return entry.prototype=="nails";
+                })==1;
+            }(),
         "Leaving a Crafting drawer must immediately publish one held physical nail despite duplicate commands");
     send({{Action::HandEndDrag,"",""}});
     require(!player.handInventory.active() && player.inventory.quantity("nails")==19 && scene.groundItems->count()==1 &&
-            scene.groundItems->poses().front().entry.quantity==1,
+            groundPose(*scene.groundItems,"nails").entry.quantity==1,
         "A completed Crafting nail gesture must publish one physical nail and preserve the remaining stack");
     send({{Action::HandPickUp,"nails",""}});
     require(player.handInventory.active() && player.handInventory.remaining()==0 && scene.groundItems->count()==2,
@@ -1099,9 +1118,10 @@ void serverCraftingGestures(const std::filesystem::path& asset) {
     send({},false,false);
     require(!player.handInventory.active() && player.inventory.quantity("nails")==18 && scene.groundItems->count()==2,
         "Closing Crafting must commit its immediate nail preview exactly once");
-    const auto completed=scene.groundItems->poses();
+    const auto completed=nailPoses();
     for(int tick=0;tick<20;++tick) send({},false,false);
-    const auto settled=scene.groundItems->poses();
+    const auto settled=nailPoses();
+    require(settled.size()==completed.size(),"Settling must preserve every completed nail");
     for(std::size_t index=0;index<completed.size();++index)
         require(completed[index].entry.quantity==1 && settled[index].entry.quantity==1 &&
                 glm::distance(completed[index].body.center,settled[index].body.center)<.001f,
@@ -1462,8 +1482,11 @@ void serverInventoryAmmo(const std::filesystem::path& asset) {
             player.inventory.ammoCount("pistol_rounds") == 119,
             "Network stack merge must preserve the source footprint and total ammo");
     const auto snapshot = world.snapshot(id).players[0];
+    const auto stackCount=std::count_if(player.inventory.items().begin(),player.inventory.items().end(),[](const auto& entry) {
+        return entry.second.inventory().stackable;
+    });
     require(!snapshot.inventoryDragging && snapshot.inventoryPlacements.size() == player.inventory.items().size() &&
-            snapshot.ammoQuantities.size() == 16,
+            snapshot.ammoQuantities.size() == static_cast<std::size_t>(stackCount),
             "Authoritative idle inventory must publish placements and all stack quantities");
     submit(fire);
     Command outward;
@@ -1486,7 +1509,7 @@ void serverGroundInventory(const std::filesystem::path& asset) {
     using namespace multiplayer;
     using Action = viewer::InventoryDragActionKind;
     Options options; options.map=asset; options.trees=options.forests=false; options.zombieCount=0;
-    Scene scene(options); scene.model=ground();
+    Scene scene(options); clearExampleLiquids(scene); scene.model=ground();
     {
         auto measured = scene.initialInventory;
         require(measured.setQuantity("duct_tape", 12375) && measured.setQuantity("wire_spool", 625),
@@ -1528,9 +1551,9 @@ void serverGroundInventory(const std::filesystem::path& asset) {
     require(copy.players[0].inventoryState && applyInventory(replica,scene.initialInventory,*copy.players[0].inventoryState),
         "Dynamic inventory ownership must survive snapshot serialization");
     applyGround(replicaGround,scene.initialInventory,copy.groundItems);
-    require(!replica.owns("pistol_rounds_1") && replicaGround.count()==1 && replicaGround.poses()[0].entry.quantity==60,
+    require(!replica.owns("pistol_rounds_1") && replicaGround.count()==copy.groundItems.size() && groundPose(replicaGround,"pistol_rounds_1").entry.quantity==60,
         "Ground replica lost item metadata or quantity");
-    const auto groundId=scene.groundItems->poses()[0].entry.id;
+    const auto groundId=groundPose(*scene.groundItems,"pistol_rounds_1").entry.id;
     submit({{Action::TakeGround,"",original.storage,original.x,original.y,original.rotation/90,groundId}});
     require(scene.groundItems->count()==0 && player.inventory.quantity("pistol_rounds_1")==60,
         "Server ground pickup must restore the selected placement and quantity");
@@ -1544,8 +1567,10 @@ void serverGroundInventory(const std::filesystem::path& asset) {
     submit({{Action::PickUp,"pistol","",0,0,0},{Action::DropGround,"pistol","",0,0,0}});
     require(!player.weapons.state(0).owned && !player.inventory.owns("pistol"), "Ground weapon remained fireable on the server");
     const auto nearby=scene.groundItems->nearby(player.controller.feet());
-    require(nearby.size()==1, "Nearby ground query included an item outside two metres");
-    submit({{Action::TakeGround,"",pistolPlacement.storage,pistolPlacement.x,pistolPlacement.y,0,nearby[0].id}});
+    const auto nearbyPistol=std::find_if(nearby.begin(),nearby.end(),[](const auto& entry) { return entry.item.id()=="pistol"; });
+    require(nearbyPistol!=nearby.end() && std::none_of(nearby.begin(),nearby.end(),[&](const auto& entry) { return entry.id==farId; }),
+        "Nearby ground query must find the dropped pistol and exclude the out-of-reach ammo");
+    submit({{Action::TakeGround,"",pistolPlacement.storage,pistolPlacement.x,pistolPlacement.y,0,nearbyPistol->id}});
     require(player.weapons.state(0).owned && player.weapons.state(0).loaded==12 && player.inventory.hotbar()[2]=="pistol",
         "Weapon pickup must restore its magazine and configured hotbar binding");
 }
@@ -1553,7 +1578,7 @@ void serverGroundShortcuts(const std::filesystem::path& asset) {
     using namespace multiplayer;
     using Action = viewer::InventoryDragActionKind;
     Options options; options.map = asset; options.trees = options.forests = false; options.zombieCount = 0;
-    Scene scene(options); scene.model = ground();
+    Scene scene(options); clearExampleLiquids(scene); scene.model = ground();
     scene.collision = std::make_unique<viewer::CollisionWorld>(scene.model);
     scene.spawnEye = {0, 1.7f, 0};
     World world(scene); const auto id = world.join();
@@ -1574,13 +1599,13 @@ void serverGroundShortcuts(const std::filesystem::path& asset) {
             submit({});
         require(scene.groundItems->count() == count + 1 && !player.inventory.owns(item),
             "Shortcut target setup must finish the real inventory access and physical drop");
-        const auto entry = scene.groundItems->poses().back().entry;
+        const auto entry = groundPose(*scene.groundItems,item).entry;
         scene.groundItems->erase(entry.id);
-        scene.groundItems->add(entry.item, entry.quantity, entry.weapon, player.camera.position() + direction * .8f);
+        return scene.groundItems->add(entry.item, entry.quantity, entry.weapon, player.camera.position() + direction * .8f);
     };
     // Keep a spare backpack rectangle for the G/H pickup scenarios.
-    placeAtAim("reference_axe", {0, 0, -1});
-    scene.groundItems->erase(scene.groundItems->poses().back().entry.id);
+    const auto clearedAxe=placeAtAim("reference_axe", {0, 0, -1});
+    scene.groundItems->erase(clearedAxe);
     placeAtAim("pistol", {0, 0, -1});
     const auto beforePickup = player.weapons.slot();
     submit({{Action::PickUpBackpack, "", ""}}, -90);
@@ -1608,7 +1633,7 @@ void serverGroundShortcuts(const std::filesystem::path& asset) {
     placeAtAim("shotgun", {1, 0, 0});
     submit({{Action::EquipGround, "", ""}});
     require(player.weapons.slot() == 2 && player.inventory.owns("shotgun") && !player.inventory.owns("pistol") &&
-        scene.groundItems->count() == 1 && scene.groundItems->poses()[0].entry.item.id() == "pistol",
+        scene.groundItems->count() == 1 && groundPose(*scene.groundItems,"pistol").entry.item.id() == "pistol",
         "H must transfer the target once and drop the previously equipped weapon");
     submit({{Action::DiscardEquipped, "", ""}});
     require(!player.inventory.owns("shotgun") && scene.groundItems->count() == 2,
@@ -1618,7 +1643,7 @@ void serverHandInventory(const std::filesystem::path& asset) {
     using namespace multiplayer;
     using Action = viewer::InventoryDragActionKind;
     Options options; options.map = asset; options.trees = options.forests = false; options.zombieCount = 0;
-    Scene scene(options); scene.model = ground();
+    Scene scene(options); clearExampleLiquids(scene); scene.model = ground();
     scene.collision = std::make_unique<viewer::CollisionWorld>(scene.model, std::vector<viewer::TrunkCollider>{}, scene.doors.get());
     scene.spawnEye = {0,1.7f,0};
     World world(scene); const auto id = world.join();
@@ -1640,7 +1665,7 @@ void serverHandInventory(const std::filesystem::path& asset) {
     submit({{Action::HandRelease,"",""}}, false);
     require(!player.inventory.owns("reference_axe") && scene.groundItems->count() == 1,
         "Shortcut fixture must release the reference axe before clearing its ground prop");
-    scene.groundItems->erase(scene.groundItems->poses().back().entry.id);
+    scene.groundItems->erase(groundPose(*scene.groundItems,"reference_axe").entry.id);
     const auto original = player.inventory.placements().at("pistol");
     submit({{Action::HandPickUp,"pistol",""}});
     require(player.handInventory.active() && player.handInventory.remaining() > 0 && scene.groundItems->count() == 0,

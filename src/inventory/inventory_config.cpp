@@ -44,6 +44,18 @@ InventoryContents loadInventoryContents(const Path& root) {
     const auto* weapons = table["weapons"].as_table();
     if (!weapons) invalid(file, "expected [weapons] ownership table");
     InventoryContents result;
+    auto definitions=std::make_shared<std::map<std::string,Item>>();
+    const auto itemDirectory=root/"storage/items";
+    if (std::filesystem::is_directory(itemDirectory))
+        for (const auto& entry:std::filesystem::directory_iterator(itemDirectory)) {
+            constexpr std::string_view suffix=".inventory.toml";
+            const auto name=entry.path().filename().string();
+            if (!entry.is_regular_file() || name.size()<=suffix.size() ||
+                name.compare(name.size()-suffix.size(),suffix.size(),suffix)!=0) continue;
+            const auto id=name.substr(0,name.size()-suffix.size());
+            definitions->emplace(id,loadItem(itemDirectory,id));
+        }
+    result.definitions=std::move(definitions);
     for (const auto& [key, node] : *weapons) {
         const std::string id(key.str());
         if (id.empty() || !std::all_of(id.begin(), id.end(), [](char c) {
@@ -60,12 +72,20 @@ InventoryContents loadInventoryContents(const Path& root) {
             const auto* entry=node.as_table();
             if (!entry) invalid(file,"equipment entries must specify an item");
             auto item=loadItem(root/"storage/items",label(*entry,"item",file));
-            if (item.inventory().type!="equipment") invalid(file,"equipment must reference an equipment item");
+            if (item.inventory().type!="equipment" && item.inventory().type!="liquid_container")
+                invalid(file,"equipment must reference an equipment or liquid container item");
             const std::string id(key.str());
             if (id.empty() || !std::all_of(id.begin(),id.end(),[](char c) {
                 return (c>='a' && c<='z') || (c>='0' && c<='9') || c=='_';
             })) invalid(file,"invalid equipment ID "+id);
-            if (!result.owned.emplace(id,Item(id,item.inventory(),{},item.tags())).second)
+            auto instance=Item(id,item.inventory(),{},item.tags());
+            if (entry->contains("fill_litres")) {
+                const auto fill=(*entry)["fill_litres"].value<double>();
+                if (!fill) invalid(file,"equipment."+id+".fill_litres must be a number");
+                try { instance=instance.withLiquidFill(static_cast<float>(*fill)); }
+                catch (const std::invalid_argument&) { invalid(file,"equipment."+id+".fill_litres exceeds its liquid capacity"); }
+            }
+            if (!result.owned.emplace(id,std::move(instance)).second)
                 invalid(file,"duplicate owned item ID "+id);
             if (item.inventory().stackable)
                 result.quantities.emplace(id, stackQuantity(*entry, item, file, "equipment." + id));
@@ -86,7 +106,14 @@ InventoryContents loadInventoryContents(const Path& root) {
             const auto definition = loadItem(root / "storage" / category, definitionId);
             if (definition.inventory().type != category) invalid(file, std::string(category) + "." + id + " must reference a " + category + " item");
             const int quantity = stackQuantity(*stack, definition, file, std::string(category) + "." + id);
-            if (!result.owned.emplace(id, Item(id, definition.inventory(), {}, definition.tags())).second)
+            auto instance=Item(id, definition.inventory(), {}, definition.tags());
+            if (stack->contains("fill_litres")) {
+                const auto fill=(*stack)["fill_litres"].value<double>();
+                if (!fill) invalid(file,std::string(category)+"."+id+".fill_litres must be a number");
+                try { instance=instance.withLiquidFill(static_cast<float>(*fill)); }
+                catch (const std::invalid_argument&) { invalid(file,std::string(category)+"."+id+".fill_litres exceeds its liquid capacity"); }
+            }
+            if (!result.owned.emplace(id,std::move(instance)).second)
                 invalid(file, "duplicate owned item ID " + id);
             result.quantities.emplace(id, quantity);
         }

@@ -2,6 +2,7 @@
 
 #include "weapon_config.hpp"
 #include "item_model.hpp"
+#include "liquid_container.hpp"
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -25,6 +26,7 @@ struct ItemInventoryConfig {
     // Explicit base melee damage in normalized health units; absent uses impact
     // physics, while an authored zero is a harmless item.
     std::optional<float> meleeDamage{};
+    std::optional<LiquidContainerConfig> liquidContainer{};
 };
 
 int itemQuantityScale(const ItemInventoryConfig& inventory);
@@ -49,6 +51,8 @@ public:
     const std::string& prototype() const { return prototype_; }
     Item renamed(const std::string& id) const;
     Item withFootprint(int width,int height) const;
+    float liquidFillLitres() const { return liquidFillLitres_; }
+    Item withLiquidFill(float litres) const;
     // Mark a complete per-instance model; retain footprint, material tags and
     // existing grips. Flattened geometry replaces special canopy deployment.
     Item withModel(ItemModelConfig model) const;
@@ -64,6 +68,7 @@ private:
     std::vector<std::string> tags_;
     std::vector<ItemGrip> grips_;
     bool custom_=false;
+    float liquidFillLitres_=0;
 };
 bool itemStacksCompatible(const Item& source, const Item& target);
 } // namespace viewer

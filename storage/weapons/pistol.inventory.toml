@@ -5,3 +5,6 @@ type = "weapon"
 weapon = "pistol"
 width = 2
 height = 1
+
+[model]
+mass_kg = 1

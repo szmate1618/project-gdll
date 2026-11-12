@@ -85,10 +85,11 @@ Item::Item(std::string id, ItemInventoryConfig inventory, WeaponConfig gameplay,
     const bool weapon = inventory_.type == "weapon" && gameplay_.id == id_ &&
         inventory_.ammoType.empty() && !inventory_.stackable && inventory_.maxStack == 1;
     const bool ammo = inventory_.type == "ammo" && gameplay_.id.empty() &&
-        !inventory_.ammoType.empty() && inventory_.stackable && inventory_.maxStack > 0;
+        !inventory_.ammoType.empty() && inventory_.maxStack > 0 &&
+        (inventory_.stackable || (inventory_.liquidContainer && inventory_.maxStack==1));
     const bool medical = inventory_.type == "medical" && gameplay_.id.empty() &&
         inventory_.ammoType.empty() && inventory_.stackable && inventory_.maxStack > 0;
-    const bool equipment = inventory_.type == "equipment" && gameplay_.id.empty() &&
+    const bool equipment = (inventory_.type == "equipment" || inventory_.type == "liquid_container") && gameplay_.id.empty() &&
         inventory_.ammoType.empty() && inventory_.maxStack > 0 &&
         (inventory_.stackable || inventory_.maxStack == 1);
     const bool quantity = inventory_.quantityUnit == "count" ||
@@ -98,12 +99,20 @@ Item::Item(std::string id, ItemInventoryConfig inventory, WeaponConfig gameplay,
             *inventory_.meleeDamage<0 || *inventory_.meleeDamage>1)) ||
         inventory_.width < 1 || inventory_.width > 16 || inventory_.height < 1 || inventory_.height > 16)
         throw std::invalid_argument("Invalid inventory/gameplay components for item " + id_);
+    if (inventory_.type=="liquid_container" && !inventory_.liquidContainer)
+        throw std::invalid_argument("Liquid container item needs a cavity definition");
+    if (inventory_.liquidContainer) {
+        if (inventory_.stackable) throw std::invalid_argument("Liquid containers cannot stack");
+        validateLiquidContainer(*inventory_.liquidContainer);
+        liquidFillLitres_=inventory_.liquidContainer->initialFillLitres;
+    }
 }
 Item Item::renamed(const std::string& id) const {
     auto result = Item(id, inventory_, gameplay_, tags_);
     result.prototype_ = prototype_;
     result.grips_ = grips_;
     result.custom_ = custom_;
+    result.liquidFillLitres_ = liquidFillLitres_;
     return result;
 }
 Item Item::withFootprint(int width,int height) const {
@@ -112,11 +121,19 @@ Item Item::withFootprint(int width,int height) const {
     result.inventory_.width=width; result.inventory_.height=height;
     return result;
 }
+Item Item::withLiquidFill(float litres) const {
+    if (!inventory_.liquidContainer || !std::isfinite(litres) || litres<0 || litres>inventory_.liquidContainer->capacityLitres)
+        throw std::invalid_argument("Invalid liquid container fill");
+    auto result=*this;
+    result.liquidFillLitres_=litres;
+    return result;
+}
 Item Item::withModel(ItemModelConfig model) const {
     validateModel(model);
     auto inventory=inventory_;
     inventory.type="equipment"; inventory.ammoType.clear(); inventory.stackable=false; inventory.maxStack=1;
     inventory.quantityUnit="count"; inventory.model=std::move(model);
+    inventory.liquidContainer.reset();
     auto tags=tags_;
     tags.erase(std::remove(tags.begin(),tags.end(),"canopy"),tags.end());
     auto result=Item(id_,std::move(inventory),WeaponConfig{},std::move(tags));

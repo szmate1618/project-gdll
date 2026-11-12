@@ -45,6 +45,14 @@ void molotovImpacts() {
         const viewer::GrenadeConfig config{30,0,14,viewer::GrenadeKind::molotov};
         require(f.grenades.throwFrom({0,1.7f,0},{0,0,-1},{},0,config,f.world,power),"Molotov must be throwable or droppable");
         require(f.grenades.poses().at(0).kind==viewer::GrenadeKind::molotov,"Bottle pose lost its model kind");
+        b3BodyId body{};
+        auto filter=b3DefaultQueryFilter(); filter.maskBits=viewer::grenadeBodyCategory;
+        b3World_OverlapAABB(f.physics->id(),{{-1,0,-1},{1,3,1}},filter,
+            [](b3ShapeId shape,void* context) {
+                *static_cast<b3BodyId*>(context)=b3Shape_GetBody(shape); return false;
+            },&body);
+        require(b3Body_IsValid(body) && std::abs(b3Body_GetMass(body)-.8f)<1e-5f,
+            "Dropped and thrown Molotovs must retain their 800 gram filled-bottle mass");
         double hitAt = 0;
         for (int tick=1; tick<=180; ++tick) {
             hitAt = tick/60.0;
@@ -149,6 +157,7 @@ void launchPower() {
                 *static_cast<b3BodyId*>(context) = b3Shape_GetBody(shape); return false;
             }, &body);
         require(b3Body_IsValid(body), "Charged grenade must enter the shared physics world");
+        require(std::abs(b3Body_GetMass(body)-.45f)<1e-5f,"HE grenade flight mass changed");
         const auto velocity = b3Body_GetLinearVelocity(body);
         require(velocity.x == 1 && velocity.y == 2 * power && velocity.z == -14 * power,
                 "Charge must scale forward and upward launch velocity while preserving player movement");

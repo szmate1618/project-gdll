@@ -81,6 +81,7 @@ Item loadItem(const Path& directory, const std::string& id) {
     const auto itemId = label(table, "id", file);
     item.name = label(table, "name", file);
     item.type = label(table, "type", file);
+    item.liquidContainer=loadLiquidContainerConfig(file);
     if (itemId != id) invalid(file, "expected matching item/weapon IDs");
     WeaponConfig gameplay;
     if (item.type == "weapon") {
@@ -92,9 +93,13 @@ Item loadItem(const Path& directory, const std::string& id) {
     } else if (item.type == "ammo" || item.type == "medical") {
         if (item.type == "ammo") item.ammoType = label(table, "ammo_type", file);
         item.stackable = required<bool>(table, "stackable", file);
-        if (!item.stackable) invalid(file, "consumables must be stackable");
-    } else if (item.type != "equipment") invalid(file, "type must be 'weapon', 'ammo', 'medical' or 'equipment'");
-    if (item.type == "equipment" && table.contains("stackable")) item.stackable = required<bool>(table, "stackable", file);
+        if (!item.stackable && !(item.type=="ammo" && item.liquidContainer)) invalid(file, "consumables must be stackable");
+    } else if (item.type != "equipment" && item.type!="liquid_container")
+        invalid(file, "type must be 'weapon', 'ammo', 'medical', 'equipment' or 'liquid_container'");
+    if ((item.type == "equipment" || item.type=="liquid_container") && table.contains("stackable"))
+        item.stackable = required<bool>(table, "stackable", file);
+    if (item.liquidContainer && item.stackable) invalid(file,"liquid containers cannot stack");
+    if (item.type=="liquid_container" && !item.liquidContainer) invalid(file,"liquid container item needs a cavity definition");
     if (table.contains("quantity_unit")) item.quantityUnit = label(table, "quantity_unit", file);
     if (item.quantityUnit != "count" && item.quantityUnit != "m") invalid(file, "quantity_unit must be 'count' or 'm'");
     if (item.quantityUnit == "m" && (item.type != "equipment" || !item.stackable))

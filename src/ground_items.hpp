@@ -5,6 +5,7 @@
 #include "weapons.hpp"
 #include "grip_preview.hpp"
 #include "prop_item_geometry.hpp"
+#include "liquid_effects.hpp"
 #include <functional>
 #include <cstdint>
 #include <set>
@@ -87,6 +88,12 @@ public:
     void setGripPreviews(std::vector<GripPreviewPose>);
     bool erase(std::uint64_t id); // Invalidates any grip on this body.
     void reserve(std::uint64_t id, bool reserved);
+    bool setLiquidFill(std::uint64_t id, float litres);
+    std::vector<LiquidDropPose> liquidDrops() const;
+    std::vector<LiquidStain> liquidStains() const;
+    void setLiquidEffects(std::vector<LiquidDropPose> drops, std::vector<LiquidStain> stains);
+    void addStartingLiquids(const PlayerInventory& catalog, const CollisionWorld& collision, glm::vec3 feet,
+        glm::vec3 forward = {0,0,-1});
 private:
     friend class HandInventory;
     friend class GripPlacement;
@@ -100,6 +107,8 @@ private:
     bool inReach(std::size_t index, glm::vec3 feet) const;
     bool grabbed(std::size_t index) const;
     void remove(std::size_t index);
+    void prepareLiquids();
+    void attachLiquidOpening(std::size_t index);
     BoxLayer bodies_;
     std::vector<GroundItem> entries_;
     std::map<std::uint64_t,std::unique_ptr<Canopy>> canopies_;
@@ -118,5 +127,14 @@ private:
     std::optional<std::vector<glm::vec3>> bindingLinesOverride_;
     std::unique_ptr<GripPlacement> grips_;
     std::optional<std::vector<GripPreviewPose>> gripPreviewsOverride_;
+    struct LiquidOpening {
+        b3ShapeId sensor{};
+        glm::quat rotation{1,0,0,0};
+        float fill = -1;
+        bool wet = false;
+        glm::vec3 pourPoint{0};
+    };
+    std::map<std::uint64_t,LiquidOpening> liquidOpenings_;
+    std::unique_ptr<LiquidEffects> liquidEffects_;
 };
 }

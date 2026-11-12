@@ -5,3 +5,6 @@ type = "weapon"
 weapon = "stake"
 width = 1
 height = 6
+
+[model]
+mass_kg = 1.2

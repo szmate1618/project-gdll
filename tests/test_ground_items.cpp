@@ -1,5 +1,7 @@
 #include "ground_items.hpp"
 #include "inventory/inventory_config.hpp"
+#include "inventory/item_config.hpp"
+#include "inventory/item_mass.hpp"
 #include "collision_world.hpp"
 #include "physics_scene.hpp"
 #include "camera.hpp"
@@ -104,10 +106,66 @@ void replicatedMassChanges() {
             replica.poses()[0].entry.item.inventory().model.massKg==3.5f,
         "A total-mass snapshot edit must update physical mass together with the transmitted component weights");
 }
+void stackPhysicsMasses() {
+    const std::filesystem::path root(VIEWER_ITEM_ROOT);
+    auto physics=std::make_shared<viewer::PhysicsWorld>();
+    viewer::GroundItems authority(physics),replica(std::make_shared<viewer::PhysicsWorld>(),true);
+    const auto rounds=viewer::loadItem(root/"storage/ammo","pistol_rounds");
+    const auto nails=viewer::loadItem(root/"storage/items","nail");
+    const auto ammoId=authority.add(rounds,60,{}, {0,1,0});
+    const auto nailId=authority.add(nails,20,{}, {1,1,0});
+    require(std::abs(authority.prop(ammoId)->mass()-.72f)<1e-6f &&
+            std::abs(authority.prop(nailId)->mass()-.12f)<1e-6f,
+        "Generic and modeled ground stacks must weigh the sum of their contents");
+    auto snapshots=authority.poses(); replica.synchronize(snapshots);
+    const auto ammoProp=*replica.prop(ammoId),nailProp=*replica.prop(nailId);
+    require(std::abs(ammoProp.mass()-.72f)<1e-6f && std::abs(nailProp.mass()-.12f)<1e-6f,
+        "Replica creation must preserve generic and modeled stack masses");
+    snapshots[0].entry.quantity=7; snapshots[1].entry.quantity=3;
+    replica.synchronize(snapshots);
+    require(replica.prop(ammoId)==ammoProp && replica.prop(nailId)==nailProp &&
+            std::abs(ammoProp.mass()-.084f)<1e-6f && std::abs(nailProp.mass()-.018f)<1e-6f,
+        "Quantity-only snapshots must refresh generic and modeled masses without replacing their bodies");
+    const auto molotov=viewer::loadItem(root/"storage/weapons","molotov");
+    const auto bottles=viewer::loadItem(root/"storage/ammo","molotovs");
+    const auto weaponId=authority.add(molotov,0,viewer::WeaponItem{5,1,0}, {2,1,0});
+    const auto spareId=authority.add(bottles,1,{}, {3,1,0});
+    const auto secondSpareId=authority.add(bottles.renamed("second_bottle"),1,{}, {4,1,0});
+    require(std::abs(authority.prop(weaponId)->mass()-.8f)<1e-6f &&
+            std::abs(authority.prop(spareId)->mass()+authority.prop(secondSpareId)->mass()-1.6f)<1e-6f,
+        "Dropped Molotovs must use the same realistic unit weight as spare bottles");
+    const auto count=authority.count();
+    bool rejected=false;
+    try { authority.add(rounds,0,{}, {4,1,0}); } catch (const std::invalid_argument&) { rejected=true; }
+    require(rejected && authority.count()==count,
+        "An empty stack must not create a body using the generic crate mass fallback");
+}
+void stackMergeConservesMass() {
+    const std::filesystem::path root(VIEWER_ITEM_ROOT);
+    auto inventory=viewer::loadPlayerInventory(root);
+    viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
+    viewer::GroundItems ground(std::make_shared<viewer::PhysicsWorld>());
+    const auto item=*inventory.find("pistol_rounds_1");
+    const auto placement=inventory.placements().at(item.id());
+    require(inventory.setQuantity(item.id(),0),"Could not empty the merge destination");
+    const auto first=ground.add(item,10,{}, {0,1,0});
+    const auto second=ground.add(item,50,{}, {.5f,1,0});
+    const float before=ground.prop(first)->mass()+ground.prop(second)->mass();
+    require(ground.take(first,inventory,weapons,placement,{0,1,0}) &&
+            ground.take(second,inventory,weapons,placement,{0,1,0}) &&
+            inventory.quantity(item.id())==60 && ground.count()==0,
+        "Split ground stacks must merge without losing or duplicating their contents");
+    viewer::InventoryDrag drag(inventory);
+    viewer::CollisionWorld collision(viewer::Model{});
+    require(drag.pickUp(item.id()) && ground.drop(inventory,drag,weapons,{0,0,0},{0,0,-1},collision),
+        "Could not drop the merged stack");
+    require(std::abs(ground.prop(ground.poses()[0].entry.id)->mass()-before)<1e-6f,
+        "Picking up and dropping merged stacks must conserve their physical mass");
+}
 }
 int main() {
     try {
-        compoundQueries(); replicatedMassChanges();
+        compoundQueries(); replicatedMassChanges(); stackPhysicsMasses(); stackMergeConservesMass();
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
         auto inventory = viewer::loadPlayerInventory(root);
         viewer::Weapons weapons(root / "storage/weapons", root / "inventory.toml", true);
@@ -211,7 +269,7 @@ int main() {
                 require(item && !item->inventory().model.parts.empty(),"A modeled starter item is unavailable");
                 const auto location=modeledInventory.placements().at(instance);
                 const auto quantity=modeledInventory.quantity(instance);
-                const float expectedMass=item->inventory().model.massKg;
+                const float expectedMass=viewer::itemMassKg(*item,quantity);
                 viewer::InventoryDrag modeledDrag(modeledInventory);
                 require(modeledDrag.pickUp(instance) && modeled.drop(modeledInventory,modeledDrag,modeledWeapons,
                     {0,.05f,0},{0,0,-1},collision),"Could not physically drop a modeled crafting item");

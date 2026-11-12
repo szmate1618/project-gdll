@@ -4,6 +4,7 @@
 #include "inventory/item_config.hpp"
 #include <algorithm>
 #include <iostream>
+#include <cmath>
 #include <stdexcept>
 
 namespace {
@@ -149,6 +150,7 @@ void metreQuantities() {
 }
 void authoritativePlacements() {
     auto inventory = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
+    require(inventory.consume("molotovs_2",1),"Could not clear the top pocket placement fixture");
     inventory.consume("pistol_rounds_1", 3);
     auto placements = inventory.placements();
     placements["pistol_rounds_1"] = {"backpack/tactical_backpack/top_quick_access", 0, 0};
@@ -173,9 +175,31 @@ void authoritativePlacements() {
     drag.cancel();
     require(inventory.synchronizePlacements(placements), "Completed drag cancellation must permit authoritative synchronization");
 }
+void liquidFillState() {
+    const std::filesystem::path root(VIEWER_ITEM_ROOT);
+    auto inventory=viewer::loadPlayerInventory(root);
+    const auto* can=inventory.definition("gasoline_can");
+    require(can && !inventory.owns("gasoline_can") && inventory.definition("bottle"),
+        "World container prototypes must be available without occupying player storage");
+    const auto original=inventory.find("molotov")->liquidFillLitres();
+    viewer::InventoryDrag drag(inventory);
+    require(drag.pickUp("molotov") && inventory.setLiquidFill("molotov",.35f) &&
+            std::abs(inventory.find("molotov")->liquidFillLitres()-.35f)<1e-6f,
+        "A held liquid container must retain changes to its own fill");
+    drag.cancel();
+    require(std::abs(inventory.find("molotov")->liquidFillLitres()-.35f)<1e-6f &&
+            !inventory.setLiquidFill("molotov",1) && !inventory.setLiquidFill("pistol",0),
+        "Restoring a held item must preserve fill and reject incompatible liquid updates");
+    require(inventory.setLiquidFill("molotov",original) &&
+            !viewer::itemStacksCompatible(*inventory.find("molotovs_1"),*inventory.find("molotovs_2")),
+        "Individual reserve bottles must never merge into stacks");
+    require(inventory.ammoCount("molotovs")==2 && inventory.consume("molotovs_1",1) &&
+            !inventory.owns("molotovs_1") && inventory.ammoCount("molotovs")==1,
+        "Reloading a bottle must consume one whole reserve instance");
+}
 } // namespace
 int main() {
-    try { definitionsAndQueries(); queriesFollowTransactions(); ammoQuantities(); metreQuantities(); constructionRejectsInvalidState(); authoritativePlacements();
+    try { definitionsAndQueries(); queriesFollowTransactions(); ammoQuantities(); metreQuantities(); constructionRejectsInvalidState(); authoritativePlacements(); liquidFillState();
         std::cout << "Player inventory components and query checks passed\n"; return 0; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

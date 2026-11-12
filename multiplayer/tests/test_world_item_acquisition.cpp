@@ -15,6 +15,9 @@ Snapshot wire(const Snapshot& snapshot) {
     return std::get<Snapshot>(decode(bytes.data(),bytes.size()));
 }
 void openScene(Scene& scene) {
+    // This focused fixture supplies its interacting props explicitly.
+    for (const auto& pose:scene.groundItems->poses())
+        if (pose.entry.item.prototype()=="gasoline_can" || pose.entry.item.prototype()=="bottle") scene.groundItems->erase(pose.entry.id);
     viewer::Model model; auto& mesh=model.primitives.emplace_back();
     for (const glm::vec3 point:{glm::vec3(-100,0,-100),{-100,0,100},{100,0,100},{100,0,-100}}) {
         viewer::Vertex vertex; vertex.position=point; mesh.vertices.push_back(vertex);
@@ -44,9 +47,15 @@ std::vector<std::string> customItems(const viewer::PlayerInventory& inventory) {
 }
 void authoritativeAcquisition(const std::filesystem::path& asset) {
     Options options; options.map=asset; options.zombieCount=0; options.trees=options.forests=options.cars=false;
-    Scene scene(options); openScene(scene); World world(scene); const auto id=world.join();
+    Scene scene(options); openScene(scene);
+    World world(scene); const auto id=world.join();
+    auto& player=const_cast<ServerPlayer&>(world.players().at(id));
+    // Three imported props need predictable free main-grid space independent
+    // of the evolving starter equipment catalog.
+    viewer::InventoryDrag clearBackpack(player.inventory);
+    require(clearBackpack.pickUp("reference_axe") && clearBackpack.release(),"Could not clear acquisition fixture storage");
     for (int tick=0;tick<5;++tick) world.step();
-    const auto& player=world.players().at(id); const auto initialCount=player.inventory.items().size();
+    const auto initialCount=player.inventory.items().size();
     const auto selected=player.weapons.slot(); std::uint64_t sequence=0;
     glm::vec3 cursor=player.camera.position()+glm::vec3(0,0,-.9f);
     const auto send=[&](std::vector<viewer::InventoryDragAction> actions={},bool crafting=false,bool left=false) {
@@ -104,12 +113,15 @@ void authoritativeAcquisition(const std::filesystem::path& asset) {
     const auto dropped=wire(world.snapshot(id));
     viewer::GroundItems replicaGround(std::make_shared<viewer::PhysicsWorld>(),true);
     applyGround(replicaGround,scene.initialInventory,dropped.groundItems);
-    const auto pose=replicaGround.poses().front();
+    const auto replicas=replicaGround.poses();
+    const auto match=std::find_if(replicas.begin(),replicas.end(),[&](const auto& pose) { return pose.entry.item.id()==itemId; });
+    require(match!=replicas.end(),"The replicated imported object is missing from the visible ground set");
+    const auto pose=*match;
     require(pose.entry.item.id()==itemId && pose.entry.item.custom() && !pose.entry.item.crafted() &&
             pose.entry.item.inventory().model.parts[0].material=="wood" &&
             std::abs(replicaGround.prop(pose.entry.id)->mass()-original.inventory().model.massKg)<1e-5f,
         "Ground replication must preserve the imported item definition and physical mass");
-    cursor=scene.groundItems->poses().front().body.center;
+    cursor=scene.groundItems->prop(pose.entry.id)->center();
     send({{Action::PickUpBackpack,"",""}},true);
     require(player.inventory.owns(itemId) && player.inventory.find(itemId)->custom() && !player.inventory.find(itemId)->crafted() &&
             scene.groundItems->count()==0 && player.inventory.items().size()==initialCount+3,

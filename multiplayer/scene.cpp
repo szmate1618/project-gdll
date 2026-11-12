@@ -288,6 +288,10 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     if (!player.spawn({spawn.x, model.boundsMax.y + 2, spawn.y}, *collision))
         throw std::runtime_error("No safe spawn near requested location");
     spawnEye = player.eyePosition();
+    if (role==SceneRole::Authority) {
+        const float yaw=glm::radians(spawnOrientation.x);
+        groundItems->addStartingLiquids(initialInventory,*collision,player.feet(),{std::cos(yaw),0,std::sin(yaw)});
+    }
     const auto extent = model.boundsMax - model.boundsMin;
     birdsEnabled = o.birds;
     const std::size_t count = role == SceneRole::Replica && o.replicaZombieCount ? *o.replicaZombieCount :
