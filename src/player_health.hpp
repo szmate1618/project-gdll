@@ -23,6 +23,14 @@ public:
         for (const auto& injury : injuries_) damage += injury.damage_;
         return static_cast<float>(std::clamp(1.0 - damage, 0.0, 1.0));
     }
+    // Current systemic blood loss, normalized so 1 = 100%. Other injuries and
+    // the original amount already healed do not contribute to vision effects.
+    float bloodLoss() const {
+        double damage = 0;
+        for (const auto& injury : injuries_)
+            if (injury.type_ == InjuryType::BloodLoss) damage += injury.damage_;
+        return static_cast<float>(std::clamp(damage, 0.0, 1.0));
+    }
     float painTolerance() const { return painTolerance_; }
     const std::vector<PlayerInjury>& injuries() const { return injuries_; }
     bool bleeding() const {

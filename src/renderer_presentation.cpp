@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "tunnel_vision.hpp"
 
 #include <cmath>
 #include <fstream>
@@ -6,6 +7,12 @@
 #include <stdexcept>
 
 namespace viewer {
+void Renderer::applyTunnelVision(float bloodLoss) {
+    if (!std::isfinite(bloodLoss) || bloodLoss <= .25f) return;
+    if (!tunnelVision_) tunnelVision_ = std::make_unique<TunnelVisionRenderer>(shaderDirectory_);
+    tunnelVision_->draw(tunnelVisionClearRadius(bloodLoss));
+}
+
 void Renderer::renderBlack() {
     overlayActive_ = false;
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);

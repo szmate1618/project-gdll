@@ -90,8 +90,33 @@ void regenerationAndBleeding() {
     dead.advance(2400, cycle, true);
     require(dead.health() == 0 && !dead.bleeding(), "Regeneration must not revive dead players");
 }
+void bloodLossQuery() {
+    using namespace viewer;
+    PlayerHealth player;
+    near(player.bloodLoss(), 0, "Uninjured players must have no blood loss");
+    player.addInjury({InjuryBodyPart::Head, InjuryType::Cut, .2f, 0, 0, {true}});
+    player.addInjury({InjuryBodyPart::None, InjuryType::MinorBruises, .1f});
+    near(player.bloodLoss(), 0, "Bleeding cuts and other damage must not count as blood already lost");
+    player.addInjury({InjuryBodyPart::None, InjuryType::BloodLoss, .15f});
+    player.addInjury({InjuryBodyPart::None, InjuryType::BloodLoss, .2f});
+    near(player.bloodLoss(), .35f, "Blood loss must sum only current systemic blood-loss damage");
+
+    PlayerHealth recovering;
+    recovering.addInjury({InjuryBodyPart::None, InjuryType::BloodLoss, .4f, 0, 0, {}, 0, .6f});
+    near(recovering.bloodLoss(), .4f, "Healed original blood loss must not remain in the vision score");
+    DayNightCycle cycle; cycle.dayLengthSeconds = 1200;
+    recovering.advance(600, cycle, false);
+    near(recovering.bloodLoss(), .25f, "Blood-loss vision must track current recovery");
+    recovering.advance(2400, cycle, false);
+    near(recovering.bloodLoss(), 0, "Fully recovered blood loss must clear the vision score");
+
+    PlayerHealth excessive;
+    excessive.addInjury({InjuryBodyPart::None, InjuryType::BloodLoss, .7f});
+    excessive.addInjury({InjuryBodyPart::None, InjuryType::BloodLoss, .6f});
+    near(excessive.bloodLoss(), 1, "Blood-loss presentation must clamp aggregate damage at one");
+}
 }
 int main() {
-    try { storageAndValidation(); regenerationAndBleeding(); std::cout << "Player health and regeneration tests passed\n"; }
+    try { storageAndValidation(); regenerationAndBleeding(); bloodLossQuery(); std::cout << "Player health and regeneration tests passed\n"; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

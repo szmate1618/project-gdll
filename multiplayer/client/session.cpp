@@ -1129,6 +1129,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                                                       viewer::craftedSwingProperties(*weaponDefinitions.craftedItem()).playbackRate : 1.f)) :
                                           ownState.slot == viewer::swordSlot && !in.temporaryHandling() ? viewer::swordMotion(in.sword.pose(now)) :
                                           in.weaponMotion.pose(ownState.slot, now, in.temporaryHandling()), weaponDefinitions.craftedItem());
+                if (!in.inSleepSession)
+                    renderer.applyTunnelVision(ownState.medical ? ownState.medical->bloodLoss() : 0.f);
                 const auto overlayViewport = renderer.beginOverlay(width, height);
                 if (!in.inSleepSession && !in.driver.occupied() && in.hudScreen != viewer::HudScreen::Crafting)
                     graphics.reticle->draw(in.camera.viewMode(), overlayViewport.width, overlayViewport.height,

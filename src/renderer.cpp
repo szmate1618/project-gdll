@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "tunnel_vision.hpp"
 #include "frame_stage_profile.hpp"
 #include "door_layer.hpp"
 #include "rain_renderer.hpp"
@@ -195,6 +196,7 @@ void Renderer::release() noexcept {
     grips_.reset();
     fire_.reset();
     rain_.reset();
+    tunnelVision_.reset();
     releaseZombies();
     releaseDogs();
     releaseModel(model_);

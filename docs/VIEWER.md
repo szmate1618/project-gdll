@@ -390,6 +390,15 @@ bruises can also be created explicitly, but attacks do not directly create them.
 Each untreated bleeding wound adds **0.01 blood-loss damage per in-game hour**.
 Blood loss is recorded as one accumulating systemic injury and also regenerates.
 
+Current blood loss above **25%** causes tunnel vision. The fully clear area
+shrinks linearly from the full screen at 25% blood loss to a central oval covering
+one quarter at 100%: 50% blood loss leaves 75% clear, and 75% leaves 50% clear.
+A smooth gradient fades to black outside the oval. This uses current blood-loss
+damage, so the opening widens again as blood loss heals; other injury damage does
+not trigger it. Standalone and
+multiplayer apply it over the world and weapon view, including scopes, before
+drawing the HUD so health information and controls remain readable.
+
 **Base health regeneration** heals half of each injury's original damage per
 in-game day. Sleeping doubles that rate; guards receive the ordinary rate even
 while the shared clock runs faster. Thus an injury with no further damage heals

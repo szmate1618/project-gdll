@@ -50,6 +50,7 @@ namespace viewer {
 class DogLayer;
 
 class RainRenderer;
+class TunnelVisionRenderer;
 class BloodMistRenderer;
 class BindingRenderer;
 class GripRenderer;
@@ -142,6 +143,9 @@ public:
     // The HUD can reset the viewport to the full window; its input then uses
     // window fractions directly. present()/writeScreenshot() include these draws.
     PresentationViewport beginOverlay(int width, int height);
+    // Current blood-loss damage (1 = 100%). Apply after world/weapon drawing,
+    // before beginOverlay(), so the HUD remains readable in captures and play.
+    void applyTunnelVision(float bloodLoss);
     void renderBlack(); // Sleep frame: clear the scene target without any world draws.
     void present(int width, int height);
     void writeScreenshot(const std::filesystem::path& path) const;
@@ -489,6 +493,7 @@ private:
     GLuint overlayFramebuffer_ = 0, overlayColor_ = 0;
     int overlayWidth_ = 0, overlayHeight_ = 0;
     bool overlayActive_ = false; // Reset by render(); other callers can present the scene directly.
+    std::unique_ptr<TunnelVisionRenderer> tunnelVision_;
     MuzzleFlashLight muzzleFlash_;
     std::vector<BloodMistBurst> localBloodMist_;
     std::optional<double> bloodEffectSeconds_;

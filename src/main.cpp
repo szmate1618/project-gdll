@@ -2462,6 +2462,8 @@ int run(const Options& options) {
                                        viewer::swordMotion(app.weapons.directionalMelee().pose(simulationClock.seconds())) :
                                        app.weaponMotion.pose(app.weapons.slot(), simulationClock.seconds(), app.temporaryHandling()),
                                    app.weapons.craftedItem());
+            if (!sleepPlan.state().asleep(1))
+                renderer.applyTunnelVision(app.vitals.healthState().bloodLoss());
             const auto overlayViewport = renderer.beginOverlay(app.width, app.height);
             const float sigma = viewer::hipFireInaccuracy(heldWeapon.config,
                 glm::length(glm::vec2(app.playerVelocity.x, app.playerVelocity.z)),

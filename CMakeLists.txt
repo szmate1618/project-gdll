@@ -547,6 +547,7 @@ if(GD_VIEWER)
 add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src/binding_renderer.cpp src/grip_renderer.cpp src/basic_shader_uniforms.cpp src/graphics_settings.cpp
     src/distant_scene_cache.cpp src/renderer_distant.cpp
     src/renderer_presentation.cpp
+    src/tunnel_vision.cpp
     src/boid/bird_renderer.cpp
     src/gpu_timer.cpp
     src/box_renderer.cpp
@@ -1575,6 +1576,15 @@ if(BUILD_TESTING AND GD_VIEWER)
     viewer_warnings(test_presentation_renderer)
     add_test(NAME viewer_presentation_renderer COMMAND test_presentation_renderer)
     set_tests_properties(viewer_presentation_renderer PROPERTIES SKIP_RETURN_CODE 77)
+
+    add_executable(test_tunnel_vision_renderer tests/test_tunnel_vision_renderer.cpp)
+    target_link_libraries(test_tunnel_vision_renderer PRIVATE viewer_renderer glfw)
+    target_compile_definitions(test_tunnel_vision_renderer PRIVATE
+        GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
+        VIEWER_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+    viewer_warnings(test_tunnel_vision_renderer)
+    add_test(NAME viewer_tunnel_vision_renderer COMMAND test_tunnel_vision_renderer)
+    set_tests_properties(viewer_tunnel_vision_renderer PROPERTIES SKIP_RETURN_CODE 77)
 
     add_executable(test_actor_eyesight tests/test_actor_eyesight.cpp)
     target_link_libraries(test_actor_eyesight PRIVATE viewer_renderer glfw)
