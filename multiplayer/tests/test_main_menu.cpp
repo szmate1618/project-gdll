@@ -132,7 +132,7 @@ int main(int argc, char** argv) {
         menu.pointer(480.f / 960, 150.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
         const auto initialRandomRace = menu.hostOptions();
         require(initialRandomRace.scene.proceduralRace && !initialRandomRace.generatedScenario &&
-                initialRandomRace.scene.proceduralRace->version == 1 && initialRandomRace.scene.proceduralRace->seed == 42 &&
+                initialRandomRace.scene.proceduralRace->version == viewer::proceduralRaceVersion && initialRandomRace.scene.proceduralRace->seed == 42 &&
                 initialRandomRace.scene.proceduralRace->laps == 3 && initialRandomRace.scene.proceduralRace->players == 8 &&
                 initialRandomRace.scene.proceduralRace->vehicle == "toyota_corolla_1999",
                 "Random races must initially select Default with a seeded terrain descriptor");

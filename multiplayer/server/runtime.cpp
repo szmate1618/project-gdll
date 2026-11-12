@@ -168,7 +168,9 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         }
         for (auto it = peers.begin(); it != peers.end();) {
             const auto current = it++;
-            if (std::chrono::duration<double>(now - current->second.last).count() > (current->second.id ? 10 : 5))
+            // Discovery may transfer a generated height field before Goodbye.
+            const auto timeout = current->second.id ? 10 : current->second.settingsRequested ? 30 : 5;
+            if (std::chrono::duration<double>(now - current->second.last).count() > timeout)
                 disconnect(current->first, "Client timeout");
         }
         int steps = 0;

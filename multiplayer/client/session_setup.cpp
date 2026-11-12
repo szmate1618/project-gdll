@@ -10,7 +10,9 @@ std::optional<Options> discoverSession(const Options& local, const SessionFeedba
     Network network(local.fakeLagMs, local.fakeLossPercent);
     const auto connection = network.connect(local.address);
     std::optional<Options> configured;
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    // Generated races include a bounded height field/course transfer. Keep the
+    // discovery connection separate from the subsequent asset-loading handshake.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
     while (std::chrono::steady_clock::now() < deadline) {
         if (checkServer) checkServer();
         if (feedback && !feedback("Reading host session settings...")) return std::nullopt;

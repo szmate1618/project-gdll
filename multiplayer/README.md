@@ -88,6 +88,10 @@ connection, then load their local map/assets and perform the normal fingerprint
 handshake. Population, spawn, clock, vegetation, cars and birds follow the host;
 local asset paths, display/audio preferences and explicit camera-look overrides
 remain local. Scenario definitions, placements and navigation stay server-owned.
+Default random races include the server's final height grid and course samples
+in this reliable discovery transfer (about 170 KiB). Clients reconstruct their
+terrain, roads, collision and minimap from those samples; noise generation runs
+only on the server. Installed scenario levels still come from local content.
 The shared setup UI is in [host-game.rcss](../ui/host-game.rcss),
 [HostSetup](client/host_setup.hpp) and [HostSetupView](client/host_setup_view.hpp).
 

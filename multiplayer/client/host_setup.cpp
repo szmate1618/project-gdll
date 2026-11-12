@@ -138,6 +138,7 @@ ServerOptions HostSetup::options(bool singlePlayer) const {
     if (dogCount > viewer::maxDogs) throw std::runtime_error("Choose between 0 and " + std::to_string(viewer::maxDogs) + " dogs.");
     ServerOptions result; result.scene = defaults_; result.scenario = scenarios_[selected].path;
     result.scene.proceduralRace.reset();
+    result.scene.proceduralRaceData.reset();
     result.scene.port = static_cast<std::uint16_t>(value); result.scene.birds = birds;
     result.scene.dogCount = dogCount;
     result.scene.dayNight = {startHour, dayLengthSeconds};

@@ -32,7 +32,7 @@ void geometry(const viewer::ProceduralRace& generated, const viewer::VehicleConf
     simpleCircuit(race);
     require(model.boundsMax.x-model.boundsMin.x == 1000 && model.boundsMax.z-model.boundsMin.z == 1000,
             "Procedural landscape must cover its full kilometer-square level");
-    require(model.boundsMax.y-model.boundsMin.y > 3, "A fresh landscape needs actual elevation variation");
+    require(model.boundsMax.y-model.boundsMin.y > 25, "The warped gradient terrain needs substantial elevation variation");
     require(model.draws.size() >= 2 && model.draws[0].name == "terrain" && model.draws[1].name.rfind("roads_",0) == 0 && model.draws[1].terrainOverlay,
             "Terrain and fitted road draws must preserve collision/minimap classification");
     require(model.images.size()==1 && model.images[0].width>=2 && model.images[0].height>=2 &&
@@ -95,6 +95,68 @@ void geometry(const viewer::ProceduralRace& generated, const viewer::VehicleConf
             }
     }
 }
+viewer::ProceduralRaceData canonicalFixture() {
+    constexpr int unit=viewer::proceduralRaceUnitsPerMeter;
+    viewer::ProceduralRaceData data;
+    data.heights.assign(viewer::proceduralRaceGridSide*viewer::proceduralRaceGridSide,0);
+    data.straightA={-80*unit,-80*unit}; data.straightB={80*unit,-80*unit}; data.roadWidth=10*unit;
+    for (int i=0;i<64;++i) data.course.push_back({-80*unit+160*unit*i/64,-80*unit,0});
+    for (int i=0;i<22;++i) data.course.push_back({80*unit,-80*unit+160*unit*i/22,0});
+    for (int i=0;i<21;++i) data.course.push_back({80*unit-160*unit*i/21,80*unit,0});
+    for (int i=0;i<21;++i) data.course.push_back({-80*unit,80*unit-160*unit*i/21,0});
+    return data;
+}
+void canonicalChecks() {
+    constexpr int unit=viewer::proceduralRaceUnitsPerMeter, side=viewer::proceduralRaceGridSide;
+    const viewer::ProceduralRaceOptions options;
+    const auto data=canonicalFixture(); viewer::validateProceduralRaceData(data);
+    const auto original=viewer::buildProceduralRace(options,data);
+    require(original.geometryFingerprint=="2a25afc3c07faab028e4a0466b7bf6eddfa8751caf6fb047878d20e173d54cd9",
+            "Canonical reconstruction changed or differs across platforms");
+    require(original.data.heights==data.heights && original.data.course.size()==data.course.size(),
+            "Reconstruction must retain the authoritative canonical samples");
+    require(viewer::buildProceduralRace(options,data).geometryFingerprint==original.geometryFingerprint,
+            "Reconstructing canonical data must produce identical complete content");
+    std::cout << "canonical reconstruction: " << original.geometryFingerprint << '\n';
+    auto changed=data; changed.heights.front()=1;
+    const auto modified=viewer::buildProceduralRace(options,changed);
+    require(modified.geometryFingerprint!=original.geometryFingerprint &&
+            modified.model.primitives.front().vertices.front().position.y==1.f/unit,
+            "Changing an authoritative height must change emitted geometry and its hash");
+    changed=data; changed.course[100].x+=1;
+    require(viewer::buildProceduralRace(options,changed).geometryFingerprint!=original.geometryFingerprint,
+            "Changing an authoritative course sample must change its complete content identity");
+    changed=data; changed.course[100].height+=1;
+    require(viewer::buildProceduralRace(options,changed).geometryFingerprint!=original.geometryFingerprint,
+            "Canonical course metadata must be covered by the complete content identity");
+    // At the block-checkerboard junction both central height derivatives span
+    // 256 m. Their squared normal components exceed signed int64 in total.
+    changed=data;
+    for (int z=0;z<side;++z) for (int x=0;x<side;++x) changed.heights[std::size_t(z*side+x)]=((x/100+z/100)%2?1:-1)*128*unit;
+    const auto extremes=viewer::buildProceduralRace(options,changed);
+    for (const auto& vertex : extremes.model.primitives.front().vertices)
+        require(std::isfinite(vertex.normal.x) && std::isfinite(vertex.normal.y) && std::isfinite(vertex.normal.z) &&
+                std::abs(glm::length(vertex.normal)-1)<.0001f,"Bounded extreme height grids must reconstruct without normal overflow");
+    const auto invalid=[&](viewer::ProceduralRaceData value) {
+        rejects([&]{viewer::validateProceduralRaceData(value);},"Malformed canonical terrain data was accepted");
+        rejects([&]{viewer::buildProceduralRace(options,value);},"Reconstruction used malformed canonical terrain data");
+    };
+    changed=data; changed.heights.pop_back(); invalid(changed);
+    changed=data; changed.heights.front()=INT32_MIN; invalid(changed);
+    changed=data; changed.heights.front()=128*unit+1; invalid(changed);
+    changed=data; changed.course.resize(viewer::proceduralRaceMaximumCoursePoints+1); invalid(changed);
+    changed=data; changed.course.resize(viewer::proceduralRaceMinimumCoursePoints-1); invalid(changed);
+    changed=data; changed.course[1].x=changed.course[1].z=INT32_MIN; invalid(changed);
+    changed=data; changed.course[100].height=INT32_MIN; invalid(changed);
+    changed=data; changed.course[1]=changed.course.front(); invalid(changed);
+    changed=data; changed.course[2]=changed.course.front(); invalid(changed);
+    changed=data; changed.roadWidth=INT32_MAX; invalid(changed);
+    changed=data; changed.quarter=4; invalid(changed);
+    changed=data; changed.straightA[0]+=1; invalid(changed);
+    changed=data; changed.course[1].height=1; invalid(changed);
+    auto wide=options; wide.vehicle.dimensions.x=10;
+    rejects([&]{viewer::buildProceduralRace(wide,data);},"Reconstruction accepted a car wider than the canonical road");
+}
 }
 
 int main(int argc, char** argv) {
@@ -103,6 +165,7 @@ int main(int argc, char** argv) {
                 "Canonical content hashing disagrees with SHA256");
         require(viewer::dataSha256("abc")=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
                 "Canonical content hashing disagrees with SHA256");
+        canonicalChecks();
         viewer::ProceduralRaceOptions options;
         std::string firstIdentity;
         for (const auto seed : {0u,42u,UINT32_MAX}) {
@@ -114,8 +177,9 @@ int main(int argc, char** argv) {
             if (!seed) firstIdentity=generated.geometryFingerprint;
             require(viewer::generateProceduralRace(options).geometryFingerprint==generated.geometryFingerprint,
                     "A seed must recreate the complete native geometry and race exactly");
-            if (seed==42) require(generated.geometryFingerprint=="b2e23400bf74f5866c8c1155955d681f3a13e83d2d63beaa23d4b1f4da5dca32",
-                    "Version-1 canonical content changed or differs across platforms");
+            const auto replica=viewer::buildProceduralRace(options,generated.data);
+            require(replica.geometryFingerprint==generated.geometryFingerprint && replica.data.heights==generated.data.heights,
+                    "A client must reconstruct authority terrain and complete content exactly from canonical samples");
             std::cout << "seed " << seed << ": " << generated.geometryFingerprint << '\n';
         }
         if (argc>1) for (const auto* name : {"toyota_corolla_1999.toml","mercedes_benz_s_500_1995.toml","japanese_kei_truck_1990s.toml"}) {

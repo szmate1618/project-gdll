@@ -136,7 +136,7 @@ int main(int argc, char** argv) {
         categorized.raceLaps = "8";
         const auto generated = categorized.options(true);
         require(generated.scene.proceduralRace && !generated.generatedScenario && generated.scenario.empty() &&
-                generated.scene.proceduralRace->version == 1 && generated.scene.proceduralRace->seed == UINT32_MAX &&
+                generated.scene.proceduralRace->version == viewer::proceduralRaceVersion && generated.scene.proceduralRace->seed == UINT32_MAX &&
                 generated.scene.proceduralRace->laps == 8 && generated.scene.proceduralRace->players == 8 &&
                 generated.scene.proceduralRace->vehicle == categorized.raceCar && generated.scene.raceMode &&
                 generated.scene.cars && generated.scene.port == 0 && generated.scene.zombieCount == 0 &&

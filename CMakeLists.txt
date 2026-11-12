@@ -273,7 +273,7 @@ target_include_directories(viewer_race_generator PUBLIC "${CMAKE_CURRENT_SOURCE_
 target_link_libraries(viewer_race_generator PUBLIC viewer_scenario_config viewer_collision)
 viewer_warnings(viewer_race_generator)
 
-add_library(viewer_procedural_race STATIC src/procedural_race.cpp)
+add_library(viewer_procedural_race STATIC src/procedural_race.cpp src/procedural_race_terrain.cpp)
 target_include_directories(viewer_procedural_race PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(viewer_procedural_race PUBLIC viewer_model viewer_scenario_config viewer_physics viewer_fingerprints)
 viewer_warnings(viewer_procedural_race)

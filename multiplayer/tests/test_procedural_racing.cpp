@@ -31,12 +31,16 @@ Options options(const std::filesystem::path& missingMap, const ProceduralRaceDes
 }
 void wireChecks(const ProceduralRaceDescriptor& descriptor) {
     SessionSettings settings; settings.raceMode=true; settings.proceduralRace=descriptor;
+    settings.proceduralRaceData=generateSessionRace(descriptor).data;
     settings.trees=settings.forests=false;
     const auto bytes=encode(settings); const auto copy=std::get<SessionSettings>(decode(bytes.data(),bytes.size()));
     require(copy.proceduralRace && copy.proceduralRace->version==viewer::proceduralRaceVersion &&
         copy.proceduralRace->seed==descriptor.seed && copy.proceduralRace->vehicle==descriptor.vehicle &&
-        copy.proceduralRace->laps==descriptor.laps && copy.proceduralRace->players==descriptor.players,
-        "Procedural descriptor did not survive the wire");
+        copy.proceduralRace->laps==descriptor.laps && copy.proceduralRace->players==descriptor.players &&
+        copy.proceduralRaceData && copy.proceduralRaceData->heights==settings.proceduralRaceData->heights &&
+        encode(copy)==bytes && bytes.size()<maxMessageBytes,
+        "Canonical procedural terrain and descriptor did not survive the wire budget");
+    std::cout<<"Generated race settings transfer: "<<bytes.size()<<" bytes\n";
     settings.proceduralRace->version=0; rejects([&]{encode(settings);},"Unsupported terrain algorithm version was accepted");
     settings.proceduralRace=descriptor; settings.proceduralRace->players=9;
     rejects([&]{encode(settings);},"Oversized procedural starting grid was accepted");
@@ -53,14 +57,33 @@ void sceneChecks(const std::filesystem::path& missingMap, const ProceduralRaceDe
         "Procedural scene did not adopt the generated world and grid");
     require(!std::filesystem::exists(missingMap),"Procedural scene unexpectedly wrote a map file");
     const auto settings=sessionSettings(authorityOptions,authority);
+    require(settings.proceduralRaceData && authority.proceduralRaceData &&
+        settings.proceduralRaceData->heights==authority.proceduralRaceData->heights,
+        "Authority did not publish its canonical height field");
     Options local; local.map=missingMap.parent_path()/"other-client-missing.glb";
     const auto configured=applySessionSettings(local,settings);
     Scene replica(configured,{},std::nullopt,SceneRole::Replica);
     require(authority.fingerprint==replica.fingerprint && authority.model.boundsMin==replica.model.boundsMin &&
-        authority.model.boundsMax==replica.model.boundsMax,"Clients regenerated a different terrain world");
+        authority.model.boundsMax==replica.model.boundsMax,"Clients reconstructed a different terrain world");
     require(replica.vehicles->count()==0 && replica.mapPath.empty(),"Replica tried to load a procedural map file or author cars");
     const auto normal=applySessionSettings(configured,SessionSettings{});
-    require(!normal.proceduralRace && !normal.raceMode,"Ordinary session retained a previous procedural descriptor");
+    require(!normal.proceduralRace && !normal.proceduralRaceData && !normal.raceMode,
+        "Ordinary session retained a previous procedural descriptor or terrain");
+    auto missingTerrain=configured; missingTerrain.proceduralRaceData.reset();
+    rejects([&]{Scene invalid(missingTerrain,{},std::nullopt,SceneRole::Replica);},
+        "Replica silently generated terrain when host samples were missing");
+    auto invalidSettings=settings; invalidSettings.proceduralRaceData.reset();
+    rejects([&]{applySessionSettings(local,invalidSettings);},"Missing host terrain was accepted during discovery");
+    invalidSettings=settings; invalidSettings.proceduralRace.reset();
+    rejects([&]{applySessionSettings(local,invalidSettings);},"Orphan host terrain was accepted during discovery");
+    auto altered=configured; ++altered.proceduralRaceData->heights.front();
+    Scene alteredReplica(altered,{},std::nullopt,SceneRole::Replica);
+    require(alteredReplica.fingerprint!=authority.fingerprint &&
+        alteredReplica.model.primitives.front().vertices.front().position.y!=
+            authority.model.primitives.front().vertices.front().position.y,
+        "Replica ignored host height samples or omitted them from its geometry fingerprint");
+    configureProceduralRaceSession(altered,descriptor);
+    require(!altered.proceduralRaceData,"Choosing a new generated race retained downloaded terrain");
     rejects([&]{sceneFingerprint(authorityOptions,0,authority.spawnEye,{});},"Procedural scene skipped actual geometry hashing");
     const auto geometryA=sceneFingerprint(authorityOptions,0,authority.spawnEye,{},std::string(64,'a'));
     const auto geometryB=sceneFingerprint(authorityOptions,0,authority.spawnEye,{},std::string(64,'b'));
@@ -81,7 +104,7 @@ void sceneChecks(const std::filesystem::path& missingMap, const ProceduralRaceDe
 }
 void liveChecks(const std::filesystem::path& missingMap, const ProceduralRaceDescriptor& descriptor) {
     ServerOptions selected; selected.scene=options(missingMap,descriptor);
-    LocalServer server(selected,{true,1});
+    LocalServer server(selected,{true,2});
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(20);
     while (!server.state().port && !server.state().finished && std::chrono::steady_clock::now()<deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -89,8 +112,8 @@ void liveChecks(const std::filesystem::path& missingMap, const ProceduralRaceDes
     Options local; local.map=missingMap.parent_path()/"uninstalled-client-map.glb";
     local.address="127.0.0.1:"+std::to_string(server.state().port);
     const auto configured=discoverSession(local,{},{});
-    require(configured && configured->proceduralRace && configured->sessionLevel.empty(),
-        "Client did not discover procedural inputs before scene loading");
+    require(configured && configured->proceduralRace && configured->proceduralRaceData && configured->sessionLevel.empty(),
+        "Client did not download canonical terrain before scene loading");
     Scene replica(*configured,{},std::nullopt,SceneRole::Replica);
     Network network; const auto connection=network.connect(local.address); bool seated=false;
     while (!seated && std::chrono::steady_clock::now()<deadline) {
@@ -105,6 +128,25 @@ void liveChecks(const std::filesystem::path& missingMap, const ProceduralRaceDes
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     require(seated,"Procedural terrain fingerprint handshake did not publish the seated racer");
+    const auto late=discoverSession(local,{},{});
+    require(late && late->proceduralRaceData &&
+        late->proceduralRaceData->heights==configured->proceduralRaceData->heights,
+        "Late join did not receive the authority's original terrain samples");
+    Scene lateReplica(*late,{},std::nullopt,SceneRole::Replica);
+    require(lateReplica.fingerprint==replica.fingerprint,"Late join reconstructed a different canonical world");
+    bool secondDriver=false;
+    const auto observeLateJoin=[&] {
+        require(server.state().error.empty(),"Procedural race server failed during late join");
+        for (const auto& [sender,message]:network.receive()) {
+            (void)sender;
+            if (const auto* snapshot=std::get_if<Snapshot>(&message))
+                for (const auto& player:snapshot->players)
+                    secondDriver=secondDriver || (player.vehicle==1 && player.seat==0 && player.race.has_value());
+        }
+    };
+    local.headless=local.bot=true; local.seconds=.4;
+    require(runClientSession(local,nullptr,{},observeLateJoin)==0 && secondDriver,
+        "Real client session did not download terrain and join a distinct seated race slot");
     server.requestStop();
 }
 }

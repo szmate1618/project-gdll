@@ -12,15 +12,39 @@ file. Drivers start seated and in third person; **Alt** changes the camera and
 selected initially and generates its own terrain and track for the race.
 The level is a 1 km square park with seeded rolling terrain, a closed Bézier
 circuit, a graded road corridor, and a level eight-car starting straight.
-The host shares the generator version, seed, car, lap count, and player count
-so each client can build the same level locally. The generated geometry still
-passes the ordinary content fingerprint handshake.
+The server generates the landscape once and sends the final height grid and
+course samples to every joining player, together with the generator version,
+seed, car, lap count, and player count. Clients reconstruct the native level
+from those samples before the ordinary content fingerprint handshake. Late
+joins receive the same original world, independently of the cars' current poses.
 
-Version 1 uses integer geometry in 1/1024 m units before creating rendering
-buffers. The terrain triangles supply collision; the road ribbon is clipped to
+Version 2 evaluates hashed eight-gradient noise in double precision, with
+quintic interpolation, `tanh` remapping, two domain-warp fields, six rotated
+fractal octaves, and a smooth ridge blend. The default landscape scale is 250 m
+and its height multiplier is 60 m. This follows the supplied terrain brief's
+design; its unavailable reference JavaScript and fixtures are needed for any
+claim of exact numerical reproduction. The host's math library may affect its
+generated samples; matching floating-point noise evaluation across operating
+systems is unnecessary for players to share a world within a session.
+
+The canonical payload contains 201 × 201 signed 32-bit heights after road
+grading, in Z-major order, spanning X/Z from -500 to +500 m in 5 m steps.
+Coordinates use integer 1/1024 m units. Bounded course samples include the road
+centerline and its heights, road width, and starting-straight position and
+orientation. The height grid alone takes 161,604 bytes; the full transfer is
+about 170 KiB and fits the existing 256 KiB reliable message limit. The server
+retains this payload for discovery, including late joins. Receivers validate
+counts, coordinates, and nondegenerate course geometry before construction;
+missing terrain is an error rather than a request to regenerate it locally.
+
+Mesh construction uses integer geometry before creating rendering buffers.
+The terrain triangles supply collision; the road ribbon is clipped to
 those triangles and lifted by 4/1024 m for rendering. Its surface is also painted
-into the generated terrain imagery used by the minimap. Fog placement uses this
-level's local starting elevation rather than the town's height datum.
+into the generated terrain imagery used by the minimap. Imagery samples the
+received height grid too, so clients never evaluate the analytic noise function.
+The complete resulting geometry, materials, imagery, and race metadata remain
+covered by the content fingerprint. Fog placement uses this level's local
+starting elevation rather than the town's height datum.
 
 **In-town** uses the launcher's current GLB level. It finds a circuit
 in the level's rendered road geometry, checks ground support and vehicle

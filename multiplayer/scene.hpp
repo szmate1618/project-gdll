@@ -33,6 +33,9 @@ struct Options {
     std::string sessionLevel; // Portable content-root map key negotiated before loading.
     bool raceMode = false;
     std::optional<ProceduralRaceDescriptor> proceduralRace{};
+    // Received once during discovery. Replicas reconstruct from these samples;
+    // only the authority evaluates the procedural terrain function.
+    std::optional<viewer::ProceduralRaceData> proceduralRaceData{};
     std::filesystem::path zombieAssets = resourceRoot() / "assets/zombies/models";
     std::string address = "127.0.0.1:27020";
     std::uint16_t port = 27020;
@@ -94,6 +97,7 @@ struct Scene {
     std::unique_ptr<viewer::VehicleLayer> vehicles;
     std::optional<std::vector<viewer::VehiclePlacement>> vehiclePlacements;
     std::optional<viewer::RaceScenarioConfig> race; // Authority owns rules/grid; replicas receive poses and progress.
+    std::optional<viewer::ProceduralRaceData> proceduralRaceData; // Canonical level published to joining clients.
     std::optional<viewer::TreeLayer> trees;
     std::optional<viewer::ForestLayer> forests;
     viewer::UndergrowthIndex undergrowth;

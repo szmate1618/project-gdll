@@ -204,11 +204,15 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     if (o.proceduralRace) {
         if (!o.raceMode || !o.cars || !o.sessionLevel.empty() || o.zombieCount || o.dogCount || raceConfig)
             throw std::runtime_error("Conflicting procedural race session settings");
-        auto generated = generateSessionRace(*o.proceduralRace);
+        if (role == SceneRole::Replica && !o.proceduralRaceData)
+            throw std::runtime_error("Procedural race terrain must be received from the host before loading");
+        auto generated = role == SceneRole::Authority ? generateSessionRace(*o.proceduralRace) :
+            buildSessionRace(*o.proceduralRace, *o.proceduralRaceData);
         model = std::move(generated.model);
         race = std::move(generated.race);
+        proceduralRaceData = std::move(generated.data);
         generatedGeometryFingerprint = std::move(generated.geometryFingerprint);
-    }
+    } else if (o.proceduralRaceData) throw std::runtime_error("Procedural terrain has no race descriptor");
     if (o.zombieCount > (role == SceneRole::Replica ? maxZombies : maxOutdoorZombies))
         throw std::runtime_error("Zombie population exceeds multiplayer capacity");
     static_assert(maxZombies == maxOutdoorZombies + viewer::interiorZombieReserve);

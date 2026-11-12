@@ -411,6 +411,7 @@ void payload(Wire& w, Welcome& welcome) {
     if (!welcome.player) throw std::runtime_error("Invalid player ID");
 }
 void payload(Wire&, RequestSessionSettings&) {}
+void proceduralTerrain(Wire& w, viewer::ProceduralRaceData& data);
 void payload(Wire& w, SessionSettings& settings) {
     w.text(settings.sessionLevel, 240); w.flag(settings.raceMode);
     bool procedural = settings.proceduralRace.has_value(); w.flag(procedural);
@@ -422,6 +423,12 @@ void payload(Wire& w, SessionSettings& settings) {
         validateProceduralRaceDescriptor(descriptor);
         if (!settings.raceMode || !settings.sessionLevel.empty()) throw std::runtime_error("Conflicting procedural session level");
     } else if (w.reading) settings.proceduralRace.reset();
+    bool terrain = settings.proceduralRaceData.has_value(); w.flag(terrain);
+    if (terrain != procedural) throw std::runtime_error("Procedural race descriptor requires canonical terrain data");
+    if (terrain) {
+        if (w.reading) settings.proceduralRaceData.emplace();
+        proceduralTerrain(w, *settings.proceduralRaceData);
+    } else if (w.reading) settings.proceduralRaceData.reset();
     if ((!settings.sessionLevel.empty() && !validSessionLevel(settings.sessionLevel)) ||
         (settings.raceMode && settings.sessionLevel.empty() && !procedural)) throw std::runtime_error("Invalid session level");
     w.integer(settings.zombieCount); w.integer(settings.dogCount); w.number(settings.zombieRadius);
@@ -448,6 +455,30 @@ void fixed(Wire& w, std::int32_t& value) {
     if (!w.reading) bits=value<0?static_cast<std::uint32_t>(-std::int64_t(value)*2-1):static_cast<std::uint32_t>(value)*2;
     w.integer(bits);
     if (w.reading) value=static_cast<std::int32_t>((bits&1)?-std::int64_t(bits/2)-1:std::int64_t(bits/2));
+}
+void proceduralTerrain(Wire& w, viewer::ProceduralRaceData& data) {
+    constexpr auto heightCount = static_cast<std::uint32_t>(viewer::proceduralRaceGridSide * viewer::proceduralRaceGridSide);
+    if (!w.reading && data.heights.size() != heightCount) throw std::runtime_error("Invalid procedural terrain grid size");
+    if (!w.reading) viewer::validateProceduralRaceData(data);
+    std::uint32_t heights = heightCount; w.integer(heights);
+    if (heights != heightCount) throw std::runtime_error("Invalid procedural terrain grid size");
+    if (w.reading && heights > (w.size-w.offset)/sizeof(std::uint32_t))
+        throw std::runtime_error("Truncated procedural terrain grid");
+    if (w.reading) data.heights.resize(heights);
+    for (auto& height : data.heights) fixed(w,height);
+    if (!w.reading && data.course.size() > viewer::proceduralRaceMaximumCoursePoints)
+        throw std::runtime_error("Too many procedural course points");
+    auto points = static_cast<std::uint32_t>(data.course.size()); w.integer(points);
+    if (points < viewer::proceduralRaceMinimumCoursePoints || points > viewer::proceduralRaceMaximumCoursePoints)
+        throw std::runtime_error("Invalid procedural course size");
+    if (w.reading && points > (w.size-w.offset)/(3*sizeof(std::uint32_t)))
+        throw std::runtime_error("Truncated procedural course");
+    if (w.reading) data.course.resize(points);
+    for (auto& point : data.course) { fixed(w,point.x); fixed(w,point.z); fixed(w,point.height); }
+    for (auto& coordinate : data.straightA) fixed(w,coordinate);
+    for (auto& coordinate : data.straightB) fixed(w,coordinate);
+    fixed(w,data.roadWidth); w.integer(data.quarter);
+    if (w.reading) viewer::validateProceduralRaceData(data);
 }
 void fixed(Wire& w, viewer::boid::Vec3& value) { fixed(w,value.x); fixed(w,value.y); fixed(w,value.z); }
 void control(Wire& w, viewer::boid::Control& c) {

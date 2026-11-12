@@ -7,6 +7,7 @@ SessionSettings sessionSettings(const Options& options, const Scene& scene) {
     settings.sessionLevel = options.sessionLevel;
     settings.raceMode = options.raceMode;
     settings.proceduralRace = options.proceduralRace;
+    settings.proceduralRaceData = scene.proceduralRaceData;
     settings.zombieCount = static_cast<std::uint32_t>(scene.zombies.instances.size());
     settings.dogCount = static_cast<std::uint32_t>(scene.dogs.instances.size());
     settings.zombieRadius = options.zombieRadius;
@@ -25,11 +26,14 @@ Options applySessionSettings(const Options& local, const SessionSettings& settin
         validateProceduralRaceDescriptor(*settings.proceduralRace);
         if (!settings.raceMode || !settings.sessionLevel.empty())
             throw std::runtime_error("Conflicting procedural session level");
-    }
+        if (!settings.proceduralRaceData) throw std::runtime_error("Host did not provide procedural race terrain");
+        viewer::validateProceduralRaceData(*settings.proceduralRaceData);
+    } else if (settings.proceduralRaceData) throw std::runtime_error("Procedural terrain has no race descriptor");
     auto result = local;
     result.sessionLevel = settings.sessionLevel;
     result.raceMode = settings.raceMode;
     result.proceduralRace = settings.proceduralRace;
+    result.proceduralRaceData = settings.proceduralRaceData;
     if (!settings.sessionLevel.empty()) result.map = resolveSessionLevel(local.map, settings.sessionLevel);
     result.zombieCount = settings.zombieCount; result.replicaZombieCount = settings.zombieCount;
     result.dogCount = settings.dogCount;

@@ -1,4 +1,5 @@
 #include "procedural_race.hpp"
+#include "procedural_race_terrain.hpp"
 #include "file_fingerprint.hpp"
 #include <algorithm>
 #include <array>
@@ -10,8 +11,8 @@
 namespace viewer {
 namespace {
 using Integer = std::int64_t;
-constexpr Integer unit = 1024, halfExtent = 500*unit, gridStep = 5*unit, fixed = 65536;
-constexpr int gridSide = 201, imageSide = 512;
+constexpr Integer unit = proceduralRaceUnitsPerMeter, halfExtent = 500*unit, gridStep = 5*unit, fixed = 65536;
+constexpr int gridSide = proceduralRaceGridSide, imageSide = 512;
 // Four binary units lift rendering above its supporting triangles; collision
 // uses the original terrain alone. Asphalt is also painted into its texture.
 constexpr Integer roadLift = 4;
@@ -49,20 +50,8 @@ public:
 private: std::uint32_t state_;
 };
 Integer smooth(Integer t) { return divide(t*t*(3*fixed-2*t),fixed*fixed); }
-Integer noise(std::uint32_t seed, Point point, Integer spacing, Integer amplitude) {
-    point = point+Point{halfExtent,halfExtent};
-    const Integer x = point.x/spacing, z = point.z/spacing;
-    const Integer u = smooth((point.x%spacing)*fixed/spacing), v = smooth((point.z%spacing)*fixed/spacing);
-    const auto sample = [&](Integer ix, Integer iz) {
-        const auto bits = hash(seed ^ (static_cast<std::uint32_t>(ix)*0x632be59bu) ^ (static_cast<std::uint32_t>(iz)*0x85157af5u));
-        return divide((Integer(bits&65535)-32768)*amplitude,32768);
-    };
-    const auto a = sample(x,z), b = sample(x+1,z), c = sample(x,z+1), d = sample(x+1,z+1);
-    return a+divide((b-a)*u,fixed)+divide((c-a)*v,fixed)+divide((a-b-c+d)*u*v,fixed*fixed);
-}
 Integer landscapeHeight(std::uint32_t seed, Point point) {
-    return noise(seed,point,512*unit,12000)+noise(seed^0x4a19d2b3u,point,256*unit,4000)+
-        noise(seed^0x756bd9e5u,point,128*unit,900)+noise(seed^0x49d5c12bu,point,64*unit,250);
+    return std::llround(procedural_race_detail::terrainHeight(seed,double(point.x)/unit,double(point.z)/unit)*unit);
 }
 Point circle(Integer phase) {
     // Rational circle parameterization avoids platform trig/rounding differences.
@@ -178,6 +167,12 @@ struct Terrain {
         if (triangle == 0) return at(x,z)+divide((at(x,z+1)-at(x,z))*v+(at(x+1,z+1)-at(x,z+1))*u,gridStep);
         return at(x,z)+divide((at(x+1,z)-at(x,z))*u+(at(x+1,z+1)-at(x+1,z))*v,gridStep);
     }
+    Integer sample(Point p) const {
+        p.x = std::clamp(p.x,-halfExtent,halfExtent); p.z = std::clamp(p.z,-halfExtent,halfExtent);
+        const int x = std::min(gridSide-2,int((p.x+halfExtent)/gridStep)), z = std::min(gridSide-2,int((p.z+halfExtent)/gridStep));
+        const auto a = point(x,z);
+        return height(p,x,z,p.z-a.z >= p.x-a.x ? 0 : 1);
+    }
 };
 Terrain makeTerrain(std::uint32_t seed, const Track& track, const TrackIndex& index) {
     Terrain terrain; terrain.heights.reserve(gridSide*gridSide);
@@ -195,7 +190,7 @@ Terrain makeTerrain(std::uint32_t seed, const Track& track, const TrackIndex& in
     return terrain;
 }
 glm::vec3 normal(Integer x, Integer y, Integer z) {
-    const auto magnitude = Integer(squareRoot(std::uint64_t(x*x+y*y+z*z)));
+    const auto magnitude = Integer(squareRoot(std::uint64_t(x*x)+std::uint64_t(y*y)+std::uint64_t(z*z)));
     constexpr Integer precision = 32768;
     return {float(divide(x*precision,magnitude))/float(precision),float(divide(y*precision,magnitude))/float(precision),float(divide(z*precision,magnitude))/float(precision)};
 }
@@ -211,7 +206,7 @@ void terrainMesh(Model& model, const Terrain& terrain, const Track& track, const
     for (int z = 0; z < imageSide; ++z) for (int x = 0; x < imageSide; ++x) {
         const Point p{-halfExtent+Integer(x)*2*halfExtent/(imageSide-1),-halfExtent+Integer(z)*2*halfExtent/(imageSide-1)};
         const auto variation = int(hash(seed^std::uint32_t(x*991+z*7919))%15)-7;
-        const auto elevation = landscapeHeight(seed,p)/unit;
+        const auto elevation = terrain.sample(p)/unit;
         std::array<int,3> color{{83+variation+int(elevation/3),112+variation+int(elevation/4),58+variation+int(elevation/4)}};
         if (index.nearest(p).distanceSquared <= (track.width/2)*(track.width/2)) color = {{47,49,48}};
         for (const auto channel : color) image.rgba.push_back(static_cast<std::uint8_t>(std::clamp(channel,0,255)));
@@ -325,7 +320,7 @@ public:
     std::string finish() const { return dataSha256(data_); }
 private: std::string data_;
 };
-std::string fingerprint(const Model& model, const RaceScenarioConfig& race) {
+std::string fingerprint(const Model& model, const RaceScenarioConfig& race, const ProceduralRaceData& data) {
     Identity identity; identity.text("procedural-race"); identity.integer(proceduralRaceVersion);
     identity.vector(model.boundsMin); identity.vector(model.boundsMax);
     identity.integer(model.primitives.size());
@@ -352,16 +347,91 @@ std::string fingerprint(const Model& model, const RaceScenarioConfig& race) {
     identity.vector(race.startFinish.a); identity.vector(race.startFinish.b); identity.integer(race.checkpoints.size());
     for (const auto& checkpoint : race.checkpoints) { identity.vector(checkpoint.a); identity.vector(checkpoint.b); }
     identity.integer(race.starts.size()); for (const auto& start : race.starts) { identity.vector(start.position); identity.number(start.yawDegrees); }
+    identity.integer(data.heights.size()); for (const auto height : data.heights) identity.integer(std::uint64_t(height));
+    identity.integer(data.course.size());
+    for (const auto& sample : data.course) { identity.integer(std::uint64_t(sample.x)); identity.integer(std::uint64_t(sample.z)); identity.integer(std::uint64_t(sample.height)); }
+    for (const auto value : data.straightA) identity.integer(std::uint64_t(value));
+    for (const auto value : data.straightB) identity.integer(std::uint64_t(value));
+    identity.integer(std::uint64_t(data.roadWidth)); identity.integer(data.quarter);
     return identity.finish();
 }
-}
-
-ProceduralRace generateProceduralRace(const ProceduralRaceOptions& options) {
+void validateOptions(const ProceduralRaceOptions& options) {
     validateVehicleConfig(options.vehicle);
     if (!options.playerCount || options.playerCount > raceMaximumPlayers) throw std::invalid_argument("Procedural race player count must be between 1 and 8");
     if (!options.laps || options.laps > 1000) throw std::invalid_argument("Procedural race laps must be between 1 and 1000");
+}
+}
+
+void validateProceduralRaceData(const ProceduralRaceData& data) {
+    constexpr Integer heightLimit = 128*unit;
+    if (data.heights.size() != std::size_t(gridSide*gridSide)) throw std::invalid_argument("Procedural race height grid must contain 201 by 201 samples");
+    for (const auto height : data.heights)
+        if (Integer(height)<-heightLimit || Integer(height)>heightLimit) throw std::invalid_argument("Procedural race terrain height exceeds 128 meters");
+    if (data.course.size()<proceduralRaceMinimumCoursePoints || data.course.size()>proceduralRaceMaximumCoursePoints)
+        throw std::invalid_argument("Procedural race course must contain between 128 and 1024 points");
+    if (data.roadWidth<10*unit || data.roadWidth>20*unit || data.quarter>3)
+        throw std::invalid_argument("Procedural race road width or starting heading is invalid");
+    const auto point = [&](std::size_t i) { return Point{data.course[i].x,data.course[i].z}; };
+    const auto coordinateLimit = halfExtent-data.roadWidth-25*unit;
+    for (std::size_t i=0;i<data.course.size();++i) {
+        const auto value=point(i);
+        if (std::abs(value.x)>coordinateLimit || std::abs(value.z)>coordinateLimit ||
+            Integer(data.course[i].height)<-heightLimit || Integer(data.course[i].height)>heightLimit)
+            throw std::invalid_argument("Procedural race course sample exceeds its landscape bounds");
+    }
+    for (std::size_t i=0;i<data.course.size();++i) {
+        const auto value=point(i), next=point((i+1)%data.course.size()), before=point((i+data.course.size()-1)%data.course.size());
+        const auto edge=next-value, tangent=next-before;
+        if (!dot(edge,edge) || dot(edge,edge)>25*unit*25*unit || !dot(tangent,tangent))
+            throw std::invalid_argument("Procedural race course has a degenerate or excessively long segment");
+    }
+    const Point a{data.straightA[0],data.straightA[1]}, b{data.straightB[0],data.straightB[1]};
+    if (a.x!=point(0).x || a.z!=point(0).z || b.x!=point(64).x || b.z!=point(64).z)
+        throw std::invalid_argument("Procedural race straight must match its first course span");
+    const auto direction=rotate({1,0},data.quarter), straight=b-a;
+    const auto distance=dot(straight,direction);
+    if (cross(straight,direction) || distance<32*unit)
+        throw std::invalid_argument("Procedural race starting straight has an invalid direction or length");
+    Integer previous=0;
+    for (std::size_t i=0;i<=64;++i) {
+        const auto offset=point(i)-a;
+        const auto along=dot(offset,direction);
+        if (cross(offset,direction) || (i && along<=previous) || along>distance || data.course[i].height!=data.course[0].height)
+            throw std::invalid_argument("Procedural race starting span must be a level, ordered straight");
+        previous=along;
+    }
+}
+
+ProceduralRaceData generateProceduralRaceData(const ProceduralRaceOptions& options) {
+    validateOptions(options);
     const auto track = makeTrack(options); const TrackIndex index(track); const auto terrain = makeTerrain(options.seed,track,index);
+    ProceduralRaceData data;
+    data.heights.reserve(terrain.heights.size());
+    for (const auto height : terrain.heights) data.heights.push_back(static_cast<std::int32_t>(height));
+    data.course.reserve(track.points.size());
+    for (std::size_t i=0;i<track.points.size();++i)
+        data.course.push_back({static_cast<std::int32_t>(track.points[i].x),static_cast<std::int32_t>(track.points[i].z),static_cast<std::int32_t>(track.heights[i])});
+    data.straightA={static_cast<std::int32_t>(track.straightA.x),static_cast<std::int32_t>(track.straightA.z)};
+    data.straightB={static_cast<std::int32_t>(track.straightB.x),static_cast<std::int32_t>(track.straightB.z)};
+    data.roadWidth=static_cast<std::int32_t>(track.width); data.quarter=track.quarter;
+    validateProceduralRaceData(data); return data;
+}
+
+ProceduralRace buildProceduralRace(const ProceduralRaceOptions& options, const ProceduralRaceData& data) {
+    validateOptions(options); validateProceduralRaceData(data);
+    Track track; track.width=data.roadWidth; track.quarter=data.quarter;
+    track.straightA={data.straightA[0],data.straightA[1]}; track.straightB={data.straightB[0],data.straightB[1]};
+    const auto spacing=Integer(std::ceil(options.vehicle.dimensions.z*float(unit)))+2*unit;
+    if (length(track.straightB-track.straightA)<spacing*Integer(options.playerCount)+35*unit ||
+        track.width<Integer(std::ceil(options.vehicle.dimensions.x*float(unit)))+4*unit)
+        throw std::invalid_argument("Procedural race starting straight or road is too small for the selected car grid");
+    for (const auto& sample : data.course) { track.points.push_back({sample.x,sample.z}); track.heights.push_back(sample.height); }
+    Terrain terrain; terrain.heights.assign(data.heights.begin(),data.heights.end()); const TrackIndex index(track);
     ProceduralRace result; terrainMesh(result.model,terrain,track,index,options.seed); roadMesh(result.model,terrain,track);
-    result.race = raceConfig(track,options); result.geometryFingerprint = fingerprint(result.model,result.race); return result;
+    result.race = raceConfig(track,options); result.data=data; result.geometryFingerprint = fingerprint(result.model,result.race,data); return result;
+}
+
+ProceduralRace generateProceduralRace(const ProceduralRaceOptions& options) {
+    return buildProceduralRace(options,generateProceduralRaceData(options));
 }
 } // namespace viewer
