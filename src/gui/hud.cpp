@@ -348,9 +348,9 @@ struct Hud::Impl {
             Rml::Property(220.f * health / PlayerVitals::maximumHealth, Rml::Unit::DP));
         const bool staminaKnown = state.stamina && std::isfinite(*state.stamina);
         document->SetClass("stamina-known", staminaKnown);
-        const float stamina = staminaKnown ? std::clamp(*state.stamina, 0.f, 1.f) : 0;
+        const float stamina = staminaKnown ? std::max(*state.stamina, 0.f) : 0;
         setText("stamina-value", staminaKnown ? percentage(100.0 * stamina) : "--");
-        elements.at("stamina-fill")->SetProperty(Rml::PropertyId::Width, Rml::Property(220 * stamina, Rml::Unit::DP));
+        elements.at("stamina-fill")->SetProperty(Rml::PropertyId::Width, Rml::Property(220 * std::min(stamina, 1.f), Rml::Unit::DP));
         const bool strainKnown = state.strain && std::isfinite(*state.strain);
         document->SetClass("strain-known", strainKnown);
         const float strain = strainKnown ? std::max(0.f, *state.strain) : 0;

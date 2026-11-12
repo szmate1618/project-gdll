@@ -207,18 +207,21 @@ void movement(Wire& w, viewer::FPSState& s) {
     w.number(s.injuryMovement.speed); w.number(s.injuryMovement.forwardAcceleration);
     w.number(s.injuryMovement.leftAcceleration); w.number(s.injuryMovement.rightAcceleration);
     if (!s.injuryMovement.valid()) throw std::runtime_error("Invalid player injury movement state");
-    if (!s.exertion.valid() || glm::length(s.movementIntent) > 1.001f)
+    if (!s.exertion.valid(s.attributes.staminaCapacity()) || glm::length(s.movementIntent) > 1.001f)
         throw std::runtime_error("Invalid player exertion state");
 }
 void playerAttributes(Wire& w, viewer::PlayerAttributes& attributes) {
-    float upper = attributes.upperBodyStrength(), lower = attributes.lowerBodyStrength();
+    float upper = attributes.upperBodyMuscleMass(), lower = attributes.lowerBodyMuscleMass();
     float eyesight = attributes.eyesight();
     w.number(upper); w.number(lower); w.number(eyesight);
+    if (upper < viewer::PlayerAttributes::minimumMuscleMass || upper > viewer::PlayerAttributes::maximumMuscleMass ||
+        lower < viewer::PlayerAttributes::minimumMuscleMass || lower > viewer::PlayerAttributes::maximumMuscleMass)
+        throw std::runtime_error("Invalid player muscle mass");
     if (eyesight < viewer::PlayerAttributes::minimumEyesight || eyesight > viewer::PlayerAttributes::maximumEyesight)
         throw std::runtime_error("Invalid player eyesight");
     if (w.reading) {
-        attributes.setUpperBodyStrength(upper);
-        attributes.setLowerBodyStrength(lower);
+        attributes.setUpperBodyMuscleMass(upper);
+        attributes.setLowerBodyMuscleMass(lower);
         attributes.setEyesight(eyesight);
     }
 }
@@ -678,6 +681,9 @@ void payload(Wire& w, Snapshot& s) {
         medicalRecords(w, p.medical);
         if (p.medical && std::abs(p.health - p.medical->health()) > 1e-5f)
             throw std::runtime_error("Player health does not match injuries");
+        playerAttributes(w, p.attributes);
+        // Serialize authoritative attributes once and include them in replay checkpoints.
+        p.movement.attributes = p.attributes;
         movement(w, p.movement);
         w.number(p.yaw); w.number(p.pitch); w.integer(p.slot); w.integer(p.loaded); w.integer(p.reserve); w.integer(p.shots);
         w.flag(p.weaponCoolingDown); w.flag(p.flashlight);
@@ -749,7 +755,6 @@ void payload(Wire& w, Snapshot& s) {
             (p.vehicle != noVehicle && (p.vehicle >= maxVehicles || p.seat >= viewer::maxVehicleSeats)) ||
             (p.vehicle == noVehicle && p.seat != noVehicleSeat))
             throw std::runtime_error("Invalid player snapshot");
-        playerAttributes(w, p.attributes);
     });
     w.list(s.groundItems, 512, [&](GroundItemState& entry) {
         w.integer(entry.id); w.text(entry.item, 128); w.text(entry.prototype, 128);

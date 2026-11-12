@@ -1523,6 +1523,11 @@ if(BUILD_TESTING AND GD_VIEWER)
     viewer_warnings(test_player_exertion)
     add_test(NAME viewer_player_exertion COMMAND test_player_exertion)
 
+    add_executable(test_player_muscle_mass tests/test_player_muscle_mass.cpp)
+    target_link_libraries(test_player_muscle_mass PRIVATE viewer_fps)
+    viewer_warnings(test_player_muscle_mass)
+    add_test(NAME viewer_player_muscle_mass COMMAND test_player_muscle_mass)
+
     add_executable(test_player_attributes tests/test_player_attributes.cpp)
     target_include_directories(test_player_attributes PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     viewer_warnings(test_player_attributes)

@@ -301,15 +301,15 @@ void playerAttributesProtocol() {
     using namespace multiplayer;
     Snapshot snapshot;
     PlayerState player; player.id = 1;
-    player.attributes.setUpperBodyStrength(2.375f);
-    player.attributes.setLowerBodyStrength(4.625f);
+    player.attributes.setUpperBodyMuscleMass(1.375f);
+    player.attributes.setLowerBodyMuscleMass(.625f);
     snapshot.players.push_back(player);
     for (const float eyesight : {.25f,.6875f,1.f,2.f}) {
         snapshot.players[0].attributes.setEyesight(eyesight);
         const auto bytes = encode(snapshot);
         const auto copy = std::get<Snapshot>(decode(bytes.data(),bytes.size()));
-        require(copy.players[0].attributes.upperBodyStrength() == 2.375f &&
-                copy.players[0].attributes.lowerBodyStrength() == 4.625f &&
+        require(copy.players[0].attributes.upperBodyMuscleMass() == 1.375f &&
+                copy.players[0].attributes.lowerBodyMuscleMass() == .625f &&
                 copy.players[0].attributes.eyesight() == eyesight,
                 "Snapshot must retain authoritative player attributes and eyesight boundaries");
     }
@@ -324,17 +324,32 @@ void playerAttributesProtocol() {
     };
     std::vector<std::uint8_t> signature;
     signature.reserve(12);
-    for (const float value : {2.375f,4.625f,2.f})
+    for (const float value : {1.375f,.625f,2.f})
         for (const auto byte : floatBytes(value)) signature.push_back(byte);
     const auto found = std::search(valid.begin(),valid.end(),signature.begin(),signature.end());
     require(found != valid.end(), "Attribute record missing from encoded snapshot");
-    const auto eyesightOffset = std::size_t(found-valid.begin()) + 8;
-    for (const float invalid : {-.1f,.249f,2.001f,std::numeric_limits<float>::quiet_NaN(),
-                                std::numeric_limits<float>::infinity()}) {
-        auto malformed = valid; const auto bytes = floatBytes(invalid);
-        std::copy(bytes.begin(),bytes.end(),malformed.begin()+static_cast<std::ptrdiff_t>(eyesightOffset));
-        rejects([&] { decode(malformed.data(),malformed.size()); },
-                "Snapshot decoded invalid eyesight instead of rejecting it");
+    const auto attributeOffset = std::size_t(found-valid.begin());
+    for (std::size_t attribute = 0; attribute < 3; ++attribute) {
+        const float belowMinimum = attribute == 2 ? .249f : .499f;
+        for (const float invalid : {-.1f,belowMinimum,2.001f,std::numeric_limits<float>::quiet_NaN(),
+                                    std::numeric_limits<float>::infinity()}) {
+            auto malformed = valid; const auto bytes = floatBytes(invalid);
+            std::copy(bytes.begin(),bytes.end(),malformed.begin()+static_cast<std::ptrdiff_t>(attributeOffset + 4 * attribute));
+            rejects([&] { decode(malformed.data(),malformed.size()); },
+                    "Snapshot decoded an invalid attribute instead of rejecting it");
+        }
+    }
+    for (const float mass : {.5f, 2.f}) {
+        auto& p = snapshot.players[0];
+        p.attributes.setUpperBodyMuscleMass(mass); p.attributes.setLowerBodyMuscleMass(mass);
+        p.movement.exertion.stamina = mass == .5f ? 1.5f : .5f;
+        const auto bytes = encode(snapshot);
+        const auto copy = std::get<Snapshot>(decode(bytes.data(), bytes.size()));
+        viewer::FPSController controller; controller.restoreMovement(copy.players[0].movement);
+        require(controller.maximumStamina() == p.movement.exertion.stamina,
+                "Snapshot must retain muscle-dependent stamina capacity, including values above one");
+        p.movement.exertion.stamina += .01f;
+        rejects([&] { encode(snapshot); }, "Snapshot accepted stamina above its muscle-dependent capacity");
     }
 }
 void fragments() {
@@ -486,6 +501,40 @@ void prediction() {
             decoded.commands.back().firearmShot && decoded.commands.back().firearmShot->predictedMist &&
             decoded.commands.back().firearmShot->muzzlePosition == glm::vec3(1, 2, 3),
             "Local mist or muzzle metadata was lost from the stored/retried shot command");
+}
+void muscleMassPrediction() {
+    using namespace multiplayer;
+    const auto model = ground(); const viewer::CollisionWorld collision(model);
+    for (const float mass : {.5f, 2.f}) {
+        viewer::FPSController server;
+        require(server.spawn({0, 1.7f, 0}, collision), "Muscle mass prediction fixture must spawn");
+        PlayerState state; state.id = 1;
+        state.attributes.setUpperBodyMuscleMass(mass); state.attributes.setLowerBodyMuscleMass(mass);
+        server.setMovementAttributes(state.attributes);
+        auto initial = server.movementState(); initial.exertion.stamina = server.maximumStamina();
+        server.restoreMovement(initial);
+        state.movement = server.movementState();
+        const auto received = [&] {
+            Snapshot snapshot; snapshot.players.push_back(state);
+            const auto bytes = encode(snapshot);
+            return std::get<Snapshot>(decode(bytes.data(), bytes.size())).players.at(0);
+        };
+        Prediction client; client.reconcile(received(), collision);
+        for (int i = 0; i < 60; ++i) {
+            Command command; command.movement.forward = i < 30 ? 1 : -1;
+            command.movement.yawDegrees = 0; command.movement.run = true; command.movement.jump = i == 10;
+            client.advance(command, collision);
+            if (i < 35) server.update(tickSeconds, command.movement, collision);
+        }
+        const auto expected = client.controller().movementState();
+        state.resolved = 35; state.movement = server.movementState();
+        client.reconcile(received(), collision);
+        const auto actual = client.controller().movementState();
+        require(glm::length(actual.feet - expected.feet) < .0001f &&
+                actual.horizontalVelocity == expected.horizontalVelocity && actual.verticalVelocity == expected.verticalVelocity &&
+                actual.exertion.stamina == expected.exertion.stamina && actual.attributes.lowerBodyMuscleMass() == mass,
+                "Reconciliation must replay muscle-dependent speed, acceleration, jumping and stamina");
+    }
 }
 void swingMovementPrediction() {
     using namespace multiplayer;
@@ -1389,18 +1438,22 @@ void serverMedical(const std::filesystem::path& asset) {
     Scene scene(options); World world(scene);
     const auto id = world.join(), other = world.join();
     auto& player = const_cast<ServerPlayer&>(world.players().at(id));
-    player.vitals.attributes().setUpperBodyStrength(1.5f);
-    player.vitals.attributes().setLowerBodyStrength(.75f);
+    player.vitals.attributes().setUpperBodyMuscleMass(1.5f);
+    player.vitals.attributes().setLowerBodyMuscleMass(.75f);
     player.vitals.attributes().setEyesight(.5f);
     const auto attributesSnapshot = world.snapshot(id);
     for (const auto& state : attributesSnapshot.players) {
         require(state.attributes.eyesight() == (state.id == id ? .5f : 1.f),
                 "Server snapshots must retain each player's independent authoritative eyesight");
         if (state.id == id)
-            require(state.attributes.upperBodyStrength() == 1.5f && state.attributes.lowerBodyStrength() == .75f,
-                    "Server snapshots must publish strength placeholders without changing gameplay");
+            require(state.attributes.upperBodyMuscleMass() == 1.5f && state.attributes.lowerBodyMuscleMass() == .75f,
+                    "Server snapshots must publish authoritative muscle mass");
     }
     for (int tick = 0; tick < 5; ++tick) world.step(); // Allow the startup input buffer to open.
+    require(player.controller.movementSpeed(true) == 5.625f && player.controller.maximumStamina() == 1,
+            "The server must derive movement and stamina from its player's muscle mass");
+    require(world.players().at(other).controller.movementSpeed(true) == 6,
+            "One player's muscle mass must not affect another player's movement");
     player.vitals.applyDamage(.1f); player.vitals.applyDamage(.2f);
     const auto wound = player.vitals.healthState().injuries()[0].id();
     Command treatment; treatment.sequence = 1;
@@ -1787,7 +1840,7 @@ void inputRecovery(const std::filesystem::path& asset) {
 }
 int main(int argc, char** argv) {
     try {
-        protocol(); bindingLineProtocol(); playerHealthProtocol(); playerAttributesProtocol(); fragments(); prediction(); injuryPrediction(); seatedExertionPrediction(); swingMovementPrediction(); partialPosturePrediction(); predictionPresentation(); physicsPoses(); multiplayerPerception(); occludedShooting();
+        protocol(); bindingLineProtocol(); playerHealthProtocol(); playerAttributesProtocol(); fragments(); prediction(); muscleMassPrediction(); injuryPrediction(); seatedExertionPrediction(); swingMovementPrediction(); partialPosturePrediction(); predictionPresentation(); physicsPoses(); multiplayerPerception(); occludedShooting();
         if (argc != 2) throw std::runtime_error("Test asset argument missing");
         remotePostureInterpolation(argv[1]); triggerResets(argv[1]); serverCommands(argv[1]); replicationViewOrdering(argv[1]); catchUpWeapons(argv[1]); queuedInputTimeout(argv[1]); inputRecovery(argv[1]); serverObjectHandling(argv[1]); serverCraftingGestures(argv[1]); serverBindingSnapshots(argv[1]); serverAutomaticObjectThrows(argv[1]); temporaryObjectHandling(argv[1]); serverGrenades(argv[1]); serverMolotov(argv[1]); serverMolotov(argv[1],true); serverChargedGrenades(argv[1]); serverUndergrowth(argv[1]); serverMedical(argv[1]); serverInventoryAmmo(argv[1]); serverGroundInventory(argv[1]); serverGroundShortcuts(argv[1]); serverHandInventory(argv[1]);
         std::cout << "Multiplayer core checks passed\n"; return 0;

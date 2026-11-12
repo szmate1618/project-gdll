@@ -4,6 +4,7 @@
 #include "collision_box.hpp"
 #include "player_exertion.hpp"
 #include "player_injury_movement.hpp"
+#include "player_attributes.hpp"
 
 #include <glm/glm.hpp>
 #include <optional>
@@ -64,6 +65,7 @@ struct FPSState {
     PlayerExertion exertion;
     glm::vec2 movementIntent{0}; // Previous world X/Z input direction, before fatigue.
     PlayerInjuryMovement injuryMovement; // Derived from authoritative health, independent of exertion.
+    PlayerAttributes attributes; // Authoritative capabilities required for deterministic replay.
 };
 
 class FPSController {
@@ -84,6 +86,8 @@ public:
     void setDayLengthSeconds(double seconds);
     [[nodiscard]] const PlayerExertion& exertion() const { return exertion_; }
     void setMovementHealth(const PlayerHealth& health) { injuryMovement_ = playerInjuryMovement(health); }
+    void setMovementAttributes(const PlayerAttributes& attributes);
+    [[nodiscard]] float maximumStamina() const { return exertion_.maximumStamina(attributes_.staminaCapacity()); }
 
     [[nodiscard]] glm::vec3 feet() const { return feet_; }
     [[nodiscard]] glm::vec3 eyePosition() const { return feet_ + glm::vec3(0, eyeHeight(), 0); }
@@ -130,6 +134,7 @@ private:
     glm::vec2 horizontalVelocity_{0};
     PlayerExertion exertion_;
     PlayerInjuryMovement injuryMovement_;
+    PlayerAttributes attributes_;
     glm::vec2 movementIntent_{0};
     double accumulator_ = 0.0;
     bool grounded_ = false;

@@ -1,10 +1,32 @@
 # Player attributes and eyesight
 
-`src/player_attributes.hpp` defines `PlayerAttributes`. Upper-body strength and
-lower-body strength both default to `1.0`; they are placeholders with no movement,
-combat, or carrying effects. Eyesight defaults to `1.0`, clamps finite values to
-`0.25–2.0`, and rejects nonfinite inputs. `PlayerVitals::attributes()` owns the
-player's attributes in standalone play and on the multiplayer server.
+`src/player_attributes.hpp` defines `PlayerAttributes`. Upper-body muscle mass,
+lower-body muscle mass, and eyesight default to `1.0`. Muscle mass clamps finite
+values to `0.5–2.0`; eyesight clamps to `0.25–2.0`. All attributes reject nonfinite
+inputs. `PlayerVitals::attributes()` owns the player's attributes in standalone
+play and on the multiplayer server.
+
+Each muscle-mass attribute independently changes stamina capacity: `+0.25` at
+`0.5`, zero at `1.0`, and `−0.25` at `2.0`, with linear interpolation on each side
+of `1.0`. Add the two bonuses to the baseline capacity of `1.0`, then apply the
+existing strain capacity multiplier. Both masses at `0.5` allow `1.5` stamina;
+both at `2.0` allow `0.5`. Drain, regeneration rates, and the absolute low-stamina
+movement thresholds stay unchanged. Attribute changes clamp excess stamina but
+do not refill it. The HUD percentage can exceed 100%; its bar fills at 100%.
+
+Lower-body muscle mass also scales movement:
+
+| Lower-body muscle mass | Jump height | All directional/stance speed caps | Acceleration and braking |
+| --- | --- | --- | --- |
+| 0.5 | 75% | 87.5% | 50% |
+| 1.0 | 100% | 100% | 100% |
+| 2.0 | 150% | 125% | 200% |
+
+Jump height and speed interpolate linearly across the range; acceleration and
+braking are proportional to mass, including swing braking. Jump launch velocity
+uses the square root of the height multiplier. Upper-body muscle mass does not
+change movement or jumping. The controller checkpoints attributes for replay,
+including rest, sleep, vehicle seats, and camera mode changes.
 
 Eyesight changes zombie, undead dog, and bird rendering. It does not change AI,
 collision, damage, or weapon accuracy. The shared policy is in
@@ -72,9 +94,10 @@ overlapping translucent surfaces retain order artifacts. Fully invisible actors
 are culled or discarded before they can write depth. World shadow casting remains
 independent of camera visibility.
 
-Multiplayer snapshots carry all three attributes in protocol **73**. The server
+Multiplayer snapshots carry all three attributes in protocol **76**. The server
 owns the values; clients use their authoritative local player snapshot for all
-three renderers. Client and server builds must use the same protocol version.
+three renderers and movement prediction. Client and server builds must use the
+same protocol version.
 Attributes are session state; no character editor or persistent attribute saves
 are introduced by this change.
 

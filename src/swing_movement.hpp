@@ -5,7 +5,7 @@
 namespace viewer {
 // Reference broom plus ten 1 kg stones centered 1.30 m from the grip.
 inline constexpr float swingStopInertiaKgM2 = 17.4374224f;
-// The default player's ordinary braking rate, independent of movement stats.
+// Baseline braking rate, scaled by lower-body muscle mass during movement.
 inline constexpr float swingDecelerationMetresPerSecondSquared = 19.2f;
 
 // Inertia is about the saved grip's swing axis, in kg*m^2. No load keeps the

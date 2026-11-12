@@ -236,8 +236,9 @@ explicit damage setting use impact-based blunt damage: faster tip contacts hurt
 more than midpoint contacts, and glancing hits are weaker. Component weights
 and damage overrides are described in the [swing model](CRAFTED_SWINGS.md).
 Swinging also reduces movement speed with grip-relative inertia, reaching zero
-at 17.4374 kg·m². Existing momentum brakes gradually at a fixed 19.2 m/s²;
-impact speed includes player movement relative to the struck zombie or dog.
+at 17.4374 kg·m². Existing momentum brakes gradually at 19.2 m/s² multiplied by
+lower-body muscle mass; impact speed includes player movement relative to the
+struck zombie or dog.
 
 Retrieving nails in Crafting takes one nail from the counted stack. Move its tip
 onto a wood or cardboard part to snap it to the surface. Right-drag changes its angle about
@@ -2998,7 +2999,10 @@ Gravity is 9.81 m/s² and a grounded Space press launches at 3.8 m/s, producing 
 roughly 0.74 m above standing height on flat ground. Holding Space does not
 repeat jumps, and presses in the air do not add another jump.
 
-Stamina starts full and uses a normalized **0–1** value. Above **25%** all of the
+At default muscle mass, stamina starts full and uses a normalized **0–1** value.
+[Muscle mass](PLAYER_ATTRIBUTES.md) changes capacity, jump height, movement speed,
+acceleration and braking; values of `1.0` preserve the baseline behavior below.
+Above **25%** all of the
 configured speeds and acceleration limits above are unchanged. In the final 25%,
 running speed scales linearly down to **84%** of its configured directional target,
 while acceleration and braking in every stance scale down to **42.5%** of their
@@ -3025,9 +3029,9 @@ including during running, walking, rest and car travel. Sleeping doubles this
 to **150 points per game day**. Recovery follows the configured day/night cycle,
 stops at zero strain, and pauses with a frozen calendar. At zero stamina,
 recovery resumes as soon as stamina starts regenerating.
-Between **0% and 100% strain**, maximum stamina decreases linearly from **100% to
-80%**, and stamina regeneration scales linearly from **100% to 50%** of its base
-rate. Both penalties stop increasing at 100% strain, although strain can keep
+Between **0% and 100% strain**, maximum stamina scales linearly from **100% to
+80%** of the muscle-mass capacity, and stamina regeneration scales linearly from
+**100% to 50%** of its base rate. Both penalties stop increasing at 100% strain, although strain can keep
 accumulating. For example, **50% strain** allows **90% maximum stamina** and
 **75% regeneration**. These multipliers apply to every recovery stance and car
 seats; the existing low-stamina movement penalties still use absolute stamina.
@@ -3043,9 +3047,9 @@ normal recovery, the falling strain gradually raises capacity and regeneration.
 These rates, the load coefficients, drain and strain rates live in `FPSConfig::exertion`
 ([player_exertion.hpp](../src/player_exertion.hpp)); the faster recovery multipliers
 are prototype tuning values. Teleports, entering/exiting cars and changing camera
-mode preserve exertion. Free-fly pauses it. Multiplayer protocol **51** includes
-stamina, strain, recent load, direction history and derived injury speed/acceleration
-multipliers in reconciled movement state;
+mode preserve exertion and muscle mass. Free-fly pauses exertion. Multiplayer
+protocol **76** includes attributes, stamina, strain, recent load, direction history
+and derived injury speed/acceleration multipliers in reconciled movement state;
 seated recovery also runs during client prediction and replay.
 
 Holding either Ctrl key crouches to a 1.10 m capsule with a 1.00 m eye height

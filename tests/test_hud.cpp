@@ -280,6 +280,15 @@ int main(int argc, char** argv) {
             clear(); hud.draw(state, 1280, 720); checkState();
             require(isColor(colorAt(pixels(1280, 720), 1280, 720, 270, 639), {101,169,231}),
                     "Full stamina must fill its track");
+            const auto fullStamina = pixels(1280, 720);
+            state.stamina = 1.5f;
+            clear(); hud.draw(state, 1280, 720); checkState();
+            const auto highStamina = pixels(1280, 720);
+            require(highStamina != fullStamina &&
+                    isColor(colorAt(highStamina, 1280, 720, 270, 639), {101,169,231}) &&
+                    !isColor(colorAt(highStamina, 1280, 720, 390, 639), {101,169,231}),
+                    "150% stamina must update its percentage while keeping the bar inside its track");
+            if (argc > 1) capture((std::string(argv[1]) + "-high-stamina.ppm").c_str(), highStamina, 1280, 720);
             state.stamina = .125f;
             clear(); hud.draw(state, 1280, 720); checkState();
             const auto exertion = pixels(1280, 720);

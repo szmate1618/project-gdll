@@ -18,7 +18,9 @@ void Prediction::reconcile(const PlayerState& state, const viewer::CollisionWorl
     const auto before = eye();
     const bool walking = ready_ && !seated_ && state.vehicle == noVehicle;
     resolved_ = state.resolved;
-    controller_.restoreMovement(state.movement);
+    auto movement = state.movement;
+    movement.attributes = state.attributes;
+    controller_.restoreMovement(movement);
     seated_ = state.vehicle != noVehicle;
     while (!pending_.empty() && pending_.front().sequence <= resolved_) pending_.pop_front();
     // Replaying only movement produces no audio, shots, or interaction requests.
