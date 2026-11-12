@@ -30,7 +30,7 @@ FPSController::FPSController(FPSConfig config) : config_(config) {
                             config.crouchTransitionSeconds, config.proneTransitionSeconds,
                             config.exertion.runningDrain, config.exertion.strainRate,
                             config.exertion.strainRecoveryPerDay, config.exertion.sleepingStrainRecoveryMultiplier,
-                            config.exertion.walkingRecovery, config.exertion.crouchedRecoveryMultiplier,
+                            config.exertion.crouchedRecoveryMultiplier,
                             config.exertion.seatedRecoveryMultiplier, config.exertion.proneRecoveryMultiplier,
                             config.exertion.loadDecaySeconds, config.exertion.loadDrainMultiplier,
                             config.exertion.directionLoad, config.exertion.jumpLoad, config.exertion.landingLoad};
@@ -294,7 +294,7 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
         (input.forward != 0 || input.right != 0);
     const float recovery = grounded_ && stance_ == PlayerStance::Prone ? config_.exertion.proneRecoveryMultiplier :
         grounded_ && stance_ == PlayerStance::Crouched ? config_.exertion.crouchedRecoveryMultiplier : 1;
-    exertion_.advance(dt, running, recovery, config_.exertion, 1, attributes_.staminaCapacity());
+    exertion_.advance(dt, running, recovery, config_.exertion, attributes_.baseStats());
 }
 
 FPSState FPSController::movementState() const {
@@ -311,7 +311,7 @@ void FPSController::restoreMovement(const FPSState& state) {
         !std::isfinite(state.verticalVelocity) || !std::isfinite(state.accumulator) ||
         !std::isfinite(state.bodyYawDegrees) ||
         !std::isfinite(state.horizontalVelocity.x) || !std::isfinite(state.horizontalVelocity.y) ||
-        !state.exertion.valid(state.attributes.staminaCapacity()) || !state.injuryMovement.valid() ||
+        !state.exertion.valid(state.attributes.baseStats()) || !state.injuryMovement.valid() ||
         !std::isfinite(state.movementIntent.x) || !std::isfinite(state.movementIntent.y) ||
         glm::length(state.movementIntent) > 1.001f ||
         !std::isfinite(state.posture) || state.posture < 0 || state.posture > 2 ||
@@ -354,7 +354,7 @@ void FPSController::restSeated(float dt) {
     while (accumulator_ + 1.0e-9 >= static_cast<double>(config_.fixedDt)) {
         exertion_.decay(config_.fixedDt, config_.exertion);
         exertion_.advance(config_.fixedDt, false, config_.exertion.seatedRecoveryMultiplier, config_.exertion,
-            1, attributes_.staminaCapacity());
+            attributes_.baseStats());
         accumulator_ -= config_.fixedDt;
     }
 }
@@ -364,7 +364,7 @@ void FPSController::standGuard(float dt) {
     horizontalVelocity_ = {}; verticalVelocity_ = 0; movementIntent_ = {};
     jumpHeld_ = jumpQueued_ = proneQueued_ = false;
     exertion_.decay(dt, config_.exertion);
-    exertion_.advance(dt, false, 1, config_.exertion, 1, attributes_.staminaCapacity());
+    exertion_.advance(dt, false, 1, config_.exertion, attributes_.baseStats());
 }
 void FPSController::restSleeping(float dt) {
     if (!std::isfinite(dt) || dt <= 0) return;
@@ -373,7 +373,7 @@ void FPSController::restSleeping(float dt) {
     jumpHeld_ = jumpQueued_ = proneQueued_ = false;
     exertion_.decay(dt, config_.exertion);
     exertion_.advance(dt, false, config_.exertion.proneRecoveryMultiplier, config_.exertion,
-        config_.exertion.sleepingStrainRecoveryMultiplier, attributes_.staminaCapacity());
+        attributes_.baseStats(), config_.exertion.sleepingStrainRecoveryMultiplier);
 }
 
 void FPSController::update(float dt, const FPSInput& input, const CollisionWorld& world) {

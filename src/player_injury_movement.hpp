@@ -54,8 +54,9 @@ inline PlayerInjuryMovement playerInjuryMovement(const PlayerHealth& health) {
         default: break;
         }
     }
-    const float leftPenalty = left.penalty(health.painTolerance());
-    const float rightPenalty = right.penalty(health.painTolerance());
+    const float tolerance = health.attributes().baseStats().painTolerance;
+    const float leftPenalty = left.penalty(tolerance);
+    const float rightPenalty = right.penalty(tolerance);
     const float both = std::max(leftPenalty, rightPenalty);
     return {1 - both / 4, 1 - both / 2, 1 - rightPenalty / 2, 1 - leftPenalty / 2};
 }

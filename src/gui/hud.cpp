@@ -16,7 +16,7 @@
 #include "map_markers.hpp"
 #include "presentation_viewport.hpp"
 #include "inventory/player_inventory.hpp"
-#include "player_vitals.hpp"
+#include "player_attributes.hpp"
 #include <RmlUi/Core.h>
 #include <algorithm>
 #include <array>
@@ -341,11 +341,11 @@ struct Hud::Impl {
         document->SetClass("health-known", healthKnown);
         float health = 0;
         if (healthKnown) {
-            health = std::clamp(*state.health, 0.f, PlayerVitals::maximumHealth);
-            setText("health-value", percentage(100.0 * health / PlayerVitals::maximumHealth));
+            health = std::max(*state.health, 0.f);
+            setText("health-value", percentage(100.0 * health / PlayerAttributes::defaults.health));
         } else setText("health-value", "--");
         elements.at("health-fill")->SetProperty(Rml::PropertyId::Width,
-            Rml::Property(220.f * health / PlayerVitals::maximumHealth, Rml::Unit::DP));
+            Rml::Property(220.f * std::min(health / PlayerAttributes::defaults.health, 1.f), Rml::Unit::DP));
         const bool staminaKnown = state.stamina && std::isfinite(*state.stamina);
         document->SetClass("stamina-known", staminaKnown);
         const float stamina = staminaKnown ? std::max(*state.stamina, 0.f) : 0;

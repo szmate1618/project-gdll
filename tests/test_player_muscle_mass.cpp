@@ -124,6 +124,26 @@ void stamina(const viewer::CollisionWorld& world) {
     rig.enterFreeFly();
     require(rig.enterWalking(glm::vec3(0, 1.7f, 0)), "Camera fixture must reenter walking");
     near(rig.player().movementSpeed(true), 7.5f, "Camera mode changes must retain muscle mass");
+
+    for (int mode = 0; mode < 4; ++mode) {
+        auto custom = spawn(world, .5f, 1);
+        auto configured = custom.movementState();
+        configured.attributes.setStamina(2); configured.attributes.setStaminaRegeneration(.02f);
+        configured.exertion.stamina = .5f; configured.exertion.strain = 1;
+        custom.restoreMovement(configured);
+        for (int tick = 0; tick < 120; ++tick) {
+            if (mode == 0) custom.update(1.f / 120, {}, world);
+            else if (mode == 1) custom.restSeated(1.f / 120);
+            else if (mode == 2) custom.restSleeping(1.f / 120);
+            else custom.standGuard(1.f / 120);
+        }
+        const float recovery = mode == 1 ? .02f : mode == 2 ? .04f : .01f;
+        near(custom.exertion().stamina, .5f + recovery,
+             "All recovery paths must use the player's base regeneration before posture and strain");
+        near(custom.maximumStamina(), 1.8f, "Strain must modify recalculated base stamina");
+        near(custom.movementState().attributes.baseStats().stamina, 2.25f,
+             "Strain and current stamina must never change base stats");
+    }
 }
 }
 int main() {

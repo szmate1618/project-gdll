@@ -12,13 +12,17 @@ void require(bool condition, const char* message) {
 template<class F> void rejects(F run) {
     bool rejected = false;
     try { run(); } catch (const std::invalid_argument&) { rejected = true; }
-    require(rejected, "Nonfinite player attribute must be rejected");
+    require(rejected, "Invalid player attribute must be rejected");
 }
 }
 
 int main() {
     try {
         viewer::PlayerAttributes player;
+        const auto defaults = viewer::PlayerAttributes::defaults;
+        require(defaults.health == 1 && defaults.healthRegeneration == .5f && defaults.stamina == 1 &&
+                defaults.staminaRegeneration == 1.f / 120 && defaults.painTolerance == 0,
+                "Default stats must retain the original capacities and regeneration rates");
         require(player.upperBodyMuscleMass() == 1 && player.lowerBodyMuscleMass() == 1 && player.eyesight() == 1,
                 "Player attributes must start at normalized baseline values");
         player.setUpperBodyMuscleMass(1.75f); player.setLowerBodyMuscleMass(.75f);
@@ -37,7 +41,31 @@ int main() {
             rejects([&] { player.setEyesight(invalid); });
             rejects([&] { player.setUpperBodyMuscleMass(invalid); });
             rejects([&] { player.setLowerBodyMuscleMass(invalid); });
+            rejects([&] { player.setHealth(invalid); });
+            rejects([&] { player.setHealthRegeneration(invalid); });
+            rejects([&] { player.setStamina(invalid); });
+            rejects([&] { player.setStaminaRegeneration(invalid); });
+            rejects([&] { player.setPainTolerance(invalid); });
         }
+        viewer::PlayerAttributes configured;
+        configured.setHealth(1.5f); configured.setHealthRegeneration(.75f);
+        configured.setStamina(2); configured.setStaminaRegeneration(.02f); configured.setPainTolerance(.4f);
+        configured.setUpperBodyMuscleMass(.5f); configured.setLowerBodyMuscleMass(.5f);
+        const auto base = configured.baseStats();
+        require(base.health == 1.5f && base.healthRegeneration == .75f && base.stamina == 2.5f &&
+                base.staminaRegeneration == .02f && base.painTolerance == .4f,
+                "Base stats must combine configured values and dependent muscle-mass recalculation");
+        require(configured.allocatedStats().stamina == 2 && viewer::PlayerAttributes::defaults.stamina == 1,
+                "Recalculation must preserve the allocation and immutable defaults");
+        require(configured.baseStats().stamina == base.stamina,
+                "Repeated recalculation must not accumulate muscle bonuses");
+        rejects([&] { configured.setHealth(0); });
+        rejects([&] { configured.setHealth(-1); });
+        rejects([&] { configured.setHealthRegeneration(-1); });
+        rejects([&] { configured.setStamina(-1); });
+        rejects([&] { configured.setStaminaRegeneration(-1); });
+        rejects([&] { configured.setPainTolerance(-1); });
+        rejects([&] { configured.setPainTolerance(1.01f); });
         require(player.eyesight() == 2 && player.upperBodyMuscleMass() == 1.75f && player.lowerBodyMuscleMass() == .75f,
                 "Rejected inputs must preserve the previous attributes");
         player.setUpperBodyMuscleMass(-10); player.setLowerBodyMuscleMass(10);
@@ -51,15 +79,15 @@ int main() {
                                {1, 0, 1, 1}, {1.5f, -.125f, 1.25f, 1.125f}, {2, -.25f, 1.5f, 1.25f}}) {
             viewer::PlayerAttributes upper, lower;
             upper.setUpperBodyMuscleMass(test.mass); lower.setLowerBodyMuscleMass(test.mass);
-            require(std::abs(upper.staminaCapacity() - (1 + test.bonus)) < .00001f &&
-                    std::abs(lower.staminaCapacity() - (1 + test.bonus)) < .00001f,
+            require(std::abs(upper.baseStats().stamina - (1 + test.bonus)) < .00001f &&
+                    std::abs(lower.baseStats().stamina - (1 + test.bonus)) < .00001f,
                     "Each muscle mass must independently change stamina linearly on either side of 1");
             require(lower.jumpHeightMultiplier() == test.jump && lower.movementSpeedMultiplier() == test.speed,
                     "Lower muscle mass must linearly change jump height and movement speed");
             require(upper.jumpHeightMultiplier() == 1 && upper.movementSpeedMultiplier() == 1,
                     "Upper muscle mass must preserve jump height and movement speed");
             upper.setLowerBodyMuscleMass(test.mass);
-            require(std::abs(upper.staminaCapacity() - (1 + 2 * test.bonus)) < .00001f,
+            require(std::abs(upper.baseStats().stamina - (1 + 2 * test.bonus)) < .00001f,
                     "Upper and lower muscle mass stamina effects must add");
         }
         std::cout << "Player attributes defaults, bounds and ownership passed\n";

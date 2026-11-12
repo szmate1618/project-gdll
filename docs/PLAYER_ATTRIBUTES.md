@@ -1,15 +1,57 @@
 # Player attributes and eyesight
 
-`src/player_attributes.hpp` defines `PlayerAttributes`. Upper-body muscle mass,
-lower-body muscle mass, and eyesight default to `1.0`. Muscle mass clamps finite
-values to `0.5–2.0`; eyesight clamps to `0.25–2.0`. All attributes reject nonfinite
-inputs. `PlayerVitals::attributes()` owns the player's attributes in standalone
-play and on the multiplayer server.
+## Terminology and ownership
+
+**Attributes** and **stats** are interchangeable terms.
+
+- **Default values** (or **defaults**) are the starting values defined by the game.
+  They do not change for an individual player.
+- **Base stats** are the player's effective stats after attribute-point allocation
+  and dependent recalculation, with no injuries, no accumulated strain, and no
+  equipment. For example, muscle mass changes base stamina. Attribute-point
+  spending will be implemented later; it is not part of this change.
+- **Current values** apply runtime conditions to the base stats. Injury damage
+  reduces current health; strain reduces available stamina capacity and stamina
+  regeneration; running spends current stamina. Sleeping and posture modify
+  regeneration during simulation. These effects do not change base stats.
+
+`src/player_attributes.hpp` defines `PlayerAttributes` and the `PlayerStats` value
+snapshot. `PlayerAttributes::defaults` contains immutable defaults;
+`baseStats()` recalculates an individual player's base stats without modifying
+those defaults or accumulating bonuses. The setters configure per-player inputs;
+`allocatedStats()` exposes those inputs before dependent recalculation for
+serialization. It does not implement point allocation or a spending UI.
+
+| Attribute/stat | Default | Units |
+| --- | --- | --- |
+| Upper-body muscle mass | 1.0 | Normalized mass, clamped to 0.5–2.0 |
+| Lower-body muscle mass | 1.0 | Normalized mass, clamped to 0.5–2.0 |
+| Eyesight | 1.0 | Normalized eyesight, clamped to 0.25–2.0 |
+| Health | 1.0 | Full health pool; 1 is the default full pool |
+| Health regeneration | 0.5 | Fraction of each original injury healed per game day |
+| Stamina | 1.0 | Full stamina pool before muscle-mass recalculation |
+| Stamina regeneration | 1/120 | Stamina units per simulation second, standing/walking at zero strain |
+| Pain tolerance | 0.0 | Normalized tolerance, 0–1 |
+
+All setters reject nonfinite inputs. Health must be positive; stamina and both
+regeneration rates must be nonnegative. Recalculated base stamina stops at zero.
+
+`PlayerVitals::attributes()` and `PlayerHealth::attributes()` refer to the same
+player-owned attributes in standalone play and on the server. `PlayerHealth`
+retains injury records and derives current health from base health and fractional
+injury damage. Combat hit amounts use default-health units and are converted to
+fractions of this player's base health, so increased base health improves damage
+endurance. Its healing rate and movement's pain tolerance come from base stats.
+`PlayerExertion` retains current stamina, strain, and movement load, using base
+stamina and stamina regeneration from the movement checkpoint. Medical snapshots
+and movement replay receive the same authoritative attributes.
+
+## Muscle mass
 
 Each muscle-mass attribute independently changes stamina capacity: `+0.25` at
 `0.5`, zero at `1.0`, and `−0.25` at `2.0`, with linear interpolation on each side
-of `1.0`. Add the two bonuses to the baseline capacity of `1.0`, then apply the
-existing strain capacity multiplier. Both masses at `0.5` allow `1.5` stamina;
+of `1.0`. Add the two bonuses to the configured stamina attribute (default `1.0`)
+to obtain base stamina, then apply strain to obtain the current capacity. Both masses at `0.5` allow `1.5` stamina;
 both at `2.0` allow `0.5`. Drain, regeneration rates, and the absolute low-stamina
 movement thresholds stay unchanged. Attribute changes clamp excess stamina but
 do not refill it. The HUD percentage can exceed 100%; its bar fills at 100%.
@@ -27,6 +69,8 @@ braking are proportional to mass, including swing braking. Jump launch velocity
 uses the square root of the height multiplier. Upper-body muscle mass does not
 change movement or jumping. The controller checkpoints attributes for replay,
 including rest, sleep, vehicle seats, and camera mode changes.
+
+## Eyesight
 
 Eyesight changes zombie, undead dog, and bird rendering. It does not change AI,
 collision, damage, or weapon accuracy. The shared policy is in
@@ -94,7 +138,7 @@ overlapping translucent surfaces retain order artifacts. Fully invisible actors
 are culled or discarded before they can write depth. World shadow casting remains
 independent of camera visibility.
 
-Multiplayer snapshots carry all three attributes in protocol **76**. The server
+Multiplayer snapshots carry all eight attributes in protocol **77**. The server
 owns the values; clients use their authoritative local player snapshot for all
 three renderers and movement prediction. Client and server builds must use the
 same protocol version.

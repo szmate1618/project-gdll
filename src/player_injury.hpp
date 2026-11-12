@@ -52,8 +52,8 @@ struct InjuryModifiers {
 
 class PlayerInjury {
 public:
-    // Damage is a fraction of full health. Original damage fixes the base
-    // regeneration rate: half the original damage per day, twice while asleep.
+    // Damage is a fraction of base health. Regeneration uses original damage
+    // and the player's base rate (default: half per game day; twice asleep).
     // IDs stay stable when healed records are removed or snapshots are delayed.
     PlayerInjury(InjuryBodyPart bodyPart, InjuryType type, float damage,
                  float pain = 0, float weakness = 0, InjuryModifiers modifiers = {},

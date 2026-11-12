@@ -20,7 +20,7 @@ void storageAndValidation() {
     using namespace viewer;
     PlayerHealth player;
     require(player.health() == 1 && player.injuries().empty(), "Players must start at 100% with no injuries");
-    player.setPainTolerance(.35f);
+    player.attributes().setPainTolerance(.35f);
     const auto cut = player.addInjury({InjuryBodyPart::LeftHand, InjuryType::Cut, .1f, .25f, .1f, {true}});
     const auto sprain = player.addInjury({InjuryBodyPart::RightAnkle, InjuryType::Sprain, .2f, .6f, .75f, {false, true}});
     player.addInjury({InjuryBodyPart::None, InjuryType::MinorBruises, .025f});
@@ -34,7 +34,7 @@ void storageAndValidation() {
     player.addInjury({InjuryBodyPart::Head, InjuryType::Burn, 0});
     require(player.injuries().size() == 3, "Zero damage injuries must disappear immediately");
     for (float invalid : {-1.f, 1.01f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
-        rejected([&] { player.setPainTolerance(invalid); });
+        rejected([&] { player.attributes().setPainTolerance(invalid); });
         rejected([&] { PlayerInjury i(InjuryBodyPart::Head, InjuryType::Burn, invalid); });
         rejected([&] { PlayerInjury i(InjuryBodyPart::Head, InjuryType::Burn, .1f, invalid); });
         rejected([&] { PlayerInjury i(InjuryBodyPart::Head, InjuryType::Burn, .1f, 0, invalid); });
@@ -115,8 +115,29 @@ void bloodLossQuery() {
     excessive.addInjury({InjuryBodyPart::None, InjuryType::BloodLoss, .6f});
     near(excessive.bloodLoss(), 1, "Blood-loss presentation must clamp aggregate damage at one");
 }
+void attributeRegeneration() {
+    using namespace viewer;
+    PlayerHealth player;
+    player.attributes().setHealth(2);
+    player.attributes().setHealthRegeneration(1);
+    player.attributes().setPainTolerance(.4f);
+    player.addInjury({InjuryBodyPart::LeftFoot, InjuryType::Bruise, .2f});
+    near(player.health(), 1.6f, "Current health must apply fractional injury damage to base health");
+    player.advance(600, {12, 1200}, false);
+    near(player.health(), 1.8f, "Healing must use this player's base health regeneration");
+    near(player.attributes().baseStats().health, 2, "Injuries and healing must not change base health");
+    near(player.attributes().baseStats().healthRegeneration, 1, "Healing must not alter its base regeneration rate");
+    player.attributes().setHealthRegeneration(0);
+    player.advance(1200, {12, 1200}, true);
+    near(player.health(), 1.8f, "Zero base regeneration must disable healing even asleep");
+    PlayerHealth bleeding;
+    bleeding.attributes().setHealthRegeneration(0);
+    bleeding.addInjury({InjuryBodyPart::Head, InjuryType::Cut, .1f, 0, 0, {true}});
+    bleeding.advance(50, {12, 1200}, false);
+    near(bleeding.health(), .89f, "Zero regeneration must preserve blood loss and terminate integration");
+}
 }
 int main() {
-    try { storageAndValidation(); regenerationAndBleeding(); bloodLossQuery(); std::cout << "Player health and regeneration tests passed\n"; }
+    try { storageAndValidation(); regenerationAndBleeding(); bloodLossQuery(); attributeRegeneration(); std::cout << "Player health and regeneration tests passed\n"; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

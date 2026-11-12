@@ -6,34 +6,65 @@
 
 namespace viewer {
 
-// Normalized player attributes; 1 is the baseline for every capability.
+// Attributes and stats are synonyms. Defaults are the starting values; base
+// stats include permanent allocation and recalculation, before temporary effects.
+// Health/stamina use 1 = the default full pool. Regeneration units are noted below.
+struct PlayerStats {
+    float upperBodyMuscleMass = 1.f;
+    float lowerBodyMuscleMass = 1.f;
+    float eyesight = 1.f;
+    float health = 1.f;
+    float healthRegeneration = .5f; // Fraction of each original injury per game day.
+    float stamina = 1.f;
+    float staminaRegeneration = 1.f / 120; // Stamina units per simulation second at rest.
+    float painTolerance = 0.f;
+};
+
 class PlayerAttributes {
 public:
+    inline static constexpr PlayerStats defaults{};
     static constexpr float minimumMuscleMass = .5f;
     static constexpr float maximumMuscleMass = 2.f;
     static constexpr float minimumEyesight = .25f;
     static constexpr float maximumEyesight = 2.f;
 
-    float upperBodyMuscleMass() const { return upperBodyMuscleMass_; }
-    float lowerBodyMuscleMass() const { return lowerBodyMuscleMass_; }
-    float eyesight() const { return eyesight_; }
+    float upperBodyMuscleMass() const { return values_.upperBodyMuscleMass; }
+    float lowerBodyMuscleMass() const { return values_.lowerBodyMuscleMass; }
+    float eyesight() const { return values_.eyesight; }
 
     void setUpperBodyMuscleMass(float value) {
-        upperBodyMuscleMass_ = std::clamp(finite(value), minimumMuscleMass, maximumMuscleMass);
+        values_.upperBodyMuscleMass = std::clamp(finite(value), minimumMuscleMass, maximumMuscleMass);
     }
     void setLowerBodyMuscleMass(float value) {
-        lowerBodyMuscleMass_ = std::clamp(finite(value), minimumMuscleMass, maximumMuscleMass);
+        values_.lowerBodyMuscleMass = std::clamp(finite(value), minimumMuscleMass, maximumMuscleMass);
     }
     void setEyesight(float value) {
-        eyesight_ = std::clamp(finite(value), minimumEyesight, maximumEyesight);
+        values_.eyesight = std::clamp(finite(value), minimumEyesight, maximumEyesight);
+    }
+    void setHealth(float value) {
+        if (finite(value) <= 0) throw std::invalid_argument("Health attribute must be positive");
+        values_.health = value;
+    }
+    void setHealthRegeneration(float value) { values_.healthRegeneration = nonnegative(value); }
+    void setStamina(float value) { values_.stamina = nonnegative(value); }
+    void setStaminaRegeneration(float value) { values_.staminaRegeneration = nonnegative(value); }
+    void setPainTolerance(float value) {
+        if (finite(value) < 0 || value > 1)
+            throw std::invalid_argument("Pain tolerance must be between 0 and 1");
+        values_.painTolerance = value;
     }
 
-    // Each body region adds .25 at .5 mass, zero at 1, and subtracts .25 at 2.
-    float staminaCapacity() const {
-        return 1 + staminaBonus(upperBodyMuscleMass_) + staminaBonus(lowerBodyMuscleMass_);
+    // Allocated values precede dependent recalculation. Attribute-point spending
+    // is not implemented; setters provide the current configuration interface.
+    const PlayerStats& allocatedStats() const { return values_; }
+    PlayerStats baseStats() const {
+        auto base = values_;
+        base.stamina = std::max(0.f, values_.stamina + staminaBonus(values_.upperBodyMuscleMass) +
+            staminaBonus(values_.lowerBodyMuscleMass));
+        return base;
     }
-    float jumpHeightMultiplier() const { return 1 + .5f * (lowerBodyMuscleMass_ - 1); }
-    float movementSpeedMultiplier() const { return 1 + .25f * (lowerBodyMuscleMass_ - 1); }
+    float jumpHeightMultiplier() const { return 1 + .5f * (values_.lowerBodyMuscleMass - 1); }
+    float movementSpeedMultiplier() const { return 1 + .25f * (values_.lowerBodyMuscleMass - 1); }
 
 private:
     static float staminaBonus(float mass) {
@@ -43,7 +74,11 @@ private:
         if (!std::isfinite(value)) throw std::invalid_argument("Player attributes must be finite");
         return value;
     }
-    float upperBodyMuscleMass_ = 1.f, lowerBodyMuscleMass_ = 1.f, eyesight_ = 1.f;
+    static float nonnegative(float value) {
+        if (finite(value) < 0) throw std::invalid_argument("Player attribute must be nonnegative");
+        return value;
+    }
+    PlayerStats values_ = defaults;
 };
 
 } // namespace viewer

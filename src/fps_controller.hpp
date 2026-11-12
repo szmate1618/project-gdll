@@ -87,7 +87,7 @@ public:
     [[nodiscard]] const PlayerExertion& exertion() const { return exertion_; }
     void setMovementHealth(const PlayerHealth& health) { injuryMovement_ = playerInjuryMovement(health); }
     void setMovementAttributes(const PlayerAttributes& attributes);
-    [[nodiscard]] float maximumStamina() const { return exertion_.maximumStamina(attributes_.staminaCapacity()); }
+    [[nodiscard]] float maximumStamina() const { return exertion_.maximumStamina(attributes_.baseStats()); }
 
     [[nodiscard]] glm::vec3 feet() const { return feet_; }
     [[nodiscard]] glm::vec3 eyePosition() const { return feet_ + glm::vec3(0, eyeHeight(), 0); }

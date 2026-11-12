@@ -292,11 +292,12 @@ void testSwingMovementCap() {
     for (const bool impaired : {false, true}) {
         viewer::FPSConfig config;
         if (impaired) { config.walkSpeed = 4; config.runSpeed = 9; }
-        config.exertion.runningDrain = config.exertion.walkingRecovery = config.exertion.strainRate = 0;
+        config.exertion.runningDrain = config.exertion.strainRate = 0;
         for (const glm::vec2 heading : {glm::vec2(1, 0), {0, -1}, {.6f, .8f}}) {
             viewer::FPSController player(config);
             require(player.spawn({0, 1.7f, 0}, world), "Swing braking fixture must spawn");
             auto state = player.movementState();
+            state.attributes.setStaminaRegeneration(0);
             state.horizontalVelocity = heading * 6.f;
             if (impaired) {
                 state.exertion.stamina = 0;

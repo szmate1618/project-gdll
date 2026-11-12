@@ -384,9 +384,11 @@ immediately stop that wound's bleeding; its damage still needs to heal.
 Standalone and multiplayer both supply medical records, including systemic
 blood loss and minor bruises, which have no body location. Unknown stats show `--`.
 
-Player, zombie and undead dog maximum health is **1.0 = 100%**. Player health is
-`max(0, 1 - sum(injury damage))`. Every attack that damages a player creates a
-separate bleeding cut at a randomly chosen body location. Blood loss and minor
+Player default health is **1.0 = 100%**; its base capacity lives in
+[player attributes](PLAYER_ATTRIBUTES.md). Zombie and undead dog maximum health
+remains **1.0**. Current player health is
+`base health * max(0, 1 - sum(injury damage))`. Every attack that damages a player
+creates a separate bleeding cut at a randomly chosen body location. Blood loss and minor
 bruises can also be created explicitly, but attacks do not directly create them.
 Each untreated bleeding wound adds **0.01 blood-loss damage per in-game hour**.
 Blood loss is recorded as one accumulating systemic injury and also regenerates.
@@ -400,9 +402,9 @@ not trigger it. Standalone and
 multiplayer apply it over the world and weapon view, including scopes, before
 drawing the HUD so health information and controls remain readable.
 
-**Base health regeneration** heals half of each injury's original damage per
-in-game day. Sleeping doubles that rate; guards receive the ordinary rate even
-while the shared clock runs faster. Thus an injury with no further damage heals
+**Base health regeneration** is a player attribute whose default heals half of
+each injury's original damage per in-game day. Sleeping doubles that rate; guards
+receive the ordinary rate even while the shared clock runs faster. Thus an injury with no further damage heals
 in two awake days or one sleeping day. Healing runs while menus are open, follows
 the configured day length, and freezes with a frozen calendar. At zero damage an
 injury disappears, including its bleeding and movement penalties. Dead players
@@ -1588,8 +1590,10 @@ server and transmits authoritative health; clients only present the result.
 
 `PlayerHealth` in `src/player_health.hpp` stores localized injuries inside each
 player's `PlayerVitals`.
-It derives health on the **0–1** scale from an owned list of `PlayerInjury`
-records, with pain tolerance also on **0–1**. Each injury has a required
+It derives current health from the player's base health and an owned list of
+`PlayerInjury` records. Base health, health regeneration, stamina, stamina
+regeneration and pain tolerance are [attributes](PLAYER_ATTRIBUTES.md). Pain
+tolerance remains on **0–1**. Each injury has a required
 `InjuryBodyPart`, `InjuryType` and damage, plus independent **0–1** pain and
 weakness scores (**1 = 100%**). Systemic injuries use the `None` location.
 Several injuries can affect the same part. Invalid ranges and non-finite values
@@ -3044,11 +3048,12 @@ movement stance. Airborne recovery uses the walking rate.
 If strain is held at 100%, reaching the reduced 80% capacity from empty takes
 **192 s** walking/standing, **96 s** crouching/seated, or **48 s** prone. During
 normal recovery, the falling strain gradually raises capacity and regeneration.
-These rates, the load coefficients, drain and strain rates live in `FPSConfig::exertion`
-([player_exertion.hpp](../src/player_exertion.hpp)); the faster recovery multipliers
-are prototype tuning values. Teleports, entering/exiting cars and changing camera
-mode preserve exertion and muscle mass. Free-fly pauses exertion. Multiplayer
-protocol **76** includes attributes, stamina, strain, recent load, direction history
+Base stamina and regeneration live in [player attributes](PLAYER_ATTRIBUTES.md).
+The posture multipliers, load coefficients, drain and strain rates live in
+`FPSConfig::exertion` ([player_exertion.hpp](../src/player_exertion.hpp));
+the faster recovery multipliers are prototype tuning values. Teleports,
+entering/exiting cars and changing camera mode preserve exertion and muscle mass. Free-fly pauses exertion. Multiplayer
+protocol **77** includes attributes, stamina, strain, recent load, direction history
 and derived injury speed/acceleration multipliers in reconciled movement state;
 seated recovery also runs during client prediction and replay.
 

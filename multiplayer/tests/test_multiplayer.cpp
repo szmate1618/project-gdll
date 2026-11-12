@@ -351,6 +351,35 @@ void playerAttributesProtocol() {
         p.movement.exertion.stamina += .01f;
         rejects([&] { encode(snapshot); }, "Snapshot accepted stamina above its muscle-dependent capacity");
     }
+    auto& custom = snapshot.players[0];
+    custom.attributes.setUpperBodyMuscleMass(.5f); custom.attributes.setLowerBodyMuscleMass(1);
+    custom.attributes.setHealth(2); custom.attributes.setHealthRegeneration(.75f);
+    custom.attributes.setStamina(2); custom.attributes.setStaminaRegeneration(.02f);
+    custom.attributes.setPainTolerance(.4f);
+    custom.medical.emplace(); custom.medical->attributes() = custom.attributes;
+    custom.medical->addInjury({viewer::InjuryBodyPart::Head, viewer::InjuryType::Bruise, .25f});
+    custom.health = 1.5f; custom.movement.exertion.stamina = 2.25f;
+    const auto bytes = encode(snapshot);
+    const auto copy = std::get<Snapshot>(decode(bytes.data(), bytes.size())).players[0];
+    const auto base = copy.attributes.baseStats();
+    require(base.health == 2 && base.healthRegeneration == .75f && base.stamina == 2.25f &&
+            base.staminaRegeneration == .02f && base.painTolerance == .4f && copy.medical->health() == 1.5f &&
+            copy.medical->attributes().baseStats().painTolerance == .4f,
+            "Snapshots must retain all base stats and share them with medical records");
+    const auto customValid = encode(snapshot);
+    signature.clear();
+    for (const float value : {.5f,1.f,2.f,2.f,.75f,2.f,.02f,.4f})
+        for (const auto byte : floatBytes(value)) signature.push_back(byte);
+    const auto record = std::search(customValid.begin(), customValid.end(), signature.begin(), signature.end());
+    require(record != customValid.end(), "Custom attribute record missing from snapshot");
+    const auto customOffset = std::size_t(record - customValid.begin());
+    for (std::size_t stat = 3; stat < 8; ++stat) {
+        for (const float invalid : {-1.f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+            auto malformed = customValid; const auto value = floatBytes(invalid);
+            std::copy(value.begin(), value.end(), malformed.begin() + static_cast<std::ptrdiff_t>(customOffset + 4 * stat));
+            rejects([&] { decode(malformed.data(), malformed.size()); }, "Invalid base stat decoded");
+        }
+    }
 }
 void fragments() {
     using namespace multiplayer;
@@ -386,10 +415,12 @@ void injuryPrediction() {
     viewer::FPSController server;
     require(server.spawn({0, 1.7f, 0}, collision), "Injury prediction fixture must spawn");
     viewer::PlayerHealth health;
-    health.setPainTolerance(.5f);
+    health.attributes().setPainTolerance(.5f);
     health.addInjury({viewer::InjuryBodyPart::RightKnee, viewer::InjuryType::Sprain, .01f, 1, .4f});
     server.setMovementHealth(health);
+    server.setMovementAttributes(health.attributes());
     PlayerState state; state.id = 1; state.movement = server.movementState();
+    state.attributes = health.attributes();
     const auto received = [&] {
         Snapshot snapshot; snapshot.players.push_back(state);
         const auto bytes = encode(snapshot);

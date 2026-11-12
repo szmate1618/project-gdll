@@ -250,6 +250,14 @@ int main(int argc, char** argv) {
             require(isColor(colorAt(fullHealth, 1280, 720, 270, 605), {89,196,156}),
                     "Full health must fill the existing health track");
             if (argc > 1) capture((std::string(argv[1]) + "-full-health.ppm").c_str(), fullHealth, 1280, 720);
+            state.health = 2;
+            clear(); hud.draw(state, 1280, 720); checkState();
+            const auto highHealth = pixels(1280, 720);
+            require(highHealth != fullHealth &&
+                    isColor(colorAt(highHealth, 1280, 720, 270, 605), {89,196,156}) &&
+                    !isColor(colorAt(highHealth, 1280, 720, 390, 605), {89,196,156}),
+                    "Health above the default pool must display its percentage with a bounded bar");
+            if (argc > 1) capture((std::string(argv[1]) + "-high-health.ppm").c_str(), highHealth, 1280, 720);
             state.health = .505f;
             clear(); hud.draw(state, 1280, 720); checkState();
             const auto injured = pixels(1280, 720);
@@ -873,7 +881,7 @@ int main(int argc, char** argv) {
             state.screen = viewer::HudScreen::Health;
             state.health = .725f; state.stamina = .6f; state.strain = 1.5f; state.weariness = .25f;
             state.medical.emplace();
-            state.medical->setPainTolerance(.4f);
+            state.medical->attributes().setPainTolerance(.4f);
             clear(); hud.draw(state, 1280, 720); checkState();
             const auto health = pixels(1280, 720);
             if (argc > 1) capture((std::string(argv[1]) + "-health.ppm").c_str(), health, 1280, 720);

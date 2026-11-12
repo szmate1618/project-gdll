@@ -46,6 +46,16 @@ int main() {
             locations.insert(wound.bodyPart());
         }
         require(locations.size() > 1, "Attack locations must vary across hits");
+        viewer::PlayerVitals sturdy;
+        sturdy.attributes().setHealth(2);
+        sturdy.attributes().setPainTolerance(.5f);
+        require(&sturdy.attributes() == &sturdy.healthState().attributes(),
+                "Vitals and medical records must share one authoritative attribute owner");
+        require(sturdy.health() == 2 && sturdy.applyDamage(.5f) == .5f && sturdy.health() == 1.5f &&
+                sturdy.healthState().injuries().at(0).damage() == .25f,
+                "Increased base health must improve endurance against the same absolute hit damage");
+        require(sturdy.applyDamage(10) == 1.5f && sturdy.health() == 0,
+                "Overkill must still deplete a player with increased base health");
         std::cout << "Player vitals injury tests passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

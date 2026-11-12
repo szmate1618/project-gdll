@@ -207,13 +207,16 @@ void movement(Wire& w, viewer::FPSState& s) {
     w.number(s.injuryMovement.speed); w.number(s.injuryMovement.forwardAcceleration);
     w.number(s.injuryMovement.leftAcceleration); w.number(s.injuryMovement.rightAcceleration);
     if (!s.injuryMovement.valid()) throw std::runtime_error("Invalid player injury movement state");
-    if (!s.exertion.valid(s.attributes.staminaCapacity()) || glm::length(s.movementIntent) > 1.001f)
+    if (!s.exertion.valid(s.attributes.baseStats()) || glm::length(s.movementIntent) > 1.001f)
         throw std::runtime_error("Invalid player exertion state");
 }
 void playerAttributes(Wire& w, viewer::PlayerAttributes& attributes) {
     float upper = attributes.upperBodyMuscleMass(), lower = attributes.lowerBodyMuscleMass();
     float eyesight = attributes.eyesight();
     w.number(upper); w.number(lower); w.number(eyesight);
+    auto values = attributes.allocatedStats();
+    w.number(values.health); w.number(values.healthRegeneration);
+    w.number(values.stamina); w.number(values.staminaRegeneration); w.number(values.painTolerance);
     if (upper < viewer::PlayerAttributes::minimumMuscleMass || upper > viewer::PlayerAttributes::maximumMuscleMass ||
         lower < viewer::PlayerAttributes::minimumMuscleMass || lower > viewer::PlayerAttributes::maximumMuscleMass)
         throw std::runtime_error("Invalid player muscle mass");
@@ -223,6 +226,11 @@ void playerAttributes(Wire& w, viewer::PlayerAttributes& attributes) {
         attributes.setUpperBodyMuscleMass(upper);
         attributes.setLowerBodyMuscleMass(lower);
         attributes.setEyesight(eyesight);
+        attributes.setHealth(values.health);
+        attributes.setHealthRegeneration(values.healthRegeneration);
+        attributes.setStamina(values.stamina);
+        attributes.setStaminaRegeneration(values.staminaRegeneration);
+        attributes.setPainTolerance(values.painTolerance);
     }
 }
 void firearmShot(Wire& w, FirearmShot& shot) {
@@ -631,12 +639,11 @@ void sleepPlan(Wire& w, viewer::SleepPlanState& sleep) {
             throw std::runtime_error("Invalid guard alert");
     } else if (w.reading) sleep.guardAlert = {};
 }
-void medicalRecords(Wire& w, std::optional<viewer::PlayerHealth>& medical) {
+void medicalRecords(Wire& w, std::optional<viewer::PlayerHealth>& medical, const viewer::PlayerAttributes& attributes) {
     bool present = medical.has_value(); w.flag(present);
     if (!present) { medical.reset(); return; }
     viewer::PlayerHealth restored;
-    float tolerance = w.reading ? 0 : medical->painTolerance(); w.number(tolerance);
-    restored.setPainTolerance(tolerance);
+    restored.attributes() = attributes;
     std::uint32_t count = w.reading ? 0 : static_cast<std::uint32_t>(medical->injuries().size());
     w.integer(count);
     if (count > 1024) throw std::runtime_error("Too many player injuries");
@@ -677,11 +684,11 @@ void payload(Wire& w, Snapshot& s) {
                 race.finished != (race.completedLaps == race.totalLaps))
                 throw std::runtime_error("Invalid race progress");
         } else if (w.reading) p.race.reset();
-        if (p.health < 0 || p.health > 1) throw std::runtime_error("Invalid player health");
-        medicalRecords(w, p.medical);
+        playerAttributes(w, p.attributes);
+        if (p.health < 0 || p.health > p.attributes.baseStats().health) throw std::runtime_error("Invalid player health");
+        medicalRecords(w, p.medical, p.attributes);
         if (p.medical && std::abs(p.health - p.medical->health()) > 1e-5f)
             throw std::runtime_error("Player health does not match injuries");
-        playerAttributes(w, p.attributes);
         // Serialize authoritative attributes once and include them in replay checkpoints.
         p.movement.attributes = p.attributes;
         movement(w, p.movement);

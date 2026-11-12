@@ -75,7 +75,7 @@ void strainPenalties(const viewer::CollisionWorld& world) {
         for (const float postureMultiplier : {1.f, 2.f, 4.f}) {
             exertion.stamina = 0;
             exertion.advance(1, false, postureMultiplier, config);
-            near(exertion.stamina, config.walkingRecovery * postureMultiplier * test.regeneration,
+            near(exertion.stamina, viewer::PlayerAttributes::defaults.staminaRegeneration * postureMultiplier * test.regeneration,
                  "Strain must multiply each existing recovery rate");
             exertion.advance(600, false, postureMultiplier, config);
             near(exertion.stamina, test.maximum, "Rest must stop at the strain-limited stamina capacity");
@@ -121,7 +121,7 @@ void strainRecovery(const viewer::CollisionWorld& world) {
         viewer::PlayerExertion awake{.5f, 1, 0}, asleep = awake;
         // Eight game hours: 25 percentage points awake, 50 asleep.
         awake.advance(static_cast<float>(daySeconds / 3), false, 1, config);
-        asleep.advance(static_cast<float>(daySeconds / 3), false, 4, config, 2);
+        asleep.advance(static_cast<float>(daySeconds / 3), false, 4, config, viewer::PlayerAttributes::defaults, 2);
         near(awake.strain, .75f, "Awake strain recovery must follow the configured in-game day");
         near(asleep.strain, .5f, "Sleep must double base strain recovery");
         awake.advance(static_cast<float>(daySeconds), false, 1, config);
@@ -134,16 +134,17 @@ void strainRecovery(const viewer::CollisionWorld& world) {
     near(continuous.strain, .25f, "Fixed steps must recover 75 percentage points per game day", .004f);
 
     config.dayLengthSeconds = 24;
-    config.walkingRecovery = 0;
+    auto base = viewer::PlayerAttributes::defaults;
+    base.staminaRegeneration = 0;
     viewer::PlayerExertion exhausted{0, 1, 0};
-    exhausted.advance(8, false, 1, config);
+    exhausted.advance(8, false, 1, config, base);
     near(exhausted.strain, 1, "Zero stamina must block recovery when stamina cannot regenerate");
     exhausted.stamina = .001f;
-    exhausted.advance(8, false, 1, config);
+    exhausted.advance(8, false, 1, config, base);
     near(exhausted.strain, .75f, "Any positive stamina must allow strain recovery");
     exhausted = {0, 1, 0};
-    config.walkingRecovery = viewer::PlayerExertionConfig{}.walkingRecovery;
-    exhausted.advance(8, false, 1, config);
+    base = viewer::PlayerAttributes::defaults;
+    exhausted.advance(8, false, 1, config, base);
     near(exhausted.strain, .75f, "Regaining stamina must resume strain recovery immediately");
 
     viewer::PlayerExertion runner{.02f, 1, 0};
@@ -152,7 +153,7 @@ void strainRecovery(const viewer::CollisionWorld& world) {
          "Depletion must split fueled recovery from exhausted strain accumulation");
     config.dayLengthSeconds = 0;
     exhausted = {.5f, 1, 0};
-    exhausted.advance(8, false, 1, config);
+    exhausted.advance(8, false, 1, config, base);
     near(exhausted.strain, 1, "A frozen calendar must freeze calendar-based strain recovery");
 
     // All controller paths share the same calendar rate, including seated rest
@@ -178,8 +179,10 @@ void strainRecovery(const viewer::CollisionWorld& world) {
 void movementPercentages(const viewer::CollisionWorld& world) {
     viewer::FPSConfig config;
     config.walkSpeed = 4; config.runSpeed = 9;
-    config.exertion.runningDrain = config.exertion.walkingRecovery = config.exertion.strainRate = 0;
+    config.exertion.runningDrain = config.exertion.strainRate = 0;
     auto fresh = spawn(world, config), tired = spawn(world, config, 0);
+    viewer::PlayerAttributes attributes; attributes.setStaminaRegeneration(0);
+    fresh.setMovementAttributes(attributes); tired.setMovementAttributes(attributes);
     for (const auto direction : {glm::vec2(1, 0), {-1, 0}, {0, 1}, {1, 1}})
         near(tired.movementSpeed(true, direction.x, direction.y),
              fresh.movementSpeed(true, direction.x, direction.y) * .84f,
@@ -204,8 +207,10 @@ void movementPercentages(const viewer::CollisionWorld& world) {
 }
 void movementLoad(const viewer::CollisionWorld& world) {
     viewer::FPSConfig config;
-    config.exertion.runningDrain = config.exertion.walkingRecovery = 0;
+    config.exertion.runningDrain = 0;
     auto fast = spawn(world, config), slow = spawn(world, config);
+    viewer::PlayerAttributes attributes; attributes.setStaminaRegeneration(0);
+    fast.setMovementAttributes(attributes); slow.setMovementAttributes(attributes);
     for (auto* player : {&fast, &slow}) {
         auto state = player->movementState();
         state.horizontalVelocity = {player == &fast ? 6.f : .1f, 0};

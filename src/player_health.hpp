@@ -2,6 +2,7 @@
 
 #include "player_injury.hpp"
 #include "day_night_clock.hpp"
+#include "player_attributes.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -10,18 +11,20 @@
 
 namespace viewer {
 
-// Player-owned injury records are the single source of health. All damage and
-// health values use 1 = 100%. Medical presentation copies retain stable IDs.
+// Current health comes from base health and injuries, whose damage remains a
+// fraction of the full pool. Medical presentation copies retain stable IDs.
 class PlayerHealth {
 public:
-    static constexpr float maximumHealth = 1.f;
-    static constexpr double baseHealthRegeneration = .5; // Original injury damage per game day.
     static constexpr double bloodLossPerGameHour = .01;
+
+    PlayerAttributes& attributes() { return attributes_; }
+    const PlayerAttributes& attributes() const { return attributes_; }
 
     float health() const {
         double damage = 0;
         for (const auto& injury : injuries_) damage += injury.damage_;
-        return static_cast<float>(std::clamp(1.0 - damage, 0.0, 1.0));
+        const double maximum = attributes_.baseStats().health;
+        return static_cast<float>(maximum * std::clamp(1.0 - damage, 0.0, 1.0));
     }
     // Current systemic blood loss, normalized so 1 = 100%. Other injuries and
     // the original amount already healed do not contribute to vision effects.
@@ -31,16 +34,10 @@ public:
             if (injury.type_ == InjuryType::BloodLoss) damage += injury.damage_;
         return static_cast<float>(std::clamp(damage, 0.0, 1.0));
     }
-    float painTolerance() const { return painTolerance_; }
     const std::vector<PlayerInjury>& injuries() const { return injuries_; }
     bool bleeding() const {
         return health() > 0 && std::any_of(injuries_.begin(), injuries_.end(),
             [](const auto& injury) { return injury.modifiers_.bleeding; });
-    }
-    void setPainTolerance(float tolerance) {
-        if (!std::isfinite(tolerance) || tolerance < 0 || tolerance > 1)
-            throw std::invalid_argument("Pain tolerance must be a finite value between 0 and 1");
-        painTolerance_ = tolerance;
     }
     std::uint64_t addInjury(PlayerInjury injury) {
         if (injury.damage_ == 0) return 0;
@@ -64,7 +61,7 @@ public:
     void advance(double seconds, const DayNightCycle& cycle, bool sleeping) {
         if (!std::isfinite(seconds) || seconds <= 0 || !std::isfinite(cycle.dayLengthSeconds) || cycle.dayLengthSeconds <= 0 || health() <= 0) return;
         double days = seconds / cycle.dayLengthSeconds;
-        const double regeneration = baseHealthRegeneration * (sleeping ? 2 : 1);
+        const double regeneration = attributes_.baseStats().healthRegeneration * (sleeping ? 2 : 1);
         while (days > 1e-12 && health() > 0) {
             double step = days, bleedingRate = 0;
             PlayerInjury* blood = nullptr;
@@ -73,7 +70,8 @@ public:
                 else if (injury.modifiers_.bleeding) {
                     bleedingRate += 24 * bloodLossPerGameHour;
                     // Integrate only while this wound still exists.
-                    step = std::min(step, injury.damage_ / (injury.originalDamage_ * regeneration));
+                    if (regeneration > 0)
+                        step = std::min(step, injury.damage_ / (injury.originalDamage_ * regeneration));
                 }
             }
             const double originalBlood = blood ? blood->originalDamage_ : 0;
@@ -103,7 +101,7 @@ public:
     }
 
 private:
-    float painTolerance_ = 0;
+    PlayerAttributes attributes_;
     std::uint64_t nextId_ = 1;
     std::vector<PlayerInjury> injuries_;
 };

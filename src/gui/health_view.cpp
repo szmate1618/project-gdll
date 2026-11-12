@@ -228,10 +228,10 @@ void HealthView::markup(const char* id, const std::string& value) {
 }
 
 void HealthView::update(const HudState& state, const PlayerInventory& inventory) {
-    markup("health-stats", stat("HEALTH", state.health ? std::optional<float>(*state.health / PlayerHealth::maximumHealth) : std::nullopt, "#59c49c") +
+    markup("health-stats", stat("HEALTH", state.health ? std::optional<float>(*state.health / PlayerAttributes::defaults.health) : std::nullopt, "#59c49c") +
         stat("STAMINA", state.stamina, "#65a9e7") + stat("STRAIN", state.strain, "#ec6962") +
         stat("WEARINESS", state.weariness, "#e7cd65") +
-        stat("PAIN TOLERANCE", state.medical ? std::optional<float>(state.medical->painTolerance()) : std::nullopt, "#f5f6f2"));
+        stat("PAIN TOLERANCE", state.medical ? std::optional<float>(state.medical->attributes().baseStats().painTolerance) : std::nullopt, "#f5f6f2"));
     bandageItem_.clear();
     if (state.health.value_or(0) > 0 && !inventory.held() && !state.handInventoryActive &&
         !state.sleepPlan.inSleepSession(state.localPlayer))
@@ -243,7 +243,7 @@ void HealthView::update(const HudState& state, const PlayerInventory& inventory)
     const auto count = state.medical ? state.medical->injuries().size() : 0;
     markup("health-injury-count", state.medical ? std::to_string(count) + (count == 1 ? " INJURY" : " INJURIES") : "--");
     markup("health-record-status", !state.medical ? "Medical records unavailable" :
-        count == 0 ? "No recorded injuries" : "Base health regeneration: 50% per day; 2× asleep");
+        count == 0 ? "No recorded injuries" : "Base health regeneration: " + percent(state.medical->attributes().baseStats().healthRegeneration) + " per day; 2× asleep");
     std::size_t itemCount = 0;
     markup("health-medical-items", medicalItems(inventory, itemCount));
     markup("health-medical-count", std::to_string(itemCount) + (itemCount == 1 ? " ITEM" : " ITEMS"));

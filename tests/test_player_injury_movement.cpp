@@ -28,9 +28,11 @@ Model floor() {
 }
 FPSController spawn(const CollisionWorld& world, const PlayerHealth& health, float stamina = 1) {
     FPSConfig config;
-    config.exertion.runningDrain = config.exertion.walkingRecovery = config.exertion.strainRate = 0;
+    config.exertion.runningDrain = config.exertion.strainRate = 0;
     FPSController player(config);
     require(player.spawn({0, 1.7f, 0}, world), "Fixture must spawn on flat ground");
+    auto attributes = health.attributes(); attributes.setStaminaRegeneration(0);
+    player.setMovementAttributes(attributes);
     player.setMovementHealth(health);
     auto state = player.movementState(); state.exertion.stamina = stamina; player.restoreMovement(state);
     return player;
@@ -54,7 +56,7 @@ void bodyPartsAndAggregation() {
         near(movement.rightAcceleration, leftLeg ? .5f : 1.f, "Only left-leg injuries may reduce right acceleration");
     }
     PlayerHealth health;
-    health.setPainTolerance(.5f);
+    health.attributes().setPainTolerance(.5f);
     health.addInjury({InjuryBodyPart::LeftAnkle, InjuryType::Sprain, .01f, .9f, .2f});
     health.addInjury({InjuryBodyPart::LeftFoot, InjuryType::Cut, .01f, .2f, .7f});
     health.addInjury({InjuryBodyPart::RightKnee, InjuryType::Bruise, .01f, .4f, .3f});
@@ -73,7 +75,7 @@ void bodyPartsAndAggregation() {
     near(movement.leftAcceleration, .55f, "Right-leg weakness must limit left acceleration");
 
     PlayerHealth tolerant;
-    tolerant.setPainTolerance(1);
+    tolerant.attributes().setPainTolerance(1);
     tolerant.addInjury({InjuryBodyPart::LeftFoot, InjuryType::Cut, .01f, .1f, 0});
     near(playerInjuryMovement(tolerant).speed, 1, "Pain below tolerance/5 must clamp to zero penalty");
     near(playerInjuryMovement(tolerant).rightAcceleration, 1, "Pain tolerance must never grant an acceleration boost");
@@ -143,7 +145,7 @@ void directionalAcceleration(const CollisionWorld& world) {
 void ownershipAndRestore(const CollisionWorld& world) {
     PlayerVitals vitals;
     vitals.healthState().addInjury({InjuryBodyPart::RightAnkle, InjuryType::Sprain, .01f, 1, .4f});
-    vitals.healthState().setPainTolerance(.5f);
+    vitals.healthState().attributes().setPainTolerance(.5f);
     vitals.applyDamage(.1f);
     near(vitals.healthState().health(), .89f, "Combat damage and medical records must share one health owner");
     require(vitals.healthState().injuries().size() == 2, "Combat damage must retain existing injuries");
