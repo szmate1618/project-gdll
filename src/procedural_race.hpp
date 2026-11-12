@@ -7,11 +7,12 @@
 #include <string>
 
 namespace viewer {
-inline constexpr std::uint32_t proceduralRaceVersion = 3;
+inline constexpr std::uint32_t proceduralRaceVersion = 5;
 inline constexpr int proceduralRaceGridSide = 201;
 inline constexpr int proceduralRaceUnitsPerMeter = 1024;
-inline constexpr std::size_t proceduralRaceMaximumCoursePoints = 1024;
+inline constexpr std::size_t proceduralRaceMaximumCoursePoints = 1536;
 inline constexpr std::size_t proceduralRaceMinimumCoursePoints = 128;
+inline constexpr std::size_t proceduralRaceMaximumCheckpoints = 64;
 struct ProceduralRaceOptions {
     std::uint32_t seed = 42;
     VehicleConfig vehicle;
@@ -20,11 +21,12 @@ struct ProceduralRaceOptions {
 };
 struct ProceduralRaceSample { std::int32_t x = 0, z = 0, height = 0; };
 struct ProceduralRaceData {
-    std::vector<std::int32_t> heights; // Final sculpted grid; Z-major, +/-500 m, 5 m steps.
+    std::vector<std::int32_t> heights; // Unmodified terrain samples; Z-major, +/-500 m, 5 m steps.
     std::vector<ProceduralRaceSample> course; // Closed implicitly, without repeating the first point.
-    std::array<std::int32_t,2> straightA{}, straightB{};
     std::int32_t roadWidth = 0;
-    std::uint32_t quarter = 0;
+    RaceGate startFinish;
+    std::vector<RaceGate> checkpoints;
+    std::vector<RaceStart> starts;
 };
 struct ProceduralRace {
     Model model;

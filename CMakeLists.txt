@@ -273,7 +273,7 @@ target_include_directories(viewer_race_generator PUBLIC "${CMAKE_CURRENT_SOURCE_
 target_link_libraries(viewer_race_generator PUBLIC viewer_scenario_config viewer_collision)
 viewer_warnings(viewer_race_generator)
 
-add_library(viewer_procedural_race STATIC src/procedural_race.cpp src/procedural_race_terrain.cpp)
+add_library(viewer_procedural_race STATIC src/procedural_race.cpp src/procedural_race_terrain.cpp src/procedural_race_track.cpp)
 if(MSVC)
     set_property(SOURCE src/procedural_race_terrain.cpp APPEND PROPERTY COMPILE_OPTIONS /fp:strict)
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

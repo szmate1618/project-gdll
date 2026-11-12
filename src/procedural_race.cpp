@@ -1,5 +1,6 @@
 #include "procedural_race.hpp"
 #include "procedural_race_terrain.hpp"
+#include "procedural_race_track.hpp"
 #include "file_fingerprint.hpp"
 #include <algorithm>
 #include <array>
@@ -39,117 +40,34 @@ std::uint64_t squareRoot(std::uint64_t value) {
 }
 Integer length(Point point) { return static_cast<Integer>(squareRoot(static_cast<std::uint64_t>(dot(point,point)))); }
 float meters(Integer coordinate) { return static_cast<float>(coordinate)/float(unit); }
-glm::vec2 world(Point point) { return {meters(point.x),meters(point.z)}; }
 std::uint32_t hash(std::uint32_t value) {
     value ^= value>>16; value *= 0x7feb352du; value ^= value>>15; value *= 0x846ca68bu; return value^(value>>16);
 }
-class Random {
-public:
-    explicit Random(std::uint32_t seed) : state_(seed) {}
-    std::uint32_t next() { state_ += 0x9e3779b9u; return hash(state_); }
-private: std::uint32_t state_;
-};
-Integer smooth(Integer t) { return divide(t*t*(3*fixed-2*t),fixed*fixed); }
 Integer landscapeHeight(std::uint32_t seed, Point point) {
     return std::llround(procedural_race_detail::terrainHeight(seed,double(point.x)/unit,double(point.z)/unit)*unit);
 }
-Point circle(Integer phase) {
-    // Rational circle parameterization avoids platform trig/rounding differences.
-    constexpr Integer quarter = 65536, precision = 1<<20;
-    const auto quadrant = (phase/quarter)%4, t = phase%quarter;
-    const auto denominator = quarter*quarter+t*t;
-    const Point p{divide((quarter*quarter-t*t)*precision,denominator),divide(2*quarter*t*precision,denominator)};
-    switch (quadrant) { case 0:return p; case 1:return {-p.z,p.x}; case 2:return {-p.x,-p.z}; default:return {p.z,-p.x}; }
-}
-Point rotate(Point point, unsigned quarter) {
-    switch (quarter%4) { case 0:return point; case 1:return {-point.z,point.x}; case 2:return {-point.x,-point.z}; default:return {point.z,-point.x}; }
-}
-Point bezier(const std::array<Point,4>& points, Integer t) {
-    const auto a = mix(points[0],points[1],t), b = mix(points[1],points[2],t), c = mix(points[2],points[3],t);
-    return mix(mix(a,b,t),mix(b,c,t),t);
-}
 struct Track {
     std::vector<Point> points;
-    std::vector<Integer> heights;
-    std::vector<Integer> lengths;
-    Point straightA, straightB;
     Integer width = 10*unit;
-    unsigned quarter = 0;
 };
-Track makeTrack(const ProceduralRaceOptions& options) {
-    Random random(options.seed ^ 0xa0c69f37u);
-    const std::size_t count = 8+random.next()%5;
-    constexpr Integer fullCircle = 4*65536, precision = 1<<20;
-    const Integer interval = fullCircle/Integer(count), jitter = interval/10;
-    std::vector<Integer> phases;
-    for (std::size_t i = 0; i < count; ++i)
-        phases.push_back((Integer(i)*fullCircle/Integer(count)+Integer(random.next()%std::uint32_t(2*jitter+1))-jitter+fullCircle)%fullCircle);
-    std::sort(phases.begin(),phases.end());
-    std::vector<Point> anchors;
-    for (const auto phase : phases) anchors.push_back(scale(circle(phase),Integer(300+random.next()%61)*unit,precision));
-    const auto forward = anchors[1]-anchors[0]; const auto forwardLength = length(forward);
-    for (auto& point : anchors) point = {divide(dot(point,forward),forwardLength),divide(cross(forward,point),forwardLength)};
-    anchors[1].z = anchors[0].z;
-    const auto spacing = Integer(std::ceil(options.vehicle.dimensions.z*float(unit)))+2*unit;
-    anchors[1].x = std::max(anchors[1].x,anchors[0].x+spacing*Integer(options.playerCount)+35*unit);
-    const Point offset{(Integer(random.next()%61)-30)*unit,(Integer(random.next()%61)-30)*unit};
-    Track track; track.quarter = random.next()%4;
-    track.width = std::max(10*unit,Integer(std::ceil(options.vehicle.dimensions.x*float(unit)))+4*unit);
-    for (auto& point : anchors) point = rotate(point,track.quarter)+offset;
-    track.straightA = anchors[0]; track.straightB = anchors[1];
-    const auto straight = anchors[1]-anchors[0];
-    constexpr int samples = 64;
-    for (std::size_t i = 0; i < count; ++i) {
-        const auto before = anchors[(i+count-1)%count], a = anchors[i], b = anchors[(i+1)%count], after = anchors[(i+2)%count];
-        std::array<Point,4> controls{{a,a+scale(b-before,1,6),b-scale(after-a,1,6),b}};
-        if (i == 0) { controls[1] = a+scale(straight,1,3); controls[2] = a+scale(straight,2,3); }
-        if (i == 1) controls[1] = a+scale(straight,1,6);
-        if (i+1 == count) controls[2] = b-scale(straight,1,6);
-        for (int sample = 0; sample < samples; ++sample) {
-            const auto point = bezier(controls,Integer(sample)*fixed/samples);
-            if (std::abs(point.x)+track.width > halfExtent-25*unit || std::abs(point.z)+track.width > halfExtent-25*unit)
-                throw std::runtime_error("Procedural circuit exceeds its landscape bounds");
-            track.points.push_back(point);
-        }
-    }
-    for (std::size_t i = 0; i < track.points.size(); ++i) track.lengths.push_back(length(track.points[(i+1)%track.points.size()]-track.points[i]));
-    const auto flatHeight = landscapeHeight(options.seed,mix(track.straightA,track.straightB,fixed/2));
-    for (std::size_t i = 0; i < track.points.size(); ++i) track.heights.push_back(i <= samples ? flatHeight : landscapeHeight(options.seed,track.points[i]));
-    // Circular Lipschitz grading, anchored by the level starting straight.
-    // Six-percent longitudinal grades leave room for interpolation across the grid.
-    for (int pass = 0; pass < 2; ++pass) {
-        for (std::size_t i = samples; i < track.points.size(); ++i) {
-            const auto next = (i+1)%track.points.size();
-            const auto limit = std::max(Integer(1),track.lengths[i]*6/100);
-            if (next > samples) track.heights[next] = std::clamp(track.heights[next],track.heights[i]-limit,track.heights[i]+limit);
-        }
-        for (std::size_t i = track.points.size(); i-- > samples+1;) {
-            const auto next = (i+1)%track.points.size();
-            const auto limit = std::max(Integer(1),track.lengths[i]*6/100);
-            track.heights[i] = std::clamp(track.heights[i],track.heights[next]-limit,track.heights[next]+limit);
-        }
-    }
-    return track;
-}
-struct Nearest { Integer distanceSquared = std::numeric_limits<Integer>::max(), height = 0; };
 class TrackIndex {
 public:
     explicit TrackIndex(const Track& track) : track_(track), buckets_(32*32) {
-        constexpr Integer reach = 64*unit;
+        const auto reach = track.width/2;
         for (std::size_t i = 0; i < track.points.size(); ++i) {
             const auto a = track.points[i], b = track.points[(i+1)%track.points.size()];
             for (int z = index(std::min(a.z,b.z)-reach); z <= index(std::max(a.z,b.z)+reach); ++z)
                 for (int x = index(std::min(a.x,b.x)-reach); x <= index(std::max(a.x,b.x)+reach); ++x) buckets_[std::size_t(z*32+x)].push_back(i);
         }
     }
-    Nearest nearest(Point point) const {
-        Nearest result;
+    Integer nearestDistanceSquared(Point point) const {
+        auto result = std::numeric_limits<Integer>::max();
         for (const auto i : buckets_[std::size_t(index(point.z)*32+index(point.x))]) {
             const auto a = track_.points[i], delta = track_.points[(i+1)%track_.points.size()]-a;
             const auto denominator = dot(delta,delta);
             const auto t = std::clamp(divide(dot(point-a,delta)*fixed,denominator),Integer(0),fixed);
             const auto d = point-mix(a,a+delta,t); const auto distance = dot(d,d);
-            if (distance < result.distanceSquared) result = {distance,track_.heights[i]+divide((track_.heights[(i+1)%track_.points.size()]-track_.heights[i])*t,fixed)};
+            result = std::min(result,distance);
         }
         return result;
     }
@@ -174,18 +92,10 @@ struct Terrain {
         return height(p,x,z,p.z-a.z >= p.x-a.x ? 0 : 1);
     }
 };
-Terrain makeTerrain(std::uint32_t seed, const Track& track, const TrackIndex& index) {
+Terrain makeTerrain(std::uint32_t seed) {
     Terrain terrain; terrain.heights.reserve(gridSide*gridSide);
-    const auto flatRadius = track.width/2+8*unit, blendRadius = flatRadius+40*unit;
     for (int z = 0; z < gridSide; ++z) for (int x = 0; x < gridSide; ++x) {
-        const auto point = terrain.point(x,z); auto height = landscapeHeight(seed,point);
-        const auto nearest = index.nearest(point);
-        if (nearest.distanceSquared < blendRadius*blendRadius) {
-            const auto distance = Integer(squareRoot(std::uint64_t(nearest.distanceSquared)));
-            const auto t = smooth(std::clamp((distance-flatRadius)*fixed/(blendRadius-flatRadius),Integer(0),fixed));
-            height = nearest.height+divide((height-nearest.height)*t,fixed);
-        }
-        terrain.heights.push_back(height);
+        terrain.heights.push_back(landscapeHeight(seed,terrain.point(x,z)));
     }
     return terrain;
 }
@@ -208,7 +118,7 @@ void terrainMesh(Model& model, const Terrain& terrain, const Track& track, const
         const auto variation = int(hash(seed^std::uint32_t(x*991+z*7919))%15)-7;
         const auto elevation = terrain.sample(p)/unit;
         std::array<int,3> color{{83+variation+int(elevation/3),112+variation+int(elevation/4),58+variation+int(elevation/4)}};
-        if (index.nearest(p).distanceSquared <= (track.width/2)*(track.width/2)) color = {{47,49,48}};
+        if (index.nearestDistanceSquared(p) <= (track.width/2)*(track.width/2)) color = {{47,49,48}};
         for (const auto channel : color) image.rgba.push_back(static_cast<std::uint8_t>(std::clamp(channel,0,255)));
         image.rgba.push_back(255);
     }
@@ -287,26 +197,12 @@ void roadMesh(Model& model, const Terrain& terrain, const Track& track) {
     model.primitives.push_back(std::move(mesh));
     DrawInstance draw{1,glm::mat4(1),"roads_procedural_asphalt"}; draw.terrainOverlay = true; model.draws.push_back(draw);
 }
-RaceGate gate(Point center, Point forward, Integer halfWidth) {
-    const auto side = scale(Point{forward.z,-forward.x},halfWidth,length(forward));
-    return {world(center-side),world(center+side)};
-}
-RaceScenarioConfig raceConfig(const Track& track, const ProceduralRaceOptions& options) {
-    RaceScenarioConfig race; race.level = "generated-terrain.glb"; race.vehicle = options.vehicle.id; race.laps = options.laps;
-    const auto straight = track.straightB-track.straightA, direction = scale(straight,unit,length(straight));
-    const auto finish = track.straightB-scale(direction,15*unit,unit);
-    race.startFinish = gate(finish,straight,track.width/2);
-    const auto spacing = Integer(std::ceil(options.vehicle.dimensions.z*float(unit)))+2*unit;
-    const std::array<float,4> headings{{0,90,180,-90}};
-    for (std::size_t i = 0; i < options.playerCount; ++i)
-        race.starts.push_back({world(finish-scale(direction,spacing*Integer(i+1),unit)),headings[track.quarter]});
-    // The straight's grid is intentionally beyond the final checkpoint: the
-    // first finish crossing after spawn never awards a free lap.
-    for (std::size_t i = 80; i < track.points.size(); i += 20) {
-        const auto tangent = track.points[(i+1)%track.points.size()]-track.points[i-1];
-        race.checkpoints.push_back(gate(track.points[i],tangent,track.width/2));
-    }
-    validateRaceScenarioConfig(race); return race;
+RaceScenarioConfig raceConfig(const ProceduralRaceData& data, const ProceduralRaceOptions& options) {
+    RaceScenarioConfig race;
+    race.level = "generated-terrain.glb"; race.vehicle = options.vehicle.id; race.laps = options.laps;
+    race.startFinish = data.startFinish; race.checkpoints = data.checkpoints; race.starts = data.starts;
+    validateRaceScenarioConfig(race);
+    return race;
 }
 class Identity {
 public:
@@ -350,9 +246,7 @@ std::string fingerprint(const Model& model, const RaceScenarioConfig& race, cons
     identity.integer(data.heights.size()); for (const auto height : data.heights) identity.integer(std::uint64_t(height));
     identity.integer(data.course.size());
     for (const auto& sample : data.course) { identity.integer(std::uint64_t(sample.x)); identity.integer(std::uint64_t(sample.z)); identity.integer(std::uint64_t(sample.height)); }
-    for (const auto value : data.straightA) identity.integer(std::uint64_t(value));
-    for (const auto value : data.straightB) identity.integer(std::uint64_t(value));
-    identity.integer(std::uint64_t(data.roadWidth)); identity.integer(data.quarter);
+    identity.integer(std::uint64_t(data.roadWidth));
     return identity.finish();
 }
 void validateOptions(const ProceduralRaceOptions& options) {
@@ -368,9 +262,9 @@ void validateProceduralRaceData(const ProceduralRaceData& data) {
     for (const auto height : data.heights)
         if (Integer(height)<-heightLimit || Integer(height)>heightLimit) throw std::invalid_argument("Procedural race terrain height exceeds 128 meters");
     if (data.course.size()<proceduralRaceMinimumCoursePoints || data.course.size()>proceduralRaceMaximumCoursePoints)
-        throw std::invalid_argument("Procedural race course must contain between 128 and 1024 points");
-    if (data.roadWidth<10*unit || data.roadWidth>20*unit || data.quarter>3)
-        throw std::invalid_argument("Procedural race road width or starting heading is invalid");
+        throw std::invalid_argument("Procedural race course must contain between 128 and 1536 points");
+    if (data.roadWidth<10*unit || data.roadWidth>20*unit)
+        throw std::invalid_argument("Procedural race road width is invalid");
     const auto point = [&](std::size_t i) { return Point{data.course[i].x,data.course[i].z}; };
     const auto coordinateLimit = halfExtent-data.roadWidth-25*unit;
     for (std::size_t i=0;i<data.course.size();++i) {
@@ -385,50 +279,51 @@ void validateProceduralRaceData(const ProceduralRaceData& data) {
         if (!dot(edge,edge) || dot(edge,edge)>25*unit*25*unit || !dot(tangent,tangent))
             throw std::invalid_argument("Procedural race course has a degenerate or excessively long segment");
     }
-    const Point a{data.straightA[0],data.straightA[1]}, b{data.straightB[0],data.straightB[1]};
-    if (a.x!=point(0).x || a.z!=point(0).z || b.x!=point(64).x || b.z!=point(64).z)
-        throw std::invalid_argument("Procedural race straight must match its first course span");
-    const auto direction=rotate({1,0},data.quarter), straight=b-a;
-    const auto distance=dot(straight,direction);
-    if (cross(straight,direction) || distance<32*unit)
-        throw std::invalid_argument("Procedural race starting straight has an invalid direction or length");
-    Integer previous=0;
-    for (std::size_t i=0;i<=64;++i) {
-        const auto offset=point(i)-a;
-        const auto along=dot(offset,direction);
-        if (cross(offset,direction) || (i && along<=previous) || along>distance || data.course[i].height!=data.course[0].height)
-            throw std::invalid_argument("Procedural race starting span must be a level, ordered straight");
-        previous=along;
-    }
+    const auto validCoordinate = [](float value) {
+        return std::isfinite(value) && std::abs(value)<=500 && value*1024==std::round(value*1024);
+    };
+    const auto validPoint = [&](glm::vec2 value) { return validCoordinate(value.x) && validCoordinate(value.y); };
+    const auto validGate = [&](const RaceGate& value) { return validPoint(value.a) && validPoint(value.b); };
+    if (!validGate(data.startFinish) || data.checkpoints.empty() || data.checkpoints.size()>proceduralRaceMaximumCheckpoints ||
+        data.starts.empty() || data.starts.size()>raceMaximumPlayers)
+        throw std::invalid_argument("Procedural race gates or starting grid are invalid");
+    for (const auto& checkpoint : data.checkpoints)
+        if (!validGate(checkpoint)) throw std::invalid_argument("Procedural race checkpoint exceeds its terrain bounds");
+    for (const auto& start : data.starts)
+        if (!validPoint(start.position) || !std::isfinite(start.yawDegrees) || std::abs(start.yawDegrees)>180 ||
+            start.yawDegrees*1024!=std::round(start.yawDegrees*1024))
+            throw std::invalid_argument("Procedural race starting pose must use finite canonical coordinates and heading");
+    RaceScenarioConfig layout;
+    layout.level="generated-terrain.glb"; layout.vehicle="prototype";
+    layout.startFinish=data.startFinish; layout.checkpoints=data.checkpoints; layout.starts=data.starts;
+    validateRaceScenarioConfig(layout);
 }
 
 ProceduralRaceData generateProceduralRaceData(const ProceduralRaceOptions& options) {
     validateOptions(options);
-    const auto track = makeTrack(options); const TrackIndex index(track); const auto terrain = makeTerrain(options.seed,track,index);
+    const auto terrain = makeTerrain(options.seed);
     ProceduralRaceData data;
-    data.heights.reserve(terrain.heights.size());
-    for (const auto height : terrain.heights) data.heights.push_back(static_cast<std::int32_t>(height));
+    data.heights.assign(terrain.heights.begin(),terrain.heights.end());
+    const auto track = procedural_race_detail::generateContourRaceTrack(data.heights,options);
     data.course.reserve(track.points.size());
-    for (std::size_t i=0;i<track.points.size();++i)
-        data.course.push_back({static_cast<std::int32_t>(track.points[i].x),static_cast<std::int32_t>(track.points[i].z),static_cast<std::int32_t>(track.heights[i])});
-    data.straightA={static_cast<std::int32_t>(track.straightA.x),static_cast<std::int32_t>(track.straightA.z)};
-    data.straightB={static_cast<std::int32_t>(track.straightB.x),static_cast<std::int32_t>(track.straightB.z)};
-    data.roadWidth=static_cast<std::int32_t>(track.width); data.quarter=track.quarter;
-    validateProceduralRaceData(data); return data;
+    for (const auto& point : track.points)
+        data.course.push_back({point[0],point[1],static_cast<std::int32_t>(terrain.sample({point[0],point[1]}))});
+    data.roadWidth=static_cast<std::int32_t>(std::max(10*unit,Integer(std::ceil(options.vehicle.dimensions.x*float(unit)))+4*unit));
+    data.startFinish=track.startFinish; data.checkpoints=track.checkpoints; data.starts=track.starts;
+    validateProceduralRaceData(data);
+    return data;
 }
 
 ProceduralRace buildProceduralRace(const ProceduralRaceOptions& options, const ProceduralRaceData& data) {
     validateOptions(options); validateProceduralRaceData(data);
-    Track track; track.width=data.roadWidth; track.quarter=data.quarter;
-    track.straightA={data.straightA[0],data.straightA[1]}; track.straightB={data.straightB[0],data.straightB[1]};
-    const auto spacing=Integer(std::ceil(options.vehicle.dimensions.z*float(unit)))+2*unit;
-    if (length(track.straightB-track.straightA)<spacing*Integer(options.playerCount)+35*unit ||
+    Track track; track.width=data.roadWidth;
+    if (data.starts.size()!=options.playerCount ||
         track.width<Integer(std::ceil(options.vehicle.dimensions.x*float(unit)))+4*unit)
-        throw std::invalid_argument("Procedural race starting straight or road is too small for the selected car grid");
-    for (const auto& sample : data.course) { track.points.push_back({sample.x,sample.z}); track.heights.push_back(sample.height); }
+        throw std::invalid_argument("Procedural race grid size or road width does not match the selected players and car");
+    for (const auto& sample : data.course) track.points.push_back({sample.x,sample.z});
     Terrain terrain; terrain.heights.assign(data.heights.begin(),data.heights.end()); const TrackIndex index(track);
     ProceduralRace result; terrainMesh(result.model,terrain,track,index,options.seed); roadMesh(result.model,terrain,track);
-    result.race = raceConfig(track,options); result.data=data; result.geometryFingerprint = fingerprint(result.model,result.race,data); return result;
+    result.race = raceConfig(data,options); result.data=data; result.geometryFingerprint = fingerprint(result.model,result.race,data); return result;
 }
 
 ProceduralRace generateProceduralRace(const ProceduralRaceOptions& options) {

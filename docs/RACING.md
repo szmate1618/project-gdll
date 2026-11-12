@@ -10,15 +10,22 @@ file. Drivers start seated and in third person; **Alt** changes the camera and
 
 **Default** creates a fresh landscape and racing circuit from the seed. It is
 selected initially and generates its own terrain and track for the race.
-The level is a 1 km square park with seeded rolling terrain, a closed Bézier
-circuit, a graded road corridor, and a level eight-car starting straight.
+The level is a 1 km square park with seeded rolling terrain and a closed Bézier
+circuit. A horizontal plane halfway between the terrain's minimum and maximum
+heights intersects the rendered terrain triangles. Twenty seeded random control
+points are sampled across those contour segments, weighted by segment length.
+Nearest-neighbor ordering and 2-opt improve their closed tour, then a Bézier
+curve is fitted and checked for self-crossings. The course is projected onto
+the untouched terrain. Its supported starting grid can follow a curved approach;
+each car gets its own position and local forward heading.
 The server generates the landscape once and sends the final height grid and
-course samples to every joining player, together with the generator version,
+course samples, finish line, ordered checkpoints, and starting grid to every
+joining player, together with the generator version,
 seed, car, lap count, and player count. Clients reconstruct the native level
 from those samples before the ordinary content fingerprint handshake. Late
 joins receive the same original world, independently of the cars' current poses.
 
-Version 3 ports the supplied JavaScript `createTerrainNoise` function with its
+Version 5 uses the supplied JavaScript `createTerrainNoise` function with its
 original default options and the selected seed. It evaluates hashed
 eight-gradient noise in double precision, with
 quintic interpolation, `tanh` remapping, two domain-warp fields, six rotated
@@ -32,15 +39,19 @@ Reference generation uses Node; normal C++ checks use the committed samples.
 Floating-point contraction and fast-math reassociation are disabled for this
 evaluator. The host's math library may still affect its last few bits; all
 players share the host's canonical samples rather than evaluating noise locally.
-Road grading and final 1/1024 m quantization still shape the playable surface
-after evaluating the original terrain function.
+Each terrain sample is the original function's output rounded to 1/1024 m.
+The road does not smooth, flatten, or reshape the height field. Longitudinal
+grades and cross-slopes are uncapped, including beneath the starting grid.
 
-The canonical payload contains 201 × 201 signed 32-bit heights after road
-grading, in Z-major order, spanning X/Z from -500 to +500 m in 5 m steps.
-Coordinates use integer 1/1024 m units. Bounded course samples include the road
-centerline and its heights, road width, and starting-straight position and
-orientation. The height grid alone takes 161,604 bytes; the full transfer is
-about 170 KiB and fits the existing 256 KiB reliable message limit. The server
+The canonical payload contains 201 × 201 signed 32-bit samples of this untouched
+height field, in Z-major order, spanning X/Z from -500 to +500 m in 5 m steps.
+Coordinates use integer 1/1024 m units. Course heights sample those published
+triangles rather than reevaluating the analytic function between grid nodes.
+The payload includes the road centerline and width plus authority-computed
+finish/checkpoint endpoints and every starting position and yaw. The height
+grid alone takes 161,604 bytes; limits of 1,536 course points, 64 checkpoints,
+and eight starts keep the full transfer within the 256 KiB reliable message
+budget. The server
 retains this payload for discovery, including late joins. Receivers validate
 counts, coordinates, and nondegenerate course geometry before construction;
 missing terrain is an error rather than a request to regenerate it locally.

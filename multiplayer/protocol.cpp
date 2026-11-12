@@ -428,6 +428,8 @@ void payload(Wire& w, SessionSettings& settings) {
     if (terrain) {
         if (w.reading) settings.proceduralRaceData.emplace();
         proceduralTerrain(w, *settings.proceduralRaceData);
+        if (settings.proceduralRaceData->starts.size()!=settings.proceduralRace->players)
+            throw std::runtime_error("Procedural race starting layout does not match its player count");
     } else if (w.reading) settings.proceduralRaceData.reset();
     if ((!settings.sessionLevel.empty() && !validSessionLevel(settings.sessionLevel)) ||
         (settings.raceMode && settings.sessionLevel.empty() && !procedural)) throw std::runtime_error("Invalid session level");
@@ -463,6 +465,9 @@ void fixed(Wire& w, std::int32_t& value) {
     w.integer(bits);
     if (w.reading) value=static_cast<std::int32_t>((bits&1)?-std::int64_t(bits/2)-1:std::int64_t(bits/2));
 }
+void proceduralGate(Wire& w, viewer::RaceGate& gate) {
+    w.number(gate.a.x); w.number(gate.a.y); w.number(gate.b.x); w.number(gate.b.y);
+}
 void proceduralTerrain(Wire& w, viewer::ProceduralRaceData& data) {
     constexpr auto heightCount = static_cast<std::uint32_t>(viewer::proceduralRaceGridSide * viewer::proceduralRaceGridSide);
     if (!w.reading && data.heights.size() != heightCount) throw std::runtime_error("Invalid procedural terrain grid size");
@@ -482,9 +487,21 @@ void proceduralTerrain(Wire& w, viewer::ProceduralRaceData& data) {
         throw std::runtime_error("Truncated procedural course");
     if (w.reading) data.course.resize(points);
     for (auto& point : data.course) { fixed(w,point.x); fixed(w,point.z); fixed(w,point.height); }
-    for (auto& coordinate : data.straightA) fixed(w,coordinate);
-    for (auto& coordinate : data.straightB) fixed(w,coordinate);
-    fixed(w,data.roadWidth); w.integer(data.quarter);
+    fixed(w,data.roadWidth); proceduralGate(w,data.startFinish);
+    auto checkpoints=static_cast<std::uint32_t>(data.checkpoints.size()); w.integer(checkpoints);
+    if (!checkpoints || checkpoints>viewer::proceduralRaceMaximumCheckpoints)
+        throw std::runtime_error("Invalid procedural checkpoint count");
+    if (w.reading && checkpoints>(w.size-w.offset)/(4*sizeof(float)))
+        throw std::runtime_error("Truncated procedural checkpoints");
+    if (w.reading) data.checkpoints.resize(checkpoints);
+    for (auto& gate : data.checkpoints) proceduralGate(w,gate);
+    auto starts=static_cast<std::uint32_t>(data.starts.size()); w.integer(starts);
+    if (!starts || starts>viewer::raceMaximumPlayers)
+        throw std::runtime_error("Invalid procedural starting position count");
+    if (w.reading && starts>(w.size-w.offset)/(3*sizeof(float)))
+        throw std::runtime_error("Truncated procedural starting positions");
+    if (w.reading) data.starts.resize(starts);
+    for (auto& start : data.starts) { w.number(start.position.x); w.number(start.position.y); w.number(start.yawDegrees); }
     if (w.reading) viewer::validateProceduralRaceData(data);
 }
 void fixed(Wire& w, viewer::boid::Vec3& value) { fixed(w,value.x); fixed(w,value.y); fixed(w,value.z); }

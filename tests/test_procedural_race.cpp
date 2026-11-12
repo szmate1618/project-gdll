@@ -1,7 +1,11 @@
 #include "procedural_race.hpp"
+#include "procedural_race_terrain.hpp"
+#include "procedural_race_track.hpp"
 #include "collision_world.hpp"
 #include "file_fingerprint.hpp"
 #include <glm/gtc/quaternion.hpp>
+#include <glm/gtc/type_precision.hpp>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iostream>
@@ -14,22 +18,122 @@ template<class Function> void rejects(Function function, const char* message) {
     try { function(); } catch (const std::exception&) { return; }
     throw std::runtime_error(message);
 }
-void simpleCircuit(const viewer::RaceScenarioConfig& race) {
-    std::vector<glm::dvec2> centers{(glm::dvec2(race.startFinish.a)+glm::dvec2(race.startFinish.b))*.5};
-    for (const auto& gate : race.checkpoints) centers.push_back((glm::dvec2(gate.a)+glm::dvec2(gate.b))*.5);
-    const auto side = [](glm::dvec2 a, glm::dvec2 b, glm::dvec2 p) {
+void simpleCircuit(const std::vector<viewer::ProceduralRaceSample>& course) {
+    const auto point = [&](std::size_t i) { return glm::i64vec2(course[i].x,course[i].z); };
+    const auto side = [](glm::i64vec2 a, glm::i64vec2 b, glm::i64vec2 p) {
         const auto edge=b-a, offset=p-a; return edge.x*offset.y-edge.y*offset.x;
     };
-    for (std::size_t i=0;i<centers.size();++i) for (std::size_t j=i+2;j<centers.size();++j) {
-        if (i==0 && j+1==centers.size()) continue;
-        const auto a=centers[i],b=centers[(i+1)%centers.size()],c=centers[j],d=centers[(j+1)%centers.size()];
-        require(!(side(a,b,c)*side(a,b,d)<0 && side(c,d,a)*side(c,d,b)<0),
-                "Seeded route order must form a simple closed circuit without crossing itself");
+    const auto between = [](glm::i64vec2 a, glm::i64vec2 b, glm::i64vec2 p) {
+        return p.x>=std::min(a.x,b.x) && p.x<=std::max(a.x,b.x) && p.y>=std::min(a.y,b.y) && p.y<=std::max(a.y,b.y);
+    };
+    const auto opposite = [](std::int64_t a, std::int64_t b) { return (a<0 && b>0) || (a>0 && b<0); };
+    for (std::size_t i=0;i<course.size();++i) for (std::size_t j=i+2;j<course.size();++j) {
+        if (i==0 && j+1==course.size()) continue;
+        const auto a=point(i),b=point((i+1)%course.size()),c=point(j),d=point((j+1)%course.size());
+        const auto ac=side(a,b,c),ad=side(a,b,d),ca=side(c,d,a),cb=side(c,d,b);
+        require(!(opposite(ac,ad) && opposite(ca,cb)) && !(ac==0 && between(a,b,c)) &&
+                !(ad==0 && between(a,b,d)) && !(ca==0 && between(c,d,a)) && !(cb==0 && between(c,d,b)),
+                "The dense Bezier course must form a closed circuit without crossings or self-touching");
     }
 }
-void geometry(const viewer::ProceduralRace& generated, const viewer::VehicleConfig& vehicle) {
+void unmodifiedTerrain(const viewer::ProceduralRaceData& data, std::uint32_t seed) {
+    constexpr int unit=viewer::proceduralRaceUnitsPerMeter, side=viewer::proceduralRaceGridSide;
+    require(data.heights.size()==std::size_t(side*side),"The complete canonical terrain grid must be retained");
+    for (int z=0;z<side;++z) for (int x=0;x<side;++x) {
+        const double worldX=-500+x*5, worldZ=-500+z*5;
+        const auto expected=std::llround(viewer::procedural_race_detail::terrainHeight(seed,worldX,worldZ)*unit);
+        require(data.heights[std::size_t(z*side+x)]==expected,
+                "Every terrain sample, including the road and starting grid, must retain the original terrain height");
+    }
+    double maximumGrade=0;
+    for (std::size_t i=0;i<data.course.size();++i) {
+        const auto& point=data.course[i];
+        const auto& next=data.course[(i+1)%data.course.size()];
+        const double dx=double(next.x)-point.x, dz=double(next.z)-point.z;
+        maximumGrade=std::max(maximumGrade,std::abs(double(next.height)-point.height)/std::hypot(dx,dz));
+    }
+    if (seed==42) {
+        require(maximumGrade>.06,"The representative raw course must retain grades above the former six-percent limit");
+        std::cout << "raw seed42 maximum course grade: " << maximumGrade*100 << "%\n";
+    }
+}
+std::vector<std::array<std::int32_t,2>> contourControls(const viewer::ProceduralRace& generated,
+                                                     const viewer::ProceduralRaceOptions& options) {
+    const auto track=viewer::procedural_race_detail::generateContourRaceTrack(generated.data.heights,options);
+    require(track.controls.size()==20,"Default must choose exactly twenty contour control points");
+    const auto repeated=viewer::procedural_race_detail::generateContourRaceTrack(generated.data.heights,options);
+    require(track.controls==repeated.controls && track.points==repeated.points,
+            "The same terrain, car and seed must reproduce the control selection and Bezier course");
+    require(track.points.size()==generated.data.course.size(),"The published course must retain the selected Bezier samples");
+    for (std::size_t i=0;i<track.points.size();++i)
+        require(track.points[i][0]==generated.data.course[i].x && track.points[i][1]==generated.data.course[i].z,
+                "The published course differs from the authority's selected Bezier track");
+    const auto [minimum,maximum]=std::minmax_element(generated.data.heights.begin(),generated.data.heights.end());
+    const double plane=(double(*minimum)+double(*maximum))/(2*viewer::proceduralRaceUnitsPerMeter);
+    const viewer::CollisionWorld collision(generated.model);
+    for (const auto& control:track.controls) {
+        const auto x=float(control[0])/viewer::proceduralRaceUnitsPerMeter,z=float(control[1])/viewer::proceduralRaceUnitsPerMeter;
+        const auto hit=collision.groundAt(x,z,generated.model.boundsMin.y-1,generated.model.boundsMax.y+1,true);
+        require(hit && std::abs(double(hit->height)-plane)<.0021,
+                "All twenty controls must lie on the rendered height field's midpoint contour within quantization tolerance");
+    }
+    return track.controls;
+}
+void orderedLayout(const viewer::ProceduralRaceData& data, const viewer::RaceScenarioConfig& race,
+                   const viewer::VehicleConfig& vehicle) {
+    std::vector<glm::dvec2> points;
+    std::vector<double> distances{0};
+    for (const auto& sample:data.course)
+        points.push_back(glm::dvec2(sample.x,sample.z)/double(viewer::proceduralRaceUnitsPerMeter));
+    for (std::size_t i=0;i<points.size();++i)
+        distances.push_back(distances.back()+glm::length(points[(i+1)%points.size()]-points[i]));
+    struct Projection { double distance=0; glm::dvec2 forward{0}; };
+    const auto project=[&](glm::dvec2 position) {
+        Projection closest;
+        double best=std::numeric_limits<double>::max();
+        for (std::size_t i=0;i<points.size();++i) {
+            const auto edge=points[(i+1)%points.size()]-points[i];
+            const auto fraction=std::clamp(glm::dot(position-points[i],edge)/glm::dot(edge,edge),0.,1.);
+            const auto offset=position-(points[i]+edge*fraction);
+            const auto square=glm::dot(offset,offset);
+            if (square<best) {
+                best=square;
+                closest={distances[i]+fraction*glm::length(edge),glm::normalize(edge)};
+            }
+        }
+        return closest;
+    };
+    const auto gateLocation=[&](const viewer::RaceGate& gate) {
+        const auto location=project((glm::dvec2(gate.a)+glm::dvec2(gate.b))*.5);
+        const auto edge=glm::dvec2(gate.b)-glm::dvec2(gate.a);
+        require(edge.x*location.forward.y-edge.y*location.forward.x>0,
+                "Gate endpoint order must count forward travel along the actual dense course");
+        return location.distance;
+    };
+    const auto finish=gateLocation(race.startFinish), length=distances.back();
+    double previous=0;
+    for (const auto& gate:race.checkpoints) {
+        const auto distance=std::fmod(gateLocation(gate)-finish+length,length);
+        require(distance>previous && distance<length,"Checkpoints must follow course order before the finish");
+        previous=distance;
+    }
+    previous=0;
+    for (const auto& start:race.starts) {
+        const auto location=project(glm::dvec2(start.position));
+        const auto behind=std::fmod(finish-location.distance+length,length);
+        require(behind>previous+vehicle.dimensions.z*.5 && behind<length*.5,
+                "Starting slots must follow the curved approach behind the finish in stable grid order");
+        const auto yaw=glm::radians(double(start.yawDegrees));
+        require(glm::dot(location.forward,glm::dvec2(std::cos(yaw),std::sin(yaw)))>.95,
+                "Each starting car must face forward along its local course tangent");
+        previous=behind;
+    }
+}
+void geometry(const viewer::ProceduralRace& generated, const viewer::VehicleConfig& vehicle, std::uint32_t seed) {
     const auto& model = generated.model; const auto& race = generated.race;
-    simpleCircuit(race);
+    unmodifiedTerrain(generated.data,seed);
+    simpleCircuit(generated.data.course);
+    orderedLayout(generated.data,race,vehicle);
     require(model.boundsMax.x-model.boundsMin.x == 1000 && model.boundsMax.z-model.boundsMin.z == 1000,
             "Procedural landscape must cover its full kilometer-square level");
     require(model.boundsMax.y-model.boundsMin.y > 25, "The warped gradient terrain needs substantial elevation variation");
@@ -69,41 +173,49 @@ void geometry(const viewer::ProceduralRace& generated, const viewer::VehicleConf
         const auto value = collision.groundAt(x,z,model.boundsMin.y-1,model.boundsMax.y+1,true);
         require(value.has_value(),"Generated road/grid positions lost terrain support"); return *value;
     };
+    for (const auto& point : generated.data.course) {
+        const auto hit=ground(float(point.x)/1024,float(point.z)/1024);
+        require(std::abs(float(point.height)/1024-hit.height)<.0011f,
+                "Course heights must sample the published terrain triangles rather than reevaluating off-grid analytic noise");
+    }
     for (const auto& vertex : model.primitives[1].vertices) {
         const auto hit = ground(vertex.position.x,vertex.position.z);
         require(std::abs(vertex.position.y-hit.height-4.f/1024)<.0007f,
                 "Road clipping must follow the exact rendered terrain triangles plus its documented rendering lift");
-        require(hit.normal.y>.97f,"Graded road corridor contains a steep or banked discontinuity");
     }
     require(race.starts.size()==8 && race.checkpoints.size()>=3,"Procedural races need the full starting grid and ordered gates");
-    const auto finishEdge = race.startFinish.b-race.startFinish.a;
-    float initialHeight = 0;
+    float minimumStartHeight=std::numeric_limits<float>::max(), maximumStartHeight=std::numeric_limits<float>::lowest();
     for (std::size_t i = 0; i < race.starts.size(); ++i) {
         const auto& start = race.starts[i]; const auto hit = ground(start.position.x,start.position.y);
-        if (!i) initialHeight=hit.height;
-        require(std::abs(hit.height-initialHeight)<.002f,"All starting cars must share the deliberately level grid");
-        const auto offset = start.position-race.startFinish.a;
-        require(finishEdge.x*offset.y-finishEdge.y*offset.x<0,"Starting cars must approach the finish from behind");
+        minimumStartHeight=std::min(minimumStartHeight,hit.height); maximumStartHeight=std::max(maximumStartHeight,hit.height);
         const auto rotation = glm::angleAxis(glm::radians(-90.f-start.yawDegrees),glm::vec3(0,1,0));
-        for (const float x : {-vehicle.dimensions.x*.5f,0.f,vehicle.dimensions.x*.5f})
-            for (const float z : {-vehicle.dimensions.z*.5f,0.f,vehicle.dimensions.z*.5f}) {
+        const int across=std::max(1,int(std::ceil(vehicle.dimensions.x/.25f))), along=std::max(1,int(std::ceil(vehicle.dimensions.z/.25f)));
+        for (int column=0;column<=across;++column)
+            for (int row=0;row<=along;++row) {
+                const float x=vehicle.dimensions.x*(float(column)/across-.5f), z=vehicle.dimensions.z*(float(row)/along-.5f);
                 const auto point = glm::vec3(start.position.x,0,start.position.y)+rotation*glm::vec3(x,0,z);
                 const auto supported = ground(point.x,point.z);
                 const auto road = roadCollision.groundAt(point.x,point.z,model.boundsMin.y-1,model.boundsMax.y+1,true);
-                require(road && std::abs(supported.height-hit.height)<.01f && std::abs(road->height-supported.height-4.f/1024)<.0007f,
-                        "The complete selected-car footprint must fit on the level road surface at every grid slot");
+                require(road && std::abs(road->height-supported.height-4.f/1024)<.0007f,
+                        "The complete selected-car footprint must stay on the terrain-following road surface at every grid slot");
             }
+    }
+    if (seed==42) {
+        std::cout << "raw seed42 starting height range: " << maximumStartHeight-minimumStartHeight << " m\n";
     }
 }
 viewer::ProceduralRaceData canonicalFixture() {
     constexpr int unit=viewer::proceduralRaceUnitsPerMeter;
     viewer::ProceduralRaceData data;
     data.heights.assign(viewer::proceduralRaceGridSide*viewer::proceduralRaceGridSide,0);
-    data.straightA={-80*unit,-80*unit}; data.straightB={80*unit,-80*unit}; data.roadWidth=10*unit;
-    for (int i=0;i<64;++i) data.course.push_back({-80*unit+160*unit*i/64,-80*unit,0});
-    for (int i=0;i<22;++i) data.course.push_back({80*unit,-80*unit+160*unit*i/22,0});
-    for (int i=0;i<21;++i) data.course.push_back({80*unit-160*unit*i/21,80*unit,0});
-    for (int i=0;i<21;++i) data.course.push_back({-80*unit,80*unit-160*unit*i/21,0});
+    data.roadWidth=10*unit;
+    for (int i=0;i<32;++i) data.course.push_back({-80*unit+5*unit*i,-80*unit,0});
+    for (int i=0;i<32;++i) data.course.push_back({80*unit,-80*unit+5*unit*i,0});
+    for (int i=0;i<32;++i) data.course.push_back({80*unit-5*unit*i,80*unit,0});
+    for (int i=0;i<32;++i) data.course.push_back({-80*unit,80*unit-5*unit*i,0});
+    data.startFinish={{75,-80},{85,-80}};
+    data.checkpoints={{{75,0},{85,0}},{{0,75},{0,85}},{{-75,0},{-85,0}},{{0,-75},{0,-85}}};
+    for (int i=0;i<8;++i) data.starts.push_back({{60.f-8*i,-80},0});
     return data;
 }
 void canonicalChecks() {
@@ -111,7 +223,7 @@ void canonicalChecks() {
     const viewer::ProceduralRaceOptions options;
     const auto data=canonicalFixture(); viewer::validateProceduralRaceData(data);
     const auto original=viewer::buildProceduralRace(options,data);
-    require(original.geometryFingerprint=="d6585a88c87899928b7a68cdb9acf9bbde83626d6843c69df47976486b555ef5",
+    require(original.geometryFingerprint=="3ef5b51a3cc8688a6405aeb309e0483dcaf3e526bdda90d3375aae709963b435",
             "Canonical reconstruction changed or differs across platforms");
     require(original.data.heights==data.heights && original.data.course.size()==data.course.size(),
             "Reconstruction must retain the authoritative canonical samples");
@@ -129,6 +241,22 @@ void canonicalChecks() {
     changed=data; changed.course[100].height+=1;
     require(viewer::buildProceduralRace(options,changed).geometryFingerprint!=original.geometryFingerprint,
             "Canonical course metadata must be covered by the complete content identity");
+    changed=data; changed.course[1].height=1;
+    viewer::validateProceduralRaceData(changed);
+    require(viewer::buildProceduralRace(options,changed).geometryFingerprint!=original.geometryFingerprint,
+            "Canonical course samples must accept and preserve varying terrain heights");
+    changed=data; changed.startFinish.a.x+=.125f;
+    require(viewer::buildProceduralRace(options,changed).geometryFingerprint!=original.geometryFingerprint,
+            "Authority-supplied finish geometry must be part of the content identity");
+    changed=data; changed.checkpoints.front().a.x+=.125f;
+    require(viewer::buildProceduralRace(options,changed).geometryFingerprint!=original.geometryFingerprint,
+            "Authority-supplied checkpoint geometry must be part of the content identity");
+    changed=data; changed.starts.front().position.x+=.125f;
+    require(viewer::buildProceduralRace(options,changed).geometryFingerprint!=original.geometryFingerprint,
+            "Authority-supplied starting positions must be part of the content identity");
+    changed=data; changed.starts.front().yawDegrees=1;
+    require(viewer::buildProceduralRace(options,changed).geometryFingerprint!=original.geometryFingerprint,
+            "Authority-supplied starting headings must be part of the content identity");
     // At the block-checkerboard junction both central height derivatives span
     // 256 m. Their squared normal components exceed signed int64 in total.
     changed=data;
@@ -151,9 +279,19 @@ void canonicalChecks() {
     changed=data; changed.course[1]=changed.course.front(); invalid(changed);
     changed=data; changed.course[2]=changed.course.front(); invalid(changed);
     changed=data; changed.roadWidth=INT32_MAX; invalid(changed);
-    changed=data; changed.quarter=4; invalid(changed);
-    changed=data; changed.straightA[0]+=1; invalid(changed);
-    changed=data; changed.course[1].height=1; invalid(changed);
+    changed=data; changed.startFinish.a=changed.startFinish.b; invalid(changed);
+    changed=data; changed.startFinish.a.x=std::numeric_limits<float>::quiet_NaN(); invalid(changed);
+    changed=data; changed.checkpoints.clear(); invalid(changed);
+    changed=data; changed.checkpoints.resize(viewer::proceduralRaceMaximumCheckpoints+1,data.checkpoints.front()); invalid(changed);
+    changed=data; changed.checkpoints.front().a.y=std::numeric_limits<float>::infinity(); invalid(changed);
+    changed=data; changed.checkpoints.front().a=changed.checkpoints.front().b; invalid(changed);
+    changed=data; changed.starts.clear(); invalid(changed);
+    changed=data; changed.starts.resize(viewer::raceMaximumPlayers+1,data.starts.front()); invalid(changed);
+    changed=data; changed.starts.front().position.x=std::numeric_limits<float>::quiet_NaN(); invalid(changed);
+    changed=data; changed.starts.front().yawDegrees=std::numeric_limits<float>::infinity(); invalid(changed);
+    changed=data; changed.starts.front().yawDegrees=181; invalid(changed);
+    changed=data; changed.starts.pop_back();
+    rejects([&]{viewer::buildProceduralRace(options,changed);},"Reconstruction accepted a grid with a different negotiated player count");
     auto wide=options; wide.vehicle.dimensions.x=10;
     rejects([&]{viewer::buildProceduralRace(wide,data);},"Reconstruction accepted a car wider than the canonical road");
 }
@@ -168,10 +306,14 @@ int main(int argc, char** argv) {
         canonicalChecks();
         viewer::ProceduralRaceOptions options;
         std::string firstIdentity;
+        std::vector<std::array<std::int32_t,2>> firstControls;
         for (const auto seed : {0u,42u,UINT32_MAX}) {
             options.seed=seed;
             const auto generated=viewer::generateProceduralRace(options);
-            geometry(generated,options.vehicle);
+            geometry(generated,options.vehicle,options.seed);
+            const auto controls=contourControls(generated,options);
+            if (firstControls.empty()) firstControls=controls;
+            else require(controls!=firstControls,"Different seeds must select different contour controls");
             require(generated.geometryFingerprint.size()==64 && generated.geometryFingerprint!=firstIdentity,
                     "Different seeds must create different canonical landscapes and circuits");
             if (!seed) firstIdentity=generated.geometryFingerprint;
@@ -186,7 +328,7 @@ int main(int argc, char** argv) {
             options.vehicle=viewer::loadVehicleConfig(std::filesystem::path(argv[1])/name);
             options.seed=42;
             const auto generated=viewer::generateProceduralRace(options);
-            geometry(generated,options.vehicle);
+            geometry(generated,options.vehicle,options.seed);
         }
         if (argc>1) {
             const auto defaultCar=viewer::loadVehicleConfig(std::filesystem::path(argv[1])/"toyota_corolla_1999.toml");
@@ -194,7 +336,7 @@ int main(int argc, char** argv) {
             for (std::uint32_t sample=0;sample<24;++sample) {
                 options.seed=sample*0x9e3779b9u;
                 options.vehicle=sample%2?longCar:defaultCar;
-                geometry(viewer::generateProceduralRace(options),options.vehicle);
+                geometry(viewer::generateProceduralRace(options),options.vehicle,options.seed);
             }
         }
         options.laps=0; rejects([&]{viewer::generateProceduralRace(options);},"Zero-lap procedural races were accepted");

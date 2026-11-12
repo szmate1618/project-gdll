@@ -30,6 +30,8 @@ Options applySessionSettings(const Options& local, const SessionSettings& settin
             throw std::runtime_error("Conflicting procedural session level");
         if (!settings.proceduralRaceData) throw std::runtime_error("Host did not provide procedural race terrain");
         viewer::validateProceduralRaceData(*settings.proceduralRaceData);
+        if (settings.proceduralRaceData->starts.size()!=settings.proceduralRace->players)
+            throw std::runtime_error("Host race grid does not match its advertised player count");
     } else if (settings.proceduralRaceData) throw std::runtime_error("Procedural terrain has no race descriptor");
     auto result = local;
     result.sessionLevel = settings.sessionLevel;

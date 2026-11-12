@@ -28,17 +28,24 @@ glm::vec3 startingCenter(const Scene& scene, const viewer::RaceStart& start, glm
     const auto support = scene.collision->groundAt(start.position.x, start.position.y, low, high);
     if (!support || support->normal.y < .8f) throw std::runtime_error("Race starting position has no supported ground");
     const glm::vec3 ground(start.position.x, support->height, start.position.y);
+    float highest = support->height;
     const auto half = vehicle.dimensions * .5f;
     for (float x : {-half.x, 0.f, half.x}) for (float z : {-half.z, 0.f, half.z}) {
         const auto sample = ground + rotation * glm::vec3(x, 0, z);
-        const auto hit = scene.collision->groundAt(sample.x, sample.z, ground.y - .35f, ground.y + .35f);
-        if (!hit || hit->normal.y < .8f || scene.collision->insideBuilding(sample, .1f, vehicle.dimensions.y))
+        const auto hit = scene.collision->groundAt(sample.x, sample.z, low, high);
+        if (!hit || hit->normal.y < .8f)
             throw std::runtime_error("Race starting car needs a clear, supported footprint");
-        for (const auto& contact : scene.collision->contacts(sample + glm::vec3(0,.05f,0), .12f, vehicle.dimensions.y))
+        const glm::vec3 supported(sample.x,hit->height,sample.z);
+        if (scene.collision->insideBuilding(supported, .1f, vehicle.dimensions.y))
+            throw std::runtime_error("Race starting car needs a clear, supported footprint");
+        for (const auto& contact : scene.collision->contacts(supported + glm::vec3(0,.05f,0), .12f, vehicle.dimensions.y))
             if (contact.depth > .02f && contact.normal.y < .7f)
                 throw std::runtime_error("Race starting car overlaps an obstacle");
+        highest = std::max(highest,hit->height);
     }
-    return ground + glm::vec3(0, viewer::vehiclePivotHeight, 0);
+    // Keep the initial horizontal car above the entire supported footprint;
+    // gravity and suspension then settle it onto the unchanged terrain.
+    return {ground.x,highest+viewer::vehiclePivotHeight,ground.z};
 }
 }
 RaceSession::RaceSession(Scene& scene) : scene_(scene) {

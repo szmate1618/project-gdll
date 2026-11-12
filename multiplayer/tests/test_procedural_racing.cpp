@@ -8,9 +8,12 @@
 #include "minimap.hpp"
 #include "minimap_roads.hpp"
 #endif
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include <thread>
+#include <vector>
 
 namespace {
 using namespace multiplayer;
@@ -107,6 +110,48 @@ void sceneChecks(const std::filesystem::path& missingMap, const ProceduralRaceDe
     for (int i=0;i<12;++i) world.step();
     require(world.snapshot(player).players.front().vehicle==0,"Procedural grid lost its driver during physics stepping");
 }
+void supportedStartingGrids(const std::filesystem::path& missingMap) {
+    for (const auto* carId:{"toyota_corolla_1999","mercedes_benz_s_500_1995"}) {
+        auto selected=descriptor(); selected.vehicle=carId; selected.seed=42;
+        const auto car=viewer::loadVehicleConfig(resourceRoot()/"vehicles"/(selected.vehicle+".toml"));
+        Scene scene(options(missingMap,selected));
+        std::vector<float> highest;
+        for (const auto& start:scene.race->starts) {
+            const float low=scene.model.boundsMin.y-2,high=scene.model.boundsMax.y+2;
+            const auto center=scene.collision->groundAt(start.position.x,start.position.y,low,high);
+            require(center.has_value(),"Raw terrain starting grid lost its center support");
+            float maximum=center->height;
+            const auto rotation=glm::angleAxis(glm::radians(-90.f-start.yawDegrees),glm::vec3(0,1,0));
+            for (float x:{-car.dimensions.x*.5f,0.f,car.dimensions.x*.5f})
+                for (float z:{-car.dimensions.z*.5f,0.f,car.dimensions.z*.5f}) {
+                    const auto point=glm::vec3(start.position.x,0,start.position.y)+rotation*glm::vec3(x,0,z);
+                    const auto hit=scene.collision->groundAt(point.x,point.z,low,high);
+                    require(hit.has_value() && hit->normal.y>=.8f,"Raw starting footprint has no supported ground");
+                    maximum=std::max(maximum,hit->height);
+                }
+            highest.push_back(maximum);
+        }
+        World world(scene); std::vector<std::uint32_t> players;
+        for (std::size_t i=0;i<highest.size();++i) players.push_back(world.join());
+        const auto initial=world.snapshot(players.front());
+        require(initial.players.size()==highest.size(),"Raw starting grid did not seat every driver");
+        for (std::size_t i=0;i<highest.size();++i) {
+            const auto pose=scene.vehicles->pose(i).chassis;
+            require(std::isfinite(pose.center.x) && std::isfinite(pose.center.y) && std::isfinite(pose.center.z) &&
+                pose.center.y>=highest[i]+viewer::vehiclePivotHeight-.001f,
+                "Starting car was not placed above its complete raw terrain footprint");
+            require(initial.players[i].vehicle==i && initial.players[i].seat==0,
+                "Raw starting grid did not assign distinct driver seats");
+        }
+        (void)encode(initial);
+        for (int tick=0;tick<24;++tick) world.step();
+        const auto settled=world.snapshot(players.front());
+        (void)encode(settled);
+        for (std::size_t i=0;i<highest.size();++i)
+            require(settled.players[i].vehicle==i && settled.players[i].seat==0,
+                "Suspension settling lost a raw terrain grid driver");
+    }
+}
 void liveChecks(const std::filesystem::path& missingMap, const ProceduralRaceDescriptor& descriptor) {
     ServerOptions selected; selected.scene=options(missingMap,descriptor);
     LocalServer server(selected,{true,2});
@@ -160,7 +205,7 @@ int main(int argc,char** argv) {
         if (argc!=2) throw std::runtime_error("Procedural race scratch directory missing");
         const auto missing=std::filesystem::absolute(argv[1])/"no-installed-level.glb";
         require(!std::filesystem::exists(missing),"Procedural runtime fixture unexpectedly contains a map");
-        const auto selected=descriptor(); wireChecks(selected); sceneChecks(missing,selected); liveChecks(missing,selected);
+        const auto selected=descriptor(); wireChecks(selected); sceneChecks(missing,selected); supportedStartingGrids(missing); liveChecks(missing,selected);
         std::cout<<"Procedural terrain generation, descriptor validation, geometry handshake, minimap and live seated spawn passed\n";
     } catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }
 }
