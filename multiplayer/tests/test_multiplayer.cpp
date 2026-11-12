@@ -288,6 +288,46 @@ void playerHealthProtocol() {
     auto oldVersion = valid; oldVersion[4] = 14;
     rejects([&] { decode(oldVersion.data(), oldVersion.size()); }, "Previous protocol accepted a health snapshot");
 }
+void playerAttributesProtocol() {
+    using namespace multiplayer;
+    Snapshot snapshot;
+    PlayerState player; player.id = 1;
+    player.attributes.setUpperBodyStrength(2.375f);
+    player.attributes.setLowerBodyStrength(4.625f);
+    snapshot.players.push_back(player);
+    for (const float eyesight : {.25f,.6875f,1.f,2.f}) {
+        snapshot.players[0].attributes.setEyesight(eyesight);
+        const auto bytes = encode(snapshot);
+        const auto copy = std::get<Snapshot>(decode(bytes.data(),bytes.size()));
+        require(copy.players[0].attributes.upperBodyStrength() == 2.375f &&
+                copy.players[0].attributes.lowerBodyStrength() == 4.625f &&
+                copy.players[0].attributes.eyesight() == eyesight,
+                "Snapshot must retain authoritative player attributes and eyesight boundaries");
+    }
+    // Find a distinctive consecutive attribute record, independent of the
+    // variable inventory/medical fields that precede it in the snapshot.
+    const auto valid = encode(snapshot);
+    const auto floatBytes = [](float value) {
+        std::uint32_t bits = 0; std::memcpy(&bits,&value,sizeof(bits));
+        std::array<std::uint8_t,4> result{};
+        for (std::size_t i = 0; i < result.size(); ++i) result[i] = static_cast<std::uint8_t>(bits >> (i*8));
+        return result;
+    };
+    std::vector<std::uint8_t> signature;
+    signature.reserve(12);
+    for (const float value : {2.375f,4.625f,2.f})
+        for (const auto byte : floatBytes(value)) signature.push_back(byte);
+    const auto found = std::search(valid.begin(),valid.end(),signature.begin(),signature.end());
+    require(found != valid.end(), "Attribute record missing from encoded snapshot");
+    const auto eyesightOffset = std::size_t(found-valid.begin()) + 8;
+    for (const float invalid : {-.1f,.249f,2.001f,std::numeric_limits<float>::quiet_NaN(),
+                                std::numeric_limits<float>::infinity()}) {
+        auto malformed = valid; const auto bytes = floatBytes(invalid);
+        std::copy(bytes.begin(),bytes.end(),malformed.begin()+static_cast<std::ptrdiff_t>(eyesightOffset));
+        rejects([&] { decode(malformed.data(),malformed.size()); },
+                "Snapshot decoded invalid eyesight instead of rejecting it");
+    }
+}
 void fragments() {
     using namespace multiplayer;
     Snapshot snapshot; snapshot.tick = 100; snapshot.zombies.resize(maxZombieUpdatesPerSnapshot);
@@ -1329,6 +1369,17 @@ void serverMedical(const std::filesystem::path& asset) {
     Scene scene(options); World world(scene);
     const auto id = world.join(), other = world.join();
     auto& player = const_cast<ServerPlayer&>(world.players().at(id));
+    player.vitals.attributes().setUpperBodyStrength(1.5f);
+    player.vitals.attributes().setLowerBodyStrength(.75f);
+    player.vitals.attributes().setEyesight(.5f);
+    const auto attributesSnapshot = world.snapshot(id);
+    for (const auto& state : attributesSnapshot.players) {
+        require(state.attributes.eyesight() == (state.id == id ? .5f : 1.f),
+                "Server snapshots must retain each player's independent authoritative eyesight");
+        if (state.id == id)
+            require(state.attributes.upperBodyStrength() == 1.5f && state.attributes.lowerBodyStrength() == .75f,
+                    "Server snapshots must publish strength placeholders without changing gameplay");
+    }
     for (int tick = 0; tick < 5; ++tick) world.step(); // Allow the startup input buffer to open.
     player.vitals.applyDamage(.1f); player.vitals.applyDamage(.2f);
     const auto wound = player.vitals.healthState().injuries()[0].id();
@@ -1707,7 +1758,7 @@ void inputRecovery(const std::filesystem::path& asset) {
 }
 int main(int argc, char** argv) {
     try {
-        protocol(); bindingLineProtocol(); playerHealthProtocol(); fragments(); prediction(); injuryPrediction(); seatedExertionPrediction(); swingMovementPrediction(); partialPosturePrediction(); predictionPresentation(); physicsPoses(); multiplayerPerception(); occludedShooting();
+        protocol(); bindingLineProtocol(); playerHealthProtocol(); playerAttributesProtocol(); fragments(); prediction(); injuryPrediction(); seatedExertionPrediction(); swingMovementPrediction(); partialPosturePrediction(); predictionPresentation(); physicsPoses(); multiplayerPerception(); occludedShooting();
         if (argc != 2) throw std::runtime_error("Test asset argument missing");
         remotePostureInterpolation(argv[1]); triggerResets(argv[1]); serverCommands(argv[1]); replicationViewOrdering(argv[1]); catchUpWeapons(argv[1]); queuedInputTimeout(argv[1]); inputRecovery(argv[1]); serverObjectHandling(argv[1]); serverCraftingGestures(argv[1]); serverBindingSnapshots(argv[1]); serverAutomaticObjectThrows(argv[1]); temporaryObjectHandling(argv[1]); serverGrenades(argv[1]); serverMolotov(argv[1]); serverMolotov(argv[1],true); serverChargedGrenades(argv[1]); serverUndergrowth(argv[1]); serverMedical(argv[1]); serverInventoryAmmo(argv[1]); serverGroundInventory(argv[1]); serverGroundShortcuts(argv[1]); serverHandInventory(argv[1]);
         std::cout << "Multiplayer core checks passed\n"; return 0;

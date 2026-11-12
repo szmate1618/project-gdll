@@ -50,6 +50,10 @@ out vec3 vNormal;
 out vec2 vUV;
 out vec4 vColor;
 out vec3 vWorldPosition;
+#ifdef ACTOR_EYESIGHT
+uniform vec3 uActorEyesight; // Saturation, fully opaque distance, invisible distance (metres).
+flat out float vActorOpacity;
+#endif
 #if !TOWN_GEOMETRY
 out float vCanopyHeight;
 flat out vec2 vCanopyLight;
@@ -118,6 +122,13 @@ void main() {
     mat4 model = uModel;
 #endif
     vec4 worldPosition = model * vec4(position, 1.0);
+#ifdef ACTOR_EYESIGHT
+    // The model translation is the actor root. All of its surfaces share one
+    // opacity, including limbs that straddle a visibility threshold.
+    vec3 rootOffset = model[3].xyz - uEye;
+    vActorOpacity = clamp((uActorEyesight.z - length(rootOffset)) /
+        (uActorEyesight.z - uActorEyesight.y), 0.0, 1.0);
+#endif
 #if !TOWN_GEOMETRY
     if (uInstanced && uTreeBillboardMode == 1) {
         vec3 root = aInstanceModel[3].xyz;

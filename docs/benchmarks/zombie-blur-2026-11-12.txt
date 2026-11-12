@@ -1,0 +1,154 @@
+Zombie-local depth-aware blur prototype — 2026-11-12
+=================================================
+
+Status: evaluated, rejected, and removed from the active renderer at the
+user's request. The report below describes the measured prototype snapshot.
+Its complete source and patch remain in the local rejected-prototype/ archive.
+
+Result
+------
+The prototype softens zombie interiors and silhouettes and blurs adjacent
+scenery at the same depth or farther away. Nearer opaque foreground pixels
+are protected. The measured version was opt-in, disabled by default, and
+was not connected to eyesight statistics or an in-game settings control.
+
+This full-resolution implementation is relatively expensive. A four-pixel
+radius adds 3.34–3.69 ms of GPU time at 1280x720 in the three measured static
+fixtures, and 5.89–8.61 ms at 1920x1080. Two influence passes cover the full
+viewport, even for a sparse zombie mask; only color filtering is localized.
+These measurements establish the cost of this prototype, not a lower bound
+for the effect or the performance of a future reduced-resolution version.
+
+Static fixture GPU measurements
+------------------------------
+Each value is the median of six round means, in ms. Each variant has 384
+measured frames and 384 finite asynchronous GPU measurements. All radii are
+native scene pixels, at strength 1. Radii are square influence half-widths;
+the color filter uses a fixed 13-tap disk approximation.
+
+Resolution  Fixture       Disabled    Radius 2    Radius 4    Radius 8
+1280x720    Sparse 20         0.698       3.444       4.041       5.680
+1280x720    Dense 1,000       2.269       5.304       5.959       7.697
+1280x720    Open 100,000      7.158       9.011      10.548      11.889
+1920x1080   Sparse 20         1.338       7.452       8.841      12.486
+1920x1080   Dense 1,000       3.211      10.300      11.821      15.824
+1920x1080   Open 100,000      6.890      11.517      12.783      16.638
+
+Additional GPU ms relative to the disabled variant in the same fixture:
+
+Resolution  Fixture          Radius 2    Radius 4    Radius 8
+1280x720    Sparse 20           2.746       3.343       4.981
+1280x720    Dense 1,000         3.035       3.690       5.428
+1280x720    Open 100,000        1.853       3.390       4.731
+1920x1080   Sparse 20           6.115       7.503      11.148
+1920x1080   Dense 1,000         7.089       8.610      12.612
+1920x1080   Open 100,000        4.627       5.893       9.749
+
+CPU and completed-throughput checks
+-----------------------------------
+CPU is the median of round means. Completed time is the median of six block
+times divided by frame count, including query scheduling/final GPU drain.
+Warmup completion is outside those blocks. Presentation is excluded.
+
+Resolution  Fixture       CPU render off -> r4    Completed ms/frame off -> r4
+1280x720    Sparse 20          0.035 ->  0.310          0.746 ->  4.285
+1280x720    Dense 1,000        0.343 ->  0.640          2.419 ->  6.230
+1280x720    Open 100,000      10.681 -> 12.744         11.024 -> 13.181
+1920x1080   Sparse 20          0.038 ->  0.375          1.443 ->  9.179
+1920x1080   Dense 1,000        0.420 ->  0.717          3.408 -> 12.186
+1920x1080   Open 100,000      10.850 -> 12.453         11.168 -> 13.534
+
+The crowd case is CPU-limited in the disabled variant. CPU render includes
+driver waits, and GPU timestamps reflect overlap/clock conditions. GPU and
+CPU times must not be added or converted into presented gameplay FPS.
+The lower disabled 1080p crowd GPU time does not establish a resolution
+speedup: these are separate processes with uncontrolled GPU clocks/load.
+
+Protocol and fixtures
+---------------------
+Hardware: AMD Radeon 660M, radeonsi/rembrandt, LLVM 19.1.1, DRM 3.61,
+Linux 6.11.0-29-generic. Renderer requires a hardware OpenGL 3.3 context.
+Actual context: OpenGL 4.6 Core, Mesa 24.2.8-1ubuntu1~24.10.1.
+Driver strings and asset SHA-256 fingerprints are in metadata. Source base:
+74db7d3e3cd03d1f5381b6ec7b0eed831e594047 plus the working-tree prototype.
+Release build, one sequential process per resolution, no build or other
+benchmark run in parallel. Each process executes sparse, dense, then 100k.
+Each case uses six rounds with 32 warmup and 64 measured frames per variant;
+variant order alternates off/2/4/8 and 8/4/2/off. No power/clock settings
+were changed or locked. Background desktop load is not isolated.
+
+All variants use the same static pose at 0.5 seconds. Sparse/dense fixtures
+have a checker-textured background/ground and a late opaque foreground wall.
+Counts are invariant every frame:
+
+Fixture        Population/visible    Zombie camera draws    Camera triangles
+Sparse             20 / 20                    20                    12,925
+Dense           1,000 / 1,000                 38                   606,783
+Open          100,000 / 100,000               10                 6,000,000
+
+The open fixture retains the standard 1,200x1,200 m field, normal placement
+within 500 m, all ten actual character assets, and normal LOD policy. All
+100,000 actors submit LOD3; distance culling is disabled. Static fixture
+timings exclude simulation, physics, audio and player movement, and do not
+represent 100,000 active AI pursuers or a repeatable gameplay route.
+
+Standard animated-idle crowd control
+-----------------------------------
+The original benchmark_zombie_crowd harness was also rebuilt and run with
+blur disabled and --zombie-blur 4. This retains the standard 60 Hz animation
+timeline, real idle behavior update, preparation, six rounds, and exact
+100,000-actor submission invariant. Both runs passed all frame checks and
+collected 384/384 GPU samples at 1280x720.
+
+Setting       GPU ms     CPU render ms     Completed ms/frame
+Disabled       6.976          11.191              11.512
+Radius 4       9.849          12.362              12.786
+Difference    +2.873          +1.171              +1.274
+
+This is one sequential process pair, disabled then enabled, so it is a
+descriptive control rather than a separately replicated performance claim.
+GPU/CPU scheduling conditions differ from the static fixture. Standard
+outputs are under standard-idle-disabled/ and standard-idle-radius4/ below.
+Their CSV variant label remains baseline; metadata records the blur radius.
+
+Implementation and correctness
+------------------------------
+Mask writes use optional shader variants in existing zombie camera draws.
+The disabled variant uses ordinary shaders/depth renderbuffer. Enabled
+variants use a sampleable final scene depth and R32F zombie-depth mask.
+Hidden seeds are rejected; recipient and filter-sample depths protect nearer
+opaque geometry. Two separable influence passes and one linear-light color
+filter render to separate scratch targets; a final color blit avoids feedback.
+
+The three GPU regression targets passed: viewer_zombie_blur,
+viewer_zombie_renderer, and viewer_presentation_renderer. Checks include
+same/far-depth outline changes, exact foreground/outside-radius preservation,
+occluded seed rejection, overlapping depth layers, viewport edges, zero
+settings, real D24 and reversed32 renderer paths, on/off restoration, resizing,
+and unchanged crowd draw counts. Every pixel of the late foreground wall
+also remains exact in all sparse/dense benchmark captures at both resolutions.
+
+Visual inspection confirms softened silhouettes and local background blur.
+The sparse comparison image shows matched crops at native 2x enlargement.
+Large eight-pixel radii expose the sparse fixed-tap filter pattern. Influence
+depth/distance reductions are independent and may overestimate strength
+where depth layers overlap. Glass/particles lack opaque depth protection.
+This is an experimental effect, not an accurate optical eyesight model.
+
+Artifacts and reproduction
+--------------------------
+Raw results/captures:
+  build/benchmarks/zombie-blur-2026-11-12/{720p,1080p}/{sparse,dense,100k}/
+  build/benchmarks/zombie-blur-2026-11-12/source-hashes.json
+Preview:
+  build/benchmarks/zombie-blur-2026-11-12/720p/sparse/comparison.png
+
+Decision/archive notes: docs/ZOMBIE_BLUR.md.
+Original build/run instructions and harnesses are preserved in the local
+rejected-prototype/source/ snapshot; prototype.patch contains code changes.
+The prototype targets and --zombie-blur option have been removed.
+Standard summarizer: tools/summarize_render_benchmark.py.
+
+The most promising next performance experiment is reduced-resolution mask
+propagation, preserving thin zombie seeds and checking foreground depth again
+at native resolution. It has not been implemented or measured in this report.

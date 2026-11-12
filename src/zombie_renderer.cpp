@@ -363,6 +363,9 @@ void Renderer::updateZombieInstance(std::size_t id, bool boundsChanged, bool ful
         const bool changed = bounds.minimum != previous.minimum || bounds.maximum != previous.maximum;
         previous = bounds;
         render.center = (previous.minimum + previous.maximum) * .5f;
+        const auto root = glm::vec3(source.transform[3]);
+        const auto extent = glm::max(glm::abs(bounds.minimum - root), glm::abs(bounds.maximum - root));
+        zombieEyesightPadding_ = std::max({zombieEyesightPadding_, extent.x, extent.y, extent.z});
         if (changed || !zombieVisibility_.contains(id)) zombieVisibility_.update(id, previous);
     }
 }
@@ -397,7 +400,12 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::zombieQuery);
         std::optional<VisibilityBounds> cameraRegion;
-        if (const auto radius = zombieCameraDrawRadius(projection[1][1], zombieDistanceDetail_, zombieDrawDistance_)) {
+        auto radius = zombieCameraDrawRadius(projection[1][1], zombieDistanceDetail_, zombieDrawDistance_);
+        if (playerAttributes_) {
+            const float sightRadius = actorEyesight_.invisibleDistance;
+            radius = (radius ? std::min(*radius, sightRadius) : sightRadius) + zombieEyesightPadding_;
+        }
+        if (radius) {
             const auto eye = camera.position();
             // Include coordinate-rounding error as well as policy rounding.
             const float padding = 8 * std::numeric_limits<float>::epsilon() *
@@ -418,9 +426,17 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
             auto instance = batch.staging[local];
             if (forestViewRange_ && !forestViewRange_->intersects(batch.instanceBounds[local])) continue;
             const float distance = glm::length(render.center - camera.position());
-            const auto detail = zombieCameraDetail(distance, projection[1][1], zombieDistanceDetail_, zombieDrawDistance_);
-            const bool cameraVisible = visible.camera && detail.visible;
-            if (visible.camera && !detail.visible) ++zombieRenderStats_.distanceCulled;
+            const auto detail = zombieCameraDetail(distance, projection[1][1], zombieDistanceDetail_,
+                playerAttributes_ ? 0.f : zombieDrawDistance_);
+            bool cameraVisible = visible.camera && detail.visible;
+            if (playerAttributes_) {
+                const auto rootOffset = glm::vec3(instance.transform[3]) - camera.position();
+                float limit = actorEyesight_.invisibleDistance;
+                if (zombieDistanceDetail_ && zombieDrawDistance_ > 0)
+                    limit = std::min(limit, zombieDrawDistance_ * eyesightMagnification(projection[1][1]));
+                cameraVisible = cameraVisible && glm::dot(rootOffset, rootOffset) < limit * limit;
+            }
+            if (visible.camera && !cameraVisible) ++zombieRenderStats_.distanceCulled;
             const bool shadowVisible = visible.shadow && zombieShadows_;
             const bool flashlightVisible = visible.flashlight && zombieShadows_;
             if (!cameraVisible && !shadowVisible && !flashlightVisible) continue;
@@ -625,7 +641,7 @@ void Renderer::drawZombies(double seconds, ZombiePass pass) {
 
 void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
     const bool shadowPass = pass != ZombiePass::Camera;
-    selectBasicShader(wounds);
+    selectBasicShader(wounds, !shadowPass && playerAttributes_.has_value());
     glUniform1i(instancedLocation_, GL_TRUE);
     glUniform1i(animatedLocation_, GL_TRUE);
     glUniform1i(animationLocation_, 1);

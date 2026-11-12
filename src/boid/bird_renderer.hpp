@@ -3,8 +3,10 @@
 #include "camera.hpp"
 #include "bird_assets.hpp"
 #include "opengl.hpp"
+#include "player_attributes.hpp"
 
 #include <filesystem>
+#include <optional>
 #include <vector>
 
 namespace viewer {
@@ -25,6 +27,10 @@ public:
     ~BirdRenderer();
     BirdRenderer(const BirdRenderer&) = delete;
     BirdRenderer& operator=(const BirdRenderer&) = delete;
+    // The local observing player's attributes; simulation and flock contacts
+    // remain independent of visual eyesight. Omission preserves asset previews.
+    void setPlayerAttributes(const PlayerAttributes& attributes) { playerAttributes_ = attributes; }
+    void clearPlayerAttributes() { playerAttributes_.reset(); }
 
     // At most three instanced draws; restores every GL state changed here.
     // Tint multiplies the existing display-space palette and directional shade.
@@ -42,6 +48,8 @@ private:
     std::array<Batch, 3> batches_{};
     GLint projectionViewLocation_ = -1, frameLocation_ = -1, frameCountLocation_ = -1, vertexCountLocation_ = -1;
     GLint dayNightTintLocation_ = -1;
+    GLint eyesightEnabledLocation_ = -1, eyesightLocation_ = -1, eyeLocation_ = -1;
+    std::optional<PlayerAttributes> playerAttributes_;
     float radius_ = 0, duration_ = 0;
     std::size_t frameCount_ = 0;
     std::array<std::vector<FlockBird>, 3> visible_;

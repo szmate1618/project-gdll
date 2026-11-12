@@ -1,6 +1,7 @@
 #pragma once
 
 #include "player_health.hpp"
+#include "player_attributes.hpp"
 #include <algorithm>
 #include <cmath>
 #include <random>
@@ -13,6 +14,8 @@ public:
     float health() const { return health_.health(); }
     PlayerHealth& healthState() { return health_; }
     const PlayerHealth& healthState() const { return health_; }
+    PlayerAttributes& attributes() { return attributes_; }
+    const PlayerAttributes& attributes() const { return attributes_; }
     float weariness() const { return weariness_; }
     std::uint64_t damageEvents() const { return damageEvents_; }
     bool bleeding() const { return health_.bleeding(); }
@@ -34,6 +37,7 @@ public:
 
 private:
     PlayerHealth health_;
+    PlayerAttributes attributes_;
     std::uint64_t damageEvents_ = 0; // Direct hits only; healing and blood loss never increment this.
     float weariness_ = 0.f;
     std::mt19937 random_{std::random_device{}()};

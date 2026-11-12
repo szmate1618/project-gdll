@@ -5,6 +5,7 @@
 #include "scene_depth.hpp"
 #include "building_visibility.hpp"
 #include "basic_shader_uniforms.hpp"
+#include "player_eyesight.hpp"
 #include <array>
 #include <filesystem>
 #include <functional>
@@ -218,6 +219,11 @@ public:
     void setZombieDrawDistance(float meters) { zombieDrawDistance_ = meters; }
     void setZombieShadows(bool enabled) { zombieShadows_ = enabled; }
     void setZombieCulling(bool enabled) { zombieCulling_ = enabled; }
+    // Copies the observing player's attributes. Eyesight affects camera color
+    // and visibility only; actor simulation and shadow lists stay independent.
+    // Bare renderers keep their raw display until attributes are supplied.
+    void setPlayerAttributes(const PlayerAttributes& attributes);
+    void clearPlayerAttributes() { playerAttributes_.reset(); }
     const TreeRenderStats& treeStats() const { return treeStats_; }
     const ForestRenderStats& forestStats() const { return forestStats_; }
     std::size_t zombieCount() const { return zombieCount_; }
@@ -456,7 +462,7 @@ private:
     // Material uniforms belong to the active program; texture is the unit-0 2D binding.
     // Culling/winding remain explicit because individual layers override them.
     std::optional<MaterialState> materialState_;
-    void selectBasicShader(bool wounds);
+    void selectBasicShader(bool wounds, bool actorEyesight = false);
     void selectTownShader();
     void bindBasicProgram(GLuint program, const BasicShaderUniforms& uniforms);
     void applyBasicSamplersAndVisibility();
@@ -471,6 +477,11 @@ private:
     GLuint program_ = 0, framebuffer_ = 0, colorBuffer_ = 0, depthBuffer_ = 0;
     GLuint healthyZombieProgram_ = 0, townProgram_ = 0, activeBasicProgram_ = 0;
     BasicShaderUniforms woundUniforms_, healthyZombieUniforms_, townUniforms_;
+    std::optional<PlayerAttributes> playerAttributes_;
+    EyesightRenderSettings actorEyesight_;
+    std::array<GLuint, 2> eyesightActorPrograms_{};
+    std::array<BasicShaderUniforms, 2> eyesightActorUniforms_{};
+    std::array<GLint, 2> eyesightActorLocations_{{-1, -1}};
     int width_ = 0, height_ = 0;
     GLuint overlayFramebuffer_ = 0, overlayColor_ = 0;
     int overlayWidth_ = 0, overlayHeight_ = 0;
@@ -622,7 +633,7 @@ private:
     const DogLayer* dogSource_ = nullptr;
     std::vector<std::vector<ZombieGeometry>> dogBatches_;
     std::size_t dogVisibleCount_ = 0;
-    float dogDrawDistance_ = 180;
+    float dogDrawDistance_ = 200;
     std::vector<ZombieBatch> zombieBatches_;
     // Shared groups across assets; bounds storage in batches stays fixed-size.
     ZombieVisibility zombieVisibility_;
@@ -646,7 +657,10 @@ private:
     ZombieRenderStats zombieRenderStats_;
     bool zombieCulling_ = true;
     bool zombieDistanceDetail_ = true, zombieShadows_ = true;
-    float zombieDrawDistance_ = 180;
+    float zombieDrawDistance_ = 200;
+    // Conservative infinity-norm distance from roots to geometry bounds,
+    // updated with existing bound changes so root-based sight preserves the BVH.
+    float zombieEyesightPadding_ = 0;
     std::size_t zombieCount_ = 0, zombieVisibleCount_ = 0, zombieDrawCalls_ = 0;
     Material fallback_;
     std::unique_ptr<RainRenderer> rain_;

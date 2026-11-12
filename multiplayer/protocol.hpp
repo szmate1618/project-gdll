@@ -12,6 +12,7 @@
 #include "sound_events.hpp"
 #include "player_body_pose.hpp"
 #include "player_health.hpp"
+#include "player_attributes.hpp"
 #include "sword_melee.hpp"
 #include "character_appearance_data.hpp"
 #include "zombie_hit.hpp"
@@ -43,7 +44,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 72; // Versioned procedural terrain descriptors before scene loading.
+constexpr std::uint32_t protocolVersion = 73; // Authoritative normalized player attributes in snapshots.
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
 constexpr std::uint64_t signalLifetimeTicks = 6 * 60, signalCooldownTicks = 60;
@@ -124,7 +125,7 @@ struct Command {
 struct ReplicationView {
     glm::vec3 eye{0}; // Runtime X east/Y up/Z south metres.
     float yaw = -90, pitch = 0;
-    float verticalFov = 60, aspect = 16.f / 9, maxDistance = 180;
+    float verticalFov = 60, aspect = 16.f / 9, maxDistance = 200;
 };
 struct Commands {
     std::vector<Command> commands;
@@ -193,6 +194,7 @@ struct PlayerState {
     bool holdingProp = false; // Allows the owner to rotate a grip without moving the local camera.
     std::optional<viewer::CraftedItemData> equippedCrafted{}; // Complete held model, independent of inventory transaction snapshots.
     std::optional<RaceProgress> race{};
+    viewer::PlayerAttributes attributes{}; // Server owned; local rendering uses the observer's values.
 };
 struct ZombieState {
     std::uint32_t id = 0, asset = 0;

@@ -49,9 +49,9 @@ int main(int argc, char** argv) {
         const glm::vec3 spawn{1.5f, -2.25f, 0};
         const auto fingerprint = multiplayer::sceneFingerprint(options, 7, spawn, {first});
         // Independent Python reference: hashlib.sha256(struct.pack('<III6f2B',
-        // 72,7,0,100,1.5,-2.25,0,12,1200,1,0) +
+        // 73,7,0,100,1.5,-2.25,0,12,1200,1,0) +
         // hashlib.sha256(b'abc').hexdigest().encode('ascii')).hexdigest()
-        require(fingerprint == "fcbff893ef4663051d4a67097e5522093a713effbdb03851cf234562dc427d6d",
+        require(fingerprint == "99acc312a96c05e73495ed7920cce528cef3acd233eca886047f698494f02648",
                 "Scene fingerprint differs from the cross-platform reference");
         require(multiplayer::sceneFingerprint(options, 7, spawn, {second}) == fingerprint,
                 "Resource paths changed the fingerprint");
@@ -114,10 +114,10 @@ int main(int argc, char** argv) {
                 multiplayer::sceneFingerprint(disabled, 7, spawn, {first}),
                 "None preset must fingerprint the effective disabled vegetation");
         options.zombieRadius = 999.25f; options.trees = false; options.forests = true;
-        // Same protocol-72 serialization as above, with count=1024, radius=999.25,
+        // Same protocol-73 serialization as above, with count=1024, radius=999.25,
         // spawn=(0, 0.1, -123.5), and vegetation bytes (0, 1).
         require(multiplayer::sceneFingerprint(options, 1024, {0, .1f, -123.5f}, {first}) ==
-                "98f8d12470c3cfb249fa240689b29d35c06af685a0197902cd739194f0903320",
+                "2cb7780e933b155e4af3d3f289492133f74d13f3b948f990f67cd13540afe27b",
                 "Fractional settings differ from the cross-platform reference");
         std::ofstream(second, std::ios::binary) << "abd";
         require(multiplayer::sceneFingerprint(options, 1024, {0, .1f, -123.5f}, {second}) !=

@@ -141,6 +141,8 @@ struct Options {
     std::filesystem::path frameProfile;
     bool flashlightShadows = false;
     std::optional<float> zombieDrawDistance;
+    float eyesight = 1.f;
+    bool explicitEyesight = false;
     int zombieCount = 1000;
     bool explicitZombieCount = false, explicitZombieRadius = false;
     float zombieRadius = 100.0f;
@@ -220,6 +222,17 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--flashlight-shadows") options.flashlightShadows = true;
         else if (argument == "--no-flashlight-shadows") options.flashlightShadows = false;
         else if (argument == "--no-zombie-shadows") options.zombieShadows = false;
+        else if (argument == "--eyesight") {
+            const auto text = value();
+            std::size_t used = 0;
+            try { options.eyesight = std::stof(text, &used); }
+            catch (const std::exception&) { throw std::runtime_error("--eyesight requires a value from 0.25 to 2.0"); }
+            if (used != text.size() || !std::isfinite(options.eyesight) ||
+                options.eyesight < viewer::PlayerAttributes::minimumEyesight ||
+                options.eyesight > viewer::PlayerAttributes::maximumEyesight)
+                throw std::runtime_error("--eyesight requires a value from 0.25 to 2.0");
+            options.explicitEyesight = true;
+        }
         else if (argument == "--zombie-draw-distance") {
             const auto text = value();
             std::size_t used = 0;
@@ -450,7 +463,8 @@ void printHelp() {
               << "  --no-cars           Disable parked cars and the fallback car\n"
               << "  --no-vehicle-lod    Keep near vehicle meshes and disable their distance cutoff\n"
               << "  --no-zombie-lod     Disable zombie mesh LOD, distance cutoff and stepped animation\n"
-              << "  --zombie-draw-distance M Camera cutoff at normal FOV (180 m; overview unlimited; 0 disables)\n"
+              << "  --zombie-draw-distance M Additional camera cutoff at normal FOV (200 m; overview unlimited; 0 disables)\n"
+              << "  --eyesight V        Player eyesight from 0.25 to 2.0 (default 1.0)\n"
               << "  --flashlight-shadows Enable nearby flashlight shadows (default off)\n"
               << "  --no-flashlight-shadows Disable nearby flashlight shadows\n"
               << "  --no-zombie-shadows Disable zombie casting for GPU cost comparisons\n"
@@ -2070,7 +2084,13 @@ int run(const Options& options) {
     renderer.setTreeCulling(options.treeCulling);
     renderer.setZombieCulling(options.zombieCulling);
     renderer.setZombieDistanceDetail(options.zombieDistanceDetail);
-    renderer.setZombieDrawDistance(options.zombieDrawDistance.value_or(options.zombieView ? 0.0f : 180.0f));
+    renderer.setZombieDrawDistance(options.zombieDrawDistance.value_or(options.zombieView ? 0.0f : 200.0f));
+    app.vitals.attributes().setEyesight(options.eyesight);
+    const bool playerEyesight = !options.zombieView || options.explicitEyesight;
+    if (playerEyesight) {
+        renderer.setPlayerAttributes(app.vitals.attributes());
+        if (birdRenderer) birdRenderer->setPlayerAttributes(app.vitals.attributes());
+    }
     renderer.setZombieShadows(options.zombieShadows);
     renderer.setSceneCulling(options.sceneCulling);
     renderer.setRoofBatching(options.roofBatching);
@@ -2402,6 +2422,10 @@ int run(const Options& options) {
         app.renderSize = renderSize;
         const int renderWidth = renderSize.x, renderHeight = renderSize.y;
         renderer.resize(renderWidth, renderHeight);
+        if (playerEyesight) {
+            renderer.setPlayerAttributes(app.vitals.attributes());
+            if (birdRenderer) birdRenderer->setPlayerAttributes(app.vitals.attributes());
+        }
         if (zombies && !sleepPlan.state().asleep(1)) renderer.updateZombies(*zombies);
         std::vector<viewer::DebugVertex> overlay;
         if (app.collisionDebug) {
@@ -2415,13 +2439,13 @@ int run(const Options& options) {
         renderer.updateFloorplans(floorplans);
         if (sleepPlan.state().asleep(1)) renderer.renderBlack();
         else renderer.render(viewCamera, app.displayedAnimationSeconds, [&] {
-            if (birdRenderer)
-                birdRenderer->draw(viewCamera, float(renderWidth) / renderHeight,
-                    app.displayedAnimationSeconds, birds->birds(), dayNightTint);
             if (!app.driver.occupied() && !app.weaponSwitch.pending() && !app.handling() && app.weapons.slot() == viewer::punchSlot)
                 bodyRenderer.drawPose(presentedBody, viewCamera.projection(float(renderWidth) / renderHeight) *
                                        viewCamera.view(), renderWidth, renderHeight,
                                        (1.f - presentationAlpha) * viewer::PhysicsWorld::fixedStepSeconds);
+            if (birdRenderer)
+                birdRenderer->draw(viewCamera, float(renderWidth) / renderHeight,
+                    app.displayedAnimationSeconds, birds->birds(), dayNightTint);
         }, simulationClock.seconds());
         if (app.collisionDebug && !sleepPlan.state().asleep(1))
             debug->draw(viewCamera, overlay, renderWidth, renderHeight);

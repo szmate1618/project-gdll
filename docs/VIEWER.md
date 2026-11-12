@@ -1042,11 +1042,21 @@ At the normal 60-degree vertical field of view, the automatic defaults are:
 | Below 12 m | Original | Continuous interpolation of 30 Hz baked poses |
 | 12–35 m | LOD1, about 50% triangles | Continuous interpolation of 30 Hz baked poses |
 | 35–80 m | LOD2, about 20% triangles | About 10 Hz, single pose |
-| 80–180 m | LOD3, about 7% triangles | About 5 Hz, single pose |
-| Beyond 180 m | Camera draw omitted | Simulation continues |
+| 80–200 m | LOD3, about 7% triangles | About 5 Hz, single pose |
+| 200 m and beyond | Camera draw omitted | Simulation continues |
 
-Distances use the conservative animated world-bounds center. Zoom scales these
-thresholds with projected size, keeping original detail for distant scoped
+Player eyesight also controls zombie, undead dog, and bird saturation and opacity.
+The default `1.0` keeps actors fully opaque through 100 m, fades linearly to zero
+at 200 m, and keeps normal saturation. Values down to `0.25` proportionally shorten
+both limits and reduce saturation; values up to `2.0` increase saturation while
+keeping the 100/200 m unscoped limits. Scopes multiply those ranges by optical
+magnification. Use `--eyesight V` for a standalone preview. See
+[player attributes and eyesight](PLAYER_ATTRIBUTES.md) for the shared policy,
+ownership, and checks. Rendering remains unsorted, with depth writes enabled.
+
+Mesh LOD distances use the conservative animated world-bounds center; eyesight
+opacity uses the actor root. Zoom scales these thresholds with projected size,
+keeping original detail for distant scoped
 targets and extending the camera cutoff. From 35 m onward, animation steps snap
 to the existing baked frames on a lower-rate cycle grid; they avoid interpolation
 and the second pose's texture fetches. Playback below 35 m remains smooth in both
@@ -1062,11 +1072,14 @@ baked pose. Shadow silhouettes are deliberately coarser. A ragdoll's camera and
 shadow meshes share one persistent bone-palette cache, including settled bodies.
 Bounds and simulation continue to use the authoritative original asset.
 
-`--zombie-draw-distance M` changes the normal-FOV cutoff; `0` disables distance
-removal while retaining LOD and animation stepping. `--zombie-view` defaults to
-no distance cutoff, so its overview can show the entire crowd; an explicit
-`--zombie-draw-distance` still takes precedence. `--no-zombie-lod` disables mesh
-selection, animation stepping and the distance cutoff for comparison.
+`--zombie-draw-distance M` adds a normal-FOV cutoff (default 200 m); `0` disables
+that additional limit while retaining LOD and animation stepping. Player eyesight
+still controls fading and invisibility. `--zombie-view` defaults to raw rendering
+without player eyesight or a distance cutoff, so its overview can show the entire
+crowd; an explicit `--eyesight` enables the eyesight policy in that diagnostic
+view. An explicit `--zombie-draw-distance` still takes precedence as an additional
+limit. `--no-zombie-lod` disables mesh selection, animation stepping and the extra
+LOD distance cutoff for comparison; supplied player eyesight still applies.
 `--no-zombie-shadows` disables only zombie casting for GPU cost comparisons.
 Camera distance rejection first skips occupied zombie groups outside a
 conservative, projection-scaled region, before frustum testing and sorting.

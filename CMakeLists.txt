@@ -1493,6 +1493,16 @@ if(BUILD_TESTING AND GD_VIEWER)
     viewer_warnings(test_player_exertion)
     add_test(NAME viewer_player_exertion COMMAND test_player_exertion)
 
+    add_executable(test_player_attributes tests/test_player_attributes.cpp)
+    target_include_directories(test_player_attributes PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    viewer_warnings(test_player_attributes)
+    add_test(NAME viewer_player_attributes COMMAND test_player_attributes)
+
+    add_executable(test_player_eyesight tests/test_player_eyesight.cpp)
+    target_include_directories(test_player_eyesight PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    viewer_warnings(test_player_eyesight)
+    add_test(NAME viewer_player_eyesight COMMAND test_player_eyesight)
+
     add_executable(test_collision_box tests/test_collision_box.cpp)
     target_link_libraries(test_collision_box PRIVATE viewer_collision)
     viewer_warnings(test_collision_box)
@@ -1565,6 +1575,22 @@ if(BUILD_TESTING AND GD_VIEWER)
     viewer_warnings(test_presentation_renderer)
     add_test(NAME viewer_presentation_renderer COMMAND test_presentation_renderer)
     set_tests_properties(viewer_presentation_renderer PROPERTIES SKIP_RETURN_CODE 77)
+
+    add_executable(test_actor_eyesight tests/test_actor_eyesight.cpp)
+    target_link_libraries(test_actor_eyesight PRIVATE viewer_renderer glfw)
+    target_compile_definitions(test_actor_eyesight PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
+        VIEWER_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+    viewer_warnings(test_actor_eyesight)
+    add_test(NAME viewer_actor_eyesight COMMAND test_actor_eyesight)
+    set_tests_properties(viewer_actor_eyesight PROPERTIES SKIP_RETURN_CODE 77)
+
+    add_executable(test_bird_eyesight_renderer tests/test_bird_eyesight_renderer.cpp)
+    target_link_libraries(test_bird_eyesight_renderer PRIVATE viewer_renderer glfw)
+    target_compile_definitions(test_bird_eyesight_renderer PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
+        VIEWER_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+    viewer_warnings(test_bird_eyesight_renderer)
+    add_test(NAME viewer_bird_eyesight_renderer COMMAND test_bird_eyesight_renderer)
+    set_tests_properties(viewer_bird_eyesight_renderer PROPERTIES SKIP_RETURN_CODE 77)
 
     add_executable(test_atmosphere_renderer tests/test_atmosphere_renderer.cpp)
     target_link_libraries(test_atmosphere_renderer PRIVATE viewer_renderer glfw)

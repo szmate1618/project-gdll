@@ -191,6 +191,18 @@ void movement(Wire& w, viewer::FPSState& s) {
     if (!s.exertion.valid() || glm::length(s.movementIntent) > 1.001f)
         throw std::runtime_error("Invalid player exertion state");
 }
+void playerAttributes(Wire& w, viewer::PlayerAttributes& attributes) {
+    float upper = attributes.upperBodyStrength(), lower = attributes.lowerBodyStrength();
+    float eyesight = attributes.eyesight();
+    w.number(upper); w.number(lower); w.number(eyesight);
+    if (eyesight < viewer::PlayerAttributes::minimumEyesight || eyesight > viewer::PlayerAttributes::maximumEyesight)
+        throw std::runtime_error("Invalid player eyesight");
+    if (w.reading) {
+        attributes.setUpperBodyStrength(upper);
+        attributes.setLowerBodyStrength(lower);
+        attributes.setEyesight(eyesight);
+    }
+}
 void firearmShot(Wire& w, FirearmShot& shot) {
     w.integer(shot.slot);
     w.number(shot.aimOffsetDegrees.x); w.number(shot.aimOffsetDegrees.y);
@@ -716,6 +728,7 @@ void payload(Wire& w, Snapshot& s) {
             (p.vehicle != noVehicle && (p.vehicle >= maxVehicles || p.seat >= viewer::maxVehicleSeats)) ||
             (p.vehicle == noVehicle && p.seat != noVehicleSeat))
             throw std::runtime_error("Invalid player snapshot");
+        playerAttributes(w, p.attributes);
     });
     w.list(s.groundItems, 512, [&](GroundItemState& entry) {
         w.integer(entry.id); w.text(entry.item, 128); w.text(entry.prototype, 128);

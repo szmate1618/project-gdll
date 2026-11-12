@@ -1,0 +1,258 @@
+#include "renderer.hpp"
+
+#include <GLFW/glfw3.h>
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <array>
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <utility>
+
+namespace {
+constexpr int width = 256, height = 192;
+using Pixel = std::array<unsigned char, 4>;
+
+void require(bool value, const char* message) {
+    if (!value) throw std::runtime_error(message);
+}
+
+viewer::Primitive quad(float halfWidth, float halfHeight, float z) {
+    viewer::Primitive mesh;
+    mesh.material = 0;
+    for (const auto point : {glm::vec3(-halfWidth,-halfHeight,z), glm::vec3(halfWidth,-halfHeight,z),
+                             glm::vec3(halfWidth,halfHeight,z), glm::vec3(-halfWidth,halfHeight,z)}) {
+        viewer::Vertex vertex;
+        vertex.position = point; vertex.normal = {0,0,1};
+        mesh.vertices.push_back(vertex);
+    }
+    mesh.indices = {0,1,2,0,2,3};
+    return mesh;
+}
+
+viewer::AnimatedModel actorAsset(float offsetZ) {
+    viewer::AnimatedModel asset;
+    asset.frameCount = 2; asset.duration = 1; asset.skeleton.resize(1);
+    viewer::Material material;
+    material.unlit = material.doubleSided = true;
+    material.baseColor = {.8f,.1f,.03f,1};
+    asset.model.materials.push_back(material);
+    auto mesh = quad(8,4,offsetZ);
+    viewer::AnimatedPrimitive animation;
+    for (int frame = 0; frame < 2; ++frame)
+        for (const auto& vertex : mesh.vertices)
+            animation.frames.push_back({glm::vec4(vertex.position,1),glm::vec4(vertex.normal,0)});
+    asset.model.primitives.push_back(std::move(mesh));
+    asset.animation.push_back(std::move(animation));
+    asset.model.boundsMin = {-8,-4,offsetZ}; asset.model.boundsMax = {8,4,offsetZ};
+    return asset;
+}
+
+viewer::Model backgroundModel() {
+    viewer::Model model;
+    viewer::Material material;
+    material.unlit = material.doubleSided = true;
+    material.baseColor = {.01f,.12f,.8f,1};
+    model.materials.push_back(material);
+    model.primitives.push_back(quad(10000,10000,-5000));
+    model.draws.push_back({0,glm::mat4(1),"eyesight_background"});
+    model.boundsMin = {-10000,-10000,-5000}; model.boundsMax = {10000,10000,-5000};
+    return model;
+}
+
+Pixel pixel(int x = width/2, int y = height/2) {
+    Pixel result{};
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    glReadPixels(x,y,1,1,GL_RGBA,GL_UNSIGNED_BYTE,result.data());
+    return result;
+}
+
+float linear(float color) {
+    color /= 255.f;
+    return color <= .04045f ? color / 12.92f : std::pow((color + .055f) / 1.055f, 2.4f);
+}
+
+float srgb(float color) {
+    color = std::max(color, 0.f);
+    return std::clamp(color <= .0031308f ? color * 12.92f :
+        1.055f * std::pow(color, 1.f / 2.4f) - .055f, 0.f, 1.f) * 255.f;
+}
+
+void requireColor(Pixel actual, Pixel opaque, Pixel background, float saturation, float opacity) {
+    const std::array<float,3> color{linear(opaque[0]),linear(opaque[1]),linear(opaque[2])};
+    const float gray = .2126f*color[0] + .7152f*color[1] + .0722f*color[2];
+    for (std::size_t channel = 0; channel < 3; ++channel) {
+        const float adjusted = srgb(gray + saturation * (color[channel] - gray));
+        const float expected = opacity * adjusted + (1.f - opacity) * background[channel];
+        require(std::abs(float(actual[channel]) - expected) <= 2.f,
+            "Actor saturation/fade must match the player's eyesight");
+    }
+    require(actual[3] == background[3], "Eyesight must preserve opaque scene alpha");
+}
+
+float rawDepth(const viewer::Camera& camera, viewer::SceneDepthMode mode, float metres) {
+    const bool reversed = mode == viewer::SceneDepthMode::Reversed32;
+    const auto clip = camera.projection(float(width)/height,reversed) * glm::vec4(0,0,-metres,1);
+    return reversed ? clip.z/clip.w : clip.z/clip.w*.5f+.5f;
+}
+
+struct Fixture {
+    bool canine;
+    float rootDistance;
+    viewer::ZombieLayer zombies;
+    viewer::DogLayer dogs;
+    viewer::Camera camera;
+    std::unique_ptr<viewer::Renderer> renderer;
+
+    Fixture(bool dog, float distance, viewer::SceneDepthMode mode, float offsetZ = 0)
+        : canine(dog), rootDistance(distance) {
+        const auto transform = glm::translate(glm::mat4(1),{0,0,-distance});
+        auto asset = actorAsset(offsetZ);
+        if (canine) {
+            dogs.assetBounds.push_back({asset.model.boundsMin,asset.model.boundsMax});
+            dogs.assets.push_back(std::move(asset)); dogs.lodAssets.emplace_back();
+            viewer::DogInstance instance; instance.root = instance.transform = transform;
+            dogs.instances.push_back(instance);
+        } else {
+            zombies.assets.push_back(std::move(asset));
+            viewer::ZombieInstance instance;
+            instance.transform = instance.restTransform = instance.restRoot = transform;
+            zombies.instances.push_back(instance); zombies.rebuildSpatialIndex();
+        }
+        renderer = std::make_unique<viewer::Renderer>(backgroundModel(),VIEWER_SHADER_DIR,nullptr,
+            canine ? nullptr : &zombies,nullptr,canine ? &dogs : nullptr);
+        renderer->setSceneDepthMode(mode); renderer->resize(width,height);
+        renderer->setShadows(false); renderer->setHaze(false); renderer->setGroundFog(false);
+        renderer->setZombieDistanceDetail(false);
+        camera.setPosition({0,0,0}); camera.setOrientation(-90,0);
+    }
+
+    std::size_t visible() const { return canine ? renderer->dogVisibleCount() : renderer->zombieVisibleCount(); }
+
+    Pixel opaqueReference() {
+        // Bare dogs retain their finite raw-rendering cutoff. Move the observer
+        // for a source-color reference; this unlit color is distance-independent.
+        camera.setPosition({0,0,-std::max(rootDistance - 100.f, 0.f)});
+        renderer->render(camera,.5);
+        require(visible() == 1, "Synthetic actor must render for its source-color reference");
+        const auto result = pixel();
+        camera.setPosition({0,0,0});
+        return result;
+    }
+};
+
+void checkRangeAndColor(bool canine, viewer::SceneDepthMode mode, float eyesight, float distance) {
+    Fixture fixture(canine,distance,mode);
+    const auto opaque = fixture.opaqueReference();
+    const auto background = pixel(0,0);
+    viewer::PlayerAttributes attributes; attributes.setEyesight(eyesight);
+    fixture.renderer->setPlayerAttributes(attributes);
+    fixture.renderer->render(fixture.camera,.5);
+    const auto settings = viewer::eyesightRenderSettings(attributes,
+        fixture.camera.projection(float(width)/height)[1][1]);
+    const float opacity = settings.opacity(distance);
+    if (opacity == 0) {
+        require(fixture.visible() == 0 && pixel() == background,
+            "An actor at/after the sight endpoint must be completely invisible");
+        float depth = 0;
+        glReadPixels(width/2,height/2,1,1,GL_DEPTH_COMPONENT,GL_FLOAT,&depth);
+        require(std::abs(depth-rawDepth(fixture.camera,mode,5000)) < 1e-6f,
+            "Invisible actors must not write foreground depth");
+    } else {
+        require(fixture.visible() == 1, "A root inside the sight endpoint must remain visible");
+        requireColor(pixel(),opaque,background,eyesight,opacity);
+        if (!canine) require(fixture.renderer->zombieDrawCalls() == 1,
+            "Eyesight must retain existing zombie draw batches");
+        float depth = 0;
+        glReadPixels(width/2,height/2,1,1,GL_DEPTH_COMPONENT,GL_FLOAT,&depth);
+        require(std::abs(depth-rawDepth(fixture.camera,mode,distance)) < 1e-6f,
+            "Partially visible actors must keep depth writes enabled");
+    }
+    GLboolean writes = GL_FALSE;
+    glGetBooleanv(GL_DEPTH_WRITEMASK,&writes);
+    require(writes && !glIsEnabled(GL_BLEND), "Actor eyesight must restore camera blend state");
+}
+
+void checkScopeAndRoot(bool canine, viewer::SceneDepthMode mode) {
+    Fixture scoped(canine,300,mode);
+    const auto opaque = scoped.opaqueReference();
+    const auto background = pixel(0,0);
+    viewer::PlayerAttributes attributes; attributes.setEyesight(.5f);
+    scoped.renderer->setPlayerAttributes(attributes);
+    scoped.renderer->render(scoped.camera,.5);
+    require(scoped.visible() == 0, "An unscoped actor beyond eyesight must be omitted");
+    scoped.camera.cycleViewMode();
+    scoped.renderer->render(scoped.camera,.5);
+    const auto settings = viewer::eyesightRenderSettings(attributes,
+        scoped.camera.projection(float(width)/height)[1][1]);
+    require(scoped.visible() == 1, "Scope magnification must extend zombie and dog visibility");
+    requireColor(pixel(),opaque,background,.5f,settings.opacity(300));
+
+    // Geometry extends beyond the opaque threshold, but the actor's root is
+    // the shared opacity reference. Bounds-center culling must not cut it early.
+    Fixture rootOpaque(canine,100,mode,-40);
+    const auto wholeOpaque = rootOpaque.opaqueReference();
+    attributes.setEyesight(1);
+    rootOpaque.renderer->setPlayerAttributes(attributes);
+    rootOpaque.renderer->render(rootOpaque.camera,.5);
+    require(rootOpaque.visible() == 1 && pixel() == wholeOpaque,
+        "Opacity must follow the actor root rather than each surface's distance");
+
+    Fixture boundary(canine,199,mode,-40);
+    boundary.renderer->setPlayerAttributes(attributes);
+    boundary.renderer->render(boundary.camera,.5);
+    require(boundary.visible() == 1,
+        "Conservative query bounds must retain a visible root with farther geometry");
+}
+
+void checkOpaqueOcclusion(bool canine, viewer::SceneDepthMode mode) {
+    Fixture fixture(canine,150,mode);
+    const auto opaque = fixture.opaqueReference();
+    viewer::PlayerAttributes attributes;
+    fixture.renderer->setPlayerAttributes(attributes);
+    Pixel background{};
+    const auto plane = [&](float metres) {
+        const GLfloat color[]{.15f,.65f,.3f,1};
+        const auto depth = rawDepth(fixture.camera,mode,metres);
+        glClearBufferfv(GL_COLOR,0,color); glClearBufferfv(GL_DEPTH,0,&depth);
+        background = pixel();
+    };
+    fixture.renderer->render(fixture.camera,.5,[&] { plane(1000); });
+    requireColor(pixel(),opaque,background,1,.5f);
+    fixture.renderer->render(fixture.camera,.5,[&] { plane(5); });
+    require(pixel() == background, "Nearer opaque geometry must hide eyesight-affected actors");
+    fixture.renderer->clearPlayerAttributes();
+    fixture.renderer->render(fixture.camera,.5);
+    require(pixel() == opaque, "Clearing attributes must restore raw actor rendering");
+}
+} // namespace
+
+int main() {
+    if (!glfwInit()) return 77;
+    glfwWindowHint(GLFW_VISIBLE,GLFW_FALSE);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3); glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
+    auto* window = glfwCreateWindow(width,height,"Actor eyesight regression",nullptr,nullptr);
+    if (!window) { glfwTerminate(); return 77; }
+    glfwMakeContextCurrent(window); viewer::initializeOpenGL();
+    int result = 0;
+    try {
+        const bool reversedSupported = viewer::sceneClipControl() != nullptr;
+        for (const auto mode : {viewer::SceneDepthMode::Conventional24,viewer::SceneDepthMode::Reversed32}) {
+            if (mode == viewer::SceneDepthMode::Reversed32 && !reversedSupported) continue;
+            for (const bool canine : {false,true}) {
+                for (const auto& setting : {std::pair<float,float>{1,100}, {1,150}, {1,200},
+                                           {.5f,50}, {.5f,75}, {.25f,20}, {.25f,50}, {2,20}, {2,200}})
+                    checkRangeAndColor(canine,mode,setting.first,setting.second);
+                checkScopeAndRoot(canine,mode);
+                checkOpaqueOcclusion(canine,mode);
+            }
+        }
+        viewer::Renderer::checkErrors("Zombie and dog eyesight rendering");
+        std::cout << "Zombie/dog eyesight color, opacity, scope, root and depth checks passed\n";
+    } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
+    glfwDestroyWindow(window); glfwTerminate();
+    return result;
+}

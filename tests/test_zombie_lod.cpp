@@ -15,7 +15,8 @@ int main() {
             "LOD1 animation must retain continuous interpolation");
         require(viewer::zombieCameraDetail(60, normalProjection).level == 2, "Distant zombie must use LOD2");
         require(viewer::zombieCameraDetail(120, normalProjection).animationHz == 5, "Far animation must use 5 Hz");
-        require(!viewer::zombieCameraDetail(200, normalProjection).visible, "Far camera zombie must be culled");
+        require(viewer::zombieCameraDetail(199, normalProjection).visible &&
+                !viewer::zombieCameraDetail(201, normalProjection).visible, "Camera range must match the 200 m default");
         require(viewer::zombieCameraDetail(1000, normalProjection, false).visible, "Comparison must retain full crowd");
         require(viewer::zombieCameraDetail(1000, normalProjection, true, 0).visible, "Zero cutoff disables distance removal");
         require(viewer::zombieCameraDetail(300, 114.59f).level == 0, "One-degree scope must retain distant detail");
@@ -26,7 +27,7 @@ int main() {
             const auto radius=viewer::zombieCameraDrawRadius(projection,true,180);
             require(radius.has_value(),"Finite camera cutoff needs a conservative radius");
             for (float distance=0;distance<15000;distance+=.25f)
-                if (viewer::zombieCameraDetail(distance,projection).visible)
+                if (viewer::zombieCameraDetail(distance,projection,true,180).visible)
                     require(distance<=*radius,"Early camera radius excludes an actor accepted by exact LOD policy");
         }
         viewer::AnimatedModel asset;

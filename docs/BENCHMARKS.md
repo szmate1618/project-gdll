@@ -166,6 +166,15 @@ the same reported power profile, and include a real-asset ragdoll settling probe
 | Zombie visibility blocks | `tests/benchmark_zombie_visibility.cpp` / `benchmark_zombie_visibility` | CPU-only maintenance/query CSVs, exact visibility checks and result checksums |
 | Zombie LOD image quality | `tests/benchmark_zombie_lod_quality.cpp` / `benchmark_zombie_lod_quality`, `tools/analyze_zombie_lod_quality.py` | Matched poses and views, native color/depth captures, silhouette metrics and interactive report |
 
+The [rejected zombie-local eyesight blur experiment](benchmarks/zombie-blur-2026-11-12.txt)
+records sparse, dense, and 100k comparisons at 720p/1080p. Its prototype was
+removed after measurement; local source/patch archives remain with the raw results.
+
+The earlier [fixed unsorted transparency experiment](benchmarks/zombie-distance-fade-2026-11-12.txt)
+is archived locally with its results. It has been replaced by the shared
+[player eyesight policy](PLAYER_ATTRIBUTES.md); the fixed-rule benchmark targets
+and comparison flag are no longer active.
+
 ### Zombie LOD image quality
 
 This opt-in capture compares the original characters, current LOD1/2/3 and

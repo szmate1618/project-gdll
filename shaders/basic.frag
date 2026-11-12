@@ -10,6 +10,10 @@ in vec3 vNormal;
 in vec2 vUV;
 in vec4 vColor;
 in vec3 vWorldPosition;
+#ifdef ACTOR_EYESIGHT
+uniform vec3 uActorEyesight;
+flat in float vActorOpacity;
+#endif
 uniform vec3 uForestVisibility; // World X/Z center, horizontal radius; zero disables.
 #if !TOWN_GEOMETRY
 in float vCanopyHeight;
@@ -233,6 +237,10 @@ float alphaMaskCutoff() {
 }
 
 void main() {
+#ifdef ACTOR_EYESIGHT
+    // Zero-alpha actors must not write depth and hide scenery/other actors.
+    if (vActorOpacity <= 0.0) discard;
+#endif
 #if ZOMBIE_WOUNDS
     uint wound = 0u;
     if (!uShadowPass && vWoundBase > 0)
@@ -283,10 +291,17 @@ void main() {
         float transmission = exp(-opticalDepth);
         linearColor = mix(uHazeColor, linearColor, transmission);
     }
+#ifdef ACTOR_EYESIGHT
+    float luminance = dot(linearColor, vec3(0.2126, 0.7152, 0.0722));
+    linearColor = max(mix(vec3(luminance), linearColor, uActorEyesight.x), vec3(0.0));
+#endif
     // Base-color textures are uploaded as sRGB and decoded by the sampler.
     // Encode explicitly so offscreen and native framebuffers look the same.
     vec3 srgb = mix(12.92 * linearColor,
                     1.055 * pow(linearColor, vec3(1.0 / 2.4)) - 0.055,
                     step(vec3(0.0031308), linearColor));
     fragColor = vec4(srgb, uAlphaMode == 2 ? color.a : 1.0);
+#ifdef ACTOR_EYESIGHT
+    fragColor.a *= vActorOpacity;
+#endif
 }

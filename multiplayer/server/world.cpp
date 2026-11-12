@@ -10,6 +10,7 @@
 #include "weapon_accuracy.hpp"
 #include "interaction_camera.hpp"
 #include "grip_placement.hpp"
+#include "player_eyesight.hpp"
 #include <random>
 #include <algorithm>
 #include <cmath>
@@ -710,6 +711,7 @@ Snapshot World::snapshot(std::uint32_t id) {
             static_cast<float>(player.weaponReload.remaining(viewer::SimulationClock::instance().seconds())),
             static_cast<float>(player.weaponReload.duration()), {}, bool(player.inventory.held()) || !player.pendingInventoryActions.empty(), {}});
         s.players.back().damageEvents = player.vitals.damageEvents();
+        s.players.back().attributes = player.vitals.attributes();
         if (race_) s.players.back().race = race_->progress(playerId);
         s.players.back().sword = viewer::directionalMeleeSlot(player.weapons.slot()) ?
             player.weapons.directionalMelee().pose(viewer::SimulationClock::instance().seconds()) : viewer::SwordPose{};
@@ -755,6 +757,10 @@ Snapshot World::snapshot(std::uint32_t id) {
         view.yaw = observer.camera.yawDegrees();
         view.pitch = observer.camera.pitchDegrees();
     }
+    // The player's attributes are authoritative. A stale or custom client view
+    // must not retain the old 180 m cutoff or suppress a newly recovered range.
+    // Replication applies the reported scope FOV to this unscoped distance.
+    view.maxDistance = viewer::eyesightRenderSettings(observer.vitals.attributes(), std::sqrt(3.f)).invisibleDistance;
     return observer.replication.snapshot(scene_, observer.controller.feet(), std::move(s), view);
 }
 std::optional<DogFrame> World::nextDogs(std::uint32_t id) const {

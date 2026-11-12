@@ -6,6 +6,7 @@
 #include "simulation_clock.hpp"
 #include "dog_scenario.hpp"
 #include <glm/gtc/matrix_transform.hpp>
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -85,6 +86,46 @@ void playback() {
     playback.apply(dogs,73,1.21); require(dogs.instances[0].dead && !dogs.instances[0].walking,"Dog death must publish immediately");
     playback.push(69,{DogState{}},1.3); playback.apply(dogs,75,1.3); require(dogs.instances[0].dead,"Late living sample resurrected dog");
     playback.apply(dogs,500,7); require(dogs.instances[0].removed,"Stale dog replica must hide");
+}
+void eyesightInterest() {
+    using namespace multiplayer;
+    viewer::DogLayer dogs; dogs.instances.resize(3);
+    for (std::size_t id = 0; id < dogs.instances.size(); ++id)
+        dogs.instances[id].root = glm::translate(glm::mat4(1),glm::vec3(0,0,-std::array<float,3>{20,80,800}[id]));
+    ReplicationView view; view.eye = {0,0,0}; view.maxDistance = 200;
+    std::vector<DogState> samples;
+    DogReplication normal;
+    normal.append(dogs,{0,0,0},0,samples,&view);
+    require(samples.size() == 2 && samples.back().id == 1,
+            "Ordinary dog interest must cover the default 200 m eyesight range");
+    DogReplication poor;
+    view.maxDistance = 50;
+    poor.append(dogs,{0,0,0},0,samples,&view);
+    require(samples.size() == 1 && samples.front().id == 0,
+            "Poor eyesight must reduce distant dog replication interest");
+    DogReplication scoped;
+    view.maxDistance = 200; view.verticalFov = 10;
+    scoped.append(dogs,{0,0,0},0,samples,&view);
+    require(samples.size() == 3 && samples.back().id == 2,
+            "Scoped dog interest must extend beyond the original 240 m network cutoff");
+    DogReplication threats;
+    view.maxDistance = 1;
+    threats.append(dogs,{0,0,0},0,samples,&view);
+    require(samples.size() == 1 && samples.front().id == 0,
+            "Nearby dog threats must stay replicated outside a narrow visible range");
+
+    viewer::DogLayer edge; edge.instances.resize(1);
+    edge.instances[0].root = glm::translate(glm::mat4(1),glm::vec3(0,0,-205));
+    view.maxDistance = 200; view.verticalFov = 60;
+    DogReplication retained;
+    retained.append(edge,{0,0,0},0,samples,&view);
+    require(samples.size() == 1,"Entering dog interest must retain its five-percent range padding");
+    edge.instances[0].root[3].z = -225;
+    retained.append(edge,{0,0,0},60,samples,&view);
+    require(samples.size() == 1,"Known dog interest must retain its fifteen-percent range padding");
+    edge.instances[0].root[3].z = -235;
+    retained.append(edge,{0,0,0},120,samples,&view);
+    require(samples.empty(),"Dogs beyond the retained eyesight margin must leave interest");
 }
 void shooting() {
     using namespace multiplayer;
@@ -205,6 +246,6 @@ void scenarioPopulation(const std::filesystem::path& map, const std::filesystem:
 }
 }
 int main(int argc,char** argv) {
-    try { network(); playback(); shooting(); if(argc==3) { scenarioPopulation(argv[1],argv[2]); authoritativeShooting(argv[1],argv[2]); } std::cout<<"Dog replication/playback passed\n"; }
+    try { network(); playback(); eyesightInterest(); shooting(); if(argc==3) { scenarioPopulation(argv[1],argv[2]); authoritativeShooting(argv[1],argv[2]); } std::cout<<"Dog replication/playback passed\n"; }
     catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }

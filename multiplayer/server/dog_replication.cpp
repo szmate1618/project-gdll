@@ -1,15 +1,27 @@
 #include "dog_replication.hpp"
+#include "protocol.hpp"
+#include "player_eyesight.hpp"
 #include <algorithm>
 #include <cmath>
 namespace multiplayer {
-void DogReplication::append(const viewer::DogLayer& dogs, glm::vec3 observer, std::uint64_t tick, std::vector<DogState>& samples) {
+void DogReplication::append(const viewer::DogLayer& dogs, glm::vec3 observer, std::uint64_t tick,
+        std::vector<DogState>& samples, const ReplicationView* view) {
     samples.clear();
     sent_.resize(dogs.instances.size());
     interests_.clear(); pending_.clear();
+    const float magnification = view ? viewer::eyesightMagnification(
+        1.f / std::tan(glm::radians(view->verticalFov) * .5f)) : 1.f;
+    const float viewRadius = view ? view->maxDistance * magnification : 240.f;
     for (std::size_t id = 0; id < dogs.instances.size(); ++id) {
         const auto& dog = dogs.instances[id];
-        const float distance = glm::length(glm::vec3(dog.root[3])-observer);
-        if (dog.removed || distance > 240) { sent_[id].initialized = sent_[id].interested = sent_[id].setupSent = false; continue; }
+        const auto root = glm::vec3(dog.root[3]);
+        const float distance = glm::length(root-observer);
+        const float cameraDistance = view ? glm::length(root-view->eye) : distance;
+        const float margin = view ? (sent_[id].interested ? 1.15f : 1.05f) : 1.f;
+        const bool nearbyThreat = view && distance <= 30.f;
+        if (dog.removed || (!nearbyThreat && cameraDistance > viewRadius * margin)) {
+            sent_[id].initialized = sent_[id].interested = sent_[id].setupSent = false; continue;
+        }
         sent_[id].interested = true;
         interests_.push_back({id,distance});
     }

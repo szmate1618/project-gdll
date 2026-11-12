@@ -8,10 +8,16 @@ uniform samplerBuffer uAnimation;
 uniform float uFrame;
 uniform int uFrameCount;
 uniform int uVertexCount;
+uniform bool uEyesightEnabled;
+uniform vec3 uEyesight; // Saturation, opaque distance, invisible distance.
+uniform vec3 uEye;
 out vec2 vUv;
 out vec3 vNormal;
+flat out float vOpacity;
 
 void main() {
+    vOpacity = uEyesightEnabled ? clamp((uEyesight.z - length(aPosition - uEye)) /
+        (uEyesight.z - uEyesight.y), 0.0, 1.0) : 1.0;
     float frame = mod(uFrame + aPhase * (float(uFrameCount) / 6.28318530718), float(uFrameCount));
     int first = int(floor(frame));
     int next = (first + 1) % uFrameCount;

@@ -1173,12 +1173,12 @@ void renderDistanceLods() {
         throw std::runtime_error("Far camera must draw the lowest mesh");
     if (layer.instances[0].displayedAnimationFrame != 0)
         throw std::runtime_error("Smooth LOD1 must preserve stepped LOD3 animation");
-    renderAt(200);
+    renderAt(220);
     if (renderer.zombieVisibleCount() != 0 || renderer.zombieVisibilityStats().cameraRegionRejectedGroups != 1 ||
         renderer.zombieVisibilityStats().cameraGroupTests != 0)
         throw std::runtime_error("Far camera must reject the group before camera frustum work");
     camera.cycleViewMode();
-    renderAt(200);
+    renderAt(220);
     if (renderer.zombieVisibleCount()!=1)
         throw std::runtime_error("Scope projection must extend the early camera range");
     camera.cycleViewMode();camera.cycleViewMode();

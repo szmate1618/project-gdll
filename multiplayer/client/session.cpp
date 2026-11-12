@@ -19,6 +19,7 @@
 #include "weapon_accuracy.hpp"
 #include "action_selection.hpp"
 #include "crafted_swing.hpp"
+#include "player_eyesight.hpp"
 
 #include "vehicle_player.hpp"
 #include "race_progress.hpp"
@@ -1011,6 +1012,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 view.eye = prediction.eye();
                 view.yaw = nextCommand.movement.yawDegrees;
                 view.pitch = nextCommand.pitch;
+                // Send the unscoped eyesight limit; server interest selection
+                // already scales it using this view's actual field of view.
+                view.maxDistance = viewer::eyesightRenderSettings(ownState.attributes, std::sqrt(3.f)).invisibleDistance;
 #ifdef MP_GRAPHICS
                 if (graphics.window) {
                     const auto camera = in.weaponMotion.aimCamera(in.camera, in.equippedSlot, now,
@@ -1066,6 +1070,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 const float renderAspect = float(renderWidth) / renderHeight;
                 intervalSimulationSeconds += std::chrono::duration<double>(Clock::now() - simulationStart).count();
                 auto& renderer = *graphics.renderer;
+                renderer.setPlayerAttributes(ownState.attributes);
+                graphics.birds->setPlayerAttributes(ownState.attributes);
                 renderer.setFlashlight(in.flashlight);
                 renderer.setRemoteFlashlights(multiplayer::remoteFlashlights(snapshots.players(), self));
                 renderer.setLocalBloodMist(graphics.localBloodMist.sample(now));
@@ -1106,11 +1112,11 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 renderer.updateFloorplans(*scene.floorplans);
                 if (in.inSleepSession) renderer.renderBlack();
                 else renderer.render(viewCamera, snapshots.animationSeconds(), [&] {
-                    graphics.birds->draw(viewCamera,renderAspect,snapshots.animationSeconds(),birds.sample(snapshots.animationSeconds()),
-                                         dayNightTint);
                     graphics.players->draw(viewCamera, snapshots.players(), self, renderWidth, renderHeight,
                                            snapshots.animationSeconds(), dayNightTint);
                     graphics.body->drawPose(ownBody,viewCamera.projection(renderAspect)*viewCamera.view(),renderWidth,renderHeight);
+                    graphics.birds->draw(viewCamera,renderAspect,snapshots.animationSeconds(),birds.sample(snapshots.animationSeconds()),
+                                         dayNightTint);
                 });
                 if (!in.inSleepSession && prediction.ready() && !in.driver.occupied() && in.equippedSlot != viewer::handlingSlot &&
                     in.camera.viewMode() == viewer::Camera::ViewMode::original &&

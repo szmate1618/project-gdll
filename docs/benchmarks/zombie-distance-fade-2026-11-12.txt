@@ -1,0 +1,133 @@
+Unsorted distant-zombie transparency — 2026-11-12
+================================================
+
+Status: the fixed-rule prototype was subsequently replaced by the shared
+player attribute/eyesight policy (docs/PLAYER_ATTRIBUTES.md). This report
+describes the measured historical snapshot. Its benchmark/test sources and
+standard-harness patch are preserved locally under
+build/benchmarks/zombie-distance-fade-2026-11-12/fixed-prototype-source/.
+The fixed-rule targets/API/comparison flag below are no longer active.
+
+Result
+------
+The opt-in prototype renders each zombie whose root is farther than 50 m
+from the camera at 50% alpha. It retains depth testing/writes and existing
+model/LOD instance batches, without adding transparency sorting, a second
+crowd geometry pass, render targets, or postprocessing.
+
+GPU differences were small and changed sign across fixtures/runs. There is
+no consistent detectable GPU slowdown in these measurements. Differences
+across all static/animated controls range from -0.233 to +0.082 ms; negative
+values must not be interpreted as an established speedup. In two standard
+animated 100k runs, completed frame time increased by 0.102 and 0.242 ms.
+These measurements support a small runtime cost in the tested views, rather
+than a universal cost bound for all screen coverage/hardware/workloads.
+
+Static GPU measurements
+-----------------------
+Milliseconds, median of six round means. Each variant has 384 measured
+frames and 384 finite asynchronous GPU samples.
+
+Resolution   Fixture        Opaque       Fade      Difference
+1280x720     Sparse 20        0.668      0.675        +0.007
+1280x720     Dense 1,000      1.772      1.746        -0.027
+1280x720     Open 100,000     6.192      6.018        -0.174
+1920x1080    Sparse 20        1.278      1.267        -0.011
+1920x1080    Dense 1,000      2.572      2.493        -0.079
+1920x1080    Open 100,000     6.013      6.050        +0.038
+
+CPU render / completed milliseconds per frame, opaque -> fade:
+
+Resolution   Fixture          CPU render             Completed
+1280x720     Sparse 20       0.027 -> 0.028         0.720 -> 0.722
+1280x720     Dense 1,000     0.254 -> 0.258         1.884 -> 1.856
+1280x720     Open 100,000    8.462 -> 8.505         8.739 -> 8.812
+1920x1080    Sparse 20       0.037 -> 0.039         1.370 -> 1.358
+1920x1080    Dense 1,000     0.289 -> 0.292         2.734 -> 2.649
+1920x1080    Open 100,000    8.859 -> 8.867         9.179 -> 9.195
+
+Standard animated/idle 100k control
+---------------------------------
+The original benchmark_zombie_crowd --compare-distance-fade alternates
+opaque/fade rounds on the same real idle update and deterministic 60 Hz
+animation timeline. It retains the standard field, all 100,000 submitted
+actors, normal LODs and camera, and ten camera draws / 6,000,000 triangles.
+Two separate processes ran sequentially at 1280x720, six mirrored rounds
+each, with 384 finite GPU samples per variant per process.
+
+Process       GPU opaque -> fade     CPU opaque -> fade    Completed opaque -> fade
+First         5.672 -> 5.753          8.394 -> 8.631         8.682 -> 8.924
+Repeat        5.667 -> 5.434          8.260 -> 8.350         8.537 -> 8.639
+
+GPU changes are +0.082 and -0.233 ms. CPU changes are +0.236 and +0.090 ms;
+completed changes are +0.242 and +0.102 ms. CPU time includes driver stalls.
+GPU/CPU overlap and must not be added. Completed timings include query
+scheduling/final GPU drain, and exclude warmup completion/presentation.
+These are not presented gameplay FPS or 100,000 active AI pursuers.
+
+Protocol and coverage
+---------------------
+AMD Radeon 660M (radeonsi/rembrandt, LLVM 19.1.1, DRM 3.61), Linux
+6.11.0-29-generic, OpenGL 4.6 Core, Mesa 24.2.8-1ubuntu1~24.10.1.
+Release build based on 74db7d3e3cd03d1f5381b6ec7b0eed831e594047 plus the
+working-tree prototype. Six rounds per variant, 32 warmup and 64 measured
+frames; order alternates opaque/fade then fade/opaque. Warmup finishes with
+an untimed GPU fence; timestamp collection/drains stay outside CPU render.
+No builds or GPU benchmarks ran in parallel. Clocks/power were not locked
+and background desktop activity was not isolated. Source/binary/shader hashes
+were unchanged across measured runs and are stored with the raw results.
+
+Static fixtures render the same pose at 0.5 s and exclude AI/physics/audio
+and player movement. The sparse/dense scenes have checker-textured ground
+and background, staggered distant actors and a foreground opaque wall.
+Normal mesh/animation LOD policy remains enabled, distance culling disabled.
+Every frame verifies matching visible population, geometry, LOD and draws.
+
+Fixture       Population/visible   Far roots   Camera draws   Camera triangles
+Sparse              20 / 20             10            20              8,651
+Dense            1,000 / 1,000         542            33            440,305
+Open           100,000 / 100,000   100,000            10          6,000,000
+
+Captures prove actual fading: changed RGB pixels at 720p are 377 / 5,378 /
+9,687 (sparse/dense/open); at 1080p, 848 / 12,305 / 22,154. All foreground
+wall RGBA pixels remain exact. Far actors cover limited screen area in
+these fixtures; zoomed views with large screen coverage were not measured.
+Synthetic fixture placements differ from the earlier rejected blur fixtures;
+use each experiment's matched baseline, not cross-report absolute timings.
+
+Implementation and correctness
+------------------------------
+Renderer::setZombieDistanceFade(bool) enables the fixed experiment; default
+is off, with original draw order and original shader variants. The vertex
+shader compares squared camera-to-instance-root Euclidean distance with
+2500 m² and emits flat actor opacity (<=50 m: 1, >50 m: 0.5). Whole actors
+change together, including bodies whose limbs cross the threshold sphere.
+
+Enabled zombies draw after opaque scenery, dogs, props and the external
+opaque callback so scenery behind them is available for blending. The test
+therefore measures the combined shader/blending/draw-order change. Ordinary
+RGB source-alpha blending uses the renderer's existing encoded sRGB colors;
+framebuffer alpha remains unchanged. Shadows use the original shaders.
+There is no added CPU population scan, instance data field or depth sorting.
+Overlapping transparent surfaces retain deliberately accepted order artifacts.
+
+Three GPU regression tests passed: viewer_zombie_distance_fade,
+viewer_zombie_renderer, viewer_presentation_renderer. The focused test checks
+49.9/50/60 m, whole-actor thresholding, 50% RGB blend, framebuffer alpha,
+actual depth writes, foreground occlusion, late opaque background colors,
+unchanged draw count, on/off exact restoration, and D24/reversed32 paths.
+
+Reproduce
+---------
+cmake -S . -B build
+cmake --build build --target benchmark_zombie_distance_fade benchmark_zombie_crowd test_zombie_distance_fade -j4
+ctest --test-dir build -R '^viewer_zombie_distance_fade$' --output-on-failure
+./build/benchmark_zombie_distance_fade assets/zombies/models OUTPUT_720P
+./build/benchmark_zombie_distance_fade assets/zombies/models OUTPUT_1080P --width 1920 --height 1080
+./build/benchmark_zombie_crowd assets/zombies/models OUTPUT_STANDARD --compare-distance-fade
+python3 tools/summarize_render_benchmark.py OUTPUT_720P/sparse
+
+The static harness also accepts --case sparse|dense|100k, --rounds N and
+--frames N. Run the summarizer on each individual case/standard directory.
+Raw results/captures: build/benchmarks/zombie-distance-fade-2026-11-12/
+Preview: 720p/sparse/comparison.png under that directory.

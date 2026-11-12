@@ -30,6 +30,8 @@ void Renderer::prepareDogDraws(const Frustum& cameraFrustum, const Frustum* sun,
     if (!dogSource_) return;
     displayedDogs_ = dogSource_->instances;
     displayedDogSeconds_ = seconds;
+    const float magnification = playerAttributes_ ? eyesightMagnification(
+        camera.projection(float(width_) / float(height_))[1][1]) : 1.f;
     for (auto& batch : dogBatches_) for (auto& level : batch) {
         level.cameraInstances.clear(); level.shadowInstances.clear(); level.flashlightInstances.clear();
     }
@@ -44,7 +46,7 @@ void Renderer::prepareDogDraws(const Frustum& cameraFrustum, const Frustum* sun,
         const auto center = (bounds.minimum+bounds.maximum)*.5f;
         const float distance = glm::length(center-camera.position());
         const float radius = glm::length(bounds.maximum-bounds.minimum)*.5f;
-        const auto detail = dogCameraDetail(distance);
+        const auto detail = dogCameraDetail(distance / magnification);
         const auto makeInstance = [&](std::size_t level, float hz) {
             const auto& asset = level ? dogSource_->lodAssets[dog.asset][level-1] : model;
             const auto* clip = dogAnimationClip(asset,dog);
@@ -56,7 +58,13 @@ void Renderer::prepareDogDraws(const Frustum& cameraFrustum, const Frustum* sun,
             gpu.animationStep = hz > 0 ? 1.f : 0.f;
             return gpu;
         };
-        if (distance-radius <= dogDrawDistance_ && cameraFrustum.intersects(bounds.minimum,bounds.maximum)) {
+        bool inCameraRange = distance-radius <= dogDrawDistance_;
+        if (playerAttributes_) {
+            const auto rootOffset = glm::vec3(dog.transform[3]) - camera.position();
+            const float limit = std::min(actorEyesight_.invisibleDistance, dogDrawDistance_ * magnification);
+            inCameraRange = glm::dot(rootOffset, rootOffset) < limit * limit;
+        }
+        if (inCameraRange && cameraFrustum.intersects(bounds.minimum,bounds.maximum)) {
             const auto minimumLevel = skipHighestDetail_ ? std::size_t(1) : std::size_t(0);
             const auto level = std::min(std::max(detail.level, minimumLevel), batch.size()-1);
             const auto gpu = makeInstance(level,detail.animationHz);
@@ -75,7 +83,7 @@ void Renderer::drawDogs(ZombiePass pass) {
     if (!dogSource_ || dogBatches_.empty()) return;
     // The camera's unwounded program and the shadow program are already lit by
     // the caller. Dogs have independent geometry/animation/instance buffers.
-    selectBasicShader(pass != ZombiePass::Camera);
+    selectBasicShader(pass != ZombiePass::Camera, pass == ZombiePass::Camera && playerAttributes_.has_value());
     glUniform1i(instancedLocation_,GL_TRUE); glUniform1i(animatedLocation_,GL_TRUE);
     glUniform1i(animationLocation_,1); glUniform1i(skinningLocation_,GL_FALSE);
     glUniform1i(zombieCullBackfacesLocation_,GL_FALSE);

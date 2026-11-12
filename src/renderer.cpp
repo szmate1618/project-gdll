@@ -221,6 +221,8 @@ void Renderer::release() noexcept {
     glDeleteFramebuffers(1, &overlayFramebuffer_);
     glDeleteRenderbuffers(1, &overlayColor_);
     if (healthyZombieProgram_) glDeleteProgram(healthyZombieProgram_);
+    for (const auto program : eyesightActorPrograms_) glDeleteProgram(program);
+    eyesightActorPrograms_ = {};
     if (townProgram_) glDeleteProgram(townProgram_);
     if (program_) glDeleteProgram(program_);
     healthyZombieProgram_ = townProgram_ = activeBasicProgram_ = program_ = 0;
@@ -381,7 +383,28 @@ void Renderer::setRain(bool enabled) {
     rainEnabled_ = enabled;
 }
 
-void Renderer::selectBasicShader(bool wounds) {
+void Renderer::setPlayerAttributes(const PlayerAttributes& attributes) {
+    if (!playerAttributes_) {
+        // Compile before measured frames or the first player camera draw.
+        selectBasicShader(false, true);
+        selectBasicShader(true, true);
+    }
+    playerAttributes_ = attributes;
+}
+
+void Renderer::selectBasicShader(bool wounds, bool actorEyesight) {
+    if (actorEyesight) {
+        const std::size_t variant = wounds ? 1 : 0;
+        auto& program = eyesightActorPrograms_[variant];
+        if (!program) {
+            program = createShaderProgram(shaderDirectory_ / "basic.vert", shaderDirectory_ / "basic.frag",
+                wounds ? "#define ACTOR_EYESIGHT 1" : "#define ACTOR_EYESIGHT 1\n#define ZOMBIE_WOUNDS 0");
+            eyesightActorUniforms_[variant] = BasicShaderUniforms(program);
+            eyesightActorLocations_[variant] = glGetUniformLocation(program, "uActorEyesight");
+        }
+        bindBasicProgram(program, eyesightActorUniforms_[variant]);
+        return;
+    }
     if (!wounds && !healthyZombieProgram_) {
         healthyZombieProgram_ = createShaderProgram(shaderDirectory_ / "basic.vert", shaderDirectory_ / "basic.frag",
                                                     "#define ZOMBIE_WOUNDS 0");
@@ -451,6 +474,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const auto lighting = lightingForFrame();
     const auto view = camera.view();
     const auto projection = camera.projection(static_cast<float>(width_) / static_cast<float>(height_));
+    if (playerAttributes_) actorEyesight_ = eyesightRenderSettings(*playerAttributes_, projection[1][1]);
     prepareForestView(camera);
     prepareVehicleDraws(camera, projection);
     const bool sunlight = glm::any(glm::greaterThan(lighting.sun.color, glm::vec3(0)));
@@ -480,6 +504,18 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     materialState_.reset();
     const SceneDepthScope depthScope(clipControl_, sceneDepthMode_ == SceneDepthMode::Reversed32);
     const auto gpuProjection = sceneProjection(camera, float(width_) / float(height_));
+    if (playerAttributes_) {
+        for (const bool wounds : {false, true}) {
+            selectBasicShader(wounds, true);
+            applyBasicSamplersAndVisibility();
+            applyLighting(camera, shadowView, lighting, flashlight, flashlightCasting);
+            glUniform3f(eyesightActorLocations_[wounds ? 1 : 0], actorEyesight_.saturation,
+                actorEyesight_.opaqueDistance, actorEyesight_.invisibleDistance);
+            glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
+            glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));
+        }
+        selectBasicShader(true);
+    }
     if (!zombieBatches_.empty() || !dogBatches_.empty()) {
         // Each linked program owns its uniform values. Prepare the same camera
         // lighting for healthy zombies without copying state back from OpenGL.
@@ -563,8 +599,10 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         drawForests(projection * view, false, cameraVisibility_.forests);
     }
     staticPass_ = StaticPass::All;
-    drawZombies(animationSeconds);
-    drawDogs();
+    if (!playerAttributes_) {
+        drawZombies(animationSeconds);
+        drawDogs();
+    }
     selectBasicShader(true);
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::props);
@@ -578,6 +616,19 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         drawVehicles(projection * view);
     }
     if (drawOpaque) drawOpaque();
+    // Actor eyesight blends over all opaque scenery using existing batches.
+    // No actor alpha sorting: depth writes remain enabled by design.
+    if (playerAttributes_) {
+        glEnable(GL_DEPTH_TEST);
+        glDepthMask(GL_TRUE);
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+        drawZombies(animationSeconds);
+        drawDogs();
+        glDisable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        selectBasicShader(true);
+    }
     if (groundSource_ && !groundSource_->bindingLines().empty()) {
         if (!bindings_) bindings_ = std::make_unique<BindingRenderer>(shaderDirectory_);
         bindings_->draw(camera, float(width_) / float(height_), groundSource_->bindingLines());
