@@ -1,4 +1,5 @@
 #include "player_inventory.hpp"
+#include "item_mass.hpp"
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
@@ -82,6 +83,11 @@ int PlayerInventory::ammoCount(std::string_view ammoType) const {
             result += count;
         }
     return result;
+}
+float PlayerInventory::carriedMassKg() const {
+    double total = 0;
+    for (const auto& [id, item] : items()) total += itemMassKg(item, quantity(id));
+    return static_cast<float>(total);
 }
 bool PlayerInventory::synchronizePlacements(const std::map<std::string, ItemPlacement>& placements) {
     if (held_ || placements.size() != items().size()) return false;

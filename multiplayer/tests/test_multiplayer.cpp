@@ -542,6 +542,7 @@ void muscleMassPrediction() {
         PlayerState state; state.id = 1;
         state.attributes.setUpperBodyMuscleMass(mass); state.attributes.setLowerBodyMuscleMass(mass);
         server.setMovementAttributes(state.attributes);
+        server.setEquipmentMassKg(20);
         auto initial = server.movementState(); initial.exertion.stamina = server.maximumStamina();
         server.restoreMovement(initial);
         state.movement = server.movementState();
@@ -563,8 +564,24 @@ void muscleMassPrediction() {
         const auto actual = client.controller().movementState();
         require(glm::length(actual.feet - expected.feet) < .0001f &&
                 actual.horizontalVelocity == expected.horizontalVelocity && actual.verticalVelocity == expected.verticalVelocity &&
-                actual.exertion.stamina == expected.exertion.stamina && actual.attributes.lowerBodyMuscleMass() == mass,
-                "Reconciliation must replay muscle-dependent speed, acceleration, jumping and stamina");
+                actual.exertion.stamina == expected.exertion.stamina && actual.attributes.lowerBodyMuscleMass() == mass &&
+                actual.equipmentMassKg == 20,
+                "Reconciliation must replay muscle-dependent and equipment-dependent movement and stamina");
+        for (const float invalid : {-1.f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
+            auto bad = state; bad.movement.equipmentMassKg = invalid;
+            Snapshot snapshot; snapshot.players.push_back(bad);
+            rejects([&] { encode(snapshot); }, "Invalid equipment mass accepted by the snapshot codec");
+        }
+        // A correction must replace the old load before replaying pending input.
+        auto unloaded = server.movementState(); unloaded.equipmentMassKg = 0;
+        server.restoreMovement(unloaded);
+        state.movement = unloaded;
+        for (const auto& command : client.commandsToSend().commands)
+            server.update(tickSeconds, command.movement, collision);
+        client.reconcile(received(), collision);
+        require(glm::distance(client.eye(), server.eyePosition()) < .0001f &&
+                client.controller().movementState().equipmentMassKg == 0,
+                "An authoritative load change must correct and replay movement with the new mass");
     }
 }
 void swingMovementPrediction() {
@@ -1481,10 +1498,14 @@ void serverMedical(const std::filesystem::path& asset) {
                     "Server snapshots must publish authoritative muscle mass");
     }
     for (int tick = 0; tick < 5; ++tick) world.step(); // Allow the startup input buffer to open.
-    require(player.controller.movementSpeed(true) == 5.625f && player.controller.maximumStamina() == 1,
-            "The server must derive movement and stamina from its player's muscle mass");
-    require(world.players().at(other).controller.movementSpeed(true) == 6,
-            "One player's muscle mass must not affect another player's movement");
+    require(std::abs(player.controller.movementSpeed(true) -
+                5.625f * (1 - .0075f * player.inventory.carriedMassKg())) < .0001f &&
+                player.controller.maximumStamina() == 1,
+            "The server must derive movement from its player's muscle mass and carried equipment");
+    const auto& otherPlayer = world.players().at(other);
+    require(std::abs(otherPlayer.controller.movementSpeed(true) -
+                6 * (1 - .005f * otherPlayer.inventory.carriedMassKg())) < .0001f,
+            "One player's muscle mass must not affect another player's equipment penalty");
     player.vitals.applyDamage(.1f); player.vitals.applyDamage(.2f);
     const auto wound = player.vitals.healthState().injuries()[0].id();
     Command treatment; treatment.sequence = 1;
@@ -1628,9 +1649,16 @@ void serverGroundInventory(const std::filesystem::path& asset) {
         world.submit(id,decoded); world.submit(id,decoded); world.step();
     };
     const auto original=player.inventory.placements().at("pistol_rounds_1");
+    const float originalMass = player.inventory.carriedMassKg();
+    const float originalSpeed = player.controller.movementSpeed(true);
+    require(player.controller.movementState().equipmentMassKg == originalMass,
+        "The authoritative player must begin with actual carried equipment mass");
     submit({{Action::PickUp,"pistol_rounds_1","",0,0,0}, {Action::DropGround,"pistol_rounds_1","",0,0,0}});
     require(scene.groundItems->count()==1 && !player.inventory.owns("pistol_rounds_1") &&
         player.inventory.ammoCount("pistol_rounds")==60, "Server ground drop must transfer ownership exactly once");
+    require(std::abs(player.controller.movementState().equipmentMassKg - (originalMass - .72f)) < .0001f &&
+        player.controller.movementSpeed(true) > originalSpeed,
+        "Dropping ammunition must immediately reduce authoritative load and restore speed");
     const auto state=world.snapshot(id);
     const auto bytes=encode(state);
     const auto copy=std::get<Snapshot>(decode(bytes.data(),bytes.size()));
@@ -1645,6 +1673,9 @@ void serverGroundInventory(const std::filesystem::path& asset) {
     submit({{Action::TakeGround,"",original.storage,original.x,original.y,original.rotation/90,groundId}});
     require(scene.groundItems->count()==0 && player.inventory.quantity("pistol_rounds_1")==60,
         "Server ground pickup must restore the selected placement and quantity");
+    require(player.controller.movementState().equipmentMassKg == originalMass &&
+        player.controller.movementSpeed(true) == originalSpeed,
+        "Picking up ammunition must restore its weight penalty on the same command");
     submit({{Action::TakeGround,"",original.storage,original.x,original.y,0,groundId}});
     require(player.inventory.ammoCount("pistol_rounds")==120, "Duplicate pickup duplicated ammunition");
     const auto farId=scene.groundItems->add(*player.inventory.find("pistol_rounds_1"),7,{},player.controller.feet()+glm::vec3(5,0,0));

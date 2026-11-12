@@ -207,6 +207,8 @@ void movement(Wire& w, viewer::FPSState& s) {
     w.number(s.injuryMovement.speed); w.number(s.injuryMovement.forwardAcceleration);
     w.number(s.injuryMovement.leftAcceleration); w.number(s.injuryMovement.rightAcceleration);
     if (!s.injuryMovement.valid()) throw std::runtime_error("Invalid player injury movement state");
+    w.number(s.equipmentMassKg);
+    if (s.equipmentMassKg < 0) throw std::runtime_error("Invalid player equipment mass");
     if (!s.exertion.valid(s.attributes.baseStats()) || glm::length(s.movementIntent) > 1.001f)
         throw std::runtime_error("Invalid player exertion state");
 }

@@ -178,6 +178,7 @@ ServerPlayer::ServerPlayer(const viewer::Weapons& initialWeapons, const viewer::
                            std::shared_ptr<viewer::PhysicsWorld> world)
     : weapons(initialWeapons), inventory(initialInventory), inventoryDrag(inventory), handInventory(inventory), body(std::move(world),controller.config().eyeHeight) {
     weapons.syncAmmo(inventory);
+    controller.setEquipmentMassKg(inventory.carriedMassKg());
     held.slot = static_cast<std::uint8_t>(weapons.slot());
 }
 World::World(Scene& scene) : scene_(scene), birds_(scene), vehicleSeats_(scene),
@@ -390,6 +391,7 @@ void World::step() {
             player.pendingInventoryActions.insert(player.pendingInventoryActions.end(), command.inventoryActions.begin(), command.inventoryActions.end());
             const auto slotBeforeInventory = player.weapons.slot();
             applyInventoryActions(player, scene_, command, vehicleSeats_.car(id) == noVehicle);
+            player.controller.setEquipmentMassKg(player.inventory.carriedMassKg());
             if (player.weapons.slot() != slotBeforeInventory) {
                 command.slot = static_cast<std::uint8_t>(player.weapons.slot());
                 player.triggerNeedsRelease |= command.left;

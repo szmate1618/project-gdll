@@ -66,6 +66,7 @@ struct FPSState {
     glm::vec2 movementIntent{0}; // Previous world X/Z input direction, before fatigue.
     PlayerInjuryMovement injuryMovement; // Derived from authoritative health, independent of exertion.
     PlayerAttributes attributes; // Authoritative capabilities required for deterministic replay.
+    float equipmentMassKg = 0; // Server-owned inventory total, retained for movement replay.
 };
 
 class FPSController {
@@ -87,6 +88,7 @@ public:
     [[nodiscard]] const PlayerExertion& exertion() const { return exertion_; }
     void setMovementHealth(const PlayerHealth& health) { injuryMovement_ = playerInjuryMovement(health); }
     void setMovementAttributes(const PlayerAttributes& attributes);
+    void setEquipmentMassKg(float kilograms);
     [[nodiscard]] float maximumStamina() const { return exertion_.maximumStamina(attributes_.baseStats()); }
 
     [[nodiscard]] glm::vec3 feet() const { return feet_; }
@@ -135,6 +137,7 @@ private:
     PlayerExertion exertion_;
     PlayerInjuryMovement injuryMovement_;
     PlayerAttributes attributes_;
+    float equipmentMassKg_ = 0;
     glm::vec2 movementIntent_{0};
     double accumulator_ = 0.0;
     bool grounded_ = false;

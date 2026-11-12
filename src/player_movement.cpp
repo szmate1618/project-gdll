@@ -1,5 +1,6 @@
 #include "fps_controller.hpp"
 #include "swing_movement.hpp"
+#include "player_equipment_load.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -20,7 +21,9 @@ float FPSController::baseMovementSpeed(bool run, float forward, float right) con
 float FPSController::movementSpeed(bool run, float forward, float right) const {
     const auto movingStance = grounded_ ? stance_ : takeoffStance_;
     const float stamina = run && movingStance == PlayerStance::Standing ? exertion_.speedMultiplier() : 1;
-    const float multiplier = std::min(stamina, injuryMovement_.speed);
+    const float penalty = movingStance == PlayerStance::Standing ?
+        playerEquipmentPenalties(equipmentMassKg_, attributes_.lowerBodyMuscleMass()).movement : 0;
+    const float multiplier = std::max(0.f, std::min(stamina, injuryMovement_.speed) - penalty);
     return baseMovementSpeed(run, forward, right) * attributes_.movementSpeedMultiplier() * multiplier;
 }
 
@@ -47,11 +50,14 @@ glm::vec3 FPSController::updateHorizontalMovement(float dt, const FPSInput& inpu
         std::clamp(input.swingMovementScale, 0.f, 1.f) : 1.f;
     const float targetSpeed = movementSpeed(input.run, input.forward, input.right) * swingScale;
     target *= targetSpeed;
+    const float equipmentPenalty = playerEquipmentPenalties(equipmentMassKg_, attributes_.lowerBodyMuscleMass()).movement;
 
     // An active swing sheds excess speed radially before ordinary steering.
     // Muscle mass scales its braking; injuries and stamina do not alter it.
     if (swingScale < 1 && speed > targetSpeed) {
-        const float swingBraking = swingDecelerationMetresPerSecondSquared * attributes_.lowerBodyMuscleMass();
+        const float swingBraking = swingDecelerationMetresPerSecondSquared * attributes_.lowerBodyMuscleMass() *
+            (1 - equipmentPenalty);
+        if (swingBraking <= 0) return {horizontalVelocity_.x, 0, horizontalVelocity_.y};
         const float brakingSeconds = std::min(dt, (speed - targetSpeed) / swingBraking);
         const float reducedSpeed = std::max(targetSpeed,
             speed - swingBraking * brakingSeconds);
@@ -69,10 +75,11 @@ glm::vec3 FPSController::updateHorizontalMovement(float dt, const FPSInput& inpu
     // Lateral force uses the opposite leg, including when braking or reversing.
     const glm::vec2 injuryAcceleration(injuryMovement_.forwardAcceleration,
         delta.y < 0 ? injuryMovement_.leftAcceleration : injuryMovement_.rightAcceleration);
-    const glm::vec2 acceleration = baseAcceleration * glm::min(injuryAcceleration,
-        glm::vec2(exertion_.accelerationMultiplier()));
+    const glm::vec2 acceleration = baseAcceleration * glm::max(glm::vec2(0),
+        glm::min(injuryAcceleration, glm::vec2(exertion_.accelerationMultiplier())) - glm::vec2(equipmentPenalty));
     glm::vec2 brakingTime(0), effort(0);
     for (int axis = 0; axis < 2; ++axis) {
+        if (acceleration[axis] <= 0) continue;
         const float distance = std::abs(delta[axis]);
         const float brakingDistance = velocity[axis] * delta[axis] < 0 ?
             std::min(std::abs(velocity[axis]), distance) : 0;

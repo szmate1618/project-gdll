@@ -1539,6 +1539,12 @@ if(BUILD_TESTING AND GD_VIEWER)
     viewer_warnings(test_player_muscle_mass)
     add_test(NAME viewer_player_muscle_mass COMMAND test_player_muscle_mass)
 
+    add_executable(test_player_equipment_load tests/test_player_equipment_load.cpp)
+    target_link_libraries(test_player_equipment_load PRIVATE viewer_fps viewer_inventory)
+    target_compile_definitions(test_player_equipment_load PRIVATE VIEWER_ITEM_ROOT="${PROJECT_SOURCE_DIR}")
+    viewer_warnings(test_player_equipment_load)
+    add_test(NAME viewer_player_equipment_load COMMAND test_player_equipment_load)
+
     add_executable(test_player_attributes tests/test_player_attributes.cpp)
     target_include_directories(test_player_attributes PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     viewer_warnings(test_player_attributes)

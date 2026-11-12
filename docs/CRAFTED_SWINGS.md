@@ -180,11 +180,13 @@ threshold: the reference broom plus ten 1 kg stones centered 1.30 m from its
 opposite-end grip, including the stones' intrinsic inertia. Half this inertia
 allows half the ordinary speed; this inertia or greater permits no movement
 once existing momentum has slowed. Normal speed still includes stance,
-direction, movement stats, injury and stamina.
+direction, movement stats, injury, stamina and carried equipment weight.
 
 An active swing brakes excess horizontal speed at the separate hardcoded
 `swingDecelerationMetresPerSecondSquared = 19.2`, the default unpenalized braking
-rate in m/s². Movement stats, injury and stamina do not change this rate.
+rate in m/s². Lower-body muscle mass scales this rate, then
+[equipment weight](PLAYER_ATTRIBUTES.md#equipment-weight) reduces it by the
+same percentage as ordinary braking. Injury and stamina do not change this rate.
 Braking preserves the existing world direction until speed reaches the cap;
 any remaining fixed-step time then uses ordinary steering and acceleration.
 Speed never snaps to the cap. Ending or cancelling the swing restores the
@@ -198,7 +200,8 @@ not carry this value, and the server independently recomputes it.
 For a square-on tip contact halfway through the cut, time since triggering is
 `(swordWindupSeconds + swordCutSeconds / 2) / playbackRate`: 0.22 canonical
 seconds scaled by the object's swing rate. Starting with sideways speed `u`,
-maintaining the same input and ignoring changes in stamina, speed at contact is
+maintaining the same input at default strength with no equipment load and ignoring
+changes in stamina, speed at contact is
 `max(u * speedScale, u - 19.2 * timeToContact)`. Impact velocity below still
 subtracts the target's actual locomotion vector before projecting onto the
 contact normal.

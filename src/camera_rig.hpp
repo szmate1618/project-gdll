@@ -29,6 +29,7 @@ public:
     void setDayLengthSeconds(double seconds) { player_.setDayLengthSeconds(seconds); }
     void setMovementHealth(const PlayerHealth& health) { player_.setMovementHealth(health); }
     void setMovementAttributes(const PlayerAttributes& attributes) { player_.setMovementAttributes(attributes); }
+    void setEquipmentMassKg(float kilograms) { player_.setEquipmentMassKg(kilograms); }
     void restSeated(float dt) { player_.restSeated(dt); }
     CameraMode mode() const { return mode_; }
     bool walking() const { return mode_ == CameraMode::Walking; }

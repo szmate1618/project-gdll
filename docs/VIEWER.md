@@ -2964,7 +2964,8 @@ in walking mode.
 The player is a vertical capsule, 1.80 m tall and 0.30 m in radius. The camera
 sits 1.70 m above its feet. W/S/A/D movement uses yaw, independently of look
 pitch, so looking up or down cannot make the player fly. Diagonal input is
-normalized. Walking speed is 3 m/s in every direction. Shift targets 6 m/s
+normalized. At default attributes with no equipment load, walking speed is 3 m/s
+in every direction. Shift targets 6 m/s
 forward, 4.5 m/s backward, and 5.25 m/s sideways. Running diagonals average the
 two directions: 5.625 m/s forward/sideways and 4.875 m/s backward/sideways.
 All directions and stances share a **9.6 m/s²** acceleration limit: accelerating
@@ -2998,6 +2999,15 @@ the requested velocity change in the current camera's yaw frame, including
 braking and reversal. Braking keeps twice the resulting acceleration rate, and
 the axes continue to share the normalized effort budget. Teleporting, changing
 camera modes and entering/exiting cars retain injury movement modifiers.
+
+Carried equippable items apply [equipment weight penalties](PLAYER_ATTRIBUTES.md#equipment-weight):
+each kilogram reduces walking/running maximum speeds, horizontal acceleration
+and deceleration by **0.5%**, and jump height by **0.25%**, relative to base values.
+Lower-body muscle mass scales these penalties linearly through **2× at 0.5**,
+**1× at 1.0**, and **0.5× at 2.0**. Current stacks and liquid contents count;
+dropping or acquiring items updates the penalty. Crouched/prone maximum speeds
+retain their existing caps. The movement and jump values below describe an
+unladen player before these penalties.
 
 Gravity is 9.81 m/s² and a grounded Space press launches at 3.8 m/s, producing an apex
 roughly 0.74 m above standing height on flat ground. Holding Space does not
@@ -3052,9 +3062,10 @@ Base stamina and regeneration live in [player attributes](PLAYER_ATTRIBUTES.md).
 The posture multipliers, load coefficients, drain and strain rates live in
 `FPSConfig::exertion` ([player_exertion.hpp](../src/player_exertion.hpp));
 the faster recovery multipliers are prototype tuning values. Teleports,
-entering/exiting cars and changing camera mode preserve exertion and muscle mass. Free-fly pauses exertion. Multiplayer
-protocol **77** includes attributes, stamina, strain, recent load, direction history
-and derived injury speed/acceleration multipliers in reconciled movement state;
+entering/exiting cars and changing camera mode preserve exertion, muscle mass and
+equipment weight. Free-fly pauses exertion. Multiplayer
+protocol **82** includes attributes, stamina, strain, recent load, direction history,
+equipment mass and derived injury speed/acceleration multipliers in reconciled movement state;
 seated recovery also runs during client prediction and replay.
 
 Holding either Ctrl key crouches to a 1.10 m capsule with a 1.00 m eye height

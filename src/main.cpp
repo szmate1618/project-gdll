@@ -1008,6 +1008,7 @@ bool updateWeapons(AppState& app, double seconds) {
 
 void moveCamera(AppState& app, float dt) {
     app.rig.setMovementAttributes(app.vitals.attributes());
+    app.rig.setEquipmentMassKg(app.inventory.carriedMassKg());
     if (app.hudScreen != viewer::HudScreen::Crafting && !app.interaction.grabbing() && !app.handInventory.active())
         app.craftingHandling = false;
     if (app.sleepPlan && app.sleepPlan->state().asleep(1)) {

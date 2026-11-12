@@ -2,6 +2,7 @@
 
 #include "collision_world.hpp"
 #include "character_step.hpp"
+#include "player_equipment_load.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -223,7 +224,8 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
     if (jump && grounded_) {
         takeoffStance_ = stance_;
         // Ballistic height is proportional to the square of takeoff velocity.
-        verticalVelocity_ = config_.jumpVelocity * std::sqrt(attributes_.jumpHeightMultiplier());
+        const float penalty = playerEquipmentPenalties(equipmentMassKg_, attributes_.lowerBodyMuscleMass()).jumpHeight;
+        verticalVelocity_ = config_.jumpVelocity * std::sqrt(attributes_.jumpHeightMultiplier() * (1 - penalty));
         grounded_ = false;
         exertion_.load += config_.exertion.jumpLoad;
     }
@@ -300,7 +302,7 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
 FPSState FPSController::movementState() const {
     return {feet_, groundNormal_, verticalVelocity_, accumulator_, stance_, takeoffStance_,
             grounded_, jumpHeld_, jumpQueued_, proneRequested_, proneQueued_, bodyYawDegrees_, posture_, horizontalVelocity_,
-            exertion_, movementIntent_, injuryMovement_, attributes_};
+            exertion_, movementIntent_, injuryMovement_, attributes_, equipmentMassKg_};
 }
 
 void FPSController::restoreMovement(const FPSState& state) {
@@ -312,6 +314,7 @@ void FPSController::restoreMovement(const FPSState& state) {
         !std::isfinite(state.bodyYawDegrees) ||
         !std::isfinite(state.horizontalVelocity.x) || !std::isfinite(state.horizontalVelocity.y) ||
         !state.exertion.valid(state.attributes.baseStats()) || !state.injuryMovement.valid() ||
+        !std::isfinite(state.equipmentMassKg) || state.equipmentMassKg < 0 ||
         !std::isfinite(state.movementIntent.x) || !std::isfinite(state.movementIntent.y) ||
         glm::length(state.movementIntent) > 1.001f ||
         !std::isfinite(state.posture) || state.posture < 0 || state.posture > 2 ||
@@ -326,6 +329,7 @@ void FPSController::restoreMovement(const FPSState& state) {
     exertion_ = state.exertion;
     injuryMovement_ = state.injuryMovement;
     attributes_ = state.attributes;
+    equipmentMassKg_ = state.equipmentMassKg;
     movementIntent_ = state.movementIntent;
     accumulator_ = state.accumulator;
     stance_ = state.stance;
@@ -344,6 +348,12 @@ void FPSController::setMovementAttributes(const PlayerAttributes& attributes) {
     attributes_ = attributes;
     // Attribute changes can reduce capacity, but never refill spent stamina.
     exertion_.stamina = std::min(exertion_.stamina, maximumStamina());
+}
+
+void FPSController::setEquipmentMassKg(float kilograms) {
+    if (!std::isfinite(kilograms) || kilograms < 0)
+        throw std::invalid_argument("Equipment mass must be finite and nonnegative");
+    equipmentMassKg_ = kilograms;
 }
 
 void FPSController::restSeated(float dt) {

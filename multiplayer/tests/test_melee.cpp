@@ -420,13 +420,14 @@ void authoritativeSwingMovement(const Options& options) {
         require(player.shots == 1, "The server movement fixture must start one real crafted swing");
         auto movement = player.controller.movementState();
         movement.horizontalVelocity = {5.25f, 0}; player.controller.restoreMovement(movement);
+        const float loadMultiplier = 1 - .005f * player.inventory.carriedMassKg();
         command.drag = {};
         for (std::uint64_t sequence = 2; sequence <= 31; ++sequence) {
             command.sequence = sequence;
             command.movement.swingMovementScale = 1; // An unrestricted client request cannot bypass the server load.
             world.submit(id, Commands{{command}}); world.step();
-            const float expected = std::max(5.25f * std::max(0.f, 1 - fraction),
-                5.25f - viewer::swingDecelerationMetresPerSecondSquared * (sequence - 1) * tickSeconds);
+            const float expected = std::max(5.25f * loadMultiplier * std::max(0.f, 1 - fraction),
+                5.25f - viewer::swingDecelerationMetresPerSecondSquared * loadMultiplier * (sequence - 1) * tickSeconds);
             require(std::abs(glm::length(player.controller.movementState().horizontalVelocity) - expected) < 2e-4f,
                     "The authoritative weapon must determine gradual swing braking and the maintained speed cap");
         }

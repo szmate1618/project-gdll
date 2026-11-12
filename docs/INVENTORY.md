@@ -227,6 +227,10 @@ to convert authored quantities and `formatItemQuantity` for labels such as
 The fingerprinted descriptor determines the unit; network quantities retain
 their integer representation.
 
+`PlayerInventory::carriedMassKg()` totals owned item masses, current stack
+quantities and liquid contents, including a dragged item. This total drives
+[equipment movement penalties](PLAYER_ATTRIBUTES.md#equipment-weight).
+
 `[model].mass_kg` is the mass of one item, or one displayed metre for a length
 stack. Current stack mass scales with count or length. Firearm mass is fixed
 independently of loaded rounds; the HE grenade and Molotov weapon definitions

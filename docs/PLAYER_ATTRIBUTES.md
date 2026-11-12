@@ -84,6 +84,37 @@ uses the square root of the height multiplier. Upper-body muscle mass does not
 change movement or jumping. The controller checkpoints attributes for replay,
 including rest, sleep, vehicle seats, and camera mode changes.
 
+## Equipment weight
+
+Carried equippable items reduce walking and running maximum speeds, and all
+horizontal acceleration and deceleration (including braking during melee swings).
+The movement penalty is **0.5% per kilogram**. Jump height loses **0.25% per
+kilogram**; launch velocity uses the square root of the remaining height fraction.
+These percentages use the player's base movement values after muscle-mass scaling.
+Speed and ordinary acceleration subtract the weight penalty alongside the existing
+injury/exhaustion modifier; neither penalty shrinks the other's base reference.
+
+Lower-body muscle mass scales the weight penalty, interpolating linearly between
+these points, with a separate slope on each side of `1.0`:
+
+| Lower-body muscle mass | Weight penalty multiplier | Speed/acceleration penalty at 20 kg | Jump height penalty at 20 kg |
+| --- | --- | --- | --- |
+| 0.5 | 2.0 | 20% | 10% |
+| 1.0 | 1.0 | 10% | 5% |
+| 2.0 | 0.5 | 5% | 2.5% |
+
+Penalties stop at 100%, so speeds, acceleration, braking and jump height cannot
+become negative. Crouched/prone speed caps retain their existing values; their
+acceleration and deceleration receive the weight penalty. Weight adds no separate
+stamina drain.
+
+`PlayerInventory::carriedMassKg()` totals owned items, including items being
+dragged, current ammunition counts, fractional metre stacks, crafted models and
+liquid contents. Dropped world items and grabbable props are outside this total.
+Storage compartments/backpacks currently have no shell-mass field. Inventory
+changes update the standalone controller and authoritative server controller;
+movement checkpoints retain the mass for client prediction and replay.
+
 ## Eyesight
 
 Eyesight changes zombie, undead dog, and bird rendering. It does not change AI,

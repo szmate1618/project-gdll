@@ -50,6 +50,8 @@ public:
     bool setItemTags(const Item& source); // Instance tags only; valid while held as well as stored.
     bool consume(const std::string& id, int amount);
     int ammoCount(std::string_view ammoType) const;
+    // All owned equippable items, including a dragged item, stack quantities and liquids.
+    float carriedMassKg() const;
     // Apply a complete authoritative layout between local drag transactions.
     // Invalid snapshots leave both placement and quantity state untouched.
     bool synchronizePlacements(const std::map<std::string, ItemPlacement>& placements);

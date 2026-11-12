@@ -26,6 +26,7 @@ bool CameraRig::enterWalking(std::optional<glm::vec3> preferredEye) {
     state.exertion = player_.exertion();
     state.injuryMovement = player_.movementState().injuryMovement;
     state.attributes = player_.movementState().attributes;
+    state.equipmentMassKg = player_.movementState().equipmentMassKg;
     candidate.restoreMovement(state);
     player_ = candidate;
     hasPlayer_ = true;
