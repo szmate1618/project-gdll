@@ -10,7 +10,7 @@ Eyesight changes zombie, undead dog, and bird rendering. It does not change AI,
 collision, damage, or weapon accuracy. The shared policy is in
 `src/player_eyesight.hpp`:
 
-| Eyesight | Saturation multiplier | Fully opaque through | Invisible at and beyond |
+| Eyesight | Base saturation multiplier | Fully opaque through | Invisible at and beyond |
 | --- | --- | --- | --- |
 | 0.25 | 0.25 | 25 m | 50 m |
 | 0.5 | 0.5 | 50 m | 100 m |
@@ -22,6 +22,13 @@ distance limits scale proportionally. Between the two limits, opacity is linear:
 `clamp((invisibleDistance - distance) / (invisibleDistance - opaqueDistance), 0, 1)`.
 Distance is from the camera to the actor root, so an entire actor fades together.
 Saturation scales the linear-light color's difference from its luminance.
+
+When the player's eyesight is above `1.0`, zombie saturation instead rises
+linearly from `1.0` at 0 m to `2.0` at 50 m, then to `4.0` at 200 m, and stays
+capped at `4.0` beyond that. The curve uses physical camera-to-root distance,
+including through scopes. Dogs and birds retain the base eyesight saturation
+multiplier. The 100/200 m opacity fade and the range cap above eyesight `1.0` are
+unchanged.
 
 ## Scopes
 

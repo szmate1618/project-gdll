@@ -84,6 +84,7 @@ void Renderer::drawDogs(ZombiePass pass) {
     // The camera's unwounded program and the shadow program are already lit by
     // the caller. Dogs have independent geometry/animation/instance buffers.
     selectBasicShader(pass != ZombiePass::Camera, pass == ZombiePass::Camera && playerAttributes_.has_value());
+    glUniform1i(zombieSaturationRampLocation_, GL_FALSE);
     glUniform1i(instancedLocation_,GL_TRUE); glUniform1i(animatedLocation_,GL_TRUE);
     glUniform1i(animationLocation_,1); glUniform1i(skinningLocation_,GL_FALSE);
     glUniform1i(zombieCullBackfacesLocation_,GL_FALSE);

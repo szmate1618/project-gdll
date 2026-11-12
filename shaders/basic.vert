@@ -52,7 +52,9 @@ out vec4 vColor;
 out vec3 vWorldPosition;
 #ifdef ACTOR_EYESIGHT
 uniform vec3 uActorEyesight; // Saturation, fully opaque distance, invisible distance (metres).
+uniform bool uZombieSaturationRamp;
 flat out float vActorOpacity;
+flat out float vActorSaturation;
 #endif
 #if !TOWN_GEOMETRY
 out float vCanopyHeight;
@@ -126,8 +128,15 @@ void main() {
     // The model translation is the actor root. All of its surfaces share one
     // opacity, including limbs that straddle a visibility threshold.
     vec3 rootOffset = model[3].xyz - uEye;
-    vActorOpacity = clamp((uActorEyesight.z - length(rootOffset)) /
+    float actorDistance = length(rootOffset);
+    vActorOpacity = clamp((uActorEyesight.z - actorDistance) /
         (uActorEyesight.z - uActorEyesight.y), 0.0, 1.0);
+    // Players with eyesight above 1 see zombies with a distance-based color ramp.
+    // Optical zoom extends visibility; saturation caps at the same world metres.
+    vActorSaturation = uZombieSaturationRamp && uActorEyesight.x > 1.0
+        ? 1.0 + clamp(actorDistance / 50.0, 0.0, 1.0)
+            + 2.0 * clamp((actorDistance - 50.0) / 150.0, 0.0, 1.0)
+        : uActorEyesight.x;
 #endif
 #if !TOWN_GEOMETRY
     if (uInstanced && uTreeBillboardMode == 1) {

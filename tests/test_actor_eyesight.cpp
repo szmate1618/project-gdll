@@ -37,7 +37,7 @@ viewer::AnimatedModel actorAsset(float offsetZ) {
     asset.frameCount = 2; asset.duration = 1; asset.skeleton.resize(1);
     viewer::Material material;
     material.unlit = material.doubleSided = true;
-    material.baseColor = {.8f,.1f,.03f,1};
+    material.baseColor = {.35f,.30f,.25f,1};
     asset.model.materials.push_back(material);
     auto mesh = quad(8,4,offsetZ);
     viewer::AnimatedPrimitive animation;
@@ -162,7 +162,10 @@ void checkRangeAndColor(bool canine, viewer::SceneDepthMode mode, float eyesight
             "Invisible actors must not write foreground depth");
     } else {
         require(fixture.visible() == 1, "A root inside the sight endpoint must remain visible");
-        requireColor(pixel(),opaque,background,eyesight,opacity);
+        const float saturation = !canine && eyesight > 1.f
+            ? (distance < 50.f ? 1.f + distance / 50.f :
+               2.f + 2.f * std::clamp((distance - 50.f) / 150.f, 0.f, 1.f)) : eyesight;
+        requireColor(pixel(),opaque,background,saturation,opacity);
         if (!canine) require(fixture.renderer->zombieDrawCalls() == 1,
             "Eyesight must retain existing zombie draw batches");
         float depth = 0;
@@ -227,6 +230,22 @@ void checkOpaqueOcclusion(bool canine, viewer::SceneDepthMode mode) {
     fixture.renderer->render(fixture.camera,.5);
     require(pixel() == opaque, "Clearing attributes must restore raw actor rendering");
 }
+
+void checkHighSaturationScope(bool canine, viewer::SceneDepthMode mode) {
+    // The normal view hides actors at 200 m. A scope exposes the saturation
+    // endpoint and cap while keeping the same physical-distance color rule.
+    for (const float distance : {200.f,300.f}) {
+        Fixture fixture(canine,distance,mode);
+        const auto opaque = fixture.opaqueReference();
+        const auto background = pixel(0,0);
+        viewer::PlayerAttributes attributes; attributes.setEyesight(1.5f);
+        fixture.camera.cycleViewMode();
+        fixture.renderer->setPlayerAttributes(attributes);
+        fixture.renderer->render(fixture.camera,.5);
+        require(fixture.visible() == 1, "Scoped actors must remain visible beyond 200 m");
+        requireColor(pixel(),opaque,background,canine ? 1.5f : 4.f,1.f);
+    }
+}
 } // namespace
 
 int main() {
@@ -244,10 +263,13 @@ int main() {
             if (mode == viewer::SceneDepthMode::Reversed32 && !reversedSupported) continue;
             for (const bool canine : {false,true}) {
                 for (const auto& setting : {std::pair<float,float>{1,100}, {1,150}, {1,200},
-                                           {.5f,50}, {.5f,75}, {.25f,20}, {.25f,50}, {2,20}, {2,200}})
+                                           {.5f,50}, {.5f,75}, {.25f,20}, {.25f,50},
+                                           {2,5}, {2,20}, {2,25}, {2,49.9f}, {2,50},
+                                           {2,75}, {2,125}, {1.5f,100}, {2,195}, {2,200}})
                     checkRangeAndColor(canine,mode,setting.first,setting.second);
                 checkScopeAndRoot(canine,mode);
                 checkOpaqueOcclusion(canine,mode);
+                checkHighSaturationScope(canine,mode);
             }
         }
         viewer::Renderer::checkErrors("Zombie and dog eyesight rendering");

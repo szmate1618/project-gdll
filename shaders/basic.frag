@@ -11,8 +11,8 @@ in vec2 vUV;
 in vec4 vColor;
 in vec3 vWorldPosition;
 #ifdef ACTOR_EYESIGHT
-uniform vec3 uActorEyesight;
 flat in float vActorOpacity;
+flat in float vActorSaturation;
 #endif
 uniform vec3 uForestVisibility; // World X/Z center, horizontal radius; zero disables.
 #if !TOWN_GEOMETRY
@@ -293,7 +293,7 @@ void main() {
     }
 #ifdef ACTOR_EYESIGHT
     float luminance = dot(linearColor, vec3(0.2126, 0.7152, 0.0722));
-    linearColor = max(mix(vec3(luminance), linearColor, uActorEyesight.x), vec3(0.0));
+    linearColor = max(mix(vec3(luminance), linearColor, vActorSaturation), vec3(0.0));
 #endif
     // Base-color textures are uploaded as sRGB and decoded by the sampler.
     // Encode explicitly so offscreen and native framebuffers look the same.
