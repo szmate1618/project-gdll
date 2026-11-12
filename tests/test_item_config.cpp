@@ -56,7 +56,7 @@ struct Fixture {
 void starterInventory() {
     const auto inventory = viewer::loadInventoryContents(VIEWER_ITEM_ROOT);
     const std::array<const char*, 6> expected{"pistol", "submachine_gun", "shotgun", "sniper", "he_grenade", "molotov"};
-    require(inventory.owned.size() == 37 && inventory.quantities.size() == 17,
+    require(inventory.owned.size() == 38 && inventory.quantities.size() == 18,
         "Starting ownership must include weapons, consumables, shelter items, crafting supplies and the reference axe");
     require(inventory.owned.at("reference_axe").inventory().name == "Reference Axe" &&
         inventory.owned.at("reference_axe").hasTag("crafting"),
@@ -356,10 +356,41 @@ void invalidDefinitions() {
         fixture.rejects("pistol.inventory.toml", "");
     }
 }
+void ragAndSoakingMetadata() {
+    const std::filesystem::path root(VIEWER_ITEM_ROOT);
+    const auto rag=viewer::loadItem(root/"storage/items","rag");
+    require(rag.hasTag("bind") && rag.hasTag("crafting") && rag.hasTag("absorbent") &&
+            rag.inventory().stackable && rag.inventory().model.parts.size()==1 &&
+            rag.inventory().model.parts[0].tags==rag.tags(),
+        "A rag must be a modeled absorbent crafting material and binding");
+    const auto soaked=rag.withTag("soaked_gasoline").withPartTag(0,"soaked_gasoline");
+    require(!rag.hasTag("soaked_gasoline") && soaked.hasTag("soaked_gasoline") &&
+            soaked.inventory().type==rag.inventory().type && soaked.prototype()==rag.prototype() && !soaked.custom() &&
+            std::find(soaked.inventory().model.parts[0].tags.begin(),soaked.inventory().model.parts[0].tags.end(),"soaked_gasoline")!=soaked.inventory().model.parts[0].tags.end(),
+        "Runtime soaking metadata must preserve native identity without modifying the shared dry definition");
+    require(soaked.renamed("wet_rag").tagState().partTags==soaked.tagState().partTags &&
+            !viewer::itemStacksCompatible(rag,soaked) && viewer::itemStacksCompatible(soaked,soaked.renamed("other_wet_rag")),
+        "Soaking must survive transfers and keep dry/wet materials in separate stacks");
+    const auto bottle=viewer::loadItem(root/"storage/items","bottle").withLiquidFill(.2f).withTag("marked");
+    require(bottle.inventory().liquidContainer->liquidId=="water" && bottle.liquidFillLitres()==.2f,
+        "Runtime tags must preserve a container's current fill and liquid identity");
+    for (const auto* tag:{"", "soaked gasoline", "bad/tag"}) {
+        bool rejected=false;
+        try { (void)rag.withPartTag(0,tag); } catch (const std::invalid_argument&) { rejected=true; }
+        require(rejected,"Invalid component tag strings must be rejected");
+    }
+    auto invalid=rag.tagState(); invalid.partTags.clear();
+    bool rejected=false;
+    try { (void)rag.withTagState(invalid); } catch (const std::invalid_argument&) { rejected=true; }
+    require(rejected,"Runtime tag state must match the definition's component count");
+    Fixture fixture;
+    fixture.replace("storage/items/rag.inventory.toml","tags = [\"crafting\", \"bind\", \"rag\", \"cloth\", \"absorbent\"]\ncenter", "tags = [\"rag\", \"rag\"]\ncenter");
+    fixture.rejects("rag.inventory.toml","tag");
+}
 } // namespace
 int main() {
     try {
-        starterInventory(); ammoDefinitionsAndStacks(); unitAndStackMasses(); liquidContainers(); craftingDefinitionsAndQuantities(); meleeDamageOverrides(); invalidInventory(); invalidDefinitions();
+        starterInventory(); ammoDefinitionsAndStacks(); unitAndStackMasses(); liquidContainers(); ragAndSoakingMetadata(); craftingDefinitionsAndQuantities(); meleeDamageOverrides(); invalidInventory(); invalidDefinitions();
         std::cout << "Item definitions and inventory shortcuts passed\n";
         return 0;
     } catch (const std::exception& error) {

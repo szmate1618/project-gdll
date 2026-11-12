@@ -37,6 +37,8 @@ constexpr std::uint64_t embeddedPropQueryCategory = 1ull << 25;
 constexpr std::uint64_t canopyBodyCategory = 1ull << 26;
 constexpr std::uint64_t liquidDropCategory = 1ull << 27;
 constexpr std::uint64_t liquidOpeningCategory = 1ull << 28;
+// Classification on individual cloth shapes; it preserves their normal prop category.
+constexpr std::uint64_t absorbentBodyCategory = 1ull << 29;
 class PhysicsImpacts;
 class CorpseSettling;
 

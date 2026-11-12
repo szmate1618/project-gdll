@@ -76,6 +76,10 @@ public:
     std::optional<std::size_t> indexOf(const PhysicsProp& prop) const;
     PhysicsProp prop(std::size_t index) const;
     const std::vector<PropCollider>& colliders(std::size_t index) const;
+    // Stable correspondence between authored collider parts and physical shapes.
+    // Attached sensor shapes are deliberately outside this mapping.
+    b3ShapeId colliderShape(std::size_t index, std::size_t part) const;
+    std::optional<std::size_t> colliderIndex(std::size_t index, b3ShapeId shape) const;
     BoxPose pose(std::size_t index) const;
     // Apply a server pose without advancing local physics. Size is immutable.
     void setPose(std::size_t index, glm::vec3 center, glm::quat rotation);

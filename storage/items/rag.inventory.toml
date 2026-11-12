@@ -1,0 +1,22 @@
+schema_version = 2
+id = "rag"
+name = "Rag"
+type = "equipment"
+tags = ["crafting", "bind", "rag", "cloth", "absorbent"]
+width = 1
+height = 1
+stackable = true
+max_stack = 20
+
+[model]
+mass_kg = 0.04
+
+[[model.parts]]
+name = "cloth"
+shape = "box"
+material = "fiber"
+mass_kg = 0.04
+tags = ["crafting", "bind", "rag", "cloth", "absorbent"]
+center = [0.0, 0.0, 0.0]
+size = [0.12, 0.02, 0.10]
+color = [0.62, 0.56, 0.43]

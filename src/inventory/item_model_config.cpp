@@ -1,5 +1,6 @@
 #include "item_model_config.hpp"
 #include "item_mass.hpp"
+#include "item.hpp"
 
 #include <toml++/toml.hpp>
 #include <glm/common.hpp>
@@ -65,6 +66,17 @@ ItemModelConfig loadItemModelConfig(const std::filesystem::path& file) {
         else if (shape == "frustum") part.shape = ItemModelShape::Frustum;
         else invalid(file, part.name + ".shape must be 'box' or 'frustum'");
         part.material = label(*entry, "material", file);
+        if (entry->contains("tags")) {
+            const auto* tags=(*entry)["tags"].as_array();
+            if (!tags) invalid(file,part.name+".tags must be an array of strings");
+            for (const auto& node:*tags) {
+                const auto tag=node.value<std::string>();
+                if (!tag) invalid(file,part.name+".tags must be an array of strings");
+                part.tags.push_back(*tag);
+            }
+            try { validateItemTags(part.tags); }
+            catch (const std::invalid_argument& error) { invalid(file,error.what()); }
+        }
         if (const auto* mass=entry->get("mass_kg")) {
             part.massKg=number(*mass,file,part.name+".mass_kg");
             if (*part.massKg<=0) invalid(file,part.name+".mass_kg must be positive");

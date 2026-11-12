@@ -47,6 +47,9 @@ std::vector<glm::vec2> points(const toml::table& table, const char* key) {
 }
 void validateLiquidContainer(const LiquidContainerConfig& config) {
     polygon(config.footprint); polygon(config.opening);
+    if (config.liquidId.empty() || config.liquidId.size()>32 || !std::all_of(config.liquidId.begin(),config.liquidId.end(),[](unsigned char c) {
+        return (c>='a' && c<='z') || (c>='0' && c<='9') || c=='_';
+    })) throw std::invalid_argument("Invalid liquid material identifier");
     if (!std::isfinite(config.capacityLitres) || config.capacityLitres<=0 || config.capacityLitres>1000 ||
         !std::isfinite(config.initialFillLitres) || config.initialFillLitres<0 || config.initialFillLitres>config.capacityLitres ||
         !std::isfinite(config.densityKgPerLitre) || config.densityKgPerLitre<=0 || config.densityKgPerLitre>10 ||
@@ -70,6 +73,11 @@ std::optional<LiquidContainerConfig> loadLiquidContainerConfig(const std::filesy
         const auto* liquid=table["liquid_container"].as_table();
         if (!liquid) throw std::invalid_argument("liquid_container must be a table");
         LiquidContainerConfig result;
+        if (liquid->contains("liquid_id")) {
+            const auto id=(*liquid)["liquid_id"].value<std::string>();
+            if (!id) throw std::invalid_argument("liquid_id must be a string");
+            result.liquidId=*id;
+        }
         result.capacityLitres=number(*liquid,"capacity_litres");
         result.initialFillLitres=number(*liquid,"initial_fill_litres");
         result.densityKgPerLitre=number(*liquid,"density_kg_per_litre");

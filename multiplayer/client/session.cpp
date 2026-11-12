@@ -1083,8 +1083,23 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 auto pointLights = snapshots.explosionLights(now);
                 const auto remoteFlashes = graphics.players->muzzleLights(snapshots.animationSeconds());
                 pointLights.insert(pointLights.end(), remoteFlashes.begin(), remoteFlashes.end());
-                renderer.setExplosionLights(pointLights);
                 const auto viewCamera = in.weaponMotion.aimCamera(in.camera, in.equippedSlot, now, !in.driver.occupied() && !in.handling(), swayScale());
+                const auto heldMotion=(ownState.slot==viewer::axeSlot || ownState.slot==viewer::craftedSlot) && !in.temporaryHandling() ?
+                    viewer::swordMotion(viewer::advanceMeleePose(ownState.sword,now-ownStateReceivedAt,
+                        ownState.slot==viewer::craftedSlot && weaponDefinitions.craftedItem() ?
+                        viewer::craftedSwingProperties(*weaponDefinitions.craftedItem()).playbackRate : 1.f)) :
+                    ownState.slot==viewer::swordSlot && !in.temporaryHandling() ? viewer::swordMotion(in.sword.pose(now)) :
+                    in.weaponMotion.pose(ownState.slot,now,in.temporaryHandling());
+                const auto* localTorch=inventory && !in.driver.occupied() && !in.weaponSwitching ?
+                    viewer::equippedTorchItem(weaponDefinitions,*inventory) : nullptr;
+                renderer.setFlashlight(in.flashlight && !localTorch);
+                auto flames=graphics.players->torchFlames(snapshots.players(),self,snapshots.animationSeconds());
+                renderer.setTorchFlames(flames,now);
+                const auto heldFlames=graphics.weapon->torchFlames(ownState.slot,localTorch,heldMotion,glm::inverse(viewCamera.view()));
+                flames.insert(flames.begin(),heldFlames.begin(),heldFlames.end());
+                const auto torchLights=viewer::torchLights(flames,now);
+                pointLights.insert(pointLights.end(),torchLights.begin(),torchLights.end());
+                renderer.setExplosionLights(pointLights);
                 auto flash = graphics.muzzleFlash.light(now);
                 flash.position = graphics.weapon->muzzlePosition(graphics.muzzleSlot, graphics.muzzleModelPosition,
                     in.weaponMotion.pose(graphics.muzzleSlot, now, in.temporaryHandling()));
@@ -1124,12 +1139,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     in.camera.viewMode() == viewer::Camera::ViewMode::original &&
                     !in.weaponSwitching && viewer::weaponViewVisible(weaponDefinitions.equipped().config, ownState.loaded, ownState.weaponCoolingDown))
                     graphics.weapon->draw(ownState.slot, renderWidth, renderHeight, flash,
-                                          (ownState.slot == viewer::axeSlot || ownState.slot == viewer::craftedSlot) && !in.temporaryHandling() ?
-                                              viewer::swordMotion(viewer::advanceMeleePose(ownState.sword, now - ownStateReceivedAt,
-                                                  ownState.slot == viewer::craftedSlot && weaponDefinitions.craftedItem() ?
-                                                      viewer::craftedSwingProperties(*weaponDefinitions.craftedItem()).playbackRate : 1.f)) :
-                                          ownState.slot == viewer::swordSlot && !in.temporaryHandling() ? viewer::swordMotion(in.sword.pose(now)) :
-                                          in.weaponMotion.pose(ownState.slot, now, in.temporaryHandling()), weaponDefinitions.craftedItem());
+                                          heldMotion,localTorch ? localTorch : weaponDefinitions.craftedItem(),now,
+                                          glm::vec3(viewCamera.view()*glm::vec4(0,1,0,0)));
                 if (!in.inSleepSession)
                     renderer.applyTunnelVision(ownState.medical ? ownState.medical->bloodLoss() : 0.f);
                 const auto overlayViewport = renderer.beginOverlay(width, height);

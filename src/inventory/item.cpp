@@ -21,6 +21,7 @@ void validateModel(ItemModelConfig& model) {
     std::set<std::string> names;
     (void)itemPartMasses(model);
     for (auto& part:model.parts) {
+        validateItemTags(part.tags);
         if (part.name.empty() || part.name.size()>128 || !names.insert(part.name).second || part.material.empty() || part.material.size()>64 ||
             !finite(part.center) || glm::any(glm::greaterThan(glm::abs(part.center),glm::vec3(4))) ||
             !finite(part.size) || glm::any(glm::lessThanEqual(part.size,glm::vec3(0))) || glm::any(glm::greaterThan(part.size,glm::vec3(4))) ||
@@ -54,6 +55,17 @@ void validateModel(ItemModelConfig& model) {
     if (glm::any(glm::greaterThan(maximum-minimum,glm::vec3(4))))
         throw std::invalid_argument("Custom model exceeds the 4 metre body limit");
 }
+}
+bool validItemTag(std::string_view tag) {
+    return !tag.empty() && tag.size()<=64 && std::all_of(tag.begin(),tag.end(),[](unsigned char c) {
+        return (c>='a' && c<='z') || (c>='A' && c<='Z') || (c>='0' && c<='9') || c=='_' || c=='-';
+    });
+}
+void validateItemTags(const std::vector<std::string>& tags) {
+    if (tags.size()>32) throw std::invalid_argument("Too many item tags");
+    std::set<std::string> unique;
+    for (const auto& tag:tags)
+        if (!validItemTag(tag) || !unique.insert(tag).second) throw std::invalid_argument("Invalid or duplicate item tag");
 }
 int itemQuantityScale(const ItemInventoryConfig& inventory) {
     return inventory.quantityUnit == "m" ? 1000 : 1;
@@ -113,6 +125,7 @@ Item Item::renamed(const std::string& id) const {
     result.grips_ = grips_;
     result.custom_ = custom_;
     result.liquidFillLitres_ = liquidFillLitres_;
+    result.runtimeTags_ = runtimeTags_;
     return result;
 }
 Item Item::withFootprint(int width,int height) const {
@@ -150,7 +163,7 @@ Item Item::withCrafting(ItemModelConfig model, std::vector<ItemGrip> grips) cons
     auto result=withModel(std::move(model));
     auto tags=tags_;
     tags.erase(std::remove_if(tags.begin(),tags.end(),[](const std::string& tag) {
-        return tag=="canopy" || tag=="nail" || tag=="bind" || tag=="stake" || tag=="throwable";
+        return tag=="canopy" || tag=="nail" || tag=="bind" || tag=="binding_marker" || tag=="stake" || tag=="throwable";
     }),tags.end());
     for (const auto* tag:{"crafted","melee","crafting"})
         if (std::find(tags.begin(),tags.end(),tag)==tags.end()) tags.emplace_back(tag);
@@ -162,11 +175,46 @@ Item Item::withCrafting(ItemModelConfig model, std::vector<ItemGrip> grips) cons
 bool Item::hasTag(std::string_view tag) const {
     return std::find(tags_.begin(), tags_.end(), tag) != tags_.end();
 }
+Item Item::withTag(std::string tag) const {
+    auto result=*this;
+    if (!result.hasTag(tag)) result.tags_.push_back(std::move(tag));
+    validateItemTags(result.tags_);
+    result.runtimeTags_=true;
+    return result;
+}
+Item Item::withPartTag(std::size_t part,std::string tag) const {
+    auto result=*this;
+    auto& tags=result.inventory_.model.parts.at(part).tags;
+    if (std::find(tags.begin(),tags.end(),tag)==tags.end()) tags.push_back(std::move(tag));
+    validateItemTags(tags);
+    result.runtimeTags_=true;
+    return result;
+}
+ItemTagState Item::tagState() const {
+    ItemTagState result{tags_,{}};
+    for (const auto& part:inventory_.model.parts) result.partTags.push_back(part.tags);
+    return result;
+}
+Item Item::withTagState(const ItemTagState& state) const {
+    validateItemTags(state.tags);
+    if (state.partTags.size()!=inventory_.model.parts.size()) throw std::invalid_argument("Item part tag count disagrees with its geometry");
+    auto result=*this;
+    result.tags_=state.tags;
+    for (std::size_t index=0;index<state.partTags.size();++index) {
+        validateItemTags(state.partTags[index]);
+        result.inventory_.model.parts[index].tags=state.partTags[index];
+    }
+    result.runtimeTags_=true;
+    return result;
+}
 bool itemStacksCompatible(const Item& source, const Item& target) {
     const auto& a = source.inventory();
     const auto& b = target.inventory();
     if (!a.stackable || !b.stackable || a.type != b.type || a.quantityUnit != b.quantityUnit) return false;
     if (a.type == "ammo") return a.ammoType == b.ammoType;
+    if (source.tags()!=target.tags() || a.model.parts.size()!=b.model.parts.size()) return false;
+    for (std::size_t part=0;part<a.model.parts.size();++part)
+        if (a.model.parts[part].tags!=b.model.parts[part].tags) return false;
     return !a.acoustics.empty() && a.acoustics == b.acoustics;
 }
 } // namespace viewer

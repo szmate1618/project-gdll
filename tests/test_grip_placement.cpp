@@ -1,4 +1,5 @@
 #include "grip_placement.hpp"
+#include "binding_placement.hpp"
 #include "box_layer.hpp"
 #include "camera.hpp"
 #include "ground_items.hpp"
@@ -237,6 +238,43 @@ void finishedAssemblyPreservesEveryPart() {
             "Regripping a parked completed assembly must preserve component masses instead of recomputing them from volume");
 }
 
+void ragBindingPreservesItsSoakedPartInSavedAssembly() {
+    Fixture fixture;
+    const auto parent=fixture.broom();
+    const auto cloth=viewer::loadItem(root/"storage/items","rag").withTag("soaked_gasoline").withPartTag(0,"soaked_gasoline");
+    const auto sourceId=fixture.items.add(cloth,1,{}, {0,1,0});
+    const auto source=*fixture.items.prop(sourceId);
+    fixture.world->parkCraftingProp(bodyOf(fixture.world,source));
+    const auto camera=cameraAt({0,1,.8f},{0,1,0});
+    auto& bindings=fixture.items.bindings(); bindings.update(source,camera);
+    require(bindings.finish(source),"A rag must attach visibly to one crafting item");
+    fixture.items.erase(sourceId);
+    bool marker=false;
+    for (const auto& pose:fixture.items.poses()) if (pose.entry.item.hasTag("binding_marker")) {
+        marker=true;
+        const auto& tags=pose.entry.item.inventory().model.parts.front().tags;
+        require(std::find(tags.begin(),tags.end(),"rag")!=tags.end() &&
+                std::find(tags.begin(),tags.end(),"soaked_gasoline")!=tags.end(),
+            "An applied binding must retain the source rag's liquid tag on its physical part");
+    }
+    require(marker,"Binding must create a persistent physical marker");
+    const auto grip=fixture.grips.begin(camera); fixture.grips.move(grip,camera); fixture.grips.finish(grip);
+    require(!parent.valid() && fixture.items.count()==1 && fixture.savedCount()==1,
+        "Saving a bound item must replace the item and its welded marker with one equipped assembly");
+    const auto saved=fixture.items.poses().front().entry.item;
+    const auto tagged=[](const viewer::ItemModelPart& part) {
+        return std::find(part.tags.begin(),part.tags.end(),"rag")!=part.tags.end() &&
+            std::find(part.tags.begin(),part.tags.end(),"soaked_gasoline")!=part.tags.end();
+    };
+    require(saved.crafted() && std::count_if(saved.inventory().model.parts.begin(),saved.inventory().model.parts.end(),tagged)==1,
+        "The saved crafted item must contain exactly one individually tagged soaked rag part");
+    const auto reloaded=viewer::loadCraftedItem(fixture.directory/(saved.id()+".toml"));
+    require(std::count_if(reloaded.inventory().model.parts.begin(),reloaded.inventory().model.parts.end(),tagged)==1,
+        "Saving and reloading the crafted grip must preserve the soaked binding part");
+    fixture.step();
+    require(fixture.items.count()==1,"Marker cleanup must not erase the replacement crafted assembly");
+}
+
 void mixedVisualAssemblyPreservesBothSources() {
     Fixture fixture;
     viewer::ItemModelConfig sourceModel; sourceModel.massKg=1.5f;
@@ -375,6 +413,7 @@ void unsupportedJoinedOwnerDoesNotDuplicate() {
 int main() {
     try {
         palmAttachmentRotationAndRelease(); forearmFollowsSurfaceNormal(); finishedAssemblyPreservesEveryPart(); mixedVisualAssemblyPreservesBothSources();
+        ragBindingPreservesItsSoakedPartInSavedAssembly();
         genericBoxAndCancellation(); unsupportedJoinedOwnerDoesNotDuplicate();
         std::cout<<"Grip placement and assembly persistence checks passed\n";
     } catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }

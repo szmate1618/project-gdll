@@ -8,8 +8,11 @@
 #include "muzzle_flash.hpp"
 #include "weapons.hpp"
 #include "camera.hpp"
+#include "torch_item.hpp"
+#include <memory>
 
 namespace viewer {
+class FireRenderer;
 // Shared weapon meshes, without collision or shadow casters. The local overlay
 // clears depth for self-occlusion; remote world draws retain scene depth.
 class WeaponOverlay {
@@ -21,8 +24,11 @@ public:
     WeaponOverlay& operator=(const WeaponOverlay&) = delete;
     // Transform the configured model-local muzzle to eye-local meters.
     glm::vec3 muzzlePosition(std::size_t slot, glm::vec3 modelMuzzle, const WeaponMotionPose& motion = {}) const;
+    std::vector<TorchFlame> torchFlames(std::size_t slot,const Item* item,const WeaponMotionPose& motion,
+        const glm::mat4& eyeToWorld) const;
     void draw(std::size_t slot, int width, int height, const MuzzleFlashLight& flash = {},
-              const WeaponMotionPose& motion = {}, const Item* crafted = nullptr);
+              const WeaponMotionPose& motion = {}, const Item* crafted = nullptr,double seconds = 0,
+              glm::vec3 worldUpInEye = {0,1,0});
     // The remote player supplies its eye-to-world transform. Reuse the exact
     // local mount and geometry while testing against the viewing scene's depth.
     void drawWorld(std::size_t slot, const Camera& viewingCamera, float aspect, const glm::mat4& eyeToWorld,
@@ -42,5 +48,7 @@ private:
     struct CraftedMesh { GLuint vao=0,buffer=0; GLsizei count=0; };
     std::map<std::string,CraftedMesh> craftedMeshes_;
     const CraftedMesh* activeCrafted_=nullptr;
+    std::filesystem::path shaderDirectory_;
+    std::unique_ptr<FireRenderer> torchFire_;
 };
 } // namespace viewer

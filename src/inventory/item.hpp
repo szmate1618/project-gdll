@@ -35,6 +35,15 @@ std::optional<int> itemQuantityFromDisplay(const ItemInventoryConfig& inventory,
 // Counts have no suffix; metre quantities include " m" and omit trailing zeros.
 std::string formatItemQuantity(const ItemInventoryConfig& inventory, int amount);
 
+// Complete string metadata for an instance; geometry and gameplay remain owned
+// by the item definition. Part lists follow model.parts order.
+struct ItemTagState {
+    std::vector<std::string> tags;
+    std::vector<std::vector<std::string>> partTags;
+};
+bool validItemTag(std::string_view tag);
+void validateItemTags(const std::vector<std::string>& tags);
+
 // One immutable equippable item definition, with inventory and gameplay
 // components. Placement/ammo/cooldown state belongs to their runtime owners.
 // IDs identify owned instances; several ammo stacks can share a definition.
@@ -46,6 +55,11 @@ public:
     const WeaponConfig& gameplay() const { return gameplay_; }
     const std::vector<std::string>& tags() const { return tags_; }
     bool hasTag(std::string_view tag) const;
+    Item withTag(std::string tag) const;
+    Item withPartTag(std::size_t part, std::string tag) const;
+    ItemTagState tagState() const;
+    Item withTagState(const ItemTagState& state) const;
+    bool hasRuntimeTagState() const { return runtimeTags_; }
     // Starting definition or source-object provenance. Custom transfers also
     // carry their complete model and optional grips independently of catalog lookup.
     const std::string& prototype() const { return prototype_; }
@@ -69,6 +83,7 @@ private:
     std::vector<ItemGrip> grips_;
     bool custom_=false;
     float liquidFillLitres_=0;
+    bool runtimeTags_=false;
 };
 bool itemStacksCompatible(const Item& source, const Item& target);
 } // namespace viewer

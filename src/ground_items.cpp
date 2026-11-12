@@ -70,10 +70,18 @@ GroundItems::GroundItems(std::shared_ptr<PhysicsWorld> world, bool replica)
     sizes_.fill(glm::vec3(.15f, .1f, .3f));
     sizes_[stakeSlot] = {.06f, .04f, 1.5f};
     liquidEffects_=std::make_unique<LiquidEffects>(bodies_.physicsWorld(),replica);
+    liquidEffects_->setAbsorber([this](const PhysicsProp& prop,b3ShapeId shape,std::string_view liquid) {
+        return absorbLiquid(prop,shape,liquid);
+    });
     if (!replica_) bodies_.physicsWorld()->registerStepCallbacks(this,[this] { prepareLiquids(); },[] {});
 }
 GroundItems::~GroundItems() {
     if (!replica_) bodies_.physicsWorld()->unregisterStepCallbacks(this);
+    // Binding cleanup removes owned marker items and still needs these maps.
+    // Release the controllers before automatic member destruction begins.
+    grips_.reset();
+    nails_.reset();
+    bindings_.reset();
 }
 void GroundItems::setModels(const std::array<Model, weaponIds.size()>& models) {
     for (std::size_t i = 0; i < models.size(); ++i) {
@@ -114,6 +122,7 @@ std::uint64_t GroundItems::add(const Item& item, int quantity, std::optional<Wea
         if (item.hasTag("canopy")) canopies_.emplace(id,std::make_unique<Canopy>(bodies_.prop(index),replica_));
         entries_.push_back({id,item,quantity,weapon});
         attachLiquidOpening(index);
+        refreshAbsorbentShapes(index);
     } catch (...) {
         if (entries_.size()>index) entries_.pop_back();
         liquidOpenings_.erase(id); canopies_.erase(id); bodies_.remove(index); throw;
@@ -229,6 +238,7 @@ void GroundItems::setNailPreviewSphere(const PhysicsProp& prop,bool enabled) {
     const auto& item=entries_[*index].item;
     if (previewSphere(item,bodies_.pose(*index).halfExtents)==enabled) return;
     bodies_.replaceColliders(*index,modelColliders(item,entries_[*index].quantity,enabled));
+    refreshAbsorbentShapes(*index);
 }
 NailPlacement& GroundItems::nails() {
     if (!nails_) nails_=std::make_unique<NailPlacement>(*this,bodies_.physicsWorld());
@@ -464,6 +474,7 @@ void GroundItems::synchronize(const std::vector<GroundItemPose>& poses) {
         }
         bodies_.setPose(index,pose.body.center,pose.body.rotation);
         attachLiquidOpening(index);
+        refreshAbsorbentShapes(index);
         if (const auto canopy=canopies_.find(pose.entry.id); canopy!=canopies_.end()) canopy->second->synchronize(pose.panels);
         nextId_=std::max(nextId_,pose.entry.id+1);
     }

@@ -95,6 +95,17 @@ void liquidFill(Wire& w,std::optional<float>& fill) {
     if (litres<0 || litres>1000) throw std::runtime_error("Invalid liquid container fill");
     fill=litres;
 }
+void itemTags(Wire& w,std::vector<std::string>& tags) {
+    w.list(tags,32,[&](std::string& tag) { w.text(tag,64); });
+    viewer::validateItemTags(tags);
+}
+void itemTagState(Wire& w,std::optional<viewer::ItemTagState>& state) {
+    bool present=state.has_value(); w.flag(present);
+    if (!present) { if (w.reading) state.reset(); return; }
+    if (w.reading) state.emplace();
+    itemTags(w,state->tags);
+    w.list(state->partTags,64,[&](std::vector<std::string>& tags) { itemTags(w,tags); });
+}
 void itemMesh(Wire& w,std::vector<viewer::ItemModelVertex>& mesh) {
     auto count=static_cast<std::uint32_t>(mesh.size()); w.integer(count);
     if ((!w.reading && mesh.size()>4095) || count>4095 || count%3) throw std::runtime_error("Invalid custom mesh size");
@@ -153,6 +164,7 @@ void craftedItem(Wire& w,std::optional<viewer::CraftedItemData>& data) {
     w.number(item.model.massKg);
     w.list(item.model.parts,64,[&](viewer::ItemModelPart& part) {
         w.text(part.name,128); w.text(part.material,64);
+        itemTags(w,part.tags);
         auto shape=static_cast<std::uint8_t>(part.shape); w.integer(shape);
         if (shape>static_cast<std::uint8_t>(viewer::ItemModelShape::Frustum)) throw std::runtime_error("Invalid crafted primitive");
         part.shape=static_cast<viewer::ItemModelShape>(shape);
@@ -725,6 +737,7 @@ void payload(Wire& w, Snapshot& s) {
                 inventoryPlacement(w, entry.placement);
                 craftedItem(w,entry.crafted);
                 liquidFill(w,entry.liquidFillLitres);
+                itemTagState(w,entry.tagState);
                 if (entry.crafted && (entry.crafted->id!=entry.id || entry.crafted->prototype!=entry.prototype || entry.quantity!=0))
                     throw std::runtime_error("Custom inventory definition disagrees with its instance");
             });
@@ -750,6 +763,7 @@ void payload(Wire& w, Snapshot& s) {
         });
         craftedItem(w,entry.crafted);
         liquidFill(w,entry.liquidFillLitres);
+        itemTagState(w,entry.tagState);
         if (entry.crafted && (entry.crafted->id!=entry.item || entry.crafted->prototype!=entry.prototype || entry.quantity!=0 || entry.slot!=255 || !entry.panels.empty()))
             throw std::runtime_error("Custom ground definition disagrees with its instance");
         if (!entry.panels.empty() && entry.panels.size()!=36) throw std::runtime_error("Invalid canopy panel count");
@@ -822,6 +836,10 @@ void payload(Wire& w, Snapshot& s) {
     uniqueIds(s.molotovImpacts);
     w.list(s.liquidDrops,128,[&](viewer::LiquidDropPose& drop) {
         w.integer(drop.id); w.vector(drop.center); w.number(drop.radius);
+        w.text(drop.liquidId,32);
+        if (drop.liquidId.empty() || !std::all_of(drop.liquidId.begin(),drop.liquidId.end(),[](unsigned char c) {
+            return (c>='a' && c<='z') || (c>='0' && c<='9') || c=='_';
+        })) throw std::runtime_error("Invalid liquid material identifier");
         if (!drop.id || drop.radius<=0 || drop.radius>.1f) throw std::runtime_error("Invalid liquid droplet");
     });
     w.list(s.liquidStains,256,[&](viewer::LiquidStain& stain) {

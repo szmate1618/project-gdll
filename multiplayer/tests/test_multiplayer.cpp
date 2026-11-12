@@ -1441,6 +1441,10 @@ void serverInventoryAmmo(const std::filesystem::path& asset) {
     Options options; options.map = asset; options.trees = options.forests = false; options.zombieCount = 0;
     Scene scene(options); World world(scene); const auto id = world.join();
     const auto& player = world.players().at(id);
+    // The delayed-move scenario reserves main-grid cell (2,9). Keep it free
+    // independently of newly added starter crafting materials.
+    viewer::InventoryDrag clearRags(const_cast<ServerPlayer&>(player).inventory);
+    require(clearRags.pickUp("rags") && clearRags.release(),"Could not reserve the jitter fixture's destination cell");
     for (int i = 0; i < 5; ++i) world.step();
     std::uint64_t sequence = 0;
     const auto submit = [&](Command command) {

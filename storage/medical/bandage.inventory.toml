@@ -9,3 +9,13 @@ max_stack = 10
 
 [model]
 mass_kg = 0.03
+
+[[model.parts]]
+name = "cloth"
+shape = "box"
+material = "fiber"
+mass_kg = 0.03
+tags = ["bandage", "cloth", "absorbent"]
+center = [0.0, 0.0, 0.0]
+size = [0.09, 0.025, 0.065]
+color = [0.86, 0.84, 0.76]

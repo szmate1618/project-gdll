@@ -3,6 +3,7 @@
 #include "camera.hpp"
 #include "opengl.hpp"
 #include "remote_weapon_playback.hpp"
+#include "torch_item.hpp"
 #include <map>
 
 namespace viewer { class WeaponOverlay; }
@@ -18,6 +19,8 @@ public:
     void receiveShots(const std::vector<SoundEvent>& shots, const std::vector<PlayerState>& players,
                       double serverSeconds);
     std::vector<viewer::MuzzleFlashLight> muzzleLights(double serverSeconds) const;
+    std::vector<viewer::TorchFlame> torchFlames(const std::vector<PlayerState>& players,
+        std::uint32_t self,double serverSeconds);
     // Display-space day/night tint applies to bodies and physical arms.
     void draw(const viewer::Camera& camera, const std::vector<PlayerState>& players,
               std::uint32_t self, int width, int height, double serverSeconds = 0,

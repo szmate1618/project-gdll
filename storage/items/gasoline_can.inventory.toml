@@ -7,6 +7,7 @@ width = 2
 height = 3
 
 [liquid_container]
+liquid_id = "gasoline"
 capacity_litres = 20.5
 initial_fill_litres = 20.0
 density_kg_per_litre = 0.74
@@ -27,7 +28,7 @@ material = "plastic"
 mass_kg = 0.137270608
 center = [0, -0.202, 0]
 size = [0.258, 0.004, 0.213]
-color = [0.6, 0.31, 0.1]
+color = [0.94, 0.94, 0.94]
 
 [[model.parts]]
 name = "left_wall"
@@ -36,7 +37,7 @@ material = "plastic"
 mass_kg = 0.212822648
 center = [-0.127, 0.0, 0]
 size = [0.004, 0.4, 0.213]
-color = [0.6, 0.31, 0.1]
+color = [0.94, 0.94, 0.94]
 
 [[model.parts]]
 name = "right_wall"
@@ -45,7 +46,7 @@ material = "plastic"
 mass_kg = 0.212822648
 center = [0.127, 0.0, 0]
 size = [0.004, 0.4, 0.213]
-color = [0.6, 0.31, 0.1]
+color = [0.94, 0.94, 0.94]
 
 [[model.parts]]
 name = "front_wall"
@@ -54,7 +55,7 @@ material = "plastic"
 mass_kg = 0.24979184
 center = [0, 0.0, -0.1045]
 size = [0.25, 0.4, 0.004]
-color = [0.6, 0.31, 0.1]
+color = [0.94, 0.94, 0.94]
 
 [[model.parts]]
 name = "back_wall"
@@ -63,7 +64,7 @@ material = "plastic"
 mass_kg = 0.24979184
 center = [0, 0.0, 0.1045]
 size = [0.25, 0.4, 0.004]
-color = [0.6, 0.31, 0.1]
+color = [0.94, 0.94, 0.94]
 
 [[model.parts]]
 name = "roof_left"
@@ -72,7 +73,7 @@ material = "plastic"
 mass_kg = 0.095238135
 center = [-0.03950000000000001, 0.202, 0]
 size = [0.179, 0.004, 0.213]
-color = [0.6, 0.31, 0.1]
+color = [0.94, 0.94, 0.94]
 
 [[model.parts]]
 name = "roof_right"
@@ -81,7 +82,7 @@ material = "plastic"
 mass_kg = 0.015429642
 center = [0.1145, 0.202, 0]
 size = [0.028999999999999998, 0.004, 0.213]
-color = [0.6, 0.31, 0.1]
+color = [0.94, 0.94, 0.94]
 
 [[model.parts]]
 name = "roof_front"
@@ -90,7 +91,7 @@ material = "plastic"
 mass_kg = 0.010179017
 center = [0.075, 0.202, -0.06575]
 size = [0.05, 0.004, 0.08149999999999999]
-color = [0.6, 0.31, 0.1]
+color = [0.94, 0.94, 0.94]
 
 [[model.parts]]
 name = "roof_back"
@@ -99,7 +100,7 @@ material = "plastic"
 mass_kg = 0.010179017
 center = [0.075, 0.202, 0.06575]
 size = [0.05, 0.004, 0.08149999999999999]
-color = [0.6, 0.31, 0.1]
+color = [0.94, 0.94, 0.94]
 
 [[model.parts]]
 name = "rim_left"
@@ -108,7 +109,7 @@ material = "plastic"
 mass_kg = 0.001738551
 center = [0.047999999999999994, 0.20600000000000002, 0]
 size = [0.004, 0.012, 0.058]
-color = [0.6, 0.31, 0.1]
+color = [0.94, 0.94, 0.94]
 
 [[model.parts]]
 name = "rim_right"
@@ -117,7 +118,7 @@ material = "plastic"
 mass_kg = 0.001738551
 center = [0.10200000000000001, 0.20600000000000002, 0]
 size = [0.004, 0.012, 0.058]
-color = [0.6, 0.31, 0.1]
+color = [0.94, 0.94, 0.94]
 
 [[model.parts]]
 name = "rim_front"
@@ -126,7 +127,7 @@ material = "plastic"
 mass_kg = 0.001498751
 center = [0.075, 0.20600000000000002, -0.027000000000000003]
 size = [0.05, 0.012, 0.004]
-color = [0.6, 0.31, 0.1]
+color = [0.94, 0.94, 0.94]
 
 [[model.parts]]
 name = "rim_back"
@@ -135,4 +136,4 @@ material = "plastic"
 mass_kg = 0.001498752
 center = [0.075, 0.20600000000000002, 0.027000000000000003]
 size = [0.05, 0.012, 0.004]
-color = [0.6, 0.31, 0.1]
+color = [0.94, 0.94, 0.94]

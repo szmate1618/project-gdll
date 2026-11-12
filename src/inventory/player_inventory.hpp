@@ -47,6 +47,7 @@ public:
     int quantity(const std::string& id) const; // Raw item quanta; use formatItemQuantity for display.
     bool setQuantity(const std::string& id, int amount);
     bool setLiquidFill(const std::string& id, float litres);
+    bool setItemTags(const Item& source); // Instance tags only; valid while held as well as stored.
     bool consume(const std::string& id, int amount);
     int ammoCount(std::string_view ammoType) const;
     // Apply a complete authoritative layout between local drag transactions.

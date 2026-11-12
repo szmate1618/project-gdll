@@ -9,6 +9,8 @@
 #include "physics_world.hpp"
 #include "player_interaction.hpp"
 #include <box3d/box3d.h>
+#include <glm/gtc/quaternion.hpp>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iostream>
@@ -37,7 +39,9 @@ struct Fixture {
     viewer::Camera camera;
     Fixture() { camera.setPosition({0,1,.7f}); camera.setOrientation(-90,0); }
     viewer::PhysicsProp tool(const char* name="duct_tape") {
-        const auto prop=*items.prop(items.add(viewer::loadItem(root/"storage/items",name),1000,{}, {0,1,0}));
+        const auto item=viewer::loadItem(root/"storage/items",name);
+        const int quantity=item.inventory().quantityUnit=="m" ? 1000 : item.inventory().stackable ? 1 : 0;
+        const auto prop=*items.prop(items.add(item,quantity,{}, {0,1,0}));
         world->parkCraftingProp(bodyOf(world,prop));
         return prop;
     }
@@ -66,11 +70,15 @@ void pullsRespectContactsAndTieOnRelease() {
     const auto bodyA=bodyOf(f.world,f.boxes.prop(a));
     std::array<b3JointId,8> joints{};
     const int count=b3Body_GetJoints(bodyA,joints.data(),static_cast<int>(joints.size()));
-    require(count==5,"Binding must create one tie for each intersected plane");
-    for (int i=0;i<count;++i)
-        require(b3Joint_GetType(joints[static_cast<std::size_t>(i)])==b3_distanceJoint &&
-                b3Joint_GetCollideConnected(joints[static_cast<std::size_t>(i)]),
+    int ties=0,markers=0;
+    for (int i=0;i<count;++i) {
+        const auto joint=joints[static_cast<std::size_t>(i)];
+        if (b3Joint_GetType(joint)==b3_weldJoint) { ++markers; continue; }
+        require(b3Joint_GetType(joint)==b3_distanceJoint && b3Joint_GetCollideConnected(joint),
             "Completed ties must retain physical contacts between connected objects");
+        ++ties;
+    }
+    require(ties==5 && markers==1,"Binding must retain five ties and attach a small visible marker to each item");
     f.boxes.applyImpulse(a,{-1,0,0},f.boxes.pose(a).center);
     f.boxes.applyImpulse(b,{1,0,0},f.boxes.pose(b).center);
     f.step(30);
@@ -80,6 +88,8 @@ void pullsRespectContactsAndTieOnRelease() {
     require(binding.jointCount()==5,"Storing/removing the binding tool must preserve completed ties");
     f.boxes.remove(b); f.step();
     require(binding.jointCount()==0,"Deleting a bound body must clean invalid tie handles");
+    require(f.items.count()==1 && f.items.poses().front().entry.item.hasTag("binding_marker"),
+        "Deleting a bound body must remove its marker and leave markers on surviving bodies");
 }
 void fixedGeometryBlocksPullsAndCancellationClears() {
     Fixture f;
@@ -150,6 +160,68 @@ void separatePlanesBindTheirOwnTargets() {
     require(binding.finish(tool) && binding.jointCount()==1,
         "Targets sharing the fifth plane must bind even when the first target intersects only the first plane");
 }
+void singleRagMarkerFollowsItsTarget() {
+    Fixture f;
+    const auto parent=f.box({0,1,0});
+    const auto parentBody=bodyOf(f.world,f.boxes.prop(parent));
+    const auto tool=f.tool("rag"); auto& binding=f.items.bindings();
+    binding.update(tool,f.camera);
+    require(binding.finish(tool) && binding.jointCount()==0,
+        "A rag must bind to one item without requiring a second target");
+    std::optional<viewer::GroundItemPose> marker;
+    for (const auto& pose:f.items.poses()) if (pose.entry.item.hasTag("binding_marker")) marker=pose;
+    require(marker && marker->entry.item.inventory().model.parts.size()==1 &&
+        marker->entry.item.hasTag("rag") && !binding.isBinding(*f.items.prop(marker->entry.id)),
+        "The visible binding must retain rag identity without becoming another binding tool");
+    const auto& part=marker->entry.item.inventory().model.parts.front();
+    require(std::find(part.tags.begin(),part.tags.end(),"absorbent")!=part.tags.end() &&
+        std::find(part.tags.begin(),part.tags.end(),"rag")!=part.tags.end() &&
+        std::abs(part.size.x-.045f)<1e-6f && std::abs(part.size.y-.012f)<1e-6f,
+        "The attached box must remain a small absorbent rag part");
+    const auto markerBody=bodyOf(f.world,*f.items.prop(marker->entry.id));
+    const auto local=b3Body_GetLocalPoint(parentBody,{marker->body.center.x,marker->body.center.y,marker->body.center.z});
+    const auto q=glm::angleAxis(.45f,glm::vec3(0,1,0));
+    b3Body_SetTransform(parentBody,{.2f,1.1f,0},{{q.x,q.y,q.z},q.w});
+    f.step(30);
+    const auto expected=b3Body_GetWorldPoint(parentBody,local);
+    const auto actual=b3Body_GetPosition(markerBody);
+    require(glm::distance(glm::vec3(expected.x,expected.y,expected.z),glm::vec3(actual.x,actual.y,actual.z))<.005f,
+        "A binding marker must remain attached when its target moves and rotates");
+    f.boxes.remove(parent); f.step();
+    require(!f.items.prop(marker->entry.id),"Removing a single bound target must remove its attached marker");
+}
+void ownedBindingControllerReleasesMarkersBeforeItemStorage() {
+    const auto world=std::make_shared<viewer::PhysicsWorld>(root/"storage");
+    const auto baseline=b3World_GetCounters(world->id()).bodyCount;
+    {
+        viewer::BoxLayer boxes(world);
+        const auto parent=boxes.add({0,1,0},glm::vec3(.1f));
+        {
+            viewer::GroundItems items(world);
+            const auto toolId=items.add(viewer::loadItem(root/"storage/items","rag"),1,{}, {0,1,0});
+            // Keep a real aperture-map entry alive as well: marker removal
+            // accesses this storage during the owner's controller teardown.
+            items.add(viewer::loadItem(root/"storage/items","gasoline_can"),0,{}, {3,1,0});
+            const auto tool=*items.prop(toolId);
+            viewer::Camera camera; camera.setPosition({0,1,.7f}); camera.setOrientation(-90,0);
+            auto& owned=items.bindings();
+            owned.update(tool,camera);
+            require(owned.finish(tool) && items.count()==3,
+                "The owned-controller fixture must retain its applied rag marker until owner destruction");
+            require(b3World_GetCounters(world->id()).bodyCount==baseline+4,
+                "The fixture must contain the external parent, rag, can and attached marker");
+        }
+        require(boxes.prop(parent).valid() && b3World_GetCounters(world->id()).bodyCount==baseline+1 &&
+                b3World_GetCounters(world->id()).jointCount==0,
+            "Destroying GroundItems must remove its markers and joints while leaving the borrowed parent alive");
+        world->step(viewer::PhysicsWorld::fixedStepSeconds);
+    }
+    require(b3World_GetCounters(world->id()).bodyCount==baseline,
+        "Destroying item and external prop owners must return the shared world to its original body count");
+    world->step(viewer::PhysicsWorld::fixedStepSeconds);
+    require(b3World_GetCounters(world->id()).bodyCount==baseline,
+        "Stepping a retained world must not invoke callbacks or recreate bodies from destroyed binding owners");
+}
 }
 int main() {
     try {
@@ -158,6 +230,8 @@ int main() {
         parkedTargetsAndSharedHand();
         regrabDuringPullPreservesGravity();
         separatePlanesBindTheirOwnTargets();
+        singleRagMarkerFollowsItsTarget();
+        ownedBindingControllerReleasesMarkersBeforeItemStorage();
         std::cout<<"Binding placement checks passed\n";
     } catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }
 }

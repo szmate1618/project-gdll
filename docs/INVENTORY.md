@@ -348,7 +348,7 @@ Reloading moves the selected bottle's remaining fill into the equipped
 throwable and consumes that reserve instance. Empty bottles remain containers
 but do not count as fueled reserves.
 
-The gasoline can is a simple hollow box with a raised rim. Its inner footprint
+The gasoline can is a white hollow box with a raised rim. Its inner footprint
 is 0.25 × 0.205 m and its inner height is 0.40 m, giving exactly 20.5 litres.
 It starts with 20 litres; its empty shell weighs 1.2 kg and gasoline adds
 0.74 kg per litre. `[model].mass_kg` records the empty shell for containers.
@@ -365,3 +365,25 @@ has a matching polygonal column extending 5 mm into the cavity and through the
 raised rim. Contact between the free surface and that column releases a
 0.05-litre spherical parcel. Containers render with 80% opacity, the liquid is
 dark, and spilled parcels render with 30% opacity before leaving ground stains.
+
+## Cloth bindings and soaking
+
+Four rags start as a counted stack in the main backpack. Rags and bandages
+carry `absorbent`, `crafting` and `bind` tags. Applying a binding creates a
+small visible box welded at the contact, carrying its source material's tags. Saving a
+grip preserves that box as a distinct part of the resulting crafted item.
+
+`[[model.parts]].tags` is a list of strings, independent of the item's whole
+tag list. A liquid parcel hitting absorbent cloth adds `soaked_<liquid_id>` to
+the item and the contacted part, for example `soaked_gasoline`, `soaked_water`
+or `soaked_alcohol`. Liquid containers declare their material using
+`[liquid_container].liquid_id`; omitted IDs retain the gasoline default.
+Dry and soaked cloth stacks remain separate so merging cannot erase their state.
+
+An equipped item containing gasoline- or alcohol-soaked cloth uses the affected
+part as a torch flame and light source in place of the flashlight. Water-soaked
+cloth retains its tag without igniting. Switching items restores the player's
+flashlight preference. Flames follow the saved part and its grip motion,
+including on other players. Runtime item tags and part tags survive
+storage/ground transfers and multiplayer snapshots; crafted saves use schema 4
+and continue to load earlier schema 1–3 files.

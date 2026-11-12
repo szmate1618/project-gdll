@@ -75,6 +75,21 @@ void PlayerRenderer::receiveShots(const std::vector<SoundEvent>& shots, const st
 std::vector<viewer::MuzzleFlashLight> PlayerRenderer::muzzleLights(double seconds) const {
     return weapons_.muzzleLights(seconds);
 }
+std::vector<viewer::TorchFlame> PlayerRenderer::torchFlames(const std::vector<PlayerState>& players,
+    std::uint32_t self,double seconds) {
+    std::vector<viewer::TorchFlame> result;
+    if (!weapon_) return result;
+    weapons_.receiveShots({},players,seconds);
+    for (const auto& player:players) {
+        if (player.id==self || player.slot!=viewer::craftedSlot || !player.equippedCrafted) continue;
+        const auto sample=weapons_.sample(player,seconds);
+        if (!sample) continue;
+        const auto item=viewer::restoreCraftedItem(*player.equippedCrafted);
+        const auto flames=weapon_->torchFlames(sample->slot,&item,sample->motion,sample->eyeToWorld);
+        result.insert(result.end(),flames.begin(),flames.end());
+    }
+    return result;
+}
 void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<PlayerState>& players,
                           std::uint32_t self, int width, int height, double serverSeconds,
                           const glm::vec3& tint) {

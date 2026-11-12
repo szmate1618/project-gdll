@@ -654,6 +654,10 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         if (!fire_) fire_ = std::make_unique<FireRenderer>(shaderDirectory_);
         fire_->draw(camera,float(width_)/float(height_),*fireSource_,fireSeconds_);
     }
+    if (!torchFlames_.empty()) {
+        if (!fire_) fire_=std::make_unique<FireRenderer>(shaderDirectory_);
+        fire_->drawTorches(camera,float(width_)/float(height_),torchFlames_,torchSeconds_);
+    }
     if (groundSource_) {
         if (!liquids_) liquids_ = std::make_unique<LiquidRenderer>(shaderDirectory_);
         liquids_->draw(camera,float(width_)/float(height_),groundSource_->poses(),

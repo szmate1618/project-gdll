@@ -1,1 +1,1 @@
-medical, bandage
+medical, bandage, cloth, absorbent, crafting, bind

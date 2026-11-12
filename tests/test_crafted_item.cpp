@@ -22,6 +22,7 @@ int main() {
         require(!base.custom(),"A catalog definition must not require per-instance transfer data");
         auto model=base.inventory().model;
         model.parts[0].rotation=glm::angleAxis(.4f,glm::normalize(glm::vec3(1,2,0)));
+        model.parts[0].tags={"rag","absorbent","soaked_gasoline"};
         const std::vector<viewer::ItemGrip> grips{{{.025f,.35f,-.03f},glm::angleAxis(.7f,glm::vec3(0,1,0))},
             {{0,.7f,.01f},glm::quat(1,0,0,0)}};
         const auto item=base.withCrafting(model,grips).renamed("crafted_broom_1");
@@ -45,6 +46,9 @@ int main() {
                 std::abs(glm::dot(loaded.grips()[0].rotation,grips[0].rotation))>.999999f &&
                 std::abs(glm::dot(loaded.inventory().model.parts[0].rotation,model.parts[0].rotation))>.999999f,
             "Durable save/reload discarded the grip or rotated model part");
+        require(loaded.inventory().model.parts[0].tags==model.parts[0].tags &&
+                loaded.withModel(model).inventory().model.parts[0].tags==model.parts[0].tags,
+            "Model replacement, crafting and durable saves must preserve soaked component identity");
         require(viewer::craftedItemPrototype(path)=="broom","Saved provenance could not be inspected");
         std::ifstream input(path,std::ios::binary);
         const std::string bytes{std::istreambuf_iterator<char>(input),{}};
@@ -57,22 +61,22 @@ int main() {
         require(viewer::loadCraftedItem(path).grips()[0].position.x==.1f,"Atomic replacement retained an obsolete grip");
         for (const auto& entry:std::filesystem::directory_iterator(directory))
             require(entry.path()==path,"Saving left a temporary definition behind");
-        require(bytes.find("schema_version = 3")!=std::string::npos,"New custom saves must explicitly declare schema 3");
+        require(bytes.find("schema_version = 4")!=std::string::npos,"New custom saves must explicitly declare schema 4");
         auto legacyModel=model;
-        for (auto& part:legacyModel.parts) part.massKg.reset();
+        for (auto& part:legacyModel.parts) { part.massKg.reset(); part.tags.clear(); }
         const auto legacyPath=directory/"legacy.toml";
         viewer::saveCraftedItem(legacyPath,base.withCrafting(legacyModel,grips));
         std::ifstream legacyInput(legacyPath,std::ios::binary);
         const std::string legacyBytes{std::istreambuf_iterator<char>(legacyInput),{}};
         legacyInput.close();
-        for (const auto* schema : {"1", "2"}) {
+        for (const auto* schema : {"1", "2", "3"}) {
             auto legacy=legacyBytes;
-            legacy.replace(legacy.find("schema_version = 3"),std::string("schema_version = 3").size(),
+            legacy.replace(legacy.find("schema_version = 4"),std::string("schema_version = 4").size(),
                 std::string("schema_version = ")+schema);
             { std::ofstream output(legacyPath); output<<legacy; }
             const auto restored=viewer::loadCraftedItem(legacyPath);
             require(restored.grips().size()==2 && !restored.inventory().model.parts[0].massKg && !restored.inventory().meleeDamage,
-                "Existing schema 1/2 definitions must load with inferred masses and damage");
+                "Existing schema 1/2/3 definitions must load with inferred masses and damage");
         }
         for (const float amount : {0.f,.35f}) {
             auto config=base.inventory(); config.meleeDamage=amount;
@@ -97,6 +101,8 @@ int main() {
         rejects([&] { viewer::restoreCraftedItem(invalid); },"Part masses disagreeing with the total were accepted");
         invalid=viewer::captureCraftedItem(item); invalid.model.parts[0].massKg=-.12f;
         rejects([&] { viewer::restoreCraftedItem(invalid); },"A negative component mass was accepted");
+        invalid=viewer::captureCraftedItem(item); invalid.model.parts[0].tags={"rag","rag"};
+        rejects([&] { viewer::restoreCraftedItem(invalid); },"Duplicate component tags were accepted");
         invalid=viewer::captureCraftedItem(item); invalid.meleeDamage=std::numeric_limits<float>::quiet_NaN();
         rejects([&] { viewer::restoreCraftedItem(invalid); },"A nonfinite damage override was accepted");
         const auto nail=viewer::loadItem(root/"storage/items","nail").withCrafting(model,grips);

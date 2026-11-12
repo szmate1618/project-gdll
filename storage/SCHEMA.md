@@ -157,7 +157,12 @@ explicit `parts` array must contain 1–64 part tables.
 `[[model.parts]]` geometry/material fields live in the same descriptor. Each
 part has a name and material; those fields also serve
 as component metadata, such as the wooden `handle` and `head` of a broom. Model
-coordinates and sizes use local Y-up metres, independently of inventory cells
+parts may also contain `tags = ["rag", "absorbent"]`. These are bounded lists
+of unique strings, with up to 32 tags of 64 characters per item or part. Runtime
+states use string tags such as `soaked_gasoline`; they do not alter geometry or
+the native item category. Whole-item and part metadata is transferred separately
+from geometry when a native item changes state.
+Model coordinates and sizes use local Y-up metres, independently of inventory cells
 or stack quantities. See [item definitions](items/README.md) for authored models.
 Collision shapes follow the same part definitions: boxes stay boxes and frusta
 use their widest rectangular footprint. Part material names `wood` and
@@ -243,6 +248,10 @@ counterclockwise `[x,z]` pairs in model-local metres. The cavity extrudes its
 footprint between `bottom` and `top`; its computed volume must match capacity.
 The opening must lie inside the footprint. Its collider extends from
 `top - opening_depth` through `top + rim_height`.
+Optional `liquid_id` is a 1–32 character lowercase identifier using letters,
+digits and underscores; it defaults to `gasoline`. A parcel carries that ID to
+absorbent parts as a `soaked_<liquid_id>` tag. Water and alcohol can use their
+own identifiers and configured densities without changing the container geometry.
 
 For containers, `[model].mass_kg` is the empty shell mass. Current mass adds
 `fill_litres × density_kg_per_litre`. Starting `[equipment.<id>]` and

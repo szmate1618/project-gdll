@@ -3,6 +3,7 @@
 #include <glm/vec2.hpp>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace viewer {
@@ -15,6 +16,7 @@ struct LiquidContainerConfig {
     float bottom = 0, top = 0;
     std::vector<glm::vec2> opening;
     float rimHeight = 0, openingDepth = .005f;
+    std::string liquidId = "gasoline"; // Stable material identifier, used by soaked_<liquid> tags.
 };
 void validateLiquidContainer(const LiquidContainerConfig& config);
 std::optional<LiquidContainerConfig> loadLiquidContainerConfig(const std::filesystem::path& file);

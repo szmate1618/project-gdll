@@ -66,27 +66,36 @@ std::vector<PropCollider> massedColliders(const std::vector<PropCollider>& parts
     }
     return result;
 }
-void createColliders(b3BodyId body, const std::vector<PropCollider>& parts,
+std::vector<b3ShapeId> createColliders(b3BodyId body, const std::vector<PropCollider>& parts,
     b3Filter filter, float friction, void* owner) {
     auto definition=b3DefaultShapeDef();
     definition.filter=filter; definition.baseMaterial.friction=friction;
     definition.userData=owner; definition.updateBodyMass=false;
     definition.enableCustomFiltering=true;
-    for (const auto& part:parts) {
-        definition.density=static_cast<float>(part.massKg/colliderVolume(part));
-        definition.baseMaterial.userMaterialId=part.materialId;
-        b3ShapeId shape{};
-        if (part.shape==PropColliderShape::Sphere) {
-            const b3Sphere sphere{vector(part.center),part.halfExtents.x};
-            shape=b3CreateSphereShape(body,&definition,&sphere);
-        } else {
-            const auto h=part.halfExtents;
-            const auto q=part.rotation;
-            const auto hull=b3MakeTransformedBoxHull(h.x,h.y,h.z,{vector(part.center),{{q.x,q.y,q.z},q.w}});
-            shape=b3CreateHullShape(body,&definition,&hull.base);
+    std::vector<b3ShapeId> shapes;
+    shapes.reserve(parts.size());
+    try {
+        for (const auto& part:parts) {
+            definition.density=static_cast<float>(part.massKg/colliderVolume(part));
+            definition.baseMaterial.userMaterialId=part.materialId;
+            b3ShapeId shape{};
+            if (part.shape==PropColliderShape::Sphere) {
+                const b3Sphere sphere{vector(part.center),part.halfExtents.x};
+                shape=b3CreateSphereShape(body,&definition,&sphere);
+            } else {
+                const auto h=part.halfExtents;
+                const auto q=part.rotation;
+                const auto hull=b3MakeTransformedBoxHull(h.x,h.y,h.z,{vector(part.center),{{q.x,q.y,q.z},q.w}});
+                shape=b3CreateHullShape(body,&definition,&hull.base);
+            }
+            if (!b3Shape_IsValid(shape)) throw std::runtime_error("Cannot create prop collider");
+            shapes.push_back(shape);
         }
-        if (!b3Shape_IsValid(shape)) throw std::runtime_error("Cannot create prop collider");
+    } catch (...) {
+        for (const auto shape:shapes) b3DestroyShape(shape,false);
+        throw;
     }
+    return shapes;
 }
 b3CastOutput rayCollider(const BoxPose& pose, PropColliderShape shape, glm::vec3 origin, glm::vec3 translation) {
     const auto inverse=glm::conjugate(pose.rotation);
@@ -171,6 +180,7 @@ struct BoxLayer::Impl {
         glm::vec2 damping;
         BoxPose retiredPose{};
         std::vector<PropCollider> parts;
+        std::vector<b3ShapeId> shapes;
         float mass = 0;
     };
     std::shared_ptr<PhysicsWorld> world;
@@ -199,6 +209,15 @@ void BoxLayer::wake() { for (const auto& entry : impl_->entries) if (B3_IS_NON_N
 std::shared_ptr<PhysicsWorld> BoxLayer::physicsWorld() const { return impl_->world; }
 PhysicsProp BoxLayer::prop(std::size_t index) const { return {impl_->world,impl_->entries.at(index)->body}; }
 const std::vector<PropCollider>& BoxLayer::colliders(std::size_t index) const { return impl_->entries.at(index)->parts; }
+b3ShapeId BoxLayer::colliderShape(std::size_t index,std::size_t part) const {
+    return impl_->entries.at(index)->shapes.at(part);
+}
+std::optional<std::size_t> BoxLayer::colliderIndex(std::size_t index,b3ShapeId shape) const {
+    const auto& shapes=impl_->entries.at(index)->shapes;
+    for (std::size_t part=0;part<shapes.size();++part)
+        if (B3_ID_EQUALS(shapes[part],shape)) return part;
+    return {};
+}
 std::optional<std::size_t> BoxLayer::indexOf(const PhysicsProp& prop) const {
     if (prop.valid())
         for (const auto& entry : impl_->entries)
@@ -235,7 +254,7 @@ std::size_t BoxLayer::addCompound(glm::vec3 center,const std::vector<PropCollide
     const auto body=b3CreateBody(impl_->world->id(),&definition);
     entry->body=body;
     try {
-        createColliders(body,entry->parts,motion.filter,motion.friction,entry.get());
+        entry->shapes=createColliders(body,entry->parts,motion.filter,motion.friction,entry.get());
         b3Body_ApplyMassFromShapes(body);
         impl_->world->impacts().track(body,motion.acoustics,motion.acousticScale);
     } catch (...) { b3DestroyBody(body); throw; }
@@ -262,10 +281,11 @@ void BoxLayer::replaceColliders(std::size_t index,const std::vector<PropCollider
     const auto filter=b3Shape_GetFilter(*solid);
     const float friction=b3Shape_GetFriction(*solid);
     // Build replacements first: malformed parts cannot erase the last good shape.
-    createColliders(entry.body,replacement,filter,friction,&entry);
+    auto replacementShapes=createColliders(entry.body,replacement,filter,friction,&entry);
     for (const auto shape:oldShapes) b3DestroyShape(shape,false);
     b3Body_ApplyMassFromShapes(entry.body);
     entry.parts=std::move(replacement); entry.halfExtents=half; entry.mass=mass;
+    entry.shapes=std::move(replacementShapes);
     b3Body_SetAwake(entry.body,true);
     ++impl_->revision;
 }

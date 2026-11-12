@@ -4,6 +4,8 @@
 #include "shader_program.hpp"
 #include "visibility.hpp"
 #include <glm/gtc/type_ptr.hpp>
+#include <cmath>
+#include <algorithm>
 
 namespace viewer {
 FireRenderer::FireRenderer(const std::filesystem::path& shaders) {
@@ -12,6 +14,7 @@ FireRenderer::FireRenderer(const std::filesystem::path& shaders) {
         program_ = createShaderProgram(shaders/"fire.vert",shaders/"fire.frag");
         projection_ = glGetUniformLocation(program_,"uProjectionView");
         right_ = glGetUniformLocation(program_,"uRight");
+        up_ = glGetUniformLocation(program_,"uUp");
         glGenVertexArrays(1,&vao_); glGenBuffers(1,&buffer_);
         glBindVertexArray(vao_); glBindBuffer(GL_ARRAY_BUFFER,buffer_);
         glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(sizeof(scratch_)),nullptr,GL_STREAM_DRAW);
@@ -39,14 +42,35 @@ void FireRenderer::draw(const Camera& camera, float aspect, const FireEffects& f
         scratch_[count++] = {glm::vec4(point,age),{.6f,float(patch.seed%65536u)/65536.f}};
     }
     if (!count) return;
-    const ParticleDrawState state;
-    glUseProgram(program_);
     const auto matrix = sceneProjection(camera,aspect)*camera.view();
     const auto view = camera.view();
     auto right = glm::vec3(view[0][0],0,view[2][0]);
     right = glm::length(right)>.001f ? glm::normalize(right) : glm::vec3(1,0,0);
+    drawInstances(matrix,right,{0,1,0},count);
+}
+void FireRenderer::drawTorches(const Camera& camera,float aspect,const std::vector<TorchFlame>& flames,double seconds) {
+    const auto view=camera.view();
+    const auto right=glm::normalize(glm::vec3(view[0][0],view[1][0],view[2][0]));
+    drawTorches(sceneProjection(camera,aspect)*view,right,{0,1,0},flames,seconds);
+}
+void FireRenderer::drawTorches(const glm::mat4& projectionView,glm::vec3 right,glm::vec3 up,
+    const std::vector<TorchFlame>& flames,double seconds) {
+    if (!std::isfinite(seconds)) return;
+    std::size_t count=0;
+    for (const auto& flame:flames) {
+        if (count==scratch_.size()) break;
+        // Stay inside the existing flame shader's steady-burning lifetime.
+        const float age=.5f+float(std::fmod(std::max(0.0,seconds),7.0));
+        scratch_[count++]={glm::vec4(flame.point,age),{flame.size,float(flame.seed%65536u)/65536.f}};
+    }
+    if (count) drawInstances(projectionView,right,up,count);
+}
+void FireRenderer::drawInstances(const glm::mat4& matrix,glm::vec3 right,glm::vec3 up,std::size_t count) {
+    const ParticleDrawState state;
+    glUseProgram(program_);
     glUniformMatrix4fv(projection_,1,GL_FALSE,glm::value_ptr(matrix));
     glUniform3fv(right_,1,glm::value_ptr(right));
+    glUniform3fv(up_,1,glm::value_ptr(up));
     glEnable(GL_DEPTH_TEST); glDepthMask(GL_FALSE); glDisable(GL_CULL_FACE); glEnable(GL_BLEND);
     glBlendEquation(GL_FUNC_ADD);
     glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE,GL_ZERO,GL_ONE);

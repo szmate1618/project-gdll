@@ -3,6 +3,7 @@ layout(location=0) in vec4 aPointAge;
 layout(location=1) in vec2 aSizeSeed;
 uniform mat4 uProjectionView;
 uniform vec3 uRight;
+uniform vec3 uUp;
 out vec2 vUV;
 flat out float vAge;
 flat out float vSeed;
@@ -12,6 +13,6 @@ void main() {
     vAge = aPointAge.w;
     vSeed = aSizeSeed.y*37.0;
     float size = aSizeSeed.x;
-    vec3 point = aPointAge.xyz+uRight*(vUV.x-.5)*size+vec3(0,vUV.y*size*1.45,0);
+    vec3 point = aPointAge.xyz+uRight*(vUV.x-.5)*size+uUp*(vUV.y*size*1.45);
     gl_Position = uProjectionView*vec4(point,1);
 }

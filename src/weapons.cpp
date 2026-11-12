@@ -219,6 +219,15 @@ void Weapons::synchronizeOwnership(const PlayerInventory& inventory, std::size_t
 void Weapons::syncAmmo(const PlayerInventory& inventory) {
     for (std::size_t i = 0; i < ids.size(); ++i)
         weapons_[i].reserve = inventory.ammoCount(weapons_[i].config.ammoType);
+    if (craftedItem_) if (const auto* stored=inventory.find(craftedItem_->id())) {
+        bool changed=stored->tags()!=craftedItem_->tags();
+        const auto& parts=stored->inventory().model.parts;
+        const auto& previous=craftedItem_->inventory().model.parts;
+        if (parts.size()==previous.size()) {
+            for (std::size_t part=0;part<parts.size();++part) changed|=parts[part].tags!=previous[part].tags;
+            if (changed) craftedItem_=*stored;
+        }
+    }
 }
 std::optional<WeaponItem> Weapons::discard() {
     return discard(slot_);

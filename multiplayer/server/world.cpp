@@ -10,6 +10,7 @@
 #include "weapon_accuracy.hpp"
 #include "interaction_camera.hpp"
 #include "grip_placement.hpp"
+#include "torch_item.hpp"
 #include "player_eyesight.hpp"
 #include <random>
 #include <algorithm>
@@ -718,7 +719,7 @@ Snapshot World::snapshot(std::uint32_t id) {
         if (const auto* crafted = player.weapons.craftedItem())
             s.players.back().equippedCrafted = viewer::captureCraftedItem(*crafted);
         s.players.back().swordSampleSeconds = static_cast<float>(viewer::SimulationClock::instance().seconds());
-        s.players.back().flashlight = player.held.flashlight;
+        s.players.back().flashlight = player.held.flashlight && !viewer::equippedTorchItem(player.weapons,player.inventory);
         s.players.back().handInventoryActive = player.handInventory.active();
         s.players.back().holdingProp = player.interaction.heldProp().has_value() || player.interaction.settingGrip();
         s.players.back().handAccessRemaining = static_cast<float>(player.handInventory.remaining());

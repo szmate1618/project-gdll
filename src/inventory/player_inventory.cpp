@@ -59,6 +59,13 @@ bool PlayerInventory::setLiquidFill(const std::string& id, float litres) {
     catch (const std::invalid_argument&) { return false; }
     return true;
 }
+bool PlayerInventory::setItemTags(const Item& source) {
+    const auto found=contents_.owned.find(source.id());
+    if (found==contents_.owned.end() || found->second.prototype()!=source.prototype()) return false;
+    try { found->second=found->second.withTagState(source.tagState()); }
+    catch (const std::invalid_argument&) { return false; }
+    return true;
+}
 bool PlayerInventory::setQuantity(const std::string& id, int amount) {
     const auto* item = find(id);
     if (!item || (!item->inventory().stackable && item->inventory().type!="ammo") || amount < 0 || amount > item->inventory().maxStack) return false;

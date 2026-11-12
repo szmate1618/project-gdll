@@ -197,9 +197,21 @@ void liquidFillState() {
             !inventory.owns("molotovs_1") && inventory.ammoCount("molotovs")==1,
         "Reloading a bottle must consume one whole reserve instance");
 }
+void heldSoakingMetadata() {
+    auto inventory=viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
+    viewer::InventoryDrag drag(inventory);
+    require(drag.pickUp("rags"),"Could not retrieve the rag stack fixture");
+    const auto wet=inventory.find("rags")->withTag("soaked_alcohol").withPartTag(0,"soaked_alcohol");
+    require(inventory.setItemTags(wet) && inventory.find("rags")->hasTag("soaked_alcohol") &&
+            inventory.quantity("rags")==4 && inventory.held()->item=="rags",
+        "Synchronizing a held prop's soaking metadata must preserve ownership, count and the hand transaction");
+    drag.cancel();
+    require(inventory.find("rags")->inventory().model.parts[0].tags==wet.inventory().model.parts[0].tags,
+        "Returning a rag stack to storage must preserve its soaked part tags");
+}
 } // namespace
 int main() {
-    try { definitionsAndQueries(); queriesFollowTransactions(); ammoQuantities(); metreQuantities(); constructionRejectsInvalidState(); authoritativePlacements(); liquidFillState();
+    try { definitionsAndQueries(); queriesFollowTransactions(); ammoQuantities(); metreQuantities(); constructionRejectsInvalidState(); authoritativePlacements(); liquidFillState(); heldSoakingMetadata();
         std::cout << "Player inventory components and query checks passed\n"; return 0; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

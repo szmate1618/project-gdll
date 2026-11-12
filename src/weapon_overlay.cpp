@@ -4,6 +4,7 @@
 #include "sword_geometry.hpp"
 #include "axe_geometry.hpp"
 #include "crafted_melee_geometry.hpp"
+#include "fire_renderer.hpp"
 #include "item_model_geometry.hpp"
 #include "shader_program.hpp"
 #include <array>
@@ -66,7 +67,7 @@ private:
 } // namespace
 
 WeaponOverlay::WeaponOverlay(const std::filesystem::path& shaders, const std::filesystem::path& models,
-                             WeaponViewBody body) {
+                             WeaponViewBody body) : shaderDirectory_(shaders) {
     // Load and flatten once, preserving part transforms and flat source normals.
     // One shared buffer and one draw per equipped weapon; no per-frame loading.
     std::vector<OverlayVertex> vertices;
@@ -123,12 +124,19 @@ glm::vec3 WeaponOverlay::muzzlePosition(std::size_t slot, glm::vec3 modelMuzzle,
 }
 
 void WeaponOverlay::draw(std::size_t slot, int width, int height, const MuzzleFlashLight& flash,
-                         const WeaponMotionPose& motion,const Item* crafted) {
+                         const WeaponMotionPose& motion,const Item* crafted,double seconds,glm::vec3 worldUpInEye) {
+    const auto drawFlames=[&](const glm::mat4& projection,const glm::mat4& modelToEye) {
+        if (!crafted || !itemHasTorchParts(*crafted)) return;
+        const auto flames=itemTorchFlames(*crafted,modelToEye,worldUpInEye);
+        if (!torchFire_) torchFire_=std::make_unique<FireRenderer>(shaderDirectory_);
+        torchFire_->drawTorches(projection,{1,0,0},worldUpInEye,flames,seconds);
+    };
     if (slot==craftedSlot) {
         if (width<=0 || height<=0 || !prepareCrafted(crafted)) return;
         const WeaponDrawState restore(true);
         const auto projection=glm::perspective(glm::radians(60.f),static_cast<float>(width)/height,.01f,5.f);
         drawCrafted(sceneLocalProjection(projection),animatedWeaponPose(swordRestPose(),motion),flash);
+        drawFlames(sceneLocalProjection(projection),animatedWeaponPose(swordRestPose(),motion)*craftedItemToGrip(*crafted));
         return;
     }
     if (slot >= ranges_.size() || ranges_[slot].count == 0 || width <= 0 || height <= 0) return;
@@ -136,6 +144,17 @@ void WeaponOverlay::draw(std::size_t slot, int width, int height, const MuzzleFl
     const auto projection = glm::perspective(glm::radians(60.0f), static_cast<float>(width) / height, .01f, 5.0f);
     const auto pose = animatedWeaponPose(poses_[slot], motion);
     drawGeometry(slot, sceneLocalProjection(projection), pose, flash, motion.pumpTravel);
+    drawFlames(sceneLocalProjection(projection),pose);
+}
+std::vector<TorchFlame> WeaponOverlay::torchFlames(std::size_t slot,const Item* item,const WeaponMotionPose& motion,
+    const glm::mat4& eyeToWorld) const {
+    if (!item || slot>=poses_.size()) return {};
+    auto frame=eyeToWorld*animatedWeaponPose(poses_[slot],motion);
+    if (slot==craftedSlot) {
+        if (item->grips().empty()) return {};
+        frame*=craftedItemToGrip(*item);
+    }
+    return itemTorchFlames(*item,frame);
 }
 
 void WeaponOverlay::drawWorld(std::size_t slot, const Camera& camera, float aspect, const glm::mat4& eyeToWorld,

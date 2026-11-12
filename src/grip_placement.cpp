@@ -56,7 +56,8 @@ std::vector<b3BodyId> assembly(b3BodyId root,const PhysicsWorld& world) {
         const int count=b3Body_GetJoints(body,joints.data(),static_cast<int>(joints.size()));
         for (int i=0;i<count;++i) {
             const auto joint=joints[static_cast<std::size_t>(i)];
-            if (b3Joint_GetType(joint)!=b3_revoluteJoint && b3Joint_GetType(joint)!=b3_distanceJoint) continue;
+            const auto type=b3Joint_GetType(joint);
+            if (type!=b3_revoluteJoint && type!=b3_distanceJoint && type!=b3_weldJoint) continue;
             const auto a=b3Joint_GetBodyA(joint),b=b3Joint_GetBodyB(joint);
             const auto other=B3_ID_EQUALS(a,body) ? b : a;
             if (propBody(other) && bodies.emplace(b3StoreBodyId(other),other).second) pending.push_back(other);
@@ -146,6 +147,7 @@ struct GripPlacement::Impl {
             ItemModelPart part; part.name="part"; part.center=(minimum+maximum)*.5f; part.size=maximum-minimum;
             part.color={.48f,.34f,.22f}; part.material=material(b3Shape_GetSurfaceMaterial(shape).userMaterialId);
             part.massKg=b3Shape_ComputeMassData(shape).mass;
+            if (source) part.tags=source->item.tags();
             result.push_back(part);
         }
         return result;

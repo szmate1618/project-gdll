@@ -46,6 +46,7 @@ bool GroundItems::setLiquidFill(std::uint64_t id,float litres) {
         bodies_.replaceColliders(index,bodies_.colliders(index),itemMassKg(updated,entry.quantity));
         entry.item=std::move(updated);
         attachLiquidOpening(index);
+        refreshAbsorbentShapes(index);
         return true;
     }
     return false;
@@ -71,7 +72,7 @@ void GroundItems::prepareLiquids() {
         // Start just beyond the aperture; only scenery collides with parcels,
         // so the containing shell cannot catch its own freshly poured liquid.
         const auto outward=pose.rotation*glm::vec3(0,1,0);
-        if (!liquidEffects_->emit(state.point+outward*.006f,state.velocity+outward*.1f,amount,config->densityKgPerLitre)) continue;
+        if (!liquidEffects_->emit(state.point+outward*.006f,state.velocity+outward*.1f,amount,config->densityKgPerLitre,config->liquidId)) continue;
         setLiquidFill(entry.id,std::max(0.f,fill-amount));
     }
 }

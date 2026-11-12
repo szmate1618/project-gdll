@@ -88,6 +88,10 @@ quantity = 20.0 # Metres, not spools.
 item = "nail"
 quantity = 20
 
+[equipment.rags]
+item = "rag"
+quantity = 4
+
 [equipment.broom]
 item = "broom"
 
@@ -264,6 +268,11 @@ y = 2
 storage = "backpack/tactical_backpack/main"
 x = 3
 y = 7
+
+[placements.rags]
+storage = "backpack/tactical_backpack/main"
+x = 2
+y = 9
 
 [placements.broom]
 storage = "backpack/tactical_backpack/main"

@@ -48,7 +48,7 @@ CraftedItemData read(const std::filesystem::path& path) {
     if (std::filesystem::file_size(path)>2*1024*1024) throw std::runtime_error("Crafted item file is too large");
     const auto table=toml::parse_file(path.string());
     const auto schema=table["schema_version"].value_or(0);
-    if (schema!=1 && schema!=2 && schema!=3) throw std::runtime_error("Unsupported crafted item schema");
+    if (schema<1 || schema>4) throw std::runtime_error("Unsupported crafted item schema");
     CraftedItemData data;
     data.id=text(table,"id"); data.prototype=text(table,"prototype"); data.name=text(table,"name"); data.acoustics=text(table,"acoustics");
     data.width=table["width"].value_or(0); data.height=table["height"].value_or(0);
@@ -74,6 +74,16 @@ CraftedItemData read(const std::filesystem::path& path) {
         if (!entry) throw std::runtime_error("Invalid crafted item part");
         ItemModelPart part;
         part.name=text(*entry,"name"); part.material=text(*entry,"material");
+        if (entry->contains("tags")) {
+            const auto* tags=(*entry)["tags"].as_array();
+            if (schema<4 || !tags) throw std::runtime_error("Invalid crafted part tags");
+            for (const auto& node:*tags) {
+                const auto tag=node.value<std::string>();
+                if (!tag) throw std::runtime_error("Invalid crafted part tag");
+                part.tags.push_back(*tag);
+            }
+            validateItemTags(part.tags);
+        }
         const auto shape=text(*entry,"shape");
         if (shape!="box" && shape!="frustum") throw std::runtime_error("Unknown crafted item shape");
         part.shape=shape=="box" ? ItemModelShape::Box : ItemModelShape::Frustum;
@@ -139,12 +149,17 @@ void saveCraftedItem(const std::filesystem::path& path,const Item& item) {
             {"material",part.material},{"center",array(part.center)},{"size",array(part.size)},{"color",array(part.color)},
             {"top_size",array(part.topSize)},{"rotation",array(part.rotation)}};
         if (part.massKg) entry.insert("mass_kg",double(*part.massKg));
+        if (!part.tags.empty()) {
+            toml::array partTags;
+            for (const auto& tag:part.tags) partTags.push_back(tag);
+            entry.insert("tags",std::move(partTags));
+        }
         parts.push_back(std::move(entry));
     }
     for (const auto& vertex:data.model.mesh)
         mesh.push_back(toml::table{{"position",array(vertex.position)},{"normal",array(vertex.normal)},{"color",array(vertex.color)}});
     for (const auto& grip:data.grips) grips.push_back(toml::table{{"position",array(grip.position)},{"rotation",array(grip.rotation)}});
-    toml::table table{{"schema_version",3},{"id",data.id},{"prototype",data.prototype},{"name",data.name},{"acoustics",data.acoustics},
+    toml::table table{{"schema_version",4},{"id",data.id},{"prototype",data.prototype},{"name",data.name},{"acoustics",data.acoustics},
         {"width",data.width},{"height",data.height},{"tags",std::move(tags)},
         {"model",toml::table{{"mass_kg",double(data.model.massKg)},{"parts",std::move(parts)},{"mesh",std::move(mesh)}}},{"grips",std::move(grips)}};
     if (data.meleeDamage) table.insert("damage",double(*data.meleeDamage));

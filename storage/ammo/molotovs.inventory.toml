@@ -11,6 +11,7 @@ stackable = false
 mass_kg = 0.245 # Empty bottle; 0.75 L of fuel brings it to 0.8 kg.
 
 [liquid_container]
+liquid_id = "gasoline"
 capacity_litres = 0.75
 initial_fill_litres = 0.75
 density_kg_per_litre = 0.74

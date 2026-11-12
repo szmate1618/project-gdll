@@ -109,6 +109,8 @@ private:
     void remove(std::size_t index);
     void prepareLiquids();
     void attachLiquidOpening(std::size_t index);
+    void refreshAbsorbentShapes(std::size_t index);
+    bool absorbLiquid(const PhysicsProp& prop, b3ShapeId shape, std::string_view liquidId);
     BoxLayer bodies_;
     std::vector<GroundItem> entries_;
     std::map<std::uint64_t,std::unique_ptr<Canopy>> canopies_;

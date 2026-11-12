@@ -83,10 +83,10 @@ int main(int argc, char** argv) {
         viewer::WeaponMotion motion;
         GLuint query; glGenQueries(1, &query);
         const auto render = [&](std::size_t slot, const viewer::WeaponMotionPose& pose, const std::string& phase,
-                                const viewer::Item* crafted=nullptr) {
+                                const viewer::Item* crafted=nullptr,double seconds=0) {
             glClearDepth(1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             glBeginQuery(GL_PRIMITIVES_GENERATED, query);
-            overlay.draw(slot, width, height, {}, pose, crafted);
+            overlay.draw(slot, width, height, {}, pose, crafted,seconds);
             glEndQuery(GL_PRIMITIVES_GENERATED);
             GLuint triangles = 0; glGetQueryObjectuiv(query, GL_QUERY_RESULT, &triangles);
             std::vector<unsigned char> result(pixels.size());
@@ -131,6 +131,51 @@ int main(int argc, char** argv) {
         if (changedGrip.first==customRest.first || changedGrip.second!=customRest.second ||
             render(viewer::craftedSlot,{},"custom-repeat",&custom)!=customRest)
             throw std::runtime_error("Alternating saved grips must retain distinct correctly aligned custom meshes");
+        auto torchModel=customModel;
+        torchModel.parts[1].material="fiber"; torchModel.parts[1].color={.62f,.56f,.43f};
+        torchModel.parts[1].tags={"rag","absorbent"};
+        const auto dryTorch=base.withCrafting(torchModel,{{}});
+        const auto wetTorch=dryTorch.withPartTag(1,"soaked_gasoline");
+        const auto waterTorch=dryTorch.withPartTag(1,"soaked_water");
+        const auto dryPixels=render(viewer::craftedSlot,{},"torch-dry",&dryTorch,100);
+        const auto wetPixels=render(viewer::craftedSlot,{},"torch-wet-late",&wetTorch,100);
+        const auto waterPixels=render(viewer::craftedSlot,{},"torch-water",&waterTorch,100);
+        std::size_t warmPixels=0;
+        for (std::size_t index=0;index<wetPixels.first.size();index+=3)
+            if (wetPixels.first[index]>dryPixels.first[index]+15 && wetPixels.first[index]>wetPixels.first[index+2]+30)
+                ++warmPixels;
+        if (warmPixels<30 || wetPixels.second!=dryPixels.second+2 || waterPixels!=dryPixels)
+            throw std::runtime_error("Gasoline-soaked cloth must render a persistent warm flame while water-soaked cloth remains unlit");
+        const auto localFlames=overlay.torchFlames(viewer::craftedSlot,&wetTorch,{},glm::mat4(1));
+        const auto eyeFrame=glm::rotate(glm::translate(glm::mat4(1),glm::vec3(3,2,-4)),.6f,glm::vec3(0,1,0));
+        const auto worldFlames=overlay.torchFlames(viewer::craftedSlot,&wetTorch,{},eyeFrame);
+        if (localFlames.size()!=1 || worldFlames.size()!=1 ||
+            glm::distance(worldFlames[0].point,glm::vec3(eyeFrame*glm::vec4(localFlames[0].point,1)))>1e-5f)
+            throw std::runtime_error("A held torch's world light must use the same item mount as the first-person flame");
+        viewer::WeaponMotionPose shifted; shifted.offset={.03f,-.05f,.02f};
+        const auto movedFlames=overlay.torchFlames(viewer::craftedSlot,&wetTorch,shifted,eyeFrame);
+        if (glm::distance(movedFlames[0].point-worldFlames[0].point,glm::vec3(eyeFrame*glm::vec4(shifted.offset,0)))>1e-5f)
+            throw std::runtime_error("The torch flame must follow item handling motion instead of remaining at a fixed camera point");
+        glEnable(GL_DEPTH_TEST); glDepthFunc(GL_GREATER); glDepthMask(GL_FALSE); glDepthRange(.2,.8);
+        glEnable(GL_CULL_FACE); glCullFace(GL_FRONT); glFrontFace(GL_CW);
+        glEnable(GL_SCISSOR_TEST); glScissor(0,0,1,1);
+        glEnable(GL_BLEND); glBlendFuncSeparate(GL_ONE,GL_ZERO,GL_ZERO,GL_ONE);
+        glBlendEquationSeparate(GL_FUNC_REVERSE_SUBTRACT,GL_FUNC_SUBTRACT);
+        overlay.draw(viewer::craftedSlot,width,height,{}, {},&wetTorch,100);
+        GLint sourceRgb=0,destRgb=0,sourceAlpha=0,destAlpha=0,equationRgb=0,equationAlpha=0,depthFunction=0,frontFace=0,cullMode=0;
+        GLboolean depthWrite=GL_TRUE;
+        glGetIntegerv(GL_BLEND_SRC_RGB,&sourceRgb); glGetIntegerv(GL_BLEND_DST_RGB,&destRgb);
+        glGetIntegerv(GL_BLEND_SRC_ALPHA,&sourceAlpha); glGetIntegerv(GL_BLEND_DST_ALPHA,&destAlpha);
+        glGetIntegerv(GL_BLEND_EQUATION_RGB,&equationRgb); glGetIntegerv(GL_BLEND_EQUATION_ALPHA,&equationAlpha);
+        glGetIntegerv(GL_DEPTH_FUNC,&depthFunction); glGetBooleanv(GL_DEPTH_WRITEMASK,&depthWrite);
+        glGetIntegerv(GL_FRONT_FACE,&frontFace); glGetIntegerv(GL_CULL_FACE_MODE,&cullMode);
+        if (!glIsEnabled(GL_DEPTH_TEST) || !glIsEnabled(GL_BLEND) || !glIsEnabled(GL_CULL_FACE) || !glIsEnabled(GL_SCISSOR_TEST) ||
+            depthWrite || depthFunction!=GL_GREATER || frontFace!=GL_CW || cullMode!=GL_FRONT ||
+            sourceRgb!=GL_ONE || destRgb!=GL_ZERO || sourceAlpha!=GL_ZERO || destAlpha!=GL_ONE ||
+            equationRgb!=GL_FUNC_REVERSE_SUBTRACT || equationAlpha!=GL_FUNC_SUBTRACT)
+            throw std::runtime_error("The attached torch effect must restore the caller's depth, culling and blend state");
+        glDisable(GL_SCISSOR_TEST); glDepthMask(GL_TRUE); glDepthRange(0,1);
+        glBlendEquation(GL_FUNC_ADD); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
         viewer::Camera remoteCamera;
         remoteCamera.setPosition({0,1.5f,0}); remoteCamera.setOrientation(-90,0);
         for (const bool occluded:{false,true}) {

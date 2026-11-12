@@ -24,6 +24,7 @@ struct ItemModelPart {
     // Kilograms. Either every part specifies a mass summing to the model total,
     // or all omit it for legacy material/volume estimation.
     std::optional<float> massKg{};
+    std::vector<std::string> tags{}; // Material/component identity and runtime state, such as soaked_gasoline.
 };
 
 struct ItemModelVertex {

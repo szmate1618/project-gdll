@@ -1,4 +1,5 @@
 #include "fire_effects.hpp"
+#include "torch_item.hpp"
 #include "zombie_update_profile.hpp"
 #include "renderer.hpp"
 #include "settings_file.hpp"
@@ -2408,6 +2409,13 @@ int run(const Options& options) {
             app.rig.player().movementState().posture, app.rig.player().config());
         const auto viewCamera = app.weaponMotion.aimCamera(presentedCamera, app.weapons.slot(),
             simulationClock.seconds(), !app.driver.occupied() && !app.handling() && app.weapons.equipped().owned, sway);
+        const auto heldMotion=viewer::directionalMeleeSlot(app.weapons.slot()) && !app.temporaryHandling() ?
+            viewer::swordMotion(app.weapons.directionalMelee().pose(simulationClock.seconds())) :
+            app.weaponMotion.pose(app.weapons.slot(),simulationClock.seconds(),app.temporaryHandling());
+        const auto* localTorch=!app.driver.occupied() && !app.weaponSwitch.pending() ?
+            viewer::equippedTorchItem(app.weapons,app.inventory) : nullptr;
+        renderer.setFlashlight(app.flashlight && !localTorch);
+        const auto heldFlames=weaponOverlay.torchFlames(app.weapons.slot(),localTorch,heldMotion,glm::inverse(viewCamera.view()));
         auto flash = muzzleFlash.light(simulationClock.seconds());
         flash.position = weaponOverlay.muzzlePosition(muzzleSlot, muzzleModelPosition,
             app.weaponMotion.pose(muzzleSlot, simulationClock.seconds(), app.temporaryHandling()));
@@ -2424,7 +2432,10 @@ int run(const Options& options) {
         renderer.setFireEffects(fireEffects,simulationClock.seconds());
         renderer.updateGrenades(grenades.poses());
         renderer.updateVegetationBlasts(grenades.explosions(simulationClock.seconds()));
-        renderer.setExplosionLights(grenades.lights(simulationClock.seconds()));
+        auto pointLights=grenades.lights(simulationClock.seconds());
+        const auto heldLights=viewer::torchLights(heldFlames,simulationClock.seconds());
+        pointLights.insert(pointLights.end(),heldLights.begin(),heldLights.end());
+        renderer.setExplosionLights(pointLights);
         const auto renderSize = graphics.renderSize();
         app.renderSize = renderSize;
         const int renderWidth = renderSize.x, renderHeight = renderSize.y;
@@ -2465,10 +2476,8 @@ int run(const Options& options) {
                 app.rig.camera().viewMode() == viewer::Camera::ViewMode::original &&
                 viewer::weaponViewVisible(heldWeapon.config, heldWeapon.loaded, simulationClock.seconds() < heldWeapon.readyAt))
                 weaponOverlay.draw(app.weapons.slot(), renderWidth, renderHeight, flash,
-                                   viewer::directionalMeleeSlot(app.weapons.slot()) && !app.temporaryHandling() ?
-                                       viewer::swordMotion(app.weapons.directionalMelee().pose(simulationClock.seconds())) :
-                                       app.weaponMotion.pose(app.weapons.slot(), simulationClock.seconds(), app.temporaryHandling()),
-                                   app.weapons.craftedItem());
+                                   heldMotion,localTorch ? localTorch : app.weapons.craftedItem(),simulationClock.seconds(),
+                                   glm::vec3(viewCamera.view()*glm::vec4(0,1,0,0)));
             if (!sleepPlan.state().asleep(1))
                 renderer.applyTunnelVision(app.vitals.healthState().bloodLoss());
             const auto overlayViewport = renderer.beginOverlay(app.width, app.height);

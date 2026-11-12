@@ -8,8 +8,11 @@ void HandInventory::syncLiquidFill(const GroundItems& ground) {
     if (!active() || !groundId_) return;
     const auto prop=ground.prop(*groundId_);
     const auto* entry=prop ? ground.find(*prop) : nullptr;
-    if (entry && entry->item.inventory().liquidContainer)
-        inventory_.setLiquidFill(item_,entry->item.liquidFillLitres());
+    if (entry) {
+        inventory_.setItemTags(entry->item);
+        if (entry->item.inventory().liquidContainer)
+            inventory_.setLiquidFill(item_,entry->item.liquidFillLitres());
+    }
 }
 bool HandInventory::begin(const std::string& item, bool crafting) {
     if (active() || inventory_.held()) return false;

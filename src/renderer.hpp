@@ -31,6 +31,7 @@
 #include "sun_lighting.hpp"
 #include "shadow_map.hpp"
 #include "flashlight.hpp"
+#include "torch_item.hpp"
 #include "muzzle_flash.hpp"
 #include "blood_mist.hpp"
 #include "grenades.hpp"
@@ -183,6 +184,7 @@ public:
     void setMuzzleFlash(const MuzzleFlashLight& light) { muzzleFlash_ = light; }
     // Optional local particle/stain clock; standalone uses scene animation seconds.
     void setFireEffects(const FireEffects& fire, double seconds) { fireSource_ = &fire; fireSeconds_ = seconds; }
+    void setTorchFlames(const std::vector<TorchFlame>& flames,double seconds) { torchFlames_=flames; torchSeconds_=seconds; }
     void setBloodEffectSeconds(double seconds) { bloodEffectSeconds_ = seconds; }
     // Already aged on the local presentation clock; server mist keeps its own timeline.
     void setLocalBloodMist(const std::vector<BloodMistBurst>& bursts) { localBloodMist_ = bursts; }
@@ -675,6 +677,8 @@ private:
     std::unique_ptr<RainRenderer> rain_;
     std::unique_ptr<BloodMistRenderer> bloodMist_;
     std::unique_ptr<LiquidRenderer> liquids_;
+    std::vector<TorchFlame> torchFlames_;
+    double torchSeconds_ = 0;
     std::unique_ptr<BindingRenderer> bindings_;
     std::unique_ptr<GripRenderer> grips_;
     std::unique_ptr<FireRenderer> fire_;

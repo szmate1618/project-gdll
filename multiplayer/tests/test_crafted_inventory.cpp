@@ -134,6 +134,39 @@ void fullBottleBackpack(const viewer::PlayerInventory& catalog) {
     rejects([&] { multiplayer::decode(malformed.data(),malformed.size()); },"Mesh decoding accepted an out-of-range dictionary index");
     std::cout<<"80-bottle snapshot: "<<bytes.size()<<" bytes; raw mesh streams alone: "<<rawMeshBytes<<" bytes\n";
 }
+void soakingTransfers(const viewer::PlayerInventory& catalog) {
+    auto owner=catalog;
+    const auto wet=owner.find("bandages")->withTag("soaked_alcohol").withPartTag(0,"soaked_alcohol");
+    require(owner.setItemTags(wet),"Could not apply native cloth soaking state");
+    const auto torch=wet.withCrafting(wet.inventory().model,{{{0,0,0},{1,0,0,0}}}).renamed("soaked_torch");
+    multiplayer::Snapshot snapshot; multiplayer::PlayerState player; player.id=1;
+    player.inventoryState=multiplayer::captureInventory(owner);
+    player.slot=static_cast<std::uint8_t>(viewer::craftedSlot); player.equippedCrafted=viewer::captureCraftedItem(torch);
+    snapshot.players.push_back(player);
+    viewer::GroundItems ground(std::make_shared<viewer::PhysicsWorld>());
+    ground.add(wet,1,{}, {0,.5f,0});
+    snapshot.groundItems=multiplayer::captureGround(ground,{0,0,0});
+    snapshot.liquidDrops.push_back({42,{0,1,0},.023f,"alcohol"});
+    const auto decoded=roundTrip(snapshot);
+    auto replica=catalog;
+    require(multiplayer::applyInventory(replica,catalog,*decoded.players[0].inventoryState) &&
+            replica.find("bandages")->hasTag("soaked_alcohol") && !replica.find("bandages")->custom() &&
+            replica.find("bandages")->inventory().type=="medical" &&
+            replica.find("bandages")->inventory().model.parts[0].tags==wet.inventory().model.parts[0].tags,
+        "Native inventory soaking state must survive the wire without flattening the item definition");
+    viewer::GroundItems replicaGround(std::make_shared<viewer::PhysicsWorld>(),true);
+    multiplayer::applyGround(replicaGround,catalog,decoded.groundItems);
+    require(replicaGround.poses()[0].entry.item.hasTag("soaked_alcohol") &&
+            decoded.players[0].equippedCrafted->model.parts[0].tags==wet.inventory().model.parts[0].tags &&
+            decoded.liquidDrops[0].liquidId=="alcohol",
+        "Ground, equipped custom and droplet records must retain component tags and liquid identity");
+    auto invalid=*decoded.players[0].inventoryState;
+    for (auto& entry:invalid.items) if (entry.id=="bandages") entry.tagState->partTags.clear();
+    require(!multiplayer::applyInventory(replica,catalog,invalid),"Native tag state with the wrong component count was accepted");
+    auto malformed=decoded;
+    malformed.players[0].equippedCrafted->model.parts[0].tags={"rag","rag"};
+    rejects([&] { multiplayer::encode(malformed); },"Duplicate component tags must fail wire validation");
+}
 void liquidTransfers(const viewer::PlayerInventory& catalog) {
     const auto* definition=catalog.definition("gasoline_can");
     require(definition && !catalog.owns("gasoline_can"),"A world container must resolve independently of starting ownership");
@@ -173,6 +206,7 @@ int main() {
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
         const auto catalog=viewer::loadPlayerInventory(root);
         liquidTransfers(catalog);
+        soakingTransfers(catalog);
         ungrippedTransfers(catalog,root);
         fullBottleBackpack(catalog);
         const auto& base=*catalog.find("broom");

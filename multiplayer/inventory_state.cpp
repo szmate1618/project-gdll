@@ -19,7 +19,7 @@ bool sameCrafting(const viewer::Item& item,const viewer::CraftedItemData& data) 
     for (std::size_t i=0;i<a.model.parts.size();++i) {
         const auto& p=a.model.parts[i]; const auto& q=data.model.parts[i];
         if (p.name!=q.name || p.material!=q.material || p.shape!=q.shape || p.center!=q.center || p.size!=q.size ||
-            p.color!=q.color || p.topSize!=q.topSize || p.massKg!=q.massKg || !sameRotation(p.rotation,q.rotation)) return false;
+            p.color!=q.color || p.topSize!=q.topSize || p.massKg!=q.massKg || p.tags!=q.tags || !sameRotation(p.rotation,q.rotation)) return false;
     }
     for (std::size_t i=0;i<a.grips.size();++i)
         if (a.grips[i].position!=data.grips[i].position || !sameRotation(a.grips[i].rotation,data.grips[i].rotation)) return false;
@@ -47,6 +47,7 @@ InventoryState captureInventory(const viewer::PlayerInventory& inventory) {
         state.items.push_back({id, item.prototype(), static_cast<std::uint32_t>(inventory.quantity(id)), inventory.placements().at(id)});
         if (item.custom()) state.items.back().crafted=viewer::captureCraftedItem(item);
         if (item.inventory().liquidContainer) state.items.back().liquidFillLitres=item.liquidFillLitres();
+        if (item.hasRuntimeTagState()) state.items.back().tagState=item.tagState();
     }
     return state;
 }
@@ -72,6 +73,7 @@ bool applyInventory(viewer::PlayerInventory& inventory, const viewer::PlayerInve
             item=restore(catalog,entry.id,entry.prototype,entry.crafted);
             if (entry.liquidFillLitres.has_value()!=item->inventory().liquidContainer.has_value()) return false;
             if (entry.liquidFillLitres) *item=item->withLiquidFill(*entry.liquidFillLitres);
+            if (entry.tagState) *item=item->withTagState(*entry.tagState);
         }
         catch (const std::exception&) { return false; }
         if (entry.quantity>static_cast<std::uint32_t>(item->inventory().maxStack) || (entry.crafted && entry.quantity!=0)) return false;
@@ -95,6 +97,7 @@ std::vector<GroundItemState> captureGround(const viewer::GroundItems& ground, gl
             pose.body.center, pose.body.halfExtents, pose.body.rotation});
         if (entry.item.custom()) result.back().crafted=viewer::captureCraftedItem(entry.item);
         if (entry.item.inventory().liquidContainer) result.back().liquidFillLitres=entry.item.liquidFillLitres();
+        if (entry.item.hasRuntimeTagState()) result.back().tagState=entry.item.tagState();
         for (const auto& panel : pose.panels) result.back().panels.push_back({panel.center,panel.rotation});
     }
     return result;
@@ -107,6 +110,7 @@ void applyGround(viewer::GroundItems& ground, const viewer::PlayerInventory& cat
         if (entry.liquidFillLitres.has_value()!=item.inventory().liquidContainer.has_value())
             throw std::runtime_error("Liquid fill disagrees with ground item type");
         if (entry.liquidFillLitres) item=item.withLiquidFill(*entry.liquidFillLitres);
+        if (entry.tagState) item=item.withTagState(*entry.tagState);
         const auto* prototype=catalog.find(entry.prototype);
         if (!ids.insert(entry.id).second || entry.quantity > static_cast<std::uint32_t>(item.inventory().maxStack) ||
             (item.inventory().stackable && entry.quantity==0) ||

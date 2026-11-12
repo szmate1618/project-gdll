@@ -12,6 +12,7 @@ class PhysicsWorld;
 
 // Temporary bounded-force pulls use ordinary collision response. Releasing
 // replaces them with rope limits at the reached separation, without teleporting.
+// Completed bindings also retain a small tagged marker welded to each item.
 class BindingPlacement final : public BindingInteraction {
 public:
     BindingPlacement(GroundItems&, std::shared_ptr<PhysicsWorld>);

@@ -15,10 +15,23 @@
 namespace viewer {
 namespace {
 b3Vec3 vector(glm::vec3 v) { return {v.x,v.y,v.z}; }
+template<class V> glm::vec3 vector(V v) { return {float(v.x),float(v.y),float(v.z)}; }
+b3Quat rotation(glm::quat q) { return {{q.x,q.y,q.z},q.w}; }
+glm::quat rotation(b3Quat q) { return {q.s,q.v.x,q.v.y,q.v.z}; }
 using BodyKey = std::uint64_t;
 BodyKey key(b3BodyId body) { return b3StoreBodyId(body); }
 constexpr float pullForce = 30; // N per band; bounded tension cannot bypass contacts.
 constexpr float minimumLength = .005f;
+constexpr std::size_t markerCapacity = 256;
+
+glm::quat markerRotation(glm::vec3 normal) {
+    auto right=glm::cross(std::abs(normal.y)<.9f ? glm::vec3(0,1,0) : glm::vec3(0,0,1),normal);
+    right=glm::normalize(right);
+    return glm::normalize(glm::quat_cast(glm::mat3(right,normal,glm::cross(right,normal))));
+}
+void appendTag(std::vector<std::string>& tags,const std::string& tag) {
+    if (std::find(tags.begin(),tags.end(),tag)==tags.end()) tags.push_back(tag);
+}
 
 struct Target {
     b3BodyId body{};
@@ -61,11 +74,14 @@ struct BindingPlacement::Impl {
         std::map<BodyKey,ReleasedPose> released;
         std::vector<Connection> pulls;
     };
+    struct Marker { std::uint64_t item; b3BodyId parent; b3JointId joint; };
     GroundItems& items;
     std::shared_ptr<PhysicsWorld> world;
     std::map<BodyKey,Preview> previews;
     std::map<BodyKey,BodyKey> owners; // One live pulling preview per movable body.
     std::vector<Connection> ties;
+    std::vector<Marker> markers;
+    std::uint64_t nextMarker=1;
     std::vector<glm::vec3> lines;
 
     Impl(GroundItems& ground,std::shared_ptr<PhysicsWorld> simulation)
@@ -80,6 +96,10 @@ struct BindingPlacement::Impl {
         world->unregisterStepCallbacks(this);
         while (!previews.empty()) erase(previews.begin());
         destroy(ties);
+        for (const auto& marker:markers) {
+            if (b3Joint_IsValid(marker.joint)) b3DestroyJoint(marker.joint,true);
+            items.erase(marker.item);
+        }
     }
     void resumeBundle(b3BodyId body) {
         // This callback runs before a new hand saves its gravity/type. Return
@@ -129,6 +149,7 @@ struct BindingPlacement::Impl {
             // A surface-pinned nail owns a separate placement preview. It can
             // follow its target but must not be pulled out by a binding probe.
             const auto* item=items.find(PhysicsProp(world,body));
+            if (item && item->item.hasTag("binding_marker")) continue;
             if (item && item->item.hasTag("nail") && world->isCraftingHeld(body)) continue;
             auto& target=targets[key(body)]; target.body=body; target.add(segment);
         }
@@ -212,12 +233,75 @@ struct BindingPlacement::Impl {
         if (!permanent) { destroy(output); output=std::move(next); }
     }
     void prepare() {
+        for (auto marker=markers.begin();marker!=markers.end();) {
+            if (b3Body_IsValid(marker->parent) && b3Joint_IsValid(marker->joint) && items.prop(marker->item)) { ++marker; continue; }
+            if (b3Joint_IsValid(marker->joint)) b3DestroyJoint(marker->joint,true);
+            items.erase(marker->item);
+            marker=markers.erase(marker);
+        }
         ties.erase(std::remove_if(ties.begin(),ties.end(),[](const Connection& tie) { return !b3Joint_IsValid(tie.joint); }),ties.end());
         for (auto it=previews.begin();it!=previews.end();) {
             if (!it->second.tool.valid()) { const auto removed=it++; erase(removed); }
             else { refresh(it->second); ++it; }
         }
         redraw(false);
+    }
+    bool mark(const Preview& preview) {
+        const auto* source=items.find(preview.tool);
+        if (!source) return false;
+        const Item sourceItem=source->item;
+        const auto dynamicTargets=static_cast<std::size_t>(std::count_if(preview.targets.begin(),preview.targets.end(),[](const auto& pair) {
+            return b3Body_GetType(pair.second.body)!=b3_staticBody;
+        }));
+        if (!dynamicTargets || dynamicTargets>markerCapacity-markers.size()) return false;
+        std::vector<std::string> tags=sourceItem.tags();
+        for (const auto& part:sourceItem.inventory().model.parts)
+            for (const auto& tag:part.tags) appendTag(tags,tag);
+        appendTag(tags,"binding_marker");
+        const auto& sourceModel=sourceItem.inventory().model;
+        ItemModelConfig model; model.massKg=.004f;
+        ItemModelPart part; part.name="binding"; part.material="fiber";
+        part.size={.045f,.012f,.04f}; part.massKg=model.massKg; part.tags=tags;
+        part.color=sourceModel.parts.empty() ? glm::vec3(.6f,.58f,.5f) : sourceModel.parts.front().color;
+        if (!sourceModel.parts.empty()) part.material=sourceModel.parts.front().material;
+        model.parts.push_back(part);
+        const auto normal=glm::normalize(glm::cross(preview.planes.front().right,glm::vec3(0,1,0)));
+        bool added=false;
+        for (const auto& [id,target]:preview.targets) {
+            (void)id;
+            if (b3Body_GetType(target.body)==b3_staticBody) continue;
+            const auto bounds=b3Body_ComputeAABB(target.body);
+            const float reach=glm::length(vector(bounds.upperBound)-vector(bounds.lowerBound))+.1f;
+            const auto origin=target.point-normal*reach;
+            std::vector<b3ShapeId> shapes(static_cast<std::size_t>(b3Body_GetShapeCount(target.body)));
+            b3Body_GetShapes(target.body,shapes.data(),static_cast<int>(shapes.size()));
+            b3WorldCastOutput closest{}; closest.fraction=1;
+            for (const auto shape:shapes) {
+                if (b3Shape_IsSensor(shape)) continue;
+                const auto hit=b3Shape_RayCast(shape,{origin.x,origin.y,origin.z},vector(normal*reach*2.f));
+                if (hit.hit && (!closest.hit || hit.fraction<closest.fraction)) closest=hit;
+            }
+            if (!closest.hit) continue;
+            const auto outward=glm::normalize(vector(closest.normal));
+            const auto point=vector(closest.point)+outward*(part.size.y*.5f);
+            const auto q=markerRotation(outward);
+            const auto name="binding_"+std::to_string(nextMarker++);
+            const auto item=sourceItem.withModel(model).withTag("binding_marker").withFootprint(1,1).renamed(name);
+            const auto marker=items.add(item,0,{},point,{},q);
+            try {
+                const auto body=items.prop(marker)->body();
+                auto definition=b3DefaultWeldJointDef();
+                definition.base.bodyIdA=target.body; definition.base.bodyIdB=body;
+                definition.base.localFrameA.p=b3Body_GetLocalPoint(target.body,{point.x,point.y,point.z});
+                definition.base.localFrameA.q=rotation(glm::conjugate(rotation(b3Body_GetRotation(target.body)))*q);
+                definition.base.collideConnected=false;
+                const auto joint=b3CreateWeldJoint(world->id(),&definition);
+                if (!b3Joint_IsValid(joint)) throw std::runtime_error("Cannot attach binding marker");
+                markers.push_back({marker,target.body,joint});
+                added=true;
+            } catch (...) { items.erase(marker); throw; }
+        }
+        return added;
     }
     void redraw(bool queryAgain=true) {
         lines.clear();
@@ -238,7 +322,8 @@ BindingPlacement::BindingPlacement(GroundItems& items,std::shared_ptr<PhysicsWor
 BindingPlacement::~BindingPlacement()=default;
 bool BindingPlacement::isBinding(const PhysicsProp& prop) const {
     const auto* entry=prop.valid() ? impl_->items.find(prop) : nullptr;
-    return entry && entry->item.hasTag("bind") && (!entry->item.inventory().stackable || entry->quantity>0);
+    return entry && !entry->item.hasTag("binding_marker") && entry->item.hasTag("bind") &&
+        (!entry->item.inventory().stackable || entry->quantity>0);
 }
 void BindingPlacement::update(const PhysicsProp& prop,const Camera& camera) {
     if (!isBinding(prop)) return;
@@ -254,11 +339,13 @@ bool BindingPlacement::finish(const PhysicsProp& prop) {
     const auto found=impl_->previews.find(key(prop.body()));
     if (found==impl_->previews.end()) return false;
     impl_->refresh(found->second);
-    const auto before=impl_->ties.size();
-    impl_->connect(found->second,true);
+    const bool marked=impl_->mark(found->second);
+    // A completed bind always has a visible material piece, including when
+    // the marker pool is full or no target surface could be marked.
+    if (marked) impl_->connect(found->second,true);
     impl_->erase(found);
     impl_->redraw(false);
-    return impl_->ties.size()>before;
+    return marked;
 }
 void BindingPlacement::cancel(const PhysicsProp& prop) {
     if (!prop.valid()) return;
