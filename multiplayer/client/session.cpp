@@ -6,6 +6,9 @@
 #include "character_appearances.hpp"
 #include "character_skin.hpp"
 #include "character_profile.hpp"
+#include "character_library.hpp"
+#include "arena_record.hpp"
+#include "arena.hpp"
 #include "sleep_watch.hpp"
 #include "resources.hpp"
 #include "prediction.hpp"
@@ -457,7 +460,11 @@ struct Graphics {
         const auto shaders = multiplayer::resourceRoot() / "shaders";
         renderer = std::make_unique<viewer::Renderer>(scene.model, shaders, scene.trees ? &*scene.trees : nullptr,
             &scene.zombies, scene.forests ? &*scene.forests : nullptr, &scene.dogs);
-        if (options.proceduralRace) {
+        if (options.arenaMode) {
+            viewer::Atmosphere atmosphere;
+            atmosphere.density=atmosphere.groundFog.density=0;
+            renderer->setAtmosphere(atmosphere);
+        } else if (options.proceduralRace) {
             viewer::Atmosphere atmosphere;
             // Generated terrain has its own local height datum. Keep a fixed
             // valley fog layer whose top reaches the starting grid's eye level.
@@ -623,7 +630,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         return viewer::sniperSwayScale(playerSpeed, controller.movementState().posture, controller.config());
     };
     if (!options.headless) {
-        inventory.emplace(viewer::loadPlayerInventory(multiplayer::resourceRoot()));
+        inventory.emplace(scene.initialInventory);
         graphics.initialize(scene, in, options, window, *inventory);
     }
     multiplayer::Network network(options.fakeLagMs, options.fakeLossPercent);
@@ -648,6 +655,13 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     float remoteTravel = 0;
     glm::vec3 visualOffset(0);
     multiplayer::PlayerState ownState;
+    std::unique_ptr<multiplayer::ArenaRecord> arenaRecord;
+    if (options.arenaMode) {
+        try {
+            const auto profile=multiplayer::activeCharacterProfile(multiplayer::characterProfilePath());
+            arenaRecord=std::make_unique<multiplayer::ArenaRecord>(profile.value_or(multiplayer::characterProfilePath()));
+        } catch (const std::exception& error) { std::cerr << "Arena record: " << error.what() << '\n'; }
+    }
     double ownStateReceivedAt = 0;
     std::uint64_t localMeleeCommand = 0;
     float meleePlaybackRate = 1;
@@ -836,6 +850,13 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         in.suppressThrowUntilRelease |= in.throwHeld; in.throwPressed = false;
                     }
                     ownState=p; found=true;
+                    if (arenaRecord && p.arena && p.health>0) {
+                        try { arenaRecord->reached(p.arena->wave); }
+                        catch (const std::exception& error) {
+                            std::cerr << "Arena record: " << error.what() << '\n';
+                            arenaRecord.reset();
+                        }
+                    }
                     bool inventoryIdle = !p.inventoryDragging && in.inventoryActions.empty() && p.resolved >= lastInventoryCommand;
 #ifdef MP_GRAPHICS
                     inventoryIdle = inventoryIdle && (!in.hud || !in.hud->inventoryDragging());
@@ -915,6 +936,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #endif
             while (accumulator >= 1.0 / 60) {
                 auto nextCommand = command(in, graphics.window, options.bot, now, swayScale());
+                if (ownState.arena) constrainArenaCommand(nextCommand,ownState.health>0 && !ownState.arena->finished);
                 if (nextCommand.crafting && !in.crafting()) in.craftingExitSequence = prediction.nextSequence();
                 const bool directional = viewer::directionalMeleeSlot(in.equippedSlot);
                 const auto confirmedSwing = viewer::advanceMeleePose(ownState.sword, now - ownStateReceivedAt, meleePlaybackRate);
@@ -1218,6 +1240,12 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     hudState.mode = "RACING";
                     hudState.prompt = in.driver.occupied() ? "WASD: drive / Space: brake / Enter: exit / Alt: camera" : "Return to your race car to continue";
                 }
+                else if (ownState.arena) {
+                    hudState.equipment = multiplayer::arenaProgressLabel(*ownState.arena,arenaRecord ? arenaRecord->best() : 0);
+                    hudState.mode = "ARENA";
+                    hudState.prompt = ownState.arena->finished ? "Run ended / Esc: mission menu" :
+                        ownState.health<=0 ? "You are down / Team still fighting / Esc: mission menu" : "Reference axe / Left click + drag to chop";
+                }
                 else if (in.driver.occupied()) hudState.prompt = "Enter: exit vehicle";
                 else if (in.handling())
                     hudState.prompt = "Hold left: drag; right-drag: rotate; F: throw; G: backpack; H: equip";
@@ -1295,7 +1323,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         << " bird_frames="<<receivedBirdFrames<<" bird_tick="<<birds.simulation().state().tick
         << " zombies=" << snapshots.trackedZombieIds().size()
         << " dogs=" << std::count_if(scene.dogs.instances.begin(),scene.dogs.instances.end(),[](const auto& dog){return !dog.removed;})
-        << " moving_dogs=" << std::count_if(scene.dogs.instances.begin(),scene.dogs.instances.end(),[](const auto& dog){return !dog.removed && dog.walking;}) << '\n';
+        << " moving_dogs=" << std::count_if(scene.dogs.instances.begin(),scene.dogs.instances.end(),[](const auto& dog){return !dog.removed && dog.walking;});
+    if (ownState.arena) std::cout << " arena_wave=" << ownState.arena->wave << " equipped_slot=" << unsigned(ownState.slot);
+    std::cout << '\n';
     if (!prediction.ready() && !feedback) throw std::runtime_error("Session ended before spawn");
     if (!prediction.ready()) return 0;
     network.send(connection, multiplayer::Goodbye{}, true);

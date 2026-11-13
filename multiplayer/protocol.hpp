@@ -45,7 +45,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 82; // Authoritative carried equipment mass in movement checkpoints.
+constexpr std::uint32_t protocolVersion = 83; // Arena discovery and authoritative wave progress.
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
 constexpr std::uint64_t signalLifetimeTicks = 6 * 60, signalCooldownTicks = 60;
@@ -72,6 +72,7 @@ struct RequestSessionSettings {};
 struct SessionSettings {
     std::string sessionLevel;
     bool raceMode = false;
+    bool arenaMode = false;
     std::vector<glm::vec2> raceCheckpoints; // Gate centers, runtime X/Z metres; presentation only.
     std::optional<ProceduralRaceDescriptor> proceduralRace{};
     // Authority samples once; reliable discovery sends the canonical world
@@ -166,6 +167,10 @@ struct GroundItemState {
     std::optional<float> liquidFillLitres{};
     std::optional<viewer::ItemTagState> tagState{};
 };
+struct ArenaProgress {
+    std::uint32_t wave = 0, remaining = 0;
+    bool finished = false;
+};
 struct RaceProgress {
     std::uint32_t completedLaps = 0, totalLaps = 0, nextCheckpoint = 0, checkpointCount = 0;
     double seconds = 0;
@@ -204,6 +209,7 @@ struct PlayerState {
     std::optional<viewer::CraftedItemData> equippedCrafted{}; // Complete held model, independent of inventory transaction snapshots.
     std::optional<RaceProgress> race{};
     viewer::PlayerAttributes attributes{}; // Server owned; local rendering uses the observer's values.
+    std::optional<ArenaProgress> arena{};
 };
 struct ZombieState {
     std::uint32_t id = 0, asset = 0;

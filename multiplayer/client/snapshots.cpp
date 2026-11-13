@@ -37,6 +37,7 @@ void Snapshots::trackZombies(const Snapshot& snapshot, double receivedSeconds) {
             added.push_back(state.id);
         }
         replica.received = receivedSeconds;
+        if (!state.dead) replica.lastLivingTick=snapshot.tick;
         replica.motion.push(snapshot.tick, state);
     }
     if (added.empty()) return;
@@ -277,7 +278,7 @@ void Snapshots::applyZombies(Scene& scene, double now, double estimatedServerTic
             const auto* pose = replica.poses.sample(scene.zombies.assets[setup.asset], now);
             // Roots and palettes share one playback time. Joint-world rigid
             // motion is interpolated while fixed affine bind geometry survives.
-            const bool matches = pose && (z.dead ? pose->activeAttackRevision == 0 :
+            const bool matches = pose && (z.dead ? pose->activeAttackRevision == 0 && pose->tick>=replica.lastLivingTick :
                 pose->activeAttackRevision == z.activeAttackRevision);
             if (!matches) { if (z.dead) instance.removed = true; }
             else {

@@ -415,7 +415,7 @@ void payload(Wire& w, Welcome& welcome) {
 void payload(Wire&, RequestSessionSettings&) {}
 void proceduralTerrain(Wire& w, viewer::ProceduralRaceData& data);
 void payload(Wire& w, SessionSettings& settings) {
-    w.text(settings.sessionLevel, 240); w.flag(settings.raceMode);
+    w.text(settings.sessionLevel, 240); w.flag(settings.raceMode); w.flag(settings.arenaMode);
     bool procedural = settings.proceduralRace.has_value(); w.flag(procedural);
     if (procedural) {
         if (w.reading) settings.proceduralRace.emplace();
@@ -458,6 +458,9 @@ void payload(Wire& w, SessionSettings& settings) {
     });
     if (!settings.raceMode && !settings.raceCheckpoints.empty())
         throw std::runtime_error("Checkpoint map positions require race mode");
+    if (settings.arenaMode && (settings.raceMode || procedural || !settings.sessionLevel.empty() ||
+        settings.trees || settings.forests || settings.cars || settings.birds || settings.dogCount ||
+        settings.zombieCount != maxOutdoorZombies)) throw std::runtime_error("Conflicting arena session settings");
 }
 // Signed fixed-point values use explicit zigzag encoding, independent of
 // signed shifts, machine endianness and compiler struct padding.
@@ -741,6 +744,13 @@ void payload(Wire& w, Snapshot& s) {
                 race.finished != (race.completedLaps == race.totalLaps))
                 throw std::runtime_error("Invalid race progress");
         } else if (w.reading) p.race.reset();
+        bool arena = p.arena.has_value(); w.flag(arena);
+        if (arena) {
+            if (w.reading) p.arena.emplace();
+            w.integer(p.arena->wave); w.integer(p.arena->remaining); w.flag(p.arena->finished);
+            if (p.race || p.arena->wave > maxOutdoorZombies || p.arena->remaining > p.arena->wave)
+                throw std::runtime_error("Invalid arena progress");
+        } else if (w.reading) p.arena.reset();
         playerAttributes(w, p.attributes);
         if (p.health < 0 || p.health > p.attributes.baseStats().health) throw std::runtime_error("Invalid player health");
         medicalRecords(w, p.medical, p.attributes);

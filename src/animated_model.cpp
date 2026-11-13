@@ -691,7 +691,10 @@ float reducedFrameBase(float duration, std::size_t frameCount, double seconds) {
 float frameWithPhase(float base, std::size_t frameCount, float phase) {
     const float count = static_cast<float>(frameCount);
     const float shifted = base + phase * count;
-    const float frame = shifted - count * std::floor(shifted / count);
+    const float wrapped = shifted - count * std::floor(shifted / count);
+    // A tiny negative offset (ragdoll velocity sampling just after a respawn)
+    // can round the wrapped result up to count. That endpoint is frame zero.
+    const float frame = wrapped == count ? 0.f : wrapped;
     if (!std::isfinite(frame) || frame < 0 || frame >= count) fail("Animation phase is out of range");
     return frame;
 }

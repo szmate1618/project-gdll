@@ -30,9 +30,10 @@ int main(int argc, char** argv) {
         defaults.dogCount = 1000;
         defaults.birds = true; defaults.port = 31234; defaults.dayNight = {7.25, 3600};
         multiplayer::HostSetup setup(defaults, {directory, directory});
-        require(setup.scenarios().size() == 6, "Catalog did not deduplicate paths or retain invalid entries");
+        require(setup.scenarios().size() == 7, "Catalog did not deduplicate paths or retain invalid entries");
         for (const auto& scenario : setup.scenarios())
-            require((scenario.path.empty() && scenario.category == multiplayer::HostScenarioCategory::Racing) ||
+            require((scenario.path.empty() && (scenario.category == multiplayer::HostScenarioCategory::Racing ||
+                    scenario.category == multiplayer::HostScenarioCategory::Arena)) ||
                     scenario.category == multiplayer::HostScenarioCategory::Test,
                     "Existing scenarios and the default session must belong to Test scenarios");
         auto options = setup.options();
@@ -91,8 +92,8 @@ int main(int argc, char** argv) {
             "[[race.starts]]\nposition=[120,-70]\nyaw=90\n[zombies.residents]\ncount=7\n");
         write(catalog / "training-missions/basic.toml", idle);
         multiplayer::HostSetup categorized(defaults, {catalog, catalog / "racing", catalog});
-        require(categorized.scenarios().size() == 6, "Categorized catalog lost scenarios or duplicated overlapping roots");
-        std::array<std::size_t, 3> categoryCounts{};
+        require(categorized.scenarios().size() == 7, "Categorized catalog lost scenarios or duplicated overlapping roots");
+        std::array<std::size_t, 4> categoryCounts{};
         for (std::size_t i = 0; i < categorized.scenarios().size(); ++i) {
             const auto& scenario = categorized.scenarios()[i];
             ++categoryCounts[static_cast<std::size_t>(scenario.category)];
@@ -114,11 +115,16 @@ int main(int argc, char** argv) {
             } else if (scenario.name == "basic") {
                 require(scenario.category == multiplayer::HostScenarioCategory::Training,
                         "Direct training scenario was assigned the wrong category");
+            } else if (scenario.category == multiplayer::HostScenarioCategory::Arena) {
+                categorized.selectScenario(i);
+                const auto arena=categorized.options(true);
+                require(arena.scene.arenaMode && !arena.scene.cars && !arena.scene.birds && !arena.scene.dogCount &&
+                    arena.scene.dayNight.dayLengthSeconds==0 && arena.scenario.empty(),"Arena did not configure an isolated offline stadium");
             } else if (!scenario.path.empty() || scenario.category != multiplayer::HostScenarioCategory::Racing)
                 require(scenario.category == multiplayer::HostScenarioCategory::Test,
                            "Legacy or explicitly categorized test scenario was assigned the wrong category");
         }
-        require(categoryCounts == std::array<std::size_t, 3>{3, 2, 1}, "Category contents are incorrect");
+        require(categoryCounts == std::array<std::size_t, 4>{3, 2, 1, 1}, "Category contents are incorrect");
         categorized.selectScenario(1);
         for (const auto* seed : {"", "-1", "1.2", "4294967296", "word"}) {
             categorized.raceSeed = seed;

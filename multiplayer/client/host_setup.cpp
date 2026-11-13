@@ -1,4 +1,5 @@
 #include "host_setup.hpp"
+#include "arena.hpp"
 #include "asset_validation.hpp"
 #include "race_level.hpp"
 #include "race_scenario_generator.hpp"
@@ -56,8 +57,16 @@ HostSetup::HostSetup(const Options& defaults, const std::vector<std::filesystem:
     random.name = "Random race";
     random.description = "Generate a repeatable circuit from a numeric seed.";
     scenarios_.push_back(std::move(random));
+    HostScenario arena;
+    arena.category=HostScenarioCategory::Arena;
+    arena.name="Futsal arena";
+    arena.description="Survive growing zombie waves in an enclosed stadium. Reference axe only.";
+    arena.authoredDogs=0;
+    scenarios_.push_back(std::move(arena));
+    if (defaults.arenaMode) selected=scenarios_.size()-1;
     std::map<std::filesystem::path, HostScenarioCategory> paths;
     const auto scan = [&](const std::filesystem::path& directory, HostScenarioCategory category) {
+        if (category==HostScenarioCategory::Arena) return; // Built-in generated stadium, no authored scenario format.
         if (!std::filesystem::is_directory(directory)) return;
         for (const auto& entry : std::filesystem::directory_iterator(directory)) {
             // Category directories are scanned separately with their own category.
@@ -139,9 +148,14 @@ ServerOptions HostSetup::options(bool singlePlayer) const {
     ServerOptions result; result.scene = defaults_; result.scenario = scenarios_[selected].path;
     result.scene.proceduralRace.reset();
     result.scene.proceduralRaceData.reset();
+    result.scene.arenaMode=false;
     result.scene.port = static_cast<std::uint16_t>(value); result.scene.birds = birds;
     result.scene.dogCount = dogCount;
     result.scene.dayNight = {startHour, dayLengthSeconds};
+    if (scenarios_[selected].category==HostScenarioCategory::Arena) {
+        configureArenaSession(result.scene);
+        return result;
+    }
     if (scenarios_[selected].category == HostScenarioCategory::Racing) {
         const auto laps = raceNumber(raceLaps, "lap count", 1, 1000);
         const auto car = std::find_if(raceCars_.begin(), raceCars_.end(), [&](const auto& candidate) { return candidate.id == raceCar; });

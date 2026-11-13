@@ -1,4 +1,6 @@
 #include "scene.hpp"
+#include "arena.hpp"
+#include "arena_level.hpp"
 #include "asset_validation.hpp"
 #include "file_fingerprint.hpp"
 #include "acoustics.hpp"
@@ -46,6 +48,8 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
             const auto n = number(i);
             if (n < 1 || n > 65535 || std::floor(n) != n) throw std::runtime_error("Invalid port");
             o.port = static_cast<std::uint16_t>(n);
+        } else if (arg == "--arena") {
+            o.arenaMode = true;
         } else if (arg == "--spawn") {
             const auto x = number(i), z = number(i);
             if (std::abs(x) > 1e7 || std::abs(z) > 1e7) throw std::runtime_error("Spawn outside local frame");
@@ -120,12 +124,14 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
                    "        --vegetation osm-tuned2|orthophoto|osm|sentinel-astra|none\n"
                    "        --no-trees --no-forests --no-cars --seconds N --lag-ms N --loss-percent N\n"
                    "        --birds enables server-owned deterministic flocks; --no-birds disables them\n"
-                   "        --time-of-day H --day-length S (0 freezes time)\n";
+                   "        --time-of-day H --day-length S (0 freezes time)\n"
+                   "        --arena starts the enclosed axe-only survival arena\n";
             if (!server) std::cout << "Client: --distant-scene-cache starts the experimental cache; F7 toggles it during gameplay\n";
             std::exit(0);
         } else if (!arg.empty() && arg[0] != '-' && !map) { o.map = arg; map = true; }
         else throw std::runtime_error("Unknown option: " + arg);
     }
+    if (o.arenaMode) configureArenaSession(o);
     if (o.map.extension() != ".glb") throw std::runtime_error("Multiplayer requires a self-contained GLB map");
     o.graphics.fullscreen = o.display.fullscreen;
     for (std::size_t i = 0; i < viewer::renderResolutions.size(); ++i)
@@ -161,6 +167,10 @@ std::string sceneFingerprint(const Options& o, std::size_t count, glm::vec3 spaw
     // on maps without a placement sidecar (which normally spawn a fallback car).
     if (!o.cars) identity += "no-cars";
     if (o.raceMode) identity += "race";
+    if (o.arenaMode) {
+        if (generatedGeometryFingerprint.size()!=64) throw std::runtime_error("Arena has no geometry fingerprint");
+        identity += "arena-v" + std::to_string(viewer::arenaLevelVersion) + generatedGeometryFingerprint;
+    }
     if (o.proceduralRace) {
         validateProceduralRaceDescriptor(*o.proceduralRace);
         if (generatedGeometryFingerprint.size() != 64)
@@ -195,12 +205,19 @@ viewer::Model loadSessionMap(const std::filesystem::path& path) {
 Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
              const std::optional<viewer::ZombieScenarioConfig::Player>& playerSpawn, SceneRole role,
              const DogPopulationLoader& dogPopulationLoader, const std::optional<viewer::RaceScenarioConfig>& raceConfig) :
-    mapPath(o.proceduralRace ? std::filesystem::path{} : o.map), model(o.proceduralRace ? viewer::Model{} : loadSessionMap(o.map)),
+    mapPath(o.proceduralRace || o.arenaMode ? std::filesystem::path{} : o.map),
+    model(o.arenaMode ? viewer::buildArenaLevel() : o.proceduralRace ? viewer::Model{} : loadSessionMap(o.map)),
     physics(std::make_shared<viewer::PhysicsWorld>(resourceRoot() / "storage")),
     dayNight(o.dayNight),
-    initialWeapons(resourceRoot() / "storage/weapons", resourceRoot() / "inventory.toml", true),
-    initialInventory(viewer::loadPlayerInventory(resourceRoot())) {
+    initialWeapons(o.arenaMode ? arenaWeapons(resourceRoot(),arenaInventory(resourceRoot())) :
+        viewer::Weapons(resourceRoot() / "storage/weapons", resourceRoot() / "inventory.toml", true)),
+    initialInventory(o.arenaMode ? arenaInventory(resourceRoot()) : viewer::loadPlayerInventory(resourceRoot())) {
+    arenaMode = o.arenaMode;
+    if (arenaMode && (o.raceMode || o.proceduralRace || !o.sessionLevel.empty() || populationLoader || raceConfig ||
+        o.cars || o.trees || o.forests || o.birds || o.dogCount || o.zombieCount != arenaZombieCapacity))
+        throw std::runtime_error("Conflicting arena session settings");
     std::string generatedGeometryFingerprint;
+    if (arenaMode) generatedGeometryFingerprint=viewer::arenaLevelFingerprint(model);
     if (o.proceduralRace) {
         if (!o.raceMode || !o.cars || !o.sessionLevel.empty() || o.zombieCount || o.dogCount || raceConfig)
             throw std::runtime_error("Conflicting procedural race session settings");
@@ -217,13 +234,13 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
         throw std::runtime_error("Zombie population exceeds multiplayer capacity");
     static_assert(maxZombies == maxOutdoorZombies + viewer::interiorZombieReserve);
     std::vector<std::filesystem::path> content;
-    if (!o.proceduralRace) content.push_back(o.map);
+    if (!o.proceduralRace && !arenaMode) content.push_back(o.map);
     const auto adjacent = [&](const char* name) { return o.map.parent_path() / name; };
-    if (!o.proceduralRace && std::filesystem::exists(adjacent("poles.instances.json"))) {
+    if (!o.proceduralRace && !arenaMode && std::filesystem::exists(adjacent("poles.instances.json"))) {
         viewer::appendPoleLayer(model, viewer::loadPoleLayer(adjacent("poles.instances.json"), o.map));
         content.push_back(adjacent("poles.instances.json"));
     }
-    if (!o.proceduralRace && std::filesystem::exists(adjacent("guardrails.glb"))) {
+    if (!o.proceduralRace && !arenaMode && std::filesystem::exists(adjacent("guardrails.glb"))) {
         viewer::appendStaticModel(model, viewer::loadGuardrailLayer(adjacent("guardrails.glb"), o.map).model);
         content.push_back(adjacent("guardrails.glb"));
     }
@@ -250,7 +267,7 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
         // An explicitly empty population also suppresses the server's fallback car.
         vehiclePlacements.emplace();
     }
-    const auto vegetation = o.proceduralRace ? viewer::VegetationPaths{} :
+    const auto vegetation = o.proceduralRace || arenaMode ? viewer::VegetationPaths{} :
         viewer::vegetationPaths(o.vegetation, o.map, resourceRoot() / "forest_patches.json");
     if (o.trees && !vegetation.trees.empty() &&
             (vegetation.requireTrees || std::filesystem::exists(vegetation.trees))) {
@@ -288,18 +305,19 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     const auto spawn = o.spawn.value_or(scenarioSpawn);
     if (playerSpawn) spawnOrientation = {playerSpawn->orientation[0], playerSpawn->orientation[1]};
     if (o.proceduralRace) spawnOrientation = {race->starts.front().yawDegrees, 0};
+    if (arenaMode) spawnOrientation = {90,0};
     viewer::FPSController player;
     if (!player.spawn({spawn.x, model.boundsMax.y + 2, spawn.y}, *collision))
         throw std::runtime_error("No safe spawn near requested location");
     spawnEye = player.eyePosition();
-    if (role==SceneRole::Authority) {
+    if (role==SceneRole::Authority && !arenaMode) {
         const float yaw=glm::radians(spawnOrientation.x);
         groundItems->addStartingLiquids(initialInventory,*collision,player.feet(),{std::cos(yaw),0,std::sin(yaw)});
     }
     const auto extent = model.boundsMax - model.boundsMin;
     birdsEnabled = o.birds;
     const std::size_t count = role == SceneRole::Replica && o.replicaZombieCount ? *o.replicaZombieCount :
-        populationLoader || (extent.x >= 100 && extent.z >= 100) ? o.zombieCount : 0;
+        arenaMode || populationLoader || (extent.x >= 100 && extent.z >= 100) ? o.zombieCount : 0;
     if (count > maxZombies) throw std::runtime_error("Zombie population exceeds multiplayer capacity");
     // Reserve once for the session; do not classify/generate every house here.
     const auto dormant = role == SceneRole::Authority && count && doors->count() ? viewer::interiorZombieReserve : 0;
@@ -315,8 +333,10 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
             zombies = viewer::loadZombieLayer(o.zombieAssets,
                 std::vector<glm::mat4>(count, glm::mat4(1)), true);
         } else {
-            zombies = populationLoader ? populationLoader(o.zombieAssets, *collision, model, dormant) :
+            zombies = arenaMode ? viewer::loadZombieLayer(o.zombieAssets,std::vector<glm::mat4>{},false,count) :
+                populationLoader ? populationLoader(o.zombieAssets, *collision, model, dormant) :
                 viewer::loadZombieLayer(o.zombieAssets, *collision, model, spawn, count, o.zombieRadius, {}, dormant);
+            if (arenaMode) { zombies.boundsMin=model.boundsMin; zombies.boundsMax=model.boundsMax; }
         }
         if (zombies.instances.size() != count + dormant)
             throw std::runtime_error("Scenario population does not match the requested zombie count");

@@ -37,6 +37,7 @@ private:
         ZombiePrediction motion;
         double received = 0;
         std::uint64_t appliedSetupVersion = 0, appliedPoseRevision = 0;
+        std::uint64_t lastLivingTick = 0; // Reject corpse palettes from a previous arena life.
         bool tracked = false;
     };
     ZombieReplica& zombie(std::uint32_t id);

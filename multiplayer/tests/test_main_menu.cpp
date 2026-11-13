@@ -129,7 +129,7 @@ int main(int argc, char** argv) {
         require(menu.takeCommand() == multiplayer::MenuCommand::StartHost && menu.hostOptions().scenario.filename() == "z-recover.toml",
                 "Repairing a catalog-time scenario error must allow retry without restarting the menu");
         menu.pointer(160.f / 960, 315.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
-        menu.pointer(480.f / 960, 150.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
+        menu.pointer(380.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
         const auto initialRandomRace = menu.hostOptions();
         require(initialRandomRace.scene.proceduralRace && !initialRandomRace.generatedScenario &&
                 initialRandomRace.scene.proceduralRace->version == viewer::proceduralRaceVersion && initialRandomRace.scene.proceduralRace->seed == 42 &&
@@ -184,7 +184,7 @@ int main(int argc, char** argv) {
         require(offlineRace.scene.port == 0 && offlineRace.generatedScenario->race->laps == 8,
                 "Single Player must share the racing draft and request an offline port");
         draw(multiplayer::MenuScreen::Host);
-        menu.pointer(760.f / 960, 150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        menu.pointer(600.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         draw(multiplayer::MenuScreen::Host);
         bool rejected = false;
         try { (void)menu.hostOptions(); } catch (const std::exception&) { rejected = true; }
@@ -204,11 +204,20 @@ int main(int argc, char** argv) {
                 "Single Player must use selected scenario/settings with an ephemeral port despite stale hosting input");
         key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::SinglePlayer);
         require(menu.takeCommand() == multiplayer::MenuCommand::StartHost, "Single Player setup Enter must activate Start playing");
-        menu.pointer(760.f / 960, 150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        menu.pointer(600.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         draw(multiplayer::MenuScreen::SinglePlayer);
         menu.pointer(820.f / 960, 550.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::SinglePlayer);
         require(menu.takeCommand() == multiplayer::MenuCommand::None, "Single Player must also block empty category launches");
+        menu.pointer(800.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        draw(multiplayer::MenuScreen::SinglePlayer);
+        const auto arena=menu.hostOptions(true);
+        require(arena.scene.arenaMode && !arena.scene.raceMode && arena.scenario.empty() && !arena.scene.cars &&
+                arena.scene.dogCount==0 && !arena.scene.birds && arena.scene.port==0,
+                "Arena category must offer the generated axe-only stadium in Single Player");
+        menu.pointer(820.f / 960,550.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        draw(multiplayer::MenuScreen::SinglePlayer);
+        require(menu.takeCommand()==multiplayer::MenuCommand::StartHost,"Arena setup must allow starting a run");
         menu.pointer(200.f / 960, 150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         draw(multiplayer::MenuScreen::SinglePlayer);
         menu.connection("4567", menu.address());
@@ -371,7 +380,7 @@ int main(int argc, char** argv) {
         menu.pointer(160.f / 960,390.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
         capture("-host-classic", multiplayer::MenuScreen::Host);
         theme(true); capture("-host-modern", multiplayer::MenuScreen::Host);
-        menu.pointer(480.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        menu.pointer(380.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         draw(multiplayer::MenuScreen::Host);
         menu.pointer(160.f / 960,245.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         capture("-racing-random-modern", multiplayer::MenuScreen::Host);
@@ -380,8 +389,11 @@ int main(int argc, char** argv) {
         capture("-racing-in-town-modern", multiplayer::MenuScreen::Host);
         menu.pointer(160.f / 960,315.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         capture("-racing-installed-modern", multiplayer::MenuScreen::Host);
-        menu.pointer(760.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        menu.pointer(600.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         theme(false); capture("-training-empty-classic", multiplayer::MenuScreen::Host);
+        menu.pointer(800.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
+        capture("-arena-classic", multiplayer::MenuScreen::Host);
+        theme(true); capture("-arena-modern", multiplayer::MenuScreen::Host);
         menu.pointer(200.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         theme(true); capture("-single-player-modern", multiplayer::MenuScreen::SinglePlayer);
         std::cout << "Menu themes, scenario categories, offline setup, empty launch guards, roster, named saves, native preview, unsaved guards, retirement and resize passed.\n";

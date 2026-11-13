@@ -242,6 +242,8 @@ struct ZombieLayer {
     void activateInteriorZombie(std::size_t id, const glm::mat4& placement,
                                 ZombieState initialState = ZombieState::idle, double wakeSeconds = 0);
     void setInteriorSleeping(std::size_t id, bool sleeping);
+    // Fresh life in a retired slot, preserving asset normalization and network revisions.
+    void respawnZombie(std::size_t id, const glm::mat4& placement);
     // Borrows the streamed interior registry; neither player membership nor
     // graph lookup depends on camera visibility.
     void setHouseNavigation(const FloorplanLayer* floorplans) { houseInvestigations_.setFloorplans(floorplans); }

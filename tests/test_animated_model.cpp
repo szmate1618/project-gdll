@@ -300,6 +300,9 @@ void testSharedFrameTiming() {
                 bits(viewer::animatedFrame(sample.duration, sample.count, sample.seconds, sample.phase)) == sample.frame,
                 "Shared and independent timing must preserve the original frame bits");
     }
+    // Negative ragdoll history samples can land just before a cycle boundary.
+    require(viewer::animatedFrameFromBase(0,220,-1e-9f)==0,
+            "Rounded cycle endpoint must wrap to frame zero");
     const auto rejects = [](auto&& operation) {
         try { operation(); }
         catch (const std::runtime_error&) { return; }

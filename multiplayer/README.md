@@ -42,7 +42,9 @@ Both Linux and Windows packages include the menu and font resources.
 ### Single Player and Host Game setup
 
 **Single Player** and **Host Game** open a shared setup screen before starting the
-session. Choose a category: **Test scenarios**, **Racing**, or **Training missions**.
+session. Choose a category: **Test scenarios**, **Racing**, **Training missions**, or **Arena**.
+**Arena** provides an enclosed futsal stadium with axe-only cooperative zombie
+waves and saved personal bests. See the [Arena guide](../docs/ARENA.md).
 Existing scenarios, including **Default session** for the launcher's ordinary
 population, appear under **Test scenarios**. **Racing** offers installed courses
 and **Random race**, with numeric seed, generator, shared car, and lap controls.

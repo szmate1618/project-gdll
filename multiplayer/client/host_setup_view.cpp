@@ -29,6 +29,7 @@ std::string settingValue(double value) {
 }
 HostSetupView::HostSetupView(Rml::ElementDocument& document, const Options& defaults,
                            const std::vector<std::filesystem::path>& directories) : document_(document), setup_(defaults, directories) {
+    category_=setup_.scenarios().at(setup_.selected).category;
     std::string categories;
     for (const auto& category : hostScenarioCategories) {
         const auto count = std::count_if(setup_.scenarios().begin(), setup_.scenarios().end(), [&](const auto& scenario) {
@@ -42,7 +43,7 @@ HostSetupView::HostSetupView(Rml::ElementDocument& document, const Options& defa
     std::string rows;
     for (std::size_t i = 0; i < setup_.scenarios().size(); ++i) {
         const auto& scenario = setup_.scenarios()[i];
-        const auto detail = scenario.category == HostScenarioCategory::Racing ?
+        const auto detail = scenario.category == HostScenarioCategory::Arena ? "Survival waves / Axe only" : scenario.category == HostScenarioCategory::Racing ?
             (scenario.path.empty() ? "Generate from a seed" : "Installed race") : std::to_string(scenario.count) + " zombies";
         rows += "<button class=\"host-scenario\" data-scenario=\"" + std::to_string(i) + "\">" +
             Rml::StringUtilities::EncodeRml(scenario.name) + "<span>" + detail +
@@ -140,6 +141,8 @@ void HostSetupView::refresh() {
     const auto& scenario = setup_.scenarios().at(setup_.selected);
     const bool empty = scenario.category != category_;
     const bool racing = category_ == HostScenarioCategory::Racing;
+    const bool arena = category_ == HostScenarioCategory::Arena;
+    element("host-screen").SetClass("arena",arena);
     element("host-screen").SetClass("empty-category", empty);
     element("host-screen").SetClass("racing", racing);
     element("host-screen").SetClass("generated-race", racing && scenario.path.empty());
@@ -172,16 +175,18 @@ void HostSetupView::refresh() {
     }
     text(element("host-scenario-name"), scenario.name);
     text(element("host-scenario-detail"), scenario.description);
-    text(element("host-population"), std::to_string(scenario.count) + " zombies / " +
+    text(element("host-population"), arena ? "Waves: 1, 2, 3... zombies / Reference axe only" : std::to_string(scenario.count) + " zombies / " +
         (scenario.traveling ? "traveling groups" : "no scripted travel"));
     text(element("host-requirements"), scenario.error.empty() ?
-        (scenario.traveling ? "Uses prepared navigation for this map." : "No navigation data required.") : scenario.error);
+        (arena ? "40 x 20 m court / 3 x 2 m goals / Highest wave saved" :
+        scenario.traveling ? "Uses prepared navigation for this map." : "No navigation data required.") : scenario.error);
     element("host-requirements").SetClass("unavailable", !scenario.error.empty());
     text(element("host-birds"), setup_.birds ? "BIRDS: ON" : "BIRDS: OFF");
     element("host-birds").SetClass("active", setup_.birds);
     text(element("host-summary"), empty ? "Choose another category to start a session." : racing ?
         scenario.name + " / " + (scenario.path.empty() ? (setup_.raceGenerator == "in-town" ? "In-town / " : "Default / ") : "") +
-        setup_.raceLaps + " laps / Same car for every player" :
+        setup_.raceLaps + " laps / Same car for every player" : arena ?
+        "Futsal arena / Cooperative waves / Reference axe only" :
         scenario.name + " / " + std::to_string(dogCount) + " dogs / Birds " + (setup_.birds ? "on" : "off") + " / " + hourLabel(setup_.startHour));
 }
 void HostSetupView::ProcessEvent(Rml::Event& event) {

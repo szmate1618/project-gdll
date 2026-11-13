@@ -1,11 +1,13 @@
 #include "session_settings.hpp"
 #include "race_level.hpp"
+#include "arena.hpp"
 
 namespace multiplayer {
 SessionSettings sessionSettings(const Options& options, const Scene& scene) {
     SessionSettings settings;
     settings.sessionLevel = options.sessionLevel;
     settings.raceMode = options.raceMode;
+    settings.arenaMode = options.arenaMode;
     if (scene.race) for (const auto& gate : scene.race->checkpoints)
         settings.raceCheckpoints.push_back((gate.a + gate.b) * .5f);
     settings.proceduralRace = options.proceduralRace;
@@ -24,6 +26,9 @@ SessionSettings sessionSettings(const Options& options, const Scene& scene) {
     return settings;
 }
 Options applySessionSettings(const Options& local, const SessionSettings& settings) {
+    if (settings.arenaMode && (settings.raceMode || settings.proceduralRace || !settings.sessionLevel.empty() ||
+        settings.cars || settings.birds || settings.trees || settings.forests || settings.dogCount ||
+        settings.zombieCount != arenaZombieCapacity)) throw std::runtime_error("Conflicting arena session settings");
     if (settings.proceduralRace) {
         validateProceduralRaceDescriptor(*settings.proceduralRace);
         if (!settings.raceMode || !settings.sessionLevel.empty())
@@ -36,6 +41,7 @@ Options applySessionSettings(const Options& local, const SessionSettings& settin
     auto result = local;
     result.sessionLevel = settings.sessionLevel;
     result.raceMode = settings.raceMode;
+    result.arenaMode = settings.arenaMode;
     result.raceCheckpoints = settings.raceCheckpoints;
     result.proceduralRace = settings.proceduralRace;
     result.proceduralRaceData = settings.proceduralRaceData;

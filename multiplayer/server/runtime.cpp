@@ -5,6 +5,7 @@
 #include "character_appearances.hpp"
 #include "session_settings.hpp"
 #include "race_level.hpp"
+#include "arena.hpp"
 #include "zombie_navigation.hpp"
 #include "zombie_scenario.hpp"
 #include "dog_scenario.hpp"
@@ -19,6 +20,11 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
                const std::function<void(double)>& simulationMilliseconds) {
     if (shouldStop()) return;
     auto& options = serverOptions.scene;
+    if (options.arenaMode) {
+        if (serverOptions.generatedScenario || !serverOptions.scenario.empty())
+            throw std::runtime_error("Choose arena or an installed scenario");
+        configureArenaSession(options);
+    }
     if (options.proceduralRace) {
         if (serverOptions.generatedScenario || !serverOptions.scenario.empty())
             throw std::runtime_error("Choose a procedural race or an installed scenario");

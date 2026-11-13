@@ -105,6 +105,14 @@ Weapons::Weapons(const std::filesystem::path& definitions, const std::filesystem
     if (!foundEquipped) throw std::runtime_error(inventory.string() + ": equipped must name an owned weapon");
 }
 
+void Weapons::retainOnly(std::size_t slot) {
+    if (slot>=weapons_.size() || !weapons_[slot].owned) throw std::invalid_argument("Loadout slot is not owned");
+    cancelTrigger();
+    for (std::size_t i=0;i<weapons_.size();++i) if (i!=slot) {
+        weapons_[i].owned=false; weapons_[i].loaded=weapons_[i].reserve=0;
+    }
+    slot_=slot;
+}
 bool Weapons::equip(std::size_t slot) {
     if (reloading_ || slot >= weapons_.size() || !weapons_[slot].owned) return false;
     slot_ = slot;

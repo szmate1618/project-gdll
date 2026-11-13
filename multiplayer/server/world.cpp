@@ -192,6 +192,7 @@ World::World(Scene& scene) : scene_(scene), birds_(scene), vehicleSeats_(scene),
     scene.zombies.setRagdollCleanupHeight(scene.model.boundsMin.y - 10.f);
     physicsScene_.prewarmGround(scene.spawnEye);
     if (scene.race) race_ = std::make_unique<RaceSession>(scene);
+    if (scene.arenaMode) arena_ = std::make_unique<ArenaSession>(scene);
     else if (!scene.vehicles->count()) {
         if (scene.vehiclePlacements) {
             viewer::placeVehicles(*scene.vehicles, *scene.vehiclePlacements);
@@ -304,7 +305,7 @@ void World::step() {
         player.house.update(player.controller.feet(), now, scene_.floorplans->footprints());
         applyInventoryActions(player, scene_, player.held, vehicleSeats_.car(id) == noVehicle);
         bodies.push_back(&player.body);
-        targets.push_back({player.controller.feet(), player.controller.eyeHeight(), player.controller.bodyHeight(),
+        if (!arena_ || player.vitals.health()>0) targets.push_back({player.controller.feet(), player.controller.eyeHeight(), player.controller.bodyHeight(),
                            id, player.velocity, player.controller.bodyRadius(), player.house.house(), player.controller.collisionBox(),
                            sleepPlan_.state().guarding(id)});
         scentEmitters.push_back({player.controller.feet(),player.vitals.bleeding(),player.house.outside()});
@@ -365,6 +366,7 @@ void World::step() {
                 command.movement.jump = vehicleSeats_.car(id) != noVehicle; // Stop an unattended car.
                 player.handInventory.release(player.interaction, *scene_.groundItems, player.weapons);
             }
+            if (arena_) constrainArenaCommand(command,player.vitals.health()>0 && !arena_->progress().finished);
             player.camera.setOrientation(command.movement.yawDegrees, command.pitch);
             const bool wasAsleep = sleepPlan_.state().asleep(id);
             if (command.sleepAction) sleepPlan_.apply(id, *command.sleepAction, now);
@@ -684,6 +686,14 @@ void World::step() {
             viewer::sleepThreatNearby(&scene_.zombies, player.controller.feet(), sleepThreatCandidates_))
             sleepPlan_.wake(viewer::SleepWakeReason::Threat, now);
     }
+    if (arena_) {
+        std::vector<ArenaPlayer> participants;
+        for (const auto& [id,player] : players_) {
+            (void)id;
+            participants.push_back({player.controller.feet(),player.vitals.health()>0});
+        }
+        arena_->update(participants);
+    }
     // Publish restored ground placement in the first awake snapshot.
     scene_.zombies.setSleepTravel(sleepPlan_.state().rate() > 1, *scene_.collision);
 }
@@ -717,6 +727,7 @@ Snapshot World::snapshot(std::uint32_t id) {
         s.players.back().damageEvents = player.vitals.damageEvents();
         s.players.back().attributes = player.vitals.attributes();
         if (race_) s.players.back().race = race_->progress(playerId);
+        if (arena_) s.players.back().arena = arena_->progress();
         s.players.back().sword = viewer::directionalMeleeSlot(player.weapons.slot()) ?
             player.weapons.directionalMelee().pose(viewer::SimulationClock::instance().seconds()) : viewer::SwordPose{};
         if (const auto* crafted = player.weapons.craftedItem())

@@ -14,6 +14,7 @@
 #include "replication.hpp"
 #include "vehicle_seats.hpp"
 #include "race_session.hpp"
+#include "arena_session.hpp"
 #include "birds.hpp"
 #include "sounds.hpp"
 #include "player_body.hpp"
@@ -92,6 +93,7 @@ private:
     ServerBirds birds_;
     VehicleSeats vehicleSeats_;
     std::unique_ptr<RaceSession> race_;
+    std::unique_ptr<ArenaSession> arena_;
     viewer::PhysicsScene physicsScene_;
     viewer::StakeProjectiles stakes_;
     viewer::InteriorObjects interiors_;

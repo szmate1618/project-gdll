@@ -6,16 +6,17 @@
 #include <vector>
 
 namespace multiplayer {
-enum class HostScenarioCategory { Test, Racing, Training };
+enum class HostScenarioCategory { Test, Racing, Training, Arena };
 struct HostScenarioCategoryInfo {
     HostScenarioCategory category;
     const char* name;
     const char* directory;
 };
-inline constexpr std::array<HostScenarioCategoryInfo, 3> hostScenarioCategories{{
+inline constexpr std::array<HostScenarioCategoryInfo, 4> hostScenarioCategories{{
     {HostScenarioCategory::Test, "Test scenarios", "test-scenarios"},
     {HostScenarioCategory::Racing, "Racing", "racing"},
     {HostScenarioCategory::Training, "Training missions", "training-missions"},
+    {HostScenarioCategory::Arena, "Arena", "arena"},
 }};
 
 struct HostScenario {

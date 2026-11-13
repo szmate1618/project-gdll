@@ -45,6 +45,8 @@ class Weapons {
 public:
     Weapons(const std::filesystem::path& definitions, const std::filesystem::path& inventory, bool enableMelee = false);
     bool equip(std::size_t slot);
+    // Session loadout restriction; clear all equipment except this owned slot.
+    void retainOnly(std::size_t slot);
     std::size_t slot() const { return slot_; }
     const WeaponState& equipped() const { return weapons_[slot_]; }
     const WeaponState& state(std::size_t slot) const { return weapons_.at(slot); }
