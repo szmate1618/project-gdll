@@ -99,8 +99,29 @@ void shelterAndHandling() {
     require(fixture.items.pickUp(weapons,inventory,camera,fixture.collision),"G pickup must retrieve an articulated canopy through any panel");
     require(inventory.owns("canopy") && fixture.items.count()==2,"Retrieval must remove all plates while preserving both stakes");
 }
+void suspendedCanopyFollowsGrip() {
+    const std::filesystem::path root(VIEWER_ITEM_ROOT);
+    for (const bool corner : {false,true}) {
+        auto world=std::make_shared<viewer::PhysicsWorld>();
+        viewer::GroundItems items(world);
+        const auto id=items.add(viewer::loadItem(root/"storage/items","canopy"),0,{}, {0,4,0});
+        auto prop=*items.prop(id);
+        if (corner) {
+            const auto center=items.poses().front().panels.front().center;
+            const auto hit=viewer::raycastPhysicsProp(world,center+glm::vec3(0,1,0),{0,-1,0},2);
+            require(hit && items.idOf(hit->prop)==id,"Canopy corner must be grabbable");
+            prop=hit->prop;
+        }
+        viewer::PhysicsGrab grip(prop,{},viewer::ObjectInteraction::maximumLiftForce);
+        const auto target=prop.center()+glm::vec3(0,1,0);
+        for (int i=0;i<180;++i) { grip.setTarget(target); world->step(1.f/60); }
+        const auto error=glm::distance(prop.center(),target);
+        std::cout<<"Suspended canopy "<<(corner ? "corner" : "centre")<<" grip error: "<<error<<" m\n";
+        require(error<.1f,"A light canopy must follow the hand without a large gravity-induced grip sag");
+    }
+}
 }
 int main() {
-    try { topologyAndLifetime(); shelterAndHandling(); std::cout<<"Canopy checks passed\n"; }
+    try { topologyAndLifetime(); shelterAndHandling(); suspendedCanopyFollowsGrip(); std::cout<<"Canopy checks passed\n"; }
     catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }
 }

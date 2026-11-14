@@ -4,6 +4,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 #include <memory>
+#include <vector>
 
 namespace viewer {
 class PhysicsWorld;
@@ -27,6 +28,7 @@ public:
     void resume();
     void setGripPoint(glm::vec3 localPoint) { localPoint_ = localPoint; }
 private:
+    std::vector<b3BodyId> connectedBodies() const; // Physical joints only; excludes hand anchors and fixed scenery.
     std::shared_ptr<PhysicsWorld> world_;
     b3BodyId prop_, anchor_{};
     b3JointId joint_{};

@@ -2430,7 +2430,9 @@ players from grabbing the same prop.
 Each grip owns a shapeless hand anchor and a critically damped Box3D motor joint
 at the clicked point. Its positional spring is solved during physics substeps
 using the body's mass and rotational inertia. Bounded rotational friction
-settles spin. Hold right mouse and drag sideways to turn a held prop, or
+settles spin. At grab time, spring stiffness and damping account for the connected
+movable mass, so a light canopy panel can carry the full sheet with little grip sag.
+Hold right mouse and drag sideways to turn a held prop, or
 vertically to tilt it, with the same drag directions as the character editor.
 During rotation, mouse motion leaves the camera and grip target still; walking
 continues to move the grip. A bounded angular spring turns the body while

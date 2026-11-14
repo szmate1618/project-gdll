@@ -2,8 +2,10 @@
 #include "physics_prop.hpp"
 #include "physics_world.hpp"
 #include <box3d/box3d.h>
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <unordered_set>
 
 namespace viewer {
 PhysicsGrab::PhysicsGrab(const PhysicsProp& prop, glm::vec3 localPoint, float maxForce)
@@ -28,6 +30,18 @@ PhysicsGrab::PhysicsGrab(const PhysicsProp& prop, glm::vec3 localPoint, float ma
         joint_ = b3CreateMotorJoint(world_->id(),&joint);
         if (!b3Joint_IsValid(joint_)) throw std::runtime_error("Cannot create grab joint");
         world_->beginGrab(prop_);
+        float loadMass = 0;
+        for (const auto body : connectedBodies()) {
+            world_->resumeCraftingProp(body);
+            loadMass += b3Body_GetMass(body);
+        }
+        // The solver sees only the clicked body's mass. Scale stiffness and
+        // damping to carry its connected load without changing the force cap.
+        if (const float mass = prop.mass(); mass > 0) {
+            const float scale = std::sqrt(std::max(1.f, loadMass / mass));
+            b3MotorJoint_SetLinearHertz(joint_, 4 * scale);
+            b3MotorJoint_SetLinearDampingRatio(joint_, scale);
+        }
         b3Joint_WakeBodies(joint_);
     } catch (...) {
         if (b3Body_IsValid(anchor_)) b3DestroyBody(anchor_);
@@ -41,6 +55,24 @@ PhysicsGrab::~PhysicsGrab() {
     if (b3Body_IsValid(anchor_)) b3DestroyBody(anchor_);
 }
 bool PhysicsGrab::valid() const { return b3Joint_IsValid(joint_); }
+std::vector<b3BodyId> PhysicsGrab::connectedBodies() const {
+    if (!b3Body_IsValid(prop_)) return {};
+    std::vector<b3BodyId> bodies{prop_};
+    std::unordered_set<std::uint64_t> visited{b3StoreBodyId(prop_)};
+    for (std::size_t index = 0; index < bodies.size(); ++index) {
+        std::vector<b3JointId> joints(static_cast<std::size_t>(b3Body_GetJointCount(bodies[index])));
+        const int count = b3Body_GetJoints(bodies[index], joints.data(), static_cast<int>(joints.size()));
+        for (int j = 0; j < count; ++j) {
+            const auto joint = joints[static_cast<std::size_t>(j)];
+            if (b3Joint_GetType(joint) == b3_motorJoint) continue;
+            const auto a = b3Joint_GetBodyA(joint), b = b3Joint_GetBodyB(joint);
+            const auto other = B3_ID_EQUALS(a, bodies[index]) ? b : a;
+            if (b3Body_GetType(other) != b3_dynamicBody && !world_->isCraftingHeld(other)) continue;
+            if (visited.insert(b3StoreBodyId(other)).second) bodies.push_back(other);
+        }
+    }
+    return bodies;
+}
 void PhysicsGrab::setTarget(glm::vec3 point) {
     if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z))
         throw std::invalid_argument("Invalid grab target");
