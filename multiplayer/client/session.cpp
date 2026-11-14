@@ -974,7 +974,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #ifdef MP_GRAPHICS
                 const auto& equipped = weaponDefinitions.equipped();
                 if (graphics.renderer && nextCommand.left && !nextCommand.objectHandling && nextCommand.slot != viewer::handlingSlot && !nextCommand.reload &&
-                    !in.driver.occupied() && in.equippedSlot < viewer::weaponIds.size() && !equipped.config.grenade) {
+                    !in.driver.occupied() && in.equippedSlot < 4 && !equipped.config.grenade && !equipped.config.melee) {
                     const auto aim = in.weaponMotion.aimCamera(in.camera, in.equippedSlot, now, true, swayScale());
                     // The renderer retains its last displayed transforms/frames,
                     // even when newly received state has already moved replicas.

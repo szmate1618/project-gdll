@@ -23,6 +23,7 @@ std::uint64_t gripPickupCommand = 0;
 double localFireSeconds = 0;
 std::uint8_t localFireSlot = 1;
 bool holdFireAcknowledgement = false;
+bool stakeClickSent = false;
 
 double sessionSeconds() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - sessionOrigin).count();
@@ -95,6 +96,11 @@ bool Network::send(HSteamNetConnection, const Message& message, bool) {
     if (const auto* commands = std::get_if<Commands>(&message)) {
         for (const auto& command : commands->commands) {
             latestCommand = std::max(latestCommand, command.sequence);
+            if (command.slot == viewer::stakeSlot && command.left) {
+                require(!command.firearmShot, "Clicking the stake must not create a firearm report");
+                encode(Commands{{command}});
+                stakeClickSent = true;
+            }
             if (!gripPickupCommand && std::any_of(command.inventoryActions.begin(), command.inventoryActions.end(),
                     [](const auto& action) { return action.kind==viewer::InventoryDragActionKind::PickUpBackpack; })) {
                 const auto& in=input(glfwGetCurrentContext());
@@ -803,6 +809,17 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             require(in.camera.viewMode() == viewer::Camera::ViewMode::original,
                     "Scope must stay down while switching weapons");
             button(window, GLFW_MOUSE_BUTTON_RIGHT, GLFW_RELEASE, 0);
+            authoritative.weaponSwitchRemaining = authoritative.weaponSwitchDuration = 0;
+            authoritative.slot = viewer::stakeSlot;
+            break;
+        case 59:
+            require(in.equippedSlot == viewer::stakeSlot && !in.weaponSwitching,
+                    "Stake click regression must use the equipped, ready stake");
+            button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+            break;
+        case 60:
+            if (!stakeClickSent) { --frame; break; }
+            button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
             glfwSetWindowShouldClose(window, true);
             break;
     }
@@ -850,14 +867,15 @@ int main(int argc, char** argv) {
             std::filesystem::copy_file(source / "multiplayer/client" / shader, fixture / "multiplayer/client" / shader,
                                        std::filesystem::copy_options::overwrite_existing);
         std::ofstream(fixture / "inventory.toml") <<
-            "equipped='pistol'\n[weapons]\npistol=0\nsubmachine_gun=0\nsniper=0\nshotgun=0\nhe_grenade=1\n"
+            "equipped='pistol'\n[weapons]\npistol=0\nsubmachine_gun=0\nsniper=0\nshotgun=0\nhe_grenade=1\nstake=0\n"
             "[ammo]\n"
             "[hotbar]\n0='skill:object_handling'\n1='skill:punch'\n2='pistol'\n3='submachine_gun'\n4='shotgun'\n5='sniper'\n6='he_grenade'\n"
             "[placements.pistol]\nstorage='body/hip_holster/holster'\nx=0\ny=0\n"
             "[placements.he_grenade]\nstorage='body/tactical_vest/lower_right'\nx=0\ny=0\n"
             "[placements.submachine_gun]\nstorage='backpack/tactical_backpack/main'\nx=0\ny=0\n"
             "[placements.shotgun]\nstorage='backpack/tactical_backpack/main'\nx=3\ny=0\n"
-            "[placements.sniper]\nstorage='backpack/tactical_backpack/main'\nx=0\ny=2\n";
+            "[placements.sniper]\nstorage='backpack/tactical_backpack/main'\nx=0\ny=2\n"
+            "[placements.stake]\nstorage='backpack/tactical_backpack/main'\nx=7\ny=0\n";
         multiplayer::Options options; options.map = argv[1]; options.dayNight.dayLengthSeconds = 0;
         options.trees = options.forests = false; options.zombieCount = 0;
         multiplayer::Scene scene(options);
@@ -881,6 +899,7 @@ int main(int argc, char** argv) {
         char* args[] = {program, argv[1], noTrees, count, zero, hidden, seconds, duration, dayLength, zero, noAudio};
         auto clientOptions = multiplayer::parseOptions(scaledDisplay ? 11 : 10, args, false);
         require(clientOptions.audio != scaledDisplay, "Client audio option did not match its test variant");
+        clientOptions.display.fullscreen = false; // Unscaled captures assume a fixed 1280x720 window.
         const auto releaseWindow = [](GLFWwindow* window) { if (window) { glfwDestroyWindow(window); glfwTerminate(); } };
         std::unique_ptr<GLFWwindow, decltype(releaseWindow)> sharedWindow(nullptr, releaseWindow);
         if (scaledDisplay) {
@@ -892,7 +911,8 @@ int main(int argc, char** argv) {
             glfwPollEvents();
             clientOptions.screenshot = fixture / "scaled-window.ppm";
         }
-        require(multiplayer::runClientSession(clientOptions, sharedWindow.get()) == 0 && frame == 59, "Graphical client did not finish all weapon, command wheel and page-tab states");
+        require(multiplayer::runClientSession(clientOptions, sharedWindow.get()) == 0 && frame == 61 && stakeClickSent,
+                "Graphical client did not finish all weapon, command wheel, page-tab and stake-click states");
         if (scaledDisplay) {
             std::ifstream screenshot(clientOptions.screenshot);
             std::string magic; int width = 0, height = 0;

@@ -162,6 +162,27 @@ void atomicOutput() {
     } catch (const std::invalid_argument&) { rejected = true; }
     require(rejected && preserved(), "Nonfinite impact distance replaced presentation output");
 }
+
+void rejectsNonFirearms() {
+    viewer::WeaponConfig weapon;
+    bool queried = false;
+    const auto trace = [&](glm::vec3, glm::vec3) -> std::optional<viewer::ZombieShotTrace> {
+        queried = true; return {};
+    };
+    const auto expectRejection = [&](std::uint8_t slot, const viewer::WeaponConfig& config) {
+        bool rejected = false;
+        try { multiplayer::reportFirearmHits(slot, config, {}, {0, 0, -1}, trace); }
+        catch (const std::invalid_argument&) { rejected = true; }
+        require(rejected && !queried, "Non-firearm equipment must be rejected before tracing or creating a report");
+    };
+    for (std::size_t slot = 4; slot < viewer::equipmentSlotCount; ++slot)
+        expectRejection(static_cast<std::uint8_t>(slot), weapon);
+    weapon.melee = true;
+    expectRejection(0, weapon);
+    weapon.melee = false;
+    weapon.grenade = viewer::GrenadeConfig{};
+    expectRejection(0, weapon);
+}
 }
 
 int main() {
@@ -189,7 +210,7 @@ int main() {
         const auto miss = multiplayer::reportFirearmHits(2, weapon, origin, forward,
             [](glm::vec3, glm::vec3) -> std::optional<viewer::ZombieShotTrace> { return {}; });
         require(miss.hits.empty() && miss.slot == 2, "A complete miss did not retain its firing weapon");
-        worldImpacts(); pelletImpacts(); impactSizes(); atomicOutput(); sharedShotgunOffset();
+        worldImpacts(); pelletImpacts(); impactSizes(); atomicOutput(); sharedShotgunOffset(); rejectsNonFirearms();
         std::cout << "Client firearm reports and presentation impacts preserve world/local frames, pellets and misses\n";
         return 0;
     } catch (const std::exception& error) {

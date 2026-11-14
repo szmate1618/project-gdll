@@ -15,7 +15,7 @@ FirearmShot reportFirearmHits(std::uint8_t slot, const viewer::WeaponConfig& wea
         std::vector<FirearmImpact>* impacts,
         const std::function<std::optional<viewer::DogShotTrace>(glm::vec3, glm::vec3)>& dogTrace,
         glm::vec2 aimOffsetDegrees) {
-    if (slot >= viewer::punchSlot || weapon.grenade || !trace)
+    if (slot >= 4 || weapon.grenade || weapon.melee || !trace)
         throw std::invalid_argument("Firearm hit reporting requires an equipped firearm and scene query");
     const auto directions = viewer::weaponShotDirections(weapon, viewer::inaccurateShotDirection(direction, aimOffsetDegrees));
     if (directions.size() > maxFirearmHits)
