@@ -2108,10 +2108,12 @@ reverse cruising speed are consequently lower than with the buggy solver.
 Each wheel independently samples its rotating contact-point velocity relative
 to the supporting body. Longitudinal slip detects wheelspin or locked-wheel
 skids; lateral slip detects sideways sliding. Rolling-direction grip fades
-smoothly from 3.0 to 2.0 with increasing longitudinal slip; sideways grip fades
-from 2.2 to 1.65 with lateral slip. Each curve uses slip speed divided by forward
+smoothly from 1.6 to 0.85 with increasing longitudinal slip; sideways grip fades
+from 1.35 to 0.8 with lateral slip. Each curve uses slip speed divided by forward
 speed (with a 4 m/s denominator floor for parking stability), retaining peak
-grip below 0.08 and reaching sliding grip at 0.6. A lateral skid therefore
+grip below 0.08. Longitudinal sliding grip is reached at a ratio of 0.35;
+lateral sliding grip at 0.25 (about 14 degrees of slip above parking speed).
+A lateral skid therefore
 retains the higher forward grip if the wheel is still rolling along its length.
 Both axes follow each wheel's actual axle, including front steering, camber and
 chassis rotation. Longitudinal and lateral slip classifications have independent
@@ -2123,6 +2125,18 @@ reduces grip per newton as load increases. These are tire shape coefficients;
 the physics engine combines each with the ground material's friction. The solver
 limits their combined impulse with an
 ellipse, so diagonal motion shares the available grip budget.
+
+On the standard 0.6-friction scene ground, geometric material mixing gives
+ideal pure-axis limits of about 0.98 g longitudinal / 0.90 g lateral at peak
+grip and 0.71 g / 0.69 g in a developed skid, before tire load correction.
+These are gameplay road-tire estimates, not measured tire specifications.
+Space brakes all four wheels without ABS, so hard braking can lock the wheels
+and steering/braking must share the sliding grip budget. There is no separate
+rear-wheel handbrake or artificial drift force.
+Reduced tire grip also limits pushing power against a dense crowd. Low-speed
+living-actor resistance is capped at the impulse needed to stop the contact
+point, accounting for chassis rotation, so repeated blocked actors cannot kick
+a nearly stopped car backwards. Torque reserve still obeys the tire grip limit.
 
 Box3D's pinned version has a local [directional-friction patch](../patches/README.md)
 for these independent contact limits, applied automatically by CMake to fresh
@@ -2193,7 +2207,9 @@ moving support bodies, shared solver grip limits and airborne transitions.
 `viewer_vehicle_steering` checks turn geometry and input response;
 `viewer_vehicle_handling` checks all catalog ride heights and axle loads, body
 response to soft/firm springs, acceleration squat, braking dive, road humps,
-fast-corner recovery, loaded wheel angles, low-speed turning radius and recovery
+moderate-load grip and overload breakaway, developed skid stopping distance,
+locked-wheel braking, gentle/sharp fast corners and recovery, loaded wheel angles,
+low-speed turning radius and recovery
 from lateral slips on mesh ground.
 `viewer_vehicle_zombie_collision` checks low/high-speed impacts, ordinary
 acceleration into a victim, swept and scaled/rotated chassis contacts, wall

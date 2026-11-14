@@ -9,12 +9,13 @@
 namespace viewer {
 namespace {
 glm::vec3 vector(b3Vec3 v) { return {v.x, v.y, v.z}; }
-float grip(float peak, float sliding, float slip, float speed) {
+float grip(float peak, float sliding, float slip, float speed, float slidingRatio) {
     // Keep parking-speed static grip. Above peak slip, blend continuously toward
     // sliding grip; classification hysteresis is telemetry only, not a force switch.
     const float ratio = std::abs(slip) / std::max(std::abs(speed), 4.f);
-    const float t = std::clamp((ratio - .08f) / (.6f - .08f), 0.f, 1.f);
-    return peak + (sliding - peak) * t * t * (3 - 2 * t);
+    const float t = std::clamp((ratio - .08f) / (slidingRatio - .08f), 0.f, 1.f);
+    const float blend = t * t * (3 - 2 * t);
+    return peak * (1 - blend) + sliding * blend;
 }
 }
 WheelTraction sampleWheelTraction(b3BodyId wheel, const WheelTraction& previous, float seconds, float referenceLoad) {
@@ -74,8 +75,10 @@ WheelTraction sampleWheelTraction(b3BodyId wheel, const WheelTraction& previous,
     // impacts and almost-unloaded contacts; no support impulse still means no force.
     const float loadScale = referenceLoad > 0 && result.normalForce > 0 ?
         std::clamp(std::pow(result.normalForce / referenceLoad, -.12f), .8f, 1.15f) : 1.f;
-    result.friction = grip(rollingTireFriction, slidingTireFriction, result.longitudinalSlip, result.forwardSpeed) * loadScale;
-    result.lateralFriction = grip(lateralTireFriction, slidingLateralTireFriction, result.lateralSlip, result.forwardSpeed) * loadScale;
+    result.friction = grip(rollingTireFriction, slidingTireFriction, result.longitudinalSlip, result.forwardSpeed, .35f) * loadScale;
+    // Lateral ratio is tan(slip angle) above the parking-speed denominator floor.
+    // Reach sliding grip around 14 degrees, rather than retaining most grip out to 31 degrees.
+    result.lateralFriction = grip(lateralTireFriction, slidingLateralTireFriction, result.lateralSlip, result.forwardSpeed, .25f) * loadScale;
     return result;
 }
 WheelTraction sampleWheelTraction(b3BodyId wheel, WheelMotion previous) {

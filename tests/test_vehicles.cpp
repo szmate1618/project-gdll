@@ -82,8 +82,10 @@ void accelerationAndGrip() {
         skid.tick(1);
         for (const auto& wheel : skid.cars.wheelTraction(0)) if (wheel.motion == viewer::WheelMotion::Sliding) {
             detected = true;
-            require(wheel.lateralFriction > 1 && wheel.friction > .85f,
-                    "Sideways skids must retain useful grip while slip and tire load modulate the limits");
+            require(wheel.lateralFriction >= viewer::slidingLateralTireFriction * .8f &&
+                    wheel.lateralFriction <= viewer::lateralTireFriction * 1.15f &&
+                    wheel.friction >= viewer::slidingTireFriction * .8f,
+                    "Sideways skids must respect the sliding/peak grip bounds with tire load correction");
         }
     }
     require(detected, "A sideways impulse must produce an observable per-wheel skid");
@@ -117,6 +119,20 @@ void groundQueries() {
             !cars.groundAt(10, 10, -limit, limit),
             "Unbounded ground searches must still respect height and horizontal boundaries");
 }
+void passiveContactResistance() {
+    Fixture f; f.tick(120);
+    const auto pose = f.cars.pose(0);
+    f.cars.setPose(0, pose, {0, 0, -.1f});
+    const glm::vec3 normal(0, 0, -1);
+    for (const float side : {-.7f, .7f, 0.f}) {
+        const auto point = pose.chassis.center + glm::vec3(side, .3f, -1.8f);
+        const float before = glm::dot(f.cars.pointVelocity(0, point), normal);
+        f.cars.applyContactResistance(0, normal, 100000, point);
+        const float after = glm::dot(f.cars.pointVelocity(0, point), normal);
+        require(std::abs(after - std::min(before, 0.f)) < .0001f,
+                "Blocked actors must stop closing contact motion without reversing it or opposing separation");
+    }
+}
 void crowdedStart() {
     Fixture f; f.tick(120);
     viewer::ZombieLayer zombies; zombies.assets.emplace_back(); zombies.attachPhysics(f.physics);
@@ -129,7 +145,9 @@ void crowdedStart() {
     // Restore the original full-throttle crowded-start fixture from 92b62e8.
     viewer::VehicleZombieCollision impacts;
     f.cars.drive(0, 1, 0, false);
-    for (int frame = 0; frame < 180; ++frame) {
+    // Road-tire grip limits make this slower than the old high-friction setup.
+    // Retain the same required progress and low-speed living-actor behavior.
+    for (int frame = 0; frame < 300; ++frame) {
         f.physics->step(1.f / 60, [&](float seconds) {
             viewer::prepareVehicleScene(f.cars, f.scene);
             f.cars.beforeStep(seconds); impacts.capture(f.cars);
@@ -138,7 +156,6 @@ void crowdedStart() {
         });
     }
     std::cout << "crowded start z=" << f.cars.pose(0).chassis.center.z << '\n';
-    // The old car advanced only about 14 cm into this crowd in three seconds.
     require(f.cars.pose(0).chassis.center.z < -.6f && zombies.ragdollCount() == 0,
             "A dead-stop start must push through more of a standing crowd without ragdolling at low speed");
     const float loadedSpeed = -f.cars.velocity(0).z;
@@ -180,14 +197,21 @@ void reversePerformance() {
 void steeringAndAir() {
     Fixture f; f.tick(120); f.cars.drive(0, 1, 0, false); f.tick(90);
     const auto before = f.cars.pose(0).chassis;
-    f.cars.drive(0, 1, 1, false); f.tick(70);
+    f.cars.drive(0, 1, 1, false);
+    float maximumSlip = 0;
+    for (int frame = 0; frame < 70; ++frame) {
+        f.tick(1);
+        for (const auto wheel : f.cars.wheelTraction(0))
+            maximumSlip = std::max(maximumSlip, std::abs(wheel.lateralSlip));
+    }
     const auto after = f.cars.pose(0).chassis;
     const auto forward = after.rotation * glm::vec3(0, 0, -1);
     std::cout << "turn x=" << after.center.x << " forward x=" << forward.x << '\n';
     require(after.center.x > before.center.x + .5f && forward.x > .15f, "D must steer right while moving forward");
-    const auto v = f.cars.velocity(0);
-    const auto lateral = after.rotation * glm::vec3(1, 0, 0);
-    require(std::abs(glm::dot(v, lateral)) > .1f, "Turning must retain finite lateral slip, permitting drift");
+    // Chassis velocity can align with heading at an instant during a skid.
+    // Actual wheel contact slip over the turn is the relevant measurement.
+    require(maximumSlip > .1f && std::isfinite(glm::length(f.cars.velocity(0))),
+            "Turning must retain finite tire slip, permitting drift");
     auto physics = std::make_shared<viewer::PhysicsWorld>();
     viewer::VehicleLayer airborne(physics); airborne.add({0, 20, 0}); airborne.drive(0, 1, 1, false);
     for (int i = 0; i < 30; ++i) physics->step(1.f / 60, [&](float s) { airborne.beforeStep(s); });
@@ -287,6 +311,6 @@ void zombies() {
 }
 }
 int main() {
-    try { suspensionAndDrive(); accelerationAndGrip(); groundQueries(); crowdedStart(); reversePerformance(); steeringAndAir(); frameRates(); obstacles(); player(); cameraObstacles(); zombies(); }
+    try { suspensionAndDrive(); accelerationAndGrip(); groundQueries(); passiveContactResistance(); crowdedStart(); reversePerformance(); steeringAndAir(); frameRates(); obstacles(); player(); cameraObstacles(); zombies(); }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

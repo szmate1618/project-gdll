@@ -41,6 +41,9 @@ public:
     glm::vec3 velocity(std::size_t car) const;
     glm::vec3 pointVelocity(std::size_t car, glm::vec3 point) const;
     void applyImpulse(std::size_t car, glm::vec3 impulse, glm::vec3 point);
+    // Passive contact reaction, opposite a unit normal. Stops closing motion at
+    // the contact point without reversing it, including angular response.
+    void applyContactResistance(std::size_t car, glm::vec3 normal, float impulse, glm::vec3 point);
     // Observe native contact resistance for next step's torque reserve, without
     // applying the contact impulse twice. Includes chassis and wheel contacts.
     void recordResistanceImpulse(std::size_t car, glm::vec3 impulse);

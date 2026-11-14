@@ -1,5 +1,6 @@
 #include "physics_world.hpp"
 #include "vehicle_layer.hpp"
+#include "vehicle_suspension.hpp"
 #include <box3d/box3d.h>
 #include <glm/gtc/quaternion.hpp>
 #include <algorithm>
@@ -241,12 +242,70 @@ void unevenRoad(const viewer::VehicleConfig& config, float throttle) {
             f.cars.groundedWheels(0) == 4 && glm::length(f.cars.velocity(0)) < .3f,
             config.name + ": suspension must settle after leaving the road hump");
 }
-void fastCornerRecovery(const viewer::VehicleConfig& config) {
+void lateralBreakawayAndSlide(const viewer::VehicleConfig& config) {
+    // A known sideways load isolates the dry-road tire limit from steering,
+    // motor torque and yaw. Apply it at the actual chassis COM.
+    for (const float demand : {.65f, 1.05f}) {
+        Fixture f(config); f.cars.drive(0, 0, 0, false);
+        const auto start = f.cars.pose(0).chassis.center;
+        const float gravity = std::abs(b3World_GetGravity(f.physics->id()).y);
+        for (int frame = 0; frame < 30; ++frame) {
+            const auto pose = f.cars.pose(0);
+            f.cars.applyImpulse(0, {config.weightKg * gravity * demand * stepSeconds, 0, 0},
+                               pose.chassis.center + pose.chassis.rotation * viewer::vehicleChassisCenterOfMass(config));
+            f.tick(1);
+        }
+        const float speed = f.cars.velocity(0).x;
+        const float distance = f.cars.pose(0).chassis.center.x - start.x;
+        std::cout << "lateral demand=" << demand << " g, speed=" << speed << " distance=" << distance << '\n';
+        if (demand < 1)
+            require(std::abs(speed) < .25f && std::abs(distance) < .15f,
+                    "Dry-road tires must hold a moderate sideways load without sustained sliding");
+        else
+            require(speed > 1 && distance > .25f,
+                    "A sideways load exceeding ordinary-road grip must cause measurable breakaway");
+    }
+    Fixture f(config); f.cars.drive(0, 0, 0, false);
+    const auto start = f.cars.pose(0).chassis.center;
+    f.cars.applyImpulse(0, {config.weightKg * 5, 0, 0}, start + viewer::vehicleChassisCenterOfMass(config));
+    f.tick(21);
+    require(f.cars.velocity(0).x > 1.7f, "A developed 5 m/s sideways skid must persist past 0.35 seconds");
+    f.tick(99);
+    const float distance = f.cars.pose(0).chassis.center.x - start.x;
+    std::cout << "developed sideways skid distance=" << distance << '\n';
+    require(distance > 1.5f && distance < 2.2f && glm::length(f.cars.velocity(0)) < .3f,
+            "A sideways skid must dissipate over a plausible distance and recover without snapping to a stop");
+}
+void lockedWheelBraking(const viewer::VehicleConfig& config) {
+    Fixture f(config); f.cars.drive(0, 1, 0, false); f.tick(300);
+    const float speed = -f.cars.velocity(0).z;
+    require(speed > 12 && speed < 20, "Braking fixture must reach road speed");
+    const auto start = f.cars.pose(0).chassis.center;
+    f.cars.drive(0, 0, 0, true);
+    int slidingFrames = 0, frames = 0;
+    for (; frames < 240; ++frames) {
+        f.tick(1);
+        bool sliding = false;
+        for (const auto wheel : f.cars.wheelTraction(0)) sliding |= wheel.longitudinalSliding;
+        slidingFrames += sliding;
+        if (glm::length(f.cars.velocity(0)) < .2f) break;
+    }
+    const float distance = start.z - f.cars.pose(0).chassis.center.z;
+    const float gravity = std::abs(b3World_GetGravity(f.physics->id()).y);
+    const float meanDeceleration = speed * speed / (2 * distance * gravity);
+    std::cout << "locked-wheel braking from=" << speed << " distance=" << distance
+              << " mean deceleration=" << meanDeceleration << " g\n";
+    require(frames < 240 && slidingFrames > frames * .7f && meanDeceleration > .6f && meanDeceleration < .85f,
+            "Locked-wheel braking must produce a sustained skid with lower deceleration than peak dry-road grip");
+    require(std::abs(f.cars.pose(0).chassis.center.x - start.x) < .3f && f.cars.groundedWheels(0) == 4,
+            "Straight braking must remain stable and supported");
+}
+void fastCornerRecovery(const viewer::VehicleConfig& config, float steering, bool expectSkid) {
     Fixture f(config);
     f.cars.drive(0, 1, 0, false); f.tick(300);
     require(glm::length(f.cars.velocity(0)) > 10, "Fast-corner fixture must reach road speed");
-    f.cars.drive(0, .25f, .65f, false);
-    float maximumRoll = 0; bool lostGrip = false;
+    f.cars.drive(0, 0, steering, false);
+    float maximumRoll = 0, frontSlip = 0; int slidingFrames = 0;
     for (int frame = 0; frame < 120; ++frame) {
         f.tick(1);
         const auto pose = f.cars.pose(0);
@@ -254,11 +313,21 @@ void fastCornerRecovery(const viewer::VehicleConfig& config) {
         maximumRoll = std::max(maximumRoll, std::abs(std::atan2(up.x, up.y)));
         require(std::isfinite(glm::length(f.cars.velocity(0))) && up.y > .85f,
                 "Ordinary fast cornering must remain finite and upright");
-        for (const auto wheel : f.cars.wheelTraction(0)) lostGrip |= wheel.lateralSliding;
+        const auto traction = f.cars.wheelTraction(0);
+        frontSlip = std::max(frontSlip, std::max(std::abs(traction[0].lateralSlip), std::abs(traction[1].lateralSlip)));
+        bool sliding = false;
+        for (const auto wheel : traction) sliding |= wheel.lateralSliding;
+        slidingFrames += sliding;
     }
-    std::cout << "fast corner roll=" << maximumRoll << " lost grip=" << lostGrip << '\n';
-    require(maximumRoll > .01f && maximumRoll < .45f,
-            "Fast cornering must produce bounded physical body roll");
+    std::cout << "fast corner steering=" << steering << " roll=" << maximumRoll
+              << " front slip=" << frontSlip << " sliding frames=" << slidingFrames << '\n';
+    require(maximumRoll < .45f, "Fast cornering must produce bounded physical body roll");
+    if (expectSkid)
+        require(maximumRoll > .01f && slidingFrames >= 60 && frontSlip > 2,
+                "A sharp road-speed corner must exceed tire grip and produce a sustained, measurable skid");
+    else
+        require(slidingFrames == 0 && frontSlip < 1.5f,
+                "Gentle road-speed cornering must retain grip");
     f.cars.drive(0, 0, 0, true); f.tick(240);
     require(glm::length(f.cars.velocity(0)) < .3f && f.cars.groundedWheels(0) == 4,
             "The car must recover and brake after a fast corner");
@@ -266,7 +335,10 @@ void fastCornerRecovery(const viewer::VehicleConfig& config) {
 } // namespace
 int main() {
     try {
-        rideHeightAndAxleLoads(); suspensionResponse(); fastCornerRecovery(viewer::VehicleConfig{});
+        rideHeightAndAxleLoads(); suspensionResponse();
+        const auto corolla = viewer::loadVehicleConfig(std::filesystem::path(TEST_VEHICLE_CONFIGS) / "toyota_corolla_1999.toml");
+        lateralBreakawayAndSlide(corolla); lockedWheelBraking(corolla);
+        fastCornerRecovery(corolla, .15f, false); fastCornerRecovery(corolla, .65f, true);
         struct Case { viewer::VehicleConfig config; float throttle; };
         // Keep the fixture at 2-4 m/s with the corrected four-wheel torque budget.
         const std::array<Case, 2> cases{{{viewer::VehicleConfig{}, .375f},

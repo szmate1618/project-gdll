@@ -54,8 +54,9 @@ void contacts(bool wheelFirst) {
             "A sideways skid must progressively lose lateral grip and retain forward rolling grip");
     b3Body_SetLinearVelocity(wheel, {0, 0, -8});
     state = viewer::sampleWheelTraction(wheel, state.motion);
-    require(state.motion == viewer::WheelMotion::Rolling && state.friction > skidFriction && skidFriction > .85f,
-            "Regaining traction must restore higher rolling friction; both grip levels must exceed the old tire friction");
+    require(state.motion == viewer::WheelMotion::Rolling && state.friction > skidFriction &&
+            std::abs(skidFriction - viewer::slidingTireFriction) < .001f,
+            "Regaining traction must restore peak grip after a developed locked-wheel skid");
     // Sweep both directions through the old binary threshold and the entire
     // slip curve. Changing telemetry history must never change the force limit.
     for (float direction : {-1.f, 1.f}) {
@@ -73,7 +74,7 @@ void contacts(bool wheelFirst) {
             b3Body_SetAngularVelocity(wheel, {-5.f / .36f, 0, 0});
             b3Body_SetLinearVelocity(wheel, {slip, 0, -8});
             const auto side = viewer::sampleWheelTraction(wheel, viewer::WheelMotion::Rolling);
-            require(side.lateralFriction <= previousSide + .002f && previousSide - side.lateralFriction < .04f &&
+            require(side.lateralFriction <= previousSide + .002f && previousSide - side.lateralFriction < .055f &&
                     side.friction == viewer::rollingTireFriction,
                     "Lateral grip must fade continuously without switching longitudinal grip");
             previousSide = side.lateralFriction;

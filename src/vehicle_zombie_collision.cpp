@@ -53,7 +53,9 @@ void collideVehicleZombies(VehicleLayer& cars, std::size_t car, const BoxPose& p
                 const float push = std::min(.4f, depth + std::max(approach, 0.f) * seconds + .015f);
                 const auto moved = zombies.pushLiving(id, normal * push, world);
                 const float resistance = glm::length(moved) < push * .5f ? 3500.f * seconds : 75.f * std::max(approach, 0.f);
-                if (approach > 0) cars.applyImpulse(car, -normal * resistance, hit.point);
+                // Repeated blocked actors must not kick a nearly stopped car
+                // backwards. Contact-point effective mass includes pitch/yaw.
+                if (approach > 0) cars.applyContactResistance(car, normal, resistance, hit.point);
             }
             break; // At most one reaction per zombie per car per fixed step.
         }

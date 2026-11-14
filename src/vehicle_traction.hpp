@@ -3,10 +3,13 @@
 #include <box3d/id.h>
 
 namespace viewer {
-constexpr float rollingTireFriction = 3.f;
-constexpr float slidingTireFriction = 2.f;
-constexpr float lateralTireFriction = 2.2f;
-constexpr float slidingLateralTireFriction = 1.65f;
+// Shape coefficients: Box3D mixes these geometrically with the ground material.
+// On the standard 0.6-friction ground, peak grip is ~0.98 g longitudinal / 0.9 g
+// lateral, falling toward ~0.71 g / 0.69 g in a developed skid before load correction.
+constexpr float rollingTireFriction = 1.6f;
+constexpr float slidingTireFriction = .85f;
+constexpr float lateralTireFriction = 1.35f;
+constexpr float slidingLateralTireFriction = .8f;
 
 enum class WheelMotion { Airborne, Rolling, Sliding };
 struct WheelTraction {

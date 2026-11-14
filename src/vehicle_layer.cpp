@@ -137,6 +137,17 @@ void VehicleLayer::applyImpulse(std::size_t index, glm::vec3 impulse, glm::vec3 
     recordResistanceImpulse(index, impulse);
     b3Body_ApplyLinearImpulse(impl_->cars.at(index)->body, vector(impulse), {p.x, p.y, p.z}, true);
 }
+void VehicleLayer::applyContactResistance(std::size_t index, glm::vec3 normal, float impulse, glm::vec3 p) {
+    auto& car = *impl_->cars.at(index);
+    if (!car.detailed || !std::isfinite(impulse) || impulse <= 0) return;
+    const float closingSpeed = glm::dot(pointVelocity(index, p), normal);
+    if (closingSpeed <= 0) return;
+    const auto center = b3Body_GetWorldCenter(car.body);
+    const auto angular = b3Cross(vector(p - glm::vec3(center.x, center.y, center.z)), vector(normal));
+    const float inverseMass = 1 / b3Body_GetMass(car.body) +
+        b3Dot(angular, b3MulMV(b3Body_GetWorldInverseRotationalInertia(car.body), angular));
+    applyImpulse(index, -normal * std::min(impulse, closingSpeed / inverseMass), p);
+}
 void VehicleLayer::recordResistanceImpulse(std::size_t index, glm::vec3 impulse) {
     auto& car = *impl_->cars.at(index);
     if (!car.brake && car.throttle != 0) {
