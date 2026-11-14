@@ -771,7 +771,6 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 if (complete) std::cout << "Character appearance received for player " << appearance->player << std::endl;
             } else if (const auto* snapshot = std::get_if<multiplayer::Snapshot>(&message)) {
                 if (!self || !snapshots.push(*snapshot, now, network.estimatedOneWaySeconds(connection))) continue;
-                scene.groundItems->setBindingLines(snapshot->bindingLines);
                 scene.groundItems->setGripPreviews(snapshot->gripPreviews);
                 scene.groundItems->setLiquidEffects(snapshot->liquidDrops,snapshot->liquidStains);
                 lastSnapshot = now; ++received; mostPlayers = std::max(mostPlayers, snapshot->players.size());

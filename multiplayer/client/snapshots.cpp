@@ -78,7 +78,7 @@ bool Snapshots::push(Snapshot snapshot, double receivedSeconds, double transitSe
              frames_.back().sleepPlan.rate() != snapshot.sleepPlan.rate()))) {
         // Sleep is an explicit clock discontinuity. Do not spend minutes
         // slewing a 30x world back into ordinary 1x presentation after waking.
-        frames_.clear(); zombieClock_ = {}; renderTick_ = static_cast<double>(snapshot.tick);
+        frames_.clear(); zombieClock_ = {}; renderTick_ = propRenderTick_ = static_cast<double>(snapshot.tick);
     }
     dogs_.push(snapshot.tick, snapshot.dogs, receivedSeconds);
     vehicles_.push(snapshot.tick, snapshot.vehicles);
@@ -160,6 +160,20 @@ void Snapshots::apply(Scene& scene, double now) {
     const auto& b = frames_.size() > 1 ? frames_[1] : a;
     const float t = b.tick == a.tick ? 1.0f : static_cast<float>(std::clamp(
         (renderTick_ - static_cast<double>(a.tick)) / static_cast<double>(b.tick - a.tick), 0.0, 1.0));
+    // Binding sections are exact world-space cuts from the newest snapshot.
+    // Present their moving surfaces at that same tick while a preview is live;
+    // blending only the surfaces leaves the lines floating off their geometry.
+    // Keep prop time monotonic when the preview ends: hold its last pose until
+    // the ordinary presentation clock catches up, then resume interpolation.
+    propRenderTick_ = std::max(propRenderTick_, frames_.back().bindingLines.empty() ? renderTick_ : latestTick);
+    const Snapshot* oldProps = &frames_.front();
+    const Snapshot* props = &frames_.back();
+    for (std::size_t index=1; index<frames_.size(); ++index) {
+        oldProps = &frames_[index-1]; props = &frames_[index];
+        if (static_cast<double>(props->tick) >= propRenderTick_) break;
+    }
+    const float propBlend = props->tick == oldProps->tick ? 1.f : static_cast<float>(std::clamp(
+        (propRenderTick_ - static_cast<double>(oldProps->tick)) / static_cast<double>(props->tick - oldProps->tick), 0.0, 1.0));
     grenades_ = b.grenades;
     for (auto& grenade : grenades_) for (const auto& previous : a.grenades) if (previous.id == grenade.id) {
         grenade.center = glm::mix(previous.center, grenade.center, t);
@@ -188,29 +202,30 @@ void Snapshots::apply(Scene& scene, double now) {
     for (const auto& player : frames_.back().players) if (player.vehicle != noVehicle)
         (void)scene.vehicles->config(player.vehicle).seats.at(player.seat);
     std::unordered_map<std::uint32_t, float> oldAngles;
-    for (const auto& d : a.doors) oldAngles.emplace(d.id, d.angle);
-    for (const auto& d : b.doors) {
+    for (const auto& d : oldProps->doors) oldAngles.emplace(d.id, d.angle);
+    for (const auto& d : props->doors) {
         if (d.id >= scene.doors->count()) throw std::runtime_error("Server supplied unknown door ID");
         scene.doors->setRestraint(d.id, {d.maxFlexMeters, d.restraintBroken});
         if (!scene.doors->present(d.id)) continue; // Geometry streams locally; distant door state needs no body.
         float angle = d.angle;
         const auto before = oldAngles.find(d.id);
-        if (before != oldAngles.end()) angle = glm::mix(before->second, angle, t);
+        if (before != oldAngles.end()) angle = glm::mix(before->second, angle, propBlend);
         scene.doors->setAngle(d.id, angle);
     }
     // Box IDs are dense and never recycled during a session, including late joins.
     std::array<const BoxState*, maxBoxes> oldBoxes{};
-    for (const auto& box : a.boxes) oldBoxes.at(box.id) = &box;
-    for (const auto& box : b.boxes) {
+    for (const auto& box : oldProps->boxes) oldBoxes.at(box.id) = &box;
+    for (const auto& box : props->boxes) {
         if (box.id > scene.boxes->count()) throw std::runtime_error("Server supplied non-dense box IDs");
         if (box.id == scene.boxes->count()) scene.boxes->add(box.center, box.halfExtents * 2.0f);
         if (box.removed) { scene.boxes->retire(box.id); continue; }
         auto center = box.center; auto rotation = box.rotation;
         if (const auto* before = oldBoxes.at(box.id)) {
-            center = glm::mix(before->center, center, t); rotation = glm::slerp(before->rotation, rotation, t);
+            center = glm::mix(before->center, center, propBlend); rotation = glm::slerp(before->rotation, rotation, propBlend);
         }
         scene.boxes->setPose(box.id, center, rotation);
     }
+    scene.groundItems->setBindingLines(frames_.back().bindingLines);
     scene.zombies.setReplicatedWoundContents(b.woundContents);
     scene.zombies.setReplicatedBloodMist(b.bloodMist,double(b.tick)/60);
     applyZombies(scene, now, zombieClock_.tick(now));

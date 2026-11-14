@@ -756,6 +756,67 @@ void remotePostureInterpolation(const std::filesystem::path& asset) {
         glm::distance(body.eyePosition(), glm::vec3(3, 1.002f, 0)) < 1e-5f,
         "Remote presentation must interpolate posture and feet before deriving eye height");
 }
+void bindingPreviewMatchesDisplayedProps(const std::filesystem::path& asset) {
+    using namespace multiplayer;
+    Options options; options.map=asset; options.trees=options.forests=false; options.zombieCount=0;
+    Scene scene(options,{},std::nullopt,SceneRole::Replica);
+    viewer::DoorPanel panel;
+    panel.hinge={-.5f,1,0}; panel.center={0,1,0}; panel.halfExtents={.5f,1,.04f}; panel.outward={0,0,1};
+    scene.doors=std::make_unique<viewer::DoorLayer>(std::vector<viewer::DoorPanel>{panel},scene.physics);
+    Snapshot before; before.tick=60;
+    before.boxes.push_back({0,{0,1,0},glm::vec3(.2f)});
+    before.doors.push_back({0,0});
+    auto live=before; live.tick=72;
+    live.boxes[0].center={1,1.2f,-.5f};
+    live.boxes[0].rotation=glm::angleAxis(.8f,glm::normalize(glm::vec3(1,2,3)));
+    live.doors[0].angle=.8f;
+    const auto section=[](const BoxState& box) {
+        return std::vector<glm::vec3>{box.center+box.rotation*glm::vec3(-.1f,0,.2f),
+            box.center+box.rotation*glm::vec3(.1f,0,.2f)};
+    };
+    live.bindingLines=section(live.boxes[0]);
+    Snapshots playback;
+    playback.push(before,10); playback.apply(scene,10);
+    playback.push(live,10.2); playback.apply(scene,10.2);
+    const auto verify=[&](const Snapshot& snapshot) {
+        const auto pose=scene.boxes->pose(0);
+        require(scene.groundItems->bindingLines()==snapshot.bindingLines,
+            "Binding playback must publish the current preview endpoints with its prop poses");
+        require(glm::distance(pose.center,snapshot.boxes[0].center)<1e-5f &&
+                std::abs(glm::dot(pose.rotation,snapshot.boxes[0].rotation))>.99999f &&
+                std::abs(scene.doors->angle(0)-snapshot.doors[0].angle)<1e-5f,
+            "Live binding previews must use matching box and door snapshot poses instead of delayed interpolation");
+        for (const auto point:scene.groundItems->bindingLines()) {
+            const auto local=glm::conjugate(pose.rotation)*(point-pose.center);
+            require(std::abs(local.z-.2f)<1e-5f && std::abs(local.x)<=.20001f && std::abs(local.y)<=.20001f,
+                "Every displayed binding endpoint must remain on the moving, rotated box surface");
+        }
+    };
+    verify(live);
+    playback.apply(scene,10.225); verify(live);
+    auto moved=live; moved.tick=84; moved.boxes[0].center={2,1.4f,-1};
+    moved.boxes[0].rotation=glm::angleAxis(-.6f,glm::normalize(glm::vec3(3,-1,2)));
+    moved.doors[0].angle=1.2f; moved.bindingLines=section(moved.boxes[0]);
+    moved.bindingLines.push_back(moved.boxes[0].center+moved.boxes[0].rotation*glm::vec3(-.1f,.1f,.2f));
+    moved.bindingLines.push_back(moved.boxes[0].center+moved.boxes[0].rotation*glm::vec3(.1f,.1f,.2f));
+    playback.push(moved,10.4); playback.apply(scene,10.4); verify(moved);
+    require(!playback.push(live,10.425),"An older preview snapshot must not replace the current one");
+    playback.apply(scene,10.425); verify(moved);
+    auto earlyStop=moved; earlyStop.tick=87; earlyStop.boxes[0].center={2.5f,1.5f,-1.25f};
+    earlyStop.bindingLines.clear();
+    playback.push(earlyStop,10.45); playback.apply(scene,10.45);
+    require(scene.groundItems->bindingLines().empty() &&
+            glm::distance(scene.boxes->pose(0).center,moved.boxes[0].center)<1e-5f &&
+            std::abs(scene.doors->angle(0)-moved.doors[0].angle)<1e-5f,
+        "Closing a preview must clear its lines without rewinding props to an older buffered pose");
+    auto stopped=earlyStop; stopped.tick=99; stopped.boxes[0].center={3,1.6f,-1.5f};
+    stopped.doors[0].angle=.4f; stopped.bindingLines.clear();
+    playback.push(stopped,10.65); playback.apply(scene,10.65);
+    require(scene.groundItems->bindingLines().empty(),"Ending a binding preview must clear its displayed lines");
+    require(glm::distance(scene.boxes->pose(0).center,(earlyStop.boxes[0].center+stopped.boxes[0].center)*.5f)<1e-5f &&
+            std::abs(scene.doors->angle(0)-.8f)<1e-5f,
+        "Ordinary box and door interpolation must resume when no binding preview is live");
+}
 void physicsPoses() {
     auto physics = std::make_shared<viewer::PhysicsWorld>();
     viewer::BoxLayer boxes(physics);
@@ -1962,7 +2023,7 @@ int main(int argc, char** argv) {
     try {
         protocol(); bindingLineProtocol(); playerHealthProtocol(); playerAttributesProtocol(); fragments(); prediction(); muscleMassPrediction(); injuryPrediction(); seatedExertionPrediction(); swingMovementPrediction(); partialPosturePrediction(); predictionPresentation(); physicsPoses(); multiplayerPerception(); occludedShooting();
         if (argc != 2) throw std::runtime_error("Test asset argument missing");
-        remotePostureInterpolation(argv[1]); triggerResets(argv[1]); serverCommands(argv[1]); replicationViewOrdering(argv[1]); catchUpWeapons(argv[1]); queuedInputTimeout(argv[1]); inputRecovery(argv[1]); serverObjectHandling(argv[1]); serverCraftingGestures(argv[1]); serverBindingSnapshots(argv[1]); serverAutomaticObjectThrows(argv[1]); temporaryObjectHandling(argv[1]); serverGrenades(argv[1]); serverMolotov(argv[1]); serverMolotov(argv[1],true); serverChargedGrenades(argv[1]); serverUndergrowth(argv[1]); serverMedical(argv[1]); serverInventoryAmmo(argv[1]); serverGroundInventory(argv[1]); serverGroundShortcuts(argv[1]); serverHandInventory(argv[1]);
+        remotePostureInterpolation(argv[1]); bindingPreviewMatchesDisplayedProps(argv[1]); triggerResets(argv[1]); serverCommands(argv[1]); replicationViewOrdering(argv[1]); catchUpWeapons(argv[1]); queuedInputTimeout(argv[1]); inputRecovery(argv[1]); serverObjectHandling(argv[1]); serverCraftingGestures(argv[1]); serverBindingSnapshots(argv[1]); serverAutomaticObjectThrows(argv[1]); temporaryObjectHandling(argv[1]); serverGrenades(argv[1]); serverMolotov(argv[1]); serverMolotov(argv[1],true); serverChargedGrenades(argv[1]); serverUndergrowth(argv[1]); serverMedical(argv[1]); serverInventoryAmmo(argv[1]); serverGroundInventory(argv[1]); serverGroundShortcuts(argv[1]); serverHandInventory(argv[1]);
         serverEditableHotbar(argv[1]);
         std::cout << "Multiplayer core checks passed\n"; return 0;
     }

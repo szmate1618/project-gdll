@@ -52,7 +52,7 @@ private:
     BloodPlayback blood_;
     viewer::FireEffects fire_;
     ZombiePresentationClock zombieClock_;
-    double received_ = 0, renderTick_ = 0, transitSeconds_ = 0;
+    double received_ = 0, renderTick_ = 0, propRenderTick_ = 0, transitSeconds_ = 0;
     // Direct stable-ID lookup lives on the heap. Replica payloads are allocated
     // lazily; frame work visits only the sorted, bounded tracked-ID list.
     std::vector<std::unique_ptr<ZombieReplica>> zombies_;
