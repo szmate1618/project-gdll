@@ -126,7 +126,8 @@ RPM check. Stopping selects first. Throttle release applies `engine_brake_nm`,
 scaled with coupled RPM and through the selected ratio; the clutch opens near
 idle to avoid reversing or stalling the engine. Service braking opens the clutch.
 `S` brakes forward motion before selecting reverse (and `W` does the converse).
-Direction changes include the configured shift delay. Reverse uses its own ratio
+Direction changes hold the brakes throughout the configured shift delay and
+wait if the car or driven wheels start moving again. Reverse uses its own ratio
 and `reverse_max_rpm` fuel-cut limit.
 
 Redline cuts positive engine drive. It does not clamp chassis speed or add wheel

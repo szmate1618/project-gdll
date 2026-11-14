@@ -32,12 +32,19 @@ VehiclePowertrainOutput advanceVehiclePowertrain(const VehicleConfig& config, Ve
     const int selectedGear = state.shiftRemaining > 0 ? state.pendingGear : state.gear;
     const int requestedDirection = throttle == 0 ? (selectedGear < 0 ? -1 : 1) : (throttle < 0 ? -1 : 1);
     const bool reversingDirection = requestedDirection != (state.gear < 0 ? -1 : 1);
-    result.brake = brake || (reversingDirection &&
-        (std::abs(forwardSpeed) > .5f || std::abs(carrierSpin * config.tireRadius) > .8f));
+    const bool stopped = std::abs(forwardSpeed) <= .5f && std::abs(carrierSpin * config.tireRadius) <= .8f;
+    result.brake = brake || (reversingDirection && !stopped);
     if (state.shiftRemaining > 0) {
-        state.shiftRemaining = std::max(0.f, state.shiftRemaining - seconds);
         state.clutch = 0;
         state.rpm = approach(state.rpm, engine.idleRpm, 5000 * seconds);
+        if ((state.pendingGear < 0) != (state.gear < 0)) {
+            // Hold a stopped car throughout direction selection. A slope or
+            // collision can move it again during the delay: wait for the brakes
+            // to stop it before advancing the shift and engaging the new gear.
+            result.brake = true;
+            if (!stopped) return result;
+        }
+        state.shiftRemaining = std::max(0.f, state.shiftRemaining - seconds);
         if (state.shiftRemaining > 0) return result;
         state.gear = state.pendingGear;
     }

@@ -59,6 +59,29 @@ void curvesShiftsAndBraking() {
     require(rolling.z > 0 && rolling.z * dt / c.weightKg <= .0002f + 1e-7f,
             "Rolling resistance must not reverse slow motion in a single step");
 }
+void directionChangeSafety() {
+    const viewer::VehicleConfig config;
+    for (const int direction : {-1, 1}) {
+        viewer::VehiclePowertrainState state;
+        state.gear = state.pendingGear = -direction;
+        auto output = viewer::advanceVehiclePowertrain(config, state, 0, float(direction), false, 0, dt);
+        require(state.shiftRemaining > 0 && output.brake, "Selecting the opposite direction must start with the brakes applied");
+        output = viewer::advanceVehiclePowertrain(config, state, 0, float(direction), false, 0, dt);
+        require(output.brake && output.wheelTorque == 0,
+                "Direction-selection delays must keep the brakes applied so a stopped car cannot roll away");
+        // A slope or impact can move the car again before the selection delay expires.
+        for (int frame = 0; frame < 90; ++frame) {
+            output = viewer::advanceVehiclePowertrain(config, state, float(direction) * 10, float(direction), false,
+                                                      float(-direction) * 3, dt);
+            require((state.gear < 0 ? -1 : 1) == -direction && output.brake && output.wheelTorque == 0,
+                    "An opposite gear must not engage if the car starts moving during the selection delay");
+        }
+        for (int frame = 0; frame < 90; ++frame)
+            output = viewer::advanceVehiclePowertrain(config, state, 0, float(direction), false, 0, dt);
+        require((state.gear < 0 ? -1 : 1) == direction && !output.brake && output.wheelTorque * direction < 0,
+                "Direction selection must resume and supply torque once the car has stopped again");
+    }
+}
 struct Road {
     std::shared_ptr<viewer::PhysicsWorld> physics = std::make_shared<viewer::PhysicsWorld>();
     viewer::VehicleLayer cars;
@@ -164,6 +187,6 @@ void coastReverseAndShifts() {
 }
 }
 int main() {
-    try { curvesShiftsAndBraking(); accelerationAndHills(); catalogLaunchAndTerminalSpeed(); coastReverseAndShifts(); }
+    try { curvesShiftsAndBraking(); directionChangeSafety(); accelerationAndHills(); catalogLaunchAndTerminalSpeed(); coastReverseAndShifts(); }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }
