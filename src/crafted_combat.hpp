@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sword_melee.hpp"
+#include "melee_initial_overlaps.hpp"
 #include <cstdint>
 
 namespace viewer {
@@ -10,7 +11,8 @@ struct ZombieLayer;
 class DogLayer;
 
 // Sweeps saved primitive volumes in the palm frame, using the item's swing
-// rate and damage override or contact energy. Stops at the first solid contact.
+// rate and damage override or contact energy. Initial overlaps are excluded for
+// this swing; the first eligible solid contact stops it.
 class CraftedCombat {
 public:
     std::uint64_t hitEvents() const { return hitEvents_; }
@@ -22,5 +24,6 @@ private:
     double startedAt_=-std::numeric_limits<double>::infinity();
     float sampled_=swordWindupSeconds;
     bool stopped_=false;
+    MeleeInitialOverlaps initialOverlaps_;
 };
 }

@@ -1,6 +1,7 @@
 #pragma once
 #include "dog_layer.hpp"
 #include "melee_sweep.hpp"
+#include <set>
 
 namespace viewer {
 // One authoritative melee update. Borrows the layer; dogs cannot move during
@@ -12,6 +13,8 @@ public:
     std::optional<DogShotTrace> trace(glm::vec3 start, glm::vec3 end, const CollisionWorld& world);
     struct Contact { std::size_t dog; MeleeSweepHit hit; };
     std::vector<Contact> cast(const MeleeSweep& sweep);
+    // Remove ineligible actors before choosing the nearest ray/volume hit.
+    void exclude(const std::set<std::size_t>& ids);
     bool empty() const { return targets_.empty(); }
 private:
     struct Triangle { glm::vec3 a, b, c; };

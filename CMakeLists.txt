@@ -571,7 +571,7 @@ target_include_directories(viewer_sun_lighting PUBLIC "${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(viewer_sun_lighting PUBLIC glm::glm viewer_camera viewer_day_night_clock)
 viewer_warnings(viewer_sun_lighting)
 
-add_library(viewer_sword_combat STATIC src/sword_combat.cpp src/axe_combat.cpp src/crafted_combat.cpp)
+add_library(viewer_sword_combat STATIC src/sword_combat.cpp src/axe_combat.cpp src/crafted_combat.cpp src/melee_initial_overlaps.cpp)
 target_link_libraries(viewer_sword_combat PUBLIC viewer_weapons viewer_zombies viewer_dogs viewer_item_models)
 viewer_warnings(viewer_sword_combat)
 
@@ -982,6 +982,11 @@ if(BUILD_TESTING AND GD_VIEWER)
     target_compile_definitions(test_axe PRIVATE VIEWER_ITEM_ROOT="${PROJECT_SOURCE_DIR}")
     viewer_warnings(test_axe)
     add_test(NAME viewer_axe COMMAND test_axe)
+
+    add_executable(test_melee_initial_overlaps tests/test_melee_initial_overlaps.cpp)
+    target_link_libraries(test_melee_initial_overlaps PRIVATE viewer_sword_combat)
+    viewer_warnings(test_melee_initial_overlaps)
+    add_test(NAME viewer_melee_initial_overlaps COMMAND test_melee_initial_overlaps)
 
     add_executable(test_weapon_selection tests/test_weapon_selection.cpp)
     target_link_libraries(test_weapon_selection PRIVATE viewer_weapons)

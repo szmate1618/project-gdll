@@ -141,6 +141,11 @@ void DogMeleeQuery::prepare(Target& target) {
     target.prepared = true;
 }
 
+void DogMeleeQuery::exclude(const std::set<std::size_t>& ids) {
+    targets_.erase(std::remove_if(targets_.begin(), targets_.end(),
+        [&](const auto& target) { return ids.count(target.id) != 0; }), targets_.end());
+}
+
 std::vector<DogMeleeQuery::Contact> DogMeleeQuery::cast(const MeleeSweep& sweep) {
     std::vector<Contact> result;
     for (auto& target : targets_) {

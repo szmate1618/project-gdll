@@ -1,5 +1,6 @@
 #pragma once
 #include "sword_melee.hpp"
+#include "melee_initial_overlaps.hpp"
 #include <map>
 #include <set>
 #include <cstdint>
@@ -10,7 +11,8 @@ struct ZombieLayer;
 class DogLayer;
 class Item;
 // Authoritative finite head/handle sweeps. Only the leading edge can sever;
-// the earliest solid zombie contact stops both further damage and animation.
+// the earliest eligible solid zombie contact stops damage and animation.
+// Actors overlapping the initial head, handle or edge are excluded this swing.
 class AxeCombat {
 public:
     std::uint64_t hitEvents() const { return hitEvents_; }
@@ -23,6 +25,7 @@ private:
     double startedAt_ = -std::numeric_limits<double>::infinity();
     float sampled_ = swordWindupSeconds;
     bool stopped_ = false;
+    MeleeInitialOverlaps initialOverlaps_;
     std::set<std::size_t> severed_, hitDogs_;
     std::map<std::size_t, std::size_t> createdCorpses_;
 };

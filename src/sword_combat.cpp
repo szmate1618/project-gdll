@@ -5,6 +5,7 @@
 #include "dog_hit_query.hpp"
 #include "crafted_swing.hpp"
 #include "melee_swing.hpp"
+#include "zombie_melee_query.hpp"
 #include "inventory/item.hpp"
 #include <algorithm>
 #include <cmath>
@@ -18,6 +19,7 @@ void SwordCombat::update(const SwordMelee& sword, const Camera& camera, double s
         startedAt_ = sword.startedAt(); sampled_ = swordWindupSeconds;
         hitZombies_.clear(); hitDogs_.clear();
         severedZombies_.clear(); createdCorpses_.clear();
+        initialOverlaps_ = {};
     }
     const float end = std::clamp(static_cast<float>(sword.elapsed(seconds)),
         swordWindupSeconds, swordWindupSeconds + swordCutSeconds);
@@ -50,7 +52,7 @@ void SwordCombat::update(const SwordMelee& sword, const Camera& camera, double s
         };
         for (const auto id : candidates) {
             const auto& instance = zombies->instances[id];
-            if (instance.removed || severedZombies_.count(id)) continue;
+            if (instance.removed || severedZombies_.count(id) || initialOverlaps_.ignoresZombie(id)) continue;
             const auto corpse = createdCorpses_.find(id);
             if (instance.ragdoll && (corpse == createdCorpses_.end() || corpse->second != instance.ragdollHandle)) continue;
             const auto joint = zombies->traceMeleeJoint(id, a, b, animationSeconds);
@@ -96,6 +98,12 @@ void SwordCombat::update(const SwordMelee& sword, const Camera& camera, double s
         }
     };
     auto previous = frame(sampled_);
+    if (!initialOverlaps_.captured()) {
+        const std::array<glm::vec3, 2> blade{{{0, swordBladeBase, 0}, {0, swordBladeTip, 0}}};
+        ZombieMeleeQuery zombieContacts(zombies, candidates, animationSeconds);
+        initialOverlaps_.capture({meleeSweep(blade.data(), blade.size(), previous, previous)}, zombieContacts, dogContacts);
+    }
+    initialOverlaps_.excludeDogs(dogContacts);
     // Fixed animation-time steps, independent of frame rate or input cadence.
     while (sampled_ < end) {
         const float next = std::min(end, sampled_ + 1.f / 180);

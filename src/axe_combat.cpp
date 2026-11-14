@@ -46,6 +46,7 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
     if (startedAt_ != axe.startedAt()) {
         startedAt_ = axe.startedAt(); sampled_ = swordWindupSeconds; stopped_ = false; notified_ = false;
         severed_.clear(); hitDogs_.clear(); createdCorpses_.clear();
+        initialOverlaps_ = {};
     }
     if (stopped_) return;
     const float end = std::clamp(static_cast<float>(axe.elapsed(seconds)),
@@ -59,7 +60,6 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
                 candidates.push_back(id);
     }
     DogMeleeQuery dogContacts(dogs, camera.position(), 2.5f, animationSeconds);
-    if (candidates.empty() && dogContacts.empty()) { sampled_ = end; return; }
     ZombieMeleeQuery zombieContacts(zombies, candidates, animationSeconds);
     const auto eyeToWorld = glm::inverse(camera.view());
     const auto frame = [&](float elapsed) {
@@ -77,6 +77,7 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
         std::vector<AxeContact> found;
         const auto direction = motionDirection(shape, camera.direction());
         for (const auto& hit : zombieContacts.cast(shape, cutting)) {
+            if (initialOverlaps_.ignoresZombie(hit.id)) continue;
             const auto point = hit.hit.point;
             const auto origin = point - direction * .02f;
             if (!world.lineOfSight(origin, point) || !world.lineOfSight(camera.position(), point)) continue;
@@ -88,6 +89,14 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
         return a.elapsed < b.elapsed || (a.elapsed == b.elapsed && a.id < b.id);
     };
     auto previous = frame(sampled_);
+    if (!initialOverlaps_.captured()) {
+        initialOverlaps_.capture({
+            meleeSweep(head.data(), head.size(), previous, previous),
+            meleeSweep(handle.data(), handle.size(), previous, previous),
+            meleeSweep(edge.data(), edge.size(), previous, previous)}, zombieContacts, dogContacts);
+    }
+    initialOverlaps_.excludeDogs(dogContacts);
+    if (candidates.empty() && dogContacts.empty()) { sampled_ = end; return; }
     // Sub-centimetre angular steps keep the 5 cm leading edge independent of
     // input/frame cadence. Resolve all contacts in time order before mutating.
     while (sampled_ < end) {

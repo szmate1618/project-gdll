@@ -2624,6 +2624,14 @@ same cut remain eligible. The skill uses no ammunition or storage. Switching
 away removes the sword; switching or cancelling stops further joint checks.
 Multiplayer uses server-owned damage and publishes the sword pose to other players.
 
+At the start of the damaging cut, Sword, Axe and crafted weapons ignore any
+enemy already overlapping their contact shape. That enemy cannot take damage
+or be dismembered by this swing, even after the weapon separates and returns;
+other enemies remain eligible. Exclusions clear for the next swing. Crafted
+weapons also ignore world collision surfaces intersecting their starting shape,
+allowing the cut to continue out of a wall. Later obstacles still stop the cut,
+and wall occlusion still prevents damage through walls.
+
 
 **9**, then **left click** to confirm, equips the Axe melee skill. It uses the
 same hold-and-drag directions, threshold, timing and recovery as Sword. Its

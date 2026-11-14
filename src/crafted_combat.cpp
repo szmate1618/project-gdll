@@ -33,6 +33,7 @@ void CraftedCombat::update(SwordMelee& swing,const Item& item,const Camera& came
     if (!std::isfinite(swing.startedAt())) { startedAt_=swing.startedAt(); return; }
     if (startedAt_!=swing.startedAt()) {
         startedAt_=swing.startedAt(); sampled_=swordWindupSeconds; stopped_=false;
+        initialOverlaps_ = {};
     }
     if (stopped_) return;
     const float end=std::clamp(static_cast<float>(swing.elapsed(seconds)),swordWindupSeconds,swordWindupSeconds+swordCutSeconds);
@@ -62,6 +63,15 @@ void CraftedCombat::update(SwordMelee& swing,const Item& item,const Camera& came
         return eyeToWorld*swordTransform(pose);
     };
     auto previous=frame(sampled_);
+    if (!initialOverlaps_.captured()) {
+        std::vector<MeleeSweep> shapes;
+        for (const auto& part : parts)
+            shapes.push_back(meleeSweep(part.data(), static_cast<int>(part.size()), previous, previous));
+        initialOverlaps_.capture(std::move(shapes), zombieContacts, dogContacts);
+    }
+    initialOverlaps_.excludeDogs(dogContacts);
+    solids.erase(std::remove_if(solids.begin(), solids.end(),
+        [&](const auto& solid) { return initialOverlaps_.ignoresSolid(solid); }), solids.end());
     while (sampled_<end) {
         const float next=std::min(end,sampled_+1.f/360);
         const auto current=frame(next);
@@ -76,6 +86,7 @@ void CraftedCombat::update(SwordMelee& swing,const Item& item,const Camera& came
             for (const auto& solid:solids) if (const auto hit=castMeleeShape(shape,solid))
                 accept({ContactType::World,hit->fraction,hit->point,motion,hit->normal,0,{}});
             for (const auto& hit:zombieContacts.cast(shape,false)) {
+                if (initialOverlaps_.ignoresZombie(hit.id)) continue;
                 if (!world.lineOfSight(camera.position(),hit.hit.point) ||
                     !world.lineOfSight(hit.hit.point-motion*.02f,hit.hit.point)) continue;
                 accept({ContactType::Zombie,hit.hit.fraction,hit.hit.point,motion,hit.hit.normal,hit.id,hit.body});

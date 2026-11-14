@@ -278,8 +278,11 @@ For a stationary target and pure rotation this finite-target approximation
 keeps collision energy below the weapon's rotational energy, while faster tip
 contacts transfer more than midpoint contacts. For example, a uniform 2 kg,
 1 m stick at 6 rad/s gives about 9.47 J at its midpoint and 11.25 J at its tip.
-Glancing and separating contacts use normal closing speed; unresolved initial
-overlaps have no reliable impact normal and do no fallback damage. Native
+Glancing and separating contacts use normal closing speed. Enemies overlapping
+the weapon at the start of the damaging cut are excluded for that entire swing,
+including configured damage and dismemberment. Crafted cuts also ignore world
+surfaces overlapping the initial weapon shape, while later obstacles still stop
+them. Exclusions reset for the next swing. Native
 sword ray contacts approximate a square-on impact because that query has no
 surface normal; crafted primitives and axe sweeps return a contact normal.
 
@@ -289,7 +292,7 @@ head/torso/limb multipliers and retains fractional health loss. Generic crafted 
 hits use a direct blunt-hit path without bullet penetration cavities; configured
 native sword/axe hits retain their existing cutting effects and reactions.
 Dogs receive the same base model.
-Each crafted cut still stops at its first solid contact.
+Each crafted cut stops at its first solid contact outside these initial exclusions.
 
 Firearms use the same regional health multipliers. Low-caliber bullets and
 shotgun pellets deal 20% head, 10% torso and 5% limb damage; high-caliber bullets
