@@ -837,7 +837,8 @@ int main(int argc, char** argv) {
             graphics = graphicsClick(420, 267);
             require(graphics.resolution == 0, "Resolution slider must select 960x540");
             graphics = graphicsClick(420, 375);
-            require(graphics.distantScenery == 0, "Distant scenery slider must select 500 m");
+            require(viewer::distantSceneryDistances.at(graphics.distantScenery) == 250,
+                    "Distant scenery slider must select 250 m");
             graphics = graphicsClick(420, 483);
             require(graphics.shadowCasters == viewer::ShadowCasters::None, "Shadow slider must disable shadows at its left end");
             graphics = graphicsClick(422, 579);
@@ -851,7 +852,7 @@ int main(int argc, char** argv) {
             const auto graphicsReset = settingsClick(1130, 655);
             graphics = graphicsReset.graphics;
             require(graphicsReset.audio.volume == .35f, "Reset Graphics must preserve the audio volume");
-            require(graphics.fullscreen && graphics.resolution == 1 && graphics.distantScenery == 3 &&
+            require(graphics.fullscreen && graphics.resolution == 1 && graphics.distantScenery == viewer::distantSceneryDisabledIndex &&
                     graphics.shadowCasters == viewer::ShadowCasters::Objects && !graphics.skipHighestDetail,
                     "Reset to defaults must restore every graphics control and publish one complete change");
             hud.pointerMove(95.f / 1280, 225.f / 720);

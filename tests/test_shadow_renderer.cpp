@@ -253,7 +253,7 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     require(glfwGetCurrentContext() == window, "Changing display settings must preserve the GL context");
     graphics.apply(viewer::GraphicsSettings{});
     const auto restored = graphics.settings();
-    require(restored.fullscreen && restored.resolution == 1 && restored.distantScenery == 3 &&
+    require(restored.fullscreen && restored.resolution == 1 && restored.distantScenery == viewer::distantSceneryDisabledIndex &&
             restored.shadowCasters == viewer::ShadowCasters::Objects && !restored.skipHighestDetail,
             "Reset must apply every graphics default");
     if (switchDisplay) {

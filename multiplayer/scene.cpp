@@ -26,7 +26,7 @@ void applySettingsDefaults(Options& options, const viewer::Settings& settings) {
     options.audioSettings = settings.audio;
     options.display.fullscreen = settings.graphics.fullscreen;
     options.display.resolution = viewer::renderResolutions.at(settings.graphics.resolution);
-    options.distantSceneCache = settings.graphics.distantScenery != 3;
+    options.distantSceneCache = settings.graphics.distantScenery != viewer::distantSceneryDisabledIndex;
 }
 Options parseOptions(int argc, char** argv, bool server, const std::optional<viewer::Settings>& settingsDefaults) {
     Options o;
@@ -108,7 +108,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
             else throw std::runtime_error("--resolution requires 960x540, 1280x720 or 1920x1080");
         }
         else if (arg == "--no-audio" && !server) o.audio = false;
-        else if (arg == "--distant-scene-cache" && !server) { o.distantSceneCache = true; o.graphics.distantScenery = 2; }
+        else if (arg == "--distant-scene-cache" && !server) { o.distantSceneCache = true; o.graphics.distantScenery = viewer::distantSceneryShortcutIndex; }
         else if (arg == "--hidden" && !server) o.hidden = true;
         else if (arg == "--look" && !server) {
             const auto yaw = number(i), pitch = number(i);

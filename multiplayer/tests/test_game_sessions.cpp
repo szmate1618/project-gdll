@@ -90,7 +90,8 @@ void parser() {
             restored.graphics.skipHighestDetail && restored.audioSettings.volume == .27f, "Saved preferences must initialize the game options");
     const auto overridden = parse({"game", "--fullscreen", "--resolution", "960x540", "--distant-scene-cache"}, saved).scene;
     require(overridden.display.fullscreen && overridden.display.renderSize() == glm::ivec2(960,540) &&
-            overridden.graphics.distantScenery == 2 && overridden.graphics.skipHighestDetail && overridden.audioSettings.volume == .27f,
+            viewer::distantSceneryDistances.at(overridden.graphics.distantScenery) == 1000 &&
+            overridden.graphics.skipHighestDetail && overridden.audioSettings.volume == .27f,
             "Explicit CLI options must override saved values while retaining other preferences");
     saved.graphics.fullscreen = true;
     require(!parse({"game", "--windowed"}, saved).scene.display.fullscreen,

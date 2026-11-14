@@ -48,7 +48,7 @@ void RuntimeGraphicsSettings::apply(const GraphicsSettings& next) {
     if (next.fullscreen != settings_.fullscreen) setFullscreen(next.fullscreen);
     if (next.distantScenery != settings_.distantScenery) {
         renderer_.setDistantSceneDistance(distantSceneryDistances[next.distantScenery]);
-        renderer_.setDistantSceneCache(next.distantScenery != 3);
+        renderer_.setDistantSceneCache(next.distantScenery != distantSceneryDisabledIndex);
     }
     renderer_.setShadowCasters(next.shadowCasters);
     renderer_.setSkipHighestDetail(next.skipHighestDetail);
@@ -56,9 +56,9 @@ void RuntimeGraphicsSettings::apply(const GraphicsSettings& next) {
 
 }
 void RuntimeGraphicsSettings::syncDistantScenery(bool enabled) {
-    if (enabled == (settings_.distantScenery != 3)) return;
+    if (enabled == (settings_.distantScenery != distantSceneryDisabledIndex)) return;
     auto next = settings_;
-    next.distantScenery = enabled ? 2 : 3;
+    next.distantScenery = enabled ? distantSceneryShortcutIndex : distantSceneryDisabledIndex;
     apply(next);
 }
 } // namespace viewer

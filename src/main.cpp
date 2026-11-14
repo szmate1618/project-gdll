@@ -162,7 +162,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         options.fullscreen = saved->graphics.fullscreen;
         const auto size = viewer::renderResolutions[saved->graphics.resolution];
         options.width = size.x; options.height = size.y;
-        options.distantSceneCache = saved->graphics.distantScenery != 3;
+        options.distantSceneCache = saved->graphics.distantScenery != viewer::distantSceneryDisabledIndex;
         options.shadows = saved->graphics.shadowCasters != viewer::ShadowCasters::None;
         options.treeShadows = saved->graphics.shadowCasters >= viewer::ShadowCasters::Trees;
         options.zombieShadows = saved->graphics.shadowCasters >= viewer::ShadowCasters::Npcs;
@@ -303,7 +303,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--doodad-save") options.doodadSave = value();
         else if (argument == "--no-fences") options.noFences = true;
         else if (argument == "--no-roof-batching") options.roofBatching = false;
-        else if (argument == "--distant-scene-cache") { options.distantSceneCache = true; options.graphics.distantScenery = 2; }
+        else if (argument == "--distant-scene-cache") { options.distantSceneCache = true; options.graphics.distantScenery = viewer::distantSceneryShortcutIndex; }
         else if (argument == "--no-wall-batching") options.wallBatching = false;
         else if (argument == "--no-trees") options.noTrees = true;
         else if (argument == "--no-tree-culling") options.treeCulling = false;
@@ -2184,7 +2184,7 @@ int run(const Options& options) {
             audio.setGain(settings->audio.volume);
             preferences = *settings;
             settingsChanged = true;
-            app.distantSceneCache = settings->graphics.distantScenery != 3;
+            app.distantSceneCache = settings->graphics.distantScenery != viewer::distantSceneryDisabledIndex;
             app.firstMouse = true;
             glfwGetFramebufferSize(window.get(), &app.width, &app.height);
         }

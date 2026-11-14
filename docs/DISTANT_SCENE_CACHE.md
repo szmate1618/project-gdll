@@ -1,7 +1,7 @@
 # Experimental distant scenery rectangle
 
 Enable with `--distant-scene-cache` on `godollo_viewer` or the multiplayer game
-client. It defaults off. The in-game **F12 Graphics** page selects 500 m, 750 m,
+client. It defaults off. The in-game **F12 Graphics** page selects 250 m, 500 m, 750 m,
 1000 m or Disabled. Scopes bypass it. No generation, collision, simulation,
 network protocol or resource fingerprint changes are involved.
 

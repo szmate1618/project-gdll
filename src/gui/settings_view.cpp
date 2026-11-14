@@ -53,7 +53,7 @@ void SettingsView::refresh() {
     const auto size = renderResolutions.at(settings_.graphics.resolution);
     text("graphics-resolution-value", std::to_string(size.x) + " x " + std::to_string(size.y));
     slider("graphics-distant", settings_.graphics.distantScenery);
-    text("graphics-distant-value", settings_.graphics.distantScenery == 3 ? "Disabled" :
+    text("graphics-distant-value", settings_.graphics.distantScenery == distantSceneryDisabledIndex ? "Disabled" :
         std::to_string(static_cast<int>(distantSceneryDistances.at(settings_.graphics.distantScenery))) + " m");
     constexpr std::array<const char*, 5> shadows{"None", "Buildings", "+Trees", "+NPCs", "+Objects"};
     constexpr std::array<const char*, 5> descriptions{"No dynamic shadows.", "Buildings only.",
@@ -92,7 +92,7 @@ void SettingsView::ProcessEvent(Rml::Event& event) {
             const int value = static_cast<int>(std::lround(std::stof(input->GetValue())));
             if (id == "audio-volume") settings_.audio.volume = std::clamp(value, 0, 100) / 100.f;
             else if (id == "graphics-resolution") settings_.graphics.resolution = std::clamp(value, 0, 2);
-            else if (id == "graphics-distant") settings_.graphics.distantScenery = std::clamp(value, 0, 3);
+            else if (id == "graphics-distant") settings_.graphics.distantScenery = std::clamp(value, 0, distantSceneryDisabledIndex);
             else if (id == "graphics-shadows") settings_.graphics.shadowCasters = static_cast<ShadowCasters>(std::clamp(value, 0, 4));
             else return;
         }

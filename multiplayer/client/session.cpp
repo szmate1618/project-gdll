@@ -699,7 +699,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 graphics.audio->setGain(changed->audio.volume);
                 graphics.preferences = *changed;
                 settingsChanged = true;
-                in.distantSceneCache = changed->graphics.distantScenery != 3;
+                in.distantSceneCache = changed->graphics.distantScenery != viewer::distantSceneryDisabledIndex;
                 in.firstMouse = true;
             }
             glfwPollEvents();

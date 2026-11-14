@@ -26,8 +26,8 @@
                     <label class="settings-label" for="graphics-distant">Distant scenery</label>
                     <div class="settings-control">
                         <div class="settings-value" id="graphics-distant-value">Disabled</div>
-                        <input id="graphics-distant" type="range" min="0" max="3" step="1" value="3" />
-                        <div class="settings-stops"><span>500 m</span><span>750 m</span><span>1000 m</span><span>Disabled</span></div>
+                        <input id="graphics-distant" type="range" min="0" max="4" step="1" value="4" />
+                        <div class="settings-stops"><span>250 m</span><span>500 m</span><span>750 m</span><span>1000 m</span><span>Disabled</span></div>
                         <div class="settings-help">Beyond this distance, static scenery refreshes at 15 FPS. Nearby scenery stays at full frame rate.</div>
                     </div>
                 </div>

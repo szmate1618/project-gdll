@@ -460,7 +460,7 @@ OpenGL context. Render resolution selects 960x540, 1280x720 or 1920x1080 for the
 world and held weapon; menus, HUD and pointer coordinates retain native window
 resolution. Windowed size and position are restored when leaving fullscreen.
 
-Distant scenery offers 500 m, 750 m, 1000 m and Disabled. The selected distance
+Distant scenery offers 250 m, 500 m, 750 m, 1000 m and Disabled. The selected distance
 controls both cache eligibility and rectangle proxy depth; eligible static
 scenery refreshes at 15 Hz. Disabled renders it normally. F7 remains an on/off
 shortcut, enabling the 1000 m option.

@@ -40,7 +40,7 @@ int main() {
         viewer::saveSettings(path, chosen);
         require(same(*viewer::loadSettings(path), chosen), "All graphics and audio settings must survive a save/load round trip");
         for (int resolution = 0; resolution < 3; ++resolution)
-            for (int distance = 0; distance < 4; ++distance)
+            for (int distance = 0; distance < static_cast<int>(viewer::distantSceneryDistances.size()); ++distance)
                 for (int casters = 0; casters < 5; ++casters) {
                     chosen.graphics.resolution = resolution; chosen.graphics.distantScenery = distance;
                     chosen.graphics.shadowCasters = static_cast<viewer::ShadowCasters>(casters);
@@ -94,7 +94,7 @@ int main() {
         legacyText.erase(legacyText.find("[graphics]"), std::string("[graphics]\n").size());
         std::ofstream(legacy, std::ios::binary) << legacyText;
         auto migrated = viewer::readSettings(shared);
-        require(migrated && migrated->graphics.distantScenery == 3 && migrated->audio.volume == .6f,
+        require(migrated && migrated->graphics.distantScenery == viewer::distantSceneryDisabledIndex && migrated->audio.volume == .6f,
                 "Legacy graphics must load with the existing default audio volume");
         require(!std::filesystem::exists(shared), "Reading legacy preferences must not write a shared save");
         migrated->audio.volume = .21f;
