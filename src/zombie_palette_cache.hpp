@@ -13,7 +13,8 @@ struct ZombiePaletteStats {
     std::size_t resident = 0, storageBytes = 0;
 };
 
-// One fixed-size palette slot per resident corpse in an asset batch. Only the
+// One fixed-size palette slot per resident skinned actor (corpse, attacker or
+// clip transition) in an asset batch. Only the
 // camera/shadow union requests slots. Hidden slots retain their last GPU pose.
 // All methods run on the render thread with its GL context current.
 class ZombiePaletteCache {

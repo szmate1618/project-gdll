@@ -1,5 +1,6 @@
 #include "zombie_hit.hpp"
 #include "zombie_layer.hpp"
+#include "zombie_animation_blend.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +15,12 @@ ZombieHitBounds emptyBounds() {
 void include(ZombieHitBounds& bounds, glm::vec3 point) {
     bounds.minimum = glm::min(bounds.minimum, point);
     bounds.maximum = glm::max(bounds.maximum, point);
+}
+void includeSphere(ZombieHitBounds& bounds, const glm::mat4& matrix, glm::vec3 point, float radius) {
+    const auto center = glm::vec3(matrix * glm::vec4(point, 1));
+    const auto extent = radius * (glm::abs(glm::vec3(matrix[0])) +
+        glm::abs(glm::vec3(matrix[1])) + glm::abs(glm::vec3(matrix[2])));
+    include(bounds, center - extent); include(bounds, center + extent);
 }
 glm::vec4 headVertexPosition(const AnimatedModel& asset, ZombieHeadVertex vertex, const glm::mat4* pose) {
     const auto& skin = asset.animation[vertex.primitive].skinning[vertex.vertex];
@@ -80,23 +87,14 @@ ZombieHitGeometry prepareZombieHitGeometry(const AnimatedModel& asset, const std
             if (capsule.bone < 0 || std::size_t(capsule.bone) >= asset.skeleton.size())
                 throw std::invalid_argument("Invalid shot capsule bone");
             const auto matrix = pose[capsule.bone] * capsule.boneFromMeters;
-            const auto extent = capsule.radius * (glm::abs(glm::vec3(matrix[0])) +
-                glm::abs(glm::vec3(matrix[1])) + glm::abs(glm::vec3(matrix[2])));
-            for (const auto endpoint : {capsule.a, capsule.b}) {
-                const auto center = glm::vec3(matrix * glm::vec4(endpoint, 1));
-                include(geometry.capsulePoints, center - extent);
-                include(geometry.capsulePoints, center + extent);
-            }
+            for (const auto endpoint : {capsule.a, capsule.b})
+                includeSphere(geometry.capsulePoints, matrix, endpoint, capsule.radius);
         }
         for (const auto& joint : joints) {
             if (joint.bone < 0 || std::size_t(joint.bone) >= asset.skeleton.size())
                 throw std::invalid_argument("Invalid zombie joint collider bone");
             const auto matrix = pose[joint.bone] * joint.boneFromMeters;
-            const auto center = glm::vec3(matrix * glm::vec4(joint.center, 1));
-            const auto extent = joint.radius * (glm::abs(glm::vec3(matrix[0])) +
-                glm::abs(glm::vec3(matrix[1])) + glm::abs(glm::vec3(matrix[2])));
-            include(geometry.jointPoints, center - extent);
-            include(geometry.jointPoints, center + extent);
+            includeSphere(geometry.jointPoints, matrix, joint.center, joint.radius);
         }
     };
     const auto frames = [&](const std::vector<glm::mat4>& poses, std::size_t count) {
@@ -153,6 +151,17 @@ ZombieHitBounds zombieShotBounds(const ZombieInstance& instance, const ZombieHit
             const auto physical = transformed(geometry.capsulePoints, instance.transform * bone);
             include(result, physical.minimum); include(result, physical.maximum);
         }
+    }
+    if (instance.displayedAnimationBlend) {
+        // A quaternion blend follows an arc and can extend past the envelope
+        // of the baked clips. Enclose the actual displayed colliders as well.
+        const auto& pose = instance.displayedAnimationBlend->pose;
+        for (const auto& capsule : geometry.capsules) {
+            const auto matrix = instance.transform * pose.at(capsule.bone) * capsule.boneFromMeters;
+            for (const auto point : {capsule.a, capsule.b}) includeSphere(result, matrix, point, capsule.radius);
+        }
+        for (const auto& joint : geometry.joints)
+            includeSphere(result, instance.transform * pose.at(joint.bone) * joint.boneFromMeters, joint.center, joint.radius);
     }
     // Outward tolerance covers affine/frame interpolation rounding. Broad-phase
     // bounds may overinclude; the detailed colliders make the final decision.

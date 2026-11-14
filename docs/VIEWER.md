@@ -1038,6 +1038,12 @@ batch before upload and drawing. Bounds include every idle/walk/run/attack sampl
 live ragdoll bone transforms, so animated limbs crossing the view edge remain
 visible. Mesh-local bind bounds (possibly centimeters) are transformed through
 the ragdoll palette before use; living bounds use scene-space baked frames.
+Nearby visible zombies blend between movement and idle poses over 180 ms,
+including interrupted transitions and recovery from physical attacks. Attack
+physics starts from the current pose and eases into its windup over the same
+interval. Hit tests and corpse handoffs follow the displayed blend; attack
+timing and damage are unchanged. These temporary skinning palettes apply within
+16 m, while ordinary distant crowds retain their shared baked animations.
 Sun shadow casters use the light frustum independently: an offscreen
 zombie can still cast a visible shadow. `--no-zombie-culling` disables only
 camera-frustum culling for a same-camera comparison; distance settings remain

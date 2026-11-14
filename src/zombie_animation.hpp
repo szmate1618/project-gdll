@@ -7,8 +7,8 @@ struct ZombieInstance;
 
 // Ordinary movement uses shared baked vertices. Skeletons are sampled only
 // for hits/handoff or temporary active-ragdoll attack targets. A published
-// camera frame takes precedence over continuous simulation time, including LOD
-// animation stepping and the last displayed locomotion clip.
+// camera pose takes precedence over continuous simulation time, including LOD
+// animation stepping and temporary clip crossfades.
 // Physical attackers return their solved skeleton. secondsOffset otherwise
 // samples relative to the displayed pose; attack endpoints clamp rather than loop.
 const BakedAnimationClip* zombieAnimationClip(const AnimatedModel& asset, const ZombieInstance& instance);

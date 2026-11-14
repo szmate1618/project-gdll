@@ -2,6 +2,7 @@
 #include "zombie_layer.hpp"
 #include "zombie_chase.hpp"
 #include "zombie_hit_capsules.hpp"
+#include "zombie_animation.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -79,6 +80,7 @@ bool beginMeleeAttack(ZombieLunge& cycle, ZombieInstance& instance,
     const auto offset = target - glm::vec3(instance.restRoot[3]);
     const auto direction = glm::vec2(offset.x, offset.z);
     if (glm::length(direction) < 1e-5f) return false;
+    instance.activationPose = sampleZombiePose(asset, instance, now);
     turnZombieToward(instance, glm::normalize(direction), 2.f);
     instance.attackClip = cycle.nextRight ? 2 : 1;
     instance.attackSeconds = 0;

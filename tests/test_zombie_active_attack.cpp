@@ -76,6 +76,27 @@ void movingTargetsAndLifecycle() {
     for (int i = 0; i < 150; ++i) { f.step(); restarted |= z.activeRagdoll && z.attackRevision > 1; }
     require(restarted && f.hits > 1, "A living attacker could not resume repeated attacks");
 }
+void enterFromLocomotionPose(bool published) {
+    Fixture f;
+    auto& asset = f.zombies.assets[0];
+    asset.runClip = viewer::BakedAnimationClip{"running", 1, 2, 2, asset.boneFrames};
+    const auto pivot = glm::vec3(asset.skeleton[3].referenceWorld[3]);
+    const auto rotation = glm::translate(glm::mat4(1), pivot) *
+        glm::rotate(glm::mat4(1), -.7f, glm::vec3(0, 1, 0)) * glm::translate(glm::mat4(1), -pivot);
+    for (int frame = 0; frame < 2; ++frame)
+        for (int bone : {3, 4, 11})
+            asset.runClip->boneFrames[frame * asset.skeleton.size() + bone] = rotation * asset.skeleton[bone].referenceWorld;
+    auto& instance = f.zombies.instances[0]; instance.walking = instance.running = true;
+    if (published) { instance.displayedAnimationFrame = .5f; instance.displayedAnimationClip = 2; }
+    const auto entry = viewer::sampleZombiePose(asset, instance, 0);
+    f.zombies.updateBehavior(1.f / 60, f.player, f.collision, 1.f / 60);
+    require(instance.activeRagdoll, "Nearby pursuit did not start an attack");
+    require(instance.activationPose == entry, "Attack activation discarded the prior running pose");
+    const auto actual = viewer::sampleZombiePose(asset, instance, 0);
+    for (std::size_t bone = 0; bone < entry.size(); ++bone)
+        require(glm::distance(glm::vec3(actual[bone][3]), glm::vec3(entry[bone][3])) < .002f,
+            "A physical attack snapped to the first authored attack frame");
+}
 void physicalObstacleAndDeath() {
     Fixture f;
     auto body = b3DefaultBodyDef(); body.position = {0, 1.4f, .45f};
@@ -131,7 +152,8 @@ void preparedAssets(const std::filesystem::path& directory) {
 }
 }
 int main(int argc, char** argv) {
-    try { movingTargetsAndLifecycle(); physicalObstacleAndDeath(); impulsesDeflectLivingArms();
+    try { enterFromLocomotionPose(false); enterFromLocomotionPose(true);
+        movingTargetsAndLifecycle(); physicalObstacleAndDeath(); impulsesDeflectLivingArms();
         if (argc > 1) preparedAssets(argv[1]);
         std::cout << "Living active ragdoll drives, physical contacts, damage, cancellation and death passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

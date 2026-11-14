@@ -1,10 +1,18 @@
 #include "zombie_animation.hpp"
+#include "zombie_animation_blend.hpp"
 #include "zombie_layer.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
 namespace viewer {
+void ZombieLayer::publishAnimationBlend(std::size_t id, std::shared_ptr<const ZombieAnimationBlend> blend) const {
+    const auto& instance = instances.at(id);
+    if (blend) displayedBlendSources_.insert(id);
+    else displayedBlendSources_.erase(id);
+    instance.displayedAnimationBlend = std::move(blend);
+}
+
 const BakedAnimationClip* zombieAnimationClip(const AnimatedModel& asset, const ZombieInstance& instance) {
     if (instance.ragdoll) return nullptr;
     if (instance.attackClip == 1 && asset.attackLeftClip) return &*asset.attackLeftClip;
@@ -36,6 +44,11 @@ std::vector<glm::mat4> sampleZombiePose(const AnimatedModel& asset, const Zombie
         return pose;
     }
     if (instance.displayedAnimationFrame >= 0) {
+        if (instance.displayedAnimationBlend && secondsOffset == 0 && !instance.displayedAnimationBlend->pose.empty()) {
+            const auto& pose = instance.displayedAnimationBlend->pose;
+            if (pose.size() != asset.skeleton.size()) throw std::runtime_error("Invalid published zombie blend pose");
+            return pose;
+        }
         const auto* displayedClip = zombieAnimationClipById(asset, instance.displayedAnimationClip);
         const auto& frames = displayedClip ? displayedClip->boneFrames : asset.boneFrames;
         const auto count = displayedClip ? displayedClip->frameCount : asset.frameCount;
@@ -62,6 +75,11 @@ std::vector<glm::mat4> sampleZombiePose(const AnimatedModel& asset, const Zombie
             for (std::size_t bone = 0; bone < asset.skeleton.size(); ++bone)
                 pose.push_back(frames[first * asset.skeleton.size() + bone] * (1 - fraction) +
                                frames[second * asset.skeleton.size() + bone] * fraction);
+            if (instance.displayedAnimationBlend) {
+                const auto& blend = *instance.displayedAnimationBlend;
+                return blendZombiePose(asset, blend.fromPose, pose,
+                    zombieAnimationBlendWeight(blend.elapsed + secondsOffset));
+            }
             return pose;
         }
     }

@@ -194,8 +194,8 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
     }
     if (eligible && closeEnough()) {
         changeState(behavior, ZombieState::attacking, now);
-        stopZombieLocomotion(instance);
         if (beginAttack()) stepAttack();
+        else stopZombieLocomotion(instance);
         return true;
     }
     if (behavior.state == ZombieState::attacking)

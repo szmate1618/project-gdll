@@ -1,6 +1,7 @@
 #include "zombie_shooting_fixture.hpp"
 #include "renderer.hpp"
 #include "zombie_animation.hpp"
+#include "zombie_animation_blend.hpp"
 #include "zombie_lod.hpp"
 #include "box_layer.hpp"
 #include "physics_world.hpp"
@@ -771,6 +772,84 @@ void renderExplicitIdleClock() {
     viewer::Renderer::checkErrors("explicit zombie idle clocks");
 }
 
+void renderAnimationTransitions() {
+    viewer::ZombieLayer layer;
+    layer.assets.push_back(makeAsset(1, 2));
+    auto& asset = layer.assets.front();
+    const auto addPose = [&](std::vector<glm::mat4>& poses, float height) {
+        for (std::size_t bone = 0; bone < asset.skeleton.size(); ++bone)
+            poses.push_back(glm::translate(glm::mat4(1), {0, height, 0}));
+    };
+    for (const float y : {.75f, 1.1f}) addPose(asset.boneFrames, y);
+    for (const float y : {.2f, .6f, 1.f}) addPose(asset.walkClip->boneFrames, y);
+    for (const float y : {-.4f, .3f}) addPose(asset.runClip->boneFrames, y);
+    layer.instances.emplace_back();
+    auto& instance = layer.instances[0]; instance.walking = true; instance.idleSeconds = 0;
+    layer.capsuleAssets.resize(1);
+    viewer::ZombieBoneCapsule capsule;
+    capsule.bone = 0; capsule.a = capsule.b = markerCenter(0, 0); capsule.radius = .12f;
+    layer.capsuleAssets[0].capsules.push_back(capsule);
+    viewer::Camera camera; camera.setPosition({0, .5f, 6}); camera.setOrientation(-90, 0);
+    viewer::Renderer renderer(viewer::Model{}, VIEWER_SHADER_DIR, nullptr, &layer);
+    layer.releaseAnimationVertices();
+    renderer.resize(width, height); renderer.setZombieDistanceDetail(false); renderer.setShadows(false);
+    renderer.setHaze(false); renderer.setGroundFog(false);
+    const auto draw = [&](double seconds) {
+        layer.markRenderChanged(0, false); renderer.updateZombies(layer); renderer.render(camera, seconds);
+        double sum = 0; std::size_t count = 0;
+        const auto pixels = colorPixels();
+        for (int y = 0; y < height; ++y) for (int x = 0; x < width; ++x) {
+            const auto p = std::size_t((y * width + x) * 3);
+            if (pixels[p] > 200 && pixels[p + 1] < 20 && pixels[p + 2] < 20) { sum += y; ++count; }
+        }
+        if (!count) throw std::runtime_error("Transition marker disappeared");
+        return sum / count;
+    };
+    const double before = draw(1);
+    instance.walking = false;
+    if (std::abs(draw(1) - before) > 1 || !instance.displayedAnimationBlend)
+        throw std::runtime_error("Stopping locomotion must begin at the last rendered pose");
+    const double middle = draw(1.09);
+    const auto pose = viewer::sampleZombiePose(asset, instance, 1.09);
+    if (std::abs(pose[0][3].y - .475f) > .0001f || middle <= before + 5)
+        throw std::runtime_error("The transition did not interpolate its visible geometry");
+    const viewer::CollisionWorld empty(viewer::Model{});
+    const auto blendedHit = renderer.traceZombieShot({-.38f, .475f, 6}, {0, 0, -1}, empty);
+    const auto idleHit = renderer.traceZombieShot({-.38f, .75f, 6}, {0, 0, -1}, empty);
+    if (!blendedHit || idleHit)
+        throw std::runtime_error("Hit queries must follow the displayed blend instead of the target idle pose: blend=" +
+            std::to_string(bool(blendedHit)) + " idle=" + std::to_string(bool(idleHit)));
+    instance.walking = instance.running = true;
+    if (std::abs(draw(1.10) - middle) > 1)
+        throw std::runtime_error("An interrupted blend must retain its currently displayed pose");
+    draw(1.30);
+    if (instance.displayedAnimationBlend || renderer.zombiePaletteStats().resident != 0 ||
+        std::abs(viewer::sampleZombiePose(asset, instance, 0)[0][3].y + .4f) > .0001f)
+        throw std::runtime_error("A completed transition must release its temporary skinning palette");
+
+    instance.activeRagdoll = true; instance.attackClip = 0;
+    instance.ragdollBones.assign(2, glm::translate(glm::mat4(1), {0, 1.4f, 0}));
+    const double physical = draw(2);
+    instance.activeRagdoll = false; instance.walking = instance.running = false; instance.ragdollBones.clear();
+    if (std::abs(draw(2.01) - physical) > 1)
+        throw std::runtime_error("An ending physical attack must blend from its last solved pose");
+    draw(2.3);
+    instance.walking = true; draw(2.31); draw(2.32);
+    instance.activeRagdoll = true; instance.ragdollPoseVersion = 2;
+    instance.ragdollBones.assign(2, glm::translate(glm::mat4(1), {0, 1.4f, 0}));
+    if (std::abs(draw(2.33) - physical) > 1 || renderer.zombiePaletteStats().uploaded != 1)
+        throw std::runtime_error("An attack interrupting a blend must replace its independently versioned palette");
+    instance.activeRagdoll = instance.walking = false; instance.ragdollBones.clear();
+    draw(2.34); draw(2.6);
+    camera.setPosition({0, .5f, 25});
+    draw(3);
+    instance.walking = true;
+    draw(3.01);
+    if (instance.displayedAnimationBlend || renderer.zombiePaletteStats().needed != 0)
+        throw std::runtime_error("Distant crowds must retain shared baked animation without CPU blends");
+    viewer::Renderer::checkErrors("zombie animation transitions");
+}
+
 void traceLastRenderedZombiePose() {
     viewer::ZombieLayer layer;
     layer.assets.push_back(makeAsset(1, 2));
@@ -1447,6 +1526,52 @@ void renderAuthoredAssets(const std::filesystem::path& directory, const std::fil
     }
 }
 
+void renderAuthoredTransitions(const std::filesystem::path& path, const std::filesystem::path& screenshot) {
+    const bool directory = std::filesystem::is_directory(path);
+    std::vector<glm::mat4> placements;
+    if (directory) {
+        for (int id = 0; id < 10; ++id)
+            placements.push_back(glm::translate(glm::mat4(1), {float(id % 5 - 2) * 2, 0, -float(id / 5) * 3}));
+    } else for (int column = 0; column < 3; ++column)
+        placements.push_back(glm::translate(glm::mat4(1), {float(column - 1) * 2.2f, 0, 0}));
+    auto layer = viewer::loadZombieLayer(path, placements);
+    for (std::size_t id = 0; id < layer.instances.size(); ++id) {
+        auto& instance = layer.instances[id];
+        instance.walking = instance.running = true;
+        instance.walkSeconds = .2 + id * .16; instance.phase = 0; instance.idleSeconds = .5;
+    }
+    viewer::Renderer renderer(viewer::Model{}, VIEWER_SHADER_DIR, nullptr, &layer);
+    layer.releaseAnimationVertices();
+    renderer.resize(1280, 720); renderer.setHaze(false); renderer.setGroundFog(false);
+    renderer.setZombieDistanceDetail(false);
+    viewer::Camera camera; camera.setPosition({0, 2.1f, 7}); camera.setOrientation(-90, -8);
+    if (directory) { camera.setPosition({0, 3.5f, 8}); camera.setOrientation(-90, -14); }
+    renderer.render(camera, .5);
+    const auto capture = [&](const char* name) {
+        if (!screenshot.empty()) renderer.writeScreenshot(screenshot.parent_path() /
+            (screenshot.stem().string() + "-" + name + ".ppm"));
+    };
+    capture("running");
+    std::vector<std::vector<glm::mat4>> before;
+    for (std::size_t id = 0; id < layer.instances.size(); ++id) {
+        auto& instance = layer.instances[id];
+        before.push_back(viewer::sampleZombiePose(layer.assets[instance.asset], instance, .5));
+        instance.walking = instance.running = false; layer.markRenderChanged(id, false);
+    }
+    renderer.updateZombies(layer); renderer.render(camera, .5);
+    for (std::size_t id = 0; id < layer.instances.size(); ++id) {
+        const auto& instance = layer.instances[id];
+        if (!instance.displayedAnimationBlend ||
+            viewer::sampleZombiePose(layer.assets[instance.asset], instance, .5) != before[id])
+            throw std::runtime_error("An authored rig snapped when stopping pursuit");
+    }
+    capture("start");
+    renderer.render(camera, .59); capture("middle");
+    renderer.render(camera, .7); capture("idle");
+    if (renderer.zombiePaletteStats().resident != 0) throw std::runtime_error("Authored blends leaked palettes");
+    viewer::Renderer::checkErrors("authored zombie transitions");
+}
+
 void renderAuthoredAttacks(const std::filesystem::path& path, const std::filesystem::path& screenshot) {
     constexpr std::array<double, 5> times{0, .6, .9, 1.25, 2.3333333};
     std::vector<glm::mat4> placements;
@@ -1585,13 +1710,17 @@ int main(int argc, char** argv) {
         renderIncrementalAndFullRefresh();
         renderHiddenLocomotionChanges();
         renderExplicitIdleClock();
+        renderAnimationTransitions();
         traceLastRenderedZombiePose();
         traceLastRenderedPhysicalAttack();
         traceLastRenderedWoundMask(false);
         traceLastRenderedWoundMask(true);
         renderPosePublicationChanges();
         paletteGrowthAndReuse();
-        if (mode == "--attacks") {
+        if (mode == "--transitions") {
+            if (argc < 3) throw std::runtime_error("--transitions requires a prepared character GLB or model directory");
+            renderAuthoredTransitions(argv[2], argc > 3 ? argv[3] : "");
+        } else if (mode == "--attacks") {
             if (argc < 3) throw std::runtime_error("--attacks requires a prepared character GLB");
             renderAuthoredAttacks(argv[2], argc > 3 ? argv[3] : "");
         } else if (mode == "--dismemberment") {

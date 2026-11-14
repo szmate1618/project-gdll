@@ -24,6 +24,7 @@
 #include <map>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace viewer {
 
@@ -32,6 +33,7 @@ class ZombieNavigation;
 class PhysicsScene;
 class DoorLayer;
 class VehicleLayer;
+struct ZombieAnimationBlend;
 
 struct ZombieInstance {
     std::size_t asset = 0;
@@ -43,6 +45,7 @@ struct ZombieInstance {
     // Derived display state only; the simulation remains single-threaded.
     mutable float displayedAnimationFrame = -1;
     mutable int displayedAnimationClip = 0; // 0 idle, 1 walk, 2 run, 3/4 left/right attack.
+    mutable std::shared_ptr<const ZombieAnimationBlend> displayedAnimationBlend;
     std::uint8_t attackClip = 0; // 0 none, 1 left, 2 right; simulation-owned presentation.
     double attackSeconds = 0; // Non-looping clip clock, independent of random idle phase.
     bool activeRagdoll = false; // Living attack driven by physics; never a corpse/death flag.
@@ -286,6 +289,9 @@ struct ZombieLayer {
     void markRenderChanged(std::size_t id, bool bounds = true);
     void invalidateRenderData() { renderUpdates_.invalidate(); }
     const ZombieRenderUpdates& renderUpdates() const { return renderUpdates_; }
+    // Derived camera state, with a sparse registry for shots outside the baked
+    // spatial envelope. Does not change simulation or replication revisions.
+    void publishAnimationBlend(std::size_t id, std::shared_ptr<const ZombieAnimationBlend> blend) const;
 
 private:
     void updateActiveAttacks(float seconds);
@@ -373,6 +379,7 @@ private:
     mutable std::vector<ZombieHitGeometry> hitGeometry_;
     std::vector<ZombieHitBounds> shotBounds_;
     double shotPadding_ = 0;
+    mutable std::unordered_set<std::size_t> displayedBlendSources_;
     ZombieShootingStats shootingStats_;
     std::vector<std::size_t> spatialCandidates_;
     bool staggerPerception_ = true;

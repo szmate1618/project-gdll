@@ -2,6 +2,7 @@
 #include "frame_stage_profile.hpp"
 #include "collision_world.hpp"
 #include "zombie_animation.hpp"
+#include "zombie_animation_blend.hpp"
 #include "zombie_animation_buffer.hpp"
 #include "zombie_lod.hpp"
 #include "zombie_bounds.hpp"
@@ -40,6 +41,24 @@ void includeBounds(VisibilityBounds& bounds, const VisibilityBounds& other) {
 
 VisibilityBounds transformedBounds(const VisibilityBounds& bounds, const glm::mat4& transform) {
     return transformedZombieBounds(bounds, transform);
+}
+
+bool canBlendAnimations(const AnimatedModel& asset) {
+    if (asset.skeleton.empty() || asset.boneFrames.size() != asset.frameCount * asset.skeleton.size()) return false;
+    for (int id = 1; id <= 4; ++id) {
+        const auto* clip = zombieAnimationClipById(asset, id);
+        if (clip && clip->boneFrames.size() != clip->frameCount * asset.skeleton.size()) return false;
+    }
+    for (std::size_t p = 0; p < asset.model.primitives.size(); ++p) {
+        const auto& skin = asset.animation[p].skinning;
+        if (skin.size() != asset.model.primitives[p].vertices.size()) return false;
+        for (const auto& vertex : skin) {
+            float weight = 0;
+            for (const auto value : vertex.weights) weight += value;
+            if (weight < .999f || weight > 1.001f) return false;
+        }
+    }
+    return true;
 }
 }
 
@@ -102,6 +121,10 @@ void Renderer::uploadZombies(const ZombieLayer& zombies) {
         if (source.skeleton.size() > static_cast<std::size_t>(std::numeric_limits<GLint>::max()))
             throw std::runtime_error("Zombie skeleton has too many bones");
         batch.skinningBoneCount = static_cast<GLint>(source.skeleton.size());
+        batch.canBlendAnimations = canBlendAnimations(source);
+        if (i < zombies.lodAssets.size())
+            for (const auto& lod : zombies.lodAssets[i])
+                batch.canBlendAnimations = batch.canBlendAnimations && canBlendAnimations(lod);
         batch.woundSurfaces.push_back(prepareZombieWoundSurface(source));
         if (i < zombies.dismembermentAssets.size())
             for (const auto& mesh : zombies.dismembermentAssets[i].meshes)
@@ -318,6 +341,7 @@ void Renderer::updateZombieInstance(std::size_t id, bool boundsChanged, bool ful
     const auto& source = zombieSource_->instances[id];
     if (source.asset != asset) throw std::runtime_error("Zombie asset changed after renderer upload");
     auto& render = zombieRenderStates_[id];
+    beginZombiePoseTransition(id, full);
     render.asset = asset;
     render.local = local;
     render.displayedFrame = -1;
@@ -340,7 +364,7 @@ void Renderer::updateZombieInstance(std::size_t id, bool boundsChanged, bool ful
     if (batch.removedPoses[local]) ++zombieCount_;
     batch.removedPoses[local] = false;
     const bool live = source.hasPhysicalPose();
-    if (full || !live) batch.palettes->release(local);
+    if (full || (!live && !zombiePoseTransitions_.count(id))) batch.palettes->release(local);
     if (live && source.ragdollBones.size() != static_cast<std::size_t>(batch.skinningBoneCount))
         throw std::runtime_error("Live skeleton data does not match zombie asset");
     batch.staging[local] = zombieGPUInstance(zombieSource_->assets[asset], source);
@@ -397,6 +421,7 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
         }
         batch.palettes->beginFrame();
     }
+    prepareZombiePoseTransitions(seconds);
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::zombieQuery);
         std::optional<VisibilityBounds> cameraRegion;
@@ -440,18 +465,20 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
             const bool shadowVisible = visible.shadow && zombieShadows_;
             const bool flashlightVisible = visible.flashlight && zombieShadows_;
             if (!cameraVisible && !shadowVisible && !flashlightVisible) continue;
+            const auto transition = zombiePoseTransitions_.find(visible.instance);
+            const bool blending = transition != zombiePoseTransitions_.end();
             if (render.ragdoll && batch.skinningBoneCount > 0) {
                 const auto& source = zombieSource_->instances[visible.instance];
                 instance.boneBase = batch.palettes->request(local, source.ragdollPoseVersion, source.ragdollBones);
+            } else if (blending) {
+                instance.liveSkinning = 1;
+                instance.boneBase = batch.palettes->request(local, transition->second.revision, transition->second.palette);
             }
             const auto& timing = batch.clipTimings[static_cast<std::size_t>(render.clip)];
             const float duration = timing.duration;
             const auto frames = timing.frameCount;
             const bool attack = render.clip == ZombieRenderClip::AttackLeft || render.clip == ZombieRenderClip::AttackRight;
-            const float frame = render.ragdoll ? 0 : attack ? clampedAnimationFrame(duration, frames, render.animationSeconds) :
-                render.clip == ZombieRenderClip::Idle && render.animationSeconds < 0 ?
-                animatedFrameFromBase(batch.idleFrameBase, frames, instance.phase) :
-                animatedFrame(duration, frames, render.animationSeconds, instance.phase);
+            const float frame = zombieRenderAnimationFrame(visible.instance);
             if (render.severedJoint >= 0) {
                 if (!render.ragdoll || std::size_t(render.severedJoint) >= batch.severed.size())
                     throw std::runtime_error("Invalid severed zombie geometry");
@@ -465,7 +492,7 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
             auto cameraInstance = instance;
             if (cameraVisible) {
                 cameraInstance.animationFrame = frame;
-                if (detail.animationHz > 0 && !render.ragdoll && !attack) {
+                if (detail.animationHz > 0 && !render.ragdoll && !attack && !blending) {
                     // Snap to authored baked frames on a lower-rate cycle grid. Both
                     // GPU and hit tests use this same published pose.
                     const auto samples = std::max(1.0f, std::floor(duration * detail.animationHz));
@@ -475,7 +502,10 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
                 }
                 nextDisplayedZombieSources_.push_back(visible.instance);
                 render.displayedFrame = cameraInstance.animationFrame;
+                render.displayedDistance = distance;
                 const auto& source = zombieSource_->instances[visible.instance];
+                if (blending || source.displayedAnimationBlend)
+                    zombieSource_->publishAnimationBlend(visible.instance, blending ? transition->second.blend : nullptr);
                 if (source.activeRagdoll) {
                     auto& displayed = displayedZombieAttacks_[visible.instance];
                     displayed.transform = cameraInstance.transform;
@@ -531,6 +561,7 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
             zombieRenderStates_[id].displayedFrame = -1;
             displayedZombieAttacks_.erase(id);
             const auto& source = zombieSource_->instances[id];
+            if (source.displayedAnimationBlend) zombieSource_->publishAnimationBlend(id, nullptr);
             if (source.displayedAnimationFrame != -1) {
                 source.displayedAnimationFrame = -1;
                 ++zombieRenderStats_.poseRetirements;
@@ -586,6 +617,8 @@ std::optional<ZombieShotTrace> Renderer::traceZombieShot(glm::vec3 origin, glm::
                                       glm::dmat4(source.restRoot));
         displayed.displayedAnimationFrame = render.displayedFrame;
         displayed.displayedAnimationClip = static_cast<int>(render.clip);
+        const auto transition = zombiePoseTransitions_.find(id);
+        if (transition != zombiePoseTransitions_.end()) displayed.displayedAnimationBlend = transition->second.blend;
         displayed.walking = render.clip == ZombieRenderClip::Walk || render.clip == ZombieRenderClip::Run;
         displayed.running = render.clip == ZombieRenderClip::Run;
         displayed.attackClip = render.clip == ZombieRenderClip::AttackLeft ? 1 : render.clip == ZombieRenderClip::AttackRight ? 2 : 0;
@@ -721,6 +754,7 @@ void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
 }
 
 void Renderer::releaseZombies() noexcept {
+    zombiePoseTransitions_.clear();
     for (auto& batch : zombieBatches_) {
         glDeleteBuffers(1, &batch.woundBuffer);
         glDeleteTextures(1, &batch.woundTexture);

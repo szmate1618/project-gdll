@@ -56,6 +56,14 @@ once, including animated cavity closures for the original and severed meshes.
 They then call `ZombieLayer::releaseAnimationVertices()` to free CPU vertex frames
 and their spare allocation capacity for every mesh level. Bone frames, bind
 geometry and skin weights remain available for attacks, hit tests and ragdolls.
+Previously visible zombies within 16 m crossfade between locomotion/idle clips
+and out of physical attacks over 180 ms. These brief transitions blend local
+bone rotations and translations, then use the existing GPU skinning palettes;
+ordinary and distant crowds continue sharing baked vertex frames. Interrupted
+transitions start from the last displayed blended pose. Camera hits and corpse
+handoffs sample that same blend, including its recent motion. Physical attacks
+also begin at the current pose and ease their drive targets into the windup
+over 180 ms, preserving the existing strike windows and damage.
 Cached animation extents preserve visibility and replication bounds through
 spatial-index rebuilds. Head/chest wounds still remove triangles at hit locations
 through dynamic replicated masks; their supporting closure geometry is shared.

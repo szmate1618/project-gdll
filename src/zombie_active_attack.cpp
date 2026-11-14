@@ -1,6 +1,7 @@
 #include "zombie_layer_physics.hpp"
 #include "zombie_ragdoll_pose.hpp"
 #include "zombie_melee_attack.hpp"
+#include "zombie_animation_blend.hpp"
 #include "physics_scene.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -30,15 +31,19 @@ void ZombieLayer::updateActiveAttacks(float seconds) {
         ZombieInstance target;
         target.restTransform = instance.restTransform;
         target.activationPose = sampleAnimatedPose(asset, instance.attackSeconds, 0, &*clip);
+        if (!instance.activationPose.empty() && instance.attackSeconds < zombieAnimationBlendSeconds)
+            target.activationPose = blendZombiePose(asset, instance.activationPose, target.activationPose,
+                zombieAnimationBlendWeight(float(instance.attackSeconds)));
         RagdollPose reference, desired;
         if (!makeZombieRagdollPoses(target, asset, reference, desired)) continue;
         if (!instance.activeRagdoll) {
             if (!physics_) physics_ = std::make_unique<Physics>();
             if (instance.attackRevision == std::numeric_limits<std::uint32_t>::max())
                 throw std::overflow_error("Zombie attack revision exhausted");
-            // Begin at the clip's first pose, then let the first solve follow
-            // the current target. Never capture a stale rendered walk frame.
-            target.activationPose = sampleAnimatedPose(asset, 0, 0, &*clip);
+            // Start from the displayed locomotion pose (or simulation pose on
+            // a headless server), then ease the drive target into the windup.
+            target.activationPose = instance.activationPose.empty() ?
+                sampleAnimatedPose(asset, 0, 0, &*clip) : instance.activationPose;
             RagdollPose initialReference, initial;
             makeZombieRagdollPoses(target, asset, initialReference, initial);
             const auto feet = glm::vec3(instance.restRoot[3]);

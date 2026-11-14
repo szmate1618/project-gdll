@@ -344,6 +344,7 @@ private:
     struct ZombieRenderState {
         std::size_t asset = 0, local = 0;
         glm::vec3 center{0};
+        float displayedDistance = 0;
         double animationSeconds = -1; // Selected clip clock; negative idle uses the shared clock.
         float displayedFrame = -1; // Last camera pose; source snapshots can already be newer.
         int severedJoint = -1;
@@ -354,6 +355,12 @@ private:
     struct DisplayedZombieAttack {
         glm::mat4 transform{1}, root{1};
         std::vector<glm::mat4> bones;
+    };
+    struct ZombiePoseTransition {
+        std::shared_ptr<ZombieAnimationBlend> blend;
+        std::vector<glm::mat4> palette;
+        double startSeconds = -1;
+        std::uint64_t revision = 0;
     };
     struct ZombieClipTiming {
         float duration = 0;
@@ -398,6 +405,7 @@ private:
         std::vector<ZombieGPUInstance> staging;
         std::array<ZombieClipTiming, 5> clipTimings; // Idle, walk, run, left/right attack.
         float idleFrameBase = 0; // Shared render time before each actor's phase.
+        bool canBlendAnimations = false;
         std::unique_ptr<ZombiePaletteCache> palettes;
         VisibilityBounds animationBounds, bindBounds;
         std::vector<VisibilityBounds> instanceBounds;
@@ -440,6 +448,11 @@ private:
     void drawForests(const glm::mat4& projectionView, bool shadowPass, VisibilityQueryState& temporal);
     void uploadZombies(const ZombieLayer& zombies);
     void updateZombieInstance(std::size_t id, bool bounds, bool full);
+    void beginZombiePoseTransition(std::size_t id, bool full);
+    void prepareZombiePoseTransitions(double seconds);
+    void finishZombiePoseTransition(std::size_t id);
+    void updateZombieTransitionBounds(std::size_t id, const std::vector<glm::mat4>& palette);
+    float zombieRenderAnimationFrame(std::size_t id) const;
     void updateZombieWound(std::size_t id, ZombieBatch& batch, ZombieGPUInstance& instance);
     void drawWoundContents(const glm::mat4& projectionView);
     void releaseWoundContents() noexcept;
@@ -654,6 +667,7 @@ private:
     // render notifications; selection avoids gathering the larger gameplay state.
     std::vector<ZombieRenderState> zombieRenderStates_;
     std::unordered_map<std::size_t, DisplayedZombieAttack> displayedZombieAttacks_;
+    std::unordered_map<std::size_t, ZombiePoseTransition> zombiePoseTransitions_;
     std::vector<ZombieVisibilityResult> visibleZombies_;
     std::vector<std::size_t> zombieShotCandidates_;
     ZombieVisibilityStats zombieVisibilityStats_;

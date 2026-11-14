@@ -110,13 +110,22 @@ std::optional<ZombieShotHit> ZombieLayer::findShotTarget(glm::vec3 origin, glm::
                                                        std::vector<glm::mat4>& selectedPose) {
     ensureSpatialIndex();
     spatialIndex_.queryRay(origin, direction, shotPadding_, spatialCandidates_);
+    // A displayed blend can curve outside the cached baked-clip bounds while
+    // the feet stay still. Merge only those few temporary actors into the query.
+    if (!displayedBlendSources_.empty()) {
+        for (const auto id : displayedBlendSources_)
+            if (id < instances.size() && instances[id].displayedAnimationBlend) spatialCandidates_.push_back(id);
+        std::sort(spatialCandidates_.begin(), spatialCandidates_.end());
+        spatialCandidates_.erase(std::unique(spatialCandidates_.begin(), spatialCandidates_.end()), spatialCandidates_.end());
+    }
     shootingStats_.spatialCandidates = spatialCandidates_.size();
     std::optional<ZombieShotHit> selected;
     float nearest = std::numeric_limits<float>::max();
     for (const auto id : spatialCandidates_) {
         const auto& instance = instances[id];
-        if (instance.removed || instance.ragdoll || instance.asset >= assets.size() ||
-            !zombieRayIntersectsBounds(origin, direction, shotBounds_[id])) continue;
+        if (instance.removed || instance.ragdoll || instance.asset >= assets.size()) continue;
+        const auto bounds = instance.displayedAnimationBlend ? zombieShotBounds(instance, hitGeometry_[instance.asset]) : shotBounds_[id];
+        if (!zombieRayIntersectsBounds(origin, direction, bounds)) continue;
         std::vector<glm::mat4> pose;
         int bone = -1;
         const auto hit = traceShotInstance(id, instance, origin, direction, animationSeconds, pose, bone,
