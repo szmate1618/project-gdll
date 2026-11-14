@@ -93,7 +93,7 @@ void InventoryInteraction::refreshGround() {
 void InventoryInteraction::details() {
     const auto hovered = hit();
     const auto found = std::find_if(nearby_.begin(), nearby_.end(), [&](const auto& entry) { return entry.id == hovered.ground; });
-    populateInventoryDetails(document_, inventory_, hovered.item, found == nearby_.end() ? nullptr : &*found);
+    populateInventoryDetails(document_, inventory_, hovered.item, found == nearby_.end() ? nullptr : &*found, weapons_);
 }
 bool InventoryInteraction::canTake(const Hit& hovered) const {
     if (!groundHeld_ || hovered.storage.empty() || hovered.storage == "ground") return false;
@@ -197,7 +197,7 @@ void InventoryInteraction::process(const std::vector<HudPointerEvent>& events, i
     const double elapsed = advanceTime && lastSeconds_ && std::isfinite(seconds) && seconds >= *lastSeconds_ ? seconds - *lastSeconds_ : 0;
     if (advanceTime && std::isfinite(seconds)) lastSeconds_ = seconds;
     refreshGround();
-    refreshInventoryQuantities(document_, inventory_);
+    refreshInventoryQuantities(document_, inventory_, weapons_);
     bool advancePending = bool(drag_.pending());
     const auto updatePointer = [&] {
         const auto point = presentation.scenePointer(normalizedX_, normalizedY_, width, height);

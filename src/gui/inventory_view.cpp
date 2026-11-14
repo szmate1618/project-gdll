@@ -34,6 +34,14 @@ std::string quantityBadge(const ItemInventoryConfig& item, int quantity) {
     // keep exact metre quantities in the details panel and item drawers.
     return item.quantityUnit == "m" ? "m" : formatItemQuantity(item, quantity);
 }
+std::string grenadeQuantity(const Item& item, const Weapons* weapons, const GroundItem* ground = nullptr) {
+    if (ground) return ground->weapon ? std::to_string(ground->weapon->loaded) : "—";
+    if (weapons) for (std::size_t slot = 0; slot < weaponIds.size(); ++slot) {
+        const auto& weapon = weapons->state(slot);
+        if (weapon.config.id == item.gameplay().id) return std::to_string(weapon.loaded);
+    }
+    return "—"; // No combat state available; ownership alone does not imply a live grenade.
+}
 std::string gridMarkup(const InventoryContainer& container, double cell, const std::map<std::string, Item>& items, const std::function<int(const std::string&)>& quantity, const std::string& reference, bool ground = false,
     const std::map<std::string,ItemPlacement>* placements = nullptr) {
     const auto& grid = container.grid;
@@ -51,9 +59,10 @@ std::string gridMarkup(const InventoryContainer& container, double cell, const s
             "dp;height:" + number(rectangle.height * cell) + "dp;font-size:" + number(std::min(10.0, cell * .48)) + "dp'>";
         const int rotation = placements ? placements->at(rectangle.item).rotation : 0;
         result += itemPreviewMarkup(ground ? rectangle.item : item.id(),rotation,ground);
-        if (item.inventory().stackable || item.inventory().liquidContainer)
+        if (item.inventory().stackable || item.inventory().liquidContainer || item.gameplay().grenade)
             result += "<span class='storage-item-quantity' id='quantity-" + Rml::StringUtilities::EncodeRml(ground ? "ground-" + rectangle.item : item.id()) + "'>" +
-                (item.inventory().liquidContainer ? number(item.liquidFillLitres())+" L" : quantityBadge(item.inventory(), quantity(rectangle.item))) + "</span>";
+                (item.inventory().liquidContainer ? number(item.liquidFillLitres())+" L" :
+                    item.gameplay().grenade && !ground ? "—" : quantityBadge(item.inventory(), quantity(rectangle.item))) + "</span>";
         result += "</div>";
     }
     return result + "</div>";
@@ -130,17 +139,18 @@ void populateInventory(Rml::ElementDocument& document, const PlayerInventory& in
         " internal cells · " + std::to_string(backpack.slots.size()) + " external compartments");
 }
 
-void refreshInventoryQuantities(Rml::ElementDocument& document, const PlayerInventory& inventory) {
+void refreshInventoryQuantities(Rml::ElementDocument& document, const PlayerInventory& inventory, const Weapons* weapons) {
     for (const auto& [id, item] : inventory.items()) {
-        if (!item.inventory().stackable && !item.inventory().liquidContainer) continue;
+        if (!item.inventory().stackable && !item.inventory().liquidContainer && !item.gameplay().grenade) continue;
         auto* element = document.GetElementById("quantity-" + id);
         if (!element) continue; // The held stack is drawn by the drag ghost.
-        const auto quantity = item.inventory().liquidContainer ? number(item.liquidFillLitres())+" L" : quantityBadge(item.inventory(), inventory.quantity(id));
+        const auto quantity = item.inventory().liquidContainer ? number(item.liquidFillLitres())+" L" :
+            item.gameplay().grenade ? grenadeQuantity(item, weapons) : quantityBadge(item.inventory(), inventory.quantity(id));
         if (element->GetInnerRML() != quantity) element->SetInnerRML(quantity);
     }
 }
 
-void populateInventoryDetails(Rml::ElementDocument& document, const PlayerInventory& inventory, const std::string& selected, const GroundItem* ground) {
+void populateInventoryDetails(Rml::ElementDocument& document, const PlayerInventory& inventory, const std::string& selected, const GroundItem* ground, const Weapons* weapons) {
     auto* preview = document.GetElementById("inventory-item-preview");
     const auto markup = ground ? itemPreviewMarkup(std::to_string(ground->id),0,true) :
         inventory.find(selected) ? itemPreviewMarkup(selected) : "";
@@ -166,7 +176,8 @@ void populateInventoryDetails(Rml::ElementDocument& document, const PlayerInvent
     set("inventory-type", tagged("long_gun") ? "Primary weapon" : tagged("handgun") ? "Handgun" : tagged("grenade") ? "Grenade" : item.inventory().type);
     set("inventory-quantity", item.inventory().liquidContainer ?
         number(item.liquidFillLitres())+" / "+number(item.inventory().liquidContainer->capacityLitres)+" L" : item.inventory().stackable ?
-        formatItemQuantity(item.inventory(), ground ? ground->quantity : inventory.quantity(selected)) + " / " + formatItemQuantity(item.inventory(), item.inventory().maxStack) : "1");
+        formatItemQuantity(item.inventory(), ground ? ground->quantity : inventory.quantity(selected)) + " / " + formatItemQuantity(item.inventory(), item.inventory().maxStack) :
+        item.gameplay().grenade ? grenadeQuantity(item, weapons, ground) : "1");
     std::string tags;
     for (const auto& tag : item.tags()) { if (!tags.empty()) tags += ", "; tags += tag; }
     set("inventory-tags", tags);
@@ -199,7 +210,7 @@ InventoryContainer populateGroundInventory(Rml::ElementDocument& document, const
         column += dimensions.width;
         rowHeight = std::max(rowHeight, dimensions.height);
         items.emplace(id, entry.item);
-        quantities.emplace(id, entry.quantity);
+        quantities.emplace(id, entry.item.gameplay().grenade && entry.weapon ? entry.weapon->loaded : entry.quantity);
     }
     container.grid.height = std::max(16, row + rowHeight + 4);
     auto* host = document.GetElementById("ground-storage");

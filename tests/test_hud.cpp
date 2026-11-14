@@ -4,6 +4,7 @@
 #include "inventory/item_config.hpp"
 #include "ground_items.hpp"
 #include "weapons.hpp"
+#include "weapon_reload.hpp"
 #include "collision_world.hpp"
 #include "inventory/inventory_config.hpp"
 #include "minimap.hpp"
@@ -1323,6 +1324,30 @@ int main(int argc, char** argv) {
             for (int y=140; y<300; ++y) for (int x=910; x<1230; ++x)
                 hoverChanged |= colorAt(pistolDetails,1280,720,x,y) != colorAt(grenadeDetails,1280,720,x,y);
             require(hoverChanged && hud.takeInventoryActions().empty(), "Details must follow hover without clicking");
+            auto* context = Rml::GetContext("game-hud");
+            Rml::ElementDocument* inventoryPage = nullptr;
+            for (int i = 0; i < context->GetNumDocuments(); ++i)
+                if (auto* page = context->GetDocument(i); page->GetElementById("body-storage-slots")) inventoryPage = page;
+            require(inventoryPage, "Inventory document must be loaded");
+            const auto grenadeCountIs = [&](const char* expected) {
+                return inventoryPage->GetElementById("quantity-he_grenade")->GetInnerRML() == expected &&
+                    inventoryPage->GetElementById("inventory-quantity")->GetInnerRML() == expected;
+            };
+            require(grenadeCountIs("1"), "A loaded grenade must show one in its cell and details");
+            require(weapons.equip(4), "Could not equip HUD grenade fixture");
+            weapons.trigger(true);
+            require(weapons.fire(0), "Could not throw HUD grenade fixture");
+            weapons.trigger(false);
+            draw(); // The pointer stays on the grenade while gameplay consumes it.
+            require(grenadeCountIs("0") && inventory.owns("he_grenade") && inventory.quantity("he_grenades_1") == 5,
+                "An empty grenade action must show zero independently of ownership and spare grenades");
+            if (argc > 1) capture((std::string(argv[1]) + "-grenade-empty.ppm").c_str(), pixels(1280,720), 1280,720);
+            viewer::WeaponReload reload;
+            require(reload.begin(weapons, inventory, 1) && reload.update(weapons, inventory, 100) == 1,
+                "Could not reload HUD grenade fixture");
+            draw();
+            require(grenadeCountIs("1"), "Retrieving a spare grenade must restore the displayed count");
+            require(weapons.equip(0), "Could not restore HUD pistol fixture");
             click(65,402); move(940,400); draw();
             require(inventory.held() && ground.count() == 0, "Moving a clicked item must not drop it before the next click");
             const auto dropped = click(940,400);

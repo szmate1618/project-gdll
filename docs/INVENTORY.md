@@ -224,6 +224,9 @@ wait for it. Retrieval leaves the stack in place even at zero.
 
 Grenades have one loaded grenade. A successful throw automatically starts the
 same retrieval process for another grenade of the matching `ammo_type`.
+The grenade item's inventory cell and quantity details show its loaded count
+(zero or one); ownership alone does not mean a grenade remains. Spare stacks
+display their separate remaining quantities.
 Both its shot cooldown and retrieval must complete before the next throw.
 Multiplayer owns the quantities and reload timer on the server and publishes
 them to the client HUD.
