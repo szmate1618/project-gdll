@@ -42,7 +42,7 @@ void swingMovementLoad() {
     for (const float elapsed : {0.f, .2f, .4f})
         require(std::abs(weapons.swingMovementScale(3. + elapsed / rate) - .5f) < 1e-6f,
                 "Half the stopping inertia must halve normal movement through scaled animation phases");
-    require(weapons.swingMovementScale(3. + .56 / rate) == 1,
+    require(weapons.swingMovementScale(3. + (viewer::swordDurationSeconds + .01) / rate) == 1,
             "Crafted movement load must finish at the scaled recovery endpoint");
     model.massKg *= 4;
     weapons.synchronizeCrafted(prototype.withCrafting(model, {{}}));

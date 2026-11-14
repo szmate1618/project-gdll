@@ -300,35 +300,45 @@ void swordAuthority(const Options& options) {
             "Sword direction and animation did not survive snapshot round trip");
     auto invalid = world.snapshot(id); invalid.players[0].sword.direction = {0, 0};
     rejects([&] { encode(invalid); }, "Invalid sword direction was accepted");
-    for (std::uint64_t sequence = 3; sequence < 40; ++sequence) {
+    const auto freshCut = 3 + static_cast<std::uint64_t>(std::ceil(viewer::swordDurationSeconds / tickSeconds));
+    for (std::uint64_t sequence = 3; sequence < freshCut; ++sequence) {
         command.sequence = sequence; command.drag = sequence < 20 ? glm::vec2(-40, 0) : glm::vec2(0);
         world.submit(id, Commands{{command}}); world.step();
     }
     require(world.players().at(id).shots == 1, "Recovery motion or a stationary held button repeated the cut");
     require(scene.zombies.damage().injury(0) != nullptr, "Authoritative sword cut missed the nearby zombie");
-    command.sequence = 40; command.drag = {30, 30};
+    command.sequence = freshCut; command.drag = {30, 30};
     world.submit(id, Commands{{command}}); world.submit(id, Commands{{command}}); world.step();
     require(world.players().at(id).shots == 2, "A fresh held diagonal drag did not start exactly one second cut");
     const auto second = wire(world.snapshot(id)).players[0];
     require(second.sword.elapsed >= 0 && glm::distance(second.sword.direction, glm::normalize(glm::vec2(30, 30))) < 1e-6f,
             "The second held cut did not publish its new direction");
-    command.sequence = 41; command.cancelInteraction = true;
+    command.sequence = freshCut + 1; command.cancelInteraction = true;
     world.submit(id, Commands{{command}}); world.step();
     require(wire(world.snapshot(id)).players[0].sword.elapsed == -1, "Cancelling interaction retained the sword attack");
     command.cancelInteraction = false;
-    for (std::uint64_t sequence = 42; sequence < 80; ++sequence) {
+    for (std::uint64_t sequence = freshCut + 2; sequence < freshCut + 40; ++sequence) {
         command.sequence = sequence; command.drag = {-40, 0};
         world.submit(id, Commands{{command}}); world.step();
     }
     require(world.players().at(id).shots == 2, "A cancelled hold restarted the sword without a physical release");
-    command.sequence = 80; command.left = false; command.drag = {};
+    command.sequence = freshCut + 40; command.left = false; command.drag = {};
     world.submit(id, Commands{{command}}); world.step();
-    command.sequence = 81; command.left = true; command.drag = {-30, 30};
+    command.sequence = freshCut + 41; command.left = true; command.drag = {-30, 30};
     world.submit(id, Commands{{command}}); world.step();
     require(world.players().at(id).shots == 3, "A physical release did not rearm sword input after cancellation");
 }
 void axeAuthority(const Options& options) {
-    Scene scene(options); openScene(scene); World world(scene);
+    Scene scene(options); openScene(scene);
+    // Exercise one stopped contact; the broader arm arc can reach the side actor first.
+    scene.zombies.instances.resize(1); scene.zombies.rebuildSpatialIndex();
+    // Match this synthetic body's bounds. Its generic torso sphere extends
+    // outside the mesh and can produce a deliberately rejected hit claim.
+    scene.zombies.capsuleAssets.resize(1);
+    viewer::ZombieBoneCapsule body;
+    body.bone = -1; body.a = {0, .225f, 0}; body.b = {0, 1.575f, 0}; body.radius = .225f;
+    scene.zombies.capsuleAssets[0].capsules.push_back(body);
+    World world(scene);
     const auto id = world.join();
     auto command = fists(1); command.slot = static_cast<std::uint8_t>(viewer::axeSlot);
     world.submit(id, Commands{{command}});
@@ -340,7 +350,8 @@ void axeAuthority(const Options& options) {
     require(state.slot == viewer::axeSlot && state.sword.direction == glm::vec2(-1, 0) && state.sword.elapsed >= 0,
             "Axe direction and animation did not survive snapshot round trip");
     bool stopped = false;
-    for (std::uint64_t sequence = 3; sequence < 35; ++sequence) {
+    const auto freshCut = 3 + static_cast<std::uint64_t>(std::ceil(viewer::swordDurationSeconds / tickSeconds));
+    for (std::uint64_t sequence = 3; sequence < freshCut; ++sequence) {
         command.sequence = sequence; command.drag = {};
         world.submit(id, Commands{{command}}); world.step();
         state = wire(world.snapshot(id)).players[0];
@@ -350,11 +361,11 @@ void axeAuthority(const Options& options) {
     require(scene.zombies.damage().injury(0) != nullptr, "Authoritative axe chop missed the nearby zombie");
     auto invalid = world.snapshot(id); invalid.players[0].sword.stoppedElapsed = .5f;
     rejects([&] { encode(invalid); }, "Invalid axe stop time was accepted");
-    command.sequence = 35; command.drag = {30, 30};
+    command.sequence = freshCut; command.drag = {30, 30};
     world.submit(id, Commands{{command}}); world.step();
     state = wire(world.snapshot(id)).players[0];
     require(state.shots == 2 && state.sword.stoppedElapsed == -1, "A fresh held chop must clear the old axe stop");
-    command.sequence = 36; command.cancelInteraction = true;
+    command.sequence = freshCut + 1; command.cancelInteraction = true;
     world.submit(id, Commands{{command}}); world.step();
     require(wire(world.snapshot(id)).players[0].sword.elapsed == -1, "Cancellation must clear authoritative axe motion");
 }
@@ -373,8 +384,9 @@ void currentVelocityForCraftedContact(const Options& options) {
         auto& player = const_cast<ServerPlayer&>(world.players().at(id));
         require(player.started, "Velocity fixture must finish the input startup buffer");
         const auto* reference = player.inventory.find("reference_axe");
+        // Keep this gripped fixture distinct from the ungripped inventory prototype.
         require(reference && player.weapons.equipCrafted(
-                    reference->withCrafting(reference->inventory().model, {viewer::ItemGrip{}})),
+                    reference->withCrafting(reference->inventory().model, {viewer::ItemGrip{}}).renamed("velocity_fixture_axe")),
                 "Velocity fixture must equip the physical reference axe");
         const auto feet = player.controller.feet();
         for (std::uint64_t sequence = 1; sequence <= 50; ++sequence) {
@@ -441,8 +453,9 @@ void authoritativeSwingMovement(const Options& options) {
 }
 void swordCorpseUpgrade(const Options& options) {
     Scene scene(options); openScene(scene);
-    // The shoulder starts above the blade and falls through its plane after the fatal torso hit.
-    scene.zombies = sword_fixture::population(0, .3f);
+    // Match the cut's raised-hand plane: the torso is encountered before the
+    // far shoulder, so death must publish before that later severing contact.
+    scene.zombies = sword_fixture::population(0, .2f);
     scene.zombies.setPerceptionEnabled(false); scene.zombies.attachPhysics(scene.physics);
     World world(scene); const auto id = world.join();
     auto command = fists(1); command.slot = static_cast<std::uint8_t>(viewer::swordSlot);
@@ -453,7 +466,7 @@ void swordCorpseUpgrade(const Options& options) {
     for (int hit = 0; hit < 4; ++hit)
         require(scene.zombies.shoot({0, 1.5f, 0}, {0, 0, -1}, 1, viewer::ShotCaliber::high),
                 "Sword upgrade fixture failed to injure torso");
-    Scene replica(options); openScene(replica); replica.zombies = sword_fixture::population(0, .3f);
+    Scene replica(options); openScene(replica); replica.zombies = sword_fixture::population(0, .2f);
     Snapshots playback; test_replication::installSetups(playback, replica, scene);
     bool publishedIntact = false, publishedSevered = false;
     std::size_t handle = 0; std::uint64_t intactVersion = 0;

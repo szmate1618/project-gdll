@@ -2430,10 +2430,16 @@ is not implemented. Punch equips the existing fists, which use no ammunition.
 
 Assign `skill:sword` to a hotbar slot in `inventory.toml`, then select and
 confirm it with **left click** to equip the Sword melee skill. The silver blade has a narrow hexagonal outline. Hold **left click**
-and drag in any direction: dragging left snaps the sword right, then cuts left
-across your front. Right, up, down and diagonal drags work the same way. A
-12-pixel threshold filters jitter. Each cut has a 0.09 s windup, a 0.26 s cut,
-and recovery finishing at 0.55 s. Keep holding left click and make a fresh drag
+and drag in any direction: dragging left snaps the sword 90 degrees right of
+forward, then cuts through forward to 90 degrees left. Right, up, down and
+diagonal drags work the same way, with a 180-degree total arc. A
+12-pixel threshold filters jitter. Each cut has a 0.09 s windup, a 0.36 s cut,
+and recovery finishing at 0.65 s. The wider arc preserves the original angular
+speed and damage calibration. The hands sweep across the body with a mostly
+extended arm: 135 degrees of arm movement plus 45 degrees of wrist rotation.
+The palm moves 0.68–0.72 m from the body centreline instead of remaining fixed
+in front of the camera. Physical contacts include this hand translation;
+damage conversion constants remain unchanged. Keep holding left click and make a fresh drag
 after recovery to swing again in the new direction. Holding still does not
 repeat attacks; movement during recovery is discarded. Cancelling an attack
 requires releasing and pressing again before swinging. Mouse look pauses during

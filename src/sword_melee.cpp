@@ -1,4 +1,5 @@
 #include "sword_melee.hpp"
+#include "melee_swing.hpp"
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
@@ -54,13 +55,7 @@ WeaponMotionPose swordMotion(const SwordPose& pose) {
     WeaponMotionPose motion;
     if (pose.elapsed < 0) return motion;
     const float swingElapsed = pose.stoppedElapsed < 0 ? pose.elapsed : std::min(pose.elapsed, pose.stoppedElapsed);
-    const float cut = std::clamp((swingElapsed - swordWindupSeconds) / swordCutSeconds, 0.f, 1.f);
-    const float angle = glm::radians(swordCutArcDegrees * (.5f - cut));
-    const auto axis = glm::vec3(-pose.direction.y, pose.direction.x, 0);
-    const auto swing = glm::translate(glm::mat4(1), {0.f, -.06f, -.72f}) *
-        glm::rotate(glm::mat4(1), angle, axis) *
-        glm::rotate(glm::mat4(1), std::atan2(pose.direction.y, pose.direction.x), glm::vec3(0, 0, 1)) *
-        glm::rotate(glm::mat4(1), glm::radians(-90.f), glm::vec3(1, 0, 0));
+    const auto swing = sampleMeleeSwing(pose.direction, swingElapsed).transform;
     float recovery = std::clamp((pose.elapsed - swordWindupSeconds - swordCutSeconds) /
         (swordDurationSeconds - swordWindupSeconds - swordCutSeconds), 0.f, 1.f);
     recovery = recovery * recovery * (3 - 2 * recovery);

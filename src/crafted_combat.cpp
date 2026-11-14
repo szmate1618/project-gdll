@@ -1,7 +1,7 @@
 #include "crafted_combat.hpp"
 #include "crafted_melee_geometry.hpp"
 #include "crafted_swing.hpp"
-#include "blunt_damage.hpp"
+#include "melee_swing.hpp"
 #include "collision_world.hpp"
 #include "dog_hit_query.hpp"
 #include "zombie_melee_query.hpp"
@@ -42,7 +42,8 @@ void CraftedCombat::update(SwordMelee& swing,const Item& item,const Camera& came
     float reach=1.2f;
     for (const auto& part:parts) for (const auto point:part) reach=std::max(reach,glm::length(point)+1.2f);
     std::vector<std::size_t> candidates;
-    if (zombies) zombies->queryLivingNear(camera.position(),reach,candidates);
+    // Actor indexes store roots near the feet, below a head-height weapon arc.
+    if (zombies) zombies->queryLivingNear(camera.position(),reach + 2.f,candidates);
     ZombieMeleeQuery zombieContacts(zombies,candidates,animationSeconds);
     DogMeleeQuery dogContacts(dogs,camera.position(),reach,animationSeconds);
     std::vector<MeleeCollider> solids;
@@ -88,14 +89,11 @@ void CraftedCombat::update(SwordMelee& swing,const Item& item,const Camera& came
         if (first) {
             const auto& hit=*first;
             sampled_=glm::mix(sampled_,next,hit.fraction);
-            const auto contactFrame=frame(sampled_);
-            const auto offset=hit.point-glm::vec3(contactFrame[3]);
-            const auto axis=glm::normalize(glm::vec3(contactFrame[2]));
-            const float angularSpeed=glm::radians(swordCutArcDegrees)/swordCutSeconds*swing.playbackRate();
-            const auto velocity=playerVelocity+glm::cross(-axis*angularSpeed,offset);
+            const auto motion=sampleMeleeSwing(swing.pose(startedAt_).direction,sampled_,swing.playbackRate()).transformed(eyeToWorld);
+            const auto velocity=playerVelocity+motion.velocityAt(hit.point);
             const auto targetVelocity=hit.type==ContactType::Zombie ? zombies->instances[hit.id].locomotionVelocity :
                 hit.type==ContactType::Dog ? dogs->instances[hit.id].locomotionVelocity : glm::vec3(0);
-            const auto impact=bluntImpact(properties.inertiaKgM2,axis,offset,velocity-targetVelocity,hit.normal);
+            const auto impact=meleeSwingImpact(motion,properties,hit.point,playerVelocity-targetVelocity,hit.normal);
             const float damage=item.inventory().meleeDamage.value_or(impact.damage);
             const auto incoming=glm::length(velocity-targetVelocity)>1e-6f ?
                 glm::normalize(velocity-targetVelocity) : hit.direction;

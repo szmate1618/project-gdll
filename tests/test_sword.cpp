@@ -30,6 +30,10 @@ void gestures() {
         const glm::vec2 pivot(0, -.06f);
         require(glm::dot(glm::vec2(start) - pivot, direction) < -.8f,
                 "Sword must snap to the side opposite the drag");
+        const auto startGrip = glm::vec3(viewer::swordTransform(sword.pose(1))[3]);
+        const auto endGrip = glm::vec3(viewer::swordTransform(pose)[3]);
+        require(std::abs(start.z - startGrip.z) < 1e-6f && std::abs(end.z - endGrip.z) < 1e-6f,
+                "Both cut endpoints must point 90 degrees away from forward at the grip");
         require(glm::dot(glm::vec2(end) - pivot, direction) > .8f,
                 "Sword must finish its cut in the drag direction");
         sword.trigger(false);
@@ -89,12 +93,13 @@ void scaledTiming() {
     require(std::abs(advanced.elapsed - sword.pose(1.6).elapsed) < 1e-6f && advanced.stoppedElapsed == .18f,
             "Network playback must preserve the active speed and contact clamp");
     sword.drag({40, 0});
-    require(!sword.update(1.6) && sword.pose(2.09).elapsed >= 0 && sword.pose(2.11).elapsed < 0,
+    const double slowedReady = sword.startedAt() + viewer::swordDurationSeconds / sword.playbackRate();
+    require(!sword.update(1.6) && sword.pose(slowedReady - .01).elapsed >= 0 && sword.pose(slowedReady + .01).elapsed < 0,
             "The speed of an active cut must also govern its full recovery");
-    require(!sword.update(2.11), "Movement during a slowed recovery must not queue the next cut");
+    require(!sword.update(slowedReady + .01), "Movement during a slowed recovery must not queue the next cut");
     sword.drag({40, 0});
-    require(sword.update(2.11) && sword.playbackRate() == 2.f &&
-            std::abs(sword.pose(2.21).elapsed - .2f) < 1e-6f,
+    require(sword.update(slowedReady + .01) && sword.playbackRate() == 2.f &&
+            std::abs(sword.pose(slowedReady + .11).elapsed - .2f) < 1e-6f,
             "A changed playback rate must begin with the next fresh cut");
     const double ready = sword.startedAt() + viewer::swordDurationSeconds / sword.playbackRate();
     sword.drag({-40, 0});
@@ -182,7 +187,7 @@ void itemDamagePolicy() {
         auto zombies = sword_fixture::population();
         viewer::SwordMelee sword; viewer::SwordCombat combat;
         sword.trigger(true); sword.drag({-40, 0}); sword.update(1);
-        combat.update(sword, camera, 1.22, 1.22, world, &zombies, nullptr, &item);
+        combat.update(sword, camera, 1.27, 1.27, world, &zombies, nullptr, &item);
         const auto* injury = zombies.damage().injury(0);
         if (configured && *configured == 0) {
             combat.update(sword, camera, 1.4, 1.4, world, &zombies, nullptr, &item);
@@ -199,7 +204,7 @@ void itemDamagePolicy() {
             moving.instances[0].locomotionVelocity = velocity;
             viewer::SwordMelee movingSword; viewer::SwordCombat movingCombat;
             movingSword.trigger(true); movingSword.drag({-40, 0}); movingSword.update(1);
-            movingCombat.update(movingSword, camera, 1.22, 1.22, world, &moving, nullptr, &item, velocity);
+            movingCombat.update(movingSword, camera, 1.27, 1.27, world, &moving, nullptr, &item, velocity);
             require(moving.damage().injury(0) && std::abs(moving.damage().injury(0)->health - injury->health) < 1e-6f,
                     "Common player and target translation must cancel from native sword impact damage");
         }
@@ -276,20 +281,20 @@ void bodyThenJoint() {
         viewer::Camera camera; camera.setPosition({0, 1.5f, 0}); camera.setOrientation(-90, 0);
         viewer::SwordMelee sword; viewer::SwordCombat combat;
         sword.trigger(true); sword.drag({back ? 40.f : -40.f, 0}); sword.update(1);
-        combat.update(sword, camera, 1.22, 1.22, world, &zombies, nullptr);
+        combat.update(sword, camera, 1.27, 1.27, world, &zombies, nullptr);
         const auto& instance = zombies.instances[0];
         require(instance.severedJoint == -1 && instance.ragdoll == fatal,
                 "First torso contact must damage immediately, before the joint reaches the blade");
         if (!fatal) require(zombies.damage().injury(0) && std::abs(zombies.damage().injury(0)->health - .8f) < 1e-6f,
                             "A sword cut must apply ordinary torso damage only once");
         const auto handle = instance.ragdollHandle, version = instance.ragdollPoseVersion;
-        const auto bursts = zombies.bloodMist().recent(1.22).size();
+        const auto bursts = zombies.bloodMist().recent(1.27).size();
         if (fatal) zombies.update(1.f / 120);
-        combat.update(sword, camera, 1.35, 1.35, world, &zombies, nullptr);
+        combat.update(sword, camera, 1.40, 1.40, world, &zombies, nullptr);
         require(instance.ragdoll && instance.severedJoint == 0,
                 "A later shoulder contact must sever after a torso hit from either side");
-        require(!zombies.damage().injury(0) && zombies.bloodMist().recent(1.35).size() == bursts + 1 &&
-                zombies.bloodMist().recent(1.35).back().size == viewer::BloodMistSize::medium,
+        require(!zombies.damage().injury(0) && zombies.bloodMist().recent(1.40).size() == bursts + 1 &&
+                zombies.bloodMist().recent(1.40).back().size == viewer::BloodMistSize::medium,
                 "Severing must create blood feedback without another ordinary hit");
         if (fatal) require(instance.ragdollHandle == handle && instance.ragdollPoseVersion > version && zombies.ragdollCount() == 1,
                            "A fatal first hit must retain its corpse rig and publish the later sever");
@@ -309,7 +314,7 @@ void cancelAfterBody() {
     viewer::Camera camera; camera.setPosition({0, 1.5f, 0}); camera.setOrientation(-90, 0);
     viewer::SwordMelee sword; viewer::SwordCombat combat;
     sword.trigger(true); sword.drag({-40, 0}); sword.update(1);
-    combat.update(sword, camera, 1.22, 1.22, world, &zombies, nullptr);
+    combat.update(sword, camera, 1.27, 1.27, world, &zombies, nullptr);
     sword.cancel();
     combat.update(sword, camera, 1.4, 1.4, world, &zombies, nullptr);
     require(!zombies.instances[0].ragdoll && zombies.instances[0].severedJoint == -1,
@@ -360,7 +365,7 @@ void corpseMovementAndLifetime() {
         viewer::Camera camera; camera.setPosition({0, 1.5f, 0}); camera.setOrientation(-90, 0);
         viewer::SwordMelee sword; viewer::SwordCombat combat;
         sword.trigger(true); sword.drag({-40, 0}); sword.update(1);
-        combat.update(sword, camera, 1.22, 1.22, world, &zombies, nullptr);
+        combat.update(sword, camera, 1.27, 1.27, world, &zombies, nullptr);
         require(zombies.instances[0].ragdoll && zombies.instances[0].severedJoint == -1,
                 "The initial body hit must create an intact corpse");
         if (cancel) {

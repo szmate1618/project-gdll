@@ -13,8 +13,9 @@ struct BluntImpact {
     float damage = 0; // Base health loss: 1 is full health; uncapped, before body-region modifiers.
 };
 
-// Fixed-grip rotational impact against the effective target mass above. All
-// vectors share a world-space metre frame; relativeVelocity is weapon minus
+// Rotational impact about the supplied axis against the effective target mass
+// above. contactOffset is measured from that axis's origin. All vectors share
+// a world-space metre frame; relativeVelocity is weapon minus
 // target m/s, and normalIntoTarget points from the weapon into the target.
 // The target mass and energy-to-health mapping are gameplay tuning.
 // Positive collision energy scales linearly from a 5% reference broom hit.

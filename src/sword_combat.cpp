@@ -3,8 +3,8 @@
 #include "zombie_layer.hpp"
 #include "dog_layer.hpp"
 #include "dog_hit_query.hpp"
-#include "blunt_damage.hpp"
 #include "crafted_swing.hpp"
+#include "melee_swing.hpp"
 #include "inventory/item.hpp"
 #include <algorithm>
 #include <cmath>
@@ -33,23 +33,15 @@ void SwordCombat::update(const SwordMelee& sword, const Camera& camera, double s
         auto pose = sword.pose(startedAt_); pose.elapsed = elapsed;
         return eyeToWorld * swordTransform(pose);
     };
-    const auto grip = frame(swordWindupSeconds);
-    const auto axis = -glm::normalize(glm::vec3(grip[2]));
-    const auto angularVelocity = axis * (glm::radians(swordCutArcDegrees) / swordCutSeconds * sword.playbackRate());
     const auto explicitDamage = item ? item->inventory().meleeDamage : std::optional<float>(.2f);
-    const float inertia = explicitDamage ? 0 : craftedSwingProperties(item->inventory().model, ItemGrip{}).inertiaKgM2;
-    const auto velocityAt = [&](glm::vec3 point) {
-        return playerVelocity + glm::cross(angularVelocity, point - glm::vec3(grip[3]));
-    };
-    const auto damageAt = [&](glm::vec3 point, glm::vec3 targetVelocity) {
+    const auto properties = explicitDamage ? CraftedSwingProperties{} : craftedSwingProperties(item->inventory().model, ItemGrip{});
+    const auto damageAt = [&](glm::vec3 point, glm::vec3 targetVelocity, const MeleeSwingSample& motion) {
         if (explicitDamage) return *explicitDamage;
-        const auto velocity = velocityAt(point);
         // Blade rays supply a contact point but no surface normal. Treat the
         // cut as square-on, retaining its tangential normal under translation.
-        const auto offset = point - glm::vec3(grip[3]);
-        return bluntImpact(inertia, axis, offset, velocity - targetVelocity, glm::cross(angularVelocity, offset)).damage;
+        return meleeSwingImpact(motion, properties, point, playerVelocity - targetVelocity, motion.velocityAt(point)).damage;
     };
-    const auto segment = [&](glm::vec3 a, glm::vec3 b) {
+    const auto segment = [&](glm::vec3 a, glm::vec3 b, const MeleeSwingSample& motion) {
         const float length = glm::distance(a, b);
         if (length < 1e-6f) return;
         const auto direction = (b - a) / length;
@@ -75,8 +67,8 @@ void SwordCombat::update(const SwordMelee& sword, const Camera& camera, double s
             if (body) {
                 const auto point = a + direction * body->distance;
                 if (clear(point)) {
-                    const float damage = damageAt(point, instance.locomotionVelocity);
-                    const auto velocity = velocityAt(point);
+                    const float damage = damageAt(point, instance.locomotionVelocity, motion);
+                    const auto velocity = playerVelocity + motion.velocityAt(point);
                     const auto incoming = glm::length(velocity) > 1e-6f ? glm::normalize(velocity) : direction;
                     // Configured sword hits retain their wound effects and
                     // original reaction direction for later corpse contacts.
@@ -96,22 +88,23 @@ void SwordCombat::update(const SwordMelee& sword, const Camera& camera, double s
             if (hit && hit->distance <= length && !hitDogs_.count(hit->dog) &&
                 world.lineOfSight(camera.position(), a + direction * hit->distance)) {
                 const auto point = a + direction * hit->distance;
-                dogs->damage(hit->dog, damageAt(point, dogs->instances[hit->dog].locomotionVelocity));
+                dogs->damage(hit->dog, damageAt(point, dogs->instances[hit->dog].locomotionVelocity, motion));
                 hitDogs_.insert(hit->dog);
             }
         }
     };
     auto previous = frame(sampled_);
-    // At most 47 samples per cut, independent of frame rate or input cadence.
+    // Fixed animation-time steps, independent of frame rate or input cadence.
     while (sampled_ < end) {
         const float next = std::min(end, sampled_ + 1.f / 180);
         const auto current = frame(next);
+        const auto motion = sampleMeleeSwing(sword.pose(startedAt_).direction, next, sword.playbackRate()).transformed(eyeToWorld);
         segment(glm::vec3(current * glm::vec4(0, swordBladeBase, 0, 1)),
-                glm::vec3(current * glm::vec4(0, swordBladeTip, 0, 1)));
+                glm::vec3(current * glm::vec4(0, swordBladeTip, 0, 1)), motion);
         // Connect previous and current blade positions to catch thin limbs.
         for (int i = 0; i <= 10; ++i) {
             const glm::vec4 point(0, glm::mix(swordBladeBase, swordBladeTip, i / 10.f), 0, 1);
-            segment(glm::vec3(previous * point), glm::vec3(current * point));
+            segment(glm::vec3(previous * point), glm::vec3(current * point), motion);
         }
         previous = current; sampled_ = next;
     }

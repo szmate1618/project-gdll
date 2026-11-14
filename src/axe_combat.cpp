@@ -4,8 +4,8 @@
 #include "zombie_layer.hpp"
 #include "dog_hit_query.hpp"
 #include "zombie_melee_query.hpp"
-#include "blunt_damage.hpp"
 #include "crafted_swing.hpp"
+#include "melee_swing.hpp"
 #include "inventory/item.hpp"
 #include <algorithm>
 #include <cmath>
@@ -66,16 +66,12 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
         auto pose = axe.pose(startedAt_); pose.elapsed = elapsed;
         return eyeToWorld * swordTransform(pose);
     };
-    const auto grip = frame(swordWindupSeconds);
-    const auto axis = -glm::normalize(glm::vec3(grip[2]));
-    const auto angularVelocity = axis * (glm::radians(swordCutArcDegrees) / swordCutSeconds * axe.playbackRate());
     const auto explicitDamage = item ? item->inventory().meleeDamage : std::optional<float>(.2f);
-    const float inertia = explicitDamage ? 0 : craftedSwingProperties(item->inventory().model, ItemGrip{}).inertiaKgM2;
-    const auto damageAt = [&](glm::vec3 point, glm::vec3 targetVelocity, glm::vec3 normal) {
+    const auto properties = explicitDamage ? CraftedSwingProperties{} : craftedSwingProperties(item->inventory().model, ItemGrip{});
+    const auto damageAt = [&](glm::vec3 point, glm::vec3 targetVelocity, glm::vec3 normal, float elapsed) {
         if (explicitDamage) return *explicitDamage;
-        const auto offset = point - glm::vec3(grip[3]);
-        return bluntImpact(inertia, axis, offset,
-            playerVelocity + glm::cross(angularVelocity, offset) - targetVelocity, normal).damage;
+        const auto motion = sampleMeleeSwing(axe.pose(startedAt_).direction, elapsed, axe.playbackRate()).transformed(eyeToWorld);
+        return meleeSwingImpact(motion, properties, point, playerVelocity - targetVelocity, normal).damage;
     };
     const auto contacts = [&](const MeleeSweep& shape, bool cutting, float start, float finish) {
         std::vector<AxeContact> found;
@@ -119,7 +115,7 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
         if (!main.empty()) {
             const auto& hit = main.front();
             if (hit.body && !zombies->instances[hit.id].ragdoll) {
-                const float damage = damageAt(hit.point, zombies->instances[hit.id].locomotionVelocity, hit.normal);
+                const float damage = damageAt(hit.point, zombies->instances[hit.id].locomotionVelocity, hit.normal, hit.elapsed);
                 if (damage > 0 && explicitDamage)
                     zombies->applyReportedShot(*hit.body, hit.point - hit.direction * .02f, hit.direction,
                         animationSeconds, world, ShotCaliber::high, 0, damage);
@@ -135,7 +131,8 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
                 const auto origin = hit.hit.point - direction * .02f;
                 if (!hitDogs_.count(hit.dog) && world.lineOfSight(origin, hit.hit.point) &&
                     world.lineOfSight(camera.position(), hit.hit.point)) {
-                    dogs->damage(hit.dog, damageAt(hit.hit.point, dogs->instances[hit.dog].locomotionVelocity, hit.hit.normal));
+                    dogs->damage(hit.dog, damageAt(hit.hit.point, dogs->instances[hit.dog].locomotionVelocity, hit.hit.normal,
+                        glm::mix(sampled_, next, hit.hit.fraction)));
                     hitDogs_.insert(hit.dog);
                 }
             }

@@ -12,9 +12,10 @@ struct SwordPose {
     float stoppedElapsed = -1; // Axe contact: freeze the cut here, then recover to guard.
 };
 constexpr float swordWindupSeconds = .09f;
-constexpr float swordCutSeconds = .26f;
-constexpr float swordDurationSeconds = .55f;
-constexpr float swordCutArcDegrees = 130.f;
+constexpr float swordCutArcDegrees = 180.f; // Start 90 degrees opposite the drag; finish 90 degrees along it.
+// Preserve the original 130-degree / 0.26-second angular speed and 0.20-second recovery.
+constexpr float swordCutSeconds = .26f * (swordCutArcDegrees / 130.f);
+constexpr float swordDurationSeconds = swordWindupSeconds + swordCutSeconds + .20f;
 constexpr float swordBladeBase = 0.f, swordBladeTip = 1.04f;
 
 // Hold and drag 12 fresh mouse pixels after recovery for each cut. Releasing

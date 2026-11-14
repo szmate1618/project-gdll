@@ -31,9 +31,10 @@ of each component. New catalog component weights are also gameplay estimates;
 they can be tuned independently without changing the shapes or their materials.
 Overlapping parts count as separate components, as they do in compound physics.
 
-The swing axis passes through the saved palm point along grip-local +Z.
-`swordMotion()` maps this axis into every mouse drag direction. Distances are
-perpendicular to that axis, in metres; `I` is in kg·m². Moving mass twice as
+Stored mass properties use the saved palm point and grip-local +Z axis.
+`sampleMeleeSwing()` moves that palm along an upper-body arc and rotates the
+weapon in the chosen drag plane. Distances are perpendicular to the stored
+axis, in metres; `I` is in kg·m². Moving mass twice as
 far from the axis multiplies its distance contribution by four. Moving the
 grip toward a heavy head reduces that contribution.
 
@@ -67,30 +68,45 @@ sword animation and its configured damage override.
 With a level view, player-local X points right, Y points up, and forward is -Z.
 For top-down bearings, use 0 degrees forward and positive angles toward the
 player's right. A horizontal leftward drag (`direction = (-1, 0)`) starts the
-blade 65 degrees to the right of forward and finishes 65 degrees to the left:
+blade 90 degrees to the right of forward and finishes 90 degrees to the left:
 
-| Phase | Blade bearing from grip | Sword-tip bearing from player origin |
-| --- | ---: | ---: |
-| Start of cut | +65 degrees | +39.107 degrees |
-| Halfway | 0 degrees | 0 degrees |
-| End of cut | -65 degrees | -39.107 degrees |
+| Phase | Hand bearing from body centre | Blade bearing from grip | Sword-tip bearing from player origin |
+| --- | ---: | ---: | ---: |
+| Start of cut | +67.5 degrees | +90 degrees | +81.134 degrees |
+| Halfway | 0 degrees | 0 degrees | 0 degrees |
+| End of cut | -67.5 degrees | -90 degrees | -81.134 degrees |
 
-The blade sweeps 130 degrees around the grip. Windup holds its starting
+The blade sweeps 180 degrees around the grip. Windup holds its starting
 orientation; recovery then blends back to guard. These endpoints describe the
-active cut, before a contact stop or recovery. Bearings use the horizontal
-projection; the grip remains 0.72 m ahead of the player and 0.06 m below the eye.
-The player-origin tip bearings differ from blade orientation because that grip
-is translated forward. For blade length `L = 1.04 m`:
+active cut, before a contact stop or recovery. The hands travel across the
+player's front: the arm contributes a 135-degree sweep and the wrist supplies
+the remaining 45 degrees of weapon rotation. Reach extends smoothly from
+0.68 m at either end to 0.72 m through the centre, representing a mostly
+straight arm with a small elbow extension. This is an authored gameplay curve,
+not a fitted biomechanics model or a simulated arm skeleton.
+
+The virtual body pivot is on the player centreline at eye-local `(0, -0.06, 0)`.
+For a horizontal cut, its height represents the raised hand plane, not a
+literal shoulder joint. Forward crossing retains the previous grip height and
+full weapon reach. For normalized cut progress `u` and blade length `L = 1.04 m`:
 
 ```text
-tipRight = L * sin(bladeBearing)
-tipForward = 0.72 + L * cos(bladeBearing)
+bladeBearing = pi * (0.5 - u)
+armBearing = 0.75 * bladeBearing
+armReach = 0.68 + 0.04 * sin(pi*u)^2
+handRight = armReach * sin(armBearing)
+handForward = armReach * cos(armBearing)
+tipRight = handRight + L * sin(bladeBearing)
+tipForward = handForward + L * cos(bladeBearing)
 playerToTipBearing = atan2(tipRight, tipForward)
 ```
 
 The guard's blade points forward in top view after recovery. The changing guard
 translation and vertical pitch are separate from the cut's horizontal arc.
-These are the transforms in `swordMotion()`, not proposed speed-retune changes.
+`src/melee_swing.hpp/.cpp` owns the cut frame and its analytical velocities.
+`swordMotion()` adds contact holds and the existing guard recovery. Rendering,
+collision sweeps and multiplayer playback use the same curve for every drag
+direction, including vertical and diagonal cuts.
 
 ## Speed limit
 
@@ -107,8 +123,9 @@ playbackRate = omegaMax / omegaReference
 
 These are gameplay calibration anchors, not fitted human performance data.
 A crafted copy of the catalog sword's physical parts, held at its native
-origin, has playback rate 1: a 130-degree cut in 0.26 seconds, with about
-9.08 m/s at the 1.04 m blade tip. The catalog regression detects changes that
+origin, has playback rate 1: a 180-degree cut in 0.36 seconds. Its original
+fixed-grip speed anchor is 9.08 m/s at the 1.04 m blade tip; the new hand
+translation contributes additional contact velocity. The catalog regression detects changes that
 would invalidate the stored reference inertia. Equal total mass and length
 alone do not imply equal speed: balance and grip still determine inertia.
 
@@ -128,19 +145,28 @@ reference axe's inertia. Both lighter and heavier copies of this geometry
 and balance transfer less collision energy. Varying only the head mass also peaks
 at the reference, provided the contact lever remains fixed.
 
-The reference swings at about 5.08 rad/s (4.67 m/s at the head), producing
+In the original fixed-grip calibration fixture, the reference swings at about
+5.08 rad/s (4.67 m/s at the head), producing
 21.21 J of collision energy and 6.57% base damage. This is damage
 energy against the effective target, not the object's total kinetic energy.
 Damage is proportional to collision energy, so both share the same optimum.
 Different lengths, balance, grips, contacts or relative movement can change it;
 the existing 1.5 kg catalog axe is not the calibration fixture.
 
+The 180-degree arc takes 0.36 seconds, preserving the angular speed of the
+previous 130-degree / 0.26-second cut. Windup remains 0.09 seconds and recovery
+0.20 seconds, making the full native swing 0.65 seconds. Angular timing, the
+grip-based speed/load calibration and damage conversion constants remain
+unchanged. Actual contact energies reflect the moving hand and its shifted
+rotation axis; the old reference energy optimum is a calibration anchor, not
+a claim about every contact on the new curve.
+
 The square-root term represents an effective rotational energy budget of
 about 32.69 J for the player-plus-object system. It bounds unloaded speed at
 about 11.51 rad/s and slows heavy objects without a speed floor or a fixed
 angular-momentum ceiling. Local tangential speed at distance `r` is
-`omegaMax * r` in m/s. The fixed-grip approximation omits hand translation,
-gravity and aerodynamic drag.
+`omegaMax * r` in m/s relative to the palm; runtime contact velocity also adds
+hand translation. The approximation omits gravity and aerodynamic drag.
 
 The 10 kg effective target is a gameplay collision-response setting, not the
 target's total body mass. Changing it also recalibrates effective arm inertia
@@ -198,7 +224,7 @@ derived limit when replaying pending movement commands; the wire command does
 not carry this value, and the server independently recomputes it.
 
 For a square-on tip contact halfway through the cut, time since triggering is
-`(swordWindupSeconds + swordCutSeconds / 2) / playbackRate`: 0.22 canonical
+`(swordWindupSeconds + swordCutSeconds / 2) / playbackRate`: 0.27 canonical
 seconds scaled by the object's swing rate. Starting with sideways speed `u`,
 maintaining the same input at default strength with no equipment load and ignoring
 changes in stamina, speed at contact is
@@ -216,10 +242,16 @@ damage is unchanged. Sword and axe descriptors explicitly retain `damage = 0.2`.
 Removing that field enables fallback damage using their approximate physical
 parts; their existing native cutting/joint policy remains separate.
 
-The model in `src/blunt_damage.hpp/.cpp` uses the actual contact point:
+`meleeSwingImpact()` first shifts the mass properties to the weapon's
+instantaneous rotation centre. It derives that centre from the translating
+palm and weapon angular velocity, then applies the parallel-axis theorem to
+the saved mass, centre of mass and grip inertia. This gives contact velocity
+and inertia the same moving rotation axis.
+The model in `src/blunt_damage.hpp/.cpp` then uses the actual contact point:
 
 ```text
-q = dot(swingAxis, cross(contactOffset, normalIntoTarget))
+weaponVelocity = playerVelocity + gripVelocity + cross(angularVelocity, point - gripPosition)
+q = dot(swingAxis, cross(point - instantaneousRotationCentre, normalIntoTarget))
 closingSpeed = max(0, dot(weaponVelocity - targetVelocity, normalIntoTarget))
 contactMass = 1 / (q*q / weaponInertia + 1 / targetEffectiveMass)
 impactEnergy = 0.5 * contactMass * closingSpeed*closingSpeed
@@ -227,17 +259,18 @@ damage = 0.05 * impactEnergy / 16.14369
 ```
 
 Vectors share world metre coordinates; inertia is kg·m², speeds are m/s and
-energy is joules. The effective target mass is 10 kg. A full-speed tip hit from
-the Reference Broom Stick, held at the opposite end with a 1.30 m lever, produces
-about 16.14369 J and 0.05 base damage (5% of full health). The proportional scale
+energy is joules. The effective target mass is 10 kg. The original fixed-grip
+Reference Broom Stick calibration, held at the opposite end with a 1.30 m
+lever, produces about 16.14369 J and 0.05 base damage (5% of full health).
+This conversion is retained for moving-arm impacts. The proportional scale
 is about 0.00309719 normalized damage per collision joule. It includes the
 gameplay energy-to-health conversion directly, with no minimum energy threshold
 or upper damage clamp. Every positive collision energy yields positive damage;
 remaining health is floored at zero. Twice the collision energy gives twice the
 damage, including above 100% base damage. A 5 J collision gives about 1.55% damage.
 Zombie health multipliers apply afterward: head hits use 2x, torso/pelvis hits
-use 1x, and arm/leg hits use 0.5x. The reference broom therefore deals 10% head,
-5% torso or 2.5% limb damage for otherwise equal contacts. Hands, fingers, feet
+use 1x, and arm/leg hits use 0.5x. For the original fixed-grip calibration hit,
+the reference broom deals 10% head, 5% torso or 2.5% limb damage. Hands, fingers, feet
 and toes inherit their mapped limb's multiplier. Explicit TOML overrides keep
 their configured base value and receive the same regional multipliers.
 
