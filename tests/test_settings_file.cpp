@@ -90,16 +90,21 @@ int main() {
         const auto legacy = scratch.path / "graphics.toml";
         const auto shared = scratch.path / "settings.toml";
         auto legacyText = valid;
+        legacyText.replace(legacyText.find("1280x720"), 8, "960x540");
         legacyText.erase(legacyText.find("[audio]"));
         legacyText.erase(legacyText.find("[graphics]"), std::string("[graphics]\n").size());
         std::ofstream(legacy, std::ios::binary) << legacyText;
         auto migrated = viewer::readSettings(shared);
-        require(migrated && migrated->graphics.distantScenery == viewer::distantSceneryDisabledIndex && migrated->audio.volume == .6f,
-                "Legacy graphics must load with the existing default audio volume");
+        require(migrated && migrated->graphics.fullscreen && migrated->graphics.resolution == 0 &&
+                migrated->graphics.distantScenery == viewer::distantSceneryDisabledIndex && migrated->audio.volume == .6f,
+                "Legacy graphics must adopt fullscreen startup and preserve render preferences");
         require(!std::filesystem::exists(shared), "Reading legacy preferences must not write a shared save");
         migrated->audio.volume = .21f;
+        migrated->graphics.fullscreen = false;
         viewer::saveSettings(shared, *migrated);
-        require(viewer::readSettings(shared)->audio.volume == .21f, "Shared preferences must take precedence over legacy graphics");
+        const auto restored = viewer::readSettings(shared);
+        require(restored && !restored->graphics.fullscreen && restored->audio.volume == .21f,
+                "Explicit windowed preferences in the shared save must take precedence over legacy graphics");
         std::ifstream legacyInput(legacy, std::ios::binary);
         const std::string remainingLegacy((std::istreambuf_iterator<char>(legacyInput)), {});
         require(remainingLegacy == legacyText, "Migration must leave the legacy save untouched");

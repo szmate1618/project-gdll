@@ -8,7 +8,8 @@ void validateSettings(const Settings& settings);
 void validateGraphicsSettings(const GraphicsSettings& settings);
 // Missing files return null; malformed/unsupported settings throw without writes.
 std::optional<Settings> loadSettings(const std::filesystem::path& path);
-// If the shared file is missing, import graphics.toml without modifying it.
+// If the shared file is missing, import graphics.toml without modifying it,
+// using the current startup display default instead of its legacy window mode.
 // Startup fallback: report invalid/unreadable saves and leave them untouched.
 std::optional<Settings> readSettings(const std::filesystem::path& path);
 // Validate and replace atomically; failures preserve the last good destination.

@@ -508,7 +508,9 @@ executable: `build/userdata/settings.toml` for the development viewer, or
 Character-profile overrides do not relocate this shared settings file.
 
 If the shared file is missing, the previous `userdata/graphics.toml` is loaded with
-default audio volume and left untouched. The next settings edit writes the shared file.
+default audio volume and the current borderless fullscreen default, preserving its
+render preferences and leaving the legacy file untouched. Window mode saved in
+`settings.toml` is respected. The next settings edit writes the shared file.
 
 Saved preferences load before explicit command-line options, which take precedence
 for that launch. The client also retains saved choices when starting another session

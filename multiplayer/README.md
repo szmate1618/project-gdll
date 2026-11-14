@@ -320,7 +320,9 @@ monitor, for captures and checks.
 Graphics and audio changes save automatically to `userdata/settings.toml` beside the client
 executable and load on the next launch. Explicit CLI display options override the
 save for that launch. **Reset Graphics** and **Reset Audio** apply and save defaults for their respective tabs.
-Existing `userdata/graphics.toml` preferences are imported when the shared save is missing.
+Existing `userdata/graphics.toml` render preferences are imported when the shared save is missing;
+the legacy window mode adopts the new borderless fullscreen default. Display choices saved
+in `userdata/settings.toml` continue to take precedence.
 
 ## Linux client package
 
