@@ -190,6 +190,76 @@ void singleRagMarkerFollowsItsTarget() {
     f.boxes.remove(parent); f.step();
     require(!f.items.prop(marker->entry.id),"Removing a single bound target must remove its attached marker");
 }
+void rotatedAssemblyPreservesBindingFrames() {
+    Fixture f;
+    const glm::vec3 origin(3,2,-4);
+    const auto initial=glm::angleAxis(.63f,glm::normalize(glm::vec3(1,2,-1)));
+    const auto a=f.box(origin+glm::vec3(-.07f,0,0));
+    const auto b=f.box(origin+glm::vec3(.07f,0,0));
+    const auto bodyA=bodyOf(f.world,f.boxes.prop(a)), bodyB=bodyOf(f.world,f.boxes.prop(b));
+    const auto setRotation=[](b3BodyId body,glm::quat q) {
+        b3Body_SetTransform(body,b3Body_GetPosition(body),{{q.x,q.y,q.z},q.w});
+    };
+    setRotation(bodyA,initial);
+    setRotation(bodyB,glm::angleAxis(-.48f,glm::normalize(glm::vec3(2,-1,3))));
+    const auto tool=f.tool();
+    b3Body_SetTransform(bodyOf(f.world,tool),{origin.x,origin.y,origin.z},b3Quat_identity);
+    f.camera.setPosition(origin+glm::vec3(0,0,.7f));
+    auto& binding=f.items.bindings();
+    binding.update(tool,f.camera);
+    require(binding.finish(tool) && binding.jointCount()==5,
+        "Rotated assembly fixture must bind both translated, independently rotated parts");
+
+    // Capture the actual attachment geometry in the initial root frame. This
+    // includes both visible markers, not just the two large bound bodies.
+    struct BodyFrame { b3BodyId body; b3Vec3 origin, x, y; };
+    std::vector<BodyFrame> bodies;
+    const auto capture=[&](b3BodyId body) {
+        bodies.push_back({body,b3Body_GetLocalPoint(bodyA,b3Body_GetPosition(body)),
+            b3Body_GetLocalVector(bodyA,b3Body_GetWorldVector(body,{1,0,0})),
+            b3Body_GetLocalVector(bodyA,b3Body_GetWorldVector(body,{0,1,0}))});
+    };
+    capture(bodyA); capture(bodyB);
+    for (const auto& pose:f.items.poses()) if (pose.entry.item.hasTag("binding_marker"))
+        capture(bodyOf(f.world,*f.items.prop(pose.entry.id)));
+    require(bodies.size()==4,"Each bound part must have its own visible marker");
+    struct Anchor { b3JointId joint; b3Vec3 a,b; };
+    std::vector<Anchor> anchors;
+    for (const auto& body:bodies) {
+        std::vector<b3JointId> joints(static_cast<std::size_t>(b3Body_GetJointCount(body.body)));
+        b3Body_GetJoints(body.body,joints.data(),static_cast<int>(joints.size()));
+        for (const auto joint:joints) {
+            if (std::any_of(anchors.begin(),anchors.end(),[&](const Anchor& value) { return B3_ID_EQUALS(value.joint,joint); })) continue;
+            anchors.push_back({joint,
+                b3Body_GetLocalPoint(bodyA,b3Body_GetWorldPoint(b3Joint_GetBodyA(joint),b3Joint_GetLocalFrameA(joint).p)),
+                b3Body_GetLocalPoint(bodyA,b3Body_GetWorldPoint(b3Joint_GetBodyB(joint),b3Joint_GetLocalFrameB(joint).p))});
+        }
+    }
+    require(anchors.size()==7,"The fixture must retain five ties and two marker welds");
+    const auto point=[](b3Vec3 value) { return glm::vec3(value.x,value.y,value.z); };
+    const glm::vec3 localGrip(.02f,-.03f,.01f);
+    viewer::PhysicsGrab grab(f.boxes.prop(a),localGrip,180);
+    grab.setCraftingMode(true);
+    for (const auto desired : {glm::angleAxis(.91f,glm::normalize(glm::vec3(-2,1,3))),
+            glm::angleAxis(-1.17f,glm::normalize(glm::vec3(3,2,1)))}) {
+        const glm::vec3 target(-2,3,5);
+        grab.setRotationTarget(desired); grab.setTarget(target); f.step(5);
+        const auto expected=[&](b3Vec3 local) { return target+desired*(point(local)-localGrip); };
+        require(glm::distance(f.boxes.prop(a).pointState(localGrip).point,target)<2e-5f,
+            "Rotating a binding assembly must keep the off-centre grab point at the requested world target");
+        for (const auto& body:bodies) {
+            require(glm::distance(point(b3Body_GetPosition(body.body)),expected(body.origin))<2e-5f &&
+                glm::distance(point(b3Body_GetWorldVector(body.body,{1,0,0})),desired*point(body.x))<2e-5f &&
+                glm::distance(point(b3Body_GetWorldVector(body.body,{0,1,0})),desired*point(body.y))<2e-5f,
+                "Both bound parts and their markers must preserve their complete relative frames through successive rotations");
+        }
+        for (const auto& anchor:anchors) {
+            require(glm::distance(point(b3Body_GetWorldPoint(b3Joint_GetBodyA(anchor.joint),b3Joint_GetLocalFrameA(anchor.joint).p)),expected(anchor.a))<2e-5f &&
+                glm::distance(point(b3Body_GetWorldPoint(b3Joint_GetBodyB(anchor.joint),b3Joint_GetLocalFrameB(anchor.joint).p)),expected(anchor.b))<2e-5f,
+                "Binding anchors must follow the same assembly transform without a second local/world conversion");
+        }
+    }
+}
 void ownedBindingControllerReleasesMarkersBeforeItemStorage() {
     const auto world=std::make_shared<viewer::PhysicsWorld>(root/"storage");
     const auto baseline=b3World_GetCounters(world->id()).bodyCount;
@@ -231,6 +301,7 @@ int main() {
         regrabDuringPullPreservesGravity();
         separatePlanesBindTheirOwnTargets();
         singleRagMarkerFollowsItsTarget();
+        rotatedAssemblyPreservesBindingFrames();
         ownedBindingControllerReleasesMarkersBeforeItemStorage();
         std::cout<<"Binding placement checks passed\n";
     } catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }
