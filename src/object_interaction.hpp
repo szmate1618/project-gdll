@@ -33,7 +33,7 @@ public:
     std::optional<PhysicsProp> heldProp() const;
     // Positive dy moves upward in world Y; dx follows the grab's camera right.
     void moveMouse(float dx, float dy);
-    bool adjustDistance(float wheel); // Positive wheel brings an active drag closer; 0.35–3 m.
+    bool adjustDistance(float wheel); // Positive wheel moves an active drag farther away; 0.35–3 m.
     bool beginRotation(const Camera& camera);
     bool beginRotation(const Camera& camera, BoxLayer& boxes, const CollisionWorld& world);
     void endRotation();

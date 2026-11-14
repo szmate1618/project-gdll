@@ -152,7 +152,7 @@ bool ObjectInteraction::adjustDistance(float wheel) {
     if (!crafting_) offset += grab_->right * grab_->drag.x + glm::vec3(0, grab_->drag.y, 0);
     const float distance = glm::length(offset);
     if (distance < 1e-6f) return false;
-    const float next = std::clamp(distance - std::clamp(wheel, -20.f, 20.f) * .2f, .35f, 3.f);
+    const float next = std::clamp(distance + std::clamp(wheel, -20.f, 20.f) * .2f, .35f, 3.f);
     grab_->eyeOffset = offset * (next / distance);
     grab_->drag = {};
     if (crafting_) {

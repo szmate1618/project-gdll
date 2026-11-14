@@ -228,12 +228,12 @@ void authoritativeDragControls(const std::filesystem::path& map) {
     };
     send(craft({},true));
     require(player.interaction.heldBox()==0,"Crafting controls fixture must grab its board");
-    auto closer=craft({},true); closer.gripScroll=2;
+    auto farther=craft({},true); farther.gripScroll=2;
     const float initialDistance=glm::distance(scene.boxes->pose(0).center,player.camera.position());
-    send(closer);
+    send(farther);
     const float distance=glm::distance(scene.boxes->pose(0).center,player.camera.position());
-    require(initialDistance-distance>.35f && initialDistance-distance<.45f,
-        "A duplicated network command must scroll the drag exactly once");
+    require(distance-initialDistance>.35f && distance-initialDistance<.45f,
+        "A duplicated scroll-up command must move the drag farther away exactly once");
     world.step(); world.step();
     require(std::abs(glm::distance(scene.boxes->pose(0).center,player.camera.position())-distance)<.01f,
         "Synthesized held inputs must not repeat a wheel adjustment");

@@ -229,8 +229,8 @@ parts do not push nearby objects or obstruct the player. F explicitly drops or
 throws the selected item back into ordinary physics. Regular Object handling
 outside Crafting keeps its hold-to-grab, release-to-drop behavior.
 
-While dragging in Crafting or Object handling, scroll up to bring the object
-closer and down to move it farther away, within 0.35–3 metres of the eye.
+While dragging in Crafting or Object handling, scroll up to move the object
+farther away and down to bring it closer, within 0.35–3 metres of the eye.
 Right-drag rotates the active drag. With no active drag, it rotates the object
 under the pointer, falling back to the last left-clicked object if the pointer
 misses and that object is still within reach and visible. Connected movable

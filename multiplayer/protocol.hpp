@@ -113,7 +113,7 @@ struct Command {
     viewer::FPSInput movement;
     float pitch = 0;
     glm::vec2 drag{0}; // Mouse pixels accumulated during this command.
-    float gripScroll = 0; // Wheel steps; positive brings the dragged object closer. One-shot input.
+    float gripScroll = 0; // Wheel steps; positive moves the dragged object farther away. One-shot input.
     bool cancelInteraction = false, left = false, right = false, reload = false;
     bool throwHeld = false; // F-held state for physical object throws; independent of right-drag rotation.
     bool preserveEquippedSlot = false; // Awaiting an equip/discard shortcut acknowledgement.

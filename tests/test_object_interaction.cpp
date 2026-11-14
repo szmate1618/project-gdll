@@ -389,13 +389,13 @@ void dragDistance() {
         require(f.input.grip(f.camera,f.boxes,f.boxes.prop(0)), "Distance fixture must grip its prop");
         require(f.input.adjustDistance(2), "Wheel must adjust an active drag");
         f.advance(60);
-        require(std::abs(glm::distance(f.boxes.pose(0).center,f.camera.position())-.8f)<.06f,
-            "Positive wheel must bring a drag closer without releasing it");
-        for (int i=0;i<10;++i) f.input.adjustDistance(20);
+        require(std::abs(glm::distance(f.boxes.pose(0).center,f.camera.position())-1.6f)<.06f,
+            "Scrolling up must move a drag farther away without releasing it");
+        for (int i=0;i<10;++i) f.input.adjustDistance(-20);
         f.advance(60);
         require(std::abs(glm::distance(f.boxes.pose(0).center,f.camera.position())-.35f)<.06f,
             "Drag distance must stop before entering the player's eye");
-        for (int i=0;i<10;++i) f.input.adjustDistance(-20);
+        for (int i=0;i<10;++i) f.input.adjustDistance(20);
         f.advance(180);
         require(f.input.grabbing() && std::abs(glm::distance(f.boxes.pose(0).center,f.camera.position())-3.f)<.06f,
             "Repeated scrolling away must stop at three metres and retain the drag");
