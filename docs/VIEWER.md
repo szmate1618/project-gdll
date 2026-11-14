@@ -3147,6 +3147,10 @@ Doors and other physics props can also stop it. A blocked spawn leaves the
 weapon in the inventory. Discarding an HE grenade creates an unprimed
 equippable object.
 
+Ground item meshes, including transparent liquid containers and their contents,
+use the scene's sunlight, ambient light, flashlights, vehicle headlights and
+local effect lights. They also receive scene shadows and fog in racing mode.
+
 Dropped items retain their hotbar assignments, marked **GROUND** in the menus.
 Confirming a dropped firearm/grenade/stake shortcut retrieves that specific item
 when it is visible and within normal Object handling reach (1.5 m horizontally,

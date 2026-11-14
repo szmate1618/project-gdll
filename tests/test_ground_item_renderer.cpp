@@ -4,6 +4,7 @@
 #include "inventory/crafted_item.hpp"
 #include "liquid_renderer.hpp"
 #include "liquid_effects.hpp"
+#include "vehicle_layer.hpp"
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <iostream>
@@ -17,6 +18,59 @@ std::vector<unsigned char> pixels() {
     glReadPixels(0,0,800,600,GL_RGB,GL_UNSIGNED_BYTE,data.data());
     return data;
 }
+// Race scenes have no forest or crowd draws to initialize prop state.
+// Measure only item pixels so a lit floor cannot hide an unlit item.
+void verifyItemLighting(const std::filesystem::path& root,const viewer::Model& floor,
+    const std::array<viewer::Model,viewer::weaponIds.size()>& models,const char* id,
+    viewer::SceneDepthMode mode,bool shadows,const std::string& capture) {
+    viewer::Renderer race(floor,root/"shaders");
+    race.resize(800,600); race.setSceneDepthMode(mode); race.setShadows(shadows); race.setHaze(false); race.setGroundFog(false);
+    viewer::GroundItems source(std::make_shared<viewer::PhysicsWorld>());
+    viewer::GroundItems absent(std::make_shared<viewer::PhysicsWorld>());
+    source.add(viewer::loadItem(root/"storage/items",id),0,{}, {0,.7f,0});
+    viewer::Camera eye; eye.setPosition({.8f,1,2}); eye=eye.aimed(glm::vec3(0,.7f,0)-eye.position());
+    race.setFlashlight(false); race.setGroundItems(absent,models); race.render(eye); const auto background=pixels();
+    race.setGroundItems(source,models); race.render(eye); const auto daylight=pixels();
+    if (!capture.empty() && !shadows && mode==viewer::SceneDepthMode::Conventional24)
+        race.writeScreenshot(capture+"-"+id+"-day.ppm");
+    race.setNight(true); race.render(eye); const auto night=pixels();
+    if (!capture.empty() && !shadows && mode==viewer::SceneDepthMode::Conventional24)
+        race.writeScreenshot(capture+"-"+id+"-night.ppm");
+    race.setFlashlight(true); race.render(eye); const auto beam=pixels();
+    if (!capture.empty() && !shadows && mode==viewer::SceneDepthMode::Conventional24)
+        race.writeScreenshot(capture+"-"+id+"-flashlight.ppm");
+    race.setFlashlight(false);
+    viewer::VehicleLayer cars(std::make_shared<viewer::PhysicsWorld>());
+    cars.add({0,.7f,5}); race.updateVehicles(cars,0); race.render(eye); const auto headlights=pixels();
+    if (!capture.empty() && !shadows && mode==viewer::SceneDepthMode::Conventional24)
+        race.writeScreenshot(capture+"-"+id+"-headlights.ppm");
+    race.setNight(false);
+    viewer::SunLighting sunlight;
+    sunlight.skyAmbient=sunlight.groundAmbient=glm::vec3(0);
+    sunlight.direction=glm::normalize(eye.position()-glm::vec3(0,.7f,0));
+    race.setLighting(sunlight); race.render(eye); const auto sunFacing=pixels();
+    sunlight.direction=-sunlight.direction;
+    race.setLighting(sunlight); race.render(eye); const auto sunAway=pixels();
+    double daySum=0,nightSum=0,beamSum=0,headlightSum=0,sunFacingSum=0,sunAwaySum=0; std::size_t count=0;
+    for (std::size_t i=0;i<daylight.size();i+=3) {
+        if (std::abs(int(daylight[i])-background[i])+std::abs(int(daylight[i+1])-background[i+1])+
+            std::abs(int(daylight[i+2])-background[i+2])<=24) continue;
+        ++count;
+        for (std::size_t channel=0;channel<3;++channel) {
+            daySum+=daylight[i+channel]; nightSum+=night[i+channel]; beamSum+=beam[i+channel];
+            headlightSum+=headlights[i+channel]; sunFacingSum+=sunFacing[i+channel]; sunAwaySum+=sunAway[i+channel];
+        }
+    }
+    require(count>150,"Lighting fixture did not expose enough item pixels");
+    std::cout<<id<<" lighting: day="<<daySum/(3*count)<<" night="<<nightSum/(3*count)
+             <<" flashlight="<<beamSum/(3*count)<<" headlights="<<headlightSum/(3*count)<<'\n';
+    require(daySum>nightSum+count*30,"Ground item did not follow day/night lighting");
+    require(beamSum>nightSum+count*60,"Ground item did not receive the flashlight");
+    require(headlightSum>nightSum+count*60,"Ground item did not receive vehicle headlights");
+    require(sunFacingSum>sunAwaySum+count*60,"Ground item did not follow the sun direction");
+    require(glGetError()==GL_NO_ERROR,"Item lighting generated an OpenGL error");
+}
+
 }
 int main(int argc, char** argv) {
     if (!glfwInit()) return 77;
@@ -37,15 +91,24 @@ int main(int argc, char** argv) {
         std::array<viewer::Model,viewer::weaponIds.size()> models;
         for (std::size_t i=0; i<models.size(); ++i)
             models[i]=viewer::loadModel(std::filesystem::path(VIEWER_WEAPON_ASSETS)/(std::string(viewer::weaponIds[i])+".glb"));
+        for (const auto mode : {viewer::SceneDepthMode::Conventional24,viewer::SceneDepthMode::Reversed32})
+            for (const bool shadows : {false,true})
+                for (const auto* id : {"broom","gasoline_can"})
+                    verifyItemLighting(root,floor,models,id,mode,shadows,argc>1 ? argv[1] : "");
+
         viewer::GroundItems ground(std::make_shared<viewer::PhysicsWorld>());
         ground.setModels(models);
         viewer::Renderer renderer(floor,root/"shaders");
         renderer.resize(800,600); renderer.setShadows(false); renderer.setHaze(false); renderer.setGroundFog(false);
         renderer.setFlashlight(false); renderer.setGroundItems(ground,models);
-        viewer::Camera camera; camera.setPosition({0,.9f,1.2f}); camera.setOrientation(-90,-33);
+        // Individual rounds need a close view; their geometry is centimetres wide.
+        viewer::Camera camera; camera.setPosition({-.25f,.15f,.16f});
+        camera=camera.aimed(glm::vec3(-.25f,.1f,0)-camera.position());
         renderer.render(camera); const auto empty=pixels();
         ground.add(*inventory.find("pistol_rounds_1"),23,{}, {-.25f,.1f,0});
         renderer.render(camera); const auto ammo=pixels();
+        camera.setPosition({0,.9f,1.2f}); camera.setOrientation(-90,-33);
+        renderer.render(camera); const auto beforeWeapon=pixels();
         ground.add(*inventory.find("pistol"),0,viewer::WeaponItem{0,7,0},{.25f,.15f,0});
         renderer.render(camera); const auto weapon=pixels();
         const auto changed=[](const auto& a,const auto& b) {
@@ -54,8 +117,8 @@ int main(int argc, char** argv) {
                 if (std::abs(int(a[i])-b[i])+std::abs(int(a[i+1])-b[i+1])+std::abs(int(a[i+2])-b[i+2])>12) ++count;
             return count;
         };
-        require(changed(empty,ammo)>100,"Dropped ammo box did not render");
-        require(changed(ammo,weapon)>100,"Dropped weapon model did not render");
+        require(changed(empty,ammo)>100,"Dropped ammo did not render");
+        require(changed(beforeWeapon,weapon)>100,"Dropped weapon model did not render");
         ground.add(*inventory.find("stake"),0,viewer::WeaponItem{viewer::stakeSlot,0,0},
                    {0,.65f,-.25f}, {}, glm::angleAxis(glm::radians(65.f),glm::vec3(1,0,0)));
         renderer.render(camera);
@@ -219,7 +282,12 @@ int main(int argc, char** argv) {
         parcels.draw(camera,800.f/600,{},{{1,{0,.5f,0},.2f}},{});
         const auto sphere=pixels();
         const auto centerPixel=std::size_t((300*800+400)*3);
-        require(sphere[centerPixel]>174 && sphere[centerPixel]<191,
+        glClearColor(0,0,0,1); glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        parcels.draw(camera,800.f/600,{},{{1,{0,.5f,0},.2f}},{});
+        const auto overBlack=pixels();
+        // Changing only the backdrop measures opacity independently of lighting.
+        const int transmitted=int(sphere[centerPixel])-overBlack[centerPixel];
+        require(transmitted>174 && transmitted<183,
             "A spherical liquid parcel must blend at 30 percent opacity");
         GLint frontFace=0,cullMode=0,blendSource=0; GLboolean depthWrite=GL_FALSE;
         glGetIntegerv(GL_FRONT_FACE,&frontFace); glGetIntegerv(GL_CULL_FACE_MODE,&cullMode);

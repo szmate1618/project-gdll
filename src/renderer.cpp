@@ -673,8 +673,12 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     }
     if (groundSource_) {
         if (!liquids_) liquids_ = std::make_unique<LiquidRenderer>(shaderDirectory_);
+        bindBasicProgram(liquids_->program(),liquids_->uniforms());
+        applyBasicSamplersAndVisibility();
+        applyLighting(camera,shadowView,lighting,flashlight,flashlightCasting);
         liquids_->draw(camera,float(width_)/float(height_),groundSource_->poses(),
-                       groundSource_->liquidDrops(),groundSource_->liquidStains(),lighting.unlitColor);
+                       groundSource_->liquidDrops(),groundSource_->liquidStains());
+        selectBasicShader(true);
     }
     if (!transparentScene_.empty()) {
         selectTownShader(); // Camera lighting and matrices were prepared with the opaque town pass.

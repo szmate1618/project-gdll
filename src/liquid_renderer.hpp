@@ -1,6 +1,7 @@
 #pragma once
 
 #include "camera.hpp"
+#include "basic_shader_uniforms.hpp"
 #include "opengl.hpp"
 #include "liquid_geometry.hpp"
 #include <cstdint>
@@ -22,9 +23,11 @@ public:
     ~LiquidRenderer();
     LiquidRenderer(const LiquidRenderer&) = delete;
     LiquidRenderer& operator=(const LiquidRenderer&) = delete;
+    // The scene renderer prepares its lighting on this linked basic program.
+    GLuint program() const { return program_; }
+    const BasicShaderUniforms& uniforms() const { return uniforms_; }
     void draw(const Camera& camera, float aspect, const std::vector<GroundItemPose>& items,
-              const std::vector<LiquidDropPose>& drops, const std::vector<LiquidStain>& stains,
-              glm::vec3 ambient = glm::vec3(1));
+              const std::vector<LiquidDropPose>& drops, const std::vector<LiquidStain>& stains);
 private:
     struct Vertex {
         glm::vec3 position, normal;
@@ -42,7 +45,7 @@ private:
     };
     void release() noexcept;
     GLuint program_ = 0, vao_ = 0, vertices_ = 0;
-    GLint projectionView_ = -1, ambient_ = -1;
+    BasicShaderUniforms uniforms_;
     std::map<std::string,std::vector<Triangle>> shellCache_;
     std::map<std::uint64_t,Contents> contentsCache_;
     std::vector<Triangle> triangles_;

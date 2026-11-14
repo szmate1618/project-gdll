@@ -6,6 +6,7 @@
 #include "particle_draw_state.hpp"
 #include "scene_depth.hpp"
 #include "shader_program.hpp"
+#include "sun_lighting.hpp"
 #include "visibility.hpp"
 
 #include <algorithm>
@@ -110,17 +111,28 @@ Model columnShell(const LiquidContainerConfig& config) {
 LiquidRenderer::LiquidRenderer(const std::filesystem::path& shaders) {
     const ParticleDrawState state;
     try {
-        program_=createShaderProgram(shaders/"liquid.vert",shaders/"liquid.frag");
-        projectionView_=glGetUniformLocation(program_,"uProjectionView");
-        ambient_=glGetUniformLocation(program_,"uAmbient");
+        program_=createShaderProgram(shaders/"basic.vert",shaders/"basic.frag",
+            "#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0");
+        uniforms_=BasicShaderUniforms(program_);
+        glUseProgram(program_);
+        // Standalone effects use the same daylight defaults as the scene.
+        // Renderer replaces these with the complete current lighting each frame.
+        const SunLighting sunlight;
+        const auto direction=glm::normalize(sunlight.direction);
+        glUniform3fv(uniforms_.sunDirectionLocation_,1,glm::value_ptr(direction));
+        glUniform3fv(uniforms_.sunColorLocation_,1,glm::value_ptr(sunlight.color));
+        glUniform3fv(uniforms_.skyAmbientLocation_,1,glm::value_ptr(sunlight.skyAmbient));
+        glUniform3fv(uniforms_.groundAmbientLocation_,1,glm::value_ptr(sunlight.groundAmbient));
+        glUniform1i(uniforms_.shadowMapLocation_,3);
+        glUniform1i(uniforms_.flashlightShadowMapLocation_,4);
         glGenVertexArrays(1,&vao_); glGenBuffers(1,&vertices_);
         glBindVertexArray(vao_); glBindBuffer(GL_ARRAY_BUFFER,vertices_);
         glEnableVertexAttribArray(0);
         glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(Vertex),nullptr);
         glEnableVertexAttribArray(1);
         glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<const void*>(offsetof(Vertex,normal)));
-        glEnableVertexAttribArray(2);
-        glVertexAttribPointer(2,4,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<const void*>(offsetof(Vertex,color)));
+        glEnableVertexAttribArray(3);
+        glVertexAttribPointer(3,4,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<const void*>(offsetof(Vertex,color)));
     } catch (...) { release(); throw; }
 }
 LiquidRenderer::~LiquidRenderer() { release(); }
@@ -130,7 +142,7 @@ void LiquidRenderer::release() noexcept {
 }
 
 void LiquidRenderer::draw(const Camera& camera,float aspect,const std::vector<GroundItemPose>& items,
-                          const std::vector<LiquidDropPose>& drops,const std::vector<LiquidStain>& stains,glm::vec3 ambient) {
+                          const std::vector<LiquidDropPose>& drops,const std::vector<LiquidStain>& stains) {
     triangles_.clear(); scratch_.clear(); opaque_.clear();
     const Frustum frustum(camera.projection(aspect)*camera.view());
     const auto append=[&](Vertex a,Vertex b,Vertex c) {
@@ -219,9 +231,18 @@ void LiquidRenderer::draw(const Camera& camera,float aspect,const std::vector<Gr
     for (const auto& triangle:triangles_) { scratch_.push_back(triangle.a); scratch_.push_back(triangle.b); scratch_.push_back(triangle.c); }
     const LiquidDrawState state;
     glUseProgram(program_);
-    const auto matrix=sceneProjection(camera,aspect)*camera.view();
-    glUniformMatrix4fv(projectionView_,1,GL_FALSE,glm::value_ptr(matrix));
-    glUniform3fv(ambient_,1,glm::value_ptr(ambient));
+    const auto projection=sceneProjection(camera,aspect),view=camera.view();
+    const glm::mat4 identity(1);
+    const glm::mat3 normalIdentity(1);
+    glUniformMatrix4fv(uniforms_.projectionLocation_,1,GL_FALSE,glm::value_ptr(projection));
+    glUniformMatrix4fv(uniforms_.viewLocation_,1,GL_FALSE,glm::value_ptr(view));
+    glUniformMatrix4fv(uniforms_.modelLocation_,1,GL_FALSE,glm::value_ptr(identity));
+    glUniformMatrix3fv(uniforms_.normalLocation_,1,GL_FALSE,glm::value_ptr(normalIdentity));
+    glUniform3fv(uniforms_.eyeLocation_,1,glm::value_ptr(camera.position()));
+    glUniform4f(uniforms_.colorLocation_,1,1,1,1);
+    glUniform1i(uniforms_.hasTextureLocation_,GL_FALSE);
+    glUniform1i(uniforms_.unlitLocation_,GL_FALSE);
+    glUniform1i(uniforms_.alphaLocation_,2);
     glEnable(GL_DEPTH_TEST); glEnable(GL_CULL_FACE);
     glBindVertexArray(vao_); glBindBuffer(GL_ARRAY_BUFFER,vertices_);
     if (!opaque_.empty()) {
