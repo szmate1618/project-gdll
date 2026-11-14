@@ -116,6 +116,15 @@ class MultiplayerAssetPackTests(unittest.TestCase):
                 for suffix in ("inventory.toml", "tags.txt", "acoustics.toml"):
                     self.assertIn(f"storage/items/{item}.{suffix}", names)
 
+    def test_inventory_previews_are_packaged(self):
+        preview = self.write("storage/previews/appearance.png", b"prepared item image")
+        self.write("storage/previews/README.md", b"authoring instructions")
+        self.package()
+        with zipfile.ZipFile(self.output) as archive:
+            self.assertEqual(archive.read("storage/previews/appearance.png"), preview.read_bytes())
+            manifest = json.loads(archive.read("asset-pack.json"))
+            self.assertEqual(manifest["files"]["storage/previews/appearance.png"], self.digest(preview))
+
     def prepare_dogs(self, directory="assets/undead_dog/models"):
         models = {}
         for variant in range(1, 4):

@@ -44,6 +44,7 @@ private:
     std::vector<GroundItem> nearby_;
     std::optional<GroundItem> groundHeld_;
     std::string groundSignature_;
+    std::string ghostMarkup_;
     int groundRotation_ = 0;
     glm::vec3 feet_{0}, forward_{0,0,-1};
     Rml::ElementDocument& document_;

@@ -22,6 +22,7 @@ targets are defined in `cmake/Inventory.cmake` for graphical and headless builds
 | Estimate oriented dimensions and storage cells from existing items | `src/inventory/item_footprint.hpp/.cpp` |
 | Serialize dynamic inventory ownership and ground replicas | `multiplayer/inventory_state.hpp/.cpp` |
 | Draw storage grids and item details | `src/gui/inventory_view.hpp/.cpp` |
+| Render/cache authored and runtime item photographs | `src/item_preview.hpp`, `src/item_preview.cpp`, `src/item_preview_cache.cpp`, `src/gui/item_previews.hpp/.cpp` |
 | Convert pointer/wheel input and hit tests into inventory operations | `src/gui/inventory_interaction.hpp/.cpp` |
 | Present configured action shortcuts | `src/gui/action_hotbar.hpp/.cpp` |
 | Edit shared shortcuts from Inventory and Skills | `src/gui/hotbar_interaction.hpp/.cpp` |
@@ -126,6 +127,21 @@ shortcuts when a caller needs to enumerate them.
 Hotbar references are item instance IDs or `skill:<ID>`. Registered skill labels
 are loaded from `skills.toml` separately from stored item ownership. Skills
 occupy no storage. Unknown references are rejected.
+
+Storage tiles, reachable ground items, drag ghosts, item details and the equipment
+and crafting drawers show transparent photographs of the actual item geometry.
+Hotbar icons remain unchanged. [Prepared catalog images](../storage/previews/README.md)
+cover all item descriptors; runtime items are queued when they first enter carried
+storage or appear in the open ground inventory. Rendering uses a fixed camera and
+light, with footprint-aware framing. Cell rotation rotates the photograph too.
+Quantity and fill labels remain independent overlays.
+
+The CPU renderer also serves the offline preparation tool, so image production
+needs no GL context or server work. Content keys include visible geometry,
+colors, footprint and renderer version, rather than instance identity or world
+pose. Cached images persist under `userdata/cache/item-previews`; one new runtime
+raster is processed per HUD frame. PNG publication validates temporary output
+before replacing it. UI textures are uploaded only when a ready image is used.
 
 `assignShortcut()` replaces or clears a slot, and `swapShortcuts()` exchanges
 two slots. These are instant session edits, independent of equipment and storage.

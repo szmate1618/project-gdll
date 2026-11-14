@@ -66,7 +66,8 @@ struct HudState {
 // in framebuffer pixels, preserving GL state.
 class Hud {
 public:
-    Hud(const std::filesystem::path& directory, PlayerInventory& inventory); // Borrows inventory until destruction.
+    Hud(const std::filesystem::path& directory, PlayerInventory& inventory,
+        const std::filesystem::path& weaponModels = {}); // Borrows inventory until destruction.
     ~Hud();
     Hud(const Hud&) = delete;
     Hud& operator=(const Hud&) = delete;

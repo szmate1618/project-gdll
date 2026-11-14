@@ -2065,7 +2065,7 @@ int run(const Options& options) {
     renderer.setVehicleDistanceDetail(options.vehicleDistanceDetail);
     renderer.setVehicleInstancing(options.vehicleInstancing);
     viewer::ReticleOverlay reticle(options.shaders);
-    viewer::Hud hud(VIEWER_HUD_DIR, app.inventory);
+    viewer::Hud hud(VIEWER_HUD_DIR, app.inventory, VIEWER_WEAPON_ASSETS);
     viewer::SleepPlan sleepPlan;
     sleepPlan.join(1);
     app.sleepPlan = &sleepPlan;

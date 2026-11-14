@@ -1,4 +1,5 @@
 #include "inventory_view.hpp"
+#include "item_previews.hpp"
 #include "inventory/storage_config.hpp"
 #include "inventory/player_inventory.hpp"
 #include "inventory/inventory_placement.hpp"
@@ -33,7 +34,8 @@ std::string quantityBadge(const ItemInventoryConfig& item, int quantity) {
     // keep exact metre quantities in the details panel and item drawers.
     return item.quantityUnit == "m" ? "m" : formatItemQuantity(item, quantity);
 }
-std::string gridMarkup(const InventoryContainer& container, double cell, const std::map<std::string, Item>& items, const std::function<int(const std::string&)>& quantity, const std::string& reference, bool ground = false) {
+std::string gridMarkup(const InventoryContainer& container, double cell, const std::map<std::string, Item>& items, const std::function<int(const std::string&)>& quantity, const std::string& reference, bool ground = false,
+    const std::map<std::string,ItemPlacement>* placements = nullptr) {
     const auto& grid = container.grid;
     std::string result = "<div class='storage-grid' data-storage=\"" + Rml::StringUtilities::EncodeRml(reference) + "\" style='width:" + number(grid.width * cell) + "dp'>";
     for (int row = 0; row < grid.height; ++row) {
@@ -47,8 +49,8 @@ std::string gridMarkup(const InventoryContainer& container, double cell, const s
         result += "<div class='storage-item" + std::string(explosive ? " explosive" : "") + "' " + std::string(ground ? "data-ground" : "data-item") + "=\"" + Rml::StringUtilities::EncodeRml(rectangle.item) + "\" style='" +
             position(rectangle.x * cell, rectangle.y * cell) + "width:" + number(rectangle.width * cell) +
             "dp;height:" + number(rectangle.height * cell) + "dp;font-size:" + number(std::min(10.0, cell * .48)) + "dp'>";
-        if (rectangle.width > 1 || rectangle.height > 1)
-            result += "<div class='storage-item-label'>" + Rml::StringUtilities::EncodeRml(item.inventory().name) + "</div>";
+        const int rotation = placements ? placements->at(rectangle.item).rotation : 0;
+        result += itemPreviewMarkup(ground ? rectangle.item : item.id(),rotation,ground);
         if (item.inventory().stackable || item.inventory().liquidContainer)
             result += "<span class='storage-item-quantity' id='quantity-" + Rml::StringUtilities::EncodeRml(ground ? "ground-" + rectangle.item : item.id()) + "'>" +
                 (item.inventory().liquidContainer ? number(item.liquidFillLitres())+" L" : quantityBadge(item.inventory(), quantity(rectangle.item))) + "</span>";
@@ -58,7 +60,7 @@ std::string gridMarkup(const InventoryContainer& container, double cell, const s
 }
 
 std::string gridMarkup(const InventoryContainer& container, double cell, const PlayerInventory& inventory, const std::string& reference) {
-    return gridMarkup(container, cell, inventory.items(), [&](const auto& id) { return inventory.quantity(id); }, reference);
+    return gridMarkup(container, cell, inventory.items(), [&](const auto& id) { return inventory.quantity(id); }, reference, false, &inventory.placements());
 }
 // Coordinates refer to the whole inner panel, including space around the main
 // grid. Clamp the complete card at edges so its label and timing stay readable.
@@ -139,6 +141,15 @@ void refreshInventoryQuantities(Rml::ElementDocument& document, const PlayerInve
 }
 
 void populateInventoryDetails(Rml::ElementDocument& document, const PlayerInventory& inventory, const std::string& selected, const GroundItem* ground) {
+    auto* preview = document.GetElementById("inventory-item-preview");
+    const auto markup = ground ? itemPreviewMarkup(std::to_string(ground->id),0,true) :
+        inventory.find(selected) ? itemPreviewMarkup(selected) : "";
+    const auto selection = ground ? "ground:"+std::to_string(ground->id) : selected;
+    if (preview->GetAttribute<Rml::String>("data-preview-selection", "") != selection) {
+        preview->SetAttribute("data-preview-selection",selection);
+        preview->SetInnerRML(markup);
+    }
+    preview->SetClass("unselected",markup.empty());
     const auto set = [&](const char* id, const std::string& value) {
         auto* element = document.GetElementById(id);
         const auto encoded = Rml::StringUtilities::EncodeRml(value);

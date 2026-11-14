@@ -9,6 +9,8 @@
 #include "sleep_drawer.hpp"
 #include "action_hotbar.hpp"
 #include "hotbar_interaction.hpp"
+#include "item_previews.hpp"
+#include "application_paths.hpp"
 #include "skills_view.hpp"
 #include "loadout_navigation.hpp"
 #include "settings_view.hpp"
@@ -127,6 +129,7 @@ struct Hud::Impl {
     std::unique_ptr<SettingsView> settingsView;
     std::unique_ptr<HealthView> healthView;
     PlayerInventory& inventory;
+    std::unique_ptr<ItemPreviewsUi> itemPreviews;
     GroundItems* ground = nullptr;
     Weapons* weapons = nullptr;
     const CollisionWorld* collision = nullptr;
@@ -155,13 +158,18 @@ struct Hud::Impl {
     std::array<Rml::Element*, 6> directions{};
     int width = 0, height = 0, slot = -2, bearing = -1, selectionSlot = -1;
 
-    Impl(const std::filesystem::path& directory, PlayerInventory& playerInventory)
+    Impl(const std::filesystem::path& directory, PlayerInventory& playerInventory, const std::filesystem::path& weaponModels)
         : runtime(UiRuntime::acquire(directory)), renderer(runtime->renderer()), inventory(playerInventory), sourceDirectory(directory) {
         if (hudActive) throw std::runtime_error("Only one HUD may own RmlUi at a time");
         try {
             context = Rml::CreateContext("game-hud", {1280, 720});
             if (!context) throw std::runtime_error("Cannot create HUD context");
             hudActive = true;
+            const auto root = directory.parent_path();
+            const auto models = !weaponModels.empty() ? weaponModels : root == std::filesystem::path(GD_PREVIEW_SOURCE_ROOT) ?
+                std::filesystem::path(GD_PREVIEW_WEAPON_ASSETS) : root/"assets/weapons";
+            itemPreviews = std::make_unique<ItemPreviewsUi>(models,root/"storage/previews",userDataDirectory()/"cache/item-previews");
+            renderer.setItemPreviewLoader([this](const std::string& key) { return itemPreviews->image(key); });
             navigation = std::make_unique<LoadoutNavigation>(*context);
             static Rml::ElementInstancerGeneric<SatelliteMapElement> mapInstancer;
             Rml::Factory::RegisterElementInstancer("minimap", &mapInstancer);
@@ -205,6 +213,7 @@ struct Hud::Impl {
     }
     ~Impl() { shutdown(); }
     void shutdown() {
+        renderer.setItemPreviewLoader({});
         missionMenu.reset();
         settingsView.reset();
         healthView.reset();
@@ -318,6 +327,7 @@ struct Hud::Impl {
         }
         const bool asleep = state.sleepPlan.asleep(state.localPlayer);
         showScreen(state.screen == HudScreen::MissionMenu ? state.screen : asleep ? HudScreen::Gameplay : state.screen);
+        itemPreviews->discover(inventory,screen == HudScreen::Inventory && ground ? ground->nearby(state.feet) : std::vector<GroundItem>{});
         const auto presentation = presentationViewport(width, height,
             presentationWidth > 0 ? presentationWidth : width, presentationHeight > 0 ? presentationHeight : height);
         if (screen == HudScreen::MissionMenu) {
@@ -359,6 +369,7 @@ struct Hud::Impl {
                         inventoryInteraction->process({}, width, height, presentation, state.seconds, state.feet, state.forward);
                 }
                 else if (screen == HudScreen::Map) mapView->process(events, width, height, presentation, state);
+                itemPreviews->bind(*screens.at(static_cast<std::size_t>(screen) - 1));
             });
             pointerEvents.clear();
             return;
@@ -466,6 +477,7 @@ struct Hud::Impl {
                 const auto events=sleepDrawer->process(state,pointerEvents,width,height,presentation);
                 equipmentDrawer->process(state,events,width,height,presentation);
             }
+            itemPreviews->bind(*document);
         }, [&] {
             if (!backdrop) renderer.renderExternal([&] { backdrop = std::make_unique<HudBackdrop>(sourceDirectory); });
             HudBackdrop::Bounds bounds{};
@@ -482,8 +494,8 @@ struct Hud::Impl {
     }
 };
 
-Hud::Hud(const std::filesystem::path& directory, PlayerInventory& inventory)
-    : impl_(std::make_unique<Impl>(directory, inventory)) {}
+Hud::Hud(const std::filesystem::path& directory, PlayerInventory& inventory, const std::filesystem::path& weaponModels)
+    : impl_(std::make_unique<Impl>(directory, inventory, weaponModels)) {}
 Hud::~Hud() = default;
 void Hud::draw(const HudState& state, int width, int height, int presentationWidth, int presentationHeight) {
     impl_->draw(state, width, height, presentationWidth, presentationHeight);

@@ -1,4 +1,5 @@
 #include "crafting_menu.hpp"
+#include "item_previews.hpp"
 #include "hud.hpp"
 #include "inventory/player_inventory.hpp"
 #include "presentation_viewport.hpp"
@@ -52,7 +53,7 @@ void CraftingMenu::populate() {
     for (const auto& [id, item] : inventory_.items()) {
         const bool crafting = item.hasTag("crafting"), bind = item.hasTag("bind");
         if (!crafting && !bind) continue;
-        markup << "<div class=\"crafting-item\" data-item=\"" << encode(id) << "\">"
+        markup << "<div class=\"crafting-item\" data-item=\"" << encode(id) << "\">" << itemPreviewMarkup(id)
                << "<div class=\"crafting-item-name\">" << encode(item.inventory().name) << "</div>";
         if (item.inventory().stackable)
             markup << "<div class=\"crafting-quantity\">" << formatItemQuantity(item.inventory(), inventory_.quantity(id)) << "</div>";

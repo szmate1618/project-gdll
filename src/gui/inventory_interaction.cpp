@@ -1,6 +1,7 @@
 #include "inventory_interaction.hpp"
 #include "inventory_view.hpp"
 #include "action_hotbar.hpp"
+#include "item_previews.hpp"
 #include "presentation_viewport.hpp"
 #include <RmlUi/Core.h>
 #include <algorithm>
@@ -158,10 +159,11 @@ void InventoryInteraction::ghost() {
     for (const auto& property : {std::pair{Rml::PropertyId::Left, left}, {Rml::PropertyId::Top, top},
             {Rml::PropertyId::Width, rectangle.width * cellWidth_}, {Rml::PropertyId::Height, rectangle.height * cellHeight_}})
         ghost_->SetProperty(property.first, Rml::Property(property.second, Rml::Unit::PX));
-    ghost_->SetInnerRML(Rml::StringUtilities::EncodeRml(item.inventory().name) +
+    const auto markup = itemPreviewMarkup(groundHeld_ ? std::to_string(groundHeld_->id) : held.item,held.rotation,bool(groundHeld_)) +
         (item.inventory().stackable ? "<span class='storage-item-quantity'>" +
             (item.inventory().quantityUnit == "m" ? std::string("m") :
-                formatItemQuantity(item.inventory(), groundHeld_ ? groundHeld_->quantity : inventory_.quantity(held.item))) + "</span>" : ""));
+                formatItemQuantity(item.inventory(), groundHeld_ ? groundHeld_->quantity : inventory_.quantity(held.item))) + "</span>" : "");
+    if (ghostMarkup_ != markup) { ghostMarkup_ = markup; ghost_->SetInnerRML(markup); }
     if (drag_.pending()) {
         const float scale = document_.GetContext()->GetDensityIndependentPixelRatio();
         const auto dimensions = document_.GetContext()->GetDimensions();

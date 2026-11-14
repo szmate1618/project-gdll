@@ -13,7 +13,7 @@
     </div>
     <div id="item-details" class="panel main-panel details-panel">
         <div class="panel-heading">ITEM DETAILS</div>
-        <div class="detail-square unselected"></div><div id="inventory-item-name" class="detail-name">Hover over an item</div><div id="inventory-help" class="detail-subtitle">Click to move / Wheel: rotate / Right-click: cancel</div>
+        <div id="inventory-item-preview" class="detail-square unselected"></div><div id="inventory-item-name" class="detail-name">Hover over an item</div><div id="inventory-help" class="detail-subtitle">Click to move / Wheel: rotate / Right-click: cancel</div>
         <div class="detail-fields">
             <div class="detail-field"><div class="field-label">TYPE</div><div id="inventory-type" class="field-value">—</div></div>
             <div class="detail-field"><div class="field-label">QUANTITY</div><div id="inventory-quantity" class="field-value">—</div></div>

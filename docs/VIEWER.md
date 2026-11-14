@@ -374,8 +374,13 @@ its held item. Assignments are shared between both pages and last for the sessio
 In gameplay, number keys and the mouse wheel preview shortcuts; left click
 confirms and starts the normal timed equipment change. Combo execution remains
 unimplemented.
-Inventory tiles and the body reference are colored square placeholders; the
-Skills list reuses the HUD's existing fist artwork for Punch. Bundled fonts and
+Inventory cells, ground items, drag previews, item details and inventory drawers
+show cached item photographs; hotbar icons stay unchanged. Authored items ship
+with [prepared images](../storage/previews/README.md). Generated items receive a
+local preview when first stored, or when within ground-inventory reach while
+Inventory is open. Changes to crafted geometry create a new preview. Images use
+consistent lighting and rotate with inventory placement. The Skills list reuses
+the HUD's existing fist artwork for Punch. Bundled fonts and
 the HUD backend are shared; each screen is cached until the session ends.
 
 After building `test_hud`, capture the screens without loading town data:

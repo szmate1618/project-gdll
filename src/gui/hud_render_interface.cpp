@@ -1,9 +1,11 @@
 #include "hud_render_interface.hpp"
 #include "minimap_road_renderer.hpp"
 #include "map_view.hpp"
+#include "model.hpp"
 #include "shader_program.hpp"
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Vertex.h>
+#include <RmlUi/Core/Matrix4.h>
 #include <cstddef>
 #include <iostream>
 #include <memory>
@@ -116,6 +118,7 @@ HudRenderInterface::HudRenderInterface(const std::filesystem::path& directory) {
     program_ = createShaderProgram(directory / "hud.vert", directory / "hud.frag");
     viewportLocation_ = glGetUniformLocation(program_, "uViewport");
     translationLocation_ = glGetUniformLocation(program_, "uTranslation");
+    transformLocation_ = glGetUniformLocation(program_, "uTransform");
     texturedLocation_ = glGetUniformLocation(program_, "uTextured");
     minimapLocation_ = glGetUniformLocation(program_, "uMinimap");
     minimapSizeLocation_ = glGetUniformLocation(program_, "uMinimapSize");
@@ -231,6 +234,7 @@ void HudRenderInterface::render(Rml::Context& context, int width, int height, co
     glBindSampler(0, 0);
     glUseProgram(program_);
     glUniform2f(viewportLocation_, float(width), float(height));
+    SetTransform(nullptr);
     glUniform1i(minimapLocation_, 0);
     glUniform1i(roadsLocation_, 0);
     glUniform1i(roadOverlayLocation_, 0);
@@ -273,6 +277,11 @@ void HudRenderInterface::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml:
     glDrawElements(GL_TRIANGLES, geometry.count, GL_UNSIGNED_INT, nullptr);
 }
 
+void HudRenderInterface::SetTransform(const Rml::Matrix4f* transform) {
+    const auto matrix = transform ? Rml::ColumnMajorMatrix4f(*transform) : Rml::ColumnMajorMatrix4f::Identity();
+    glUniformMatrix4fv(transformLocation_,1,GL_FALSE,matrix.data());
+}
+
 void HudRenderInterface::ReleaseGeometry(Rml::CompiledGeometryHandle handle) {
     const std::unique_ptr<Geometry> geometry(reinterpret_cast<Geometry*>(handle));
     glDeleteVertexArrays(1, &geometry->vao);
@@ -282,6 +291,16 @@ void HudRenderInterface::ReleaseGeometry(Rml::CompiledGeometryHandle handle) {
 
 Rml::TextureHandle HudRenderInterface::LoadTexture(Rml::Vector2i& dimensions, const Rml::String& source) {
     dimensions = {};
+    constexpr std::string_view previewScheme = "item-preview://";
+    if (source.compare(0,previewScheme.size(),previewScheme) == 0) {
+        const auto* image = previewImage_ ? previewImage_(source.substr(previewScheme.size())) : nullptr;
+        if (!image) return 0;
+        auto pixels = image->rgba;
+        for (std::size_t i = 0; i < pixels.size(); i += 4)
+            for (int channel = 0; channel < 3; ++channel) pixels[i+channel] = (pixels[i+channel]*pixels[i+3]+127)/255;
+        dimensions = {image->width,image->height};
+        return GenerateTexture({pixels.data(),pixels.size()},dimensions);
+    }
     int width = 0, height = 0, channels = 0;
     if (!stbi_info(source.c_str(), &width, &height, &channels) ||
         width < 1 || height < 1 || width > 4096 || height > 4096) {

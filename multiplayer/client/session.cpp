@@ -494,7 +494,7 @@ struct Graphics {
         gpuTimer = std::make_unique<viewer::GpuTimer>();
         renderer->setVehicleAssets(multiplayer::resourceRoot() / "assets/vehicles/models");
         reticle = std::make_unique<viewer::ReticleOverlay>(shaders);
-        hud = std::make_unique<viewer::Hud>(multiplayer::resourceRoot() / "ui", inventory);
+        hud = std::make_unique<viewer::Hud>(multiplayer::resourceRoot() / "ui", inventory, multiplayer::weaponModelDirectory());
         in.hud = hud.get();
         if (const auto minimap = viewer::findMinimapSource(scene.model)) {
             hud->setMinimap(*minimap, renderer->sceneTexture(minimap->texture));

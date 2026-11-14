@@ -12,6 +12,7 @@ namespace Rml { class Context; }
 
 namespace viewer {
 class MinimapRoadRenderer;
+struct ImageData;
 
 // RmlUi backend for flat geometry, text and PNG icons, with rectangular clipping.
 // File textures are owned; the minimap borrows the scene's terrain texture.
@@ -25,6 +26,7 @@ public:
     // Native RmlUi elements may draw 3D content in document order. Restore the
     // complete backend state so later UI, including modal dialogs, stays on top.
     void renderExternal(const std::function<void()>& draw);
+    void setItemPreviewLoader(std::function<const ImageData*(const std::string&)> loader) { previewImage_ = std::move(loader); }
     void setMinimap(const MinimapSource& source, GLuint texture);
     void setMinimapRoads(const Model& model);
     void clearMinimap(); // Release scene data before the borrowed terrain texture is destroyed.
@@ -41,11 +43,13 @@ public:
     void ReleaseTexture(Rml::TextureHandle texture) override;
     void EnableScissorRegion(bool enable) override;
     void SetScissorRegion(Rml::Rectanglei region) override;
+    void SetTransform(const Rml::Matrix4f* transform) override;
 private:
     void drawSatelliteImage(Rml::Vector2f offset, Rml::Vector2f size, glm::vec2 origin,
                             glm::vec2 uvX, glm::vec2 uvY, float contrast);
     GLuint program_ = 0;
-    GLint viewportLocation_ = -1, translationLocation_ = -1, texturedLocation_ = -1;
+    std::function<const ImageData*(const std::string&)> previewImage_;
+    GLint viewportLocation_ = -1, translationLocation_ = -1, texturedLocation_ = -1, transformLocation_ = -1;
     int width_ = 0, height_ = 0;
     MinimapSource minimap_;
     glm::vec2 minimapPosition_{0};

@@ -1,4 +1,5 @@
 #include "equipment_drawer.hpp"
+#include "item_previews.hpp"
 #include "hud.hpp"
 #include "inventory/player_inventory.hpp"
 #include "inventory/inventory_access.hpp"
@@ -44,7 +45,7 @@ void EquipmentDrawer::populate(bool crafting) {
         if (found == inventory_.placements().end()) continue;
         const auto& placement = found->second;
         const auto encode = [](const std::string& value) { return Rml::StringUtilities::EncodeRml(value); };
-        html << "<div class=\"equipment-row\" item=\"" << encode(id) << "\"><div class=\"equipment-name\">"
+        html << "<div class=\"equipment-row\" item=\"" << encode(id) << "\">" << itemPreviewMarkup(id) << "<div class=\"equipment-name\">"
              << encode(item.inventory().name);
         if (item.inventory().stackable)
             html << (item.inventory().quantityUnit == "m" ? " · " : " × ")

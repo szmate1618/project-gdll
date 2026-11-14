@@ -67,6 +67,8 @@ struct StorageFixture {
             std::filesystem::copy(icons, directory / "data/assets/game-icons/hud", std::filesystem::copy_options::recursive);
         }
         std::filesystem::copy(ui.parent_path() / "storage", directory / "storage", std::filesystem::copy_options::recursive);
+        std::filesystem::create_directories(directory / "assets");
+        std::filesystem::copy(std::filesystem::path(VIEWER_WEAPON_ASSETS), directory / "assets/weapons", std::filesystem::copy_options::recursive);
         std::filesystem::copy_file(ui.parent_path() / "inventory.toml", directory / "inventory.toml");
         std::filesystem::copy_file(ui.parent_path() / "skills.toml", directory / "skills.toml");
         std::filesystem::copy(ui.parent_path() / "skills", directory / "skills", std::filesystem::copy_options::recursive);
@@ -103,7 +105,7 @@ int main(int argc, char** argv) {
         GLuint framebuffer, readFramebuffer, renderbuffer, color, vao, buffer, unpack, sampler, texture;
         glGenFramebuffers(1, &framebuffer); glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
         glGenTextures(1, &color); glBindTexture(GL_TEXTURE_2D, color);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1280, 720, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1920, 1080, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
         require(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE, "Incomplete HUD test framebuffer");
         glGenFramebuffers(1, &readFramebuffer); glBindFramebuffer(GL_READ_FRAMEBUFFER, readFramebuffer);
@@ -1421,6 +1423,75 @@ int main(int argc, char** argv) {
             require(inventory.hotbar()[8] == reference, "Selecting a skill and pressing its shortcut number must assign it");
             hud.takeInventoryActions();
             if (argc > 1) capture((std::string(argv[1]) + "-hotbar-edit.ppm").c_str(), pixels(1280, 720), 1280, 720);
+        }
+        {
+            const auto root = std::filesystem::path(VIEWER_HUD_DIR).parent_path();
+            auto inventory = inventory_fixture::crowdedBackpack(root);
+            viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
+            viewer::GroundItems ground(std::make_shared<viewer::PhysicsWorld>());
+            viewer::CollisionWorld collision(viewer::Model{});
+            viewer::ItemInventoryConfig config;
+            config.name="Generated colored crate"; config.type="equipment"; config.width=2; config.height=1;
+            config.model.parts.push_back({"body",viewer::ItemModelShape::Box,"wood",{}, {.28f,.16f,.19f}, {.73f,.07f,.41f}});
+            const auto crate = viewer::Item("preview_crate",config,{}, {"wood"}).withModel(config.model);
+            const auto id = ground.add(crate,0,{}, {.5f,.3f,0});
+            ground.add(crate.renamed("far_preview_crate"),0,{}, {20,.3f,0});
+            viewer::Hud hud(VIEWER_HUD_DIR,inventory);
+            hud.setGroundItems(ground,weapons,collision);
+            state.screen=viewer::HudScreen::Inventory; state.feet={0,0,0};
+            const auto draw = [&] { clear(); hud.draw(state,1280,720); checkState(); };
+            draw(); draw();
+            auto* context=Rml::GetContext("game-hud");
+            Rml::ElementDocument* page=nullptr;
+            for (int i=0;i<context->GetNumDocuments();++i)
+                if (context->GetDocument(i)->IsVisible()) page=context->GetDocument(i);
+            require(page,"Generated preview fixture has no inventory page");
+            const auto imageFor = [&](const char* attribute,const std::string& value) -> Rml::Element* {
+                Rml::ElementList images; page->GetElementsByClassName(images,"item-preview");
+                for (auto* image:images) if (image->GetAttribute<Rml::String>(attribute,"")==value) return image;
+                return nullptr;
+            };
+            auto* image=imageFor("data-preview-ground",std::to_string(id));
+            require(image && !image->GetAttribute<Rml::String>("src","").empty() && !inventory.owns(crate.id()),
+                "Opening Inventory must generate a reachable custom ground item's image before acquisition");
+            const auto source=image->GetAttribute<Rml::String>("src","");
+            const auto low=image->GetParentNode()->GetAbsoluteOffset(Rml::BoxArea::Content);
+            const auto size=image->GetParentNode()->GetBox().GetSize(Rml::BoxArea::Content);
+            const auto frame=pixels(1280,720);
+            int colored=0;
+            for (int y=int(low.y);y<int(low.y+size.y);++y) for (int x=int(low.x);x<int(low.x+size.x);++x) {
+                const auto color=colorAt(frame,1280,720,x,y);
+                colored+=color[0]>color[1]+50 && color[2]>color[1]+40;
+            }
+            require(colored>10,"The generated ground preview must draw actual colored geometry, not an empty texture");
+            require(ground.take(id,inventory,weapons,{"backpack/tactical_backpack/main",0,6,90},state.feet),
+                "Could not acquire generated preview fixture");
+            hud.refreshInventoryLayout(); draw();
+            auto* stored=imageFor("data-preview-item",crate.id());
+            require(stored && stored->GetAttribute<Rml::String>("src","")==source,
+                "Moving a generated item from ground to storage must reuse its appearance image");
+            // Check rendered pixels independently of CSS transform declarations.
+            // A landscape crate placed at 90 degrees must fit a portrait cell at
+            // both ordinary and high display density.
+            for (const auto dimensions : {std::pair{1280,720},std::pair{1920,1080}}) {
+                clear(); hud.draw(state,dimensions.first,dimensions.second); checkState();
+                const auto raster=pixels(dimensions.first,dimensions.second);
+                int left=dimensions.first, right=-1, top=dimensions.second, bottom=-1;
+                for (int y=0;y<dimensions.second;++y) for (int x=0;x<dimensions.first;++x) {
+                    const auto color=colorAt(raster,dimensions.first,dimensions.second,x,y);
+                    if (color[0]>color[1]+50 && color[2]>color[1]+40) {
+                        left=std::min(left,x); right=std::max(right,x);
+                        top=std::min(top,y); bottom=std::max(bottom,y);
+                    }
+                }
+                const auto offset=stored->GetParentNode()->GetAbsoluteOffset(Rml::BoxArea::Content);
+                const auto bounds=stored->GetParentNode()->GetBox().GetSize(Rml::BoxArea::Content);
+                require(right>=left && bottom-top>right-left && left>=int(offset.x) && right<offset.x+bounds.x &&
+                    top>=int(offset.y) && bottom<offset.y+bounds.y,
+                    "Rotated item pixels must remain upright within their cells at every HUD density");
+            }
+            draw();
+            if (argc>1) capture((std::string(argv[1])+"-generated-item.ppm").c_str(),pixels(1280,720),1280,720);
         }
         // A registered empty definition must add a visible action without
         // changing the combo placeholders or the shared hotbar.

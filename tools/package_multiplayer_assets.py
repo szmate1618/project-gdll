@@ -237,6 +237,8 @@ def collect_assets(root, map_path, zombies, *, dogs=None, trees=True, forests=Tr
     equipment_definitions = root / "storage/items"
     definitions += sorted([*equipment_definitions.glob("*.toml"), *equipment_definitions.glob("*.tags.txt")])
     definitions = sorted(set(definitions) | set((root / "storage").rglob("*.acoustics.toml")))
+    for preview in sorted((root / "storage/previews").glob("*.png")):
+        assets.add(preview)
     vehicles = sorted((root / "vehicles").glob("*.toml"))
     if not vehicles:
         raise ValueError("Vehicle configuration files are missing")

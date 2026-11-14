@@ -30,6 +30,8 @@ body.loadout { pointer-events: auto; }
 .storage-row { display: flex; }
 .storage-grid { position: relative; }
 .storage-item { position: absolute; box-sizing: border-box; border-width: 1dp; overflow: hidden; }
+.item-preview-frame { position: absolute; left: 1dp; top: 1dp; right: 1dp; bottom: 1dp; pointer-events: none; }
+.item-preview { position: absolute; width: 0dp; height: 0dp; pointer-events: none; transform-origin: 50% 50%; }
 .storage-item-label { padding: 2dp; }
 .storage-item-quantity { position: absolute; right: 1dp; bottom: 0dp; font-size: 10dp; line-height: 12dp; }
 .storage-occupants { height: 14dp; padding-top: 3dp; font-size: 9dp; white-space: nowrap; overflow: hidden; }
@@ -81,9 +83,9 @@ body.loadout { pointer-events: auto; }
 
 /* Equal halves of the right column, separated by a narrow gutter. */
 .inventory .details-panel { height: 220dp; overflow: hidden; }
-.inventory .detail-square { left: 16dp; top: 47dp; width: 26dp; height: 26dp; }
-.inventory .detail-name { left: 52dp; right: 12dp; top: 44dp; font-size: 16dp; white-space: nowrap; overflow: hidden; }
-.inventory .detail-subtitle { left: 16dp; top: 80dp; font-size: 9dp; }
+.inventory .detail-square { left: 16dp; top: 43dp; width: 64dp; height: 52dp; }
+.inventory .detail-name { left: 90dp; right: 12dp; top: 44dp; font-size: 16dp; white-space: nowrap; overflow: hidden; }
+.inventory .detail-subtitle { left: 90dp; right: 12dp; top: 72dp; font-size: 9dp; }
 .inventory .detail-fields { left: 16dp; top: 103dp; width: 322dp; display: flex; flex-wrap: wrap; }
 .inventory .detail-field { box-sizing: border-box; width: 50%; height: 36dp; padding-top: 0dp; overflow: hidden; }
 .inventory .field-label { margin-top: 3dp; font-size: 8dp; }

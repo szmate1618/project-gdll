@@ -221,8 +221,10 @@ int main() {
         for (int i = 0; i < 120; ++i) { ground.prepare(scene); physics->step(1.f/60); }
         const auto center = ground.poses()[0].body.center;
         require(center.y < spawnY - .3f && center.y > 0, "Dropped ammo must physically fall and settle on the floor");
-        require(ground.nearby(center + glm::vec3(2.07f,0,0)).size() == 1 &&
-                ground.nearby(center + glm::vec3(2.09f,0,0)).empty(), "Ground reach must use the two metre collider boundary");
+        const auto body = ground.poses()[0].body;
+        require(ground.nearby(center + body.rotation*glm::vec3(body.halfExtents.x + viewer::GroundItems::reach - .001f,0,0)).size() == 1 &&
+                ground.nearby(center + body.rotation*glm::vec3(body.halfExtents.x + viewer::GroundItems::reach + .001f,0,0)).empty(),
+                "Ground reach must use the two metre oriented collider boundary for the actual item model");
         require(!ground.take(id, inventory, weapons, placement, center + glm::vec3(3,0,0)), "Out-of-reach pickup succeeded");
         require(ground.take(id, inventory, weapons, placement, center), "Could not recover dropped ammo");
         require(inventory.quantity("pistol_rounds_1") == 60 && inventory.ammoCount("pistol_rounds") == 120 && ground.count() == 0,

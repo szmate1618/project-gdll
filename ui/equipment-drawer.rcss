@@ -21,7 +21,9 @@
 .equipment-title { box-sizing: border-box; height: 40dp; padding: 14dp 14dp 0dp; border-bottom: 1dp #f5f6f226; font-size: 12dp; letter-spacing: 2dp; }
 .equipment-title span { float: right; font-family: hud-system; font-size: 9dp; letter-spacing: 0dp; color: #f5f6f299; }
 #equipment-list { position: absolute; top: 48dp; bottom: 44dp; left: 10dp; width: 260dp; overflow-y: auto; overflow-x: hidden; }
-.equipment-row { width: 238dp; padding: 10dp 9dp; margin-bottom: 5dp; background-color: #2b2d2f; border-left: 2dp #f5f6f226; }
+.equipment-row { position: relative; width: 238dp; padding: 10dp 9dp; margin-bottom: 5dp; background-color: #2b2d2f; border-left: 2dp #f5f6f226; }
+.equipment-row .item-preview-frame { left: 5dp; top: 9dp; width: 32dp; height: 32dp; }
+.equipment-row .equipment-name, .equipment-row .equipment-access { margin-left: 36dp; width: 200dp; }
 .equipment-row.hovered { background-color: #4b4d4f; border-left-color: #f5f6f2bf; }
 .equipment-name { width: 236dp; font-size: 13dp; }
 .equipment-access { width: 236dp; margin-top: 4dp; font-size: 10dp; color: #f5f6f299; }
