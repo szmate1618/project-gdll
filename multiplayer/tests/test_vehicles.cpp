@@ -221,6 +221,37 @@ void seatedExertion(const Options& o) {
     require(controller.exertion().stamina == exertion.stamina && controller.exertion().strain == exertion.strain &&
             controller.exertion().load == exertion.load, "Exiting a car must preserve exertion");
 }
+void leaningAndFiring(const Options& o) {
+    Scene scene(o); openGround(scene); scene.vehicles->add({0,.8f,0});
+    World world(scene); const auto id = world.join();
+    for (int i=0; i<120; ++i) world.step();
+    Command c; c.sequence = 1; c.enterVehicle = true;
+    world.submit(id,Commands{{c}}); world.step();
+    require(world.snapshot(id).players.front().vehicle == 0, "Lean fixture must enter vehicle");
+    c.enterVehicle = false; c.movement.lean = 1; c.movement.forward = 1;
+    for (int i=0; i<30; ++i) { ++c.sequence; world.submit(id,Commands{{c}}); world.step(); }
+    const auto& player = world.players().at(id);
+    const auto seat = viewer::vehicleSeat(*scene.vehicles,0,0);
+    require(player.controller.lean() == 1 && player.camera.position().x > seat.x+.34f,
+        "Driving must retain the leaned eye after every seat update");
+    require(wire(world.snapshot(id)).players.front().movement.lean == 1, "Driver lean lost on wire");
+    const auto shots = player.shots;
+    c.left = true; c.firearmShot = FirearmShot{0,{}}; ++c.sequence;
+    world.submit(id,Commands{{c}}); world.step();
+    require(player.shots == shots+1, "A leaned driver must be able to fire the equipped firearm");
+    c.left = false; c.firearmShot.reset(); c.movement.lean = 0;
+    for (int i=0; i<20; ++i) { ++c.sequence; world.submit(id,Commands{{c}}); world.step(); }
+    require(player.controller.lean() == 0 && glm::distance(player.camera.position(),viewer::vehicleSeat(*scene.vehicles,0,0))<.001f,
+        "Releasing seated lean must restore the seat eye while moving");
+    viewer::VehiclePlayer local;
+    viewer::Camera camera; local.followCar(0,*scene.vehicles,camera);
+    local.updateLean(.25f,-1,*scene.vehicles,camera,*scene.collision);
+    require(local.lean() == -1 && glm::distance(camera.position(),local.eyePosition(*scene.vehicles)) < .001f,
+        "Standalone driver camera must follow leaned eye");
+    local.toggleThirdPerson(*scene.vehicles,camera,*scene.collision);
+    require(camera.rollDegrees() == 0 && glm::distance(camera.position(),local.eyePosition(*scene.vehicles)) > 1,
+        "Driving orbit must stay separate from occupant lean");
+}
 void ownershipAndDriving(const Options& o) {
     Scene scene(o); openGround(scene); scene.vehicles->add({0, .8f, 0});
     World world(scene);
@@ -248,7 +279,7 @@ void ownershipAndDriving(const Options& o) {
     require(scene.vehicles->pose(0).chassis.center.z < -4 && -scene.vehicles->velocity(0).z > 4,
             "Server driving must use physical forward thrust");
     require(world.players().at(first).shots == 0 && world.players().at(first).weapons.slot() == 0 &&
-            !world.players().at(first).interaction.heldBox(), "Driving must suspend weapons and grabbing");
+            !world.players().at(first).interaction.heldBox(), "Driving must reject unreported firing and object grabbing");
     auto moving = wire(world.snapshot(first));
     Scene client(o); Snapshots playback; playback.push(moving, 0); playback.apply(client, 0);
     require(client.vehicles->count() == 1 && glm::distance(client.vehicles->pose(0).chassis.center,
@@ -544,7 +575,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         protocolChecks();
-        acknowledgedUpdates(o); seatedExertion(o); ownershipAndDriving(o); passengerOnly(o); keiTruck(o); passengers(o);
+        acknowledgedUpdates(o); seatedExertion(o); leaningAndFiring(o); ownershipAndDriving(o); passengerOnly(o); keiTruck(o); passengers(o);
         extrapolation(o); zombieImpacts(o); physicsParity(o); environmentalActivation(o); parkedPopulation(o,argv[2]);
         std::cout << "Multiplayer vehicle ownership, physics, late join, timeout, camera and wire checks passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

@@ -10,7 +10,7 @@ Command Prediction::advance(Command command, const viewer::CollisionWorld& colli
     pending_.push_back(command);
     previousEye_ = eye();
     if (!seated_) controller_.update(tickSeconds, command.movement, collision);
-    else controller_.restSeated(tickSeconds);
+    else controller_.updateSeated(tickSeconds, command.movement, collision);
     return command;
 }
 void Prediction::reconcile(const PlayerState& state, const viewer::CollisionWorld& collision) {
@@ -26,7 +26,7 @@ void Prediction::reconcile(const PlayerState& state, const viewer::CollisionWorl
     // Replaying only movement produces no audio, shots, or interaction requests.
     for (const auto& command : pending_) {
         if (!seated_) controller_.update(tickSeconds, command.movement, collision);
-        else controller_.restSeated(tickSeconds);
+        else controller_.updateSeated(tickSeconds, command.movement, collision);
     }
     const auto correction = eye() - before;
     // Translate both endpoints together so the session's visual correction

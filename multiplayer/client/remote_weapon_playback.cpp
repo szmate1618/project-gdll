@@ -34,12 +34,13 @@ void RemoteWeaponPlayback::receiveShots(const std::vector<SoundEvent>& shots,
 }
 
 std::optional<RemoteWeaponSample> RemoteWeaponPlayback::sample(const PlayerState& player, double seconds) const {
-    if (player.vehicle != noVehicle || (player.slot >= 4 && !viewer::directionalMeleeSlot(player.slot)) || player.weaponSwitchRemaining > 0) return {};
+    if ((player.vehicle != noVehicle && player.slot >= 4) || (player.slot >= 4 && !viewer::directionalMeleeSlot(player.slot)) || player.weaponSwitchRemaining > 0) return {};
     viewer::FPSController body;
     body.restoreMovement(player.movement);
     viewer::Camera eye;
     eye.setPosition(body.eyePosition());
     eye.setOrientation(player.yaw, player.pitch);
+    eye.setRollDegrees(8.f * body.lean());
     RemoteWeaponSample result;
     result.slot = player.slot;
     result.eyeToWorld = glm::inverse(eye.view());

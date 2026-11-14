@@ -2324,11 +2324,20 @@ build directory when run by CTest.
 
 ## Camera and coordinates
 
+Leaning tilts the upper body about the waist, moving the head and one shoulder
+roughly 35 cm sideways at standing height while keeping the feet in place.
+Crouching scales the reach; prone disables leaning. Head and shoulder clearance
+limits the pose against walls, doors and props without snapping to cover.
+Shots and enemy sight checks use the leaned eye. Vehicle occupants can lean
+and fire an equipped firearm in first person; third-person driving keeps its
+orbit camera and disables firing. Seated lean ignores vehicle hull collision.
+
+
 | Input | Action |
 | --- | --- |
 | W / S | Move forward / backward; driving: accelerate / brake into reverse |
 | A / D | Strafe left / right; driving: steer left / right |
-| Q / E | Move down / up along world Y in free-fly mode |
+| Q / E | Hold to lean left / right when walking or seated; release to return. Free-fly: move down / up along world Y |
 | Mouse | Look around while captured; held props move sideways/up/down; held doors move sideways or push/pull |
 | Left mouse button | Confirm hotbar preview; otherwise fire/punch, or grab a nearby prop/door with Object handling |
 | Right mouse button | Grenade: tap to drop, hold to charge a throw (maximum 2 seconds); Scoped weapon: cycle normal, 10°, and 1° fields of view; Object handling: hold and drag to rotate a held prop |

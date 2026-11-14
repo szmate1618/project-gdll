@@ -21,7 +21,7 @@ public:
     void enterFreeFly();
     void frame(float aspect);
     void update(float dt, float forward, float right, float up, bool run, bool jump,
-                bool crouch = false, bool toggleProne = false, float swingMovementScale = 1);
+                bool crouch = false, bool toggleProne = false, float swingMovementScale = 1, float lean = 0);
     Camera& camera() { return camera_; }
     const Camera& camera() const { return camera_; }
     const FPSController& player() const { return player_; }

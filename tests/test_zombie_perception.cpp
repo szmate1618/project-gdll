@@ -74,6 +74,31 @@ void sightClassification() {
     rays = 0;
     require(viewer::sampleZombieSight(zombie, {{0, 0, 10}}, occluded, rays) == viewer::ZombieSight::none && rays == 3,
             "Fully occluded sight checks all three points before rejecting visibility");
+    // Tall cover ends just before the peeking head. The neutral body remains hidden.
+    for (auto& vertex : model.primitives[0].vertices) {
+        if (vertex.position.x > 0) vertex.position.x = .15f;
+        if (vertex.position.y > 0) vertex.position.y = 3;
+    }
+    const viewer::CollisionWorld corner(model);
+    viewer::ZombiePlayer player{{0,0,10}};
+    rays = 0;
+    require(viewer::sampleZombieSight(zombie,player,corner,rays) == viewer::ZombieSight::none,
+        "Neutral player must remain hidden behind tall cover");
+    player.leanOffset = {.35f,-.094f,0};
+    rays = 0;
+    require(viewer::sampleZombieSight(zombie,player,corner,rays) == viewer::ZombieSight::partial,
+        "A leaned head must be partly visible while the lower body remains covered");
+    for (auto& vertex : model.primitives[0].vertices)
+        if (vertex.position.x > 0) vertex.position.x = .19f;
+    const viewer::CollisionWorld shoulderOnly(model);
+    rays = 0;
+    require(viewer::sampleZombieSight(zombie,player,shoulderOnly,rays) == viewer::ZombieSight::partial && rays == 4,
+        "An exposed shoulder must be visible even when the head ray remains blocked");
+    player.leanOffset = {};
+    rays = 0;
+    require(viewer::sampleZombieSight(zombie,player,corner,rays) == viewer::ZombieSight::none,
+        "Releasing the lean must restore cover occlusion");
+
 }
 }
 

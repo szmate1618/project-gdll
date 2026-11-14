@@ -29,7 +29,7 @@ private:
     viewer::WeaponOverlay* weapon_ = nullptr;
     RemoteWeaponPlayback weapons_;
     GLuint program_ = 0, vao_ = 0, vbo_ = 0;
-    GLint matrix_ = -1, color_ = -1, textured_ = -1, dayNightTint_ = -1;
+    GLint lean_ = -1, matrix_ = -1, color_ = -1, textured_ = -1, dayNightTint_ = -1;
     struct AppearanceTexture { GLuint texture = 0; glm::vec3 base{1}; };
     std::map<std::uint32_t, AppearanceTexture> appearances_;
 };

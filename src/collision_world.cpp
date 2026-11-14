@@ -686,7 +686,7 @@ std::vector<Contact> CollisionWorld::contacts(const CollisionBox& box, float ski
         }
     }
     if (impl_->boxes) impl_->boxes->appendContacts(box, skin, result);
-    if (impl_->vehicles) impl_->vehicles->appendContacts(box, skin, result);
+    if (impl_->vehicles && policy != ContactPolicy::seatedLean) impl_->vehicles->appendContacts(box, skin, result);
     if ((policy == ContactPolicy::player || policy == ContactPolicy::zombie) && impl_->characters.box)
         impl_->characters.box(impl_->characters.context, box, skin, policy,
             {&result, [](void* target, const Contact& contact) {
@@ -933,7 +933,7 @@ void CollisionWorld::visitContacts(glm::vec3 feet,float radius,float height,floa
         zombie_profile::Timer propTimer(zombie_profile::Stage::contactProps);
         impl_->boxes->appendContacts(feet,radius,height,skin,dynamic);
     }
-    if (impl_->vehicles) impl_->vehicles->appendContacts(feet,radius,height,skin,dynamic);
+    if (impl_->vehicles && policy != ContactPolicy::seatedLean) impl_->vehicles->appendContacts(feet,radius,height,skin,dynamic);
     for (const auto& contact:dynamic) if (!visitor(contact)) return;
     if ((policy == ContactPolicy::player || policy == ContactPolicy::zombie) && impl_->characters.capsule)
         impl_->characters.capsule(impl_->characters.context, feet, radius, height, skin, policy, visitor);

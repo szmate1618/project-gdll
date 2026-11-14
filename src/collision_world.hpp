@@ -40,7 +40,7 @@ struct ContactVisitor {
     bool operator()(const Contact& contact) const { return receive(context, contact); }
 };
 
-enum class ContactPolicy { complete, walking, player, zombie };
+enum class ContactPolicy { complete, walking, player, zombie, seatedLean };
 
 // Borrowed, synchronous character obstacles. Player queries see living NPC
 // bodies; zombie queries see players. Complete scene queries stay separate

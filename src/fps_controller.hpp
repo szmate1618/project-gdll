@@ -1,6 +1,7 @@
 #pragma once
 
 #include "player_noise.hpp"
+#include "player_lean.hpp"
 #include "collision_box.hpp"
 #include "player_exertion.hpp"
 #include "player_injury_movement.hpp"
@@ -49,6 +50,7 @@ struct FPSInput {
     bool crouch = false; // Held; airborne this tucks legs without moving eyes.
     bool toggleProne = false; // One press event, not the held key state.
     float swingMovementScale = 1; // Derived per update; scales the ordinary stance/direction speed cap.
+    float lean = 0; // Held Q/E axis: -1 left, +1 right.
 };
 
 // Complete movement state for network reconciliation; positions denote feet.
@@ -67,6 +69,7 @@ struct FPSState {
     PlayerInjuryMovement injuryMovement; // Derived from authoritative health, independent of exertion.
     PlayerAttributes attributes; // Authoritative capabilities required for deterministic replay.
     float equipmentMassKg = 0; // Server-owned inventory total, retained for movement replay.
+    float lean = 0; // Collision-limited upper body pose, [-1,1].
 };
 
 class FPSController {
@@ -82,6 +85,7 @@ public:
     void restoreMovement(const FPSState& state);
     // Sitting has no movement/collision step but still decays load and recovers stamina.
     void restSeated(float dt);
+    void updateSeated(float dt, const FPSInput& input, const CollisionWorld& world);
     void restSleeping(float dt);
     void standGuard(float dt);
     void setDayLengthSeconds(double seconds);
@@ -92,7 +96,9 @@ public:
     [[nodiscard]] float maximumStamina() const { return exertion_.maximumStamina(attributes_.baseStats()); }
 
     [[nodiscard]] glm::vec3 feet() const { return feet_; }
-    [[nodiscard]] glm::vec3 eyePosition() const { return feet_ + glm::vec3(0, eyeHeight(), 0); }
+    [[nodiscard]] glm::vec3 eyePosition() const { return feet_ + glm::vec3(0, eyeHeight(), 0) + leanOffset(); }
+    [[nodiscard]] glm::vec3 leanOffset() const { return playerLeanEyeOffset(eyeHeight(), bodyYawDegrees_, lean_); }
+    [[nodiscard]] float lean() const { return lean_; }
     [[nodiscard]] float bodyHeight() const;
     [[nodiscard]] float eyeHeight() const;
     // Incoming capsule-shaped damage queries retain a valid low approximation.
@@ -148,6 +154,7 @@ private:
     bool proneRequested_ = false, proneQueued_ = false;
     float bodyYawDegrees_ = -90;
     float posture_ = 0;
+    float lean_ = 0;
     PlayerNoiseEmitter noiseEmitter_;
     std::vector<NoiseEvent> noises_;
 };

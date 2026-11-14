@@ -1,4 +1,6 @@
 #pragma once
+#include <array>
+#include <algorithm>
 
 #include "zombie_perception.hpp"
 #include "zombie_lunge.hpp"
@@ -87,6 +89,17 @@ struct ZombiePlayer {
     // Prone head/torso geometry; upright targets use the dimensions above.
     std::optional<CollisionBox> collisionBox = std::nullopt;
     bool sleepGuard = false; // Automatic watch uses sight checks rather than the sleeper proximity tripwire.
+    glm::vec3 leanOffset{0}; // Head position relative to neutral; hips/feet stay fixed.
+    std::size_t sightPointCount() const { return glm::dot(leanOffset, leanOffset) > 1e-6f ? 4 : 3; }
+    std::array<glm::vec3, 4> sightPoints() const {
+        const auto eye = feet + glm::vec3(0, eyeHeight, 0);
+        const auto lateral = glm::vec3(leanOffset.x, 0, leanOffset.z);
+        const float length = glm::length(lateral);
+        const auto outward = length > .0001f ? lateral / length : glm::vec3(0);
+        const float scale = std::min(eyeHeight / 1.7f, 1.f);
+        return {eye + leanOffset, feet + glm::vec3(0, height * .5f, 0), feet,
+            eye + leanOffset * .67f + outward * (.18f * scale) - glm::vec3(0, .23f * scale, 0)};
+    }
 };
 
 // Horizontal +Z is the character's forward direction; ignores vertical offset.

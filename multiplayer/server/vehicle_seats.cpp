@@ -71,8 +71,14 @@ void VehicleSeats::updateSeat(std::uint32_t player, viewer::FPSController& contr
     viewer::FPSState seated;
     seated.exertion = controller.exertion();
     seated.accumulator = controller.movementState().accumulator;
+    seated.lean = controller.lean();
+    seated.bodyYawDegrees = camera.yawDegrees();
+    seated.attributes = controller.movementState().attributes;
+    seated.injuryMovement = controller.movementState().injuryMovement;
+    seated.equipmentMassKg = controller.movementState().equipmentMassKg;
     seated.feet = eye - glm::vec3(0, controller.config().eyeHeight, 0);
     controller.restoreMovement(seated);
-    camera.setPosition(eye);
+    camera.setPosition(controller.eyePosition());
+    camera.setRollDegrees(8.f * controller.lean());
 }
 } // namespace multiplayer

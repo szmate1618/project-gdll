@@ -46,7 +46,9 @@ std::size_t differences(std::size_t a, std::size_t b) {
             // Equipment comparisons isolate the held model; each firearm now
             // has its own legitimate hip-fire crosshair expansion.
             const bool reticle = std::abs(x - frameWidth / 2) < 60 && std::abs(y - frameHeight / 2) < 60;
-            if (hud || drawerTabs || reticle) continue;
+            // The live voice controls appear only after the session starts.
+            const bool voiceControls = x > 1120 && y > 480 && y < 560;
+            if (hud || voiceControls || drawerTabs || reticle) continue;
             const auto i = static_cast<std::size_t>(y * frameWidth + x) * 3;
             if (std::abs(int(frames[a][i]) - int(frames[b][i])) > 8 ||
                 std::abs(int(frames[a][i+1]) - int(frames[b][i+1])) > 8 ||

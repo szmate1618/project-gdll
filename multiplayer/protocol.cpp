@@ -199,6 +199,8 @@ void movement(Wire& w, viewer::FPSState& s) {
     w.flag(s.grounded); w.flag(s.jumpHeld); w.flag(s.jumpQueued); w.flag(s.proneRequested); w.flag(s.proneQueued);
     w.number(s.bodyYawDegrees);
     if (std::abs(s.bodyYawDegrees) > 180.f) throw std::runtime_error("Invalid player collision orientation");
+    w.number(s.lean);
+    if (std::abs(s.lean) > 1) throw std::runtime_error("Invalid player lean");
     w.number(s.posture);
     if (s.posture < 0 || s.posture > 2) throw std::runtime_error("Invalid player posture");
     w.number(s.horizontalVelocity.x); w.number(s.horizontalVelocity.y);
@@ -295,6 +297,8 @@ void firearmShot(Wire& w, FirearmShot& shot) {
 void command(Wire& w, Command& c) {
     w.integer(c.sequence); w.number(c.movement.forward); w.number(c.movement.right);
     w.number(c.movement.yawDegrees); w.number(c.pitch);
+    w.number(c.movement.lean);
+    if (std::abs(c.movement.lean) > 1) throw std::runtime_error("Invalid lean input");
     w.number(c.drag.x); w.number(c.drag.y);
     w.number(c.gripScroll);
     if (!std::isfinite(c.gripScroll) || std::abs(c.gripScroll) > 20) throw std::runtime_error("Invalid grip scroll");

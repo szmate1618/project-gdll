@@ -6,6 +6,7 @@
 #include "physics_world.hpp"
 #include "weapon_overlay.hpp"
 #include <GLFW/glfw3.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <fstream>
@@ -114,6 +115,50 @@ void dayNightPlayers(viewer::Renderer& target, const std::filesystem::path& scre
     for (std::size_t i = 0; i < day.size(); ++i)
         if (std::abs(int(current[i]) - int(day[i])) > 1)
             throw std::runtime_error("Default remote player tint did not restore daylight after night");
+}
+void leaningPlayers(const std::filesystem::path& screenshot) {
+    multiplayer::PlayerRenderer renderer;
+    viewer::Camera camera; camera.setPosition({0,.9f,3}); camera.setOrientation(-90,0);
+    multiplayer::PlayerState player; player.id = 2; player.yaw = -90;
+    const auto clear = [&] {
+        glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND); glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE);
+        glClearDepth(1); glClearColor(0,0,0,1); glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        glViewport(0,0,width,height);
+    };
+    const auto screenY = [&](float heightMeters) {
+        const auto clip = camera.projection(float(width)/height)*camera.view()*glm::vec4(0,heightMeters,0,1);
+        return int((clip.y/clip.w*.5f+.5f)*height);
+    };
+    const auto centroid = [&](const std::vector<unsigned char>& data, int firstY, int lastY) {
+        double x = 0, count = 0;
+        for (int y=std::max(0,firstY); y<std::min(height,lastY); ++y) for (int col=0; col<width; ++col) {
+            const auto i = std::size_t(y*width+col)*3;
+            if (data[i]+data[i+1]+data[i+2]>20) { x+=col; ++count; }
+        }
+        if (count<10) throw std::runtime_error("Lean silhouette is missing");
+        return x/count;
+    };
+    std::array<double,3> heads{}, feet{};
+    for (int i=0; i<3; ++i) {
+        player.movement.lean = float(i-1); clear(); renderer.draw(camera,{player},1,width,height);
+        const auto data = pixels();
+        heads[i] = centroid(data,screenY(1.4f),height);
+        feet[i] = centroid(data,0,screenY(.18f));
+    }
+    if (!(heads[0]<heads[1]-20 && heads[2]>heads[1]+20 && std::abs(feet[0]-feet[1])<6 && std::abs(feet[2]-feet[1])<6))
+        throw std::runtime_error("Lean must move the upper box sideways while keeping its feet planted");
+    if (!screenshot.empty()) {
+        camera.setPosition({0,.9f,5}); clear();
+        std::vector<multiplayer::PlayerState> poses;
+        for (int i=0; i<3; ++i) {
+            player.id = std::uint32_t(i+2); player.movement.feet.x = float(i-1)*1.5f;
+            player.movement.lean = float(i-1); poses.push_back(player);
+        }
+        renderer.draw(camera,poses,1,width,height); const auto data = pixels();
+        std::ofstream output(screenshot.string()+"-lean.ppm",std::ios::binary);
+        output << "P6\n" << width << ' ' << height << "\n255\n";
+        for (int y=height-1; y>=0; --y) output.write(reinterpret_cast<const char*>(data.data()+y*width*3),width*3);
+    }
 }
 void customAppearance(const std::filesystem::path& screenshot) {
     multiplayer::PlayerRenderer renderer;
@@ -271,6 +316,7 @@ void check(const std::filesystem::path& screenshot) {
     if (!depthWrite) throw std::runtime_error("Opaque player hook leaked depth state");
     worldWeapons(screenshot);
     customAppearance(screenshot);
+    leaningPlayers(screenshot);
     dayNightPlayers(renderer, screenshot);
     viewer::Renderer::checkErrors("multiplayer players and glass");
 }

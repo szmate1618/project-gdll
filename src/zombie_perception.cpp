@@ -49,15 +49,19 @@ bool ZombiePerceptionClock::dueEvery(double now, double nextPeriod, std::size_t 
 ZombieSight sampleZombieSight(const ZombieInstance& instance, const ZombiePlayer& player,
                              const CollisionWorld& world, std::size_t& rayCount, bool anyClearEnough) {
     const auto feet = glm::vec3(instance.restRoot[3]);
-    if (!zombiePlayerInFov(feet, glm::vec3(instance.restRoot[2]), player.feet)) return ZombieSight::none;
+    if (!zombiePlayerInFov(feet, glm::vec3(instance.restRoot[2]), player.feet) &&
+        (player.leanOffset == glm::vec3(0) ||
+         !zombiePlayerInFov(feet, glm::vec3(instance.restRoot[2]), player.sightPoints()[0]))) return ZombieSight::none;
     const auto eyes = feet + glm::vec3(0, 1.65f, 0);
     int clear = 0, blocked = 0;
-    for (const float height : {player.eyeHeight, player.height * 0.5f, 0.0f}) {
+    const auto points = player.sightPoints();
+    for (std::size_t i = 0; i < player.sightPointCount(); ++i) {
+        const auto point = points[i];
         ++rayCount;
-        if (world.perceptionLineOfSight(eyes, player.feet + glm::vec3(0, height, 0))) ++clear;
+        if (world.perceptionLineOfSight(eyes, point)) ++clear;
         else ++blocked;
         if ((anyClearEnough && clear) || (clear && blocked)) return ZombieSight::partial;
     }
-    return clear == 3 ? ZombieSight::full : ZombieSight::none;
+    return clear == static_cast<int>(player.sightPointCount()) ? ZombieSight::full : ZombieSight::none;
 }
 } // namespace viewer

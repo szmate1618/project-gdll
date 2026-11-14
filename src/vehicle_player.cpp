@@ -118,6 +118,7 @@ void VehiclePlayer::followCar(std::optional<std::size_t> car, const VehicleLayer
     if (thirdPerson_) camera.setOrientation(camera.yawDegrees(), firstPersonPitch_);
     thirdPerson_ = false;
     car_ = car; seat_ = seat;
+    lean_ = 0; camera.setRollDegrees(0);
     if (car_) {
         const auto box = cars.pose(*car_).chassis;
         lastYaw_ = yaw(box);
@@ -135,7 +136,13 @@ bool VehiclePlayer::toggleThirdPerson(const VehicleLayer& cars, Camera& camera, 
     return true;
 }
 glm::vec3 VehiclePlayer::eyePosition(const VehicleLayer& cars) const {
-    return vehicleSeat(cars, car_.value(), seat_);
+    return vehicleSeat(cars, car_.value(), seat_) + playerLeanEyeOffset(1.7f, leanYaw_, lean_);
+}
+void VehiclePlayer::updateLean(float dt, float requested, const VehicleLayer& cars, Camera& camera, const CollisionWorld& world) {
+    if (!car_) return;
+    lean_ = updatePlayerLean(lean_, requested, dt, vehicleSeat(cars, *car_, seat_),
+        1.7f, camera.yawDegrees(), world, true);
+    updateCamera(cars, camera, world);
 }
 void VehiclePlayer::updateCamera(const VehicleLayer& cars, Camera& camera, const CollisionWorld& world) {
     if (!car_) return;
@@ -143,8 +150,10 @@ void VehiclePlayer::updateCamera(const VehicleLayer& cars, Camera& camera, const
     const float current = yaw(box);
     camera.setOrientation(camera.yawDegrees() + std::remainder(current - lastYaw_, 360.f), camera.pitchDegrees());
     lastYaw_ = current;
+    leanYaw_ = camera.yawDegrees();
+    camera.setRollDegrees(thirdPerson_ ? 0 : 8.f * lean_);
     if (!thirdPerson_) {
-        camera.setPosition(vehicleSeat(cars, *car_, seat_));
+        camera.setPosition(eyePosition(cars));
         return;
     }
     // Orbit above the car in world-up space; chassis yaw carries the view around

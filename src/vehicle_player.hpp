@@ -27,6 +27,9 @@ public:
     bool toggle(VehicleLayer& cars, CameraRig& rig, const CollisionWorld& world);
     bool toggleThirdPerson(const VehicleLayer& cars, Camera& camera, const CollisionWorld& world);
     void updateCamera(const VehicleLayer& cars, Camera& camera, const CollisionWorld& world);
+    void updateLean(float dt, float requested, const VehicleLayer& cars, Camera& camera, const CollisionWorld& world);
+    void setLean(float lean) { lean_ = lean; }
+    float lean() const { return lean_; }
     glm::vec3 eyePosition(const VehicleLayer& cars) const; // Occupied seat, independent of camera mode.
     // Adopt server-confirmed occupancy; camera mode remains local to this client.
     void followCar(std::optional<std::size_t> car, const VehicleLayer& cars, Camera& camera, std::size_t seat = 0);
@@ -34,6 +37,7 @@ private:
     std::optional<std::size_t> car_;
     std::size_t seat_ = 0;
     float lastYaw_ = 0;
+    float lean_ = 0, leanYaw_ = -90;
     bool thirdPerson_ = false;
     float firstPersonPitch_ = 0;
 };

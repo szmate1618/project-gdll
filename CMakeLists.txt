@@ -438,7 +438,7 @@ target_link_libraries(benchmark_melee_collision PRIVATE viewer_zombies)
 target_compile_definitions(benchmark_melee_collision PRIVATE MELEE_BENCH_RIGID_STATS)
 viewer_warnings(benchmark_melee_collision)
 
-add_library(viewer_fps STATIC src/fps_controller.cpp src/player_movement.cpp src/player_stance.cpp src/player_collision.cpp src/camera_rig.cpp)
+add_library(viewer_fps STATIC src/fps_controller.cpp src/player_lean.cpp src/player_movement.cpp src/player_stance.cpp src/player_collision.cpp src/camera_rig.cpp)
 target_link_libraries(viewer_fps PUBLIC viewer_collision viewer_camera viewer_noise)
 viewer_warnings(viewer_fps)
 
@@ -1821,7 +1821,7 @@ if(BUILD_TESTING AND GD_VIEWER)
     viewer_warnings(test_camera)
     add_test(NAME viewer_camera COMMAND test_camera)
 
-    foreach(suite collision fps camera_rig player_noise)
+    foreach(suite collision fps camera_rig player_noise player_lean)
         add_executable(test_${suite} tests/test_${suite}.cpp)
         target_link_libraries(test_${suite} PRIVATE viewer_fps)
         viewer_warnings(test_${suite})

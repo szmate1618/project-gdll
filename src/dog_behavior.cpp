@@ -20,11 +20,14 @@ void face(DogInstance& dog, glm::vec2 direction, float dt, float turnRate) {
 }
 int sight(const DogInstance& dog, const ZombiePlayer& player, const CollisionWorld& world) {
     const auto feet = glm::vec3(dog.root[3]);
-    if (!zombiePlayerInFov(feet, glm::vec3(dog.root[2]), player.feet)) return 0;
+    if (!zombiePlayerInFov(feet, glm::vec3(dog.root[2]), player.feet) &&
+        (player.leanOffset == glm::vec3(0) ||
+         !zombiePlayerInFov(feet, glm::vec3(dog.root[2]), player.sightPoints()[0]))) return 0;
     int clear = 0;
-    for (const float height : {player.eyeHeight, player.height*.5f, 0.f})
-        if (world.lineOfSight(feet+glm::vec3(0,.55f,0), player.feet+glm::vec3(0,height,0))) ++clear;
-    return clear == 3 ? 2 : clear ? 1 : 0;
+    const auto points = player.sightPoints();
+    for (std::size_t i = 0; i < player.sightPointCount(); ++i)
+        if (world.lineOfSight(feet+glm::vec3(0,.55f,0), points[i])) ++clear;
+    return clear == static_cast<int>(player.sightPointCount()) ? 2 : clear ? 1 : 0;
 }
 }
 void DogLayer::makeNoise(const NoiseEvent& noise) {

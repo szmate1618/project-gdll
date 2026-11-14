@@ -727,7 +727,7 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int) {
         return;
     }
     if (app.driver.occupied() && key != GLFW_KEY_ESCAPE && key != GLFW_KEY_HOME &&
-        key != GLFW_KEY_LEFT_ALT && key != GLFW_KEY_RIGHT_ALT) return;
+        key != GLFW_KEY_LEFT_ALT && key != GLFW_KEY_RIGHT_ALT && key != GLFW_KEY_R) return;
     if (key == GLFW_KEY_ESCAPE && app.actionSelection.open()) { app.actionSelection.close(); return; }
     if (key == GLFW_KEY_ESCAPE) {
         app.hudScreen = viewer::HudScreen::MissionMenu;
@@ -872,7 +872,9 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
         }
         return;
     }
-    if (action != GLFW_PRESS || !app.capture || app.driver.occupied() || !viewer::hudShowsGameplay(app.hudScreen)) return;
+    if (action != GLFW_PRESS || !app.capture || !viewer::hudShowsGameplay(app.hudScreen)) return;
+    if (app.driver.occupied() && (app.driver.thirdPerson() || app.weapons.slot() >= 4 ||
+            app.weapons.equipped().config.grenade || app.weapons.equipped().config.melee)) return;
     if (button == GLFW_MOUSE_BUTTON_LEFT && app.actionSelection.open()) {
         const auto target = app.actionSelection.confirm(viewer::actionShortcuts(app.inventory), app.weapons.slot());
         if (target && app.groundItems && app.weaponSwitch.begin(app.weapons, app.inventory, *app.groundItems, app.rig.camera(), app.world, *target, viewer::SimulationClock::instance().seconds())) {
@@ -947,7 +949,8 @@ void focusCallback(GLFWwindow* window, int focused) {
 
 // True only for a firearm shot that should pulse the held muzzle light.
 bool updateWeapons(AppState& app, double seconds) {
-    if (app.driver.occupied() || !app.capture || app.weaponSwitch.pending() ||
+    if ((app.driver.occupied() && (app.driver.thirdPerson() || app.weapons.slot() >= 4 ||
+            app.weapons.equipped().config.grenade || app.weapons.equipped().config.melee)) || !app.capture || app.weaponSwitch.pending() ||
         app.handling() || !app.weapons.equipped().owned) {
         app.weapons.cancelTrigger();
         return false;
@@ -1034,18 +1037,20 @@ void moveCamera(AppState& app, float dt) {
         return;
     }
     app.rig.setMovementHealth(app.vitals.healthState());
+    const auto held = [&](int key) { return app.keys[static_cast<std::size_t>(key)] ? 1.0f : 0.0f; };
+    const float lean = app.capture && viewer::hudShowsGameplay(app.hudScreen) ? held(GLFW_KEY_E) - held(GLFW_KEY_Q) : 0;
     if (app.driver.occupied()) {
         app.rig.restSeated(dt);
         app.driver.updateCamera(*app.cars, app.rig.camera(), app.world);
+        app.driver.updateLean(dt, lean, *app.cars, app.rig.camera(), app.world);
         return;
     }
     const auto previousFeet = app.rig.player().feet();
-    const auto held = [&](int key) { return app.keys[static_cast<std::size_t>(key)] ? 1.0f : 0.0f; };
     app.rig.update(dt, held(GLFW_KEY_W) - held(GLFW_KEY_S), held(GLFW_KEY_D) - held(GLFW_KEY_A),
                    held(GLFW_KEY_E) - held(GLFW_KEY_Q),
                    app.keys[GLFW_KEY_LEFT_SHIFT] || app.keys[GLFW_KEY_RIGHT_SHIFT], app.keys[GLFW_KEY_SPACE],
                    app.keys[GLFW_KEY_LEFT_CONTROL] || app.keys[GLFW_KEY_RIGHT_CONTROL], app.proneToggleQueued,
-                   app.weapons.swingMovementScale(viewer::SimulationClock::instance().seconds()));
+                   app.weapons.swingMovementScale(viewer::SimulationClock::instance().seconds()), lean);
     app.playerVelocity = app.rig.walking() && dt > 0 ? (app.rig.player().feet() - previousFeet) / dt : glm::vec3(0);
     if (app.rig.walking()) {
         // Fixed player steps can span several short render frames. Bound the
@@ -1080,10 +1085,13 @@ void updateZombieBehavior(AppState& app, float seconds, double animationSeconds,
     const float eyeHeight = app.rig.walking() ? player.eyeHeight() : config.eyeHeight;
     const float height = app.rig.walking() ? player.bodyHeight() : config.height;
     const auto eye = app.driver.occupied() ? app.driver.eyePosition(*app.cars) : app.rig.camera().position();
-    const auto feet = app.rig.walking() ? player.feet() : eye - glm::vec3(0, eyeHeight, 0);
+    const auto feet = app.driver.occupied() ? viewer::vehicleSeat(*app.cars, *app.driver.car(), app.driver.seat()) - glm::vec3(0, eyeHeight, 0) :
+        app.rig.walking() ? player.feet() : eye - glm::vec3(0, eyeHeight, 0);
     if (app.floorplans) app.house.update(feet, viewer::SimulationClock::instance().seconds(), app.floorplans->footprints());
     if (!app.zombies && !app.dogs) return;
     viewer::ZombiePlayer target{feet, eyeHeight, height};
+    target.leanOffset = app.driver.occupied() ? eye - viewer::vehicleSeat(*app.cars, *app.driver.car(), app.driver.seat()) :
+        app.rig.walking() ? player.leanOffset() : glm::vec3(0);
     target.velocity = app.driver.car() ? app.cars->velocity(*app.driver.car()) : app.playerVelocity;
     target.radius = app.rig.walking() ? player.bodyRadius() : config.radius;
     if (app.rig.walking()) target.collisionBox = player.collisionBox();
@@ -2498,7 +2506,7 @@ int run(const Options& options) {
         const auto& heldWeapon = app.weapons.equipped();
         {
             viewer::frame_stage_profile::Timer timer(viewer::frame_stage_profile::Stage::overlay);
-            if (!sleepPlan.state().asleep(1) && !app.driver.occupied() && !app.weaponSwitch.pending() && heldWeapon.owned && app.weapons.slot() != viewer::handlingSlot &&
+            if (!sleepPlan.state().asleep(1) && (!app.driver.occupied() || (!app.driver.thirdPerson() && app.weapons.slot() < 4 && !heldWeapon.config.grenade)) && !app.weaponSwitch.pending() && heldWeapon.owned && app.weapons.slot() != viewer::handlingSlot &&
                 app.rig.camera().viewMode() == viewer::Camera::ViewMode::original &&
                 viewer::weaponViewVisible(heldWeapon.config, heldWeapon.loaded, simulationClock.seconds() < heldWeapon.readyAt))
                 weaponOverlay.draw(app.weapons.slot(), renderWidth, renderHeight, flash,

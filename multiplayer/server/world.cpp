@@ -316,7 +316,7 @@ void World::step() {
         bodies.push_back(&player.body);
         if (!arena_ || player.vitals.health()>0) targets.push_back({player.controller.feet(), player.controller.eyeHeight(), player.controller.bodyHeight(),
                            id, player.velocity, player.controller.bodyRadius(), player.house.house(), player.controller.collisionBox(),
-                           sleepPlan_.state().guarding(id)});
+                           sleepPlan_.state().guarding(id), player.controller.leanOffset()});
         scentEmitters.push_back({player.controller.feet(),player.vitals.bleeding(),player.house.outside()});
     }
     // Advance living poses from the start-of-tick player state before aim and
@@ -420,31 +420,36 @@ void World::step() {
                 player.handInventory.release(player.interaction, *scene_.groundItems, player.weapons); player.weapons.cancelTrigger();
                 player.triggerNeedsRelease = command.left;
             }
-            if (vehicleSeats_.car(id) != noVehicle) {
+            const bool seated = vehicleSeats_.car(id) != noVehicle;
+            glm::vec3 playerVelocity{0};
+            if (seated) {
                 vehicleSeats_.drive(id, command);
                 vehicleSeats_.updateSeat(id, player.controller, player.camera);
-                player.controller.restSeated(tickSeconds / inputs);
-                player.weapons.cancelTrigger();
-                player.body.follow(player.camera.position(),player.camera.direction(),false);
-                player.held = command;
-                continue;
+                player.controller.updateSeated(tickSeconds / inputs, command.movement, *scene_.collision);
+                playerVelocity = scene_.vehicles->velocity(vehicleSeats_.car(id));
+                command.slot = static_cast<std::uint8_t>(player.weapons.slot());
+                command.objectHandling = command.crafting = command.right = command.throwHeld = false;
+                const auto& heldConfig = player.weapons.equipped().config;
+                if (command.slot >= 4 || heldConfig.grenade || heldConfig.melee) command.left = false;
+            } else {
+                const auto previousFeet = player.controller.feet();
+                const viewer::UndergrowthMotion shrubBefore{previousFeet, player.controller.bodyHeight(),
+                    player.controller.config().radius, player.controller.grounded(), false};
+                // Derive this from server-owned equipment and swing timing, never
+                // from the client's movement request.
+                command.movement.swingMovementScale = player.weapons.swingMovementScale(now);
+                player.controller.update(tickSeconds / inputs, command.movement, *scene_.collision);
+                const auto& controller = player.controller;
+                const bool running = command.movement.run && controller.stance() == viewer::PlayerStance::Standing;
+                if (const auto event = player.undergrowth.update(tickSeconds / inputs, shrubBefore,
+                        {controller.feet(), controller.bodyHeight(), controller.config().radius, controller.grounded(), running},
+                        scene_.undergrowth))
+                    noises.push_back(event->noise);
+                playerVelocity = (player.controller.feet() - previousFeet) / (tickSeconds / inputs);
+                noises.insert(noises.end(), player.controller.noises().begin(), player.controller.noises().end());
             }
-            const auto previousFeet = player.controller.feet();
-            const viewer::UndergrowthMotion shrubBefore{previousFeet, player.controller.bodyHeight(),
-                player.controller.config().radius, player.controller.grounded(), false};
-            // Derive this from server-owned equipment and swing timing, never
-            // from the client's movement request.
-            command.movement.swingMovementScale = player.weapons.swingMovementScale(now);
-            player.controller.update(tickSeconds / inputs, command.movement, *scene_.collision);
-            const auto& controller = player.controller;
-            const bool running = command.movement.run && controller.stance() == viewer::PlayerStance::Standing;
-            if (const auto event = player.undergrowth.update(tickSeconds / inputs, shrubBefore,
-                    {controller.feet(), controller.bodyHeight(), controller.config().radius, controller.grounded(), running},
-                    scene_.undergrowth))
-                noises.push_back(event->noise);
-            const auto playerVelocity = (player.controller.feet() - previousFeet) / (tickSeconds / inputs);
-            noises.insert(noises.end(), player.controller.noises().begin(), player.controller.noises().end());
             player.camera.setPosition(player.controller.eyePosition());
+            player.camera.setRollDegrees(8.f * player.controller.lean());
             player.camera.setOrientation(command.movement.yawDegrees, command.pitch);
             if (consumed && command.removeMapMark)
                 mapMarks_.erase(std::remove_if(mapMarks_.begin(), mapMarks_.end(), [&](const auto& mark) {
@@ -553,25 +558,25 @@ void World::step() {
             // Accept before the next input can reload/switch weapons or change aim.
             const auto& config = player.weapons.equipped().config;
             player.body.follow(player.camera.position(),player.camera.direction(),
-                player.weapons.slot()==viewer::punchSlot && !handlingMode && !player.weaponSwitch.pending());
+                !seated && player.weapons.slot()==viewer::punchSlot && !handlingMode && !player.weaponSwitch.pending());
             const bool canThrow = !config.grenade || scene_.grenades->canThrow(player.camera.position(), *scene_.collision, config.grenade->kind);
             if (!canThrow) {
                 player.weapons.cancelTrigger();
                 player.triggerNeedsRelease |= command.left;
             }
-            if (player.weapons.slot() == viewer::craftedSlot && player.weapons.craftedItem()) {
+            if (!seated && player.weapons.slot() == viewer::craftedSlot && player.weapons.craftedItem()) {
                 if (consumed) player.weapons.craftedMelee().drag(command.drag);
                 if (player.weapons.craftedMelee().update(now)) ++player.shots;
                 player.craftedCombat.update(player.weapons.craftedMelee(), *player.weapons.craftedItem(), player.camera,
                     now, now, *scene_.collision, &scene_.zombies, &scene_.dogs, playerVelocity);
             }
-            if (player.weapons.slot() == viewer::axeSlot) {
+            if (!seated && player.weapons.slot() == viewer::axeSlot) {
                 if (consumed) player.weapons.axe().drag(command.drag);
                 if (player.weapons.axe().update(now)) ++player.shots;
                 player.axeCombat.update(player.weapons.axe(), player.camera, now, now,
                     *scene_.collision, &scene_.zombies, &scene_.dogs, player.weapons.meleeItem(), playerVelocity);
             }
-            if (player.weapons.slot() == viewer::swordSlot) {
+            if (!seated && player.weapons.slot() == viewer::swordSlot) {
                 if (consumed) player.weapons.sword().drag(command.drag);
                 if (player.weapons.sword().update(now)) ++player.shots;
                 player.swordCombat.update(player.weapons.sword(), player.camera, now, now,

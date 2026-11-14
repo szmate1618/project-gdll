@@ -630,6 +630,40 @@ void swingMovementPrediction() {
         client.outstanding() == 70,
         "Reconciliation must replay the captured swing caps through braking, a full stop, and recovery");
 }
+void leanPrediction() {
+    using namespace multiplayer;
+    const auto model = ground(); viewer::CollisionWorld collision(model);
+    for (const bool seated : {false, true}) {
+        viewer::FPSController server;
+        require(server.spawn({0,1.7f,0},collision), "Lean prediction spawn failed");
+        PlayerState state; state.id = 1; state.movement = server.movementState();
+        if (seated) { state.vehicle = 0; state.seat = 0; }
+        Prediction client; client.reconcile(state,collision);
+        for (int i=0; i<18; ++i) {
+            Command command; command.movement.lean = i<12 ? 1.f : -1.f;
+            client.advance(command,collision);
+            if (i<8) {
+                if (seated) server.updateSeated(tickSeconds,command.movement,collision);
+                else server.update(tickSeconds,command.movement,collision);
+            }
+        }
+        const auto expected = client.controller().movementState();
+        const auto eye = client.eye();
+        state.resolved = 8; state.movement = server.movementState();
+        Snapshot snapshot; snapshot.players.push_back(state);
+        const auto bytes = encode(snapshot);
+        client.reconcile(std::get<Snapshot>(decode(bytes.data(),bytes.size())).players.front(),collision);
+        require(std::abs(client.controller().lean()-expected.lean)<1e-6f && glm::distance(client.eye(),eye)<1e-5f,
+            "Lean reconciliation must replay pending inputs for walking and seats");
+        const auto commands = client.commandsToSend(); const auto wire = encode(commands);
+        const auto copy = std::get<Commands>(decode(wire.data(),wire.size()));
+        require(copy.commands.back().movement.lean == -1, "Lean direction lost on command wire");
+        auto invalid = commands; invalid.commands.front().movement.lean = 1.01f;
+        rejects([&] { encode(invalid); }, "Out of range lean input encoded");
+        snapshot.players.front().movement.lean = -1.01f;
+        rejects([&] { encode(snapshot); }, "Out of range lean state encoded");
+    }
+}
 void partialPosturePrediction() {
     using namespace multiplayer;
     const auto model = ground(); viewer::CollisionWorld collision(model);
@@ -2021,7 +2055,7 @@ void inputRecovery(const std::filesystem::path& asset) {
 }
 int main(int argc, char** argv) {
     try {
-        protocol(); bindingLineProtocol(); playerHealthProtocol(); playerAttributesProtocol(); fragments(); prediction(); muscleMassPrediction(); injuryPrediction(); seatedExertionPrediction(); swingMovementPrediction(); partialPosturePrediction(); predictionPresentation(); physicsPoses(); multiplayerPerception(); occludedShooting();
+        protocol(); bindingLineProtocol(); playerHealthProtocol(); playerAttributesProtocol(); fragments(); prediction(); muscleMassPrediction(); injuryPrediction(); seatedExertionPrediction(); leanPrediction(); swingMovementPrediction(); partialPosturePrediction(); predictionPresentation(); physicsPoses(); multiplayerPerception(); occludedShooting();
         if (argc != 2) throw std::runtime_error("Test asset argument missing");
         remotePostureInterpolation(argv[1]); bindingPreviewMatchesDisplayedProps(argv[1]); triggerResets(argv[1]); serverCommands(argv[1]); replicationViewOrdering(argv[1]); catchUpWeapons(argv[1]); queuedInputTimeout(argv[1]); inputRecovery(argv[1]); serverObjectHandling(argv[1]); serverCraftingGestures(argv[1]); serverBindingSnapshots(argv[1]); serverAutomaticObjectThrows(argv[1]); temporaryObjectHandling(argv[1]); serverGrenades(argv[1]); serverMolotov(argv[1]); serverMolotov(argv[1],true); serverChargedGrenades(argv[1]); serverUndergrowth(argv[1]); serverMedical(argv[1]); serverInventoryAmmo(argv[1]); serverGroundInventory(argv[1]); serverGroundShortcuts(argv[1]); serverHandInventory(argv[1]);
         serverEditableHotbar(argv[1]);

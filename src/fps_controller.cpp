@@ -68,6 +68,7 @@ void FPSController::teleport(glm::vec3 feet) {
     if (!finite(feet)) {
         throw std::invalid_argument("FPS position must be finite");
     }
+    lean_ = 0;
     feet_ = feet;
     verticalVelocity_ = 0.0F;
     horizontalVelocity_ = {0, 0};
@@ -302,7 +303,7 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
 FPSState FPSController::movementState() const {
     return {feet_, groundNormal_, verticalVelocity_, accumulator_, stance_, takeoffStance_,
             grounded_, jumpHeld_, jumpQueued_, proneRequested_, proneQueued_, bodyYawDegrees_, posture_, horizontalVelocity_,
-            exertion_, movementIntent_, injuryMovement_, attributes_, equipmentMassKg_};
+            exertion_, movementIntent_, injuryMovement_, attributes_, equipmentMassKg_, lean_};
 }
 
 void FPSController::restoreMovement(const FPSState& state) {
@@ -311,7 +312,7 @@ void FPSController::restoreMovement(const FPSState& state) {
     };
     if (!finiteVector(state.feet) || !finiteVector(state.groundNormal) ||
         !std::isfinite(state.verticalVelocity) || !std::isfinite(state.accumulator) ||
-        !std::isfinite(state.bodyYawDegrees) ||
+        !std::isfinite(state.bodyYawDegrees) || !std::isfinite(state.lean) || std::abs(state.lean) > 1 ||
         !std::isfinite(state.horizontalVelocity.x) || !std::isfinite(state.horizontalVelocity.y) ||
         !state.exertion.valid(state.attributes.baseStats()) || !state.injuryMovement.valid() ||
         !std::isfinite(state.equipmentMassKg) || state.equipmentMassKg < 0 ||
@@ -341,6 +342,7 @@ void FPSController::restoreMovement(const FPSState& state) {
     proneQueued_ = state.proneQueued;
     bodyYawDegrees_ = std::remainder(state.bodyYawDegrees, 360.f);
     posture_ = state.posture;
+    lean_ = state.lean;
     noises_.clear();
 }
 
@@ -368,11 +370,18 @@ void FPSController::restSeated(float dt) {
         accumulator_ -= config_.fixedDt;
     }
 }
+void FPSController::updateSeated(float dt, const FPSInput& input, const CollisionWorld& world) {
+    restSeated(dt);
+    bodyYawDegrees_ = std::remainder(input.yawDegrees, 360.f);
+    lean_ = updatePlayerLean(lean_, input.lean, dt, feet_ + glm::vec3(0, eyeHeight(), 0),
+        eyeHeight(), bodyYawDegrees_, world, true);
+}
 void FPSController::standGuard(float dt) {
     if (!std::isfinite(dt) || dt <= 0) return;
     noises_.clear();
     horizontalVelocity_ = {}; verticalVelocity_ = 0; movementIntent_ = {};
     jumpHeld_ = jumpQueued_ = proneQueued_ = false;
+    lean_ = 0;
     exertion_.decay(dt, config_.exertion);
     exertion_.advance(dt, false, 1, config_.exertion, attributes_.baseStats());
 }
@@ -381,6 +390,7 @@ void FPSController::restSleeping(float dt) {
     noises_.clear();
     horizontalVelocity_ = {}; verticalVelocity_ = 0; movementIntent_ = {};
     jumpHeld_ = jumpQueued_ = proneQueued_ = false;
+    lean_ = 0;
     exertion_.decay(dt, config_.exertion);
     exertion_.advance(dt, false, config_.exertion.proneRecoveryMultiplier, config_.exertion,
         attributes_.baseStats(), config_.exertion.sleepingStrainRecoveryMultiplier);
@@ -404,6 +414,8 @@ void FPSController::update(float dt, const FPSInput& input, const CollisionWorld
     while (accumulator_ + 1.0e-9 >= static_cast<double>(config_.fixedDt)) {
         const PlayerNoiseMotion before{feet_, grounded_};
         step(config_.fixedDt, input, world, jumpQueued_);
+        lean_ = posture_ > 1 ? 0 : updatePlayerLean(lean_, input.lean, config_.fixedDt,
+            feet_ + glm::vec3(0, eyeHeight(), 0), eyeHeight(), bodyYawDegrees_, world);
         const auto emitted = noiseEmitter_.update(config_.fixedDt, before, {feet_, grounded_},
             input.run && stance_ == PlayerStance::Standing);
         noises_.insert(noises_.end(), emitted.begin(), emitted.end());

@@ -41,6 +41,7 @@ bool CameraRig::enterWalking(std::optional<glm::vec3> preferredEye) {
 void CameraRig::enterFreeFly() {
     if (mode_ != CameraMode::FreeFly) {
         mode_ = CameraMode::FreeFly;
+        camera_.setRollDegrees(0);
         std::cout << "Camera mode: Free-fly\n";
     }
 }
@@ -50,10 +51,11 @@ void CameraRig::frame(float aspect) {
 }
 
 void CameraRig::update(float dt, float forward, float right, float up, bool run, bool jump,
-                       bool crouch, bool toggleProne, float swingMovementScale) {
+                       bool crouch, bool toggleProne, float swingMovementScale, float lean) {
     if (walking()) {
-        player_.update(dt, {forward, right, camera_.yawDegrees(), run, jump, crouch, toggleProne, swingMovementScale}, world_);
+        player_.update(dt, {forward, right, camera_.yawDegrees(), run, jump, crouch, toggleProne, swingMovementScale, lean}, world_);
         camera_.setPosition(player_.eyePosition());
+        camera_.setRollDegrees(8.f * player_.lean());
     } else camera_.move(forward, right, up, dt, run);
 }
 
