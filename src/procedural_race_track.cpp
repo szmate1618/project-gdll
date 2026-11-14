@@ -1,4 +1,5 @@
 #include "procedural_race_track.hpp"
+#include "procedural_race_surface.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -287,12 +288,14 @@ ContourRaceTrack generateContourRaceTrack(const std::vector<std::int32_t>& heigh
         throw std::invalid_argument("Contour racing requires between one and eight players");
     const double width=std::max(10.,std::ceil(double(options.vehicle.dimensions.x)*units)/units+4);
     if (width>20) throw std::invalid_argument("The selected car requires a contour road wider than twenty meters");
+    const double corridorWidth=width+2*raceRoadShoulderMeters;
     const TerrainGrid terrain(heights); const auto segments=contourSegments(terrain); Random random(options.seed);
     for (int attempt=0;attempt<512;++attempt) {
-        const auto controls=chooseControls(segments,terrain,random,width); if (controls.empty()) continue;
+        const auto controls=chooseControls(segments,terrain,random,corridorWidth); if (controls.empty()) continue;
         for (const double tension:{1./6,1./12,1./24,1./48}) {
             auto points=bezierLoop(controls,tension); const Route route(points,width);
-            if (!usableRoad(route,width)) continue;
+            const Route corridor(points,corridorWidth);
+            if (!usableRoad(corridor,corridorWidth)) continue;
             std::size_t finish=0; std::vector<RaceStart> starts;
             if (!startingGrid(terrain,route,options,width,finish,starts)) continue;
             std::rotate(points.begin(),points.begin()+std::ptrdiff_t(finish),points.end()); const Route rotated(points,width);

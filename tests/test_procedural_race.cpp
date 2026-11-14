@@ -1,6 +1,7 @@
 #include "procedural_race.hpp"
 #include "procedural_race_terrain.hpp"
 #include "procedural_race_track.hpp"
+#include "procedural_race_surface.hpp"
 #include "collision_world.hpp"
 #include "file_fingerprint.hpp"
 #include <glm/gtc/quaternion.hpp>
@@ -43,19 +44,56 @@ void unmodifiedTerrain(const viewer::ProceduralRaceData& data, std::uint32_t see
         const double worldX=-500+x*5, worldZ=-500+z*5;
         const auto expected=std::llround(viewer::procedural_race_detail::terrainHeight(seed,worldX,worldZ)*unit);
         require(data.heights[std::size_t(z*side+x)]==expected,
-                "Every terrain sample, including the road and starting grid, must retain the original terrain height");
+                "Canonical landscape samples must retain the original terrain heights for reconstruction outside the road corridor");
     }
-    double maximumGrade=0;
+}
+double rawHeight(const viewer::ProceduralRaceData& data,double x,double z) {
+    const double gx=(x+500)/5,gz=(z+500)/5;
+    const int ix=std::min(199,int(gx)),iz=std::min(199,int(gz)),side=viewer::proceduralRaceGridSide;
+    const auto at=[&](int dx,int dz) { return double(data.heights[std::size_t((iz+dz)*side+ix+dx)])/1024; };
+    const double u=gx-ix,v=gz-iz;
+    return v>=u?at(0,0)+(at(0,1)-at(0,0))*v+(at(1,1)-at(0,1))*u:
+                at(0,0)+(at(1,0)-at(0,0))*u+(at(1,1)-at(1,0))*v;
+}
+void preservedLandscape(const viewer::ProceduralRace& generated) {
+    const viewer::CollisionWorld collision(generated.model);
+    const auto& data=generated.data;
+    std::size_t samples=0;
+    for (double z=-487.3;z<490;z+=25) for (double x=-486.7;x<490;x+=25) {
+        const glm::dvec2 point{x,z}; double nearest=1e12;
+        for (std::size_t i=0;i<data.course.size();++i) {
+            const auto& p=data.course[i]; const auto& q=data.course[(i+1)%data.course.size()];
+            const glm::dvec2 a=glm::dvec2(p.x,p.z)/1024.,b=glm::dvec2(q.x,q.z)/1024.,edge=b-a;
+            nearest=std::min(nearest,glm::length(point-a-edge*std::clamp(glm::dot(point-a,edge)/glm::dot(edge,edge),0.,1.)));
+        }
+        if (nearest<double(data.roadWidth)/2048+3) continue;
+        const auto hit=collision.groundAt(float(x),float(z),generated.model.boundsMin.y-1,generated.model.boundsMax.y+1,true);
+        require(hit && std::abs(hit->height-rawHeight(data,x,z))<.0011,
+                "Hillside geometry outside the road and its two-meter shoulders must stay unchanged");
+        ++samples;
+    }
+    require(samples>1000,"Landscape preservation must cover the surrounding mountains across the map");
+}
+void smoothProfile() {
+    viewer::ProceduralRaceData data;
+    for (int i=0;i<256;++i) {
+        const double angle=i*2*3.14159265358979323846/256;
+        data.course.push_back({std::int32_t(std::llround(80*std::cos(angle)*1024)),
+                               std::int32_t(std::llround(80*std::sin(angle)*1024)),
+                               std::int32_t(std::llround((5*std::sin(angle)+.8*std::sin(16*angle))*1024))});
+    }
+    const auto original=data.course;
+    viewer::procedural_race_detail::smoothRaceRoadProfile(data);
+    double rawRoughness=0,gradedRoughness=0;
+    int minimum=INT32_MAX,maximum=INT32_MIN;
     for (std::size_t i=0;i<data.course.size();++i) {
-        const auto& point=data.course[i];
-        const auto& next=data.course[(i+1)%data.course.size()];
-        const double dx=double(next.x)-point.x, dz=double(next.z)-point.z;
-        maximumGrade=std::max(maximumGrade,std::abs(double(next.height)-point.height)/std::hypot(dx,dz));
+        const auto before=(i+data.course.size()-1)%data.course.size(),next=(i+1)%data.course.size();
+        rawRoughness+=std::abs(original[before].height-2*original[i].height+original[next].height);
+        gradedRoughness+=std::abs(data.course[before].height-2*data.course[i].height+data.course[next].height);
+        minimum=std::min(minimum,data.course[i].height); maximum=std::max(maximum,data.course[i].height);
     }
-    if (seed==42) {
-        require(maximumGrade>.06,"The representative raw course must retain grades above the former six-percent limit");
-        std::cout << "raw seed42 maximum course grade: " << maximumGrade*100 << "%\n";
-    }
+    require(gradedRoughness<rawRoughness*.1,"Road smoothing must remove short bumps all the way around the closed loop");
+    require(maximum-minimum>8*1024,"Road smoothing must retain gradual climbs and descents");
 }
 std::vector<std::array<std::int32_t,2>> contourControls(const viewer::ProceduralRace& generated,
                                                      const viewer::ProceduralRaceOptions& options) {
@@ -70,13 +108,9 @@ std::vector<std::array<std::int32_t,2>> contourControls(const viewer::Procedural
                 "The published course differs from the authority's selected Bezier track");
     const auto [minimum,maximum]=std::minmax_element(generated.data.heights.begin(),generated.data.heights.end());
     const double plane=(double(*minimum)+double(*maximum))/(2*viewer::proceduralRaceUnitsPerMeter);
-    const viewer::CollisionWorld collision(generated.model);
-    for (const auto& control:track.controls) {
-        const auto x=float(control[0])/viewer::proceduralRaceUnitsPerMeter,z=float(control[1])/viewer::proceduralRaceUnitsPerMeter;
-        const auto hit=collision.groundAt(x,z,generated.model.boundsMin.y-1,generated.model.boundsMax.y+1,true);
-        require(hit && std::abs(double(hit->height)-plane)<.0021,
-                "All twenty controls must lie on the rendered height field's midpoint contour within quantization tolerance");
-    }
+    for (const auto& control:track.controls)
+        require(std::abs(rawHeight(generated.data,double(control[0])/1024,double(control[1])/1024)-plane)<.0021,
+                "Controls must be chosen on the original landscape contour before local road grading");
     return track.controls;
 }
 void orderedLayout(const viewer::ProceduralRaceData& data, const viewer::RaceScenarioConfig& race,
@@ -132,6 +166,7 @@ void orderedLayout(const viewer::ProceduralRaceData& data, const viewer::RaceSce
 void geometry(const viewer::ProceduralRace& generated, const viewer::VehicleConfig& vehicle, std::uint32_t seed) {
     const auto& model = generated.model; const auto& race = generated.race;
     unmodifiedTerrain(generated.data,seed);
+    preservedLandscape(generated);
     simpleCircuit(generated.data.course);
     orderedLayout(generated.data,race,vehicle);
     require(model.boundsMax.x-model.boundsMin.x == 1000 && model.boundsMax.z-model.boundsMin.z == 1000,
@@ -173,15 +208,29 @@ void geometry(const viewer::ProceduralRace& generated, const viewer::VehicleConf
         const auto value = collision.groundAt(x,z,model.boundsMin.y-1,model.boundsMax.y+1,true);
         require(value.has_value(),"Generated road/grid positions lost terrain support"); return *value;
     };
-    for (const auto& point : generated.data.course) {
+    for (std::size_t i=0;i<generated.data.course.size();++i) {
+        const auto& point=generated.data.course[i];
         const auto hit=ground(float(point.x)/1024,float(point.z)/1024);
         require(std::abs(float(point.height)/1024-hit.height)<.0011f,
-                "Course heights must sample the published terrain triangles rather than reevaluating off-grid analytic noise");
+                "Smoothed course heights must agree with the actual drivable collision surface");
+        const auto& before=generated.data.course[(i+generated.data.course.size()-1)%generated.data.course.size()];
+        const auto& next=generated.data.course[(i+1)%generated.data.course.size()];
+        const glm::vec2 forward=glm::normalize(glm::vec2(float(next.x)-before.x,float(next.z)-before.z));
+        const glm::vec2 side(-forward.y,forward.x);
+        for (const float offset:{-.45f, .45f}) {
+            const auto position=glm::vec2(float(point.x)/1024,float(point.z)/1024)+side*(offset*float(generated.data.roadWidth)/1024);
+            const auto crossHeight=ground(position.x,position.y).height;
+            require(std::abs(crossHeight-float(point.height)/1024)<.004f,
+                    "Every road cross-section must stay level across its width, including at the loop seam");
+        }
+        const auto distance=std::hypot(double(next.x)-point.x,double(next.z)-point.z);
+        require(std::abs(double(next.height)-point.height)<=.08*distance+1.01,
+                "The smoothed road profile must limit climbs and descents to eight percent");
     }
     for (const auto& vertex : model.primitives[1].vertices) {
         const auto hit = ground(vertex.position.x,vertex.position.z);
         require(std::abs(vertex.position.y-hit.height-4.f/1024)<.0007f,
-                "Road clipping must follow the exact rendered terrain triangles plus its documented rendering lift");
+                "The rendered asphalt and graded collision surface must agree, including both road edges");
     }
     require(race.starts.size()==8 && race.checkpoints.size()>=3,"Procedural races need the full starting grid and ordered gates");
     float minimumStartHeight=std::numeric_limits<float>::max(), maximumStartHeight=std::numeric_limits<float>::lowest();
@@ -197,11 +246,11 @@ void geometry(const viewer::ProceduralRace& generated, const viewer::VehicleConf
                 const auto supported = ground(point.x,point.z);
                 const auto road = roadCollision.groundAt(point.x,point.z,model.boundsMin.y-1,model.boundsMax.y+1,true);
                 require(road && std::abs(road->height-supported.height-4.f/1024)<.0007f,
-                        "The complete selected-car footprint must stay on the terrain-following road surface at every grid slot");
+                        "The complete selected-car footprint must stay on the graded road surface at every grid slot");
             }
     }
     if (seed==42) {
-        std::cout << "raw seed42 starting height range: " << maximumStartHeight-minimumStartHeight << " m\n";
+        std::cout << "smoothed seed42 starting height range: " << maximumStartHeight-minimumStartHeight << " m\n";
     }
 }
 viewer::ProceduralRaceData canonicalFixture() {
@@ -223,7 +272,7 @@ void canonicalChecks() {
     const viewer::ProceduralRaceOptions options;
     const auto data=canonicalFixture(); viewer::validateProceduralRaceData(data);
     const auto original=viewer::buildProceduralRace(options,data);
-    require(original.geometryFingerprint=="3ef5b51a3cc8688a6405aeb309e0483dcaf3e526bdda90d3375aae709963b435",
+    require(original.geometryFingerprint=="141141971917387441d255d79aba5be27835b03b5c9559c941fe61695106b6d5",
             "Canonical reconstruction changed or differs across platforms");
     require(original.data.heights==data.heights && original.data.course.size()==data.course.size(),
             "Reconstruction must retain the authoritative canonical samples");
@@ -303,6 +352,7 @@ int main(int argc, char** argv) {
                 "Canonical content hashing disagrees with SHA256");
         require(viewer::dataSha256("abc")=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
                 "Canonical content hashing disagrees with SHA256");
+        smoothProfile();
         canonicalChecks();
         viewer::ProceduralRaceOptions options;
         std::string firstIdentity;
@@ -336,11 +386,12 @@ int main(int argc, char** argv) {
             for (std::uint32_t sample=0;sample<24;++sample) {
                 options.seed=sample*0x9e3779b9u;
                 options.vehicle=sample%2?longCar:defaultCar;
+                std::cout << "checking seed " << options.seed << std::endl;
                 geometry(viewer::generateProceduralRace(options),options.vehicle,options.seed);
             }
         }
         options.laps=0; rejects([&]{viewer::generateProceduralRace(options);},"Zero-lap procedural races were accepted");
         options.laps=3; options.playerCount=9; rejects([&]{viewer::generateProceduralRace(options);},"Unbounded procedural starting grids were accepted");
-        std::cout << "Seeded terrain, closed clipped track, collision support, canonical identity and full car grids passed\n";
+        std::cout << "Smoothed level road, preserved hillsides, collision support, canonical identity and full car grids passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

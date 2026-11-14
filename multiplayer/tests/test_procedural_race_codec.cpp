@@ -64,10 +64,10 @@ bool identical(glm::vec2 a,glm::vec2 b) { return identical(a.x,b.x) && identical
 bool identical(const viewer::RaceGate& a,const viewer::RaceGate& b) { return identical(a.a,b.a) && identical(a.b,b.b); }
 struct Offsets { std::size_t players,present,heightsCount,heights,courseCount,course,roadWidth,finish,checkpointCount,checkpoints,startCount,starts,world; };
 Offsets offsets(const SessionSettings& value) {
-    // Nine-byte message header, string16 session key, race/descriptor flags,
+    // Nine-byte message header, string16 session key, race/arena/descriptor flags,
     // four uint32 descriptor fields, then string16 vehicle ID.
-    const auto players=9+2+value.sessionLevel.size()+2+12;
-    const auto present=9+2+value.sessionLevel.size()+2+16+2+value.proceduralRace->vehicle.size();
+    const auto players=9+2+value.sessionLevel.size()+3+12;
+    const auto present=9+2+value.sessionLevel.size()+3+16+2+value.proceduralRace->vehicle.size();
     const auto heightsCount=present+1, heights=heightsCount+4;
     const auto courseCount=heights+value.proceduralRaceData->heights.size()*4, course=courseCount+4;
     const auto roadWidth=course+value.proceduralRaceData->course.size()*12, finish=roadWidth+4;

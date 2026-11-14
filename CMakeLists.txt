@@ -277,7 +277,7 @@ add_library(viewer_arena STATIC src/arena_level.cpp)
 target_link_libraries(viewer_arena PUBLIC viewer_model viewer_fingerprints)
 viewer_warnings(viewer_arena)
 
-add_library(viewer_procedural_race STATIC src/procedural_race.cpp src/procedural_race_terrain.cpp src/procedural_race_track.cpp)
+add_library(viewer_procedural_race STATIC src/procedural_race.cpp src/procedural_race_terrain.cpp src/procedural_race_track.cpp src/procedural_race_surface.cpp)
 if(MSVC)
     set_property(SOURCE src/procedural_race_terrain.cpp APPEND PROPERTY COMPILE_OPTIONS /fp:strict)
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

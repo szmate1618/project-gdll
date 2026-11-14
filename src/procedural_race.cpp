@@ -1,6 +1,8 @@
 #include "procedural_race.hpp"
 #include "procedural_race_terrain.hpp"
 #include "procedural_race_track.hpp"
+#include "procedural_race_surface.hpp"
+#include "procedural_race_geometry.hpp"
 #include "file_fingerprint.hpp"
 #include <algorithm>
 #include <array>
@@ -11,35 +13,7 @@
 
 namespace viewer {
 namespace {
-using Integer = std::int64_t;
-constexpr Integer unit = proceduralRaceUnitsPerMeter, halfExtent = 500*unit, gridStep = 5*unit, fixed = 65536;
-constexpr int gridSide = proceduralRaceGridSide, imageSide = 512;
-// Four binary units lift rendering above its supporting triangles; collision
-// uses the original terrain alone. Asphalt is also painted into its texture.
-constexpr Integer roadLift = 4;
-struct Point { Integer x = 0, z = 0; };
-Point operator+(Point a, Point b) { return {a.x+b.x,a.z+b.z}; }
-Point operator-(Point a, Point b) { return {a.x-b.x,a.z-b.z}; }
-Integer dot(Point a, Point b) { return a.x*b.x+a.z*b.z; }
-Integer cross(Point a, Point b) { return a.x*b.z-a.z*b.x; }
-Integer divide(Integer numerator, Integer denominator) {
-    if (denominator < 0) return divide(-numerator,-denominator);
-    return numerator >= 0 ? (numerator+denominator/2)/denominator : -((-numerator+denominator/2)/denominator);
-}
-Point scale(Point point, Integer numerator, Integer denominator) { return {divide(point.x*numerator,denominator),divide(point.z*numerator,denominator)}; }
-Point mix(Point a, Point b, Integer t) { return a+scale(b-a,t,fixed); }
-std::uint64_t squareRoot(std::uint64_t value) {
-    std::uint64_t result = 0, bit = std::uint64_t(1)<<62;
-    while (bit > value) bit >>= 2;
-    while (bit) {
-        if (value >= result+bit) { value -= result+bit; result = (result>>1)+bit; }
-        else result >>= 1;
-        bit >>= 2;
-    }
-    return result;
-}
-Integer length(Point point) { return static_cast<Integer>(squareRoot(static_cast<std::uint64_t>(dot(point,point)))); }
-float meters(Integer coordinate) { return static_cast<float>(coordinate)/float(unit); }
+using namespace procedural_race_detail;
 std::uint32_t hash(std::uint32_t value) {
     value ^= value>>16; value *= 0x7feb352du; value ^= value>>15; value *= 0x846ca68bu; return value^(value>>16);
 }
@@ -76,40 +50,12 @@ private:
     const Track& track_;
     std::vector<std::vector<std::size_t>> buckets_;
 };
-struct Terrain {
-    std::vector<Integer> heights;
-    Integer at(int x, int z) const { return heights[std::size_t(z*gridSide+x)]; }
-    Point point(int x, int z) const { return {-halfExtent+Integer(x)*gridStep,-halfExtent+Integer(z)*gridStep}; }
-    Integer height(Point p, int x, int z, int triangle) const {
-        const auto a = point(x,z); const auto u = p.x-a.x, v = p.z-a.z;
-        if (triangle == 0) return at(x,z)+divide((at(x,z+1)-at(x,z))*v+(at(x+1,z+1)-at(x,z+1))*u,gridStep);
-        return at(x,z)+divide((at(x+1,z)-at(x,z))*u+(at(x+1,z+1)-at(x+1,z))*v,gridStep);
-    }
-    Integer sample(Point p) const {
-        p.x = std::clamp(p.x,-halfExtent,halfExtent); p.z = std::clamp(p.z,-halfExtent,halfExtent);
-        const int x = std::min(gridSide-2,int((p.x+halfExtent)/gridStep)), z = std::min(gridSide-2,int((p.z+halfExtent)/gridStep));
-        const auto a = point(x,z);
-        return height(p,x,z,p.z-a.z >= p.x-a.x ? 0 : 1);
-    }
-};
 Terrain makeTerrain(std::uint32_t seed) {
     Terrain terrain; terrain.heights.reserve(gridSide*gridSide);
     for (int z = 0; z < gridSide; ++z) for (int x = 0; x < gridSide; ++x) {
         terrain.heights.push_back(landscapeHeight(seed,terrain.point(x,z)));
     }
     return terrain;
-}
-glm::vec3 normal(Integer x, Integer y, Integer z) {
-    const auto magnitude = Integer(squareRoot(std::uint64_t(x*x)+std::uint64_t(y*y)+std::uint64_t(z*z)));
-    constexpr Integer precision = 32768;
-    return {float(divide(x*precision,magnitude))/float(precision),float(divide(y*precision,magnitude))/float(precision),float(divide(z*precision,magnitude))/float(precision)};
-}
-glm::vec2 uv(Point point) {
-    constexpr Integer precision = 1<<20;
-    return {float(divide((point.x+halfExtent)*precision,2*halfExtent))/float(precision),float(divide((point.z+halfExtent)*precision,2*halfExtent))/float(precision)};
-}
-Vertex vertex(Point point, Integer height, glm::vec3 direction) {
-    Vertex result; result.position = {meters(point.x),meters(height),meters(point.z)}; result.normal = direction; result.uv = uv(point); return result;
 }
 void terrainMesh(Model& model, const Terrain& terrain, const Track& track, const TrackIndex& index, std::uint32_t seed) {
     ImageData image; image.width = image.height = imageSide; image.rgba.reserve(imageSide*imageSide*4);
@@ -142,60 +88,6 @@ void terrainMesh(Model& model, const Terrain& terrain, const Track& track, const
     const auto bounds = std::minmax_element(terrain.heights.begin(),terrain.heights.end());
     model.boundsMin = {-meters(halfExtent),meters(*bounds.first),-meters(halfExtent)};
     model.boundsMax = {meters(halfExtent),meters(*bounds.second+roadLift),meters(halfExtent)};
-}
-std::vector<Point> clip(std::vector<Point> polygon, Point a, Point b) {
-    std::vector<Point> result;
-    if (polygon.empty()) return result;
-    auto previous = polygon.back(); auto before = cross(b-a,previous-a);
-    for (const auto current : polygon) {
-        const auto after = cross(b-a,current-a);
-        if ((before >= 0) != (after >= 0)) result.push_back(previous+scale(current-previous,before,before-after));
-        if (after >= 0) result.push_back(current);
-        previous = current; before = after;
-    }
-    result.erase(std::unique(result.begin(),result.end(),[](Point p, Point q) { return p.x == q.x && p.z == q.z; }),result.end());
-    if (result.size()>1 && result.front().x==result.back().x && result.front().z==result.back().z) result.pop_back();
-    return result;
-}
-void roadMesh(Model& model, const Terrain& terrain, const Track& track) {
-    std::vector<Point> left, right; left.reserve(track.points.size()); right.reserve(track.points.size());
-    for (std::size_t i = 0; i < track.points.size(); ++i) {
-        const auto tangent = track.points[(i+1)%track.points.size()]-track.points[(i+track.points.size()-1)%track.points.size()];
-        const auto side = scale(Point{-tangent.z,tangent.x},track.width/2,length(tangent));
-        left.push_back(track.points[i]+side); right.push_back(track.points[i]-side);
-    }
-    Primitive mesh; mesh.material = 1;
-    for (std::size_t i = 0; i < track.points.size(); ++i) {
-        const auto next = (i+1)%track.points.size();
-        // Positive X/Z winding for clipping; reverse the rendered triangles for Y up.
-        const std::array<Point,4> quad{{right[i],right[next],left[next],left[i]}};
-        Integer minimumX = quad[0].x, maximumX = minimumX, minimumZ = quad[0].z, maximumZ = minimumZ;
-        for (const auto p : quad) { minimumX=std::min(minimumX,p.x); maximumX=std::max(maximumX,p.x); minimumZ=std::min(minimumZ,p.z); maximumZ=std::max(maximumZ,p.z); }
-        const int x0 = int((minimumX+halfExtent)/gridStep), x1 = int((maximumX+halfExtent)/gridStep);
-        const int z0 = int((minimumZ+halfExtent)/gridStep), z1 = int((maximumZ+halfExtent)/gridStep);
-        for (int z = z0; z <= z1; ++z) for (int x = x0; x <= x1; ++x) for (int triangle = 0; triangle < 2; ++triangle) {
-            if (x<0 || z<0 || x+1>=gridSide || z+1>=gridSide) continue;
-            const auto a = terrain.point(x,z), b = terrain.point(x,z+1), c = terrain.point(x+1,z+1), d = terrain.point(x+1,z);
-            const std::array<Point,3> face = triangle == 0 ? std::array<Point,3>{{a,c,b}} : std::array<Point,3>{{a,d,c}};
-            std::vector<Point> polygon(quad.begin(),quad.end());
-            for (std::size_t edge = 0; edge < 3; ++edge) polygon = clip(std::move(polygon),face[edge],face[(edge+1)%3]);
-            if (polygon.size()<3) continue;
-            const auto direction = normal(-(terrain.at(x+1,z+1-triangle)-terrain.at(x,z+1-triangle))*gridStep,gridStep*gridStep,
-                -(terrain.at(x+triangle,z+1)-terrain.at(x+triangle,z))*gridStep);
-            const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
-            for (const auto p : polygon) mesh.vertices.push_back(vertex(p,terrain.height(p,x,z,triangle)+roadLift,direction));
-            for (std::size_t corner = 1; corner+1 < polygon.size(); ++corner) {
-                if (cross(polygon[corner]-polygon[0],polygon[corner+1]-polygon[0]) <= 2) continue;
-                mesh.indices.insert(mesh.indices.end(),{first,first+std::uint32_t(corner+1),first+std::uint32_t(corner)});
-            }
-        }
-    }
-    if (mesh.indices.empty()) throw std::runtime_error("Procedural road clipping produced no surface");
-    for (const auto& value : mesh.vertices) {
-        model.boundsMin = glm::min(model.boundsMin,value.position); model.boundsMax = glm::max(model.boundsMax,value.position);
-    }
-    model.primitives.push_back(std::move(mesh));
-    DrawInstance draw{1,glm::mat4(1),"roads_procedural_asphalt"}; draw.terrainOverlay = true; model.draws.push_back(draw);
 }
 RaceScenarioConfig raceConfig(const ProceduralRaceData& data, const ProceduralRaceOptions& options) {
     RaceScenarioConfig race;
@@ -310,6 +202,7 @@ ProceduralRaceData generateProceduralRaceData(const ProceduralRaceOptions& optio
         data.course.push_back({point[0],point[1],static_cast<std::int32_t>(terrain.sample({point[0],point[1]}))});
     data.roadWidth=static_cast<std::int32_t>(std::max(10*unit,Integer(std::ceil(options.vehicle.dimensions.x*float(unit)))+4*unit));
     data.startFinish=track.startFinish; data.checkpoints=track.checkpoints; data.starts=track.starts;
+    procedural_race_detail::smoothRaceRoadProfile(data);
     validateProceduralRaceData(data);
     return data;
 }
@@ -322,7 +215,8 @@ ProceduralRace buildProceduralRace(const ProceduralRaceOptions& options, const P
         throw std::invalid_argument("Procedural race grid size or road width does not match the selected players and car");
     for (const auto& sample : data.course) track.points.push_back({sample.x,sample.z});
     Terrain terrain; terrain.heights.assign(data.heights.begin(),data.heights.end()); const TrackIndex index(track);
-    ProceduralRace result; terrainMesh(result.model,terrain,track,index,options.seed); roadMesh(result.model,terrain,track);
+    ProceduralRace result; terrainMesh(result.model,terrain,track,index,options.seed);
+    procedural_race_detail::gradeRaceRoadSurface(result.model,data);
     result.race = raceConfig(data,options); result.data=data; result.geometryFingerprint = fingerprint(result.model,result.race,data); return result;
 }
 

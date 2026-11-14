@@ -7,7 +7,7 @@
 #include <string>
 
 namespace viewer {
-inline constexpr std::uint32_t proceduralRaceVersion = 5;
+inline constexpr std::uint32_t proceduralRaceVersion = 6;
 inline constexpr int proceduralRaceGridSide = 201;
 inline constexpr int proceduralRaceUnitsPerMeter = 1024;
 inline constexpr std::size_t proceduralRaceMaximumCoursePoints = 1536;
@@ -21,8 +21,8 @@ struct ProceduralRaceOptions {
 };
 struct ProceduralRaceSample { std::int32_t x = 0, z = 0, height = 0; };
 struct ProceduralRaceData {
-    std::vector<std::int32_t> heights; // Unmodified terrain samples; Z-major, +/-500 m, 5 m steps.
-    std::vector<ProceduralRaceSample> course; // Closed implicitly, without repeating the first point.
+    std::vector<std::int32_t> heights; // Unmodified landscape samples; Z-major, +/-500 m, 5 m steps.
+    std::vector<ProceduralRaceSample> course; // Smoothed road elevations; closed without repeating the first point.
     std::int32_t roadWidth = 0;
     RaceGate startFinish;
     std::vector<RaceGate> checkpoints;
@@ -39,6 +39,6 @@ struct ProceduralRace {
 void validateProceduralRaceData(const ProceduralRaceData& data);
 ProceduralRaceData generateProceduralRaceData(const ProceduralRaceOptions& options);
 ProceduralRace buildProceduralRace(const ProceduralRaceOptions& options, const ProceduralRaceData& data);
-// A self-contained kilometer-square landscape and closed terrain-following road.
+// A self-contained kilometer-square landscape and closed graded road.
 ProceduralRace generateProceduralRace(const ProceduralRaceOptions& options);
 } // namespace viewer
