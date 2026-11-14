@@ -24,6 +24,7 @@ targets are defined in `cmake/Inventory.cmake` for graphical and headless builds
 | Draw storage grids and item details | `src/gui/inventory_view.hpp/.cpp` |
 | Convert pointer/wheel input and hit tests into inventory operations | `src/gui/inventory_interaction.hpp/.cpp` |
 | Present configured action shortcuts | `src/gui/action_hotbar.hpp/.cpp` |
+| Edit shared shortcuts from Inventory and Skills | `src/gui/hotbar_interaction.hpp/.cpp` |
 | Preview and confirm ten action shortcuts | `src/action_selection.hpp/.cpp` |
 | Calculate and advance timed weapon changes | `src/weapon_switch.hpp/.cpp` |
 | Select ammo stacks and advance timed reloads | `src/weapon_reload.hpp/.cpp` |
@@ -122,9 +123,22 @@ still owned and appears in tag/type queries, including immediately after a swap.
 Read-only accessors expose the complete item map, placements, layout and configured
 shortcuts when a caller needs to enumerate them.
 
-Hotbar references are owned item IDs or `skill:<ID>`. Registered skill labels
+Hotbar references are item instance IDs or `skill:<ID>`. Registered skill labels
 are loaded from `skills.toml` separately from stored item ownership. Skills
 occupy no storage. Unknown references are rejected.
+
+`assignShortcut()` replaces or clears a slot, and `swapShortcuts()` exchanges
+two slots. These are instant session edits, independent of equipment and storage.
+The UI accepts storage-to-hotbar drops, skill drags, and selection followed by a
+number key. Right-click clears an idle hotbar slot. A simple cursor pickup is
+restored before assignment, preserving its cells and rotation; an unfinished swap
+chain must be completed or cancelled first. Multiplayer replays these edits on
+the server and includes them in inventory snapshots.
+
+Dropping an assigned item preserves its shortcut and remembers metadata plus the
+specific ground-body ID separately from carried ownership. It contributes no
+carried mass or usable ammunition. Clearing its last shortcut discards this
+metadata; picking it up never recreates a cleared shortcut.
 
 `InventoryDrag` borrows the model and is the placement transaction service; it
 contains no pointer coordinates or GUI code. The GUI uses it, and gameplay can
@@ -307,6 +321,14 @@ adjustment and the new weapon's backpack source adjustment. Both obstruction
 penalties and support bonuses apply. The pair is excluded from occupancy scoring.
 Equipped weapons retain their reserved storage footprints. Timed switching
 uses the current inventory on standalone and authoritative servers.
+
+`ground_weapon_shortcuts.cpp` lets a native weapon shortcut retrieve its remembered
+ground body without aiming at it. At switch start, the collider must be within
+normal object-interaction reach (1.5 m horizontally, 2 m vertically), visible,
+unreserved and ungripped, and the weapon must fit an available storage compartment.
+The accepted transaction acquires it immediately, preserving its magazine and
+cooldown, then performs the normal timed switch. Moving away during that draw
+does not cancel it. It never substitutes another player's same-type ground item.
 
 `inventoryAccessRange(grid, itemHeight)` calculates attainable limits across
 all possible placements and other-item occupancy. With H grid rows and h item

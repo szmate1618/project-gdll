@@ -321,10 +321,21 @@ void command(Wire& w, Command& c) {
     w.list(c.inventoryActions, 64, [&](viewer::InventoryDragAction& action) {
         auto kind = static_cast<std::uint8_t>(action.kind);
         w.integer(kind);
-        if (kind > static_cast<std::uint8_t>(viewer::InventoryDragActionKind::SetGripBegin))
+        if (kind > static_cast<std::uint8_t>(viewer::InventoryDragActionKind::SwapShortcuts))
             throw std::runtime_error("Invalid inventory action");
         action.kind = static_cast<viewer::InventoryDragActionKind>(kind);
         switch (action.kind) {
+        case viewer::InventoryDragActionKind::AssignShortcut:
+        case viewer::InventoryDragActionKind::SwapShortcuts: {
+            w.text(action.item, 128);
+            if (action.x < 0 || action.x >= 10 || action.y < 0 || action.y >= 10)
+                throw std::runtime_error("Invalid hotbar slot");
+            auto source = static_cast<std::uint8_t>(action.x), destination = static_cast<std::uint8_t>(action.y);
+            w.integer(source); w.integer(destination);
+            if (source >= 10 || destination >= 10) throw std::runtime_error("Invalid hotbar slot");
+            action.x = source; action.y = destination;
+            break;
+        }
         case viewer::InventoryDragActionKind::ApplyBandage:
             w.text(action.item, 128); w.integer(action.injury);
             if (!action.injury || action.item.empty()) throw std::runtime_error("Invalid bandage request");
@@ -824,6 +835,11 @@ void payload(Wire& w, Snapshot& s) {
                     throw std::runtime_error("Custom inventory definition disagrees with its instance");
             });
             for (auto& shortcut : inventory.hotbar) w.text(shortcut, 128);
+            w.list(inventory.shortcutItems, 10, [&](InventoryShortcutState& entry) {
+                w.text(entry.id, 128); w.text(entry.prototype, 128); w.integer(entry.ground); craftedItem(w, entry.crafted);
+                if (entry.crafted && (entry.crafted->id != entry.id || entry.crafted->prototype != entry.prototype))
+                    throw std::runtime_error("Shortcut definition disagrees with its instance");
+            });
         }
         if (p.inventoryDragging && hasInventory) throw std::runtime_error("Held complete inventory snapshot");
         if (p.inventoryDragging && !p.inventoryPlacements.empty()) throw std::runtime_error("Invalid held inventory snapshot");

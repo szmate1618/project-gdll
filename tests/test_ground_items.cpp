@@ -1,4 +1,5 @@
 #include "ground_items.hpp"
+#include "weapon_switch.hpp"
 #include "inventory/inventory_config.hpp"
 #include "inventory/item_config.hpp"
 #include "inventory/item_mass.hpp"
@@ -140,6 +141,40 @@ void stackPhysicsMasses() {
     require(rejected && authority.count()==count,
         "An empty stack must not create a body using the generic crate mass fallback");
 }
+void boundGroundWeapons() {
+    const std::filesystem::path root(VIEWER_ITEM_ROOT);
+    auto inventory = viewer::loadPlayerInventory(root);
+    viewer::Weapons weapons(root/"storage/weapons", root/"inventory.toml", true);
+    viewer::GroundItems ground(std::make_shared<viewer::PhysicsWorld>());
+    viewer::CollisionWorld clear(viewer::Model{});
+    const auto foreign = ground.add(*inventory.find("pistol"), 0, viewer::WeaponItem{0, 3, 5}, {.3f, .65f, -.55f});
+    viewer::InventoryDrag drag(inventory);
+    require(drag.pickUp("pistol") && ground.drop(inventory, drag, weapons, {}, {0,0,-1}, clear), "Could not drop bound pistol");
+    const auto bound = inventory.shortcutGround("pistol");
+    require(bound && bound != foreign && inventory.hotbar()[2] == "pistol", "A drop must preserve the binding to its specific ground body");
+    viewer::Camera camera; camera.setPosition({3, 1.65f, 0});
+    viewer::WeaponSwitch switching;
+    require(!switching.begin(weapons, inventory, ground, camera, clear, 0, 10) && !inventory.owns("pistol"),
+        "An out-of-reach shortcut must not acquire a distant weapon");
+    camera.setPosition({1.8f, 1.65f, -.55f});
+    require(!switching.begin(weapons, inventory, ground, camera, clear, 0, 10),
+        "Ground shortcuts must use the tighter 1.5 metre horizontal interaction limit");
+    camera.setPosition({0, 1.65f, 0});
+    auto wall = viewer::BoxLayer::unitCube();
+    wall.draws.push_back({0, glm::translate(glm::mat4(1), glm::vec3(0, 1, -.3f)) *
+        glm::scale(glm::mat4(1), glm::vec3(2, 2, .1f)), "wall"});
+    viewer::CollisionWorld blocked(wall);
+    require(!switching.begin(weapons, inventory, ground, camera, blocked, 0, 10) && ground.count() == 2,
+        "A shortcut must not retrieve through a wall");
+    require(switching.begin(weapons, inventory, ground, camera, clear, 0, 10) && switching.pending() &&
+        inventory.owns("pistol") && ground.count() == 1 && ground.poses()[0].entry.id == foreign && weapons.slot() != 0,
+        "Accepting a nearby shortcut must acquire that item once and start its timed draw");
+    const auto ready = 10 + switching.timing()->total();
+    require(!switching.update(weapons, ready - .001), "A ground shortcut bypassed the normal draw timer");
+    camera.setPosition({100, 1.65f, 0});
+    require(switching.update(weapons, ready) && weapons.slot() == 0 && weapons.state(0).loaded == 12,
+        "A switch accepted in reach must complete after walking away, preserving the bound magazine");
+}
 void stackMergeConservesMass() {
     const std::filesystem::path root(VIEWER_ITEM_ROOT);
     auto inventory=viewer::loadPlayerInventory(root);
@@ -165,7 +200,7 @@ void stackMergeConservesMass() {
 }
 int main() {
     try {
-        compoundQueries(); replicatedMassChanges(); stackPhysicsMasses(); stackMergeConservesMass();
+        compoundQueries(); replicatedMassChanges(); stackPhysicsMasses(); stackMergeConservesMass(); boundGroundWeapons();
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
         auto inventory = viewer::loadPlayerInventory(root);
         viewer::Weapons weapons(root / "storage/weapons", root / "inventory.toml", true);

@@ -90,6 +90,12 @@ void applyInventoryActions(ServerPlayer& player, Scene& scene, const Command& co
             player.pendingInventoryActions.pop_front(); continue;
         }
         switch (action.kind) {
+        case viewer::InventoryDragActionKind::AssignShortcut:
+            player.inventory.assignShortcut(action.x, action.item);
+            break;
+        case viewer::InventoryDragActionKind::SwapShortcuts:
+            player.inventory.swapShortcuts(action.x, action.y);
+            break;
         case viewer::InventoryDragActionKind::SetGripBegin:
             if (crafting && command.interactionDirection && !command.cancelInteraction &&
                 !player.weaponSwitch.pending() && !player.weaponReload.pending()) {
@@ -457,7 +463,8 @@ void World::step() {
                 if (command.slot != player.weapons.slot()) command.left = command.right = command.throwHeld = false;
                 command.slot = static_cast<std::uint8_t>(player.weapons.slot());
             }
-            const bool switchedWeapon = player.weaponSwitch.begin(player.weapons, player.inventory, command.slot, now);
+            const bool switchedWeapon = player.weaponSwitch.begin(player.weapons, player.inventory, *scene_.groundItems, player.camera, *scene_.collision, command.slot, now);
+            if (switchedWeapon) player.controller.setEquipmentMassKg(player.inventory.carriedMassKg());
             const bool handlingMode = command.crafting || command.objectHandling || player.weapons.slot() == viewer::handlingSlot;
             const bool handling = !command.cancelInteraction && handlingMode && command.slot == player.weapons.slot() &&
                 !player.weaponSwitch.pending() && !player.weaponReload.pending();

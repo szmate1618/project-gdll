@@ -173,6 +173,7 @@ void MapViewUi::process(const std::vector<HudPointerEvent>& events, int width, i
             pressedControl_.clear(); break;
         case HudPointerAction::Cancel: cancel(); break;
         case HudPointerAction::Wheel: view_.zoomAt(pointer(),event.x); break;
+        case HudPointerAction::Shortcut: break;
         }
     }
     document_.GetElementById("map-delete-mark")->SetPseudoClass("disabled", !selectedMark_);

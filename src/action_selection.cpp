@@ -14,7 +14,7 @@ ActionShortcuts actionShortcuts(const PlayerInventory& inventory) {
                 std::optional<std::size_t>(handlingSlot) : skill == "sword" ?
                 std::optional<std::size_t>(swordSlot) : skill == "axe" ?
                 std::optional<std::size_t>(axeSlot) : std::nullopt};
-        } else if (const auto* item = inventory.find(id)) {
+        } else if (const auto* item = inventory.shortcutItem(id)) {
             const auto weapon = std::find(weaponIds.begin(), weaponIds.end(), id);
             actions[i] = {item->inventory().name, false, weapon == weaponIds.end() ? std::nullopt :
                 std::optional<std::size_t>(static_cast<std::size_t>(weapon - weaponIds.begin()))};

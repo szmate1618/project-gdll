@@ -209,9 +209,45 @@ void heldSoakingMetadata() {
     require(inventory.find("rags")->inventory().model.parts[0].tags==wet.inventory().model.parts[0].tags,
         "Returning a rag stack to storage must preserve its soaked part tags");
 }
+void editableShortcuts() {
+    auto inventory = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
+    const auto placement = inventory.placements().at("pistol");
+    const auto mass = inventory.carriedMassKg();
+    require(inventory.assignShortcut(8, "pistol") && inventory.assignShortcut(9, "skill:punch"),
+        "Owned items and registered skills must be assignable");
+    require(!inventory.assignShortcut(-1, "pistol") && !inventory.assignShortcut(10, "pistol") &&
+        !inventory.assignShortcut(8, "missing") && !inventory.assignShortcut(9, "skill:missing"),
+        "Invalid shortcut requests must be rejected");
+    require(inventory.swapShortcuts(8, 9) && inventory.hotbar()[8] == "skill:punch" && inventory.hotbar()[9] == "pistol",
+        "Slot swaps must exchange only their references");
+    require(inventory.carriedMassKg() == mass && inventory.placements().at("pistol").storage == placement.storage,
+        "Shortcut edits must preserve physical storage and mass");
+    viewer::InventoryDrag drag(inventory);
+    require(drag.pickUp("pistol") && drag.canAssignShortcut(), "A simple cursor pickup must be bindable");
+    drag.rotate(1);
+    require(drag.canAssignShortcut() && !inventory.assignShortcut(1, "pistol"),
+        "Restore a cursor-held item before changing its shortcut");
+    drag.cancel();
+    require(inventory.placements().at("pistol").rotation == placement.rotation, "Binding must preserve the original rotation");
+    require(drag.pickUp("pistol") && drag.release(), "Could not release the assigned weapon");
+    inventory.rememberGroundShortcut("pistol", 42);
+    require(!inventory.owns("pistol") && inventory.shortcutItem("pistol") && inventory.hotbar()[9] == "pistol" &&
+        inventory.shortcutGround("pistol") == 42 && inventory.carriedMassKg() < mass,
+        "World bindings must keep their item identity without retaining carried mass");
+    const auto item = *inventory.shortcutItem("pistol");
+    require(inventory.assignShortcut(2, "") && inventory.assignShortcut(9, "") && !inventory.shortcutItem("pistol") &&
+        inventory.shortcutGround("pistol") == 0, "Clearing the last reference must discard remembered metadata");
+    require(inventory.insert(item, 0, placement) && inventory.hotbar()[2].empty() && inventory.hotbar()[9].empty(),
+        "Picking an item up must not resurrect a shortcut the player cleared");
+    auto crowded = inventory_fixture::crowdedBackpack(VIEWER_ITEM_ROOT);
+    viewer::InventoryDrag swaps(crowded);
+    require(swaps.pickUp("submachine_gun"), "Could not begin swap fixture");
+    completeDrop(swaps, "backpack/tactical_backpack/main", 3, 0);
+    require(swaps.held() && !swaps.canAssignShortcut(), "Binding must not silently roll back a completed storage swap");
+}
 } // namespace
 int main() {
-    try { definitionsAndQueries(); queriesFollowTransactions(); ammoQuantities(); metreQuantities(); constructionRejectsInvalidState(); authoritativePlacements(); liquidFillState(); heldSoakingMetadata();
+    try { definitionsAndQueries(); queriesFollowTransactions(); ammoQuantities(); metreQuantities(); constructionRejectsInvalidState(); authoritativePlacements(); liquidFillState(); heldSoakingMetadata(); editableShortcuts();
         std::cout << "Player inventory components and query checks passed\n"; return 0; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

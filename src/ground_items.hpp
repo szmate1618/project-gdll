@@ -31,6 +31,10 @@ struct GroundItemPose {
     BoxPose body;
     std::vector<BoxPose> panels{}; // Canopy only; 36 row-major articulated poses.
 };
+struct GroundWeaponShortcut {
+    GroundItem entry;
+    ItemPlacement destination;
+};
 // Shared world ownership of items and acquisition of borrowed liftable props.
 // Grid coordinates are presentation only; ground-query reach uses world metres.
 class GroundItems {
@@ -68,6 +72,11 @@ public:
         const CollisionWorld& collision, glm::vec3 velocity, std::optional<PhysicsProp> held = {});
     bool equipCrafted(Weapons&,PlayerInventory&,const Camera&,const CollisionWorld&,
         std::optional<PhysicsProp> held={},bool reserved=false);
+    // Bound native weapon only; normal interaction reach/visibility, no aim requirement.
+    std::optional<GroundWeaponShortcut> shortcutWeapon(std::size_t slot, const PlayerInventory& inventory,
+        const Camera& camera, const CollisionWorld& collision) const;
+    bool takeShortcutWeapon(std::uint64_t id, PlayerInventory& inventory, Weapons& weapons,
+        const ItemPlacement& destination, const Camera& camera, const CollisionWorld& collision);
     void removeBelow(float cutoffY);
     void prepare(PhysicsScene& scene, DoorLayer* doors = nullptr);
     // Replace a replica's complete visible set. Never advances replica physics.
@@ -105,6 +114,7 @@ private:
     bool equipImpl(Weapons& weapons, PlayerInventory& inventory, const Camera& camera,
         const CollisionWorld& collision, glm::vec3 velocity, std::optional<PhysicsProp> held, bool reserved);
     bool inReach(std::size_t index, glm::vec3 feet) const;
+    bool shortcutReach(std::size_t index, const Camera& camera, const CollisionWorld& collision) const;
     bool grabbed(std::size_t index) const;
     void remove(std::size_t index);
     void prepareLiquids();

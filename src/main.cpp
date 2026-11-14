@@ -698,7 +698,11 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int) {
         showHudScreen(window, app.hudScreen == requested ? viewer::HudScreen::Gameplay : requested);
         return;
     }
-    if (!viewer::hudShowsGameplay(app.hudScreen)) return;
+    if (!viewer::hudShowsGameplay(app.hudScreen)) {
+        if (app.hud && (app.hudScreen == viewer::HudScreen::Inventory || app.hudScreen == viewer::HudScreen::Skills) &&
+            key >= GLFW_KEY_0 && key <= GLFW_KEY_9) app.hud->shortcutKey(key - GLFW_KEY_0);
+        return;
+    }
     if (key == GLFW_KEY_TAB) {
         app.equipmentCursor = app.capture; app.capture = !app.capture;
         app.firstMouse = true; app.actionSelection.close(); app.weapons.cancelTrigger();
@@ -868,7 +872,7 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
     if (action != GLFW_PRESS || !app.capture || app.driver.occupied() || !viewer::hudShowsGameplay(app.hudScreen)) return;
     if (button == GLFW_MOUSE_BUTTON_LEFT && app.actionSelection.open()) {
         const auto target = app.actionSelection.confirm(viewer::actionShortcuts(app.inventory), app.weapons.slot());
-        if (target && app.weaponSwitch.begin(app.weapons, app.inventory, *target, viewer::SimulationClock::instance().seconds())) {
+        if (target && app.groundItems && app.weaponSwitch.begin(app.weapons, app.inventory, *app.groundItems, app.rig.camera(), app.world, *target, viewer::SimulationClock::instance().seconds())) {
             app.interaction.cancel();
             while (app.rig.camera().viewMode() != viewer::Camera::ViewMode::original)
                 app.rig.camera().cycleViewMode();

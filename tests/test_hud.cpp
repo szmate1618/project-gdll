@@ -1268,6 +1268,14 @@ int main(int argc, char** argv) {
             const auto dropped = click(940,400);
             require(!inventory.owns("pistol") && !weapons.state(0).owned && ground.count() == 1,
                 "Clicking ground must create a physical item and remove player ownership");
+            bool groundShortcut = false;
+            auto* groundContext = Rml::GetContext("game-hud");
+            for (int i = 0; i < groundContext->GetNumDocuments(); ++i) {
+                auto* doc = groundContext->GetDocument(i);
+                if (doc->IsVisible()) if (auto* host = doc->GetElementById("hotbar-slots"))
+                    groundShortcut = host->GetInnerRML().find("GROUND") != std::string::npos;
+            }
+            require(groundShortcut, "The hotbar must retain and label an assigned ground weapon");
             if (argc>1) capture((std::string(argv[1])+"-ground.ppm").c_str(), dropped,1280,720);
             click(914,385); hud.pointerButton(1,true); draw();
             require(ground.count()==1 && !inventory.owns("pistol"), "Cancelling a ground pickup must leave the world item intact");
@@ -1354,6 +1362,65 @@ int main(int argc, char** argv) {
                 require(!inventory.held(), "Clicking presentation padding must not pick up an inventory item");
                 hud.pointerButton(0, false); draw();
             }
+        }
+        {
+            auto inventory = inventory_fixture::crowdedBackpack(std::filesystem::path(VIEWER_HUD_DIR).parent_path());
+            viewer::Hud hud(VIEWER_HUD_DIR, inventory);
+            state.screen = viewer::HudScreen::Inventory;
+            const auto draw = [&] { clear(); hud.draw(state, 1280, 720); checkState(); };
+            draw();
+            auto* context = Rml::GetContext("game-hud");
+            const auto page = [&]() {
+                for (int i = 0; i < context->GetNumDocuments(); ++i)
+                    if (auto* doc = context->GetDocument(i); doc->IsVisible()) return doc;
+                throw std::runtime_error("No visible hotbar page");
+            };
+            const auto moveTo = [&](Rml::Element* element) {
+                const auto low = element->GetAbsoluteOffset(Rml::BoxArea::Border);
+                const auto size = element->GetBox().GetSize(Rml::BoxArea::Border);
+                hud.pointerMove((low.x + size.x*.5f)/1280, (low.y + size.y*.5f)/720);
+            };
+            const auto slot = [&](int index) { return page()->GetElementById("hotbar-slots")->GetChild(index); };
+            const auto original = *inventory.locationOf("pistol")->placement;
+            hud.pointerMove(65.f/1280, 402.f/720); hud.pointerButton(0, true); draw();
+            moveTo(slot(8)); hud.pointerButton(0, false); draw();
+            require(!inventory.held() && inventory.hotbar()[8] == "pistol" &&
+                inventory.placements().at("pistol").storage == original.storage &&
+                inventory.placements().at("pistol").rotation == original.rotation,
+                "Dropping an item onto a shortcut must bind it instantly and restore its storage");
+            auto actions = hud.takeInventoryActions();
+            require(actions.size() == 3 && actions[0].kind == viewer::InventoryDragActionKind::PickUp &&
+                actions[1].kind == viewer::InventoryDragActionKind::Cancel && actions[2].kind == viewer::InventoryDragActionKind::AssignShortcut,
+                "A storage-to-hotbar gesture must replay restoration before assignment");
+            const auto replaced = inventory.hotbar()[9];
+            moveTo(slot(8)); hud.pointerButton(0, true); draw();
+            moveTo(slot(9)); hud.pointerButton(0, false); draw();
+            require(inventory.hotbar()[9] == "pistol" && inventory.hotbar()[8] == replaced,
+                "Dragging shortcut slots must swap their references");
+            hud.takeInventoryActions();
+            moveTo(slot(9)); hud.pointerButton(1, true); draw();
+            require(inventory.hotbar()[9].empty() && inventory.owns("pistol"), "Clearing a shortcut must preserve the owned weapon");
+            hud.takeInventoryActions();
+            moveTo(slot(8)); hud.pointerButton(0, true);
+            moveTo(slot(9)); hud.pointerButton(0, false);
+            hud.pointerMove(65.f/1280, 402.f/720); hud.pointerButton(0, true); draw();
+            actions = hud.takeInventoryActions();
+            require(actions.size() == 2 && actions[0].kind == viewer::InventoryDragActionKind::SwapShortcuts &&
+                actions[1].kind == viewer::InventoryDragActionKind::PickUp && inventory.held(),
+                "Shortcut edits and storage gestures in one frame must retain their network replay order");
+            hud.cancelPointerInteraction(); hud.pointerButton(0, false); draw(); hud.takeInventoryActions();
+            state.screen = viewer::HudScreen::Skills; draw();
+            auto* skill = page()->GetElementById("melee-skill-entries")->GetChild(0);
+            const auto reference = "skill:" + skill->GetAttribute<Rml::String>("data-skill", "");
+            moveTo(skill); hud.pointerButton(0, true); draw();
+            moveTo(slot(9)); hud.pointerButton(0, false); draw();
+            require(inventory.hotbar()[9] == reference && !inventory.held(), "A skill must bind through the shared hotbar");
+            hud.takeInventoryActions();
+            moveTo(skill); hud.pointerButton(0, true); hud.pointerButton(0, false); draw();
+            hud.shortcutKey(8); draw();
+            require(inventory.hotbar()[8] == reference, "Selecting a skill and pressing its shortcut number must assign it");
+            hud.takeInventoryActions();
+            if (argc > 1) capture((std::string(argv[1]) + "-hotbar-edit.ppm").c_str(), pixels(1280, 720), 1280, 720);
         }
         // A registered empty definition must add a visible action without
         // changing the combo placeholders or the shared hotbar.

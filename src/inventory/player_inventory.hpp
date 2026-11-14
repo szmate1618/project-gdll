@@ -15,10 +15,12 @@ struct ItemPlacement {
 struct InventoryContents {
     std::map<std::string, Item> owned;
     std::map<std::string, ItemPlacement> placements;
-    std::array<std::string, 10> hotbar; // Owned item IDs or skill:<registered ID>.
+    std::array<std::string, 10> hotbar; // Carried/remembered item IDs or skill:<registered ID>.
     std::map<std::string, std::string> skills; // Registered action labels; no storage or combat state.
     std::map<std::string, int> quantities; // Stack ID -> item quanta (counts or millimetres); empty stacks remain placed.
     std::shared_ptr<const std::map<std::string, Item>> definitions{}; // Read-only native world-item prototypes.
+    std::map<std::string, Item> shortcutItems; // Assigned world items; metadata only, never carried ownership.
+    std::map<std::string, std::uint64_t> shortcutGround; // Remember the specific world body across native same-ID loadouts.
 };
 struct HeldInventoryItem {
     std::string item;
@@ -66,6 +68,12 @@ public:
     const auto& items() const { return contents_.owned; }
     const auto& placements() const { return contents_.placements; }
     const auto& hotbar() const { return contents_.hotbar; }
+    const auto& shortcutItems() const { return contents_.shortcutItems; }
+    std::uint64_t shortcutGround(const std::string& id) const;
+    void rememberGroundShortcut(const std::string& id, std::uint64_t ground);
+    const Item* shortcutItem(const std::string& id) const;
+    bool assignShortcut(int slot, const std::string& reference); // Empty clears; instant, idle inventory only.
+    bool swapShortcuts(int source, int destination);
     const auto& skills() const { return contents_.skills; }
     const StorageLoadout& storage() const { return storage_; }
     const InventoryLayout& layout() const { return layout_; }
@@ -76,7 +84,6 @@ private:
     StorageLoadout storage_;
     InventoryContents contents_;
     InventoryLayout layout_;
-    std::array<std::string, 10> configuredHotbar_;
     std::optional<HeldInventoryItem> held_;
 };
 } // namespace viewer

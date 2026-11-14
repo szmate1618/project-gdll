@@ -19,13 +19,13 @@ void populateActionHotbar(Rml::ElementDocument& document, const PlayerInventory&
     for (std::size_t slot = 0; slot < actions.size(); ++slot) {
         const auto& action = actions[slot];
         contents += "<div class='action-slot " + std::string(action.name.empty() ? "empty" : action.skill ? "skill" : "item") +
-            (slot == 9 ? " last" : "") + "'><span class='action-number'>" + std::to_string(slot) + "</span>";
+            (slot == 9 ? " last" : "") + "' data-shortcut='" + std::to_string(slot) + "'><span class='action-number'>" + std::to_string(slot) + "</span>";
         if (action.name.empty()) contents += "<div class='assignment-name'>Unassigned</div>";
         else {
-            const auto* item = inventory.find(inventory.hotbar()[slot]);
+            const auto* item = inventory.shortcutItem(inventory.hotbar()[slot]);
             const auto* itemStyle = item && item->hasTag("stake") ? "stake" : item && item->hasTag("incendiary") ? "molotov" :
                 item && item->hasTag("grenade") ? "grenade" : "pistol";
-            contents += "<span class='assignment-type'>" + std::string(action.skill ? "SKILL" : "ITEM") +
+            contents += "<span class='assignment-type'>" + std::string(action.skill ? "SKILL" : inventory.owns(inventory.hotbar()[slot]) ? "ITEM" : "GROUND") +
                 "</span><div class='assignment-square " + std::string(action.skill ? (action.equipment == handlingSlot ? "handling" : action.equipment == swordSlot ? "sword" : action.equipment == axeSlot ? "axe" : "punch") : itemStyle) +
                 "'></div><div class='assignment-name'>" + Rml::StringUtilities::EncodeRml(action.name) + "</div>";
         }

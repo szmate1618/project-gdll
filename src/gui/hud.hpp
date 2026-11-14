@@ -78,6 +78,7 @@ public:
     void pointerMove(float normalizedX, float normalizedY);
     void pointerButton(int button, bool pressed); // 0: left, 1: right.
     void mouseWheel(float notches);
+    void shortcutKey(int slot); // Assign the selected item/skill on Inventory or Skills.
     void cancelInventoryDrag();
     void cancelPointerInteraction(); // Screen switch/focus loss, including map gestures.
     // Consume a clicked page tab after draw(); apply it to the caller's screen

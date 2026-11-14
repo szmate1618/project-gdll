@@ -4,6 +4,9 @@
 #include "inventory/player_inventory.hpp"
 
 namespace viewer {
+class GroundItems;
+class Camera;
+class CollisionWorld;
 struct WeaponSwitchTiming {
     double putAway = 0, storageAccess = 0, draw = 0; // Seconds.
     double total() const { return putAway + storageAccess + draw; }
@@ -18,6 +21,8 @@ std::optional<WeaponSwitchTiming> weaponSwitchTiming(const PlayerInventory& inve
 class WeaponSwitch {
 public:
     bool begin(Weapons& weapons, const PlayerInventory& inventory, std::size_t target, double seconds);
+    bool begin(Weapons& weapons, PlayerInventory& inventory, GroundItems& ground, const Camera& camera,
+        const CollisionWorld& collision, std::size_t target, double seconds);
     bool update(Weapons& weapons, double seconds); // True only on a completed switch.
     bool pending() const { return pending_.has_value(); }
     double remaining(double seconds) const;

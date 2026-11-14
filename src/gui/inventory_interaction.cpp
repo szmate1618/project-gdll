@@ -29,6 +29,8 @@ InventoryInteraction::Hit InventoryInteraction::hit() const {
     Hit result;
     auto* element = document_.GetContext()->GetElementAtPoint({x_, y_}, ghost_);
     for (; element && element != &document_; element = element->GetParentNode()) {
+        const int shortcut = element->GetAttribute<int>("data-shortcut", -1);
+        if (shortcut >= 0) { result.shortcut = shortcut; return result; }
         if (result.item.empty()) result.item = element->GetAttribute<Rml::String>("data-item", "");
         if (!result.ground) result.ground = element->GetAttribute<unsigned long long>("data-ground", 0);
         const auto reference = element->GetAttribute<Rml::String>("data-storage", "");
@@ -49,6 +51,15 @@ InventoryInteraction::Hit InventoryInteraction::hit() const {
         return result;
     }
     return {};
+}
+bool InventoryInteraction::assignShortcut(int slot) {
+    if (!drag_.canAssignShortcut()) return false;
+    const auto item = drag_.held()->item;
+    cancel(); // Restore the original footprint and rotation before editing the binding.
+    if (!inventory_.assignShortcut(slot, item)) return false;
+    actions_.push_back({InventoryDragActionKind::AssignShortcut, item, "", slot});
+    refresh();
+    return true;
 }
 void InventoryInteraction::refresh() {
     destinationGrid_ = nullptr;
@@ -127,6 +138,8 @@ void InventoryInteraction::ghost() {
         left = offset.x + pending.destination.x * cellWidth_;
         top = offset.y + pending.destination.y * cellHeight_;
         check = pending.result;
+    } else if (hovered.shortcut >= 0 && drag_.canAssignShortcut()) {
+        check.result = InventoryDrop::Free;
     } else if (!hovered.storage.empty()) {
         cellWidth_ = hovered.cellWidth; cellHeight_ = hovered.cellHeight;
         left = hovered.left + (hovered.x - anchorX_) * cellWidth_;
@@ -177,10 +190,10 @@ void InventoryInteraction::cancel() {
     progress_->SetProperty("display", "none");
 }
 void InventoryInteraction::process(const std::vector<HudPointerEvent>& events, int width, int height,
-    const PresentationViewport& presentation, double seconds, glm::vec3 feet, glm::vec3 forward) {
+    const PresentationViewport& presentation, double seconds, glm::vec3 feet, glm::vec3 forward, bool advanceTime) {
     feet_ = feet; forward_ = forward;
-    const double elapsed = lastSeconds_ && std::isfinite(seconds) && seconds >= *lastSeconds_ ? seconds - *lastSeconds_ : 0;
-    if (std::isfinite(seconds)) lastSeconds_ = seconds;
+    const double elapsed = advanceTime && lastSeconds_ && std::isfinite(seconds) && seconds >= *lastSeconds_ ? seconds - *lastSeconds_ : 0;
+    if (advanceTime && std::isfinite(seconds)) lastSeconds_ = seconds;
     refreshGround();
     refreshInventoryQuantities(document_, inventory_);
     bool advancePending = bool(drag_.pending());
@@ -191,6 +204,9 @@ void InventoryInteraction::process(const std::vector<HudPointerEvent>& events, i
     updatePointer();
     for (const auto& event : events) {
         switch (event.action) {
+        case HudPointerAction::Shortcut:
+            assignShortcut(static_cast<int>(event.x));
+            break;
         case HudPointerAction::Move:
             normalizedX_ = event.x; normalizedY_ = event.y;
             updatePointer();
@@ -212,6 +228,7 @@ void InventoryInteraction::process(const std::vector<HudPointerEvent>& events, i
         case HudPointerAction::Press: {
             if (drag_.pending()) break;
             const auto hovered = hit();
+            if (hovered.shortcut >= 0) { assignShortcut(hovered.shortcut); break; }
             if (groundHeld_) {
                 if (hovered.storage == "ground") groundHeld_.reset();
                 else if (canTake(hovered) && ground_->take(groundHeld_->id, inventory_, *weapons_,
@@ -232,7 +249,10 @@ void InventoryInteraction::process(const std::vector<HudPointerEvent>& events, i
                     const auto check = drag_.drop(hovered.storage, hovered.x - anchorX_, hovered.y - anchorY_);
                     if (check.result != InventoryDrop::Rejected) {
                         actions_.push_back({InventoryDragActionKind::Drop, item, hovered.storage, hovered.x - anchorX_, hovered.y - anchorY_});
-                        if (drag_.pending()) destinationGrid_ = hovered.grid;
+                        if (drag_.pending()) {
+                            destinationGrid_ = hovered.grid;
+                            if (std::isfinite(seconds)) lastSeconds_ = seconds;
+                        }
                         else if (drag_.held()) anchorX_ = anchorY_ = 0;
                         wheel_ = 0;
                         if (!drag_.pending()) refresh();
@@ -258,7 +278,9 @@ void InventoryInteraction::process(const std::vector<HudPointerEvent>& events, i
             }
             break;
         }
-        case HudPointerAction::Release: break; // The item follows the cursor between clicks.
+        case HudPointerAction::Release:
+            if (const auto hovered = hit(); hovered.shortcut >= 0) assignShortcut(hovered.shortcut);
+            break; // Storage transfers continue to follow the cursor between clicks.
         }
     }
     if (advancePending && drag_.advance(elapsed)) {

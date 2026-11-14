@@ -29,7 +29,7 @@
     </div>
     <div id="skill-details" class="panel main-panel">
         <div class="panel-heading">ACTION DETAILS</div>
-        <div class="detail-square unselected"></div><div class="detail-name">No action selected</div>
+        <div class="detail-square unselected"></div><div id="selected-skill-name" class="detail-name">No action selected</div>
         <div class="detail-fields">
             <div class="detail-field"><div class="field-label">TYPE</div><div class="field-value">—</div></div>
             <div class="detail-field"><div class="field-label">AVAILABLE</div><div class="field-value">—</div></div>

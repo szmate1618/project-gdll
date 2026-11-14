@@ -109,6 +109,8 @@ struct Input {
     double lastX = 0, lastY = 0;
     glm::vec2 drag{0};
     std::uint8_t slot = 0;
+    bool slotRequestQueued = false;
+    std::optional<std::uint64_t> slotRequest;
     std::optional<std::pair<std::uint64_t, std::uint8_t>> groundSlotRequest;
     void acknowledgeGroundSlot(const multiplayer::PlayerState& player) {
         if (!groundSlotRequest || player.resolved < groundSlotRequest->first || player.inventoryDragging) return;
@@ -217,7 +219,11 @@ void key(GLFWwindow* window, int code, int, int action, int) {
         showHudScreen(window, in.hudScreen == requested ? viewer::HudScreen::Gameplay : requested);
         return;
     }
-    if (!viewer::hudShowsGameplay(in.hudScreen)) return;
+    if (!viewer::hudShowsGameplay(in.hudScreen)) {
+        if (in.hud && (in.hudScreen == viewer::HudScreen::Inventory || in.hudScreen == viewer::HudScreen::Skills) &&
+            code >= GLFW_KEY_0 && code <= GLFW_KEY_9) in.hud->shortcutKey(code - GLFW_KEY_0);
+        return;
+    }
     if (code == GLFW_KEY_F && action == GLFW_PRESS && (in.capture || in.equipmentCursor) &&
         !in.driver.occupied() && !in.wheelOpen && !in.actionSelection.open() &&
         !in.weaponSwitching && !in.weaponReloading && in.slot == in.equippedSlot) {
@@ -361,6 +367,7 @@ void button(GLFWwindow* window, int buttonCode, int action, int) {
         const auto target = in.actionSelection.confirm(in.actions, in.equippedSlot);
         if (target && !in.weaponSwitching && !in.weaponReloading && in.slot == in.equippedSlot) {
             in.slot = static_cast<std::uint8_t>(*target);
+            in.slotRequestQueued = true;
             while (in.camera.viewMode() != viewer::Camera::ViewMode::original)
                 in.camera.cycleViewMode();
         }
@@ -869,7 +876,12 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         if (!multiplayer::applyInventory(*inventory, scene.initialInventory, *p.inventoryState, &layoutChanged))
                             throw std::runtime_error("Invalid authoritative inventory");
                         multiplayer::applyGround(*scene.groundItems, scene.initialInventory, snapshot->groundItems);
-                        if (in.slot < viewer::weaponIds.size() && !inventory->owns(viewer::weaponIds[in.slot])) in.slot = p.slot;
+                        if (in.slotRequest && p.resolved >= *in.slotRequest) {
+                            if (p.weaponSwitchRemaining <= 0) in.slot = p.slot;
+                            in.slotRequest.reset();
+                        }
+                        if (!in.slotRequestQueued && !in.slotRequest && in.slot < viewer::weaponIds.size() &&
+                            !inventory->owns(viewer::weaponIds[in.slot])) in.slot = p.slot;
                         inventoryWeapons.synchronizeOwnership(*inventory, p.slot, static_cast<int>(p.loaded));
 #ifdef MP_GRAPHICS
                         in.actions = viewer::actionShortcuts(*inventory);
@@ -978,6 +990,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 // Predict presentation before enqueueing so its mist marker is
                 // retained in the same numbered command and all retransmits.
                 nextCommand.sequence = prediction.nextSequence();
+                if (std::exchange(in.slotRequestQueued, false)) in.slotRequest = nextCommand.sequence;
                 multiplayer::WeaponFeedback feedback;
                 if (inventory) {
                     feedback = graphics.weaponFeedback.advance(nextCommand, now, weaponDefinitions, *inventory);

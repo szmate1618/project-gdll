@@ -7,7 +7,7 @@
 
 namespace viewer {
 PlayerInventory::PlayerInventory(StorageLoadout storage, InventoryContents contents)
-    : storage_(std::move(storage)), contents_(std::move(contents)), layout_(buildInventoryLayout(storage_, contents_)), configuredHotbar_(contents_.hotbar) {
+    : storage_(std::move(storage)), contents_(std::move(contents)), layout_(buildInventoryLayout(storage_, contents_)) {
     for (const auto& [id, item] : items()) {
         const auto count = contents_.quantities.find(id);
         if ((item.inventory().stackable || item.inventory().type=="ammo") && (count == contents_.quantities.end() || count->second < 0 ||
@@ -20,8 +20,44 @@ PlayerInventory::PlayerInventory(StorageLoadout storage, InventoryContents conte
             throw std::invalid_argument("Quantity references non-stack item " + id);
     }
     for (const auto& id : hotbar())
-        if (!id.empty() && !owns(id) && !(id.compare(0, 6, "skill:") == 0 && contents_.skills.count(id.substr(6))))
+        if (!id.empty() && !shortcutItem(id) && !(id.compare(0, 6, "skill:") == 0 && contents_.skills.count(id.substr(6))))
             throw std::invalid_argument("Inventory shortcut references unowned item or unknown skill " + id);
+    for (const auto& [id, item] : contents_.shortcutItems)
+        if (id != item.id() || owns(id) || std::find(hotbar().begin(), hotbar().end(), id) == hotbar().end())
+            throw std::invalid_argument("Invalid remembered shortcut item " + id);
+    for (const auto& [id, ground] : contents_.shortcutGround)
+        if (!ground || !contents_.shortcutItems.count(id)) throw std::invalid_argument("Invalid shortcut ground identity " + id);
+}
+std::uint64_t PlayerInventory::shortcutGround(const std::string& id) const {
+    const auto found = contents_.shortcutGround.find(id);
+    return found == contents_.shortcutGround.end() ? 0 : found->second;
+}
+void PlayerInventory::rememberGroundShortcut(const std::string& id, std::uint64_t ground) {
+    if (ground && contents_.shortcutItems.count(id)) contents_.shortcutGround.insert_or_assign(id, ground);
+}
+const Item* PlayerInventory::shortcutItem(const std::string& id) const {
+    if (const auto* item = find(id)) return item;
+    const auto found = contents_.shortcutItems.find(id);
+    return found == contents_.shortcutItems.end() ? nullptr : &found->second;
+}
+bool PlayerInventory::assignShortcut(int slot, const std::string& reference) {
+    if (held_ || slot < 0 || slot >= 10) return false;
+    if (!reference.empty() && !shortcutItem(reference) &&
+        !(reference.compare(0, 6, "skill:") == 0 && contents_.skills.count(reference.substr(6)))) return false;
+    contents_.hotbar[slot] = reference;
+    for (auto it = contents_.shortcutItems.begin(); it != contents_.shortcutItems.end();) {
+        if (std::find(hotbar().begin(), hotbar().end(), it->first) == hotbar().end()) {
+            contents_.shortcutGround.erase(it->first);
+            it = contents_.shortcutItems.erase(it);
+        }
+        else ++it;
+    }
+    return true;
+}
+bool PlayerInventory::swapShortcuts(int source, int destination) {
+    if (held_ || source < 0 || source >= 10 || destination < 0 || destination >= 10) return false;
+    std::swap(contents_.hotbar[source], contents_.hotbar[destination]);
+    return true;
 }
 void PlayerInventory::rebuild() {
     layout_ = buildInventoryLayout(storage_, contents_, held_ ? held_->item : "");
@@ -114,8 +150,8 @@ bool PlayerInventory::insert(const Item& item, int quantity, const ItemPlacement
     auto candidate = contents_;
     candidate.owned.emplace(item.id(), item);
     candidate.placements.emplace(item.id(), placement);
-    for (std::size_t i = 0; i < candidate.hotbar.size(); ++i)
-        if (candidate.hotbar[i].empty() && configuredHotbar_[i] == item.id()) candidate.hotbar[i] = item.id();
+    candidate.shortcutItems.erase(item.id());
+    candidate.shortcutGround.erase(item.id());
     if (item.inventory().stackable || item.inventory().type=="ammo") candidate.quantities.emplace(item.id(), quantity);
     return synchronizeContents(std::move(candidate));
 }

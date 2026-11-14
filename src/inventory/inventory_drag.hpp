@@ -39,6 +39,8 @@ public:
     void cancel();
     // Commit the swap chain and relinquish the held item to the world.
     bool release();
+    // Assignment may restore a simple pickup, never roll back a completed swap.
+    bool canAssignShortcut() const;
 private:
     void completePlacement();
     PlayerInventory& inventory_;

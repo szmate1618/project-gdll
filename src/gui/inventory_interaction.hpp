@@ -14,7 +14,7 @@ class InventoryInteraction {
 public:
     InventoryInteraction(Rml::ElementDocument& document, PlayerInventory& inventory);
     void process(const std::vector<HudPointerEvent>& events, int width, int height,
-        const PresentationViewport& presentation, double seconds, glm::vec3 feet = {}, glm::vec3 forward = {0,0,-1});
+        const PresentationViewport& presentation, double seconds, glm::vec3 feet = {}, glm::vec3 forward = {0,0,-1}, bool advanceTime = true);
     void setGround(GroundItems& ground, Weapons& weapons, const CollisionWorld& collision);
     void cancel();
     std::vector<InventoryDragAction> takeActions();
@@ -24,6 +24,7 @@ private:
     struct Hit {
         std::string storage, item;
         std::uint64_t ground = 0;
+        int shortcut = -1;
         int x = 0, y = 0;
         float left = 0, top = 0, cellWidth = 0, cellHeight = 0;
         Rml::Element* grid = nullptr;
@@ -32,6 +33,7 @@ private:
     void refresh();
     void ghost();
     void rotate(int turns);
+    bool assignShortcut(int slot);
     void details();
     void refreshGround();
     bool canTake(const Hit& hit) const;

@@ -8,6 +8,7 @@
 #include "crafting_menu.hpp"
 #include "sleep_drawer.hpp"
 #include "action_hotbar.hpp"
+#include "hotbar_interaction.hpp"
 #include "skills_view.hpp"
 #include "loadout_navigation.hpp"
 #include "settings_view.hpp"
@@ -130,6 +131,7 @@ struct Hud::Impl {
     Weapons* weapons = nullptr;
     const CollisionWorld* collision = nullptr;
     std::unique_ptr<InventoryInteraction> inventoryInteraction;
+    std::array<std::unique_ptr<HotbarInteraction>, 2> hotbarInteractions;
     std::unique_ptr<EquipmentDrawer> equipmentDrawer;
     std::unique_ptr<CraftingMenu> craftingMenu;
     std::unique_ptr<SleepDrawer> sleepDrawer;
@@ -143,6 +145,7 @@ struct Hud::Impl {
     std::unique_ptr<LoadoutNavigation> navigation;
     std::vector<HudPointerEvent> pointerEvents;
     std::vector<InventoryDragAction> craftingActions;
+    std::vector<InventoryDragAction> menuInventoryActions; // Preserve gesture order across storage and shortcut controllers.
     bool hasSatelliteImage = false;
     std::filesystem::path sourceDirectory;
     HudScreen screen = HudScreen::Gameplay;
@@ -209,6 +212,7 @@ struct Hud::Impl {
         commandWheel.reset();
         mapView.reset();
         inventoryInteraction.reset();
+        for (auto& interaction : hotbarInteractions) interaction.reset();
         equipmentDrawer.reset();
         craftingMenu.reset();
         sleepDrawer.reset();
@@ -285,10 +289,17 @@ struct Hud::Impl {
             craftingMenu->open();
             equipmentDrawer->openForCrafting();
         } else craftingMenu->close();
-        if (next == HudScreen::Inventory || next == HudScreen::Skills) populateActionHotbar(*nextDocument, inventory);
+        if (next == HudScreen::Inventory || next == HudScreen::Skills) {
+            populateActionHotbar(*nextDocument, inventory);
+            auto& interaction = hotbarInteractions[next == HudScreen::Inventory ? 0 : 1];
+            if (!interaction) interaction = std::make_unique<HotbarInteraction>(*nextDocument, inventory);
+        }
+        for (auto& interaction : hotbarInteractions) if (interaction) interaction->cancel();
         navigation->cancel();
         if (screen == HudScreen::Inventory) {
             inventoryInteraction->cancel();
+            auto actions = inventoryInteraction->takeActions();
+            menuInventoryActions.insert(menuInventoryActions.end(), actions.begin(), actions.end());
             pointerEvents.clear();
         }
         if (screen == HudScreen::Map) { mapView->cancel(); pointerEvents.clear(); }
@@ -330,7 +341,23 @@ struct Hud::Impl {
             renderer.render(*context, width, height, [&] {
                 const auto events = navigation->process(*screens.at(static_cast<std::size_t>(screen) - 1), screen,
                     pointerEvents, width, height, presentation);
-                if (screen == HudScreen::Inventory) inventoryInteraction->process(events, width, height, presentation, state.seconds, state.feet, state.forward);
+                if (screen == HudScreen::Inventory || screen == HudScreen::Skills) {
+                    auto& hotbar = *hotbarInteractions[screen == HudScreen::Inventory ? 0 : 1];
+                    for (const auto& event : events) {
+                        const bool consumed = hotbar.process(event, width, height, presentation,
+                            screen == HudScreen::Inventory && inventoryInteraction->dragging());
+                        if (!consumed && screen == HudScreen::Inventory)
+                            inventoryInteraction->process({event}, width, height, presentation, state.seconds, state.feet, state.forward, false);
+                        auto shortcuts = hotbar.takeActions();
+                        menuInventoryActions.insert(menuInventoryActions.end(), shortcuts.begin(), shortcuts.end());
+                        if (screen == HudScreen::Inventory) {
+                            auto storage = inventoryInteraction->takeActions();
+                            menuInventoryActions.insert(menuInventoryActions.end(), storage.begin(), storage.end());
+                        }
+                    }
+                    if (screen == HudScreen::Inventory)
+                        inventoryInteraction->process({}, width, height, presentation, state.seconds, state.feet, state.forward);
+                }
                 else if (screen == HudScreen::Map) mapView->process(events, width, height, presentation, state);
             });
             pointerEvents.clear();
@@ -475,6 +502,9 @@ void Hud::mouseWheel(float notches) {
     if (std::isfinite(notches)) impl_->pointerEvents.push_back({HudPointerAction::Wheel, std::clamp(notches, -32.f, 32.f)});
 }
 void Hud::cancelInventoryDrag() { cancelPointerInteraction(); }
+void Hud::shortcutKey(int slot) {
+    if (slot >= 0 && slot < 10) impl_->pointerEvents.push_back({HudPointerAction::Shortcut, static_cast<float>(slot)});
+}
 void Hud::cancelPointerInteraction() { impl_->pointerEvents.push_back({HudPointerAction::Cancel}); }
 std::optional<HudScreen> Hud::takeScreenRequest() {
     if (const auto requested = impl_->navigation->takeRequest()) return requested;
@@ -497,6 +527,8 @@ void Hud::missionMenuKey(MissionMenuKey key) { impl_->missionKeys.push_back(key)
 bool Hud::cancelMissionConfirmation() { return impl_->missionMenu && impl_->missionMenu->cancelConfirmation(); }
 std::vector<InventoryDragAction> Hud::takeInventoryActions() {
     auto actions = std::exchange(impl_->craftingActions,{});
+    auto menu = std::exchange(impl_->menuInventoryActions, {});
+    actions.insert(actions.end(), menu.begin(), menu.end());
     auto equipment = impl_->equipmentDrawer->takeActions();
     actions.insert(actions.end(),equipment.begin(),equipment.end());
     if (impl_->healthView) {
@@ -507,13 +539,21 @@ std::vector<InventoryDragAction> Hud::takeInventoryActions() {
         auto storage = impl_->inventoryInteraction->takeActions();
         actions.insert(actions.end(), storage.begin(), storage.end());
     }
+    for (auto& interaction : impl_->hotbarInteractions) if (interaction) {
+        auto shortcuts = interaction->takeActions();
+        actions.insert(actions.end(), shortcuts.begin(), shortcuts.end());
+    }
     return actions;
 }
 bool Hud::inventoryDragging() const {
-    return impl_->inventoryInteraction && impl_->inventoryInteraction->dragging();
+    if (!impl_->menuInventoryActions.empty()) return true;
+    if (impl_->inventoryInteraction && impl_->inventoryInteraction->dragging()) return true;
+    for (const auto& interaction : impl_->hotbarInteractions) if (interaction && interaction->pendingActions()) return true;
+    return false;
 }
 std::optional<SleepAction> Hud::takeSleepAction() { return impl_->sleepDrawer->takeAction(); }
 void Hud::refreshInventoryLayout() {
+    impl_->selectionSlot = -1; // A binding edit may change the currently previewed action.
     if (impl_->inventoryInteraction) impl_->inventoryInteraction->refreshLayout();
     for (auto* page : impl_->screens)
         if (page && page->GetElementById("hotbar-slots")) populateActionHotbar(*page, impl_->inventory);

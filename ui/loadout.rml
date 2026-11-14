@@ -18,6 +18,7 @@
         <div id="page-content"></div>
         <div id="action-hotbar" class="panel">
             <div class="panel-heading">ACTION SHORTCUTS</div>
+            <div class="panel-meta">Assign: drag or select + 0–9 / Swap: drag slots / Clear: right-click</div>
             <div id="hotbar-slots"></div>
         </div>
     </div>

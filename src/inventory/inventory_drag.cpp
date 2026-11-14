@@ -129,14 +129,25 @@ void InventoryDrag::cancel() {
 bool InventoryDrag::release() {
     if (!inventory_.held_ || pending_) return false;
     const auto id = inventory_.held_->item;
+    if (std::find(inventory_.hotbar().begin(), inventory_.hotbar().end(), id) != inventory_.hotbar().end())
+        inventory_.contents_.shortcutItems.insert_or_assign(id, inventory_.contents_.owned.at(id));
     inventory_.contents_.owned.erase(id);
     inventory_.contents_.quantities.erase(id);
-    for (auto& shortcut : inventory_.contents_.hotbar) if (shortcut == id) shortcut.clear();
     inventory_.held_.reset();
     originalPlacements_.reset();
     sourceAccess_ = {};
     sourcePlacement_ = {};
     inventory_.rebuild();
     return true;
+}
+bool InventoryDrag::canAssignShortcut() const {
+    if (!originalPlacements_ || !held() || pending_ || inventory_.placements().size() + 1 != originalPlacements_->size()) return false;
+    for (const auto& [id, placement] : inventory_.placements()) {
+        const auto found = originalPlacements_->find(id);
+        if (found == originalPlacements_->end()) return false;
+        const auto& original = found->second;
+        if (placement.storage != original.storage || placement.x != original.x || placement.y != original.y || placement.rotation != original.rotation) return false;
+    }
+    return originalPlacements_->count(held()->item) != 0;
 }
 } // namespace viewer

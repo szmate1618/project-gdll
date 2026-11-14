@@ -1693,6 +1693,53 @@ void serverGroundInventory(const std::filesystem::path& asset) {
     require(player.weapons.state(0).owned && player.weapons.state(0).loaded==12 && player.inventory.hotbar()[2]=="pistol",
         "Weapon pickup must restore its magazine and configured hotbar binding");
 }
+void serverEditableHotbar(const std::filesystem::path& asset) {
+    using namespace multiplayer;
+    using Action = viewer::InventoryDragActionKind;
+    Options options; options.map = asset; options.trees = options.forests = false; options.zombieCount = 0;
+    Scene scene(options); clearExampleLiquids(scene); scene.model = ground();
+    scene.collision = std::make_unique<viewer::CollisionWorld>(scene.model);
+    scene.spawnEye = {0, 1.7f, 0};
+    World world(scene); const auto id = world.join();
+    const auto& player = world.players().at(id);
+    for (int i = 0; i < 5; ++i) world.step();
+    std::uint64_t sequence = 0;
+    const auto submit = [&](std::vector<viewer::InventoryDragAction> actions, bool retrieve = false, bool run = false) {
+        Command c; c.sequence = ++sequence; c.slot = static_cast<std::uint8_t>(retrieve ? 0 : player.weapons.slot());
+        c.movement.yawDegrees = 0; c.inventoryActions = std::move(actions);
+        c.movement.forward = run ? 1.f : 0.f; c.movement.run = run;
+        const auto bytes = encode(Commands{{c}});
+        world.submit(id, std::get<Commands>(decode(bytes.data(), bytes.size()))); world.step();
+    };
+    submit({{Action::AssignShortcut, "pistol", "", 9}, {Action::AssignShortcut, "", "", 2}});
+    require(player.inventory.hotbar()[9] == "pistol" && player.inventory.hotbar()[2].empty() && player.weapons.slot() == 0,
+        "Server assignment edits must change only the shared hotbar");
+    submit({{Action::SwapShortcuts, "", "", 8, 9}});
+    require(player.inventory.hotbar()[8] == "pistol", "Server slot swapping lost the item reference");
+    submit({{Action::AssignShortcut, "missing", "", 8}});
+    require(player.inventory.hotbar()[8] == "pistol", "An unowned unknown item must not replace an authoritative binding");
+    submit({{Action::PickUp, "pistol", ""}, {Action::DropGround, "pistol", ""}});
+    require(!player.inventory.owns("pistol") && player.inventory.hotbar()[8] == "pistol" && scene.groundItems->count() == 1,
+        "A dropped weapon must retain its edited binding without being automatically reacquired");
+    const auto snapshot = world.snapshot(id);
+    const auto bytes = encode(snapshot);
+    const auto received = std::get<Snapshot>(decode(bytes.data(), bytes.size()));
+    auto replica = scene.initialInventory;
+    require(received.players[0].inventoryState && applyInventory(replica, scene.initialInventory, *received.players[0].inventoryState) &&
+        !replica.owns("pistol") && replica.hotbar()[8] == "pistol" && replica.shortcutItem("pistol") &&
+        replica.shortcutGround("pistol") == player.inventory.shortcutGround("pistol"),
+        "Dropped bindings and world identity must survive inventory snapshot serialization");
+    const auto start = player.controller.feet();
+    submit({}, true);
+    require(player.weaponSwitch.pending() && player.inventory.owns("pistol") && scene.groundItems->count() == 0,
+        "Confirming a reachable ground shortcut must acquire it at switch start");
+    for (int i = 0; i < 500; ++i) submit({}, true, true);
+    require(!player.weaponSwitch.pending() && player.weapons.slot() == 0 &&
+        glm::distance(start, player.controller.feet()) > 3 && player.weapons.state(0).loaded == 12,
+        "Walking beyond interaction reach must not cancel an accepted authoritative weapon switch");
+    Command invalid; invalid.inventoryActions = {{Action::AssignShortcut, "pistol", "", 10}};
+    rejects([&] { encode(Commands{{invalid}}); }, "Protocol accepted an out-of-range shortcut assignment");
+}
 void serverGroundShortcuts(const std::filesystem::path& asset) {
     using namespace multiplayer;
     using Action = viewer::InventoryDragActionKind;
@@ -1905,6 +1952,7 @@ int main(int argc, char** argv) {
         protocol(); bindingLineProtocol(); playerHealthProtocol(); playerAttributesProtocol(); fragments(); prediction(); muscleMassPrediction(); injuryPrediction(); seatedExertionPrediction(); swingMovementPrediction(); partialPosturePrediction(); predictionPresentation(); physicsPoses(); multiplayerPerception(); occludedShooting();
         if (argc != 2) throw std::runtime_error("Test asset argument missing");
         remotePostureInterpolation(argv[1]); triggerResets(argv[1]); serverCommands(argv[1]); replicationViewOrdering(argv[1]); catchUpWeapons(argv[1]); queuedInputTimeout(argv[1]); inputRecovery(argv[1]); serverObjectHandling(argv[1]); serverCraftingGestures(argv[1]); serverBindingSnapshots(argv[1]); serverAutomaticObjectThrows(argv[1]); temporaryObjectHandling(argv[1]); serverGrenades(argv[1]); serverMolotov(argv[1]); serverMolotov(argv[1],true); serverChargedGrenades(argv[1]); serverUndergrowth(argv[1]); serverMedical(argv[1]); serverInventoryAmmo(argv[1]); serverGroundInventory(argv[1]); serverGroundShortcuts(argv[1]); serverHandInventory(argv[1]);
+        serverEditableHotbar(argv[1]);
         std::cout << "Multiplayer core checks passed\n"; return 0;
     }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

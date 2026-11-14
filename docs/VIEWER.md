@@ -352,11 +352,19 @@ Both screens use
 styled by [loadout.rcss](../ui/loadout.rcss) and the HUD stylesheet.
 The shared hotbar reads owned weapon IDs and slots from
 [inventory.toml](../inventory.toml), using inventory labels from
-[storage/weapons/*.inventory.toml](../storage/weapons/README.md). Slots 0–4 start
-assigned to pistol, SMG, shotgun, sniper and HE grenade; slot 5 references `skill:punch`, and 6–9 are empty. Item descriptors carry N×M grid
+[storage/weapons/*.inventory.toml](../storage/weapons/README.md). The starter shortcuts
+include Object handling, Punch, firearms, grenades, a stake and Axe; their positions
+come from that configuration. Item descriptors carry N×M grid
 footprints separately from gameplay settings in `storage/weapons/*.gameplay.toml`.
 Ownership and shortcuts are loaded with the player inventory at startup.
-Hotbar editing and combo execution remain unimplemented. In gameplay, number keys and the mouse wheel preview these configured shortcuts; left click confirms.
+On Inventory or Skills, drag an item or skill onto a hotbar slot, or select it
+and press **0–9**, to assign it instantly. The item keeps its storage position
+and rotation. Drag between hotbar slots to swap assignments; right-click an idle
+slot to clear it. Finish or cancel an unfinished storage swap before assigning
+its held item. Assignments are shared between both pages and last for the session.
+In gameplay, number keys and the mouse wheel preview shortcuts; left click
+confirms and starts the normal timed equipment change. Combo execution remains
+unimplemented.
 Inventory tiles and the body reference are colored square placeholders; the
 Skills list reuses the HUD's existing fist artwork for Punch. Bundled fonts and
 the HUD backend are shared; each screen is cached until the session ends.
@@ -2951,6 +2959,13 @@ on ground contact. Pickup targets items within 2 m along the camera ray.
 Doors and other physics props can also stop it. A blocked spawn leaves the
 weapon in the inventory. Discarding an HE grenade creates an unprimed
 equippable object.
+
+Dropped items retain their hotbar assignments, marked **GROUND** in the menus.
+Confirming a dropped firearm/grenade/stake shortcut retrieves that specific item
+when it is visible and within normal Object handling reach (1.5 m horizontally,
+2 m vertically), with free storage space. Reach is checked when the switch
+starts: the weapon is acquired then, and its timed draw finishes even if you
+walk away. Clearing a shortcut leaves the ground item intact.
 
 **G** picks up the held equippable item, or the item under the camera ray, and
 searches the backpack's main grid for space without changing the equipped weapon.

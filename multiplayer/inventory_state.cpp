@@ -43,6 +43,13 @@ viewer::Item restore(const viewer::PlayerInventory& catalog,const std::string& i
 InventoryState captureInventory(const viewer::PlayerInventory& inventory) {
     InventoryState state;
     state.hotbar = inventory.hotbar();
+    for (const auto& [id, item] : inventory.shortcutItems()) {
+        InventoryShortcutState entry;
+        entry.id = id; entry.prototype = item.prototype();
+        entry.ground = inventory.shortcutGround(id);
+        if (item.custom()) entry.crafted = viewer::captureCraftedItem(item);
+        state.shortcutItems.push_back(std::move(entry));
+    }
     for (const auto& [id, item] : inventory.items()) {
         state.items.push_back({id, item.prototype(), static_cast<std::uint32_t>(inventory.quantity(id)), inventory.placements().at(id)});
         if (item.custom()) state.items.back().crafted=viewer::captureCraftedItem(item);
@@ -66,6 +73,12 @@ bool applyInventory(viewer::PlayerInventory& inventory, const viewer::PlayerInve
     contents.skills = catalog.skills();
     contents.definitions = catalog.definitions();
     contents.hotbar = state.hotbar;
+    for (const auto& entry : state.shortcutItems) {
+        if (contents.shortcutItems.count(entry.id)) return false;
+        try { contents.shortcutItems.emplace(entry.id, restore(catalog, entry.id, entry.prototype, entry.crafted)); }
+        catch (const std::exception&) { return false; }
+        if (entry.ground) contents.shortcutGround.emplace(entry.id, entry.ground);
+    }
     for (const auto& entry : state.items) {
         if (contents.owned.count(entry.id)) return false;
         std::optional<viewer::Item> item;

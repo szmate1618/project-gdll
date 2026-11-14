@@ -51,6 +51,7 @@ void HandInventory::release(PlayerInteraction& interaction, GroundItems& ground,
                 if (item == weaponIds[slot]) weapons.discard(slot);
             if (weapons.craftedItem() && weapons.craftedItem()->id()==item) weapons.clearCrafted();
             drag_.release();
+            inventory_.rememberGroundShortcut(item, *groundId_);
         } else drag_.cancel();
     } else drag_.cancel();
     item_.clear(); groundId_.reset(); remaining_ = duration_ = 0; finishWhenRetrieved_ = false;
@@ -105,6 +106,7 @@ bool HandInventory::finishCraftingPlacement(PlayerInteraction& interaction, Grou
             if (item_ == weaponIds[slot]) weapons.discard(slot);
         if (weapons.craftedItem() && weapons.craftedItem()->id()==item_) weapons.clearCrafted();
         drag_.release();
+        inventory_.rememberGroundShortcut(item_, *groundId_);
     }
     item_.clear(); groundId_.reset(); remaining_ = duration_ = 0;
     singleNail_ = finishWhenRetrieved_ = false;
