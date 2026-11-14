@@ -877,9 +877,12 @@ window title shows the car name and available seat inside its configured radius.
 WASD drives, Space brakes, Enter
 exits below 1.5 m/s when there is a clear standing position, and Alt toggles
 first/third person for any occupied seat. Home releases/recaptures the mouse; F12 opens/closes Settings.
-Passengers can mouse-look, toggle the chase camera with Alt, and leave with
-Enter; they cannot drive, select weapons, scope or grab. Remote occupants are hidden
-inside the prototype chassis. The server owns seat reservations and releases
+Both drivers and passengers can select firearms with the hotbar or mouse wheel,
+confirm with left click, reload with R, scope with right click, and fire in either
+camera mode. Chase-camera shots originate at the occupant and aim toward the
+crosshair, with intervening cover still blocking the shot. Passengers can
+mouse-look, toggle the chase camera with Alt, and leave with Enter; they cannot
+drive or grab. The server owns seat reservations and releases
 them on exit or disconnect. Clients share optional [vehicle LoD assets](../assets/vehicles/README.md#vehicle-lods) by type,
 with a procedural fallback when the local cache is unavailable. See [vehicle definitions](../vehicles/README.md)
 for names, masses, seat entry/exit points, wheels and headlights. Definitions are

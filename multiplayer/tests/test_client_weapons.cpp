@@ -397,6 +397,10 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             require(seatedAim.movement.yawDegrees==in.camera.yawDegrees() && seatedAim.pitch==in.camera.pitchDegrees(),
                     "Held-weapon recoil changed seated look controls");
             capture("driving_first_person");
+            (void)command(in,window,false,0);
+            button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_PRESS,0);
+            require(command(in,window,false,0).left, "Driver left click must request firearm shooting");
+            button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_RELEASE,0);
             key(window, GLFW_KEY_LEFT_ALT, 0, GLFW_PRESS, 0);
             break;
         }
@@ -487,7 +491,21 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             key(window, GLFW_KEY_LEFT_ALT, 0, GLFW_RELEASE, 0);
             key(window, GLFW_KEY_2, 0, GLFW_PRESS, 0);
             key(window, GLFW_KEY_GRAVE_ACCENT, 0, GLFW_PRESS, 0);
-            require(in.toggleDrivingCamera && !in.temporaryHandling() && in.slot == oldSlot, "Passenger Alt must request chase camera while keeping handling and weapons disabled");
+            require(in.toggleDrivingCamera && !in.temporaryHandling() && in.slot == oldSlot && in.actionSelection.open(),
+                    "Passenger Alt must keep handling disabled while number keys preview equipment");
+            key(window, GLFW_KEY_ESCAPE, 0, GLFW_PRESS, 0);
+            const auto previousAction = in.actions[1];
+            in.actions[1].equipment = 0;
+            const auto previousEquipped = in.equippedSlot;
+            in.equippedSlot = viewer::punchSlot; in.seatedFirearm = false;
+            in.slot = static_cast<std::uint8_t>(viewer::punchSlot);
+            key(window, GLFW_KEY_1, 0, GLFW_PRESS, 0);
+            button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+            require(in.slot == 0 && !in.leftPressed && !in.actionSelection.open() && in.suppressLeftUntilRelease,
+                    "Seated selection must draw a gun from fists without firing the confirmation click");
+            button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+            in.actions[1] = previousAction;
+            in.slot = oldSlot; in.equippedSlot = previousEquipped; in.seatedFirearm = true; in.slotRequestQueued = false;
             in.firstMouse = false; in.lastX = in.lastY = 100;
             mouse(window, 160, 80);
             require(std::abs(in.camera.pitchDegrees()) > 0, "Passenger mouse look was blocked");
@@ -496,6 +514,10 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
         }
         case 29:
             require(in.driver.occupied() && in.driver.thirdPerson(), "Passenger Alt did not enable the chase camera");
+            (void)command(in,window,false,0);
+            button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_PRESS,0);
+            require(command(in,window,false,0).left, "Passenger chase camera must allow firearm shooting");
+            button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_RELEASE,0);
             capture("passenger_third_person");
             key(window, GLFW_KEY_ENTER, 0, GLFW_PRESS, 0);
             require(command(in, window, false, 0.0).enterVehicle && !command(in, window, false, 0.0).enterVehicle,

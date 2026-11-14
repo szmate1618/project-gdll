@@ -138,6 +138,33 @@ bool VehiclePlayer::toggleThirdPerson(const VehicleLayer& cars, Camera& camera, 
 glm::vec3 VehiclePlayer::eyePosition(const VehicleLayer& cars) const {
     return vehicleSeat(cars, car_.value(), seat_) + playerLeanEyeOffset(1.7f, leanYaw_, lean_);
 }
+Camera VehiclePlayer::firingCamera(const VehicleLayer& cars, const Camera& view, const CollisionWorld& world,
+                                   float targetDistance) const {
+    if (!occupied()) return view;
+    auto aim = view;
+    const auto eye = eyePosition(cars);
+    if (thirdPerson_) {
+        // Converge on the crosshair's first solid contact. The actual shot still
+        // traces from the seat and can hit cover between the occupant and target.
+        // Callers may supply the displayed enemy distance before the scenery hit.
+        float clear = 0, distance = std::clamp(targetDistance, .01f, 2048.f);
+        if (!world.lineOfSight(view.position(), view.position() + view.direction() * distance)) {
+            for (int i = 0; i < 21; ++i) {
+                const float middle = (clear + distance) * .5f;
+                if (world.lineOfSight(view.position(), view.position() + view.direction() * middle)) clear = middle;
+                else distance = middle;
+            }
+        }
+        const auto target = view.position() + view.direction() * distance;
+        if (glm::distance(target, eye) > .001f) {
+            aim = view.aimed(target - eye);
+            aim.setOrientation(aim.yawDegrees(), aim.pitchDegrees());
+        }
+        aim.setRollDegrees(8.f * lean_);
+    }
+    aim.setPosition(eye);
+    return aim;
+}
 void VehiclePlayer::updateLean(float dt, float requested, const VehicleLayer& cars, Camera& camera, const CollisionWorld& world) {
     if (!car_) return;
     lean_ = updatePlayerLean(lean_, requested, dt, vehicleSeat(cars, *car_, seat_),

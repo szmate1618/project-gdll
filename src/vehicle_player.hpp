@@ -31,6 +31,10 @@ public:
     void setLean(float lean) { lean_ = lean; }
     float lean() const { return lean_; }
     glm::vec3 eyePosition(const VehicleLayer& cars) const; // Occupied seat, independent of camera mode.
+    // Shots originate at the occupant, even when a chase camera aims at cover.
+    // targetDistance is a displayed actor hit in meters along the view ray.
+    Camera firingCamera(const VehicleLayer& cars, const Camera& view, const CollisionWorld& world,
+                        float targetDistance = 2048) const;
     // Adopt server-confirmed occupancy; camera mode remains local to this client.
     void followCar(std::optional<std::size_t> car, const VehicleLayer& cars, Camera& camera, std::size_t seat = 0);
 private:

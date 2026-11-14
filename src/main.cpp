@@ -521,6 +521,7 @@ struct AppState {
     AppState(const viewer::CollisionWorld& collision, const viewer::Model& model)
         : rig(collision, model.boundsMin, model.boundsMax, 1280.0f / 720.0f), world(collision) { weapons.syncAmmo(inventory); }
     viewer::CameraRig rig;
+    viewer::Renderer* renderer = nullptr; // Borrowed displayed poses for chase-camera aim.
     viewer::PlayerInteraction interaction;
     viewer::Weapons weapons{VIEWER_WEAPON_CONFIGS, VIEWER_INVENTORY, true};
     viewer::PlayerInventory inventory = viewer::loadPlayerInventory(std::filesystem::path(VIEWER_INVENTORY).parent_path());
@@ -583,6 +584,15 @@ struct AppState {
         if ((hudScreen != viewer::HudScreen::Crafting && !(equipmentCursor && handling())) || driver.occupied()) return {};
         if (capture) return rig.camera().direction();
         return viewer::cursorInteractionDirection(rig.camera(),cursorFraction,renderSize,{width,height});
+    }
+    viewer::Camera firingCamera() const {
+        float distance = 2048;
+        if (driver.occupied() && driver.thirdPerson() && renderer) {
+            const auto& view = rig.camera();
+            if (const auto hit = renderer->traceZombieShot(view.position(),view.direction(),world)) distance = std::min(distance,hit->distance);
+            if (const auto hit = renderer->traceDogShot(view.position(),view.direction(),world)) distance = std::min(distance,hit->distance);
+        }
+        return cars ? driver.firingCamera(*cars, rig.camera(), world, distance) : rig.camera();
     }
     viewer::Camera handlingCamera() const {
         return viewer::interactionCamera(rig.camera(),craftingDirection());
@@ -727,7 +737,8 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int) {
         return;
     }
     if (app.driver.occupied() && key != GLFW_KEY_ESCAPE && key != GLFW_KEY_HOME &&
-        key != GLFW_KEY_LEFT_ALT && key != GLFW_KEY_RIGHT_ALT && key != GLFW_KEY_R) return;
+        key != GLFW_KEY_LEFT_ALT && key != GLFW_KEY_RIGHT_ALT && key != GLFW_KEY_R &&
+        key != GLFW_KEY_GRAVE_ACCENT && !(key >= GLFW_KEY_0 && key <= GLFW_KEY_9)) return;
     if (key == GLFW_KEY_ESCAPE && app.actionSelection.open()) { app.actionSelection.close(); return; }
     if (key == GLFW_KEY_ESCAPE) {
         app.hudScreen = viewer::HudScreen::MissionMenu;
@@ -873,17 +884,17 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
         return;
     }
     if (action != GLFW_PRESS || !app.capture || !viewer::hudShowsGameplay(app.hudScreen)) return;
-    if (app.driver.occupied() && (app.driver.thirdPerson() || app.weapons.slot() >= 4 ||
-            app.weapons.equipped().config.grenade || app.weapons.equipped().config.melee)) return;
     if (button == GLFW_MOUSE_BUTTON_LEFT && app.actionSelection.open()) {
         const auto target = app.actionSelection.confirm(viewer::actionShortcuts(app.inventory), app.weapons.slot());
-        if (target && app.groundItems && app.weaponSwitch.begin(app.weapons, app.inventory, *app.groundItems, app.rig.camera(), app.world, *target, viewer::SimulationClock::instance().seconds())) {
+        if (target && (!app.driver.occupied() || *target < 4) && app.groundItems && app.weaponSwitch.begin(app.weapons, app.inventory, *app.groundItems, app.rig.camera(), app.world, *target, viewer::SimulationClock::instance().seconds())) {
             app.interaction.cancel();
             while (app.rig.camera().viewMode() != viewer::Camera::ViewMode::original)
                 app.rig.camera().cycleViewMode();
         }
         return; // Confirmation never fires, punches or grabs an object.
     }
+    if (app.driver.occupied() && (app.weapons.slot() >= 4 || app.weapons.equipped().config.grenade ||
+            app.weapons.equipped().config.melee)) return;
     if (app.weaponSwitch.pending() || app.weaponReload.pending()) return;
     if (button == GLFW_MOUSE_BUTTON_RIGHT && !app.handling()) {
         if (app.weapons.equipped().config.grenade)
@@ -922,7 +933,7 @@ void scrollCallback(GLFWwindow* window, double, double y) {
         state(window).hud->mouseWheel(static_cast<float>(y));
     }
     if (!viewer::hudShowsGameplay(state(window).hudScreen) || !state(window).capture) return;
-    if (app.capture && !app.driver.occupied()) {
+    if (app.capture) {
         if (std::isfinite(y) && y != 0) {
             app.interaction.cancel();
             app.actionSelection.cycle(y > 0 ? 1 : -1, viewer::actionShortcuts(app.inventory), app.weapons.slot());
@@ -949,7 +960,7 @@ void focusCallback(GLFWwindow* window, int focused) {
 
 // True only for a firearm shot that should pulse the held muzzle light.
 bool updateWeapons(AppState& app, double seconds) {
-    if ((app.driver.occupied() && (app.driver.thirdPerson() || app.weapons.slot() >= 4 ||
+    if ((app.driver.occupied() && (app.weapons.slot() >= 4 ||
             app.weapons.equipped().config.grenade || app.weapons.equipped().config.melee)) || !app.capture || app.weaponSwitch.pending() ||
         app.handling() || !app.weapons.equipped().owned) {
         app.weapons.cancelTrigger();
@@ -990,7 +1001,7 @@ bool updateWeapons(AppState& app, double seconds) {
     if (result != viewer::WeaponFireResult::fired) return false;
     const float sway = viewer::sniperSwayScale(glm::length(glm::vec2(app.playerVelocity.x, app.playerVelocity.z)),
         app.rig.player().movementState().posture, app.rig.player().config());
-    const auto aim = app.weaponMotion.aimCamera(app.rig.camera(), app.weapons.slot(), seconds, true, sway);
+    const auto aim = app.weaponMotion.aimCamera(app.firingCamera(), app.weapons.slot(), seconds, !app.driver.occupied(), sway);
     if (config.grenade) {
         if (!app.grenades->throwFrom(app.rig.camera().position(), app.rig.camera().direction(),
                 app.playerVelocity, seconds, *config.grenade, app.world, app.weapons.grenadeThrowPower()))
@@ -998,7 +1009,7 @@ bool updateWeapons(AppState& app, double seconds) {
         app.weaponReload.begin(app.weapons, app.inventory, seconds);
     } else if (app.audio) app.audio->shot(app.weapons.slot());
     if (!config.grenade) {
-        const auto origin = app.rig.camera().position();
+        const auto origin = aim.position();
         const float sigma = viewer::hipFireInaccuracy(config,
             glm::length(glm::vec2(app.playerVelocity.x, app.playerVelocity.z)),
             app.rig.player().movementState().posture, app.rig.player().config(),
@@ -2078,6 +2089,7 @@ int run(const Options& options) {
     app.groundItems = &groundItems;
     viewer::Renderer renderer(model, options.shaders, trees ? &*trees : nullptr,
                               zombies ? &*zombies : nullptr, forests ? &*forests : nullptr, &dogs);
+    app.renderer = &renderer;
     if (zombies) zombies->releaseAnimationVertices();
     dogs.releaseAnimationVertices();
     if (doodads) {
@@ -2453,7 +2465,8 @@ int run(const Options& options) {
         auto flash = muzzleFlash.light(simulationClock.seconds());
         flash.position = weaponOverlay.muzzlePosition(muzzleSlot, muzzleModelPosition,
             app.weaponMotion.pose(muzzleSlot, simulationClock.seconds(), app.temporaryHandling()));
-        renderer.setMuzzleFlash(flash.transformed(glm::inverse(viewCamera.view())));
+        renderer.setMuzzleFlash(flash.transformed(glm::inverse(
+            app.driver.occupied() ? app.firingCamera().view() : viewCamera.view())));
         const double preparationStart = glfwGetTime();
         intervalSimulationSeconds += preparationStart - simulationStart;
         renderer.updateDoors(doors);

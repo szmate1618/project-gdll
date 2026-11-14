@@ -252,6 +252,64 @@ void leaningAndFiring(const Options& o) {
     require(camera.rollDegrees() == 0 && glm::distance(camera.position(),local.eyePosition(*scene.vehicles)) > 1,
         "Driving orbit must stay separate from occupant lean");
 }
+void seatedGunSelection(const Options& o) {
+    for (const std::size_t seat : {0u,1u}) {
+        Scene scene(o); openGround(scene); scene.vehicles->add({0,.68f,0});
+        auto entry = scene.vehicles->config(0).seats.at(seat).entryPosition;
+        entry.x += entry.x < 0 ? -.6f : .6f;
+        scene.spawnEye = scene.vehicles->pose(0).chassis.center + entry;
+        World world(scene); const auto id = world.join();
+        Command enter; enter.sequence = 1; enter.enterVehicle = true;
+        world.submit(id,Commands{{enter}});
+        for (int i=0; i<6; ++i) world.step();
+        require(world.snapshot(id).players.front().seat == seat, "Gun selection fixture must occupy the requested seat");
+        const auto& player = world.players().at(id);
+        const auto shots = player.shots;
+        Command c; c.sequence = 2; c.slot = 1;
+        for (int i=0; i<600 && player.weapons.slot()!=1; ++i) {
+            world.submit(id,Commands{{c}}); world.step(); ++c.sequence;
+        }
+        require(player.weapons.slot()==1 && !player.weaponSwitch.pending(), "A seated player must be able to draw a firearm");
+        c.left = true; c.firearmShot = FirearmShot{1,{}};
+        world.submit(id,Commands{{c}}); world.step();
+        require(player.shots==shots+1, "Driver and passenger must fire after drawing the gun in their seat");
+    }
+}
+void chaseCameraAim(const Options& o) {
+    Scene scene(o); openGround(scene); scene.vehicles->add({0,.8f,0});
+    viewer::VehiclePlayer occupant; viewer::Camera view;
+    occupant.followCar(0,*scene.vehicles,view,1);
+    const auto seated = occupant.firingCamera(*scene.vehicles,view,*scene.collision);
+    require(seated.position()==occupant.eyePosition(*scene.vehicles) && seated.direction()==view.direction(),
+        "First-person shooting must retain seat eye and direction");
+    occupant.toggleThirdPerson(*scene.vehicles,view,*scene.collision);
+    view.setPosition({0,3,5}); view.setOrientation(-90,0);
+    viewer::Model cover;
+    viewer::Primitive p;
+    for (const auto point : {glm::vec3(-20,0,-10),{20,0,-10},{20,10,-10},{-20,10,-10}}) {
+        viewer::Vertex v; v.position=point; p.vertices.push_back(v);
+    }
+    p.indices={0,1,2,0,2,3}; cover.primitives.push_back(p); cover.draws.push_back({0,glm::mat4(1),"wall"});
+    scene.collision->setRuntimeGeometry(cover);
+    const auto aim = occupant.firingCamera(*scene.vehicles,view,*scene.collision);
+    require(aim.position()==occupant.eyePosition(*scene.vehicles) && glm::distance(aim.position(),view.position())>2,
+        "Chase-camera bullets must start at the occupant rather than the orbit camera");
+    const float distance = (-10-aim.position().z)/aim.direction().z;
+    const auto hit = aim.position()+aim.direction()*distance;
+    require(glm::distance(hit,glm::vec3(0,3,-10))<.01f, "Seated aim must converge on the chase crosshair's wall contact");
+    const auto enemyAim = occupant.firingCamera(*scene.vehicles,view,*scene.collision,8);
+    const auto enemy = view.position()+view.direction()*8.f;
+    require(glm::dot(enemyAim.direction(),glm::normalize(enemy-enemyAim.position())) > .99999f,
+        "A displayed enemy must take precedence over scenery behind the crosshair");
+    // Low cover blocks the actual shot even when the elevated camera sees over it.
+    for (auto& vertex : cover.primitives[0].vertices) {
+        vertex.position.z=-2;
+        if (vertex.position.y>0) vertex.position.y=2.5f;
+    }
+    scene.collision->setRuntimeGeometry(cover);
+    require(!scene.collision->lineOfSight(aim.position(),hit), "Seat-based shots must respect intervening cover");
+    require(scene.collision->lineOfSight(view.position(),glm::vec3(0,3,-10)), "Chase fixture must see over the low cover");
+}
 void ownershipAndDriving(const Options& o) {
     Scene scene(o); openGround(scene); scene.vehicles->add({0, .8f, 0});
     World world(scene);
@@ -575,7 +633,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         protocolChecks();
-        acknowledgedUpdates(o); seatedExertion(o); leaningAndFiring(o); ownershipAndDriving(o); passengerOnly(o); keiTruck(o); passengers(o);
+        acknowledgedUpdates(o); seatedExertion(o); leaningAndFiring(o); seatedGunSelection(o); chaseCameraAim(o); ownershipAndDriving(o); passengerOnly(o); keiTruck(o); passengers(o);
         extrapolation(o); zombieImpacts(o); physicsParity(o); environmentalActivation(o); parkedPopulation(o,argv[2]);
         std::cout << "Multiplayer vehicle ownership, physics, late join, timeout, camera and wire checks passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

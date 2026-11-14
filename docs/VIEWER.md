@@ -2329,8 +2329,11 @@ roughly 35 cm sideways at standing height while keeping the feet in place.
 Crouching scales the reach; prone disables leaning. Head and shoulder clearance
 limits the pose against walls, doors and props without snapping to cover.
 Shots and enemy sight checks use the leaned eye. Vehicle occupants can lean
-and fire an equipped firearm in first person; third-person driving keeps its
-orbit camera and disables firing. Seated lean ignores vehicle hull collision.
+and select, reload and fire firearms from either seat in both camera modes.
+Third-person shots originate at the occupant and converge on the crosshair;
+cover between the seat and target still blocks bullets. Number keys and the
+mouse wheel preview a hotbar item; left click equips it before a later click
+fires. Seated lean ignores vehicle hull collision.
 
 
 | Input | Action |

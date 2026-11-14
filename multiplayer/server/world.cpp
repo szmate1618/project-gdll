@@ -427,10 +427,10 @@ void World::step() {
                 vehicleSeats_.updateSeat(id, player.controller, player.camera);
                 player.controller.updateSeated(tickSeconds / inputs, command.movement, *scene_.collision);
                 playerVelocity = scene_.vehicles->velocity(vehicleSeats_.car(id));
-                command.slot = static_cast<std::uint8_t>(player.weapons.slot());
+                if (command.slot >= 4) command.slot = static_cast<std::uint8_t>(player.weapons.slot());
                 command.objectHandling = command.crafting = command.right = command.throwHeld = false;
                 const auto& heldConfig = player.weapons.equipped().config;
-                if (command.slot >= 4 || heldConfig.grenade || heldConfig.melee) command.left = false;
+                if (player.weapons.slot() >= 4 || heldConfig.grenade || heldConfig.melee) command.left = false;
             } else {
                 const auto previousFeet = player.controller.feet();
                 const viewer::UndergrowthMotion shrubBefore{previousFeet, player.controller.bodyHeight(),
