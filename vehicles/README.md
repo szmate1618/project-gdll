@@ -86,6 +86,14 @@ Above 3 m/s, per-wheel braking slip control releases excessive brake pressure
 and reserves tire grip for steering. At parking speeds and on airborne wheels,
 the brakes retain their full holding torque.
 
+Larger held steering inputs also receive bounded arcade cornering assistance at
+road speed. Braking quickens turn-in and strengthens body rotation and sideways
+course correction, allowing tighter brake turns with a controlled slide. Small
+taps and parking maneuvers keep ordinary tire steering. Assistance fades with
+excess sideways slip and requires an upright body with three supported wheels.
+It applies no forward thrust. See [viewer handling](../docs/VIEWER.md#prototype-vehicles)
+for controls and the distinction between tire grip and arcade assistance.
+
 ## Engines, automatic gears and road resistance
 
 All 17 definitions specify a gameplay engine and transmission. The model assets

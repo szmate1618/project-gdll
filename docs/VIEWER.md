@@ -2150,7 +2150,7 @@ allowing an over-braked tire to resume rolling. Excess powered wheelspin still
 receives braking torque. Below 3 m/s and on airborne wheels the full holding
 torque remains available. Steering and braking still share the physical grip
 budget, so excessive speed or steering can cause a skid. There is no separate
-rear-wheel handbrake or artificial drift force.
+rear-wheel handbrake; the arcade corner assistance below uses the same brake input.
 Reduced tire grip also limits pushing power against a dense crowd. Low-speed
 living-actor resistance is capped at the impulse needed to stop the contact
 point, accounting for chassis rotation, so repeated blocked actors cannot kick
@@ -2178,7 +2178,22 @@ The steering target moves into a turn at `3 / (1 + (speed / 10)^2)` rad/s,
 with speed in m/s and a minimum rate of 0.4 rad/s. At constant speed, center-to-lock
 travel takes about 0.66 s at 60 km/h and 1.31 s at 100 km/h; parking turn-in
 retains 3 rad/s. Centering remains 4 rad/s, including the centering portion of
-direction reversals, so release and corrections remain responsive.
+direction reversals, so release and corrections remain responsive. At road speed,
+service braking multiplies turn-in rate by 1.65, fading back to the ordinary
+response near parking speed.
+
+For a GTA 1-inspired arcade feel, larger held steering angles also receive
+bounded cornering assistance above 4 m/s, reaching full strength at 10 m/s.
+A world-up torque helps the body rotate into the turn; braking permits stronger
+rotation. A limited horizontal force at the center of mass helps the actual
+travel path follow the nose, with more assistance during braking. The force is
+perpendicular to horizontal travel and requests no forward thrust. This allows
+brake turns to tighten the path while retaining a visible sideways slide.
+Assistance requires at least three supported tires and a sufficiently upright
+body. Small key taps, parking maneuvers and airborne vehicles receive no corner
+assist. Excess sideways slip tapers the extra rotation; releasing steering
+removes the assistance as the wheels recenter. This is arcade handling on top
+of the tire simulation, rather than a tire-only realism model.
 Critically damped 90 Hz steering springs hold the
 requested wheel angles against loaded tire contacts, with a 1,800 N·m torque
 limit. Their stiffness prevents tire contacts and compliant steering from
@@ -2240,6 +2255,9 @@ acceleration, ten-percent hill starts, engine braking and reverse selection.
 `viewer_vehicle_drivetrain` checks torque routing, the total torque budget,
 different inside/outside speeds, an unloaded wheel spinning against a stopped
 partner, four-wheel service braking and airborne linear/angular momentum conservation.
+`viewer_vehicle_cornering` checks assisted path/heading changes and controlled
+brake slides at 54 and 90 km/h in both directions, FWD/RWD recovery, disabled
+airborne assistance and course forces perpendicular to travel.
 `viewer_vehicle_steering` checks turn geometry, gentle high-speed taps, held full
 lock, centering and reversal response;
 `viewer_vehicle_handling` checks all catalog ride heights and axle loads, body

@@ -3,6 +3,7 @@
 #include "vehicle_steering.hpp"
 #include "vehicle_drivetrain.hpp"
 #include "vehicle_braking.hpp"
+#include "vehicle_cornering.hpp"
 #include "vehicle_suspension.hpp"
 #include <unordered_map>
 #include "physics_world.hpp"
@@ -179,10 +180,6 @@ void VehicleLayer::beforeStep(float seconds) {
         const auto velocity = vector(b3Body_GetLinearVelocity(c->body));
         const float speed = glm::length(velocity);
         const auto forward = rotation(c->body) * glm::vec3(0, 0, -1);
-        // Short corrections turn in gently at speed; held input retains full lock.
-        const float targetAngle = vehicleSteeringTarget(c->steering);
-        c->steeringAngle = advanceVehicleSteering(c->steeringAngle, targetAngle, seconds, speed);
-        const auto frontAngles = vehicleFrontSteeringAngles(c->config, c->steeringAngle);
         const auto chassisAngularVelocity = vector(b3Body_GetAngularVelocity(c->body));
         std::array<glm::vec3, 4> axles;
         std::array<float, 4> spinRates;
@@ -192,6 +189,10 @@ void VehicleLayer::beforeStep(float seconds) {
         }
         const auto drive = advanceVehiclePowertrain(c->config, c->powertrain, vehicleDrivenSpinRate(c->config, spinRates),
             c->throttle, c->brake, glm::dot(velocity, forward), seconds);
+        // Short corrections turn in gently at speed; held input retains full lock.
+        const float targetAngle = vehicleSteeringTarget(c->steering);
+        c->steeringAngle = advanceVehicleSteering(c->steeringAngle, targetAngle, seconds, speed, drive.brake);
+        const auto frontAngles = vehicleFrontSteeringAngles(c->config, c->steeringAngle);
         const auto driveTorques = vehicleDriveTorques(c->config, drive.wheelTorque);
         float normalLoad = 0;
         for (int i = 0; i < 4; ++i) {
@@ -218,6 +219,22 @@ void VehicleLayer::beforeStep(float seconds) {
                 b3Body_SetAwake(c->body, true);
                 b3Body_SetAwake(c->wheels[i], true);
             }
+        }
+        const auto orientation = rotation(c->body);
+        if ((orientation * glm::vec3(0, 1, 0)).y > .75f) {
+            const auto assistance = vehicleCorneringAssist(c->config, c->steeringAngle,
+                glm::conjugate(orientation) * velocity, chassisAngularVelocity.y, drive.brake, c->traction);
+            const auto inverseInertia = b3Body_GetWorldInverseRotationalInertia(c->body);
+            const float inverseYawInertia = b3Dot({0, 1, 0}, b3MulMV(inverseInertia, {0, 1, 0}));
+            if (assistance.yawAcceleration != 0 && inverseYawInertia > 0)
+                b3Body_ApplyTorque(c->body, {0, assistance.yawAcceleration / inverseYawInertia, 0}, true);
+            auto courseAcceleration = orientation * assistance.localAcceleration;
+            courseAcceleration.y = 0;
+            const auto horizontal = glm::vec3(velocity.x, 0, velocity.z);
+            const float squaredSpeed = glm::dot(horizontal, horizontal);
+            if (squaredSpeed > .001f)
+                courseAcceleration -= horizontal * (glm::dot(courseAcceleration, horizontal) / squaredSpeed);
+            b3Body_ApplyForceToCenter(c->body, vector(courseAcceleration * c->config.weightKg), false);
         }
         const auto resistance = vehicleResistanceForce(c->config, velocity, normalLoad, seconds);
         b3Body_ApplyForceToCenter(c->body, vector(resistance), false);

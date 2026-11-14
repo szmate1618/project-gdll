@@ -7,12 +7,13 @@ float vehicleSteeringTarget(float input) {
     return -input * maxVehicleSteeringAngle;
 }
 
-float advanceVehicleSteering(float current, float target, float seconds, float speed) {
+float advanceVehicleSteering(float current, float target, float seconds, float speed, bool braking) {
     constexpr float steeringReturnRate = 4.f; // rad/s
     const float speedRatio = speed / 10.f;
     // Rate assistance gives short key taps less lock at speed without limiting
     // the final steering angle. Bound full-lock travel time even at extreme speeds.
-    const float steeringRate = std::max(.4f, 3.f / (1 + speedRatio * speedRatio));
+    const float brakeResponse = braking ? 1 + .65f * std::clamp(std::abs(speed) / 10.f, 0.f, 1.f) : 1.f;
+    const float steeringRate = std::max(.4f, 3.f / (1 + speedRatio * speedRatio)) * brakeResponse;
     const auto approach = [](float from, float to, float step) {
         return from + std::clamp(to - from, -step, step);
     };
