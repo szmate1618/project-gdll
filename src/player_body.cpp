@@ -83,6 +83,7 @@ struct PlayerBody::Impl {
     std::array<glm::vec3, count> sizes{}, centers{};
     std::array<glm::quat, count> rotations{};
     std::array<Arm, 2> arms{}; // Left, right.
+    std::uint64_t hitEvents = 0;
     std::array<b3JointId, 2> torsoJoints{}; // Pelvis/lower torso, lower/upper torso.
     std::vector<b3ContactData> contacts;
     glm::vec3 target{0};
@@ -523,6 +524,13 @@ bool PlayerBody::returning(PlayerBodyPart part) const {
 void PlayerBody::recordArmContact(PlayerBodyPart part) {
     if (punching(part)) impl_->arms[index(part) >= index(PlayerBodyPart::rightUpperArm) ? 1 : 0].contacted = true;
 }
+void PlayerBody::recordZombieContact(PlayerBodyPart part) {
+    if (!punching(part)) return;
+    auto& arm = impl_->arms[index(part) >= index(PlayerBodyPart::rightUpperArm) ? 1 : 0];
+    if (!arm.contacted) ++impl_->hitEvents;
+    arm.contacted = true;
+}
+std::uint64_t PlayerBody::hitEvents() const { return impl_->hitEvents; }
 PlayerBodyPose PlayerBody::pose() const {
     PlayerBodyPose result;
     result.enabled = enabled();

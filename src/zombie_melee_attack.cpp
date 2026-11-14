@@ -163,8 +163,11 @@ void stepZombieMeleeAttack(ZombieLunge& cycle, ZombieInstance& instance,
         }
         if (victim) {
             emitContact(glm::mix(hand,desired,nearest));
-            if (canZombieAttack(instance, *victim, world, hitRays))
-                hits.push_back({zombie, victim->id, zombieBaseAttackDamage});
+            if (canZombieAttack(instance, *victim, world, hitRays)) {
+                const auto travel = desired - hand;
+                hits.push_back({zombie, victim->id, zombieBaseAttackDamage,
+                    glm::dot(travel, travel) > 1e-12f ? travel : victim->feet - glm::vec3(instance.restRoot[3])});
+            }
             cycle.strikeStopped = true; // One physical contact consumes the swing.
         }
         hand = desired; time = next;

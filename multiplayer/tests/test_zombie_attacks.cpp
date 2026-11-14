@@ -90,6 +90,23 @@ void escapedRagdollIsRetiredByServer(const Options& options) {
             "Authoritative server must retire an escaped ragdoll using its loaded scene height");
 }
 
+void dogHitFeedback(const Options& options) {
+    Scene scene(options); openScene(scene, false); World world(scene);
+    const auto id = world.join();
+    auto& asset = scene.dogs.assets.emplace_back(); asset.duration = 1; asset.frameCount = 2;
+    asset.attackLeftClip = viewer::BakedAnimationClip{"attack", 1, 2, 2, {}, false};
+    scene.dogs.assetBounds.push_back({{-.2f, 0, -.6f}, {.2f, .9f, .6f}});
+    scene.dogs.instances.emplace_back();
+    const auto feet = world.players().at(id).controller.feet();
+    scene.dogs.instances[0].root = scene.dogs.instances[0].transform =
+        glm::translate(glm::mat4(1), feet + glm::vec3(0, 0, -.8f));
+    scene.dogs.rebuildSpatialIndex();
+    for (int tick = 0; tick < 90 && world.players().at(id).combatFeedback.receivedHits == 0; ++tick) world.step();
+    const auto state = wire(world.snapshot(id)).players[0];
+    require(state.health < 1 && state.combatFeedback.receivedHits == 1 && state.combatFeedback.receivedDirection.z > 0,
+            "A real dog bite must publish directional feedback to its victim");
+}
+
 void stationaryHitsAndIndependentHealth(const Options& options) {
     Scene scene(options);
     scene.dayNight.dayLengthSeconds = 0; // Isolate attack damage from medical time progression.
@@ -113,6 +130,10 @@ void stationaryHitsAndIndependentHealth(const Options& options) {
             "A stationary player must take one base-damage hit, including contact-clipped lunges");
     require(world.players().at(other).vitals.health() == 1.f,
             "A hit must affect only the player whose body was contacted");
+    require(world.players().at(target).combatFeedback.receivedHits == 1 &&
+            glm::length(world.players().at(target).combatFeedback.receivedDirection) > .001f &&
+            world.players().at(other).combatFeedback.receivedHits == 0,
+            "A successful zombie hit must notify only its victim with a strike direction");
 
     for (int tick = 0; tick < 10; ++tick) {
         world.step();
@@ -133,6 +154,8 @@ void stationaryHitsAndIndependentHealth(const Options& options) {
             "Repeated attacks must preserve the other player's independent health");
 
     const auto snapshot = wire(world.snapshot(other));
+    require(playerState(snapshot, target).combatFeedback.receivedHits == 2,
+            "Repeated authoritative hits must survive the snapshot round trip");
     require(playerState(snapshot, target).health == world.players().at(target).vitals.health() &&
             std::abs(playerState(snapshot, target).health - .8f) < .0001f &&
             playerState(snapshot, other).health == 1.f,
@@ -329,6 +352,7 @@ int main(int argc, char** argv) {
         options.zombieCount = 0;
         options.trees = options.forests = false;
         stationaryHitsAndIndependentHealth(options);
+        dogHitFeedback(options);
         escapedRagdollIsRetiredByServer(options);
         disabledPerceptionStopsDamage(options);
         livingPhysicalAttackReplication(options);

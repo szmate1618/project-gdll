@@ -156,6 +156,8 @@ void contacts() {
         require((health < 1.f) == (!wall && !far && !cancel), "Sword reach, wall occlusion or cancellation failed");
         combat.update(sword, camera, 3, 3, world, &zombies, nullptr);
         require(hp() == health, "A cut must not damage the same actor twice");
+        require(combat.hitEvents() == ((!wall && !far && !cancel) ? 1u : 0u),
+                "Sword feedback must require contact and must not replay a swing, wall hit or miss");
     };
     run(false, false, false); run(true, false, false); run(false, true, false); run(false, false, true);
 }

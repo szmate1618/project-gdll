@@ -60,6 +60,7 @@ void SwordCombat::update(const SwordMelee& sword, const Camera& camera, double s
                 const auto point = a + direction * joint->distance;
                 if (!clear(point) || !zombies->severJoint(id, joint->joint, point, direction, animationSeconds, world)) return false;
                 severedZombies_.insert(id);
+                if (!hitZombies_.count(id)) ++hitEvents_;
                 return true;
             };
             const bool jointFirst = joint && (!body || joint->distance <= body->distance);
@@ -76,6 +77,7 @@ void SwordCombat::update(const SwordMelee& sword, const Camera& camera, double s
                         zombies->applyReportedShot(body->claim, a, direction, animationSeconds, world, ShotCaliber::high, 0, damage) :
                         zombies->applyBluntHit(body->claim, point, incoming, damage, animationSeconds, world));
                     if (applied) {
+                        ++hitEvents_;
                         hitZombies_.insert(id);
                         if (instance.ragdoll) createdCorpses_.emplace(id, instance.ragdollHandle);
                     }

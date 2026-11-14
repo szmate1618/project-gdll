@@ -732,6 +732,8 @@ void payload(Wire& w, Snapshot& s) {
     w.integer(s.tick);
     w.list(s.players, maxPlayers, [&](PlayerState& p) {
         w.integer(p.id); w.integer(p.resolved); w.number(p.health); w.integer(p.damageEvents);
+        w.integer(p.combatFeedback.meleeHits); w.integer(p.combatFeedback.receivedHits);
+        w.vector(p.combatFeedback.receivedDirection);
         bool racing = p.race.has_value(); w.flag(racing);
         if (racing) {
             if (w.reading) p.race.emplace();

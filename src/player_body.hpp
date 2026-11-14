@@ -3,6 +3,7 @@
 #include "player_body_pose.hpp"
 #include <array>
 #include <memory>
+#include <cstdint>
 #include <glm/glm.hpp>
 #include <box3d/id.h>
 
@@ -37,6 +38,8 @@ public:
     // Preserve a solved contact when melee handoff removes its zombie mesh
     // before afterStep() reads the remaining Box3D contacts.
     void recordArmContact(PlayerBodyPart part);
+    void recordZombieContact(PlayerBodyPart part);
+    std::uint64_t hitEvents() const;
     bool enabled() const;
     // Eye implied by the last solved anchor pose, in world meters. A follow()
     // target does not change this until physics advances (except initial reset).

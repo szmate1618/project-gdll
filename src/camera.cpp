@@ -30,6 +30,10 @@ void Camera::setOrientation(float yawDegrees, float pitchDegrees) {
     yaw_ = std::remainder(yawDegrees, 360.0f);
     pitch_ = std::clamp(pitchDegrees, -89.0f, 89.0f);
 }
+void Camera::setRollDegrees(float degrees) {
+    if (!std::isfinite(degrees)) throw std::invalid_argument("Camera roll must be finite");
+    roll_ = std::remainder(degrees, 360.f);
+}
 
 Camera Camera::aimed(glm::vec3 direction) const {
     const auto length = glm::length(direction);
@@ -76,6 +80,7 @@ glm::mat4 Camera::view() const {
     // Adding a unit direction to a distant float position loses aim precision.
     // Build rotation at the origin, then translate using that same float basis.
     auto view = glm::lookAt(glm::vec3(0), forward(), glm::vec3(0, 1, 0));
+    if (roll_ != 0) view = glm::rotate(glm::mat4(1), glm::radians(roll_), glm::vec3(0, 0, 1)) * view;
     const glm::dvec3 eye(position_);
     for (int row = 0; row < 3; ++row) {
         const glm::dvec3 axis(view[0][row], view[1][row], view[2][row]);

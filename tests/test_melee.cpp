@@ -667,6 +667,8 @@ void meshContact(bool blocked, bool distant, int publishedFrame = -1) {
     std::cout << "mesh blocked=" << blocked << " distant=" << distant << " ragdoll=" << z.ragdoll << "\n";
     require(z.ragdoll == (!blocked && !distant && publishedFrame != 0),
             "Only real, unoccluded contact with the published animated mesh may create a ragdoll");
+    require(player.hitEvents() == (z.ragdoll ? 1u : 0u),
+            "Punch feedback must require one real zombie contact, excluding blocked or missed punches");
     require(!player.punching(viewer::PlayerBodyPart::rightFist), "Hit or missed punches must recover to guard");
     require(!z.ragdoll || recoveredOnContact, "Every punch handoff must recover its arm on the contact step");
 }

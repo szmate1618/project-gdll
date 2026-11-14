@@ -35,6 +35,7 @@ struct ServerPlayer {
                  std::shared_ptr<viewer::PhysicsWorld> world);
     viewer::FPSController controller;
     viewer::PlayerVitals vitals;
+    viewer::CombatFeedbackState combatFeedback;
     glm::vec3 velocity{0}; // Measured over the last complete solved server tick, m/s.
     viewer::Camera camera;
     viewer::Weapons weapons;

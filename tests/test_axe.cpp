@@ -95,6 +95,7 @@ void itemDamagePolicy() {
         axe.setPlaybackRate(rate);
         axe.trigger(true); axe.drag({-40, 0}); axe.update(1);
         combat.update(axe, eye(), 2, 2, world, &zombies, nullptr, &item);
+        require(combat.hitEvents() == 1,"A solid axe contact must publish feedback even when configured damage is zero");
         const auto* injury = zombies.damage().injury(0);
         if (configured && *configured == 0)
             require(!injury && !zombies.instances[0].ragdoll,

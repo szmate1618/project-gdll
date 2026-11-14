@@ -258,7 +258,7 @@ target_link_libraries(viewer_guardrails PUBLIC viewer_model PRIVATE viewer_finge
 target_include_directories(viewer_guardrails SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_guardrails)
 
-add_library(viewer_camera STATIC src/camera.cpp)
+add_library(viewer_camera STATIC src/camera.cpp src/combat_camera_feedback.cpp)
 target_include_directories(viewer_camera PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(viewer_camera PUBLIC glm::glm)
 viewer_warnings(viewer_camera)
@@ -974,6 +974,11 @@ if(BUILD_TESTING AND GD_VIEWER)
     target_link_libraries(test_weapon_motion PRIVATE viewer_weapons)
     viewer_warnings(test_weapon_motion)
     add_test(NAME viewer_weapon_motion COMMAND test_weapon_motion)
+
+    add_executable(test_combat_camera_feedback tests/test_combat_camera_feedback.cpp)
+    target_link_libraries(test_combat_camera_feedback PRIVATE viewer_camera)
+    viewer_warnings(test_combat_camera_feedback)
+    add_test(NAME viewer_combat_camera_feedback COMMAND test_combat_camera_feedback)
 
     add_executable(test_weapon_accuracy tests/test_weapon_accuracy.cpp)
     target_link_libraries(test_weapon_accuracy PRIVATE viewer_weapons)

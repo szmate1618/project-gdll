@@ -2,6 +2,7 @@
 #include "renderer.hpp"
 #include "zombie_animation.hpp"
 #include "zombie_animation_blend.hpp"
+#include "combat_camera_feedback.hpp"
 #include "zombie_lod.hpp"
 #include "box_layer.hpp"
 #include "physics_world.hpp"
@@ -1526,6 +1527,33 @@ void renderAuthoredAssets(const std::filesystem::path& directory, const std::fil
     }
 }
 
+void renderCombatFeedback(const std::filesystem::path& path, const std::filesystem::path& screenshot) {
+    const std::vector<glm::mat4> placements{
+        glm::translate(glm::mat4(1), {-2.f, 0, 0}), glm::mat4(1), glm::translate(glm::mat4(1), {2.f, 0, 0})};
+    auto layer = viewer::loadZombieLayer(path, placements);
+    viewer::Model ground; viewer::Primitive plane;
+    for (const auto p : {glm::vec3(-12, 0, 6), {12, 0, 6}, {12, 0, -12}, {-12, 0, -12}}) {
+        viewer::Vertex vertex; vertex.position = p; vertex.normal = {0, 1, 0}; vertex.color = {.4f, .45f, .35f, 1};
+        plane.vertices.push_back(vertex);
+    }
+    plane.indices = {0, 1, 2, 0, 2, 3}; ground.primitives.push_back(plane);
+    ground.draws.push_back({0, glm::mat4(1), "terrain"});
+    viewer::Renderer renderer(ground, VIEWER_SHADER_DIR, nullptr, &layer);
+    renderer.resize(1280, 720); renderer.setHaze(false); renderer.setGroundFog(false);
+    viewer::Camera camera; camera.setPosition({0, 2.1f, 7}); camera.setOrientation(-90, -8);
+    viewer::CombatCameraFeedback small, incoming; small.meleeHit(1); incoming.receivedHit({1, 0, 0}, 1);
+    const std::array<viewer::Camera, 4> frames{camera, small.camera(camera, 1.012), incoming.camera(camera, 1.14),
+        incoming.camera(camera, 2)};
+    const std::array<const char*, 4> names{"rest", "melee", "incoming", "recovered"};
+    for (std::size_t i = 0; i < frames.size(); ++i) {
+        renderer.render(frames[i], .5);
+        if (renderer.zombieVisibleCount() != 3) throw std::runtime_error("Camera feedback lost nearby actors");
+        if (!screenshot.empty()) renderer.writeScreenshot(screenshot.parent_path() /
+            (screenshot.stem().string() + "-" + names[i] + ".ppm"));
+    }
+    viewer::Renderer::checkErrors("combat camera feedback and roll");
+}
+
 void renderAuthoredTransitions(const std::filesystem::path& path, const std::filesystem::path& screenshot) {
     const bool directory = std::filesystem::is_directory(path);
     std::vector<glm::mat4> placements;
@@ -1717,7 +1745,10 @@ int main(int argc, char** argv) {
         traceLastRenderedWoundMask(true);
         renderPosePublicationChanges();
         paletteGrowthAndReuse();
-        if (mode == "--transitions") {
+        if (mode == "--combat-feedback") {
+            if (argc < 3) throw std::runtime_error("--combat-feedback requires a prepared character GLB");
+            renderCombatFeedback(argv[2], argc > 3 ? argv[3] : "");
+        } else if (mode == "--transitions") {
             if (argc < 3) throw std::runtime_error("--transitions requires a prepared character GLB or model directory");
             renderAuthoredTransitions(argv[2], argc > 3 ? argv[3] : "");
         } else if (mode == "--attacks") {

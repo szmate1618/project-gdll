@@ -20,6 +20,7 @@ struct ZombieAttackHit {
     std::size_t zombie = 0;
     std::uint32_t player = 0;
     float damage = 0;
+    glm::vec3 direction{0}; // World-space strike travel into the player.
 };
 
 // Relative velocity magnitude, normalized to an unobstructed lunge against a

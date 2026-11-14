@@ -604,7 +604,9 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 70; rebuild both client and server together.
+The current wire protocol is version 84; rebuild both client and server together.
+Player snapshots include confirmed melee-contact counters and the travel
+direction of the latest damaging zombie/dog hit for local camera feedback.
 Custom item records include per-component masses and optional melee damage;
 new custom TOML saves use schema 3 and still load schema 1/2 definitions.
 Runtime [family-house floorplans](../docs/FLOORPLANS.md) are generated separately

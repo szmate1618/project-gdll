@@ -2721,6 +2721,16 @@ sway is computed locally and the resulting aim uses the existing command angles,
 without extra animation messages. The muzzle light follows the animated barrel.
 Presentation profiles are in `src/weapon_motion.cpp`; hip-fire accuracy is
 configured separately in weapon gameplay TOMLs.
+Confirmed melee contact with a zombie gives a subtle 140 ms camera jolt,
+including physical punches. Misses, windups and world-only contacts do not
+trigger it. A damaging zombie strike or dog bite produces a larger 850 ms sway,
+peaking after 140 ms and following the strike's world-space travel direction.
+The view translates and tilts briefly, then returns exactly to the input camera;
+overlapping impacts have bounded amplitude. These presentation effects do not
+change damage, swing timing or movement input. Multiplayer uses monotonic
+server-confirmed contact counters and the latest incoming hit direction, so
+repeated snapshots and joining do not replay old feedback. Implementation lives
+in `src/combat_camera_feedback.hpp/.cpp`.
 Eye-relative positioning uses the configured standing body dimensions: a
 two-handed pistol hold and shoulder-seated stocks, with estimated shoulder
 width and arm reach. Crouching and prone preserve these upper-body proportions.

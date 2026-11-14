@@ -44,7 +44,7 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
     if (!std::isfinite(seconds) || !std::isfinite(animationSeconds)) return;
     if (!std::isfinite(axe.startedAt())) { startedAt_ = axe.startedAt(); return; }
     if (startedAt_ != axe.startedAt()) {
-        startedAt_ = axe.startedAt(); sampled_ = swordWindupSeconds; stopped_ = false;
+        startedAt_ = axe.startedAt(); sampled_ = swordWindupSeconds; stopped_ = false; notified_ = false;
         severed_.clear(); hitDogs_.clear(); createdCorpses_.clear();
     }
     if (stopped_) return;
@@ -107,12 +107,14 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
             if (hit.elapsed > stop) break;
             if (severed_.count(hit.id)) continue;
             if (zombies->severJoint(hit.id, hit.joint, hit.point, hit.direction, animationSeconds, world)) {
+                if (!notified_) { ++hitEvents_; notified_ = true; }
                 severed_.insert(hit.id);
                 createdCorpses_.emplace(hit.id, zombies->instances[hit.id].ragdollHandle);
                 zombieContacts.refresh(hit.id);
             }
         }
         if (!main.empty()) {
+            if (!notified_) { ++hitEvents_; notified_ = true; }
             const auto& hit = main.front();
             if (hit.body && !zombies->instances[hit.id].ragdoll) {
                 const float damage = damageAt(hit.point, zombies->instances[hit.id].locomotionVelocity, hit.normal, hit.elapsed);

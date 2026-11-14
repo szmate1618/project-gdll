@@ -319,14 +319,20 @@ void World::step() {
     scene_.dogs.updateBehavior(tickSeconds, targets, *scene_.collision, now, scene_.zombies.detachedParts());
     for (const auto& hit : scene_.dogs.attackHits()) {
         const auto player = players_.find(hit.player);
-        if (player != players_.end()) player->second.vitals.applyDamage(hit.damage);
+        if (player != players_.end() && player->second.vitals.applyDamage(hit.damage) > 0) {
+            ++player->second.combatFeedback.receivedHits;
+            player->second.combatFeedback.receivedDirection = hit.direction;
+        }
     }
     scene_.zombies.updateBehaviorForPlayers(tickSeconds, targets, *scene_.collision, now);
     for (const auto& noise : scene_.zombies.attackNoises()) emitNoise(noise, now);
     if (scene_.zombies.takeSleepTravelThreat()) sleepPlan_.wake(viewer::SleepWakeReason::Threat, now);
     for (const auto& hit : scene_.zombies.attackHits()) {
         const auto player = players_.find(hit.player);
-        if (player != players_.end()) player->second.vitals.applyDamage(hit.damage);
+        if (player != players_.end() && player->second.vitals.applyDamage(hit.damage) > 0) {
+            ++player->second.combatFeedback.receivedHits;
+            player->second.combatFeedback.receivedDirection = hit.direction;
+        }
     }
     for (auto& [id, player] : players_) {
         auto movementOrigin = player.controller.feet();
@@ -728,6 +734,9 @@ Snapshot World::snapshot(std::uint32_t id) {
             static_cast<float>(player.weaponReload.remaining(viewer::SimulationClock::instance().seconds())),
             static_cast<float>(player.weaponReload.duration()), {}, bool(player.inventory.held()) || !player.pendingInventoryActions.empty(), {}});
         s.players.back().damageEvents = player.vitals.damageEvents();
+        s.players.back().combatFeedback = player.combatFeedback;
+        s.players.back().combatFeedback.meleeHits = player.swordCombat.hitEvents() + player.axeCombat.hitEvents() +
+            player.craftedCombat.hitEvents() + player.body.hitEvents();
         s.players.back().attributes = player.vitals.attributes();
         if (race_) s.players.back().race = race_->progress(playerId);
         if (arena_) s.players.back().arena = arena_->progress();

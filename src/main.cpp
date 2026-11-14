@@ -1,4 +1,5 @@
 #include "fire_effects.hpp"
+#include "combat_camera_feedback.hpp"
 #include "torch_item.hpp"
 #include "zombie_update_profile.hpp"
 #include "renderer.hpp"
@@ -523,6 +524,8 @@ struct AppState {
     viewer::WeaponSwitch weaponSwitch;
     viewer::WeaponReload weaponReload;
     viewer::WeaponMotion weaponMotion;
+    viewer::CombatCameraFeedback combatCamera;
+    std::uint64_t lastMeleeHitEvents = 0;
     viewer::SwordCombat swordCombat;
     viewer::AxeCombat axeCombat;
     viewer::CraftedCombat craftedCombat;
@@ -1085,6 +1088,7 @@ void updateZombieBehavior(AppState& app, float seconds, double animationSeconds,
         for (const auto& hit : app.dogs->attackHits())
             if (app.vitals.applyDamage(hit.damage) > 0) {
                 app.lastDamageSeconds = viewer::SimulationClock::instance().seconds();
+                app.combatCamera.receivedHit(hit.direction, app.lastDamageSeconds);
             }
     }
     viewer::zombie_profile::Capture capture(profile);
@@ -1092,6 +1096,7 @@ void updateZombieBehavior(AppState& app, float seconds, double animationSeconds,
     if (app.zombies) for (const auto& hit : app.zombies->attackHits())
         if (app.vitals.applyDamage(hit.damage) > 0) {
             app.lastDamageSeconds = viewer::SimulationClock::instance().seconds();
+            app.combatCamera.receivedHit(hit.direction, app.lastDamageSeconds);
         }
 }
 
@@ -2415,8 +2420,13 @@ int run(const Options& options) {
         const auto presentedBody = playerPresentation.pose(presentationAlpha);
         const float sway = viewer::sniperSwayScale(glm::length(glm::vec2(app.playerVelocity.x, app.playerVelocity.z)),
             app.rig.player().movementState().posture, app.rig.player().config());
-        const auto viewCamera = app.weaponMotion.aimCamera(presentedCamera, app.weapons.slot(),
-            simulationClock.seconds(), !app.driver.occupied() && !app.handling() && app.weapons.equipped().owned, sway);
+        const auto meleeHits = app.swordCombat.hitEvents() + app.axeCombat.hitEvents() +
+            app.craftedCombat.hitEvents() + playerBody.hitEvents();
+        if (meleeHits > app.lastMeleeHitEvents) app.combatCamera.meleeHit(simulationClock.seconds());
+        app.lastMeleeHitEvents = meleeHits;
+        const auto viewCamera = app.combatCamera.camera(app.weaponMotion.aimCamera(presentedCamera, app.weapons.slot(),
+            simulationClock.seconds(), !app.driver.occupied() && !app.handling() && app.weapons.equipped().owned, sway),
+            simulationClock.seconds());
         const auto heldMotion=viewer::directionalMeleeSlot(app.weapons.slot()) && !app.temporaryHandling() ?
             viewer::swordMotion(app.weapons.directionalMelee().pose(simulationClock.seconds())) :
             app.weaponMotion.pose(app.weapons.slot(),simulationClock.seconds(),app.temporaryHandling());

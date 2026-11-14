@@ -48,7 +48,10 @@ struct DogInstance {
     double nextHuntSeconds = 0;
     glm::vec3 locomotionVelocity{0}; // Solved world-space m/s, authoritative contact response only.
 };
-struct DogAttackHit { std::size_t dog; std::uint32_t player; float damage; };
+struct DogAttackHit {
+    std::size_t dog; std::uint32_t player; float damage;
+    glm::vec3 direction{0}; // World-space bite/lunge travel into the player.
+};
 struct DogShotTrace { std::size_t dog; float distance; };
 struct DogDetail { std::size_t level = 0; float animationHz = 0; };
 DogDetail dogCameraDetail(float distance);

@@ -29,9 +29,11 @@ public:
     [[nodiscard]] float speed() const { return speed_; }
     [[nodiscard]] float yawDegrees() const { return yaw_; }
     [[nodiscard]] float pitchDegrees() const { return pitch_; }
+    [[nodiscard]] float rollDegrees() const { return roll_; }
     [[nodiscard]] ViewMode viewMode() const { return viewMode_; }
     void setPosition(glm::vec3 position);
     void setOrientation(float yawDegrees, float pitchDegrees);
+    void setRollDegrees(float degrees);
     // A ray-oriented clone for interaction queries, including exact vertical
     // rays. Ordinary viewing controls retain their +/-89 degree pitch limits.
     [[nodiscard]] Camera aimed(glm::vec3 direction) const;
@@ -42,6 +44,7 @@ private:
     glm::vec3 position_{0.0F, 3.0F, 6.0F};
     float yaw_ = -90.0F;
     float pitch_ = -20.0F;
+    float roll_ = 0;
     float speed_ = 10.0F;
     float near_ = 0.1F;
     float far_ = 10000.0F;

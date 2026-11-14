@@ -221,7 +221,7 @@ void MeleeCombat::finish(PlayerBody* const* players, std::size_t count, ZombieLa
                     for (int p = 0; p < manifold.pointCount; ++p) {
                         const auto& point = manifold.points[p];
                         if (point.totalNormalImpulse <= .001f) continue;
-                        player.recordArmContact(part);
+                        player.recordZombieContact(part);
                         // Box3D already applied this impulse to the dynamic
                         // attack body. Do not apply it again or kill the owner.
                         if (physicalAttack) continue;

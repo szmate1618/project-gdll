@@ -116,6 +116,8 @@ void authoritativeHits(const Options& options) {
     require(scene.zombies.ragdollCount()==2 && scene.zombies.instances[0].springRagdoll && scene.zombies.instances[1].springRagdoll,
             "Two clients did not hit their zombies through shared physical contacts");
     auto snapshot=wire(test_replication::readySnapshot(world, first));
+    require(snapshot.players[0].combatFeedback.meleeHits==1 && snapshot.players[1].combatFeedback.meleeHits==1,
+            "Confirmed punch feedback must be owned independently and must not replay retransmitted inputs");
     require(snapshot.players[0].melee.enabled && snapshot.players[1].melee.enabled && snapshot.zombies[0].dead && snapshot.zombies[1].dead,
             "Physical player poses or hit outcomes were absent from the observer snapshot");
     for (auto id : {first,second}) world.submit(id,Commands{{fists(92)}});
@@ -307,6 +309,11 @@ void swordAuthority(const Options& options) {
     }
     require(world.players().at(id).shots == 1, "Recovery motion or a stationary held button repeated the cut");
     require(scene.zombies.damage().injury(0) != nullptr, "Authoritative sword cut missed the nearby zombie");
+    std::uint64_t struck = 0;
+    for (std::size_t actor=0; actor<scene.zombies.instances.size(); ++actor)
+        if (scene.zombies.damage().injury(actor)) ++struck;
+    require(wire(world.snapshot(id)).players[0].combatFeedback.meleeHits==struck,
+            "Sword feedback must confirm each struck zombie once without replaying contacts during recovery");
     command.sequence = freshCut; command.drag = {30, 30};
     world.submit(id, Commands{{command}}); world.submit(id, Commands{{command}}); world.step();
     require(world.players().at(id).shots == 2, "A fresh held diagonal drag did not start exactly one second cut");
@@ -359,6 +366,8 @@ void axeAuthority(const Options& options) {
     }
     require(stopped && world.players().at(id).shots == 1, "Authoritative axe contact must stop exactly one held chop");
     require(scene.zombies.damage().injury(0) != nullptr, "Authoritative axe chop missed the nearby zombie");
+    require(wire(world.snapshot(id)).players[0].combatFeedback.meleeHits==1,
+            "A confirmed axe hit must publish one camera-feedback event");
     auto invalid = world.snapshot(id); invalid.players[0].sword.stoppedElapsed = .5f;
     rejects([&] { encode(invalid); }, "Invalid axe stop time was accepted");
     command.sequence = freshCut; command.drag = {30, 30};

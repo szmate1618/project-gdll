@@ -227,7 +227,7 @@ void stepZombieLunge(ZombieLunge& lunge, ZombieInstance& instance,
                 }
                 if (movement.contact && canZombieAttack(instance, *movement.contact, world, hitRays))
                     hits.push_back({zombie, movement.contact->id,
-                        zombieAttackDamage(movement.impactVelocity, movement.contact->velocity)});
+                        zombieAttackDamage(movement.impactVelocity, movement.contact->velocity), movement.impactVelocity});
                 lunge.strikeStopped = movement.contact || movement.blocked ||
                     lunge.forwardTravel + tolerance >= zombieLungeDistance;
             } else commit(instance, feet, duration);

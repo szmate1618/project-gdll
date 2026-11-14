@@ -82,6 +82,8 @@ void behavior() {
     require(bite.instances[0].attacking,"Close dog must start authored attack");
     bite.updateBehavior(.1f,player,empty,.5);
     require(bite.attackHits().size()==1 && bite.attackHits()[0].damage==.1f,"Bite must damage at contact time");
+    require(glm::dot(bite.attackHits()[0].direction,player[0].feet-glm::vec3(bite.instances[0].root[3]))>0,
+            "Bite feedback must travel from the dog toward the contacted player");
     bite.updateBehavior(.1f,player,empty,.6);
     require(bite.attackHits().empty(),"One bite must not hit twice");
     auto blocked = pack(); viewer::CollisionWorld closed(wall());

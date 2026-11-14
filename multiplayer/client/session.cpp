@@ -1,4 +1,5 @@
 #include "session.hpp"
+#include "combat_camera_feedback.hpp"
 #include <utility>
 #include "session_setup.hpp"
 #include "inventory_state.hpp"
@@ -64,6 +65,7 @@ namespace {
 struct Input {
     viewer::Camera camera;
     viewer::WeaponMotion weaponMotion;
+    viewer::CombatCameraFeedback combatCamera;
     viewer::SwordMelee sword; // Local timing prediction for every directional melee slot.
     viewer::ShotInaccuracy shotInaccuracy;
     viewer::ActionSelection actionSelection;
@@ -785,6 +787,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     // Only accepted, newer snapshots reach here. The first one
                     // establishes a baseline; repeats cannot restart the flash.
                     if (ready && p.damageEvents > ownState.damageEvents) lastDamageSeconds = now;
+                    in.combatCamera.reconcile(p.combatFeedback, now);
 #endif
                     const auto crafted = p.equippedCrafted ?
                         std::optional<viewer::Item>(viewer::restoreCraftedItem(*p.equippedCrafted)) : std::nullopt;
@@ -1105,7 +1108,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 auto pointLights = snapshots.explosionLights(now);
                 const auto remoteFlashes = graphics.players->muzzleLights(snapshots.animationSeconds());
                 pointLights.insert(pointLights.end(), remoteFlashes.begin(), remoteFlashes.end());
-                const auto viewCamera = in.weaponMotion.aimCamera(in.camera, in.equippedSlot, now, !in.driver.occupied() && !in.handling(), swayScale());
+                const auto viewCamera = in.combatCamera.camera(in.weaponMotion.aimCamera(in.camera, in.equippedSlot, now,
+                    !in.driver.occupied() && !in.handling(), swayScale()), now);
                 const auto heldMotion=(ownState.slot==viewer::axeSlot || ownState.slot==viewer::craftedSlot) && !in.temporaryHandling() ?
                     viewer::swordMotion(viewer::advanceMeleePose(ownState.sword,now-ownStateReceivedAt,
                         ownState.slot==viewer::craftedSlot && weaponDefinitions.craftedItem() ?

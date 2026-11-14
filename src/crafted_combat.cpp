@@ -88,6 +88,7 @@ void CraftedCombat::update(SwordMelee& swing,const Item& item,const Camera& came
         }
         if (first) {
             const auto& hit=*first;
+            if (hit.type==ContactType::Zombie) ++hitEvents_;
             sampled_=glm::mix(sampled_,next,hit.fraction);
             const auto motion=sampleMeleeSwing(swing.pose(startedAt_).direction,sampled_,swing.playbackRate()).transformed(eyeToWorld);
             const auto velocity=playerVelocity+motion.velocityAt(hit.point);

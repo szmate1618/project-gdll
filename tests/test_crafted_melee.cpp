@@ -137,6 +137,7 @@ void stoppedCuts() {
         const double windup=1+.5*viewer::swordWindupSeconds/rate;
         combat.update(swing,item,camera,windup,windup,world,&zombies,nullptr);
         require(!zombies.damage().injury(0),"A slower crafted swing must not damage actors before its scaled windup");
+        require(combat.hitEvents()==0,"Windup must not publish a landed melee contact");
         if (coarse) combat.update(swing,item,camera,1+1/rate,1+1/rate,world,&zombies,nullptr);
         else for (int step=6;step<=60;++step)
             combat.update(swing,item,camera,1+step/(120.*rate),1+step/(120.*rate),world,&zombies,nullptr);
@@ -146,6 +147,7 @@ void stoppedCuts() {
         require(zombies.damage().injury(0) && std::abs(zombies.damage().injury(0)->health-.8f)<1e-6f &&
                 !zombies.damage().injury(1),"One crafted swing must damage the first body once and stop");
         combat.update(swing,item,camera,1+2/rate,1+2/rate,world,&zombies,nullptr);
+        require(combat.hitEvents()==1,"A stopped crafted cut must publish one contact without replaying it during recovery");
         require(std::abs(zombies.damage().injury(0)->health-.8f)<1e-6f && !zombies.damage().injury(1),
                 "A stopped crafted cut must not continue damaging during recovery");
         if (reference<0) reference=pose.stoppedElapsed;

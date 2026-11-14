@@ -39,12 +39,16 @@ void wire() {
     require(markCommand.signal == SignalKind::Mark && markCommand.removeMapMark == 42, "Map mark command lost in transit");
     Snapshot snapshot; snapshot.tick = 10;
     snapshot.players.push_back({}); snapshot.players.back().id = 1; snapshot.players.back().damageEvents = 12;
+    snapshot.players.back().combatFeedback = {7, 3, {-.4f, .1f, .2f}};
     snapshot.mapMarks = {{42,1,{3,0,4}}};
     snapshot.signals = {{1, SignalKind::Move, {3, 2, 1}, 370}, {1, SignalKind::Danger, {9, 2, 1}, 365}};
     bytes = encode(snapshot);
     const auto copy = std::get<Snapshot>(decode(bytes.data(), bytes.size()));
     require(copy.players.front().damageEvents == 12 && copy.mapMarks.size() == 1 && copy.mapMarks.front().id == 42,
             "Snapshot lost direct hit events or shared mark identity");
+    require(copy.players.front().combatFeedback.meleeHits == 7 && copy.players.front().combatFeedback.receivedHits == 3 &&
+            copy.players.front().combatFeedback.receivedDirection == glm::vec3(-.4f, .1f, .2f),
+            "Snapshot lost confirmed melee hits or incoming strike direction");
     require(copy.signals.size() == 2 && copy.signals[0].position == glm::vec3(3, 2, 1) &&
             copy.signals[0].expires == 370 && copy.signals[1].id == 1 && copy.signals[1].expires == 365 &&
             copy.signals[1].kind == SignalKind::Danger, "Multiple signals from one player lost in snapshot round trip");
