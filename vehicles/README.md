@@ -82,6 +82,9 @@ and limit the torque available to its partners, including through the open AWD
 center differential. Wheel torques have equal and opposite chassis reactions;
 airborne tires can spin without supplying horizontal propulsion. Service brakes
 act on all four wheels, including undriven and airborne tires.
+Above 3 m/s, per-wheel braking slip control releases excessive brake pressure
+and reserves tire grip for steering. At parking speeds and on airborne wheels,
+the brakes retain their full holding torque.
 
 ## Engines, automatic gears and road resistance
 
@@ -174,7 +177,7 @@ refer to that loaded position. Pitch and roll arise from physical forces.
 Tire grip fades smoothly with longitudinal and lateral slip independently.
 The shared road-tire calibration retains about 0.9–0.98 g of ideal peak grip
 and 0.69–0.71 g during a developed slide on the standard scene ground, before
-load correction. Sharp turns and locked-wheel braking can exceed that grip;
+load correction. Sharp turns and combined steering/braking can exceed that grip;
 ordinary low-speed turns remain stable. These values are gameplay estimates.
 Contact normal impulses provide the wheel load; a bounded load-sensitivity
 correction reduces grip per newton as the tire becomes more heavily loaded.

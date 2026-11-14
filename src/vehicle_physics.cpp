@@ -134,9 +134,10 @@ void VehiclePhysics::activate(const b3HullData* tire) {
         joint.base.localFrameA.q = {{frame.x, frame.y, frame.z}, frame.w};
         joint.base.localFrameB.q = {{localB.x, localB.y, localB.z}, localB.w};
         joint.enableSteering = i < 2;
-        // Hold the commanded lock against tire contact torque under load,
-        // including on heavier cars.
-        joint.steeringHertz = 30; joint.steeringDampingRatio = 1;
+        // A compliant steering joint and rigid tire contacts can feed yaw
+        // oscillation back into each other. Hold the commanded lock firmly
+        // against contact torque, including on heavier cars.
+        joint.steeringHertz = 90; joint.steeringDampingRatio = 1;
         joint.maxSteeringTorque = 1800;
         joint.enableSteeringLimit = true;
         joint.lowerSteeringLimit = -maxVehicleWheelSteeringAngle;

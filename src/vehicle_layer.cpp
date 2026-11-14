@@ -2,6 +2,7 @@
 #include "vehicle_physics.hpp"
 #include "vehicle_steering.hpp"
 #include "vehicle_drivetrain.hpp"
+#include "vehicle_braking.hpp"
 #include "vehicle_suspension.hpp"
 #include <unordered_map>
 #include "physics_world.hpp"
@@ -206,7 +207,7 @@ void VehicleLayer::beforeStep(float seconds) {
             // Service brakes still act on all four wheels. Drive torque is
             // independent of support: a lifted driven tire can freely spin.
             b3WheelJoint_EnableSpinMotor(j, drive.brake);
-            b3WheelJoint_SetMaxSpinTorque(j, drive.brake ? 1400.f : 0);
+            b3WheelJoint_SetMaxSpinTorque(j, drive.brake ? vehicleBrakeTorque(traction, c->config.tireRadius) : 0);
             b3WheelJoint_SetSpinMotorSpeed(j, 0);
             if (driveTorques[i] != 0) {
                 const auto torque = axles[i] * driveTorques[i];

@@ -1,6 +1,7 @@
 #include "physics_world.hpp"
 #include "vehicle_layer.hpp"
 #include "vehicle_suspension.hpp"
+#include "vehicle_road_fixture.hpp"
 #include <box3d/box3d.h>
 #include <glm/gtc/quaternion.hpp>
 #include <algorithm>
@@ -17,48 +18,7 @@ constexpr float stepSeconds = 1.f / 60;
 void require(bool condition, const std::string& message) {
     if (!condition) throw std::runtime_error(message);
 }
-struct Fixture {
-    std::shared_ptr<viewer::PhysicsWorld> physics = std::make_shared<viewer::PhysicsWorld>();
-    b3MeshData* mesh = nullptr;
-    b3BodyId floor{};
-    viewer::VehicleLayer cars;
-
-    explicit Fixture(const viewer::VehicleConfig& config, bool bump = false) : cars(physics, {config}) {
-        // Match the town's triangle ground and material, without loading map assets.
-        std::vector<b3Vec3> vertices;
-        std::vector<int32_t> indices;
-        const std::vector<glm::vec2> sections = bump ?
-            std::vector<glm::vec2>{{250, 0}, {-10, 0}, {-11, .08f}, {-12, .08f}, {-13, 0}, {-250, 0}} :
-            std::vector<glm::vec2>{{250, 0}, {-250, 0}};
-        for (const auto section : sections) {
-            vertices.push_back({-80, section.y, section.x}); vertices.push_back({80, section.y, section.x});
-            if (vertices.size() < 4) continue;
-            const auto a = static_cast<int32_t>(vertices.size()) - 4;
-            indices.insert(indices.end(), {a, a + 1, a + 3, a, a + 3, a + 2});
-        }
-        b3MeshDef definition{};
-        definition.vertices = vertices.data(); definition.vertexCount = static_cast<int32_t>(vertices.size());
-        definition.indices = indices.data(); definition.triangleCount = static_cast<int32_t>(indices.size() / 3);
-        definition.weldVertices = true; definition.weldTolerance = .0001f;
-        definition.identifyEdges = true;
-        mesh = b3CreateMesh(&definition, nullptr, 0);
-        require(mesh != nullptr, "Cannot create handling fixture ground");
-        auto body = b3DefaultBodyDef(); floor = b3CreateBody(physics->id(), &body);
-        auto shape = b3DefaultShapeDef(); shape.baseMaterial.friction = .6f;
-        b3CreateMeshShape(floor, &shape, mesh, {1, 1, 1});
-        cars.add({0, .8f, 0}); cars.setDriven(0, true);
-        tick(120);
-        require(cars.groundedWheels(0) == 4, config.name + ": fixture must load all four tires");
-    }
-    ~Fixture() {
-        b3DestroyBody(floor);
-        b3DestroyMesh(mesh);
-    }
-    void tick(int frames) {
-        for (int i = 0; i < frames; ++i)
-            physics->step(stepSeconds, [&](float seconds) { cars.beforeStep(seconds); });
-    }
-};
+using Fixture = vehicle_fixture::Road;
 void cruiseStep(Fixture& f, float steering) {
     const float pedal = std::clamp((3.5f - glm::length(f.cars.velocity(0))) * .4f, 0.f, 1.f);
     f.cars.drive(0, pedal, steering, false); f.tick(1);
@@ -286,7 +246,7 @@ void lateralBreakawayAndSlide(const viewer::VehicleConfig& config) {
     require(distance > 1.5f && distance < 2.2f && glm::length(f.cars.velocity(0)) < .3f,
             "A sideways skid must dissipate over a plausible distance and recover without snapping to a stop");
 }
-void lockedWheelBraking(const viewer::VehicleConfig& config) {
+void serviceBraking(const viewer::VehicleConfig& config) {
     Fixture f(config); accelerateToRoadSpeed(f);
     const auto entryVelocity = f.cars.velocity(0);
     const auto direction = glm::normalize(glm::vec3(entryVelocity.x, 0, entryVelocity.z));
@@ -308,11 +268,11 @@ void lockedWheelBraking(const viewer::VehicleConfig& config) {
     const float lateralTravel = glm::dot(displacement, sideways);
     const float gravity = std::abs(b3World_GetGravity(f.physics->id()).y);
     const float meanDeceleration = speed * speed / (2 * distance * gravity);
-    std::cout << "locked-wheel braking from=" << speed << " distance=" << distance
+    std::cout << "service braking from=" << speed << " distance=" << distance
               << " mean deceleration=" << meanDeceleration << " g, lateral travel="
-              << lateralTravel << ", grounded=" << f.cars.groundedWheels(0) << '\n';
-    require(frames < 240 && slidingFrames > frames * .7f && meanDeceleration > .6f && meanDeceleration < .85f,
-            "Locked-wheel braking must produce a sustained skid with lower deceleration than peak dry-road grip");
+              << lateralTravel << ", grounded=" << f.cars.groundedWheels(0) << ", sliding frames=" << slidingFrames << '/' << frames << '\n';
+    require(frames < 240 && slidingFrames < frames * .3f && meanDeceleration > .6f && meanDeceleration < .9f,
+            "Service brakes must stop promptly while avoiding sustained wheel lock");
     require(std::abs(lateralTravel) < .3f && f.cars.groundedWheels(0) == 4,
             "Straight braking must remain stable and supported");
 }
@@ -409,7 +369,7 @@ int main() {
     try {
         rideHeightAndAxleLoads(); suspensionResponse();
         const auto corolla = viewer::loadVehicleConfig(std::filesystem::path(TEST_VEHICLE_CONFIGS) / "toyota_corolla_1999.toml");
-        lateralBreakawayAndSlide(corolla); lockedWheelBraking(corolla); poweredCornerLayouts(); heldRoadSpeedLock(corolla);
+        lateralBreakawayAndSlide(corolla); serviceBraking(corolla); poweredCornerLayouts(); heldRoadSpeedLock(corolla);
         fastCornerRecovery(corolla, .15f, false); fastCornerRecovery(corolla, .65f, true);
         const std::array<viewer::VehicleConfig, 3> cases{{viewer::VehicleConfig{}, corolla,
             viewer::loadVehicleConfig(std::filesystem::path(TEST_VEHICLE_CONFIGS) / "mercedes_benz_s_500_1995.toml")}};

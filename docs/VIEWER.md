@@ -2143,8 +2143,13 @@ On the standard 0.6-friction scene ground, geometric material mixing gives
 ideal pure-axis limits of about 0.98 g longitudinal / 0.90 g lateral at peak
 grip and 0.71 g / 0.69 g in a developed skid, before tire load correction.
 These are gameplay road-tire estimates, not measured tire specifications.
-Space brakes all four wheels without ABS, so hard braking can lock the wheels
-and steering/braking must share the sliding grip budget. There is no separate
+Service brakes use per-wheel slip control above 3 m/s. Torque is limited to
+`0.75 * normal_load * tire_radius` N·m, capped at 1,400 N·m, leaving tire grip
+for steering. Pressure fades from full at 8% braking slip to zero at 20%,
+allowing an over-braked tire to resume rolling. Excess powered wheelspin still
+receives braking torque. Below 3 m/s and on airborne wheels the full holding
+torque remains available. Steering and braking still share the physical grip
+budget, so excessive speed or steering can cause a skid. There is no separate
 rear-wheel handbrake or artificial drift force.
 Reduced tire grip also limits pushing power against a dense crowd. Low-speed
 living-actor resistance is capped at the impulse needed to stop the contact
@@ -2174,9 +2179,11 @@ with speed in m/s and a minimum rate of 0.4 rad/s. At constant speed, center-to-
 travel takes about 0.66 s at 60 km/h and 1.31 s at 100 km/h; parking turn-in
 retains 3 rad/s. Centering remains 4 rad/s, including the centering portion of
 direction reversals, so release and corrections remain responsive.
-Critically damped 30 Hz steering springs hold the
+Critically damped 90 Hz steering springs hold the
 requested wheel angles against loaded tire contacts, with a 1,800 N·m torque
-limit. Physical contact forces still determine the actual wheel response.
+limit. Their stiffness prevents tire contacts and compliant steering from
+feeding persistent heading oscillations into each other after a short tap.
+Physical contact forces still determine the actual wheel response.
 The car can pitch, roll and overturn; the driver camera retains world-up mouse
 look.
 
@@ -2214,6 +2221,7 @@ The implementation separates fleet ownership (`vehicle_layer.*`), parked/detaile
 body transitions (`vehicle_physics.*`), mesh generation
 (`vehicle_geometry.cpp`), wheel contact/slip sampling (`vehicle_traction.*`),
 steering response and turn geometry (`vehicle_steering.*`),
+per-wheel brake slip control (`vehicle_braking.*`),
 sprung-mass suspension tuning and preload (`vehicle_suspension.*`),
 driven-axle torque sharing and open-differential speed (`vehicle_drivetrain.*`),
 engine torque/RPM, automatic clutch/gears and road resistance (`vehicle_powertrain.*`),
@@ -2238,10 +2246,13 @@ lock, centering and reversal response;
 response to soft/firm springs, acceleration squat, braking dive, road humps,
 moderate-load grip and overload breakaway, developed skid stopping distance,
 power-on axle slip and rear-grip use across FWD/RWD/AWD layouts,
-locked-wheel braking, gentle/sharp fast corners and recovery, actual wheel angles
+slip-controlled braking, gentle/sharp fast corners and recovery, actual wheel angles
 under brief and sustained road-speed input, loaded wheel angles,
 low-speed turning radius and recovery
 from lateral slips on mesh ground.
+`viewer_vehicle_stability` checks recovery after 100 ms steering taps at 54 and
+90 km/h, controlled hard-braking turns in both directions, and brake release
+for locked tires while preserving parking and airborne braking.
 `viewer_vehicle_zombie_collision` checks low/high-speed impacts, ordinary
 acceleration into a victim, swept and scaled/rotated chassis contacts, wall
 shielding, spatial updates, parked fleets, and normal scenario movement without
