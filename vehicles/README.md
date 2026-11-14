@@ -13,6 +13,7 @@ at startup; the default spawned car uses `toyota_corolla_1999.toml`.
 | `[dimensions]` | `length_m` real-car fitting target; `width_m` and `height_m` measured fitted mesh bounds, including mirrors |
 | `[cabin]` (optional) | Chassis-local `center` and `half_extents` in meters for a cab-over vehicle; absent preserves the scaled sedan fit |
 | `[suspension]` (optional) | Body ride frequencies, damping, loaded travel, chassis center of mass and axle weight distribution; see below |
+| `[drivetrain].layout` (optional table) | `fwd`, `rwd`, or `awd`; absent table preserves the legacy `awd` default |
 | `[wheels].radius_m`, `width_m` | Per-type physical tire cylinder dimensions in meters |
 | `[wheels]` | `front_left`, `front_right`, `rear_left`, `rear_right` wheel centers |
 | `[headlights]` | `left` and `right` light-emitter positions |
@@ -54,6 +55,38 @@ Imported wheels are static visual geometry. Parked cars use two static box
 colliders. Driver entry enables all four physical wheels; driver exit/disconnect
 returns to boxes after the car brakes and settles. Passenger-only occupancy does
 not activate suspension. See [vehicle LoDs and fitting](../assets/vehicles/README.md#vehicle-lods).
+
+## Driven wheels and differential
+
+Every catalog vehicle explicitly selects a drivetrain layout:
+
+| Layout | Selected vehicle variants |
+| --- | --- |
+| `fwd` | Corolla, both Golfs, Focus, V70, Passat, Astra, Corsa, Octavia, Swift |
+| `rwd` | All three Fiat 126p variants, Lada 2107, Mercedes S 500 |
+| `awd` | Grand Vitara and the kei truck |
+
+Source models do not consistently identify drivetrain trim. These are selected
+gameplay variants; the V70 and Swift use their front-drive variants. All layouts
+use an ideal open driveline, with an open center differential for AWD. Locking
+transfer cases and limited-slip differentials are not represented.
+
+The driven wheels share the existing whole-car torque budget equally. Their
+average signed spin rate, relative to the chassis, drives one common speed
+governor; undriven wheels contribute neither torque nor governor speed. Equal
+torque does not force equal wheel speeds through a corner. If one driven tire
+loses traction, it can spin faster and use up the governor's speed budget,
+reducing the drive available to the other tires. A tightly packed crowd can
+therefore stall an open driveline with wheelspin; a loose crowd can still be
+pushed aside. Applied wheel torques have opposite chassis reactions. Airborne
+driven tires can spin, without supplying horizontal propulsion. Service brakes
+act on all four wheels, including undriven and airborne tires.
+
+This pass retains shared gameplay thrust budgets and a simple average-wheel-speed
+governor. It does not model individual engines, gear ratios, clutch engagement,
+or engine braking after throttle release. The differential follows the equal
+torque and weighted-average-speed approach described in the
+[PhysX drivetrain guide](https://nvidia-omniverse.github.io/PhysX/physx/5.6.1/docs/Vehicles.html#pxvehiclemultiwheeldrivedifferentialparams).
 
 ## Suspension and tire grip
 

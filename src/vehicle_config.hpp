@@ -28,6 +28,7 @@ struct VehicleSuspensionConfig {
     float centerOfMassHeight = .52f; // Chassis COM above the neutral tire support plane.
     float frontWeightFraction = .55f; // Fraction of sprung chassis mass on the front axle.
 };
+enum class VehicleDriveLayout { Front, Rear, All };
 struct VehicleConfig {
     std::string id = "prototype", name = "Prototype car";
     float weightKg = 1100; // Total mass, including the four 25 kg wheels.
@@ -37,6 +38,7 @@ struct VehicleConfig {
     // Cab-over trucks need a forward cabin; absent preserves the sedan fit.
     std::optional<VehicleCabinConfig> cabin;
     VehicleSuspensionConfig suspension;
+    VehicleDriveLayout driveLayout = VehicleDriveLayout::All;
     float tireRadius = .36f, tireWidth = .24f;
     std::array<glm::vec3, 4> wheels{{{-.83f,-.32f,-1.15f},{.83f,-.32f,-1.15f},
                                   {-.83f,-.32f,1.15f},{.83f,-.32f,1.15f}}};

@@ -2088,22 +2088,32 @@ set front/rear body ride frequencies and damping, compression/droop travel,
 center-of-mass height and front axle weight fraction. Springs use each corner's
 sprung mass and preload to preserve the loaded ride height. The body can squat,
 dive and roll under physical load; no cosmetic body tilt is applied.
-The maximum drive budget is 19,200 N equivalent at
-the tires, three times the original capacity: each grounded wheel can supply up
-torque proportional to its configured tire radius (1,728 N·m at 0.36 m).
-Ordinary throttle uses a 5,500 N budget shared equally across the four wheels. Extra
+The maximum drive budget is 19,200 N equivalent at the tires, with total
+wheel-side torque proportional to the configured tire radius. Ordinary throttle
+uses a 5,500 N budget shared equally among the configured driven wheels. Extra
 torque compensates measured opposing living-zombie contact impulses from the previous fixed physics
 step, up to that maximum; it resets when resistance stops, throttle is released,
-direction changes or the brake is applied. Airborne wheels contribute no drive.
-Forward motor speed is limited to 85 rad/s (about 110 km/h at the nominal tire
+direction changes or the brake is applied. [Vehicle definitions](../vehicles/README.md#driven-wheels-and-differential)
+select front-, rear- or all-wheel drive. An ideal open driveline governs the
+average signed spin rate of driven wheels instead of imposing independent wheel
+speeds, permitting different inside/outside speeds in a turn. AWD has an open
+center differential. Undriven wheels coast freely. Drive torque acts about each
+wheel's actual axle, with an equal and opposite chassis reaction. Airborne
+driven tires can spin, but cannot supply horizontal propulsion. One slipping
+driven tire can consume the open differential's speed budget and limit drive
+at the others.
+Forward average wheel speed is governed toward 85 rad/s (about 110 km/h at the nominal tire
 radius). Reverse uses half the normal and maximum thrust budgets and a 20 rad/s
-motor limit (about 26 km/h). Holding S while moving forward retains full braking
+average-wheel-speed target (about 26 km/h). Both targets scale with throttle.
+Holding S while moving forward retains full braking
 strength until nearly stopped; Space applies the wheel brakes independently of
-throttle. Actual ground speed
-depends on grip, drag, terrain and load. The Box3D wheel-motor correction in
+throttle, including on undriven and airborne tires. Actual ground speed
+depends on grip, differential wheelspin, drag, terrain and load. The Box3D wheel-motor correction in
 [the physics patches](../patches/README.md#wheel-motor-impulse-correction) removes
-duplicated rear-wheel torque during acceleration and braking. Acceleration and
-reverse cruising speed are consequently lower than with the buggy solver.
+duplicated rear-wheel torque in wheel-motor constraints; service braking still
+uses these corrected motors. Drive torque is applied directly to wheel/chassis
+bodies. Individual engine curves, gearboxes and limited-slip/locking differentials
+are not modeled in this pass.
 
 Each wheel independently samples its rotating contact-point velocity relative
 to the supporting body. Longitudinal slip detects wheelspin or locked-wheel
@@ -2201,6 +2211,7 @@ body transitions (`vehicle_physics.*`), mesh generation
 (`vehicle_geometry.cpp`), wheel contact/slip sampling (`vehicle_traction.*`),
 steering response and turn geometry (`vehicle_steering.*`),
 sprung-mass suspension tuning and preload (`vehicle_suspension.*`),
+driven-axle torque sharing and the open-differential governor (`vehicle_drivetrain.*`),
 placement loading (`vehicle_placement.*`), seat/driver interaction (`vehicle_player.*`),
 swept living-zombie contacts (`vehicle_zombie_collision.*`), and rendering
 (`vehicle_renderer.cpp`). `viewer_vehicle_parking` checks the 1,000-car collider budget, parked contacts,
@@ -2209,11 +2220,15 @@ replica poses. `viewer_vehicles` checks driving, suspension, collision,
 entry/exit and zombie reactions without a GPU. `viewer_vehicle_traction` checks
 rolling, continuous slip curves, load sensitivity, measured support force,
 moving support bodies, shared solver grip limits and airborne transitions.
+`viewer_vehicle_drivetrain` checks torque routing, the total drive budget,
+different inside/outside speeds, an unloaded wheel spinning against a stopped
+partner, four-wheel service braking and airborne linear/angular momentum conservation.
 `viewer_vehicle_steering` checks turn geometry, gentle high-speed taps, held full
 lock, centering and reversal response;
 `viewer_vehicle_handling` checks all catalog ride heights and axle loads, body
 response to soft/firm springs, acceleration squat, braking dive, road humps,
 moderate-load grip and overload breakaway, developed skid stopping distance,
+power-on axle slip and rear-grip use across FWD/RWD/AWD layouts,
 locked-wheel braking, gentle/sharp fast corners and recovery, actual wheel angles
 under brief and sustained road-speed input, loaded wheel angles,
 low-speed turning radius and recovery

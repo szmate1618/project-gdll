@@ -481,7 +481,9 @@ void physicsParity(const Options& o) {
     };
     for (int i = 0; i < 120; ++i) { world.step(); localStep(); }
     Command command; command.sequence = 1; command.enterVehicle = true;
-    local.vehicles->setDriven(0,true);
+    // Entry immediately submits neutral driving controls on the authority.
+    // Match its released brake, rather than only activating parked physics.
+    local.vehicles->drive(0,0,0,false);
     world.submit(id, Commands{{command}}); world.step(); localStep();
     require(world.snapshot(id).players[0].vehicle == 0, "Parity fixture must occupy the car");
     command.enterVehicle = false; command.movement.forward = 1; command.movement.right = .3f;
@@ -489,6 +491,9 @@ void physicsParity(const Options& o) {
     for (int i = 0; i < 120; ++i) {
         ++command.sequence; world.submit(id, Commands{{command}}); world.step(); localStep();
     }
+    std::cout << "vehicle parity position/velocity delta="
+              << glm::distance(server.vehicles->pose(0).chassis.center, local.vehicles->pose(0).chassis.center) << ','
+              << glm::distance(server.vehicles->velocity(0), local.vehicles->velocity(0)) << '\n';
     require(glm::distance(server.vehicles->pose(0).chassis.center, local.vehicles->pose(0).chassis.center) < .01f &&
             glm::distance(server.vehicles->velocity(0), local.vehicles->velocity(0)) < .01f,
             "Multiplayer must preserve single-player acceleration, directional grip and steering physics");

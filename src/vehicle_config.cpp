@@ -25,6 +25,9 @@ glm::vec3 vector(const toml::table& table, const char* key) {
 }
 }
 void validateVehicleConfig(const VehicleConfig& c) {
+    if (c.driveLayout != VehicleDriveLayout::Front && c.driveLayout != VehicleDriveLayout::Rear &&
+        c.driveLayout != VehicleDriveLayout::All)
+        throw std::runtime_error("Invalid vehicle drive layout");
     if (c.id.empty() || c.name.empty() || c.name.size() > 100 || !std::isfinite(c.weightKg) ||
         c.weightKg <= 100 || c.weightKg > 20000 || c.seats.empty() || c.seats.size() > maxVehicleSeats)
         throw std::runtime_error("Invalid vehicle name, weight or seat count");
@@ -79,6 +82,15 @@ VehicleConfig loadVehicleConfig(const std::filesystem::path& path) {
         VehicleConfig c;
         c.id = path.stem().string(); c.name = required<std::string>(table, "name");
         c.weightKg = static_cast<float>(required<double>(table, "weight_kg"));
+        if (table.contains("drivetrain")) {
+            const auto* drivetrain = table["drivetrain"].as_table();
+            if (!drivetrain) throw std::runtime_error("Expected [drivetrain] table");
+            const auto layout = required<std::string>(*drivetrain, "layout");
+            if (layout == "fwd") c.driveLayout = VehicleDriveLayout::Front;
+            else if (layout == "rwd") c.driveLayout = VehicleDriveLayout::Rear;
+            else if (layout == "awd") c.driveLayout = VehicleDriveLayout::All;
+            else throw std::runtime_error("Drive layout must be fwd, rwd or awd");
+        }
         const auto* wheels = table["wheels"].as_table();
         const auto* lights = table["headlights"].as_table();
         if (!wheels || !lights) throw std::runtime_error("Expected [wheels] and [headlights] tables");

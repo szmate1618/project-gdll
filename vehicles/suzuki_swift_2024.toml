@@ -19,6 +19,10 @@ front_right = [0.7291, -0.3750, -1.1800]
 rear_left = [-0.7291, -0.3750, 1.2700]
 rear_right = [0.7291, -0.3750, 1.2700]
 
+# Selected drivetrain variant; see vehicles/README.md.
+[drivetrain]
+layout = "fwd"
+
 # Gameplay suspension estimates, not manufacturer specifications. See vehicles/README.md.
 [suspension]
 front_frequency_hz = 1.70

@@ -1,6 +1,7 @@
 #include "vehicle_layer.hpp"
 #include "vehicle_physics.hpp"
 #include "vehicle_steering.hpp"
+#include "vehicle_drivetrain.hpp"
 #include "vehicle_suspension.hpp"
 #include <unordered_map>
 #include "physics_world.hpp"
@@ -199,6 +200,16 @@ void VehicleLayer::beforeStep(float seconds) {
         const float force = std::min(fullThrust * thrustScale * throttle,
                                      normalThrust * thrustScale * throttle + c->opposingImpulse / seconds);
         c->opposingImpulse = 0;
+        const auto chassisAngularVelocity = vector(b3Body_GetAngularVelocity(c->body));
+        std::array<glm::vec3, 4> axles;
+        std::array<float, 4> spinRates;
+        for (int i = 0; i < 4; ++i) {
+            axles[i] = vector(b3Body_GetWorldVector(c->wheels[i], {0, 1, 0}));
+            spinRates[i] = glm::dot(vector(b3Body_GetAngularVelocity(c->wheels[i])) - chassisAngularVelocity, axles[i]);
+        }
+        const auto driveTorques = vehicleDriveTorques(c->config, spinRates,
+            -c->throttle * (reverse ? reverseMotorSpeed : forwardMotorSpeed),
+            c->brake ? 0 : force * c->config.tireRadius, seconds);
         for (int i = 0; i < 4; ++i) {
             const auto j = c->joints[i];
             if (i < 2) b3WheelJoint_SetTargetSteeringAngle(j, frontAngles[i]);
@@ -208,11 +219,16 @@ void VehicleLayer::beforeStep(float seconds) {
             // Cylinder-local Y is its axle. Spinning preserves this axis;
             // steering and chassis tilt rotate it into the current contact frame.
             b3Shape_SetFrictionAxle(c->tireShapes[i], {0, 1, 0}, traction.lateralFriction);
-            const bool contact = traction.motion != WheelMotion::Airborne;
-            // Equal independent torque budgets: airborne wheels supply no drive.
-            const float torque = c->brake ? 1400.f : force * c->config.tireRadius * .25f;
-            b3WheelJoint_SetMaxSpinTorque(j, contact ? torque : 0);
-            b3WheelJoint_SetSpinMotorSpeed(j, c->brake ? 0 : -c->throttle * (reverse ? reverseMotorSpeed : forwardMotorSpeed));
+            // Service brakes still act on all four wheels. Drive torque is
+            // independent of support: a lifted driven tire can freely spin.
+            b3WheelJoint_EnableSpinMotor(j, c->brake);
+            b3WheelJoint_SetMaxSpinTorque(j, c->brake ? 1400.f : 0);
+            b3WheelJoint_SetSpinMotorSpeed(j, 0);
+            if (driveTorques[i] != 0) {
+                const auto torque = axles[i] * driveTorques[i];
+                b3Body_ApplyTorque(c->wheels[i], vector(torque), true);
+                b3Body_ApplyTorque(c->body, vector(-torque), true);
+            }
             if (std::abs(c->throttle) > 0 || std::abs(c->steering) > 0) {
                 b3Body_SetAwake(c->body, true);
                 b3Body_SetAwake(c->wheels[i], true);

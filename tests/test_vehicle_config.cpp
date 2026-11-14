@@ -69,6 +69,29 @@ int main(int argc, char** argv) {
         const std::string valid((std::istreambuf_iterator<char>(source)), {});
         require(!valid.empty(), "Missing config fixture");
         const auto write = [&](const std::string& text) { std::ofstream file(path); file << text; };
+        auto oldDrive = valid;
+        const auto driveStart = oldDrive.find("[drivetrain]");
+        const auto driveEnd = oldDrive.find("[suspension]", driveStart);
+        require(driveStart != std::string::npos && driveEnd != std::string::npos, "Missing drivetrain fixture");
+        oldDrive.erase(driveStart, driveEnd - driveStart);
+        write(oldDrive);
+        require(viewer::loadVehicleConfig(path).driveLayout == viewer::VehicleDriveLayout::All,
+                "Definitions without drivetrain settings must preserve the all-wheel-drive default");
+        const std::string layoutField = "layout = \"fwd\"";
+        for (const std::string bad : {"\"unknown\"", "1", "true", "[]"}) {
+            auto text = valid;
+            const auto layout = text.find(layoutField);
+            require(layout != std::string::npos, "Corolla needs the selected FWD layout");
+            text.replace(layout, layoutField.size(), "layout = " + bad);
+            write(text); rejects([&] { viewer::loadVehicleConfig(path); });
+        }
+        require(types[0].driveLayout == viewer::VehicleDriveLayout::Front, "Corolla must use front-wheel drive");
+        std::array<std::size_t, 3> driveCounts{};
+        for (const auto& type : types) ++driveCounts[static_cast<std::size_t>(type.driveLayout)];
+        require(driveCounts == std::array<std::size_t, 3>{10, 5, 2},
+                "The catalog must explicitly select ten front-drive, five rear-drive and two all-wheel-drive variants");
+        auto invalidDrive = types[0]; invalidDrive.driveLayout = static_cast<viewer::VehicleDriveLayout>(99);
+        rejects([&] { viewer::validateVehicleConfig(invalidDrive); });
         auto legacy = valid;
         const auto suspensionStart = legacy.find("[suspension]");
         const auto suspensionEnd = legacy.find("[headlights]", suspensionStart);
