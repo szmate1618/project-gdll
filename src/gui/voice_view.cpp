@@ -12,17 +12,20 @@ VoiceView::VoiceView(Rml::ElementDocument& document) {
         return element;
     };
     panel_ = get("voice-panel"); microphone_ = get("voice-mute"); headphones_ = get("voice-deafen");
-    speakers_ = get("voice-speakers"); label_ = get("voice-label");
+    speakers_ = get("voice-speakers");
+    microphoneLabel_ = get("voice-mute-label"); headphonesLabel_ = get("voice-deafen-label");
 }
 void VoiceView::update(bool visible, const VoiceStatus& status, const std::vector<std::string>& speakers) {
     panel_->SetProperty("display", visible ? "block" : "none");
-    microphone_->SetClass("off", status.muted || !status.available);
+    const bool muted = status.muted || status.deafened;
+    microphone_->SetClass("off", muted || !status.available);
     microphone_->SetClass("transmitting", status.transmitting);
     headphones_->SetClass("off", status.deafened || !status.available);
-    const std::string label = !status.available ? "NO AUDIO" : status.deafened ? "DEAFENED" :
-        status.muted ? "MUTED" : status.transmitting ? "TALKING" : "VOICE";
-    if (label_->GetInnerRML() != label) label_->SetInnerRML(label);
-    microphone_->SetAttribute("title", status.muted ? "Unmute microphone" : "Mute microphone");
+    const std::string microphoneLabel = !status.available ? "NO AUDIO" : muted ? "MUTED" : status.transmitting ? "TALKING" : "MIC ON";
+    const std::string headphonesLabel = !status.available ? "NO AUDIO" : status.deafened ? "DEAFENED" : "VOICE ON";
+    if (microphoneLabel_->GetInnerRML() != microphoneLabel) microphoneLabel_->SetInnerRML(microphoneLabel);
+    if (headphonesLabel_->GetInnerRML() != headphonesLabel) headphonesLabel_->SetInnerRML(headphonesLabel);
+    microphone_->SetAttribute("title", muted ? "Unmute microphone" : "Mute microphone");
     headphones_->SetAttribute("title", status.deafened ? "Enable incoming voice" : "Deafen (also mutes microphone)");
     std::string text;
     for (const auto& speaker : speakers) {

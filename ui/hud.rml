@@ -22,11 +22,13 @@
         <div id="coordinates"><div id="north-coordinate">N 0 m</div><div id="east-coordinate">E 0 m</div></div>
         <minimap id="minimap"></minimap>
         <div id="map-caption" class="map-caption">NO MAP</div>
-    </div>
-    <div id="voice-panel">
-        <button id="voice-mute"><div class="voice-symbol"><div class="mic-capsule"></div><div class="mic-cradle"></div><div class="mic-stem"></div><div class="voice-slash"></div></div></button>
-        <button id="voice-deafen"><div class="voice-symbol"><div class="headphone-arch"></div><div class="headphone-left"></div><div class="headphone-right"></div><div class="voice-slash"></div></div></button>
-        <div id="voice-label">VOICE</div><div id="voice-speakers"></div>
+        <div id="voice-panel">
+            <div id="voice-controls">
+                <button id="voice-mute"><div class="voice-symbol"><div class="mic-capsule"></div><div class="mic-cradle"></div><div class="mic-stem"></div><div class="voice-slash"></div></div><div id="voice-mute-label" class="voice-state">MIC ON</div></button>
+                <button id="voice-deafen"><div class="voice-symbol"><div class="headphone-arch"></div><div class="headphone-left"></div><div class="headphone-right"></div><div class="voice-slash"></div></div><div id="voice-deafen-label" class="voice-state">VOICE ON</div></button>
+            </div>
+            <div id="voice-speakers"></div>
+        </div>
     </div>
     <div id="vitals">
         <div class="vital-row health">

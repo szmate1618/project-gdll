@@ -37,11 +37,12 @@ namespace {
 bool hudActive = false; // One gameplay HUD at a time, sharing the application UI runtime.
 
 struct BackdropGroup { const char* id; bool textOnly; };
-constexpr std::array<BackdropGroup, 24> backdropGroups{{
+constexpr std::array<BackdropGroup, 25> backdropGroups{{
     {"compass", false}, {"coordinates", false}, {"map-caption", true}, {"vitals", false},
     {"mode-status", false}, {"movement-status", false}, {"speed-status", false}, {"weapon", false},
     {"prompt", true}, {"capture", true}, {"selection-hint", true}, {"weapon-switch", false},
     {"command-title", true}, {"command-hint", true}, {"command-cancel-hint", true},
+    {"voice-panel", false},
     {"command-danger", false}, {"command-move", false}, {"command-mark", false}, {"command-backup", false},
     {"command-page-inventory", false}, {"command-page-skills", false}, {"command-page-health", false},
     {"command-page-map", false}, {"command-page-settings", false}

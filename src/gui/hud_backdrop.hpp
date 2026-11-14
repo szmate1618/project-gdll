@@ -13,7 +13,7 @@ namespace viewer {
 // GPU. Call inside the HUD renderer's GL state guard, with its draw target bound.
 class HudBackdrop {
 public:
-    static constexpr std::size_t panelGroups = 15, sectorGroups = 9;
+    static constexpr std::size_t panelGroups = 16, sectorGroups = 9;
     static constexpr std::size_t maxGroups = panelGroups + sectorGroups;
     // Content rectangles in framebuffer pixels, with a top-left origin.
     // Nonpositive sizes disable a group. The final nine rectangles describe

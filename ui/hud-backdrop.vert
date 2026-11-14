@@ -1,5 +1,5 @@
 #version 330 core
-uniform vec4 uBounds[24];
+uniform vec4 uBounds[25];
 uniform vec2 uViewport;
 uniform float uPadding;
 uniform bool uSectorPass;
@@ -8,7 +8,7 @@ uniform vec2 uPageRadii;
 uniform float uSectorSegments;
 flat out int vGroup;
 void main() {
-    vGroup = gl_InstanceID + (uSectorPass ? 15 : 0);
+    vGroup = gl_InstanceID + (uSectorPass ? 16 : 0);
     vec4 rectangle = uBounds[vGroup];
     vec2 point;
     if (uSectorPass) {

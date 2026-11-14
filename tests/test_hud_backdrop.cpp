@@ -201,10 +201,11 @@ void checkBackdrop(const char* capturePrefix) {
 
     // Separated sectors share a central hole, but each samples its own wedge.
     bounds = {};
-    bounds[15] = {230,87,180,180};
-    bounds[16] = {233,90,180,180};
-    bounds[17] = {230,93,180,180};
-    bounds[18] = {227,90,180,180};
+    constexpr auto firstSector = viewer::HudBackdrop::panelGroups;
+    bounds[firstSector] = {230,87,180,180};
+    bounds[firstSector + 1] = {233,90,180,180};
+    bounds[firstSector + 2] = {230,93,180,180};
+    bounds[firstSector + 3] = {227,90,180,180};
     resized.clear(0);
     glEnable(GL_SCISSOR_TEST); glScissor(0,0,320,360);
     constexpr GLfloat white[]{1,1,1,1}; glClearBufferfv(GL_COLOR, 0, white);
@@ -219,7 +220,7 @@ void checkBackdrop(const char* capturePrefix) {
     if (capturePrefix) resized.capture(std::string(capturePrefix) + "-sectors.ppm");
 
     bounds = {};
-    for (std::size_t i = 19; i < bounds.size(); ++i) bounds[i] = {210,70,220,220};
+    for (std::size_t i = firstSector + 4; i < bounds.size(); ++i) bounds[i] = {210,70,220,220};
     resized.clear(0);
     glEnable(GL_SCISSOR_TEST); glScissor(0,0,320,360);
     glClearBufferfv(GL_COLOR, 0, white);

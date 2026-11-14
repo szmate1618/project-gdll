@@ -16,7 +16,7 @@ public:
     std::vector<VoiceAction> takeActions();
 private:
     bool contains(Rml::Element& element) const;
-    Rml::Element *panel_, *microphone_, *headphones_, *speakers_, *label_;
+    Rml::Element *panel_, *microphone_, *headphones_, *speakers_, *microphoneLabel_, *headphonesLabel_;
     glm::vec2 pointer_{-1};
     Rml::Element* pressed_ = nullptr;
     std::vector<VoiceAction> actions_;

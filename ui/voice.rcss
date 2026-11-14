@@ -1,9 +1,10 @@
-#voice-panel { display: none; position: absolute; right: 37dp; top: 172dp; width: 160dp; height: 52dp; }
-#voice-mute, #voice-deafen { position: absolute; top: 0dp; width: 48dp; height: 30dp; border: 1dp #f5f6f24d; background-color: #2b2d2fe6; cursor: pointer; }
-#voice-mute { right: 58dp; }
+#voice-panel { display: none; position: absolute; right: 0dp; top: 143dp; width: 110dp; }
+#voice-controls { position: relative; width: 110dp; height: 48dp; }
+#voice-mute, #voice-deafen { position: absolute; top: 0dp; width: 55dp; height: 48dp; cursor: pointer; }
+#voice-mute { left: 0dp; }
 #voice-deafen { right: 0dp; }
-#voice-mute.hovered, #voice-deafen.hovered { border-color: #f5f6f2; background-color: #44484bee; }
-.voice-symbol { position: absolute; left: 12dp; top: 4dp; width: 22dp; height: 22dp; }
+#voice-mute.hovered, #voice-deafen.hovered { background-color: #f5f6f21a; }
+.voice-symbol { position: absolute; left: 16dp; top: 5dp; width: 22dp; height: 22dp; }
 .voice-symbol div { position: absolute; border-color: #c1c6c9; }
 .mic-capsule { left: 8dp; top: 0dp; width: 5dp; height: 10dp; border: 2dp #c1c6c9; border-radius: 4dp; }
 .mic-cradle { left: 4dp; top: 7dp; width: 13dp; height: 8dp; border-left: 2dp #c1c6c9; border-right: 2dp #c1c6c9; border-bottom: 2dp #c1c6c9; border-bottom-left-radius: 6dp; border-bottom-right-radius: 6dp; }
@@ -16,5 +17,5 @@
 .off .voice-slash { display: block; }
 .voice-symbol .voice-slash { border-color: #ec6962; }
 .transmitting .voice-symbol div { border-color: #81c99b; }
-#voice-label { position: absolute; top: 35dp; right: 0dp; width: 108dp; text-align: center; font-size: 9dp; color: #f5f6f2; background-color: #2b2d2fcc; }
-#voice-speakers { position: absolute; top: 55dp; right: 0dp; width: 160dp; max-height: 126dp; white-space: nowrap; overflow: hidden; text-align: right; font-size: 11dp; line-height: 18dp; color: #81c99b; background-color: #2b2d2fcc; }
+.voice-state { position: absolute; top: 33dp; left: 0dp; width: 55dp; text-align: center; font-size: 8dp; color: #f5f6f2; }
+#voice-speakers { width: 110dp; max-height: 126dp; white-space: nowrap; overflow: hidden; text-align: center; font-size: 11dp; line-height: 18dp; color: #81c99b; }

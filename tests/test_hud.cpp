@@ -175,7 +175,7 @@ int main(int argc, char** argv) {
             const auto backing = colorAt(bright, 1280, 720, 430, 34);
             require(backing[0] >= 212 && backing[0] <= 216 && backing[0] <= backing[1] && backing[1] <= backing[2],
                     "Bright scenery must give the gameplay HUD a charcoal backdrop");
-            for (const auto& point : std::array<std::array<int, 2>, 4>{{{640,300}, {40,40}, {640,600}, {640,702}}})
+            for (const auto& point : std::array<std::array<int, 2>, 5>{{{640,300}, {40,40}, {640,600}, {640,702}, {1200,200}}})
                 require(isColor(colorAt(bright, 1280, 720, point[0], point[1]), {255,255,255}),
                         "Hidden HUD groups and empty prompt/capture labels must leave the scene unobscured");
             std::size_t captionBackground = 0;
@@ -184,6 +184,24 @@ int main(int argc, char** argv) {
             require(captionBackground > 120 && isColor(colorAt(bright, 1280, 720, 1150, 148), {255,255,255}),
                     "The first-frame map caption needs a backdrop fitted to its text");
             if (argc > 1) capture((std::string(argv[1]) + "-adaptive-bright-empty.ppm").c_str(), bright, 1280, 720);
+        }
+        for (const float brightness : {0.f, 1.f}) {
+            auto inventory = inventory_fixture::crowdedBackpack(std::filesystem::path(VIEWER_HUD_DIR).parent_path());
+            viewer::Hud hud(VIEWER_HUD_DIR, inventory);
+            auto voice = state;
+            voice.voiceChat = true; voice.voice.available = true;
+            voice.voice.muted = voice.voice.deafened = true;
+            voice.voiceSpeakers = {"Alice", "Bob"};
+            glDisable(GL_SCISSOR_TEST); glClearColor(brightness, brightness, brightness, 1); glClear(GL_COLOR_BUFFER_BIT);
+            glEnable(GL_SCISSOR_TEST);
+            hud.draw(voice, 1280, 720); checkState();
+            const auto frame = pixels(1280, 720);
+            const auto controls = colorAt(frame, 1280, 720, 1200, 201);
+            const auto speakers = colorAt(frame, 1280, 720, 1150, 247);
+            require(controls == speakers, "Voice icons, labels and speaker names must share one adaptive backdrop");
+            require(brightness == 0 ? isColor(controls, {0,0,0}) : controls[0] >= 212 && controls[0] <= 216,
+                "Voice backing must be transparent over darkness and adapt to bright scenery");
+            if (argc > 1) capture((std::string(argv[1]) + (brightness == 0 ? "-voice-adaptive-dark.ppm" : "-voice-adaptive-bright.ppm")).c_str(), frame, 1280, 720);
         }
         {
             auto inventory = inventory_fixture::crowdedBackpack(std::filesystem::path(VIEWER_HUD_DIR).parent_path());
