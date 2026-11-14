@@ -342,6 +342,7 @@ eight zombie voices and 40 m world-sound range. Wind is streamed locally.
 `--no-audio` skips playback and audio candidate queries; AI hearing is unchanged.
 
 Own firearm shots, reloads and empty clicks use presentation-only prediction.
+These sounds also play for drivers and passengers in either vehicle camera mode.
 The predictor tracks pending magazine consumption and weapon cooldowns, shares
 the authoritative reload eligibility calculation, and retires predictions when
 commands are acknowledged. It never changes gameplay ammo or hit results.

@@ -6,6 +6,56 @@
 
 namespace {
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
+void seatedWeapons(const multiplayer::Scene& scene, multiplayer::ClientAudio& audio) {
+    using viewer::AudioEffect;
+    const AudioEffect shots[] = {AudioEffect::pistol, AudioEffect::smg, AudioEffect::shotgun, AudioEffect::sniper};
+    const AudioEffect reloads[] = {AudioEffect::reload, AudioEffect::reloadRifle, AudioEffect::reloadShotgun, AudioEffect::reloadRifle};
+    for (const std::uint8_t seat : {0,1}) for (std::uint8_t slot = 0; slot < 4; ++slot) {
+        multiplayer::PlayerState state; state.id = 1; state.vehicle = 0; state.seat = seat;
+        state.slot = slot; state.loaded = 1;
+        multiplayer::WeaponFeedbackPrediction feedback; feedback.reconcile(state);
+        multiplayer::Command command; command.slot = slot;
+        const auto effects = audio.stats().effects;
+        const auto advance = [&](double now) {
+            ++command.sequence;
+            const auto result = feedback.advance(command,now,scene.initialWeapons,scene.initialInventory);
+            // Probe playback once per seat; other slots check clip selection
+            // without filling the bounded pool with overlapping local sounds.
+            if (slot == 0) audio.playWeapon(result.sounds);
+            return result;
+        };
+        command.left = true;
+        const auto shot = advance(0);
+        require(shot.firearmSlot == slot && shot.sounds == std::vector<AudioEffect>{shots[slot]},
+                "Seated gunfire must emit the correct local sound and visual feedback");
+        state.resolved = command.sequence; state.loaded = 0; state.shots = 1;
+        feedback.reconcile(state);
+        require(advance(.001).sounds.empty(), "Seated shot confirmation replayed its sound");
+        command.left = false; advance(4);
+        command.left = true;
+        require(advance(5).sounds == std::vector<AudioEffect>{AudioEffect::emptyClick},
+                "An empty seated firearm must click");
+        require(advance(6).sounds.empty(), "A held seated trigger repeated its empty click");
+        command.left = false; advance(7);
+        command.left = true;
+        require(advance(8).sounds == std::vector<AudioEffect>{AudioEffect::emptyClick},
+                "A new seated trigger press must allow another empty click");
+        command.left = false; command.reload = true;
+        require(advance(9).sounds == std::vector<AudioEffect>{reloads[slot]},
+                "Seated reload must emit the correct local sound");
+        require(advance(10).sounds.empty(), "Pending seated reload repeated its sound");
+        if (slot == 0) require(audio.stats().effects == effects + 4,
+                "Driver/passenger gunfire, empty clicks and reload did not reach audio playback");
+    }
+    for (const std::uint8_t slot : {4,5,6}) {
+        multiplayer::PlayerState state; state.id = 1; state.vehicle = 0; state.seat = 1;
+        state.slot = slot; state.loaded = 1;
+        multiplayer::WeaponFeedbackPrediction feedback; feedback.reconcile(state);
+        multiplayer::Command command; command.sequence = 1; command.slot = slot; command.left = command.reload = true;
+        const auto result = feedback.advance(command,0,scene.initialWeapons,scene.initialInventory);
+        require(result.sounds.empty() && !result.firearmSlot, "Unsupported seated items emitted weapon feedback");
+    }
+}
 }
 int main(int argc, char** argv) {
     try {
@@ -109,10 +159,12 @@ int main(int argc, char** argv) {
         require(audio.stats().impactGenerations == afterImpact.impactGenerations &&
                 audio.stats().impactCacheHits == afterImpact.impactCacheHits,
                 "Repeated authoritative impact triggered playback again");
+        seatedWeapons(scene,audio);
         settings.enabled = false;
         multiplayer::ClientAudio disabled(settings);
         multiplayer::WeaponFeedbackPrediction mutedFeedback;
-        mutedFeedback.reconcile(initial.players[0]);
+        auto mutedPlayer = initial.players[0]; mutedPlayer.vehicle = 0; mutedPlayer.seat = 0;
+        mutedFeedback.reconcile(mutedPlayer);
         const auto mutedShot = mutedFeedback.advance(shot, 0, scene.initialWeapons, scene.initialInventory);
         multiplayer::RemoteSoundCues mutedEvents;
         mutedEvents.receive(initial, 1);
