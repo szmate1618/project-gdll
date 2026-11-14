@@ -11,6 +11,7 @@ class CollisionWorld;
 
 constexpr float zombieAttackDistance = 1.5f; // World-space feet distance, meters.
 constexpr float zombieAttackApproachDistance = 1.0f;
+constexpr float zombieAttackResumeDistance = 1.2f; // Resume pursuit beyond this spacing after approaching.
 constexpr float zombieLungeDistance = 1.5f;
 constexpr float zombieLungeSeconds = .15f;
 constexpr float zombieLungeSpeed = zombieLungeDistance / zombieLungeSeconds; // m/s before impact.

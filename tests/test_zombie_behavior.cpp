@@ -158,6 +158,10 @@ void perceptionAndStates() {
             "Attack range stops locomotion and plays idle even with a large step");
     require(std::abs(layer.instances[0].restRoot[3].z - 9.f) < 1e-4f, "Approach to 1 m before winding up");
     layer.chase(0.1f, {0, 0, 20}, clear);
+    require(state(layer) == ZombieState::attacking && !layer.instances[0].walking,
+            "A retreat during windup must let the committed attack continue");
+    layer.chase(1.f, {0, 0, 20}, clear);
+    layer.chase(0.1f, {0, 0, 20}, clear);
     require(state(layer) == ZombieState::chasing && layer.instances[0].walking, "Resume pursuit when player leaves attack range");
     require(layer.instances[0].chaseRevision == 1, "Attack-range transitions do not spam new acquisition grunts");
     require(layer.takeReactionEvents().empty(), "Attack-range transitions emitted repeated chase events");

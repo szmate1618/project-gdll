@@ -1550,11 +1550,22 @@ countdown, including initial creation. Within 150 m, remaining idle for that
 interval removes the behavior object; beyond 150 m, idle eviction is immediate.
 Leaving idle cancels the countdown. A nearby zombie can receive a new idle
 object on the step after expiration. Active zombies within **1.5 m** of the
-player enter **attacking** only when the player is in the normal horizontal FOV
+player can start attacks only when the player is in the normal horizontal FOV
 and a fresh ray to the head/eye height, middle of the body or feet is clear.
 The check stops at the first clear point, using at most three rays against
 current walls, doors and props. Eligible zombies approach to **1 m** before
 playing an authored left/right hand attack, keeping their physical root stationary.
+Once they reach that spacing, they hold position through cooldown and small
+retreats, resuming pursuit beyond **1.2 m** or when attack eligibility is lost.
+They can start the next swing within that buffer after cooldown. The behavior
+enters **attacking** only when a swing actually starts; waiting for cooldown
+retains the pursuit state with locomotion stopped.
+
+Started swings finish their windup, strike and recovery even if the player
+moves out of reach or closes a door. They keep their initial aim; physical
+contact and fresh obstruction checks determine whether they hit or miss.
+Death, ragdoll, disabling perception and the existing disconnect handling can
+still interrupt attacks.
 
 Chasing and investigating zombies (including house investigations) also swing
 at door panels contacted during attempted movement. This prototype reacts to
@@ -1573,9 +1584,9 @@ time, independently of normal perception and `--no-zombie-staggering`. Entering
 or reentering range checks immediately, then follows those slots; missed slots
 never cause a catch-up burst. Leaving range clears eligibility immediately
 without rays. Closing a door can take up to 100 ms plus frame scheduling to
-leave the attack state. A newly blocked attack observation invalidates stale
-clear sight while preserving the last seen target. Reopening restores eligibility
-on a subsequent scheduled check. `ZombieBehaviorStats::attackChecks/attackRays`
+prevent a new swing; an existing swing finishes. A newly blocked attack observation
+invalidates stale clear sight while preserving the last seen target. Reopening
+restores eligibility on a subsequent scheduled check. `ZombieBehaviorStats::attackChecks/attackRays`
 report this work separately from ordinary perception.
 
 `canZombieAttack()` in `zombie_attack` always checks current range, FOV and

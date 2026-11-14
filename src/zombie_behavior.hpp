@@ -37,6 +37,7 @@ struct ZombieBehavior {
     ZombiePerceptionClock perception{};
     ZombiePerceptionClock attackClock{}; // 10 Hz, independent of distant sight scheduling.
     bool attackVisible = false; // Eligibility cache only; never authority for damage.
+    bool holdingAttackPosition = false; // Reached 1 m; hold spacing until the target leaves 1.2 m.
     // Suspend beyond 150 m; resume within 100 m. Retain the last movement target.
     bool perceptionSuspended = false;
     std::uint32_t targetPlayer = 0; // Zero in the original single-player path.

@@ -1,4 +1,5 @@
 #include "zombie_melee_attack.hpp"
+#include "simulation_clock.hpp"
 #include "zombie_layer.hpp"
 #include "zombie_animation.hpp"
 
@@ -146,6 +147,101 @@ void proneTorsoContacts() {
             "Prone box contacts must preserve first-hit ordering across players");
 }
 
+void behaviorCommitmentAndSpacing() {
+    auto& clock = viewer::SimulationClock::instance();
+    const viewer::CollisionWorld clear(scene()), blocked(scene(true));
+    for (bool staggered : {false, true}) {
+        for (int retreat : {0, 1, 2}) {
+            clock.reset();
+            viewer::ZombieLayer layer;
+            layer.assets.push_back(asset());
+            layer.instances.emplace_back();
+            layer.setPerceptionStaggering(staggered);
+            viewer::ZombiePlayer player{{0, 0, 1}, 1.7f, 1.8f, 7};
+            const auto step = [&](const viewer::CollisionWorld& world) {
+                clock.advance(1.0 / 60);
+                layer.updateBehavior(1.f / 60, player, world);
+            };
+            step(clear);
+            require(layer.instances[0].attackClip == 1, "Behavior fixture must start its first swing");
+            auto& zombie = layer.instances[0];
+            const auto root = zombie.restRoot;
+            bool struck = false, recovered = false;
+            double previous = zombie.attackSeconds;
+            std::size_t hits = 0;
+            for (int tick = 0; tick < 70; ++tick) {
+                // Centimeter retreats stay near the approach threshold; a
+                // larger dodge and a closing door must let the swing miss.
+                player.feet.z = retreat == 1 ? 2.f : 1.f + .01f * float(tick % 10);
+                step(retreat == 2 ? blocked : clear);
+                hits += layer.attackHits().size();
+                require(zombie.restRoot == root && !zombie.walking,
+                    "A committed authored swing must not resume pursuit during windup or recovery");
+                if (!zombie.attackClip) { recovered = true; break; }
+                require(zombie.attackClip == 1 && zombie.attackSeconds > previous,
+                    "Player movement or lost visibility restarted the attack animation");
+                previous = zombie.attackSeconds;
+                struck |= layer.behaviors.find(0)->lunge.phase == viewer::ZombieLunge::Phase::striking;
+            }
+            require(struck && recovered, "Every started swing must reach its strike and finish recovery");
+            require(hits == (retreat == 0 ? 1u : 0u),
+                "Small retreats must permit contact; a large dodge or closed door must prevent damage");
+            if (retreat != 0) continue;
+
+            // Hold the buffer throughout cooldown, then start a fresh swing
+            // without requiring another centimeter of pursuit.
+            bool restarted = false;
+            for (int tick = 0; tick < 40; ++tick) {
+                player.feet.z = tick % 2 ? 1.01f : 1.19f;
+                step(clear);
+                require(zombie.restRoot == root && !zombie.walking,
+                    "Cooldown spacing must absorb small retreats without walking or stopping again");
+                if (zombie.attackClip) { restarted = true; break; }
+                require(layer.behaviors.find(0)->state != viewer::ZombieState::attacking,
+                    "Cooldown must not claim an attack that never started");
+            }
+            require(restarted && zombie.attackClip == 2,
+                "The next alternating swing must start after cooldown while inside the spacing buffer");
+            while (zombie.attackClip) step(clear);
+            player.feet.z = 1.3f;
+            // Perception remains staggered; allow the next target observation.
+            for (int tick = 0; tick < 30 && !zombie.walking; ++tick) step(clear);
+            require(zombie.restRoot[3].z > root[3].z && zombie.walking && !zombie.attackClip,
+                "Leaving the spacing buffer must resume pursuit during cooldown");
+        }
+    }
+}
+
+void approachDuringCooldown() {
+    auto& clock = viewer::SimulationClock::instance();
+    clock.reset();
+    const viewer::CollisionWorld world(scene());
+    viewer::ZombieLayer layer;
+    layer.assets.push_back(asset());
+    layer.instances.emplace_back();
+    layer.setPerceptionStaggering(false);
+    viewer::ZombiePlayer player{{0, 0, 2}, 1.7f, 1.8f, 7};
+    const auto step = [&] {
+        clock.advance(1.0 / 60);
+        layer.updateBehavior(1.f / 60, player, world);
+    };
+    step();
+    layer.behaviors.find(0)->lunge.nextAttackSeconds = 2;
+    for (int tick = 0; tick < 40; ++tick) {
+        step();
+        require(!layer.instances[0].attackClip && layer.behaviors.find(0)->state != viewer::ZombieState::attacking,
+            "Arriving during cooldown must not publish a nonexistent attack");
+    }
+    const auto root = layer.instances[0].restRoot;
+    require(std::abs(root[3].z - 1.f) < .001f, "Cooldown must still allow approach to one meter");
+    player.feet.z += .01f;
+    step();
+    require(layer.instances[0].restRoot == root && !layer.instances[0].walking,
+        "Arriving during cooldown must retain the spacing buffer");
+    while (clock.seconds() < 2.1 && !layer.instances[0].attackClip) step();
+    require(layer.instances[0].attackClip == 1, "A waiting zombie must attack when cooldown expires");
+}
+
 void authoredAssets(const std::filesystem::path& directory) {
     const viewer::CollisionWorld world(scene());
     for (const auto& entry : std::filesystem::directory_iterator(directory)) {
@@ -175,6 +271,7 @@ void authoredAssets(const std::filesystem::path& directory) {
 int main(int argc, char** argv) {
     try {
         contactAndTiming(); missesAndObstacles(); onlyFirstContactInjures(); proneTorsoContacts();
+        behaviorCommitmentAndSpacing(); approachDuringCooldown();
         if (argc > 1) authoredAssets(argv[1]);
         std::cout << "Baked zombie attacks, swept hand contacts and one-hit injuries passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

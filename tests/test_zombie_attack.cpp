@@ -83,7 +83,7 @@ void exposedBodyPointsAndRange() {
             "A removed zombie cannot validate a hit");
 }
 
-void stateCadenceAndFreshHitChecks() {
+void eligibilityCadenceAndFreshHitChecks() {
     auto& clock = viewer::SimulationClock::instance();
     clock.reset();
     const viewer::CollisionWorld clear(viewer::Model{});
@@ -93,41 +93,42 @@ void stateCadenceAndFreshHitChecks() {
     auto layer = pursuer();
     layer.behaviors.find(0)->lunge.nextAttackSeconds = 1000; // Isolate eligibility from physical attack motion.
     layer.chase(.001f, {0, 0, 1}, clear);
-    require(layer.behaviors.find(0)->state == viewer::ZombieState::attacking &&
+    require(layer.behaviors.find(0)->attackVisible &&
+            layer.behaviors.find(0)->state != viewer::ZombieState::attacking &&
             layer.behaviorStats().attackChecks == 1 && layer.behaviorStats().attackRays == 1,
             "Attack range entry must receive one immediate fresh check");
     clock.advance(.02);
     layer.chase(.001f, {0, 0, 1}, blocked);
-    require(layer.behaviors.find(0)->state == viewer::ZombieState::attacking &&
+    require(layer.behaviors.find(0)->attackVisible &&
             layer.behaviorStats().attackChecks == 0 && layer.behaviorStats().attackRays == 0,
-            "Attack state may retain eligibility only until its next 10 Hz slot");
+            "Attack eligibility may remain cached only until its next 10 Hz slot");
     std::size_t rays = 0;
     require(!viewer::canZombieAttack(layer.instances[0], {{0, 0, 1}}, blocked, rays) && rays == 3 &&
             layer.behaviors.find(0)->attackVisible,
             "A hit-time check must reject cover immediately despite cached attack eligibility");
     clock.advance(.08);
     layer.chase(.001f, {.2f, 0, 1}, blocked);
-    require(layer.behaviors.find(0)->state != viewer::ZombieState::attacking &&
+    require(!layer.behaviors.find(0)->attackVisible &&
             layer.behaviorStats().attackChecks == 1 && layer.behaviorStats().attackRays == 3,
-            "The next 10 Hz check must leave attack state behind cover");
+            "The next 10 Hz check must reject attack eligibility behind cover");
     require(layer.behaviors.find(0)->sight == viewer::ZombieSight::none &&
             layer.behaviors.find(0)->target == glm::vec3(0, 0, 1) &&
             layer.behaviors.find(0)->state != viewer::ZombieState::idle,
             "Blocked attack sight must invalidate cached clear sight without leaking the hidden player's new position");
     clock.advance(.02);
     layer.chase(.001f, {0, 0, 1}, clear);
-    require(layer.behaviors.find(0)->state != viewer::ZombieState::attacking && layer.behaviorStats().attackChecks == 0,
-            "Opening cover between slots must not trigger every-frame state checks");
+    require(!layer.behaviors.find(0)->attackVisible && layer.behaviorStats().attackChecks == 0,
+            "Opening cover between slots must not trigger every-frame eligibility checks");
     clock.advance(.08);
     layer.chase(.001f, {0, 0, 1}, clear);
-    require(layer.behaviors.find(0)->state == viewer::ZombieState::attacking && layer.behaviorStats().attackRays == 1,
+    require(layer.behaviors.find(0)->attackVisible && layer.behaviorStats().attackRays == 1,
             "An unobstructed player must become attackable at the next slot");
     clock.advance(.01);
     layer.chase(.001f, {0, 0, 3}, clear);
-    require(layer.behaviors.find(0)->state != viewer::ZombieState::attacking && layer.behaviorStats().attackRays == 0,
-            "Leaving attack range must stop attacking without extra raycasts");
+    require(!layer.behaviors.find(0)->attackVisible && layer.behaviorStats().attackRays == 0,
+            "Leaving attack range must clear eligibility without extra raycasts");
     layer.chase(.001f, {0, 0, 1}, blocked);
-    require(layer.behaviors.find(0)->state != viewer::ZombieState::attacking && layer.behaviorStats().attackChecks == 1,
+    require(!layer.behaviors.find(0)->attackVisible && layer.behaviorStats().attackChecks == 1,
             "Range reentry must not reuse an old clear attack result");
 
     // Exercise the second attack transition after movement enters range.
@@ -197,24 +198,24 @@ void liveDoorPose() {
     auto layer = pursuer();
     layer.behaviors.find(0)->lunge.nextAttackSeconds = 1000; // This fixture exercises live door eligibility.
     layer.chase(.001f, {0, 0, 1}, world);
-    require(layer.behaviors.find(0)->state == viewer::ZombieState::attacking, "An open door must allow attack");
+    require(layer.behaviors.find(0)->attackVisible, "An open door must allow attack eligibility");
     drive(false);
     std::size_t rays = 0;
     require(!viewer::canZombieAttack(layer.instances[0], {{0, 0, 1}}, world, rays) &&
-            layer.behaviors.find(0)->attackVisible, "Fresh hit checks must read the current closed panel, ignoring cached attack state");
+            layer.behaviors.find(0)->attackVisible, "Fresh hit checks must read the current closed panel, ignoring cached eligibility");
     layer.chase(.001f, {0, 0, 1}, world);
-    require(layer.behaviors.find(0)->state != viewer::ZombieState::attacking,
-            "A due state check must leave attack state behind the physical door");
+    require(!layer.behaviors.find(0)->attackVisible,
+            "A due eligibility check must reject attacks behind the physical door");
     drive(true);
     layer.chase(.001f, {0, 0, 1}, world);
-    require(layer.behaviors.find(0)->state == viewer::ZombieState::attacking, "Reopening the same door must restore eligibility");
+    require(layer.behaviors.find(0)->attackVisible, "Reopening the same door must restore eligibility");
 }
 }
 
 int main() {
     try {
         exposedBodyPointsAndRange();
-        stateCadenceAndFreshHitChecks();
+        eligibilityCadenceAndFreshHitChecks();
         rateAndStaggering();
         liveDoorPose();
         std::cout << "Zombie attack visibility tests passed\n";
