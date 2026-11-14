@@ -17,8 +17,6 @@
 namespace viewer {
 namespace {
 std::atomic<std::uint64_t> nextLayerId{1};
-constexpr float forwardMotorSpeed = 85.f, reverseMotorSpeed = 20.f; // rad/s
-constexpr float reverseThrustScale = .5f;
 glm::vec3 vector(b3Vec3 v) { return {v.x, v.y, v.z}; }
 b3Vec3 vector(glm::vec3 v) { return {v.x, v.y, v.z}; }
 glm::quat rotation(b3BodyId b) { const auto q = b3Body_GetRotation(b); return {q.s, q.v.x, q.v.y, q.v.z}; }
@@ -119,7 +117,7 @@ void VehicleLayer::setDriven(std::size_t index,bool driven) {
     auto& car=*impl_->cars.at(index);
     if(driven) impl_->activate(index);
     car.driven=driven;
-    if(!driven) { car.throttle=car.steering=car.opposingImpulse=0; car.brake=true; }
+    if(!driven) { car.throttle=car.steering=0; car.brake=true; }
 }
 VehiclePose VehicleLayer::pose(std::size_t index) const { return impl_->cars.at(index)->pose(index); }
 glm::vec3 VehicleLayer::velocity(std::size_t index) const {
@@ -135,7 +133,6 @@ glm::vec3 VehicleLayer::pointVelocity(std::size_t index, glm::vec3 p) const {
 }
 void VehicleLayer::applyImpulse(std::size_t index, glm::vec3 impulse, glm::vec3 p) {
     impl_->activate(index);
-    recordResistanceImpulse(index, impulse);
     b3Body_ApplyLinearImpulse(impl_->cars.at(index)->body, vector(impulse), {p.x, p.y, p.z}, true);
 }
 void VehicleLayer::applyContactResistance(std::size_t index, glm::vec3 normal, float impulse, glm::vec3 p) {
@@ -149,12 +146,8 @@ void VehicleLayer::applyContactResistance(std::size_t index, glm::vec3 normal, f
         b3Dot(angular, b3MulMV(b3Body_GetWorldInverseRotationalInertia(car.body), angular));
     applyImpulse(index, -normal * std::min(impulse, closingSpeed / inverseMass), p);
 }
-void VehicleLayer::recordResistanceImpulse(std::size_t index, glm::vec3 impulse) {
-    auto& car = *impl_->cars.at(index);
-    if (!car.brake && car.throttle != 0) {
-        const auto driveDirection = rotation(car.body) * glm::vec3(0, 0, car.throttle > 0 ? -1.f : 1.f);
-        car.opposingImpulse += std::max(0.f, -glm::dot(impulse, driveDirection));
-    }
+VehiclePowertrainState VehicleLayer::powertrain(std::size_t index) const {
+    return impl_->cars.at(index)->powertrain;
 }
 std::optional<std::size_t> VehicleLayer::carForBody(b3BodyId body) const {
     const auto found=impl_->owners.find(b3StoreBodyId(body));
@@ -165,7 +158,6 @@ void VehicleLayer::drive(std::size_t index, float throttle, float steering, bool
     setDriven(index,true);
     auto& c = *impl_->cars.at(index);
     const float nextThrottle = std::isfinite(throttle) ? std::clamp(throttle, -1.f, 1.f) : 0;
-    if (brake || nextThrottle * c.throttle <= 0) c.opposingImpulse = 0;
     c.throttle = nextThrottle;
     c.steering = std::isfinite(steering) ? std::clamp(steering, -1.f, 1.f) : 0;
     c.brake = brake;
@@ -186,20 +178,10 @@ void VehicleLayer::beforeStep(float seconds) {
         const auto velocity = vector(b3Body_GetLinearVelocity(c->body));
         const float speed = glm::length(velocity);
         const auto forward = rotation(c->body) * glm::vec3(0, 0, -1);
-        const bool reverse = c->throttle < 0;
-        // Keep S braking at full strength while moving forward; reduce thrust
-        // once stopped or backing up. Space always retains its normal brake.
-        const float thrustScale = reverse && glm::dot(velocity, forward) <= .5f ? reverseThrustScale : 1.f;
         // Short corrections turn in gently at speed; held input retains full lock.
         const float targetAngle = vehicleSteeringTarget(c->steering);
         c->steeringAngle = advanceVehicleSteering(c->steeringAngle, targetAngle, seconds, speed);
         const auto frontAngles = vehicleFrontSteeringAngles(c->config, c->steeringAngle);
-        // Reserve torque compensates resistance from the last fixed
-        // step, rather than multiplying the unloaded throttle force as well.
-        const float throttle = std::abs(c->throttle);
-        const float force = std::min(fullThrust * thrustScale * throttle,
-                                     normalThrust * thrustScale * throttle + c->opposingImpulse / seconds);
-        c->opposingImpulse = 0;
         const auto chassisAngularVelocity = vector(b3Body_GetAngularVelocity(c->body));
         std::array<glm::vec3, 4> axles;
         std::array<float, 4> spinRates;
@@ -207,22 +189,24 @@ void VehicleLayer::beforeStep(float seconds) {
             axles[i] = vector(b3Body_GetWorldVector(c->wheels[i], {0, 1, 0}));
             spinRates[i] = glm::dot(vector(b3Body_GetAngularVelocity(c->wheels[i])) - chassisAngularVelocity, axles[i]);
         }
-        const auto driveTorques = vehicleDriveTorques(c->config, spinRates,
-            -c->throttle * (reverse ? reverseMotorSpeed : forwardMotorSpeed),
-            c->brake ? 0 : force * c->config.tireRadius, seconds);
+        const auto drive = advanceVehiclePowertrain(c->config, c->powertrain, vehicleDrivenSpinRate(c->config, spinRates),
+            c->throttle, c->brake, glm::dot(velocity, forward), seconds);
+        const auto driveTorques = vehicleDriveTorques(c->config, drive.wheelTorque);
+        float normalLoad = 0;
         for (int i = 0; i < 4; ++i) {
             const auto j = c->joints[i];
             if (i < 2) b3WheelJoint_SetTargetSteeringAngle(j, frontAngles[i]);
             auto& traction = c->traction[i];
             traction = sampleWheelTraction(c->wheels[i], traction, seconds, vehicleWheelSupportMass(c->config, i) * gravity);
+            normalLoad += traction.normalForce;
             b3Shape_SetFriction(c->tireShapes[i], traction.friction);
             // Cylinder-local Y is its axle. Spinning preserves this axis;
             // steering and chassis tilt rotate it into the current contact frame.
             b3Shape_SetFrictionAxle(c->tireShapes[i], {0, 1, 0}, traction.lateralFriction);
             // Service brakes still act on all four wheels. Drive torque is
             // independent of support: a lifted driven tire can freely spin.
-            b3WheelJoint_EnableSpinMotor(j, c->brake);
-            b3WheelJoint_SetMaxSpinTorque(j, c->brake ? 1400.f : 0);
+            b3WheelJoint_EnableSpinMotor(j, drive.brake);
+            b3WheelJoint_SetMaxSpinTorque(j, drive.brake ? 1400.f : 0);
             b3WheelJoint_SetSpinMotorSpeed(j, 0);
             if (driveTorques[i] != 0) {
                 const auto torque = axles[i] * driveTorques[i];
@@ -234,6 +218,8 @@ void VehicleLayer::beforeStep(float seconds) {
                 b3Body_SetAwake(c->wheels[i], true);
             }
         }
+        const auto resistance = vehicleResistanceForce(c->config, velocity, normalLoad, seconds);
+        b3Body_ApplyForceToCenter(c->body, vector(resistance), false);
     }
 }
 std::array<WheelTraction, 4> VehicleLayer::wheelTraction(std::size_t index) const {

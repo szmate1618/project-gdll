@@ -29,6 +29,18 @@ struct VehicleSuspensionConfig {
     float frontWeightFraction = .55f; // Fraction of sprung chassis mass on the front axle.
 };
 enum class VehicleDriveLayout { Front, Rear, All };
+struct VehicleTorquePoint { float rpm, torqueNm; };
+struct VehicleEngineConfig {
+    float idleRpm = 850, redlineRpm = 6500, launchRpm = 1800;
+    float engineBrakeNm = 25;
+    std::vector<VehicleTorquePoint> torqueCurve{{850, 75}, {1500, 110}, {3000, 145}, {4500, 140}, {6500, 100}};
+};
+struct VehicleTransmissionConfig {
+    std::vector<float> forwardRatios{3.55f, 1.95f, 1.28f, .97f, .79f};
+    float reverseRatio = 3.55f, finalDrive = 4.1f;
+    float upshiftRpm = 5500, downshiftRpm = 1700, shiftSeconds = .3f;
+    float reverseMaxRpm = 2500;
+};
 struct VehicleConfig {
     std::string id = "prototype", name = "Prototype car";
     float weightKg = 1100; // Total mass, including the four 25 kg wheels.
@@ -39,6 +51,9 @@ struct VehicleConfig {
     std::optional<VehicleCabinConfig> cabin;
     VehicleSuspensionConfig suspension;
     VehicleDriveLayout driveLayout = VehicleDriveLayout::All;
+    VehicleEngineConfig engine;
+    VehicleTransmissionConfig transmission;
+    float dragAreaM2 = .65f, rollingResistance = .012f;
     float tireRadius = .36f, tireWidth = .24f;
     std::array<glm::vec3, 4> wheels{{{-.83f,-.32f,-1.15f},{.83f,-.32f,-1.15f},
                                   {-.83f,-.32f,1.15f},{.83f,-.32f,1.15f}}};

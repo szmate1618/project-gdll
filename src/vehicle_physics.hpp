@@ -1,4 +1,5 @@
 #pragma once
+#include "vehicle_powertrain.hpp"
 #include "vehicle_layer.hpp"
 #include "physics_world.hpp"
 #include <box3d/box3d.h>
@@ -35,7 +36,8 @@ struct VehiclePhysics {
     std::array<WheelTraction, 4> traction{};
     std::array<glm::mat4, 4> storedWheels{};
     glm::vec3 replicatedVelocity{0};
-    float throttle = 0, steering = 0, steeringAngle = 0, opposingImpulse = 0;
+    VehiclePowertrainState powertrain;
+    float throttle = 0, steering = 0, steeringAngle = 0;
     float settlingSeconds = 0;
     bool detailed = false, driven = false, brake = true;
 private:

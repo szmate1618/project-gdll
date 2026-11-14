@@ -2,6 +2,7 @@
 #include "vehicle_layer.hpp"
 #include "physics_world.hpp"
 #include <box3d/box3d.h>
+#include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -10,13 +11,15 @@
 namespace {
 void require(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
 viewer::VehicleConfig configFor(viewer::VehicleDriveLayout layout) {
-    viewer::VehicleConfig config; config.driveLayout = layout; return config;
+    viewer::VehicleConfig config; config.driveLayout = layout;
+    config.dragAreaM2 = config.rollingResistance = 0;
+    return config;
 }
 void torqueSharing() {
     using viewer::VehicleDriveLayout;
     for (const auto layout : {VehicleDriveLayout::Front, VehicleDriveLayout::Rear, VehicleDriveLayout::All}) {
         const auto config = configFor(layout);
-        const auto torque = viewer::vehicleDriveTorques(config, {}, -85, 1200, 1.f / 60);
+        const auto torque = viewer::vehicleDriveTorques(config, -1200);
         float total = 0;
         for (int i = 0; i < 4; ++i) {
             const bool driven = layout == VehicleDriveLayout::All || (layout == VehicleDriveLayout::Front ? i < 2 : i >= 2);
@@ -24,18 +27,15 @@ void torqueSharing() {
             total -= torque[i];
         }
         require(std::abs(total - 1200) < .001f, "Changing the driven axle count must preserve the total torque budget");
-        const auto reverse = viewer::vehicleDriveTorques(config, {}, 20, 1200, 1.f / 60);
+        const auto reverse = viewer::vehicleDriveTorques(config, 1200);
         for (int i = 0; i < 4; ++i)
             require(reverse[i] == -torque[i], "Reverse must deliver the same bounded torque to the same driven wheels");
     }
     auto config = configFor(VehicleDriveLayout::Front);
-    const auto straight = viewer::vehicleDriveTorques(config, {-70, -70, 0, 0}, -85, 1200, 1.f / 60);
-    const auto corner = viewer::vehicleDriveTorques(config, {-50, -90, 100, -100}, -85, 1200, 1.f / 60);
-    require(straight == corner && corner[0] == corner[1],
-            "An open differential must tolerate different wheel speeds at the same average without changing shared torque");
-    const auto unloaded = viewer::vehicleDriveTorques(config, {-170, 0, 0, 0}, -85, 1200, 1.f / 60);
-    require(unloaded == std::array<float, 4>{}, "A spinning unloaded wheel must be able to exhaust the open differential's speed budget");
-    const auto coast = viewer::vehicleDriveTorques(config, {-50, -90, 0, 0}, 0, 0, 1.f / 60);
+    require(viewer::vehicleDrivenSpinRate(config, {-70, -70, 0, 0}) ==
+            viewer::vehicleDrivenSpinRate(config, {-50, -90, 100, -100}),
+            "Only driven wheels may contribute to carrier speed, while permitting different inside/outside speeds");
+    const auto coast = viewer::vehicleDriveTorques(config, 0);
     require(coast == std::array<float, 4>{}, "Released throttle must not apply drive torque");
 }
 struct Rig {
@@ -83,7 +83,7 @@ void physicalRoutingAndBrakes() {
         Rig rig(layout); rig.tick(30);
         for (int i = 0; i < 4; ++i) {
             const bool driven = layout == VehicleDriveLayout::All || (layout == VehicleDriveLayout::Front ? i < 2 : i >= 2);
-            require(driven ? rig.spin(i) < -70 : std::abs(rig.spin(i)) < .1f,
+            require(driven ? rig.spin(i) < -5 : std::abs(rig.spin(i)) < .1f,
                     "The live controller must spin only driven wheels, including on a test stand without ground support");
             rig.setSpin(i, -30);
         }
@@ -97,16 +97,19 @@ void physicalDifferential() {
     auto locks = b3Body_GetMotionLocks(rig.wheels[1]);
     locks.angularX = locks.angularY = locks.angularZ = true;
     b3Body_SetMotionLocks(rig.wheels[1], locks);
-    rig.tick(120);
+    rig.tick(600);
+    const auto& config = rig.cars.config(0);
+    const float carrierLimit = config.engine.redlineRpm * glm::two_pi<float>() /
+        (60 * viewer::vehicleGearRatio(config.transmission, rig.cars.powertrain(0).gear));
     std::cout << "open differential unloaded/locked spin=" << rig.spin(0) << ',' << rig.spin(1) << '\n';
-    require(rig.spin(0) < -150 && std::abs((rig.spin(0) + rig.spin(1)) * .5f + 85) < 2,
-            "An unloaded tire must spin near twice the carrier speed when its partner is stopped");
+    require(rig.cars.powertrain(0).gear == 1 &&
+            std::abs(rig.spin(0) / (2 * carrierLimit) + 1) < .05f,
+            "An unloaded tire must spin at twice carrier speed without wheelspin causing upshifts at a standstill");
 
     Rig corner(viewer::VehicleDriveLayout::Front);
     corner.setSpin(0, -50); corner.setSpin(1, -90); corner.tick(30);
-    require(std::abs(corner.spin(0) - corner.spin(1)) > 35 &&
-            std::abs((corner.spin(0) + corner.spin(1)) * .5f + 85) < 2,
-            "Physical wheel speeds must remain different while the open differential governs their average");
+    require(std::abs(corner.spin(0) - corner.spin(1)) > 35,
+            "Physical wheel speeds must remain different while engine torque is shared through the open differential");
 }
 void airborneMomentum() {
     Rig rig(viewer::VehicleDriveLayout::All, false);
@@ -139,7 +142,7 @@ void airborneMomentum() {
         angularMomentum = b3Add(angularMomentum, b3Add(spinMomentum, b3Cross(lever, relativeMomentum)));
     }
     std::cout << "airborne angular momentum=" << b3Length(angularMomentum) << '\n';
-    require(std::hypot(momentum.x, momentum.z) < .1f && rig.spin(0) < -50 && rig.cars.groundedWheels(0) == 0 &&
+    require(std::hypot(momentum.x, momentum.z) < .1f && rig.spin(0) < -5 && rig.cars.groundedWheels(0) == 0 &&
             rig.cars.pose(0).chassis.center.y < 9,
             "Airborne wheel spin and chassis reaction must conserve horizontal momentum without supplying propulsion");
     require(b3Length(angularMomentum) < 2,

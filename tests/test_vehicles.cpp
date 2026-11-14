@@ -62,17 +62,19 @@ void accelerationAndGrip() {
     for (const auto& wheel : f.cars.wheelTraction(0))
         require(wheel.motion == viewer::WheelMotion::Rolling, "Each parked wheel must independently report rolling contact");
     f.cars.drive(0, 1, 0, false);
-    // Reference speeds at .25, .5, 1 and 2 seconds with the corrected wheel
-    // motor. The old samples included duplicated rear-wheel motor impulse.
-    // Reserve torque must not boost ordinary launches or slow them substantially.
-    const std::array<float, 4> referenceSpeeds{1.13f, 2.15f, 3.91f, 7.00f};
+    // Engine/clutch launch replaces the former constant-thrust envelope.
+    // Keep a useful, bounded, steadily accelerating default-car launch.
+    const std::array<float, 4> minimumSpeeds{.05f, .3f, 1.5f, 3.5f};
     const std::array<int, 4> frames{15, 15, 30, 60};
+    float previousSpeed = 0, elapsed = 0;
     for (std::size_t i = 0; i < frames.size(); ++i) {
         f.tick(frames[i]);
         const float speed = -f.cars.velocity(0).z;
+        elapsed += frames[i] / 60.f;
         std::cout << "launch " << i << " speed=" << speed << '\n';
-        require(speed <= referenceSpeeds[i] + .1f && speed >= referenceSpeeds[i] * .85f,
-                "Torque reserve must preserve the corrected normal acceleration envelope");
+        require(speed > previousSpeed && speed >= minimumSpeeds[i] && speed <= elapsed * 5 + .1f,
+                "The default engine must launch progressively within its road-tire acceleration envelope");
+        previousSpeed = speed;
     }
     Fixture skid; skid.tick(120); skid.cars.drive(0, 0, 0, false);
     const auto center = skid.cars.pose(0).chassis.center;
@@ -144,25 +146,24 @@ void crowdedStart(float rowSpacing) {
     zombies.rebuildSpatialIndex();
     // Exercise both a packed jam and room to move individual actors aside.
     viewer::VehicleZombieCollision impacts;
-    int wheelspinFrames = 0;
+    int stalledFrames = 0;
     f.cars.drive(0, 1, 0, false);
     // Road-tire grip limits make this slower than the old high-friction setup.
     // Retain the same required progress and low-speed living-actor behavior.
-    for (int frame = 0; frame < 300; ++frame) {
+    for (int frame = 0; frame < 360; ++frame) {
         f.physics->step(1.f / 60, [&](float seconds) {
             viewer::prepareVehicleScene(f.cars, f.scene);
             f.cars.beforeStep(seconds); impacts.capture(f.cars);
         }, [&](float seconds) {
             impacts.resolve(f.cars, zombies, f.world, seconds, 0);
         });
-        bool wheelspin = false;
-        for (const auto wheel : f.cars.wheelTraction(0)) wheelspin |= wheel.longitudinalSliding;
-        wheelspinFrames += wheelspin;
+        if (std::abs(f.cars.velocity(0).z) < .5f && f.cars.powertrain(0).rpm > f.cars.config(0).engine.idleRpm + 300)
+            ++stalledFrames;
     }
     std::cout << "crowded start z=" << f.cars.pose(0).chassis.center.z << '\n';
     if (rowSpacing < .8f)
-        require(f.cars.pose(0).chassis.center.z < -.1f && wheelspinFrames > 150,
-                "A packed crowd may stall the open driveline, with sustained wheelspin and some initial progress");
+        require(f.cars.pose(0).chassis.center.z > -1 && f.cars.pose(0).chassis.center.z < .3f && stalledFrames > 150,
+                "A packed crowd must be able to stop the engine-limited car without an artificial thrust reserve");
     else
         require(f.cars.pose(0).chassis.center.z < -.6f,
                 "A dead-stop start must push a loose standing crowd aside");
@@ -172,7 +173,7 @@ void crowdedStart(float rowSpacing) {
     zombies.rebuildSpatialIndex();
     f.tick(60);
     require(-f.cars.velocity(0).z - loadedSpeed > 3 && -f.cars.velocity(0).z - loadedSpeed < 6.7f,
-            "Clearing the crowd must restore normal acceleration without a sustained torque boost or launch surge");
+            "Clearing the crowd must restore normal engine-limited acceleration without a launch surge");
 }
 
 void reversePerformance() {
@@ -183,12 +184,12 @@ void reversePerformance() {
     const float forwardSpeed = -forward.cars.velocity(0).z;
     const float reverseSpeed = reverse.cars.velocity(0).z;
     std::cout << "one-second forward/reverse=" << forwardSpeed << '/' << reverseSpeed << '\n';
-    require(reverseSpeed > forwardSpeed * .4f && reverseSpeed < forwardSpeed * .65f,
-            "Reverse launch must be about half as fast as forward launch");
+    require(forwardSpeed > 1.5f && reverseSpeed > .3f && reverseSpeed < forwardSpeed,
+            "Both directions must launch usefully, with reverse delayed by its gear selection");
 
     forward.cars.drive(0, -1, 0, false); forward.tick(30);
-    require(-forward.cars.velocity(0).z < forwardSpeed - 1.8f,
-            "S must retain full braking strength while moving forward");
+    require(-forward.cars.velocity(0).z < forwardSpeed * .3f,
+            "S must apply the service brakes before selecting reverse");
 
     reverse.tick(480);
     const float cruisingSpeed = reverse.cars.velocity(0).z;
@@ -198,7 +199,9 @@ void reversePerformance() {
     // The open differential governs average wheel speed; tire slip can reduce
     // the actual cruising speed. Check useful reverse motion, convergence and
     // the ideal rolling bound rather than requiring every wheel to roll at the cap.
-    const float rollingLimit = 20 * reverse.cars.config(0).tireRadius;
+    const auto& config = reverse.cars.config(0);
+    const float rollingLimit = config.transmission.reverseMaxRpm * glm::two_pi<float>() * config.tireRadius /
+        (60 * viewer::vehicleGearRatio(config.transmission, -1));
     require(cruisingSpeed > rollingLimit * .5f && finalSpeed <= rollingLimit + .1f &&
             std::abs(finalSpeed - cruisingSpeed) < .1f,
             "Reverse must settle below its wheel-speed limit without continuing to accelerate");

@@ -123,6 +123,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-spring-torque.patch"
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-wheel-motor.patch"
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-mesh-seams.patch"
+    "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-tire-rolling.patch"
     "${CMAKE_CURRENT_SOURCE_DIR}/tools/patch_box3d_directional_friction.py")
 if(GD_VIEWER)
     FetchContent_MakeAvailable(glfw openal_soft)
@@ -353,7 +354,7 @@ add_custom_command(
 add_custom_target(viewer_audio_assets DEPENDS ${VIEWER_AUDIO_FILES})
 endif()
 
-add_library(viewer_physics STATIC src/vehicle_config.cpp src/door_config.cpp src/physics_world.cpp src/physics_impacts.cpp src/player_body.cpp src/player_body_pose.cpp src/player_presentation.cpp src/physics_prop.cpp src/prop_item_geometry.cpp src/physics_grab.cpp src/physics_attachment.cpp src/door_geometry.cpp src/door_layer.cpp src/box_layer.cpp src/vehicle_layer.cpp src/vehicle_physics.cpp src/vehicle_geometry.cpp src/vehicle_traction.cpp src/vehicle_steering.cpp src/vehicle_suspension.cpp src/vehicle_drivetrain.cpp)
+add_library(viewer_physics STATIC src/vehicle_config.cpp src/door_config.cpp src/physics_world.cpp src/physics_impacts.cpp src/player_body.cpp src/player_body_pose.cpp src/player_presentation.cpp src/physics_prop.cpp src/prop_item_geometry.cpp src/physics_grab.cpp src/physics_attachment.cpp src/door_geometry.cpp src/door_layer.cpp src/box_layer.cpp src/vehicle_layer.cpp src/vehicle_physics.cpp src/vehicle_geometry.cpp src/vehicle_traction.cpp src/vehicle_steering.cpp src/vehicle_suspension.cpp src/vehicle_drivetrain.cpp src/vehicle_powertrain.cpp)
 target_link_libraries(viewer_physics PUBLIC viewer_model viewer_acoustics viewer_noise box3d::box3d PRIVATE tomlplusplus::tomlplusplus)
 target_sources(viewer_physics PRIVATE src/collision_box.cpp src/melee_sweep.cpp src/physics_mesh_adjacency.cpp src/corpse_settling.cpp)
 viewer_warnings(viewer_physics)
@@ -1245,6 +1246,11 @@ if(BUILD_TESTING AND GD_VIEWER)
         "${CMAKE_CURRENT_BINARY_DIR}/vehicle-lod-assets" --cpu-only)
     set_tests_properties(viewer_vehicle_lod_assets PROPERTIES SKIP_RETURN_CODE 77)
 
+    add_executable(test_vehicle_rolling tests/test_vehicle_rolling.cpp)
+    target_link_libraries(test_vehicle_rolling PRIVATE viewer_physics)
+    viewer_warnings(test_vehicle_rolling)
+    add_test(NAME viewer_vehicle_rolling COMMAND test_vehicle_rolling)
+
     add_executable(test_vehicle_traction tests/test_vehicle_traction.cpp)
     target_link_libraries(test_vehicle_traction PRIVATE viewer_physics)
     viewer_warnings(test_vehicle_traction)
@@ -1269,6 +1275,12 @@ if(BUILD_TESTING AND GD_VIEWER)
     target_link_libraries(test_vehicle_drivetrain PRIVATE viewer_physics)
     viewer_warnings(test_vehicle_drivetrain)
     add_test(NAME viewer_vehicle_drivetrain COMMAND test_vehicle_drivetrain)
+
+    add_executable(test_vehicle_powertrain tests/test_vehicle_powertrain.cpp)
+    target_link_libraries(test_vehicle_powertrain PRIVATE viewer_physics)
+    target_compile_definitions(test_vehicle_powertrain PRIVATE TEST_VEHICLE_CONFIGS="${CMAKE_CURRENT_SOURCE_DIR}/vehicles")
+    viewer_warnings(test_vehicle_powertrain)
+    add_test(NAME viewer_vehicle_powertrain COMMAND test_vehicle_powertrain)
 
     add_executable(test_vehicle_handling tests/test_vehicle_handling.cpp)
     target_link_libraries(test_vehicle_handling PRIVATE viewer_physics)

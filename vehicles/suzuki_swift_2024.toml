@@ -23,6 +23,27 @@ rear_right = [0.7291, -0.3750, 1.2700]
 [drivetrain]
 layout = "fwd"
 
+# Gameplay engine/gearing estimates; selected variants and limits are documented in vehicles/README.md.
+[engine]
+idle_rpm = 850.0
+redline_rpm = 6500.0
+launch_rpm = 2000.0
+engine_brake_nm = 18.0
+torque_curve = [[850.0, 61.6], [1500.0, 84.0], [4500.0, 112.0], [5850.0, 94.1], [6500.0, 76.2]]
+
+[transmission]
+forward_ratios = [3.55, 1.90, 1.28, 0.97, 0.76]
+reverse_ratio = 3.27
+final_drive = 4.29
+upshift_rpm = 5525.0
+downshift_rpm = 1400.0
+shift_seconds = 0.30
+reverse_max_rpm = 2500.0
+
+[resistance]
+drag_area_m2 = 0.61
+rolling_coefficient = 0.012
+
 # Gameplay suspension estimates, not manufacturer specifications. See vehicles/README.md.
 [suspension]
 front_frequency_hz = 1.70

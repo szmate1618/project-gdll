@@ -40,7 +40,7 @@ independently of motors, passive joint limits and positional anchor constraints.
 The solver caps accumulated angular impulse by `maximum torque * substep duration`
 before warm starting and during solving. Spherical joints share one torque budget
 across all three axes. Recording/replay includes limit changes; engine snapshot
-version 6 rejects older snapshots because the internal joint layout changed.
+version 7 rejects older snapshots because joint and tire-contact layouts changed.
 The multiplayer wire format is unchanged.
 
 Only living zombie attack drives enable finite limits. Their authored absolute
@@ -104,3 +104,29 @@ clean application and repeated application. Preserve unrelated dependency
 edits. `viewer_vehicle_traction` checks measured directional drag with straight
 and steered axes, a shared diagonal grip budget, moving ground, mesh material
 mixing, scalar overflow contacts, and unchanged isotropic shapes.
+
+## Circular tire rolling contacts
+
+`box3d-tire-rolling.patch` adds `b3Shape_SetTireAxle(shape, localAxle)`
+for centered cylindrical tire hulls whose axle passes through the body's center
+of mass. Zero restores ordinary hull contacts. Only vehicle tires enable it;
+directional friction by itself keeps ordinary contact geometry.
+
+The normal constraint uses the contact's projection onto the axle line, with
+the radial separation retained in its constant offset. Axial spin therefore
+does not rotate a tread particle up off the road during temporal substeps.
+This removes excessive artificial rolling drag and false loss of tire support.
+Friction still uses actual tread-surface anchors and retains its lever arm, so
+engine torque, braking and skids keep their physical wheel/chassis reactions.
+Steering/camber rotate the axle normally. Side-face contacts (normal within
+45 degrees of the axle) retain the original hull constraint; the collision hull
+still determines boundaries and obstacle contacts. This approximates a round
+tire between manifold updates; it is not a deformable tire simulation.
+
+Both scalar mesh/overflow and SIMD convex preparation apply this correction.
+`viewer_vehicle_rolling` checks momentum and supported height at speed on all
+three paths, both shape orders and rolling directions, multiple timesteps and
+substep counts. Snapshot version 7 includes the shape/contact state; the wire
+protocol is unchanged. The patch helper verifies the complete applied series in temporary scratch space,
+so overlapping patch context remains repeatable on cached sources. Existing
+version-6 dependencies receive the tire patch directly.

@@ -64,6 +64,34 @@ void validateVehicleConfig(const VehicleConfig& c) {
         !within(s.centerOfMassHeight, .2f, std::min(1.2f, c.dimensions.y)) ||
         !within(s.frontWeightFraction, .25f, .75f))
         throw std::runtime_error("Invalid vehicle suspension, center of mass or weight distribution");
+    const auto& e = c.engine;
+    const auto& t = c.transmission;
+    if (!within(e.idleRpm, 500, 1500) || !within(e.redlineRpm, 3000, 9000) ||
+        !within(e.launchRpm, e.idleRpm, e.redlineRpm * .7f) || !within(e.engineBrakeNm, 0, 200) ||
+        e.torqueCurve.size() < 2 || e.torqueCurve.size() > 16)
+        throw std::runtime_error("Invalid vehicle engine settings");
+    float previousRpm = -1; bool hasTorque = false;
+    for (const auto point : e.torqueCurve) {
+        if (!within(point.rpm, 0, 10000) || point.rpm <= previousRpm || !within(point.torqueNm, 0, 1500))
+            throw std::runtime_error("Engine torque points must have increasing RPM and finite nonnegative torque");
+        previousRpm = point.rpm; hasTorque |= point.torqueNm > 0;
+    }
+    if (!hasTorque || e.torqueCurve.front().rpm > e.idleRpm || e.torqueCurve.back().rpm < e.redlineRpm)
+        throw std::runtime_error("Engine torque curve must span idle through redline");
+    if (t.forwardRatios.empty() || t.forwardRatios.size() > 8 || !within(t.reverseRatio, 1, 6) ||
+        !within(t.finalDrive, 1.5f, 6.5f) || !within(t.shiftSeconds, .1f, 1) ||
+        !within(t.downshiftRpm, e.idleRpm + 200, e.redlineRpm * .6f) ||
+        !within(t.upshiftRpm, t.downshiftRpm + 500, e.redlineRpm) ||
+        !within(t.reverseMaxRpm, e.idleRpm + 300, e.redlineRpm))
+        throw std::runtime_error("Invalid vehicle transmission settings");
+    float previousRatio = 7;
+    for (const float ratio : t.forwardRatios) {
+        if (!within(ratio, .2f, 6) || ratio >= previousRatio)
+            throw std::runtime_error("Forward gear ratios must be positive and strictly decreasing");
+        previousRatio = ratio;
+    }
+    if (!within(c.dragAreaM2, 0, 3) || !within(c.rollingResistance, 0, .05f))
+        throw std::runtime_error("Invalid vehicle road-load settings");
     for (std::size_t i = 0; i < c.seats.size(); ++i) {
         const auto& s = c.seats[i];
         for (auto v : {s.eyePosition, s.entryPosition, s.exitPosition})
@@ -90,6 +118,50 @@ VehicleConfig loadVehicleConfig(const std::filesystem::path& path) {
             else if (layout == "rwd") c.driveLayout = VehicleDriveLayout::Rear;
             else if (layout == "awd") c.driveLayout = VehicleDriveLayout::All;
             else throw std::runtime_error("Drive layout must be fwd, rwd or awd");
+        }
+        const auto optionalTable = [&](const char* name) -> const toml::table* {
+            if (!table.contains(name)) return nullptr;
+            const auto* result = table[name].as_table();
+            if (!result) throw std::runtime_error(std::string("Expected table: ") + name);
+            return result;
+        };
+        const auto read = [&](const toml::table& section, const char* key, float& value) {
+            if (section.contains(key)) value = static_cast<float>(required<double>(section, key));
+        };
+        if (const auto* engine = optionalTable("engine")) {
+            auto& e = c.engine;
+            read(*engine, "idle_rpm", e.idleRpm); read(*engine, "redline_rpm", e.redlineRpm);
+            read(*engine, "launch_rpm", e.launchRpm); read(*engine, "engine_brake_nm", e.engineBrakeNm);
+            if (engine->contains("torque_curve")) {
+                const auto* points = (*engine)["torque_curve"].as_array();
+                if (!points) throw std::runtime_error("Expected torque_curve array");
+                e.torqueCurve.clear();
+                for (const auto& node : *points) {
+                    const auto* pair = node.as_array();
+                    if (!pair || pair->size() != 2 || !(*pair)[0].is_number() || !(*pair)[1].is_number())
+                        throw std::runtime_error("Torque points must be [rpm, torque_nm] pairs");
+                    e.torqueCurve.push_back({float(*(*pair)[0].value<double>()), float(*(*pair)[1].value<double>())});
+                }
+            }
+        }
+        if (const auto* transmission = optionalTable("transmission")) {
+            auto& t = c.transmission;
+            read(*transmission, "reverse_ratio", t.reverseRatio); read(*transmission, "final_drive", t.finalDrive);
+            read(*transmission, "upshift_rpm", t.upshiftRpm); read(*transmission, "downshift_rpm", t.downshiftRpm);
+            read(*transmission, "shift_seconds", t.shiftSeconds); read(*transmission, "reverse_max_rpm", t.reverseMaxRpm);
+            if (transmission->contains("forward_ratios")) {
+                const auto* ratios = (*transmission)["forward_ratios"].as_array();
+                if (!ratios) throw std::runtime_error("Expected forward_ratios array");
+                t.forwardRatios.clear();
+                for (const auto& ratio : *ratios) {
+                    const auto value = ratio.value<double>();
+                    if (!value) throw std::runtime_error("Gear ratios must be numeric");
+                    t.forwardRatios.push_back(static_cast<float>(*value));
+                }
+            }
+        }
+        if (const auto* resistance = optionalTable("resistance")) {
+            read(*resistance, "drag_area_m2", c.dragAreaM2); read(*resistance, "rolling_coefficient", c.rollingResistance);
         }
         const auto* wheels = table["wheels"].as_table();
         const auto* lights = table["headlights"].as_table();

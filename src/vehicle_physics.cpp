@@ -102,7 +102,7 @@ void VehiclePhysics::activate(const b3HullData* tire) {
     b3Body_SetType(body, b3_dynamicBody);
     b3Body_SetBullet(body, true);
     b3Body_SetAngularDamping(body, .15f);
-    b3Body_SetLinearDamping(body, .025f);
+    b3Body_SetLinearDamping(body, 0);
     replaceBoxes(true);
     auto shape = b3DefaultShapeDef();
     shape.filter = b3Shape_GetFilter(boxes[0]);
@@ -111,9 +111,9 @@ void VehiclePhysics::activate(const b3HullData* tire) {
     auto wheelDefinition = b3DefaultBodyDef();
     wheelDefinition.type = b3_dynamicBody;
     wheelDefinition.isBullet = true;
-    wheelDefinition.linearDamping = .025f;
+    wheelDefinition.linearDamping = 0;
     wheelDefinition.allowFastRotation = true;
-    wheelDefinition.angularDamping = .015f;
+    wheelDefinition.angularDamping = 0;
     const auto axle = glm::angleAxis(-glm::half_pi<float>(), glm::vec3(0, 0, 1));
     for (std::size_t i = 0; i < 4; ++i) {
         const auto p = glm::vec3(storedWheels[i][3]);
@@ -123,6 +123,7 @@ void VehiclePhysics::activate(const b3HullData* tire) {
         wheels[i] = b3CreateBody(world.id(), &wheelDefinition);
         world.trackBodyMotion(wheels[i], revision);
         tireShapes[i] = b3CreateHullShape(wheels[i], &shape, tire);
+        b3Shape_SetTireAxle(tireShapes[i], {0, 1, 0});
         auto joint = b3DefaultWheelJointDef();
         joint.base.bodyIdA = body;
         joint.base.bodyIdB = wheels[i];
@@ -159,7 +160,8 @@ void VehiclePhysics::park() {
     replaceBoxes(false);
     detailed = false;
     replicatedVelocity = {};
-    throttle = steering = steeringAngle = opposingImpulse = 0;
+    throttle = steering = steeringAngle = 0;
+    powertrain = {};
     brake = true;
     settlingSeconds = 0;
     ++revision;

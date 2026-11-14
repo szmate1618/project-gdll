@@ -14,6 +14,9 @@ at startup; the default spawned car uses `toyota_corolla_1999.toml`.
 | `[cabin]` (optional) | Chassis-local `center` and `half_extents` in meters for a cab-over vehicle; absent preserves the scaled sedan fit |
 | `[suspension]` (optional) | Body ride frequencies, damping, loaded travel, chassis center of mass and axle weight distribution; see below |
 | `[drivetrain].layout` (optional table) | `fwd`, `rwd`, or `awd`; absent table preserves the legacy `awd` default |
+| `[engine]` (optional) | RPM limits, launch RPM, torque curve in N·m and throttle-release engine braking |
+| `[transmission]` (optional) | Forward/reverse ratios, final drive, automatic shift thresholds/delay and reverse RPM limit |
+| `[resistance]` (optional) | Aerodynamic `drag_area_m2` (Cd × frontal area) and dimensionless `rolling_coefficient` |
 | `[wheels].radius_m`, `width_m` | Per-type physical tire cylinder dimensions in meters |
 | `[wheels]` | `front_left`, `front_right`, `rear_left`, `rear_right` wheel centers |
 | `[headlights]` | `left` and `right` light-emitter positions |
@@ -71,22 +74,77 @@ gameplay variants; the V70 and Swift use their front-drive variants. All layouts
 use an ideal open driveline, with an open center differential for AWD. Locking
 transfer cases and limited-slip differentials are not represented.
 
-The driven wheels share the existing whole-car torque budget equally. Their
-average signed spin rate, relative to the chassis, drives one common speed
-governor; undriven wheels contribute neither torque nor governor speed. Equal
-torque does not force equal wheel speeds through a corner. If one driven tire
-loses traction, it can spin faster and use up the governor's speed budget,
-reducing the drive available to the other tires. A tightly packed crowd can
-therefore stall an open driveline with wheelspin; a loose crowd can still be
-pushed aside. Applied wheel torques have opposite chassis reactions. Airborne
-driven tires can spin, without supplying horizontal propulsion. Service brakes
+The driven wheels share wheel-side torque equally. Their average signed spin
+rate, relative to the chassis, determines engine RPM through the selected gear
+and final drive. Undriven wheels coast freely. Equal torque permits unequal
+inside/outside wheel speeds. One slipping tire can raise engine RPM to fuel cut
+and limit the torque available to its partners, including through the open AWD
+center differential. Wheel torques have equal and opposite chassis reactions;
+airborne tires can spin without supplying horizontal propulsion. Service brakes
 act on all four wheels, including undriven and airborne tires.
 
-This pass retains shared gameplay thrust budgets and a simple average-wheel-speed
-governor. It does not model individual engines, gear ratios, clutch engagement,
-or engine braking after throttle release. The differential follows the equal
-torque and weighted-average-speed approach described in the
-[PhysX drivetrain guide](https://nvidia-omniverse.github.io/PhysX/physx/5.6.1/docs/Vehicles.html#pxvehiclemultiwheeldrivedifferentialparams).
+## Engines, automatic gears and road resistance
+
+All 17 definitions specify a gameplay engine and transmission. The model assets
+do not reliably identify engines, model-year trims or gearboxes. These values
+are tuning estimates for selected variants, not manufacturer specifications.
+Automatic shifting assists every car, including cars represented with manual
+gear ratios. The tuned Fiat has a stronger engine as well as firmer suspension.
+
+| Vehicle | Peak torque (N·m) | Redline (RPM) | Forward gears | Final drive |
+| --- | ---: | ---: | ---: | ---: |
+| Fiat 126p Maluch / basic | 43 | 5500 | 4 | 4.88 |
+| Fiat 126p Maluch / flat | 43 | 5500 | 4 | 4.88 |
+| Fiat 126p Maluch / tuned | 85 | 6500 | 4 | 4.4 |
+| Ford Focus 2005 | 150 | 6500 | 5 | 4.06 |
+| Japanese kei truck (1990s) | 54 | 7000 | 5 | 5.93 |
+| Lada 2107 | 104 | 6000 | 5 | 3.9 |
+| Mercedes-Benz S 500 1995 | 470 | 6000 | 5 | 2.65 |
+| Opel Astra 2008 | 155 | 6500 | 5 | 3.94 |
+| Opel Corsa B | 90 | 6000 | 5 | 4.18 |
+| Skoda Octavia 2001 | 148 | 6200 | 5 | 3.68 |
+| Suzuki Grand Vitara 2000 | 174 | 6500 | 5 | 4.88 |
+| Suzuki Swift 2024 | 112 | 6500 | 5 | 4.29 |
+| Toyota Corolla 1999 | 115 | 6500 | 5 | 4.05 |
+| Volkswagen Golf Mk1 1983 | 132 | 6200 | 5 | 3.9 |
+| Volkswagen Golf V 2006 | 148 | 6500 | 5 | 3.65 |
+| Volkswagen Passat B8 | 250 | 6000 | 6 | 4.06 |
+| Volvo V70 | 225 | 6500 | 5 | 4 |
+
+`W` requests positive engine torque; pedal amount scales torque, rather than a
+wheel-speed target. The torque curve interpolates `[rpm, torque_nm]` pairs.
+An automatic slipping launch clutch keeps RPM above idle and approaches the
+configured `launch_rpm` under throttle. Once coupled, RPM follows driven-wheel
+speed. There is no independently simulated flywheel or torque converter.
+Power transmission uses 90% efficiency; engine braking includes driveline loss.
+
+The gearbox upshifts near `upshift_rpm` (earlier at partial throttle), cuts torque
+for `shift_seconds`, then ramps clutch engagement over 0.2 seconds. Road speed
+must support the next ratio, so a spinning unloaded wheel cannot trigger gear
+hunting at a standstill. Downshifts use `downshift_rpm` and a predicted lower-gear
+RPM check. Stopping selects first. Throttle release applies `engine_brake_nm`,
+scaled with coupled RPM and through the selected ratio; the clutch opens near
+idle to avoid reversing or stalling the engine. Service braking opens the clutch.
+`S` brakes forward motion before selecting reverse (and `W` does the converse).
+Direction changes include the configured shift delay. Reverse uses its own ratio
+and `reverse_max_rpm` fuel-cut limit.
+
+Redline cuts positive engine drive. It does not clamp chassis speed or add wheel
+braking on a downhill. Top speed follows available engine torque, gearing, grip,
+terrain and road resistance. Aerodynamic drag is `0.5 × 1.225 × CdA × speed²` N
+in still air; rolling resistance is `rolling_coefficient × supported load` N.
+These explicit forces replace generic linear/wheel-spin damping. A blocked car
+has no extra collision thrust reserve: its engine, gearing, open differential
+and tire grip determine whether it can move a crowd.
+
+Optional tables and omitted fields retain the defaults in `vehicle_config.hpp`.
+A curve needs 2–16 finite, nonnegative torque points at strictly increasing RPM,
+covering idle through redline. Forward ratios need 1–8 positive, strictly
+decreasing entries; reverse/final drive are positive. Idle, launch, redline,
+shift thresholds and reverse limits are validated together. A malformed optional
+table is an error, rather than silently falling back to defaults. Definitions
+are loaded once per session and participate in multiplayer content fingerprints;
+restart the viewer/server/client together after editing them.
 
 ## Suspension and tire grip
 

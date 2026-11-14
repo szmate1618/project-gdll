@@ -15,6 +15,42 @@ template<class F> void rejects(F run) {
     try { run(); } catch (const std::exception&) { rejected = true; }
     require(rejected, "Invalid vehicle config was accepted");
 }
+void powertrainDefinitions(const std::string& valid, const std::filesystem::path& path) {
+    auto legacy = valid;
+    const auto start = legacy.find("[engine]"), end = legacy.find("[suspension]", start);
+    require(start != std::string::npos && end != std::string::npos, "Missing engine fixture");
+    legacy.erase(start, end - start);
+    const auto read = [&](const std::string& text) {
+        { std::ofstream file(path); file << text; }
+        return viewer::loadVehicleConfig(path);
+    };
+    const viewer::VehicleConfig defaults;
+    const auto old = read(legacy);
+    require(old.engine.redlineRpm == defaults.engine.redlineRpm &&
+            old.transmission.forwardRatios == defaults.transmission.forwardRatios &&
+            old.dragAreaM2 == defaults.dragAreaM2, "Old definitions must receive complete road-car powertrain defaults");
+    auto partial = legacy;
+    partial.insert(partial.find("[suspension]"), "[engine]\nengine_brake_nm = 42\n\n");
+    const auto custom = read(partial);
+    require(custom.engine.engineBrakeNm == 42 && custom.engine.idleRpm == defaults.engine.idleRpm,
+            "Partial engine tables must override only supplied settings");
+    for (const std::string body : {
+        "[engine]\ntorque_curve = []", "[engine]\ntorque_curve = [[850, 40], [850, 90], [6500, 50]]",
+        "[engine]\ntorque_curve = [[850, 40], [5000, 90]]", "[engine]\ntorque_curve = [[850, 0], [6500, 0]]",
+        "[engine]\ntorque_curve = [[850, 40], [6500, -1]]", "[engine]\ntorque_curve = [[850, 40], [6500]]",
+        "[engine]\ntorque_curve = [[850, 40], [6500, true]]", "[engine]\nlaunch_rpm = 9000",
+        "[engine]\nidle_rpm = nan", "[transmission]\nforward_ratios = []",
+        "[transmission]\nforward_ratios = [3.5, 4.0]", "[transmission]\nforward_ratios = [3.5, 0]",
+        "[transmission]\nforward_ratios = [true]", "[transmission]\nshift_seconds = 0",
+        "[transmission]\nreverse_max_rpm = 7000", "[transmission]\ndownshift_rpm = 6000",
+        "[resistance]\ndrag_area_m2 = inf", "[resistance]\nrolling_coefficient = -0.1",
+        "engine = 1", "transmission = []", "resistance = false"}) {
+        auto text = legacy;
+        // Root scalar/table-type errors must precede the first TOML section.
+        text.insert(body.front() == '[' ? text.find("[suspension]") : 0, body + "\n\n");
+        rejects([&] { read(text); });
+    }
+}
 void truckEntryAndDriving(const viewer::VehicleConfig& config) {
     require(config.seats.size() == 2 && config.cabin.has_value(), "Truck needs exactly two cab seats");
     auto invalid = config; invalid.cabin->halfExtents.y = -1;
@@ -68,6 +104,7 @@ int main(int argc, char** argv) {
         std::ifstream source(std::filesystem::path(TEST_VEHICLE_CONFIGS) / "toyota_corolla_1999.toml");
         const std::string valid((std::istreambuf_iterator<char>(source)), {});
         require(!valid.empty(), "Missing config fixture");
+        powertrainDefinitions(valid, path);
         const auto write = [&](const std::string& text) { std::ofstream file(path); file << text; };
         auto oldDrive = valid;
         const auto driveStart = oldDrive.find("[drivetrain]");

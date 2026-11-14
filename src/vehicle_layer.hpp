@@ -3,6 +3,7 @@
 #include "box_layer.hpp"
 #include "vehicle_traction.hpp"
 #include "vehicle_config.hpp"
+#include "vehicle_powertrain.hpp"
 #include <array>
 
 namespace viewer {
@@ -44,9 +45,8 @@ public:
     // Passive contact reaction, opposite a unit normal. Stops closing motion at
     // the contact point without reversing it, including angular response.
     void applyContactResistance(std::size_t car, glm::vec3 normal, float impulse, glm::vec3 point);
-    // Observe native contact resistance for next step's torque reserve, without
-    // applying the contact impulse twice. Includes chassis and wheel contacts.
-    void recordResistanceImpulse(std::size_t car, glm::vec3 impulse);
+    // Latest authority-side engine/gearbox state; replica poses do not simulate it.
+    VehiclePowertrainState powertrain(std::size_t car) const;
     std::optional<std::size_t> carForBody(b3BodyId body) const;
     // W/S throttle (+forward/-reverse), D/A steering (+right), Space brake.
     void drive(std::size_t car, float throttle, float steering, bool brake);
@@ -62,8 +62,6 @@ public:
     std::optional<GroundHit> groundAt(float x, float z, float minY, float maxY) const;
     static Model geometry(); // Exactly one box and one 12-sided tire mesh.
     static constexpr float wheelRadius = .36f, wheelWidth = .24f;
-    static constexpr float fullThrust = 19200; // N equivalent; each wheel gets 1/4 torque budget.
-    static constexpr float normalThrust = 5500; // N equivalent for unloaded full-throttle driving.
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
