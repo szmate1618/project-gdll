@@ -9,6 +9,7 @@
 #include "grip_renderer.hpp"
 #include "fire_renderer.hpp"
 #include "shader_program.hpp"
+#include "terrain_grass.hpp"
 
 #include <algorithm>
 #include <array>
@@ -62,8 +63,12 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
             DrawGPU draw{source.primitive, source.transform, glm::inverseTranspose(glm::mat3(source.transform)),
                          glm::vec3(source.transform * glm::vec4(mesh.center, 1.0f)), glm::determinant(glm::mat3(source.transform)) < 0};
             draw.buildingDetail = source.detailDistance > 0.0f && !source.lowDetail;
+            draw.terrain = source.name.rfind("terrain", 0) == 0;
             sceneDraws_.push_back(draw);
         }
+        if (std::any_of(sceneDraws_.begin(), sceneDraws_.end(), [](const auto& draw) { return draw.terrain; }))
+            terrainGrass_ = std::make_unique<TerrainGrass>(townProgram_,
+                shaderDirectory.parent_path() / "assets/terrain/Grass004_1K-JPG_Color.jpg");
         visibleScene_.reserve(sceneDraws_.size());
         opaqueScene_.reserve(sceneDraws_.size());
         transparentScene_.reserve(sceneDraws_.size());
@@ -189,6 +194,7 @@ void Renderer::releaseModel(ModelGPU& model) noexcept {
 }
 
 void Renderer::release() noexcept {
+    terrainGrass_.reset();
     releaseDistantScene();
     releaseDoodads();
     releaseDroppedWeapons();
@@ -305,12 +311,18 @@ void Renderer::applyMaterial(const ModelGPU& model, int index, bool mirrored) {
 }
 
 void Renderer::draw(const DrawGPU& draw) {
+    setTerrainGrassDraw(draw.terrain);
     const auto& mesh = model_.meshes[draw.primitive];
     applyMaterial(model_, mesh.material, draw.mirrored);
     glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(draw.transform));
     glUniformMatrix3fv(normalLocation_, 1, GL_FALSE, glm::value_ptr(draw.normalMatrix));
     glBindVertexArray(mesh.vao);
     glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
+}
+
+void Renderer::setTerrainGrassDraw(bool terrain) {
+    if (terrainGrass_ && activeBasicProgram_ == townProgram_)
+        terrainGrass_->setTerrain(terrain && terrainGrassEnabled_);
 }
 
 void Renderer::sortOpaqueScene() {
@@ -438,6 +450,7 @@ void Renderer::bindBasicProgram(GLuint program, const BasicShaderUniforms& unifo
 }
 
 void Renderer::applyBasicSamplersAndVisibility() {
+    if (terrainGrass_ && activeBasicProgram_ == townProgram_) terrainGrass_->bind();
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(textureLocation_, 0);
     if (forestViewRange_)

@@ -156,6 +156,7 @@ bool Renderer::drawStaticChunks(std::size_t index) {
     }
     if (staticChunkCounts_.empty()) return false;
     const auto& source = sceneDraws_[index];
+    setTerrainGrassDraw(source.terrain);
     const auto& mesh = model_.meshes[source.primitive];
     applyMaterial(model_, mesh.material, source.mirrored);
     glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(source.transform));

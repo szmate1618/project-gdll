@@ -9,6 +9,15 @@ the scene with a perspective free-fly or first-person walking camera and directi
 prints the OpenGL version, renderer, vendor, and GLSL version. The Python scene
 generator remains a separate program.
 
+Terrain uses [ambientCG Grass 004](../assets/terrain/README.md) for subtle
+nearby grass detail. The existing ground color controls coverage: green areas
+receive detail, weak greens fade out, and red/brown, neutral and blue areas keep
+their original appearance. The texture preserves the ground tint and fades
+between 25 and 65 metres. It adds one mipmapped detail sample on nearby grass,
+with no extra geometry, draw calls or shadow work. Buildings, roads and props
+do not receive it. Color classification is approximate; it does not identify
+vegetation hidden in the source imagery.
+
 `--distant-scene-cache` enables the experimental 1 km / 15 Hz static scenery
 cache, displayed on one background rectangle with gaps accepted during turns. It
 defaults off; **F7** toggles it at runtime in both viewer and client. Scopes use

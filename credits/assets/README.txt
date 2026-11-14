@@ -11,6 +11,7 @@ FONTS.txt         IBM Plex UI fonts (SIL Open Font License 1.1).
 IBM_PLEX_OFL.txt  Original IBM Plex copyright notice and full font license.
 OPENSTREETMAP.txt OpenStreetMap map features (ODbL 1.0).
 SENTINEL.txt      Copernicus Sentinel-2 terrain imagery.
+TERRAIN_GRASS.txt Lennart Demes / ambientCG Grass 004 detail texture (CC0).
 COPERNICUS_DEM.txt Copernicus GLO-30 terrain elevation and required disclaimer.
 ZOMBIES.txt       Denys Almaral's models, when installed from an asset pack.
 PIGEONS.txt       Paul Spooner's animated pigeon (dudecon / Peripheral Arbor),

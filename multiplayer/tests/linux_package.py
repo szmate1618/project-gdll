@@ -14,6 +14,8 @@ import time
 
 def check_credits(package):
     """Credits must survive relocation without referring back to the checkout."""
+    if not (package / "assets/terrain/Grass004_1K-JPG_Color.jpg").is_file():
+        raise RuntimeError("Package is missing terrain grass detail")
     expected = {
         "README.txt": "ASSET AND DATA CREDITS",
         "OPENSTREETMAP.txt": "© OpenStreetMap contributors",
@@ -26,6 +28,7 @@ def check_credits(package):
         "HUD_ICONS.txt": "Game-icons.net",
         "CHARACTER_FACES.txt": "Game-icons.net",
         "FONTS.txt": "IBM Plex",
+        "TERRAIN_GRASS.txt": "Lennart Demes / ambientCG",
         "IBM_PLEX_OFL.txt": "SIL OPEN FONT LICENSE Version 1.1",
     }
     for name in ("hud.rml", "hud.rcss", "command-wheel.rcss", "palette.rcss", "hud-icons.rcss", "hud.vert", "hud.frag", "inventory.rml", "skills.rml", "skills.rcss", "health.rml", "map.rml", "settings.rml", "settings.rcss", "loadout.rml", "loadout.rcss"):

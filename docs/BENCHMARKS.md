@@ -23,6 +23,25 @@ For renderer optimizations, retain the applicable map views (forest interiors,
 case below**. A claim about typical gameplay should additionally use a repeatable
 gameplay route, with the same AI/physics/audio workload before and after.
 
+## Terrain grass texture cost
+
+`benchmark_terrain_grass` compares grass detail disabled/enabled using the same
+scene and camera. It alternates order across four rounds, measures 64 frames
+per mode after warmup, and collects asynchronous GPU queries with at most four
+renders in flight. CPU timing excludes query draining and presentation. It
+writes per-frame `samples.csv`, camera/GPU metadata and `off.ppm` / `on.ppm`.
+The synthetic view is a nearby green field; map views include town geometry and
+shadows but omit vegetation, actors and simulation.
+
+```bash
+cmake --build build --target benchmark_terrain_grass -j4
+./build/benchmark_terrain_grass --synthetic build/benchmarks/terrain-grass/synthetic
+# Supply camera coordinates in the selected map's runtime east/up/south metres:
+./build/benchmark_terrain_grass output/godollo.glb build/benchmarks/terrain-grass/map X Y Z YAW PITCH
+```
+
+See [the Radeon 660M measurements](benchmarks/terrain-grass-2026-11-14.txt).
+
 ## Required case: `zombies-open-100k-v1`
 
 This is a rendering stress case using all ten actual zombie characters and their

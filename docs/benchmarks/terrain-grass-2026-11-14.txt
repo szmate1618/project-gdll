@@ -1,0 +1,50 @@
+Terrain grass detail — Radeon 660M — 2026-11-14
+
+GPU: AMD Radeon 660M, radeonsi, rembrandt, LLVM 19.1.1
+OpenGL: 4.6 Core, Mesa 24.2.8-1ubuntu1~24.10.1
+Resolution: 1280x720; shadows on; haze/ground fog off.
+Four rounds, 64 measured frames/mode, alternating off/on order; frozen scenery.
+No trees, zombies, audio, physics, presentation or VSync in these comparisons.
+GL_TIME_ELAPSED queries collected asynchronously, bounded to four frames in
+flight; warmup and query waits outside measured CPU intervals.
+
+Controlled synthetic field:
+  Camera (0,1.7,0), yaw -90, pitch -25; 1,000 m square green ground.
+  Off GPU median: 0.78444 ms; on: 0.94978 ms; difference: +0.16534 ms.
+  Round median differences: +0.05928, +0.16722, +0.16434, +0.16870 ms.
+  The first round includes a GPU clock settling effect. The remaining paired
+  differences agree at approximately +0.17 ms. One ground draw in both modes.
+
+Town map:
+  output/godollo.glb; camera (-745.604,5.354,262.93), yaw -90, pitch -25.
+  5,443 town draw calls in both modes.
+  Round off/on GPU medians (ms):
+    0: 2.84028 / 2.85696 (+0.01668)
+    1: 2.83334 / 2.85420 (+0.02086)
+    2: 3.85212 / 3.90992 (+0.05780)
+    3: 3.73154 / 3.45694 (-0.27460)
+  Timing drift exceeds the small feature cost in this CPU-heavy view. Do not
+  interpret the negative aggregate delta as a grass speedup or these values as
+  full-game FPS. Controlled field timing is the more useful cost estimate.
+
+Storage/render work:
+  One 1024x1024 GL_R8 detail texture, approximately 1.33 MiB including mips.
+  One additional filtered texture sample on nearby green terrain; fades from
+  25 to 65 m. No extra geometry, draw calls, shadows or per-frame uploads.
+  Original satellite RGB supplies both the tint and green-coverage estimate.
+
+Correctness/integration:
+  Color swatch rendering regression: green mean absolute RGB difference 1.09017,
+  sparse green 0.30306; red, gray, blue and a green non-terrain prop unchanged.
+  Off toggle and distant (>65 m) views reproduce the original image exactly.
+  Five focused CTest renderer checks passed: terrain grass, shadows, distant
+  scenery, presentation and buildings. Viewer and multiplayer client built.
+  Standard zombies-open-100k-v1 completed all six rounds with 100,000 actors,
+  10 actor draws and 6,000,000 actor triangles each frame. GPU median of round
+  means 8.798 ms; this run is a completion/control check, not a before/after
+  crowd-performance comparison.
+
+Source: tests/benchmark_terrain_grass.cpp; tests/test_terrain_grass_renderer.cpp.
+Raw local outputs: build/benchmarks/terrain-grass/synthetic-final/,
+map-final/, and zombies-open-100k/. Each run records GPU and camera metadata;
+map runs also record the map and fragment shader SHA-256 fingerprints.

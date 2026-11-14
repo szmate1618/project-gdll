@@ -15,6 +15,7 @@ def check_contents(package):
         "storage/equipment.toml", "storage/backpacks.toml", "storage/loadout.toml",
         "assets/test.glb", "assets/test.navmesh", "inventory.toml", "doors.toml", "skills.toml", "skills/melee/punch.skill.toml",
         "assets/pigeon/flock.json", "credits/assets/PIGEONS.txt", "credits/assets/UNDEAD_DOGS.txt",
+        "assets/terrain/Grass004_1K-JPG_Color.jpg", "credits/assets/TERRAIN_GRASS.txt",
         "assets/crafting/grip_hand.glb", "assets/crafting/grip_hand/README.md", "assets/crafting/grip_hand/LICENSE.txt",
         "shaders/grip.vert", "shaders/grip.frag",
         "ui/main-menu.rml", "ui/main-menu.rcss", "ui/main-menu-classic.rcss", "ui/main-menu-modern.rcss",

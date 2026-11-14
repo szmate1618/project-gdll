@@ -66,6 +66,7 @@ bool Renderer::drawTownSource(std::size_t index) {
 }
 
 void Renderer::drawBuildingBatch(const ModelGPU& model, std::size_t batch) {
+    setTerrainGrassDraw(false);
     const auto& mesh = model.meshes[batch];
     applyMaterial(model_, mesh.material, false);
     const glm::mat4 identity(1);

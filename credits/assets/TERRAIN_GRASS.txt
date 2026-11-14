@@ -1,0 +1,13 @@
+TERRAIN GRASS DETAIL
+
+Asset: Grass 004, 1K JPG color map
+Creator: Lennart Demes / ambientCG
+Source: https://ambientcg.com/view?id=Grass004
+Download: https://ambientcg.com/get?file=Grass004_1K-JPG.zip
+License: Creative Commons CC0 1.0 Universal (public domain dedication)
+https://creativecommons.org/publicdomain/zero/1.0/
+Provider license statement: https://docs.ambientcg.com/license/
+
+Free for commercial use, modification and redistribution; attribution is not
+required. The source JPEG is unchanged. The renderer converts it to normalized
+luminance for ground-color-preserving grass detail at loading time.

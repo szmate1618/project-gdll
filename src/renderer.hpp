@@ -64,6 +64,7 @@ class FloorplanLayer;
 class BoxLayer;
 class VehicleLayer;
 class DoodadLayer;
+class TerrainGrass;
 
 struct TreeRenderStats {
     std::size_t total = 0, visible = 0, drawCalls = 0;
@@ -206,6 +207,7 @@ public:
     void setDayNightLighting(const DayNightLighting& lighting) { dayNight_ = lighting; }
     void setRain(bool enabled);
     void setHaze(bool enabled) { haze_ = enabled; }
+    void setTerrainGrass(bool enabled) { terrainGrassEnabled_ = enabled; }
     void setGroundFog(bool enabled) { groundFog_ = enabled; }
     void setAtmosphere(const Atmosphere& atmosphere) { atmosphere_ = atmosphere; }
     // Effective camera fog, including day/night color and enabled layers, for
@@ -294,6 +296,7 @@ private:
         glm::vec3 center;
         bool mirrored;
         bool buildingDetail = false;
+        bool terrain = false;
     };
     struct ModelGPU {
         std::vector<MeshGPU> meshes;
@@ -490,6 +493,7 @@ private:
     void bindBasicProgram(GLuint program, const BasicShaderUniforms& uniforms);
     void applyBasicSamplersAndVisibility();
     void applyMaterial(const ModelGPU& model, int index, bool mirrored);
+    void setTerrainGrassDraw(bool terrain);
     void draw(const DrawGPU& draw);
     void drawGrenades(const glm::mat4& projectionView);
     void gatherVisibleSceneDraws(const glm::mat4& projectionView, const glm::vec3& eye,
@@ -500,6 +504,8 @@ private:
     GLuint program_ = 0, framebuffer_ = 0, colorBuffer_ = 0, depthBuffer_ = 0;
     GLuint healthyZombieProgram_ = 0, townProgram_ = 0, activeBasicProgram_ = 0;
     BasicShaderUniforms woundUniforms_, healthyZombieUniforms_, townUniforms_;
+    std::unique_ptr<TerrainGrass> terrainGrass_;
+    bool terrainGrassEnabled_ = true;
     std::optional<PlayerAttributes> playerAttributes_;
     EyesightRenderSettings actorEyesight_;
     std::array<GLuint, 2> eyesightActorPrograms_{};

@@ -30,6 +30,10 @@ uniform bool uZombieCullBackfaces;
 uniform vec4 uBaseColor;
 uniform sampler2D uBaseTexture;
 uniform bool uHasTexture;
+#if TOWN_GEOMETRY
+uniform bool uTerrainGrass;
+uniform sampler2D uGrassDetail;
+#endif
 uniform bool uUnlit;
 uniform int uAlphaMode; // 0 = opaque, 1 = mask, 2 = blend
 uniform float uAlphaCutoff;
@@ -269,6 +273,24 @@ void main() {
     float sunFacing = max(dot(normal, uSunDirection), 0.0);
     vec3 ambient = mix(uGroundAmbient, uSkyAmbient, normal.y * 0.5 + 0.5);
     float distanceFromEye = length(vWorldPosition - uEye);
+#if TOWN_GEOMETRY
+    if (uTerrainGrass) {
+        // Classify the original, unlit terrain color. Red/brown, blue and gray
+        // receive no detail; weak green dominance fades in continuously.
+        float peak = max(max(color.r, color.g), color.b);
+        float green = (color.g - max(color.r, color.b)) / max(peak, 0.0001);
+        float coverage = smoothstep(0.02, 0.22, green);
+        float strength = 0.55 * coverage * (1.0 - smoothstep(25.0, 65.0, distanceFromEye));
+        // Derivatives precede the per-pixel branch so mip selection remains
+        // defined across grass/bare-ground boundaries. X/Z are world metres.
+        vec2 detailUV = vWorldPosition.xz / 1.4;
+        vec2 dx = dFdx(detailUV), dy = dFdy(detailUV);
+        if (strength > 0.0) {
+            float detail = textureGrad(uGrassDetail, detailUV, dx, dy).r * 2.0;
+            color.rgb *= mix(1.0, detail, strength);
+        }
+    }
+#endif
 #if !TOWN_GEOMETRY
     float canopyLight = mix(vCanopyLight.x, vCanopyLight.y, smoothstep(0.20, 0.95, vCanopyHeight));
 #else
