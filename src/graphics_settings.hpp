@@ -14,7 +14,7 @@ inline constexpr std::array<float, 5> distantSceneryDistances{{250, 500, 750, 10
 inline constexpr int distantSceneryDisabledIndex = static_cast<int>(distantSceneryDistances.size()) - 1;
 inline constexpr int distantSceneryShortcutIndex = distantSceneryDisabledIndex - 1; // 1000 m.
 struct GraphicsSettings {
-    bool fullscreen = true; // Borderless window covering the primary monitor.
+    bool fullscreen = true; // Maximized window with its title bar visible.
     int resolution = 1, distantScenery = distantSceneryDisabledIndex;
     ShadowCasters shadowCasters = ShadowCasters::Objects;
     bool skipHighestDetail = false;
@@ -35,6 +35,5 @@ private:
     GLFWwindow* window_;
     Renderer& renderer_;
     GraphicsSettings settings_;
-    glm::ivec2 windowPosition_{100, 100}, windowSize_{1280, 720};
 };
 } // namespace viewer

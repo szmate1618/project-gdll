@@ -4,7 +4,7 @@ Windows multiplayer client builds are described in
 [the multiplayer documentation](../multiplayer/README.md#windows-client).
 
 `godollo_viewer` is a small C++17 desktop viewer for glTF 2.0 scenes. It opens a
-borderless fullscreen GLFW window by default, requests an OpenGL 3.3 Core context, and draws
+maximized GLFW window with its title bar visible by default, requests an OpenGL 3.3 Core context, and draws
 the scene with a perspective free-fly or first-person walking camera and directional lighting. Startup
 prints the OpenGL version, renderer, vendor, and GLSL version. The Python scene
 generator remains a separate program.
@@ -24,8 +24,8 @@ defaults off; **F7** toggles it at runtime in both viewer and client. Scopes use
 normal rendering. See
 [implementation, tradeoffs and benchmarks](DISTANT_SCENE_CACHE.md).
 
-The default windowed fullscreen mode fills the primary monitor on Linux and Windows.
-Use `--windowed` for a resizable decorated window, `--fullscreen` to override a saved
+The default maximized mode keeps the title bar and window controls visible on Linux and Windows.
+Use `--windowed` for a smaller resizable window, `--fullscreen` to maximize despite a saved
 windowed preference, and `--resolution` to select
 `960x540`, `1280x720` (default), or `1920x1080`:
 
@@ -33,9 +33,9 @@ windowed preference, and `--resolution` to select
 ./build/godollo_viewer output/godollo.glb --fullscreen --resolution 960x540
 ```
 
-Fullscreen uses a borderless window without taking ownership of the monitor.
+The maximized window respects the desktop work area, including its panels and title bar.
 It retains the desktop display mode and renders the 3D scene and held
-weapon at the selected resolution before scaling to the monitor. The reticle
+weapon at the selected resolution before scaling to the window. The reticle
 and GUI are then drawn at the full window framebuffer resolution, keeping text,
 inventory, and minimap sharp even at `960x540`. Black bars preserve the scene's
 16:9 aspect ratio on other screen shapes; the GUI uses the full window.
@@ -477,7 +477,7 @@ threshold of four design pixels prevents panning from adding measurement points.
 in-game header. **Home** releases/captures the mouse; the standalone viewer's
 frame-scene shortcut is **End**. Gameplay continues while this page is open. The **Graphics** tab contains display and rendering controls; the **Audio** tab contains game volume.
 
-Display mode switches between windowed and borderless fullscreen (the default) without recreating the
+Display mode switches between Windowed and Maximized (the default) without recreating the
 OpenGL context. Render resolution selects 960x540, 1280x720 or 1920x1080 for the
 world and held weapon; menus, HUD and pointer coordinates retain native window
 resolution. Windowed size and position are restored when leaving fullscreen.
@@ -508,7 +508,7 @@ executable: `build/userdata/settings.toml` for the development viewer, or
 Character-profile overrides do not relocate this shared settings file.
 
 If the shared file is missing, the previous `userdata/graphics.toml` is loaded with
-default audio volume and the current borderless fullscreen default, preserving its
+default audio volume and the current maximized window default, preserving its
 render preferences and leaving the legacy file untouched. Window mode saved in
 `settings.toml` is respected. The next settings edit writes the shared file.
 

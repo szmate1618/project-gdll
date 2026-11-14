@@ -19,27 +19,26 @@ DesktopBounds desktopBounds() {
 
 GLFWwindow* createApplicationWindow(glm::ivec2 size, const char* title, bool fullscreen, bool hidden) {
     DesktopBounds bounds{{0, 0}, size};
-    if (fullscreen) bounds = desktopBounds();
+    if (fullscreen && hidden) bounds = desktopBounds();
     // Position before showing to avoid flashing a window on another monitor.
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    glfwWindowHint(GLFW_DECORATED, fullscreen ? GLFW_FALSE : GLFW_TRUE);
+    glfwWindowHint(GLFW_DECORATED, GLFW_TRUE);
+    glfwWindowHint(GLFW_MAXIMIZED, fullscreen && !hidden ? GLFW_TRUE : GLFW_FALSE);
     auto* window = glfwCreateWindow(bounds.size.x, bounds.size.y, title, nullptr, nullptr);
     if (window) {
-        if (fullscreen) glfwSetWindowPos(window, bounds.position.x, bounds.position.y);
+        if (fullscreen) {
+            const auto desktop = desktopBounds();
+            glfwSetWindowPos(window, desktop.position.x, desktop.position.y);
+        }
         if (!hidden) {
             glfwShowWindow(window);
-            // A desktop may constrain a newly mapped window to its work area.
-            // Apply the full monitor bounds once the window is visible.
-            if (fullscreen) enterWindowedFullscreen(window);
+            if (fullscreen) maximizeApplicationWindow(window);
         }
     }
     return window;
 }
 
-void enterWindowedFullscreen(GLFWwindow* window) {
-    const auto bounds = desktopBounds();
-    glfwSetWindowAttrib(window, GLFW_DECORATED, GLFW_FALSE);
-    glfwSetWindowMonitor(window, nullptr, bounds.position.x, bounds.position.y,
-                         bounds.size.x, bounds.size.y, GLFW_DONT_CARE);
+void maximizeApplicationWindow(GLFWwindow* window) {
+    glfwMaximizeWindow(window);
 }
 }

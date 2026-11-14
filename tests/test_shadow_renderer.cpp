@@ -34,6 +34,16 @@ void requireWindowSize(GLFWwindow* window, int width, int height, const char* me
     throw std::runtime_error(std::string(message) + ": got " + std::to_string(actualWidth) + "x" + std::to_string(actualHeight));
 }
 
+void requireMaximized(GLFWwindow* window) {
+    const auto deadline = glfwGetTime() + 1;
+    while (!glfwGetWindowAttrib(window, GLFW_MAXIMIZED) && glfwGetTime() < deadline)
+        glfwWaitEventsTimeout(.01);
+    require(glfwGetWindowAttrib(window, GLFW_MAXIMIZED), "Desktop must maximize the application window");
+    int left, top, right, bottom;
+    glfwGetWindowFrameSize(window, &left, &top, &right, &bottom);
+    require(top > 0, "Maximized window must retain its visible title bar");
+}
+
 viewer::Primitive quad(const std::array<glm::vec3, 4>& positions, glm::vec3 normal, int material) {
     viewer::Primitive result;
     result.material = material;
@@ -261,10 +271,9 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
         glfwShowWindow(window); glfwPollEvents();
         settings.fullscreen = true; graphics.apply(settings);
         glfwPollEvents();
-        require(!glfwGetWindowMonitor(window) && !glfwGetWindowAttrib(window, GLFW_DECORATED),
-                "Fullscreen must be a borderless window without owning the monitor");
-        const auto* mode = glfwGetVideoMode(glfwGetPrimaryMonitor());
-        requireWindowSize(window, mode->width, mode->height, "Borderless fullscreen must fill the desktop");
+        require(!glfwGetWindowMonitor(window) && glfwGetWindowAttrib(window, GLFW_DECORATED),
+                "Maximized mode must keep the window decorations without owning the monitor");
+        requireMaximized(window);
         settings.fullscreen = false; graphics.apply(settings);
         glfwPollEvents();
         requireWindowSize(window, originalWidth, originalHeight, "Leaving fullscreen must restore the original window size");
@@ -274,17 +283,20 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
         glfwHideWindow(window);
     }
     std::unique_ptr<GLFWwindow, decltype(&glfwDestroyWindow)> startupWindow(
-        viewer::createApplicationWindow({960, 540}, "Fullscreen startup regression", true, !switchDisplay), glfwDestroyWindow);
+        viewer::createApplicationWindow({960, 540}, "Maximized startup regression", true, !switchDisplay), glfwDestroyWindow);
     require(startupWindow != nullptr, "Cannot create the fullscreen startup window");
-    require(!glfwGetWindowMonitor(startupWindow.get()) && !glfwGetWindowAttrib(startupWindow.get(), GLFW_DECORATED),
-            "Fullscreen startup must create a borderless window without owning the monitor");
+    require(!glfwGetWindowMonitor(startupWindow.get()) && glfwGetWindowAttrib(startupWindow.get(), GLFW_DECORATED),
+            "Maximized startup must keep the window decorations without owning the monitor");
     require(bool(glfwGetWindowAttrib(startupWindow.get(), GLFW_VISIBLE)) == switchDisplay,
             "Hidden fullscreen startup must remain hidden");
-    const auto* mode = glfwGetVideoMode(glfwGetPrimaryMonitor());
-    requireWindowSize(startupWindow.get(), mode->width, mode->height,
-                      "Fullscreen startup must cover the desktop regardless of the render resolution");
+    if (switchDisplay) requireMaximized(startupWindow.get());
+    else {
+        const auto* mode = glfwGetVideoMode(glfwGetPrimaryMonitor());
+        requireWindowSize(startupWindow.get(), mode->width, mode->height,
+                          "Hidden maximized startup must retain desktop-sized captures");
+    }
     viewer::RuntimeGraphicsSettings startupGraphics(startupWindow.get(), renderer, true, {960, 540});
-    require(startupGraphics.settings().fullscreen, "Runtime settings must recognize borderless fullscreen startup");
+    require(startupGraphics.settings().fullscreen, "Runtime settings must recognize maximized startup");
     if (switchDisplay) {
         auto startupSettings = startupGraphics.settings();
         startupSettings.fullscreen = false; startupGraphics.apply(startupSettings);

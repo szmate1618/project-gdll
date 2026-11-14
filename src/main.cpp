@@ -422,7 +422,7 @@ void printHelp() {
               << "Alt handling / vehicle camera, Tab Sleep/Inventory cursor, Home cursor, wheel preview action, F throw, G pick up into backpack, H pick up and equip, L toggle flashlight, End frame model, Escape mission menu\n\n"
               << "F1 Inventory, F2 Skills, F3 Health, F4 Map, F5 Crafting, F12 Settings, F8 free-fly, F9 FPS walking, F10 collision overlay; Space jump, C prone in FPS\n\n"
               << "  --fps               Start in walking mode\n"
-              << "  --fullscreen        Borderless fullscreen on the primary monitor (default)\n"
+              << "  --fullscreen        Maximize the window with its title bar visible (default)\n"
               << "  --windowed          Start in a resizable decorated window\n"
               << "  --resolution WxH    960x540, 1280x720 (default) or 1920x1080\n"
               << "  --time-of-day H     Starting hour in [0, 24), default 12 (noon)\n"

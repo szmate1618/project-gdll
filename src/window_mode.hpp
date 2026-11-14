@@ -4,8 +4,8 @@
 
 struct GLFWwindow;
 namespace viewer {
-// GLFW must already be initialized. Fullscreen is an undecorated desktop-sized
-// window on Linux and Windows; it never takes ownership of the monitor.
+// GLFW must already be initialized. The fullscreen preference maximizes a normal
+// decorated window on Linux and Windows, keeping the title bar and controls.
 GLFWwindow* createApplicationWindow(glm::ivec2 size, const char* title, bool fullscreen, bool hidden);
-void enterWindowedFullscreen(GLFWwindow* window);
+void maximizeApplicationWindow(GLFWwindow* window);
 }

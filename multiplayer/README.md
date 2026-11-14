@@ -301,10 +301,10 @@ Client display controls work in Single Player, Host Game and Join Game:
 ./build/multiplayer/godollo_client output/godollo.glb --single-player --fullscreen --resolution 960x540
 ```
 
-On Linux and Windows, the menu and game start in windowed fullscreen by default:
-a borderless window covering the primary monitor without taking ownership of it
-or changing its desktop mode. Saved display preferences still apply. Use
-`--windowed` for a resizable decorated window, or `--fullscreen` to override a saved
+On Linux and Windows, the menu and game start maximized by default, with the title
+bar and window controls visible. The window respects the desktop work area and
+keeps its display mode. Saved display preferences still apply. Use
+`--windowed` for a smaller resizable window, or `--fullscreen` to maximize despite a saved
 windowed preference. `--resolution` selects a fixed 3D target: `960x540`, `1280x720` or
 `1920x1080`. The world and held weapon are scaled to fit without stretching;
 different aspect ratios have black bars. The HUD, inventory/map screens and
@@ -321,7 +321,7 @@ Graphics and audio changes save automatically to `userdata/settings.toml` beside
 executable and load on the next launch. Explicit CLI display options override the
 save for that launch. **Reset Graphics** and **Reset Audio** apply and save defaults for their respective tabs.
 Existing `userdata/graphics.toml` render preferences are imported when the shared save is missing;
-the legacy window mode adopts the new borderless fullscreen default. Display choices saved
+the legacy window mode adopts the new maximized window default. Display choices saved
 in `userdata/settings.toml` continue to take precedence.
 
 ## Linux client package
@@ -667,7 +667,10 @@ its details. Inventory supports timed moves, rotation, swaps and ammo stack merg
 F5 opens the shared [Crafting frame](../docs/VIEWER.md#hud), keeping the world
 visible with Object handling active, Inventory on the right and Crafting on the
 left. The existing interaction-mode text remains at the bottom. F5 or Escape
-closes it; Tab switches cursor and mouse look. Its item list includes carried
+closes it; Tab switches cursor and mouse look. Movement remains available with
+either cursor mode. Scrolling adjusts the dragged object's distance, and
+right-drag rotates the drag, pointed-at object, or last left-selected object.
+Connected parts move and rotate together. Its item list includes carried
 supplies tagged `crafting` or `bind`, with tape and wire quantities in metres.
 Dragging an item out of either drawer immediately creates its 3D placement
 preview. Set grip initially places the hand with its forearm perpendicular to

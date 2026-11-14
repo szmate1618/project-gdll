@@ -50,8 +50,8 @@ retired characters stay in `userdata/characters/retired/`. Set
 `GD_CHARACTER_PROFILE` to another `character.json` path to override the save base.
 See the [Characters guide](../README.md#characters) for carrying over older saves.
 
-Use `--fullscreen --resolution 960x540` for a desktop-resolution fullscreen
-window with an upscaled 3D scene and sharp native-resolution HUD. Resolution
+Use `--fullscreen --resolution 960x540` for a maximized window with its title bar
+visible, an upscaled 3D scene and sharp native-resolution HUD. Resolution
 presets are `960x540`, `1280x720` and `1920x1080`; the flag also fixes the 3D
 resolution in a resizable window. Both display modes default to a fixed 1280x720 render target. F12 opens
 Graphics settings; Home releases/captures the mouse. Display settings are client-only.

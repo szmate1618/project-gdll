@@ -76,7 +76,7 @@ std::optional<Settings> readSettings(const std::filesystem::path& path) {
         if (required<std::int64_t>(table, "schema_version") != 1)
             throw std::runtime_error("Unsupported legacy graphics settings version");
         auto graphics = parseGraphics(table);
-        // The legacy file predates borderless fullscreen as the startup default.
+        // The legacy file predates maximized windows as the startup default.
         // Import render preferences without retaining its old windowed default.
         graphics.fullscreen = GraphicsSettings{}.fullscreen;
         return Settings{graphics, {}};
