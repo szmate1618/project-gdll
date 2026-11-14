@@ -85,7 +85,11 @@ int main(int argc,char** argv) {
         require(authority.vehicles->count()==0 && authority.groundItems->count()==0,"Arena contains starting world equipment");
         for (std::uint32_t wave=1;wave<=3;++wave) {
             const auto now=viewer::SimulationClock::instance().seconds();
-            for (std::size_t id=0;id<wave;++id) require(authority.zombies.knockDown(id,{},now),"Failed to kill a wave actor");
+            const auto firstActor = wave * (wave - 1) / 2;
+            for (std::size_t id=0;id<wave;++id) require(authority.zombies.knockDown(firstActor + id,{},now),"Failed to kill a wave actor");
+            std::vector<std::size_t> corpseHandles;
+            for (std::size_t id=0;id<firstActor+wave;++id)
+                corpseHandles.push_back(authority.zombies.instances[id].ragdollHandle);
             // Both participants move to the other half before the final kill resolves.
             for (const auto player : {first,second}) {
                 auto& mutablePlayer=const_cast<ServerPlayer&>(world.players().at(player));
@@ -93,10 +97,15 @@ int main(int argc,char** argv) {
             }
             world.step(); state=world.snapshot(first);
             require(state.players[0].arena->wave==wave+1 && state.players[0].arena->remaining==wave+1,"Cleared wave did not advance exactly once");
-            for (std::size_t id=0;id<=wave;++id) {
+            const auto nextFirst = wave * (wave + 1) / 2;
+            for (std::size_t id=0;id<nextFirst;++id)
+                require(authority.zombies.instances[id].ragdoll && !authority.zombies.instances[id].removed &&
+                        authority.zombies.instances[id].physicsRagdoll && authority.zombies.instances[id].ragdollHandle == corpseHandles[id],
+                        "Starting a new wave must preserve all previous corpses and their physical rigs");
+            for (std::size_t id=nextFirst;id<=nextFirst+wave;++id) {
                 const auto& zombie=authority.zombies.instances[id];
-                require(!zombie.removed && !zombie.ragdoll && zombie.restRoot[3].z*(wave%2?-1.f:1.f)>7,"Wave spawned in the occupied half or recycled a corpse incorrectly");
-                require(!authority.zombies.wounds().find(id) && !authority.zombies.damage().injury(id),"Recycled actor retained injuries");
+                require(!zombie.removed && !zombie.ragdoll && zombie.restRoot[3].z*(wave%2?-1.f:1.f)>7,"Wave spawned in the occupied half or reused a corpse");
+                require(!authority.zombies.wounds().find(id) && !authority.zombies.damage().injury(id),"Fresh wave actor retained injuries");
             }
         }
         bytes=encode(state); auto copied=std::get<Snapshot>(decode(bytes.data(),bytes.size()));
@@ -109,8 +118,9 @@ int main(int argc,char** argv) {
         // Exercise the actual Reference Axe against a real arena rig, in addition
         // to the controlled knockdowns used to check wave placement above.
         authority.zombies.setPerceptionEnabled(false);
-        for (std::size_t id=0;id<4;++id) authority.zombies.setInteriorSleeping(id,true);
-        authority.zombies.respawnZombie(0,glm::translate(glm::mat4(1),{0,.01f,-1.25f}));
+        constexpr std::size_t fourthWaveFirst = 6;
+        for (std::size_t id=fourthWaveFirst;id<fourthWaveFirst+4;++id) authority.zombies.setInteriorSleeping(id,true);
+        authority.zombies.respawnZombie(fourthWaveFirst,glm::translate(glm::mat4(1),{0,.01f,-1.25f}));
         auto& fighter=const_cast<ServerPlayer&>(world.players().at(first));
         fighter.controller.teleport({0,.002f,0});
         fighter.camera.setPosition(fighter.controller.eyePosition()); fighter.camera.setOrientation(-90,0);
@@ -120,7 +130,7 @@ int main(int argc,char** argv) {
             cut.movement.yawDegrees=-90; cut.left=true;
             if (sequence%60==2) cut.drag={-40,0};
             world.submit(first,Commands{{cut}}); world.step();
-            axeHit=authority.zombies.damage().injury(0) || world.snapshot(first).players.front().arena->wave>4;
+            axeHit=authority.zombies.damage().injury(fourthWaveFirst) || world.snapshot(first).players.front().arena->wave>4;
         }
         require(axeHit,"Equipped reference axe did not damage a nearby arena zombie");
         const_cast<ServerPlayer&>(world.players().at(first)).vitals.applyDamage(1000);

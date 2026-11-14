@@ -12,6 +12,7 @@
 #include "tree_layer.hpp"
 #include "undergrowth.hpp"
 #include "zombie_layer.hpp"
+#include "zombie_player_collision.hpp"
 #include "zombie_scenario_config.hpp"
 #include "race_scenario_config.hpp"
 #include "weapons.hpp"
@@ -108,6 +109,7 @@ struct Scene {
     std::unique_ptr<viewer::FloorplanLayer> floorplans;
     std::unique_ptr<viewer::InteriorZombies> interiorZombies; // Authority only; shared reserved tail.
     viewer::ZombieLayer zombies;
+    std::unique_ptr<viewer::ZombiePlayerCollision> zombieCollisions;
     viewer::DogLayer dogs;
     glm::vec3 spawnEye{0};
     glm::vec2 spawnOrientation{-90, 0};

@@ -400,6 +400,8 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     }
     if (o.birds) content.push_back(resourceRoot() / "assets/pigeon/flock.json");
     fingerprint = sceneFingerprint(o, zombies.instances.size(), spawnEye, content, generatedGeometryFingerprint);
+    zombieCollisions = std::make_unique<viewer::ZombiePlayerCollision>(zombies, role == SceneRole::Replica);
+    collision->setCharacterContacts(zombieCollisions->source());
     std::cout << "Scene ready: " << zombies.instances.size() << " zombies, " << dogs.instances.size() << " dogs, fingerprint " << fingerprint << '\n';
 }
 } // namespace multiplayer

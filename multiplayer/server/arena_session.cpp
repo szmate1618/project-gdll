@@ -13,13 +13,16 @@ void ArenaSession::update(const std::vector<ArenaPlayer>& players) {
     center/=float(living);
     progress_.remaining=0;
     for (std::size_t id=0;id<progress_.wave;++id) {
-        const auto& zombie=scene_.zombies.instances[id];
+        const auto& zombie=scene_.zombies.instances[waveFirst_ + id];
         if (!zombie.removed && !zombie.ragdoll) ++progress_.remaining;
     }
     if (progress_.remaining) return;
-    if (progress_.wave==arenaZombieCapacity) { progress_.finished=true; return; }
-    for (std::size_t id=0;id<progress_.wave;++id) scene_.zombies.removeRagdoll(id);
+    // Corpses retain their stable IDs and physical rigs. Reserve fresh slots
+    // for the next wave instead of removing and respawning the previous one.
+    if (progress_.wave + 1 > arenaZombieCapacity - nextUnused_) { progress_.finished=true; return; }
     ++progress_.wave;
+    waveFirst_ = nextUnused_;
+    nextUnused_ += progress_.wave;
     const float z=progress_.wave==1 || center.z<=0 ? 10.f : -10.f;
     const float yaw=z>0?glm::pi<float>():0.f; // Zombie forward is +Z.
     // Symmetric, separated positions around the half-court centre. Every new
@@ -32,7 +35,7 @@ void ArenaSession::update(const std::vector<ArenaPlayer>& players) {
         const int inRow=std::min(columns,int(progress_.wave)-row*columns);
         const glm::vec3 feet((float(col)-float(inRow-1)*.5f)*spacing,.01f,
                             z+(float(row)-float(rows-1)*.5f)*spacing);
-        scene_.zombies.respawnZombie(id,glm::translate(glm::mat4(1),feet)*glm::rotate(glm::mat4(1),yaw,{0,1,0}));
+        scene_.zombies.respawnZombie(waveFirst_ + id,glm::translate(glm::mat4(1),feet)*glm::rotate(glm::mat4(1),yaw,{0,1,0}));
     }
     progress_.remaining=progress_.wave;
     std::cout << "Arena wave " << progress_.wave << ": " << progress_.remaining << " zombies at half " << z << '\n';

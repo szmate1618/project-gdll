@@ -37,7 +37,7 @@ auto key(const Contact& c) {
 }
 
 std::optional<Contact> blockingContact(glm::vec3 feet,const CollisionWorld& world,float padding,bool any,
-                                       ContactCandidates* cache,std::optional<glm::vec3>* doorContact) {
+                                       ContactCandidates* cache,std::optional<glm::vec3>* doorContact,bool collidePlayers) {
     struct Selection {
         glm::vec3 feet;
         bool any;
@@ -51,17 +51,17 @@ std::optional<Contact> blockingContact(glm::vec3 feet,const CollisionWorld& worl
         if (!blocking(contact,selected.feet)) return true;
         if (!selected.deepest || key(contact)>key(*selected.deepest)) selected.deepest=contact;
         return !selected.any;
-    }},cache,ContactPolicy::walking);
+    }},cache,collidePlayers ? ContactPolicy::zombie : ContactPolicy::walking);
     return selection.deepest;
 }
 
 bool clear(glm::vec3 feet,const CollisionWorld& world,float padding=0,ContactCandidates* cache=nullptr,
-           std::optional<glm::vec3>* doorContact=nullptr) {
-    return !blockingContact(feet,world,padding,true,cache,doorContact);
+           std::optional<glm::vec3>* doorContact=nullptr,bool collidePlayers=true) {
+    return !blockingContact(feet,world,padding,true,cache,doorContact,collidePlayers);
 }
 
 bool support(glm::vec3& feet, const CollisionWorld& world, float ceiling, WalkingGroundCache* cache,
-             ContactCandidates* contacts,std::optional<glm::vec3>* doorContact) {
+             ContactCandidates* contacts,std::optional<glm::vec3>* doorContact,bool collidePlayers) {
     const auto hit = world.walkingGroundAt(feet.x, feet.z,
         std::numeric_limits<float>::lowest(), ceiling, cache);
     if (!hit || hit->normal.y < minNormalY) return false;
@@ -71,7 +71,7 @@ bool support(glm::vec3& feet, const CollisionWorld& world, float ceiling, Walkin
     // Keep rounded-foot edge support until the entire capsule can descend.
     // Dropping to the ground under its center too early reenters the ledge.
     const bool descending=supported.y<feet.y;
-    if (descending && !clear(supported,world,skin,contacts,doorContact)) return false;
+    if (descending && !clear(supported,world,skin,contacts,doorContact,collidePlayers)) return false;
     feet=supported;
     // The identical padded contact query has already proved these feet clear.
     // No world/prop/crowd mutation occurs before resolve consumes this result.
@@ -79,12 +79,12 @@ bool support(glm::vec3& feet, const CollisionWorld& world, float ceiling, Walkin
 }
 
 glm::vec3 resolve(glm::vec3 start, glm::vec3 desired, const CollisionWorld& world, WalkingGroundCache* cache,
-                  ContactCandidates* contacts,std::optional<glm::vec3>* doorContact) {
+                  ContactCandidates* contacts,std::optional<glm::vec3>* doorContact,bool collidePlayers) {
     auto feet = desired;
     const float allowance = horizontalDistance(start, desired);
     for (int iteration = 0; iteration < resolutionIterations; ++iteration) {
-        if (support(feet,world,start.y+stepHeight,cache,contacts,doorContact)) return feet;
-        const auto deepest=blockingContact(feet,world,skin,false,contacts,doorContact);
+        if (support(feet,world,start.y+stepHeight,cache,contacts,doorContact,collidePlayers)) return feet;
+        const auto deepest=blockingContact(feet,world,skin,false,contacts,doorContact,collidePlayers);
         if (!deepest) return feet;
         const glm::vec2 normal(deepest->normal.x, deepest->normal.z);
         const float squared = glm::dot(normal, normal);
@@ -102,8 +102,8 @@ glm::vec3 resolve(glm::vec3 start, glm::vec3 desired, const CollisionWorld& worl
             feet.z = start.z + (feet.z - start.z) * scale;
         }
     }
-    support(feet, world, start.y + stepHeight, cache,contacts,doorContact);
-    return clear(feet, world,0,contacts,doorContact) ? feet : start;
+    support(feet, world, start.y + stepHeight, cache,contacts,doorContact,collidePlayers);
+    return clear(feet, world,0,contacts,doorContact,collidePlayers) ? feet : start;
 }
 }
 
@@ -132,7 +132,7 @@ bool zombieHasPassingClearance(glm::vec3 feet, const CollisionWorld& world) {
 
 ZombieMovement moveZombieBody(glm::vec3 start, glm::vec3 desired, const CollisionWorld& world,
                               ZombieCrowd* crowd, std::size_t id, WalkingGroundCache* groundCache,
-                              ContactCandidates* contactCache, std::size_t* sharedCrowdChecks) {
+                              ContactCandidates* contactCache, std::size_t* sharedCrowdChecks,bool collidePlayers) {
     zombie_profile::Timer timer(zombie_profile::Stage::bodyMovement);
     for (int axis = 0; axis < 3; ++axis)
         if (!std::isfinite(start[axis]) || !std::isfinite(desired[axis])) return {start};
@@ -153,9 +153,10 @@ ZombieMovement moveZombieBody(glm::vec3 start, glm::vec3 desired, const Collisio
     for (int segment = 0; segment < maxSegments && remaining > 1e-5f; ++segment) {
         const float step = std::min(remaining, maxSegment);
         auto proposed = result.feet + glm::vec3(direction.x * step, 0, direction.y * step);
-        auto accepted = resolve(result.feet, proposed, world, groundCache,contactCache,&result.doorContact);
+        auto accepted = resolve(result.feet, proposed, world, groundCache,contactCache,&result.doorContact,collidePlayers);
         if (horizontalDistance(accepted, proposed) > tolerance) {
-            const CharacterStepConfig config{radius, height, stepHeight, minNormalY, skin, wallClearance};
+            const CharacterStepConfig config{radius, height, stepHeight, minNormalY, skin, wallClearance,
+                collidePlayers ? ContactPolicy::zombie : ContactPolicy::walking};
             if (const auto stepped = tryCharacterStep(result.feet, proposed, world, config)) {
                 const auto progress = [&](glm::vec3 feet) {
                     return glm::dot(glm::vec2(feet.x - result.feet.x, feet.z - result.feet.z), direction);
@@ -168,11 +169,11 @@ ZombieMovement moveZombieBody(glm::vec3 start, glm::vec3 desired, const Collisio
             accepted = crowd->constrainFrom(id, result.feet, accepted, crowdChecks);
             if (accepted.x != sceneAccepted.x || accepted.z != sceneAccepted.z) {
                 if (accepted.x == result.feet.x && accepted.z == result.feet.z) accepted.y = result.feet.y;
-                else support(accepted, world, result.feet.y + stepHeight, groundCache,contactCache,&result.doorContact);
+                else support(accepted, world, result.feet.y + stepHeight, groundCache,contactCache,&result.doorContact,collidePlayers);
                 // A crowd slide can change the scene-resolved direction. Reject
                 // it if it enters a wall; another correction could reenter the
                 // crowd. Unchanged candidates already passed the scene check.
-                if (!clear(accepted, world,0,contactCache,&result.doorContact)) break;
+                if (!clear(accepted, world,0,contactCache,&result.doorContact,collidePlayers)) break;
             }
         }
         const float travel = horizontalDistance(result.feet, accepted);

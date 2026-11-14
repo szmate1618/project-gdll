@@ -421,6 +421,8 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
     attackHits_.clear();
     attackNoises_.clear();
     if (!std::isfinite(seconds) || seconds <= 0) return;
+    if (players) collisionPlayers_ = *players;
+    else collisionPlayers_.assign(1, player);
     if (!perceptionEnabled_) {
         behaviorStats_ = {};
         if (!scenarioRoutes_.empty()) {

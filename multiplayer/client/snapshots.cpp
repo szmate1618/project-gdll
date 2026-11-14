@@ -239,6 +239,7 @@ void Snapshots::applyZombies(Scene& scene, double now, double estimatedServerTic
         auto& instance = scene.zombies.instances[id];
         if (!replica.tracked || !replica.setup) {
             if (!instance.removed) { instance.removed = true; scene.zombies.markRenderChanged(id); }
+            if (scene.zombieCollisions) scene.zombieCollisions->publishReplicaBody(id);
             continue;
         }
         const auto& setup = *replica.setup;
@@ -292,6 +293,7 @@ void Snapshots::applyZombies(Scene& scene, double now, double estimatedServerTic
             }
         }
         scene.zombies.markRenderChanged(id);
+        if (scene.zombieCollisions) scene.zombieCollisions->publishReplicaBody(id);
     }
 }
 } // namespace multiplayer

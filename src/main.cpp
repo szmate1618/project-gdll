@@ -63,6 +63,7 @@
 #include "zombie_scenario.hpp"
 #include "dog_scenario.hpp"
 #include "zombie_door_collision.hpp"
+#include "zombie_player_collision.hpp"
 #include "zombie_park.hpp"
 #include "simulation_clock.hpp"
 #include "sleep_threat.hpp"
@@ -1908,6 +1909,11 @@ int run(const Options& options) {
                       << "; cache SHA256 " << navigation->meshSha256()
                       << "; embedded replay SHA256 " << navigation->sourceSha256() << '\n';
         }
+    }
+    std::unique_ptr<viewer::ZombiePlayerCollision> zombieCollisions;
+    if (zombies) {
+        zombieCollisions = std::make_unique<viewer::ZombiePlayerCollision>(*zombies);
+        collision.setCharacterContacts(zombieCollisions->source());
     }
     if (!dogs.instances.empty())
         viewer::configureDogHunting(dogs,options.model,floorplans.footprints(),

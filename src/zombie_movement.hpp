@@ -30,10 +30,12 @@ bool zombieHasPassingClearance(glm::vec3 feet, const CollisionWorld& world);
 // Building walls have 5 cm extra clearance; other obstacles use the body radius.
 // A supplied crowd counter shares the neighbor budget across several requests
 // belonging to one movement (for example, collision-clipped attack segments).
+// Root lunges pass collidePlayers=false because their own continuous player
+// sweep selects damage contacts; scene and crowd constraints still apply.
 ZombieMovement moveZombieBody(glm::vec3 start, glm::vec3 desired,
                               const CollisionWorld& world,
                               ZombieCrowd* crowd = nullptr, std::size_t id = 0,
                               WalkingGroundCache* groundCache = nullptr,
                               ContactCandidates* contactCache = nullptr,
-                              std::size_t* sharedCrowdChecks = nullptr);
+                              std::size_t* sharedCrowdChecks = nullptr, bool collidePlayers = true);
 } // namespace viewer

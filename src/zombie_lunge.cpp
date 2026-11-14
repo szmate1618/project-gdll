@@ -72,7 +72,7 @@ LungeMovement move(glm::vec3 start, glm::vec3 desired, float speed,
         const auto previous = result.feet;
         const auto requested = previous + direction * step;
         const auto accepted = moveZombieBody(previous, requested, world, &crowd, zombie,
-            nullptr, nullptr, &crowdChecks).feet;
+            nullptr, nullptr, &crowdChecks, false).feet;
         float fraction = 1;
         for (std::size_t i = 0; i < playerCount; ++i) {
             const auto hit = playerContact(previous, accepted, players[i]);
@@ -88,7 +88,7 @@ LungeMovement move(glm::vec3 start, glm::vec3 desired, float speed,
             // point; solve the shortened request again before publishing it.
             const auto clipped = glm::mix(previous, accepted, fraction);
             result.feet = moveZombieBody(previous, clipped, world, &crowd, zombie,
-                nullptr, nullptr, &crowdChecks).feet;
+                nullptr, nullptr, &crowdChecks, false).feet;
             for (std::size_t i = 0; i < playerCount; ++i) {
                 const auto& body = players[i];
                 if (result.feet.y >= body.feet.y + body.height ||

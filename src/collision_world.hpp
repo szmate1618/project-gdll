@@ -40,7 +40,16 @@ struct ContactVisitor {
     bool operator()(const Contact& contact) const { return receive(context, contact); }
 };
 
-enum class ContactPolicy { complete, walking };
+enum class ContactPolicy { complete, walking, player, zombie };
+
+// Borrowed, synchronous character obstacles. Player queries see living NPC
+// bodies; zombie queries see players. Complete scene queries stay separate
+// so props, support, and weapon traces do not acquire character geometry.
+struct CharacterContactSource {
+    void* context = nullptr;
+    void (*capsule)(void*, glm::vec3, float, float, float, ContactPolicy, ContactVisitor) = nullptr;
+    void (*box)(void*, const CollisionBox&, float, ContactPolicy, ContactVisitor) = nullptr;
+};
 
 struct GroundHit {
     float height = 0.0f;
@@ -130,9 +139,11 @@ public:
     // Optional extra clearance (meters) against steep building wall faces only.
     // Does not inflate floors, props, door panels, trunks or rendered geometry.
     std::vector<Contact> contacts(glm::vec3 feet, float radius, float height,
-                                  float skin = 0.0f, float wallClearance = 0.0f) const;
+                                  float skin = 0.0f, float wallClearance = 0.0f,
+                                  ContactPolicy policy = ContactPolicy::complete) const;
     // Oriented-box queries use the same static BVHs and current live colliders.
-    std::vector<Contact> contacts(const CollisionBox& box, float skin = 0.0f) const;
+    std::vector<Contact> contacts(const CollisionBox& box, float skin = 0.0f,
+                                  ContactPolicy policy = ContactPolicy::complete) const;
     // Same contact generation, without allocating/sorting a full static list.
     // Return as soon as the visitor declines another contact. The walking policy allows
     // certified nonblocking supports to be omitted (zombie walking rules only).
@@ -182,6 +193,7 @@ public:
     // Borrowed dynamic props must outlive this world. Queries remain read-only.
     void setBoxes(BoxLayer* boxes);
     void setVehicles(const VehicleLayer* vehicles);
+    void setCharacterContacts(CharacterContactSource source);
     // Replace a small streamed static layer without rebuilding the town BVH.
     // Invalidates walking/contact caches, including cached door-free regions.
     void setRuntimeGeometry(const Model& model);

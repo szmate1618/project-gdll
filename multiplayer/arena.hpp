@@ -2,7 +2,8 @@
 #include "scene.hpp"
 
 namespace multiplayer {
-// Slots stay fixed for discovery/replication; each cleared wave recycles its actors.
+// Slots stay fixed for discovery/replication. Waves consume fresh slots so
+// previous corpses persist; a run ends when another full wave cannot fit.
 inline constexpr std::size_t arenaZombieCapacity = maxOutdoorZombies;
 void configureArenaSession(Options& options);
 // Shared by authority and prediction so disallowed actions cannot jitter locally.

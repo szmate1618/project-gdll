@@ -186,6 +186,9 @@ World::World(Scene& scene) : scene_(scene), birds_(scene), vehicleSeats_(scene),
     stakes_(*scene.groundItems,scene.physics,*scene.collision,&scene.zombies),
     interiors_(scene.model, *scene.doors, 1), zombieDoors_(scene.physics), melee_(scene.physics) {
     viewer::SimulationClock::instance().reset();
+    // Synthetic scenes can replace their collision world after construction.
+    if (!scene.zombieCollisions) scene.zombieCollisions = std::make_unique<viewer::ZombiePlayerCollision>(scene.zombies);
+    scene.collision->setCharacterContacts(scene.zombieCollisions->source());
     scene.zombies.setBloodParticlesEnabled(false);
     scene.zombies.attachPhysics(scene.physics);
     scene.zombies.setHouseNavigation(scene.floorplans.get());

@@ -7,7 +7,7 @@ namespace viewer {
 namespace {
 constexpr float tolerance = .0001f;
 bool blocked(glm::vec3 feet, const CollisionWorld& world, const CharacterStepConfig& config) {
-    for (const auto& c : world.contacts(feet, config.radius, config.height, config.skin, config.wallClearance))
+    for (const auto& c : world.contacts(feet, config.radius, config.height, config.skin, config.wallClearance, config.contactPolicy))
         if (c.depth > tolerance) return true;
     return false;
 }
@@ -20,7 +20,7 @@ std::optional<CharacterStep> tryCharacterStep(glm::vec3 start, glm::vec3 desired
     const float distance = glm::length(offset);
     if (!std::isfinite(distance) || distance < 1e-6f || distance > config.radius / 3 + tolerance ||
         config.maxRise <= 0) return std::nullopt;
-    const auto contacts = world.contacts(desired, config.radius, config.height, config.skin, config.wallClearance);
+    const auto contacts = world.contacts(desired, config.radius, config.height, config.skin, config.wallClearance, config.contactPolicy);
     if (std::none_of(contacts.begin(), contacts.end(), [](const Contact& contact) {
             return contact.depth > tolerance;
         })) return std::nullopt;
@@ -70,7 +70,7 @@ std::optional<CharacterStep> tryCharacterStep(glm::vec3 start, glm::vec3 desired
     for (int i = 1; i <= lifts; ++i) {
         auto lifted = start;
         lifted.y = start.y + (liftedY - start.y) * (float(i) / lifts);
-        for (const auto& c : world.contacts(lifted, config.radius, config.height, config.skin, config.wallClearance)) {
+        for (const auto& c : world.contacts(lifted, config.radius, config.height, config.skin, config.wallClearance, config.contactPolicy)) {
             // Rising away from the supporting surface is allowed. A ceiling or
             // side contact blocks the lift, including thin overhead geometry.
             if (c.depth > tolerance && c.normal.y <= 0) return std::nullopt;
@@ -89,7 +89,7 @@ std::optional<CharacterStep> tryCharacterStep(glm::vec3 start, glm::vec3 desired
         auto probe = landing;
         probe.y = liftedY - (liftedY-start.y)*(float(i)/lifts);
         bool overlap = false;
-        for (const auto& c : world.contacts(probe, config.radius, config.height, config.skin, config.wallClearance)) {
+        for (const auto& c : world.contacts(probe, config.radius, config.height, config.skin, config.wallClearance, config.contactPolicy)) {
             if (c.depth <= tolerance) continue;
             overlap = true;
             if (c.normal.y > 0) upwardContact = true;

@@ -339,6 +339,7 @@ struct CollisionWorld::Impl {
     const DoorLayer* doors = nullptr;
     BoxLayer* boxes = nullptr;
     const VehicleLayer* vehicles = nullptr;
+    CharacterContactSource characters;
     std::unique_ptr<ShrubCover> shrubs;
     std::unique_ptr<CollisionWorld> runtime;
     std::uint64_t runtimeRevision = 0;
@@ -643,16 +644,16 @@ void CollisionWorld::setShrubCover(const TreeLayer& trees) {
 }
 
 std::vector<Contact> CollisionWorld::contacts(glm::vec3 feet, float radius, float height,
-                                             float skin, float wallClearance) const {
+                                             float skin, float wallClearance, ContactPolicy policy) const {
     std::vector<Contact> result;
     visitContacts(feet,radius,height,skin,wallClearance,{&result,[](void* target,const Contact& contact) {
         static_cast<std::vector<Contact>*>(target)->push_back(contact); return true;
-    }});
+    }}, nullptr, policy);
     std::sort(result.begin(),result.end(),[](const Contact& a,const Contact& b) { return a.depth>b.depth; });
     return result;
 }
 
-std::vector<Contact> CollisionWorld::contacts(const CollisionBox& box, float skin) const {
+std::vector<Contact> CollisionWorld::contacts(const CollisionBox& box, float skin, ContactPolicy policy) const {
     std::vector<Contact> result;
     if (!validCollisionBox(box) || !std::isfinite(skin) || skin < 0) return result;
     const auto bounds = collisionBoxBounds(box, skin);
@@ -686,6 +687,11 @@ std::vector<Contact> CollisionWorld::contacts(const CollisionBox& box, float ski
     }
     if (impl_->boxes) impl_->boxes->appendContacts(box, skin, result);
     if (impl_->vehicles) impl_->vehicles->appendContacts(box, skin, result);
+    if ((policy == ContactPolicy::player || policy == ContactPolicy::zombie) && impl_->characters.box)
+        impl_->characters.box(impl_->characters.context, box, skin, policy,
+            {&result, [](void* target, const Contact& contact) {
+                static_cast<std::vector<Contact>*>(target)->push_back(contact); return true;
+            }});
     std::sort(result.begin(), result.end(), [](const Contact& a, const Contact& b) { return a.depth > b.depth; });
     return result;
 }
@@ -863,7 +869,7 @@ void CollisionWorld::visitContacts(glm::vec3 feet,float radius,float height,floa
     {
     zombie_profile::Timer triangleTimer(zombie_profile::Stage::contactTriangles);
     bool supportOnly=false;
-    if (policy==ContactPolicy::walking && cache && cache->trianglesComplete_) {
+    if ((policy==ContactPolicy::walking || policy==ContactPolicy::zombie) && cache && cache->trianglesComplete_) {
         supportOnly=walkingRegionClear(feet.y,radius,skin,wallClearance,*cache);
         if (supportOnly && zombie_profile::activeProfile) ++zombie_profile::activeProfile->walkingRegionReuses;
     }
@@ -929,6 +935,8 @@ void CollisionWorld::visitContacts(glm::vec3 feet,float radius,float height,floa
     }
     if (impl_->vehicles) impl_->vehicles->appendContacts(feet,radius,height,skin,dynamic);
     for (const auto& contact:dynamic) if (!visitor(contact)) return;
+    if ((policy == ContactPolicy::player || policy == ContactPolicy::zombie) && impl_->characters.capsule)
+        impl_->characters.capsule(impl_->characters.context, feet, radius, height, skin, policy, visitor);
 }
 
 std::optional<GroundHit> CollisionWorld::groundAt(float x, float z, float minY, float maxY, bool terrainOnly) const {
@@ -1137,7 +1145,7 @@ std::vector<DoorwayAperture> CollisionWorld::nearbyDoorways(glm::vec3 feet, floa
 bool CollisionWorld::empty() const {
     return (!impl_->runtime || impl_->runtime->empty()) && impl_->triangles.empty() && impl_->trunks.empty() &&
            (!impl_->doors || impl_->doors->count() == 0) && (!impl_->boxes || impl_->boxes->count() == 0) &&
-           (!impl_->vehicles || impl_->vehicles->count() == 0);
+           (!impl_->vehicles || impl_->vehicles->count() == 0) && !impl_->characters.context;
 }
 void CollisionWorld::setRuntimeGeometry(const Model& model) {
     auto replacement = model.draws.empty() ? nullptr : std::make_unique<CollisionWorld>(model);
@@ -1148,6 +1156,7 @@ void CollisionWorld::setRuntimeGeometry(const Model& model) {
 const CollisionWorld* CollisionWorld::runtimeGeometry() const { return impl_->runtime.get(); }
 std::uint64_t CollisionWorld::runtimeRevision() const { return impl_->runtimeRevision; }
 void CollisionWorld::setVehicles(const VehicleLayer* vehicles) { impl_->vehicles=vehicles; }
+void CollisionWorld::setCharacterContacts(CharacterContactSource source) { impl_->characters = source; }
 void CollisionWorld::setBoxes(BoxLayer* boxes) { impl_->boxes = boxes; }
 void CollisionWorld::pushBoxes(glm::vec3 feet, float radius, float height, glm::vec3 velocity, float dt) const {
     if (impl_->boxes) impl_->boxes->push(feet, radius, height, velocity, dt);

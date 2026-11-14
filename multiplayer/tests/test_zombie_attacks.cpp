@@ -81,8 +81,11 @@ void escapedRagdollIsRetiredByServer(const Options& options) {
     Scene scene(options);
     openScene(scene,false);
     World world(scene);
-    require(scene.zombies.knockDown(0,{300,0,0},0),"Server escape fixture must activate");
-    for (int tick=0;tick<600 && !scene.zombies.instances[0].removed;++tick) world.step();
+    require(scene.zombies.knockDown(0,{},0),"Server escape fixture must activate");
+    // Trigger the loaded scene's cutoff directly. A horizontal launch can
+    // settle before the edge of this 200 m floor because of damping.
+    scene.zombies.translateRagdoll(0,{0,scene.model.boundsMin.y-20.f,0});
+    world.step();
     require(scene.zombies.instances[0].removed && scene.zombies.ragdollCount()==0,
             "Authoritative server must retire an escaped ragdoll using its loaded scene height");
 }

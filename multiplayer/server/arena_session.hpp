@@ -11,5 +11,6 @@ public:
 private:
     Scene& scene_;
     ArenaProgress progress_;
+    std::size_t waveFirst_ = 0, nextUnused_ = 0;
 };
 } // namespace multiplayer

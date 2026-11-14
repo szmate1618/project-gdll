@@ -100,7 +100,7 @@ bool FPSController::spawn(glm::vec3 preferredEye, const CollisionWorld& world) {
 bool FPSController::startFalling(glm::vec3 eye, const CollisionWorld& world) {
     const glm::vec3 feet = eye - glm::vec3(0, config_.eyeHeight, 0);
     if (!finite(feet)) return false;
-    for (const auto& contact : world.contacts(feet, config_.radius, config_.height)) {
+    for (const auto& contact : world.contacts(feet, config_.radius, config_.height, 0, 0, ContactPolicy::player)) {
         if (contact.depth > kContactTolerance) return false;
     }
     // Keep recovery for cameras outside the map or below its surface. Roofs
@@ -195,7 +195,7 @@ bool FPSController::snapToGround(const CollisionWorld& world, float distance) {
         return false;
     }
     const glm::vec3 candidate(feet_.x, target, feet_.z);
-    for (const auto& contact : world.contacts(candidate, config_.radius, bodyHeight())) {
+    for (const auto& contact : world.contacts(candidate, config_.radius, bodyHeight(), 0, 0, ContactPolicy::player)) {
         if (contact.depth > config_.skin + kContactTolerance) {
             return false;
         }

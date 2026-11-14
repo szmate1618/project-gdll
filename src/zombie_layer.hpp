@@ -315,6 +315,8 @@ private:
                             double animationSeconds, const std::vector<ZombiePlayer>* players);
     friend class ZombieDoorCollision; // Reuse the living-body spatial index for door-local physics proxies.
     friend class ZombieMeleeQuery; // Reuse prepared anatomical surfaces for axe volume casts.
+    friend class ZombiePlayerCollision; // Reuse living-body membership without a population scan.
+    std::vector<ZombiePlayer> collisionPlayers_; // Current behavior-step player bodies, at most eight in multiplayer.
     struct Physics;
     std::unique_ptr<Physics> physics_;
     std::optional<float> ragdollCleanupY_;

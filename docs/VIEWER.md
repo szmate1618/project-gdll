@@ -2967,6 +2967,15 @@ safe ground search instead. The viewer logs mode changes. **F8** releases the
 camera from the controller at its current eye position; gravity applies only
 in walking mode.
 
+Living zombies and players block and slide around one another. Zombie movement
+uses the current player capsule or prone head/torso box; player movement uses
+the indexed 0.30 m-radius living zombie bodies. Vertical span checks keep
+separate storeys independent, and body contacts resolve sideways rather than
+lifting a character onto another's rounded capsule cap. Stance changes and
+step attempts use the same boundaries. Standalone walking, server movement,
+and client prediction share these contacts. Dead ragdolls leave the living-body
+index; corpse physics and anatomical damage queries remain separate.
+
 The player is a vertical capsule, 1.80 m tall and 0.30 m in radius. The camera
 sits 1.70 m above its feet. W/S/A/D movement uses yaw, independently of look
 pitch, so looking up or down cannot make the player fly. Diagonal input is

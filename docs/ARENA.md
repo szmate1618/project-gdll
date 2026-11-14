@@ -21,9 +21,10 @@ half. Killing every living zombie starts the next wave: two, three, four, and
 so on. Later groups form a separated cluster around the other half's centre.
 In co-op the living team's average Z position selects the opposite half;
 the halfway line selects the positive-Z half. Waves and counts belong to the
-server, so late joins share the current wave. Corpses are cleared between
-waves and their fixed replication slots receive fresh actors without injuries.
-The engine's population ceiling is 100,000 zombies per wave.
+server, so late joins share the current wave. Corpses remain where they fell,
+with their physical rigs and stable replication IDs preserved. Each wave uses
+fresh slots from the session's 100,000-actor pool. A run can reach wave 446;
+it finishes when another complete wave cannot fit without recycling corpses.
 
 The HUD shows the current wave, remaining enemies, and personal best. Reaching
 a wave while alive saves that number immediately, including when playing on a
@@ -32,7 +33,8 @@ remote host. Records are local to the selected character, under
 The default character uses the same arrangement beside `character.json`;
 `GD_CHARACTER_PROFILE` also redirects these records. Saves validate a temporary
 file before replacing the previous record. A downed player earns no later
-waves. The run ends when all participants are down; use the mission menu to
+waves. The run ends when all participants are down or the actor pool is full;
+use the mission menu to
 leave and start another run.
 
 Arena fixes the lighting at noon and disables ordinary populations, birds,
