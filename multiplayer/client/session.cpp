@@ -108,6 +108,7 @@ struct Input {
 #endif
     double lastX = 0, lastY = 0;
     glm::vec2 drag{0};
+    float gripScroll = 0;
     std::uint8_t slot = 0;
     bool slotRequestQueued = false;
     std::optional<std::uint64_t> slotRequest;
@@ -318,7 +319,7 @@ void mouse(GLFWwindow* window, double x, double y) {
     }
     const bool meleeDrag = viewer::directionalMeleeSlot(in.equippedSlot) && in.leftHeld && !in.suppressLeftUntilRelease &&
         !in.handling() && !in.driver.occupied() && !in.weaponSwitching && !in.actionSelection.open();
-    const bool rotateGrip = in.handling() && in.holdingProp && in.rightHeld && !in.suppressRightUntilRelease;
+    const bool rotateGrip = in.handling() && in.rightHeld && !in.suppressRightUntilRelease;
     if (!meleeDrag && !rotateGrip) in.camera.look(dx, dy);
     in.drag = glm::clamp(in.drag + glm::vec2(dx, dy), glm::vec2(-2000), glm::vec2(2000));
 }
@@ -388,6 +389,11 @@ void button(GLFWwindow* window, int buttonCode, int action, int) {
 void scroll(GLFWwindow* window, double, double y) {
     auto& in = input(window);
     if (in.wheelOpen) return;
+    if (viewer::hudShowsGameplay(in.hudScreen) && (in.capture || in.equipmentCursor) &&
+        in.handling() && (in.holdingProp || in.handInventoryActive) && !in.driver.occupied() && !in.inSleepSession && std::isfinite(y) && y != 0) {
+        in.gripScroll = std::clamp(in.gripScroll + static_cast<float>(std::clamp(y,-20.0,20.0)), -20.f, 20.f);
+        return;
+    }
     if ((!viewer::hudShowsGameplay(in.hudScreen) || !in.capture) && in.hud) {
         double x, cursorY; glfwGetCursorPos(window, &x, &cursorY);
         hudPointer(window, in.hud, x, cursorY);
@@ -408,7 +414,7 @@ void focus(GLFWwindow* window, int focused) {
         in.throwHeld = in.throwPressed = in.suppressThrowUntilRelease = false;
         in.actionSelection.close();
         if (in.hud) in.hud->cancelPointerInteraction();
-        in.drag = {}; in.prone = in.reload = in.enterVehicle = in.toggleDrivingCamera = false;
+        in.drag = {}; in.gripScroll = 0; in.prone = in.reload = in.enterVehicle = in.toggleDrivingCamera = false;
         in.leftPressed = in.rightPressed = in.leftHeld = false;
         glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
     }
@@ -550,7 +556,7 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
     c.objectHandling = in.temporaryHandling();
     c.crafting = in.crafting() || std::exchange(in.craftingExitPending,false);
 #ifdef MP_GRAPHICS
-    if (c.crafting && window) {
+    if (in.handling() && window && (c.crafting || in.equipmentCursor)) {
         int width = 0, height = 0; glfwGetFramebufferSize(window,&width,&height);
         c.interactionDirection = in.capture ? std::optional<glm::vec3>(in.camera.direction()) :
             viewer::cursorInteractionDirection(in.camera,in.cursorFraction,in.renderSize,{width,height});
@@ -561,6 +567,15 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
     if (bot) { c.movement.forward = 1; c.movement.yawDegrees = 0; c.pitch = 0; return c; }
     c.cancelInteraction = true;
     if (!window) return c;
+#ifdef MP_GRAPHICS
+    if (viewer::hudShowsGameplay(in.hudScreen) && (in.capture || in.crafting())) {
+        const auto held = [&](int code) { return glfwGetKey(window, code) == GLFW_PRESS ? 1.0f : 0.0f; };
+        c.movement.forward = held(GLFW_KEY_W) - held(GLFW_KEY_S); c.movement.right = held(GLFW_KEY_D) - held(GLFW_KEY_A);
+        c.movement.run = held(GLFW_KEY_LEFT_SHIFT); c.movement.jump = held(GLFW_KEY_SPACE); c.movement.crouch = held(GLFW_KEY_LEFT_CONTROL);
+        c.movement.toggleProne = in.prone; in.prone = false;
+    }
+#endif
+    c.gripScroll = std::exchange(in.gripScroll, 0);
     if (!in.capture) {
         if (in.equipmentCursor) {
             c.cancelInteraction = in.cancelInteraction; in.cancelInteraction = false;
@@ -580,10 +595,6 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
     c.cancelInteraction = in.cancelInteraction || in.wheelOpen || in.signalMouseSuppressed;
     in.cancelInteraction = false;
     c.enterVehicle = in.enterVehicle; in.enterVehicle = false;
-    const auto held = [&](int code) { return glfwGetKey(window, code) == GLFW_PRESS ? 1.0f : 0.0f; };
-    c.movement.forward = held(GLFW_KEY_W) - held(GLFW_KEY_S); c.movement.right = held(GLFW_KEY_D) - held(GLFW_KEY_A);
-    c.movement.run = held(GLFW_KEY_LEFT_SHIFT); c.movement.jump = held(GLFW_KEY_SPACE); c.movement.crouch = held(GLFW_KEY_LEFT_CONTROL);
-    c.movement.toggleProne = in.prone; in.prone = false;
     c.reload = in.reload; in.reload = false; c.drag = in.drag; in.drag = {};
     c.signal = in.pendingSignal; in.pendingSignal = multiplayer::SignalKind::None;
     if (!in.wheelOpen && !in.leftHeld && !in.rightHeld) in.signalMouseSuppressed = false;

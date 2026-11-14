@@ -183,8 +183,9 @@ void heldRotation() {
     f.camera.setPosition({0, 1.5f, 1.2f}); f.camera.setOrientation(-90, 0);
     viewer::DoorLayer doors({}, f.physics);
     viewer::PlayerInteraction input;
-    require(!input.press(Hand::Right, f.camera, doors, f.boxes, f.world, 0) && !input.charging(),
-            "Right click without a held prop must not charge a throw or push");
+    require(input.press(Hand::Right, f.camera, doors, f.boxes, f.world, 0) && input.rotating() && !input.charging(),
+            "Right click on an unheld prop must begin rotation without charging a throw or push");
+    input.release(Hand::Right,f.camera,doors,f.boxes,f.world,.1);
     const auto prop = viewer::raycastPhysicsProp(f.physics, f.camera.position(), f.camera.direction(), 2)->prop;
     require(input.grip(f.camera, f.boxes, prop), "Rotation fixture must grip the prop");
     require(input.press(Hand::Right, f.camera, doors, f.boxes, f.world, 0) && input.rotating(),
@@ -379,10 +380,65 @@ void craftingSuspension() {
     require(f.boxes.pose(0).center.y < parked.y-.4f,
             "An ordinary regrab and release must restore gravity");
 }
+void dragDistance() {
+    for (const bool crafting : {false,true}) {
+        Fixture f;
+        f.boxes.add({0,1,0}, glm::vec3(.1f));
+        f.camera.setPosition({0,1,1.2f}); f.camera.setOrientation(-90,0);
+        f.input.setCraftingMode(crafting);
+        require(f.input.grip(f.camera,f.boxes,f.boxes.prop(0)), "Distance fixture must grip its prop");
+        require(f.input.adjustDistance(2), "Wheel must adjust an active drag");
+        f.advance(60);
+        require(std::abs(glm::distance(f.boxes.pose(0).center,f.camera.position())-.8f)<.06f,
+            "Positive wheel must bring a drag closer without releasing it");
+        for (int i=0;i<10;++i) f.input.adjustDistance(20);
+        f.advance(60);
+        require(std::abs(glm::distance(f.boxes.pose(0).center,f.camera.position())-.35f)<.06f,
+            "Drag distance must stop before entering the player's eye");
+        for (int i=0;i<10;++i) f.input.adjustDistance(-20);
+        f.advance(180);
+        require(f.input.grabbing() && std::abs(glm::distance(f.boxes.pose(0).center,f.camera.position())-3.f)<.06f,
+            "Repeated scrolling away must stop at three metres and retain the drag");
+        require(!f.input.adjustDistance(std::numeric_limits<float>::quiet_NaN()), "Nonfinite wheel input must be ignored");
+    }
+}
+void rotationSelection() {
+    Fixture f;
+    f.boxes.add({-.4f,1,0},glm::vec3(.15f));
+    f.boxes.add({.4f,1,0},glm::vec3(.15f));
+    f.camera.setPosition({-.4f,1,1.2f}); f.camera.setOrientation(-90,0);
+    viewer::DoorLayer doors({},f.physics);
+    viewer::PlayerInteraction hand;
+    const auto press=[&](Hand button) { return hand.press(button,f.camera,doors,f.boxes,f.world,1); };
+    const auto release=[&](Hand button) { hand.release(button,f.camera,doors,f.boxes,f.world,1.1); };
+    require(press(Hand::Left), "Selection fixture must left-select its first prop");
+    f.camera.setPosition({.4f,1,1.2f});
+    require(press(Hand::Right) && hand.heldBox()==0, "An active drag must take rotation priority over the pointed-at prop");
+    release(Hand::Right); release(Hand::Left);
+    require(press(Hand::Right) && hand.heldBox()==1, "Without an active drag, right press must select the pointed-at prop");
+    release(Hand::Right);
+    require(!hand.grabbing(), "Ending rotation alone must release an ordinary temporary grip");
+    f.camera.setPosition({0,1,1.2f});
+    require(press(Hand::Right) && hand.heldBox()==0, "A pointer miss must rotate the last left-clicked prop");
+    release(Hand::Right);
+    f.camera.setPosition({0,1,10});
+    require(!press(Hand::Right), "The remembered selection must remain within interaction reach");
+    f.camera.setPosition({-.4f,1,1.2f});
+    hand.setCraftingMode(true);
+    require(press(Hand::Left), "Crafting selection must start a drag"); release(Hand::Left);
+    f.camera.setPosition({.4f,1,1.2f});
+    require(press(Hand::Right) && hand.heldBox()==1, "A parked crafting selection must yield to the pointed-at prop");
+    release(Hand::Right);
+    f.camera.setPosition({0,1,1.2f});
+    require(press(Hand::Right) && hand.heldBox()==0, "Hover rotation must preserve the last left-clicked crafting selection");
+    release(Hand::Right);
+    f.boxes.remove(0);
+    require(!press(Hand::Right), "A deleted remembered selection must not alias a replacement body");
+}
 } // namespace
 int main() {
     try {
-        picking(); throws(); automaticThrows(); heldGripAndLook(); heldRotation(); pushReachAndOcclusion(); heldMovementAndDrop(); liftingDraggingAndCollisions(); routingAndCancellation(); craftingSuspension();
+        picking(); throws(); automaticThrows(); heldGripAndLook(); heldRotation(); pushReachAndOcclusion(); heldMovementAndDrop(); liftingDraggingAndCollisions(); routingAndCancellation(); craftingSuspension(); dragDistance(); rotationSelection();
         std::cout << "Object picking, hands, throw directions, strength, movement and collision tests passed\n";
         return 0;
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

@@ -578,7 +578,7 @@ struct AppState {
     }
     bool handling() const { return weapons.slot() == viewer::handlingSlot || temporaryHandling(); }
     std::optional<glm::vec3> craftingDirection() const {
-        if (hudScreen != viewer::HudScreen::Crafting || driver.occupied()) return {};
+        if ((hudScreen != viewer::HudScreen::Crafting && !(equipmentCursor && handling())) || driver.occupied()) return {};
         if (capture) return rig.camera().direction();
         return viewer::cursorInteractionDirection(rig.camera(),cursorFraction,renderSize,{width,height});
     }
@@ -634,7 +634,8 @@ void showHudScreen(GLFWwindow* window, viewer::HudScreen screen) {
     app.interaction.setCraftingMode(screen == viewer::HudScreen::Crafting,app.groundItems);
     if (app.interaction.takeNailDriven() && app.groundItems)
         app.handInventory.finishCraftingPlacement(app.interaction,*app.groundItems,app.weapons);
-    app.keys.fill(false); app.proneToggleQueued = false; app.firstMouse = true;
+    if (!preserveGrip) app.keys.fill(false);
+    app.proneToggleQueued = false; app.firstMouse = true;
     app.actionSelection.close(); app.weapons.cancelTrigger();
     if (!preserveGrip) {
         app.interaction.cancel();
@@ -907,13 +908,16 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
 }
 
 void scrollCallback(GLFWwindow* window, double, double y) {
+    auto& app = state(window);
+    if (viewer::hudShowsGameplay(app.hudScreen) && (app.capture || app.equipmentCursor) &&
+        app.handling() && !app.driver.occupied() && !(app.sleepPlan && app.sleepPlan->state().asleep(1)) &&
+        app.interaction.adjustDistance(static_cast<float>(y))) return;
     if ((!viewer::hudShowsGameplay(state(window).hudScreen) || !state(window).capture) && state(window).hud) {
         double x, cursorY; glfwGetCursorPos(window, &x, &cursorY);
         hudPointer(window, state(window).hud, x, cursorY);
         state(window).hud->mouseWheel(static_cast<float>(y));
     }
     if (!viewer::hudShowsGameplay(state(window).hudScreen) || !state(window).capture) return;
-    auto& app = state(window);
     if (app.capture && !app.driver.occupied()) {
         if (std::isfinite(y) && y != 0) {
             app.interaction.cancel();
@@ -1395,6 +1399,10 @@ void inputSelfTest(GLFWwindow* window) {
             throw std::runtime_error("Could not grip the rotation input fixture");
         glfwSetWindowUserPointer(window, &handling);
         const auto view = handling.rig.camera().view();
+        scrollCallback(window,0,1);
+        scrollCallback(window,0,-1);
+        if (!handling.interaction.grabbing() || handling.actionSelection.open())
+            throw std::runtime_error("Scrolling a held object must adjust its distance and retain its grip and equipment");
         mouse(window, GLFW_MOUSE_BUTTON_RIGHT, GLFW_PRESS, 0);
         cursor(window, 100, 100); cursor(window, 160, 125);
         if (!handling.interaction.rotating() || handling.interaction.charging() || handling.rig.camera().view() != view)
@@ -1411,9 +1419,16 @@ void inputSelfTest(GLFWwindow* window) {
         handling.weapons.equip(0);
         if (!handling.interaction.grip(handling.rig.camera(), boxes, boxes.prop(0)))
             throw std::runtime_error("Could not grip the Crafting input fixture");
+        key(window, GLFW_KEY_W, 0, GLFW_PRESS, 0);
         key(window, GLFW_KEY_F5, 0, GLFW_PRESS, 0);
         if (!handling.interaction.grabbing() || !handling.temporaryHandling())
             throw std::runtime_error("Opening Crafting must preserve the physical grip and enable handling");
+        const auto movementStart = handling.rig.camera().position();
+        moveCamera(handling,.1f);
+        key(window, GLFW_KEY_W, 0, GLFW_RELEASE, 0);
+        if (glm::distance(handling.rig.camera().position(),movementStart)<.01f)
+            throw std::runtime_error("Opening Crafting with its free cursor must preserve held movement inputs");
+        handling.rig.camera().setPosition(movementStart);
         const auto eyeBeforeCursor = handling.rig.camera();
         handling.cursorFraction = {.7f,.4f};
         const auto cursorCamera = handling.handlingCamera();

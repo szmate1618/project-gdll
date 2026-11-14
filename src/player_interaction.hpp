@@ -36,6 +36,7 @@ public:
     }
     void look(Camera& camera, float dx, float dy);
     void moveGrip(float dx, float dy);
+    bool adjustDistance(float wheel) { return objects_.adjustDistance(wheel); }
     void update(const Camera& camera, float dt, DoorLayer& doors, BoxLayer& boxes,
                 const CollisionWorld& world, double seconds);
 private:

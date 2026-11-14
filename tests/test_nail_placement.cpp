@@ -180,6 +180,47 @@ void removedBodiesDoNotLeaveStaleAttachments() {
     require(!nail.valid() && b3World_GetCounters(fixture.world->id()).jointCount == 0,
         "Deleting a nail must not retain a stale attachment or reused body generation");
 }
+void joinedMovementAndRotation() {
+    Fixture fixture;
+    fixture.board({0,1,0},viewer::propMaterialId("wood"),.02f,false);
+    fixture.board({0,1,-.035f},viewer::propMaterialId("wood"),.02f,false);
+    const auto nail=fixture.nail();
+    require(fixture.nails.snap(nail,fixture.camera()) && fixture.nails.drive(nail) && fixture.nails.jointCount(nail)==2,
+        "Joined movement fixture must nail two movable boards together");
+    const auto a=fixture.boxes.prop(0), b=fixture.boxes.prop(1);
+    const auto relative=b.center()-a.center(), nailOffset=nail.center()-a.center();
+    const auto q=glm::angleAxis(.65f,glm::vec3(0,0,1));
+    {
+        viewer::PhysicsGrab grab(a,{},180);
+        grab.setCraftingMode(true);
+        grab.setRotationTarget(q);
+        grab.setTarget({.5f,1.5f,0});
+        fixture.step(10);
+        require(glm::distance(b.center(),a.center()+q*relative)<1e-5f &&
+                glm::distance(nail.center(),a.center()+q*nailOffset)<1e-5f,
+            "Moving and rotating one crafting part must transform every nailed part, including the nail");
+        require(std::abs(glm::dot(fixture.boxes.pose(1).rotation,q))>.99999f && fixture.nails.jointCount(nail)==2,
+            "Crafting must preserve connected orientations and fastening joints");
+        grab.park();
+    }
+    const auto parked=b.center(); fixture.step(30);
+    require(glm::distance(b.center(),parked)<1e-5f, "Parking an assembly must suspend all its connected parts");
+    {
+        viewer::PhysicsGrab grab(b,{},180);
+        require(!fixture.world->isCraftingHeld(bodyOf(fixture.world,a)) &&
+                !fixture.world->isCraftingHeld(bodyOf(fixture.world,nail)),
+            "Ordinary grabbing through another joined part must restore the whole assembly's physics");
+        const auto target=glm::angleAxis(.5f,glm::vec3(0,0,1))*q;
+        grab.setRotationTarget(target);
+        for (int tick=0;tick<120;++tick) { grab.setTarget(parked); fixture.step(); }
+        require(std::abs(glm::dot(fixture.boxes.pose(0).rotation,fixture.boxes.pose(1).rotation))>.995f &&
+                std::abs(glm::dot(fixture.boxes.pose(0).rotation,target))>.99f,
+            "Ordinary explicit rotation must turn both boards together around their nail hinge");
+        require(fixture.nails.jointCount(nail)==2, "Grabbing a board must retain its nail connections");
+    }
+    require(b3World_GetCounters(fixture.world->id()).jointCount==2,
+        "Releasing an assembly must remove every hand constraint while retaining its nails");
+}
 
 void playerInteractionGestures() {
     Fixture fixture;
@@ -257,6 +298,7 @@ int main() {
         parkedPivotAndTargetMotion();
         immediateDriveAndJointLifetime();
         removedBodiesDoNotLeaveStaleAttachments();
+        joinedMovementAndRotation();
         playerInteractionGestures();
         std::cout << "Nail placement checks passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

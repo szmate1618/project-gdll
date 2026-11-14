@@ -30,6 +30,8 @@ bool ObjectInteraction::press(const Camera& camera, BoxLayer& boxes, const Colli
     if (!crafting_) grab_.reset();
     const auto hit = raycastPhysicsProp(boxes.physicsWorld(),camera.position(),camera.direction(),rayReach(camera.direction()));
     if (!hit || !world.lineOfSight(camera.position(), hit->point)) return false;
+    selected_ = hit->prop;
+    rotationOnly_ = false;
     if (crafting_ && heldProp() == std::optional<PhysicsProp>(hit->prop)) {
         if (nails_ && nails_->pinned(hit->prop)) {
             pendingDrive_ = true;
@@ -55,6 +57,7 @@ bool ObjectInteraction::press(const Camera& camera, BoxLayer& boxes, const Colli
                                                          hit->prop.mass()*9.8f*.9f));
     grab_ = Grab{&boxes, hit->prop, std::make_unique<PhysicsGrab>(hit->prop,hit->localPoint,gripForce),
                  hit->localPoint, hit->point - camera.position(), right, {}, {}};
+    grab_->rayOrigin = camera.position(); grab_->rayDirection = camera.direction();
     if (crafting_) {
         grab_->joint->setCraftingMode(true);
         grab_->target = hit->point;
@@ -64,12 +67,15 @@ bool ObjectInteraction::press(const Camera& camera, BoxLayer& boxes, const Colli
 }
 bool ObjectInteraction::grip(const Camera& camera, BoxLayer& boxes, const PhysicsProp& prop) {
     if (!prop.valid() || prop.grabbed()) return false;
+    selected_ = prop;
+    rotationOnly_ = false;
     finishSetGrip();
     if (crafting_ && grab_) endCraftingDrag();
     const float yaw = glm::radians(camera.yawDegrees());
     const auto right = glm::vec3(-std::sin(yaw), 0, std::cos(yaw));
     grab_ = Grab{&boxes, prop, std::make_unique<PhysicsGrab>(prop, glm::vec3(0), maxLiftForce),
         glm::vec3(0), prop.center() - camera.position(), right, {}, {}};
+    grab_->rayOrigin = camera.position(); grab_->rayDirection = camera.direction();
     if (crafting_) {
         grab_->joint->setCraftingMode(true);
         grab_->target = prop.center();
@@ -140,6 +146,45 @@ void ObjectInteraction::moveMouse(float dx, float dy) {
     grab_->drag = glm::clamp(grab_->drag + glm::vec2(dx, dy) * metersPerPixel,
                             glm::vec2(-1.5f, -2), glm::vec2(1.5f, 2));
 }
+bool ObjectInteraction::adjustDistance(float wheel) {
+    if (!std::isfinite(wheel) || wheel == 0 || !heldProp() || (crafting_ && !dragging_ && !rotating())) return false;
+    auto offset = grab_->eyeOffset;
+    if (!crafting_) offset += grab_->right * grab_->drag.x + glm::vec3(0, grab_->drag.y, 0);
+    const float distance = glm::length(offset);
+    if (distance < 1e-6f) return false;
+    const float next = std::clamp(distance - std::clamp(wheel, -20.f, 20.f) * .2f, .35f, 3.f);
+    grab_->eyeOffset = offset * (next / distance);
+    grab_->drag = {};
+    if (crafting_) {
+        pendingDrive_ = false;
+        grab_->target = grab_->rayOrigin + grab_->rayDirection * next;
+    }
+    return true;
+}
+bool ObjectInteraction::beginRotation(const Camera& camera, BoxLayer& boxes, const CollisionWorld& world) {
+    if (settingGrip() || (heldProp() && (!crafting_ || dragging_))) return beginRotation(camera);
+    const auto hit = raycastPhysicsProp(boxes.physicsWorld(), camera.position(), camera.direction(), rayReach(camera.direction()));
+    std::optional<PhysicsProp> target;
+    if (hit && world.lineOfSight(camera.position(), hit->point)) target = hit->prop;
+    else if (!hit && selected_ && selected_->valid()) {
+        const auto offset = selected_->center() - camera.position();
+        const float distance = glm::length(offset);
+        if (distance > 1e-6f && distance <= 3.f) {
+            // Check the visible surface, since the solid prop itself occludes its centre.
+            const auto surface = raycastPhysicsProp(boxes.physicsWorld(), camera.position(), offset / distance, distance + .01f);
+            if (surface && surface->prop == *selected_ && world.lineOfSight(camera.position(), surface->point)) target = selected_;
+        }
+    }
+    if (!target) return false;
+    if (!(heldProp() == target)) {
+        const auto lastSelected = selected_;
+        if (!grip(camera, boxes, *target)) return false;
+        selected_ = lastSelected;
+        rotationOnly_ = true;
+        dragging_ = false;
+    }
+    return beginRotation(camera);
+}
 bool ObjectInteraction::beginRotation(const Camera& camera) {
     if (settingGrip()) {
         const float yaw=glm::radians(camera.yawDegrees());
@@ -152,7 +197,17 @@ bool ObjectInteraction::beginRotation(const Camera& camera) {
     grab_->joint->setRotationTarget(grab_->rotation->initial);
     return true;
 }
-void ObjectInteraction::endRotation() { if (grab_) grab_->rotation.reset(); gripRotation_.reset(); }
+void ObjectInteraction::endRotation() {
+    if (grab_) {
+        grab_->rotation.reset();
+        if (rotationOnly_) {
+            if (crafting_) grab_->joint->park();
+            else grab_.reset();
+        }
+    }
+    rotationOnly_ = false;
+    gripRotation_.reset();
+}
 bool ObjectInteraction::rotating() const { return (settingGrip() && gripRotation_) || (heldProp() && grab_->rotation.has_value()); }
 void ObjectInteraction::rotateMouse(float dx, float dy) {
     if (!std::isfinite(dx) || !std::isfinite(dy) || !rotating()) return;

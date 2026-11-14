@@ -296,6 +296,8 @@ void command(Wire& w, Command& c) {
     w.integer(c.sequence); w.number(c.movement.forward); w.number(c.movement.right);
     w.number(c.movement.yawDegrees); w.number(c.pitch);
     w.number(c.drag.x); w.number(c.drag.y);
+    w.number(c.gripScroll);
+    if (!std::isfinite(c.gripScroll) || std::abs(c.gripScroll) > 20) throw std::runtime_error("Invalid grip scroll");
     w.flag(c.movement.run); w.flag(c.movement.jump); w.flag(c.movement.crouch); w.flag(c.movement.toggleProne);
     w.flag(c.cancelInteraction); w.flag(c.objectHandling); w.flag(c.left); w.flag(c.right); w.flag(c.throwHeld);
     w.flag(c.crafting);
@@ -303,10 +305,12 @@ void command(Wire& w, Command& c) {
     if (hasInteractionDirection) {
         if (w.reading) c.interactionDirection.emplace();
         w.vector(*c.interactionDirection);
-        if (!c.crafting || !viewer::validInteractionDirection(*c.interactionDirection))
-            throw std::runtime_error("Invalid crafting interaction ray");
+        if (!viewer::validInteractionDirection(*c.interactionDirection))
+            throw std::runtime_error("Invalid handling interaction ray");
     } else c.interactionDirection.reset();
     w.flag(c.preserveEquippedSlot); w.flag(c.reload); w.integer(c.slot);
+    if (c.interactionDirection && !c.crafting && !c.objectHandling && c.slot != viewer::handlingSlot)
+        throw std::runtime_error("Interaction ray requires object handling");
     w.flag(c.enterVehicle); w.flag(c.flashlight);
     bool hasSleepAction = c.sleepAction.has_value(); w.flag(hasSleepAction);
     if (hasSleepAction) {

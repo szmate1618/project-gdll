@@ -358,7 +358,7 @@ void World::step() {
             auto command = player.held;
             command.firearmShot.reset(); // A held/synthesized input cannot repeat an old hit report.
             bool consumed = false;
-            command.movement.toggleProne = false; command.reload = false; command.drag = {};
+            command.movement.toggleProne = false; command.reload = false; command.drag = {}; command.gripScroll = 0;
             command.inventoryActions.clear();
             command.signal = SignalKind::None;
             command.removeMapMark = 0;
@@ -470,8 +470,8 @@ void World::step() {
                 !player.weaponSwitch.pending() && !player.weaponReload.pending();
             player.interaction.setCraftingMode(command.crafting,scene_.groundItems.get());
             const auto handlingCamera = viewer::interactionCamera(player.camera,
-                command.crafting ? command.interactionDirection : std::nullopt);
-            const bool canAim = !command.crafting || (command.interactionDirection &&
+                command.interactionDirection);
+            const bool canAim = !command.interactionDirection ? !command.crafting : (
                 viewer::validInteractionDirection(*command.interactionDirection) && glm::dot(*command.interactionDirection,player.camera.direction()) > 0);
             const bool leftAction = std::any_of(command.inventoryActions.begin(),command.inventoryActions.end(),[](const auto& action) {
                 return action.kind == viewer::InventoryDragActionKind::HandGrabWorld || action.kind == viewer::InventoryDragActionKind::HandPickUp;
@@ -483,11 +483,12 @@ void World::step() {
                     if (hand == viewer::Hand::Left && !command.crafting) continue;
                     const bool held = hand == viewer::Hand::Left ? command.left : hand == viewer::Hand::Right ? command.right : command.throwHeld;
                     const bool wasHeld = hand == viewer::Hand::Left ? player.held.left : hand == viewer::Hand::Right ? player.held.right : player.held.throwHeld;
-                    if (held && !wasHeld && !(hand == viewer::Hand::Left && (leftAction || !canAim)))
+                    if (held && !wasHeld && canAim && !(hand == viewer::Hand::Left && leftAction))
                         player.interaction.press(hand, handlingCamera, *scene_.doors, *scene_.boxes, *scene_.collision, now);
                     if (!held && wasHeld && hand != viewer::Hand::Left)
                         player.interaction.release(hand, handlingCamera, *scene_.doors, *scene_.boxes, *scene_.collision, now);
                 }
+                player.interaction.adjustDistance(command.gripScroll);
                 if (!command.crafting || player.interaction.rotating()) player.interaction.moveGrip(command.drag.x, command.drag.y);
                 player.interaction.update(handlingCamera, tickSeconds / inputs, *scene_.doors, *scene_.boxes,
                                            *scene_.collision, now);
@@ -502,7 +503,7 @@ void World::step() {
                     if (!held && wasHeld && !(command.crafting && hand == viewer::Hand::Left))
                         player.interaction.release(hand, handlingCamera, *scene_.doors,
                         *scene_.boxes, *scene_.collision, now);
-                    if (held && !wasHeld && !player.triggerNeedsRelease && !(hand == viewer::Hand::Left && (leftAction || !canAim))) {
+                    if (held && !wasHeld && !player.triggerNeedsRelease && canAim && !(hand == viewer::Hand::Left && leftAction)) {
                         player.interaction.press(hand, handlingCamera, *scene_.doors, *scene_.boxes, *scene_.collision, now);
                         bool conflict = false;
                         for (const auto& [otherId, other] : players_) {
@@ -521,6 +522,7 @@ void World::step() {
                         }
                     }
                 }
+                player.interaction.adjustDistance(command.gripScroll);
                 if (command.crafting) {
                     if (player.interaction.rotating()) player.interaction.moveGrip(command.drag.x,command.drag.y);
                 } else player.interaction.look(player.camera, command.drag.x, command.drag.y);

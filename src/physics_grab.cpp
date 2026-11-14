@@ -49,7 +49,7 @@ PhysicsGrab::PhysicsGrab(const PhysicsProp& prop, glm::vec3 localPoint, float ma
     }
 }
 PhysicsGrab::~PhysicsGrab() {
-    if (crafting_) world_->endCraftingHold(prop_);
+    for (const auto body : craftingBodies_) world_->endCraftingHold(body);
     world_->endGrab(prop_);
     // Destroying either attached body also destroys the joint.
     if (b3Body_IsValid(anchor_)) b3DestroyBody(anchor_);
@@ -73,17 +73,65 @@ std::vector<b3BodyId> PhysicsGrab::connectedBodies() const {
     }
     return bodies;
 }
+void PhysicsGrab::refreshCraftingBodies() {
+    const auto bodies = connectedBodies();
+    const auto contains = [](const auto& list, b3BodyId body) {
+        return std::any_of(list.begin(), list.end(), [&](b3BodyId candidate) { return B3_ID_EQUALS(candidate, body); });
+    };
+    for (const auto body : craftingBodies_) if (!contains(bodies, body)) world_->endCraftingHold(body);
+    for (const auto body : bodies) if (!contains(craftingBodies_, body)) {
+        world_->resumeCraftingProp(body);
+        world_->beginCraftingHold(body);
+    }
+    craftingBodies_ = bodies;
+}
+void PhysicsGrab::refreshRotationJoints() {
+    const auto bodies = connectedBodies();
+    for (auto it = rotationJoints_.begin(); it != rotationJoints_.end();) {
+        const bool connected = std::any_of(bodies.begin(), bodies.end(), [&](b3BodyId body) { return B3_ID_EQUALS(body,it->body); });
+        if (connected && b3Joint_IsValid(it->joint)) { ++it; continue; }
+        if (b3Joint_IsValid(it->joint)) b3DestroyJoint(it->joint, true);
+        it = rotationJoints_.erase(it);
+    }
+    const auto root = b3Body_GetRotation(prop_);
+    const glm::quat rootRotation{root.s, root.v.x, root.v.y, root.v.z};
+    for (const auto body : bodies) {
+        if (B3_ID_EQUALS(body, prop_) || std::any_of(rotationJoints_.begin(), rotationJoints_.end(),
+                [&](const auto& joint) { return B3_ID_EQUALS(body,joint.body); })) continue;
+        const auto q = b3Body_GetRotation(body);
+        const auto frame = glm::conjugate(glm::quat(q.s,q.v.x,q.v.y,q.v.z)) * rootRotation;
+        auto definition = b3DefaultMotorJointDef();
+        definition.base.bodyIdA = anchor_; definition.base.bodyIdB = body;
+        definition.base.localFrameB.q = {{frame.x,frame.y,frame.z},frame.w};
+        definition.maxSpringForce = 0; definition.maxVelocityForce = 0;
+        definition.angularHertz = 4; definition.angularDampingRatio = 1;
+        definition.maxSpringTorque = maxTorque_;
+        const auto joint = b3CreateMotorJoint(world_->id(), &definition);
+        if (!b3Joint_IsValid(joint)) throw std::runtime_error("Cannot create connected prop rotation joint");
+        rotationJoints_.push_back({body,joint});
+    }
+}
 void PhysicsGrab::setTarget(glm::vec3 point) {
     if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z))
         throw std::invalid_argument("Invalid grab target");
     if (!valid()) return;
     if (crafting_) {
+        refreshCraftingBodies();
         const auto center = point - rotation_ * localPoint_;
-        b3Body_SetTransform(prop_, {center.x,center.y,center.z}, {{rotation_.x,rotation_.y,rotation_.z},rotation_.w});
-        b3Body_SetLinearVelocity(prop_, b3Vec3_zero);
-        b3Body_SetAngularVelocity(prop_, b3Vec3_zero);
+        const auto old = b3Body_GetPosition(prop_);
+        const auto delta = rotation_ * glm::conjugate(rotation());
+        for (const auto body : craftingBodies_) {
+            const auto p = b3Body_GetPosition(body);
+            const auto q = b3Body_GetRotation(body);
+            const auto position = center + delta * glm::vec3(p.x-old.x,p.y-old.y,p.z-old.z);
+            const auto orientation = glm::normalize(delta * glm::quat(q.s,q.v.x,q.v.y,q.v.z));
+            b3Body_SetTransform(body, {position.x,position.y,position.z}, {{orientation.x,orientation.y,orientation.z},orientation.w});
+            b3Body_SetLinearVelocity(body, b3Vec3_zero);
+            b3Body_SetAngularVelocity(body, b3Vec3_zero);
+        }
         return;
     }
+    if (rotating_) refreshRotationJoints();
     b3Body_SetTransform(anchor_,{point.x,point.y,point.z},{{rotation_.x,rotation_.y,rotation_.z},rotation_.w});
     b3Joint_WakeBodies(joint_);
 }
@@ -99,6 +147,8 @@ void PhysicsGrab::setRotationTarget(glm::quat rotation) {
     if (!valid()) return;
     rotation_ = glm::normalize(rotation);
     if (crafting_) return;
+    rotating_ = true;
+    refreshRotationJoints();
     b3MotorJoint_SetAngularHertz(joint_, 4);
     b3MotorJoint_SetAngularDampingRatio(joint_, 1);
     b3MotorJoint_SetMaxSpringTorque(joint_, maxTorque_);
@@ -111,10 +161,17 @@ void PhysicsGrab::setCraftingMode(bool enabled) {
     if (enabled) {
         const auto q = b3Body_GetRotation(prop_);
         rotation_ = {q.s,q.v.x,q.v.y,q.v.z};
-        world_->beginCraftingHold(prop_);
-    } else world_->endCraftingHold(prop_);
+        refreshCraftingBodies();
+    } else {
+        for (const auto body : craftingBodies_) world_->endCraftingHold(body);
+        craftingBodies_.clear();
+    }
     crafting_ = enabled;
 }
-void PhysicsGrab::park() { if (crafting_ && valid()) world_->parkCraftingProp(prop_); }
-void PhysicsGrab::resume() { world_->resumeCraftingProp(prop_); }
+void PhysicsGrab::park() {
+    if (!crafting_ || !valid()) return;
+    refreshCraftingBodies();
+    for (const auto body : craftingBodies_) world_->parkCraftingProp(body);
+}
+void PhysicsGrab::resume() { for (const auto body : connectedBodies()) world_->resumeCraftingProp(body); }
 } // namespace viewer

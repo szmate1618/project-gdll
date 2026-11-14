@@ -207,12 +207,56 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
             craftedGround(*scene.groundItems).entry.item.grips()[0].position==beforeReturn.entry.item.grips()[0].position,
             "Returning a dragged grip ghost to the drawer must cancel it without replacing or saving the target");
 }
+void authoritativeDragControls(const std::filesystem::path& map) {
+    Options options; options.map=map; options.zombieCount=0;
+    options.trees=options.forests=options.cars=false;
+    Scene scene(options); openScene(scene);
+    World world(scene); const auto id=world.join();
+    for (int tick=0;tick<5;++tick) world.step();
+    const auto& player=world.players().at(id);
+    const auto center=player.camera.position()+glm::vec3(0,0,-1.2f);
+    scene.boxes->add(center,glm::vec3(.1f));
+    glm::vec3 cursor=center;
+    std::uint64_t sequence=0;
+    const auto send=[&](Command command) {
+        command.sequence=++sequence; command.slot=static_cast<std::uint8_t>(player.weapons.slot());
+        command.movement.yawDegrees=-90;
+        command.interactionDirection=glm::normalize(cursor-player.camera.position());
+        const auto bytes=encode(Commands{{command}});
+        const auto packet=std::get<Commands>(decode(bytes.data(),bytes.size()));
+        world.submit(id,packet); world.submit(id,packet); world.step();
+    };
+    send(craft({},true));
+    require(player.interaction.heldBox()==0,"Crafting controls fixture must grab its board");
+    auto closer=craft({},true); closer.gripScroll=2;
+    const float initialDistance=glm::distance(scene.boxes->pose(0).center,player.camera.position());
+    send(closer);
+    const float distance=glm::distance(scene.boxes->pose(0).center,player.camera.position());
+    require(initialDistance-distance>.35f && initialDistance-distance<.45f,
+        "A duplicated network command must scroll the drag exactly once");
+    world.step(); world.step();
+    require(std::abs(glm::distance(scene.boxes->pose(0).center,player.camera.position())-distance)<.01f,
+        "Synthesized held inputs must not repeat a wheel adjustment");
+    const auto feet=player.controller.feet();
+    for (int tick=0;tick<20;++tick) {
+        auto walk=craft({},true); walk.movement.right=1; send(walk);
+    }
+    require(glm::distance(player.controller.feet(),feet)>.1f && player.interaction.heldBox()==0,
+        "Crafting movement must move the player while preserving the world drag");
+    send(craft({{Action::HandEndDrag,"",""}}));
+    const auto parked=scene.boxes->pose(0);
+    cursor=parked.center;
+    send(craft({},false,true,{80,0}));
+    require(player.interaction.rotating() && std::abs(glm::dot(parked.rotation,scene.boxes->pose(0).rotation))<.99f,
+        "Right press must rotate a pointed-at parked item through the authoritative command path");
+}
 }
 int main(int argc,char** argv) {
     try {
         require(argc==2,"Expected the synthetic test map");
         Scratch scratch;
         authoritativeGrip(argv[1],scratch.directory/"crafted_items");
+        authoritativeDragControls(argv[1]);
         std::cout<<"Authoritative crafting grip, pickup, swing and retrieval cancellation checks passed\n";
     } catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }
 }

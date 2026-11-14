@@ -141,6 +141,7 @@ void protocol() {
     }
     Command inventoryCommand; inventoryCommand.sequence = 1; inventoryCommand.objectHandling = true; inventoryCommand.throwHeld = true;
     inventoryCommand.preserveEquippedSlot = true;
+    inventoryCommand.gripScroll = -2.5f;
     inventoryCommand.inventoryActions = {
         {viewer::InventoryDragActionKind::PickUp, "pistol_rounds_1", "", 0, 0, 0},
         {viewer::InventoryDragActionKind::Rotate, "", "", 0, 0, -1},
@@ -153,6 +154,7 @@ void protocol() {
     const auto inventoryCommands = std::get<Commands>(decode(commandBytes.data(), commandBytes.size()));
     require(inventoryCommands.commands[0].objectHandling && inventoryCommands.commands[0].throwHeld &&
             inventoryCommands.commands[0].preserveEquippedSlot &&
+            inventoryCommands.commands[0].gripScroll == -2.5f &&
             inventoryCommands.commands[0].inventoryActions.size() == 7 &&
             inventoryCommands.commands[0].inventoryActions[0].item == "pistol_rounds_1" &&
             inventoryCommands.commands[0].inventoryActions[1].turns == 3 &&
@@ -183,7 +185,16 @@ void protocol() {
             rejects([&] { encode(Commands{{crafting}}); }, "Invalid or backwards crafting ray encoded");
         }
         crafting.interactionDirection = glm::vec3(1,0,0); crafting.crafting = false;
-        rejects([&] { encode(Commands{{crafting}}); }, "A cursor ray outside Crafting was encoded");
+        const auto handlingBytes=encode(Commands{{crafting}});
+        require(std::get<Commands>(decode(handlingBytes.data(),handlingBytes.size())).commands[0].interactionDirection==crafting.interactionDirection,
+            "Ordinary object handling must retain its cursor ray");
+        crafting.objectHandling=false;
+        rejects([&] { encode(Commands{{crafting}}); }, "A cursor ray without object handling was encoded");
+        crafting.interactionDirection.reset();
+        for (const float wheel : {21.f,-21.f,std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity()}) {
+            crafting.gripScroll=wheel;
+            rejects([&] { encode(Commands{{crafting}}); }, "Invalid grip wheel input encoded");
+        }
     }
     for (const float posture : {-.01f, 2.01f, std::numeric_limits<float>::quiet_NaN(),
                                 std::numeric_limits<float>::infinity()}) {

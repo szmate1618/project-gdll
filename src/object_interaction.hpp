@@ -33,7 +33,9 @@ public:
     std::optional<PhysicsProp> heldProp() const;
     // Positive dy moves upward in world Y; dx follows the grab's camera right.
     void moveMouse(float dx, float dy);
+    bool adjustDistance(float wheel); // Positive wheel brings an active drag closer; 0.35–3 m.
     bool beginRotation(const Camera& camera);
+    bool beginRotation(const Camera& camera, BoxLayer& boxes, const CollisionWorld& world);
     void endRotation();
     bool rotating() const;
     void rotateMouse(float dx, float dy);
@@ -56,6 +58,8 @@ private:
         glm::vec3 rayOrigin{0}, rayDirection{0};
     };
     std::optional<Grab> grab_;
+    std::optional<PhysicsProp> selected_; // Last left-selected prop, validated again before reuse.
+    bool rotationOnly_ = false;
     NailInteraction* nails_ = nullptr; // Borrowed from the world-owned GroundItems.
     BindingInteraction* bindings_ = nullptr;
     GripInteraction* grips_ = nullptr;

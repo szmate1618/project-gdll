@@ -213,8 +213,9 @@ temporary Object handling, frees the cursor and opens the right Inventory drawer
 and left Crafting drawer. Each drawer can be collapsed independently. The
 existing interaction-mode text appears in the bottom frame; the other gameplay
 HUD groups are hidden while this frame is open. Tab switches between cursor and
-mouse look. F5 or Escape closes the frame and restores the prior cursor state;
-placed parts remain suspended in the world. The Crafting drawer
+mouse look. WASD movement, jumping and stance controls remain available with
+either cursor mode. F5 or Escape closes the frame and restores the prior cursor
+state; placed parts remain suspended in the world. The Crafting drawer
 lists carried items with the `crafting` or `bind` tag. Tape and wire quantities
 are shown in metres, including fractional lengths.
 
@@ -227,6 +228,15 @@ it keeps that position when you select another part or close the frame. These
 parts do not push nearby objects or obstruct the player. F explicitly drops or
 throws the selected item back into ordinary physics. Regular Object handling
 outside Crafting keeps its hold-to-grab, release-to-drop behavior.
+
+While dragging in Crafting or Object handling, scroll up to bring the object
+closer and down to move it farther away, within 0.35–3 metres of the eye.
+Right-drag rotates the active drag. With no active drag, it rotates the object
+under the pointer, falling back to the last left-clicked object if the pointer
+misses and that object is still within reach and visible. Connected movable
+parts follow when any part is dragged or rotated, including assemblies fastened
+with nails. Releasing a crafting assembly parks all its connected parts; an
+ordinary grab restores physics for the assembly.
 
 **Set grip** is always at the top of the Crafting drawer and does not consume
 an inventory item. Drag its green, half-transparent PSX hand onto a prop. The

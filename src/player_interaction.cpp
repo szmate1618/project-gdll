@@ -54,7 +54,7 @@ void PlayerInteraction::release(Hand hand, const Camera& camera, DoorLayer& door
 bool PlayerInteraction::press(Hand hand, const Camera& camera, DoorLayer& doors, BoxLayer& boxes,
                               const CollisionWorld& world, double seconds) {
     if (!std::isfinite(seconds)) return false;
-    if (hand == Hand::Right) return !charging() && objects_.beginRotation(camera);
+    if (hand == Hand::Right) return !charging() && objects_.beginRotation(camera, boxes, world);
     if (hand == Hand::Throw) {
         objects_.endRotation();
         if (!chargeStarted_) { chargeStarted_ = seconds; chargingGrip_ = grabbing(); }
