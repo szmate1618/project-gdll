@@ -53,6 +53,14 @@ void validateVehicleConfig(const VehicleConfig& c) {
         if ((i % 2 == 0 ? c.wheels[i].x >= 0 : c.wheels[i].x <= 0) ||
             (i < 2 ? c.wheels[i].z >= 0 : c.wheels[i].z <= 0))
             throw std::runtime_error("Wheels must be ordered front-left, front-right, rear-left, rear-right");
+    const auto& s = c.suspension;
+    const auto within = [](float v, float low, float high) { return std::isfinite(v) && v >= low && v <= high; };
+    if (!within(s.frontFrequencyHz, .8f, 3.5f) || !within(s.rearFrequencyHz, .8f, 3.5f) ||
+        !within(s.frontDampingRatio, .2f, 1.5f) || !within(s.rearDampingRatio, .2f, 1.5f) ||
+        !within(s.compressionTravel, .03f, .3f) || !within(s.droopTravel, .03f, .3f) ||
+        !within(s.centerOfMassHeight, .2f, std::min(1.2f, c.dimensions.y)) ||
+        !within(s.frontWeightFraction, .25f, .75f))
+        throw std::runtime_error("Invalid vehicle suspension, center of mass or weight distribution");
     for (std::size_t i = 0; i < c.seats.size(); ++i) {
         const auto& s = c.seats[i];
         for (auto v : {s.eyePosition, s.entryPosition, s.exitPosition})
@@ -89,6 +97,19 @@ VehicleConfig loadVehicleConfig(const std::filesystem::path& path) {
             c.cabin = VehicleCabinConfig{vector(*cabin,"center"), vector(*cabin,"half_extents")};
         }
         for (std::size_t i=0;i<4;++i) c.wheels[i]=vector(*wheels,wheelNames[i]);
+        if (table.contains("suspension")) {
+            const auto* suspension = table["suspension"].as_table();
+            if (!suspension) throw std::runtime_error("Expected [suspension] table");
+            auto& s = c.suspension;
+            // Missing fields use the shared road-car defaults; present fields must be numeric.
+            const auto read = [&](const char* key, float& value) {
+                if (suspension->contains(key)) value = static_cast<float>(required<double>(*suspension, key));
+            };
+            read("front_frequency_hz", s.frontFrequencyHz); read("rear_frequency_hz", s.rearFrequencyHz);
+            read("front_damping_ratio", s.frontDampingRatio); read("rear_damping_ratio", s.rearDampingRatio);
+            read("compression_travel_m", s.compressionTravel); read("droop_travel_m", s.droopTravel);
+            read("center_of_mass_height_m", s.centerOfMassHeight); read("front_weight_fraction", s.frontWeightFraction);
+        }
         c.headlights={vector(*lights,"left"),vector(*lights,"right")};
         const auto count = required<std::int64_t>(table, "seat_count");
         const auto* seats = table["seats"].as_array();

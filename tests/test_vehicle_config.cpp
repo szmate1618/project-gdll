@@ -68,6 +68,31 @@ int main(int argc, char** argv) {
         std::ifstream source(std::filesystem::path(TEST_VEHICLE_CONFIGS) / "toyota_corolla_1999.toml");
         const std::string valid((std::istreambuf_iterator<char>(source)), {});
         require(!valid.empty(), "Missing config fixture");
+        const auto write = [&](const std::string& text) { std::ofstream file(path); file << text; };
+        auto legacy = valid;
+        const auto suspensionStart = legacy.find("[suspension]");
+        const auto suspensionEnd = legacy.find("[headlights]", suspensionStart);
+        require(suspensionStart != std::string::npos && suspensionEnd != std::string::npos, "Missing suspension fixture");
+        legacy.erase(suspensionStart, suspensionEnd - suspensionStart);
+        write(legacy);
+        const auto legacyConfig = viewer::loadVehicleConfig(path);
+        require(legacyConfig.suspension.frontFrequencyHz > 0 && legacyConfig.suspension.compressionTravel > 0,
+                "Definitions without suspension settings must retain road-car defaults");
+        auto partial = legacy;
+        partial.insert(partial.find("[headlights]"), "[suspension]\nfront_frequency_hz = 2.25\n\n");
+        write(partial);
+        const auto partialConfig = viewer::loadVehicleConfig(path);
+        require(partialConfig.suspension.frontFrequencyHz == 2.25f &&
+                partialConfig.suspension.rearFrequencyHz == legacyConfig.suspension.rearFrequencyHz,
+                "Partial suspension settings must override only the specified fields");
+        for (const std::string field : {"front_frequency_hz", "rear_frequency_hz", "front_damping_ratio",
+                 "rear_damping_ratio", "compression_travel_m", "droop_travel_m", "center_of_mass_height_m", "front_weight_fraction"}) {
+            for (const std::string value : {"nan", "inf", "0", "-1", "100", "\"invalid\""}) {
+                auto text = legacy;
+                text.insert(text.find("[headlights]"), "[suspension]\n" + field + " = " + value + "\n\n");
+                write(text); rejects([&] { viewer::loadVehicleConfig(path); });
+            }
+        }
         for (const auto& change : {std::pair<std::string,std::string>{"seat_count = 4","seat_count = 5"},
                  {"seat_count = 4","seat_count = 3"}, {"entry_radius = 2.0","entry_radius = -1.0"},
                  {"weight_kg = 1100.0","weight_kg = nan"}, {"length_m = 4.1000","length_m = -4.1000"},

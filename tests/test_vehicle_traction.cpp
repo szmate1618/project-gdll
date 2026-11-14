@@ -49,18 +49,76 @@ void contacts(bool wheelFirst) {
     state = viewer::sampleWheelTraction(wheel, viewer::WheelMotion::Rolling);
     require(state.motion == viewer::WheelMotion::Sliding && std::abs(state.lateralSlip) > 2.9f &&
             !state.longitudinalSliding && state.friction == viewer::rollingTireFriction &&
-            state.lateralFriction == viewer::lateralTireFriction,
-            "A sideways skid must retain independent forward rolling grip");
+            state.lateralFriction < viewer::lateralTireFriction &&
+            state.lateralFriction >= viewer::slidingLateralTireFriction - .0001f,
+            "A sideways skid must progressively lose lateral grip and retain forward rolling grip");
     b3Body_SetLinearVelocity(wheel, {0, 0, -8});
     state = viewer::sampleWheelTraction(wheel, state.motion);
     require(state.motion == viewer::WheelMotion::Rolling && state.friction > skidFriction && skidFriction > .85f,
             "Regaining traction must restore higher rolling friction; both grip levels must exceed the old tire friction");
+    // Sweep both directions through the old binary threshold and the entire
+    // slip curve. Changing telemetry history must never change the force limit.
+    for (float direction : {-1.f, 1.f}) {
+        float previousForward = viewer::rollingTireFriction, previousSide = viewer::lateralTireFriction;
+        for (int n = 0; n <= 100; ++n) {
+            const float slip = direction * n * .05f;
+            b3Body_SetLinearVelocity(wheel, {0, 0, -8});
+            b3Body_SetAngularVelocity(wheel, {-(5 + slip) / .36f, 0, 0});
+            const auto forward = viewer::sampleWheelTraction(wheel, viewer::WheelMotion::Rolling);
+            const auto forwardHistory = viewer::sampleWheelTraction(wheel, viewer::WheelMotion::Sliding);
+            require(forward.friction <= previousForward + .002f && previousForward - forward.friction < .07f &&
+                    forward.friction == forwardHistory.friction && forward.lateralFriction == viewer::lateralTireFriction,
+                    "Longitudinal grip must fade continuously without reducing pure lateral grip");
+            previousForward = forward.friction;
+            b3Body_SetAngularVelocity(wheel, {-5.f / .36f, 0, 0});
+            b3Body_SetLinearVelocity(wheel, {slip, 0, -8});
+            const auto side = viewer::sampleWheelTraction(wheel, viewer::WheelMotion::Rolling);
+            require(side.lateralFriction <= previousSide + .002f && previousSide - side.lateralFriction < .04f &&
+                    side.friction == viewer::rollingTireFriction,
+                    "Lateral grip must fade continuously without switching longitudinal grip");
+            previousSide = side.lateralFriction;
+        }
+        require(std::abs(previousForward - viewer::slidingTireFriction) < .001f &&
+                std::abs(previousSide - viewer::slidingLateralTireFriction) < .001f,
+                "Large tire slips must converge to sliding grip");
+    }
     b3Body_SetTransform(wheel, {0, 10, 0}, b3Body_GetRotation(wheel));
     world.step(1.f / 60);
     state = viewer::sampleWheelTraction(wheel, viewer::WheelMotion::Sliding);
     require(state.motion == viewer::WheelMotion::Airborne && state.longitudinalSlip == 0 && state.lateralSlip == 0,
             "Airborne wheels must not retain a stale ground-slip classification");
     b3DestroyBody(wheel); b3DestroyHull(cylinder);
+}
+void loadedContacts() {
+    viewer::PhysicsWorld world;
+    auto body = b3DefaultBodyDef(); body.position = {0, -.25f, 0};
+    const auto floor = b3CreateBody(world.id(), &body);
+    auto shape = b3DefaultShapeDef(); const auto hull = b3MakeBoxHull(10, .25f, 10);
+    b3CreateHullShape(floor, &shape, &hull.base);
+    body.type = b3_dynamicBody; body.position = {0, .36f, 0};
+    body.rotation = b3ComputeQuatBetweenUnitVectors(b3Vec3_axisY, b3Vec3_axisX);
+    const auto wheel = b3CreateBody(world.id(), &body);
+    auto* cylinder = b3CreateCylinder(.24f, .36f, -.12f, 24);
+    b3CreateHullShape(wheel, &shape, cylinder);
+    // Advancing at 30 and 60 fps must report the same fixed-step support force.
+    for (float dt : {1.f / 30, 1.f / 60}) {
+        float force = 0; int samples = 0;
+        for (int frame = 0; frame < 120; ++frame) {
+            world.step(dt, [&](float) { b3Body_SetAwake(wheel, true); }, [&](float seconds) {
+                if (frame >= 60) { force += viewer::sampleWheelTraction(wheel, {}, seconds).normalForce; ++samples; }
+            });
+        }
+        force /= samples;
+        const float weight = b3Body_GetMass(wheel) * std::abs(b3World_GetGravity(world.id()).y);
+        require(force > weight * .95f && force < weight * 1.05f,
+                "Wheel contact impulses must measure the supported weight in newtons");
+        const auto lightlyLoaded = viewer::sampleWheelTraction(wheel, {}, viewer::PhysicsWorld::fixedStepSeconds, weight * 2);
+        const auto heavilyLoaded = viewer::sampleWheelTraction(wheel, {}, viewer::PhysicsWorld::fixedStepSeconds, weight * .5f);
+        require(lightlyLoaded.friction > heavilyLoaded.friction &&
+                lightlyLoaded.lateralFriction > heavilyLoaded.lateralFriction,
+                "Grip per newton must decrease smoothly as tire load rises");
+    }
+    b3DestroyBody(wheel); b3DestroyBody(floor); b3DestroyHull(cylinder);
 }
 // A rotation-locked contact body measures the solver's actual drag independently
 // of wheel motor/suspension behavior. Local X denotes the tire axle.
@@ -142,6 +200,6 @@ void directionalSolver() {
 
 }
 int main() {
-    try { contacts(false); contacts(true); directionalSolver(); }
+    try { contacts(false); contacts(true); loadedContacts(); directionalSolver(); }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

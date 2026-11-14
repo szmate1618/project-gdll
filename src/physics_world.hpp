@@ -48,6 +48,7 @@ class CorpseSettling;
 class PhysicsWorld {
 public:
     static constexpr float fixedStepSeconds = 1.f / 60.f;
+    static constexpr int subStepCount = 4;
     explicit PhysicsWorld(const std::filesystem::path& acousticStorage = {});
     ~PhysicsWorld();
     PhysicsWorld(const PhysicsWorld&) = delete;

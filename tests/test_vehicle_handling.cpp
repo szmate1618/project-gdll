@@ -9,6 +9,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 constexpr float stepSeconds = 1.f / 60;
@@ -21,14 +22,22 @@ struct Fixture {
     b3BodyId floor{};
     viewer::VehicleLayer cars;
 
-    explicit Fixture(const viewer::VehicleConfig& config) : cars(physics, {config}) {
+    explicit Fixture(const viewer::VehicleConfig& config, bool bump = false) : cars(physics, {config}) {
         // Match the town's triangle ground and material, without loading map assets.
-        std::array<b3Vec3, 4> vertices{{{-80, 0, -80}, {-80, 0, 80},
-                                       {80, 0, 80}, {80, 0, -80}}};
-        std::array<int32_t, 6> indices{{0, 1, 2, 0, 2, 3}};
+        std::vector<b3Vec3> vertices;
+        std::vector<int32_t> indices;
+        const std::vector<glm::vec2> sections = bump ?
+            std::vector<glm::vec2>{{250, 0}, {-10, 0}, {-11, .08f}, {-12, .08f}, {-13, 0}, {-250, 0}} :
+            std::vector<glm::vec2>{{250, 0}, {-250, 0}};
+        for (const auto section : sections) {
+            vertices.push_back({-80, section.y, section.x}); vertices.push_back({80, section.y, section.x});
+            if (vertices.size() < 4) continue;
+            const auto a = static_cast<int32_t>(vertices.size()) - 4;
+            indices.insert(indices.end(), {a, a + 1, a + 3, a, a + 3, a + 2});
+        }
         b3MeshDef definition{};
-        definition.vertices = vertices.data(); definition.vertexCount = 4;
-        definition.indices = indices.data(); definition.triangleCount = 2;
+        definition.vertices = vertices.data(); definition.vertexCount = static_cast<int32_t>(vertices.size());
+        definition.indices = indices.data(); definition.triangleCount = static_cast<int32_t>(indices.size() / 3);
         definition.weldVertices = true; definition.weldTolerance = .0001f;
         definition.identifyEdges = true;
         mesh = b3CreateMesh(&definition, nullptr, 0);
@@ -137,15 +146,134 @@ void sidewaysRecovery(const viewer::VehicleConfig& config) {
     require(glm::length(f.cars.velocity(0)) < .35f && finish.x - start.x < 1.2f,
             config.name + ": dry-ground tires must promptly arrest a sideways skid");
 }
+void rideHeightAndAxleLoads() {
+    const auto types = viewer::loadVehicleConfigs(TEST_VEHICLE_CONFIGS);
+    for (const auto& config : types) {
+        Fixture f(config);
+        float frontLoad = 0, rearLoad = 0;
+        for (int frame = 0; frame < 60; ++frame) {
+            f.tick(1);
+            const auto traction = f.cars.wheelTraction(0);
+            frontLoad += traction[0].normalForce + traction[1].normalForce;
+            rearLoad += traction[2].normalForce + traction[3].normalForce;
+        }
+        const auto pose = f.cars.pose(0);
+        const auto forward = pose.chassis.rotation * glm::vec3(0, 0, -1);
+        std::cout << config.name << " ride height=" << pose.chassis.center.y
+                  << " front load fraction=" << frontLoad / (frontLoad + rearLoad) << '\n';
+        require(std::abs(pose.chassis.center.y - viewer::vehiclePivotHeight) < .025f && std::abs(forward.y) < .015f,
+                config.name + ": preloaded suspension must settle level at the published ride height");
+        const float expectedFront = ((config.weightKg - 100) * config.suspension.frontWeightFraction + 50) / config.weightKg;
+        require(std::abs(frontLoad / (frontLoad + rearLoad) - expectedFront) < .025f,
+                config.name + ": physical axle loads must match the configured chassis weight distribution");
+        const float weight = config.weightKg * std::abs(b3World_GetGravity(f.physics->id()).y);
+        std::cout << "support force=" << (frontLoad + rearLoad) / 60 << " weight=" << weight << '\n';
+        require(std::abs((frontLoad + rearLoad) / 60 - weight) < weight * .05f,
+                config.name + ": tires must support the full car without chassis-ground contact");
+    }
+}
+float bounceTravel(viewer::VehicleConfig config, float frequency) {
+    config.suspension.frontFrequencyHz = config.suspension.rearFrequencyHz = frequency;
+    Fixture f(config);
+    const auto initial = f.cars.pose(0).chassis.center;
+    // A vertical chassis impulse excites the springs while the tires remain physical bodies.
+    f.cars.applyImpulse(0, {0, config.weightKg * .8f, 0}, initial);
+    float maximumRise = 0;
+    for (int frame = 0; frame < 180; ++frame) {
+        f.tick(1);
+        const auto pose = f.cars.pose(0);
+        maximumRise = std::max(maximumRise, pose.chassis.center.y - initial.y);
+        require((pose.chassis.rotation * glm::vec3(0, 1, 0)).y > .98f,
+                "A modest vertical bump must not destabilize the chassis");
+    }
+    require(std::abs(f.cars.pose(0).chassis.center.y - initial.y) < .015f &&
+            glm::length(f.cars.velocity(0)) < .08f && f.cars.groundedWheels(0) == 4,
+            "Damped suspension must recover its ride height and four-wheel support after a bump");
+    return maximumRise;
+}
+void suspensionResponse() {
+    viewer::VehicleConfig config;
+    const float softRise = bounceTravel(config, 1.2f), firmRise = bounceTravel(config, 2.2f);
+    std::cout << "bump rise soft=" << softRise << " firm=" << firmRise << '\n';
+    require(softRise > firmRise * 1.3f && softRise < config.suspension.droopTravel,
+            "Softer springs must produce measurably more body travel without reaching the droop stops");
+
+    Fixture f(config);
+    f.cars.drive(0, 1, 0, false);
+    float accelerationPitch = 0;
+    for (int frame = 0; frame < 120; ++frame) {
+        f.tick(1);
+        const auto forward = f.cars.pose(0).chassis.rotation * glm::vec3(0, 0, -1);
+        accelerationPitch = std::max(accelerationPitch, forward.y);
+    }
+    f.cars.drive(0, 0, 0, true);
+    float brakingPitch = 0;
+    for (int frame = 0; frame < 90; ++frame) {
+        f.tick(1);
+        const auto forward = f.cars.pose(0).chassis.rotation * glm::vec3(0, 0, -1);
+        brakingPitch = std::max(brakingPitch, -forward.y);
+    }
+    std::cout << "pitch acceleration=" << accelerationPitch << " braking=" << brakingPitch << '\n';
+    require(accelerationPitch > .008f && brakingPitch > .008f &&
+            accelerationPitch < .15f && brakingPitch < .2f,
+            "Suspension must physically squat on acceleration and dive under braking without excessive pitch");
+    require(glm::length(f.cars.velocity(0)) < .3f, "Suspension changes must retain effective braking");
+}
+void unevenRoad(const viewer::VehicleConfig& config, float throttle) {
+    Fixture f(config, true);
+    f.cars.drive(0, throttle, 0, false);
+    float maximumRise = 0, maximumPitch = 0;
+    bool crossed = false;
+    for (int frame = 0; frame < 600; ++frame) {
+        f.tick(1);
+        const auto pose = f.cars.pose(0);
+        maximumRise = std::max(maximumRise, pose.chassis.center.y - viewer::vehiclePivotHeight);
+        maximumPitch = std::max(maximumPitch, std::abs((pose.chassis.rotation * glm::vec3(0, 0, -1)).y));
+        require((pose.chassis.rotation * glm::vec3(0, 1, 0)).y > .97f && std::abs(pose.chassis.center.x) < .3f,
+                config.name + ": an ordinary road hump must not flip or deflect the car");
+        if (pose.chassis.center.z < -20) { crossed = true; break; }
+    }
+    std::cout << config.name << " hump body rise=" << maximumRise << " pitch=" << maximumPitch << '\n';
+    require(crossed && maximumRise > .03f && maximumRise < .18f && maximumPitch < .2f,
+            config.name + ": wheels and suspension must traverse a real triangle-mesh road hump");
+    f.cars.drive(0, 0, 0, true); f.tick(180);
+    require(std::abs(f.cars.pose(0).chassis.center.y - viewer::vehiclePivotHeight) < .025f &&
+            f.cars.groundedWheels(0) == 4 && glm::length(f.cars.velocity(0)) < .3f,
+            config.name + ": suspension must settle after leaving the road hump");
+}
+void fastCornerRecovery(const viewer::VehicleConfig& config) {
+    Fixture f(config);
+    f.cars.drive(0, 1, 0, false); f.tick(300);
+    require(glm::length(f.cars.velocity(0)) > 10, "Fast-corner fixture must reach road speed");
+    f.cars.drive(0, .25f, .65f, false);
+    float maximumRoll = 0; bool lostGrip = false;
+    for (int frame = 0; frame < 120; ++frame) {
+        f.tick(1);
+        const auto pose = f.cars.pose(0);
+        const auto up = pose.chassis.rotation * glm::vec3(0, 1, 0);
+        maximumRoll = std::max(maximumRoll, std::abs(std::atan2(up.x, up.y)));
+        require(std::isfinite(glm::length(f.cars.velocity(0))) && up.y > .85f,
+                "Ordinary fast cornering must remain finite and upright");
+        for (const auto wheel : f.cars.wheelTraction(0)) lostGrip |= wheel.lateralSliding;
+    }
+    std::cout << "fast corner roll=" << maximumRoll << " lost grip=" << lostGrip << '\n';
+    require(maximumRoll > .01f && maximumRoll < .45f,
+            "Fast cornering must produce bounded physical body roll");
+    f.cars.drive(0, 0, 0, true); f.tick(240);
+    require(glm::length(f.cars.velocity(0)) < .3f && f.cars.groundedWheels(0) == 4,
+            "The car must recover and brake after a fast corner");
+}
 } // namespace
 int main() {
     try {
+        rideHeightAndAxleLoads(); suspensionResponse(); fastCornerRecovery(viewer::VehicleConfig{});
         struct Case { viewer::VehicleConfig config; float throttle; };
         // Keep the fixture at 2-4 m/s with the corrected four-wheel torque budget.
         const std::array<Case, 2> cases{{{viewer::VehicleConfig{}, .375f},
             {viewer::loadVehicleConfig(std::filesystem::path(TEST_VEHICLE_CONFIGS) / "mercedes_benz_s_500_1995.toml"), .525f}}};
         for (const auto& test : cases) {
             const auto& config = test.config;
+            unevenRoad(config, test.throttle);
             for (float direction : {-1.f, 1.f}) {
                 loadedSteering(config, direction);
                 lowSpeedTurn(config, direction, test.throttle);

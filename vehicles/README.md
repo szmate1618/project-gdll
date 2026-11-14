@@ -12,6 +12,7 @@ at startup; the default spawned car uses `toyota_corolla_1999.toml`.
 | `weight_kg` | Total gameplay mass; the chassis uses this minus the four 25 kg wheels |
 | `[dimensions]` | `length_m` real-car fitting target; `width_m` and `height_m` measured fitted mesh bounds, including mirrors |
 | `[cabin]` (optional) | Chassis-local `center` and `half_extents` in meters for a cab-over vehicle; absent preserves the scaled sedan fit |
+| `[suspension]` (optional) | Body ride frequencies, damping, loaded travel, chassis center of mass and axle weight distribution; see below |
 | `[wheels].radius_m`, `width_m` | Per-type physical tire cylinder dimensions in meters |
 | `[wheels]` | `front_left`, `front_right`, `rear_left`, `rear_right` wheel centers |
 | `[headlights]` | `left` and `right` light-emitter positions |
@@ -53,6 +54,37 @@ Imported wheels are static visual geometry. Parked cars use two static box
 colliders. Driver entry enables all four physical wheels; driver exit/disconnect
 returns to boxes after the car brakes and settles. Passenger-only occupancy does
 not activate suspension. See [vehicle LoDs and fitting](../assets/vehicles/README.md#vehicle-lods).
+
+## Suspension and tire grip
+
+The catalog includes suspension estimates for each vehicle. These are gameplay
+tuning values, not manufacturer specifications. The luxury sedan has a softer
+ride, the tuned Fiat has firmer springs, and the SUV has more travel and a higher
+center of mass. Each optional `[suspension]` field falls back independently to
+the shared road-car default:
+
+| Field | Default | Meaning / accepted range |
+| --- | --- | --- |
+| `front_frequency_hz`, `rear_frequency_hz` | 1.6, 1.7 | Sprung-body ride frequencies in cycles/s; 0.8–3.5 |
+| `front_damping_ratio`, `rear_damping_ratio` | 0.7, 0.7 | Body damping relative to critical damping; 0.2–1.5 |
+| `compression_travel_m`, `droop_travel_m` | 0.14, 0.12 | Wheel travel from the loaded pose, toward/away from the body; 0.03–0.30 m |
+| `center_of_mass_height_m` | 0.52 | Chassis COM above the neutral tire support plane; 0.2–1.2 m, within vehicle height |
+| `front_weight_fraction` | 0.55 | Fraction of sprung chassis mass supported by the front axle; 0.25–0.75 |
+
+Each wheel supports half its axle's sprung mass plus its own 25 kg. The chassis
+COM lies between the axle midpoints according to the configured weight fraction.
+Spring stiffness and damping are derived from each corner's sprung mass, then
+converted to Box3D's wheel-joint effective-mass settings. Spring preload keeps
+the published wheel centers at the intended loaded ride position, rather than
+lowering the car when softer springs are selected. Compression/droop limits
+refer to that loaded position. Pitch and roll arise from physical forces.
+
+Tire grip fades smoothly with longitudinal and lateral slip independently.
+Contact normal impulses provide the wheel load; a bounded load-sensitivity
+correction reduces grip per newton as the tire becomes more heavily loaded.
+The existing solver still supplies the load-dependent combined grip ellipse,
+ground-material mixing and moving-surface response. See
+[runtime details](../docs/VIEWER.md#prototype-vehicles).
 
 All definitions are fingerprinted in multiplayer and included in portable asset
 packs and Linux/Windows client packages. Keep their LF endings as required by

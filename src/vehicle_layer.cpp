@@ -1,6 +1,7 @@
 #include "vehicle_layer.hpp"
 #include "vehicle_physics.hpp"
 #include "vehicle_steering.hpp"
+#include "vehicle_suspension.hpp"
 #include <unordered_map>
 #include "physics_world.hpp"
 #include "collision_world.hpp"
@@ -159,6 +160,7 @@ void VehicleLayer::drive(std::size_t index, float throttle, float steering, bool
 }
 void VehicleLayer::beforeStep(float seconds) {
     if (!std::isfinite(seconds) || seconds <= 0) return;
+    const float gravity = std::abs(b3World_GetGravity(impl_->world->id()).y);
     impl_->activateInTravel(seconds);
     for(std::size_t active=0;active<impl_->simulated.size();) {
         const auto id=impl_->simulated[active];
@@ -190,7 +192,7 @@ void VehicleLayer::beforeStep(float seconds) {
             const auto j = c->joints[i];
             if (i < 2) b3WheelJoint_SetTargetSteeringAngle(j, frontAngles[i]);
             auto& traction = c->traction[i];
-            traction = sampleWheelTraction(c->wheels[i], traction);
+            traction = sampleWheelTraction(c->wheels[i], traction, seconds, vehicleWheelSupportMass(c->config, i) * gravity);
             b3Shape_SetFriction(c->tireShapes[i], traction.friction);
             // Cylinder-local Y is its axle. Spinning preserves this axis;
             // steering and chassis tilt rotate it into the current contact frame.

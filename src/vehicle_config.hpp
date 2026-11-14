@@ -10,6 +10,7 @@ namespace viewer {
 constexpr std::size_t maxVehicleSeats = 4, maxVehicleTypes = 32, maxVehicleInstances = 1024;
 // All vehicle types share this placement pivot, including tilted GIS placements.
 constexpr float vehiclePivotHeight = .68f;
+constexpr float vehicleWheelMassKg = 25.f;
 // Chassis-local meters: X right, Y up, -Z forward. Index 0 is front-left.
 struct VehicleSeatConfig {
     glm::vec3 eyePosition, entryPosition, exitPosition;
@@ -17,6 +18,15 @@ struct VehicleSeatConfig {
 };
 struct VehicleCabinConfig {
     glm::vec3 center, halfExtents; // Chassis-local meters, excluding the lower body.
+};
+struct VehicleSuspensionConfig {
+    // Body ride frequencies (cycles/s), not the wheel joint's effective-mass frequencies.
+    float frontFrequencyHz = 1.6f, rearFrequencyHz = 1.7f;
+    float frontDampingRatio = .7f, rearDampingRatio = .7f;
+    // Travel from the loaded ride position, in meters.
+    float compressionTravel = .14f, droopTravel = .12f;
+    float centerOfMassHeight = .52f; // Chassis COM above the neutral tire support plane.
+    float frontWeightFraction = .55f; // Fraction of sprung chassis mass on the front axle.
 };
 struct VehicleConfig {
     std::string id = "prototype", name = "Prototype car";
@@ -26,6 +36,7 @@ struct VehicleConfig {
     glm::vec3 dimensions{1.7f, 1.56f, 3.6f}; // width, height, length
     // Cab-over trucks need a forward cabin; absent preserves the sedan fit.
     std::optional<VehicleCabinConfig> cabin;
+    VehicleSuspensionConfig suspension;
     float tireRadius = .36f, tireWidth = .24f;
     std::array<glm::vec3, 4> wheels{{{-.83f,-.32f,-1.15f},{.83f,-.32f,-1.15f},
                                   {-.83f,-.32f,1.15f},{.83f,-.32f,1.15f}}};

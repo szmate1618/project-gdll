@@ -58,7 +58,7 @@ void PhysicsWorld::step(float seconds, const std::function<void(float)>& before,
         corpseSettling_->prepare();
         {
             frame_stage_profile::Timer timer(frame_stage_profile::Stage::physics);
-            b3World_Step(world_, fixedStepSeconds, 4);
+            b3World_Step(world_, fixedStepSeconds, subStepCount);
         }
         corpseSettling_->finish();
         const auto events = b3World_GetBodyEvents(world_);

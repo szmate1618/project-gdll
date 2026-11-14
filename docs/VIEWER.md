@@ -2083,7 +2083,12 @@ Vehicle definitions set per-type length, fitted bounds, tire dimensions and
 approximate seats/lights; see [source scale and fitting](../assets/vehicles/DIMENSIONS.md).
 The configured total mass defaults to a 1,000 kg chassis plus
 four 25 kg wheels with centered 24-sided convex cylinder colliders, independent damped suspension
-springs and travel limits. The maximum drive budget is 19,200 N equivalent at
+springs and travel limits. [Vehicle definitions](../vehicles/README.md#suspension-and-tire-grip)
+set front/rear body ride frequencies and damping, compression/droop travel,
+center-of-mass height and front axle weight fraction. Springs use each corner's
+sprung mass and preload to preserve the loaded ride height. The body can squat,
+dive and roll under physical load; no cosmetic body tilt is applied.
+The maximum drive budget is 19,200 N equivalent at
 the tires, three times the original capacity: each grounded wheel can supply up
 torque proportional to its configured tire radius (1,728 N·m at 0.36 m).
 Ordinary throttle uses a 5,500 N budget shared equally across the four wheels. Extra
@@ -2102,14 +2107,21 @@ reverse cruising speed are consequently lower than with the buggy solver.
 
 Each wheel independently samples its rotating contact-point velocity relative
 to the supporting body. Longitudinal slip detects wheelspin or locked-wheel
-skids; lateral slip detects sideways sliding. Along the rolling direction,
-tires use friction 3.0 while rolling and 2.0 during longitudinal wheelspin or a
-locked-wheel skid. Sideways friction is always 2.2. A lateral skid therefore
+skids; lateral slip detects sideways sliding. Rolling-direction grip fades
+smoothly from 3.0 to 2.0 with increasing longitudinal slip; sideways grip fades
+from 2.2 to 1.65 with lateral slip. Each curve uses slip speed divided by forward
+speed (with a 4 m/s denominator floor for parking stability), retaining peak
+grip below 0.08 and reaching sliding grip at 0.6. A lateral skid therefore
 retains the higher forward grip if the wheel is still rolling along its length.
 Both axes follow each wheel's actual axle, including front steering, camber and
-chassis rotation. Longitudinal and lateral slip have independent hysteresis.
-These are tire shape coefficients; the physics engine combines each with the
-ground material's friction. The solver limits their combined impulse with an
+chassis rotation. Longitudinal and lateral slip classifications have independent
+hysteresis; those flags do not switch the force coefficients. Support normal
+impulses from the final solver substep divided by that substep's duration measure
+wheel load. Relative to static support load, a mild `load_ratio^-0.12` correction,
+bounded to 0.8–1.15,
+reduces grip per newton as load increases. These are tire shape coefficients;
+the physics engine combines each with the ground material's friction. The solver
+limits their combined impulse with an
 ellipse, so diagonal motion shares the available grip budget.
 
 Box3D's pinned version has a local [directional-friction patch](../patches/README.md)
@@ -2119,7 +2131,8 @@ same limits; ordinary shapes keep their existing isotropic friction. The
 upstream MIT license and notices are retained.
 
 `VehicleLayer::wheelTraction()` exposes each wheel's latest fixed-step contact
-state and slip speeds in front-left, front-right, rear-left, rear-right order.
+state, slip speeds and normal force in newtons in front-left, front-right,
+rear-left, rear-right order.
 Grip limits, rolling wheel rotation and rigid-body momentum
 still allow coasting and sideways drift. The equivalent center steering angle
 is 30 degrees at rest, divided by `1 + speed * 0.05` with speed in m/s.
@@ -2168,16 +2181,20 @@ The implementation separates fleet ownership (`vehicle_layer.*`), parked/detaile
 body transitions (`vehicle_physics.*`), mesh generation
 (`vehicle_geometry.cpp`), wheel contact/slip sampling (`vehicle_traction.*`),
 steering response and turn geometry (`vehicle_steering.*`),
+sprung-mass suspension tuning and preload (`vehicle_suspension.*`),
 placement loading (`vehicle_placement.*`), seat/driver interaction (`vehicle_player.*`),
 swept living-zombie contacts (`vehicle_zombie_collision.*`), and rendering
 (`vehicle_renderer.cpp`). `viewer_vehicle_parking` checks the 1,000-car collider budget, parked contacts,
 forward/reverse/lateral and angular activation, pileups, settling, re-entry and
 replica poses. `viewer_vehicles` checks driving, suspension, collision,
 entry/exit and zombie reactions without a GPU. `viewer_vehicle_traction` checks
-rolling, wheelspin/skids, moving support bodies and airborne transitions.
+rolling, continuous slip curves, load sensitivity, measured support force,
+moving support bodies, shared solver grip limits and airborne transitions.
 `viewer_vehicle_steering` checks turn geometry and input response;
-`viewer_vehicle_handling` checks loaded wheel angles, low-speed turning radius
-and recovery from lateral slips on mesh ground.
+`viewer_vehicle_handling` checks all catalog ride heights and axle loads, body
+response to soft/firm springs, acceleration squat, braking dive, road humps,
+fast-corner recovery, loaded wheel angles, low-speed turning radius and recovery
+from lateral slips on mesh ground.
 `viewer_vehicle_zombie_collision` checks low/high-speed impacts, ordinary
 acceleration into a victim, swept and scaled/rotated chassis contacts, wall
 shielding, spatial updates, parked fleets, and normal scenario movement without

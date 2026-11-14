@@ -25,6 +25,17 @@ front_right = [0.5244, -0.4020, -0.9921]
 rear_left = [-0.5213, -0.4020, 1.0845]
 rear_right = [0.5244, -0.4020, 1.0845]
 
+# Gameplay suspension estimates, not manufacturer specifications. See vehicles/README.md.
+[suspension]
+front_frequency_hz = 1.70
+rear_frequency_hz = 1.95
+front_damping_ratio = 0.72
+rear_damping_ratio = 0.76
+compression_travel_m = 0.15
+droop_travel_m = 0.13
+center_of_mass_height_m = 0.60
+front_weight_fraction = 0.58
+
 [headlights]
 left = [-0.4300, -0.1200, -1.6000]
 right = [0.4300, -0.1200, -1.6000]

@@ -43,7 +43,7 @@ void suspensionAndDrive() {
             "All four cylindrical tires must support the chassis on the real ground");
     for (const auto& wheel : f.cars.pose(0).wheels) {
         const float suspension = glm::vec3(wheel[3]).y - box.center.y + .32f;
-        require(suspension > .01f && suspension < .175f, "Springs must compress under chassis weight without bottoming out");
+        require(std::abs(suspension) < .02f, "Preloaded springs must support the chassis at its configured loaded ride height");
     }
     f.cars.drive(0, 1, 0, false); f.tick(120);
     std::cout << "drive z=" << f.cars.pose(0).chassis.center.z << " v=" << f.cars.velocity(0).z << '\n';
@@ -82,16 +82,14 @@ void accelerationAndGrip() {
         skid.tick(1);
         for (const auto& wheel : skid.cars.wheelTraction(0)) if (wheel.motion == viewer::WheelMotion::Sliding) {
             detected = true;
-            require(wheel.lateralFriction == viewer::lateralTireFriction && wheel.friction > .85f,
-                    "Sideways skids must use sliding friction independently of forward grip");
-            if (!wheel.longitudinalSliding)
-                require(wheel.friction == viewer::rollingTireFriction, "Lateral slip must retain forward rolling grip");
+            require(wheel.lateralFriction > 1 && wheel.friction > .85f,
+                    "Sideways skids must retain useful grip while slip and tire load modulate the limits");
         }
     }
     require(detected, "A sideways impulse must produce an observable per-wheel skid");
     skid.tick(120);
     for (const auto& wheel : skid.cars.wheelTraction(0))
-        require(wheel.motion == viewer::WheelMotion::Rolling && wheel.friction == viewer::rollingTireFriction,
+        require(wheel.motion == viewer::WheelMotion::Rolling && wheel.friction > viewer::slidingTireFriction,
                 "Settled wheels must recover rolling grip");
 }
 void groundQueries() {
@@ -166,16 +164,17 @@ void reversePerformance() {
     require(-forward.cars.velocity(0).z < forwardSpeed - 1.8f,
             "S must retain full braking strength while moving forward");
 
-    reverse.tick(300);
+    reverse.tick(480);
     const float cruisingSpeed = reverse.cars.velocity(0).z;
-    reverse.tick(120);
+    reverse.tick(90);
     const float finalSpeed = reverse.cars.velocity(0).z;
     std::cout << "reverse cruise=" << cruisingSpeed << '/' << finalSpeed << '\n';
-    // The corrected motor settles near 5.35 m/s on this fixture; its 26 km/h
-    // ideal rolling limit is an upper bound, not a guaranteed ground speed.
-    require(std::abs(cruisingSpeed - 5.35f) < .3f && std::abs(finalSpeed - 5.35f) < .3f &&
-            std::abs(finalSpeed - cruisingSpeed) < .3f,
-            "Reverse must settle at its corrected cruising speed without continuing to accelerate");
+    // Suspension preload/damping changes rolling resistance. Check actual
+    // convergence and the motor's rolling limit rather than an old exact speed.
+    const float rollingLimit = 20 * reverse.cars.config(0).tireRadius;
+    require(cruisingSpeed > rollingLimit * .85f && finalSpeed <= rollingLimit + .1f &&
+            std::abs(finalSpeed - cruisingSpeed) < .1f,
+            "Reverse must settle below its wheel-speed limit without continuing to accelerate");
 }
 
 void steeringAndAir() {

@@ -1,5 +1,6 @@
 #include "vehicle_physics.hpp"
 #include "vehicle_steering.hpp"
+#include "vehicle_suspension.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
@@ -75,7 +76,7 @@ void VehiclePhysics::replaceBoxes(bool active) {
     const auto scale = bodyScale(config);
     if (active) {
         const auto half = activeHalf(config);
-        shape.density = (config.weightKg - 100.f) / (8 * half.x * half.y * half.z);
+        shape.density = (config.weightKg - 4 * vehicleWheelMassKg) / (8 * half.x * half.y * half.z);
         const auto hull = b3MakeBoxHull(half.x, half.y, half.z);
         boxes[0] = b3CreateHullShape(body, &shape, &hull.base);
         // The cabin participates in contacts without changing the tuned chassis
@@ -84,9 +85,9 @@ void VehiclePhysics::replaceBoxes(bool active) {
         const auto size = cabinSize(config);
         const auto cabin = b3MakeOffsetBoxHull(size.x, size.y, size.z, vector(cabinPosition(config)));
         boxes[1] = b3CreateHullShape(body, &shape, &cabin.base);
-        // Preserve the original lowered center of mass and unconstrained tilt.
+        // COM controls physical weight transfer; keep all chassis tilt unconstrained.
         auto mass = b3Body_GetMassData(body);
-        mass.center.y = -.18f * scale.y;
+        mass.center = vector(vehicleChassisCenterOfMass(config));
         b3Body_SetMassData(body, mass);
     } else {
         const auto lowerSize = lowerHalf * scale, size = cabinSize(config);
@@ -105,7 +106,7 @@ void VehiclePhysics::activate(const b3HullData* tire) {
     replaceBoxes(true);
     auto shape = b3DefaultShapeDef();
     shape.filter = b3Shape_GetFilter(boxes[0]);
-    shape.density = 25.0f / (3.14159265f * config.tireRadius * config.tireRadius * config.tireWidth);
+    shape.density = vehicleWheelMassKg / (3.14159265f * config.tireRadius * config.tireRadius * config.tireWidth);
     shape.baseMaterial.friction = rollingTireFriction;
     auto wheelDefinition = b3DefaultBodyDef();
     wheelDefinition.type = b3_dynamicBody;
@@ -125,16 +126,12 @@ void VehiclePhysics::activate(const b3HullData* tire) {
         auto joint = b3DefaultWheelJointDef();
         joint.base.bodyIdA = body;
         joint.base.bodyIdB = wheels[i];
-        joint.base.localFrameA.p = vector(config.wheels[i]);
+        configureVehicleSuspension(joint, config, b3Body_GetMassData(body), i, std::abs(b3World_GetGravity(world.id()).y));
         // Joint X = suspension up, Z = axle right, Y = car forward (+Z).
         const auto frame = glm::quat_cast(glm::mat3({0, 1, 0}, {0, 0, 1}, {1, 0, 0}));
         const auto localB = glm::conjugate(axle) * frame;
         joint.base.localFrameA.q = {{frame.x, frame.y, frame.z}, frame.w};
         joint.base.localFrameB.q = {{localB.x, localB.y, localB.z}, localB.w};
-        joint.enableSuspensionSpring = true;
-        joint.suspensionHertz = 6.f; joint.suspensionDampingRatio = .8f;
-        joint.enableSuspensionLimit = true;
-        joint.lowerSuspensionLimit = -.18f; joint.upperSuspensionLimit = .18f;
         joint.enableSteering = i < 2;
         // Hold the commanded lock against tire contact torque under load,
         // including on heavier cars.
