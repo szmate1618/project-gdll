@@ -2148,14 +2148,19 @@ upstream MIT license and notices are retained.
 state, slip speeds and normal force in newtons in front-left, front-right,
 rear-left, rear-right order.
 Grip limits, rolling wheel rotation and rigid-body momentum
-still allow coasting and sideways drift. The equivalent center steering angle
-is 30 degrees at rest, divided by `1 + speed * 0.05` with speed in m/s.
+still allow coasting and sideways drift. Full held steering requests an equivalent
+center steering angle of 30 degrees at every speed. Speed assistance slows the
+initial response rather than reducing the final steering angle, so short key
+taps make small corrections and sustained input can reach full lock.
 Ackermann geometry uses each type's wheelbase and front track: the inside front
 wheel turns farther than the outside wheel so both follow the same turn center,
 reducing low-speed tire scrub. Individual wheel travel is limited to 45 degrees.
-The steering target moves at
-3 rad/s into a turn and 4 rad/s toward center, including the centering portion
-of direction reversals. Critically damped 30 Hz steering springs hold the
+The steering target moves into a turn at `3 / (1 + (speed / 10)^2)` rad/s,
+with speed in m/s and a minimum rate of 0.4 rad/s. At constant speed, center-to-lock
+travel takes about 0.66 s at 60 km/h and 1.31 s at 100 km/h; parking turn-in
+retains 3 rad/s. Centering remains 4 rad/s, including the centering portion of
+direction reversals, so release and corrections remain responsive.
+Critically damped 30 Hz steering springs hold the
 requested wheel angles against loaded tire contacts, with a 1,800 N·m torque
 limit. Physical contact forces still determine the actual wheel response.
 The car can pitch, roll and overturn; the driver camera retains world-up mouse
@@ -2204,11 +2209,13 @@ replica poses. `viewer_vehicles` checks driving, suspension, collision,
 entry/exit and zombie reactions without a GPU. `viewer_vehicle_traction` checks
 rolling, continuous slip curves, load sensitivity, measured support force,
 moving support bodies, shared solver grip limits and airborne transitions.
-`viewer_vehicle_steering` checks turn geometry and input response;
+`viewer_vehicle_steering` checks turn geometry, gentle high-speed taps, held full
+lock, centering and reversal response;
 `viewer_vehicle_handling` checks all catalog ride heights and axle loads, body
 response to soft/firm springs, acceleration squat, braking dive, road humps,
 moderate-load grip and overload breakaway, developed skid stopping distance,
-locked-wheel braking, gentle/sharp fast corners and recovery, loaded wheel angles,
+locked-wheel braking, gentle/sharp fast corners and recovery, actual wheel angles
+under brief and sustained road-speed input, loaded wheel angles,
 low-speed turning radius and recovery
 from lateral slips on mesh ground.
 `viewer_vehicle_zombie_collision` checks low/high-speed impacts, ordinary

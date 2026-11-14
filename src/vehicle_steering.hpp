@@ -8,8 +8,10 @@ constexpr float maxVehicleSteeringAngle = .5235988f; // 30 degrees at the axle m
 constexpr float maxVehicleWheelSteeringAngle = .7853982f; // 45-degree physical wheel limit.
 
 // Radians in the wheel joint's frame: negative angles steer right.
-float vehicleSteeringTarget(float input, float speed);
-float advanceVehicleSteering(float current, float target, float seconds);
+float vehicleSteeringTarget(float input);
+// Speed in m/s softens turn-in, while sustained input can reach full lock.
+// Centering and the centering portion of reversals remain responsive.
+float advanceVehicleSteering(float current, float target, float seconds, float speed);
 
 // Front-left/front-right targets share a rear-axle turning center. If needed,
 // reduce curvature for both wheels so the inner wheel stays within its limit.

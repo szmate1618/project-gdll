@@ -3,12 +3,16 @@
 #include <cmath>
 
 namespace viewer {
-float vehicleSteeringTarget(float input, float speed) {
-    return -input * maxVehicleSteeringAngle / (1 + speed * .05f);
+float vehicleSteeringTarget(float input) {
+    return -input * maxVehicleSteeringAngle;
 }
 
-float advanceVehicleSteering(float current, float target, float seconds) {
-    constexpr float steeringRate = 3.f, steeringReturnRate = 4.f; // rad/s
+float advanceVehicleSteering(float current, float target, float seconds, float speed) {
+    constexpr float steeringReturnRate = 4.f; // rad/s
+    const float speedRatio = speed / 10.f;
+    // Rate assistance gives short key taps less lock at speed without limiting
+    // the final steering angle. Bound full-lock travel time even at extreme speeds.
+    const float steeringRate = std::max(.4f, 3.f / (1 + speedRatio * speedRatio));
     const auto approach = [](float from, float to, float step) {
         return from + std::clamp(to - from, -step, step);
     };

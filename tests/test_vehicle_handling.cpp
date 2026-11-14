@@ -300,6 +300,28 @@ void lockedWheelBraking(const viewer::VehicleConfig& config) {
     require(std::abs(f.cars.pose(0).chassis.center.x - start.x) < .3f && f.cars.groundedWheels(0) == 4,
             "Straight braking must remain stable and supported");
 }
+void heldRoadSpeedLock(const viewer::VehicleConfig& config) {
+    for (const float direction : {-1.f, 1.f}) {
+        Fixture f(config); f.cars.drive(0, 1, 0, false); f.tick(300);
+        const float entrySpeed = glm::length(f.cars.velocity(0));
+        require(entrySpeed > 14, "Held-steering fixture must reach road speed");
+        f.cars.drive(0, 0, direction, false); f.tick(6);
+        auto pose = f.cars.pose(0);
+        const float tapAngle = (std::abs(frontAngle(pose, 0)) + std::abs(frontAngle(pose, 1))) * .5f;
+        require(tapAngle > .02f && tapAngle < .14f,
+                "A 100 ms road-speed correction must produce a small physical wheel angle");
+        f.tick(54); pose = f.cars.pose(0);
+        std::cout << "held steering=" << direction << " tap angle=" << glm::degrees(tapAngle)
+                  << " held angles=" << glm::degrees(frontAngle(pose, 0)) << ',' << glm::degrees(frontAngle(pose, 1)) << '\n';
+        require(direction * frontAngle(pose, 0) > .4f && direction * frontAngle(pose, 1) > .4f &&
+                glm::length(f.cars.velocity(0)) > 10,
+                "Holding steering must attain large wheel angles while still travelling at road speed");
+        f.cars.drive(0, 0, 0, false); f.tick(20); pose = f.cars.pose(0);
+        require(std::abs(frontAngle(pose, 0)) < .03f && std::abs(frontAngle(pose, 1)) < .03f &&
+                glm::length(f.cars.velocity(0)) > entrySpeed * .5f,
+                "Releasing steering must recenter the wheels while retaining physical momentum");
+    }
+}
 void fastCornerRecovery(const viewer::VehicleConfig& config, float steering, bool expectSkid) {
     Fixture f(config);
     f.cars.drive(0, 1, 0, false); f.tick(300);
@@ -337,7 +359,7 @@ int main() {
     try {
         rideHeightAndAxleLoads(); suspensionResponse();
         const auto corolla = viewer::loadVehicleConfig(std::filesystem::path(TEST_VEHICLE_CONFIGS) / "toyota_corolla_1999.toml");
-        lateralBreakawayAndSlide(corolla); lockedWheelBraking(corolla);
+        lateralBreakawayAndSlide(corolla); lockedWheelBraking(corolla); heldRoadSpeedLock(corolla);
         fastCornerRecovery(corolla, .15f, false); fastCornerRecovery(corolla, .65f, true);
         struct Case { viewer::VehicleConfig config; float throttle; };
         // Keep the fixture at 2-4 m/s with the corrected four-wheel torque budget.

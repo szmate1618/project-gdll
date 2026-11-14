@@ -73,20 +73,40 @@ void geometry() {
 }
 
 void targetsAndResponse() {
-    near(viewer::vehicleSteeringTarget(1, 0), -viewer::maxVehicleSteeringAngle,
-         "D must request full right lock at rest");
-    near(viewer::vehicleSteeringTarget(-1, 20), viewer::maxVehicleSteeringAngle * .5f,
-         "Steering lock must retain the existing speed reduction");
-    near(viewer::vehicleSteeringTarget(0, 15), 0, "Released steering must target center");
-    near(viewer::advanceVehicleSteering(0, .5f, .1f), .3f, "Turn-in rate must remain 3 rad/s");
-    near(viewer::advanceVehicleSteering(.5f, 0, .1f), .1f, "Centering rate must remain 4 rad/s");
-    near(viewer::advanceVehicleSteering(.2f, -.5f, .1f), -.15f,
+    near(viewer::vehicleSteeringTarget(1), -viewer::maxVehicleSteeringAngle,
+         "D must request full right lock");
+    near(viewer::vehicleSteeringTarget(-1), viewer::maxVehicleSteeringAngle,
+         "A must request full left lock");
+    near(viewer::vehicleSteeringTarget(.5f), -viewer::maxVehicleSteeringAngle * .5f,
+         "Partial input must retain proportional steering");
+    near(viewer::vehicleSteeringTarget(0), 0, "Released steering must target center");
+    near(viewer::advanceVehicleSteering(0, .5f, .1f, 0), .3f, "Parking turn-in rate must remain 3 rad/s");
+    near(viewer::advanceVehicleSteering(.5f, 0, .1f, 0), .1f, "Centering rate must remain 4 rad/s");
+    near(viewer::advanceVehicleSteering(.2f, -.5f, .1f, 0), -.15f,
          "Reversals must use the centering rate until crossing zero");
-    const auto oneStep = viewer::advanceVehicleSteering(.2f, -.5f, .1f);
-    auto split = .2f;
-    for (int i = 0; i < 10; ++i) split = viewer::advanceVehicleSteering(split, -.5f, .01f);
-    near(split, oneStep, "Steering reversals must be independent of timestep partitioning");
-    near(viewer::advanceVehicleSteering(.1f, .2f, 1), .2f, "Steering must not overshoot its target");
+    for (const float speed : {0.f, 20.f, 30.f}) {
+        const auto oneStep = viewer::advanceVehicleSteering(.2f, -.5f, .1f, speed);
+        auto split = .2f;
+        for (int i = 0; i < 10; ++i) split = viewer::advanceVehicleSteering(split, -.5f, .01f, speed);
+        near(split, oneStep, "Steering reversals must be independent of timestep partitioning");
+        near(viewer::advanceVehicleSteering(.1f, .2f, 1, speed), .2f, "Steering must not overshoot its target");
+    }
+    for (const float direction : {-1.f, 1.f}) {
+        const float target = viewer::vehicleSteeringTarget(direction);
+        const float tap = viewer::advanceVehicleSteering(0, target, .1f, 20);
+        require(std::abs(tap) > .025f && std::abs(tap) < .1f,
+                "A short high-speed correction must steer gently while still responding");
+        near(viewer::advanceVehicleSteering(tap, 0, .05f, 20), 0,
+             "Releasing a short high-speed correction must promptly recenter");
+        for (const float speed : {20.f, 30.f}) {
+            float angle = 0;
+            for (int frame = 0; frame < 120; ++frame)
+                angle = viewer::advanceVehicleSteering(angle, target, 1.f / 60, speed);
+            near(angle, target, "Held input must reach full steering lock at road speed");
+        }
+        near(viewer::advanceVehicleSteering(0, target, .1f, -20), tap,
+             "Forward and reverse speed must produce the same turn-in assistance");
+    }
 }
 } // namespace
 

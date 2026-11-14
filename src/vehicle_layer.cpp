@@ -189,9 +189,9 @@ void VehicleLayer::beforeStep(float seconds) {
         // Keep S braking at full strength while moving forward; reduce thrust
         // once stopped or backing up. Space always retains its normal brake.
         const float thrustScale = reverse && glm::dot(velocity, forward) <= .5f ? reverseThrustScale : 1.f;
-        // Reduce steering lock at speed, without overwriting lateral momentum.
-        const float targetAngle = vehicleSteeringTarget(c->steering, speed);
-        c->steeringAngle = advanceVehicleSteering(c->steeringAngle, targetAngle, seconds);
+        // Short corrections turn in gently at speed; held input retains full lock.
+        const float targetAngle = vehicleSteeringTarget(c->steering);
+        c->steeringAngle = advanceVehicleSteering(c->steeringAngle, targetAngle, seconds, speed);
         const auto frontAngles = vehicleFrontSteeringAngles(c->config, c->steeringAngle);
         // Reserve torque compensates resistance from the last fixed
         // step, rather than multiplying the unloaded throttle force as well.
