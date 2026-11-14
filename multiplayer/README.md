@@ -301,8 +301,11 @@ Client display controls work in Single Player, Host Game and Join Game:
 ./build/multiplayer/godollo_client output/godollo.glb --single-player --fullscreen --resolution 960x540
 ```
 
-`--fullscreen` uses the primary monitor's current desktop mode for the menu and
-game. `--resolution` selects a fixed 3D target: `960x540`, `1280x720` or
+On Linux and Windows, the menu and game start in windowed fullscreen by default:
+a borderless window covering the primary monitor without taking ownership of it
+or changing its desktop mode. Saved display preferences still apply. Use
+`--windowed` for a resizable decorated window, or `--fullscreen` to override a saved
+windowed preference. `--resolution` selects a fixed 3D target: `960x540`, `1280x720` or
 `1920x1080`. The world and held weapon are scaled to fit without stretching;
 different aspect ratios have black bars. The HUD, inventory/map screens and
 crosshair are drawn at the window framebuffer resolution. Mouse input stays in

@@ -845,13 +845,13 @@ int main(int argc, char** argv) {
             graphics = graphicsClick(422, 579);
             require(!graphics.skipHighestDetail, "LOD checkbox must allow highest detail again");
             viewer::GraphicsSettings nondefault;
-            nondefault.fullscreen = true; nondefault.resolution = 2; nondefault.distantScenery = 1;
+            nondefault.fullscreen = false; nondefault.resolution = 2; nondefault.distantScenery = 1;
             nondefault.shadowCasters = viewer::ShadowCasters::Npcs; nondefault.skipHighestDetail = true;
             hud.setSettings({nondefault, {.35f}});
             const auto graphicsReset = settingsClick(1130, 655);
             graphics = graphicsReset.graphics;
             require(graphicsReset.audio.volume == .35f, "Reset Graphics must preserve the audio volume");
-            require(!graphics.fullscreen && graphics.resolution == 1 && graphics.distantScenery == 3 &&
+            require(graphics.fullscreen && graphics.resolution == 1 && graphics.distantScenery == 3 &&
                     graphics.shadowCasters == viewer::ShadowCasters::Objects && !graphics.skipHighestDetail,
                     "Reset to defaults must restore every graphics control and publish one complete change");
             hud.pointerMove(95.f / 1280, 225.f / 720);
@@ -1277,7 +1277,7 @@ int main(int argc, char** argv) {
             require(actions.size()==3 && actions[0].kind==viewer::InventoryDragActionKind::PickUp &&
                 actions[1].kind==viewer::InventoryDragActionKind::DropGround && actions[2].kind==viewer::InventoryDragActionKind::TakeGround,
                 "Ground transfers must expose the authoritative operations in order");
-            for (int i=0; i<180; ++i) ground.add(*inventory.find("pistol_rounds_1"), i%60, {}, {.5f,0,0});
+            for (int i=0; i<180; ++i) ground.add(*inventory.find("pistol_rounds_1"), 1+i%60, {}, {.5f,0,0});
             ground.add(*inventory.find("pistol_rounds_1"),60,{}, {5,0,0});
             move(930,400); const auto top = draw();
             hud.mouseWheel(-12); const auto scrolled = draw();
@@ -1664,7 +1664,7 @@ int main(int argc, char** argv) {
             std::set<std::string> listed;
             for (int index = 1; index < materials->GetNumChildren(); ++index)
                 listed.insert(materials->GetChild(index)->GetAttribute<Rml::String>("data-item", ""));
-            const std::set<std::string> craftingItems{"duct_tape", "wire_spool", "nails", "broom", "reference_axe", "cleaver", "knife",
+            const std::set<std::string> craftingItems{"bandages", "rags", "duct_tape", "wire_spool", "nails", "broom", "reference_axe", "cleaver", "knife",
                 "screwdriver", "hammer", "paring_knife", "utility_knife", "hunting_knife", "machete"};
             require(materials->GetNumChildren() == static_cast<int>(craftingItems.size()) + 1 && listed == craftingItems,
                 "Crafting must list tagged supplies once each and exclude ordinary inventory");

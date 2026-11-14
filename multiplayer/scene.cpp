@@ -99,6 +99,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
             o.fakeLossPercent = static_cast<float>(n);
         } else if (arg == "--headless" && !server) o.headless = true;
         else if (arg == "--fullscreen" && !server) o.display.fullscreen = true;
+        else if (arg == "--windowed" && !server) o.display.fullscreen = false;
         else if (arg == "--resolution" && !server) {
             const auto value = next(i);
             if (value == "960x540") o.display.resolution = glm::ivec2(960, 540);
@@ -119,7 +120,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
         else if (arg == "--screenshot" && !server) o.screenshot = next(i);
         else if (arg == "--help") {
             std::cout << (server ? "godollo_server" : "godollo_client") << " [map.glb] "
-                << (server ? "[--port 27020] [--no-zombie-perception]" : "[--connect 127.0.0.1:27020] [--fullscreen] [--resolution WxH] [--headless] [--hidden] [--bot] [--no-audio] [--look YAW PITCH] [--screenshot FILE]")
+                << (server ? "[--port 27020] [--no-zombie-perception]" : "[--connect 127.0.0.1:27020] [--fullscreen|--windowed] [--resolution WxH] [--headless] [--hidden] [--bot] [--no-audio] [--look YAW PITCH] [--screenshot FILE]")
                 << "\nShared: --dogs PATH --dog-count N (0.." << viewer::maxDogs << ") --no-dogs --spawn X Z --zombies PATH --zombie-count N --zombie-radius METERS\n"
                    "        --vegetation osm-tuned2|orthophoto|osm|sentinel-astra|none\n"
                    "        --no-trees --no-forests --no-cars --seconds N --lag-ms N --loss-percent N\n"

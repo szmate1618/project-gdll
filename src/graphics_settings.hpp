@@ -12,7 +12,7 @@ enum class ShadowCasters { None, Buildings, Trees, Npcs, Objects };
 inline constexpr std::array<glm::ivec2, 3> renderResolutions{{{960, 540}, {1280, 720}, {1920, 1080}}};
 inline constexpr std::array<float, 4> distantSceneryDistances{{500, 750, 1000, 0}}; // Metres; zero disables.
 struct GraphicsSettings {
-    bool fullscreen = false;
+    bool fullscreen = true; // Borderless window covering the primary monitor.
     int resolution = 1, distantScenery = 3;
     ShadowCasters shadowCasters = ShadowCasters::Objects;
     bool skipHighestDetail = false;

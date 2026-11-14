@@ -4,6 +4,7 @@
 #include "zombie_update_profile.hpp"
 #include "renderer.hpp"
 #include "settings_file.hpp"
+#include "window_mode.hpp"
 #include "boid/bird_flock.hpp"
 #include "boid/bird_renderer.hpp"
 #include "frame_profile.hpp"
@@ -103,7 +104,7 @@ struct Options {
     bool fullScenarioMovement = false, fixedStep = false;
     int frames = 0;
     int width = 1280, height = 720;
-    bool fullscreen = false;
+    bool fullscreen = true;
     viewer::GraphicsSettings graphics;
     std::filesystem::path settingsFile;
     bool hidden = false, allowSoftware = false, selfTest = false, help = false;
@@ -248,6 +249,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         }
         else if (argument == "--hidden") options.hidden = true;
         else if (argument == "--fullscreen") options.fullscreen = true;
+        else if (argument == "--windowed") options.fullscreen = false;
         else if (argument == "--resolution") {
             const auto size = value();
             if (size == "960x540") { options.width = 960; options.height = 540; }
@@ -420,7 +422,8 @@ void printHelp() {
               << "Alt handling / vehicle camera, Tab Sleep/Inventory cursor, Home cursor, wheel preview action, F throw, G pick up into backpack, H pick up and equip, L toggle flashlight, End frame model, Escape mission menu\n\n"
               << "F1 Inventory, F2 Skills, F3 Health, F4 Map, F5 Crafting, F12 Settings, F8 free-fly, F9 FPS walking, F10 collision overlay; Space jump, C prone in FPS\n\n"
               << "  --fps               Start in walking mode\n"
-              << "  --fullscreen        Fill the primary monitor at the selected render resolution\n"
+              << "  --fullscreen        Borderless fullscreen on the primary monitor (default)\n"
+              << "  --windowed          Start in a resizable decorated window\n"
               << "  --resolution WxH    960x540, 1280x720 (default) or 1920x1080\n"
               << "  --time-of-day H     Starting hour in [0, 24), default 12 (noon)\n"
               << "  --day-length S      Seconds per full day, default 1200; 0 freezes the hour\n"
@@ -1932,25 +1935,9 @@ int run(const Options& options) {
 #ifndef NDEBUG
     glfwWindowHint(GLFW_OPENGL_DEBUG_CONTEXT, GLFW_TRUE);
 #endif
-    if (options.hidden) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    // Keep the desktop video mode, with a separate fixed-size render target.
-    // Hidden captures use a regular hidden window and never occupy the monitor.
-    GLFWmonitor* monitor = nullptr;
-    int windowWidth = options.width, windowHeight = options.height;
-    if (options.fullscreen) {
-        auto* primary = glfwGetPrimaryMonitor();
-        const auto* mode = primary ? glfwGetVideoMode(primary) : nullptr;
-        if (!mode) throw std::runtime_error("Cannot find a monitor for fullscreen mode");
-        windowWidth = mode->width; windowHeight = mode->height;
-        if (!options.hidden) monitor = primary;
-        glfwWindowHint(GLFW_RED_BITS,mode->redBits);
-        glfwWindowHint(GLFW_GREEN_BITS,mode->greenBits);
-        glfwWindowHint(GLFW_BLUE_BITS,mode->blueBits);
-        glfwWindowHint(GLFW_REFRESH_RATE,mode->refreshRate);
-    }
     const auto title = "Gödöllő Viewer — " + options.model.filename().string();
     std::unique_ptr<GLFWwindow, decltype(&glfwDestroyWindow)> window(
-        glfwCreateWindow(windowWidth, windowHeight, title.c_str(), monitor, nullptr), glfwDestroyWindow);
+        viewer::createApplicationWindow({options.width, options.height}, title.c_str(), options.fullscreen, options.hidden), glfwDestroyWindow);
     if (!window) throw std::runtime_error("Cannot create an OpenGL 3.3 Core window. Check display access and the graphics driver.");
     glfwMakeContextCurrent(window.get());
     viewer::initializeOpenGL();

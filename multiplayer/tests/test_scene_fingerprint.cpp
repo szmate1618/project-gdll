@@ -1,8 +1,11 @@
 #include "scene.hpp"
+#include <openssl/sha.h>
+#include <array>
 #include <fstream>
 #include <iostream>
 #include <locale>
 #include <stdexcept>
+#include <string_view>
 
 namespace {
 void require(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
@@ -11,6 +14,22 @@ struct GroupedNumbers : std::numpunct<char> {
     char do_thousands_sep() const override { return '_'; }
     std::string do_grouping() const override { return "\1"; }
 };
+std::string referenceFingerprint(std::string_view settingsBytes) {
+    const auto version = multiplayer::protocolVersion;
+    std::string reference{static_cast<char>(version), static_cast<char>(version >> 8),
+                          static_cast<char>(version >> 16), static_cast<char>(version >> 24)};
+    reference.append(settingsBytes);
+    // hashlib.sha256(b'abc').hexdigest(), the content shared by both fixtures.
+    reference += "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    std::array<unsigned char, SHA256_DIGEST_LENGTH> digest{};
+    SHA256(reinterpret_cast<const unsigned char*>(reference.data()), reference.size(), digest.data());
+    std::string expected;
+    for (const auto byte : digest) {
+        expected += "0123456789abcdef"[byte >> 4];
+        expected += "0123456789abcdef"[byte & 15];
+    }
+    return expected;
+}
 }
 
 int main(int argc, char** argv) {
@@ -48,10 +67,14 @@ int main(int argc, char** argv) {
         options.forests = false;
         const glm::vec3 spawn{1.5f, -2.25f, 0};
         const auto fingerprint = multiplayer::sceneFingerprint(options, 7, spawn, {first});
-        // Independent Python reference: hashlib.sha256(struct.pack('<III6f2B',
-        // 82,7,0,100,1.5,-2.25,0,12,1200,1,0) +
-        // hashlib.sha256(b'abc').hexdigest().encode('ascii')).hexdigest()
-        require(fingerprint == "d134b5cd223e962feae0054657bf43fb509d2c305594ee855691985956c36282",
+        // Golden bytes from Python's struct.pack('<II6f2B',
+        // 7,0,100,1.5,-2.25,0,12,1200,1,0).
+        // Only the protocol prefix varies when the wire protocol advances.
+        constexpr char referenceSettings[] =
+            "\x07\x00\x00\x00\x00\x00\x00\x00"
+            "\x00\x00\xc8\x42\x00\x00\xc0\x3f\x00\x00\x10\xc0"
+            "\x00\x00\x00\x00\x00\x00\x40\x41\x00\x00\x96\x44\x01\x00";
+        require(fingerprint == referenceFingerprint({referenceSettings, sizeof(referenceSettings) - 1}),
                 "Scene fingerprint differs from the cross-platform reference");
         require(multiplayer::sceneFingerprint(options, 7, spawn, {second}) == fingerprint,
                 "Resource paths changed the fingerprint");
@@ -66,7 +89,7 @@ int main(int argc, char** argv) {
         require(multiplayer::sceneFingerprint(options, 7, {1.5f, -2.25f, -0.0f}, {first}) == fingerprint,
                 "Signed zero changed the scene fingerprint");
         auto changed = options;
-        changed.display.fullscreen = true;
+        changed.display.fullscreen = false;
         changed.display.resolution = glm::ivec2(960, 540);
         changed.graphics.shadowCasters = viewer::ShadowCasters::Trees;
         changed.graphics.distantScenery = 1; changed.graphics.skipHighestDetail = true;
@@ -114,10 +137,14 @@ int main(int argc, char** argv) {
                 multiplayer::sceneFingerprint(disabled, 7, spawn, {first}),
                 "None preset must fingerprint the effective disabled vegetation");
         options.zombieRadius = 999.25f; options.trees = false; options.forests = true;
-        // Same protocol-82 serialization as above, with count=1024, radius=999.25,
+        // Same serialization as above, with count=1024, radius=999.25,
         // spawn=(0, 0.1, -123.5), and vegetation bytes (0, 1).
+        constexpr char fractionalSettings[] =
+            "\x00\x04\x00\x00\x00\x00\x00\x00"
+            "\x00\xd0\x79\x44\x00\x00\x00\x00\xcd\xcc\xcc\x3d"
+            "\x00\x00\xf7\xc2\x00\x00\x40\x41\x00\x00\x96\x44\x00\x01";
         require(multiplayer::sceneFingerprint(options, 1024, {0, .1f, -123.5f}, {first}) ==
-                "c64dde82d95fa77cc9694806204a2deba4ea226e6bd80d1be1040eb297384737",
+                referenceFingerprint({fractionalSettings, sizeof(fractionalSettings) - 1}),
                 "Fractional settings differ from the cross-platform reference");
         std::ofstream(second, std::ios::binary) << "abd";
         require(multiplayer::sceneFingerprint(options, 1024, {0, .1f, -123.5f}, {second}) !=

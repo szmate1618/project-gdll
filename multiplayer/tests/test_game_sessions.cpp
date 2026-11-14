@@ -66,6 +66,10 @@ void parser() {
     };
     using multiplayer::GameMode;
     require(parse({"game"}).mode == GameMode::Menu, "Default must open menu");
+    require(parse({"game"}).scene.display.fullscreen && parse({"game"}).scene.graphics.fullscreen,
+            "Default startup must use fullscreen");
+    require(!parse({"game", "--windowed"}).scene.display.fullscreen,
+            "Windowed override must disable fullscreen");
     require(parse({"game", "--single-player"}).mode == GameMode::SinglePlayer, "Missing single-player flag");
     require(!parse({"game", "--single-player", "--no-cars"}).scene.cars, "Single-player lost --no-cars");
     const auto display = parse({"game", "--single-player", "--fullscreen", "--resolution", "960x540"});
@@ -76,17 +80,21 @@ void parser() {
     require(parse({"game", "--fullscreen"}).scene.display.renderSize() == glm::ivec2(1280, 720),
             "Fullscreen must default to a separate 720p render target");
     viewer::Settings saved;
+    saved.graphics.fullscreen = false;
     saved.audio.volume = .27f;
     saved.graphics.resolution = 2; saved.graphics.distantScenery = 0; saved.graphics.shadowCasters = viewer::ShadowCasters::Trees;
     saved.graphics.skipHighestDetail = true;
     const auto restored = parse({"game"}, saved).scene;
-    require(restored.display.renderSize() == glm::ivec2(1920,1080) && restored.distantSceneCache &&
+    require(!restored.display.fullscreen && restored.display.renderSize() == glm::ivec2(1920,1080) && restored.distantSceneCache &&
             restored.graphics.distantScenery == 0 && restored.graphics.shadowCasters == viewer::ShadowCasters::Trees &&
             restored.graphics.skipHighestDetail && restored.audioSettings.volume == .27f, "Saved preferences must initialize the game options");
     const auto overridden = parse({"game", "--fullscreen", "--resolution", "960x540", "--distant-scene-cache"}, saved).scene;
     require(overridden.display.fullscreen && overridden.display.renderSize() == glm::ivec2(960,540) &&
             overridden.graphics.distantScenery == 2 && overridden.graphics.skipHighestDetail && overridden.audioSettings.volume == .27f,
             "Explicit CLI options must override saved values while retaining other preferences");
+    saved.graphics.fullscreen = true;
+    require(!parse({"game", "--windowed"}, saved).scene.display.fullscreen,
+            "Explicit windowed option must override saved fullscreen");
     bool badResolution = false;
     try { parse({"game", "--resolution", "--host"}); } catch (const std::exception&) { badResolution = true; }
     require(badResolution, "A resolution value was interpreted as a game-mode flag");

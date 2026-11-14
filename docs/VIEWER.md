@@ -4,7 +4,7 @@ Windows multiplayer client builds are described in
 [the multiplayer documentation](../multiplayer/README.md#windows-client).
 
 `godollo_viewer` is a small C++17 desktop viewer for glTF 2.0 scenes. It opens a
-resizable 1280 × 720 GLFW window, requests an OpenGL 3.3 Core context, and draws
+borderless fullscreen GLFW window by default, requests an OpenGL 3.3 Core context, and draws
 the scene with a perspective free-fly or first-person walking camera and directional lighting. Startup
 prints the OpenGL version, renderer, vendor, and GLSL version. The Python scene
 generator remains a separate program.
@@ -15,20 +15,23 @@ defaults off; **F7** toggles it at runtime in both viewer and client. Scopes use
 normal rendering. See
 [implementation, tradeoffs and benchmarks](DISTANT_SCENE_CACHE.md).
 
-Use `--fullscreen` to fill the primary monitor and `--resolution` to select
+The default windowed fullscreen mode fills the primary monitor on Linux and Windows.
+Use `--windowed` for a resizable decorated window, `--fullscreen` to override a saved
+windowed preference, and `--resolution` to select
 `960x540`, `1280x720` (default), or `1920x1080`:
 
 ```bash
 ./build/godollo_viewer output/godollo.glb --fullscreen --resolution 960x540
 ```
 
-Fullscreen retains the desktop display mode and renders the 3D scene and held
+Fullscreen uses a borderless window without taking ownership of the monitor.
+It retains the desktop display mode and renders the 3D scene and held
 weapon at the selected resolution before scaling to the monitor. The reticle
 and GUI are then drawn at the full window framebuffer resolution, keeping text,
 inventory, and minimap sharp even at `960x540`. Black bars preserve the scene's
 16:9 aspect ratio on other screen shapes; the GUI uses the full window.
 Screenshots include the composed scene and GUI at window framebuffer resolution.
-Without `--fullscreen`, `--resolution` also sets the initial window size.
+With `--windowed`, `--resolution` also sets the initial window size.
 The 3D render resolution stays fixed when the window is resized; the GUI follows
 the window framebuffer. `--hidden --fullscreen` uses a
 desktop-sized hidden window with the same scene/GUI resolutions as fullscreen,
@@ -52,8 +55,8 @@ state. In the standalone viewer the HUD is drawn after scene upscaling, at the
 window framebuffer resolution, and appears in screenshots. Inventory input
 follows the full-window GUI, independently of any scene letterboxing; HiDPI
 input remains in window fractions. The multiplayer client defaults to drawing
-the scene and HUD at its window framebuffer resolution. Its `--fullscreen` and
-`--resolution` controls can use a fixed 3D target with the same scene upscaling
+the scene at a fixed 1280 × 720 resolution and HUD at its window framebuffer resolution.
+Its `--fullscreen`, `--windowed` and `--resolution` controls use the same scene upscaling
 and native-resolution HUD; see [client display controls](../multiplayer/README.md#display-controls).
 
 Gameplay labels and status groups gain a charcoal backing over bright
@@ -452,7 +455,7 @@ threshold of four design pixels prevents panning from adding measurement points.
 in-game header. **Home** releases/captures the mouse; the standalone viewer's
 frame-scene shortcut is **End**. Gameplay continues while this page is open. The **Graphics** tab contains display and rendering controls; the **Audio** tab contains game volume.
 
-Display mode switches between windowed and fullscreen without recreating the
+Display mode switches between windowed and borderless fullscreen (the default) without recreating the
 OpenGL context. Render resolution selects 960x540, 1280x720 or 1920x1080 for the
 world and held weapon; menus, HUD and pointer coordinates retain native window
 resolution. Windowed size and position are restored when leaving fullscreen.

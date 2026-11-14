@@ -4,6 +4,7 @@
 #include "box_layer.hpp"
 #include "dog_layer.hpp"
 #include "graphics_settings.hpp"
+#include "window_mode.hpp"
 
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -11,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 
 namespace {
@@ -18,6 +20,18 @@ constexpr int width = 640, height = 480;
 
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
+}
+
+void requireWindowSize(GLFWwindow* window, int width, int height, const char* message) {
+    // A visible window's resize is acknowledged asynchronously by the desktop.
+    const auto deadline = glfwGetTime() + 1;
+    int actualWidth, actualHeight;
+    do {
+        glfwGetWindowSize(window, &actualWidth, &actualHeight);
+        if (actualWidth == width && actualHeight == height) return;
+        glfwWaitEventsTimeout(.01);
+    } while (glfwGetTime() < deadline);
+    throw std::runtime_error(std::string(message) + ": got " + std::to_string(actualWidth) + "x" + std::to_string(actualHeight));
 }
 
 viewer::Primitive quad(const std::array<glm::vec3, 4>& positions, glm::vec3 normal, int material) {
@@ -239,19 +253,43 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     require(glfwGetCurrentContext() == window, "Changing display settings must preserve the GL context");
     graphics.apply(viewer::GraphicsSettings{});
     const auto restored = graphics.settings();
-    require(!restored.fullscreen && restored.resolution == 1 && restored.distantScenery == 3 &&
+    require(restored.fullscreen && restored.resolution == 1 && restored.distantScenery == 3 &&
             restored.shadowCasters == viewer::ShadowCasters::Objects && !restored.skipHighestDetail,
             "Reset must apply every graphics default");
     if (switchDisplay) {
+        settings.fullscreen = false; graphics.apply(settings);
         glfwShowWindow(window); glfwPollEvents();
         settings.fullscreen = true; graphics.apply(settings);
-        require(glfwGetWindowMonitor(window) == glfwGetPrimaryMonitor(), "Fullscreen must use the primary monitor");
+        glfwPollEvents();
+        require(!glfwGetWindowMonitor(window) && !glfwGetWindowAttrib(window, GLFW_DECORATED),
+                "Fullscreen must be a borderless window without owning the monitor");
+        const auto* mode = glfwGetVideoMode(glfwGetPrimaryMonitor());
+        requireWindowSize(window, mode->width, mode->height, "Borderless fullscreen must fill the desktop");
         settings.fullscreen = false; graphics.apply(settings);
-        int currentWidth, currentHeight; glfwGetWindowSize(window, &currentWidth, &currentHeight);
-        require(!glfwGetWindowMonitor(window) && currentWidth == originalWidth && currentHeight == originalHeight,
-                "Leaving fullscreen must restore the original window size");
+        glfwPollEvents();
+        requireWindowSize(window, originalWidth, originalHeight, "Leaving fullscreen must restore the original window size");
+        require(!glfwGetWindowMonitor(window) && glfwGetWindowAttrib(window, GLFW_DECORATED),
+                "Leaving fullscreen must restore window decorations");
         require(glfwGetCurrentContext() == window, "Fullscreen changes must preserve the graphics context");
         glfwHideWindow(window);
+    }
+    std::unique_ptr<GLFWwindow, decltype(&glfwDestroyWindow)> startupWindow(
+        viewer::createApplicationWindow({960, 540}, "Fullscreen startup regression", true, !switchDisplay), glfwDestroyWindow);
+    require(startupWindow != nullptr, "Cannot create the fullscreen startup window");
+    require(!glfwGetWindowMonitor(startupWindow.get()) && !glfwGetWindowAttrib(startupWindow.get(), GLFW_DECORATED),
+            "Fullscreen startup must create a borderless window without owning the monitor");
+    require(bool(glfwGetWindowAttrib(startupWindow.get(), GLFW_VISIBLE)) == switchDisplay,
+            "Hidden fullscreen startup must remain hidden");
+    const auto* mode = glfwGetVideoMode(glfwGetPrimaryMonitor());
+    requireWindowSize(startupWindow.get(), mode->width, mode->height,
+                      "Fullscreen startup must cover the desktop regardless of the render resolution");
+    viewer::RuntimeGraphicsSettings startupGraphics(startupWindow.get(), renderer, true, {960, 540});
+    require(startupGraphics.settings().fullscreen, "Runtime settings must recognize borderless fullscreen startup");
+    if (switchDisplay) {
+        auto startupSettings = startupGraphics.settings();
+        startupSettings.fullscreen = false; startupGraphics.apply(startupSettings);
+        requireWindowSize(startupWindow.get(), 960, 540, "Leaving fullscreen after startup must restore the selected window size");
+        require(glfwGetWindowAttrib(startupWindow.get(), GLFW_DECORATED), "Leaving fullscreen must restore window decorations");
     }
 }
 
