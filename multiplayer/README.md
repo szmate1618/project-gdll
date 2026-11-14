@@ -248,6 +248,26 @@ The wheel and labels use the shared RmlUi HUD runtime, font, scaling, and
 [palette](../ui/palette.rcss); [command-wheel.rcss](../ui/command-wheel.rcss)
 owns their layout. The legacy standalone `godollo_viewer` has no team signaling input.
 
+## Voice chat
+
+Hold **V** or **Mouse 4** for session-wide push-to-talk voice. In **F12 Settings →
+Audio**, choose voice activation instead, adjust microphone sensitivity,
+activation level, pause allowance and incoming voice volume, or turn voice off.
+The microphone test shows input levels without transmitting. Settings save
+immediately with the existing audio preferences.
+
+The microphone and headphone icons beneath the minimap toggle local mute and
+deafen when the cursor is free (**Home** or **Tab**). The microphone lights green
+while transmitting; slashes show mute/deafen. Current speakers' names appear
+below. Deafen also stops your outgoing voice. Focus loss pauses microphone
+capture, and `--no-audio` disables both voice playback and capture.
+
+Voice uses pinned Opus 1.5.2 and the existing game connection, without Steam or
+another chat app. It currently uses the default system microphone and volume-based
+activation, without echo cancellation or noise suppression. Headsets are advised
+for voice activation. Client and server must both use protocol version 87.
+See [implementation and limits](../docs/AUDIO.md#multiplayer-voice-chat).
+
 ## Build
 
 Use the existing viewer dependencies, plus protobuf headers and its compiler.

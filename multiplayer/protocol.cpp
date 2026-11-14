@@ -531,6 +531,18 @@ void control(Wire& w, viewer::boid::Control& c) {
     w.integer(c.remainingTicks); w.integer(c.pass); viewer::boid::validate(c);
 }
 void payload(Wire&, BirdResync&) {}
+void payload(Wire& w, VoicePacket& packet) {
+    w.integer(packet.player); w.integer(packet.sequence); w.integer(packet.generation);
+    w.list(packet.opus, maxVoicePacketBytes, [&](std::uint8_t& byte) { w.integer(byte); });
+    if (packet.opus.empty()) throw std::runtime_error("Empty voice packet");
+}
+void payload(Wire& w, VoiceRoster& roster) {
+    std::set<std::uint32_t> players;
+    w.list(roster.players, maxPlayers, [&](VoiceParticipant& player) {
+        w.integer(player.player); characterName(w, player.name);
+        if (!player.player || !players.insert(player.player).second) throw std::runtime_error("Invalid voice roster");
+    });
+}
 void payload(Wire& w, BirdFrame& frame) {
     w.integer(frame.tick); w.integer(frame.checksum); w.flag(frame.hasCheckpoint);
     if (frame.tick>UINT64_MAX-36000) throw std::runtime_error("Invalid boid frame tick");
@@ -1159,7 +1171,7 @@ Message decode(const void* data, std::size_t bytes) {
     Wire w; w.input = static_cast<const std::uint8_t*>(data); w.size = bytes; w.reading = true;
     std::uint32_t magic = 0, version = 0; std::uint8_t type = 0;
     w.integer(magic); w.integer(version); w.integer(type);
-    if (magic != 0x4c4c4447 || version != protocolVersion || type > 15) throw std::runtime_error("Incompatible multiplayer protocol");
+    if (magic != 0x4c4c4447 || version != protocolVersion || type > 17) throw std::runtime_error("Incompatible multiplayer protocol");
     Message result;
     switch (type) { case 0: result = Hello{}; break; case 1: result = Welcome{}; break;
         case 2: result = Commands{}; break; case 3: result = Snapshot{}; break;
@@ -1168,7 +1180,8 @@ Message decode(const void* data, std::size_t bytes) {
         case 8: result = BirdFrame{}; break; case 9: result = BirdResync{}; break;
         case 10: result = ZombieSetups{}; break; case 11: result = ZombieSetupAck{}; break;
         case 12: result = CharacterAppearanceChunk{}; break;
-        case 13: result = RequestSessionSettings{}; break; case 14: result = SessionSettings{}; break; case 15: result = DogFrame{}; break; }
+        case 13: result = RequestSessionSettings{}; break; case 14: result = SessionSettings{}; break; case 15: result = DogFrame{}; break;
+        case 16: result = VoicePacket{}; break; case 17: result = VoiceRoster{}; break; }
     std::visit([&](auto& value) { payload(w, value); }, result);
     if (w.offset != bytes) throw std::runtime_error("Trailing multiplayer message data");
     return result;

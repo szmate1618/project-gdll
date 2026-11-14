@@ -2,6 +2,7 @@
 #include "application_paths.hpp"
 #include <toml++/toml.hpp>
 #include <chrono>
+#include <algorithm>
 #include <cstdint>
 #include <cmath>
 #include <fstream>
@@ -14,6 +15,7 @@
 namespace viewer {
 namespace {
 constexpr std::array<const char*, 5> casterNames{"none", "buildings", "trees", "npcs", "objects"};
+constexpr std::array<const char*, 3> voiceModes{"push_to_talk", "activation", "disabled"};
 template<class T> T required(const toml::table& table, const char* key) {
     const auto value = table[key].value_exact<T>();
     if (!value) throw std::runtime_error(std::string("Missing or invalid setting: ") + key);
@@ -64,6 +66,19 @@ std::optional<Settings> loadSettings(const std::filesystem::path& path) {
     if (!volume || !std::isfinite(*volume) || *volume < 0 || *volume > 1)
         throw std::runtime_error("Audio volume must be a number between 0 and 1");
     result.audio.volume = static_cast<float>(*volume);
+    if (const auto* voice = (*audio)["voice"].as_table()) {
+        auto& preferences = result.audio.voice;
+        const auto mode = required<std::string>(*voice, "mode");
+        const auto found = std::find(voiceModes.begin(), voiceModes.end(), mode);
+        if (found == voiceModes.end()) throw std::runtime_error("Invalid voice mode");
+        preferences.mode = static_cast<VoiceMode>(found - voiceModes.begin());
+        preferences.volume = static_cast<float>(required<double>(*voice, "volume"));
+        preferences.microphoneGain = static_cast<float>(required<double>(*voice, "microphone_gain"));
+        preferences.thresholdDb = static_cast<float>(required<double>(*voice, "threshold_db"));
+        const auto release = required<std::int64_t>(*voice, "release_ms");
+        if (release < 100 || release > 1000) throw std::runtime_error("Invalid voice release time");
+        preferences.releaseMs = static_cast<int>(release);
+    } else if ((*audio).contains("voice")) throw std::runtime_error("Voice settings must be a table");
     validateSettings(result);
     return result;
 }
@@ -89,6 +104,13 @@ void validateSettings(const Settings& settings) {
     validateGraphicsSettings(settings.graphics);
     if (!std::isfinite(settings.audio.volume) || settings.audio.volume < 0 || settings.audio.volume > 1)
         throw std::invalid_argument("Audio volume must be between 0 and 1");
+    const auto& voice = settings.audio.voice;
+    if (voice.mode < VoiceMode::PushToTalk || voice.mode > VoiceMode::Disabled ||
+        !std::isfinite(voice.volume) || voice.volume < 0 || voice.volume > 1 ||
+        !std::isfinite(voice.microphoneGain) || voice.microphoneGain < 0 || voice.microphoneGain > 4 ||
+        !std::isfinite(voice.thresholdDb) || voice.thresholdDb < -60 || voice.thresholdDb > -10 ||
+        voice.releaseMs < 100 || voice.releaseMs > 1000)
+        throw std::invalid_argument("Invalid voice settings");
 }
 void saveSettings(const std::filesystem::path& path, const Settings& preferences) {
     validateSettings(preferences);
@@ -105,6 +127,12 @@ void saveSettings(const std::filesystem::path& path, const Settings& preferences
                    << "\nshadow_casters = \"" << casterNames[static_cast<int>(settings.shadowCasters)]
                    << "\"\nskip_highest_detail = " << (settings.skipHighestDetail ? "true" : "false")
                    << "\n\n[audio]\nvolume = " << toml::value<double>(preferences.audio.volume) << '\n';
+            const auto& voice = preferences.audio.voice;
+            output << "\n[audio.voice]\nmode = \"" << voiceModes.at(static_cast<int>(voice.mode))
+                   << "\"\nvolume = " << toml::value<double>(voice.volume)
+                   << "\nmicrophone_gain = " << toml::value<double>(voice.microphoneGain)
+                   << "\nthreshold_db = " << toml::value<double>(voice.thresholdDb)
+                   << "\nrelease_ms = " << voice.releaseMs << '\n';
             output.flush();
             if (!output) throw std::runtime_error("Cannot write settings");
         }

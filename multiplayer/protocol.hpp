@@ -18,6 +18,7 @@
 #include "character_appearance_data.hpp"
 #include "zombie_hit.hpp"
 #include "dog_state.hpp"
+#include "voice_packet.hpp"
 #include "sleep_plan.hpp"
 #include "map_mark.hpp"
 #include "liquid_effects.hpp"
@@ -46,7 +47,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 86; // Drag distance and pointer-directed handling rotation.
+constexpr std::uint32_t protocolVersion = 87; // Bounded session Opus voice frames.
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
 constexpr std::uint64_t signalLifetimeTicks = 6 * 60, signalCooldownTicks = 60;
@@ -321,7 +322,7 @@ struct Snapshot {
     std::vector<viewer::LiquidStain> liquidStains;
 };
 using Message = std::variant<Hello, Welcome, Commands, Snapshot, Goodbye, Fragment, CorpsePose, PoseAck, BirdFrame, BirdResync,
-                             ZombieSetups, ZombieSetupAck, CharacterAppearanceChunk, RequestSessionSettings, SessionSettings, DogFrame>;
+                             ZombieSetups, ZombieSetupAck, CharacterAppearanceChunk, RequestSessionSettings, SessionSettings, DogFrame, VoicePacket, VoiceRoster>;
 std::vector<std::uint8_t> encode(const Message& message);
 Message decode(const void* data, std::size_t bytes);
 } // namespace multiplayer

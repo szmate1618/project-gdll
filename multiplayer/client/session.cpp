@@ -30,6 +30,7 @@
 #include "inventory/inventory_config.hpp"
 #ifdef MP_GRAPHICS
 #include "players.hpp"
+#include "voice.hpp"
 #include "flashlights.hpp"
 #include "renderer.hpp"
 #include "gpu_timer.hpp"
@@ -96,6 +97,8 @@ struct Input {
     bool canThrowGrenade = false;
     bool flashlight = true;
     bool leave = false;
+    bool talkHeld = false;
+    bool mouseTalkHeld = false;
     std::uint64_t removeMapMark = 0;
     std::vector<viewer::InventoryDragAction> inventoryActions;
     std::optional<viewer::SleepAction> sleepAction;
@@ -177,6 +180,11 @@ void showHudScreen(GLFWwindow* window, viewer::HudScreen screen) {
 }
 void key(GLFWwindow* window, int code, int, int action, int) {
     auto& in = input(window);
+    if (code == GLFW_KEY_V) {
+        if (action == GLFW_RELEASE) in.talkHeld = false;
+        else if (action == GLFW_PRESS) in.talkHeld = glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0;
+        return;
+    }
     if (code == GLFW_KEY_F && action == GLFW_RELEASE) {
         in.throwHeld = false; in.suppressThrowUntilRelease = false;
     }
@@ -325,6 +333,10 @@ void mouse(GLFWwindow* window, double x, double y) {
 }
 void button(GLFWwindow* window, int buttonCode, int action, int) {
     auto& in = input(window);
+    if (buttonCode == GLFW_MOUSE_BUTTON_4) {
+        in.mouseTalkHeld = action != GLFW_RELEASE && glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0;
+        return;
+    }
     if (buttonCode == GLFW_MOUSE_BUTTON_LEFT) {
         in.leftHeld = action == GLFW_PRESS;
         if (action == GLFW_RELEASE) in.suppressLeftUntilRelease = false;
@@ -409,6 +421,8 @@ void scroll(GLFWwindow* window, double, double y) {
 void focus(GLFWwindow* window, int focused) {
     if (!focused) {
         auto& in = input(window); in.cancelInteraction = true; in.capture = false; in.equipmentCursor = false; in.firstMouse = true;
+        in.talkHeld = false;
+        in.mouseTalkHeld = false;
         in.altHeld.fill(false);
         in.cancelSignal(); in.rightHeld = false;
         in.throwHeld = in.throwPressed = in.suppressThrowUntilRelease = false;
@@ -434,6 +448,7 @@ struct Graphics {
     float speedMetersPerSecond = 0;
     std::unique_ptr<viewer::WeaponOverlay> weapon;
     std::unique_ptr<multiplayer::ClientAudio> audio;
+    std::unique_ptr<multiplayer::ClientVoice> voice;
     multiplayer::WeaponFeedbackPrediction weaponFeedback;
     multiplayer::RemoteSoundCues remoteEvents;
     viewer::BloodMist localBloodMist;
@@ -444,6 +459,7 @@ struct Graphics {
     std::unique_ptr<viewer::PlayerBodyRenderer> body;
     ~Graphics() {
         gpuTimer.reset();
+        voice.reset();
         audio.reset(); birds.reset(); body.reset(); players.reset(); weapon.reset(); hud.reset(); reticle.reset(); renderer.reset();
         if (window) {
             glfwSetWindowUserPointer(window, nullptr);
@@ -520,6 +536,7 @@ struct Graphics {
         audioOptions.gain = options.audioSettings.volume;
         preferences = {settings->settings(), options.audioSettings};
         audio = std::make_unique<multiplayer::ClientAudio>(audioOptions);
+        voice = std::make_unique<multiplayer::ClientVoice>(audio->enabled());
     }
     void bindInput(Input& in) {
         in.hud = hud.get();
@@ -669,6 +686,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     const auto start = Clock::now(); auto previous = start;
     double accumulator = 0, lastSnapshot = 0;
     std::uint32_t self = 0;
+    multiplayer::VoiceRoster voiceRoster;
     double facedGuardAlertAt = -1;
     std::size_t received = 0, mostPlayers = 0;
     std::map<std::uint32_t, glm::vec3> remoteOrigins;
@@ -711,6 +729,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         const double dt = std::min(.1, std::chrono::duration<double>(clockNow - previous).count()); previous = clockNow;
 #ifdef MP_GRAPHICS
         if (graphics.window) {
+            for (const auto action : graphics.hud->takeVoiceActions()) graphics.voice->action(action);
             bool settingsChanged = false;
             if (const auto changed = graphics.hud->takeSettingsRequest()) {
                 graphics.settings->apply(changed->graphics);
@@ -760,6 +779,23 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 self = welcome->player;
                 appearanceUpload.push(0, localAppearanceBytes);
                 std::cout << "Connected as player " << self << std::endl;
+            } else if (const auto* roster = std::get_if<multiplayer::VoiceRoster>(&message)) {
+                voiceRoster = *roster;
+#ifdef MP_GRAPHICS
+                if (graphics.voice) {
+                    std::vector<std::uint32_t> players;
+                    for (const auto& player : roster->players) players.push_back(player.player);
+                    graphics.voice->retainPlayers(players);
+                }
+#endif
+            } else if (const auto* voice = std::get_if<multiplayer::VoicePacket>(&message)) {
+#ifdef MP_GRAPHICS
+                const auto known = std::find_if(voiceRoster.players.begin(), voiceRoster.players.end(),
+                    [&](const auto& player) { return player.player == voice->player && player.player != self; });
+                if (graphics.voice && known != voiceRoster.players.end()) graphics.voice->receive(*voice, now);
+#else
+                (void)voice;
+#endif
             } else if (const auto* appearance = std::get_if<multiplayer::CharacterAppearanceChunk>(&message)) {
                 const bool complete = appearances.receive(*appearance);
 #ifdef MP_GRAPHICS
@@ -951,6 +987,15 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             } else throw std::runtime_error("Unexpected server message");
         }
         if (self) appearanceUpload.pump([&](const auto& chunk) { return network.send(connection, chunk, true); });
+#ifdef MP_GRAPHICS
+        if (graphics.voice) {
+            const bool focused = glfwGetWindowAttrib(graphics.window, GLFW_FOCUSED) != 0;
+            const auto packets = graphics.voice->update(graphics.preferences.audio.voice, now, self != 0,
+                focused, in.talkHeld || in.mouseTalkHeld,
+                in.hudScreen == viewer::HudScreen::Settings && graphics.hud->testingMicrophone());
+            for (const auto& packet : packets) network.send(connection, packet, false);
+        }
+#endif
         if (now - lastSnapshot > (prediction.ready() ? 5 : 15)) throw std::runtime_error(prediction.ready() ? "Connection lost: server stopped responding (snapshot timeout)" :
                                      "Could not join: server did not provide player state within 15 seconds");
         if (prediction.ready()) {
@@ -1201,6 +1246,13 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 hudState.gameSeconds = snapshots.animationSeconds();
                 hudState.dayNight = scene.dayNight;
                 hudState.localPlayer = self;
+                hudState.voiceChat = self != 0;
+                hudState.voice = graphics.voice->status();
+                for (const auto speaker : graphics.voice->speakers(now)) {
+                    const auto found = std::find_if(voiceRoster.players.begin(), voiceRoster.players.end(),
+                        [&](const auto& player) { return player.player == speaker; });
+                    if (found != voiceRoster.players.end()) hudState.voiceSpeakers.push_back(found->name);
+                }
                 if (!snapshots.empty()) hudState.sleepPlan = snapshots.latest().sleepPlan;
                 hudState.screen = in.hudScreen;
                 hudState.feet = prediction.controller().feet();
@@ -1356,6 +1408,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     if (!prediction.ready() && !feedback) throw std::runtime_error("Session ended before spawn");
     if (!prediction.ready()) return 0;
     network.send(connection, multiplayer::Goodbye{}, true);
+#ifdef MP_GRAPHICS
+    graphics.voice.reset(); // Release microphone before waiting for departure acknowledgement.
+#endif
     // Give the server a bounded opportunity to acknowledge departure and release grabs.
     const auto deadline = Clock::now() + std::chrono::milliseconds(500);
     while (Clock::now() < deadline) {

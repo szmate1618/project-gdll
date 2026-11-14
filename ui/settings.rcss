@@ -32,3 +32,17 @@
 .settings-section.selected { color: #f5f6f2; border-bottom: 2dp #ec6962; background-color: #f5f6f21a; }
 .settings-section:hover { color: #f5f6f2; background-color: #f5f6f21a; }
 #audio-content { display: none; }
+#voice-mode-row { top: 94dp; }
+#voice-volume-row { top: 148dp; }
+#voice-gain-row { top: 208dp; }
+#voice-threshold-row { top: 268dp; }
+#voice-release-row { top: 328dp; }
+#voice-test-row { top: 388dp; }
+.voice-row { padding-top: 8dp; }
+.voice-row .settings-label { top: 12dp; }
+.voice-row .settings-value { font-size: 12dp; }
+#voice-test { display: block; width: 170dp; height: 28dp; line-height: 28dp; font-size: 11dp; text-align: center; background-color: #2b2d2f; border: 1dp #f5f6f24d; cursor: pointer; }
+#voice-test:hover { border-color: #ec6962; }
+#voice-level { position: absolute; left: 190dp; top: 8dp; width: 520dp; height: 10dp; background-color: #f5f6f226; }
+#voice-level-fill { width: 0%; height: 10dp; background-color: #81c99b; }
+#voice-level-threshold { position: absolute; top: -3dp; width: 2dp; height: 16dp; background-color: #ec6962; }

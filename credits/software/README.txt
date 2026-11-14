@@ -9,6 +9,9 @@ Runtime dependencies (versions are pinned unless described as platform-selected)
 
 GameNetworkingSockets 1.4.1 — Valve and contributors; BSD-3-Clause.
   https://github.com/ValveSoftware/GameNetworkingSockets
+Opus 1.5.2 — Xiph.Org Foundation and contributors; BSD-style license.
+  Used by graphical multiplayer voice chat; the client package includes COPYING
+  as licenses/Opus.txt. https://www.opus-codec.org/
 Protobuf — Google and contributors; BSD-3-Clause (see bundled platform notice).
   https://github.com/protocolbuffers/protobuf
 GLFW 3.4 — Marcus Geelnard, Camilla Löwy and contributors; zlib/libpng license.

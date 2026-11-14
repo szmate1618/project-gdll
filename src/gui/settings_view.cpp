@@ -25,11 +25,14 @@ void SettingsView::setSettings(const Settings& settings) {
     if (settings_.graphics.fullscreen == settings.graphics.fullscreen && settings_.graphics.resolution == settings.graphics.resolution &&
         settings_.graphics.distantScenery == settings.graphics.distantScenery && settings_.graphics.shadowCasters == settings.graphics.shadowCasters &&
         settings_.graphics.skipHighestDetail == settings.graphics.skipHighestDetail &&
-        settings_.audio.volume == settings.audio.volume) return;
+        settings_.audio.volume == settings.audio.volume && settings_.audio.voice == settings.audio.voice) return;
     settings_ = settings;
     refresh();
 }
 std::optional<Settings> SettingsView::takeRequest() { return std::exchange(requested_, {}); }
+void SettingsView::stopMicrophoneTest() {
+    if (testingMicrophone_) { testingMicrophone_ = false; refresh(); }
+}
 void SettingsView::refresh() {
     syncing_ = true;
     const auto text = [&](const char* id, const std::string& value) {
@@ -47,6 +50,19 @@ void SettingsView::refresh() {
     element("audio-content").SetProperty("display", audioTab_ ? "block" : "none");
     slider("audio-volume", static_cast<int>(std::lround(settings_.audio.volume * 100)));
     text("audio-volume-value", std::to_string(static_cast<int>(std::lround(settings_.audio.volume * 100))) + "%");
+    const auto& voice = settings_.audio.voice;
+    element("voice-ptt").SetClass("selected", voice.mode == VoiceMode::PushToTalk);
+    element("voice-activation").SetClass("selected", voice.mode == VoiceMode::Activation);
+    element("voice-off").SetClass("selected", voice.mode == VoiceMode::Disabled);
+    slider("voice-volume", static_cast<int>(std::lround(voice.volume * 100)));
+    text("voice-volume-value", std::to_string(static_cast<int>(std::lround(voice.volume * 100))) + "%");
+    slider("voice-gain", static_cast<int>(std::lround(voice.microphoneGain * 100)));
+    text("voice-gain-value", std::to_string(static_cast<int>(std::lround(voice.microphoneGain * 100))) + "%");
+    slider("voice-threshold", static_cast<int>(std::lround(voice.thresholdDb)));
+    text("voice-threshold-value", std::to_string(static_cast<int>(std::lround(voice.thresholdDb))) + " dB / Quieter speech < > Louder speech");
+    slider("voice-release", voice.releaseMs);
+    text("voice-release-value", std::to_string(voice.releaseMs) + " ms / Keep speech active through short pauses");
+    text("voice-test", testingMicrophone_ ? "STOP TEST" : "TEST MICROPHONE");
     element("graphics-windowed").SetClass("selected", !settings_.graphics.fullscreen);
     element("graphics-fullscreen").SetClass("selected", settings_.graphics.fullscreen);
     slider("graphics-resolution", settings_.graphics.resolution);
@@ -68,6 +84,14 @@ void SettingsView::refresh() {
     else if (!settings_.graphics.skipHighestDetail && checkbox.HasAttribute("checked")) checkbox.RemoveAttribute("checked");
     syncing_ = false;
 }
+void SettingsView::setVoiceStatus(const VoiceStatus& status) {
+    auto& message = element("voice-status");
+    const auto text = Rml::StringUtilities::EncodeRml(status.microphone);
+    if (message.GetInnerRML() != text) message.SetInnerRML(text);
+    const float level = std::clamp((status.levelDb + 60) / 60, 0.f, 1.f);
+    element("voice-level-fill").SetProperty("width", std::to_string(level * 100) + "%");
+    element("voice-level-threshold").SetProperty("left", std::to_string((settings_.audio.voice.thresholdDb + 60) / 60 * 100) + "%");
+}
 void SettingsView::ProcessEvent(Rml::Event& event) {
     if (syncing_) return;
     auto* target = event.GetTargetElement();
@@ -76,13 +100,18 @@ void SettingsView::ProcessEvent(Rml::Event& event) {
     if (event.GetType() == "click") {
         if (id == "settings-graphics-tab" || id == "settings-audio-tab") {
             audioTab_ = id == "settings-audio-tab";
+            if (!audioTab_) testingMicrophone_ = false;
             refresh();
             return;
         }
+        if (id == "voice-test") { testingMicrophone_ = !testingMicrophone_; refresh(); return; }
         if (id == "graphics-windowed") settings_.graphics.fullscreen = false;
         else if (id == "graphics-fullscreen") settings_.graphics.fullscreen = true;
         else if (id == "graphics-reset") settings_.graphics = GraphicsSettings{};
-        else if (id == "audio-reset") settings_.audio = AudioSettings{};
+        else if (id == "audio-reset") { settings_.audio = AudioSettings{}; testingMicrophone_ = false; }
+        else if (id == "voice-ptt") settings_.audio.voice.mode = VoiceMode::PushToTalk;
+        else if (id == "voice-activation") settings_.audio.voice.mode = VoiceMode::Activation;
+        else if (id == "voice-off") settings_.audio.voice.mode = VoiceMode::Disabled;
         else return;
     } else if (event.GetType() == "change") {
         if (id == "graphics-lod") settings_.graphics.skipHighestDetail = target->HasAttribute("checked");
@@ -91,6 +120,10 @@ void SettingsView::ProcessEvent(Rml::Event& event) {
             if (!input) return;
             const int value = static_cast<int>(std::lround(std::stof(input->GetValue())));
             if (id == "audio-volume") settings_.audio.volume = std::clamp(value, 0, 100) / 100.f;
+            else if (id == "voice-volume") settings_.audio.voice.volume = std::clamp(value, 0, 100) / 100.f;
+            else if (id == "voice-gain") settings_.audio.voice.microphoneGain = std::clamp(value, 0, 400) / 100.f;
+            else if (id == "voice-threshold") settings_.audio.voice.thresholdDb = static_cast<float>(std::clamp(value, -60, -10));
+            else if (id == "voice-release") settings_.audio.voice.releaseMs = std::clamp(value, 100, 1000);
             else if (id == "graphics-resolution") settings_.graphics.resolution = std::clamp(value, 0, 2);
             else if (id == "graphics-distant") settings_.graphics.distantScenery = std::clamp(value, 0, distantSceneryDisabledIndex);
             else if (id == "graphics-shadows") settings_.graphics.shadowCasters = static_cast<ShadowCasters>(std::clamp(value, 0, 4));

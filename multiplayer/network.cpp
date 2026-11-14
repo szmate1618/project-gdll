@@ -158,6 +158,19 @@ bool Network::send(HSteamNetConnection c, const Message& message, bool reliable)
     if (std::holds_alternative<BirdFrame>(message) && !reliable)
         throw std::invalid_argument("Boid commands require ordered reliable delivery");
     auto bytes = encode(message);
+    if (std::holds_alternative<VoicePacket>(message)) {
+        if (reliable) throw std::invalid_argument("Voice requires unreliable delivery");
+        SteamNetConnectionRealTimeStatus_t status{};
+        SteamNetConnectionRealTimeLaneStatus_t lanes[3]{};
+        if (sockets_->GetConnectionRealTimeStatus(c, &status, 3, lanes) != k_EResultOK ||
+            lanes[2].m_cbPendingUnreliable > 2048) return false;
+        auto* packet = SteamNetworkingUtils()->AllocateMessage(static_cast<int>(bytes.size()));
+        if (!packet) return false;
+        std::memcpy(packet->m_pData, bytes.data(), bytes.size());
+        packet->m_conn = c; packet->m_idxLane = 2; packet->m_nFlags = k_nSteamNetworkingSend_UnreliableNoDelay;
+        int64 result = 0; sockets_->SendMessages(1, &packet, &result);
+        return result > 0;
+    }
     if (std::holds_alternative<CorpsePose>(message) || std::holds_alternative<ZombieSetups>(message) ||
         std::holds_alternative<CharacterAppearanceChunk>(message) || std::holds_alternative<DogFrame>(message)) {
         if (!reliable) throw std::invalid_argument("Appearance, zombie setup and physics poses require reliable bulk delivery");
@@ -185,9 +198,9 @@ bool Network::send(HSteamNetConnection c, const Message& message, bool reliable)
 bool Network::configureLanes(HSteamNetConnection c) {
     // Reserve a share for bulk even when essential snapshots saturate the link.
     // Separate lanes also prevent reliable pose retransmits blocking movement.
-    const int priorities[] = {0, 0};
-    const uint16 weights[] = {4, 1};
-    return sockets_->ConfigureConnectionLanes(c, 2, priorities, weights) == k_EResultOK;
+    const int priorities[] = {0, 0, 0};
+    const uint16 weights[] = {4, 1, 2};
+    return sockets_->ConfigureConnectionLanes(c, 3, priorities, weights) == k_EResultOK;
 }
 void Network::pump(HSteamNetConnection c) {
     const auto queued = outgoing_.find(c);

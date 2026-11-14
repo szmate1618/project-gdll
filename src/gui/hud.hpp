@@ -58,6 +58,9 @@ struct HudState {
     std::vector<MapMark> mapMarks;
     std::vector<glm::dvec2> raceCheckpoints; // Gate centers in runtime X/Z metres.
     bool showLocalMapPlayer = true;
+    bool voiceChat = false;
+    VoiceStatus voice;
+    std::vector<std::string> voiceSpeakers;
 };
 
 // Owns a HUD context and shares the application's RmlUi runtime with the menu.
@@ -91,6 +94,8 @@ public:
     std::optional<std::uint64_t> takeMapMarkRemoval();
     void setSettings(const Settings& settings);
     std::optional<Settings> takeSettingsRequest();
+    bool testingMicrophone() const;
+    std::vector<VoiceAction> takeVoiceActions();
     std::vector<InventoryDragAction> takeInventoryActions();
     std::optional<SleepAction> takeSleepAction();
     bool inventoryDragging() const; // Includes completed actions awaiting delivery.

@@ -14,6 +14,7 @@
 #include "skills_view.hpp"
 #include "loadout_navigation.hpp"
 #include "settings_view.hpp"
+#include "voice_view.hpp"
 #include "health_view.hpp"
 #include "gui/map_view.hpp"
 #include "map_markers.hpp"
@@ -127,6 +128,7 @@ struct Hud::Impl {
     std::vector<MissionMenuKey> missionKeys;
     Settings settings;
     std::unique_ptr<SettingsView> settingsView;
+    std::unique_ptr<VoiceView> voiceView;
     std::unique_ptr<HealthView> healthView;
     PlayerInventory& inventory;
     std::unique_ptr<ItemPreviewsUi> itemPreviews;
@@ -175,6 +177,7 @@ struct Hud::Impl {
             Rml::Factory::RegisterElementInstancer("minimap", &mapInstancer);
             document = context->LoadDocument((directory / "hud.rml").generic_string());
             if (!document) throw std::runtime_error("Cannot load HUD layout: " + directory.string());
+            voiceView = std::make_unique<VoiceView>(*document);
             backdropColorProperty = Rml::StyleSheetSpecification::GetPropertyId("hud-backdrop-color");
             for (const char* id : {"heading", "north-coordinate", "east-coordinate", "movement", "mode", "speed",
                                     "equipment", "weapon", "mode-icon", "movement-icon", "loaded", "reserve", "prompt", "capture", "compass-scale", "map-caption", "switch-fill", "switch-countdown", "switch-label", "health-value", "health-fill", "stamina-value", "stamina-fill", "strain-value", "strain-fill", "damage-feedback"}) {
@@ -330,6 +333,11 @@ struct Hud::Impl {
         itemPreviews->discover(inventory,screen == HudScreen::Inventory && ground ? ground->nearby(state.feet) : std::vector<GroundItem>{});
         const auto presentation = presentationViewport(width, height,
             presentationWidth > 0 ? presentationWidth : width, presentationHeight > 0 ? presentationHeight : height);
+        voiceView->update(state.voiceChat, state.voice, state.voiceSpeakers);
+        if (settingsView) {
+            if (screen != HudScreen::Settings) settingsView->stopMicrophoneTest();
+            settingsView->setVoiceStatus(state.voice);
+        }
         if (screen == HudScreen::MissionMenu) {
             for (const auto key : missionKeys) missionMenu->key(key);
             missionKeys.clear();
@@ -459,6 +467,7 @@ struct Hud::Impl {
         }
         renderer.render(*context, width, height, [&] {
             if (screen == HudScreen::Crafting) {
+                const auto voiceEvents = voiceView->process(pointerEvents, state.mouseCaptured, width, height, presentation);
                 sleepDrawer->close();
                 const auto route=[&](const std::vector<HudPointerEvent>& input) {
                     auto events=navigation->process(*document,screen,input,width,height,presentation);
@@ -472,9 +481,10 @@ struct Hud::Impl {
                 // Both drawers can emit actions. Preserve physical gesture order
                 // when several clicks/moves arrive in the same render frame.
                 route({});
-                for (const auto& event:pointerEvents) route({event});
+                for (const auto& event:voiceEvents) route({event});
             } else {
-                const auto events=sleepDrawer->process(state,pointerEvents,width,height,presentation);
+                const auto sleepEvents=sleepDrawer->process(state,pointerEvents,width,height,presentation);
+                const auto events=voiceView->process(sleepEvents,state.mouseCaptured,width,height,presentation);
                 equipmentDrawer->process(state,events,width,height,presentation);
             }
             itemPreviews->bind(*document);
@@ -529,6 +539,10 @@ void Hud::setSettings(const Settings& settings) {
 std::optional<Settings> Hud::takeSettingsRequest() {
     return impl_->settingsView ? impl_->settingsView->takeRequest() : std::nullopt;
 }
+bool Hud::testingMicrophone() const {
+    return impl_->screen == HudScreen::Settings && impl_->settingsView && impl_->settingsView->testingMicrophone();
+}
+std::vector<VoiceAction> Hud::takeVoiceActions() { return impl_->voiceView->takeActions(); }
 std::optional<std::uint64_t> Hud::takeMapMarkRemoval() {
     return impl_->mapView ? impl_->mapView->takeMarkRemoval() : std::nullopt;
 }

@@ -30,6 +30,50 @@ with 60% as the default. It applies immediately to every game sound and saves
 alongside graphics preferences in `userdata/settings.toml` beside the executable.
 Muting this slider does not alter AI hearing; `--no-audio` still skips opening a device.
 
+## Multiplayer voice chat
+
+The graphical multiplayer client uses Opus 1.5.2 and the existing network
+connection for session-wide, non-positional voice. Steam is not required.
+The default is **push-to-talk**: hold **V** or **Mouse 4** while speaking.
+**F12 → Audio** also offers **Voice activation** and **Off**.
+
+The Audio tab applies and saves incoming voice volume, microphone sensitivity
+(linear gain, 0–400%), activation level (-60 to -10 dBFS after gain), and pause
+allowance (100–1000 ms). Lower activation levels admit quieter sounds. The default
+threshold is -40 dBFS with a 200 ms pause allowance. Activation uses RMS volume,
+not speech recognition; there is no noise suppression or echo cancellation yet.
+Use a headset when enabling hands-free activation.
+
+**Test microphone** shows the default system input level and activation marker
+without transmitting or playing the test back. It stops when leaving the Audio
+tab or Settings. The microphone pauses when the window loses focus, when muted,
+and while deafened. PTT does not record while its buttons are released.
+The microphone device opens lazily; incoming voice still works if capture fails.
+`--no-audio` creates neither voice playback nor capture devices.
+
+Microphone and headphone icons beneath the minimap show local mute and deafen
+state. Release the cursor with **Home** or **Tab** to click them. A green
+microphone indicates transmission; slashes indicate disabled states. Deafen also
+blocks outgoing voice, and undeafening preserves any explicit microphone mute.
+Names below the icons identify current remote speakers. Mute/deafen are local
+session controls; they do not change other players' settings.
+
+The client captures mono 24 kHz PCM in 20 ms blocks and encodes at a 24 kbit/s
+target. Voice activation retains 60 ms of pre-roll; PTT never sends pre-press
+audio. Encoded packets are capped at 240 bytes. The server authenticates the
+sender from the joined connection, limits bursts/rate, and relays only to other
+joined players. Voice has its own unreliable transport lane and bounded playback
+queues, with initial jitter buffering, reordering and brief packet-loss
+concealment. Old audio is discarded after stalls. Reliable rosters carry names
+only on membership changes; the server does not decode or record voice.
+Voice follows wall time during accelerated sleep and never creates AI noise.
+Protocol version 87 requires matching client and server builds.
+
+Implementation is separated into `multiplayer/voice_codec.*` (codec/gating and
+jitter), `multiplayer/client/voice.*` (capture/playback),
+`multiplayer/server/voice_relay.*` (authenticated rate limiting), and
+`src/gui/voice_view.*` (HUD controls). Headless servers do not link Opus or OpenAL.
+
 ## Sounds and replacement files
 
 The build copies 27 curated recordings from `assets/audio/` into `build/audio/`.

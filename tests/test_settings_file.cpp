@@ -11,7 +11,8 @@ void require(bool condition, const char* message) { if (!condition) throw std::r
 bool same(const viewer::Settings& first, const viewer::Settings& second) {
     const auto& a = first.graphics; const auto& b = second.graphics;
     return a.fullscreen == b.fullscreen && a.resolution == b.resolution && a.distantScenery == b.distantScenery &&
-        a.shadowCasters == b.shadowCasters && a.skipHighestDetail == b.skipHighestDetail && first.audio.volume == second.audio.volume;
+        a.shadowCasters == b.shadowCasters && a.skipHighestDetail == b.skipHighestDetail && first.audio.volume == second.audio.volume &&
+        first.audio.voice == second.audio.voice;
 }
 struct Scratch {
     std::filesystem::path path = viewer::executableDirectory() /
@@ -37,6 +38,7 @@ int main() {
         chosen.graphics.fullscreen = true; chosen.graphics.resolution = 2; chosen.graphics.distantScenery = 0;
         chosen.graphics.shadowCasters = viewer::ShadowCasters::Npcs; chosen.graphics.skipHighestDetail = true;
         chosen.audio.volume = .37f;
+        chosen.audio.voice = {viewer::VoiceMode::Activation, .42f, 1.75f, -32, 460};
         viewer::saveSettings(path, chosen);
         require(same(*viewer::loadSettings(path), chosen), "All graphics and audio settings must survive a save/load round trip");
         for (int resolution = 0; resolution < 3; ++resolution)
@@ -69,6 +71,22 @@ int main() {
         const std::string valid = "schema_version = 1\n[graphics]\nfullscreen = false\nrender_resolution = \"1280x720\"\n"
             "distant_scenery_meters = 0\nshadow_casters = \"objects\"\nskip_highest_detail = false\n[audio]\nvolume = 0.6\n";
         const auto malformed = scratch.path / "invalid.toml";
+        std::ofstream(malformed, std::ios::binary) << valid;
+        const auto oldSettings = viewer::loadSettings(malformed);
+        require(oldSettings && oldSettings->audio.voice == viewer::VoiceSettings{}, "Existing settings without voice preferences must keep working");
+        for (int field = 0; field < 5; ++field) {
+            auto badVoice = chosen;
+            switch (field) {
+            case 0: badVoice.audio.voice.mode = static_cast<viewer::VoiceMode>(99); break;
+            case 1: badVoice.audio.voice.volume = -1; break;
+            case 2: badVoice.audio.voice.microphoneGain = std::numeric_limits<float>::quiet_NaN(); break;
+            case 3: badVoice.audio.voice.thresholdDb = -100; break;
+            case 4: badVoice.audio.voice.releaseMs = 2000; break;
+            }
+            rejected = false;
+            try { viewer::saveSettings(path, badVoice); } catch (const std::exception&) { rejected = true; }
+            require(rejected && same(*viewer::loadSettings(path), chosen), "Invalid voice edits must preserve the last good preferences");
+        }
         for (const auto& replacement : {std::pair<std::string, std::string>{"schema_version = 1", "schema_version = 9"},
                 {"fullscreen = false", "fullscreen = 1"}, {"1280x720", "800x600"},
                 {"distant_scenery_meters = 0", "distant_scenery_meters = 501"}, {"objects", "anything"},

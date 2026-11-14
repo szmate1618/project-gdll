@@ -813,6 +813,31 @@ int main(int argc, char** argv) {
             state.screen = viewer::HudScreen::Inventory;
             clear(); hud.draw(state, 640, 360); checkState();
             if (argc > 1) capture((std::string(argv[1]) + "-inventory-small.ppm").c_str(), pixels(640, 360), 640, 360);
+            state.screen = viewer::HudScreen::Gameplay;
+            state.voiceChat = true; state.voice.available = true;
+            state.voice.transmitting = true; state.voiceSpeakers = {"Alice", "Bob"};
+            state.mouseCaptured = false;
+            clear(); hud.draw(state, 1280, 720); checkState();
+            if (argc > 1) capture((std::string(argv[1]) + "-voice-speaking.ppm").c_str(), pixels(1280, 720), 1280, 720);
+            hud.pointerMove(1173.f / 1280, 187.f / 720);
+            hud.pointerButton(0, true); hud.pointerButton(0, false);
+            clear(); hud.draw(state, 1280, 720); checkState();
+            require(hud.takeVoiceActions() == std::vector<viewer::VoiceAction>{viewer::VoiceAction::ToggleMute},
+                "Microphone icon must request a single mute toggle");
+            hud.pointerMove(1230.f / 1280, 187.f / 720);
+            hud.pointerButton(0, true); hud.cancelPointerInteraction(); hud.pointerButton(0, false);
+            clear(); hud.draw(state, 1280, 720); checkState();
+            require(hud.takeVoiceActions().empty(), "Cancelled voice clicks must not deafen the player");
+            hud.pointerButton(0, true); hud.pointerButton(0, false);
+            clear(); hud.draw(state, 1280, 720); checkState();
+            require(hud.takeVoiceActions() == std::vector<viewer::VoiceAction>{viewer::VoiceAction::ToggleDeafen},
+                "Headphone icon must toggle deafen independently");
+            state.voice.muted = state.voice.deafened = true; state.voice.transmitting = false;
+            state.voiceSpeakers.clear();
+            clear(); hud.draw(state, 1280, 720); checkState();
+            if (argc > 1) capture((std::string(argv[1]) + "-voice-deafened.ppm").c_str(), pixels(1280, 720), 1280, 720);
+            state.voiceChat = false;
+            state.mouseCaptured = true;
             state.screen = viewer::HudScreen::Settings;
             clear(); hud.draw(state, 1280, 720); checkState();
             if (argc > 1) capture((std::string(argv[1]) + "-graphics.ppm").c_str(), pixels(1280, 720), 1280, 720);
@@ -850,7 +875,7 @@ int main(int argc, char** argv) {
             viewer::GraphicsSettings nondefault;
             nondefault.fullscreen = false; nondefault.resolution = 2; nondefault.distantScenery = 1;
             nondefault.shadowCasters = viewer::ShadowCasters::Npcs; nondefault.skipHighestDetail = true;
-            hud.setSettings({nondefault, {.35f}});
+            hud.setSettings({nondefault, {.35f, {}}});
             const auto graphicsReset = settingsClick(1130, 655);
             graphics = graphicsReset.graphics;
             require(graphicsReset.audio.volume == .35f, "Reset Graphics must preserve the audio volume");
@@ -866,6 +891,20 @@ int main(int argc, char** argv) {
                     "Audio slider must mute the game without changing graphics");
             audioSettings = settingsClick(1120, 200);
             require(audioSettings.audio.volume == 1, "Audio slider must reach full volume");
+            audioSettings = settingsClick(650, 276);
+            require(audioSettings.audio.voice.mode == viewer::VoiceMode::Activation, "Audio menu must enable voice activation");
+            audioSettings = settingsClick(1120, 404);
+            require(audioSettings.audio.voice.microphoneGain == 4, "Microphone sensitivity must reach its maximum");
+            audioSettings = settingsClick(420, 464);
+            require(audioSettings.audio.voice.thresholdDb == -60, "Activation slider must allow quieter speech");
+            audioSettings = settingsClick(1120, 524);
+            require(audioSettings.audio.voice.releaseMs == 1000, "Pause allowance must be editable in Audio");
+            state.voice.levelDb = -24;
+            state.voice.microphone = "Microphone test (not transmitted)";
+            hud.pointerMove(500.f / 1280, 568.f / 720);
+            hud.pointerButton(0, true); hud.pointerButton(0, false);
+            clear(); hud.draw(state, 1280, 720); checkState();
+            require(hud.testingMicrophone() && !hud.takeSettingsRequest(), "Microphone test must not change saved preferences");
             if (argc > 1) capture((std::string(argv[1]) + "-settings-audio.ppm").c_str(), pixels(1280, 720), 1280, 720);
             clear(); hud.draw(state, 640, 360); checkState();
             if (argc > 1) capture((std::string(argv[1]) + "-settings-audio-small.ppm").c_str(), pixels(640, 360), 640, 360);
@@ -875,6 +914,7 @@ int main(int argc, char** argv) {
             audioSettings = settingsClick(1130, 655);
             require(audioSettings.audio.volume == .6f && audioSettings.graphics.resolution == 2,
                     "Reset Audio must restore its default without changing graphics");
+            require(audioSettings.audio.voice == viewer::VoiceSettings{}, "Reset Audio must also restore voice defaults");
             hud.pointerMove(95.f / 1280, 185.f / 720);
             hud.pointerButton(0, true); hud.pointerButton(0, false);
             clear(); hud.draw(state, 1280, 720); checkState();

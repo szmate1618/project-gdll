@@ -506,6 +506,10 @@ Never use highest detail defaults off. When enabled, NPC and car meshes with
 prepared LoDs start at LOD1 even up close, while farther levels keep their normal
 selection. Wounded/severed zombie surfaces retain their required original
 vertex topology, and assets without a prepared lower mesh retain their fallback.
+In multiplayer, the Audio tab also controls Opus voice mode, incoming voice volume,
+microphone sensitivity, activation level and pause allowance, with a microphone
+test. See [voice controls and limits](AUDIO.md#multiplayer-voice-chat).
+
 The Audio tab adjusts master game volume from 0% (muted) to 100%, with the existing
 60% volume as the default. Changes apply immediately to ambience, effects and voices,
 including sounds already playing. **Reset Graphics** and **Reset Audio** reset only

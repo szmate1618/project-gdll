@@ -80,8 +80,8 @@ file(COPY "${source_root}/credits/software/nlohmann-json.txt" "${source_root}/cr
     "${source_root}/credits/software/recastnavigation.txt"
     DESTINATION "${package}/licenses")
 
-set(projects GameNetworkingSockets GLFW glm box3d tinygltf tomlplusplus OpenAL RmlUi)
-set(license_names LICENSE LICENSE.md copying.txt LICENSE LICENSE LICENSE COPYING LICENSE.txt)
+set(projects GameNetworkingSockets GLFW glm box3d tinygltf tomlplusplus OpenAL RmlUi Opus)
+set(license_names LICENSE LICENSE.md copying.txt LICENSE LICENSE LICENSE COPYING LICENSE.txt COPYING)
 foreach(project IN LISTS projects)
     load_cache("${BUILD_DIR}" READ_WITH_PREFIX dependency_ "${project}_SOURCE_DIR")
 endforeach()

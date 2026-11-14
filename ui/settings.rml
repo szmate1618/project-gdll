@@ -59,7 +59,36 @@
                         <div class="settings-value" id="audio-volume-value">60%</div>
                         <input id="audio-volume" type="range" min="0" max="100" step="1" value="60" />
                         <div class="settings-stops"><span>Muted</span><span>100%</span></div>
-                        <div class="settings-help">Adjust all game sounds, including ambience, weapons and voices.</div>
+                        <div class="settings-help">Adjust all game sounds, including ambience, weapons and player voice chat.</div>
+                    </div>
+                </div>
+                <div class="settings-row voice-row" id="voice-mode-row">
+                    <div class="settings-label">Voice chat</div>
+                    <div class="settings-control graphics-mode"><button id="voice-ptt">HOLD V / MOUSE 4</button><button id="voice-activation">VOICE ACTIVATION</button><button id="voice-off">OFF</button></div>
+                </div>
+                <div class="settings-row voice-row" id="voice-volume-row">
+                    <label class="settings-label" for="voice-volume">Incoming voice volume</label>
+                    <div class="settings-control"><div class="settings-value" id="voice-volume-value">100%</div><input id="voice-volume" type="range" min="0" max="100" step="1" value="100" /></div>
+                </div>
+                <div class="settings-row voice-row" id="voice-gain-row">
+                    <label class="settings-label" for="voice-gain">Microphone sensitivity</label>
+                    <div class="settings-control"><div class="settings-value" id="voice-gain-value">100%</div><input id="voice-gain" type="range" min="0" max="400" step="5" value="100" /></div>
+                </div>
+                <div class="settings-row voice-row" id="voice-threshold-row">
+                    <label class="settings-label" for="voice-threshold">Activation level</label>
+                    <div class="settings-control"><div class="settings-value" id="voice-threshold-value">-40 dB</div><input id="voice-threshold" type="range" min="-60" max="-10" step="1" value="-40" /></div>
+                </div>
+                <div class="settings-row voice-row" id="voice-release-row">
+                    <label class="settings-label" for="voice-release">Pause allowance</label>
+                    <div class="settings-control"><div class="settings-value" id="voice-release-value">200 ms</div><input id="voice-release" type="range" min="100" max="1000" step="20" value="200" /></div>
+                </div>
+                <div class="settings-row voice-row" id="voice-test-row">
+                    <div class="settings-label">Default microphone</div>
+                    <div class="settings-control">
+                        <button id="voice-test">TEST MICROPHONE</button>
+                        <div id="voice-level"><div id="voice-level-fill"></div><div id="voice-level-threshold"></div></div>
+                        <div class="settings-help" id="voice-status">Join multiplayer to use voice chat</div>
+                        <div class="settings-help">Test shows input level without transmitting. Use a headset to avoid echo.</div>
                     </div>
                 </div>
             </div>

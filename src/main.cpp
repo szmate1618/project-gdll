@@ -125,6 +125,7 @@ struct Options {
     bool noBirds = false, explicitBirds = false;
     viewer::BirdFlockSettings birds;
     viewer::AudioOptions audio{VIEWER_AUDIO_DIR};
+    viewer::VoiceSettings voice; // Preserve shared multiplayer preferences when the viewer saves settings.
     bool noForests = false;
     viewer::VegetationSelection vegetation;
     bool noFences = false;
@@ -159,6 +160,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
     if (saved) {
         options.graphics = saved->graphics;
         options.audio.gain = saved->audio.volume;
+        options.voice = saved->audio.voice;
         options.fullscreen = saved->graphics.fullscreen;
         const auto size = viewer::renderResolutions[saved->graphics.resolution];
         options.width = size.x; options.height = size.y;
@@ -2176,7 +2178,7 @@ int run(const Options& options) {
     }
     viewer::RuntimeGraphicsSettings graphics(window.get(), renderer, options.fullscreen,
         glm::ivec2(options.width, options.height));
-    viewer::Settings preferences{graphics.settings(), {options.audio.gain}};
+    viewer::Settings preferences{graphics.settings(), {options.audio.gain, options.voice}};
     renderer.resize(graphics.renderSize().x, graphics.renderSize().y);
     viewer::GpuTimer gpuTimer;
     std::unique_ptr<viewer::FrameProfile> frameProfile;

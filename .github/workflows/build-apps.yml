@@ -152,6 +152,7 @@ jobs:
           Copy-Item build/_deps/tinygltf-src/LICENSE "$package/licenses/tinygltf.txt"
           Copy-Item build/_deps/tomlplusplus-src/LICENSE "$package/licenses/tomlplusplus.txt"
           Copy-Item build/_deps/openal_soft-src/COPYING "$package/licenses/OpenAL.txt"
+          Copy-Item build/_deps/opus-src/COPYING "$package/licenses/Opus.txt"
           Copy-Item build/_deps/openal_soft-src/LICENSE-pffft "$package/licenses/OpenAL-pffft.txt"
           Copy-Item build/_deps/rmlui-src/LICENSE.txt "$package/licenses/RmlUi.txt"
           Copy-Item build/_deps/rmlui-src/Include/RmlUi/Core/Containers/LICENSE.txt "$package/licenses/RmlUi-containers.txt"

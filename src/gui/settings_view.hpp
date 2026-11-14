@@ -10,6 +10,9 @@ public:
     SettingsView(Rml::ElementDocument& document, const Settings& settings);
     ~SettingsView();
     void setSettings(const Settings& settings);
+    void setVoiceStatus(const VoiceStatus& status);
+    bool testingMicrophone() const { return audioTab_ && testingMicrophone_; }
+    void stopMicrophoneTest();
     std::optional<Settings> takeRequest();
     void ProcessEvent(Rml::Event& event) override;
 private:
@@ -20,5 +23,6 @@ private:
     std::optional<Settings> requested_;
     bool audioTab_ = false;
     bool syncing_ = false;
+    bool testingMicrophone_ = false;
 };
 }
