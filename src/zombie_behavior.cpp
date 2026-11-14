@@ -136,6 +136,7 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
                 behavior.attackClock = {};
                 behavior.attackVisible = false;
                 behavior.holdingAttackPosition = false;
+                behavior.flanking.cancel();
             }
             behavior.targetPlayer = player.id;
             behavior.sight = bestSight;
@@ -177,7 +178,10 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
     const auto beginAttack = [&] {
         const bool started = hasZombieMeleeAttack(asset) ? beginZombieMeleeAttack(behavior.lunge, instance, asset, player, now) :
             beginZombieLunge(behavior.lunge, instance, player, now);
-        if (started) changeState(behavior, ZombieState::attacking, now);
+        if (started) {
+            behavior.flanking.cancel();
+            changeState(behavior, ZombieState::attacking, now);
+        }
         return started;
     };
     const auto stepAttack = [&] {
@@ -194,6 +198,7 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
     auto feet = glm::vec3(instance.restRoot[3]);
     const bool eligible = attackEligible(behavior, instance, player, world, now, stats);
     if (behavior.lunge.phase != ZombieLunge::Phase::ready) {
+        behavior.flanking.cancel();
         // Range and visibility gate starting a swing, not finishing it. Contact
         // checks still decide damage when a player dodges or closes a door.
         stepAttack();
@@ -202,6 +207,7 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
     if (behavior.state == ZombieState::attacking)
         changeState(behavior, behavior.sight == ZombieSight::full ? ZombieState::chasing : ZombieState::investigating, now);
     if (holdAttackPosition(eligible)) {
+        behavior.flanking.cancel();
         if (beginAttack()) stepAttack();
         else stopZombieLocomotion(instance);
         return true;
@@ -209,7 +215,9 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
 
     const float speed = behavior.state == ZombieState::chasing ? runSpeed : walkSpeed;
     const bool houseRoute = houses.prepare(behavior, feet);
-    const auto destination = approachDestination(behavior.target, feet, behavior.sight != ZombieSight::none);
+    if (houseRoute) behavior.flanking.cancel();
+    const auto flank = houseRoute ? std::nullopt : zombieFlankDestination(behavior, instance, world, seconds, now);
+    const auto destination = flank.value_or(approachDestination(behavior.target, feet, behavior.sight != ZombieSight::none));
     std::optional<glm::vec3> doorContact;
     const bool arrived = houseRoute ? houses.move(behavior, instance, seconds, world, crowd, &doorContact) :
         moveZombieToward(instance, asset, destination, speed, seconds, world, animationSeconds, &crowd, behavior.zombie,
@@ -218,13 +226,14 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
     const bool movingToTarget = behavior.state == ZombieState::chasing || behavior.state == ZombieState::investigating ||
                                behavior.state == ZombieState::houseInvestigating;
     if (movingToTarget && doorContact && beginZombieDoorAttack(behavior.lunge, instance, asset, *doorContact, now)) {
+        behavior.flanking.cancel();
         // Retain the movement state and house route. After recovery/cooldown,
         // another ordinary move either encounters the panel again or passes it.
         stopZombieLocomotion(instance);
     } else if (holdAttackPosition(attackEligible(behavior, instance, player, world, now, stats))) {
         beginAttack();
         stopZombieLocomotion(instance); // Hold reached spacing even while cooldown prevents a new swing.
-    } else if (arrived && (houseRoute || behavior.sight != ZombieSight::none ||
+    } else if (!flank && arrived && (houseRoute || behavior.sight != ZombieSight::none ||
              glm::length(glm::vec2(behavior.target.x - feet.x, behavior.target.z - feet.z)) <= 1e-4f))
         changeState(behavior, ZombieState::idle, now);
     if (behavior.state == ZombieState::idle || behavior.state == ZombieState::attacking) {
@@ -459,6 +468,7 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
             auto& behavior = *behaviors.find(entry.zombie);
             wakeInteriorBehavior(behavior, now);
             behavior.holdingAttackPosition = false;
+            behavior.flanking.cancel();
             if (behavior.lunge.phase == ZombieLunge::Phase::ready) continue;
             if (entry.zombie < instances.size()) {
                 cancelZombieLunge(behavior.lunge, now, &instances[entry.zombie]);
@@ -544,6 +554,7 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
                 behavior.attackClock = {};
                 behavior.sight = ZombieSight::none;
                 behavior.holdingAttackPosition = false;
+                behavior.flanking.cancel();
                 if (behavior.lunge.phase == ZombieLunge::Phase::windup && !behavior.lunge.targetsDoor)
                     cancelZombieLunge(behavior.lunge, now, &instance);
             }

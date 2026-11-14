@@ -2,6 +2,7 @@
 
 #include "zombie_perception.hpp"
 #include "zombie_lunge.hpp"
+#include "zombie_flanking.hpp"
 #include "zombie_spatial_index.hpp"
 #include "collision_world.hpp"
 #include "collision_box.hpp"
@@ -42,6 +43,7 @@ struct ZombieBehavior {
     bool perceptionSuspended = false;
     std::uint32_t targetPlayer = 0; // Zero in the original single-player path.
     ZombieLunge lunge{};
+    ZombieFlanking flanking{};
     // Static candidates belong to sparse behavior entries, not every population
     // slot. Covered patches retain candidates; exact support and live props are
     // still queried at the attempted feet. World revisions invalidate both.

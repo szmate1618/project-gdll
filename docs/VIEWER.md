@@ -1702,6 +1702,25 @@ do not count. Nearby walls, doors or props suppress spreading so followers keep
 their direct approach through narrow openings. This is a collision proximity
 check and adds no visibility rays.
 
+Congested chasers can also make a brief flanking approach within the existing
+**chasing** state. Within **1.3–7 m** of their remembered target, less than
+**0.8 m/s** of inward progress for **0.45 seconds** prompts a decision. Roughly
+one third of decisions choose a side; the rest keep pressing forward. Stable
+zombie IDs and attempt numbers make choices repeatable, with **4–5 seconds**
+between attempts. A flanker keeps its side and follows an outer arc toward
+a new attack angle, then resumes direct pursuit after **100 degrees** or at
+most **2.5 seconds**. The remembered target is preserved, including if turning
+temporarily takes it outside the zombie's FOV. No unseen live player position
+is read by the flank planner.
+
+Normal attack checks take priority over flanking. House routes retain their
+existing movement, and the same **3 m** scene-clearance test suppresses flanking
+near walls, doors and props. Moving the observed target more than **3 m** also
+cancels an arc. Movement still uses ordinary terrain, scene and crowd collision
+at the same speed. Decisions use previous solved progress, adding no neighbor
+scans, visibility rays or navigation requests. This distributes approaches;
+physical body clearance still limits how many zombies can attack at once.
+
 Direct pursuers within **4 m** of a suitable doorway along their approach use
 temporary approach and exit points centered outside the panel's swing. The
 nearest requesting zombie gets crossing priority, with stable IDs breaking ties;
