@@ -57,15 +57,23 @@ bool distantIdle(const ZombieBehavior& behavior, const ZombieInstance& instance,
     return glm::dot(offset, offset) > suspensionDistance * suspensionDistance;
 }
 
-glm::vec3 approachDestination(glm::vec3 target, glm::vec3 feet, bool playerVisible) {
-    // Stop short of the last observed target while sight is cached as clear.
-    // Use its recorded height too, without tracking an unsampled player jump.
+glm::vec3 approachDestination(const ZombieBehavior& behavior, glm::vec3 feet, double now) {
+    auto target = behavior.target;
+    const bool playerVisible = behavior.sight != ZombieSight::none;
+    if (playerVisible) {
+        // Bridge close-range sight slots using only observed horizontal motion.
+        // Bound prediction to 100 ms and retain the recorded floor/jump height.
+        const float elapsed = float(std::clamp(now - behavior.targetObservedSeconds, 0.0, .1));
+        target.x += behavior.targetVelocity.x * elapsed;
+        target.z += behavior.targetVelocity.y * elapsed;
+    }
     const float dy = target.y - feet.y;
     if (!playerVisible || std::abs(dy) >= approachDistance) return target;
     const glm::vec2 offset(target.x - feet.x, target.z - feet.z);
     const float distance = glm::length(offset);
     if (distance > 1e-4f) {
-        const auto inset = offset / distance * std::sqrt(approachDistance * approachDistance - dy * dy);
+        const auto inset = offset / distance * std::min(distance,
+            std::sqrt(approachDistance * approachDistance - dy * dy));
         target.x -= inset.x;
         target.z -= inset.y;
     }
@@ -146,6 +154,8 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
     const bool visible = !behavior.perceptionSuspended && behavior.sight != ZombieSight::none;
     if (observed && visible && (behavior.state != ZombieState::hiding || behavior.sight == ZombieSight::full)) {
         behavior.target = player.feet;
+        behavior.targetVelocity = {player.velocity.x, player.velocity.z};
+        behavior.targetObservedSeconds = now;
         if (behavior.sight == ZombieSight::full &&
             (behavior.state == ZombieState::idle || behavior.state == ZombieState::looking ||
              behavior.state == ZombieState::investigating || behavior.state == ZombieState::houseInvestigating ||
@@ -169,20 +179,38 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
         return false;
     }
 
+    const auto movingTarget = [&] {
+        return behavior.sight != ZombieSight::none && glm::dot(behavior.targetVelocity, behavior.targetVelocity) > .01f;
+    };
     const auto holdAttackPosition = [&](bool eligible) {
         const auto delta = player.feet - glm::vec3(instance.restRoot[3]);
         const float reach = (behavior.holdingAttackPosition ? zombieAttackResumeDistance : approachDistance) + .0001f;
         behavior.holdingAttackPosition = eligible && glm::dot(delta, delta) <= reach * reach;
-        return behavior.holdingAttackPosition;
+        return behavior.holdingAttackPosition && !movingTarget();
     };
     const auto beginAttack = [&] {
         const bool started = hasZombieMeleeAttack(asset) ? beginZombieMeleeAttack(behavior.lunge, instance, asset, player, now) :
             beginZombieLunge(behavior.lunge, instance, player, now);
         if (started) {
+            behavior.holdingAttackPosition = true;
             behavior.flanking.cancel();
             changeState(behavior, ZombieState::attacking, now);
         }
         return started;
+    };
+    const auto beginCloseAttack = [&](bool eligible) {
+        if (!eligible) return false;
+        const auto delta = player.feet - glm::vec3(instance.restRoot[3]);
+        const glm::vec2 horizontal(delta.x, delta.z);
+        const glm::vec2 velocity(player.velocity.x, player.velocity.z);
+        float reach = behavior.holdingAttackPosition ? zombieAttackResumeDistance : approachDistance;
+        const float speed = behavior.state == ZombieState::chasing ? runSpeed : walkSpeed;
+        // A receding player matching pursuit speed will never enter the exact
+        // stopping distance. Commit within existing attack eligibility instead.
+        if (glm::dot(velocity, horizontal) >= (speed - .1f) * glm::length(horizontal))
+            reach = zombieAttackDistance;
+        reach += .0001f;
+        return glm::dot(delta, delta) <= reach * reach && beginAttack();
     };
     const auto stepAttack = [&] {
         if (behavior.lunge.animated)
@@ -206,10 +234,13 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
     }
     if (behavior.state == ZombieState::attacking)
         changeState(behavior, behavior.sight == ZombieSight::full ? ZombieState::chasing : ZombieState::investigating, now);
+    if (beginCloseAttack(eligible)) {
+        stepAttack();
+        return true;
+    }
     if (holdAttackPosition(eligible)) {
         behavior.flanking.cancel();
-        if (beginAttack()) stepAttack();
-        else stopZombieLocomotion(instance);
+        stopZombieLocomotion(instance);
         return true;
     }
 
@@ -217,7 +248,7 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
     const bool houseRoute = houses.prepare(behavior, feet);
     if (houseRoute) behavior.flanking.cancel();
     const auto flank = houseRoute ? std::nullopt : zombieFlankDestination(behavior, instance, world, seconds, now);
-    const auto destination = flank.value_or(approachDestination(behavior.target, feet, behavior.sight != ZombieSight::none));
+    const auto destination = flank.value_or(approachDestination(behavior, feet, now));
     std::optional<glm::vec3> doorContact;
     const bool arrived = houseRoute ? houses.move(behavior, instance, seconds, world, crowd, &doorContact) :
         moveZombieToward(instance, asset, destination, speed, seconds, world, animationSeconds, &crowd, behavior.zombie,
@@ -230,12 +261,14 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
         // Retain the movement state and house route. After recovery/cooldown,
         // another ordinary move either encounters the panel again or passes it.
         stopZombieLocomotion(instance);
-    } else if (holdAttackPosition(attackEligible(behavior, instance, player, world, now, stats))) {
-        beginAttack();
-        stopZombieLocomotion(instance); // Hold reached spacing even while cooldown prevents a new swing.
-    } else if (!flank && arrived && (houseRoute || behavior.sight != ZombieSight::none ||
-             glm::length(glm::vec2(behavior.target.x - feet.x, behavior.target.z - feet.z)) <= 1e-4f))
-        changeState(behavior, ZombieState::idle, now);
+    } else {
+        const bool eligibleAfterMove = attackEligible(behavior, instance, player, world, now, stats);
+        if (beginCloseAttack(eligibleAfterMove) || holdAttackPosition(eligibleAfterMove))
+            stopZombieLocomotion(instance);
+        else if (!flank && arrived && !movingTarget() && (houseRoute || behavior.sight != ZombieSight::none ||
+                 glm::length(glm::vec2(behavior.target.x - feet.x, behavior.target.z - feet.z)) <= 1e-4f))
+            changeState(behavior, ZombieState::idle, now);
+    }
     if (behavior.state == ZombieState::idle || behavior.state == ZombieState::attacking) {
         stopZombieLocomotion(instance);
     }
@@ -408,6 +441,8 @@ void ZombieLayer::makeNoise(glm::vec3 position, float decibels) {
         if (!hiding) {
             if (investigate) {
                 behavior->target = position;
+                behavior->targetVelocity = glm::vec2(0);
+                behavior->targetObservedSeconds = now;
                 changeState(*behavior, ZombieState::investigating, now);
                 houseInvestigations_.prepare(*behavior, feet);
             } else changeState(*behavior, ZombieState::looking, now);

@@ -242,6 +242,104 @@ void approachDuringCooldown() {
     require(layer.instances[0].attackClip == 1, "A waiting zombie must attack when cooldown expires");
 }
 
+void continuousBackwardWalking() {
+    auto& clock = viewer::SimulationClock::instance();
+    const viewer::CollisionWorld world(scene());
+    for (const int fps : {30, 60, 144}) for (bool multiplayer : {false, true}) {
+        clock.reset();
+        viewer::ZombieLayer layer;
+        auto model = asset();
+        model.attackLeftClip->duration = model.attackRightClip->duration = 7.f / 3;
+        layer.assets.push_back(std::move(model));
+        layer.instances.emplace_back();
+        viewer::ZombiePlayer player{{0, 0, 1.1f}, 1.7f, 1.8f, 7};
+        player.velocity = {0, 0, 3}; // Match the zombie's running speed.
+        bool started = false, struck = false, finished = false;
+        double previous = -1;
+        for (int tick = 0; tick < 3 * fps; ++tick) {
+            player.feet.z += 3.f / float(fps);
+            clock.advance(1.0 / fps);
+            if (multiplayer) layer.updateBehaviorForPlayers(1.f / float(fps), {player}, world, clock.seconds());
+            else layer.updateBehavior(1.f / float(fps), player, world);
+            const auto& zombie = layer.instances[0];
+            if (started && !zombie.attackClip) { finished = true; break; }
+            if (!zombie.attackClip) continue;
+            started = true;
+            require(zombie.attackSeconds > previous,
+                "Continuous retreat must not restart the attack's blend or windup");
+            previous = zombie.attackSeconds;
+            struck |= layer.behaviors.find(0)->lunge.phase == viewer::ZombieLunge::Phase::striking;
+            require(layer.attackHits().empty(), "Continuing out of physical reach must still dodge the swing");
+        }
+        require(started && struck && finished,
+            "A player backing away at matching speed within reach must receive a complete swing");
+    }
+
+    for (const int fps : {30, 60, 144}) for (const float gap : {.8f, 1.05f}) {
+        clock.reset();
+        viewer::ZombieLayer layer;
+        layer.assets.push_back(asset());
+        layer.instances.emplace_back();
+        viewer::ZombiePlayer player{{0, 0, gap}, 1.7f, 1.8f, 7};
+        player.velocity = {0, 0, 3};
+        auto& behavior = layer.behaviors.create(0, 0, {});
+        behavior.state = viewer::ZombieState::chasing;
+        behavior.sight = viewer::ZombieSight::full;
+        behavior.lunge.nextAttackSeconds = 1000;
+        float previousZ = 0;
+        for (int tick = 0; tick < fps; ++tick) {
+            player.feet.z += 3.f / float(fps);
+            clock.advance(1.0 / fps);
+            layer.updateBehavior(1.f / float(fps), player, world);
+            const auto& zombie = layer.instances[0];
+            require(!zombie.attackClip, "Moving pursuit must respect attack cooldown");
+            require(zombie.restRoot[3].z >= previousZ,
+                "A close retreating player must not make the pursuing zombie step backward");
+            previousZ = zombie.restRoot[3].z;
+            if (tick < fps / 5) continue;
+            require(zombie.walking && layer.behaviors.find(0)->state == viewer::ZombieState::chasing,
+                "Matching a retreating player during cooldown must not flash between movement and idle");
+            require(player.feet.z - zombie.restRoot[3].z < 1.16f,
+                "Staggered sightings must not repeatedly give a matching-speed player extra distance");
+        }
+    }
+}
+
+void pursuitUsesObservedMotion() {
+    auto& clock = viewer::SimulationClock::instance();
+    clock.reset();
+    const viewer::CollisionWorld world(scene());
+    viewer::ZombieLayer layer;
+    layer.assets.push_back(asset());
+    layer.instances.emplace_back();
+    auto& behavior = layer.behaviors.create(0, 0, {});
+    behavior.state = viewer::ZombieState::chasing;
+    behavior.lunge.nextAttackSeconds = 1000;
+    viewer::ZombiePlayer player{{0, 0, 1.1f}, 1.7f, 1.8f, 7};
+    player.velocity = {0, 0, 3};
+    clock.advance(.01);
+    layer.updateBehavior(.01f, player, world);
+
+    // Change both direction and height between sight slots. Neither live
+    // motion nor the unsampled jump may affect the remembered pursuit path.
+    player.feet = {.25f, 3, 1.25f};
+    player.velocity = {3, 10, 0};
+    clock.advance(.05);
+    layer.updateBehavior(.05f, player, world);
+    auto feet = glm::vec3(layer.instances[0].restRoot[3]);
+    require(layer.behaviorStats().perceptionChecks == 0 && behavior.target == glm::vec3(0, 0, 1.1f) &&
+            feet.x == 0 && feet.y == 0 && feet.z > .1f,
+        "Pursuit between sightings must use recorded horizontal motion without tracking live movement or jumps");
+
+    behavior.perception.nextSeconds = 1000;
+    player.feet = {20, 0, 20};
+    clock.advance(1);
+    layer.updateBehavior(.2f, player, world);
+    feet = glm::vec3(layer.instances[0].restRoot[3]);
+    require(std::abs(feet.z - .4f) < .001f && feet.x == 0,
+        "Stale motion prediction must stop after 100 ms instead of pursuing an unseen player indefinitely");
+}
+
 void authoredAssets(const std::filesystem::path& directory) {
     const viewer::CollisionWorld world(scene());
     for (const auto& entry : std::filesystem::directory_iterator(directory)) {
@@ -272,6 +370,8 @@ int main(int argc, char** argv) {
     try {
         contactAndTiming(); missesAndObstacles(); onlyFirstContactInjures(); proneTorsoContacts();
         behaviorCommitmentAndSpacing(); approachDuringCooldown();
+        continuousBackwardWalking();
+        pursuitUsesObservedMotion();
         if (argc > 1) authoredAssets(argv[1]);
         std::cout << "Baked zombie attacks, swept hand contacts and one-hit injuries passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

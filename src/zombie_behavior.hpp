@@ -35,6 +35,8 @@ struct ZombieBehavior {
     double createdSeconds = 0;
     double idleSinceSeconds = 0;
     glm::vec3 target{0}; // Last seen player or investigated sound, in X-east/Y-up/Z-south meters.
+    glm::vec2 targetVelocity{0}; // Last observed X/Z velocity, meters/second; never read live between sightings.
+    double targetObservedSeconds = 0;
     glm::vec2 lookDirection{0, 1}; // Noise/hit source direction; zero for a hiding actor with no pending turn.
     ZombieSight sight = ZombieSight::none; // Last observation, never a live player tracker.
     ZombiePerceptionClock perception{};

@@ -1562,8 +1562,20 @@ playing an authored left/right hand attack, keeping their physical root stationa
 Once they reach that spacing, they hold position through cooldown and small
 retreats, resuming pursuit beyond **1.2 m** or when attack eligibility is lost.
 They can start the next swing within that buffer after cooldown. The behavior
-enters **attacking** only when a swing actually starts; waiting for cooldown
-retains the pursuit state with locomotion stopped.
+enters **attacking** only when a swing actually starts. For stationary targets,
+cooldown waiting retains the pursuit state with locomotion stopped.
+
+A retreating player moving at roughly the zombie's pursuit speed or faster can
+trigger a swing anywhere within the existing **1.5 m** eligibility range. This
+avoids waiting forever for a matching-speed target to enter the exact stopping
+distance. Slower or stationary targets still use the normal approach distance.
+While waiting for cooldown against a visibly moving target, pursuit continues
+rather than repeatedly stopping at old approach points. Between sightings,
+movement predicts at most **100 ms** from the last observed horizontal velocity,
+preserving the recorded height and remembered target. It never reads unsampled
+motion for that prediction and never advances into idle just because a moving approach
+point was reached. Moving closer than the stopping distance does not make the
+zombie back away.
 
 Started swings finish their windup, strike and recovery even if the player
 moves out of reach or closes a door. They keep their initial aim; physical
