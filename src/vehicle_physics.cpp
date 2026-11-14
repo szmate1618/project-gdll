@@ -21,7 +21,11 @@ b3Vec3 vector(glm::vec3 v) { return {v.x, v.y, v.z}; }
 // the narrower cabin leaves the hood and trunk below the roof line.
 constexpr glm::vec3 lowerCenter(0, -.18f, 0), lowerHalf(.85f, .5f, 1.8f);
 constexpr glm::vec3 cabinCenter(0, .60f, .10f), cabinHalf(.72f, .28f, 1.05f);
-glm::vec3 bodyScale(const VehicleConfig& config) { return config.dimensions / glm::vec3(1.7f, 1.56f, 3.6f); }
+glm::vec3 bodyScale(const VehicleConfig& config) {
+    auto dimensions = config.dimensions;
+    dimensions.x = config.bodyWidth.value_or(dimensions.x);
+    return dimensions / glm::vec3(1.7f, 1.56f, 3.6f);
+}
 glm::vec3 fittedCenter(glm::vec3 center, const VehicleConfig& config) {
     // Scale about the tire support plane so every type keeps the same pivot.
     return (center + glm::vec3(0, vehiclePivotHeight, 0)) * bodyScale(config) - glm::vec3(0, vehiclePivotHeight, 0);

@@ -11,6 +11,7 @@ at startup; the default spawned car uses `toyota_corolla_1999.toml`.
 | `seat_count` | Number of seats, from 1 to 4; must match the `[[seats]]` tables |
 | `weight_kg` | Total gameplay mass; the chassis uses this minus the four 25 kg wheels |
 | `[dimensions]` | `length_m` real-car fitting target; `width_m` and `height_m` measured fitted mesh bounds, including mirrors |
+| `[dimensions].body_width_m` (optional) | Body width excluding mirrors, used for chassis collision and inertia; absent uses `width_m` |
 | `[cabin]` (optional) | Chassis-local `center` and `half_extents` in meters for a cab-over vehicle; absent preserves the scaled sedan fit |
 | `[suspension]` (optional) | Body ride frequencies, damping, loaded travel, chassis center of mass and axle weight distribution; see below |
 | `[drivetrain].layout` (optional table) | `fwd`, `rwd`, or `awd`; absent table preserves the legacy `awd` default |

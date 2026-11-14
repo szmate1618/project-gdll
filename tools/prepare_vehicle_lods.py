@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from src.glb import read_glb
 from src.vehicle_lod import chassis_model, generate_levels, texture_inventory
+from src.kei_truck_fit import fit_kei_truck
 from src.vehicle_asset_render import geometry, render, reference_for
 from tools.download_vehicle_models import atomic, json_bytes
 from tools.prepare_vehicle_models import image_bytes, font
@@ -81,8 +82,11 @@ def main():
         inventory = texture_inventory(doc, binary)
         config_id = row['slug'].replace('-', '_')
         with (args.vehicles / (config_id + '.toml')).open('rb') as stream:
-            dimensions = tomllib.load(stream)['dimensions']
+            config = tomllib.load(stream)
+        dimensions = config['dimensions']
         doc, binary = chassis_model(doc, binary, settings['yaw_degrees'][row['slug']], dimensions['length_m'], settings['bottom_m'])
+        if row['slug'] in settings.get('refit_kei_truck', []):
+            doc, binary = fit_kei_truck(doc, binary, config)
         if row['slug'] in settings.get('single_sided', []):
             # An opaque exterior shell must not obscure the seated camera from
             # inside. Preserve downloaded originals and the outward-facing art.

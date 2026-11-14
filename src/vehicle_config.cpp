@@ -34,6 +34,8 @@ void validateVehicleConfig(const VehicleConfig& c) {
     for (int axis = 0; axis < 3; ++axis)
         if (!std::isfinite(c.dimensions[axis]) || c.dimensions[axis] < .5f || c.dimensions[axis] > 10)
             throw std::runtime_error("Invalid vehicle dimensions");
+    if (c.bodyWidth && (!std::isfinite(*c.bodyWidth) || *c.bodyWidth < .5f || *c.bodyWidth > c.dimensions.x))
+        throw std::runtime_error("Body width must be positive and fit inside the full vehicle width");
     if (c.cabin) {
         const auto minimum = c.cabin->center - c.cabin->halfExtents;
         const auto maximum = c.cabin->center + c.cabin->halfExtents;
@@ -171,6 +173,7 @@ VehicleConfig loadVehicleConfig(const std::filesystem::path& path) {
             if (!dimensions) throw std::runtime_error("Expected [dimensions] table");
             c.dimensions = {required<double>(*dimensions,"width_m"), required<double>(*dimensions,"height_m"),
                             required<double>(*dimensions,"length_m")};
+            if (dimensions->contains("body_width_m")) c.bodyWidth = static_cast<float>(required<double>(*dimensions,"body_width_m"));
             c.tireRadius = static_cast<float>(required<double>(*wheels,"radius_m"));
             c.tireWidth = static_cast<float>(required<double>(*wheels,"width_m"));
         }

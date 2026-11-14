@@ -53,6 +53,12 @@ void powertrainDefinitions(const std::string& valid, const std::filesystem::path
 }
 void truckEntryAndDriving(const viewer::VehicleConfig& config) {
     require(config.seats.size() == 2 && config.cabin.has_value(), "Truck needs exactly two cab seats");
+    require(config.bodyWidth && std::abs(*config.bodyWidth - 1.395f) < .0001f &&
+            std::abs(config.dimensions.y - 1.715f) < .0001f &&
+            std::abs(config.wheels[2].z - config.wheels[0].z - 1.9f) < .0001f &&
+            std::abs(config.wheels[1].x - config.wheels[0].x - 1.205f) < .0001f &&
+            std::abs(config.wheels[3].x - config.wheels[2].x - 1.215f) < .0001f,
+            "Truck dimensions, wheelbase and tracks must match the Acty reference");
     auto invalid = config; invalid.cabin->halfExtents.y = -1;
     rejects([&] { viewer::validateVehicleConfig(invalid); });
     invalid = config; invalid.cabin->center.z = 2;
@@ -62,11 +68,20 @@ void truckEntryAndDriving(const viewer::VehicleConfig& config) {
     interior_fixture::bounds(terrain); terrain.boundsMax.y = 8;
     auto physics = std::make_shared<viewer::PhysicsWorld>();
     viewer::VehicleLayer cars(physics,{config}); cars.add({0,viewer::vehiclePivotHeight,0});
+    std::vector<viewer::Contact> bodyContacts;
+    cars.appendContacts({.74f,.35f,0}, .01f, .1f, 0, bodyContacts);
+    require(std::abs(cars.pose(0).chassis.halfExtents.x - .6975f) < .0001f &&
+            bodyContacts.empty(),
+            "Truck chassis collision must exclude the mirrors' full visual span");
     viewer::CollisionWorld world(terrain); world.setVehicles(&cars);
     viewer::PhysicsScene scene(physics,world,terrain.boundsMin,terrain.boundsMax);
     // The front cab blocks walking, while the open bed has no phantom sedan roof.
     require(cars.overlaps({-.1f,1.1f,-1.1f},{.1f,1.3f,-.9f}), "Truck front cab has no parked collision");
-    require(!cars.overlaps({-.1f,1.1f,.8f},{.1f,1.3f,1.0f}), "Truck bed retained a sedan cabin collider");
+    // Query actual contacts: broad-phase padding above the lower body can
+    // overlap this open space without there being a solid cabin behind it.
+    std::vector<viewer::Contact> bedContacts;
+    cars.appendContacts({0,1.2f,.9f}, .1f, .15f, 0, bedContacts);
+    require(bedContacts.empty(), "Truck bed retained a sedan cabin collider");
     require(!viewer::vehicleEntry(cars,{1.4f,1.7f,1.2f},world), "Cargo bed exposed a rear door entry");
     viewer::CameraRig driverRig(world,terrain.boundsMin,terrain.boundsMax,1.5f);
     viewer::CameraRig passengerRig(world,terrain.boundsMin,terrain.boundsMax,1.5f);
@@ -166,6 +181,10 @@ int main(int argc, char** argv) {
         }
         auto invalid = types[0]; invalid.seats[0].eyePosition.x = 1;
         rejects([&] { viewer::validateVehicleConfig(invalid); });
+        for (const float width : {-1.f, 0.f, types[0].dimensions.x + .1f, std::numeric_limits<float>::infinity()}) {
+            invalid = types[0]; invalid.bodyWidth = width;
+            rejects([&] { viewer::validateVehicleConfig(invalid); });
+        }
         invalid = types[0]; invalid.dimensions.y = std::numeric_limits<float>::infinity();
         rejects([&] { viewer::validateVehicleConfig(invalid); });
         require(types[0].dimensions.z == 4.1f, "Corolla did not load its real length");

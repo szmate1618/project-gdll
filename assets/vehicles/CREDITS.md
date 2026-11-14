@@ -100,6 +100,7 @@ Current listing credit: [Kuutti Siitonen](https://sketchfab.com/kuuttisiitonen).
 This work is based on "Ps1 90s Japanese truck" (https://sketchfab.com/3d-models/ps1-90s-japanese-truck-bffd56034d8b45528fc7147dfeb6a51d) by Dorumin666 (https://sketchfab.com/Dorumin666) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 
 Modifications: packed the official glTF into GLB, applied a uniform real-length
-fit and 180-degree yaw correction, generated four mesh/texture LoDs, and made the
+fit and 180-degree yaw correction, refitted body height/width, mirrors, wheelbase,
+tracks and separate tires to a 1990 Honda Acty reference, generated four mesh/texture LoDs, and made the
 runtime exterior single-sided for visibility from the seated camera. The original
 archive, textures and notices are retained unchanged. No detailed interior was added.

@@ -159,6 +159,8 @@ and changed spatial bounds.
 `lod-settings.json` records reviewed source yaw corrections. Each vehicle TOML
 provides its real-car reference length and measured uniformly fitted bounds;
 see [dimensions, original scale and variant assumptions](DIMENSIONS.md).
+The kei truck additionally receives an Acty component refit before LoD
+reduction, adjusting body/mirrors and the four tires independently.
 Tire bottoms remain 0.68 m below the chassis origin, X right, Y up, -Z forward.
 Settings and runtime LoD manifests use version 2; old or differently fitted
 publications fall back as a whole. Parent transforms and reflections are
@@ -176,8 +178,9 @@ and required credit files. The basic Linux/Windows application packages continue
 to obtain these optional visual assets from a separately supplied asset pack.
 
 The truck has two cab seats and side entries, a 710 kg empty mass reference, and
-a forward cabin collider that leaves the bed open above the lower body. Its LoDs
-contain 638/464/432/408 triangles. Its source has an opaque, double-sided exterior
+a forward cabin collider that leaves the bed open above the lower body. Its
+1.395 m physical body width excludes the mirrors' 1.7045 m full visual span;
+height is 1.715 m and wheelbase is 1.900 m. Its source has an opaque, double-sided exterior
 and no authored interior. The `single_sided` setting enables backface culling on
 its runtime derivatives so seated players can see out through the painted windows;
 the downloaded source and selected source GLB remain unchanged. Imported wheels

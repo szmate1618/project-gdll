@@ -1,11 +1,16 @@
 # Vehicle dimensions and source scale
 
 Vehicle TOMLs are the runtime fitting inputs. `dimensions.length_m` is the chosen
-real-car overall length. The preparation command applies **one uniform scale**
+real-car overall length. The preparation command initially applies **one uniform scale**
 to the selected mesh after its reviewed yaw correction and scene transforms.
 `width_m` and `height_m` record the resulting mesh bounds, including mirrors and
 other protrusions; they are not claims about factory body width or roof height.
 The generator checks these measurements against the TOML before publication.
+The kei truck then receives an explicit Acty component refit: body and mirrors
+are adjusted separately from the four tires, so increasing cab height does not
+stretch the tires. This correction is baked once into its runtime LoDs.
+Optional `body_width_m` distinguishes a centered chassis collision/inertia
+envelope from the full visual width when mirrors protrude beyond the body.
 
 The downloaded models do not share reliable meter units. Several use arbitrary
 scales, and even sources close to meter scale have stylized proportions. The old
@@ -17,7 +22,7 @@ All measurements below include active scene-node transforms and the reviewed yaw
 Original length is in authored units. Fitted values are meters, measured from the
 selected mesh; simplification can slightly change its original bounds.
 
-| Asset | Original length | Chosen length | Fitted width | Fitted height | Uniform scale of selected mesh |
+| Asset | Original length | Chosen length | Fitted width | Fitted height | Initial uniform scale |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | toyota-corolla-1999 | 11.5457 | 4.1000 | 1.5209 | 1.4546 | 0.355112 |
 | volkswagen-golf-v-2006 | 20.2772 | 4.2040 | 1.8687 | 1.7087 | 0.207327 |
@@ -35,7 +40,7 @@ selected mesh; simplification can slightly change its original bounds.
 | volkswagen-passat-b8 | 2.9477 | 4.7670 | 2.0459 | 1.4967 | 1.619143 |
 | suzuki-swift-2024 | 3.8269 | 3.8600 | 1.8694 | 1.5196 | 1.009339 |
 | skoda-octavia-2001 | 3.0378 | 4.5070 | 2.0331 | 1.4367 | 1.484909 |
-| japanese-kei-truck-1990s | 3.9991 | 3.2550 | 1.5171 | 1.4927 | 0.813940 |
+| japanese-kei-truck-1990s | 3.9991 | 3.2550 | 1.7045 | 1.7150 | 0.813940 + component refit |
 
 ## Reference lengths and assumptions
 
@@ -76,13 +81,18 @@ selected mesh; simplification can slightly change its original bounds.
   asset instead represents the earlier front end, that car is 4.511 m.
   [Skoda brochure](https://www.allcarcentral.com/Skoda_pdf/Skoda_OctaviaTour_Catalogue_2009.pdf).
 
-- Japanese kei truck: generic stylized 1990s cab-over flatbed; use the **3.255 m**
-  overall length and **710 kg** empty mass of the 1990 Honda Acty 4WD SDX as a
+- Japanese kei truck: generic 1990s cab-over flatbed; use the **3.255 m** length,
+  **1.395 m** body width, **1.715 m** height and **710 kg** empty mass of the
+  1990 Honda Acty 4WD SDX as a
   reference, from [Honda's launch specifications](https://global.honda/jp/news/1990/4900223a.html).
-  This is a fitting assumption, not an exact make/model identification. Retain
-  uniform proportions: the fitted roof is 1.493 m high and width including mirrors
-  is 1.517 m. Measured wheel centers are approximately X=±0.523 m, Z=-0.992/+1.085 m,
-  with 0.278 m radius and 0.187 m width. Two front cab seats use local Z=-0.950 m;
+  This is a fitting assumption, not an exact make/model identification. Refit
+  the body and mirrors to the taller cab and correct body width; the retained
+  source mirror arms give a **1.7045 m** full visual span, not a factory width
+  claim. Use the **1.900 m** wheelbase and **1.205/1.215 m** front/rear tracks.
+  Approximate the specified 145R12 tires with a 0.2684 m unloaded radius and
+  0.145 m width, assuming an 80% sidewall ratio. Resize and reposition tires
+  separately, keeping their bottoms at the shared ground plane. Two front cab
+  seats use local Z=-0.9115 m;
   the cargo bed has no seats or door entries. Driver remains front-left according
   to the shared game contract. The optional cabin box covers the front cab instead
   of placing a sedan roof over the bed. Single-sided runtime materials provide
@@ -92,7 +102,8 @@ selected mesh; simplification can slightly change its original bounds.
 
 Every type retains the common chassis pivot 0.68 m above its neutral tire support
 plane. This preserves ground placement and tilt without changing map sidecars.
-Collision boxes use fitted width/height/length; they remain coarse body/cabin
+Collision boxes use fitted height/length and `body_width_m` where supplied,
+otherwise the full fitted width; they remain coarse body/cabin
 approximations. Active suspension still uses the original single-body-box policy.
 
 TOMLs also specify per-type tire radius/width, approximate axle centers using the
@@ -118,7 +129,7 @@ Run from the repository root:
 .venv/bin/python tools/prepare_vehicle_lods.py
 ```
 
-After changing reference length, update the measured uniform-fit width/height and
+After changing a fitting reference, update the measured final width/height and
 review attachment coordinates in the TOML before regenerating. Rebuild and ship
 matching TOMLs and the active version-2 LoD publication to multiplayer peers;
 existing raw-byte resource fingerprints remain enforced. Old content-addressed
