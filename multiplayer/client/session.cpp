@@ -1268,7 +1268,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 hudState.gameSeconds = snapshots.animationSeconds();
                 hudState.dayNight = scene.dayNight;
                 hudState.localPlayer = self;
-                hudState.voiceChat = self != 0;
+                hudState.voiceChat = self != 0 && voiceRoster.players.size() > 1;
                 hudState.voice = graphics.voice->status();
                 for (const auto speaker : graphics.voice->speakers(now)) {
                     const auto found = std::find_if(voiceRoster.players.begin(), voiceRoster.players.end(),
