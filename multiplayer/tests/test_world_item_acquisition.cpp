@@ -58,11 +58,11 @@ void authoritativeAcquisition(const std::filesystem::path& asset) {
     const auto initialCount=player.inventory.items().size();
     const auto selected=player.weapons.slot(); std::uint64_t sequence=0;
     glm::vec3 cursor=player.camera.position()+glm::vec3(0,0,-.9f);
-    const auto send=[&](std::vector<viewer::InventoryDragAction> actions={},bool crafting=false,bool left=false) {
+    const auto send=[&](std::vector<viewer::InventoryDragAction> actions={},bool crafting=false,bool left=false,bool freehand=false) {
         Command command; command.sequence=++sequence; command.slot=static_cast<std::uint8_t>(player.weapons.slot());
-        command.movement.yawDegrees=-90; command.crafting=command.objectHandling=crafting; command.left=left;
+        command.movement.yawDegrees=-90; command.crafting=crafting; command.objectHandling=crafting || freehand; command.left=left;
         command.inventoryActions=std::move(actions);
-        if (crafting) command.interactionDirection=glm::normalize(cursor-player.camera.position());
+        if (crafting || freehand) command.interactionDirection=glm::normalize(cursor-player.camera.position());
         const auto bytes=encode(Commands{{command}}); const auto decoded=std::get<Commands>(decode(bytes.data(),bytes.size()));
         world.submit(id,decoded); world.submit(id,decoded); world.step();
     };
@@ -83,6 +83,10 @@ void authoritativeAcquisition(const std::filesystem::path& asset) {
             player.weapons.slot()==selected && !player.weapons.craftedItem(),
         "Authoritative H must store an ungripped ordinary object without inventing a combat weapon");
     const auto held=spawn(1.1f); const auto heldSource=scene.boxes->prop(held);
+    send({{Action::HandGrabWorld,"",""}},false,true,true);
+    require(player.interaction.heldProp()==std::optional<viewer::PhysicsProp>(heldSource) && !player.interaction.craftingMode(),
+        "Freehand pointer presses must grab ordinary world props outside Crafting");
+    send({{Action::HandRelease,"",""}},false,false,true);
     send({{Action::HandGrabWorld,"",""}},true,true);
     require(player.interaction.heldProp() && *player.interaction.heldProp()==heldSource && !player.handInventory.active(),
         "The Crafting world action must grab an ordinary source before inventory acquisition");

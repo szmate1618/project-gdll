@@ -72,7 +72,7 @@ void applyInventoryActions(ServerPlayer& player, Scene& scene, const Command& co
     player.interaction.setCraftingMode(crafting,scene.groundItems.get());
     if (player.interaction.takeNailDriven())
         player.handInventory.finishCraftingPlacement(player.interaction,*scene.groundItems,player.weapons);
-    const auto camera = viewer::interactionCamera(player.camera,crafting ? command.interactionDirection : std::nullopt);
+    const auto camera = viewer::interactionCamera(player.camera,command.interactionDirection);
     while (!player.pendingInventoryActions.empty()) {
         const auto& action = player.pendingInventoryActions.front();
         // Network jitter can deliver the next locally completed move before
@@ -137,7 +137,8 @@ void applyInventoryActions(ServerPlayer& player, Scene& scene, const Command& co
             }
             break;
         case viewer::InventoryDragActionKind::HandGrabWorld:
-            if (crafting && !command.cancelInteraction && command.interactionDirection &&
+            if (onFoot && (crafting || command.objectHandling || player.weapons.slot() == viewer::handlingSlot) &&
+                !command.cancelInteraction && command.interactionDirection &&
                 glm::dot(*command.interactionDirection,player.camera.direction()) > 0 &&
                 !player.weaponSwitch.pending() && !player.weaponReload.pending()) {
                 player.interaction.press(viewer::Hand::Left,camera,*scene.doors,*scene.boxes,*scene.collision,
@@ -309,10 +310,20 @@ void World::step() {
     std::vector<viewer::PlayerBody*> bodies;
     bodies.reserve(players_.size());
     targets.reserve(players_.size());
+    const auto populateGrabbedDoor = [&](std::uint32_t id, const ServerPlayer& player, std::optional<std::size_t> previous) {
+        const auto door = player.interaction.grabbedDoor();
+        if (!door || door == previous) return;
+        if (std::abs(scene_.doors->angle(*door)) <= .025f)
+            sounds_.emit(tick_, SoundKind::doorLatch, id, scene_.doors->panel(*door).center);
+        if (scene_.boxes->count() + 64 < maxBoxes)
+            interiors_.populate(*door, *scene_.collision, physicsScene_, *scene_.boxes);
+    };
     for (auto& [id, player] : players_) {
         player.inventoryDrag.advance(tickSeconds);
         player.house.update(player.controller.feet(), now, scene_.floorplans->footprints());
+        const auto previousDoor = player.interaction.grabbedDoor();
         applyInventoryActions(player, scene_, player.held, vehicleSeats_.car(id) == noVehicle);
+        populateGrabbedDoor(id, player, previousDoor);
         bodies.push_back(&player.body);
         if (!arena_ || player.vitals.health()>0) targets.push_back({player.controller.feet(), player.controller.eyeHeight(), player.controller.bodyHeight(),
                            id, player.velocity, player.controller.bodyRadius(), player.house.house(), player.controller.collisionBox(),
@@ -407,7 +418,9 @@ void World::step() {
                 throw std::runtime_error("Too many queued inventory actions");
             player.pendingInventoryActions.insert(player.pendingInventoryActions.end(), command.inventoryActions.begin(), command.inventoryActions.end());
             const auto slotBeforeInventory = player.weapons.slot();
+            const auto previousDoor = player.interaction.grabbedDoor();
             applyInventoryActions(player, scene_, command, vehicleSeats_.car(id) == noVehicle);
+            populateGrabbedDoor(id, player, previousDoor);
             player.controller.setEquipmentMassKg(player.inventory.carriedMassKg());
             if (player.weapons.slot() != slotBeforeInventory) {
                 command.slot = static_cast<std::uint8_t>(player.weapons.slot());
@@ -519,12 +532,7 @@ void World::step() {
                             conflict |= door && door == other.interaction.grabbedDoor();
                         }
                         if (conflict) player.interaction.cancel();
-                        if (hand == viewer::Hand::Left) if (const auto door = player.interaction.grabbedDoor()) {
-                            if (std::abs(scene_.doors->angle(*door)) <= .025f)
-                                sounds_.emit(tick_, SoundKind::doorLatch, id, scene_.doors->panel(*door).center);
-                            if (scene_.boxes->count() + 64 < maxBoxes)
-                                interiors_.populate(*door, *scene_.collision, physicsScene_, *scene_.boxes);
-                        }
+                        if (hand == viewer::Hand::Left) populateGrabbedDoor(id, player, {});
                     }
                 }
                 player.interaction.adjustDistance(command.gripScroll);

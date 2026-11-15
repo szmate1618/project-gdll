@@ -1797,6 +1797,9 @@ int main(int argc, char** argv) {
             require(actions.size() == 1 && actions[0].kind == viewer::InventoryDragActionKind::HandStore,
                 "Reopening the drawer and releasing inside it must request return to storage");
             drawer.handInventoryActive = false;
+            move(700, 360); hud.pointerButton(0, true); draw(); actions = hud.takeInventoryActions();
+            require(actions.size() == 1 && actions[0].kind == viewer::InventoryDragActionKind::HandGrabWorld,
+                "Freehand world presses must grab through the same pointer routing as drawer clicks");
             move(700, 360); hud.pointerButton(0, false); draw(); actions = hud.takeInventoryActions();
             require(actions.size() == 1 && actions[0].kind == viewer::InventoryDragActionKind::HandRelease,
                 "Releasing outside the equipment drawer must drop the physical item");

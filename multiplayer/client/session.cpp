@@ -88,6 +88,7 @@ struct Input {
     bool rightHeld = false, wheelOpen = false, signalMouseSuppressed = false;
     bool throwHeld = false, throwPressed = false, suppressThrowUntilRelease = false;
     bool holdingProp = false, handInventoryActive = false;
+    bool arenaMode = false;
     bool cancelInteraction = false; // Preserve cancellation even between outgoing commands.
     std::array<bool, 2> altHeld{};
     glm::vec2 wheelOffset{0}; // Design dp; same scale as the shared HUD.
@@ -123,13 +124,20 @@ struct Input {
         groundSlotRequest.reset();
     }
     bool temporaryHandling() const {
-        return (capture || equipmentCursor) && !driver.occupied() && equippedSlot != viewer::handlingSlot &&
+        return !arenaMode && (capture || equipmentCursor) && !driver.occupied() && equippedSlot != viewer::handlingSlot &&
             (craftingHandling || altHeld[0] || altHeld[1]);
     }
     bool handling() const { return equippedSlot == viewer::handlingSlot || temporaryHandling(); }
     bool crafting() const {
 #ifdef MP_GRAPHICS
         return hudScreen == viewer::HudScreen::Crafting && !driver.occupied();
+#else
+        return false;
+#endif
+    }
+    bool freehandCursor() const {
+#ifdef MP_GRAPHICS
+        return capture && hudScreen == viewer::HudScreen::Gameplay && handling() && !driver.occupied() && !wheelOpen;
 #else
         return false;
 #endif
@@ -177,7 +185,7 @@ void showHudScreen(GLFWwindow* window, viewer::HudScreen screen) {
         if (in.hud) in.hud->cancelPointerInteraction();
     }
     glfwSetInputMode(window, GLFW_CURSOR,
-        in.capture && viewer::hudShowsGameplay(screen) ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+        in.capture && viewer::hudShowsGameplay(screen) && !in.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
 }
 void key(GLFWwindow* window, int code, int, int action, int) {
     auto& in = input(window);
@@ -258,7 +266,7 @@ void key(GLFWwindow* window, int code, int, int action, int) {
         }
         in.leftPressed = in.rightPressed = in.reload = false;
         in.firstMouse = true; in.actionSelection.close();
-        glfwSetInputMode(window, GLFW_CURSOR, in.capture ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+        glfwSetInputMode(window, GLFW_CURSOR, in.capture && !in.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
         return;
     }
     if (code == GLFW_KEY_F7) {
@@ -296,7 +304,7 @@ void key(GLFWwindow* window, int code, int, int action, int) {
         in.capture = !in.capture; in.firstMouse = true; in.drag = {};
         in.actionSelection.close();
         in.leftPressed = in.rightPressed = false;
-        glfwSetInputMode(window, GLFW_CURSOR, in.capture ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+        glfwSetInputMode(window, GLFW_CURSOR, in.capture && !in.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
     }
 }
 void hudPointer(GLFWwindow* window, viewer::Hud* hud, double x, double y) {
@@ -309,6 +317,7 @@ void hudPointer(GLFWwindow* window, viewer::Hud* hud, double x, double y) {
 void mouse(GLFWwindow* window, double x, double y) {
     auto& in = input(window);
     if (in.inSleepSession && in.capture && viewer::hudShowsGameplay(in.hudScreen)) { in.firstMouse = true; return; }
+    if (in.freehandCursor()) hudPointer(window, in.hud, x, y);
     if (!viewer::hudShowsGameplay(in.hudScreen) || !in.capture) {
         hudPointer(window, in.hud, x, y);
         if (in.equipmentCursor && !in.firstMouse)
@@ -330,7 +339,10 @@ void mouse(GLFWwindow* window, double x, double y) {
     const bool meleeDrag = viewer::directionalMeleeSlot(in.equippedSlot) && in.leftHeld && !in.suppressLeftUntilRelease &&
         !in.handling() && !in.driver.occupied() && !in.weaponSwitching && !in.actionSelection.open();
     const bool rotateGrip = in.handling() && in.rightHeld && !in.suppressRightUntilRelease;
-    if (!meleeDrag && !rotateGrip) in.camera.look(dx, dy);
+    if (!meleeDrag && !rotateGrip) {
+        if (in.freehandCursor()) in.camera.look(dx * .5f, 0);
+        else in.camera.look(dx, dy);
+    }
     in.drag = glm::clamp(in.drag + glm::vec2(dx, dy), glm::vec2(-2000), glm::vec2(2000));
 }
 void button(GLFWwindow* window, int buttonCode, int action, int) {
@@ -368,7 +380,7 @@ void button(GLFWwindow* window, int buttonCode, int action, int) {
         }
         return;
     }
-    if (!viewer::hudShowsGameplay(in.hudScreen) || !in.capture) {
+    if (!viewer::hudShowsGameplay(in.hudScreen) || !in.capture || (in.freehandCursor() && !in.actionSelection.open())) {
         double x, y; glfwGetCursorPos(window, &x, &y);
         hudPointer(window, in.hud, x, y);
         if (in.hud) in.hud->pointerButton(buttonCode, action == GLFW_PRESS);
@@ -548,7 +560,7 @@ struct Graphics {
         glfwSetCharCallback(window, nullptr);
         glfwSetScrollCallback(window, scroll);
         glfwSetInputMode(window, GLFW_CURSOR,
-            in.capture && viewer::hudShowsGameplay(in.hudScreen) ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+            in.capture && viewer::hudShowsGameplay(in.hudScreen) && !in.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
     }
 #else
     void bindInput(Input&) {}
@@ -576,9 +588,10 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
     c.objectHandling = in.temporaryHandling();
     c.crafting = in.crafting() || std::exchange(in.craftingExitPending,false);
 #ifdef MP_GRAPHICS
-    if (in.handling() && window && (c.crafting || in.equipmentCursor)) {
+    if (in.handling() && window && (c.crafting || c.objectHandling || c.slot == viewer::handlingSlot) &&
+        (c.crafting || in.equipmentCursor || in.freehandCursor())) {
         int width = 0, height = 0; glfwGetFramebufferSize(window,&width,&height);
-        c.interactionDirection = in.capture ? std::optional<glm::vec3>(in.camera.direction()) :
+        c.interactionDirection = in.capture && !in.freehandCursor() ? std::optional<glm::vec3>(in.camera.direction()) :
             viewer::cursorInteractionDirection(in.camera,in.cursorFraction,in.renderSize,{width,height});
     }
 #endif
@@ -621,7 +634,7 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
     c.signal = in.pendingSignal; in.pendingSignal = multiplayer::SignalKind::None;
     if (!in.wheelOpen && !in.leftHeld && !in.rightHeld) in.signalMouseSuppressed = false;
     c.left = (!in.driver.occupied() || in.seatedFirearm) && !c.cancelInteraction && !in.wheelOpen && !in.signalMouseSuppressed && !in.actionSelection.open() && !in.suppressLeftUntilRelease && !in.weaponSwitching && !in.weaponReloading && in.slot == in.equippedSlot &&
-        (in.handling() ? in.leftHeld : (in.leftPressed || in.leftHeld));
+        (in.freehandCursor() ? in.equipmentGripHeld : in.handling() ? in.leftHeld : (in.leftPressed || in.leftHeld));
     c.right = !in.driver.occupied() && !c.cancelInteraction && !in.suppressRightUntilRelease && !in.wheelOpen && !in.signalMouseSuppressed &&
         !in.weaponSwitching && !in.weaponReloading && in.slot == in.equippedSlot && (in.handling() || in.canThrowGrenade) &&
         (in.rightPressed || in.rightHeld);
@@ -664,6 +677,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     bool birdCheckpointRequested=false;
     std::size_t receivedBirdFrames=0;
     Input in; in.camera.setPosition(scene.spawnEye); in.camera.setOrientation(options.look.x, options.look.y);
+    in.arenaMode = options.arenaMode;
     std::optional<viewer::PlayerInventory> inventory;
     Graphics graphics;
     float playerSpeed = 0;
@@ -744,6 +758,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 in.distantSceneCache = changed->graphics.distantScenery != viewer::distantSceneryDisabledIndex;
                 in.firstMouse = true;
             }
+            viewer::syncGameplayCursor(graphics.window,
+                in.capture && viewer::hudShowsGameplay(in.hudScreen), in.freehandCursor(), in.firstMouse);
             glfwPollEvents();
             const auto previousDistance = graphics.settings->settings().distantScenery;
             graphics.settings->syncDistantScenery(in.distantSceneCache);
@@ -756,10 +772,13 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         if (in.hud) {
             if (const auto action = in.hud->takeSleepAction()) in.sleepAction = *action;
             auto actions = in.hud->takeInventoryActions();
-            for (const auto& action : actions)
+            for (const auto& action : actions) {
+                if (action.kind == viewer::InventoryDragActionKind::HandGrabWorld)
+                    in.equipmentGripHeld = true;
                 if (action.kind == viewer::InventoryDragActionKind::HandStore || action.kind == viewer::InventoryDragActionKind::HandRelease ||
                     action.kind == viewer::InventoryDragActionKind::HandEndDrag)
                     in.equipmentGripHeld = false;
+            }
             in.inventoryActions.insert(in.inventoryActions.end(), actions.begin(), actions.end());
         }
 #endif
@@ -1298,7 +1317,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     const auto velocity = scene.vehicles->velocity(*car);
                     hudState.speedMetersPerSecond = glm::length(glm::vec2(velocity.x, velocity.z));
                 } else hudState.speedMetersPerSecond = graphics.speedMetersPerSecond;
-                hudState.mouseCaptured = in.capture;
+                hudState.mouseCaptured = in.capture && !in.freehandCursor();
                 hudState.objectHandling = in.handling() && !in.driver.occupied();
                 hudState.handInventoryActive = ownState.handInventoryActive;
                 hudState.handAccessRemaining = ownState.handAccessRemaining;

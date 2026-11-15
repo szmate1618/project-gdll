@@ -73,6 +73,15 @@ int main(int argc,char** argv) {
         invalid=settings; invalid.cars=true; rejects([&]{applySessionSettings(local,invalid);});
         auto altered=authority.model; altered.primitives[0].vertices[0].position.x+=.1f;
         require(viewer::arenaLevelFingerprint(altered)!=viewer::arenaLevelFingerprint(authority.model),"Arena fingerprint ignores changed geometry");
+        Command alt; alt.sequence=1; alt.objectHandling=true; alt.interactionDirection=glm::vec3(0,0,-1); alt.gripScroll=1;
+        for (const bool canAct : {true,false}) {
+            auto constrained=alt;
+            constrainArenaCommand(constrained,canAct);
+            const auto encoded=encode(Commands{{constrained}});
+            const auto decoded=std::get<Commands>(decode(encoded.data(),encoded.size())).commands.front();
+            require(!decoded.objectHandling && !decoded.interactionDirection && decoded.gripScroll==0 &&
+                decoded.slot==viewer::craftedSlot,"Arena must remove freehand rays when disabling Alt handling");
+        }
         World world(authority); const auto first=world.join();
         require(authority.zombies.behaviors.entries().empty(),"Arena started before a participant joined");
         world.step();

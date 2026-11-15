@@ -19,6 +19,10 @@ bool DoorInteraction::press(const Camera& camera, DoorLayer& doors, const Collis
 void DoorInteraction::look(Camera& camera, float dx, float dy) {
     if (!std::isfinite(dx) || !std::isfinite(dy)) return;
     camera.look(dx, dy);
+    moveMouse(dx, dy);
+}
+void DoorInteraction::moveMouse(float dx, float dy) {
+    if (!std::isfinite(dx) || !std::isfinite(dy)) return;
     if (!grab_) return;
     constexpr float metersPerPixel = .004f;
     grab_->drag += glm::vec2(dx, dy) * metersPerPixel;

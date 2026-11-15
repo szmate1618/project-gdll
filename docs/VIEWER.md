@@ -2542,9 +2542,13 @@ support and sight queries do not move boxes.
 With Object handling selected, aim at a crate, dropped equippable weapon or
 loose torso object within 1.5 m horizontally and 2 m vertically of the camera,
 and hold left mouse to grab and drag it; release left to let go. The nearer door or prop wins; walls, trunks, doors
-and other props block grabs behind them. Mouse right/left moves the picked
-point sideways, up/down moves it vertically, and WASD moves the grip with the
-player. Camera look remains active. One object can be held at a time.
+and other props block grabs behind them. Mouse up/down moves the picked point
+vertically without tilting the camera. Mouse right/left turns the camera at half
+the normal sensitivity without shifting the grip sideways. Object handling keeps
+a normal-speed cursor available for the equipment drawer; click the world to grab,
+or release over the drawer to store the item. WASD moves the grip with the player.
+Tab can still detach the cursor fully and pause camera turning. Crafting retains
+its cursor-directed placement. One object can be held at a time.
 Removing the owning body ends the grip; body identities prevent two multiplayer
 players from grabbing the same prop.
 

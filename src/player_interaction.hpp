@@ -34,6 +34,7 @@ public:
         else cancel();
         return objects_.grip(camera, boxes, prop);
     }
+    // Freehand: vertical prop movement and half-speed horizontal camera look.
     void look(Camera& camera, float dx, float dy);
     void moveGrip(float dx, float dy);
     bool adjustDistance(float wheel) { return objects_.adjustDistance(wheel); }

@@ -161,10 +161,10 @@ void heldGripAndLook() {
     viewer::DoorLayer doors({}, f.physics);
     viewer::PlayerInteraction input;
     require(input.press(Hand::Left, f.camera, doors, f.boxes, f.world, 0), "Left click must grab a prop");
-    auto expected = f.camera; expected.look(100, 100);
+    auto expected = f.camera; expected.look(50, 0);
     input.look(f.camera, 100, 100);
     require(f.camera.yawDegrees() == expected.yawDegrees() && f.camera.pitchDegrees() == expected.pitchDegrees(),
-            "A held grip must preserve ordinary mouse look exactly once");
+            "Freehand motion must turn the camera at half speed without changing its pitch");
     require(input.heldBox() == 0, "Mouse movement must retain the selected object");
     const auto before = f.boxes.velocity(0);
     input.release(Hand::Left, f.camera, doors, f.boxes, f.world, .5);
@@ -176,6 +176,29 @@ void heldGripAndLook() {
     input.cancel();
     input.release(Hand::Throw, f.camera, doors, f.boxes, f.world, 2);
     require(!input.grabbing() && glm::distance(before, f.boxes.velocity(0)) < .001f, "Unequipping or suspending input must cancel without a throw");
+}
+void freehandTranslation() {
+    Fixture f;
+    f.boxes.add({0, 1, 0}, glm::vec3(.4f)); f.camera = cameraAt({0, 1, 0});
+    viewer::DoorLayer doors({}, f.physics);
+    viewer::PlayerInteraction input;
+    require(input.grip(f.camera, f.boxes, f.boxes.prop(0)), "Freehand fixture must grip the prop at its centre");
+    const auto start = f.boxes.pose(0).center;
+    input.look(f.camera, 120, 100);
+    const auto advance = [&] {
+        for (int i = 0; i < 120; ++i) {
+            input.update(f.camera, 1.f / 60, doors, f.boxes, f.world, i / 60.);
+            f.scene.prepare(f.boxes); f.physics->step(1.f / 60);
+        }
+    };
+    advance();
+    const auto raised = f.boxes.pose(0).center;
+    require(raised.y > start.y + .25f && glm::length(glm::vec2(raised.x-start.x, raised.z-start.z)) < .02f,
+        "Diagonal freehand motion must lift the prop vertically without dragging it sideways");
+    input.look(f.camera, -120, -100);
+    advance();
+    require(glm::distance(f.boxes.pose(0).center, start) < .05f,
+        "Reversing vertical freehand motion must lower the prop back to its starting height");
 }
 void heldRotation() {
     Fixture f;
@@ -339,10 +362,10 @@ void routingAndCancellation() {
         require(input.press(Hand::Left, f.camera, doors, f.boxes, world, 0), "Nearest reachable target must be grabbed");
         require(boxInFront ? input.heldBox().has_value() : input.grabbedDoor().has_value(), "Left hand must select the nearer door or prop");
         auto expectedCamera = f.camera;
-        expectedCamera.look(100, 100);
+        expectedCamera.look(50, 0);
         input.look(f.camera, 100, 100);
         require(f.camera.yawDegrees() == expectedCamera.yawDegrees() && f.camera.pitchDegrees() == expectedCamera.pitchDegrees(),
-                "Left-hand door or box grabs must preserve mouse look without applying it twice");
+                "Freehand door or box grabs must use half-speed yaw and preserve pitch");
         const auto before = f.boxes.velocity(0);
         input.cancel();
         require(!input.grabbing() && glm::distance(before, f.boxes.velocity(0)) < .001f,
@@ -438,7 +461,7 @@ void rotationSelection() {
 } // namespace
 int main() {
     try {
-        picking(); throws(); automaticThrows(); heldGripAndLook(); heldRotation(); pushReachAndOcclusion(); heldMovementAndDrop(); liftingDraggingAndCollisions(); routingAndCancellation(); craftingSuspension(); dragDistance(); rotationSelection();
+        picking(); throws(); automaticThrows(); heldGripAndLook(); freehandTranslation(); heldRotation(); pushReachAndOcclusion(); heldMovementAndDrop(); liftingDraggingAndCollisions(); routingAndCancellation(); craftingSuspension(); dragDistance(); rotationSelection();
         std::cout << "Object picking, hands, throw directions, strength, movement and collision tests passed\n";
         return 0;
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

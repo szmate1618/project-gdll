@@ -580,9 +580,12 @@ struct AppState {
             weapons.slot() != viewer::handlingSlot && (crafting || keys[GLFW_KEY_LEFT_ALT] || keys[GLFW_KEY_RIGHT_ALT]);
     }
     bool handling() const { return weapons.slot() == viewer::handlingSlot || temporaryHandling(); }
+    bool freehandCursor() const {
+        return capture && hudScreen == viewer::HudScreen::Gameplay && handling() && !driver.occupied();
+    }
     std::optional<glm::vec3> craftingDirection() const {
-        if ((hudScreen != viewer::HudScreen::Crafting && !(equipmentCursor && handling())) || driver.occupied()) return {};
-        if (capture) return rig.camera().direction();
+        if ((hudScreen != viewer::HudScreen::Crafting && !(equipmentCursor && handling()) && !freehandCursor()) || driver.occupied()) return {};
+        if (capture && !freehandCursor()) return rig.camera().direction();
         return viewer::cursorInteractionDirection(rig.camera(),cursorFraction,renderSize,{width,height});
     }
     viewer::Camera firingCamera() const {
@@ -607,6 +610,16 @@ void emitNoise(AppState& app, const viewer::NoiseEvent& noise) {
         app.sleepPlan->hearNoise(noise, app.rig.camera().position(), viewer::SimulationClock::instance().seconds());
 }
 
+void populateGrabbedDoor(AppState& app) {
+    const auto door = app.interaction.grabbedDoor();
+    if (!door) return;
+    if (app.audio) app.audio->grabDoor(*app.doors, *door);
+    if (app.interiors) {
+        const auto added = app.interiors->populate(*door, app.world, *app.physicsScene, *app.boxes);
+        if (added) std::cout << "Interior: spawned " << added << " physical boxes\n";
+    }
+}
+
 AppState& state(GLFWwindow* window) { return *static_cast<AppState*>(glfwGetWindowUserPointer(window)); }
 
 void captureMouse(GLFWwindow* window, bool captured) {
@@ -622,7 +635,7 @@ void captureMouse(GLFWwindow* window, bool captured) {
     if (!captured) app.actionSelection.close();
     app.firstMouse = true;
     if (!app.hidden) glfwSetInputMode(window, GLFW_CURSOR,
-        captured && viewer::hudShowsGameplay(app.hudScreen) ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+        captured && viewer::hudShowsGameplay(app.hudScreen) && !app.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
 }
 
 void showHudScreen(GLFWwindow* window, viewer::HudScreen screen) {
@@ -656,7 +669,7 @@ void showHudScreen(GLFWwindow* window, viewer::HudScreen screen) {
         if (app.hud) app.hud->cancelPointerInteraction();
     }
     if (!app.hidden) glfwSetInputMode(window, GLFW_CURSOR,
-        app.capture && viewer::hudShowsGameplay(screen) ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+        app.capture && viewer::hudShowsGameplay(screen) && !app.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
 }
 
 void framebufferCallback(GLFWwindow* window, int width, int height) {
@@ -719,7 +732,7 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int) {
     if (key == GLFW_KEY_TAB) {
         app.equipmentCursor = app.capture; app.capture = !app.capture;
         app.firstMouse = true; app.actionSelection.close(); app.weapons.cancelTrigger();
-        if (!app.hidden) glfwSetInputMode(window, GLFW_CURSOR, app.capture ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+        if (!app.hidden) glfwSetInputMode(window, GLFW_CURSOR, app.capture && !app.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
         return;
     }
     if (key == GLFW_KEY_F7) {
@@ -815,6 +828,7 @@ void hudPointer(GLFWwindow* window, viewer::Hud* hud, double x, double y) {
 void cursorCallback(GLFWwindow* window, double x, double y) {
     auto& app = state(window);
     if (app.sleepPlan && app.sleepPlan->state().asleep(1) && app.capture && viewer::hudShowsGameplay(app.hudScreen)) { app.firstMouse = true; return; }
+    if (app.freehandCursor()) hudPointer(window, app.hud, x, y);
     if (!viewer::hudShowsGameplay(app.hudScreen) || !app.capture) {
         hudPointer(window, app.hud, x, y);
         if (app.equipmentCursor && !app.firstMouse &&
@@ -832,7 +846,8 @@ void cursorCallback(GLFWwindow* window, double x, double y) {
             app.weapons.directionalMelee().update(viewer::SimulationClock::instance().seconds());
         } else if (app.hudScreen == viewer::HudScreen::Crafting && !app.interaction.rotating())
             app.rig.camera().look(drag.x,drag.y);
-        else app.interaction.look(app.rig.camera(), drag.x, drag.y);
+        else if (app.handling() && !app.driver.occupied()) app.interaction.look(app.rig.camera(), drag.x, drag.y);
+        else app.rig.camera().look(drag.x, drag.y);
     }
     app.lastX = x;
     app.lastY = y;
@@ -844,8 +859,8 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
     if (app.sleepPlan && app.sleepPlan->state().asleep(1) && app.capture && viewer::hudShowsGameplay(app.hudScreen)) return;
     if (button == GLFW_MOUSE_BUTTON_RIGHT && action == GLFW_RELEASE)
         app.weapons.secondaryTrigger(false, viewer::SimulationClock::instance().seconds());
-    if (!viewer::hudShowsGameplay(app.hudScreen) || !app.capture) {
-        if (viewer::hudShowsGameplay(app.hudScreen) && app.equipmentCursor && app.handling() &&
+    if (!viewer::hudShowsGameplay(app.hudScreen) || !app.capture || (app.freehandCursor() && !app.actionSelection.open())) {
+        if (viewer::hudShowsGameplay(app.hudScreen) && (app.equipmentCursor || app.freehandCursor()) && app.handling() &&
             button == GLFW_MOUSE_BUTTON_RIGHT && app.doors && app.boxes) {
             if (action == GLFW_PRESS)
                 app.interaction.press(viewer::Hand::Right, app.handlingCamera(), *app.doors, *app.boxes,
@@ -908,12 +923,7 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
         if (app.doors && app.boxes && app.interaction.press(hand, app.handlingCamera(), *app.doors, *app.boxes, app.world,
                 viewer::SimulationClock::instance().seconds()) &&
             app.interaction.grabbedDoor() && hand == viewer::Hand::Left) {
-            const auto id = *app.interaction.grabbedDoor();
-            if (app.audio) app.audio->grabDoor(*app.doors, id);
-            if (app.interiors) {
-                const auto added = app.interiors->populate(id, app.world, *app.physicsScene, *app.boxes);
-                if (added) std::cout << "Interior: spawned " << added << " physical boxes\n";
-            }
+            populateGrabbedDoor(app);
         }
         if (app.interaction.takeNailDriven() && app.groundItems)
             app.handInventory.finishCraftingPlacement(app.interaction,*app.groundItems,app.weapons);
@@ -1419,6 +1429,13 @@ void inputSelfTest(GLFWwindow* window) {
         if (!handling.interaction.grip(handling.rig.camera(), boxes, boxes.prop(0)))
             throw std::runtime_error("Could not grip the rotation input fixture");
         glfwSetWindowUserPointer(window, &handling);
+        const auto beforeFreehand = handling.rig.camera();
+        cursor(window, 100, 100); cursor(window, 160, 125);
+        if (std::abs(handling.rig.camera().yawDegrees()-beforeFreehand.yawDegrees()-3.f) > .001f ||
+            handling.rig.camera().pitchDegrees()!=beforeFreehand.pitchDegrees() ||
+            glm::distance(handling.cursorFraction,glm::vec2(160.f/originalWidth,125.f/originalHeight)) > .001f)
+            throw std::runtime_error("Freehand must retain normal pointer motion, half-speed yaw, and fixed pitch");
+        handling.rig.camera() = beforeFreehand; handling.firstMouse = true;
         const auto view = handling.rig.camera().view();
         scrollCallback(window,0,1);
         scrollCallback(window,0,-1);
@@ -2229,6 +2246,8 @@ int run(const Options& options) {
             app.firstMouse = true;
             glfwGetFramebufferSize(window.get(), &app.width, &app.height);
         }
+        if (!app.hidden) viewer::syncGameplayCursor(window.get(),
+            app.capture && viewer::hudShowsGameplay(app.hudScreen), app.freehandCursor(), app.firstMouse);
         glfwPollEvents();
         const auto previousDistance = graphics.settings().distantScenery;
         graphics.syncDistantScenery(app.distantSceneCache);
@@ -2567,7 +2586,7 @@ int run(const Options& options) {
             hudState.loaded = heldWeapon.loaded;
             hudState.reserve = heldWeapon.reserve;
         }
-        hudState.mouseCaptured = app.capture;
+        hudState.mouseCaptured = app.capture && !app.freehandCursor();
         hudState.objectHandling = app.handling() && !app.driver.occupied();
         hudState.handInventoryActive = app.handInventory.active();
         hudState.handAccessRemaining = app.handInventory.remaining();
@@ -2628,10 +2647,10 @@ int run(const Options& options) {
                 }
                 break;
             case viewer::InventoryDragActionKind::HandGrabWorld:
-                if (app.hudScreen == viewer::HudScreen::Crafting && app.craftingDirection() && app.doors && app.boxes &&
+                if (app.handling() && app.craftingDirection() && app.doors && app.boxes &&
                     !app.weaponSwitch.pending() && !app.weaponReload.pending()) {
-                    app.interaction.press(viewer::Hand::Left,app.handlingCamera(),*app.doors,*app.boxes,app.world,
-                        simulationClock.seconds());
+                    if (app.interaction.press(viewer::Hand::Left,app.handlingCamera(),*app.doors,*app.boxes,app.world,
+                            simulationClock.seconds())) populateGrabbedDoor(app);
                     if (app.interaction.takeNailDriven())
                         app.handInventory.finishCraftingPlacement(app.interaction,groundItems,app.weapons);
                 }

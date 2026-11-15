@@ -173,14 +173,33 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             capture("object-handling");
             require(differences(0, 6) < 100, "Weapon remained visible with Object handling selected");
             button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
-            require(command(in, window, false, 0).left, "Object handling must send held left input");
+            // Hidden windows do not warp the OS pointer; drive its callback.
+            in.firstMouse=true;
+            mouse(window,frameWidth*.5,frameHeight*.5);
+            const auto handlingCommand=command(in, window, false, 0);
+            require(handlingCommand.interactionDirection && !handlingCommand.left,
+                "Freehand clicks must aim through the pointer and wait for HUD routing before grabbing");
             button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
             require(!command(in, window, false, 0).left, "Object handling must not latch left input after release");
+            const auto handlingSlot=in.slot;
+            in.slot=0;
+            auto switching=command(in, window, false, 0); switching.sequence=1;
+            require(!switching.interactionDirection,
+                "Switching away from Object handling must remove its interaction ray before serialization");
+            (void)encode(Commands{{switching}});
+            in.slot=handlingSlot;
             key(window, GLFW_KEY_TAB, 0, GLFW_PRESS, 0);
             require(!in.capture && in.equipmentCursor && in.handling() && !command(in, window, false, 0).cancelInteraction,
                 "Tab must free the cursor while preserving the object-handling session");
             key(window, GLFW_KEY_TAB, 0, GLFW_PRESS, 0);
             require(in.capture && !in.equipmentCursor, "Tab must recapture the client cursor");
+            const auto freehandCamera=in.camera;
+            in.firstMouse=true;
+            mouse(window,100,100); mouse(window,160,125);
+            require(std::abs(in.camera.yawDegrees()-freehandCamera.yawDegrees()-3.f)<.001f &&
+                    in.camera.pitchDegrees()==freehandCamera.pitchDegrees() && in.cursorFraction.x>0 && in.cursorFraction.y>0,
+                "Freehand must move the pointer, turn at half speed, and keep camera pitch fixed");
+            in.camera=freehandCamera; in.drag={}; in.firstMouse=true;
             button(window, GLFW_MOUSE_BUTTON_RIGHT, GLFW_PRESS, 0);
             auto rotate = command(in, window, false, 0);
             require(rotate.right && !rotate.throwHeld, "Right press must rotate independently of throwing");
@@ -460,14 +479,17 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             require(in.temporaryHandling() && entering.objectHandling && entering.cancelInteraction && entering.slot == slotBeforeAlt &&
                     !in.toggleDrivingCamera && in.capture, "Held Alt must enter temporary handling without switching weapons or vehicle camera");
             button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
-            require(command(in, window, false, 0).left, "Temporary handling must send held left-button input");
+            const auto altPointer=command(in, window, false, 0);
+            require(altPointer.objectHandling && !altPointer.left,
+                "Temporary freehand clicks must wait for HUD routing before grabbing");
             button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
             require(!command(in, window, false, 0).left, "Left release must immediately clear temporary drag input");
             key(window, GLFW_KEY_RIGHT_ALT, 0, GLFW_PRESS, 0);
             key(window, GLFW_KEY_LEFT_ALT, 0, GLFW_RELEASE, 0);
             require(in.temporaryHandling(), "Releasing one Alt must retain temporary handling while the other is held");
             button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
-            require(command(in, window, false, 0).left, "Second temporary grip press was lost");
+            require(in.leftHeld && !command(in, window, false, 0).left,
+                "Both Alt keys must retain pointer routing for a fresh freehand press");
             key(window, GLFW_KEY_RIGHT_ALT, 0, GLFW_RELEASE, 0);
             const auto leaving = command(in, window, false, 0);
             require(!in.temporaryHandling() && !leaving.objectHandling && leaving.cancelInteraction && !leaving.left && in.slot == slotBeforeAlt,

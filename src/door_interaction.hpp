@@ -17,6 +17,7 @@ public:
     // Pixels, positive dy upwards: drag right/left or push forward/pull back.
     // Camera look remains active during grabs; motion also moves the grip.
     void look(Camera& camera, float dx, float dy);
+    void moveMouse(float dx, float dy);
     // Call after player movement. Integrates a bounded horizontal spring force
     // as a dt-scaled impulse, including displacement from walking/strafe.
     void update(const Camera& camera, float dt);

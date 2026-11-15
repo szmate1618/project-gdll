@@ -135,8 +135,11 @@ void EquipmentDrawer::process(const HudState& state, const std::vector<HudPointe
                 continue;
             }
         }
-        if (crafting && event.action == HudPointerAction::Press) {
-            if (contains(*drawer_)) { pressedToggle_=drawer_; continue; }
+        if (event.action == HudPointerAction::Press) {
+            if (contains(*drawer_)) {
+                if (crafting) pressedToggle_=drawer_;
+                continue;
+            }
             const auto dimensions=context->GetDimensions();
             if (pointer_.x>=0 && pointer_.y>=0 && pointer_.x<dimensions.x && pointer_.y<dimensions.y)
                 actions_.push_back({InventoryDragActionKind::HandGrabWorld,"",""});

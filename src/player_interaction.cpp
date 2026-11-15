@@ -70,12 +70,12 @@ bool PlayerInteraction::press(Hand hand, const Camera& camera, DoorLayer& doors,
 void PlayerInteraction::look(Camera& camera, float dx, float dy) {
     if (rotating()) { objects_.rotateMouse(dx, dy); return; }
     moveGrip(dx, dy);
-    if (doors_.grabbing()) doors_.look(camera, dx, dy);
-    else camera.look(dx, dy);
+    doors_.moveMouse(dx, dy);
+    camera.look(dx * .5f, 0);
 }
 void PlayerInteraction::moveGrip(float dx, float dy) {
     if (rotating()) objects_.rotateMouse(dx, dy);
-    else objects_.moveMouse(dx, dy);
+    else objects_.moveMouse(craftingMode() ? dx : 0, dy);
 }
 void PlayerInteraction::update(const Camera& camera, float dt, DoorLayer& doors, BoxLayer& boxes,
                                const CollisionWorld& world, double seconds) {
