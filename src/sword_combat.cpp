@@ -1,4 +1,5 @@
 #include "sword_combat.hpp"
+#include "melee_grip.hpp"
 #include "collision_world.hpp"
 #include "zombie_layer.hpp"
 #include "dog_layer.hpp"
@@ -36,7 +37,7 @@ void SwordCombat::update(const SwordMelee& sword, const Camera& camera, double s
         return eyeToWorld * swordTransform(pose);
     };
     const auto explicitDamage = item ? item->inventory().meleeDamage : std::optional<float>(.2f);
-    const auto properties = explicitDamage ? CraftedSwingProperties{} : craftedSwingProperties(item->inventory().model, ItemGrip{});
+    const auto properties = explicitDamage ? CraftedSwingProperties{} : craftedSwingProperties(item->inventory().model, modelYMeleeGrip());
     const auto damageAt = [&](glm::vec3 point, glm::vec3 targetVelocity, const MeleeSwingSample& motion) {
         if (explicitDamage) return *explicitDamage;
         // Blade rays supply a contact point but no surface normal. Treat the

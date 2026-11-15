@@ -1,4 +1,5 @@
 #include "axe_combat.hpp"
+#include "melee_grip.hpp"
 #include "axe_geometry.hpp"
 #include "collision_world.hpp"
 #include "zombie_layer.hpp"
@@ -67,7 +68,7 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
         return eyeToWorld * swordTransform(pose);
     };
     const auto explicitDamage = item ? item->inventory().meleeDamage : std::optional<float>(.2f);
-    const auto properties = explicitDamage ? CraftedSwingProperties{} : craftedSwingProperties(item->inventory().model, ItemGrip{});
+    const auto properties = explicitDamage ? CraftedSwingProperties{} : craftedSwingProperties(item->inventory().model, modelYMeleeGrip());
     const auto damageAt = [&](glm::vec3 point, glm::vec3 targetVelocity, glm::vec3 normal, float elapsed) {
         if (explicitDamage) return *explicitDamage;
         const auto motion = sampleMeleeSwing(axe.pose(startedAt_).direction, elapsed, axe.playbackRate()).transformed(eyeToWorld);

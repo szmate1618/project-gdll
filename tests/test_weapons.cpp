@@ -1,5 +1,6 @@
 #include "weapons.hpp"
 #include "crafted_swing.hpp"
+#include "melee_grip.hpp"
 #include "swing_movement.hpp"
 #include <algorithm>
 #include <cmath>
@@ -16,7 +17,7 @@ void swingMovementLoad() {
     require(weapons.swingMovementScale(1.) == 1, "Idle equipment must allow ordinary movement");
     for (const auto slot : {viewer::swordSlot, viewer::axeSlot}) {
         require(weapons.equip(slot), "The movement fixture must equip each native directional weapon");
-        const auto inertia = viewer::craftedSwingProperties(weapons.meleeItem()->inventory().model, {}).inertiaKgM2;
+        const auto inertia = viewer::craftedSwingProperties(weapons.meleeItem()->inventory().model, viewer::modelYMeleeGrip()).inertiaKgM2;
         const float expected = viewer::swingMovementScale(inertia);
         weapons.trigger(false); weapons.trigger(true); weapons.directionalMelee().drag({40, 0});
         require(weapons.directionalMelee().update(1), "The movement fixture must start a native swing");

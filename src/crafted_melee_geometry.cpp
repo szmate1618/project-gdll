@@ -1,4 +1,5 @@
 #include "crafted_melee_geometry.hpp"
+#include "melee_grip.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <stdexcept>
@@ -7,7 +8,7 @@ namespace viewer {
 glm::mat4 craftedItemToGrip(const Item& item) {
     if (item.grips().empty()) throw std::invalid_argument("Crafted melee item has no grip");
     const auto& grip=item.grips().front();
-    return glm::inverse(glm::translate(glm::mat4(1),grip.position)*glm::mat4_cast(grip.rotation));
+    return glm::mat4_cast(modelToMeleeRotation(grip))*glm::translate(glm::mat4(1),-grip.position);
 }
 std::vector<std::array<glm::vec3,8>> craftedMeleeParts(const Item& item) {
     const auto toGrip=craftedItemToGrip(item);

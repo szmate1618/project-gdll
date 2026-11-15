@@ -1,4 +1,5 @@
 #include "arena.hpp"
+#include "melee_grip.hpp"
 #include "inventory/item_config.hpp"
 #include <stdexcept>
 
@@ -34,7 +35,7 @@ void constrainArenaCommand(Command& command, bool canAct) {
 viewer::PlayerInventory arenaInventory(const std::filesystem::path& root) {
     viewer::InventoryContents contents;
     auto axe = viewer::loadItem(root / "storage/items", "reference_axe");
-    axe=axe.withCrafting(axe.inventory().model,{viewer::ItemGrip{}});
+    axe=axe.withCrafting(axe.inventory().model,{viewer::modelYMeleeGrip()});
     contents.owned.emplace("reference_axe",axe);
     // A single tool storage compartment keeps the standard inventory transactions valid.
     viewer::StorageLoadout storage;

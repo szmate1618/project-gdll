@@ -1,4 +1,5 @@
 #include "crafted_swing.hpp"
+#include "melee_grip.hpp"
 #include "blunt_damage.hpp"
 #include "inventory/item.hpp"
 #include "inventory/item_config.hpp"
@@ -26,6 +27,9 @@ viewer::ItemModelPart box() {
     return part;
 }
 viewer::CraftedSwingProperties properties(viewer::ItemModelConfig model, viewer::ItemGrip grip = {}) {
+    // Analytical fixtures describe the canonical weapon frame. Saved grips
+    // describe the hand, whose +X runs along that same weapon.
+    grip.rotation *= viewer::palmToMeleeRotation();
     return viewer::craftedSwingProperties(prototype().withCrafting(std::move(model), {grip}));
 }
 viewer::BluntImpact axeTipImpact(const viewer::ItemModelConfig& model) {
@@ -36,11 +40,11 @@ viewer::BluntImpact axeTipImpact(const viewer::ItemModelConfig& model) {
 void swordSpeedAnchor() {
     const auto sword = viewer::loadItem(std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/weapons", "sword");
     require(sword.inventory().name == "Reference Sword", "The native sword must use its reference display name");
-    const auto direct = viewer::craftedSwingProperties(sword.inventory().model, {});
+    const auto direct = viewer::craftedSwingProperties(sword.inventory().model, viewer::modelYMeleeGrip());
     near(direct.maxAngularSpeed, glm::radians(viewer::swordCutArcDegrees) / viewer::swordCutSeconds,
         "The catalog sword must retain the native sword's angular speed");
     near(direct.playbackRate, 1, "The catalog sword must anchor the ordinary playback rate");
-    const auto saved = viewer::craftedSwingProperties(sword.withCrafting(sword.inventory().model, {viewer::ItemGrip{}}));
+    const auto saved = viewer::craftedSwingProperties(sword.withCrafting(sword.inventory().model, {viewer::modelYMeleeGrip()}));
     near(saved.playbackRate, 1, "Saving the native grip must preserve the sword's playback rate");
     near(saved.inertiaKgM2, direct.inertiaKgM2,
         "Saved-grip and replicated-model paths must agree on sword inertia");
@@ -61,7 +65,7 @@ void broomCatalogAnchor() {
     }
     near(top - bottom, 1.3, "Renaming the reference broom must preserve its overall length");
     require(!broom.inventory().meleeDamage, "The reference broom must retain physical fallback damage");
-    const viewer::ItemGrip grip{{0, .65f, 0}, {1, 0, 0, 0}};
+    const auto grip = viewer::modelYMeleeGrip({0, .65f, 0});
     const auto swing = viewer::craftedSwingProperties(broom.withCrafting(model, {grip}));
     const float tipSpeed = 1.3f * swing.maxAngularSpeed;
     const auto impact = viewer::bluntImpact(swing.inertiaKgM2, {0, 0, 1}, {0, -1.3f, 0},
@@ -91,7 +95,7 @@ void fellingAxeDamagePeak() {
     const float top = std::max(handle->center.y + handle->size.y / 2, head->center.y + head->size.y / 2);
     near(bottom, 0, "The reference axe's calibrated grip must remain at the handle butt origin");
     near(top - bottom, .99, "The reference axe must retain its calibrated overall height");
-    const auto endGrip = viewer::craftedSwingProperties(axe.withCrafting(reference, {viewer::ItemGrip{}}));
+    const auto endGrip = viewer::craftedSwingProperties(axe.withCrafting(reference, {viewer::modelYMeleeGrip()}));
     near(endGrip.inertiaKgM2, 2.0438879167,
         "The actual reference axe catalog geometry must preserve its calibrated grip inertia");
     const auto peak = axeTipImpact(reference);
@@ -119,6 +123,21 @@ void fellingAxeDamagePeak() {
     require(chokedGrip.inertiaKgM2 < endGrip.inertiaKgM2 && chokedGrip.maxAngularSpeed > endGrip.maxAngularSpeed,
         "Moving the grip toward the axe head must reduce load and increase angular speed");
 }
+void savedPalmMassFrame() {
+    viewer::ItemModelConfig model; model.massKg=2;
+    auto part=box(); part.size={.8f,.1f,.2f}; part.center={.4f,.05f,.1f};
+    model.parts.push_back(part);
+    // An identity saved hand has a shaft along palm X. Its centre of mass
+    // must rotate into the same melee frame used for geometry and impacts.
+    const auto saved=viewer::craftedSwingProperties(prototype().withCrafting(model,{{}}));
+    const auto replicated=viewer::craftedSwingProperties(model,{});
+    require(glm::distance(saved.centerOfMass,{-.05f,.4f,.1f})<1e-6f &&
+            glm::distance(saved.centerOfMass,replicated.centerOfMass)<1e-6f,
+        "Saved and replicated palm grips must report mass in the equipped melee frame");
+    near(saved.inertiaKgM2,2*(.4*.4+.05*.05+(.8*.8+.1*.1)/12),
+        "Palm conversion must preserve inertia about the shared swing axis");
+}
+
 void analyticalBox() {
     viewer::ItemModelConfig model;
     model.massKg = 12; model.parts.push_back(box());
@@ -249,6 +268,7 @@ void limitsAndMissingData() {
 int main() {
     try {
         analyticalBox(); taperedFrustum(); materialsAndMass(); frameInvariance(); authoredMasses();
+        savedPalmMassFrame();
         swordSpeedAnchor(); broomCatalogAnchor(); fellingAxeDamagePeak(); limitsAndMissingData();
         std::cout << "Crafted swing inertia and angular speed checks passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

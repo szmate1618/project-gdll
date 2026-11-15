@@ -1,6 +1,7 @@
 #include "weapons.hpp"
 #include "throw_charge.hpp"
 #include "crafted_swing.hpp"
+#include "melee_grip.hpp"
 #include "swing_movement.hpp"
 #include "inventory/item_config.hpp"
 #include "inventory/player_inventory.hpp"
@@ -54,7 +55,7 @@ Weapons::Weapons(const std::filesystem::path& definitions, const std::filesystem
     for (std::size_t index = 0; index < meleeItems_.size(); ++index) {
         const auto& model = meleeItems_[index]->inventory().model;
         if (!model.parts.empty())
-            swingMovementScales_[index] = viewer::swingMovementScale(craftedSwingProperties(model, {}).inertiaKgM2);
+            swingMovementScales_[index] = viewer::swingMovementScale(craftedSwingProperties(model, modelYMeleeGrip()).inertiaKgM2);
     }
     weapons_[craftedSlot].config = axe.config;
     weapons_[craftedSlot].config.id = "crafted";

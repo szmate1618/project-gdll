@@ -4,6 +4,7 @@
 #include "collision_world.hpp"
 #include "dog_layer.hpp"
 #include "melee_sweep.hpp"
+#include "melee_grip.hpp"
 #include "weapons.hpp"
 #include "zombie_layer.hpp"
 #include <glm/gtc/matrix_transform.hpp>
@@ -28,7 +29,7 @@ viewer::Item tool(bool tiny=false) {
     if (!tiny) {
         part.name="head"; part.center={-.08f,.86f,0}; part.size={.44f,.2f,.1f}; model.parts.push_back(part);
     }
-    return prototype().withCrafting(model,{{}});
+    return prototype().withCrafting(model,{viewer::modelYMeleeGrip()});
 }
 viewer::Camera eye() {
     viewer::Camera camera; camera.setPosition({0,1.5f,0}); camera.setOrientation(-90,0); return camera;
@@ -60,7 +61,8 @@ void geometry() {
     part.rotation=glm::angleAxis(.7f,glm::normalize(glm::vec3(1,2,0)));
     const viewer::ItemGrip grip{{-.3f,.2f,.1f},glm::angleAxis(-.4f,glm::vec3(0,1,0))};
     const auto item=prototype().withCrafting(model,{grip});
-    const auto transform=glm::translate(glm::mat4(1),grip.position)*glm::mat4_cast(grip.rotation);
+    const auto transform=glm::translate(glm::mat4(1),grip.position)*
+        glm::mat4_cast(grip.rotation*glm::conjugate(viewer::palmToMeleeRotation()));
     const auto toGrip=viewer::craftedItemToGrip(item);
     require(glm::distance(glm::vec3(toGrip*glm::vec4(grip.position,1)),glm::vec3(0))<1e-6f,
             "The saved palm contact must become the held origin");
@@ -194,7 +196,7 @@ float stickDamage(float radius, std::optional<float> damage = std::nullopt, bool
     viewer::ItemModelPart stick;
     stick.name="stick"; stick.material="wood"; stick.size={.04f,1,.04f};
     stick.center={0,.5f,0}; stick.massKg=2; model.parts.push_back(stick);
-    const auto item=prototype(damage).withCrafting(model,{{}});
+    const auto item=prototype(damage).withCrafting(model,{viewer::modelYMeleeGrip()});
     viewer::DogLayer dogs;
     auto& asset=dogs.assets.emplace_back(); auto& mesh=asset.model.primitives.emplace_back();
     const float z=-.72f-radius;
@@ -232,7 +234,7 @@ void physicalDamage() {
         "An explicit zero damage value must disable damage without bypassing contact stopping");
 }
 void relativeVelocity() {
-    const auto item=prototype(std::nullopt).withCrafting(tool().inventory().model,{{}});
+    const auto item=prototype(std::nullopt).withCrafting(tool().inventory().model,tool().grips());
     const float rate=viewer::craftedSwingProperties(item).playbackRate;
     const viewer::CollisionWorld world(viewer::Model{});
     const auto damage=[&](glm::vec3 playerVelocity,glm::vec3 targetVelocity) {

@@ -3,6 +3,7 @@
 #include "inventory/item.hpp"
 #include "inventory/item_mass.hpp"
 #include "sword_melee.hpp"
+#include "melee_grip.hpp"
 
 #include <array>
 #include <cmath>
@@ -19,7 +20,7 @@ CraftedSwingProperties craftedSwingProperties(const Item& item) {
 CraftedSwingProperties craftedSwingProperties(const ItemModelConfig& model, const ItemGrip& grip) {
     if (model.parts.empty())
         throw std::invalid_argument("Crafted swing requires primitive parts and a saved grip");
-    const auto toGrip = glm::conjugate(glm::normalize(glm::dquat(grip.rotation)));
+    const auto toGrip = glm::normalize(glm::dquat(modelToMeleeRotation(grip)));
     const auto masses = itemPartMasses(model);
     double totalMass = 0, inertia = 0;
     glm::dvec3 weightedCenter(0);

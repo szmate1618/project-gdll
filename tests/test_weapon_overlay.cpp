@@ -1,4 +1,5 @@
 #include "weapon_overlay.hpp"
+#include "melee_grip.hpp"
 #include "renderer.hpp"
 #include "player_body.hpp"
 #include "player_body_renderer.hpp"
@@ -120,7 +121,7 @@ int main(int argc, char** argv) {
         part.name="head"; part.material="metal"; part.center={-.08f,.55f,0}; part.size={.28f,.12f,.12f};
         part.color={.3f,.7f,.9f}; customModel.parts.push_back(part);
         const viewer::Item base("custom_overlay",inventory,{}, {"crafting"});
-        const auto custom=base.withCrafting(customModel,{{}});
+        const auto custom=base.withCrafting(customModel,{viewer::modelYMeleeGrip()});
         const auto customRest=render(viewer::craftedSlot,{},"custom-rest",&custom);
         const auto customCut=render(viewer::craftedSlot,viewer::swordMotion({{-1,0},.22f}),"custom-cut",&custom);
         if (customRest.second!=24 || customRest.second!=customCut.second || customRest.first==customCut.first ||
@@ -134,7 +135,7 @@ int main(int argc, char** argv) {
         auto torchModel=customModel;
         torchModel.parts[1].material="fiber"; torchModel.parts[1].color={.62f,.56f,.43f};
         torchModel.parts[1].tags={"rag","absorbent"};
-        const auto dryTorch=base.withCrafting(torchModel,{{}});
+        const auto dryTorch=base.withCrafting(torchModel,{viewer::modelYMeleeGrip()});
         const auto wetTorch=dryTorch.withPartTag(1,"soaked_gasoline");
         const auto waterTorch=dryTorch.withPartTag(1,"soaked_water");
         const auto dryPixels=render(viewer::craftedSlot,{},"torch-dry",&dryTorch,100);

@@ -1,4 +1,5 @@
 #include "axe_combat.hpp"
+#include "melee_grip.hpp"
 #include "axe_geometry.hpp"
 #include "crafted_combat.hpp"
 #include "sword_combat.hpp"
@@ -35,7 +36,7 @@ struct Cut {
         part.name = "stick"; part.material = "wood";
         part.center = {0, .45f, 0}; part.size = {.08f, .9f, .08f};
         model.parts.push_back(part);
-        return viewer::Item("overlap_tool", inventory, {}, {}).withCrafting(model, {{}});
+        return viewer::Item("overlap_tool", inventory, {}, {}).withCrafting(model, {viewer::modelYMeleeGrip()});
     }
     void start(double seconds) {
         swing.trigger(false); swing.trigger(true); swing.drag({-40, 0});

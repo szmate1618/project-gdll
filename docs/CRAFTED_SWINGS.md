@@ -31,7 +31,16 @@ of each component. New catalog component weights are also gameplay estimates;
 they can be tuned independently without changing the shapes or their materials.
 Overlapping parts count as separate components, as they do in compound physics.
 
-Stored mass properties use the saved palm point and grip-local +Z axis.
+Saved grips retain the hand's palm frame: +X across the palm (along a held
+shaft), +Y toward the knuckles, and +Z out of the palm. Equipped geometry and
+mass properties rotate this frame +90 degrees about +Z into the directional
+melee frame, where +Y runs along the weapon. Rendering, collision and impact
+calculations share that conversion; saved grip rotations remain unchanged.
+The native sword/axe and authored arena axe use a matching palm pose to retain
+their existing weapon orientation. Existing crafted saves use the same conversion
+when equipped and need no regripping or file migration.
+
+Stored mass properties use the saved palm point and the melee-local +Z axis.
 `sampleMeleeSwing()` moves that palm along an upper-body arc and rotates the
 weapon in the chosen drag plane. Distances are perpendicular to the stored
 axis, in metres; `I` is in kg·m². Moving mass twice as

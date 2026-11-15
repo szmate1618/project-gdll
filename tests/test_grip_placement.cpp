@@ -1,4 +1,7 @@
 #include "grip_placement.hpp"
+#include "crafted_melee_geometry.hpp"
+#include "melee_swing.hpp"
+#include "sword_melee.hpp"
 #include "binding_placement.hpp"
 #include "box_layer.hpp"
 #include "camera.hpp"
@@ -90,6 +93,48 @@ void palmAttachmentRotationAndRelease() {
     fixture.grips.cancel(id);
     require(!fixture.grips.active(id) && fixture.grips.previews().empty() && fixture.savedCount()==0 && prop.valid(),
         "Cancelling must clear the ghost and preserve the source object without a save");
+}
+
+void savedBroomSwingFollowsHand() {
+    Fixture fixture;
+    const glm::vec3 center(0, 1, 0);
+    const auto bodyRotation=glm::angleAxis(.43f,glm::normalize(glm::vec3(1,2,-1)));
+    fixture.broom(center,bodyRotation);
+    const auto camera=cameraAt(center+bodyRotation*glm::vec3(.8f,0,0),center);
+    const auto id=fixture.grips.begin(camera);
+    fixture.grips.move(id,camera);
+    // The wrist points outward from the handle's +X side. The shaft crosses
+    // the palm along hand +X, as in an authored, visually correct broom grip.
+    const auto handRotation=bodyRotation*glm::angleAxis(glm::radians(90.f),glm::vec3(0,0,1));
+    fixture.grips.rotate(id,handRotation);
+    fixture.grips.release(id);
+    fixture.grips.finish(id);
+    const auto saved=fixture.items.poses().front();
+    const auto loaded=viewer::loadCraftedItem(fixture.directory/(saved.entry.item.id()+".toml"));
+    require(sameRotation(saved.body.rotation*loaded.grips().front().rotation,handRotation),
+        "Saving and loading must retain the authored hand orientation");
+    const auto& parts=loaded.inventory().model.parts;
+    const auto shaft=std::max_element(parts.begin(),parts.end(),
+        [](const auto& a,const auto& b) { return a.size.y<b.size.y; });
+    const auto toMelee=viewer::craftedItemToGrip(loaded);
+    const auto shaftAxis=glm::normalize(glm::mat3(toMelee)*(shaft->rotation*glm::vec3(0,1,0)));
+    require(glm::distance(shaftAxis,{0,1,0})<1e-5f,
+        "A broom crossing the saved palm must extend along the equipped weapon");
+    // The collider's long edge must follow the same shaft as the drawn model.
+    const auto shapes=viewer::craftedMeleeParts(loaded);
+    const auto& shape=shapes[static_cast<std::size_t>(shaft-parts.begin())];
+    require(glm::distance(glm::normalize(shape[4]-shape[0]),shaftAxis)<1e-5f,
+        "The broom collider must share the equipped visual orientation");
+    for (glm::vec2 direction : {glm::vec2(-1,0),{1,0},{0,-1},{0,1},{1,-1},{-1,1}}) {
+        direction=glm::normalize(direction);
+        const auto start=viewer::sampleMeleeSwing(direction,viewer::swordWindupSeconds);
+        const auto middle=viewer::sampleMeleeSwing(direction,viewer::swordWindupSeconds+viewer::swordCutSeconds*.5f);
+        const auto end=viewer::sampleMeleeSwing(direction,viewer::swordWindupSeconds+viewer::swordCutSeconds);
+        require(glm::distance(glm::mat3(start.transform)*shaftAxis,glm::vec3(-direction,0))<1e-5f &&
+                glm::distance(glm::mat3(middle.transform)*shaftAxis,{0,0,-1})<1e-5f &&
+                glm::distance(glm::mat3(end.transform)*shaftAxis,glm::vec3(direction,0))<1e-5f,
+            "A saved broom must sweep through the drag plane rather than remain across it");
+    }
 }
 
 void forearmFollowsSurfaceNormal() {
@@ -413,6 +458,7 @@ void unsupportedJoinedOwnerDoesNotDuplicate() {
 int main() {
     try {
         palmAttachmentRotationAndRelease(); forearmFollowsSurfaceNormal(); finishedAssemblyPreservesEveryPart(); mixedVisualAssemblyPreservesBothSources();
+        savedBroomSwingFollowsHand();
         ragBindingPreservesItsSoakedPartInSavedAssembly();
         genericBoxAndCancellation(); unsupportedJoinedOwnerDoesNotDuplicate();
         std::cout<<"Grip placement and assembly persistence checks passed\n";

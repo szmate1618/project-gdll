@@ -22,6 +22,9 @@ The palm-heel surface near the wrist is the origin `(0, 0, 0)`, in metres.
 Local **+Z points out of the palm**, **+Y points toward the knuckles**,
 and **+X runs across the palm**. This contact frame is shared with placement
 and saved grip data; do not recenter the mesh around its bounds.
+When equipped, the saved palm frame converts to the melee weapon frame:
+palm +X (along a held shaft) becomes weapon +Y. The shared conversion in
+`src/melee_grip.hpp` applies to held geometry, collision and mass properties.
 Initial surface placement aligns the forearm (**-Y**) with the outward surface
 normal, keeping it perpendicular to the surface. Right-drag can then adjust
 the hand around the same palm-heel contact.

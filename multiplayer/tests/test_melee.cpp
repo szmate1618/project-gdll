@@ -1,4 +1,5 @@
 #include "server/world.hpp"
+#include "melee_grip.hpp"
 #include "client/snapshots.hpp"
 #include "player_body_pose.hpp"
 #include "box_layer.hpp"
@@ -395,7 +396,7 @@ void currentVelocityForCraftedContact(const Options& options) {
         const auto* reference = player.inventory.find("reference_axe");
         // Keep this gripped fixture distinct from the ungripped inventory prototype.
         require(reference && player.weapons.equipCrafted(
-                    reference->withCrafting(reference->inventory().model, {viewer::ItemGrip{}}).renamed("velocity_fixture_axe")),
+                    reference->withCrafting(reference->inventory().model, {viewer::modelYMeleeGrip()}).renamed("velocity_fixture_axe")),
                 "Velocity fixture must equip the physical reference axe");
         const auto feet = player.controller.feet();
         for (std::uint64_t sequence = 1; sequence <= 50; ++sequence) {

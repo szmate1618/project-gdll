@@ -54,9 +54,20 @@ void eyeMount() {
             craftedHit->motion.localTransform==craftedHeld->motion.localTransform &&
             craftedRecover->motion.localTransform!=craftedHeld->motion.localTransform,
             "Remote custom tools must share the authoritative directional contact and recovery motion");
-    player.slot = 0;
     player.vehicle = 0;
-    require(!playback.sample(player, 0), "Seated player retained an on-foot weapon");
+    for (const auto seat : {0, 1}) {
+        player.seat = seat;
+        for (std::uint8_t slot = 0; slot < 4; ++slot) {
+            player.slot = slot;
+            const auto pose = playback.sample(player, 0);
+            require(pose && pose->slot == slot, "Drivers and passengers must retain their equipped firearm mount");
+        }
+        for (std::size_t slot = 4; slot < viewer::equipmentSlotCount; ++slot) {
+            player.slot = static_cast<std::uint8_t>(slot);
+            require(!playback.sample(player, 0), "Seated players must not display non-firearm equipment");
+        }
+    }
+    player.seat = noVehicleSeat;
     player.vehicle = noVehicle; player.slot = 4;
     require(!playback.sample(player, 0), "Grenade was drawn as a remote firearm");
     player.slot = static_cast<std::uint8_t>(viewer::punchSlot);

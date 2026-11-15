@@ -9,15 +9,16 @@ struct ItemModelConfig;
 
 struct CraftedSwingProperties {
     float massKg = 0;
-    glm::vec3 centerOfMass{0}; // Metres in the first saved grip's palm frame.
-    float inertiaKgM2 = 0; // About grip-local +Z, the directional cut's axis.
+    glm::vec3 centerOfMass{0}; // Metres in the melee frame (+Y along the weapon).
+    float inertiaKgM2 = 0; // About melee-local +Z, the directional cut's axis.
     float maxAngularSpeed = 0; // Radians/second during the cut.
     float playbackRate = 1; // Relative to the ordinary directional melee animation.
 };
 
 // Uses authored component masses, or distributes legacy total mass by volume
 // and approximate material density. Includes each primitive's size, taper, rotation and offset
-// from the first saved grip. Requires a complete model with a saved grip.
+// from the first saved palm grip, converted to the equipped melee frame.
+// Requires a complete model with a saved grip.
 // Speed matches the native sword at its catalog inertia. Effective arm inertia
 // puts peak square-on collision energy at the 2.8 kg reference axe described in
 // docs/CRAFTED_SWINGS.md; both anchors are gameplay tuning, not a human study fit.
