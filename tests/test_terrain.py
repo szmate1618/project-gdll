@@ -56,6 +56,18 @@ class TerrainTests(unittest.TestCase):
                 xmin, ymin, xmax, ymax = frame["bounds"]
                 np.testing.assert_allclose([xmax - xmin, ymax - ymin], expected, atol=0.001, rtol=0)
 
+    def test_projected_rectangle_retains_exact_grid_alignment(self):
+        config = {"bbox": [19.394, 47.579, 19.410, 47.617], "crs": "EPSG:32634",
+                  "terrain": {"spacing_m": 15},
+                  "projected_bounds_m": [379375.4, 5270821., 380375.4, 5274821.]}
+        frame = coordinate_frame(config)
+        bounds = np.array(frame['bounds']) + np.tile(frame['origin'], 2)
+        np.testing.assert_allclose(bounds, config['projected_bounds_m'], atol=1e-8, rtol=0)
+        self.assertAlmostEqual(frame['clip'].area, 4_000_000)
+        config['projected_bounds_m'][2] += 1000
+        with self.assertRaisesRegex(ValueError, 'bbox must contain'):
+            coordinate_frame(config)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,8 +1,10 @@
 """Prepare tuned2 Sentinel trees with independently supplied forest exclusions.
 
 The Astra colour-reference forest remains bound to the learned profiles. The
-exclusion file controls only where detection is allowed; both frames must match
-the published map. No reference-tree or negative-rectangle coordinates are read.
+exclusion file controls where detection is allowed on the target map. An explicit
+reference can validate calibration in its original frame before transfer; only
+learned statistics transfer. No reference-tree or negative-rectangle coordinates
+are read.
 """
 from __future__ import annotations
 
@@ -23,6 +25,7 @@ from .satellite_tree_detection import DetectionSettings, classify_tree_color, le
 from .satellite_tree_precision import pixel_features, precision_scores, validate_precision_profile
 from .satellite_tree_recall import classify_recall_color, validate_recall_profile
 from .satellite_tree_review import render_review
+from .satellite_tree_calibration import load_reference_calibration
 from .tree_assets import load_impostor
 from .tree_map import load_tree_map
 
@@ -30,7 +33,7 @@ from .tree_map import load_tree_map
 def prepare_tuned2_trees(forest_exclusions, *, config_path=ROOT/"config.json", map_path=ROOT/"output/godollo.glb",
                          training_forest_path=None, image_path=None, output_dir=None, asset_path=None,
                          settings=None, root=ROOT, recall_profile_path=None, precision_profile_path=None,
-                         reuse_calibration=False):
+                         reuse_calibration=False, reference=None):
     """Run the fixed colour/context model outside a caller-selected forest file."""
     root, map_path, config_path = Path(root).resolve(), Path(map_path).resolve(), Path(config_path).resolve()
     exclusion_path = Path(forest_exclusions).resolve()
@@ -58,7 +61,8 @@ def prepare_tuned2_trees(forest_exclusions, *, config_path=ROOT/"config.json", m
     # Reuse still requires the exact reference file, native image, pixel-trained
     # base model and geographic frame. Runtime exclusions always bind to this map.
     calibration_map = training_doc["source"]["map_sha256"] if reuse_calibration else map_info["map_sha256"]
-    validate_forest_frame(training_doc,frame,terrain,{**map_info,"map_sha256":calibration_map},"training")
+    if reference is None:
+        validate_forest_frame(training_doc,frame,terrain,{**map_info,"map_sha256":calibration_map},"training")
     fingerprints[map_path] = map_info["map_sha256"]
     names = ("trees.instances.json","candidates.geojson","report.json","review.png")
     protected = {*fingerprints,root/"forest_patches.json",root/"forest_patches_astra.json",
@@ -67,17 +71,35 @@ def prepare_tuned2_trees(forest_exclusions, *, config_path=ROOT/"config.json", m
     if any(output_dir/name in protected for name in names):
         raise ValueError("Detection outputs must not overwrite an input or existing vegetation dataset")
     rgb,valid,forest_centres,excluded,training,coordinates,raster_info = read_satellite(
-        image_path,frame,terrain.bounds,exclusion_geometry,settings,training_geometry=training_geometry)
+        image_path,frame,terrain.bounds,exclusion_geometry,settings,
+        training_geometry=training_geometry if reference is None else None)
     reference_source = training_doc.get("source", {})
-    if reference_source.get("imagery_date"):
+    if reference is None and reference_source.get("imagery_date"):
         raster_info["acquisition_datetime"] = reference_source["imagery_date"]
-    if reference_source.get("satellite_scene"):
+    if reference is None and reference_source.get("satellite_scene"):
         raster_info["scene"] = reference_source["satellite_scene"]
-    model = learn_forest_color(rgb,training,settings.color_quantile)
-    # Calibration binds to the colour-reference forest, never the selected exclusion mask.
-    validate_recall_profile(recall,calibration_map,fingerprints[training_path],fingerprints[image_path],model)
-    validate_precision_profile(precision,calibration_map,fingerprints[training_path],
-                               fingerprints[image_path],fingerprints[recall_path])
+    reference_data = None
+    if reference is None:
+        model = learn_forest_color(rgb,training,settings.color_quantile)
+        # Calibration binds to the colour-reference forest, never the selected exclusion mask.
+        validate_recall_profile(recall,calibration_map,fingerprints[training_path],fingerprints[image_path],model)
+        validate_precision_profile(precision,calibration_map,fingerprints[training_path],
+                                   fingerprints[image_path],fingerprints[recall_path])
+        forest_mean = rgb[forest_centres].mean(axis=0).tolist()
+        training_pixels, training_forest_pixels = int(training.sum()), int(forest_centres.sum())
+    else:
+        reference_data = load_reference_calibration(reference, training_path, recall_path, precision_path, settings)
+        fingerprints.update(reference_data['fingerprints'])
+        reference_directory = Path(reference.map_path).resolve().parent
+        protected.update({*fingerprints, reference_directory/'trees.instances.json',
+                          reference_directory/'osm/trees.instances.json', reference_directory/'osm/forest_patches.json'})
+        if any(output_dir/name in protected for name in names):
+            raise ValueError("Detection outputs must not overwrite reference calibration inputs or vegetation")
+        model, calibration_map = reference_data['model'], reference_data['calibration_map']
+        forest_mean = reference_data['forest_mean_rgb']
+        training_pixels, training_forest_pixels = reference_data['training_pixels'], reference_data['forest_pixels']
+        # Reference coordinates describe another map; never display them here.
+        training = np.zeros(valid.shape, dtype=bool)
     all_matches,matches,scores = classify_tree_color(rgb,valid,excluded,model)
     candidates = select_candidates(matches,scores,coordinates,settings.min_spacing_m)
     baseline_count = len(candidates)
@@ -125,9 +147,12 @@ def prepare_tuned2_trees(forest_exclusions, *, config_path=ROOT/"config.json", m
                   "Older detections and reviewed rectangles calibrate statistics only; inference uses no such coordinates or orthophoto pixels.",
                   "Keep scores are not calibrated probabilities; threshold-selection coverage is validation, not an independent test.",
                   "Tree dimensions use display-asset defaults, not satellite measurements."]}
+    if reference_data is not None:
+        source['reference_calibration'] = reference_data['source']
+        source['limitations'].append('Model transferred from a separately validated reference area; target-area accuracy is uncalibrated.')
     counts = {"valid_pixels":int(valid.sum()),"forest_centre_pixels":int(forest_centres.sum()),
-              "training_forest_centre_pixels":int(forest_centres.sum()),"forest_excluded_pixels":int((excluded&valid).sum()),
-              "training_pixels":int(training.sum()),"matching_pixels":int(all_matches.sum()),
+              "training_forest_centre_pixels":training_forest_pixels,"forest_excluded_pixels":int((excluded&valid).sum()),
+              "training_pixels":training_pixels,"matching_pixels":int(all_matches.sum()),
               "nonforest_matching_pixels":int(matches.sum()),"instances":len(instances),
               "unsupported_ground_candidates":unsupported_ground,
               "baseline_instances_before_precision_filter":baseline_count,"baseline_instances_retained":baseline_retained,
@@ -147,7 +172,7 @@ def prepare_tuned2_trees(forest_exclusions, *, config_path=ROOT/"config.json", m
                              "properties":{**instance["source"],"east_m":candidate["east_m"],"north_m":candidate["north_m"]}})
     report = {"schema":"godollo.satellite_tree_detection","version":1,"source":source,
               "map_sha256":map_info["map_sha256"],"counts":counts,
-              "all_forest_mean_rgb":rgb[forest_centres].mean(axis=0).tolist(),"all_forest_mean_source":"training_forest"}
+              "all_forest_mean_rgb":forest_mean,"all_forest_mean_source":"training_forest"}
     review = render_review(rgb,excluded,training,matches,candidates,model,"sentinel-astra-tuned2")
     publish_detections(output_dir,{"trees.instances.json":placement,"report.json":report,
                                    "candidates.geojson":{"type":"FeatureCollection","features":features_out}},review,fingerprints)

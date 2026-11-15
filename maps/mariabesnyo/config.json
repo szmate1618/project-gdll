@@ -1,0 +1,70 @@
+{
+  "bbox": [
+    19.394820092228272,
+    47.579581817769494,
+    19.409215155814092,
+    47.615746369263256
+  ],
+  "crs": "EPSG:32634",
+  "terrain": {
+    "spacing_m": 15.0,
+    "smoothing_sigma": 0.6,
+    "texture_size": 1024
+  },
+  "sentinel": {
+    "datetime": "2025-05-01T00:00:00Z/2025-09-30T23:59:59Z",
+    "max_cloud_cover": 20
+  },
+  "buildings": {
+    "floor_height_m": 3.0,
+    "default_height_m": 8.0,
+    "detail_distance_m": 120
+  },
+  "roads": {
+    "lane_width_m": 3.0,
+    "offset_m": 0.001,
+    "sample_spacing_m": 8.0
+  },
+  "railways": {
+    "offset_m": 0.001,
+    "width_m": 4,
+    "sample_spacing_m": 8
+  },
+  "network": {
+    "timeout_seconds": 120,
+    "retries": 3
+  },
+  "fences": {
+    "default_height_m": 1.5,
+    "post_spacing_m": 2.5,
+    "default_gate_width_m": 3
+  },
+  "projected_bounds_m": [
+    379375.4109543523,
+    5270820.974840535,
+    380375.4109543523,
+    5274820.974840535
+  ],
+  "name": "Máriabesnyő, Hungary",
+  "grid_selection": {
+    "base_config": "config.json",
+    "column": 7,
+    "rows": [
+      2,
+      3,
+      4,
+      5
+    ],
+    "cell_size_m": 1000,
+    "base_origin_projected_m": [
+      376376.8814786446,
+      5272820.240192172
+    ],
+    "base_bounds_m": [
+      -3001.459254995687,
+      -2999.2517456002533,
+      2998.529475707677,
+      3000.7346483627334
+    ]
+  }
+}

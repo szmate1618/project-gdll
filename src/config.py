@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 from pyproj import CRS, Transformer
-from shapely.geometry import Polygon
+from shapely.geometry import Polygon, box
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,6 +25,13 @@ def load_config(path: Path) -> dict:
     if not crs.is_projected or any(abs(a.unit_conversion_factor - 1) > 1e-9 for a in crs.axis_info):
         raise ValueError("crs must be a projected coordinate system with meter units.")
     config["crs"] = crs.to_string()
+    if "projected_bounds_m" in config:
+        bounds = config["projected_bounds_m"]
+        if (not isinstance(bounds, list) or len(bounds) != 4
+                or not all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                           and math.isfinite(v) for v in bounds)
+                or not (bounds[0] < bounds[2] and bounds[1] < bounds[3])):
+            raise ValueError("projected_bounds_m must be [west, south, east, north] in absolute CRS meters.")
     checks = [
         ("terrain", "spacing_m", 15, 2, 100),
         ("terrain", "smoothing_sigma", .6, 0, 5),
@@ -68,6 +75,15 @@ def coordinate_frame(config: dict) -> dict:
     x, y = transformer.transform(lon, lat)
     polygon = Polygon(np.column_stack((np.asarray(x) - origin[0], np.asarray(y) - origin[1])))
     bounds = polygon.bounds
+    if "projected_bounds_m" in config:
+        # Downloads use the geographic envelope; geometry and terrain retain
+        # the exact projected rectangle, e.g. a neighboring kilometre grid.
+        west, south, east, north = config["projected_bounds_m"]
+        projected_clip = box(west-origin[0], south-origin[1], east-origin[0], north-origin[1])
+        if not polygon.buffer(.01).covers(projected_clip):
+            raise ValueError("bbox must contain the projected_bounds_m download envelope.")
+        polygon = projected_clip
+        bounds = polygon.bounds
     width, height = bounds[2] - bounds[0], bounds[3] - bounds[1]
     if max(width, height) > 10000:
         raise ValueError("Prototype bbox is limited to 10 km per side; choose a smaller region.")

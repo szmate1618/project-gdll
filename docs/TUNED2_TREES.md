@@ -74,7 +74,15 @@ image, trained base-colour model, reference map provenance, CRS, origin and
 bounds. Exclusions and generated placements must match the current map hash.
 The source records `calibration_map_sha256` separately from the runtime map.
 The lower-level detector retains strict same-map validation by default.
-A new image or geographic frame needs its own calibration. The current minimum
+A new image or geographic frame normally needs its own calibration. To explicitly
+try the learned statistics on another area, `tools/prepare_trees.py` accepts
+`--reference-config`, `--reference-map` and `--reference-image` together. The
+reference's original forest, image, geographic frame and both saved profiles are
+validated independently; only learned colour/context statistics transfer. Target
+exclusions, imagery and terrain remain bound to the target map. Target-area
+accuracy is uncalibrated, and outputs record both source datasets. See the
+[separate Máriabesnyő map](../maps/mariabesnyo/README.md).
+The current minimum
 keep score is **0.40**. Inference uses Sentinel pixels and learned statistics;
 it does not read orthophotos, original tree coordinates or reviewed rectangle
 coordinates. Scores are not calibrated probabilities. These are approximate

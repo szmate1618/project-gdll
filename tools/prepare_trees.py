@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 
 from src.tree_preparation import prepare_trees
 from src.data import SourceError
+from src.satellite_tree_calibration import CalibrationReference
 
 
 def main(argv=None):
@@ -30,10 +31,18 @@ def main(argv=None):
     parser.add_argument("--colour-reference-forests", type=Path, dest="training_forest_path")
     parser.add_argument("--recall-profile", type=Path, dest="recall_profile_path")
     parser.add_argument("--precision-profile", type=Path, dest="precision_profile_path")
+    parser.add_argument("--reference-config", type=Path, help="Original calibration area's config")
+    parser.add_argument("--reference-map", type=Path, help="Original calibration area's published map")
+    parser.add_argument("--reference-image", type=Path, help="Original calibration's exact native Sentinel image")
     parser.add_argument("--refresh", action="store_true", help="Refresh the OSM exclusion extract")
     parser.add_argument("--online", action="store_false", dest="offline", default=True,
                         help="Allow fetching missing OSM inputs (default: cached inputs only)")
     args = vars(parser.parse_args(argv))
+    reference = [args.pop('reference_config'), args.pop('reference_map'), args.pop('reference_image')]
+    if any(p is not None for p in reference):
+        if not all(p is not None for p in reference):
+            parser.error('Supply --reference-config, --reference-map and --reference-image together')
+        args['reference'] = CalibrationReference(*reference)
     if args["refresh"]:
         args["offline"] = False
     try:

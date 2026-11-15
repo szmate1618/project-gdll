@@ -16,6 +16,7 @@ from src.satellite_tree_detection import DetectionSettings,learn_forest_color
 from src.satellite_tree_precision import FEATURE_NAMES
 from src.satellite_tree_recall import fit_recall_color
 from src.satellite_tree_tuned2 import prepare_tuned2_trees
+from src.satellite_tree_calibration import CalibrationReference
 from tests.satellite_tree_fixtures import SatelliteTreeFixture
 from tools.detect_tuned2_trees import main
 
@@ -153,6 +154,69 @@ class Tuned2PreparationTests(SatelliteTreeFixture,unittest.TestCase):
         self.forest_path.write_text(json.dumps(reference))
         with self.assertRaisesRegex(ValueError, 'Recall profile does not match'):
             prepare_tuned2_trees(path, reuse_calibration=True, **self.arguments)
+
+    def test_transfer_keeps_reference_validation_and_uses_target_geography(self):
+        import rasterio
+        from rasterio.transform import from_bounds
+        from pyproj import Transformer
+        from shapely.affinity import translate
+        from tests.test_tree_map import TreeMapTests
+        from src.config import coordinate_frame
+
+        fixture = TreeMapTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        ox,oy = self.frame['origin']
+        x0,y0,x1,y1 = self.frame['bounds']
+        absolute = [ox+x0+5000,oy+y0,ox+x1+5000,oy+y1]
+        inverse = Transformer.from_crs(self.frame['crs'],'EPSG:4326',always_xy=True)
+        points = [inverse.transform(x,y) for x in absolute[::2] for y in absolute[1::2]]
+        fixture.config['bbox'] = [min(p[0] for p in points)-1e-6,min(p[1] for p in points)-1e-6,
+                                  max(p[0] for p in points)+1e-6,max(p[1] for p in points)+1e-6]
+        fixture.config['projected_bounds_m'] = absolute
+        fixture.frame = coordinate_frame(fixture.config)
+        fixture.write_map()
+        target_config = fixture.root/'config.json'
+        target_config.write_text(json.dumps(fixture.config))
+        bounds = fixture.frame['bounds']
+        origin = fixture.frame['origin']
+        with rasterio.open(self.image) as source:
+            pixels,profile = source.read(), source.profile
+        profile['transform'] = from_bounds(bounds[0]+origin[0],bounds[1]+origin[1],
+                                           bounds[2]+origin[0],bounds[3]+origin[1],40,50)
+        target_image = fixture.root/'sentinel.tif'
+        with rasterio.open(target_image,'w',**profile) as dst:
+            dst.write(pixels)
+        target_forest = json.loads(json.dumps(self.document))
+        target_forest['coordinate_frame'].update(origin_projected_m=list(origin),bounds_m=list(bounds))
+        target_forest['source']['map_sha256'] = hashlib.sha256(fixture.path.read_bytes()).hexdigest()
+        geometry = translate(self.forest,bounds[0]-self.bounds[0],bounds[1]-self.bounds[1])
+        target_forest['patches'][0].update(polygon=list(geometry.exterior.coords),
+                                          holes=[list(r.coords) for r in geometry.interiors])
+        exclusions = fixture.root/'forest.json'
+        exclusions.write_text(json.dumps(target_forest))
+        arguments = {**self.arguments,'config_path':target_config,'map_path':fixture.path,
+                     'image_path':target_image,'asset_path':self.asset,
+                     'reference':CalibrationReference(self.config,self.map_path,self.image)}
+        prepare_tuned2_trees(exclusions,**arguments)
+        document = json.loads((self.output/'trees.instances.json').read_text())
+        self.assertGreater(len(document['instances']),0)
+        self.assertEqual(document['source']['color_model'],self.reference_model)
+        self.assertEqual(document['map']['map_sha256'],target_forest['source']['map_sha256'])
+        self.assertEqual(document['source']['reference_calibration']['image_sha256'],
+                         hashlib.sha256(self.image.read_bytes()).hexdigest())
+        self.assertNotEqual(document['source']['satellite']['sha256'],
+                            document['source']['reference_calibration']['image_sha256'])
+        for item in document['instances']:
+            x,y = profile['transform']*(item['source']['pixel_column']+.5,item['source']['pixel_row']+.5)
+            self.assertAlmostEqual(item['position'][0],x-origin[0])
+            self.assertAlmostEqual(item['position'][2],-(y-origin[1]))
+        previous = (self.output/'trees.instances.json').read_bytes()
+        with rasterio.open(self.image,'r+') as source:
+            pixels = source.read();pixels[:,0,0] = 0;source.write(pixels)
+        with self.assertRaisesRegex(ValueError,'Recall profile does not match'):
+            prepare_tuned2_trees(exclusions,**arguments)
+        self.assertEqual(previous,(self.output/'trees.instances.json').read_bytes())
 
 
 if __name__=='__main__':

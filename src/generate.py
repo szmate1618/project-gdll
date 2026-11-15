@@ -48,12 +48,25 @@ def _prepare_default_trees(config, map_path, image_path=None):
                          offline=config.get("offline", False), refresh=config.get("refresh", False))
 
 
-def run(config: dict) -> dict:
+def run(config: dict, *, root: Path | None = None, output_path: Path | None = None) -> dict:
+    """Build a map, optionally isolating all caches, processing and outputs.
+
+    ``root`` owns raw/processed data; ``output_path`` owns the map and companions.
+    Shared source assets and attribution still come from the project.
+    """
+    root = Path(root).resolve() if root is not None else ROOT
+    out = Path(output_path).resolve() if output_path is not None else root / "output/godollo.glb"
+    if (root != ROOT or output_path is not None) and any(config.get(mode) for mode in
+            ("trees_only", "fences_only", "surfaces_only")):
+        raise ValueError("Custom workspace/output paths currently support full map generation only.")
+    if out.suffix.lower() != ".glb":
+        raise ValueError("Map output must have a .glb extension.")
     started = time.monotonic()
     for directory in ("data/raw/osm", "data/raw/copernicus_dem", "data/raw/sentinel", "data/processed", "output"):
-        (ROOT / directory).mkdir(parents=True, exist_ok=True)
+        (root / directory).mkdir(parents=True, exist_ok=True)
+    out.parent.mkdir(parents=True, exist_ok=True)
     frame = coordinate_frame(config)
-    LOG.info("Gödöllő bbox %s; projected coordinates %s", config["bbox"], config["crs"])
+    LOG.info("%s bbox %s; projected coordinates %s", config.get("name", "Gödöllő"), config["bbox"], config["crs"])
     if config.get("trees_only"):
         result = _prepare_default_trees(config, ROOT / "output/godollo.glb")
         print(json.dumps(result, indent=2))
@@ -76,8 +89,8 @@ def run(config: dict) -> dict:
             (out.parent / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         _print_summary(report, out)
         return report
-    sources = download_sources(config, ROOT)
-    terrain, terrain_mesh, terrain_stats = build_terrain(config, frame, sources, ROOT)
+    sources = download_sources(config, root)
+    terrain, terrain_mesh, terrain_stats = build_terrain(config, frame, sources, root)
     scene = trimesh.Scene(base_frame="local_meters")
     scene.add_geometry(terrain_mesh, geom_name="terrain", node_name="terrain")
     LOG.info("Parsing OpenStreetMap footprints, roads, railways and fences")
@@ -106,7 +119,7 @@ def run(config: dict) -> dict:
     if acquisition:
         attribution = attribution.replace("data 2025 (default\n  acquisition range)", f"data {str(acquisition)[:4]} (selected acquisition)")
     metadata = {
-        "name": "Gödöllő, Hungary", "bbox_wgs84": config["bbox"], "crs": config["crs"],
+        "name": config.get("name", "Gödöllő, Hungary"), "bbox_wgs84": config["bbox"], "crs": config["crs"],
         "origin_wgs84": list(frame["center"]), "origin_projected_m": list(frame["origin"]),
         "origin_elevation_m": terrain.datum, "vertical_datum": "Copernicus EGM2008 orthometric height",
         "units": "meters", "gltf_axes": {"X": "projected east", "Y": "up", "Z": "projected south"},
@@ -114,8 +127,11 @@ def run(config: dict) -> dict:
         "railways": railway_stats, "fences": fence_stats,
         "sources": provenance, "attribution": attribution,
     }
+    if "projected_bounds_m" in config:
+        metadata["projected_bounds_m"] = config["projected_bounds_m"]
+    if "grid_selection" in config:
+        metadata["grid_selection"] = config["grid_selection"]
     scene.metadata.update(metadata)
-    out = ROOT / "output" / "godollo.glb"
     LOG.info("Exporting self-contained GLB with embedded Sentinel texture")
     with tempfile.TemporaryDirectory(prefix=".map-", dir=out.parent) as scratch:
         staging = Path(scratch)
@@ -123,16 +139,17 @@ def run(config: dict) -> dict:
         pending.write_bytes(scene.export(file_type="glb", tree_postprocessor=configure_track_sampler))
         verification = inspect_glb(pending)
         LOG.info("Baking tree-free zombie navigation from the verified map")
-        navigation = prepare_navmesh(pending, staging / "godollo.navmesh")
+        navigation = prepare_navmesh(pending, staging / out.with_suffix(".navmesh").name)
         report = {**metadata, "created_utc": datetime.now(timezone.utc).isoformat(),
-                  "output": "output/godollo.glb", "elapsed_seconds": round(time.monotonic() - started, 2),
+                  "output": str(out.relative_to(root)) if out.is_relative_to(root) else str(out),
+                  "elapsed_seconds": round(time.monotonic() - started, 2),
                   "verification": verification, "navigation": navigation}
         (staging / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         (staging / "ATTRIBUTION.md").write_text(attribution, encoding="utf-8")
         publish_files({out.parent / path.name: path for path in staging.iterdir()})
     if not config.get("no_tree_preparation"):
         report["trees"] = _prepare_default_trees(config, out, image_path=sources.get("sentinel"))
-        (ROOT / "output" / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        (out.parent / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     LOG.info("Saved %s (%.2f MiB)", out, verification["glb_bytes"] / 1024 ** 2)
     _print_summary(report, out)
     return report
@@ -152,6 +169,8 @@ def _print_summary(report: dict, out: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=ROOT / "config.json", help="JSON configuration (default: project config.json)")
+    parser.add_argument("--workspace", type=Path, help="Separate raw/processed data directory for a full map build")
+    parser.add_argument("--output", type=Path, help="Separate .glb output; companions are published beside it")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--offline", action="store_true", help="Use cached inputs only, with no network requests")
     mode.add_argument("--refresh", action="store_true", help="Refresh source searches and downloads")
@@ -162,6 +181,8 @@ def main() -> int:
     layers.add_argument("--surfaces-only", action="store_true", help="Regenerate roads/paths/railways against the published terrain")
     parser.add_argument("--no-tree-preparation", action="store_true", help="Build town geometry without preparing tuned2 trees")
     args = parser.parse_args()
+    if (args.workspace is None) != (args.output is None):
+        parser.error("Use --workspace and --output together to isolate data preparation and publication")
     if args.trees_only and args.no_tree_preparation:
         parser.error("Use --trees-only without --no-tree-preparation")
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
@@ -176,7 +197,7 @@ def main() -> int:
                       _config_path=str(args.config.resolve()))
         if args.offline or args.refresh:
             config.update(offline=args.offline, refresh=args.refresh)
-        run(config)
+        run(config, root=args.workspace, output_path=args.output)
     except Exception as error:
         LOG.error("Generation failed: %s", error, exc_info=args.verbose)
         return 1

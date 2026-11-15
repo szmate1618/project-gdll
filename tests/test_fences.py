@@ -122,6 +122,17 @@ class FenceTests(unittest.TestCase):
             probes = lower[:-1] * (1 - fraction) + lower[1:] * fraction
             np.testing.assert_allclose(probes[:, 2], terrain(*probes[:, :2].T) - .05, atol=1e-9)
 
+    def test_clipped_endpoint_does_not_collapse_a_panel_after_float32_export(self):
+        boundary = 500.19031698128674
+        terrain = Terrain(np.array([[0., 20.], [40., 60.]]),
+                          (-500, -2000, boundary, 2000))
+        scene = trimesh.Scene()
+        add_fences(scene, [feature([(490., 1069.65), (boundary, 1044.7350846233064)])], terrain, {})
+        loaded = trimesh.load_scene(io.BytesIO(scene.export(file_type='glb')), file_type='glb', process=False)
+        mesh = loaded.geometry['fences_chain_link']
+        self.assertTrue(np.all(mesh.area_faces > 1e-10))
+        self.assertEqual(mesh.bounds[1, 0], float(np.float32(boundary)))
+
     def test_panels_follow_actual_terrain_triangles_across_ridges_and_corners(self):
         terrain = Terrain(np.array([[0., 4., 0.], [1., -2., 3.], [0., 5., 0.]]),
                           (0, 0, 20, 20), datum=240)

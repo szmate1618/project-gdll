@@ -107,6 +107,25 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(summary["navmesh"], str(self.root / "output/godollo.navmesh"))
         self.assertEqual(json.loads(files["report.json"])["navigation"], navigation)
 
+    def test_separate_workspace_and_named_map_preserve_default_outputs(self):
+        self.run_generator()
+        originals = self.published_navigation()
+        workspace = self.root / 'separate-workspace'
+        destination = self.root / 'maps/mariabesnyo/mariabesnyo.glb'
+        self.config['no_tree_preparation'] = True
+        self.config['name'] = 'Máriabesnyő, Hungary'
+        with redirect_stdout(io.StringIO()), patch.object(generate, 'build_terrain',
+                return_value=(self.terrain, self.terrain.mesh(Image.new('RGB', (4,4))),
+                              {'dimensions_m': [100,100], 'grid_vertices': [3,3]})) as build:
+            report = generate.run(self.config, root=workspace, output_path=destination)
+        self.assertEqual(build.call_args.args[-1], workspace)
+        self.assertTrue((workspace/'data/processed').is_dir())
+        self.assertTrue(destination.is_file())
+        self.assertTrue(destination.with_suffix('.navmesh').is_file())
+        self.assertEqual(report['name'], 'Máriabesnyő, Hungary')
+        self.assertEqual(report['navigation']['output'], 'mariabesnyo.navmesh')
+        self.assertEqual(self.published_navigation(), originals)
+
     def test_failed_navmesh_bake_preserves_previous_outputs(self):
         self.run_generator()
         original = self.published_navigation()

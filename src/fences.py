@@ -77,6 +77,11 @@ def _material(style: str, spacing: float) -> PBRMaterial:
 
 def _panels(line, elevation, spacing, height, style, material):
     xy, distances = sample_terrain_line(line, elevation)
+    # Clipping can leave a final slope crossing only micrometres from an
+    # endpoint. A vertical panel needs distinct horizontal float32 positions;
+    # otherwise GLB export collapses it into a line even if heights differ.
+    distinct = np.r_[True, np.any(np.diff(xy.astype(np.float32), axis=0) != 0, axis=1)]
+    xy, distances = xy[distinct], distances[distinct]
     ground = np.broadcast_to(elevation(*xy.T), (len(xy),))
     if not np.isfinite(ground).all():
         raise ValueError("Terrain returned non-finite fence elevations")
