@@ -17,13 +17,15 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
 
 namespace viewer {
 namespace {
-constexpr std::size_t maximumFurniture = 24;
+constexpr std::size_t maximumFurniture = 40;
 constexpr float floorGap = .035f, footprintMargin = .05f;
+constexpr std::size_t noReservation = std::numeric_limits<std::size_t>::max();
 
 std::uint64_t buildingHash(const std::string& name) {
     std::uint64_t result = 1469598103934665603ULL;
@@ -95,10 +97,57 @@ bool usable(const HouseRoom& room) {
     return room.storey != HouseFloorplan::basementStorey && room.polygon.size() >= 3 &&
         room.kind != HouseRoom::Kind::Anteroom && room.kind != HouseRoom::Kind::StairArea &&
         room.kind != HouseRoom::Kind::Corridor && room.kind != HouseRoom::Kind::Lobby &&
-        house_polygon::area(room.polygon) >= 6;
+        house_polygon::area(room.polygon) >= 4;
 }
 
-struct Candidate { FurnitureKind kind; CollisionBox box; };
+enum class RoomRole { Living, Bedroom, Bathroom, Kitchen, Utility };
+
+std::optional<RoomRole> labelledRole(const HouseRoom& room) {
+    auto label = room.label;
+    for (auto& c : label) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c-'A'+'a');
+    const auto includes = [&](const char* word) { return label.find(word) != std::string::npos; };
+    if (includes("bath") || includes("toilet") || label == "wc" || includes("washroom") || includes("fürd") || includes("mosd"))
+        return RoomRole::Bathroom;
+    if (includes("laundry") || includes("utility") || includes("mosókonyha")) return RoomRole::Utility;
+    if (includes("kitchen") || includes("konyha")) return RoomRole::Kitchen;
+    if (includes("bed") || includes("háló")) return RoomRole::Bedroom;
+    if (includes("living") || includes("dining") || includes("nappali")) return RoomRole::Living;
+    return {};
+}
+
+// Procedural SmallRoom is deliberately neutral. Only infer a bathroom when
+// another room remains available as a bedroom; authored labels take precedence.
+std::vector<RoomRole> roomRoles(const HouseFloorplan& plan) {
+    std::vector<RoomRole> result(plan.rooms.size(), RoomRole::Living);
+    std::map<std::size_t,std::vector<std::size_t>> unlabelledSmall;
+    std::set<std::size_t> bathrooms, bedrooms;
+    for (std::size_t i = 0; i < plan.rooms.size(); ++i) {
+        const auto& room = plan.rooms[i];
+        if (!usable(room)) continue;
+        if (const auto role = labelledRole(room)) {
+            result[i] = *role;
+            if (*role == RoomRole::Bathroom) bathrooms.insert(room.storey);
+            if (*role == RoomRole::Bedroom) bedrooms.insert(room.storey);
+        } else if (room.kind == HouseRoom::Kind::SmallRoom) {
+            result[i] = RoomRole::Bedroom;
+            unlabelledSmall[room.storey].push_back(i);
+        }
+    }
+    for (const auto& [storey, rooms] : unlabelledSmall) {
+        if (bathrooms.count(storey) || (rooms.size() < 2 && !bedrooms.count(storey))) continue;
+        const auto smallest = *std::min_element(rooms.begin(), rooms.end(), [&](auto a, auto b) {
+            return house_polygon::area(plan.rooms[a].polygon) < house_polygon::area(plan.rooms[b].polygon);
+        });
+        result[smallest] = RoomRole::Bathroom;
+    }
+    return result;
+}
+
+struct Candidate {
+    FurnitureKind kind;
+    CollisionBox box;
+    std::size_t reservation = noReservation;
+};
 
 class Furnisher {
 public:
@@ -111,17 +160,30 @@ public:
     }
 
     std::size_t populate() {
-        std::set<std::size_t> bedroomFloors;
-        for (const auto& room : plan_.rooms) if (usable(room) && room.kind == HouseRoom::Kind::SmallRoom) bedroomFloors.insert(room.storey);
-        for (const auto& room : plan_.rooms) {
+        const auto roles = roomRoles(plan_);
+        std::set<std::size_t> bedroomFloors, kitchenFloors;
+        for (std::size_t i = 0; i < plan_.rooms.size(); ++i) {
+            const auto& room = plan_.rooms[i];
+            if (!usable(room)) continue;
+            if (roles[i] == RoomRole::Bedroom) bedroomFloors.insert(room.storey);
+            if (roles[i] == RoomRole::Kitchen) kitchenFloors.insert(room.storey);
+        }
+        for (std::size_t i = 0; i < plan_.rooms.size(); ++i) {
+            const auto& room = plan_.rooms[i];
             if (!usable(room) || count_ == maximumFurniture) continue;
-            if (room.kind == HouseRoom::Kind::SmallRoom) { bed(room); continue; }
-            alongWall(room,FurnitureKind::KitchenCupboard);
+            if (roles[i] == RoomRole::Bedroom) { bedroom(room); continue; }
+            if (roles[i] == RoomRole::Bathroom) { bathroom(room); continue; }
+            if (roles[i] == RoomRole::Utility) { alongWall(room,FurnitureKind::WashingMachine); shelving(room); continue; }
+            if (roles[i] == RoomRole::Kitchen) { kitchen(room); dining(room); continue; }
+            if (!kitchenFloors.count(room.storey) || room.kind == HouseRoom::Kind::Apartment) {
+                kitchen(room); kitchenFloors.insert(room.storey);
+            }
             alongWall(room,FurnitureKind::Sofa);
             if (room.kind == HouseRoom::Kind::Apartment || !bedroomFloors.count(room.storey)) {
-                if (bed(room)) bedroomFloors.insert(room.storey);
+                if (bedroom(room)) bedroomFloors.insert(room.storey);
             }
             dining(room);
+            shelving(room);
         }
         return count_;
     }
@@ -139,7 +201,7 @@ private:
     }
 
     bool fits(Candidate& item, const HouseRoom& room, bool support = true,
-              std::size_t ignored = std::numeric_limits<std::size_t>::max()) const {
+              std::size_t ignored = noReservation) const {
         auto& box = item.box;
         if (!covers(room.polygon,box) || (!plan_.footprint.empty() && !covers(plan_.footprint,box))) return false;
         for (const auto& courtyard : plan_.courtyards) if (overlaps(courtyard,box,footprintMargin)) return false;
@@ -175,13 +237,15 @@ private:
         return collision_.contacts(box,.012f).empty();
     }
 
-    void spawn(const Candidate& candidate) {
+    Candidate spawn(Candidate candidate) {
         const auto& definition = furnitureItem(candidate.kind);
         const auto instance = definition.renamed(definition.prototype()+"_"+std::to_string(identity_)+"_"+std::to_string(count_));
         const auto bounds = collisionBoxBounds(candidate.box,.5f);
         scene_.ensureNear(bounds.first,bounds.second);
         items_.add(instance,0,{},candidate.box.center,{},candidate.box.rotation);
+        candidate.reservation = occupied_.size();
         occupied_.push_back(candidate.box); ++count_;
+        return candidate;
     }
 
     std::optional<Candidate> alongWall(const HouseRoom& room, FurnitureKind kind) {
@@ -204,29 +268,127 @@ private:
                 const float along = size.x*.5f+.18f+available*fractions[(offset+i)%fractions.size()];
                 auto trial = candidate(kind,a+direction*along+inward*(size.z*.5f+.18f),plan_.roomFloor(room),rotation);
                 if (!fits(trial,room)) continue;
-                spawn(trial); return trial;
+                return spawn(trial);
             }
         }
         return {};
     }
 
-    bool bed(const HouseRoom& room) {
-        const auto placed = alongWall(room,FurnitureKind::Bed);
-        if (!placed) return false;
-        if (count_ >= maximumFurniture) return true;
-        const auto& model = furnitureItem(FurnitureKind::Bed).inventory().model;
-        const auto mattress = std::find_if(model.parts.begin(),model.parts.end(),[](const auto& part) { return part.name == "mattress"; });
-        if (mattress == model.parts.end()) return true;
+    glm::vec3 origin(const Candidate& parent) const {
+        const auto bounds = itemModelBounds(furnitureItem(parent.kind).inventory().model);
+        return parent.box.center-parent.box.rotation*((bounds.minimum+bounds.maximum)*.5f);
+    }
+
+    // Only the child's lowest boxes need to fit on the support. Plant foliage
+    // may overhang a shelf while the pot remains fully on its board.
+    ItemModelBounds supportingBase(const ItemModelConfig& model) const {
         const auto bounds = itemModelBounds(model);
-        const auto origin = placed->box.center-placed->box.rotation*((bounds.minimum+bounds.maximum)*.5f);
-        const auto pillowBounds = itemModelBounds(furnitureItem(FurnitureKind::Pillow).inventory().model);
-        const auto pillowCenter = (pillowBounds.minimum+pillowBounds.maximum)*.5f;
-        const auto position = glm::vec3(mattress->center.x,mattress->center.y+mattress->size.y*.5f+.025f,
-            mattress->center.z-mattress->size.z*.5f+.35f);
-        Candidate pillow{FurnitureKind::Pillow,{origin+placed->box.rotation*(position+pillowCenter),
-            (pillowBounds.maximum-pillowBounds.minimum)*.5f,placed->box.rotation}};
-        if (fits(pillow,room,false,occupied_.size()-1)) spawn(pillow);
-        return true;
+        ItemModelBounds base{glm::vec3(std::numeric_limits<float>::max()),glm::vec3(-std::numeric_limits<float>::max())};
+        for (const auto& part : model.parts) {
+            const auto corners = collisionBoxCorners({part.center,part.size*.5f,part.rotation});
+            float lowest = std::numeric_limits<float>::max();
+            for (const auto p : corners) lowest = std::min(lowest,p.y);
+            if (lowest > bounds.minimum.y+.005f) continue;
+            for (const auto p : corners) { base.minimum = glm::min(base.minimum,p); base.maximum = glm::max(base.maximum,p); }
+        }
+        return base;
+    }
+
+    bool onSurface(const Candidate& parent, const char* partName, FurnitureKind kind,
+                   const HouseRoom& room, glm::vec2 preferred = {0,0}) {
+        if (count_ >= maximumFurniture) return false;
+        const auto& parentModel = furnitureItem(parent.kind).inventory().model;
+        const auto part = std::find_if(parentModel.parts.begin(),parentModel.parts.end(),[&](const auto& p) { return p.name == partName; });
+        if (part == parentModel.parts.end()) return false;
+        const auto rotation = parent.box.rotation*part->rotation;
+        if ((rotation*glm::vec3(0,1,0)).y < .999f) return false;
+        const auto& model = furnitureItem(kind).inventory().model;
+        const auto bounds = itemModelBounds(model), base = supportingBase(model);
+        const auto half = (bounds.maximum-bounds.minimum)*.5f;
+        const auto center = (bounds.minimum+bounds.maximum)*.5f;
+        const auto baseCenter = (base.minimum+base.maximum)*.5f-center;
+        const glm::vec2 baseHalf((base.maximum.x-base.minimum.x)*.5f,(base.maximum.z-base.minimum.z)*.5f);
+        const glm::vec2 available = glm::vec2(part->size.x,part->size.z)*.5f-baseHalf-glm::vec2(.018f);
+        if (available.x < 0 || available.y < 0) return false;
+        const std::array<glm::vec2,7> fractions{{preferred,{-.65f,0},{.65f,0},{0,0},{0,.45f},{0,-.45f},{-.4f,.4f}}};
+        const auto support = origin(parent)+parent.box.rotation*part->center;
+        for (const auto fraction : fractions) {
+            const auto offset = fraction*available-glm::vec2(baseCenter.x,baseCenter.z);
+            Candidate trial{kind,{support+rotation*glm::vec3(offset.x,part->size.y*.5f+.025f+half.y,offset.y),half,rotation}};
+            if (fits(trial,room,false,parent.reservation)) { spawn(trial); return true; }
+        }
+        return false;
+    }
+
+    std::optional<Candidate> beside(const Candidate& parent, FurnitureKind kind, const HouseRoom& room) {
+        if (count_ >= maximumFurniture) return {};
+        const auto bounds = itemModelBounds(furnitureItem(kind).inventory().model);
+        const auto half = (bounds.maximum-bounds.minimum)*.5f;
+        for (const float sign : {-1.f,1.f}) {
+            const auto offset = glm::vec3(sign*(parent.box.halfExtents.x+half.x+.12f),0,half.z-parent.box.halfExtents.z);
+            const auto center = parent.box.center+parent.box.rotation*offset;
+            auto trial = candidate(kind,{center.x,center.z},plan_.roomFloor(room),parent.box.rotation);
+            if (fits(trial,room)) return spawn(trial);
+        }
+        return alongWall(room,kind);
+    }
+
+    void kitchen(const HouseRoom& room) {
+        const auto cupboard = alongWall(room,FurnitureKind::KitchenCupboard);
+        if (cupboard) {
+            beside(*cupboard,FurnitureKind::Refrigerator,room);
+            beside(*cupboard,FurnitureKind::Cooker,room);
+            onSurface(*cupboard,"countertop",FurnitureKind::Mug,room,{-.55f,0});
+        } else {
+            alongWall(room,FurnitureKind::Refrigerator);
+            alongWall(room,FurnitureKind::Cooker);
+        }
+    }
+
+    void bathroom(const HouseRoom& room) {
+        const auto toilet = alongWall(room,FurnitureKind::Toilet);
+        if (toilet) beside(*toilet,FurnitureKind::WashingMachine,room);
+        else alongWall(room,FurnitureKind::WashingMachine);
+    }
+
+    void shelving(const HouseRoom& room) {
+        const auto shelf = alongWall(room,FurnitureKind::ShelvingUnit);
+        if (!shelf) return;
+        onSurface(*shelf,"shelf_top",FurnitureKind::PottedPlant,room,{-.45f,0});
+        onSurface(*shelf,"shelf_middle",FurnitureKind::FamilyPhotograph,room,{.4f,0});
+        onSurface(*shelf,"shelf_lower",FurnitureKind::Mug,room,{-.4f,0});
+    }
+
+    void slippers(const Candidate& bed, const HouseRoom& room) {
+        if (count_+2 > maximumFurniture) return;
+        const auto bounds = itemModelBounds(furnitureItem(FurnitureKind::Slipper).inventory().model);
+        const auto half = (bounds.maximum-bounds.minimum)*.5f;
+        for (const float side : {-1.f,1.f}) for (const float z : {.20f,-.35f,.55f}) {
+            std::array<Candidate,2> pair;
+            bool clear = true;
+            for (std::size_t i = 0; i < pair.size(); ++i) {
+                const auto offset = glm::vec3(side*(bed.box.halfExtents.x+half.x+.14f+float(i)*(half.x*2+.08f)),0,z);
+                const auto center = bed.box.center+bed.box.rotation*offset;
+                pair[i] = candidate(FurnitureKind::Slipper,{center.x,center.z},plan_.roomFloor(room),bed.box.rotation);
+                clear &= fits(pair[i],room);
+            }
+            if (!clear) continue;
+            for (const auto& slipper : pair) spawn(slipper);
+            return;
+        }
+    }
+
+    bool bedroom(const HouseRoom& room) {
+        const auto placed = bed(room);
+        alongWall(room,FurnitureKind::Wardrobe);
+        if (placed) slippers(*placed,room);
+        return placed.has_value();
+    }
+
+    std::optional<Candidate> bed(const HouseRoom& room) {
+        const auto placed = alongWall(room,FurnitureKind::Bed);
+        if (placed) onSurface(*placed,"mattress",FurnitureKind::Pillow,room,{0,-.75f});
+        return placed;
     }
 
     void dining(const HouseRoom& room) {
@@ -259,7 +421,10 @@ private:
                 clear &= fits(chairs[side],room);
             }
             if (!clear) continue;
-            spawn(table); for (const auto& chair : chairs) spawn(chair);
+            const auto placed = spawn(table);
+            for (const auto& chair : chairs) spawn(chair);
+            onSurface(placed,"tabletop",FurnitureKind::Plate,room,{.35f,0});
+            onSurface(placed,"tabletop",FurnitureKind::Mug,room,{-.55f,.3f});
             return;
         }
     }

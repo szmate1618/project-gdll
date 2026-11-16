@@ -2544,7 +2544,10 @@ current viewer session.
 
 Once the opened building's floorplan is resident, residential rooms receive
 a sofa, dining table and chairs, beds with separate pillows, and kitchen
-cupboards where they fit. Furniture follows room walls and keeps stairs and
+cupboards where they fit. Wardrobes, refrigerators, cookers, washing machines,
+toilets and freestanding shelving units extend the household set. Mugs, plates,
+plants and framed photographs sit on furniture; separate slippers appear beside
+beds. Furniture follows room walls and keeps stairs and
 door approaches clear. These are texture-free colored Box3D compounds: the
 table/chair leg gaps remain open, and the bed has one mattress with no separate
 sheets. Furniture can be pushed or grabbed using Object handling, and remains

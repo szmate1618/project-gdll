@@ -7,6 +7,7 @@
 #include "ground_items.hpp"
 #include "house_floorplan.hpp"
 #include "house_polygon.hpp"
+#include "item_model_geometry.hpp"
 #include "physics_scene.hpp"
 #include "physics_world.hpp"
 
@@ -96,20 +97,32 @@ void ordinaryHouse(const glm::mat4& node, std::uint32_t seed, bool settle) {
     Fixture fixture(false,node);
     auto floorplan = plan(node);
     const auto count = viewer::populateInteriorFurniture(floorplan,fixture.doors,fixture.collision,fixture.scene,fixture.items,seed);
-    require(count == fixture.items.count() && count >= 7 && count <= 24,"Large residential rooms must fit a bounded complete furniture set");
+    require(count == fixture.items.count() && count >= 17 && count <= 40,"Large residential rooms must fit a bounded complete household set");
     std::map<std::string,int> kinds;
     for (const auto& pose : fixture.items.poses()) ++kinds[pose.entry.item.prototype()];
-    for (const auto kind : {viewer::FurnitureKind::Sofa,viewer::FurnitureKind::DiningTable,viewer::FurnitureKind::Chair,
-         viewer::FurnitureKind::Bed,viewer::FurnitureKind::KitchenCupboard,viewer::FurnitureKind::Pillow})
-        require(kinds[viewer::furnitureItem(kind).prototype()] >= 1,"Single-room homes should exercise all furniture types");
+    for (const auto kind : viewer::furnitureKinds) {
+        const auto count = kinds[viewer::furnitureItem(kind).prototype()];
+        if (kind == viewer::FurnitureKind::Toilet || kind == viewer::FurnitureKind::WashingMachine)
+            require(count == 0,"Bathroom fixtures must not be exposed in an unlabeled living room or studio");
+        else require(count >= 1,"Single-room homes should exercise all living-room household items");
+    }
     require(kinds[viewer::furnitureItem(viewer::FurnitureKind::Chair).prototype()] == 2,"Dining tables need two separately movable chairs");
+    require(kinds[viewer::furnitureItem(viewer::FurnitureKind::Slipper).prototype()] == 2,"Bedside slippers must be two independently movable objects");
     validate(fixture,floorplan,node);
     if (!settle) return;
+    std::map<std::uint64_t,float> initialHeights;
+    for (const auto& pose : fixture.items.poses()) initialHeights[pose.entry.id] = pose.body.center.y;
     for (int frame = 0; frame < 240; ++frame) { fixture.items.prepare(fixture.scene,&fixture.doors); fixture.physics->step(1.f/60); }
     for (const auto& pose : fixture.items.poses()) {
         const float bottom = pose.body.center.y-pose.body.halfExtents.y-node[3].y;
         if (pose.entry.item.prototype() == viewer::furnitureItem(viewer::FurnitureKind::Pillow).prototype())
             require(bottom > .48f && bottom < .65f,"The separate pillow must settle on its bed mattress");
+        else if (pose.entry.item.prototype() == viewer::furnitureItem(viewer::FurnitureKind::Mug).prototype() ||
+                 pose.entry.item.prototype() == viewer::furnitureItem(viewer::FurnitureKind::Plate).prototype() ||
+                 pose.entry.item.prototype() == viewer::furnitureItem(viewer::FurnitureKind::PottedPlant).prototype() ||
+                 pose.entry.item.prototype() == viewer::furnitureItem(viewer::FurnitureKind::FamilyPhotograph).prototype())
+            require(bottom > .1f && std::abs(pose.body.center.y-initialHeights.at(pose.entry.id)) < .09f,
+                "Small belongings must settle on their furniture surfaces instead of dropping to the floor");
         else require(std::abs(bottom) < .05f,"Furniture feet must remain supported by the actual floor");
     }
 }
@@ -177,6 +190,68 @@ void eligibilityAndRoomRoles() {
     }
     require(foundBed && foundSofa,"Explicit residential complex layouts should be furnished by room role");
 }
+
+void authoredBedroomAndBathroom() {
+    Fixture fixture;
+    auto floorplan = plan();
+    auto bedroom = floorplan.rooms[0], bathroom = floorplan.rooms[0];
+    bedroom.kind = bathroom.kind = viewer::HouseRoom::Kind::SmallRoom;
+    bedroom.label = "Bedroom"; bedroom.polygon = {{-7,-6},{-.2f,-6},{-.2f,-.2f},{-7,-.2f}};
+    bathroom.label = "Bathroom"; bathroom.polygon = {{-7,.2f},{-.2f,.2f},{-.2f,6},{-7,6}};
+    floorplan.rooms[0].label = "Living room";
+    floorplan.rooms[0].polygon = {{.2f,-6},{7,-6},{7,6},{.2f,6}};
+    floorplan.rooms.push_back(bedroom); floorplan.rooms.push_back(bathroom);
+    viewer::populateInteriorFurniture(floorplan,fixture.doors,fixture.collision,fixture.scene,fixture.items,3);
+    std::set<std::string> found;
+    for (const auto& pose : fixture.items.poses()) {
+        const auto& type = pose.entry.item.prototype();
+        found.insert(type);
+        if (type == viewer::furnitureItem(viewer::FurnitureKind::Bed).prototype() ||
+            type == viewer::furnitureItem(viewer::FurnitureKind::Wardrobe).prototype() ||
+            type == viewer::furnitureItem(viewer::FurnitureKind::Slipper).prototype())
+            require(pose.body.center.x < 0 && pose.body.center.z < 0,"Bedroom belongings must respect authored bedroom labels");
+        if (type == viewer::furnitureItem(viewer::FurnitureKind::Toilet).prototype() ||
+            type == viewer::furnitureItem(viewer::FurnitureKind::WashingMachine).prototype())
+            require(pose.body.center.x < 0 && pose.body.center.z > 0,"Bathroom fixtures must respect authored bathroom labels");
+    }
+    for (const auto kind : {viewer::FurnitureKind::Bed,viewer::FurnitureKind::Wardrobe,viewer::FurnitureKind::Slipper,
+                           viewer::FurnitureKind::Toilet,viewer::FurnitureKind::WashingMachine})
+        require(found.count(viewer::furnitureItem(kind).prototype()),"Authored homes must receive their bedroom and bathroom furnishings");
+}
+
+void freestandingShelfSurfaces() {
+    Fixture fixture;
+    auto floorplan = plan();
+    viewer::populateInteriorFurniture(floorplan,fixture.doors,fixture.collision,fixture.scene,fixture.items,0);
+    const auto poses = fixture.items.poses();
+    const auto shelf = std::find_if(poses.begin(),poses.end(),[](const auto& pose) {
+        return pose.entry.item.prototype() == viewer::furnitureItem(viewer::FurnitureKind::ShelvingUnit).prototype();
+    });
+    require(shelf != poses.end(),"A large living room must receive a freestanding shelf");
+    const auto bounds = viewer::itemModelBounds(shelf->entry.item.inventory().model);
+    const auto origin = shelf->body.center-shelf->body.rotation*((bounds.minimum+bounds.maximum)*.5f);
+    require(std::abs(origin.y-floorplan.floor) < .05f,"Shelving must stand on the floor rather than attach to a wall");
+    const auto gap = origin+shelf->body.rotation*glm::vec3(0,.45f,.05f);
+    require(fixture.collision.contacts(viewer::CollisionBox{gap,{.04f,.05f,.04f},shelf->body.rotation}).empty(),
+        "The interior of a freestanding shelf must remain physically open between boards");
+    bool photograph = false, plant = false;
+    const auto inverse = glm::conjugate(shelf->body.rotation);
+    for (const auto& pose : poses) {
+        const auto local = inverse*(pose.body.center-origin);
+        const auto& type = pose.entry.item.prototype();
+        if (type == viewer::furnitureItem(viewer::FurnitureKind::FamilyPhotograph).prototype()) {
+            photograph = true;
+            require(std::abs(local.x) < .45f && std::abs(local.z) < .2f && local.y > .7f && local.y < 1.2f,
+                "The family photograph must be supported inside an open shelf compartment");
+        }
+        if (type == viewer::furnitureItem(viewer::FurnitureKind::PottedPlant).prototype()) {
+            plant = true;
+            require(std::abs(local.x) < .45f && std::abs(local.z) < .2f && local.y > 1.8f,
+                "The potted plant must be supported by the shelf's top board");
+        }
+    }
+    require(photograph && plant,"Freestanding shelving must carry separate household belongings");
+}
 }
 
 int main() {
@@ -186,6 +261,7 @@ int main() {
             glm::rotate(glm::mat4(1),glm::radians(31.f),glm::vec3(0,1,0))*glm::scale(glm::mat4(1),{-1,1,1});
         ordinaryHouse(transformed,7,false);
         roomAndStairClearance(); courtyard(); eligibilityAndRoomRoles();
+        authoredBedroomAndBathroom(); freestandingShelfSurfaces();
         std::cout << "Interior furniture tests passed\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

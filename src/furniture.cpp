@@ -1,4 +1,6 @@
 #include "furniture.hpp"
+#include "household_furniture.hpp"
+#include "household_clutter.hpp"
 
 #include <stdexcept>
 #include <utility>
@@ -136,6 +138,17 @@ const Item& furnitureItem(FurnitureKind kind) {
     case FurnitureKind::Bed: { static const auto value = bed(); return value; }
     case FurnitureKind::KitchenCupboard: { static const auto value = kitchenCupboard(); return value; }
     case FurnitureKind::Pillow: { static const auto value = pillow(); return value; }
+    case FurnitureKind::Wardrobe: { static const auto value = household_furniture::makeWardrobe(); return value; }
+    case FurnitureKind::Refrigerator: { static const auto value = household_furniture::makeRefrigerator(); return value; }
+    case FurnitureKind::Cooker: { static const auto value = household_furniture::makeCooker(); return value; }
+    case FurnitureKind::WashingMachine: { static const auto value = household_furniture::makeWashingMachine(); return value; }
+    case FurnitureKind::Toilet: { static const auto value = household_furniture::makeToilet(); return value; }
+    case FurnitureKind::ShelvingUnit: { static const auto value = household_furniture::makeShelvingUnit(); return value; }
+    case FurnitureKind::Mug: { static const auto value = household_clutter::mug(); return value; }
+    case FurnitureKind::Plate: { static const auto value = household_clutter::plate(); return value; }
+    case FurnitureKind::PottedPlant: { static const auto value = household_clutter::pottedPlant(); return value; }
+    case FurnitureKind::FamilyPhotograph: { static const auto value = household_clutter::familyPhotograph(); return value; }
+    case FurnitureKind::Slipper: { static const auto value = household_clutter::slipper(); return value; }
     }
     throw std::invalid_argument("Unknown furniture kind");
 }

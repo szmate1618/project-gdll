@@ -20,7 +20,7 @@ std::string referenceFingerprint(std::string_view settingsBytes) {
                           static_cast<char>(version >> 16), static_cast<char>(version >> 24)};
     // Compiled native models must differ from clients without this catalog.
     reference += "native-furniture";
-    reference.append("\x01\x00\x00\x00", 4);
+    reference.append("\x02\x00\x00\x00", 4);
     reference.append(settingsBytes);
     // hashlib.sha256(b'abc').hexdigest(), the content shared by both fixtures.
     reference += "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";

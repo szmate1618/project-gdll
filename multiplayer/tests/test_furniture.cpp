@@ -17,9 +17,7 @@ void require(bool condition, const char* message) {
 int main() {
     try {
         const auto catalog = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
-        constexpr std::array kinds{viewer::FurnitureKind::Sofa, viewer::FurnitureKind::DiningTable,
-            viewer::FurnitureKind::Chair, viewer::FurnitureKind::Bed,
-            viewer::FurnitureKind::KitchenCupboard, viewer::FurnitureKind::Pillow};
+        constexpr auto kinds = viewer::furnitureKinds;
         viewer::GroundItems authority(std::make_shared<viewer::PhysicsWorld>());
         viewer::GroundItems replica(std::make_shared<viewer::PhysicsWorld>(), true);
         // Twenty nearby houses must fit comfortably within an ordinary snapshot.
@@ -35,7 +33,7 @@ int main() {
         }
         multiplayer::Snapshot snapshot;
         snapshot.groundItems = multiplayer::captureGround(authority, {});
-        require(snapshot.groundItems.size() == 120, "Nearby furniture must be replicated");
+        require(snapshot.groundItems.size() == 20*kinds.size(), "Nearby furniture must be replicated");
         for (const auto& item : snapshot.groundItems)
             require(!item.crafted && item.quantity == 0, "Native furniture must replicate by prototype ID");
         const auto bytes = multiplayer::encode(snapshot);
@@ -65,7 +63,7 @@ int main() {
         require(!authority.take(source[0].entry.id, carried, weapons, {backpack,0,0,90}, source[0].body.center),
             "Heavy furniture must be dragged rather than stored in a backpack");
         require(authority.take(source[2].entry.id, carried, weapons, {backpack,0,0,0}, source[2].body.center) &&
-                authority.take(source[8].entry.id, carried, weapons, {backpack,3,0,0}, source[8].body.center),
+                authority.take(source[kinds.size()+2].entry.id, carried, weapons, {backpack,3,0,0}, source[kinds.size()+2].body.center),
             "Distinct lightweight chairs must keep independent inventory ownership");
         std::cout << "Furniture replication passed: " << restored.size() << " bodies in " << bytes.size() << " bytes\n";
         return 0;

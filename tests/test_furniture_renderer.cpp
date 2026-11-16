@@ -22,9 +22,13 @@ namespace {
 constexpr int width = 1000, height = 760;
 constexpr float floorY = 0;
 using viewer::FurnitureKind;
-constexpr std::array<FurnitureKind,6> kinds{{FurnitureKind::Sofa, FurnitureKind::DiningTable,
-    FurnitureKind::Chair, FurnitureKind::Bed, FurnitureKind::KitchenCupboard, FurnitureKind::Pillow}};
-constexpr std::array<const char*,6> names{{"sofa", "dining-table", "chair", "bed", "kitchen-cupboard", "pillow"}};
+constexpr auto kinds = viewer::furnitureKinds;
+
+std::string assetName(FurnitureKind kind) {
+    auto name = viewer::furnitureItem(kind).prototype().substr(std::string("furniture_").size());
+    std::replace(name.begin(),name.end(),'_','-');
+    return name;
+}
 
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
@@ -65,6 +69,14 @@ void addPillow(viewer::GroundItems& ground, glm::vec3 bedFloor) {
     add(ground,FurnitureKind::Pillow,bedFloor+floor);
 }
 
+void addOnPart(viewer::GroundItems& ground, FurnitureKind parent, glm::vec3 parentFloor,
+               const char* partName, FurnitureKind child, glm::vec2 offset = {}) {
+    const auto& parts = viewer::furnitureItem(parent).inventory().model.parts;
+    const auto part = std::find_if(parts.begin(),parts.end(),[&](const auto& value) { return value.name == partName; });
+    require(part != parts.end(),"Household preview needs a real support surface");
+    add(ground,child,parentFloor+part->center+glm::vec3(offset.x,part->size.y*.5f+.002f,offset.y));
+}
+
 viewer::Camera closeCamera(FurnitureKind kind) {
     const auto bounds = viewer::itemModelBounds(viewer::furnitureItem(kind).inventory().model);
     const auto center = (bounds.minimum+bounds.maximum)*.5f;
@@ -98,10 +110,10 @@ void verifyAndCapture(const std::filesystem::path& prefix) {
         add(ground,kinds[i],{0,floorY,0});
         renderer.setGroundItems(ground,weaponModels); renderer.render(camera);
         const auto visible = changedPixels(before,pixels());
-        std::cout << names[i] << ": " << visible << " furniture pixels\n";
+        std::cout << assetName(kinds[i]) << ": " << visible << " furniture pixels\n";
         require(visible > 1500,"Furniture was not visible in its close preview");
         require(glGetError() == GL_NO_ERROR,"Furniture rendering produced an OpenGL error");
-        if (!prefix.empty()) renderer.writeScreenshot(prefix.string()+"-"+names[i]+".ppm");
+        if (!prefix.empty()) renderer.writeScreenshot(prefix.string()+"-"+assetName(kinds[i])+".ppm");
     }
 
     viewer::GroundItems gallery(std::make_shared<viewer::PhysicsWorld>());
@@ -118,6 +130,30 @@ void verifyAndCapture(const std::filesystem::path& prefix) {
     renderer.setGroundItems(gallery,weaponModels); renderer.setShadows(true); renderer.render(camera);
     require(glGetError() == GL_NO_ERROR,"Furniture gallery produced an OpenGL error");
     if (!prefix.empty()) renderer.writeScreenshot(prefix.string()+"-gallery.ppm");
+
+    viewer::GroundItems household(std::make_shared<viewer::PhysicsWorld>());
+    add(household,FurnitureKind::Wardrobe,{-3.8f,0,-1.8f});
+    add(household,FurnitureKind::Refrigerator,{-2,0,-1.8f});
+    const glm::vec3 shelfFloor(2,0,-1.8f);
+    add(household,FurnitureKind::ShelvingUnit,shelfFloor);
+    addOnPart(household,FurnitureKind::ShelvingUnit,shelfFloor,"shelf_middle",FurnitureKind::PottedPlant,{-.2f,0});
+    addOnPart(household,FurnitureKind::ShelvingUnit,shelfFloor,"shelf_upper",FurnitureKind::FamilyPhotograph,{.15f,0});
+    add(household,FurnitureKind::Cooker,{-2.8f,0,.3f});
+    add(household,FurnitureKind::WashingMachine,{-.8f,0,.3f});
+    add(household,FurnitureKind::Toilet,{.8f,0,.3f});
+    const glm::vec3 tableFloor(-.8f,0,2.4f);
+    add(household,FurnitureKind::DiningTable,tableFloor);
+    addOnPart(household,FurnitureKind::DiningTable,tableFloor,"tabletop",FurnitureKind::PottedPlant,{-.5f,-.05f});
+    addOnPart(household,FurnitureKind::DiningTable,tableFloor,"tabletop",FurnitureKind::FamilyPhotograph,{.46f,-.08f});
+    addOnPart(household,FurnitureKind::DiningTable,tableFloor,"tabletop",FurnitureKind::Mug,{-.12f,.14f});
+    addOnPart(household,FurnitureKind::DiningTable,tableFloor,"tabletop",FurnitureKind::Plate,{.18f,.16f});
+    add(household,FurnitureKind::Slipper,{1.8f,0,2.6f});
+    add(household,FurnitureKind::Slipper,{2.04f,0,2.6f});
+    camera.setPosition({5.1f,4.3f,6.8f});
+    camera = camera.aimed(glm::vec3(-.6f,.7f,.2f)-camera.position());
+    renderer.setGroundItems(household,weaponModels); renderer.render(camera);
+    require(glGetError() == GL_NO_ERROR,"Household additions produced an OpenGL error");
+    if (!prefix.empty()) renderer.writeScreenshot(prefix.string()+"-household-gallery.ppm");
 }
 
 void captureFurnishedRoom(const std::filesystem::path& prefix) {

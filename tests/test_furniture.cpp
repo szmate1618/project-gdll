@@ -23,9 +23,7 @@ bool solid(const viewer::Item& item, glm::vec3 point) {
 
 void exactBoxModels() {
     std::set<std::string> ids;
-    for (const auto kind : {viewer::FurnitureKind::Sofa, viewer::FurnitureKind::DiningTable,
-                           viewer::FurnitureKind::Chair, viewer::FurnitureKind::Bed,
-                           viewer::FurnitureKind::KitchenCupboard, viewer::FurnitureKind::Pillow}) {
+    for (const auto kind : viewer::furnitureKinds) {
         const auto& item = viewer::furnitureItem(kind);
         const auto& inventory = item.inventory();
         const auto& config = inventory.model;

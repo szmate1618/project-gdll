@@ -48,8 +48,7 @@ InventoryContents loadInventoryContents(const Path& root) {
     auto definitions=std::make_shared<std::map<std::string,Item>>();
     // Native furniture shares the client/server executable's primitive models;
     // snapshots only need the prototype ID, rather than every colored part.
-    for (const auto kind : {FurnitureKind::Sofa, FurnitureKind::DiningTable, FurnitureKind::Chair,
-                            FurnitureKind::Bed, FurnitureKind::KitchenCupboard, FurnitureKind::Pillow}) {
+    for (const auto kind : furnitureKinds) {
         const auto& item = furnitureItem(kind);
         definitions->emplace(item.id(), item);
     }

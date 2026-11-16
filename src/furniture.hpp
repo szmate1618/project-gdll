@@ -1,13 +1,26 @@
 #pragma once
 
 #include "inventory/item.hpp"
+#include <array>
 #include <cstdint>
 
 namespace viewer {
-enum class FurnitureKind { Sofa, DiningTable, Chair, Bed, KitchenCupboard, Pillow };
+enum class FurnitureKind {
+    Sofa, DiningTable, Chair, Bed, KitchenCupboard, Pillow,
+    Wardrobe, Refrigerator, Cooker, WashingMachine, Toilet, ShelvingUnit,
+    Mug, Plate, PottedPlant, FamilyPhotograph, Slipper
+};
+inline constexpr std::array furnitureKinds{
+    FurnitureKind::Sofa, FurnitureKind::DiningTable, FurnitureKind::Chair,
+    FurnitureKind::Bed, FurnitureKind::KitchenCupboard, FurnitureKind::Pillow,
+    FurnitureKind::Wardrobe, FurnitureKind::Refrigerator, FurnitureKind::Cooker,
+    FurnitureKind::WashingMachine, FurnitureKind::Toilet, FurnitureKind::ShelvingUnit,
+    FurnitureKind::Mug, FurnitureKind::Plate, FurnitureKind::PottedPlant,
+    FurnitureKind::FamilyPhotograph, FurnitureKind::Slipper
+};
 // Native prototypes travel by ID. Increment when their geometry/physics change
 // so clients with different compiled definitions fail the content handshake.
-inline constexpr std::uint32_t furnitureCatalogVersion = 1;
+inline constexpr std::uint32_t furnitureCatalogVersion = 2;
 
 // Immutable, complete item definitions. Models use Y-up metres, rest on Y=0,
 // and face +Z. Cushions belong to their furniture's rigid compound; the pillow
