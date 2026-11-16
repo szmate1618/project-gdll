@@ -2,8 +2,12 @@
 
 #include "building_shell.hpp"
 #include "house_floorplan.hpp"
+#include <cstdint>
 
 namespace viewer {
+// Peers generate partitions and reserve door IDs locally. Change this whenever
+// the generated apartment geometry or ID reservation contract changes.
+inline constexpr std::uint32_t prefabFloorplanVersion = 2;
 struct PrefabBlock {
     building_shell::Shell shell;
     std::size_t storeys = 0;

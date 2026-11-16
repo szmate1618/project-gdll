@@ -17,6 +17,7 @@ struct HouseSource {
 };
 struct HouseRoom {
     enum class Kind { Anteroom, SmallRoom, Living, StairArea, Apartment, Corridor, Lobby, OpenRoom };
+    enum class Purpose { Unspecified, Hall, Bathroom, Kitchen, Living, Bedroom };
     Kind kind = Kind::Living;
     std::vector<glm::vec2> polygon; // X/Z metres on the indicated storey.
     std::vector<std::size_t> entrances; // Exterior door IDs opening into this room.
@@ -24,11 +25,20 @@ struct HouseRoom {
     std::size_t storey = 0; // Ground = 0; upper levels = 1..N; basement uses basementStorey.
     std::string label{}; // Optional evidence-based room name for authored layouts.
     std::optional<float> floorElevation{}; // Runtime Y; complex wings may have distinct basement datums.
+    Purpose purpose = Purpose::Unspecified; // Explicit semantic role, independent of shell/layout kind.
+    std::optional<std::size_t> apartment{}; // Index in HouseFloorplan::apartments; common space has no owner.
     const char* name() const {
         return kind == Kind::Anteroom ? "anteroom" : kind == Kind::SmallRoom ? "small_rooms" :
             kind == Kind::StairArea ? "stair_area" : kind == Kind::Apartment ? "apartment" :
             kind == Kind::Corridor ? "corridor" : kind == Kind::Lobby ? "lobby" : kind == Kind::OpenRoom ? "open_room" : "living";
     }
+};
+struct HouseApartment {
+    std::string id; // Stable building/floor/stack identity, independent of streaming/activation order.
+    std::size_t storey = 0, stack = 0;
+    std::vector<std::size_t> rooms; // Exclusive owned HouseFloorplan::rooms indices.
+    std::size_t entryDoor = 0; // Stable DoorLayer ID of the common-space entrance.
+    std::vector<glm::vec2> polygon; // Complete unit boundary in world X/Z metres, without overlapping rooms.
 };
 struct HouseInteriorDoor {
     std::size_t id; // Stable reserved DoorLayer ID, independent of streaming order.
@@ -82,6 +92,7 @@ struct HouseFloorplan {
     std::vector<HouseStaircase> stairs;
     std::vector<HousePassage> passages; // Explicit open section seams; never physical walls.
     std::vector<HouseInteriorVolume> volumes; // Empty uses the established whole-building height range.
+    std::vector<HouseApartment> apartments;
 };
 // Conservative footprint heuristic: approximately orthogonal walls, 45..350 m²
 // envelope, sides 5..30 m, aspect <= 3, at least 75% envelope fill and 45 m²

@@ -97,7 +97,17 @@ void buildGeometry(HouseFloorplan& result, const HouseSource& source, const Layo
         }
         result.rooms.push_back({room.kind, std::move(boundary), room.entrances,
             room.kind == HouseRoom::Kind::StairArea, room.storey});
+        result.rooms.back().purpose = room.purpose;
+        result.rooms.back().apartment = room.apartment;
         if (room.storey == 0 && !layout.wholeGroundFloor) floorPlane(room.bounds, result.floor + .01f);
+    }
+    for (const auto& apartment : layout.apartments) {
+        HouseApartment unit;
+        unit.id = source.name + "/floor-" + std::to_string(apartment.storey) + "/flat-" + std::to_string(apartment.stack);
+        unit.storey = apartment.storey; unit.stack = apartment.stack; unit.rooms = apartment.rooms;
+        unit.entryDoor = std::numeric_limits<std::size_t>::max();
+        for (const auto p : apartment.polygon) { const auto q = world(p,0); unit.polygon.push_back({q.x,q.z}); }
+        result.apartments.push_back(std::move(unit));
     }
     if (layout.wholeGroundFloor) floorPlane(footprint, result.floor + .01f);
     if (result.basementFloor) plane(footprint, *result.basementFloor + .01f);
@@ -133,11 +143,20 @@ void buildGeometry(HouseFloorplan& result, const HouseSource& source, const Layo
                 const auto a = panel.center - right * panel.halfExtents.x, b = panel.center + right * panel.halfExtents.x;
                 quad(mesh, {a.x, floor + .03f, a.z}, {b.x, floor + .03f, b.z}, {b.x, head, b.z}, {a.x, head, a.z});
                 result.doors.push_back({source.firstDoor + result.doors.size(), opening.entrance, panel, std::move(mesh), wall.storey});
+                if (opening.apartmentEntrance) {
+                    auto& unit=result.apartments.at(*opening.apartmentEntrance);
+                    if (unit.entryDoor!=std::numeric_limits<std::size_t>::max())
+                        throw std::logic_error("Apartment has more than one public entrance");
+                    unit.entryDoor=result.doors.back().id;
+                }
                 cursor = opening.high;
             }
             quad(walls, point(cursor, floor), point(span.second, floor), point(span.second, ceiling), point(cursor, ceiling));
         }
     }
+    for (const auto& unit : result.apartments)
+        if (unit.entryDoor==std::numeric_limits<std::size_t>::max())
+            throw std::logic_error("Apartment has no public entrance");
     for (const auto y : result.upperFloors) floorPlane(footprint, y);
     plane(footprint, result.ceiling);
     for (const auto& stair : layout.stairs) {

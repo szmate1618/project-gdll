@@ -5,14 +5,18 @@
 #include "collision_world.hpp"
 #include "fps_controller.hpp"
 #include "physics_world.hpp"
+#include "house_navigation_geometry.hpp"
+#include "apartment_rooms.hpp"
 
 #include <iostream>
+#include <map>
 #include <limits>
 #include <numeric>
 #include <set>
 #include <stdexcept>
 
 namespace {
+std::set<std::size_t> bedroomTemplates;
 void require(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
 bool sharesEdge(const std::vector<glm::vec2>& a, const std::vector<glm::vec2>& b) {
     for (std::size_t i = 0; i < a.size(); ++i) {
@@ -32,6 +36,38 @@ bool sharesEdge(const std::vector<glm::vec2>& a, const std::vector<glm::vec2>& b
 }
 void circulation(const viewer::HouseFloorplan& plan) {
     using Kind = viewer::HouseRoom::Kind;
+    using Purpose = viewer::HouseRoom::Purpose;
+    require(!plan.apartments.empty(), "A prefab floorplan must expose individual flat identities");
+    std::set<std::string> identities;
+    std::vector<bool> owned(plan.rooms.size());
+    for (std::size_t apartment=0;apartment<plan.apartments.size();++apartment) {
+        const auto& unit=plan.apartments[apartment];
+        require(identities.insert(unit.id).second && unit.id==plan.name+"/floor-"+std::to_string(unit.storey)+"/flat-"+std::to_string(unit.stack),
+            "Every flat needs a repeatable identity tied to its floor and vertical stack");
+        require(unit.rooms.size()>=2 && viewer::house_polygon::area(unit.polygon)>=24.99f,
+            "Every flat must retain its full footprint and multiple owned rooms");
+        std::set<Purpose> purposes;
+        float area=0;
+        for (const auto index : unit.rooms) {
+            require(index<plan.rooms.size() && !owned[index], "Apartment room ownership must be exclusive");
+            const auto& room=plan.rooms[index]; owned[index]=true;
+            require(room.apartment==apartment && room.storey==unit.storey && room.purpose!=Purpose::Unspecified,
+                "Flat subrooms must retain owner, floor and semantic purpose");
+            purposes.insert(room.purpose); area+=viewer::house_polygon::area(room.polygon);
+            for (const auto point : room.polygon)
+                require(viewer::house_polygon::contains(unit.polygon,point,.002f),"Subrooms must remain inside their flat's boundary");
+        }
+        require(std::abs(area-viewer::house_polygon::area(unit.polygon))<.05f &&
+                purposes.count(Purpose::Bathroom) && purposes.count(Purpose::Living),
+            "A flat's rooms must tile it and retain both bathroom and living/sleeping space");
+        const auto bedrooms=static_cast<std::size_t>(std::count_if(unit.rooms.begin(),unit.rooms.end(),[&](auto index) {
+            return plan.rooms[index].purpose==Purpose::Bedroom;
+        }));
+        require(bedrooms<=2,"Apartment templates must remain studios, one-bedroom or two-bedroom layouts");
+        bedroomTemplates.insert(bedrooms);
+    }
+    for (std::size_t i=0;i<plan.rooms.size();++i)
+        require(owned[i]==plan.rooms[i].apartment.has_value(),"Common circulation cannot inherit an apartment owner");
     for (std::size_t level = 0; level <= plan.upperFloors.size(); ++level) {
         std::set<std::size_t> reached;
         for (std::size_t i = 0; i < plan.rooms.size(); ++i)
@@ -42,33 +78,73 @@ void circulation(const viewer::HouseFloorplan& plan) {
             changed = false;
             for (std::size_t i = 0; i < plan.rooms.size(); ++i) {
                 const auto& room = plan.rooms[i];
-                if (room.storey != level || room.kind == Kind::Apartment || reached.count(i)) continue;
+                if (room.storey != level || room.apartment || reached.count(i)) continue;
                 for (const auto j : reached) if (sharesEdge(room.polygon, plan.rooms[j].polygon)) {
                     reached.insert(i); changed = true; break;
                 }
             }
         }
-        std::vector<int> entrances(plan.rooms.size());
+        std::map<std::size_t,int> entrances;
+        std::vector<std::set<std::size_t>> adjacency(plan.rooms.size());
+        std::vector<std::vector<glm::vec2>> approaches(plan.rooms.size());
         for (const auto& door : plan.doors) if (door.storey == level) {
             const auto inside = door.panel.center - door.panel.outward * .35f;
             const auto outside = door.panel.center + door.panel.outward * .35f;
-            bool connected = false, apartment = false;
+            std::optional<std::size_t> first,second;
             for (std::size_t i = 0; i < plan.rooms.size(); ++i) {
                 const auto& room = plan.rooms[i];
                 if (room.storey != level) continue;
-                if (room.kind == Kind::Apartment && viewer::house_polygon::contains(room.polygon, {inside.x, inside.z})) {
-                    ++entrances[i]; apartment = true;
-                }
-                if (reached.count(i) && viewer::house_polygon::contains(room.polygon, {outside.x, outside.z})) connected = true;
+                if (viewer::house_polygon::contains(room.polygon,{inside.x,inside.z})) first=i;
+                if (viewer::house_polygon::contains(room.polygon,{outside.x,outside.z})) second=i;
             }
-            require(apartment && connected, "Every apartment entrance must reach common space connected to the stairs");
+            require(first && second && *first!=*second,"Every flat door must connect two real room regions");
+            const auto& a=plan.rooms[*first]; const auto& b=plan.rooms[*second];
+            for (const auto& side : {std::make_pair(*first,-1.f),std::make_pair(*second,1.f)}) {
+                if (!plan.rooms[side.first].apartment) continue;
+                const auto anchor=door.panel.center+door.panel.outward*(.45f*side.second);
+                viewer::HouseNavigationRoom geometry; geometry.polygon=plan.rooms[side.first].polygon;
+                require(geometry.walkable({anchor.x,anchor.z}),
+                    "Apartment door anchors must retain real body clearance beside concave facade cuts");
+                approaches[side.first].push_back({anchor.x,anchor.z});
+            }
+            if (a.apartment && !b.apartment) {
+                const auto apartment=*a.apartment;
+                require(reached.count(*second) && plan.apartments[apartment].entryDoor==door.id && door.panel.inward,
+                    "Every flat entrance must reach stair-connected common space through its one reserved public door");
+                ++entrances[apartment];
+            } else {
+                require(a.apartment && a.apartment==b.apartment,"An internal door cannot connect unrelated apartments");
+                adjacency[*first].insert(*second); adjacency[*second].insert(*first);
+            }
         }
-        for (std::size_t i = 0; i < plan.rooms.size(); ++i) {
-            const auto& room = plan.rooms[i];
-            if (room.storey != level) continue;
-            if (room.kind == Kind::Apartment) require(entrances[i] == 1, "Each individual apartment must have exactly one entrance");
-            else require(reached.count(i), "Every common polygon must connect to the stairs through an open shared edge");
+        for (std::size_t room=0;room<plan.rooms.size();++room) {
+            if (plan.rooms[room].storey!=level || !plan.rooms[room].apartment) continue;
+            require(!approaches[room].empty(),"Every flat room needs a usable physical doorway approach");
+            viewer::HouseNavigationRoom geometry; geometry.polygon=plan.rooms[room].polygon;
+            for (const auto anchor : approaches[room])
+                require(!geometry.path(approaches[room].front(),anchor).empty(),
+                    "A concave apartment room must connect all of its door approaches with standing clearance");
         }
+        for (std::size_t apartment=0;apartment<plan.apartments.size();++apartment) {
+            const auto& unit=plan.apartments[apartment]; if (unit.storey!=level) continue;
+            require(entrances[apartment]==1,"Each individual apartment must have exactly one common-space entrance");
+            const auto door=std::find_if(plan.doors.begin(),plan.doors.end(),[&](const auto& entry) { return entry.id==unit.entryDoor; });
+            require(door!=plan.doors.end(),"Apartment entrance IDs must identify generated physical doors");
+            const auto point=door->panel.center-door->panel.outward*.35f;
+            std::vector<std::size_t> pending;
+            std::set<std::size_t> rooms;
+            for (const auto index : unit.rooms) if (viewer::house_polygon::contains(plan.rooms[index].polygon,{point.x,point.z})) {
+                pending.push_back(index); rooms.insert(index); break;
+            }
+            while (!pending.empty()) {
+                const auto room=pending.back(); pending.pop_back();
+                for (const auto next : adjacency[room]) if (rooms.insert(next).second) pending.push_back(next);
+            }
+            require(rooms.size()==unit.rooms.size(),"Every room of a flat must be reachable from its own entrance");
+        }
+        for (std::size_t i=0;i<plan.rooms.size();++i)
+            if (plan.rooms[i].storey==level && !plan.rooms[i].apartment)
+                require(reached.count(i),"Every common polygon must connect to the stairs through an open shared edge");
     }
 }
 void windowClearance(const viewer::HouseFloorplan& plan, const viewer::Model& model,
@@ -154,6 +230,28 @@ void classifier() {
     }
     require(!viewer::classifyPrefabBlock(courtyard, apartment_fixture::source(courtyard, {})), "Courtyard boundaries must remain outside the block heuristic");
 }
+void narrowFringeEntry() {
+    using namespace viewer::house_layout;
+    // A shallow facade fringe can contain a doorway's point samples while
+    // leaving its runtime standing anchor too close to the opposite wall.
+    const std::vector<glm::vec2> flat{{0,0},{-10.712f,.0118084f},{-10.7119f,.779755f},
+        {8.03287f,.779755f},{8.03271f,-2.3636f},{.00454077f,-2.35238f}};
+    const glm::vec2 door(-1.33954f,.779755f),outward(0,1);
+    viewer::HouseNavigationRoom navigation; navigation.polygon=flat;
+    require(viewer::house_polygon::contains(flat,door-outward*.35f) &&
+            !navigation.walkable(door-outward*.45f),
+        "The narrow-fringe fixture must distinguish point inclusion from standing clearance");
+    Layout layout;
+    layout.rooms.push_back({viewer::HouseRoom::Kind::Corridor,{{-10.712f,.779755f},{8.03287f,2.8f}},{},0,
+        {{-10.712f,.779755f},{-10.712f,2.8f},{8.03287f,2.8f},{8.03287f,.779755f}}});
+    layout.rooms.push_back({viewer::HouseRoom::Kind::Apartment,{{-10.712f,-2.3636f},{8.03287f,.779755f}},{},0,flat});
+    layout.partitions.push_back({1,door.y,-10.7119f,8.03287f,
+        {{door.x-.45f,door.x+.45f,outward,std::nullopt,true}}});
+    require(!viewer::apartment_layout::subdivideRooms(layout,{}),
+        "A flat with an unusable original entrance must not publish apparently connected subrooms");
+    require(layout.apartments.empty() && layout.rooms.size()==2 && layout.rooms[1].polygon==flat,
+        "Rejected subdivision must preserve the original layout for its caller's safe fallback");
+}
 void generated(float width, float depth, int levels, const glm::mat4& transform,
                const std::vector<glm::vec2>& outline = {}) {
     std::cout << "Block " << width << 'x' << depth << ", floors=" << levels << ", x=" << transform[3].x << std::endl;
@@ -173,26 +271,26 @@ void generated(float width, float depth, int levels, const glm::mat4& transform,
     for (const auto& room : plan->rooms) {
         require(viewer::house_polygon::simple(room.polygon), "Each apartment/common area must have a simple connected boundary");
         total += viewer::house_polygon::area(room.polygon);
-        if (room.kind == viewer::HouseRoom::Kind::Apartment) {
-            ++apartments[room.storey]; require(viewer::house_polygon::area(room.polygon) >= 24.99f, "Apartment remnants must merge to at least 25 square metres");
-        }
     }
+    for (const auto& apartment : plan->apartments) ++apartments[apartment.storey];
     require(std::abs(total - viewer::house_polygon::area(plan->footprint) * levels) < .2f,
             "Rooms must tile the entire footprint on every floor without duplicate common areas");
     for (const auto count : apartments) require(count >= 2, "Each floor must retain at least two apartments");
     require(plan->stairs.size() == std::size_t(levels - 1) && plan->doors.size() <= viewer::prefabDoorCapacity(*classification, source.doors.size()),
             "Every upper floor needs an incoming flight and door IDs must fit the cold reservation");
-    // One physical inward-opening entrance per apartment.
-    int apartmentDoors = 0;
-    for (const auto& door : plan->doors) {
-        require(door.panel.inward, "Apartment entrances must open into the apartment");
+    // One physical inward-opening public entrance per flat, distinct from its
+    // internal bathroom/kitchen/bedroom doors.
+    for (const auto& apartment : plan->apartments) {
+        const auto found=std::find_if(plan->doors.begin(),plan->doors.end(),[&](const auto& door) { return door.id==apartment.entryDoor; });
+        require(found!=plan->doors.end() && found->panel.inward,"Apartment entrances must open into the apartment");
+        const auto& door=*found;
         const auto p = door.panel.center - door.panel.outward * .3f;
         require(std::any_of(plan->rooms.begin(), plan->rooms.end(), [&](const auto& r) {
-            return r.storey == door.storey && r.kind == viewer::HouseRoom::Kind::Apartment && viewer::house_polygon::contains(r.polygon, {p.x,p.z});
+            return r.storey == door.storey && r.apartment && *r.apartment==std::size_t(&apartment-plan->apartments.data()) && viewer::house_polygon::contains(r.polygon, {p.x,p.z});
         }), "The inward side of every entrance must actually be an apartment");
-        ++apartmentDoors;
     }
-    require(apartmentDoors == std::accumulate(apartments.begin(), apartments.end(), 0), "Each apartment must have exactly one common-space doorway");
+    require(plan->apartments.size()==std::size_t(std::accumulate(apartments.begin(),apartments.end(),0)),
+        "Every floor's public entrances must retain distinct flat ownership");
     for (std::size_t level = 2; level < std::size_t(levels); ++level) {
         std::vector<const viewer::HouseRoom*> previous, current;
         for (const auto& room : plan->rooms) {
@@ -201,7 +299,8 @@ void generated(float width, float depth, int levels, const glm::mat4& transform,
         }
         require(previous.size() == current.size(), "Upper floors must repeat one template");
         for (std::size_t i = 0; i < previous.size(); ++i)
-            require(previous[i]->polygon == current[i]->polygon && previous[i]->kind == current[i]->kind, "Upper apartment and landing boundaries must stack exactly");
+            require(previous[i]->polygon == current[i]->polygon && previous[i]->kind == current[i]->kind && previous[i]->purpose==current[i]->purpose,
+                "Upper apartment rooms, purposes and landing boundaries must stack exactly");
     }
     auto physics = std::make_shared<viewer::PhysicsWorld>();
     viewer::DoorLayer doors(std::move(panels), physics);
@@ -257,7 +356,7 @@ void generated(float width, float depth, int levels, const glm::mat4& transform,
 }
 int main() {
     try {
-        classifier(); basement();
+        classifier(); basement(); narrowFringeEntry();
         for (const auto size : {glm::vec3(14,48,5), {48,14,5}, {20,24,5}, {24,20,5}, {20,24,11}, {20,24,16}, {8,24,4}})
             generated(size.x,size.y,int(size.z),glm::mat4(1));
         generated(20,24,5,glm::translate(glm::mat4(1),{-1108,5,-250}) * glm::rotate(glm::mat4(1),glm::radians(31.f),glm::vec3(0,1,0)) * glm::scale(glm::mat4(1),{-1,1,1}));
@@ -265,6 +364,8 @@ int main() {
         generated(20,24,5,skew);
         generated(48,14,5,glm::translate(glm::mat4(1),{512,0,139}) * skew);
         generated(20,24,5,skew,{{-10,-12},{-10,12},{10,12},{10,1},{9.4f,1},{9.4f,-2},{10,-2},{10,-12}});
+        require(bedroomTemplates.count(0) && bedroomTemplates.count(1) && bedroomTemplates.count(2),
+            "Representative prefab shells must fit studios, one-bedroom and two-bedroom flats");
         std::cout << "Prefab classification, apartments, repeated storeys, circulation and streaming tests passed\n"; return 0;
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

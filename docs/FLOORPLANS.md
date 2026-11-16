@@ -366,8 +366,23 @@ floors repeat one common/apartment template. Small remnants merge into an
 adjacent apartment or become part of an adjoining lobby. Each retained apartment
 has at least **25 m²**, bounding sides of at least **3 m**, exterior-wall contact,
 and exactly one **90 cm interactive entrance opening inward** from common space.
-Its internal rooms are deferred to a later generation stage. Room categories
-are `apartment`, `corridor`, `lobby` and `stair_area`.
+Each flat has a stable building/storey/stack identity, its own room indexes and
+the reserved ID of its common-space entrance. Room ownership and explicit
+hall, bathroom, kitchen, living and bedroom purposes survive geometry creation;
+common circulation has no flat owner.
+
+Flats are subdivided into a bathroom and living space, with a separate kitchen
+and one or two bedrooms where the footprint, window gaps and door approaches
+permit. Compact flats retain a studio living/sleeping/kitchen space. Repeated
+upper floors use the same partitions, keeping kitchens and bathrooms aligned.
+Each internal room has an interactive door onto the flat's circulation.
+Template fitting checks the runtime navigation margin of **35 cm** and paths
+to the actual **45 cm doorway approaches**, including clipped facade notches.
+An unsafe entry fringe or a flat that cannot fit a bathroom and living space
+rejects the prefab candidate; the ordinary streaming fallbacks remain available.
+Door reservations include these internal doors before any interior is loaded.
+`prefabFloorplanVersion` participates in the multiplayer content fingerprint
+because peers generate these partitions and stable door IDs independently.
 
 The **3.5 × 8 m** stair core contains two alternating 1.1 m ramp bays, with
 86 cm end landings and circulation beside the core. Successive flights reverse
@@ -382,6 +397,18 @@ Clipping keeps small facade fragments until adjacent tiles are joined; common
 areas wrapping around the stair core are represented by simple adjoining
 polygons, without inserting extra walls. Disconnected areas, unusable door
 approaches or an unfittable core reject that candidate layout.
+
+To audit an existing publication without changing it:
+
+```bash
+cmake --build build -j4 --target test_apartment_layout audit_prefab_interiors
+ctest --test-dir build -R '^viewer_apartment_layout$' --output-on-failure
+./build/audit_prefab_interiors output/godollo.glb
+```
+
+The optional second audit argument selects one building identity. The report
+counts generated flats and checks exclusive room ownership, essential room
+purposes and navigation from exterior entrances to every room.
 
 ## Ground-storey rooms
 

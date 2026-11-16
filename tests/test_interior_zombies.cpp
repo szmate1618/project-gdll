@@ -59,8 +59,10 @@ void placement(const glm::mat4& transform, bool apartment = false) {
             require(p.transform == repeated[i].transform && p.position == repeated[i].position && p.room == repeated[i].room,
                     "Interior placement and facing must be deterministic");
             const auto& room = plan.rooms.at(p.room); upstairs += room.storey > 0;
-            if (apartment) require(room.kind == viewer::HouseRoom::Kind::Apartment,
+            if (apartment) require(room.apartment.has_value() && room.purpose != viewer::HouseRoom::Purpose::Hall,
                                    "Block ambushers must use actual apartment walls, not open common-space boundaries");
+            if (apartment && group) require(room.purpose==viewer::HouseRoom::Purpose::Living,
+                "Apartment center groups must stay in living rooms rather than bathrooms or bedrooms");
             const float floor = room.storey == 0 ? plan.floor + .01f : plan.upperFloors.at(room.storey - 1);
             require(std::abs(feet.y - floor) < .02f, "Interior zombies must stand on their storey's generated floor");
             require(wallDistance(room, {feet.x, feet.z}) > .35f, "Zombie bodies must leave physical clearance to walls");

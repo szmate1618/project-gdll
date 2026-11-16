@@ -1,5 +1,6 @@
 #include "prefab_floorplan.hpp"
 #include "apartment_layout.hpp"
+#include "apartment_rooms.hpp"
 #include "house_polygon.hpp"
 #include "house_basement.hpp"
 #include "building_use.hpp"
@@ -31,7 +32,9 @@ std::size_t prefabDoorCapacity(const PrefabBlock& block, std::size_t exteriorDoo
     const auto size = block.shell.high - block.shell.low;
     // A flat is >=3 m along either axis. Include ground-entrance splits and
     // common-space remnants without generating any apartment layouts at startup.
-    return block.storeys * (2 * static_cast<std::size_t>(std::ceil(std::max(size.x, size.y) / 3)) + 8) + exteriorDoors * 6;
+    // Reserve one entry plus up to five internal room doors per flat. This is
+    // deliberately a cold shell-only upper bound; layouts remain lazy.
+    return block.storeys * (12 * static_cast<std::size_t>(std::ceil(std::max(size.x, size.y) / 3)) + 48) + exteriorDoors * 36;
 }
 std::optional<HouseFloorplan> generatePrefabFloorplan(const Model& model, const HouseSource& source,
     const std::vector<DoorPanel>& entrances, const PrefabBlock& block) {
@@ -75,6 +78,7 @@ std::optional<HouseFloorplan> generatePrefabFloorplan(const Model& model, const 
     auto layout = apartment_layout::generate(source.name, {shell.low, shell.high}, shell.outline, block.slab,
         result.floor, result.upperFloors, entryDoors, windows);
     if (!layout) return std::nullopt;
+    if (!apartment_layout::subdivideRooms(*layout,windows)) return std::nullopt;
     addHouseBasement(result, *layout, source, entrances, shell);
     house_layout::buildGeometry(result, source, *layout, shell.origin, shell.u, shell.v, {shell.low, shell.high}, shell.outline);
     if (result.doors.size() > prefabDoorCapacity(block, source.doors.size())) throw std::logic_error("Prefab door reservation was exceeded");

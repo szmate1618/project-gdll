@@ -126,7 +126,8 @@ std::vector<InteriorZombiePlacement> placeInteriorZombies(const HouseFloorplan& 
     for (std::size_t i = 0; i < plan.rooms.size(); ++i) {
         // Adjacent common polygons have open boundaries; their corners are not
         // necessarily physical walls where an ordinary ambusher can hide.
-        if (plan.kind == HouseFloorplan::Kind::PrefabApartmentBlock && plan.rooms[i].kind != HouseRoom::Kind::Apartment) continue;
+        if (plan.kind == HouseFloorplan::Kind::PrefabApartmentBlock &&
+            (!plan.rooms[i].apartment || plan.rooms[i].purpose == HouseRoom::Purpose::Hall)) continue;
         if (plan.kind == HouseFloorplan::Kind::LowRiseBuilding && plan.rooms[i].kind != HouseRoom::Kind::OpenRoom) continue;
         rooms.push_back(i);
     }
@@ -137,6 +138,7 @@ std::vector<InteriorZombiePlacement> placeInteriorZombies(const HouseFloorplan& 
         const auto count = 3 + random.pick(4);
         for (const auto id : rooms) {
             const auto& room = plan.rooms[id];
+            if (room.apartment && room.purpose != HouseRoom::Purpose::Living) continue;
             if (room.kind != HouseRoom::Kind::Living && room.kind != HouseRoom::Kind::Apartment &&
                 room.kind != HouseRoom::Kind::OpenRoom) continue;
             const auto u = glm::normalize(plan.envelope[3] - plan.envelope[0]), v = glm::normalize(plan.envelope[1] - plan.envelope[0]);

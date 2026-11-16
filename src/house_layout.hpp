@@ -13,6 +13,8 @@ struct Room {
     std::vector<std::size_t> entrances;
     std::size_t storey = 0;
     std::vector<glm::vec2> polygon{}; // Optional pre-clipped boundary for apartment/common-space regions.
+    HouseRoom::Purpose purpose = HouseRoom::Purpose::Unspecified;
+    std::optional<std::size_t> apartment{};
 };
 struct Opening {
     float low, high;
@@ -20,6 +22,7 @@ struct Opening {
     std::optional<std::size_t> entrance;
     bool inward = true; // False swings toward outward (out of a small room).
     float height = 2.1f; // Palace doorways can be taller than domestic doors.
+    std::optional<std::size_t> apartmentEntrance{}; // Local Layout::apartments owner for its one public entry.
 };
 struct Partition {
     int axis;
@@ -34,6 +37,11 @@ struct Stair {
     bool ascending;
     float bottom, top;
 };
+struct Apartment {
+    std::size_t storey = 0, stack = 0;
+    std::vector<std::size_t> rooms;
+    std::vector<glm::vec2> polygon; // Local building-axis metres.
+};
 struct Layout {
     std::vector<Room> rooms;
     std::vector<Partition> partitions;
@@ -42,6 +50,7 @@ struct Layout {
     // Optional disjoint simple polygons tiling an authored shell with courtyards.
     // Slabs use these regions instead of triangulating the outer boundary alone.
     std::vector<std::vector<glm::vec2>> floorRegions;
+    std::vector<Apartment> apartments;
 };
 struct Window { Rectangle bounds; float bottom, top; };
 inline constexpr std::size_t maxUpperRoomsPerSide = 4;
