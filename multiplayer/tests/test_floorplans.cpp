@@ -274,8 +274,11 @@ void utilityBuildings(multiplayer::Scene& server,multiplayer::Scene& client) {
         const auto& a=server.floorplans->resident().begin()->second; const auto& b=client.floorplans->resident().begin()->second;
         require(a.osmBuildingType==type && b.osmBuildingType==type && a.kind==b.kind && a.activity==b.activity &&
                 a.activityEvidence==b.activityEvidence && !a.activityEvidence.empty() && a.upperFloors.empty() &&
-                b.upperFloors.empty() && a.doors.empty() && b.doors.empty() && a.rooms.size()==b.rooms.size(),
+                b.upperFloors.empty() && a.doors.empty() && b.doors.empty() && a.rooms.size()==b.rooms.size() &&
+                a.industrial==b.industrial,
             "Peers must preserve source use and avoid window-derived utility storeys");
+        for (std::size_t i=0;i<a.rooms.size();++i)
+            require(a.rooms[i].purpose==b.rooms[i].purpose,"Typed room purposes must match between peers");
         for (std::size_t i=0;i<a.structure.primitives.size();++i) {
             const auto& first=a.structure.primitives[i]; const auto& second=b.structure.primitives[i];
             require(first.indices==second.indices && first.vertices.size()==second.vertices.size(),"Typed topology must match between peers");

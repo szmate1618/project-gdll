@@ -140,6 +140,9 @@ std::vector<InteriorZombiePlacement> placeInteriorZombies(const HouseFloorplan& 
             const auto& room = plan.rooms[id];
             if (room.apartment && room.purpose != HouseRoom::Purpose::Living) continue;
             if (plan.shop!=HouseFloorplan::ShopKind::None && room.purpose!=HouseRoom::Purpose::SalesFloor) continue;
+            if (plan.industrial!=HouseFloorplan::IndustrialKind::None &&
+                room.purpose!=HouseRoom::Purpose::Garage && room.purpose!=HouseRoom::Purpose::Workshop &&
+                room.purpose!=HouseRoom::Purpose::Warehouse) continue;
             if (room.kind != HouseRoom::Kind::Living && room.kind != HouseRoom::Kind::Apartment &&
                 room.kind != HouseRoom::Kind::OpenRoom) continue;
             const auto u = glm::normalize(plan.envelope[3] - plan.envelope[0]), v = glm::normalize(plan.envelope[1] - plan.envelope[0]);

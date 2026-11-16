@@ -116,6 +116,10 @@ std::optional<RoomRole> labelledRole(const HouseRoom& room) {
     case HouseRoom::Purpose::SalesFloor:
     case HouseRoom::Purpose::Stockroom:
     case HouseRoom::Purpose::StaffToilet:
+    case HouseRoom::Purpose::Garage:
+    case HouseRoom::Purpose::Workshop:
+    case HouseRoom::Purpose::Warehouse:
+    case HouseRoom::Purpose::UtilityStorage:
     case HouseRoom::Purpose::Unspecified: break;
     }
     auto label = room.label;

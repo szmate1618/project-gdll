@@ -67,10 +67,14 @@ void streamed(viewer::Model model,const std::string& name,const Use& use,Activit
     require(plan.osmBuildingType==use.type && plan.activity==activity && !plan.activityEvidence.empty() && plan.kind==kind,
         "Original category, inferred activity and evidence must remain separate through generation");
     if (kind==Kind::ActivityBuilding) {
-        require(plan.upperFloors.empty() && plan.doors.empty(),"Activities must not invent storeys or residential partitions");
+        require(plan.upperFloors.empty(),"Activities must not invent storeys");
+        require(plan.industrial!=viewer::HouseFloorplan::IndustrialKind::None ? plan.doors.size()<=2 : plan.doors.empty(),
+            "Only specialized industrial profiles may fit bounded service-room partitions");
         for (const auto& room:plan.rooms) {
             require(room.kind==viewer::HouseRoom::Kind::OpenRoom,"Activity rooms must remain open nonresidential space");
-            if (!label.empty()) require(room.label==label,"Showrooms, parts shops and workshops need distinct activity labels");
+            if (!label.empty() && room.purpose!=viewer::HouseRoom::Purpose::UtilityStorage &&
+                room.purpose!=viewer::HouseRoom::Purpose::StaffToilet)
+                require(room.label==label,"Showrooms, parts shops and workshops need distinct activity labels");
         }
         std::vector<std::size_t> ids;for (std::size_t i=0;i<doors.count();++i) if (doors.present(i)) ids.push_back(i);
         const auto* graph=layer.navigationGraph(name);

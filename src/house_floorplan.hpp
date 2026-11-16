@@ -17,7 +17,8 @@ struct HouseSource {
 };
 struct HouseRoom {
     enum class Kind { Anteroom, SmallRoom, Living, StairArea, Apartment, Corridor, Lobby, OpenRoom };
-    enum class Purpose { Unspecified, Hall, Bathroom, Kitchen, Living, Bedroom, SalesFloor, Stockroom, StaffToilet };
+    enum class Purpose { Unspecified, Hall, Bathroom, Kitchen, Living, Bedroom, SalesFloor, Stockroom, StaffToilet,
+        Garage, Workshop, Warehouse, UtilityStorage };
     Kind kind = Kind::Living;
     std::vector<glm::vec2> polygon; // X/Z metres on the indicated storey.
     std::vector<std::size_t> entrances; // Exterior door IDs opening into this room.
@@ -64,6 +65,7 @@ struct HouseFloorplan {
     static constexpr std::size_t basementStorey = std::numeric_limits<std::size_t>::max();
     enum class Kind { FamilyHouse, PrefabApartmentBlock, AuthoredPalace, AuthoredBuilding, BasicBuilding, SmallBuilding, LowRiseBuilding, ComplexBuilding, IndustrialBuilding, Garage, GarageBlock, ActivityBuilding };
     enum class ShopKind { None, GeneralRetail, Convenience };
+    enum class IndustrialKind { None, Garage, Workshop, Warehouse };
     Kind kind = Kind::FamilyHouse;
     std::string name;
     std::string osmBuildingType; // Explicit source use survives every geometry fallback.
@@ -95,6 +97,7 @@ struct HouseFloorplan {
     std::vector<HouseInteriorVolume> volumes; // Empty uses the established whole-building height range.
     std::vector<HouseApartment> apartments;
     ShopKind shop = ShopKind::None; // Explicitly selected small-shop ground-floor profile.
+    IndustrialKind industrial = IndustrialKind::None; // Direct source use, independent of shell/layout category.
 };
 // Conservative footprint heuristic: approximately orthogonal walls, 45..350 m²
 // envelope, sides 5..30 m, aspect <= 3, at least 75% envelope fill and 45 m²

@@ -15,6 +15,7 @@
 #include "building_use.hpp"
 #include "utility_floorplan.hpp"
 #include "shop_floorplan.hpp"
+#include "industrial_floorplan.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -144,7 +145,9 @@ FloorplanLayer::FloorplanLayer(const Model& model, DoorLayer& doors, CollisionWo
         if (utilityBuilding(use)) {
             if (auto sections=prepareBuildingSections(model,source,*data.footprints,1))
                 data.complex.emplace(source.name,std::move(*sections));
-            source.firstDoor=doors.reserveRuntimeDoors(smallShopUse(use)==ShopUse::None ? 0 : shopDoorCapacity);
+            const auto capacity=smallShopUse(use)!=ShopUse::None ? shopDoorCapacity :
+                industrialBuildingUse(use)!=IndustrialUse::None ? industrialDoorCapacity : 0;
+            source.firstDoor=doors.reserveRuntimeDoors(capacity);
             continue;
         }
         const auto upperStoreys = houseUpperStoreyCount(model, source);
@@ -229,20 +232,20 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
         else if (utilityBuilding(use)) {
             const auto sections=data.complex.find(name);
             const auto* building=sections==data.complex.end() ? nullptr : &sections->second;
-            plan=generateShopFloorplan(*data.source,data.sources.at(name),data.entrances,building);
-            if (plan) {
-                CollisionWorld support(plan->structure);
-                HouseNavigationGraph navigation(*plan,*data.doors,support,0);
-                if (!navigation.reachesAllRooms(data.sources.at(name).doors)) plan.reset();
-            }
-            if (!plan) {
-                plan=generateUtilityFloorplan(*data.source,data.sources.at(name),data.entrances,building);
-                if (plan) {
-                    CollisionWorld support(plan->structure);
-                    HouseNavigationGraph navigation(*plan,*data.doors,support,0);
-                    if (!navigation.reachesAllRooms(data.sources.at(name).doors)) plan.reset();
+            const auto supported=[&](std::optional<HouseFloorplan> candidate) {
+                if (candidate) {
+                    CollisionWorld support(candidate->structure);
+                    HouseNavigationGraph navigation(*candidate,*data.doors,support,0);
+                    if (!navigation.reachesAllRooms(data.sources.at(name).doors)) candidate.reset();
                 }
-            }
+                return candidate;
+            };
+            plan=supported(generateShopFloorplan(*data.source,data.sources.at(name),data.entrances,building));
+            if (!plan) plan=supported(generateIndustrialFloorplan(*data.source,data.sources.at(name),data.entrances,building));
+            // A service strip may fail whole-building navigation. Retry the
+            // original open utility geometry while retaining its operational use.
+            if (!plan) plan=supported(generateIndustrialFloorplan(*data.source,data.sources.at(name),data.entrances,building,false));
+            if (!plan) plan=supported(generateUtilityFloorplan(*data.source,data.sources.at(name),data.entrances,building));
         } else if (heuristic) plan=block==data.blocks.end() ?
             generateHouseFloorplan(*data.source,data.sources.at(name),data.entrances) :
             generatePrefabFloorplan(*data.source,data.sources.at(name),data.entrances,block->second);
