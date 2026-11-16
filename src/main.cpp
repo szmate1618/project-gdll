@@ -78,6 +78,7 @@
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <random>
@@ -2273,7 +2274,8 @@ int run(const Options& options) {
         auto interiorSupports = zombies ? zombies->physicsSupportPositions() : std::vector<glm::vec3>{};
         groundItems.appendPhysicsSupportPositions(interiorSupports);
         floorplans.update({app.rig.camera().position()}, interiorSupports);
-        interiors.furnish(floorplans, collision, physicsScene, boxes, groundItems);
+        interiors.furnish(floorplans, collision, physicsScene, boxes, groundItems,
+                         std::numeric_limits<std::size_t>::max(), {app.rig.camera().position()});
         physicsScene.prewarmGround(app.rig.camera().position());
         if (interiorZombies)
             interiorZombies->update(floorplans, *zombies, collision, {app.rig.player().feet()}, options.dayNight);

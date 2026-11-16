@@ -3,6 +3,7 @@
 #include "server/world.hpp"
 #include "zombie_replication_fixture.hpp"
 #include "session_settings.hpp"
+#include "inventory_state.hpp"
 #include "house_navigation.hpp"
 #include "../../tests/house_fixture.hpp"
 #include "../../tests/apartment_fixture.hpp"
@@ -56,8 +57,21 @@ void prefab(multiplayer::Scene& server, multiplayer::Scene& client) {
         scene->floorplans = std::make_unique<viewer::FloorplanLayer>(scene->model, *scene->doors, *scene->collision);
         scene->spawnEye = {0,1.7f,12};
     }
+    server.doors->setAngle(0, .7f);
+    server.floorplans->update({server.spawnEye});
+    const auto& initial = server.floorplans->resident().begin()->second;
+    require(!initial.apartments.empty(), "Apartment blocks must expose stable flat ownership");
+    const auto& firstFlat = initial.apartments.front();
+    const auto& entry = server.doors->panel(firstFlat.entryDoor);
+    auto flatApproach = entry.center + entry.outward * 1.2f;
+    flatApproach.y = initial.floorHeight(firstFlat.storey) + .02f;
+    client.spawnEye = flatApproach + glm::vec3(0,1.7f,0);
     multiplayer::World world(server);
     const auto player = world.join();
+    // Ordinary joining deliberately finds an outdoor spawn. Place the test
+    // observer on the landing to exercise the server's runtime activation.
+    auto& residentPlayer = const_cast<multiplayer::ServerPlayer&>(world.players().at(player));
+    residentPlayer.controller.teleport(flatApproach);
     server.doors->setAngle(0,.7f); world.step();
     require(server.floorplans->residentCount() == 1, "Server must stream a tall apartment block");
     const auto& authority = server.floorplans->resident().begin()->second;
@@ -65,14 +79,39 @@ void prefab(multiplayer::Scene& server, multiplayer::Scene& client) {
     require(upper != authority.doors.end(), "Apartment fixture must reserve and install top-storey door IDs");
     server.doors->setAngle(upper->id,-.9f);
     multiplayer::Snapshots playback;
-    require(playback.push(world.snapshot(player),1), "Apartment snapshot must be accepted");
+    const auto apartmentSnapshot = world.snapshot(player);
+    require(playback.push(apartmentSnapshot,1), "Apartment snapshot must be accepted");
+    multiplayer::applyGround(*client.groundItems,client.initialInventory,apartmentSnapshot.groundItems);
     playback.apply(client,1); client.floorplans->update({client.spawnEye}); playback.apply(client,1);
     const auto& replica = client.floorplans->resident().begin()->second;
     require(replica.kind == viewer::HouseFloorplan::Kind::PrefabApartmentBlock && replica.rooms.size() == authority.rooms.size() &&
             replica.doors.size() == authority.doors.size() && replica.stairs.size() == 10,
             "Peers must independently generate the same eleven-storey apartment topology");
+    require(authority.apartments.size() == replica.apartments.size(),
+            "Peers must independently agree on every flat identity");
+    for (std::size_t i = 0; i < authority.apartments.size(); ++i) {
+        const auto& a = authority.apartments[i]; const auto& b = replica.apartments[i];
+        require(a.id == b.id && a.storey == b.storey && a.stack == b.stack &&
+                a.rooms == b.rooms && a.entryDoor == b.entryDoor && a.polygon == b.polygon,
+                "Flat owners and entrance IDs must match independently of client streaming");
+    }
     for (std::size_t i = 0; i < authority.rooms.size(); ++i)
-        require(authority.rooms[i].polygon == replica.rooms[i].polygon, "Apartment polygons must match exactly between peers");
+        require(authority.rooms[i].polygon == replica.rooms[i].polygon &&
+                authority.rooms[i].purpose == replica.rooms[i].purpose &&
+                authority.rooms[i].apartment == replica.rooms[i].apartment,
+                "Apartment polygons, purposes and owners must match exactly between peers");
+    require(server.groundItems->count() > 0,
+            "Server observers must activate nearby flat furniture");
+    if (client.groundItems->count() != server.groundItems->count())
+        throw std::runtime_error("Flat furniture replica count: server="+std::to_string(server.groundItems->count())+
+            " client="+std::to_string(client.groundItems->count())+" snapshot="+std::to_string(apartmentSnapshot.groundItems.size()));
+    const auto copies = client.groundItems->poses();
+    for (const auto& pose : server.groundItems->poses()) {
+        const auto copy = std::find_if(copies.begin(), copies.end(), [&](const auto& p) { return p.entry.id == pose.entry.id; });
+        require(copy != copies.end() && copy->entry.item.prototype() == pose.entry.item.prototype() &&
+                glm::distance(copy->body.center, pose.body.center) < .02f,
+                "Late-applied apartment furnishing must keep authoritative identities and poses");
+    }
     require(std::abs(client.doors->angle(upper->id)+.9f) < .001f,
             "Replicated angles must reach reserved apartment doors above the family-house storey limit");
     const auto id = upper->id;

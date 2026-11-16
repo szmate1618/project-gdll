@@ -5,6 +5,7 @@
 #include "physics_scene.hpp"
 #include "floorplan_layer.hpp"
 #include "interior_furniture.hpp"
+#include "house_polygon.hpp"
 
 #include <algorithm>
 #include <array>
@@ -12,6 +13,7 @@
 #include <limits>
 #include <map>
 #include <random>
+#include <set>
 
 namespace viewer {
 namespace {
@@ -53,6 +55,25 @@ bool segmentIntersects(glm::vec2 a, glm::vec2 b, glm::vec2 minimum, glm::vec2 ma
     }
     return true;
 }
+bool apartmentRequested(const HouseFloorplan& plan, const HouseApartment& apartment, const DoorLayer& doors,
+                        const CollisionWorld& collision, const std::vector<glm::vec3>& observers) {
+    const float floor=plan.floorHeight(apartment.storey), ceiling=plan.ceilingHeight(apartment.storey);
+    const bool entryPresent=apartment.entryDoor<doors.count() && doors.present(apartment.entryDoor);
+    const float radius=entryPresent && std::abs(doors.angle(apartment.entryDoor))>.1f ? 6.f : 3.f;
+    for (const auto observer : observers) {
+        if (!std::isfinite(observer.x) || !std::isfinite(observer.y) || !std::isfinite(observer.z) ||
+            observer.y<floor-.15f || observer.y>=ceiling-.08f) continue;
+        if (house_polygon::contains(apartment.polygon,{observer.x,observer.z})) return true;
+        if (!entryPresent) continue;
+        const auto& door=doors.panel(apartment.entryDoor);
+        if (glm::distance(observer,door.center)>radius) continue;
+        // From common circulation, the door's corridor-side approach must be
+        // reachable by sight. A player inside a neighboring flat cannot load
+        // this one through its partition just by standing near the same wall.
+        if (collision.lineOfSight(observer,door.center+door.outward*.75f)) return true;
+    }
+    return false;
+}
 } // namespace
 
 struct InteriorObjects::Impl {
@@ -64,6 +85,7 @@ struct InteriorObjects::Impl {
     std::mt19937 random;
     std::uint32_t furnitureSeed = 0;
     std::uint64_t furnishedRevision = 0;
+    std::set<std::string> furnishedApartments;
     float sample(float low, float high) { return std::uniform_real_distribution<float>(low, high)(random); }
     glm::vec3 size() {
         const float kind = sample(0, 1);
@@ -165,13 +187,28 @@ std::size_t InteriorObjects::populate(std::size_t door, const CollisionWorld& co
 }
 std::size_t InteriorObjects::furnish(const FloorplanLayer& floorplans, const CollisionWorld& collision,
                                     PhysicsScene& scene, BoxLayer& boxes, GroundItems& items,
-                                    std::size_t maximumBoxes) {
-    if (impl_->furnishedRevision == floorplans.revision()) return 0;
+                                    std::size_t maximumBoxes, const std::vector<glm::vec3>& observers) {
+    const bool changed=impl_->furnishedRevision!=floorplans.revision();
     impl_->furnishedRevision = floorplans.revision();
     std::size_t added = 0;
+    std::size_t activated = 0;
     for (const auto& [name, plan] : floorplans.resident()) {
         const auto found = impl_->buildings.find(name);
-        if (found == impl_->buildings.end() || found->second.furnished) continue;
+        if (found == impl_->buildings.end()) continue;
+        if (!plan.apartments.empty() || plan.kind==HouseFloorplan::Kind::PrefabApartmentBlock) {
+            for (const auto& apartment : plan.apartments) {
+                if (activated==2) break;
+                if (impl_->furnishedApartments.count(apartment.id) ||
+                    !apartmentRequested(plan,apartment,*impl_->doors,collision,observers)) continue;
+                added+=populateApartmentFurniture(plan,apartment,*impl_->doors,collision,scene,items,impl_->furnitureSeed);
+                // A cramped or obstructed unit is still a completed attempt;
+                // moving an object must not silently regenerate its contents.
+                impl_->furnishedApartments.insert(apartment.id);
+                ++activated;
+            }
+            continue;
+        }
+        if (!changed || found->second.furnished) continue;
         const auto furniture = populateInteriorFurniture(plan, *impl_->doors, collision, scene, items, impl_->furnitureSeed);
         added += furniture;
         if (!furniture && !found->second.doors.empty() && maximumBoxes >= 36 && boxes.count() <= maximumBoxes - 36)
@@ -183,5 +220,6 @@ std::size_t InteriorObjects::furnish(const FloorplanLayer& floorplans, const Col
 void InteriorObjects::resetFurniture() {
     for (auto& entry : impl_->buildings) entry.second.furnished = false;
     impl_->furnishedRevision = 0;
+    impl_->furnishedApartments.clear();
 }
 } // namespace viewer

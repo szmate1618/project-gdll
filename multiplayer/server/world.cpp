@@ -320,7 +320,8 @@ void World::step() {
     auto interiorSupports = scene_.zombies.physicsSupportPositions();
     scene_.groundItems->appendPhysicsSupportPositions(interiorSupports);
     scene_.floorplans->update(interiorObservers, interiorSupports);
-    interiors_.furnish(*scene_.floorplans, *scene_.collision, physicsScene_, *scene_.boxes, *scene_.groundItems, maxBoxes);
+    interiors_.furnish(*scene_.floorplans, *scene_.collision, physicsScene_, *scene_.boxes, *scene_.groundItems,
+                      maxBoxes, interiorObservers);
     for (const auto position : interiorObservers) physicsScene_.prewarmGround(position);
     if (scene_.interiorZombies)
         scene_.interiorZombies->update(*scene_.floorplans, scene_.zombies, *scene_.collision, interiorObservers, scene_.dayNight);

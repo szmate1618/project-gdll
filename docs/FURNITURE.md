@@ -48,6 +48,27 @@ Mission retries reset this population after clearing the previous ground items.
 Heavy pieces can be dragged with the existing force limit; furniture exceeding
 the lift limit cannot be transferred directly into a backpack.
 
+Prefab blocks furnish each flat independently. The flat's stable identity
+selects a small household profile, and combines with the session seed for
+placement; another flat's
+activation order does not consume its random choices. Explicit room purposes
+put sanitary fixtures in bathrooms, beds in bedrooms and kitchen appliances
+in kitchens, with combined furniture for studios. The 60-object placement
+budget applies to one flat, rather than the entire block.
+
+Players activate flats on their current storey when inside, or within 3 m of
+the entrance with a visible corridor approach (6 m when the entrance is open).
+At most two new flats are attempted per update. Walking upstairs therefore
+works without a floorplan reload. Completed flat identities survive eviction;
+moving, collecting or removing their contents does not refill them. Mission
+resets clear that state. Both standalone play and the multiplayer server pass
+their player positions into this same activation path; clients receive the
+authoritative physical objects.
+
+Circulation and structural geometry remain resident at building granularity.
+Unvisited flats create no physical furniture bodies; existing moved furniture
+continues to retain its supporting floors through the ground-item mechanism.
+
 Radiators and wall clocks require solid static wall geometry across their full
 back rectangles. `src/interior_wall_mount.cpp` rejects open room boundaries,
 windows and doorways. `PhysicsMount` fixes their dynamic bodies to static anchors
@@ -68,6 +89,11 @@ Focused checks and preview captures:
 cmake --build build -j4 --target test_furniture test_home_fixtures test_home_decor test_wall_fixtures test_household_physics test_interior_furniture test_furniture_renderer
 ctest --test-dir build -R '^viewer_(furniture|home_fixtures|home_decor|wall_fixtures|household_physics|interior_furniture)$' --output-on-failure
 ./build/test_furniture_renderer build/furniture-preview/furniture
+cmake --build build -j4 --target test_apartment_furniture test_apartment_renderer
+ctest --test-dir build -R '^viewer_apartment_furniture$' --output-on-failure
+./build/test_apartment_renderer build/prefab-preview/apartment
+# Optional capture of a building from an existing publication:
+./build/test_apartment_renderer build/prefab-preview/published output/godollo.glb building_way_183872195_0
 ```
 
 The rendering check needs an accessible display/GPU. Captures include galleries,

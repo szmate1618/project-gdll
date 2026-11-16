@@ -9,6 +9,7 @@
 #include "ground_items.hpp"
 #include "house_floorplan.hpp"
 #include "house_polygon.hpp"
+#include "house_navigation_geometry.hpp"
 #include "item_model_geometry.hpp"
 #include "physics_scene.hpp"
 
@@ -95,15 +96,25 @@ bool residential(const HouseFloorplan& plan) {
 }
 
 bool usable(const HouseRoom& room) {
+    const float minimumArea = room.purpose == HouseRoom::Purpose::Bathroom ? 2.5f : 4.f;
     return room.storey != HouseFloorplan::basementStorey && room.polygon.size() >= 3 &&
+        room.purpose != HouseRoom::Purpose::Hall &&
         room.kind != HouseRoom::Kind::Anteroom && room.kind != HouseRoom::Kind::StairArea &&
         room.kind != HouseRoom::Kind::Corridor && room.kind != HouseRoom::Kind::Lobby &&
-        house_polygon::area(room.polygon) >= 4;
+        house_polygon::area(room.polygon) >= minimumArea;
 }
 
 enum class RoomRole { Living, Bedroom, Bathroom, Kitchen, Utility };
 
 std::optional<RoomRole> labelledRole(const HouseRoom& room) {
+    switch (room.purpose) {
+    case HouseRoom::Purpose::Bathroom: return RoomRole::Bathroom;
+    case HouseRoom::Purpose::Kitchen: return RoomRole::Kitchen;
+    case HouseRoom::Purpose::Living: return RoomRole::Living;
+    case HouseRoom::Purpose::Bedroom: return RoomRole::Bedroom;
+    case HouseRoom::Purpose::Hall:
+    case HouseRoom::Purpose::Unspecified: break;
+    }
     auto label = room.label;
     for (auto& c : label) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c-'A'+'a');
     const auto includes = [&](const char* word) { return label.find(word) != std::string::npos; };
@@ -118,11 +129,11 @@ std::optional<RoomRole> labelledRole(const HouseRoom& room) {
 
 // Procedural SmallRoom is deliberately neutral. Only infer a bathroom when
 // another room remains available as a bedroom; authored labels take precedence.
-std::vector<RoomRole> roomRoles(const HouseFloorplan& plan) {
+std::vector<RoomRole> roomRoles(const HouseFloorplan& plan, const std::vector<std::size_t>& rooms) {
     std::vector<RoomRole> result(plan.rooms.size(), RoomRole::Living);
     std::map<std::size_t,std::vector<std::size_t>> unlabelledSmall;
     std::set<std::size_t> bathrooms, bedrooms;
-    for (std::size_t i = 0; i < plan.rooms.size(); ++i) {
+    for (const auto i : rooms) {
         const auto& room = plan.rooms[i];
         if (!usable(room)) continue;
         if (const auto role = labelledRole(room)) {
@@ -171,23 +182,43 @@ RoomRectangle roomRectangle(const HouseRoom& room) {
 class Furnisher {
 public:
     Furnisher(const HouseFloorplan& plan, const DoorLayer& doors, const CollisionWorld& collision,
-              PhysicsScene& scene, GroundItems& items, std::uint32_t seed)
+              PhysicsScene& scene, GroundItems& items, std::uint32_t seed, const HouseApartment* apartment = nullptr)
         : plan_(plan), doors_(doors), collision_(collision), scene_(scene), items_(items),
-          identity_(buildingHash(plan.name)), random_(seed ^ std::uint32_t(identity_) ^ 0x9e3779b9U) {
-        for (const auto& pose : items.poses()) occupied_.push_back({pose.body.center,pose.body.halfExtents,pose.body.rotation});
-        doorCandidates_ = doors.colliders(plan.minimum-glm::vec3(2),plan.maximum+glm::vec3(2));
+          apartment_(apartment), identity_(buildingHash(apartment ? apartment->id : plan.name)),
+          random_(seed ^ std::uint32_t(identity_) ^ 0x9e3779b9U) {
+        if (apartment) for (const auto i : apartment->rooms) {
+            if (i>=plan.rooms.size()) continue;
+            const auto owner=plan.rooms[i].apartment;
+            if (owner && *owner<plan.apartments.size() && plan.apartments[*owner].id==apartment->id) rooms_.push_back(i);
+        }
+        else for (std::size_t i=0;i<plan.rooms.size();++i) if (!plan.rooms[i].apartment) rooms_.push_back(i);
+        for (const auto& pose : items.poses()) {
+            if (apartment && (!house_polygon::contains(apartment->polygon,{pose.body.center.x,pose.body.center.z}) ||
+                pose.body.center.y < plan.floorHeight(apartment->storey)-.1f ||
+                pose.body.center.y > plan.ceilingHeight(apartment->storey)+.1f)) continue;
+            occupied_.push_back({pose.body.center,pose.body.halfExtents,pose.body.rotation});
+        }
+        if (apartment) {
+            glm::vec3 low(std::numeric_limits<float>::max()), high(-low);
+            for (const auto p : apartment->polygon) {
+                low=glm::min(low,glm::vec3(p.x,plan.floorHeight(apartment->storey)-.1f,p.y));
+                high=glm::max(high,glm::vec3(p.x,plan.ceilingHeight(apartment->storey)-.1f,p.y));
+            }
+            doorCandidates_=doors.colliders(low-glm::vec3(2,0,2),high+glm::vec3(2,0,2));
+            reserveDoorRoutes();
+        } else doorCandidates_ = doors.colliders(plan.minimum-glm::vec3(2),plan.maximum+glm::vec3(2));
     }
 
     std::size_t populate() {
-        const auto roles = roomRoles(plan_);
+        const auto roles = roomRoles(plan_,rooms_);
         std::set<std::size_t> bedroomFloors, kitchenFloors;
-        for (std::size_t i = 0; i < plan_.rooms.size(); ++i) {
+        for (const auto i : rooms_) {
             const auto& room = plan_.rooms[i];
             if (!usable(room)) continue;
             if (roles[i] == RoomRole::Bedroom) bedroomFloors.insert(room.storey);
             if (roles[i] == RoomRole::Kitchen) kitchenFloors.insert(room.storey);
         }
-        for (std::size_t i = 0; i < plan_.rooms.size(); ++i) {
+        for (const auto i : rooms_) {
             const auto& room = plan_.rooms[i];
             if (!usable(room) || count_ == maximumFurniture) continue;
             if (roles[i] == RoomRole::Bedroom) { bedroom(room); rug(room); alongWall(room,FurnitureKind::Radiator,true); continue; }
@@ -196,11 +227,11 @@ public:
                 alongWall(room,FurnitureKind::WashingMachine); alongWall(room,FurnitureKind::LaundryBasket); shelving(room); continue;
             }
             if (roles[i] == RoomRole::Kitchen) { kitchen(room); dining(room); alongWall(room,FurnitureKind::WallClock,true); continue; }
-            if (!kitchenFloors.count(room.storey) || room.kind == HouseRoom::Kind::Apartment) {
+            if (!kitchenFloors.count(room.storey) || (!apartment_ && room.kind == HouseRoom::Kind::Apartment)) {
                 kitchen(room); kitchenFloors.insert(room.storey);
             }
             alongWall(room,FurnitureKind::Sofa);
-            if (room.kind == HouseRoom::Kind::Apartment || !bedroomFloors.count(room.storey)) {
+            if ((!apartment_ && room.kind == HouseRoom::Kind::Apartment) || !bedroomFloors.count(room.storey)) {
                 if (bedroom(room)) bedroomFloors.insert(room.storey);
             }
             dining(room);
@@ -214,6 +245,55 @@ public:
     }
 
 private:
+    void reserveDoorRoutes() {
+        for (const auto roomIndex : rooms_) {
+            const auto& room=plan_.rooms[roomIndex];
+            HouseNavigationRoom navigation;
+            navigation.polygon=room.polygon; navigation.floor=plan_.roomFloor(room);
+            std::vector<glm::vec2> anchors;
+            for (const auto& collider : doorCandidates_) {
+                const auto& door=doors_.panel(collider.door);
+                if (std::abs(door.center.y-door.halfExtents.y-navigation.floor)>.15f) continue;
+                const glm::vec2 center(door.center.x,door.center.z);
+                float distance=std::numeric_limits<float>::max();
+                for (std::size_t edge=0;edge<room.polygon.size();++edge) {
+                    const auto a=room.polygon[edge], delta=room.polygon[(edge+1)%room.polygon.size()]-a;
+                    const float lengthSquared=glm::dot(delta,delta);
+                    if (lengthSquared>.00001f) distance=std::min(distance,glm::distance(center,a+delta*glm::clamp(glm::dot(center-a,delta)/lengthSquared,0.f,1.f)));
+                }
+                if (distance>.12f) continue;
+                for (const float side : {-1.f,1.f}) {
+                    const glm::vec2 anchor(center+glm::vec2(door.outward.x,door.outward.z)*(.55f*side));
+                    if (navigation.walkable(anchor)) anchors.push_back(anchor);
+                }
+            }
+            for (std::size_t target=1;target<anchors.size();++target) {
+                const auto path=navigation.path(anchors.front(),anchors[target]);
+                for (std::size_t i=1;i<path.size();++i) {
+                    const auto delta=path[i]-path[i-1];
+                    const float length=glm::length(delta);
+                    if (length<.001f) continue;
+                    const auto rotation=glm::angleAxis(std::atan2(delta.x,delta.z),glm::vec3(0,1,0));
+                    auto center=(path[i]+path[i-1])*.5f; center.y=navigation.floor+.9f;
+                    routes_[roomIndex].push_back({center,{.35f,.85f,length*.5f+.03f},rotation});
+                }
+            }
+        }
+    }
+
+    bool clearsApartmentDoor(const CollisionBox& box, const DoorPanel& door) const {
+        const CollisionBox approach{door.center,{door.halfExtents.x+.15f,door.halfExtents.y,.65f},door.rotation};
+        if (collisionBoxContact(box,approach,.025f)) return false;
+        // Five-degree intervals with an arc-sized margin conservatively cover
+        // the actual directed110° swing, instead of a full disk through walls.
+        const float padding=door.halfExtents.x*2.f*std::sin(glm::radians(2.5f))+.025f;
+        for (int degrees=0;degrees<=110;degrees+=5) {
+            const auto turn=glm::angleAxis(glm::radians(float(degrees))*(door.inward ? 1.f : -1.f),glm::vec3(0,1,0));
+            if (collisionBoxContact(box,{door.hinge+turn*(door.center-door.hinge),door.halfExtents,turn*door.rotation},padding)) return false;
+        }
+        return true;
+    }
+
     std::uint32_t pick(std::uint32_t n) {
         random_ ^= random_ << 13; random_ ^= random_ >> 17; random_ ^= random_ << 5;
         return n ? random_%n : 0;
@@ -244,6 +324,12 @@ private:
             box.center.y = highest+(item.kind == FurnitureKind::Rug ? .002f : floorGap)+box.halfExtents.y;
         }
         if (box.center.y+box.halfExtents.y > plan_.ceilingHeight(room.storey)-.10f) return false;
+        if (apartment_ && item.kind!=FurnitureKind::Rug) {
+            const auto roomIndex=static_cast<std::size_t>(&room-plan_.rooms.data());
+            const auto routes=routes_.find(roomIndex);
+            if (routes!=routes_.end()) for (const auto& route : routes->second)
+                if (collisionBoxContact(box,route,.01f)) return false;
+        }
         for (const auto& stair : plan_.stairs) {
             if (box.center.y-box.halfExtents.y > std::max(stair.bottom.y,stair.top.y)+.4f ||
                 box.center.y+box.halfExtents.y < std::min(stair.bottom.y,stair.top.y)-.4f) continue;
@@ -253,6 +339,7 @@ private:
             const auto& door = doors_.panel(collider.door);
             if (box.center.y-box.halfExtents.y > door.center.y+door.halfExtents.y+.1f ||
                 box.center.y+box.halfExtents.y < door.center.y-door.halfExtents.y-.1f) continue;
+            if (apartment_) { if (!clearsApartmentDoor(box,door)) return false; else continue; }
             const auto local = glm::conjugate(box.rotation)*(door.hinge-box.center);
             const glm::vec2 delta = glm::max(glm::abs(glm::vec2(local.x,local.z))-
                 glm::vec2(box.halfExtents.x,box.halfExtents.z),glm::vec2(0));
@@ -326,6 +413,14 @@ private:
     bool onSurface(const Candidate& parent, const char* partName, FurnitureKind kind,
                    const HouseRoom& room, glm::vec2 preferred = {0,0}) {
         if (count_ >= maximumFurniture) return false;
+        // Stable household profiles vary belongings without changing native
+        // models or making neighboring units consume a shared random stream.
+        if (apartment_) {
+            const auto profile = (identity_ >> 32)%3;
+            if ((kind == FurnitureKind::TeddyBear && profile != 1) ||
+                (kind == FurnitureKind::PottedPlant && profile == 0) ||
+                (kind == FurnitureKind::FamilyPhotograph && profile == 2)) return false;
+        }
         const auto& parentModel = furnitureItem(parent.kind).inventory().model;
         const auto part = std::find_if(parentModel.parts.begin(),parentModel.parts.end(),[&](const auto& p) { return p.name == partName; });
         if (part == parentModel.parts.end()) return false;
@@ -435,6 +530,7 @@ private:
     }
 
     void television(const HouseRoom& room) {
+        if (apartment_ && (identity_ >> 32)%3 == 0) return;
         const auto stand = alongWall(room,FurnitureKind::BedsideCabinet);
         if (stand) onSurface(*stand,"top",FurnitureKind::Television,room);
     }
@@ -486,16 +582,26 @@ private:
     const CollisionWorld& collision_;
     PhysicsScene& scene_;
     GroundItems& items_;
+    const HouseApartment* apartment_;
+    std::vector<std::size_t> rooms_;
     std::uint64_t identity_;
     std::uint32_t random_;
     std::size_t count_ = 0;
     std::vector<CollisionBox> occupied_;
+    std::map<std::size_t,std::vector<CollisionBox>> routes_;
     std::vector<DoorCollider> doorCandidates_;
 };
 }
 
 std::size_t populateInteriorFurniture(const HouseFloorplan& plan, const DoorLayer& doors,
     const CollisionWorld& collision, PhysicsScene& scene, GroundItems& items, std::uint32_t seed) {
-    return residential(plan) ? Furnisher(plan,doors,collision,scene,items,seed).populate() : 0;
+    return residential(plan) && plan.apartments.empty() ? Furnisher(plan,doors,collision,scene,items,seed).populate() : 0;
+}
+std::size_t populateApartmentFurniture(const HouseFloorplan& plan, const HouseApartment& apartment,
+    const DoorLayer& doors, const CollisionWorld& collision, PhysicsScene& scene, GroundItems& items, std::uint32_t seed) {
+    // A validated apartment block may also carry a ground-floor shop/service
+    // tag. Its explicit residential units retain their own household contents.
+    return residential(plan) || plan.kind==HouseFloorplan::Kind::PrefabApartmentBlock ?
+        Furnisher(plan,doors,collision,scene,items,seed,&apartment).populate() : 0;
 }
 }
