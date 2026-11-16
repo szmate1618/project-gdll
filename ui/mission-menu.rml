@@ -9,7 +9,7 @@
         </div>
         <div class="mission-confirmation">
             <div class="mission-question">Abandon this mission?</div>
-            <div class="mission-description">You will leave the current session.</div>
+            <div class="mission-description">This attempt's progress will be discarded.</div>
             <button id="mission-cancel">KEEP PLAYING</button>
             <button id="mission-confirm">CONFIRM ABANDON</button>
         </div>

@@ -22,6 +22,7 @@
 #include "sleep_plan.hpp"
 #include "map_mark.hpp"
 #include "liquid_effects.hpp"
+#include "mission.hpp"
 
 #include "vehicle_config.hpp"
 #include "procedural_race_session.hpp"
@@ -47,7 +48,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 88; // Held leaning input and authoritative upper body pose.
+constexpr std::uint32_t protocolVersion = 89; // Mission briefing and campaign discovery.
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
 constexpr std::uint64_t signalLifetimeTicks = 6 * 60, signalCooldownTicks = 60;
@@ -65,7 +66,7 @@ constexpr std::size_t maxNetworkBirds = 4096, maxBirdCommands = 1024;
 using BirdFrame = viewer::boid::Frame;
 struct BirdResync {};
 
-struct Hello { std::string fingerprint; std::string characterName{}; };
+struct Hello { std::string fingerprint; std::string characterName{}; bool briefing = false; };
 struct Welcome { std::uint32_t player = 0; };
 struct Goodbye {};
 struct RequestSessionSettings {};
@@ -75,6 +76,7 @@ struct SessionSettings {
     std::string sessionLevel;
     bool raceMode = false;
     bool arenaMode = false;
+    bool campaignMode = false;
     std::vector<glm::vec2> raceCheckpoints; // Gate centers, runtime X/Z metres; presentation only.
     std::optional<ProceduralRaceDescriptor> proceduralRace{};
     // Authority samples once; reliable discovery sends the canonical world
@@ -140,6 +142,7 @@ struct Commands {
     std::vector<Command> commands;
     std::uint64_t snapshotTick = 0; // Last complete essential snapshot received.
     std::optional<ReplicationView> view{};
+    std::uint32_t missionAttempt = 0; // Zero retains unattended/test-client compatibility.
 };
 struct InventoryEntryState {
     std::string id, prototype;
@@ -320,9 +323,11 @@ struct Snapshot {
     std::vector<viewer::GripPreviewPose> gripPreviews{}; // Green half-opacity palm markers, world frame.
     std::vector<viewer::LiquidDropPose> liquidDrops;
     std::vector<viewer::LiquidStain> liquidStains;
+    std::uint32_t missionRevision = 0, missionAttempt = 0;
 };
 using Message = std::variant<Hello, Welcome, Commands, Snapshot, Goodbye, Fragment, CorpsePose, PoseAck, BirdFrame, BirdResync,
-                             ZombieSetups, ZombieSetupAck, CharacterAppearanceChunk, RequestSessionSettings, SessionSettings, DogFrame, VoicePacket, VoiceRoster>;
+                             ZombieSetups, ZombieSetupAck, CharacterAppearanceChunk, RequestSessionSettings, SessionSettings, DogFrame, VoicePacket, VoiceRoster,
+                             MissionControl, MissionStatus>;
 std::vector<std::uint8_t> encode(const Message& message);
 Message decode(const void* data, std::size_t bytes);
 } // namespace multiplayer

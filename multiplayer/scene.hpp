@@ -34,6 +34,7 @@ struct Options {
     std::string sessionLevel; // Portable content-root map key negotiated before loading.
     bool raceMode = false;
     bool arenaMode = false;
+    bool campaignMode = false;
     std::vector<glm::vec2> raceCheckpoints; // Host-provided map marker centers for the client HUD.
     std::optional<ProceduralRaceDescriptor> proceduralRace{};
     // Received once during discovery. Replicas reconstruct from these samples;
@@ -101,6 +102,7 @@ struct Scene {
     std::optional<std::vector<viewer::VehiclePlacement>> vehiclePlacements;
     std::optional<viewer::RaceScenarioConfig> race; // Authority owns rules/grid; replicas receive poses and progress.
     bool arenaMode = false;
+    bool campaignMode = false;
     std::optional<viewer::ProceduralRaceData> proceduralRaceData; // Canonical level published to joining clients.
     std::optional<viewer::TreeLayer> trees;
     std::optional<viewer::ForestLayer> forests;

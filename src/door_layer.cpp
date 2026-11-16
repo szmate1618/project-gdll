@@ -319,6 +319,18 @@ void DoorLayer::setAngle(std::size_t door, float radians) {
 DoorRestraintState DoorLayer::restraint(std::size_t door) const {
     return impl_->entries.at(door).restraint;
 }
+void DoorLayer::reset() {
+    for (const auto id:impl_->active) {
+        auto& entry=impl_->entries[id];
+        b3DestroyBody(entry.body); b3DestroyBody(entry.anchor);
+        entry.body={}; entry.anchor={}; entry.joint={};
+    }
+    impl_->active.clear(); impl_->noises.clear();
+    for (auto& entry:impl_->entries) {
+        entry.restraint={impl_->config.maxClosedFlexMeters,false};
+        entry.previousStretch=0; entry.slam={};
+    }
+}
 void DoorLayer::setRestraint(std::size_t door, DoorRestraintState state) {
     if (!std::isfinite(state.maxFlexMeters) || state.maxFlexMeters < 0)
         throw std::invalid_argument("Invalid replicated door restraint");

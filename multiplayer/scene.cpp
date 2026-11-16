@@ -1,5 +1,6 @@
 #include "scene.hpp"
 #include "arena.hpp"
+#include "campaign.hpp"
 #include "arena_level.hpp"
 #include "asset_validation.hpp"
 #include "file_fingerprint.hpp"
@@ -168,6 +169,7 @@ std::string sceneFingerprint(const Options& o, std::size_t count, glm::vec3 spaw
     // on maps without a placement sidecar (which normally spawn a fallback car).
     if (!o.cars) identity += "no-cars";
     if (o.raceMode) identity += "race";
+    if (o.campaignMode) identity += "campaign-mariabesnyo-v1";
     if (o.arenaMode) {
         if (generatedGeometryFingerprint.size()!=64) throw std::runtime_error("Arena has no geometry fingerprint");
         identity += "arena-v" + std::to_string(viewer::arenaLevelVersion) + generatedGeometryFingerprint;
@@ -210,10 +212,11 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     model(o.arenaMode ? viewer::buildArenaLevel() : o.proceduralRace ? viewer::Model{} : loadSessionMap(o.map)),
     physics(std::make_shared<viewer::PhysicsWorld>(resourceRoot() / "storage")),
     dayNight(o.dayNight),
-    initialWeapons(o.arenaMode ? arenaWeapons(resourceRoot(),arenaInventory(resourceRoot())) :
+    initialWeapons(o.campaignMode ? campaignWeapons(resourceRoot()) : o.arenaMode ? arenaWeapons(resourceRoot(),arenaInventory(resourceRoot())) :
         viewer::Weapons(resourceRoot() / "storage/weapons", resourceRoot() / "inventory.toml", true)),
-    initialInventory(o.arenaMode ? arenaInventory(resourceRoot()) : viewer::loadPlayerInventory(resourceRoot())) {
+    initialInventory(o.campaignMode ? campaignInventory(resourceRoot()) : o.arenaMode ? arenaInventory(resourceRoot()) : viewer::loadPlayerInventory(resourceRoot())) {
     arenaMode = o.arenaMode;
+    campaignMode = o.campaignMode;
     if (arenaMode && (o.raceMode || o.proceduralRace || !o.sessionLevel.empty() || populationLoader || raceConfig ||
         o.cars || o.trees || o.forests || o.birds || o.dogCount || o.zombieCount != arenaZombieCapacity))
         throw std::runtime_error("Conflicting arena session settings");
@@ -311,17 +314,17 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     if (!player.spawn({spawn.x, model.boundsMax.y + 2, spawn.y}, *collision))
         throw std::runtime_error("No safe spawn near requested location");
     spawnEye = player.eyePosition();
-    if (role==SceneRole::Authority && !arenaMode) {
+    if (role==SceneRole::Authority && !arenaMode && !campaignMode) {
         const float yaw=glm::radians(spawnOrientation.x);
         groundItems->addStartingLiquids(initialInventory,*collision,player.feet(),{std::cos(yaw),0,std::sin(yaw)});
     }
     const auto extent = model.boundsMax - model.boundsMin;
     birdsEnabled = o.birds;
     const std::size_t count = role == SceneRole::Replica && o.replicaZombieCount ? *o.replicaZombieCount :
-        arenaMode || populationLoader || (extent.x >= 100 && extent.z >= 100) ? o.zombieCount : 0;
+        arenaMode || campaignMode || populationLoader || (extent.x >= 100 && extent.z >= 100) ? o.zombieCount : 0;
     if (count > maxZombies) throw std::runtime_error("Zombie population exceeds multiplayer capacity");
     // Reserve once for the session; do not classify/generate every house here.
-    const auto dormant = role == SceneRole::Authority && count && doors->count() ? viewer::interiorZombieReserve : 0;
+    const auto dormant = role == SceneRole::Authority && count && doors->count() && !campaignMode ? viewer::interiorZombieReserve : 0;
     if (count > maxZombies - dormant) throw std::runtime_error("Zombie population exceeds multiplayer capacity");
     if (dormant) interiorZombies = std::make_unique<viewer::InteriorZombies>(count, dormant);
     if (count) {
@@ -334,10 +337,10 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
             zombies = viewer::loadZombieLayer(o.zombieAssets,
                 std::vector<glm::mat4>(count, glm::mat4(1)), true);
         } else {
-            zombies = arenaMode ? viewer::loadZombieLayer(o.zombieAssets,std::vector<glm::mat4>{},false,count) :
+            zombies = arenaMode || campaignMode ? viewer::loadZombieLayer(o.zombieAssets,std::vector<glm::mat4>{},false,count) :
                 populationLoader ? populationLoader(o.zombieAssets, *collision, model, dormant) :
                 viewer::loadZombieLayer(o.zombieAssets, *collision, model, spawn, count, o.zombieRadius, {}, dormant);
-            if (arenaMode) { zombies.boundsMin=model.boundsMin; zombies.boundsMax=model.boundsMax; }
+            if (arenaMode || campaignMode) { zombies.boundsMin=model.boundsMin; zombies.boundsMax=model.boundsMax; }
         }
         if (zombies.instances.size() != count + dormant)
             throw std::runtime_error("Scenario population does not match the requested zombie count");

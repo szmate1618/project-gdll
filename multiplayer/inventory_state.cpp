@@ -124,7 +124,7 @@ void applyGround(viewer::GroundItems& ground, const viewer::PlayerInventory& cat
             throw std::runtime_error("Liquid fill disagrees with ground item type");
         if (entry.liquidFillLitres) item=item.withLiquidFill(*entry.liquidFillLitres);
         if (entry.tagState) item=item.withTagState(*entry.tagState);
-        const auto* prototype=catalog.find(entry.prototype);
+        const auto* prototype=catalog.definition(entry.prototype);
         if (!ids.insert(entry.id).second || entry.quantity > static_cast<std::uint32_t>(item.inventory().maxStack) ||
             (item.inventory().stackable && entry.quantity==0) ||
             (entry.slot == 255) != (item.inventory().type!="weapon") ||

@@ -63,6 +63,7 @@ struct FloorplanLayer::Impl {
     std::map<std::pair<int, int>, std::vector<std::size_t>> cells;
     std::set<std::string> rejected;
     std::map<std::string, HouseFloorplan> resident;
+    std::set<std::string> pinned;
     std::unique_ptr<BuildingFootprints> footprints;
     std::map<std::string, HouseNavigationGraph> graphs;
     std::uint64_t graphGeneration = 0;
@@ -193,12 +194,12 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
             if (!finite(p)) return false;
             return distanceSquared(plan, p) <= 30 * 30 + .001f;
         });
-        if (keep || supportedBuildings.count(it->first)) { ++it; continue; }
+        if (keep || data.pinned.count(it->first) || supportedBuildings.count(it->first)) { ++it; continue; }
         for (const auto& door : plan.doors) data.doors->evictRuntimeDoor(door.id);
         data.graphs.erase(it->first);
         it = data.resident.erase(it); changed = true;
     }
-    std::set<std::string> candidates;
+    std::set<std::string> candidates = data.pinned;
     for (const auto p : observers) {
         if (!finite(p)) continue;
         for (const auto& name : data.footprints->near(p, 20)) {
@@ -216,7 +217,7 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
         }
     }
     for (const auto& name : candidates) {
-        if (data.resident.count(name) || data.rejected.count(name)) continue;
+        if (!data.sources.count(name) || data.resident.count(name) || data.rejected.count(name)) continue;
         const auto block = data.blocks.find(name);
         const auto authored = data.source->authoredFloorplans.find(name);
         const auto& use=buildingUse(*data.source,name);
@@ -271,6 +272,9 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
         for (const auto& [name, plan] : data.resident)
             if (!data.graphs.count(name)) data.graphs.try_emplace(name, plan, *data.doors, *data.collision, ++data.graphGeneration);
     }
+}
+void FloorplanLayer::pinBuildings(const std::vector<std::string>& buildings) {
+    impl_->pinned = {buildings.begin(), buildings.end()};
 }
 std::uint64_t FloorplanLayer::revision() const { return impl_->revision; }
 std::size_t FloorplanLayer::residentCount() const { return impl_->resident.size(); }

@@ -7,6 +7,7 @@
 #include "session_settings.hpp"
 #include "race_level.hpp"
 #include "arena.hpp"
+#include "campaign.hpp"
 #include "zombie_navigation.hpp"
 #include "zombie_scenario.hpp"
 #include "dog_scenario.hpp"
@@ -21,6 +22,10 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
                const std::function<void(double)>& simulationMilliseconds) {
     if (shouldStop()) return;
     auto& options = serverOptions.scene;
+    if (options.campaignMode) {
+        if (serverOptions.generatedScenario || !serverOptions.scenario.empty()) throw std::runtime_error("Choose campaign or a scenario");
+        configureCampaign(options);
+    }
     if (options.arenaMode) {
         if (serverOptions.generatedScenario || !serverOptions.scenario.empty())
             throw std::runtime_error("Choose arena or an installed scenario");
@@ -66,7 +71,8 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         selectedScenario ? selectedScenario->race : std::nullopt);
     const auto configuration = sessionSettings(options, scene);
     if (shouldStop()) return;
-    multiplayer::World world(scene);
+    multiplayer::World world(scene,{true,serverOptions.briefingTitle,serverOptions.briefingDescription,
+        serverOptions.campaignRun,serverOptions.campaignDirectory.empty()?campaignSaveDirectory():serverOptions.campaignDirectory});
     if (const auto* navigation = scene.zombies.navigation()) {
         std::cout << "Server zombie navigation: " << navmesh
                   << "; g+8h, 50000 nodes, " << navigation->pathArenaBytes() << " path bytes"
@@ -83,6 +89,7 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         bool settingsRequested = false;
         VoiceRelay voice;
         std::string name;
+        bool briefing = false;
         // MSVC cannot resolve the enclosing function's Clock alias here.
         std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
     };
@@ -135,6 +142,7 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
     std::size_t simulationTicks = 0;
     const auto step = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / 60));
     auto nextSnapshot = start;
+    auto nextBriefing = start;
     bool sentSleeping = false;
     std::cout << "Listening on UDP " << network.listeningPort() << " (maximum " << settings.capacity << " players)" << std::endl;
     while (!shouldStop() && (!options.seconds || std::chrono::duration<double>(Clock::now() - start).count() < options.seconds)) {
@@ -158,6 +166,14 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
                 } else if (const auto* hello = std::get_if<multiplayer::Hello>(&message)) {
                     if (peer.id || hello->fingerprint != scene.fingerprint) throw std::runtime_error("Content mismatch or duplicate hello");
                     peer.id = world.join(hello->characterName);
+                    peer.briefing=hello->briefing;
+                    // Scripted/headless clients retain their unattended startup path.
+                    if (!peer.briefing) {
+                        auto status=world.missionStatus(peer.id);
+                        world.missionControl(peer.id,{MissionAction::Ready,status.revision,true});
+                        status=world.missionStatus(peer.id);
+                        world.missionControl(peer.id,{MissionAction::Start,status.revision,false});
+                    }
                     peer.name = hello->characterName.empty() ? "Player " + std::to_string(peer.id) : hello->characterName;
                     appearances.join(peer.id);
                     if (!network.send(c, multiplayer::Welcome{peer.id}, true)) throw std::runtime_error("Cannot send welcome");
@@ -166,6 +182,8 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
                     std::cout << "Joined player " << peer.id << std::endl;
                 } else if (const auto* commands = std::get_if<multiplayer::Commands>(&message); commands && peer.id)
                     world.submit(peer.id, *commands);
+                else if (const auto* control=std::get_if<MissionControl>(&message); control && peer.id)
+                    world.missionControl(peer.id,*control);
                 else if (const auto* chunk = std::get_if<CharacterAppearanceChunk>(&message); chunk && peer.id) {
                     if (appearances.receive(peer.id, *chunk))
                         std::cout << "Character appearance accepted for player " << peer.id << std::endl;
@@ -187,6 +205,11 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
             } catch (const std::exception& error) { disconnect(c, error.what()); }
         }
         const auto now = Clock::now();
+        if (now>=nextBriefing) {
+            for (const auto& [connection,peer]:peers) if (peer.id && peer.briefing)
+                network.send(connection,world.missionStatus(peer.id),true);
+            nextBriefing=now+std::chrono::milliseconds(150);
+        }
         for (auto it = peers.begin(); it != peers.end();) {
             const auto current = it++;
             if (current->second.id && !appearances.pump(current->second.id,

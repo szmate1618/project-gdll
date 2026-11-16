@@ -45,6 +45,7 @@
 #include "weapon_feedback.hpp"
 #include "sound_cues.hpp"
 #include "window.hpp"
+#include "briefing_view.hpp"
 #include "mouse_input.hpp"
 #include <GLFW/glfw3.h>
 #else
@@ -110,6 +111,8 @@ struct Input {
     bool distantSceneCache = false;
     viewer::HudScreen hudScreen = viewer::HudScreen::Gameplay;
     viewer::Hud* hud = nullptr; // Borrowed from Graphics on the GL thread.
+    multiplayer::BriefingView* briefingView = nullptr;
+    bool briefing = true;
 #endif
     double lastX = 0, lastY = 0;
     glm::vec2 drag{0};
@@ -194,6 +197,7 @@ void key(GLFWwindow* window, int code, int, int action, int) {
         else if (action == GLFW_PRESS) in.talkHeld = glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0;
         return;
     }
+    if (in.briefing) { if (in.briefingView) in.briefingView->key(code,action); return; }
     if (code == GLFW_KEY_F && action == GLFW_RELEASE) {
         in.throwHeld = false; in.suppressThrowUntilRelease = false;
     }
@@ -316,6 +320,11 @@ void hudPointer(GLFWwindow* window, viewer::Hud* hud, double x, double y) {
 }
 void mouse(GLFWwindow* window, double x, double y) {
     auto& in = input(window);
+    if (in.briefing) {
+        int width,height; glfwGetWindowSize(window,&width,&height);
+        if (in.briefingView && width>0 && height>0) in.briefingView->pointer(float(x/width),float(y/height));
+        return;
+    }
     if (in.inSleepSession && in.capture && viewer::hudShowsGameplay(in.hudScreen)) { in.firstMouse = true; return; }
     if (in.freehandCursor()) hudPointer(window, in.hud, x, y);
     if (!viewer::hudShowsGameplay(in.hudScreen) || !in.capture) {
@@ -347,6 +356,10 @@ void mouse(GLFWwindow* window, double x, double y) {
 }
 void button(GLFWwindow* window, int buttonCode, int action, int) {
     auto& in = input(window);
+    if (in.briefing && buttonCode!=GLFW_MOUSE_BUTTON_4) {
+        if (buttonCode==GLFW_MOUSE_BUTTON_LEFT && in.briefingView) in.briefingView->button(action==GLFW_PRESS);
+        return;
+    }
     if (buttonCode == GLFW_MOUSE_BUTTON_4) {
         in.mouseTalkHeld = action != GLFW_RELEASE && glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0;
         return;
@@ -415,6 +428,7 @@ void button(GLFWwindow* window, int buttonCode, int action, int) {
 }
 void scroll(GLFWwindow* window, double, double y) {
     auto& in = input(window);
+    if (in.briefing) return;
     if (in.wheelOpen) return;
     if (viewer::hudShowsGameplay(in.hudScreen) && (in.capture || in.equipmentCursor) &&
         in.handling() && (in.holdingProp || in.handInventoryActive) && !in.driver.occupied() && !in.inSleepSession && std::isfinite(y) && y != 0) {
@@ -460,6 +474,7 @@ struct Graphics {
     std::unique_ptr<viewer::BirdRenderer> birds;
     std::unique_ptr<viewer::ReticleOverlay> reticle;
     std::unique_ptr<viewer::Hud> hud;
+    std::unique_ptr<multiplayer::BriefingView> briefing;
     float speedMetersPerSecond = 0;
     std::unique_ptr<viewer::WeaponOverlay> weapon;
     std::unique_ptr<multiplayer::ClientAudio> audio;
@@ -473,6 +488,7 @@ struct Graphics {
     std::unique_ptr<multiplayer::PlayerRenderer> players;
     std::unique_ptr<viewer::PlayerBodyRenderer> body;
     ~Graphics() {
+        briefing.reset();
         gpuTimer.reset();
         voice.reset();
         audio.reset(); birds.reset(); body.reset(); players.reset(); weapon.reset(); hud.reset(); reticle.reset(); renderer.reset();
@@ -533,6 +549,8 @@ struct Graphics {
         reticle = std::make_unique<viewer::ReticleOverlay>(shaders);
         hud = std::make_unique<viewer::Hud>(multiplayer::resourceRoot() / "ui", inventory, multiplayer::weaponModelDirectory());
         in.hud = hud.get();
+        briefing=std::make_unique<multiplayer::BriefingView>(multiplayer::resourceRoot()/"ui");
+        in.briefingView=briefing.get();
         if (const auto minimap = viewer::findMinimapSource(scene.model)) {
             hud->setMinimap(*minimap, renderer->sceneTexture(minimap->texture));
             hud->setMinimapRoads(scene.model);
@@ -560,7 +578,7 @@ struct Graphics {
         glfwSetCharCallback(window, nullptr);
         glfwSetScrollCallback(window, scroll);
         glfwSetInputMode(window, GLFW_CURSOR,
-            in.capture && viewer::hudShowsGameplay(in.hudScreen) && !in.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+            !in.briefing && in.capture && viewer::hudShowsGameplay(in.hudScreen) && !in.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
     }
 #else
     void bindInput(Input&) {}
@@ -705,6 +723,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     const auto start = Clock::now(); auto previous = start;
     double accumulator = 0, lastSnapshot = 0;
     std::uint32_t self = 0;
+    multiplayer::MissionStatus missionStatus;
+    double lastBriefingHeartbeat=-1;
+    std::uint32_t missionAttempt=0;
     multiplayer::VoiceRoster voiceRoster;
     double facedGuardAlertAt = -1;
     std::size_t received = 0, mostPlayers = 0;
@@ -759,7 +780,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 in.firstMouse = true;
             }
             viewer::syncGameplayCursor(graphics.window,
-                in.capture && viewer::hudShowsGameplay(in.hudScreen), in.freehandCursor(), in.firstMouse);
+                !in.briefing && in.capture && viewer::hudShowsGameplay(in.hudScreen), !in.briefing && in.freehandCursor(), in.firstMouse);
             glfwPollEvents();
             const auto previousDistance = graphics.settings->settings().distantScenery;
             graphics.settings->syncDistantScenery(in.distantSceneCache);
@@ -792,7 +813,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         const auto messages = network.receive();
         for (const auto& event : network.events) {
             if (event.state == k_ESteamNetworkingConnectionState_Connected) {
-                if (!network.send(connection, multiplayer::Hello{scene.fingerprint, characterName}, true)) throw std::runtime_error("Cannot send handshake");
+                if (!network.send(connection, multiplayer::Hello{scene.fingerprint, characterName, !options.headless}, true)) throw std::runtime_error("Cannot send handshake");
             } else if (event.state == k_ESteamNetworkingConnectionState_ClosedByPeer || event.state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally)
                 throw std::runtime_error("Connection ended: " + event.reason);
         }
@@ -830,7 +851,17 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #endif
                 if (complete) std::cout << "Character appearance received for player " << appearance->player << std::endl;
             } else if (const auto* snapshot = std::get_if<multiplayer::Snapshot>(&message)) {
-                if (!self || !snapshots.push(*snapshot, now, network.estimatedOneWaySeconds(connection))) continue;
+                if (!self || snapshot->missionRevision<missionStatus.revision ||
+                    !snapshots.push(*snapshot, now, network.estimatedOneWaySeconds(connection))) continue;
+                if (snapshot->missionAttempt!=missionAttempt) {
+                    missionAttempt=snapshot->missionAttempt;
+                    prediction.discardPending();
+                    scene.doors->reset();
+#ifdef MP_GRAPHICS
+                    in.combatCamera={};
+                    if (graphics.hud) graphics.hud->resetMissionInteraction();
+#endif
+                }
                 scene.groundItems->setGripPreviews(snapshot->gripPreviews);
                 scene.groundItems->setLiquidEffects(snapshot->liquidDrops,snapshot->liquidStains);
                 lastSnapshot = now; ++received; mostPlayers = std::max(mostPlayers, snapshot->players.size());
@@ -870,6 +901,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         std::optional<viewer::Item>(viewer::restoreCraftedItem(*p.equippedCrafted)) : std::nullopt;
                     weaponDefinitions.synchronizeCrafted(crafted);
                     inventoryWeapons.synchronizeCrafted(crafted);
+                    if (p.slot<viewer::weaponIds.size() && !weaponDefinitions.state(p.slot).owned)
+                        weaponDefinitions.pickUp({p.slot,static_cast<int>(p.loaded),0});
                     meleePlaybackRate = p.slot == viewer::craftedSlot && crafted ?
                         viewer::craftedSwingProperties(*crafted).playbackRate : 1.f;
                     in.sword.setPlaybackRate(meleePlaybackRate);
@@ -1009,8 +1042,30 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     if (!network.send(connection,multiplayer::BirdResync{},true)) throw std::runtime_error("Cannot request boid checkpoint");
                     birdCheckpointRequested=true;
                 }
+            } else if (const auto* status=std::get_if<multiplayer::MissionStatus>(&message)) {
+                if (status->revision<missionStatus.revision) continue;
+                if (status->buildings!=missionStatus.buildings) {
+                    scene.floorplans->pinBuildings(status->buildings);
+                    scene.floorplans->update({in.camera.position()});
+                }
+                missionStatus=*status;
             } else throw std::runtime_error("Unexpected server message");
         }
+#ifdef MP_GRAPHICS
+        const bool waitingForMissionState=missionStatus.briefing || snapshots.empty() ||
+            snapshots.latest().missionRevision<missionStatus.revision;
+        if (graphics.window && in.briefing!=waitingForMissionState) {
+            in.briefing=waitingForMissionState; in.firstMouse=true;
+            in.leftHeld=in.rightHeld=in.leftPressed=in.rightPressed=false;
+            in.throwHeld=in.throwPressed=false; in.drag={}; in.altHeld.fill(false);
+            in.cancelSignal(); in.actionSelection.close(); in.cancelInteraction=true;
+            in.inventoryActions.clear();
+            graphics.hud->resetMissionInteraction();
+            showHudScreen(graphics.window,viewer::HudScreen::Gameplay);
+            in.capture=!in.briefing;
+            graphics.bindInput(in);
+        }
+#endif
         if (self) appearanceUpload.pump([&](const auto& chunk) { return network.send(connection, chunk, true); });
 #ifdef MP_GRAPHICS
         if (graphics.voice) {
@@ -1023,6 +1078,28 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #endif
         if (now - lastSnapshot > (prediction.ready() ? 5 : 15)) throw std::runtime_error(prediction.ready() ? "Connection lost: server stopped responding (snapshot timeout)" :
                                      "Could not join: server did not provide player state within 15 seconds");
+#ifdef MP_GRAPHICS
+        if (graphics.window && in.briefing && prediction.ready()) {
+            accumulator=0;
+            if (now-lastBriefingHeartbeat>.1) {
+                Commands heartbeat; heartbeat.snapshotTick=snapshots.latest().tick; heartbeat.missionAttempt=missionAttempt;
+                network.send(connection,heartbeat,false); lastBriefingHeartbeat=now;
+            }
+            int width,height; glfwGetFramebufferSize(graphics.window,&width,&height);
+            if (width>0 && height>0) {
+                glBindFramebuffer(GL_FRAMEBUFFER,0); glViewport(0,0,width,height);
+                glClearColor(.13f,.14f,.15f,1); glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+                graphics.briefing->draw(missionStatus,self,width,height);
+                glfwSwapBuffers(graphics.window);
+            }
+            if (const auto control=graphics.briefing->takeControl()) network.send(connection,*control,true);
+            if (graphics.briefing->takeLeave()) in.leave=true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            continue;
+        }
+#else
+        (void)lastBriefingHeartbeat;
+#endif
         if (prediction.ready()) {
             accumulator += dt;
 #ifdef MP_GRAPHICS
@@ -1162,6 +1239,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 }
 #endif
                 outgoing.view = view;
+                outgoing.missionAttempt=missionAttempt;
                 network.send(connection, outgoing, false);
                 accumulator -= 1.0 / 60;
             }
@@ -1355,7 +1433,11 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         hudState.reserve = static_cast<int>(ownState.reserve);
                     }
                 }
-                if (ownState.race) {
+                if (missionStatus.campaign) {
+                    hudState.mode="CAMPAIGN"; hudState.equipment=missionStatus.title;
+                    hudState.prompt=missionStatus.objective+" / F4: extraction and objective markers";
+                }
+                else if (ownState.race) {
                     hudState.equipment = raceProgressLabel(*ownState.race);
                     hudState.mode = "RACING";
                     hudState.prompt = in.driver.occupied() ? "WASD: drive / Space: brake / Enter: exit / Alt: camera" : "Return to your race car to continue";
@@ -1377,7 +1459,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 graphics.hud->draw(hudState, width, height);
                 if (const auto mark = graphics.hud->takeMapMarkRemoval()) in.removeMapMark = *mark;
                 if (const auto action = graphics.hud->takeMissionMenuAction()) {
-                    if (*action == viewer::MissionMenuAction::Abandon) in.leave = true;
+                    if (*action == viewer::MissionMenuAction::Abandon)
+                        network.send(connection,MissionControl{MissionAction::Abandon,missionStatus.revision,false},true);
                     else showHudScreen(graphics.window, viewer::HudScreen::Gameplay);
                 }
                 if (const auto requested = graphics.hud->takeScreenRequest()) showHudScreen(graphics.window, *requested);

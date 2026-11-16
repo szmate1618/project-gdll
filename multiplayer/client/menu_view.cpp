@@ -256,6 +256,7 @@ void MenuView::draw(MenuScreen screen, const std::string& message, const std::st
     auto& self = *impl_;
     const bool setup = screen == MenuScreen::Host || screen == MenuScreen::SinglePlayer;
     const bool enteringSetup = self.screen != screen && setup;
+    if (enteringSetup && self.host) self.host->refreshCampaignProgress();
     if (self.screen != screen) { self.blur(); self.screen = screen; }
     self.document->SetClass("creating", screen == MenuScreen::Character);
     self.document->SetClass("loading", screen == MenuScreen::Loading);

@@ -64,9 +64,16 @@ HostSetup::HostSetup(const Options& defaults, const std::vector<std::filesystem:
     arena.authoredDogs=0;
     scenarios_.push_back(std::move(arena));
     if (defaults.arenaMode) selected=scenarios_.size()-1;
+    HostScenario campaign;
+    campaign.category=HostScenarioCategory::Campaign; campaign.name="Máriabesnyő";
+    campaign.description="Three cooperative missions. Independent named runs for each friend group; progress stays on this host.";
+    campaign.authoredDogs=0;
+    try { auto options=defaults; configureCampaign(options); }
+    catch (const std::exception& error) { campaign.error=error.what(); }
+    scenarios_.push_back(std::move(campaign));
     std::map<std::filesystem::path, HostScenarioCategory> paths;
     const auto scan = [&](const std::filesystem::path& directory, HostScenarioCategory category) {
-        if (category==HostScenarioCategory::Arena) return; // Built-in generated stadium, no authored scenario format.
+        if (category==HostScenarioCategory::Arena || category==HostScenarioCategory::Campaign) return;
         if (!std::filesystem::is_directory(directory)) return;
         for (const auto& entry : std::filesystem::directory_iterator(directory)) {
             // Category directories are scanned separately with their own category.
@@ -149,9 +156,21 @@ ServerOptions HostSetup::options(bool singlePlayer) const {
     result.scene.proceduralRace.reset();
     result.scene.proceduralRaceData.reset();
     result.scene.arenaMode=false;
+    result.scene.campaignMode=false;
+    result.briefingTitle=scenarios_[selected].name;
+    result.briefingDescription=scenarios_[selected].description;
     result.scene.port = static_cast<std::uint16_t>(value); result.scene.birds = birds;
     result.scene.dogCount = dogCount;
     result.scene.dayNight = {startHour, dayLengthSeconds};
+    if (scenarios_[selected].category==HostScenarioCategory::Campaign) {
+        configureCampaign(result.scene);
+        CampaignSaves saves(campaignDirectory);
+        const auto run=campaignRun.empty()?saves.create(campaignName):saves.read(campaignRun);
+        if (run.completed==campaignMissionCount) throw std::runtime_error("This campaign run is complete. Create a new run to play again.");
+        campaignRun=run.id;
+        result.campaignRun=run.id; result.campaignDirectory=campaignDirectory;
+        return result;
+    }
     if (scenarios_[selected].category==HostScenarioCategory::Arena) {
         configureArenaSession(result.scene);
         return result;

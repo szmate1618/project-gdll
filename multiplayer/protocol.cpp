@@ -426,15 +426,35 @@ void payload(Wire& w, Hello& hello) {
         if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) throw std::runtime_error("Invalid content fingerprint");
     }
     characterName(w, hello.characterName);
+    w.flag(hello.briefing);
 }
 void payload(Wire& w, Welcome& welcome) {
     w.integer(welcome.player);
     if (!welcome.player) throw std::runtime_error("Invalid player ID");
 }
 void payload(Wire&, RequestSessionSettings&) {}
+void payload(Wire& w, MissionControl& control) {
+    auto action=static_cast<std::uint8_t>(control.action); w.integer(action);
+    if (action>static_cast<std::uint8_t>(MissionAction::Abandon)) throw std::runtime_error("Invalid mission action");
+    control.action=static_cast<MissionAction>(action);
+    w.integer(control.revision); w.flag(control.ready);
+}
+void payload(Wire& w, MissionStatus& status) {
+    w.integer(status.revision); w.integer(status.coordinator);
+    w.flag(status.running); w.flag(status.briefing); w.flag(status.finished);
+    w.text(status.title,256); w.text(status.description,2048); w.text(status.objective,512); w.text(status.notice,512);
+    w.list(status.members,maxPlayers,[&](MissionMember& member) {
+        w.integer(member.id); characterName(w,member.name); w.flag(member.ready); w.flag(member.deployed);
+        if (!member.id) throw std::runtime_error("Invalid mission member");
+    });
+    w.list(status.buildings,32,[&](std::string& building) { w.text(building,128); });
+    w.flag(status.campaign); w.integer(status.completed);
+    w.vector(status.extraction); w.vector(status.target);
+    if (status.completed>3) throw std::runtime_error("Invalid campaign progress");
+}
 void proceduralTerrain(Wire& w, viewer::ProceduralRaceData& data);
 void payload(Wire& w, SessionSettings& settings) {
-    w.text(settings.sessionLevel, 240); w.flag(settings.raceMode); w.flag(settings.arenaMode);
+    w.text(settings.sessionLevel, 240); w.flag(settings.raceMode); w.flag(settings.arenaMode); w.flag(settings.campaignMode);
     bool procedural = settings.proceduralRace.has_value(); w.flag(procedural);
     if (procedural) {
         if (w.reading) settings.proceduralRace.emplace();
@@ -592,6 +612,7 @@ void payload(Wire& w, Commands& batch) {
         previous = c.sequence;
     }
     bool hasView = batch.view.has_value();
+    w.integer(batch.missionAttempt);
     w.flag(hasView);
     if (!hasView) { batch.view.reset(); return; }
     if (w.reading) batch.view.emplace();
@@ -1070,6 +1091,7 @@ void payload(Wire& w, Snapshot& s) {
     });
     w.list(s.bindingLines,maxBindingLineVertices,[&](glm::vec3& point) { w.vector(point); });
     if (s.bindingLines.size() % 2) throw std::runtime_error("Incomplete binding line endpoint pair");
+    w.integer(s.missionRevision); w.integer(s.missionAttempt);
 }
 void compactPose(Wire& w, CompactRagdollPose& pose) {
     static_assert(maxBones <= 128, "Compact joint offsets reserve one index bit for their width");
@@ -1175,7 +1197,7 @@ Message decode(const void* data, std::size_t bytes) {
     Wire w; w.input = static_cast<const std::uint8_t*>(data); w.size = bytes; w.reading = true;
     std::uint32_t magic = 0, version = 0; std::uint8_t type = 0;
     w.integer(magic); w.integer(version); w.integer(type);
-    if (magic != 0x4c4c4447 || version != protocolVersion || type > 17) throw std::runtime_error("Incompatible multiplayer protocol");
+    if (magic != 0x4c4c4447 || version != protocolVersion || type > 19) throw std::runtime_error("Incompatible multiplayer protocol");
     Message result;
     switch (type) { case 0: result = Hello{}; break; case 1: result = Welcome{}; break;
         case 2: result = Commands{}; break; case 3: result = Snapshot{}; break;
@@ -1185,7 +1207,8 @@ Message decode(const void* data, std::size_t bytes) {
         case 10: result = ZombieSetups{}; break; case 11: result = ZombieSetupAck{}; break;
         case 12: result = CharacterAppearanceChunk{}; break;
         case 13: result = RequestSessionSettings{}; break; case 14: result = SessionSettings{}; break; case 15: result = DogFrame{}; break;
-        case 16: result = VoicePacket{}; break; case 17: result = VoiceRoster{}; break; }
+        case 16: result = VoicePacket{}; break; case 17: result = VoiceRoster{}; break;
+        case 18: result = MissionControl{}; break; case 19: result = MissionStatus{}; break; }
     std::visit([&](auto& value) { payload(w, value); }, result);
     if (w.offset != bytes) throw std::runtime_error("Trailing multiplayer message data");
     return result;

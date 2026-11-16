@@ -59,6 +59,7 @@ public:
     DoorRestraintState restraint(std::size_t door) const;
     // Merge permanent authoritative damage, including for nonresident reserved doors.
     void setRestraint(std::size_t door, DoorRestraintState state);
+    void reset(); // Fresh mission: close doors and restore intact restraints, preserving stable IDs.
     // Read after PhysicsWorld::step(). Only active panels need renderer updates.
     std::vector<DoorDrawPose> poses() const;
     // Conservative spatial query over hinge sweeps. Returns current Box3D body

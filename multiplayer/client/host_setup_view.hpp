@@ -13,15 +13,19 @@ public:
     void ProcessEvent(Rml::Event& event) override;
     ServerOptions options(bool singlePlayer = false);
     bool canStart() const;
+    void refreshCampaignProgress();
 private:
     Rml::Element& element(const char* id) const;
     void selectCategory(HostScenarioCategory category);
     void refreshRace(const HostScenario& scenario);
     void refresh();
     void syncOptions();
+    void refreshCampaignRuns();
+    void refreshCampaign();
     Rml::ElementDocument& document_;
     HostSetup setup_;
     HostScenarioCategory category_ = HostScenarioCategory::Test;
     std::array<std::size_t, hostScenarioCategories.size()> categorySelections_{};
+    std::vector<CampaignRun> campaignRuns_;
 };
 } // namespace multiplayer

@@ -188,10 +188,10 @@ ServerPlayer::ServerPlayer(const viewer::Weapons& initialWeapons, const viewer::
     controller.setEquipmentMassKg(inventory.carriedMassKg());
     held.slot = static_cast<std::uint8_t>(weapons.slot());
 }
-World::World(Scene& scene) : scene_(scene), birds_(scene), vehicleSeats_(scene),
+World::World(Scene& scene, MissionOptions mission) : scene_(scene), birds_(scene), vehicleSeats_(scene),
     physicsScene_(scene.physics, *scene.collision, scene.model.boundsMin, scene.model.boundsMax),
     stakes_(*scene.groundItems,scene.physics,*scene.collision,&scene.zombies),
-    interiors_(scene.model, *scene.doors, 1), zombieDoors_(scene.physics), melee_(scene.physics) {
+    interiors_(scene.model, *scene.doors, 1), zombieDoors_(scene.physics), melee_(scene.physics), missionOptions_(std::move(mission)) {
     viewer::SimulationClock::instance().reset();
     // Synthetic scenes can replace their collision world after construction.
     if (!scene.zombieCollisions) scene.zombieCollisions = std::make_unique<viewer::ZombiePlayerCollision>(scene.zombies);
@@ -203,7 +203,7 @@ World::World(Scene& scene) : scene_(scene), birds_(scene), vehicleSeats_(scene),
     physicsScene_.prewarmGround(scene.spawnEye);
     if (scene.race) race_ = std::make_unique<RaceSession>(scene);
     if (scene.arenaMode) arena_ = std::make_unique<ArenaSession>(scene);
-    else if (!scene.vehicles->count()) {
+    else if (!scene.campaignMode && !scene.vehicles->count()) {
         if (scene.vehiclePlacements) {
             viewer::placeVehicles(*scene.vehicles, *scene.vehiclePlacements);
             std::cout << "Loaded " << scene.vehicles->count() << " parked cars with repeatable server-selected types (seed "
@@ -217,6 +217,21 @@ World::World(Scene& scene) : scene_(scene), birds_(scene), vehicleSeats_(scene),
             }
         }
     }
+    if (scene.campaignMode) {
+        if (!missionOptions_.enabled || missionOptions_.campaignRun.empty()) throw std::runtime_error("Campaign requires a host save and briefing");
+        campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).read(missionOptions_.campaignRun);
+        campaign_=std::make_unique<CampaignSession>(scene);
+    }
+    if (missionOptions_.enabled) {
+        for (const auto& actor:scene.zombies.instances) startingZombies_.push_back({actor.restRoot,actor.removed});
+        for (std::size_t id=0;id<scene.zombies.instances.size();++id) {
+            const auto* destination=scene.zombies.scenarioDestination(id);
+            startingRoutes_.push_back(destination?std::optional<glm::vec3>(*destination):std::nullopt);
+        }
+        startingDogs_=scene.dogs.instances;
+        startingItems_=scene.groundItems->poses();
+        for (std::size_t car=0;car<scene.vehicles->count();++car) startingVehicles_.push_back(scene.vehicles->pose(car));
+    }
 }
 std::uint32_t World::join(const std::string& characterName) {
     if (players_.size() >= maxPlayers || nextPlayer_ == 0) throw std::runtime_error("Server full");
@@ -225,8 +240,9 @@ std::uint32_t World::join(const std::string& characterName) {
     player.controller.setDayLengthSeconds(scene_.dayNight.dayLengthSeconds);
     player.characterName = characterName.empty() ? "Player " + std::to_string(id) : characterName;
     player.undergrowth = viewer::UndergrowthEmitter(id);
+    player.deployed = !missionOptions_.enabled;
     try {
-        if (race_) race_->join(id, vehicleSeats_, player.controller, player.camera, viewer::SimulationClock::instance().seconds());
+        if (race_ && player.deployed) race_->join(id, vehicleSeats_, player.controller, player.camera, viewer::SimulationClock::instance().seconds());
         else {
             auto spawn = scene_.spawnEye;
             spawn.x += static_cast<float>((id - 1) % maxPlayers) * 1.0f;
@@ -238,7 +254,7 @@ std::uint32_t World::join(const std::string& characterName) {
     player.held.movement.yawDegrees = player.camera.yawDegrees();
     player.held.pitch = player.camera.pitchDegrees();
     player.lastPacketTick = tick_;
-    sleepPlan_.join(id, viewer::SimulationClock::instance().seconds());
+    if (player.deployed) sleepPlan_.join(id, viewer::SimulationClock::instance().seconds());
     return id;
 }
 void World::leave(std::uint32_t id) {
@@ -252,6 +268,7 @@ void World::leave(std::uint32_t id) {
     }
 }
 void World::submit(std::uint32_t id, const Commands& commands) {
+    if (missionOptions_.enabled && commands.missionAttempt && commands.missionAttempt!=missionAttempt_) return;
     auto& player = players_.at(id);
     if (commands.snapshotTick > tick_) throw std::runtime_error("Client acknowledged a future snapshot");
     player.replication.acknowledgeSnapshot(commands.snapshotTick);
@@ -279,10 +296,23 @@ void World::emitNoise(const viewer::NoiseEvent& noise, double now) {
 }
 void World::step() {
     ++tick_;
+    // Network ticks and animation/event timestamps share this clock, including
+    // time spent in briefing. Physics, AI and vitals remain suspended below.
+    auto& clock = viewer::SimulationClock::instance();
+    clock.advance(tickSeconds);
+    if (missionOptions_.enabled) {
+        for (auto& [id,player]:players_) if (!missionRunning_ || !player.deployed) {
+            (void)id;
+            if (!player.pending.empty()) player.resolved=player.pending.rbegin()->first;
+            player.pending.clear(); player.held={}; player.held.sequence=player.resolved;
+        }
+        if (!missionRunning_) return;
+    }
     sounds_.expire(tick_);
     std::vector<glm::vec3> interiorObservers;
     interiorObservers.reserve(players_.size());
     for (auto& [id, player] : players_) {
+        if (!player.deployed) continue;
         interiorObservers.push_back(player.controller.feet());
         player.vitals.advance(tickSeconds, scene_.dayNight, sleepPlan_.state().asleep(id));
     }
@@ -290,8 +320,6 @@ void World::step() {
     for (const auto position : interiorObservers) physicsScene_.prewarmGround(position);
     if (scene_.interiorZombies)
         scene_.interiorZombies->update(*scene_.floorplans, scene_.zombies, *scene_.collision, interiorObservers, scene_.dayNight);
-    auto& clock = viewer::SimulationClock::instance();
-    clock.advance(tickSeconds);
     const double now = clock.seconds();
     sleepPlan_.update(now);
     scene_.zombies.setSleepTravel(sleepPlan_.state().rate() > 1, *scene_.collision);
@@ -319,6 +347,7 @@ void World::step() {
             interiors_.populate(*door, *scene_.collision, physicsScene_, *scene_.boxes);
     };
     for (auto& [id, player] : players_) {
+        if (!player.deployed) continue;
         player.inventoryDrag.advance(tickSeconds);
         player.house.update(player.controller.feet(), now, scene_.floorplans->footprints());
         const auto previousDoor = player.interaction.grabbedDoor();
@@ -352,6 +381,7 @@ void World::step() {
         }
     }
     for (auto& [id, player] : players_) {
+        if (!player.deployed) continue;
         auto movementOrigin = player.controller.feet();
         player.controller.setMovementHealth(player.vitals.healthState());
         player.controller.setMovementAttributes(player.vitals.attributes());
@@ -466,7 +496,7 @@ void World::step() {
             player.camera.setOrientation(command.movement.yawDegrees, command.pitch);
             if (consumed && command.removeMapMark)
                 mapMarks_.erase(std::remove_if(mapMarks_.begin(), mapMarks_.end(), [&](const auto& mark) {
-                    return mark.id == command.removeMapMark;
+                    return mark.id == command.removeMapMark && mark.player!=0;
                 }), mapMarks_.end());
             if (consumed && command.signal != SignalKind::None && tick_ >= player.nextSignalTick) {
                 const auto target = command.signal == SignalKind::Backup ?
@@ -619,6 +649,7 @@ void World::step() {
         player.velocity = (player.controller.feet() - movementOrigin) / tickSeconds;
     }
     for (auto& [id,player] : players_) {
+        if (!player.deployed) continue;
         (void)id;
         if (player.body.enabled()) physicsScene_.ensureNear(player.camera.position()-glm::vec3(3),player.camera.position()+glm::vec3(3));
     }
@@ -649,6 +680,7 @@ void World::step() {
         for (auto* body : bodies) body->afterStep();
     });
     for (auto& [id, player] : players_) {
+        if (!player.deployed) continue;
         vehicleSeats_.updateSeat(id, player.controller, player.camera);
         const auto car = vehicleSeats_.car(id);
         if (car != noVehicle) player.velocity = scene_.vehicles->velocity(car);
@@ -683,12 +715,13 @@ void World::step() {
                      static_cast<std::uint32_t>(reaction.zombie), reaction.position);
     if (birds_.active()) {
         std::vector<viewer::BirdFlockPlayer> birdPlayers;
-        for (const auto& [id,player]:players_)
+        for (const auto& [id,player]:players_) if (player.deployed)
             birdPlayers.push_back({player.controller.feet(),player.controller.bodyHeight(),player.controller.bodyRadius(),
                 player.vitals.health()>0 && vehicleSeats_.car(id)==noVehicle, player.controller.collisionBox()});
         const auto birdHits=birds_.step(birdPlayers);
         std::size_t birdPlayer=0;
         for (auto& [id,player]:players_) {
+            if (!player.deployed) continue;
             (void)id;
             const auto hits = birdHits[birdPlayer++];
             for (unsigned hit = 0; hit < hits; ++hit) player.vitals.applyDamage(.01f);
@@ -727,6 +760,7 @@ void World::step() {
     }
     // Publish restored ground placement in the first awake snapshot.
     scene_.zombies.setSleepTravel(sleepPlan_.state().rate() > 1, *scene_.collision);
+    if (missionOptions_.enabled) updateMission();
 }
 std::optional<BirdFrame> World::birdFrame(std::uint32_t id) const {
     return birds_.frame(players_.at(id).birdTick);
@@ -736,6 +770,7 @@ void World::requestBirdCheckpoint(std::uint32_t id) { players_.at(id).birdTick.r
 Snapshot World::snapshot(std::uint32_t id) {
     auto& observer = players_.at(id);
     Snapshot s; s.tick = tick_;
+    if (missionOptions_.enabled) { s.missionRevision=missionRevision_; s.missionAttempt=missionAttempt_; }
     s.sleepPlan = sleepPlan_.state();
     s.mapMarks = mapMarks_;
     s.sounds = sounds_.forListener(tick_, id, observer.camera.position());
@@ -745,6 +780,7 @@ Snapshot World::snapshot(std::uint32_t id) {
     s.bloodMist = scene_.zombies.bloodMist().recent(viewer::SimulationClock::instance().seconds(), id);
     s.bloodSpurts = scene_.zombies.bloodSpurts().recent(viewer::SimulationClock::instance().seconds());
     for (const auto& [playerId, player] : players_) {
+        if (!player.deployed && playerId!=id) continue;
         s.signals.insert(s.signals.end(), player.signals.begin(), player.signals.end());
         const auto& weapon = player.weapons.equipped();
         s.players.push_back({playerId, player.resolved, player.vitals.health(), player.controller.movementState(),

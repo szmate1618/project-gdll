@@ -1,0 +1,23 @@
+<rml>
+<head><title>Mission briefing</title><link type="text/rcss" href="briefing.rcss" /></head>
+<body>
+    <div id="briefing-panel">
+        <div id="briefing-kicker">MISSION BRIEFING</div>
+        <div id="briefing-title">Preparing your mission...</div>
+        <div id="briefing-description"></div>
+        <div id="briefing-objective"></div>
+        <div id="briefing-team">
+            <div id="briefing-count">SURVIVORS</div>
+            <div id="briefing-roster"></div>
+        </div>
+        <div id="briefing-notice"></div>
+        <div id="briefing-hint">Waiting for the host briefing...</div>
+        <div id="briefing-actions">
+            <button id="briefing-leave">LEAVE SESSION</button>
+            <button id="briefing-ready">READY</button>
+            <button id="briefing-start">START MISSION</button>
+        </div>
+        <div id="briefing-footer">R · READY / ENTER · START WHEN EVERYONE IS READY / V · VOICE CHAT</div>
+    </div>
+</body>
+</rml>

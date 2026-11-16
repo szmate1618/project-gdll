@@ -1,0 +1,22 @@
+body { margin: 0; width: 100%; height: 100%; font-family: hud-system; font-size: 14dp; color: #f5f6f2; background-color: #222426; }
+#briefing-panel { position: absolute; width: 840dp; height: 530dp; left: 50%; top: 50%; margin-left: -420dp; margin-top: -265dp; }
+#briefing-panel > div { position: absolute; left: 0dp; }
+#briefing-kicker { top: 0dp; color: #ec6962; font-size: 12dp; letter-spacing: 2dp; }
+#briefing-title { top: 28dp; width: 100%; font-family: plex-heading; font-size: 28dp; line-height: 34dp; height: 68dp; overflow: auto; }
+#briefing-description { top: 112dp; width: 490dp; height: 150dp; line-height: 23dp; overflow: auto; color: #c8ccc6; }
+#briefing-objective { top: 280dp; width: 490dp; height: 65dp; font-size: 14dp; line-height: 21dp; }
+#briefing-panel #briefing-team { top: 112dp; left: 540dp; width: 300dp; height: 264dp; padding: 14dp; box-sizing: border-box; background-color: #303335; border: 1dp #ffffff20; }
+#briefing-count { font-size: 11dp; letter-spacing: 1dp; color: #bfc2bd; margin-bottom: 12dp; }
+.briefing-member { display: block; height: 27dp; font-size: 12dp; border-bottom: 1dp #ffffff12; }
+.member-name { display: inline-block; width: 190dp; height: 24dp; overflow: hidden; vertical-align: top; line-height: 24dp; }
+.member-state { display: inline-block; width: 65dp; height: 24dp; line-height: 24dp; vertical-align: top; text-align: right; color: #ec6962; font-size: 10dp; }
+#briefing-notice { position: absolute; top: 367dp; width: 100%; height: 45dp; overflow: auto; color: #ec9690; line-height: 20dp; }
+#briefing-hint { position: absolute; top: 416dp; color: #bfc2bd; font-size: 13dp; }
+#briefing-actions { position: absolute; top: 450dp; width: 100%; }
+button { display: inline-block; tab-index: auto; padding: 10dp 20dp; margin-right: 12dp; border: 1dp #ffffff50; background-color: #383b3d; color: #f5f6f2; font-size: 13dp; cursor: pointer; }
+button:hover, button:focus { background-color: #505456; border-color: #f5f6f2; }
+#briefing-start { display: none; background-color: #f5f6f2; color: #222426; }
+.leader #briefing-start { display: inline-block; }
+#briefing-start:disabled { background-color: #303335; color: #7f8680; border-color: #ffffff20; cursor: default; }
+.finished #briefing-start, .finished #briefing-ready { display: none; }
+#briefing-footer { position: absolute; top: 513dp; font-size: 10dp; color: #919991; }

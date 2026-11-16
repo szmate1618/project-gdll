@@ -21,6 +21,9 @@ public:
     // generating additional buildings. Points include sleeping corpse parts.
     void update(const std::vector<glm::vec3>& observers,
                 const std::vector<glm::vec3>& physicsSupport = {});
+    // Mission-owned spawn/target interiors must exist even behind closed doors.
+    // Replacing this list releases residency to the ordinary streaming policy.
+    void pinBuildings(const std::vector<std::string>& buildings);
     std::uint64_t revision() const;
     std::size_t residentCount() const;
     const std::map<std::string, HouseFloorplan>& resident() const;

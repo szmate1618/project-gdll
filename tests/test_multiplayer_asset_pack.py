@@ -391,6 +391,17 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             '[race]\nvehicle = "car"\nlaps = 3\nstart_finish = [[0,0],[8,0]]\n'
             'checkpoints = [[[12,0],[12,8]]]\n[[race.starts]]\nposition = [2,-5]\nyaw = 0\n').encode())
 
+    def test_installed_campaign_map_is_included_without_scenario_toml(self):
+        campaign = self.write("output/mariabesnyo/mariabesnyo.glb", self.map.read_bytes())
+        # This fixture has no tree layers; the campaign collection follows the
+        # same selected vegetation settings as the primary level.
+        package_assets(self.root, self.map, self.output, self.zombies, trees=False, forests=False)
+        with zipfile.ZipFile(self.output) as archive:
+            name = campaign.relative_to(self.root).as_posix()
+            manifest = json.loads(archive.read("asset-pack.json"))
+            self.assertEqual(archive.read(name), campaign.read_bytes())
+            self.assertEqual(manifest["files"][name], self.digest(campaign))
+
     def test_flat_races_include_distinct_levels_and_fingerprinted_companions(self):
         self.package()
         with zipfile.ZipFile(self.output) as archive:

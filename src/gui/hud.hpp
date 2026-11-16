@@ -84,6 +84,7 @@ public:
     void mouseWheel(float notches);
     void shortcutKey(int slot); // Assign the selected item/skill on Inventory or Skills.
     void cancelInventoryDrag();
+    void resetMissionInteraction(); // Discard local previews/actions when returning to briefing.
     void cancelPointerInteraction(); // Screen switch/focus loss, including map gestures.
     // Consume a clicked page tab after draw(); apply it to the caller's screen
     // state so input routing and the next rendered page stay in agreement.

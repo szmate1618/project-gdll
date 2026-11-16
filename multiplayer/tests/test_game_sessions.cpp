@@ -6,6 +6,7 @@
 #include "session_settings.hpp"
 #include "client/session_setup.hpp"
 #include <atomic>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <exception>
@@ -38,19 +39,22 @@ struct Peer {
     std::uint32_t id = 0;
     std::uint64_t tick = 0;
     viewer::SleepPlanState sleep;
-    Peer(std::uint16_t port, std::string identity) :
-        connection(network.connect("127.0.0.1:" + std::to_string(port))), fingerprint(std::move(identity)) {}
+    bool briefingEnabled;
+    multiplayer::MissionStatus mission;
+    Peer(std::uint16_t port, std::string identity, bool briefing = false) :
+        connection(network.connect("127.0.0.1:" + std::to_string(port))), fingerprint(std::move(identity)), briefingEnabled(briefing) {}
     void poll() {
         const auto messages = network.receive();
         for (const auto& event : network.events) {
             if (event.state == k_ESteamNetworkingConnectionState_Connected)
-                network.send(connection, multiplayer::Hello{fingerprint}, true);
+                network.send(connection, multiplayer::Hello{fingerprint,{},briefingEnabled}, true);
             if (event.state == k_ESteamNetworkingConnectionState_ClosedByPeer ||
                 event.state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally) ended = event.reason;
         }
         for (const auto& [c, message] : messages) {
             (void)c;
             if (const auto* welcome = std::get_if<multiplayer::Welcome>(&message)) id = welcome->player;
+            if (const auto* status=std::get_if<multiplayer::MissionStatus>(&message)) mission=*status;
             if (const auto* snapshot = std::get_if<multiplayer::Snapshot>(&message)) {
                 if (snapshot->tick < tick) continue;
                 ++snapshots; population = snapshot->players.size(); tick = snapshot->tick; sleep = snapshot->sleepPlan;
@@ -248,6 +252,27 @@ int main(int argc, char** argv) {
             waitFor([&] { sleeper.poll(); return Clock::now()-awakeStart>std::chrono::milliseconds(250); }, "Wake pacing wait failed");
             require(sleeper.tick-awakeTick<60 && !sleeper.sleep.sleeping,
                 "Server remained accelerated after waking");
+            server.requestStop();
+        }
+        {
+            multiplayer::LocalServer server(options,{false,8});
+            const auto port=ready(server);
+            Peer leader(port,fingerprint,true), guest(port,fingerprint,true);
+            const auto poll=[&] { leader.poll(); guest.poll(); };
+            waitFor([&] { poll(); return leader.id && guest.id && leader.mission.members.size()==2 && guest.mission.members.size()==2; },"Briefing roster did not reach connected clients");
+            // Connection acceptance order is intentionally unspecified.
+            Peer& host=leader.mission.coordinator==leader.id?leader:guest;
+            Peer& friendPeer=&host==&leader?guest:leader;
+            require(host.mission.briefing && friendPeer.mission.briefing,"Network join bypassed briefing");
+            const auto revision=host.mission.revision;
+            host.network.send(host.connection,multiplayer::MissionControl{multiplayer::MissionAction::Ready,revision,true},true);
+            friendPeer.network.send(friendPeer.connection,multiplayer::MissionControl{multiplayer::MissionAction::Ready,revision,true},true);
+            waitFor([&] { poll(); return std::all_of(host.mission.members.begin(),host.mission.members.end(),[](const auto& member) { return member.ready; }); },"Readiness was not replicated");
+            host.network.send(host.connection,multiplayer::MissionControl{multiplayer::MissionAction::Start,revision,false},true);
+            waitFor([&] { poll(); return !host.mission.briefing && !friendPeer.mission.briefing; },"Ready network team could not start");
+            friendPeer.network.send(friendPeer.connection,multiplayer::MissionControl{multiplayer::MissionAction::Abandon,friendPeer.mission.revision,false},true);
+            waitFor([&] { poll(); return host.mission.briefing && friendPeer.mission.briefing; },"Network abandon did not return the team to briefing");
+            require(host.id && friendPeer.id && host.ended.empty() && friendPeer.ended.empty(),"Abandon disconnected the team");
             server.requestStop();
         }
         // Exercise the actual client session repeatedly in this same process.

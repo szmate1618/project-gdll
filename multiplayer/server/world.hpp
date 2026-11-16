@@ -15,6 +15,7 @@
 #include "vehicle_seats.hpp"
 #include "race_session.hpp"
 #include "arena_session.hpp"
+#include "campaign_session.hpp"
 #include "birds.hpp"
 #include "sounds.hpp"
 #include "player_body.hpp"
@@ -65,10 +66,18 @@ struct ServerPlayer {
     std::uint64_t sleepDamageEvents = 0;
     std::string characterName;
     viewer::SleepGuardWatch sleepWatch;
+    bool missionReady = false, deployed = true;
+    std::optional<std::size_t> campaignSlot;
+};
+struct MissionOptions {
+    bool enabled = false;
+    std::string title = "Scenario briefing", description = "Prepare your team, then begin the mission.";
+    std::string campaignRun;
+    std::filesystem::path campaignDirectory;
 };
 class World {
 public:
-    explicit World(Scene& scene);
+    explicit World(Scene& scene, MissionOptions mission = {});
     std::uint32_t join(const std::string& characterName = {});
     void leave(std::uint32_t id);
     void submit(std::uint32_t id, const Commands& commands);
@@ -88,7 +97,13 @@ public:
     std::uint64_t tick() const { return tick_; }
     int simulationRate() const { return sleepPlan_.state().rate(); }
     const std::map<std::uint32_t, ServerPlayer>& players() const { return players_; }
+    MissionStatus missionStatus(std::uint32_t observer) const;
+    void missionControl(std::uint32_t player, const MissionControl& control);
 private:
+    void prepareMission();
+    void deployPlayer(std::uint32_t id, ServerPlayer& player);
+    void returnToBriefing(const std::string& notice);
+    void updateMission();
     void emitNoise(const viewer::NoiseEvent& noise, double now);
     Scene& scene_;
     ServerBirds birds_;
@@ -108,5 +123,18 @@ private:
     ServerSounds sounds_;
     viewer::SleepPlan sleepPlan_;
     std::vector<std::size_t> sleepThreatCandidates_;
+    MissionOptions missionOptions_;
+    bool missionRunning_ = false, missionStarted_ = false;
+    bool campaignCompletionPending_ = false;
+    std::uint32_t missionRevision_ = 1;
+    std::uint32_t missionAttempt_ = 0;
+    std::string missionNotice_;
+    std::optional<CampaignRun> campaignRun_;
+    std::unique_ptr<CampaignSession> campaign_;
+    std::vector<std::pair<glm::mat4,bool>> startingZombies_;
+    std::vector<std::optional<glm::vec3>> startingRoutes_;
+    std::vector<viewer::DogInstance> startingDogs_;
+    std::vector<viewer::GroundItemPose> startingItems_;
+    std::vector<viewer::VehiclePose> startingVehicles_;
 };
 } // namespace multiplayer

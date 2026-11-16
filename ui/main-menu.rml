@@ -42,6 +42,19 @@
             <div id="host-scenario-list"></div>
             <div id="host-list-empty">No scenarios in this category.</div>
             <div id="host-options-panel">
+                <div id="host-campaign-settings">
+                    <div id="campaign-title">MÁRIABESNYŐ</div>
+                    <label for="campaign-run" id="campaign-run-label">CAMPAIGN RUN / FRIEND GROUP</label>
+                    <select id="campaign-run"></select>
+                    <div id="campaign-new-run">
+                        <label for="campaign-name">NAME THIS RUN</label>
+                        <input id="campaign-name" type="text" maxlength="48" value="My group" />
+                    </div>
+                    <div id="campaign-progress"></div>
+                    <div id="campaign-next"></div>
+                    <div id="campaign-brief"></div>
+                    <div id="campaign-error"></div>
+                </div>
                 <div id="host-scenario-settings">
                     <div id="host-scenario-name"></div>
                     <div id="host-scenario-detail"></div>

@@ -42,7 +42,10 @@ Both Linux and Windows packages include the menu and font resources.
 ### Single Player and Host Game setup
 
 **Single Player** and **Host Game** open a shared setup screen before starting the
-session. Choose a category: **Test scenarios**, **Racing**, **Training missions**, or **Arena**.
+session. Choose a category: **Test scenarios**, **Racing**, **Training missions**, **Arena**, or **Campaign**.
+**Campaign** offers Máriabesnyő with separate named runs and host-owned mission
+progress. Loaded sessions open a shared readiness briefing; abandoning a mission
+returns the team there. See the [briefing and campaign guide](../docs/CAMPAIGN.md).
 **Arena** provides an enclosed futsal stadium with axe-only cooperative zombie
 waves and saved personal bests. See the [Arena guide](../docs/ARENA.md).
 Existing scenarios, including **Default session** for the launcher's ordinary

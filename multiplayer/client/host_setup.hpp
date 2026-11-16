@@ -2,21 +2,23 @@
 
 #include "server/options.hpp"
 #include "race_scenario_config.hpp"
+#include "campaign.hpp"
 #include <array>
 #include <vector>
 
 namespace multiplayer {
-enum class HostScenarioCategory { Test, Racing, Training, Arena };
+enum class HostScenarioCategory { Test, Racing, Training, Arena, Campaign };
 struct HostScenarioCategoryInfo {
     HostScenarioCategory category;
     const char* name;
     const char* directory;
 };
-inline constexpr std::array<HostScenarioCategoryInfo, 4> hostScenarioCategories{{
+inline constexpr std::array<HostScenarioCategoryInfo, 5> hostScenarioCategories{{
     {HostScenarioCategory::Test, "Test scenarios", "test-scenarios"},
     {HostScenarioCategory::Racing, "Racing", "racing"},
     {HostScenarioCategory::Training, "Training missions", "training-missions"},
     {HostScenarioCategory::Arena, "Arena", "arena"},
+    {HostScenarioCategory::Campaign, "Campaign", "campaign"},
 }};
 
 struct HostScenario {
@@ -41,6 +43,9 @@ public:
     bool birds;
     std::size_t dogCount;
     double startHour, dayLengthSeconds;
+    mutable std::string campaignRun; // Empty creates a new named run on launch; retained for startup retry.
+    std::string campaignName = "My group";
+    std::filesystem::path campaignDirectory = campaignSaveDirectory();
     void selectScenario(std::size_t index);
     void restoreOptions();
     // Revalidates files; offline play ignores the host port and requests an ephemeral one.

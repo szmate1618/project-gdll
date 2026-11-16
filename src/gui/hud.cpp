@@ -525,6 +525,16 @@ void Hud::mouseWheel(float notches) {
     if (std::isfinite(notches)) impl_->pointerEvents.push_back({HudPointerAction::Wheel, std::clamp(notches, -32.f, 32.f)});
 }
 void Hud::cancelInventoryDrag() { cancelPointerInteraction(); }
+void Hud::resetMissionInteraction() {
+    if (impl_->inventoryInteraction) {
+        impl_->inventoryInteraction->cancel();
+        impl_->inventoryInteraction->takeActions();
+    }
+    for (auto& interaction:impl_->hotbarInteractions) if (interaction) {
+        interaction->cancel(); interaction->takeActions();
+    }
+    impl_->menuInventoryActions.clear(); impl_->pointerEvents.clear();
+}
 void Hud::shortcutKey(int slot) {
     if (slot >= 0 && slot < 10) impl_->pointerEvents.push_back({HudPointerAction::Shortcut, static_cast<float>(slot)});
 }

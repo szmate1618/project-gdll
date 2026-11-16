@@ -67,6 +67,12 @@ void Snapshots::trackZombies(const Snapshot& snapshot, double receivedSeconds) {
 }
 bool Snapshots::push(Snapshot snapshot, double receivedSeconds, double transitSeconds) {
     if (!frames_.empty() && snapshot.tick <= frames_.back().tick) return false;
+    if (!frames_.empty() && snapshot.missionRevision<frames_.back().missionRevision) return false;
+    if (!frames_.empty() && snapshot.missionAttempt!=frames_.back().missionAttempt) {
+        for (const auto id:trackedZombieIds_) forgetZombie(id);
+        trackedZombieIds_.clear(); frames_.clear(); zombieClock_={};
+        renderTick_=propRenderTick_=static_cast<double>(snapshot.tick);
+    }
     if (!std::isfinite(receivedSeconds) || !std::isfinite(transitSeconds) || transitSeconds < 0 ||
         snapshot.zombies.size() > maxZombieUpdatesPerSnapshot)
         throw std::runtime_error("Invalid zombie update batch");
