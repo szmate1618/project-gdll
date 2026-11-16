@@ -422,6 +422,8 @@ purposes and navigation from exterior entrances to every room.
 graph edges against the new fixed details, independently of graph connectivity.
 The [published-map validation report](benchmarks/prefab-interiors-2026-11-16.md)
 records coverage, tested blocks and the remaining source-layout limitations.
+Track the next walkthrough, navigation, persistence/performance and household
+variation passes in [the prefab TODOs](../tasks/prefab-interiors.md).
 
 ## Ground-storey rooms
 
