@@ -5,6 +5,7 @@
 #include "network.hpp"
 #include "session_settings.hpp"
 #include "client/session_setup.hpp"
+#include "campaign.hpp"
 #include <atomic>
 #include <algorithm>
 #include <chrono>
@@ -41,6 +42,7 @@ struct Peer {
     viewer::SleepPlanState sleep;
     bool briefingEnabled;
     multiplayer::MissionStatus mission;
+    std::optional<multiplayer::Snapshot> snapshotState;
     Peer(std::uint16_t port, std::string identity, bool briefing = false) :
         connection(network.connect("127.0.0.1:" + std::to_string(port))), fingerprint(std::move(identity)), briefingEnabled(briefing) {}
     void poll() {
@@ -58,10 +60,60 @@ struct Peer {
             if (const auto* snapshot = std::get_if<multiplayer::Snapshot>(&message)) {
                 if (snapshot->tick < tick) continue;
                 ++snapshots; population = snapshot->players.size(); tick = snapshot->tick; sleep = snapshot->sleepPlan;
+                snapshotState=*snapshot;
             }
         }
     }
 };
+void campaignSessions(const std::filesystem::path& map) {
+    const auto directory=std::filesystem::temp_directory_path()/
+        ("godollo-campaign-network-"+std::to_string(Clock::now().time_since_epoch().count()));
+    multiplayer::CampaignSaves saves(directory);
+    for (std::uint32_t mission=0;mission<multiplayer::campaignMissionCount;++mission) {
+        const auto run=saves.create("Network campaign fixture");
+        for (std::uint32_t completed=0;completed<mission;++completed) saves.complete(run.id,completed);
+        multiplayer::ServerOptions options;
+        options.scene.map=map; options.scene.port=0;
+        options.scene.trees=options.scene.forests=false;
+        multiplayer::configureCampaign(options.scene);
+        options.campaignRun=run.id; options.campaignDirectory=directory;
+        std::string fingerprint;
+        { multiplayer::Scene scene(options.scene); fingerprint=scene.fingerprint; }
+        multiplayer::LocalServer server(options,{mission==0,mission==0?1u:multiplayer::maxPlayers});
+        Peer player(ready(server),fingerprint,true);
+        const auto poll=[&] {
+            const auto state=server.state();
+            require(!state.finished,"Campaign host stopped: "+state.error);
+            player.poll();
+            require(player.ended.empty(),"Campaign connection ended: "+player.ended);
+        };
+        waitFor([&] { poll(); return player.id && player.mission.revision && player.snapshotState; },"Campaign briefing did not connect");
+        const auto start=[&] {
+            const auto revision=player.mission.revision;
+            player.network.send(player.connection,multiplayer::MissionControl{multiplayer::MissionAction::Ready,revision,true},true);
+            player.network.send(player.connection,multiplayer::MissionControl{multiplayer::MissionAction::Start,revision,false},true);
+            waitFor([&] {
+                poll();
+                return !player.mission.briefing && player.snapshotState->missionRevision==player.mission.revision;
+            },"Starting a campaign did not publish gameplay state");
+            const auto& snapshot=*player.snapshotState;
+            require(snapshot.missionAttempt && snapshot.mapMarks.size()==(mission==0?1u:2u),"Campaign targets were not transmitted");
+            for (const auto& mark:snapshot.mapMarks) require(mark.id && mark.player==0,"Campaign target ownership changed in transit");
+            const auto received=player.snapshots;
+            waitFor([&] { poll(); return player.snapshots>=received+3; },"Campaign host stopped after its first gameplay snapshot");
+        };
+        start();
+        if (mission==0) {
+            player.network.send(player.connection,multiplayer::MissionControl{multiplayer::MissionAction::Abandon,player.mission.revision,false},true);
+            waitFor([&] { poll(); return player.mission.briefing; },"Campaign abandon did not return to briefing");
+            start();
+            require(player.snapshotState->missionAttempt==2 && saves.read(run.id).completed==0,"Campaign retry lost attempt/progress state");
+        }
+        server.requestStop();
+    }
+    std::filesystem::remove_all(directory);
+    std::cout << "All campaign missions transmit targets and remain connected after Start Mission\n";
+}
 void parser() {
     const auto parse = [](std::vector<std::string> values, const std::optional<viewer::Settings>& saved = {}) {
         std::vector<char*> pointers;
@@ -174,7 +226,8 @@ void setupBeforeWelcome(const multiplayer::Options& options) {
 }
 int main(int argc, char** argv) {
     try {
-        require(argc == 2, "Expected synthetic map");
+        require(argc == 2 || argc==3, "Expected synthetic map and optional campaign map");
+        if (argc==3) { campaignSessions(argv[2]); return 0; }
         parser();
         multiplayer::ServerOptions options;
         options.scene.map = argv[1]; options.scene.port = 0;

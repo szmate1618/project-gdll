@@ -46,6 +46,16 @@ void wire() {
     const auto copy = std::get<Snapshot>(decode(bytes.data(), bytes.size()));
     require(copy.players.front().damageEvents == 12 && copy.mapMarks.size() == 1 && copy.mapMarks.front().id == 42,
             "Snapshot lost direct hit events or shared mark identity");
+    auto mission=copy;
+    mission.missionAttempt=1;
+    mission.mapMarks={{43,0,{5,0,6}},{44,1,{3,0,4}}};
+    const auto missionBytes=encode(mission);
+    const auto missionCopy=std::get<Snapshot>(decode(missionBytes.data(),missionBytes.size()));
+    require(missionCopy.mapMarks.front().player==0 && missionCopy.mapMarks.back().player==1,
+            "Mission targets and player marks must retain distinct ownership in transit");
+    mission.missionAttempt=0; rejects([&] { encode(mission); });
+    mission.missionAttempt=1; mission.mapMarks.front().id=0; rejects([&] { encode(mission); });
+    mission.mapMarks.front().id=44; rejects([&] { encode(mission); });
     require(copy.players.front().combatFeedback.meleeHits == 7 && copy.players.front().combatFeedback.receivedHits == 3 &&
             copy.players.front().combatFeedback.receivedDirection == glm::vec3(-.4f, .1f, .2f),
             "Snapshot lost confirmed melee hits or incoming strike direction");

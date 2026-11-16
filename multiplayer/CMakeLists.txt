@@ -214,6 +214,11 @@ if(BUILD_TESTING)
     add_dependencies(test_game_sessions viewer_test_asset)
     add_test(NAME multiplayer_game_sessions COMMAND test_game_sessions "${VIEWER_TEST_ASSET}")
     set_tests_properties(multiplayer_game_sessions PROPERTIES TIMEOUT 60)
+    if(EXISTS "${PROJECT_SOURCE_DIR}/output/mariabesnyo/mariabesnyo.glb")
+        add_test(NAME multiplayer_campaign_sessions COMMAND test_game_sessions "${VIEWER_TEST_ASSET}"
+            "${PROJECT_SOURCE_DIR}/output/mariabesnyo/mariabesnyo.glb")
+        set_tests_properties(multiplayer_campaign_sessions PROPERTIES TIMEOUT 60)
+    endif()
     add_test(NAME multiplayer_game_modes COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/game_modes.py" "$<TARGET_FILE:godollo_client>" "${VIEWER_TEST_ASSET}")
     set_tests_properties(multiplayer_game_modes PROPERTIES TIMEOUT 45)

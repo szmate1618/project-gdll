@@ -1043,7 +1043,7 @@ void payload(Wire& w, Snapshot& s) {
     std::set<std::uint64_t> markIds;
     w.list(s.mapMarks, maxMapMarks, [&](viewer::MapMark& mark) {
         w.integer(mark.id); w.integer(mark.player); w.vector(mark.position);
-        if (!mark.id || !mark.player || !markIds.insert(mark.id).second)
+        if (!mark.id || !markIds.insert(mark.id).second)
             throw std::runtime_error("Invalid map mark");
     });
     std::map<std::uint32_t, std::size_t> signalCounts;
@@ -1092,6 +1092,10 @@ void payload(Wire& w, Snapshot& s) {
     w.list(s.bindingLines,maxBindingLineVertices,[&](glm::vec3& point) { w.vector(point); });
     if (s.bindingLines.size() % 2) throw std::runtime_error("Incomplete binding line endpoint pair");
     w.integer(s.missionRevision); w.integer(s.missionAttempt);
+    // Mission targets have no player owner. Validate that context after the
+    // attempt field has been read, so encoding and decoding apply the same rule.
+    if (!s.missionAttempt && std::any_of(s.mapMarks.begin(),s.mapMarks.end(),[](const auto& mark) { return !mark.player; }))
+        throw std::runtime_error("Invalid map mark");
 }
 void compactPose(Wire& w, CompactRagdollPose& pose) {
     static_assert(maxBones <= 128, "Compact joint offsets reserve one index bit for their width");

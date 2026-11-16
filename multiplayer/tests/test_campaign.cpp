@@ -104,6 +104,8 @@ int main(int argc,char** argv) {
                 const auto status=world.missionStatus(a);
                 if (!status.running) throw std::runtime_error(status.notice);
                 roundtrip(status);
+                roundtrip(world.snapshot(a));
+                roundtrip(world.snapshot(b));
             };
             start();
             require(scene.groundItems->count()==2,"Mission one must place one knife per player");
