@@ -4,6 +4,7 @@
 #include "home_fixtures.hpp"
 #include "home_decor.hpp"
 #include "shop_furniture.hpp"
+#include "industrial_furniture.hpp"
 
 #include <stdexcept>
 #include <utility>
@@ -169,6 +170,14 @@ const Item& furnitureItem(FurnitureKind kind) {
     case FurnitureKind::ShopRefrigerator: { static const auto value = shop_furniture::refrigerator(); return value; }
     case FurnitureKind::StockCarton: { static const auto value = shop_furniture::stockCarton(); return value; }
     case FurnitureKind::ProductPacket: { static const auto value = shop_furniture::productPacket(); return value; }
+    case FurnitureKind::Workbench: { static const auto value = industrial_furniture::workbench(); return value; }
+    case FurnitureKind::ToolCabinet: { static const auto value = industrial_furniture::toolCabinet(); return value; }
+    case FurnitureKind::Toolbox: { static const auto value = industrial_furniture::toolbox(); return value; }
+    case FurnitureKind::PalletRack: { static const auto value = industrial_furniture::palletRack(); return value; }
+    case FurnitureKind::WoodenPallet: { static const auto value = industrial_furniture::woodenPallet(); return value; }
+    case FurnitureKind::PartsBin: { static const auto value = industrial_furniture::partsBin(); return value; }
+    case FurnitureKind::ShippingCrate: { static const auto value = industrial_furniture::shippingCrate(); return value; }
+    case FurnitureKind::HandTruck: { static const auto value = industrial_furniture::handTruck(); return value; }
     }
     throw std::invalid_argument("Unknown furniture kind");
 }

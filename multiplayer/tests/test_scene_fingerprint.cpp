@@ -20,7 +20,7 @@ std::string referenceFingerprint(std::string_view settingsBytes) {
                           static_cast<char>(version >> 16), static_cast<char>(version >> 24)};
     // Compiled native models must differ from clients without this catalog.
     reference += "native-furniture";
-    reference.append("\x04\x00\x00\x00", 4);
+    reference.append("\x05\x00\x00\x00", 4);
     reference += "prefab-interiors";
     reference.append("\x03\x00\x00\x00", 4);
     reference += "shop-interiors";
