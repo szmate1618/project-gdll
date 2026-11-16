@@ -108,14 +108,24 @@ Bites use the authored non-looping attack, apply 0.1 damage once at its contact
 time, and recheck range, facing and occlusion at impact. Firearm pellets choose
 the nearest dog or humanoid contact; dog health and death are authoritative.
 Low/high-caliber hits deal 0.1/0.2 damage against 1.0 health, matching the humanoid
-body-shot proportions. Dead dogs use a frozen fallen pose. Quadruped ragdolls,
-humanoid wound/dismemberment effects, melee hand contacts, car knockdowns and
-grenade blast damage are not implemented for dogs in this first integration.
+body-shot proportions. Lethal damage hands the current idle, walk, run or bite
+pose to a dog-owned quadruped ragdoll. The two torso segments, head, four
+two-link legs and two tail segments use 13 bodies in the shared physics world.
+Knees/elbows use hinges; the spine, neck, shoulders, hips and tail have limited
+ball joints. Unmapped paws, ears and jaw retain their captured local poses.
+Locomotion and animated joint travel carry into the collapse; lethal firearm
+hits also apply a directional impulse. Dogs use shared terrain, building, prop
+and door collision, and supported corpses settle with the existing sleep policy.
+Death releases fetch grips and doorway/hunting ownership. Removal, mission
+reset and layer destruction release the corpse bodies. Humanoid wounds and
+dismemberment remain separate.
 
 The renderer allocates separate dog animation textures, instance buffers, LoD
 batches and camera/sun/flashlight lists. Only stateless animation upload and
 shader utilities are shared with humanoids. Camera rendering retains the
 displayed dog transforms and stepped frame for subsequent firearm reports.
+Physical corpses use live skinning at every mesh LoD and in both shadow passes,
+with bounds from the deformed mesh and cached palettes for sleeping poses.
 
 ### Wandering
 
@@ -253,14 +263,15 @@ Humanoid prism LoDs are never used for dogs.
 
 ## Multiplayer
 
-Protocol 40 adds separate dog motion and dog firearm-report lists. Every motion
+Protocol 90 carries dog corpse palettes as part of the separate dog motion lists
+and requires matching rebuilt clients and servers. Every motion
 sample is self-contained: dog ID, variant, feet/yaw, phase, locomotion/attack
 clocks, health and state flags. Initial interest and reentry also send bounded `DogFrame` batches on the
 existing reliable bulk lane, independently of humanoid setup acknowledgements.
 Backpressure retains unsent dog batches; ordinary motion remains on the
 unreliable essential lane.
-Dog batches are capped at 256 records (approximately 9 KB), spreading initial
-identities across packets and limiting fragmentation under loss. Humanoid
+Dog batches are capped at 256 records and 48 KB including corpse palettes,
+spreading initial identities across packets and limiting fragmentation under loss. Humanoid
 replication reserves the remaining message budget after dog samples are included.
 
 Each peer owns a separate `DogReplication` cache. Dogs within 240 meters receive
@@ -275,14 +286,18 @@ repaired by reliable initial delivery and ordinary repeated self-contained sampl
 rejects older per-dog ticks, interpolates behind the server, caps extrapolation
 at 250 ms, publishes deaths immediately and hides actors after five seconds
 without a sample. Clients create hidden slots and never run dog AI or generate
-placements. Matching source dog model bytes and dog population count participate
+placements. Corpse samples include the complete authoritative skinning palette
+and captured asset-to-world root. Clients interpolate physical joint motion
+using the shared affine pose interpolation; they create no dog physics bodies.
+Reliable initial/reentry delivery also includes corpses for late joins.
+Matching source dog model bytes and dog population count participate
 in the ordinary session fingerprint.
 
 ## Verification
 
 ```bash
-cmake --build build --target test_dogs test_dog_movement test_multiplayer_dogs test_dog_renderer -j4
-ctest --test-dir build -R '^(viewer_dogs|viewer_dog_assets|viewer_dog_movement|viewer_dog_movement_godollo|multiplayer_dogs)$' --output-on-failure
+cmake --build build --target test_dogs test_dog_ragdoll test_dog_movement test_multiplayer_dogs test_dog_renderer -j4
+ctest --test-dir build -R '^(viewer_dogs|viewer_dog_assets|viewer_dog_ragdoll|viewer_dog_movement|viewer_dog_movement_godollo|multiplayer_dogs|multiplayer_dog_shooting)$' --output-on-failure
 ./build/test_dog_renderer build/dog-render-check
 .venv/bin/python multiplayer/tests/dog_loopback.py \
   build/multiplayer/godollo_server build/multiplayer/godollo_client \
@@ -291,7 +306,11 @@ ctest --test-dir build -R '^(viewer_dogs|viewer_dog_assets|viewer_dog_movement|v
 
 The rendering check needs display/GPU access and writes captures of all three
 variants, idle/walk/run/attack playback, eight side-view run poses, all LoDs,
-and hidden/dead actors. The UDP
+and hidden/dead actors, including the physical collapse and settled skins.
+Ragdoll regressions cover all three variants, clip handoff without a pose snap,
+elevated/sloped support, settling and reset/removal cleanup. Network checks
+exercise bounded delivery for 1,500 corpses, late joins, stale samples and
+interpolated physical skins. The UDP
 check starts an isolated synthetic scene with 1,000 dogs and two clients,
 including a late join, with simulated lag and packet loss. It preserves small
 fixtures and logs under the requested scratch directory.

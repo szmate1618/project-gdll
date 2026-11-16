@@ -87,6 +87,61 @@ void playback() {
     playback.push(69,{DogState{}},1.3); playback.apply(dogs,75,1.3); require(dogs.instances[0].dead,"Late living sample resurrected dog");
     playback.apply(dogs,500,7); require(dogs.instances[0].removed,"Stale dog replica must hide");
 }
+void corpseReplication() {
+    using namespace multiplayer;
+    viewer::DogLayer dogs; dogs.instances.resize(viewer::maxDogs);
+    for (auto& dog : dogs.instances) {
+        dog.dead=true; dog.health=0; dog.ragdollBones.assign(25,glm::mat4(1));
+    }
+    DogReplication replication;
+    std::vector<bool> seen(viewer::maxDogs);
+    for (std::uint64_t tick=0;tick<180;tick+=3) {
+        DogFrame frame; frame.tick=tick;
+        replication.append(dogs,{0,0,0},tick,frame.dogs);
+        const auto bytes=encode(frame);
+        require(bytes.size()<maxDogBatchBytes+32,"Corpse palettes exceeded dog batch budget");
+        const auto copy=std::get<DogFrame>(decode(bytes.data(),bytes.size()));
+        for (const auto& dog : copy.dogs) {
+            seen[dog.id]=true;
+            require(dog.bones.size()==25 && dog.bones[0]==glm::mat4(1),"Dog corpse palette changed on wire");
+        }
+    }
+    for (bool present : seen) require(present,"Corpse palette batches starved dog identities");
+    std::size_t reliable=0;
+    while (const auto frame=replication.nextFrame(dogs,180)) {
+        const auto bytes=encode(*frame);
+        require(bytes.size()<maxDogBatchBytes+32,"Reliable corpse frame exceeded budget");
+        reliable+=frame->dogs.size(); replication.frameSent(*frame);
+    }
+    require(reliable==viewer::maxDogs,"Late joins lost dog corpse poses");
+    DogFrame invalid; invalid.dogs.resize(1);
+    invalid.dogs[0].bones={glm::mat4(1)};
+    rejects([&]{encode(invalid);}); // Living dog with a corpse palette.
+    invalid.dogs[0].dead=true; invalid.dogs[0].health=0;
+    invalid.dogs[0].bones[0]=glm::mat4(0);
+    rejects([&]{encode(invalid);});
+
+    viewer::DogLayer replica; replica.instances.resize(1); replica.assets.resize(1);
+    auto& asset=replica.assets[0]; asset.skeleton.resize(1);
+    asset.model.primitives.resize(1); asset.model.primitives[0].vertices.resize(1);
+    asset.animation.resize(1); asset.animation[0].skinning.resize(1);
+    asset.animation[0].skinning[0].weights[0]=1;
+    DogState state; state.dead=true; state.health=0; state.bones={glm::mat4(1)};
+    DogPlayback playback; playback.push(60,{state},1); playback.apply(replica,60,1);
+    require(replica.instances[0].ragdollBones==state.bones,"First death sample did not publish its physical skin");
+    state.bones[0]=glm::translate(glm::mat4(1),{2,0,0});
+    playback.push(66,{state},1.1); playback.apply(replica,69,1.15);
+    require(std::abs(replica.instances[0].ragdollBones[0][3].x-1)<.0001f,
+            "Dog corpse pose did not interpolate between server samples");
+    require(std::abs(replica.instances[0].ragdollBounds->minimum.x-1)<.0001f,
+            "Replicated dog corpse bounds ignored its physical pose");
+    playback.push(63,{DogState{}},1.2); playback.apply(replica,72,1.2);
+    require(replica.instances[0].dead && replica.instances[0].ragdollBones[0][3].x==2,
+            "Reordered living motion overwrote a dog corpse pose");
+    const auto settledRevision=replica.instances[0].ragdollRevision;
+    playback.push(78,{state},1.3); playback.apply(replica,78,1.3);
+    require(replica.instances[0].ragdollRevision==settledRevision,"Repeated settled corpse samples invalidated cached skins");
+}
 void eyesightInterest() {
     using namespace multiplayer;
     viewer::DogLayer dogs; dogs.instances.resize(3);
@@ -181,6 +236,7 @@ void authoritativeShooting(const std::filesystem::path& map, const std::filesyst
         const int lethalHits=slot==0 ? 10 : 5;
         DogPlayback playback; viewer::DogLayer replica;
         replica.instances.resize(1); replica.instances[0].asset=variant;
+        replica.assets=scene.dogs.assets;
         for (int hit=1;hit<=lethalHits;++hit) {
             send(Command{});
             for (int tick=0;tick<int(std::ceil(weapon.shotIntervalSeconds*60))+1;++tick) world.step();
@@ -246,6 +302,6 @@ void scenarioPopulation(const std::filesystem::path& map, const std::filesystem:
 }
 }
 int main(int argc,char** argv) {
-    try { network(); playback(); eyesightInterest(); shooting(); if(argc==3) { scenarioPopulation(argv[1],argv[2]); authoritativeShooting(argv[1],argv[2]); } std::cout<<"Dog replication/playback passed\n"; }
+    try { network(); playback(); corpseReplication(); eyesightInterest(); shooting(); if(argc==3) { scenarioPopulation(argv[1],argv[2]); authoritativeShooting(argv[1],argv[2]); } std::cout<<"Dog replication/playback passed\n"; }
     catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }

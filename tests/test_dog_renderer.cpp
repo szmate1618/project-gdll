@@ -1,5 +1,7 @@
 #include "renderer.hpp"
 #include "dog_layer.hpp"
+#include "physics_world.hpp"
+#include "physics_scene.hpp"
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <filesystem>
@@ -29,12 +31,24 @@ int main(int argc,char** argv) {
             placements.push_back(glm::translate(glm::mat4(1),{float(variant-1)*2,0,float(-row)*2})*
                 glm::rotate(glm::mat4(1),-1.57079633f,{0,1,0}));
         auto dogs=viewer::loadDogLayer(DOG_ASSET_DIR,placements);
+        auto physics=std::make_shared<viewer::PhysicsWorld>();
+        dogs.setPhysicsWorld(physics);
+        viewer::Model ground;
+        viewer::Primitive floor;
+        for (auto point : {glm::vec3(-50,0,-50),{-50,0,50},{50,0,50},{50,0,-50}}) {
+            viewer::Vertex vertex; vertex.position=point; vertex.normal={0,1,0}; floor.vertices.push_back(vertex);
+        }
+        floor.indices={0,1,2,0,2,3}; ground.primitives.push_back(floor);
+        ground.draws.push_back({0,glm::mat4(1),"terrain"});
+        ground.boundsMin={-50,0,-50}; ground.boundsMax={50,0,50};
+        viewer::CollisionWorld collision(ground);
+        viewer::PhysicsScene physicsScene(physics,collision,ground.boundsMin,ground.boundsMax);
         for(std::size_t i=0;i<dogs.instances.size();++i) {
             auto& dog=dogs.instances[i]; dog.phase=0;
             dog.walking=i>=3 && i<9; dog.running=i>=6 && i<9; dog.walkSeconds=.2;
             dog.attacking=i>=9; dog.attackSeconds=.3;
         }
-        viewer::Renderer renderer(viewer::Model{},VIEWER_SHADER_DIR,nullptr,nullptr,nullptr,&dogs);
+        viewer::Renderer renderer(ground,VIEWER_SHADER_DIR,nullptr,nullptr,nullptr,&dogs);
         dogs.releaseAnimationVertices();
         renderer.resize(1200,800); renderer.setHaze(false); renderer.setGroundFog(false);
         viewer::Camera camera; camera.setPosition({0,5,8}); camera.setOrientation(-90,-30);
@@ -63,11 +77,32 @@ int main(int argc,char** argv) {
             renderer.writeScreenshot(output/("lod-"+std::to_string(int(distance))+".ppm"));
         }
         // Dead and hidden states share neither the humanoid state nor buffers.
-        dogs.damage(0,100); dogs.instances[1].removed=true;
+        for (std::size_t id=0;id<3;++id) dogs.damage(id,100,{1,0,0});
+        dogs.instances[1].removed=true;
         camera.setPosition({0,5,8});camera.setOrientation(-90,-30);
         renderer.render(camera,.6);require(renderer.dogVisibleCount()==11,"Hidden dog still rendered");
         renderer.writeScreenshot(output/"death-and-hidden.ppm");
+        const auto handoff=pixels();
+        for (int tick=0;tick<180;++tick) {
+            dogs.prepareRagdolls(physicsScene); physics->step(1.f/60); dogs.updateRagdolls();
+            if (tick==14 || tick==59 || tick==179) {
+                renderer.render(camera,.6+double(tick+1)/60);
+                require(renderer.dogVisibleCount()==11,"Physical dog corpse disappeared while collapsing");
+                renderer.writeScreenshot(output/("ragdoll-"+std::to_string(tick+1)+".ppm"));
+            }
+        }
+        const auto settled=pixels();
+        std::size_t collapsed=0;
+        for (std::size_t i=0;i<handoff.size();++i) if (std::abs(int(handoff[i])-int(settled[i]))>4) ++collapsed;
+        require(collapsed>1000,"Dog ragdoll skin never changed the rendered geometry");
+        for (float distance : {25.f,50.f,100.f}) {
+            camera.setPosition({0,1,distance}); camera.setOrientation(-90,0);
+            renderer.render(camera,3.6);
+            require(renderer.dogVisibleCount()==11,"Dog corpse disappeared at a lower mesh LoD");
+            renderer.writeScreenshot(output/("ragdoll-lod-"+std::to_string(int(distance))+".ppm"));
+        }
         dogs.instances = displayedPopulation;
+        dogs.rebuildSpatialIndex();
         for (auto& dog : dogs.instances) dog.removed = true;
         auto& runner = dogs.instances[0];
         runner.removed = false; runner.walking = runner.running = true;

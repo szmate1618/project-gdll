@@ -1,4 +1,6 @@
 #include "dog_playback.hpp"
+#include "ragdoll_interpolation.hpp"
+#include "dog_ragdoll.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -18,6 +20,7 @@ void DogPlayback::push(std::uint64_t tick, const std::vector<DogState>& states, 
 void DogPlayback::apply(viewer::DogLayer& dogs, double serverTick, double now) const {
     for (std::size_t id = 0; id < dogs.instances.size(); ++id) {
         auto& dog = dogs.instances[id];
+        const auto previousTransform = dog.transform;
         if (id >= replicas_.size() || !replicas_[id].latest || now-replicas_[id].received > 5) { dog.removed = true; continue; }
         const auto& replica = replicas_[id]; const auto& latest = *replica.latest;
         const auto& state = latest.state;
@@ -46,7 +49,32 @@ void DogPlayback::apply(viewer::DogLayer& dogs, double serverTick, double now) c
         dog.phase = state.phase; dog.walkSeconds = walk; dog.attackSeconds = attack;
         dog.root = glm::translate(glm::mat4(1),feet)*glm::rotate(glm::mat4(1),yaw,{0,1,0});
         dog.transform = dog.root;
-        if (dog.dead) dog.transform = dog.root*glm::translate(glm::mat4(1),{0,.18f,0})*glm::rotate(glm::mat4(1),1.57079633f,{0,0,1});
+        if (!state.bones.empty()) {
+            if (dog.asset >= dogs.assets.size() || state.bones.size() != dogs.assets[dog.asset].skeleton.size())
+                throw std::runtime_error("Dog corpse pose does not match session rig");
+            CorpsePose after;
+            after.transform = state.corpseTransform; after.root = dog.root; after.bones = state.bones;
+            auto pose = after;
+            if (replica.previous && replica.previous->state.dead &&
+                replica.previous->state.bones.size() == state.bones.size() &&
+                (replica.previous->state.bones != state.bones || replica.previous->state.corpseTransform != state.corpseTransform)) {
+                const auto& previous = *replica.previous;
+                CorpsePose before;
+                before.transform = previous.state.corpseTransform;
+                before.root = glm::translate(glm::mat4(1),previous.state.feet)*
+                    glm::rotate(glm::mat4(1),previous.state.yaw,{0,1,0});
+                before.bones = previous.state.bones;
+                const float alpha = static_cast<float>(std::clamp((renderTick-double(previous.tick))/double(latest.tick-previous.tick),0.,1.));
+                pose = interpolateRagdollPose(before,after,dogs.assets[dog.asset],alpha);
+            }
+            dog.transform = pose.transform;
+            if (dog.ragdollBones != pose.bones || previousTransform != dog.transform || !dog.ragdollBounds) {
+                dog.ragdollBones = std::move(pose.bones); dog.ragdollRevision = ++poseRevision_;
+                viewer::updateDogCorpseBounds(dog,dogs.assets[dog.asset]);
+            }
+        } else {
+            dog.ragdollBones.clear(); dog.ragdollBounds.reset();
+        }
     }
 }
 }

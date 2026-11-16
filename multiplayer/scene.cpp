@@ -389,6 +389,7 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
             dogPopulationLoader ? dogPopulationLoader(o.dogAssets,*collision,model) :
             viewer::loadDogLayer(o.dogAssets,*collision,model,spawn,o.dogCount,o.zombieRadius);
         if (dogs.instances.size() != o.dogCount) throw std::runtime_error("Scenario does not match the requested dog count");
+        if (role == SceneRole::Authority) dogs.setPhysicsWorld(physics);
         if (role == SceneRole::Authority)
             viewer::configureDogHunting(dogs,o.map,floorplans->footprints(),
                 zombies.navigation() ? zombies.navigation()->sharedMesh() : nullptr);

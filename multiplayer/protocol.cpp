@@ -709,12 +709,26 @@ void inventoryPlacement(Wire& w, viewer::ItemPlacement& placement) {
     placement.x = x; placement.y = y; placement.rotation = rotation * 90;
 }
 void dogStates(Wire& w, std::vector<DogState>& dogs) {
+    std::size_t batchBytes = 0;
     w.list(dogs, maxDogUpdatesPerSnapshot, [&](DogState& d) {
         w.integer(d.id); w.integer(d.asset); w.vector(d.feet); w.number(d.yaw);
         w.number(d.phase); w.number(d.walkSeconds); w.number(d.attackSeconds); w.number(d.health);
         std::uint8_t flags = static_cast<std::uint8_t>(d.walking | (d.running<<1) | (d.attacking<<2) | (d.dead<<3));
         w.integer(flags);
         d.walking = flags&1; d.running = flags&2; d.attacking = flags&4; d.dead = flags&8;
+        w.list(d.bones,maxDogPoseBones,[&](glm::mat4& bone) {
+            // Affine matrices retain captured animation shear and scale.
+            for (int c = 0; c < 4; ++c) for (int r = 0; r < 3; ++r) w.number(bone[c][r]);
+            if (w.reading) { for (int c = 0; c < 4; ++c) bone[c][3] = c == 3 ? 1.f : 0.f; }
+            if (std::abs(bone[0][3]) > 1e-4f || std::abs(bone[1][3]) > 1e-4f ||
+                std::abs(bone[2][3]) > 1e-4f || std::abs(bone[3][3]-1) > 1e-4f ||
+                std::abs(glm::determinant(glm::mat3(bone))) < 1e-8f)
+                throw std::runtime_error("Invalid dog corpse bone");
+        });
+        if (!d.bones.empty()) w.matrix(d.corpseTransform);
+        batchBytes += dogStateBytes(d);
+        if ((!d.dead && !d.bones.empty()) || batchBytes > maxDogBatchBytes)
+            throw std::runtime_error("Invalid dog corpse batch");
         if (d.id >= viewer::maxDogs || d.asset >= 3 || flags > 15 || d.phase < 0 || d.phase >= 1 ||
             d.walkSeconds < 0 || d.attackSeconds < 0 || d.health < 0 || d.health > 1 ||
             (d.dead && (d.walking || d.running || d.attacking || d.health != 0)) ||

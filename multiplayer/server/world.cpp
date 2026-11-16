@@ -217,6 +217,7 @@ World::World(Scene& scene, MissionOptions mission) : scene_(scene), birds_(scene
             }
         }
     }
+    scene.dogs.setPhysicsWorld(scene.physics);
     if (scene.campaignMode) {
         if (!missionOptions_.enabled || missionOptions_.campaignRun.empty()) throw std::runtime_error("Campaign requires a host save and briefing");
         campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).read(missionOptions_.campaignRun);
@@ -665,6 +666,7 @@ void World::step() {
     scene_.dogs.prepareFetchPhysics(physicsScene_,scene_.doors.get());
     scene_.zombies.prepareWoundPhysics(tickSeconds, now, &physicsScene_);
     scene_.physics->step(tickSeconds, [&](float seconds) {
+        scene_.dogs.prepareRagdolls(physicsScene_,scene_.doors.get());
         scene_.vehicles->beforeStep(seconds);
         viewer::prepareVehicleScene(*scene_.vehicles, physicsScene_);
         for (const auto i : scene_.vehicles->simulatedCars()) {
@@ -675,6 +677,7 @@ void World::step() {
         for (auto* body : bodies) body->beforeStep(seconds);
         vehicleZombies_.capture(*scene_.vehicles);
     }, [&](float seconds) {
+        scene_.dogs.updateRagdolls(scene_.model.boundsMin.y-10.f);
         vehicleZombies_.resolve(*scene_.vehicles,scene_.zombies,*scene_.collision,seconds,now);
         melee_.finish(bodies.data(),bodies.size(),&scene_.zombies,now);
         for (auto* body : bodies) body->afterStep();
@@ -708,7 +711,8 @@ void World::step() {
             scene_.zombies.applyReportedShot(report.hit, shot.origin, shot.directions[report.pellet],
                                             now, *scene_.collision, shot.caliber, shot.excludedMistObserver);
         for (const auto& report : shot.dogHits)
-            scene_.dogs.damage(report.dog, shot.caliber == viewer::ShotCaliber::high ? .2f : .1f);
+            scene_.dogs.damage(report.dog, shot.caliber == viewer::ShotCaliber::high ? .2f : .1f,
+                shot.directions[report.pellet]*(shot.caliber == viewer::ShotCaliber::high ? 6.f : 3.f));
     }
     for (const auto& reaction : scene_.zombies.takeReactionEvents())
         sounds_.emit(tick_, reaction.chase ? SoundKind::chase : SoundKind::heard,

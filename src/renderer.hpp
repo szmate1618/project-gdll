@@ -662,6 +662,7 @@ private:
     double displayedDogSeconds_ = 0;
     const DogLayer* dogSource_ = nullptr;
     std::vector<std::vector<ZombieGeometry>> dogBatches_;
+    std::vector<std::unique_ptr<ZombiePaletteCache>> dogPalettes_;
     std::size_t dogVisibleCount_ = 0;
     float dogDrawDistance_ = 200;
     std::vector<ZombieBatch> zombieBatches_;

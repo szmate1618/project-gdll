@@ -4,6 +4,18 @@
 #include <algorithm>
 #include <cmath>
 namespace multiplayer {
+namespace {
+DogState sampleDog(std::size_t id, const viewer::DogInstance& dog) {
+    DogState state;
+    state.id = static_cast<std::uint16_t>(id); state.asset = static_cast<std::uint8_t>(dog.asset);
+    state.feet = glm::vec3(dog.root[3]); state.yaw = std::atan2(dog.root[2].x,dog.root[2].z);
+    state.phase = dog.phase; state.walkSeconds = static_cast<float>(dog.walkSeconds);
+    state.attackSeconds = static_cast<float>(dog.attackSeconds); state.health = dog.health;
+    state.walking = dog.walking; state.running = dog.running; state.attacking = dog.attacking; state.dead = dog.dead;
+    state.corpseTransform = dog.transform; state.bones = dog.ragdollBones;
+    return state;
+}
+}
 void DogReplication::append(const viewer::DogLayer& dogs, glm::vec3 observer, std::uint64_t tick,
         std::vector<DogState>& samples, const ReplicationView* view) {
     samples.clear();
@@ -44,24 +56,28 @@ void DogReplication::append(const viewer::DogLayer& dogs, glm::vec3 observer, st
         if (!a.deadline && sent_[a.id].tick != sent_[b.id].tick) return sent_[a.id].tick < sent_[b.id].tick;
         return a.rank < b.rank;
     });
+    std::size_t bytes = 0;
     for (const auto& pending : pending_) {
         if (samples.size() == maxDogUpdatesPerSnapshot) break;
         const auto id = pending.id; const auto& dog = dogs.instances[id];
-        samples.push_back({static_cast<std::uint16_t>(id),static_cast<std::uint8_t>(dog.asset),glm::vec3(dog.root[3]),
-            std::atan2(dog.root[2].x,dog.root[2].z),dog.phase,static_cast<float>(dog.walkSeconds),
-            static_cast<float>(dog.attackSeconds),dog.health,dog.walking,dog.running,dog.attacking,dog.dead});
+        auto sample = sampleDog(id,dog);
+        if (bytes+dogStateBytes(sample) > maxDogBatchBytes) continue;
+        bytes += dogStateBytes(sample);
+        samples.push_back(std::move(sample));
         auto& sent = sent_[id];
         sent.tick = tick; sent.mode = pending.mode; sent.health = dog.health; sent.initialized = true;
     }
 }
 std::optional<DogFrame> DogReplication::nextFrame(const viewer::DogLayer& dogs, std::uint64_t tick) const {
     DogFrame frame; frame.tick = tick;
+    std::size_t bytes = 0;
     for (std::size_t id = 0; id < sent_.size(); ++id) {
         if (!sent_[id].interested || sent_[id].setupSent) continue;
         const auto& dog = dogs.instances.at(id);
-        frame.dogs.push_back({static_cast<std::uint16_t>(id),static_cast<std::uint8_t>(dog.asset),glm::vec3(dog.root[3]),
-            std::atan2(dog.root[2].x,dog.root[2].z),dog.phase,static_cast<float>(dog.walkSeconds),
-            static_cast<float>(dog.attackSeconds),dog.health,dog.walking,dog.running,dog.attacking,dog.dead});
+        auto sample = sampleDog(id,dog);
+        if (bytes+dogStateBytes(sample) > maxDogBatchBytes) break;
+        bytes += dogStateBytes(sample);
+        frame.dogs.push_back(std::move(sample));
         if (frame.dogs.size() == maxDogUpdatesPerSnapshot) break;
     }
     return frame.dogs.empty() ? std::nullopt : std::optional<DogFrame>(std::move(frame));

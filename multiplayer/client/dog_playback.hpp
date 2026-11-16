@@ -11,5 +11,6 @@ private:
     struct Sample { std::uint64_t tick; DogState state; };
     struct Replica { std::optional<Sample> previous, latest; double received = 0; };
     std::vector<Replica> replicas_;
+    mutable std::uint64_t poseRevision_ = 0;
 };
 }

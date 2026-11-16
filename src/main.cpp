@@ -1038,7 +1038,8 @@ bool updateWeapons(AppState& app, double seconds) {
                     if (trace && trace->distance < dog->distance) { nearerZombie = true; break; }
                 }
             }
-            if (dog && !nearerZombie) app.dogs->damage(dog->dog,config.caliber == viewer::ShotCaliber::high ? .2f : .1f);
+            if (dog && !nearerZombie) app.dogs->damage(dog->dog,config.caliber == viewer::ShotCaliber::high ? .2f : .1f,
+                direction*(config.caliber == viewer::ShotCaliber::high ? 6.f : 3.f));
             else if (app.zombies) app.zombies->shootWithOcclusion(origin,direction,app.displayedAnimationSeconds,app.world,config.caliber);
         }
     }
@@ -1926,6 +1927,7 @@ int run(const Options& options) {
             (model.boundsMin.z+model.boundsMax.z)*.5f));
         dogs = viewer::loadDogLayer(options.dogs, collision, model, center, options.dogCount, 100);
     }
+    dogs.setPhysicsWorld(physics);
     std::optional<viewer::ZombieLayer> zombies;
     std::unique_ptr<viewer::InteriorZombies> interiorZombies;
     const auto interiorReserve = doors.count() ? viewer::interiorZombieReserve : 0;
@@ -2368,6 +2370,7 @@ int run(const Options& options) {
                 zombies->prepareScenePhysics(physicsScene);
                 zombies->prepareWoundPhysics(step, app.displayedAnimationSeconds, &physicsScene);
             }
+            dogs.prepareRagdolls(physicsScene,&doors);
             playerBody.beforeStep(step);
             cars.beforeStep(step);
             viewer::prepareVehicleScene(cars, physicsScene);
@@ -2380,6 +2383,7 @@ int run(const Options& options) {
             vehicleZombies.capture(cars);
         };
         const auto afterPhysics = [&](float step) {
+            dogs.updateRagdolls(model.boundsMin.y-10.f);
             if (zombies) vehicleZombies.resolve(cars, *zombies, collision, step,
                     app.displayedAnimationSeconds);
             melee.finish(playerBody, zombies ? &*zombies : nullptr,

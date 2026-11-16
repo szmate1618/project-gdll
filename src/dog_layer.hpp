@@ -10,9 +10,11 @@
 #include "dog_hunting.hpp"
 #include "scent_grid.hpp"
 #include "zombie_navigation.hpp"
+#include "dog_ragdoll.hpp"
 #include <filesystem>
 #include <optional>
 #include <random>
+#include <limits>
 
 namespace viewer {
 constexpr std::size_t maxDogs = 1500;
@@ -47,6 +49,9 @@ struct DogInstance {
     std::optional<glm::vec3> home; // Original authoritative spawn; never reset by AI/index rebuilds.
     double nextHuntSeconds = 0;
     glm::vec3 locomotionVelocity{0}; // Solved world-space m/s, authoritative contact response only.
+    std::vector<glm::mat4> ragdollBones; // Asset-space skinning palette, including inverse binds.
+    std::uint64_t ragdollRevision = 0;
+    std::optional<VisibilityBounds> ragdollBounds; // Exact world-space corpse mesh bounds.
 };
 struct DogAttackHit {
     std::size_t dog; std::uint32_t player; float damage;
@@ -81,12 +86,18 @@ public:
     void queryMeleeNear(glm::vec3 center, float radius, std::vector<std::size_t>& ids) const;
     std::optional<DogShotTrace> traceShot(glm::vec3 origin, glm::vec3 direction,
         const CollisionWorld& world, double seconds, const std::vector<DogInstance>* displayed = nullptr) const;
-    bool damage(std::size_t dog, float amount);
+    bool damage(std::size_t dog, float amount, glm::vec3 impulse = glm::vec3(0));
+    void setPhysicsWorld(std::shared_ptr<PhysicsWorld> world);
+    void prepareRagdolls(PhysicsScene& scene, DoorLayer* doors = nullptr);
+    void updateRagdolls(float cleanupHeight = -std::numeric_limits<float>::infinity());
     void updateScent(double now, const std::vector<ScentEmitter>& emitters) { scent_.update(now,emitters); }
     const ScentGrid& scent() const { return scent_; }
     void enableHunting(std::shared_ptr<const navmesh_path::Mesh> mesh, const BuildingFootprints* footprints = nullptr);
     const ZombieNavigation* huntingNavigation() const { return huntingNavigation_.get(); }
 private:
+    std::shared_ptr<PhysicsWorld> physics_;
+    std::vector<std::unique_ptr<DogRagdoll>> ragdolls_;
+    std::uint64_t ragdollRevision_ = 0; // Monotonic across mission resets and stable-ID reuse.
     ScentGrid scent_;
     std::unique_ptr<ZombieNavigation> huntingNavigation_; // Dog-only IDs, paths, search and progress.
     const BuildingFootprints* huntingFootprints_ = nullptr; // Borrows the session's immutable metadata.

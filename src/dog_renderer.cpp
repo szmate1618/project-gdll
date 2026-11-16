@@ -1,5 +1,6 @@
 #include "renderer.hpp"
 #include "dog_layer.hpp"
+#include "zombie_palette_cache.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -15,8 +16,11 @@ void Renderer::uploadDogs(const DogLayer& dogs) {
     GLint maximumTexels = 0;
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE,&maximumTexels);
     dogBatches_.resize(dogs.assets.size());
+    dogPalettes_.resize(dogs.assets.size());
     for (std::size_t asset = 0; asset < dogs.assets.size(); ++asset) {
         auto& batch = dogBatches_[asset];
+        dogPalettes_[asset] = std::make_unique<ZombiePaletteCache>(dogs.instances.size(),
+            dogs.assets[asset].skeleton.size(),maximumTexels);
         batch.resize(1+dogs.lodAssets.at(asset).size());
         for (std::size_t level = 0; level < batch.size(); ++level)
             uploadZombieGeometry(level ? dogs.lodAssets[asset][level-1] : dogs.assets[asset],
@@ -30,6 +34,7 @@ void Renderer::prepareDogDraws(const Frustum& cameraFrustum, const Frustum* sun,
     if (!dogSource_) return;
     displayedDogs_ = dogSource_->instances;
     displayedDogSeconds_ = seconds;
+    for (auto& palette : dogPalettes_) palette->beginFrame();
     const float magnification = playerAttributes_ ? eyesightMagnification(
         camera.projection(float(width_) / float(height_))[1][1]) : 1.f;
     for (auto& batch : dogBatches_) for (auto& level : batch) {
@@ -39,10 +44,11 @@ void Renderer::prepareDogDraws(const Frustum& cameraFrustum, const Frustum* sun,
         const auto& dog = dogSource_->instances[id];
         auto& displayed = displayedDogs_[id];
         displayed.removed = true;
-        if (dog.removed) continue;
+        if (dog.removed) { dogPalettes_[dog.asset]->release(id); continue; }
+        if (dog.ragdollBones.empty()) dogPalettes_[dog.asset]->release(id);
         auto& batch = dogBatches_.at(dog.asset);
         const auto& model = dogSource_->assets[dog.asset];
-        const auto bounds = dogWorldBounds(dogSource_->assetBounds[dog.asset],dog.transform);
+        const auto bounds = dog.ragdollBounds.value_or(dogWorldBounds(dogSource_->assetBounds[dog.asset],dog.transform));
         const auto center = (bounds.minimum+bounds.maximum)*.5f;
         const float distance = glm::length(center-camera.position());
         const float radius = glm::length(bounds.maximum-bounds.minimum)*.5f;
@@ -56,11 +62,15 @@ void Renderer::prepareDogDraws(const Frustum& cameraFrustum, const Frustum* sun,
             gpu.clipFrameCount = clip ? float(clip->frameCount) : 0;
             gpu.animationFrame = dogAnimationFrame(asset,dog,seconds,hz);
             gpu.animationStep = hz > 0 ? 1.f : 0.f;
+            if (!dog.ragdollBones.empty()) {
+                gpu.liveSkinning = 1;
+                gpu.boneBase = dogPalettes_[dog.asset]->request(id,dog.ragdollRevision,dog.ragdollBones);
+            }
             return gpu;
         };
         bool inCameraRange = distance-radius <= dogDrawDistance_;
         if (playerAttributes_) {
-            const auto rootOffset = glm::vec3(dog.transform[3]) - camera.position();
+            const auto rootOffset = (dog.ragdollBounds ? center : glm::vec3(dog.transform[3])) - camera.position();
             const float limit = std::min(actorEyesight_.invisibleDistance, dogDrawDistance_ * magnification);
             inCameraRange = glm::dot(rootOffset, rootOffset) < limit * limit;
         }
@@ -78,6 +88,7 @@ void Renderer::prepareDogDraws(const Frustum& cameraFrustum, const Frustum* sun,
         if (flashlight && flashlight->intersects(bounds.minimum,bounds.maximum))
             batch[shadowLevel].flashlightInstances.push_back(makeInstance(shadowLevel,20));
     }
+    for (auto& palette : dogPalettes_) palette->flush();
 }
 void Renderer::drawDogs(ZombiePass pass) {
     if (!dogSource_ || dogBatches_.empty()) return;
@@ -87,10 +98,11 @@ void Renderer::drawDogs(ZombiePass pass) {
     glUniform1i(zombieSaturationRampLocation_, GL_FALSE);
     glUniform1i(instancedLocation_,GL_TRUE); glUniform1i(animatedLocation_,GL_TRUE);
     glUniform1i(animationLocation_,1); glUniform1i(skinningLocation_,GL_FALSE);
+    glUniform1i(skinningBonesLocation_,2);
     glUniform1i(zombieCullBackfacesLocation_,GL_FALSE);
     const glm::mat4 identity(1);
     glUniformMatrix4fv(modelLocation_,1,GL_FALSE,glm::value_ptr(identity));
-    for (auto& batch : dogBatches_) for (auto& geometry : batch) {
+    for (std::size_t asset = 0; asset < dogBatches_.size(); ++asset) for (auto& geometry : dogBatches_[asset]) {
         const auto& visible = pass == ZombiePass::Camera ? geometry.cameraInstances :
             pass == ZombiePass::SunShadow ? geometry.shadowInstances : geometry.flashlightInstances;
         if (visible.empty()) continue;
@@ -102,13 +114,17 @@ void Renderer::drawDogs(ZombiePass pass) {
             const auto& mesh = geometry.model.meshes[p];
             applyMaterial(geometry.model,mesh.material,false);
             glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_BUFFER,geometry.animationTextures[p]);
+            glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_BUFFER,dogPalettes_[asset]->texture());
             glActiveTexture(GL_TEXTURE0);
+            glUniform1i(skinningLocation_,geometry.skinningEnabled[p]);
+            glUniform1i(skinningBoneCountLocation_,geometry.skinningBoneCount);
             glUniform1i(animationVerticesLocation_,geometry.vertexCounts[p]);
             glBindVertexArray(mesh.vao);
             glDrawElementsInstanced(GL_TRIANGLES,mesh.count,GL_UNSIGNED_INT,nullptr,static_cast<GLsizei>(visible.size()));
         }
     }
     glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_BUFFER,0);
+    glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_BUFFER,0);
     glActiveTexture(GL_TEXTURE0); glBindBuffer(GL_ARRAY_BUFFER,0);
     glUniform1i(animatedLocation_,GL_FALSE); glUniform1i(instancedLocation_,GL_FALSE);
     glFrontFace(GL_CCW);
@@ -122,5 +138,6 @@ void Renderer::releaseDogs() noexcept {
         for (const auto buffer : geometry.skinningBuffers) glDeleteBuffers(1,&buffer);
     }
     dogBatches_.clear(); dogSource_ = nullptr;
+    dogPalettes_.clear();
 }
 } // namespace viewer
