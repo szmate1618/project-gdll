@@ -3,6 +3,7 @@
 #include "household_clutter.hpp"
 #include "home_fixtures.hpp"
 #include "home_decor.hpp"
+#include "shop_furniture.hpp"
 
 #include <stdexcept>
 #include <utility>
@@ -161,6 +162,13 @@ const Item& furnitureItem(FurnitureKind kind) {
     case FurnitureKind::WallClock: { static const auto value = home_fixtures::wallClock(); return value; }
     case FurnitureKind::LaundryBasket: { static const auto value = home_decor::laundryBasket(); return value; }
     case FurnitureKind::TeddyBear: { static const auto value = home_decor::teddyBear(); return value; }
+    case FurnitureKind::ShopShelf: { static const auto value = shop_furniture::shelf(); return value; }
+    case FurnitureKind::ShopGondola: { static const auto value = shop_furniture::gondola(); return value; }
+    case FurnitureKind::CheckoutCounter: { static const auto value = shop_furniture::checkoutCounter(); return value; }
+    case FurnitureKind::CashRegister: { static const auto value = shop_furniture::cashRegister(); return value; }
+    case FurnitureKind::ShopRefrigerator: { static const auto value = shop_furniture::refrigerator(); return value; }
+    case FurnitureKind::StockCarton: { static const auto value = shop_furniture::stockCarton(); return value; }
+    case FurnitureKind::ProductPacket: { static const auto value = shop_furniture::productPacket(); return value; }
     }
     throw std::invalid_argument("Unknown furniture kind");
 }

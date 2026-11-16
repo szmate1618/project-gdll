@@ -10,7 +10,8 @@ enum class FurnitureKind {
     Wardrobe, Refrigerator, Cooker, WashingMachine, Toilet, ShelvingUnit,
     Mug, Plate, PottedPlant, FamilyPhotograph, Slipper,
     KitchenSink, Washbasin, BedsideCabinet, TableLamp, Television,
-    Radiator, Rug, WallClock, LaundryBasket, TeddyBear
+    Radiator, Rug, WallClock, LaundryBasket, TeddyBear,
+    ShopShelf, ShopGondola, CheckoutCounter, CashRegister, ShopRefrigerator, StockCarton, ProductPacket
 };
 inline constexpr std::array furnitureKinds{
     FurnitureKind::Sofa, FurnitureKind::DiningTable, FurnitureKind::Chair,
@@ -22,11 +23,13 @@ inline constexpr std::array furnitureKinds{
     FurnitureKind::KitchenSink, FurnitureKind::Washbasin, FurnitureKind::BedsideCabinet,
     FurnitureKind::TableLamp, FurnitureKind::Television, FurnitureKind::Radiator,
     FurnitureKind::Rug, FurnitureKind::WallClock, FurnitureKind::LaundryBasket,
-    FurnitureKind::TeddyBear
+    FurnitureKind::TeddyBear, FurnitureKind::ShopShelf, FurnitureKind::ShopGondola,
+    FurnitureKind::CheckoutCounter, FurnitureKind::CashRegister, FurnitureKind::ShopRefrigerator,
+    FurnitureKind::StockCarton, FurnitureKind::ProductPacket
 };
 // Native prototypes travel by ID. Increment when their geometry/physics change
 // so clients with different compiled definitions fail the content handshake.
-inline constexpr std::uint32_t furnitureCatalogVersion = 3;
+inline constexpr std::uint32_t furnitureCatalogVersion = 4;
 
 // Immutable, complete item definitions. Models use Y-up metres, rest on Y=0,
 // and face +Z. Cushions belong to their furniture's rigid compound; the pillow

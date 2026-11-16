@@ -21,6 +21,13 @@ second low cabinet for an old CRT television. Thin patterned rugs, open laundry
 baskets and seated teddy bears complete the next set. The lamps, television and
 clock are decorative props; they do not add electrical simulation or clockwork.
 
+The same native catalog includes retail wall shelves, double-sided gondolas,
+a checkout counter, a separate cash register, an open-front refrigerated
+display, stock cartons and packaged goods. `src/shop_furniture.cpp` defines
+these colored box compounds. Shelf bays and the checkout's cashier space are
+physically open. Named shelf boards and the register platform provide exact
+support surfaces; cartons and products remain independently movable bodies.
+
 `src/furniture.cpp` registers the native item prototypes;
 `src/household_furniture.cpp` defines storage/appliances and
 `src/household_clutter.cpp` defines the smaller household models.

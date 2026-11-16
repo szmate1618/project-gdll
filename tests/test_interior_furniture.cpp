@@ -104,7 +104,12 @@ void ordinaryHouse(const glm::mat4& node, std::uint32_t seed, bool settle) {
     for (const auto& pose : fixture.items.poses()) ++kinds[pose.entry.item.prototype()];
     for (const auto kind : viewer::furnitureKinds) {
         const auto count = kinds[viewer::furnitureItem(kind).prototype()];
-        if (kind == viewer::FurnitureKind::Toilet || kind == viewer::FurnitureKind::WashingMachine || kind == viewer::FurnitureKind::Washbasin)
+        const bool shop = kind==viewer::FurnitureKind::ShopShelf || kind==viewer::FurnitureKind::ShopGondola ||
+            kind==viewer::FurnitureKind::CheckoutCounter || kind==viewer::FurnitureKind::CashRegister ||
+            kind==viewer::FurnitureKind::ShopRefrigerator || kind==viewer::FurnitureKind::StockCarton ||
+            kind==viewer::FurnitureKind::ProductPacket;
+        if (shop) require(count==0,"Shop fixtures and stock must not appear in a household layout");
+        else if (kind == viewer::FurnitureKind::Toilet || kind == viewer::FurnitureKind::WashingMachine || kind == viewer::FurnitureKind::Washbasin)
             require(count == 0,"Bathroom fixtures must not be exposed in an unlabeled living room or studio");
         else if (count < 1) throw std::runtime_error("Single-room home is missing household item: "+viewer::furnitureItem(kind).prototype());
     }
