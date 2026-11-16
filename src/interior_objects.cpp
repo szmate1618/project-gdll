@@ -6,6 +6,7 @@
 #include "floorplan_layer.hpp"
 #include "interior_furniture.hpp"
 #include "shop_furnishing.hpp"
+#include "industrial_furnishing.hpp"
 #include "house_polygon.hpp"
 
 #include <algorithm>
@@ -210,6 +211,11 @@ std::size_t InteriorObjects::furnish(const FloorplanLayer& floorplans, const Col
             continue;
         }
         if (!changed || found->second.furnished) continue;
+        if (plan.industrial!=HouseFloorplan::IndustrialKind::None) {
+            added+=populateIndustrialFurniture(plan,*impl_->doors,collision,scene,items,impl_->furnitureSeed);
+            found->second.furnished=true;
+            continue;
+        }
         if (plan.shop!=HouseFloorplan::ShopKind::None) {
             added+=populateShopFurniture(plan,*impl_->doors,collision,scene,items,impl_->furnitureSeed);
             found->second.furnished=true;
