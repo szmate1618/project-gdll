@@ -11,6 +11,7 @@
 #include "grip_placement.hpp"
 #include "application_paths.hpp"
 #include "object_interaction.hpp"
+#include "physics_mount.hpp"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -74,15 +75,27 @@ GroundItems::GroundItems(std::shared_ptr<PhysicsWorld> world, bool replica)
     liquidEffects_->setAbsorber([this](const PhysicsProp& prop,b3ShapeId shape,std::string_view liquid) {
         return absorbLiquid(prop,shape,liquid);
     });
-    if (!replica_) bodies_.physicsWorld()->registerStepCallbacks(this,[this] { prepareLiquids(); },[] {});
+    if (!replica_) {
+        bodies_.physicsWorld()->registerStepCallbacks(this,[this] { prepareLiquids(); },[] {});
+        try {
+            bodies_.physicsWorld()->registerGrabCallback(this, [this](b3BodyId body) { releaseMount(body); });
+        } catch (...) {
+            bodies_.physicsWorld()->unregisterStepCallbacks(this);
+            throw;
+        }
+    }
 }
 GroundItems::~GroundItems() {
-    if (!replica_) bodies_.physicsWorld()->unregisterStepCallbacks(this);
+    if (!replica_) {
+        bodies_.physicsWorld()->unregisterGrabCallback(this);
+        bodies_.physicsWorld()->unregisterStepCallbacks(this);
+    }
     // Binding cleanup removes owned marker items and still needs these maps.
     // Release the controllers before automatic member destruction begins.
     grips_.reset();
     nails_.reset();
     bindings_.reset();
+    mounts_.clear();
 }
 void GroundItems::appendPhysicsSupportPositions(std::vector<glm::vec3>& positions) const {
     positions.reserve(positions.size() + bodies_.count());
@@ -129,11 +142,12 @@ std::uint64_t GroundItems::add(const Item& item, int quantity, std::optional<Wea
     try {
         if (item.hasTag("canopy")) canopies_.emplace(id,std::make_unique<Canopy>(bodies_.prop(index),replica_));
         entries_.push_back({id,item,quantity,weapon});
+        refreshMount(index);
         attachLiquidOpening(index);
         refreshAbsorbentShapes(index);
     } catch (...) {
         if (entries_.size()>index) entries_.pop_back();
-        liquidOpenings_.erase(id); canopies_.erase(id); bodies_.remove(index); throw;
+        mounts_.erase(id); liquidOpenings_.erase(id); canopies_.erase(id); bodies_.remove(index); throw;
     }
     return id;
 }
@@ -155,7 +169,7 @@ bool GroundItems::drop(PlayerInventory& inventory, InventoryDrag& drag, Weapons&
             weapon = WeaponItem{i, state.loaded, state.readyAt};
         }
     const auto itemId = item.id();
-    const auto groundId = add(item, inventory.quantity(item.id()), weapon, center);
+    const auto groundId = add(withoutWallMount(item), inventory.quantity(item.id()), weapon, center);
     if (weapons.craftedItem() && weapons.craftedItem()->id()==item.id()) weapons.clearCrafted();
     if (weapon) weapons.discard(weapon->slot);
     drag.release();
@@ -210,13 +224,16 @@ bool GroundItems::takeImpl(std::uint64_t id, PlayerInventory& inventory, Weapons
         remove(index);
         return true;
     }
-    if (!insertGroundItem(*found, candidateInventory, candidateWeapons, destination)) return false;
+    auto detached = *found;
+    detached.item = withoutWallMount(found->item);
+    if (!insertGroundItem(detached, candidateInventory, candidateWeapons, destination)) return false;
     inventory = std::move(candidateInventory);
     weapons = std::move(candidateWeapons);
     remove(index);
     return true;
 }
 void GroundItems::remove(std::size_t index) {
+    mounts_.erase(entries_[index].id);
     reserved_.erase(entries_[index].id);
     liquidOpenings_.erase(entries_[index].id);
     canopies_.erase(entries_[index].id);
@@ -301,7 +318,7 @@ bool GroundItems::discard(Weapons& weapons, PlayerInventory& inventory, const Ca
         if (!collision.lineOfSight(camera.position(),center)) return false;
         InventoryDrag drag(inventory);
         if (inventory.owns(item.id()) && !drag.pickUp(item.id())) return false;
-        const auto groundId = add(item,0,{},center,velocity+camera.direction()*4.f,glm::normalize(glm::quat_cast(glm::mat3(glm::inverse(camera.view())))));
+        const auto groundId = add(withoutWallMount(item),0,{},center,velocity+camera.direction()*4.f,glm::normalize(glm::quat_cast(glm::mat3(glm::inverse(camera.view())))));
         if (drag.held()) drag.release();
         inventory.rememberGroundShortcut(item.id(), groundId);
         weapons.clearCrafted(); return true;
@@ -315,7 +332,7 @@ bool GroundItems::discard(Weapons& weapons, PlayerInventory& inventory, const Ca
     if (!drag.pickUp(item->id())) return false;
     const auto& weapon = weapons.state(slot);
     const auto itemId = item->id();
-    const auto groundId = add(*item, 0, WeaponItem{slot, weapon.loaded, weapon.readyAt}, center, velocity + camera.direction() * 12.5f + glm::vec3(0,2,0),
+    const auto groundId = add(withoutWallMount(*item), 0, WeaponItem{slot, weapon.loaded, weapon.readyAt}, center, velocity + camera.direction() * 12.5f + glm::vec3(0,2,0),
         glm::normalize(glm::quat_cast(glm::mat3(glm::inverse(camera.view())))), {0,14,0});
     weapons.discard(slot);
     drag.release();
@@ -364,7 +381,7 @@ bool GroundItems::equipCrafted(Weapons& weapons,PlayerInventory& inventory,const
     const auto id=idOf(*prop); if (!id || pending(*id) || (reserved_.count(*id) && !reserved)) return false;
     const auto* source=find(*prop);
     if (!source || source->item.grips().empty() || glm::distance(prop->center(),camera.position())>5 || (!held && prop->grabbed())) return false;
-    const auto item=source->item;
+    const auto item=withoutWallMount(source->item);
     const auto old=weapons.craftedItem() ? std::optional<Item>(*weapons.craftedItem()) : std::nullopt;
     auto candidate=weapons;
     if (!candidate.equipCrafted(item)) return false;
@@ -372,7 +389,7 @@ bool GroundItems::equipCrafted(Weapons& weapons,PlayerInventory& inventory,const
     // equipped hand slot to own this complete immutable custom definition.
     if (!store(*id,inventory,candidate,prop->center(),held.has_value(),reserved)) erase(*id);
     if (old && old->id()!=item.id() && !inventory.owns(old->id()))
-        add(*old,0,{},camera.position()+camera.direction()*.8f);
+        add(withoutWallMount(*old),0,{},camera.position()+camera.direction()*.8f);
     weapons=std::move(candidate);
     return true;
 }
@@ -491,6 +508,7 @@ void GroundItems::synchronize(const std::vector<GroundItemPose>& poses) {
             entries_[index]=pose.entry;
         }
         bodies_.setPose(index,pose.body.center,pose.body.rotation);
+        refreshMount(index);
         attachLiquidOpening(index);
         refreshAbsorbentShapes(index);
         if (const auto canopy=canopies_.find(pose.entry.id); canopy!=canopies_.end()) canopy->second->synchronize(pose.panels);

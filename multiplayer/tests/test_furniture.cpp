@@ -18,26 +18,29 @@ int main() {
     try {
         const auto catalog = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
         constexpr auto kinds = viewer::furnitureKinds;
+        constexpr std::size_t houses = 512/kinds.size();
         viewer::GroundItems authority(std::make_shared<viewer::PhysicsWorld>());
         viewer::GroundItems replica(std::make_shared<viewer::PhysicsWorld>(), true);
-        // Twenty nearby houses must fit comfortably within an ordinary snapshot.
-        for (int house = 0; house < 20; ++house) for (const auto kind : kinds) {
+        // A nearly full interest set must leave most packet space for actors.
+        for (std::size_t house = 0; house < houses; ++house) for (const auto kind : kinds) {
             const auto& definition = viewer::furnitureItem(kind);
             require(catalog.definition(definition.id()) && !catalog.owns(definition.id()),
                 "Furniture must resolve without granting it in the starting inventory");
             const auto bounds = viewer::itemModelBounds(definition.inventory().model);
-            const auto item = definition.renamed(definition.id() + "_" + std::to_string(house));
+            auto item = definition.renamed(definition.id() + "_" + std::to_string(house));
+            if (house == 0 && (kind == viewer::FurnitureKind::WallClock || kind == viewer::FurnitureKind::Radiator))
+                item = item.withTag("wall_mounted");
             authority.add(item, 0, {}, glm::vec3(house*2.f, 0, 0) +
                 (bounds.minimum+bounds.maximum)*.5f, {},
                 glm::angleAxis(glm::radians(31.f), glm::vec3(0,1,0)));
         }
         multiplayer::Snapshot snapshot;
         snapshot.groundItems = multiplayer::captureGround(authority, {});
-        require(snapshot.groundItems.size() == 20*kinds.size(), "Nearby furniture must be replicated");
+        require(snapshot.groundItems.size() == houses*kinds.size(), "Nearby furniture must be replicated");
         for (const auto& item : snapshot.groundItems)
             require(!item.crafted && item.quantity == 0, "Native furniture must replicate by prototype ID");
         const auto bytes = multiplayer::encode(snapshot);
-        require(bytes.size() < 48*1024, "Furniture must leave snapshot room for players and enemies");
+        require(bytes.size() < multiplayer::maxMessageBytes/4, "Furniture must leave snapshot room for players and enemies");
         const auto decoded = std::get<multiplayer::Snapshot>(multiplayer::decode(bytes.data(), bytes.size()));
         multiplayer::applyGround(replica, catalog, decoded.groundItems);
         const auto source = authority.poses(), restored = replica.poses();
@@ -47,6 +50,7 @@ int main() {
             const auto& actual = restored[i];
             require(actual.entry.item.id() == expected.entry.item.id() &&
                     actual.entry.item.prototype() == expected.entry.item.prototype() &&
+                    actual.entry.item.hasTag("wall_mounted") == expected.entry.item.hasTag("wall_mounted") &&
                     viewer::itemModelGeometryKey(actual.entry.item.inventory().model) ==
                         viewer::itemModelGeometryKey(expected.entry.item.inventory().model),
                 "Furniture colors, parts and instance identity must survive replication");

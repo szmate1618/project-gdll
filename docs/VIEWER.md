@@ -2547,7 +2547,10 @@ a sofa, dining table and chairs, beds with separate pillows, and kitchen
 cupboards where they fit. Wardrobes, refrigerators, cookers, washing machines,
 toilets and freestanding shelving units extend the household set. Mugs, plates,
 plants and framed photographs sit on furniture; separate slippers appear beside
-beds. Furniture follows room walls and keeps stairs and
+beds. Sink cabinets, pedestal washbasins, bedside cabinets, lamps, CRT televisions,
+rugs, laundry baskets and teddy bears add fixtures and belongings. Radiators and
+wall clocks mount only against solid walls and detach when grabbed or collected.
+Furniture follows room walls and keeps stairs and
 door approaches clear. These are texture-free colored Box3D compounds: the
 table/chair leg gaps remain open, and the bed has one mattress with no separate
 sheets. Furniture can be pushed or grabbed using Object handling, and remains

@@ -1,4 +1,5 @@
 #include "interior_furniture.hpp"
+#include "interior_wall_mount.hpp"
 #include "interior_fixture.hpp"
 #include "collision_box.hpp"
 #include "collision_world.hpp"
@@ -75,7 +76,8 @@ void validate(const Fixture& fixture, const viewer::HouseFloorplan& floorplan, c
         require(ids.insert(pose.entry.item.id()).second,"Furniture instances must have distinct inventory identities");
         require(pose.entry.item.id() != pose.entry.item.prototype(),"Furniture must retain a native prototype under its instance identity");
         const viewer::CollisionBox box{pose.body.center,pose.body.halfExtents,pose.body.rotation};
-        require(staticWorld.contacts(box,.01f).empty(),"Furniture must clear rendered walls and doors when spawned");
+        const float skin = pose.entry.item.prototype() == viewer::furnitureItem(viewer::FurnitureKind::Rug).prototype() ? .001f : .01f;
+        require(staticWorld.contacts(box,skin).empty(),"Furniture must clear rendered walls and doors when spawned");
         for (const auto corner : viewer::collisionBoxCorners(box)) {
             const auto local = glm::vec3(inverse*glm::vec4(corner,1));
             require(local.x > -7 && local.x < 7 && local.z > -6 && local.z < 6,
@@ -97,14 +99,14 @@ void ordinaryHouse(const glm::mat4& node, std::uint32_t seed, bool settle) {
     Fixture fixture(false,node);
     auto floorplan = plan(node);
     const auto count = viewer::populateInteriorFurniture(floorplan,fixture.doors,fixture.collision,fixture.scene,fixture.items,seed);
-    require(count == fixture.items.count() && count >= 17 && count <= 40,"Large residential rooms must fit a bounded complete household set");
+    require(count == fixture.items.count() && count >= 25 && count <= 60,"Large residential rooms must fit a bounded complete household set");
     std::map<std::string,int> kinds;
     for (const auto& pose : fixture.items.poses()) ++kinds[pose.entry.item.prototype()];
     for (const auto kind : viewer::furnitureKinds) {
         const auto count = kinds[viewer::furnitureItem(kind).prototype()];
-        if (kind == viewer::FurnitureKind::Toilet || kind == viewer::FurnitureKind::WashingMachine)
+        if (kind == viewer::FurnitureKind::Toilet || kind == viewer::FurnitureKind::WashingMachine || kind == viewer::FurnitureKind::Washbasin)
             require(count == 0,"Bathroom fixtures must not be exposed in an unlabeled living room or studio");
-        else require(count >= 1,"Single-room homes should exercise all living-room household items");
+        else if (count < 1) throw std::runtime_error("Single-room home is missing household item: "+viewer::furnitureItem(kind).prototype());
     }
     require(kinds[viewer::furnitureItem(viewer::FurnitureKind::Chair).prototype()] == 2,"Dining tables need two separately movable chairs");
     require(kinds[viewer::furnitureItem(viewer::FurnitureKind::Slipper).prototype()] == 2,"Bedside slippers must be two independently movable objects");
@@ -117,10 +119,16 @@ void ordinaryHouse(const glm::mat4& node, std::uint32_t seed, bool settle) {
         const float bottom = pose.body.center.y-pose.body.halfExtents.y-node[3].y;
         if (pose.entry.item.prototype() == viewer::furnitureItem(viewer::FurnitureKind::Pillow).prototype())
             require(bottom > .48f && bottom < .65f,"The separate pillow must settle on its bed mattress");
+        else if (pose.entry.item.hasTag("wall_mounted"))
+            require(bottom > .1f && std::abs(pose.body.center.y-initialHeights.at(pose.entry.id)) < .005f,
+                "Mounted fixtures must retain their wall positions through shared physics");
         else if (pose.entry.item.prototype() == viewer::furnitureItem(viewer::FurnitureKind::Mug).prototype() ||
                  pose.entry.item.prototype() == viewer::furnitureItem(viewer::FurnitureKind::Plate).prototype() ||
                  pose.entry.item.prototype() == viewer::furnitureItem(viewer::FurnitureKind::PottedPlant).prototype() ||
-                 pose.entry.item.prototype() == viewer::furnitureItem(viewer::FurnitureKind::FamilyPhotograph).prototype())
+                 pose.entry.item.prototype() == viewer::furnitureItem(viewer::FurnitureKind::FamilyPhotograph).prototype() ||
+                 pose.entry.item.prototype() == viewer::furnitureItem(viewer::FurnitureKind::TableLamp).prototype() ||
+                 pose.entry.item.prototype() == viewer::furnitureItem(viewer::FurnitureKind::Television).prototype() ||
+                 pose.entry.item.prototype() == viewer::furnitureItem(viewer::FurnitureKind::TeddyBear).prototype())
             require(bottom > .1f && std::abs(pose.body.center.y-initialHeights.at(pose.entry.id)) < .09f,
                 "Small belongings must settle on their furniture surfaces instead of dropping to the floor");
         else require(std::abs(bottom) < .05f,"Furniture feet must remain supported by the actual floor");
@@ -211,11 +219,13 @@ void authoredBedroomAndBathroom() {
             type == viewer::furnitureItem(viewer::FurnitureKind::Slipper).prototype())
             require(pose.body.center.x < 0 && pose.body.center.z < 0,"Bedroom belongings must respect authored bedroom labels");
         if (type == viewer::furnitureItem(viewer::FurnitureKind::Toilet).prototype() ||
-            type == viewer::furnitureItem(viewer::FurnitureKind::WashingMachine).prototype())
+            type == viewer::furnitureItem(viewer::FurnitureKind::WashingMachine).prototype() ||
+            type == viewer::furnitureItem(viewer::FurnitureKind::Washbasin).prototype())
             require(pose.body.center.x < 0 && pose.body.center.z > 0,"Bathroom fixtures must respect authored bathroom labels");
     }
     for (const auto kind : {viewer::FurnitureKind::Bed,viewer::FurnitureKind::Wardrobe,viewer::FurnitureKind::Slipper,
-                           viewer::FurnitureKind::Toilet,viewer::FurnitureKind::WashingMachine})
+                           viewer::FurnitureKind::Toilet,viewer::FurnitureKind::WashingMachine,viewer::FurnitureKind::Washbasin,
+                           viewer::FurnitureKind::TableLamp,viewer::FurnitureKind::TeddyBear,viewer::FurnitureKind::KitchenSink})
         require(found.count(viewer::furnitureItem(kind).prototype()),"Authored homes must receive their bedroom and bathroom furnishings");
 }
 
@@ -252,6 +262,72 @@ void freestandingShelfSurfaces() {
     }
     require(photograph && plant,"Freestanding shelving must carry separate household belongings");
 }
+
+void wallSupportAndMounting() {
+    viewer::Model solid;
+    solid.materials.push_back({});
+    interior_fixture::quad(solid,{-2,0,0},{-2,3,0},{2,3,0},{2,0,0},"mount_wall");
+    interior_fixture::bounds(solid);
+    const viewer::CollisionBox clock{{0,1.8f,.075f},{.2f,.2f,.05f},{1,0,0,0}};
+    viewer::CollisionWorld solidCollision(solid);
+    require(viewer::furnitureWallSupport(solidCollision,clock),"A wall's two triangles must jointly support a fixture across their diagonal");
+
+    viewer::Model window;
+    window.materials.push_back({});
+    for (const auto rectangle : std::array<glm::vec4,4>{{{-2,0,-.05f,3},{.05f,0,2,3},{-.05f,0,.05f,1.75f},{-.05f,1.85f,.05f,3}}})
+        interior_fixture::quad(window,{rectangle.x,rectangle.y,0},{rectangle.x,rectangle.w,0},
+            {rectangle.z,rectangle.w,0},{rectangle.z,rectangle.y,0},"mount_wall");
+    interior_fixture::bounds(window);
+    viewer::CollisionWorld windowCollision(window);
+    require(!viewer::furnitureWallSupport(windowCollision,clock),"Supported fixture corners must not hide an enclosed window opening");
+
+    Fixture fixture;
+    auto floorplan = plan();
+    viewer::populateInteriorFurniture(floorplan,fixture.doors,fixture.collision,fixture.scene,fixture.items,0);
+    std::map<std::uint64_t,glm::vec3> mounts;
+    for (const auto& pose : fixture.items.poses()) if (pose.entry.item.hasTag("wall_mounted")) {
+        require(viewer::furnitureWallSupport(fixture.collision,{pose.body.center,pose.body.halfExtents,pose.body.rotation}),
+            "A mounted household fixture must have real static support behind its complete back");
+        mounts.emplace(pose.entry.id,pose.body.center);
+    }
+    require(mounts.size() == 2,"A large living room must fit one wall clock and one radiator");
+    for (int frame=0;frame<180;++frame) { fixture.items.prepare(fixture.scene,&fixture.doors); fixture.physics->step(1.f/60); }
+    for (const auto& pose : fixture.items.poses()) if (const auto found=mounts.find(pose.entry.id); found!=mounts.end())
+        require(glm::distance(pose.body.center,found->second)<.005f,"Mounted clocks and radiators must survive gravity without dropping");
+
+    auto open = interior_fixture::town();
+    open.draws.erase(std::remove_if(open.draws.begin(),open.draws.end(),[](const auto& draw) {
+        return draw.name != "terrain" && draw.name.find("_roof") == std::string::npos;
+    }),open.draws.end());
+    auto physics=std::make_shared<viewer::PhysicsWorld>();
+    viewer::DoorLayer doors(viewer::prepareDoorPanels(open),physics);
+    viewer::GroundItems items(physics);
+    viewer::CollisionWorld collision(open,{},&doors);
+    collision.setItemBoxes(&items.collisionBodies());
+    viewer::PhysicsScene scene(physics,collision,open.boundsMin,open.boundsMax);
+    viewer::populateInteriorFurniture(floorplan,doors,collision,scene,items,0);
+    for (const auto& pose : items.poses())
+        require(!pose.entry.item.hasTag("wall_mounted"),"Open room boundaries must not produce unsupported mounted objects");
+}
+
+void rugFloorClearance() {
+    Fixture fixture;
+    auto floorplan=plan();
+    viewer::populateInteriorFurniture(floorplan,fixture.doors,fixture.collision,fixture.scene,fixture.items,0);
+    const auto poses=fixture.items.poses();
+    const auto rug=std::find_if(poses.begin(),poses.end(),[](const auto& pose) {
+        return pose.entry.item.prototype()==viewer::furnitureItem(viewer::FurnitureKind::Rug).prototype();
+    });
+    require(rug!=poses.end(),"A large residential room must receive a floor rug");
+    const auto floor=fixture.collision.staticGroundAt(rug->body.center.x,rug->body.center.z,-.1f,.1f);
+    require(floor && rug->body.center.y-rug->body.halfExtents.y-floor->height < .01f,
+        "A rug must start directly on the static floor rather than on an object or elevated furniture surface");
+    const viewer::CollisionBox bounds{rug->body.center,rug->body.halfExtents,rug->body.rotation};
+    for (const auto& pose : poses) if (pose.entry.id!=rug->entry.id)
+        for (const auto& part : fixture.items.collisionBodies().colliders(pose.body.index))
+            require(!viewer::collisionBoxContact(bounds,{pose.body.center+pose.body.rotation*part.center,part.halfExtents,
+                pose.body.rotation*part.rotation}),"A new rug must clear actual furniture components before the feet settle onto it");
+}
 }
 
 int main() {
@@ -262,6 +338,7 @@ int main() {
         ordinaryHouse(transformed,7,false);
         roomAndStairClearance(); courtyard(); eligibilityAndRoomRoles();
         authoredBedroomAndBathroom(); freestandingShelfSurfaces();
+        wallSupportAndMounting(); rugFloorClearance();
         std::cout << "Interior furniture tests passed\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

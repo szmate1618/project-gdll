@@ -156,6 +156,50 @@ void verifyAndCapture(const std::filesystem::path& prefix) {
     if (!prefix.empty()) renderer.writeScreenshot(prefix.string()+"-household-gallery.ppm");
 }
 
+void captureHomeAdditions(const std::filesystem::path& prefix) {
+    auto model = viewer::BoxLayer::unitCube();
+    model.materials[0].baseColor = {.54f,.51f,.44f,1};
+    model.draws.push_back({0,glm::translate(glm::mat4(1),{0,-.05f,0})*
+        glm::scale(glm::mat4(1),{12,.1f,10}),"terrain"});
+    model.draws.push_back({0,glm::translate(glm::mat4(1),{0,1.4f,-2.54f})*
+        glm::scale(glm::mat4(1),{9,2.8f,.08f}),"preview_wall"});
+    model.boundsMin = {-6,-.1f,-5}; model.boundsMax = {6,2.8f,5};
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::GroundItems items(physics);
+    viewer::CollisionWorld collision(model);
+    collision.setItemBoxes(&items.collisionBodies());
+    viewer::PhysicsScene scene(physics,collision,model.boundsMin,model.boundsMax);
+    add(items,FurnitureKind::KitchenSink,{-3.4f,0,-1});
+    add(items,FurnitureKind::Washbasin,{-1.8f,0,-1.2f});
+    const glm::vec3 bedside(-.3f,0,-.8f), stand(1.2f,0,-1);
+    add(items,FurnitureKind::BedsideCabinet,bedside);
+    addOnPart(items,FurnitureKind::BedsideCabinet,bedside,"top",FurnitureKind::TableLamp);
+    add(items,FurnitureKind::BedsideCabinet,stand);
+    addOnPart(items,FurnitureKind::BedsideCabinet,stand,"top",FurnitureKind::Television);
+    add(items,FurnitureKind::Rug,{-1.1f,.002f,1.3f});
+    add(items,FurnitureKind::LaundryBasket,{.8f,0,1.2f});
+    add(items,FurnitureKind::TeddyBear,{1.65f,0,1.5f});
+    for (const auto kind : {FurnitureKind::Radiator,FurnitureKind::WallClock}) {
+        const auto item = viewer::furnitureItem(kind).withTag("wall_mounted");
+        const auto bounds = viewer::itemModelBounds(item.inventory().model);
+        const glm::vec3 origin(2.8f,kind == FurnitureKind::Radiator ? .12f : 1.6f,
+            -2.5f-bounds.minimum.z+.025f);
+        items.add(item,0,{},origin+(bounds.minimum+bounds.maximum)*.5f);
+    }
+    for (int frame=0;frame<120;++frame) { items.prepare(scene); physics->step(1.f/60); }
+    const std::array<viewer::Model,viewer::weaponIds.size()> weaponModels{};
+    viewer::Renderer renderer(model,std::filesystem::path(VIEWER_ITEM_ROOT)/"shaders");
+    renderer.resize(width,height); renderer.setShadows(true); renderer.setHaze(false);
+    renderer.setGroundFog(false); renderer.setFlashlight(false);
+    viewer::SunLighting light; light.direction=glm::normalize(glm::vec3(-.5f,.85f,.7f));
+    renderer.setLighting(light); renderer.setGroundItems(items,weaponModels);
+    viewer::Camera camera; camera.setPosition({5,4.3f,6.9f});
+    camera=camera.aimed(glm::vec3(-.4f,.75f,-.1f)-camera.position());
+    renderer.render(camera);
+    require(glGetError()==GL_NO_ERROR,"Home fixture gallery produced an OpenGL error");
+    if (!prefix.empty()) renderer.writeScreenshot(prefix.string()+"-home-additions.ppm");
+}
+
 void captureFurnishedRoom(const std::filesystem::path& prefix) {
     // Placement and physics keep the complete house. Only the capture model
     // removes its roof and the two walls nearest the camera.
@@ -212,9 +256,19 @@ void captureFurnishedRoom(const std::filesystem::path& prefix) {
     viewer::Camera camera;
     camera.setPosition({6,5.5f,7}); camera = camera.aimed(glm::vec3(0,.8f,0)-camera.position());
     viewer::GroundItems absent(std::make_shared<viewer::PhysicsWorld>());
+    // Wall-mounted decor on the two cut-away walls is hidden with its support.
+    // The production simulation above still contains every wall and fixture.
+    auto visiblePoses = items.poses();
+    visiblePoses.erase(std::remove_if(visiblePoses.begin(),visiblePoses.end(),[&](const auto& pose) {
+        if (!pose.entry.item.hasTag("wall_mounted")) return false;
+        const auto back = pose.body.center+pose.body.rotation*glm::vec3(0,0,-pose.body.halfExtents.z);
+        return back.x > plan.maximum.x-.2f || back.z > plan.maximum.z-.2f;
+    }),visiblePoses.end());
+    viewer::GroundItems visible(std::make_shared<viewer::PhysicsWorld>(),true);
+    visible.synchronize(visiblePoses);
     renderer.setGroundItems(absent,weaponModels); renderer.render(camera);
     const auto empty = pixels();
-    renderer.setGroundItems(items,weaponModels); renderer.render(camera);
+    renderer.setGroundItems(visible,weaponModels); renderer.render(camera);
     require(changedPixels(empty,pixels()) > 3000,"Placed household furniture must remain visible inside the room cutaway");
     require(glGetError() == GL_NO_ERROR,"Furnished room capture produced an OpenGL error");
     if (!prefix.empty()) renderer.writeScreenshot(prefix.string()+"-furnished-room.ppm");
@@ -236,6 +290,7 @@ int main(int argc, char** argv) {
         const std::filesystem::path prefix = argc > 1 ? argv[1] : "";
         if (!prefix.empty() && !prefix.parent_path().empty()) std::filesystem::create_directories(prefix.parent_path());
         verifyAndCapture(prefix);
+        captureHomeAdditions(prefix);
         captureFurnishedRoom(prefix);
         std::cout << "Furniture render checks passed\n";
     } catch (const std::exception& error) {

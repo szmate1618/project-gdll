@@ -13,10 +13,11 @@
 #include <iostream>
 #include <set>
 #include <stdexcept>
+#include <string>
 
 namespace {
 using viewer::FurnitureKind;
-void require(bool condition, const char* message) {
+void require(bool condition, const std::string& message) {
     if (!condition) throw std::runtime_error(message);
 }
 
@@ -45,20 +46,18 @@ bool upright(const viewer::BoxPose& pose) {
     return glm::dot(pose.rotation*glm::vec3(0,1,0),glm::vec3(0,1,0)) > .98f;
 }
 
-void floorSupport() {
+template<std::size_t Count>
+void floorSupport(const std::array<FurnitureKind,Count>& kinds) {
     Fixture fixture;
-    constexpr std::array kinds{FurnitureKind::Wardrobe,FurnitureKind::Refrigerator,FurnitureKind::Cooker,
-        FurnitureKind::WashingMachine,FurnitureKind::Toilet,FurnitureKind::ShelvingUnit,
-        FurnitureKind::Mug,FurnitureKind::Plate,FurnitureKind::PottedPlant,
-        FurnitureKind::FamilyPhotograph,FurnitureKind::Slipper};
     for (std::size_t i = 0; i < kinds.size(); ++i)
         fixture.add(kinds[i],{float(i%3)*4-4,.025f,float(i/3)*2.8f-4.2f});
     fixture.settle();
     require(fixture.items.count()==kinds.size(),"Settling must preserve every new household body");
     for (const auto& pose : fixture.items.poses()) {
-        require(upright(pose.body),"A household item tipped over on a flat supporting floor");
+        const auto& name = pose.entry.item.inventory().name;
+        require(upright(pose.body),name+" tipped over on a flat supporting floor");
         const float bottom = pose.body.center.y-pose.body.halfExtents.y;
-        require(std::abs(bottom)<.035f,"A household item fell through or floated above the floor");
+        require(std::abs(bottom)<.035f,name+" fell through or floated above the floor");
         require(std::isfinite(pose.body.center.x) && std::isfinite(pose.body.center.y) && std::isfinite(pose.body.center.z),
             "Household compound physics must remain finite");
     }
@@ -109,11 +108,67 @@ void shelfSupport() {
     }
     require(fixture.items.count()==5,"Shelving and its contents must remain five independently movable bodies");
 }
+
+void bedsideAndBedSupport() {
+    Fixture fixture;
+    struct SupportedItem {
+        FurnitureKind base, content;
+        const char* surface;
+        glm::vec3 floor;
+        std::uint64_t baseId = 0, contentId = 0;
+    };
+    std::array pairs{SupportedItem{FurnitureKind::BedsideCabinet,FurnitureKind::TableLamp,"top",{-2,.025f,0}},
+        SupportedItem{FurnitureKind::Bed,FurnitureKind::TeddyBear,"mattress",{2,.025f,0}}};
+    const auto surface = [](const SupportedItem& pair) -> const viewer::ItemModelPart& {
+        const auto& parts = viewer::furnitureItem(pair.base).inventory().model.parts;
+        const auto found = std::find_if(parts.begin(),parts.end(),[&](const auto& part) { return part.name==pair.surface; });
+        require(found!=parts.end(),"A bedside or bed item is missing its actual support surface");
+        return *found;
+    };
+    std::set<std::uint64_t> ids;
+    for (auto& pair : pairs) {
+        pair.baseId = fixture.add(pair.base,pair.floor);
+        const auto& part = surface(pair);
+        const auto top = part.center+part.rotation*glm::vec3(0,part.size.y*.5f,0);
+        pair.contentId = fixture.add(pair.content,pair.floor+top+glm::vec3(0,.025f,0));
+        require(ids.insert(pair.baseId).second && ids.insert(pair.contentId).second,
+            "A bedside lamp and toy must have independent physical identities");
+    }
+    fixture.settle();
+    const auto poses = fixture.items.poses();
+    const auto pose = [&](std::uint64_t id) -> const viewer::BoxPose& {
+        const auto found = std::find_if(poses.begin(),poses.end(),[&](const auto& item) { return item.entry.id==id; });
+        require(found!=poses.end(),"A separate bedside or bed item disappeared while settling");
+        return found->body;
+    };
+    for (const auto& pair : pairs) {
+        const auto& base = pose(pair.baseId);
+        const auto bounds = viewer::itemModelBounds(viewer::furnitureItem(pair.base).inventory().model);
+        const auto origin = base.center-base.rotation*((bounds.minimum+bounds.maximum)*.5f);
+        const auto& part = surface(pair);
+        const auto top = origin+base.rotation*(part.center+part.rotation*glm::vec3(0,part.size.y*.5f,0));
+        const auto& item = pose(pair.contentId);
+        require(upright(base) && upright(item),"A lamp or seated teddy must remain upright on its supporting furniture");
+        require(std::abs(item.center.y-item.halfExtents.y-top.y)<.035f,
+            "A lamp or seated teddy must settle on the named cabinet top or mattress");
+        require(glm::length(glm::vec2(item.center.x-top.x,item.center.z-top.z))<.10f,
+            "A lamp or seated teddy must remain on its intended supporting furniture");
+    }
+    require(fixture.items.count()==4,"Bed, cabinet, lamp and teddy must remain four independently movable bodies");
+}
 }
 
 int main() {
     try {
-        floorSupport(); shelfSupport();
+        constexpr std::array household{FurnitureKind::Wardrobe,FurnitureKind::Refrigerator,FurnitureKind::Cooker,
+            FurnitureKind::WashingMachine,FurnitureKind::Toilet,FurnitureKind::ShelvingUnit,
+            FurnitureKind::Mug,FurnitureKind::Plate,FurnitureKind::PottedPlant,
+            FurnitureKind::FamilyPhotograph,FurnitureKind::Slipper};
+        // Mounted radiators and clocks are covered by the anchored-wall checks.
+        constexpr std::array decor{FurnitureKind::KitchenSink,FurnitureKind::Washbasin,FurnitureKind::BedsideCabinet,
+            FurnitureKind::TableLamp,FurnitureKind::Television,FurnitureKind::Rug,
+            FurnitureKind::LaundryBasket,FurnitureKind::TeddyBear};
+        floorSupport(household); floorSupport(decor); shelfSupport(); bedsideAndBedSupport();
         std::cout << "Household floor and shelf physics checks passed\n";
         return 0;
     } catch (const std::exception& error) {

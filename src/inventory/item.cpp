@@ -163,7 +163,8 @@ Item Item::withCrafting(ItemModelConfig model, std::vector<ItemGrip> grips) cons
     auto result=withModel(std::move(model));
     auto tags=tags_;
     tags.erase(std::remove_if(tags.begin(),tags.end(),[](const std::string& tag) {
-        return tag=="canopy" || tag=="nail" || tag=="bind" || tag=="binding_marker" || tag=="stake" || tag=="throwable";
+        return tag=="canopy" || tag=="nail" || tag=="bind" || tag=="binding_marker" || tag=="stake" || tag=="throwable" ||
+            tag=="wall_mounted";
     }),tags.end());
     for (const auto* tag:{"crafted","melee","crafting"})
         if (std::find(tags.begin(),tags.end(),tag)==tags.end()) tags.emplace_back(tag);

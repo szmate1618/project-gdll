@@ -20,6 +20,7 @@ class Canopy;
 class NailPlacement;
 class BindingPlacement;
 class GripPlacement;
+class PhysicsMount;
 struct GroundItem {
     std::uint64_t id;
     Item item;
@@ -124,9 +125,13 @@ private:
     void prepareLiquids();
     void attachLiquidOpening(std::size_t index);
     void refreshAbsorbentShapes(std::size_t index);
+    static Item withoutWallMount(const Item& item);
+    void refreshMount(std::size_t index);
+    void releaseMount(b3BodyId body);
     bool absorbLiquid(const PhysicsProp& prop, b3ShapeId shape, std::string_view liquidId);
     BoxLayer bodies_;
     std::vector<GroundItem> entries_;
+    std::map<std::uint64_t, std::unique_ptr<PhysicsMount>> mounts_;
     std::map<std::uint64_t,std::unique_ptr<Canopy>> canopies_;
     std::uint64_t nextId_ = 1;
     bool replica_ = false;
