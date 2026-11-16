@@ -6,6 +6,7 @@
 #include "file_fingerprint.hpp"
 #include "furniture.hpp"
 #include "prefab_floorplan.hpp"
+#include "shop_floorplan.hpp"
 #include "acoustics.hpp"
 #include "inventory/inventory_config.hpp"
 #include "skills/skills_config.hpp"
@@ -164,6 +165,8 @@ std::string sceneFingerprint(const Options& o, std::size_t count, glm::vec3 spaw
     integer(viewer::furnitureCatalogVersion);
     identity += "prefab-interiors";
     integer(viewer::prefabFloorplanVersion);
+    identity += "shop-interiors";
+    integer(viewer::shopFloorplanVersion);
     integer(static_cast<std::uint32_t>(count));
     integer(static_cast<std::uint32_t>(o.dogCount));
     number(o.zombieRadius);

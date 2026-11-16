@@ -14,6 +14,7 @@
 #include "complex_floorplan.hpp"
 #include "building_use.hpp"
 #include "utility_floorplan.hpp"
+#include "shop_floorplan.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -143,7 +144,7 @@ FloorplanLayer::FloorplanLayer(const Model& model, DoorLayer& doors, CollisionWo
         if (utilityBuilding(use)) {
             if (auto sections=prepareBuildingSections(model,source,*data.footprints,1))
                 data.complex.emplace(source.name,std::move(*sections));
-            source.firstDoor=doors.reserveRuntimeDoors(0);
+            source.firstDoor=doors.reserveRuntimeDoors(smallShopUse(use)==ShopUse::None ? 0 : shopDoorCapacity);
             continue;
         }
         const auto upperStoreys = houseUpperStoreyCount(model, source);
@@ -227,12 +228,20 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
             plan=generateAuthoredFloorplan(*authored->second,data.sources.at(name),data.entrances);
         else if (utilityBuilding(use)) {
             const auto sections=data.complex.find(name);
-            plan=generateUtilityFloorplan(*data.source,data.sources.at(name),data.entrances,
-                sections==data.complex.end() ? nullptr : &sections->second);
+            const auto* building=sections==data.complex.end() ? nullptr : &sections->second;
+            plan=generateShopFloorplan(*data.source,data.sources.at(name),data.entrances,building);
             if (plan) {
                 CollisionWorld support(plan->structure);
                 HouseNavigationGraph navigation(*plan,*data.doors,support,0);
                 if (!navigation.reachesAllRooms(data.sources.at(name).doors)) plan.reset();
+            }
+            if (!plan) {
+                plan=generateUtilityFloorplan(*data.source,data.sources.at(name),data.entrances,building);
+                if (plan) {
+                    CollisionWorld support(plan->structure);
+                    HouseNavigationGraph navigation(*plan,*data.doors,support,0);
+                    if (!navigation.reachesAllRooms(data.sources.at(name).doors)) plan.reset();
+                }
             }
         } else if (heuristic) plan=block==data.blocks.end() ?
             generateHouseFloorplan(*data.source,data.sources.at(name),data.entrances) :

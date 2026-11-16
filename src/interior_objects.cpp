@@ -209,6 +209,11 @@ std::size_t InteriorObjects::furnish(const FloorplanLayer& floorplans, const Col
             continue;
         }
         if (!changed || found->second.furnished) continue;
+        if (plan.shop!=HouseFloorplan::ShopKind::None) {
+            // Specialized retail rooms must not receive legacy random crates.
+            found->second.furnished=true;
+            continue;
+        }
         const auto furniture = populateInteriorFurniture(plan, *impl_->doors, collision, scene, items, impl_->furnitureSeed);
         added += furniture;
         if (!furniture && !found->second.doors.empty() && maximumBoxes >= 36 && boxes.count() <= maximumBoxes - 36)

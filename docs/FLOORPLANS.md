@@ -211,6 +211,33 @@ fingerprints, backs up originals under `output/building-use-backups/`, and
 publishes with rollback. It uses `config.json` and the OSM path in `report.json`;
 `--map`, `--config` and `--osm` support other prepared inputs.
 
+## Small shops and convenience stores
+
+Small-shop layouts refine the existing utility interiors using direct source
+evidence. `shop=convenience`, `supermarket`, `grocery` or `superette` selects a
+grocery profile. `general`, `variety_store`, `newsagent` or `kiosk` selects
+general retail, as does `building=retail` without a shop subtype. Explicit
+residential priority remains unchanged. Vacant shops, vehicle sales/parts,
+repair businesses and unrelated retail categories keep their existing layouts.
+
+Eligible shops have **12–600 m²** of ground-floor space and at most **three
+evidenced storeys**. Upper floors, basements and connected sections retain the
+existing utility rules. Ground rooms carry explicit sales-floor, stockroom and
+staff-toilet purposes; upper rooms do not acquire invented shop roles.
+
+Where the shell permits, a rear or lateral service strip provides a stockroom
+and staff toilet, connected by **90 cm** and **80 cm** internal doors. Every
+prepared ground exterior entrance stays in the sales area: generated facade
+doors do not establish customer-versus-delivery use. Partitions clear windows,
+door swings, stairs and the actual **45 cm** doorway navigation approaches with
+the existing **35 cm** navigation margin. Tiny, irregular or complex shops can
+retain an open sales floor when service rooms cannot fit safely.
+
+The loader reserves two stable internal-door slots before streaming. Layouts
+are generated independently on both peers; `shopFloorplanVersion` participates
+in the multiplayer fingerprint. Unsupported candidates retain ordinary utility
+or basic-floor fallbacks, without changing their recorded building use.
+
 ## Secondary activity evidence
 
 `building_activity` identifies activity independently of the original building
