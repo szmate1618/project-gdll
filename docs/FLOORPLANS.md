@@ -180,7 +180,10 @@ floor and do not count as enclosed interiors for lighting or encounters.
 heuristics. Defaults are an open industrial hall, an open private garage, and
 an open garage block, respectively. Complex footprints use connected open
 sections with their actual boundaries, courtyard voids and local roof heights.
-No residential partitions or service rooms are invented. Existing prepared
+No residential partitions are invented. Garage, workshop and warehouse
+activities now receive [dedicated furnishing profiles](INDUSTRIAL_INTERIORS.md);
+roomy simple workshops and warehouses can fit storage and staff WC rooms.
+Other utility halls retain their open layout. Existing prepared
 lower doorways retain their supporting basement floors under the shared
 basement policy; utility use alone never creates a basement.
 Original mapped building components remain separate. The present facade doors

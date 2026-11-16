@@ -29,6 +29,12 @@ physically open. Named shelf boards and the register platform provide exact
 support surfaces; cartons and products remain independently movable bodies.
 See [shop interiors](SHOPS.md) for generation, placement and runtime behavior.
 
+Garages, workshops and warehouses add a workbench, tool cabinet, toolbox,
+pallet rack, wooden pallet, parts bin, shipping crate and hand truck. These
+colored box compounds use the same native catalog and independent rigid bodies.
+See [industrial interiors](INDUSTRIAL_INTERIORS.md) for classification,
+storey-aware placement, walking clearance and persistence.
+
 `src/furniture.cpp` registers the native item prototypes;
 `src/household_furniture.cpp` defines storage/appliances and
 `src/household_clutter.cpp` defines the smaller household models.

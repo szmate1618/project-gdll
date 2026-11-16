@@ -276,8 +276,14 @@ void renderUtility(const std::filesystem::path& capture) {
         doors.setAngle(0,1.5f); layer.update({doors.panel(0).center});
         require(layer.residentCount()==1,"Typed rendering fixtures must retain their open interior");
         const auto& plan=layer.resident().begin()->second;
-        require(plan.osmBuildingType==type && plan.upperFloors.empty() && plan.doors.empty() &&
-                plan.kind!=viewer::HouseFloorplan::Kind::BasicBuilding,"Source-tagged halls/garages must render their specialized open layout");
+        require(plan.osmBuildingType==type && plan.upperFloors.empty() &&
+                plan.kind!=viewer::HouseFloorplan::Kind::BasicBuilding,
+            "Source-tagged utility buildings must retain specialized interiors without inferred storeys");
+        const bool workshop=plan.industrial==viewer::HouseFloorplan::IndustrialKind::Workshop;
+        require(workshop ? plan.doors.size()<=2 : plan.doors.empty(),
+            "Only the workshop fixture may add bounded service-room partitions");
+        for (const auto& door:plan.doors)
+            require(doors.present(door.id),"Rendered utility service rooms need their installed stable door IDs");
         viewer::Renderer renderer(model,VIEWER_SHADER_DIR); renderer.resize(width,height);
         renderer.setHaze(false); renderer.setGroundFog(false); renderer.setShadows(true);
         renderer.updateDoors(doors); renderer.updateFloorplans(layer);
