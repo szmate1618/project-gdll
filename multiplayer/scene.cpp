@@ -4,6 +4,7 @@
 #include "arena_level.hpp"
 #include "asset_validation.hpp"
 #include "file_fingerprint.hpp"
+#include "furniture.hpp"
 #include "acoustics.hpp"
 #include "inventory/inventory_config.hpp"
 #include "skills/skills_config.hpp"
@@ -158,6 +159,8 @@ std::string sceneFingerprint(const Options& o, std::size_t count, glm::vec3 spaw
         integer(bits);
     };
     integer(protocolVersion);
+    identity += "native-furniture";
+    integer(viewer::furnitureCatalogVersion);
     integer(static_cast<std::uint32_t>(count));
     integer(static_cast<std::uint32_t>(o.dogCount));
     number(o.zombieRadius);
@@ -301,6 +304,7 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     collision = std::make_unique<viewer::CollisionWorld>(model, trunks, doors.get(), o.collideTerrainOverlays);
     if (trees && role == SceneRole::Authority) collision->setShrubCover(*trees);
     collision->setBoxes(boxes.get());
+    collision->setItemBoxes(&groundItems->collisionBodies());
     collision->setVehicles(vehicles.get());
     floorplans = std::make_unique<viewer::FloorplanLayer>(model, *doors, *collision);
     const auto center = (model.boundsMin + model.boundsMax) * .5f;

@@ -5,6 +5,8 @@
 #include "physics_scene.hpp"
 #include "physics_world.hpp"
 #include "interior_objects.hpp"
+#include "floorplan_layer.hpp"
+#include "ground_items.hpp"
 
 #include <iostream>
 #include <algorithm>
@@ -73,6 +75,44 @@ void unsupportedInteriors() {
                 "Missing roof or terrain must not create unsupported props");
     }
 }
+void furnitureLifecycle() {
+    auto model = interior_fixture::town();
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::DoorLayer doors(viewer::prepareDoorPanels(model), physics);
+    viewer::BoxLayer boxes(physics);
+    viewer::GroundItems items(physics);
+    viewer::CollisionWorld collision(model, {}, &doors);
+    collision.setBoxes(&boxes);
+    collision.setItemBoxes(&items.collisionBodies());
+    viewer::PhysicsScene scene(physics, collision, model.boundsMin, model.boundsMax);
+    viewer::FloorplanLayer floorplans(model, doors, collision);
+    viewer::InteriorObjects interiors(model, doors, 71);
+    require(interiors.furnish(floorplans, collision, scene, boxes, items) == 0,
+        "Furniture must wait for streamed rooms instead of using an empty floorplan");
+    floorplans.pinBuildings({"building_test"});
+    floorplans.update({{0,1,0}});
+    const auto added = interiors.furnish(floorplans, collision, scene, boxes, items, 0);
+    require(added > 0 && items.count() == added && boxes.count() == 0,
+        "A resident house must receive furniture before crates, even without crate capacity");
+    require(interiors.furnish(floorplans, collision, scene, boxes, items) == 0 && items.count() == added,
+        "Repeated updates must preserve furniture without duplicating it");
+    floorplans.pinBuildings({});
+    std::vector<glm::vec3> supports;
+    items.appendPhysicsSupportPositions(supports);
+    floorplans.update({{100,1,100}}, supports);
+    require(floorplans.residentCount() == 1, "Furniture must keep its streamed supporting floors resident");
+    const auto poses = items.poses();
+    for (const auto& pose : poses) require(items.erase(pose.entry.id), "Fixture furniture could not be removed");
+    floorplans.update({{100,1,100}});
+    require(floorplans.residentCount() == 0, "Removing furniture must release otherwise unused streamed floors");
+    floorplans.pinBuildings({"building_test"});
+    floorplans.update({{0,1,0}});
+    require(interiors.furnish(floorplans, collision, scene, boxes, items) == 0 && items.count() == 0,
+        "Regenerating a floorplan must not respawn furniture that was removed");
+    interiors.resetFurniture();
+    require(interiors.furnish(floorplans, collision, scene, boxes, items) > 0,
+        "Mission resets must allow cleared furniture to repopulate resident houses");
+}
 void realMap(const std::filesystem::path& path) {
     auto model = viewer::loadModel(path);
     auto physics = std::make_shared<viewer::PhysicsWorld>();
@@ -113,6 +153,7 @@ int main(int argc, char** argv) {
                 "Population must favor small crates, retain medium boxes, and include rare cabinets");
         require(counts.size() > 8, "Box counts must vary between buildings/sessions");
         unsupportedInteriors();
+        furnitureLifecycle();
         if (argc > 1) realMap(argv[1]);
         std::cout << "Interior population tests passed: " << sizes[0] << " crates, " << sizes[1] << " medium, " << sizes[2] << " cabinets\n";
         return 0;

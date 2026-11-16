@@ -3,6 +3,8 @@
 #include "collision_world.hpp"
 #include "door_layer.hpp"
 #include "physics_scene.hpp"
+#include "floorplan_layer.hpp"
+#include "interior_furniture.hpp"
 
 #include <algorithm>
 #include <array>
@@ -54,12 +56,14 @@ bool segmentIntersects(glm::vec2 a, glm::vec2 b, glm::vec2 minimum, glm::vec2 ma
 } // namespace
 
 struct InteriorObjects::Impl {
-    struct Building { std::vector<std::size_t> draws, doors; bool populated = false; };
+    struct Building { std::vector<std::size_t> draws, doors; bool populated = false, furnished = false; };
     const Model* model;
     const DoorLayer* doors;
     std::map<std::string, Building> buildings;
     std::vector<std::string> doorBuildings;
     std::mt19937 random;
+    std::uint32_t furnitureSeed = 0;
+    std::uint64_t furnishedRevision = 0;
     float sample(float low, float high) { return std::uniform_real_distribution<float>(low, high)(random); }
     glm::vec3 size() {
         const float kind = sample(0, 1);
@@ -70,7 +74,7 @@ struct InteriorObjects::Impl {
 };
 InteriorObjects::InteriorObjects(const Model& model, const DoorLayer& doors, std::uint32_t seed)
     : impl_(std::make_unique<Impl>()) {
-    impl_->model = &model; impl_->doors = &doors; impl_->random.seed(seed);
+    impl_->model = &model; impl_->doors = &doors; impl_->random.seed(seed); impl_->furnitureSeed = seed;
     for (std::size_t i = 0; i < model.draws.size(); ++i) {
         const auto& draw = model.draws[i];
         if (draw.detailDistance > 0 && !draw.lowDetail) continue;
@@ -158,5 +162,26 @@ std::size_t InteriorObjects::populate(std::size_t door, const CollisionWorld& co
     }
     building.populated = true;
     return boxes.count() - initialCount;
+}
+std::size_t InteriorObjects::furnish(const FloorplanLayer& floorplans, const CollisionWorld& collision,
+                                    PhysicsScene& scene, BoxLayer& boxes, GroundItems& items,
+                                    std::size_t maximumBoxes) {
+    if (impl_->furnishedRevision == floorplans.revision()) return 0;
+    impl_->furnishedRevision = floorplans.revision();
+    std::size_t added = 0;
+    for (const auto& [name, plan] : floorplans.resident()) {
+        const auto found = impl_->buildings.find(name);
+        if (found == impl_->buildings.end() || found->second.furnished) continue;
+        const auto furniture = populateInteriorFurniture(plan, *impl_->doors, collision, scene, items, impl_->furnitureSeed);
+        added += furniture;
+        if (!furniture && !found->second.doors.empty() && maximumBoxes >= 36 && boxes.count() <= maximumBoxes - 36)
+            added += populate(found->second.doors.front(), collision, scene, boxes);
+        found->second.furnished = true;
+    }
+    return added;
+}
+void InteriorObjects::resetFurniture() {
+    for (auto& entry : impl_->buildings) entry.second.furnished = false;
+    impl_->furnishedRevision = 0;
 }
 } // namespace viewer

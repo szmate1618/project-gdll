@@ -18,6 +18,9 @@ std::string referenceFingerprint(std::string_view settingsBytes) {
     const auto version = multiplayer::protocolVersion;
     std::string reference{static_cast<char>(version), static_cast<char>(version >> 8),
                           static_cast<char>(version >> 16), static_cast<char>(version >> 24)};
+    // Compiled native models must differ from clients without this catalog.
+    reference += "native-furniture";
+    reference.append("\x01\x00\x00\x00", 4);
     reference.append(settingsBytes);
     // hashlib.sha256(b'abc').hexdigest(), the content shared by both fixtures.
     reference += "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -69,7 +72,7 @@ int main(int argc, char** argv) {
         const auto fingerprint = multiplayer::sceneFingerprint(options, 7, spawn, {first});
         // Golden bytes from Python's struct.pack('<II6f2B',
         // 7,0,100,1.5,-2.25,0,12,1200,1,0).
-        // Only the protocol prefix varies when the wire protocol advances.
+        // The protocol and native furniture catalog precede these settings.
         constexpr char referenceSettings[] =
             "\x07\x00\x00\x00\x00\x00\x00\x00"
             "\x00\x00\xc8\x42\x00\x00\xc0\x3f\x00\x00\x10\xc0"

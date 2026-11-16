@@ -1,5 +1,6 @@
 #include "inventory_config.hpp"
 #include "item_config.hpp"
+#include "furniture.hpp"
 #include "skills/skills_config.hpp"
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -45,6 +46,13 @@ InventoryContents loadInventoryContents(const Path& root) {
     if (!weapons) invalid(file, "expected [weapons] ownership table");
     InventoryContents result;
     auto definitions=std::make_shared<std::map<std::string,Item>>();
+    // Native furniture shares the client/server executable's primitive models;
+    // snapshots only need the prototype ID, rather than every colored part.
+    for (const auto kind : {FurnitureKind::Sofa, FurnitureKind::DiningTable, FurnitureKind::Chair,
+                            FurnitureKind::Bed, FurnitureKind::KitchenCupboard, FurnitureKind::Pillow}) {
+        const auto& item = furnitureItem(kind);
+        definitions->emplace(item.id(), item);
+    }
     const auto itemDirectory=root/"storage/items";
     if (std::filesystem::is_directory(itemDirectory))
         for (const auto& entry:std::filesystem::directory_iterator(itemDirectory)) {

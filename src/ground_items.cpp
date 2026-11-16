@@ -10,6 +10,7 @@
 #include "binding_placement.hpp"
 #include "grip_placement.hpp"
 #include "application_paths.hpp"
+#include "object_interaction.hpp"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -82,6 +83,13 @@ GroundItems::~GroundItems() {
     grips_.reset();
     nails_.reset();
     bindings_.reset();
+}
+void GroundItems::appendPhysicsSupportPositions(std::vector<glm::vec3>& positions) const {
+    positions.reserve(positions.size() + bodies_.count());
+    for (std::size_t i = 0; i < bodies_.count(); ++i)
+        if (bodies_.active(i)) positions.push_back(bodies_.pose(i).center);
+    for (const auto& entry : canopies_)
+        for (const auto& panel : entry.second->poses()) positions.push_back(panel.center);
 }
 void GroundItems::setModels(const std::array<Model, weaponIds.size()>& models) {
     for (std::size_t i = 0; i < models.size(); ++i) {
@@ -185,6 +193,8 @@ bool GroundItems::takeImpl(std::uint64_t id, PlayerInventory& inventory, Weapons
     const auto found = std::find_if(entries_.begin(), entries_.end(), [&](const auto& entry) { return entry.id == id; });
     if (found == entries_.end() || inventory.held() || weapons.reloading()) return false;
     const auto index = std::size_t(found - entries_.begin());
+    if (found->item.hasTag("furniture") && itemMassKg(found->item, found->quantity) > ObjectInteraction::maximumLiftMass)
+        return false;
     if (grabbed(index) && !gripped) return false;
     if (!inReach(index, reachOrigin) || (found->weapon && weapons.state(found->weapon->slot).owned)) return false;
     auto candidateInventory = inventory;

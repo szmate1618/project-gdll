@@ -2532,14 +2532,25 @@ crowd spacing. Ordinary travel and perception resume on waking. Guard positions
 are excluded from this unoccluded sleeper tripwire; their zombie alerts use the
 bounded head-visibility scans instead.
 
-The first successful grab of any door in a building also populates its interior
-with untextured brown boxes. Each building gets a random target of 12–36 props:
+Opening a building loads its floorplan and populates its interior for the
+session. Residential rooms receive household furniture first. Buildings without
+usable household furnishings retain untextured brown boxes, with a random target of 12–36 props:
 75% small crates (25–65 cm per side), 18% medium boxes, and 7% tall cabinet-sized
 boxes (1.65–2.15 m high). Placement may yield fewer in cramped buildings. Boxes
 stay inside the roof footprint, avoid courtyards and walls, clear all door hinge
 sweeps and approaches, and rest on the published terrain. Grabbing another door
-in the same building preserves the existing boxes; populations last for the
+in the same building preserves the existing objects; populations last for the
 current viewer session.
+
+Once the opened building's floorplan is resident, residential rooms receive
+a sofa, dining table and chairs, beds with separate pillows, and kitchen
+cupboards where they fit. Furniture follows room walls and keeps stairs and
+door approaches clear. These are texture-free colored Box3D compounds: the
+table/chair leg gaps remain open, and the bed has one mattress with no separate
+sheets. Furniture can be pushed or grabbed using Object handling, and remains
+once placed or moved for the current session. Its supporting floorplan stays
+resident while furniture rests inside. Standalone and multiplayer use the same
+models and placement; see [furniture models](FURNITURE.md).
 
 The boxes are dynamic Box3D bodies. Walk into a side to push it, or jump onto a
 crate to stand on its top. Boxes can rotate, tumble and stack, and collide with

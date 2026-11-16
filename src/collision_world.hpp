@@ -192,6 +192,9 @@ public:
     std::vector<DoorwayAperture> nearbyDoorways(glm::vec3 feet, float range) const;
     // Borrowed dynamic props must outlive this world. Queries remain read-only.
     void setBoxes(BoxLayer* boxes);
+    // Ground inventory has a separate body owner; query its compound shapes
+    // alongside ordinary interior boxes. A null source detaches it.
+    void setItemBoxes(BoxLayer* boxes);
     void setVehicles(const VehicleLayer* vehicles);
     void setCharacterContacts(CharacterContactSource source);
     // Replace a small streamed static layer without rebuilding the town BVH.

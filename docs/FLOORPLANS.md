@@ -486,7 +486,8 @@ The staircase is currently a **single inclined plane per storey transition**,
 the controller's 45-degree walking limit. The first flight occupies its chosen
 ground room. Subsequent flights are chosen separately
 inside each upper stair area, avoiding the incoming floor opening and landing.
-There are no treads, railings or upper-storey furniture rules yet.
+There are no treads or railings yet. [Household furniture](FURNITURE.md) uses the
+resident rooms and their floor elevations for placement.
 
 Each separating floor has a matching **rectangular cutout** over the ramp's
 standing head envelope, with 2.05 metres of vertical clearance and a small edge

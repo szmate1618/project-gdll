@@ -1,5 +1,6 @@
 #include "inventory_state.hpp"
 #include "canopy.hpp"
+#include <algorithm>
 #include <stdexcept>
 #include <set>
 
@@ -99,9 +100,29 @@ bool applyInventory(viewer::PlayerInventory& inventory, const viewer::PlayerInve
     return true;
 }
 std::vector<GroundItemState> captureGround(const viewer::GroundItems& ground, glm::vec3 observer) {
+    auto poses = ground.poses();
+    const auto distanceSquared = [&](const auto& pose) {
+        const auto delta = pose.body.center - observer;
+        return glm::dot(delta, delta);
+    };
+    poses.erase(std::remove_if(poses.begin(), poses.end(), [&](const auto& pose) {
+        return !(distanceSquared(pose) <= 80 * 80);
+    }), poses.end());
+    // Furnished buildings can exceed the complete ground-list limit. Select by
+    // proximity so old distant objects cannot hide a newly entered room.
+    if (poses.size() > 512) {
+        std::partial_sort(poses.begin(), poses.begin() + 512, poses.end(), [&](const auto& a, const auto& b) {
+            const auto first = distanceSquared(a), second = distanceSquared(b);
+            return first != second ? first < second : a.entry.id < b.entry.id;
+        });
+        poses.erase(poses.begin() + 512, poses.end());
+    }
+    // Distance changes affect membership, while retained records keep a stable
+    // wire order independent of observer motion and dense body-slot removal.
+    std::sort(poses.begin(), poses.end(), [](const auto& a, const auto& b) { return a.entry.id < b.entry.id; });
     std::vector<GroundItemState> result;
-    for (const auto& pose : ground.poses()) {
-        if (glm::distance(pose.body.center, observer) > 80 || result.size() == 512) continue;
+    result.reserve(poses.size());
+    for (const auto& pose : poses) {
         const auto& entry = pose.entry;
         result.push_back({entry.id, entry.item.id(), entry.item.prototype(), static_cast<std::uint32_t>(entry.quantity),
             entry.weapon ? static_cast<std::uint32_t>(entry.weapon->loaded) : 0,

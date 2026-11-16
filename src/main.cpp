@@ -544,7 +544,6 @@ struct AppState {
     viewer::PhysicsScene* physicsScene = nullptr;
     viewer::VehicleLayer* cars = nullptr;
     viewer::VehiclePlayer driver;
-    viewer::InteriorObjects* interiors = nullptr;
     const viewer::FloorplanLayer* floorplans = nullptr;
     viewer::PlayerHouseState house;
     const viewer::CollisionWorld& world;
@@ -610,14 +609,10 @@ void emitNoise(AppState& app, const viewer::NoiseEvent& noise) {
         app.sleepPlan->hearNoise(noise, app.rig.camera().position(), viewer::SimulationClock::instance().seconds());
 }
 
-void populateGrabbedDoor(AppState& app) {
+void grabDoorFeedback(AppState& app) {
     const auto door = app.interaction.grabbedDoor();
     if (!door) return;
     if (app.audio) app.audio->grabDoor(*app.doors, *door);
-    if (app.interiors) {
-        const auto added = app.interiors->populate(*door, app.world, *app.physicsScene, *app.boxes);
-        if (added) std::cout << "Interior: spawned " << added << " physical boxes\n";
-    }
 }
 
 AppState& state(GLFWwindow* window) { return *static_cast<AppState*>(glfwGetWindowUserPointer(window)); }
@@ -923,7 +918,7 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
         if (app.doors && app.boxes && app.interaction.press(hand, app.handlingCamera(), *app.doors, *app.boxes, app.world,
                 viewer::SimulationClock::instance().seconds()) &&
             app.interaction.grabbedDoor() && hand == viewer::Hand::Left) {
-            populateGrabbedDoor(app);
+            grabDoorFeedback(app);
         }
         if (app.interaction.takeNailDriven() && app.groundItems)
             app.handInventory.finishCraftingPlacement(app.interaction,*app.groundItems,app.weapons);
@@ -2062,7 +2057,6 @@ int run(const Options& options) {
     app.boxes = &boxes;
     app.physicsScene = &physicsScene;
     physicsScene.prewarmGround(app.rig.camera().position());
-    app.interiors = &interiors;
     app.floorplans = &floorplans;
     auto audioOptions = options.audio;
     audioOptions.rain = options.rain;
@@ -2088,6 +2082,7 @@ int run(const Options& options) {
     for (std::size_t i=0; i<droppedModels.size(); ++i)
         droppedModels[i] = viewer::loadModel(std::filesystem::path(VIEWER_WEAPON_ASSETS)/(std::string(viewer::weaponIds[i])+".glb"));
     viewer::GroundItems groundItems(physics);
+    collision.setItemBoxes(&groundItems.collisionBodies());
     groundItems.setModels(droppedModels);
     groundItems.calibrateStorage(app.inventory);
     groundItems.setWorldBoxes(boxes);
@@ -2275,8 +2270,10 @@ int run(const Options& options) {
         }
         const double simulationStart = glfwGetTime();
         viewer::frame_stage_profile::Capture frameStageCapture(options.profile ? &frameStages : nullptr);
-        floorplans.update({app.rig.camera().position()},
-                          zombies ? zombies->physicsSupportPositions() : std::vector<glm::vec3>{});
+        auto interiorSupports = zombies ? zombies->physicsSupportPositions() : std::vector<glm::vec3>{};
+        groundItems.appendPhysicsSupportPositions(interiorSupports);
+        floorplans.update({app.rig.camera().position()}, interiorSupports);
+        interiors.furnish(floorplans, collision, physicsScene, boxes, groundItems);
         physicsScene.prewarmGround(app.rig.camera().position());
         if (interiorZombies)
             interiorZombies->update(floorplans, *zombies, collision, {app.rig.player().feet()}, options.dayNight);
@@ -2654,7 +2651,7 @@ int run(const Options& options) {
                 if (app.handling() && app.craftingDirection() && app.doors && app.boxes &&
                     !app.weaponSwitch.pending() && !app.weaponReload.pending()) {
                     if (app.interaction.press(viewer::Hand::Left,app.handlingCamera(),*app.doors,*app.boxes,app.world,
-                            simulationClock.seconds())) populateGrabbedDoor(app);
+                            simulationClock.seconds())) grabDoorFeedback(app);
                     if (app.interaction.takeNailDriven())
                         app.handInventory.finishCraftingPlacement(app.interaction,groundItems,app.weapons);
                 }

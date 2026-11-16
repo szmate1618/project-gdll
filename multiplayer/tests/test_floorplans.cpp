@@ -13,8 +13,13 @@
 
 namespace {
 void require(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
-void house(multiplayer::Scene& scene, const std::string& name = "building_render_0", bool irregular = false) {
+void resetGeometry(multiplayer::Scene& scene) {
+    for (const auto& pose : scene.groundItems->poses()) scene.groundItems->erase(pose.entry.id);
+    for (std::size_t i = 0; i < scene.boxes->count(); ++i) scene.boxes->retire(i);
     scene.floorplans.reset(); scene.collision.reset(); scene.doors.reset();
+}
+void house(multiplayer::Scene& scene, const std::string& name = "building_render_0", bool irregular = false) {
+    resetGeometry(scene);
     scene.model = irregular ? house_fixture::outlined({{-5,-6},{-5,6},{2,6},{2,3},{5,3},{5,-6}}) : house_fixture::house();
     for (auto& draw : scene.model.draws) if (draw.name.rfind("building_house", 0) == 0)
         draw.name.replace(0, 14, name);
@@ -44,7 +49,7 @@ void irregular(multiplayer::Scene& server, multiplayer::Scene& client) {
 }
 void prefab(multiplayer::Scene& server, multiplayer::Scene& client) {
     for (auto* scene : {&server, &client}) {
-        scene->floorplans.reset(); scene->collision.reset(); scene->doors.reset();
+        resetGeometry(*scene);
         scene->model = apartment_fixture::block(24,20,11);
         scene->doors = std::make_unique<viewer::DoorLayer>(viewer::prepareDoorPanels(scene->model), scene->physics);
         scene->collision = std::make_unique<viewer::CollisionWorld>(scene->model, std::vector<viewer::TrunkCollider>{}, scene->doors.get());
@@ -78,7 +83,7 @@ void prefab(multiplayer::Scene& server, multiplayer::Scene& client) {
 }
 void smallBuilding(multiplayer::Scene& server, multiplayer::Scene& client) {
     for (auto* scene : {&server, &client}) {
-        scene->floorplans.reset(); scene->collision.reset(); scene->doors.reset();
+        resetGeometry(*scene);
         scene->model = house_fixture::outlined({{-2,-4},{-2,4},{2,4},{2,-4}});
         for (const auto& draw : scene->model.draws) if (draw.name == "building_house_windows")
             for (auto& vertex : scene->model.primitives[draw.primitive].vertices) vertex.position.x = -2;
@@ -113,7 +118,7 @@ void smallBuilding(multiplayer::Scene& server, multiplayer::Scene& client) {
 void lowRise(multiplayer::Scene& server, multiplayer::Scene& client) {
     for (const auto dimensions : {glm::vec2(12,40),glm::vec2(24,24),glm::vec2(40,45)}) {
         for (auto* scene : {&server,&client}) {
-            scene->floorplans.reset(); scene->collision.reset(); scene->doors.reset();
+            resetGeometry(*scene);
             scene->model = apartment_fixture::block(dimensions.x,dimensions.y,3);
             scene->doors = std::make_unique<viewer::DoorLayer>(viewer::prepareDoorPanels(scene->model),scene->physics);
             scene->collision = std::make_unique<viewer::CollisionWorld>(scene->model,std::vector<viewer::TrunkCollider>{},scene->doors.get());
@@ -155,7 +160,7 @@ void lowRise(multiplayer::Scene& server, multiplayer::Scene& client) {
 void complexBuildings(multiplayer::Scene& server,multiplayer::Scene& client) {
     for (int variant=0;variant<5;++variant) {
         for (auto* scene:{&server,&client}) {
-            scene->floorplans.reset(); scene->collision.reset(); scene->doors.reset();
+            resetGeometry(*scene);
             scene->model=variant==0 ? section_fixture::lShape(2) : variant==1 ? section_fixture::courtyard(3) :
                 variant==2 ? section_fixture::angled(2) : variant==3 ? section_fixture::lShape(2,glm::mat4(1),true) : section_fixture::mixedBasements();
             auto panels=viewer::prepareDoorPanels(scene->model);
@@ -213,7 +218,7 @@ void utilityBuildings(multiplayer::Scene& server,multiplayer::Scene& client) {
     for (const auto& use:uses) {
         const auto& type=use.type;
         for (auto* scene:{&server,&client}) {
-            scene->floorplans.reset(); scene->collision.reset(); scene->doors.reset();
+            resetGeometry(*scene);
             scene->model=section_fixture::lShape(2);
             scene->model.buildingUses["building_sections"]=use;
             auto panels=viewer::prepareDoorPanels(scene->model);
@@ -415,7 +420,11 @@ int main(int argc, char** argv) {
         require(std::abs(client.doors->angle(door) - angle) < .001f, "Regenerated client panels must recover current authoritative movement");
         require(client.doors->restraint(door).broken, "Independent client eviction must retain the server's released restraint");
         world.leave(player); world.step();
-        require(server.floorplans->residentCount() == 0, "The server must evict when no player remains nearby");
+        require(server.groundItems->count() > 0 && server.floorplans->residentCount() == 1,
+                "Furniture must retain its authoritative supporting floors after players leave");
+        for (const auto& pose : server.groundItems->poses()) server.groundItems->erase(pose.entry.id);
+        world.step();
+        require(server.floorplans->residentCount() == 0, "The server must evict when no player or furniture needs its floors");
         require(server.doors->restraint(door).broken, "Server eviction must not repair a broken restraint");
         irregular(server, client); prefab(server,client); smallBuilding(server,client); lowRise(server,client); complexBuildings(server,client); utilityBuildings(server,client); encounters(server, client);
         midnightEncounter(server);

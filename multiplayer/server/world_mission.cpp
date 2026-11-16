@@ -77,6 +77,7 @@ void World::prepareMission() {
         }
         if (arena_) arena_=std::make_unique<ArenaSession>(scene_);
     }
+    interiors_.resetFurniture();
     mapMarks_.clear();
     if (campaign_) {
         mapMarks_.push_back({nextMapMark_++,0,campaign_->extraction()});

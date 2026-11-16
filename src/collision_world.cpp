@@ -338,6 +338,10 @@ struct CollisionWorld::Impl {
     bool hasTerrain = false;
     const DoorLayer* doors = nullptr;
     BoxLayer* boxes = nullptr;
+    BoxLayer* itemBoxes = nullptr;
+    std::array<BoxLayer*, 2> boxLayers() const {
+        return {boxes, itemBoxes == boxes ? nullptr : itemBoxes};
+    }
     const VehicleLayer* vehicles = nullptr;
     CharacterContactSource characters;
     std::unique_ptr<ShrubCover> shrubs;
@@ -631,8 +635,10 @@ bool CollisionWorld::lineOfSight(glm::vec3 origin, glm::vec3 target) const {
     // Door queries materialize current panel boxes over the segment's AABB.
     // Long diagonal rays can span much of town: let the segment-indexed wall
     // and trunk tests reject blocked sight before paying that broad-phase cost.
-    return (!impl_->doors || !doorsBlockSight(*impl_->doors, origin, target)) &&
-           (!impl_->boxes || !impl_->boxes->blocksSight(origin, target));
+    if (impl_->doors && doorsBlockSight(*impl_->doors, origin, target)) return false;
+    for (const auto* boxes : impl_->boxLayers())
+        if (boxes && boxes->blocksSight(origin, target)) return false;
+    return true;
 }
 
 bool CollisionWorld::perceptionLineOfSight(glm::vec3 origin, glm::vec3 target) const {
@@ -685,7 +691,8 @@ std::vector<Contact> CollisionWorld::contacts(const CollisionBox& box, float ski
             if (contact) { contact->door = true; result.push_back(*contact); }
         }
     }
-    if (impl_->boxes) impl_->boxes->appendContacts(box, skin, result);
+    for (const auto* boxes : impl_->boxLayers())
+        if (boxes) boxes->appendContacts(box, skin, result);
     if (impl_->vehicles && policy != ContactPolicy::seatedLean) impl_->vehicles->appendContacts(box, skin, result);
     if ((policy == ContactPolicy::player || policy == ContactPolicy::zombie) && impl_->characters.box)
         impl_->characters.box(impl_->characters.context, box, skin, policy,
@@ -782,9 +789,9 @@ bool CollisionWorld::simpleTravelerClear(glm::vec3 start,glm::vec3 end,float rad
     if (!cache.doorFree_) return reject(Reject::door);
     if (!cache.trianglesComplete_) return reject(Reject::triangleCapacity);
     if (!cache.trunksComplete_) return reject(Reject::trunkCapacity);
-    if (impl_->boxes) {
+    for (const auto* boxes : impl_->boxLayers()) if (boxes) {
         zombie_profile::Timer propTimer(zombie_profile::Stage::contactProps);
-        if (!impl_->boxes->query(region.low,region.high).empty()) return reject(Reject::box);
+        if (!boxes->query(region.low,region.high).empty()) return reject(Reject::box);
     }
     if (impl_->vehicles && impl_->vehicles->overlaps(region.low,region.high)) return reject(Reject::vehicle);
     const glm::dvec2 from(start.x,start.z),to(end.x,end.z);
@@ -929,9 +936,9 @@ void CollisionWorld::visitContacts(glm::vec3 feet,float radius,float height,floa
         zombie_profile::Timer doorTimer(zombie_profile::Stage::contactDoors);
         appendDoorContacts(*impl_->doors,feet,radius,height,skin,dynamic);
     }
-    if (impl_->boxes) {
+    for (const auto* boxes : impl_->boxLayers()) if (boxes) {
         zombie_profile::Timer propTimer(zombie_profile::Stage::contactProps);
-        impl_->boxes->appendContacts(feet,radius,height,skin,dynamic);
+        boxes->appendContacts(feet,radius,height,skin,dynamic);
     }
     if (impl_->vehicles && policy != ContactPolicy::seatedLean) impl_->vehicles->appendContacts(feet,radius,height,skin,dynamic);
     for (const auto& contact:dynamic) if (!visitor(contact)) return;
@@ -1004,9 +1011,9 @@ std::optional<GroundHit> CollisionWorld::queryGround(float x, float z, float min
         const auto support = impl_->runtime->queryGround(x, z, minY, maxY, false, foundationCaps, nullptr, false);
         if (support && (!result || support->height > result->height)) result = support;
     }
-    if (includeBoxes && !terrainOnly && impl_->boxes) {
+    if (includeBoxes && !terrainOnly) for (const auto* boxes : impl_->boxLayers()) if (boxes) {
         zombie_profile::Timer propTimer(zombie_profile::Stage::groundProps);
-        const auto box = impl_->boxes->groundAt(x, z, minY, maxY);
+        const auto box = boxes->groundAt(x, z, minY, maxY);
         if (box && (!result || box->height > result->height)) result = box;
     }
     if (includeBoxes && !terrainOnly && impl_->vehicles) {
@@ -1113,9 +1120,9 @@ std::vector<glm::vec3> CollisionWorld::debugLines(glm::vec3 near, float distance
         const auto lines = impl_->runtime->debugLines(near, distance);
         result.insert(result.end(), lines.begin(), lines.end());
     }
-    if (impl_->boxes) {
-        const auto boxes = impl_->boxes->debugLines(region.low, region.high);
-        result.insert(result.end(), boxes.begin(), boxes.end());
+    for (const auto* boxes : impl_->boxLayers()) if (boxes) {
+        const auto lines = boxes->debugLines(region.low, region.high);
+        result.insert(result.end(), lines.begin(), lines.end());
     }
     return result;
 }
@@ -1143,8 +1150,10 @@ std::vector<DoorwayAperture> CollisionWorld::nearbyDoorways(glm::vec3 feet, floa
 }
 
 bool CollisionWorld::empty() const {
+    for (const auto* boxes : impl_->boxLayers())
+        if (boxes && boxes->count()) return false;
     return (!impl_->runtime || impl_->runtime->empty()) && impl_->triangles.empty() && impl_->trunks.empty() &&
-           (!impl_->doors || impl_->doors->count() == 0) && (!impl_->boxes || impl_->boxes->count() == 0) &&
+           (!impl_->doors || impl_->doors->count() == 0) &&
            (!impl_->vehicles || impl_->vehicles->count() == 0) && !impl_->characters.context;
 }
 void CollisionWorld::setRuntimeGeometry(const Model& model) {
@@ -1158,11 +1167,14 @@ std::uint64_t CollisionWorld::runtimeRevision() const { return impl_->runtimeRev
 void CollisionWorld::setVehicles(const VehicleLayer* vehicles) { impl_->vehicles=vehicles; }
 void CollisionWorld::setCharacterContacts(CharacterContactSource source) { impl_->characters = source; }
 void CollisionWorld::setBoxes(BoxLayer* boxes) { impl_->boxes = boxes; }
+void CollisionWorld::setItemBoxes(BoxLayer* boxes) { impl_->itemBoxes = boxes; }
 void CollisionWorld::pushBoxes(glm::vec3 feet, float radius, float height, glm::vec3 velocity, float dt) const {
-    if (impl_->boxes) impl_->boxes->push(feet, radius, height, velocity, dt);
+    for (auto* boxes : impl_->boxLayers())
+        if (boxes) boxes->push(feet, radius, height, velocity, dt);
 }
 void CollisionWorld::pushBoxes(const CollisionBox& box, glm::vec3 velocity, float dt) const {
-    if (impl_->boxes) impl_->boxes->push(box, velocity, dt);
+    for (auto* boxes : impl_->boxLayers())
+        if (boxes) boxes->push(box, velocity, dt);
 }
 std::vector<StaticCollisionFace> CollisionWorld::staticFaces(glm::vec3 minimum, glm::vec3 maximum, bool includeRuntime) const {
     std::vector<StaticCollisionFace> result;

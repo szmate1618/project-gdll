@@ -317,7 +317,10 @@ void World::step() {
         interiorObservers.push_back(player.controller.feet());
         player.vitals.advance(tickSeconds, scene_.dayNight, sleepPlan_.state().asleep(id));
     }
-    scene_.floorplans->update(interiorObservers, scene_.zombies.physicsSupportPositions());
+    auto interiorSupports = scene_.zombies.physicsSupportPositions();
+    scene_.groundItems->appendPhysicsSupportPositions(interiorSupports);
+    scene_.floorplans->update(interiorObservers, interiorSupports);
+    interiors_.furnish(*scene_.floorplans, *scene_.collision, physicsScene_, *scene_.boxes, *scene_.groundItems, maxBoxes);
     for (const auto position : interiorObservers) physicsScene_.prewarmGround(position);
     if (scene_.interiorZombies)
         scene_.interiorZombies->update(*scene_.floorplans, scene_.zombies, *scene_.collision, interiorObservers, scene_.dayNight);
@@ -339,13 +342,11 @@ void World::step() {
     std::vector<viewer::PlayerBody*> bodies;
     bodies.reserve(players_.size());
     targets.reserve(players_.size());
-    const auto populateGrabbedDoor = [&](std::uint32_t id, const ServerPlayer& player, std::optional<std::size_t> previous) {
+    const auto grabDoorFeedback = [&](std::uint32_t id, const ServerPlayer& player, std::optional<std::size_t> previous) {
         const auto door = player.interaction.grabbedDoor();
         if (!door || door == previous) return;
         if (std::abs(scene_.doors->angle(*door)) <= .025f)
             sounds_.emit(tick_, SoundKind::doorLatch, id, scene_.doors->panel(*door).center);
-        if (scene_.boxes->count() + 64 < maxBoxes)
-            interiors_.populate(*door, *scene_.collision, physicsScene_, *scene_.boxes);
     };
     for (auto& [id, player] : players_) {
         if (!player.deployed) continue;
@@ -353,7 +354,7 @@ void World::step() {
         player.house.update(player.controller.feet(), now, scene_.floorplans->footprints());
         const auto previousDoor = player.interaction.grabbedDoor();
         applyInventoryActions(player, scene_, player.held, vehicleSeats_.car(id) == noVehicle);
-        populateGrabbedDoor(id, player, previousDoor);
+        grabDoorFeedback(id, player, previousDoor);
         bodies.push_back(&player.body);
         if (!arena_ || player.vitals.health()>0) targets.push_back({player.controller.feet(), player.controller.eyeHeight(), player.controller.bodyHeight(),
                            id, player.velocity, player.controller.bodyRadius(), player.house.house(), player.controller.collisionBox(),
@@ -451,7 +452,7 @@ void World::step() {
             const auto slotBeforeInventory = player.weapons.slot();
             const auto previousDoor = player.interaction.grabbedDoor();
             applyInventoryActions(player, scene_, command, vehicleSeats_.car(id) == noVehicle);
-            populateGrabbedDoor(id, player, previousDoor);
+            grabDoorFeedback(id, player, previousDoor);
             player.controller.setEquipmentMassKg(player.inventory.carriedMassKg());
             if (player.weapons.slot() != slotBeforeInventory) {
                 command.slot = static_cast<std::uint8_t>(player.weapons.slot());
@@ -563,7 +564,7 @@ void World::step() {
                             conflict |= door && door == other.interaction.grabbedDoor();
                         }
                         if (conflict) player.interaction.cancel();
-                        if (hand == viewer::Hand::Left) populateGrabbedDoor(id, player, {});
+                        if (hand == viewer::Hand::Left) grabDoorFeedback(id, player, {});
                     }
                 }
                 player.interaction.adjustDistance(command.gripScroll);

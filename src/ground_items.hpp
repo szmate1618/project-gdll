@@ -82,6 +82,10 @@ public:
     // Replace a replica's complete visible set. Never advances replica physics.
     void synchronize(const std::vector<GroundItemPose>& poses);
     const auto& centers() const { return centers_; }
+    // Borrowed by CollisionWorld for walking, support and sight queries.
+    BoxLayer& collisionBodies() { return bodies_; }
+    // Keeps streamed floors beneath resting items, including furniture upstairs.
+    void appendPhysicsSupportPositions(std::vector<glm::vec3>& positions) const;
     std::size_t count() const { return entries_.size(); }
     std::optional<PhysicsProp> prop(std::uint64_t id) const;
     std::optional<std::uint64_t> idOf(const PhysicsProp& prop) const;
