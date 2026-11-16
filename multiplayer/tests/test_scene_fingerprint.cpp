@@ -22,7 +22,7 @@ std::string referenceFingerprint(std::string_view settingsBytes) {
     reference += "native-furniture";
     reference.append("\x03\x00\x00\x00", 4);
     reference += "prefab-interiors";
-    reference.append("\x02\x00\x00\x00", 4);
+    reference.append("\x03\x00\x00\x00", 4);
     reference.append(settingsBytes);
     // hashlib.sha256(b'abc').hexdigest(), the content shared by both fixtures.
     reference += "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";

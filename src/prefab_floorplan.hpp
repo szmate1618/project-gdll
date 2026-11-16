@@ -7,7 +7,7 @@
 namespace viewer {
 // Peers generate partitions and reserve door IDs locally. Change this whenever
 // the generated apartment geometry or ID reservation contract changes.
-inline constexpr std::uint32_t prefabFloorplanVersion = 2;
+inline constexpr std::uint32_t prefabFloorplanVersion = 3;
 struct PrefabBlock {
     building_shell::Shell shell;
     std::size_t storeys = 0;

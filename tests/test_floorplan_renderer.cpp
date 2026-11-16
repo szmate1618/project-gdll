@@ -214,7 +214,7 @@ void renderApartment(const std::filesystem::path& capture) {
     require(corridor!=plan.rooms.end(),"Slab rendering fixture must expose a common corridor");
     glm::vec2 center(0);for(const auto p:corridor->polygon)center+=p/float(corridor->polygon.size());
     const auto& stair=plan.stairs.front();
-    for(const auto& door:plan.doors)doors.setAngle(door.id,-1.2f);
+    for(const auto& door:plan.doors)doors.setAngle(door.id,door.panel.inward ? -1.2f : 1.2f);
     renderer.updateFloorplans(layer);renderer.setShadows(true);
     aim({center.x,plan.floor+1.7f,center.y},stair.bottom+glm::vec3(0,1.3f,0));
     renderer.render(camera);if(!capture.empty())renderer.writeScreenshot(capture.string()+".apartments.ppm");

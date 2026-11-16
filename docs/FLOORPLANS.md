@@ -392,6 +392,14 @@ geometry and 2.05 m head-clearance cutout as family houses. The final ceiling
 has no stair opening. Common boundaries remain open; apartment partitions use
 simple full-height quads and a quad above each doorway.
 
+Common spaces receive fixed handrails, landing guards, numbered entrance
+plates, ground-lobby mailbox banks and a utility cupboard where space permits.
+All details use colored boxes, including the number segments, with at most five
+additional draw batches per block. Placement preserves door swings and stair
+approaches. Landing guard sections that intersect another flight's standing
+walking path are omitted. These fixtures belong to the streamed structure and
+its static collision, while flat contents use the separate physical-item path.
+
 Rooms tile the actual footprint, including modest recesses or skewed facades.
 Clipping keeps small facade fragments until adjacent tiles are joined; common
 areas wrapping around the stair core are represented by simple adjoining
@@ -404,11 +412,16 @@ To audit an existing publication without changing it:
 cmake --build build -j4 --target test_apartment_layout audit_prefab_interiors
 ctest --test-dir build -R '^viewer_apartment_layout$' --output-on-failure
 ./build/audit_prefab_interiors output/godollo.glb
+./build/audit_prefab_interiors output/godollo.glb --check-common
 ```
 
 The optional second audit argument selects one building identity. The report
 counts generated flats and checks exclusive room ownership, essential room
 purposes and navigation from exterior entrances to every room.
+`--check-common` additionally samples a standing-player capsule every 8 cm along
+graph edges against the new fixed details, independently of graph connectivity.
+The [published-map validation report](benchmarks/prefab-interiors-2026-11-16.md)
+records coverage, tested blocks and the remaining source-layout limitations.
 
 ## Ground-storey rooms
 
