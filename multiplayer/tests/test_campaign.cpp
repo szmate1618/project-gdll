@@ -6,7 +6,10 @@
 #include "building_footprints.hpp"
 #include "inventory_state.hpp"
 #include "client/snapshots.hpp"
+#include "client/host_setup.hpp"
+#include "json.hpp"
 #include "../../tests/house_fixture.hpp"
+#include <chrono>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -17,6 +20,96 @@ void require(bool value,const char* message) { if (!value) throw std::runtime_er
 template<class F> void rejects(F action) {
     bool failed=false; try { action(); } catch (const std::exception&) { failed=true; }
     require(failed,"Invalid campaign input accepted");
+}
+void saveManagement(const std::filesystem::path& base) {
+    const auto directory=base/("management-"+std::to_string(std::chrono::system_clock::now().time_since_epoch().count()));
+    CampaignSaves saves(directory/"runs");
+    const auto first=saves.create("Friday friends"), other=saves.create("Friday friends");
+    require(first.id!=other.id && first.lastPlayed==0 && !first.archived && !first.singlePlayer,
+        "New runs must be independent and remain unplayed until launch");
+    const auto milliseconds=[] { return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count(); };
+    const auto before=milliseconds();
+    auto updated=saves.played(first.id,true);
+    require(updated.lastPlayed>=before && updated.lastPlayed<=milliseconds() && updated.singlePlayer,
+        "Launching did not record the time and session mode");
+    const auto played=updated.lastPlayed;
+    updated=saves.rename(first.id,"Solo <&> run");
+    require(updated.id==first.id && updated.name=="Solo <&> run" && updated.lastPlayed==played && updated.singlePlayer &&
+        saves.read(other.id).name==other.name,"Renaming changed run identity, metadata or another run");
+    rejects([&] { saves.rename(first.id,""); });
+    require(saves.read(first.id).name==updated.name,"Invalid rename damaged the original save");
+    updated=saves.complete(first.id,0);
+    require(updated.completed==1 && updated.singlePlayer && updated.lastPlayed>=played && saves.read(other.id).completed==0,
+        "Mission checkpoint lost launch metadata or changed another run");
+    updated=saves.setArchived(first.id,true);
+    require(updated.archived && updated.completed==1 && updated.singlePlayer,"Archiving changed run progress or mode");
+    rejects([&] { saves.played(first.id,false); });
+    const auto all=saves.list();
+    require(all.size()==2 && all.front().id==first.id && all.front().archived,
+        "Save listing must include archived runs and order by recent play");
+    updated=saves.setArchived(first.id,false);
+    require(!updated.archived && updated.completed==1,"Restoring an archived run reset its checkpoint");
+    saves.remove(first.id);
+    rejects([&] { saves.read(first.id); });
+    rejects([&] { saves.remove("../outside"); });
+    require(saves.read(other.id).name==other.name && saves.list().size()==1,"Deleting a run affected another run");
+
+    const auto legacyFile=directory/"runs/legacy.json";
+    auto legacy=nlohmann::json{{"schema","godollo.campaign-run"},{"version",1},{"campaign","mariabesnyo"},
+        {"id","legacy"},{"name","Old group"},{"completed",1}};
+    const auto writeLegacy=[&] { std::ofstream output(legacyFile); output << legacy.dump(); require(bool(output),"Cannot write legacy fixture"); };
+    writeLegacy();
+    const auto old=saves.read("legacy");
+    require(old.completed==1 && old.lastPlayed==0 && !old.archived && !old.singlePlayer,
+        "Version-one saves without menu metadata no longer load");
+    saves.rename(old.id,"Renamed old group");
+    require(saves.read(old.id).completed==1,"Updating a legacy save lost its checkpoint");
+    for (const auto& invalid:std::vector<nlohmann::json>{-1,1.5,"yesterday",UINT64_MAX}) {
+        legacy["last_played"]=invalid; writeLegacy();
+        rejects([&] { saves.read("legacy"); });
+    }
+    legacy.erase("last_played"); writeLegacy();
+
+    const auto orderedDirectory=directory/"ordering";
+    std::filesystem::create_directories(orderedDirectory);
+    const auto orderedFixture=[&](const char* id,const char* name,int lastPlayed) {
+        auto data=legacy; data["id"]=id; data["name"]=name; data["last_played"]=lastPlayed;
+        std::ofstream output(orderedDirectory/(std::string(id)+".json")); output << data.dump();
+        require(bool(output),"Cannot write ordered-save fixture");
+    };
+    orderedFixture("z","Alpha",50); orderedFixture("b","Zeta",40);
+    orderedFixture("a","Zeta",40); orderedFixture("c","Alpha",40); orderedFixture("old","Old",0);
+    const auto ordered=CampaignSaves(orderedDirectory).list();
+    require(ordered.size()==5 && ordered[0].id=="z" && ordered[1].id=="c" && ordered[2].id=="a" &&
+        ordered[3].id=="b" && ordered[4].id=="old","Recent-run sorting or name/ID tie breaking is unstable");
+
+    std::filesystem::create_directories(directory/"mariabesnyo");
+    { std::ofstream map(directory/"mariabesnyo/mariabesnyo.glb"); map << "Installed map path fixture"; }
+    Options defaults; defaults.map=directory/"map.glb";
+    HostSetup setup(defaults,{}); setup.campaignDirectory=directory/"runs"; setup.campaignRun=other.id;
+    for (std::size_t i=0;i<setup.scenarios().size();++i)
+        if (setup.scenarios()[i].category==HostScenarioCategory::Campaign) setup.selectScenario(i);
+    saves.setArchived(other.id,true);
+    rejects([&] { setup.options(true); });
+    require(saves.read(other.id).lastPlayed==0,"Rejected archived launch changed last-played metadata");
+    saves.setArchived(other.id,false);
+    auto launch=setup.options(true);
+    require(launch.campaignRun==other.id && saves.read(other.id).singlePlayer && saves.read(other.id).lastPlayed>0,
+        "Continuing a run did not persist single-player launch metadata");
+    setup.options(false);
+    require(!saves.read(other.id).singlePlayer,"Hosting did not update the run's latest launch mode");
+    const auto earlier=saves.played(old.id,true);
+    const auto latest=CampaignSaves(directory/"runs").played(other.id,false);
+    require(latest.lastPlayed>earlier.lastPlayed && saves.list().front().id==other.id,
+        "Rapid launches through different save objects did not retain the most recently played run");
+    setup.campaignRun.clear(); setup.campaignName="New hosted run";
+    launch=setup.options(false);
+    const auto created=saves.read(launch.campaignRun);
+    require(created.name=="New hosted run" && created.lastPlayed>0 && !created.singlePlayer && !created.completed,
+        "Starting a new run did not record its launch without advancing progress");
+    for (std::uint32_t mission=0;mission<campaignMissionCount;++mission) saves.complete(created.id,mission);
+    rejects([&] { setup.options(false); });
 }
 void fixture(Scene& scene) {
     scene.floorplans.reset(); scene.collision.reset(); scene.doors.reset();
@@ -79,6 +172,7 @@ void lobby(Scene& scene) {
 int main(int argc,char** argv) {
     try {
         require(argc>=3,"Expected map and isolated save directory");
+        saveManagement(argv[2]);
         CampaignSaves saves(argv[2]);
         auto run=saves.create("Friday group <&>");
         auto other=saves.create("Friday group <&>");

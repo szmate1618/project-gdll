@@ -1,4 +1,5 @@
 #include "host_setup_view.hpp"
+#include "campaign_run_view.hpp"
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
 #include <RmlUi/Core/Elements/ElementFormControlSelect.h>
@@ -28,7 +29,9 @@ std::string settingValue(double value) {
 }
 }
 HostSetupView::HostSetupView(Rml::ElementDocument& document, const Options& defaults,
-                           const std::vector<std::filesystem::path>& directories) : document_(document), setup_(defaults, directories) {
+                           const std::vector<std::filesystem::path>& directories,
+                           const std::filesystem::path& campaignDirectory) : document_(document), setup_(defaults, directories) {
+    if (!campaignDirectory.empty()) setup_.campaignDirectory = campaignDirectory;
     category_=setup_.scenarios().at(setup_.selected).category;
     std::string categories;
     for (const auto& category : hostScenarioCategories) {
@@ -43,7 +46,7 @@ HostSetupView::HostSetupView(Rml::ElementDocument& document, const Options& defa
     std::string rows;
     for (std::size_t i = 0; i < setup_.scenarios().size(); ++i) {
         const auto& scenario = setup_.scenarios()[i];
-        const auto detail = scenario.category == HostScenarioCategory::Campaign ? "3 missions / Saved group runs" : scenario.category == HostScenarioCategory::Arena ? "Survival waves / Axe only" : scenario.category == HostScenarioCategory::Racing ?
+        const auto detail = scenario.category == HostScenarioCategory::Campaign ? "3 missions / Independent named runs" : scenario.category == HostScenarioCategory::Arena ? "Survival waves / Axe only" : scenario.category == HostScenarioCategory::Racing ?
             (scenario.path.empty() ? "Generate from a seed" : "Installed race") : std::to_string(scenario.count) + " zombies";
         rows += "<button class=\"host-scenario\" data-scenario=\"" + std::to_string(i) + "\">" +
             Rml::StringUtilities::EncodeRml(scenario.name) + "<span>" + detail +
@@ -70,7 +73,8 @@ HostSetupView::HostSetupView(Rml::ElementDocument& document, const Options& defa
     auto& cars = dynamic_cast<Rml::ElementFormControlSelect&>(element("race-car"));
     for (const auto& car : setup_.raceCars()) cars.Add(car.name, car.id);
     text(element("host-map"), "Map: " + defaults.map.filename().string());
-    refreshCampaignRuns(); syncOptions(); refresh();
+    campaign_ = std::make_unique<CampaignRunView>(document_, setup_);
+    syncOptions(); refresh();
     document_.AddEventListener("click", this); document_.AddEventListener("change", this);
 }
 HostSetupView::~HostSetupView() {
@@ -97,7 +101,7 @@ void HostSetupView::selectCategory(HostScenarioCategory category) {
     if (scenarios[setup_.selected].category == category_)
         categorySelections_[std::size_t(category_)] = setup_.selected;
     category_ = category;
-    if (category_==HostScenarioCategory::Campaign) refreshCampaignRuns();
+    if (category_==HostScenarioCategory::Campaign) campaign_->refreshRuns();
     if (scenarios[setup_.selected].category != category_) {
         const auto previous = categorySelections_[std::size_t(category_)];
         if (previous < scenarios.size() && scenarios[previous].category == category_) setup_.selectScenario(previous);
@@ -115,33 +119,27 @@ bool HostSetupView::canStart() const {
     const auto& scenario = setup_.scenarios().at(setup_.selected);
     // Starting revalidates files, including requirements restored since the catalog was loaded.
     if (category_==HostScenarioCategory::Campaign) {
-        if (!scenario.error.empty()) return false;
-        for (const auto& run:campaignRuns_) if (run.id==setup_.campaignRun && run.completed==campaignMissionCount) return false;
+        if (!scenario.error.empty() || !campaign_->canStart()) return false;
     }
     return scenario.category == category_;
 }
-void HostSetupView::refreshCampaignRuns() {
-    auto& runs=dynamic_cast<Rml::ElementFormControlSelect&>(element("campaign-run"));
-    runs.RemoveAll(); runs.Add("New campaign run","");
-    try {
-        campaignRuns_=CampaignSaves(setup_.campaignDirectory).list();
-        for (const auto& run:campaignRuns_)
-            runs.Add(run.name+" / "+std::to_string(run.completed)+" of 3 complete",run.id);
-        text(element("campaign-error"),"");
-    } catch (const std::exception& error) { text(element("campaign-error"),error.what()); }
-    runs.SetValue(setup_.campaignRun);
-    dynamic_cast<Rml::ElementFormControlInput&>(element("campaign-name")).SetValue(setup_.campaignName);
+void HostSetupView::refreshCampaignProgress() { campaign_->refreshRuns(); refresh(); }
+bool HostSetupView::selectCampaignRun(const std::string& id) {
+    campaign_->refreshRuns();
+    if (!campaign_->selectRun(id)) return false;
+    selectCategory(HostScenarioCategory::Campaign);
+    refresh();
+    return true;
 }
-void HostSetupView::refreshCampaignProgress() { refreshCampaignRuns(); refresh(); }
-void HostSetupView::refreshCampaign() {
-    std::uint32_t completed=0;
-    for (const auto& run:campaignRuns_) if (run.id==setup_.campaignRun) completed=run.completed;
-    text(element("campaign-next"),campaignMissionTitle(completed));
-    text(element("campaign-brief"),campaignMissionBriefing(completed));
-    text(element("campaign-progress"),std::to_string(completed)+" / 3 MISSIONS COMPLETED");
-    element("host-screen").SetClass("new-campaign-run",setup_.campaignRun.empty());
-    const auto& scenario=setup_.scenarios().at(setup_.selected);
-    if (!scenario.error.empty()) text(element("campaign-error"),scenario.error);
+const CampaignRun* HostSetupView::latestCampaignRun() const { return campaign_->latestRun(); }
+std::string HostSetupView::startLabel(bool singlePlayer) const {
+    return category_ == HostScenarioCategory::Campaign ? campaign_->startLabel() : singlePlayer ? "START PLAYING" : "START HOSTING";
+}
+bool HostSetupView::campaignDialogOpen() const { return campaign_->dialogOpen(); }
+bool HostSetupView::dismissCampaignDialog() {
+    if (!campaign_->dismissDialog()) return false;
+    refresh();
+    return true;
 }
 void HostSetupView::refreshRace(const HostScenario& scenario) {
     text(element("race-name"), scenario.name);
@@ -172,7 +170,8 @@ void HostSetupView::refresh() {
     const bool arena = category_ == HostScenarioCategory::Arena;
     const bool campaign = category_ == HostScenarioCategory::Campaign;
     element("host-screen").SetClass("campaign",campaign);
-    if (campaign) refreshCampaign();
+    if (campaign) campaign_->refresh();
+    text(element("host-scenarios-heading"), campaign ? "CHOOSE A CAMPAIGN" : "CHOOSE A SCENARIO");
     element("host-screen").SetClass("arena",arena);
     element("host-screen").SetClass("empty-category", empty);
     element("host-screen").SetClass("racing", racing);
@@ -218,15 +217,14 @@ void HostSetupView::refresh() {
         scenario.name + " / " + (scenario.path.empty() ? (setup_.raceGenerator == "in-town" ? "In-town / " : "Default / ") : "") +
         setup_.raceLaps + " laps / Same car for every player" : arena ?
         "Futsal arena / Cooperative waves / Reference axe only" :
-        campaign ? "Máriabesnyő / Separate runs for each group / Progress saved on this host" :
+        campaign ? "Máriabesnyő / Independent progress for every run / Saved on this host" :
         scenario.name + " / " + std::to_string(dogCount) + " dogs / Birds " + (setup_.birds ? "on" : "off") + " / " + hourLabel(setup_.startHour));
 }
 void HostSetupView::ProcessEvent(Rml::Event& event) {
+    if (category_ == HostScenarioCategory::Campaign && campaign_->processEvent(event)) { refresh(); return; }
     if (event.GetId() == Rml::EventId::Change) {
         const auto& id = event.GetTargetElement()->GetId();
-        if (id=="campaign-run") setup_.campaignRun=dynamic_cast<Rml::ElementFormControlSelect&>(element("campaign-run")).GetValue();
-        else if (id=="campaign-name") setup_.campaignName=dynamic_cast<Rml::ElementFormControlInput&>(element("campaign-name")).GetValue();
-        else if (id == "setup-port") setup_.port = dynamic_cast<Rml::ElementFormControlInput&>(element("setup-port")).GetValue();
+        if (id == "setup-port") setup_.port = dynamic_cast<Rml::ElementFormControlInput&>(element("setup-port")).GetValue();
         else if (id == "host-dogs") {
             if (setup_.scenarios().at(setup_.selected).authoredDogs) return;
             const auto count = std::stoul(dynamic_cast<Rml::ElementFormControlSelect&>(element("host-dogs")).GetValue());
@@ -259,12 +257,14 @@ void HostSetupView::ProcessEvent(Rml::Event& event) {
 ServerOptions HostSetupView::options(bool singlePlayer) {
     if (setup_.scenarios().at(setup_.selected).category != category_)
         throw std::runtime_error("Choose a scenario in this category.");
+    if (category_ == HostScenarioCategory::Campaign && !campaign_->canStart())
+        throw std::runtime_error("Choose an active, unfinished run, or create a new run.");
     setup_.port = dynamic_cast<Rml::ElementFormControlInput&>(element("setup-port")).GetValue();
     setup_.raceSeed = dynamic_cast<Rml::ElementFormControlInput&>(element("race-seed")).GetValue();
     setup_.raceLaps = dynamic_cast<Rml::ElementFormControlInput&>(element("race-laps")).GetValue();
     setup_.campaignName=dynamic_cast<Rml::ElementFormControlInput&>(element("campaign-name")).GetValue();
     const auto result=setup_.options(singlePlayer);
-    if (result.scene.campaignMode) { refreshCampaignRuns(); refresh(); }
+    if (result.scene.campaignMode) { campaign_->refreshRuns(); refresh(); }
     return result;
 }
 } // namespace multiplayer

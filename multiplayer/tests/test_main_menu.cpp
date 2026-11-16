@@ -5,7 +5,10 @@
 #include "client/character_profile.hpp"
 #include "gui/hud.hpp"
 #include "inventory/inventory_config.hpp"
+#include "json.hpp"
 #include "opengl.hpp"
+#include <RmlUi/Core.h>
+#include <RmlUi/Core/Elements/ElementFormControlInput.h>
 #include <GLFW/glfw3.h>
 #include <array>
 #include <chrono>
@@ -56,7 +59,11 @@ int main(int argc, char** argv) {
         std::unique_ptr<multiplayer::CharacterCreation> creation; // Must outlive the borrowed editor binding.
         multiplayer::MenuView menu(ui);
         multiplayer::Options hostDefaults;
-        menu.configureHost(hostDefaults, {directory / "scenarios"});
+        hostDefaults.map = directory / "mariabesnyo/mariabesnyo.glb";
+        std::filesystem::create_directories(hostDefaults.map.parent_path());
+        std::filesystem::copy_file(ui.parent_path() / "assets/test.glb", hostDefaults.map);
+        const auto campaignDirectory = directory / "campaigns";
+        menu.configureHost(hostDefaults, {directory / "scenarios"}, campaignDirectory);
         const auto draw = [&](multiplayer::MenuScreen screen = multiplayer::MenuScreen::Choose) {
             menu.draw(screen, "Status <&> stays literal", "TEST FACE", 960, 600);
         };
@@ -69,6 +76,8 @@ int main(int argc, char** argv) {
             menu.button(0, true, 0); menu.button(0, false, 0);
         };
         draw();
+        require(!Rml::GetContext("main-menu")->GetDocument(0)->GetElementById("continue-run")->IsVisible(true),
+                "Continue must stay hidden until an incomplete run has actually been played");
         require(near(color(5, 5), {43, 45, 47}), "Modern must be the initial theme");
         key(GLFW_KEY_F6); draw();
         require(near(color(5, 5), {43, 45, 47}), "F6 must leave the theme unchanged");
@@ -268,18 +277,21 @@ int main(int argc, char** argv) {
             menu.pointer(x / 960, y / 600); menu.button(0, true, 0); menu.button(0, false, 0);
             draw(multiplayer::MenuScreen::Character);
         };
-        const auto capture = [&](const char* suffix, multiplayer::MenuScreen screen = multiplayer::MenuScreen::Character) {
+        const auto capture = [&](const char* suffix, multiplayer::MenuScreen screen = multiplayer::MenuScreen::Character,
+                                 int captureWidth = 960, int captureHeight = 600) {
                 if (argc <= 2) return;
                 glDisable(GL_SCISSOR_TEST); glDepthMask(GL_TRUE);
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-                draw(screen);
-                std::vector<unsigned char> image(960 * 600 * 3);
+                menu.draw(screen, "Status <&> stays literal", "TEST FACE", captureWidth, captureHeight);
+                std::vector<unsigned char> image(captureWidth * captureHeight * 3);
                 glPixelStorei(GL_PACK_ALIGNMENT, 1);
-                glReadPixels(0, 0, 960, 600, GL_RGB, GL_UNSIGNED_BYTE, image.data());
+                glReadPixels(0, 0, captureWidth, captureHeight, GL_RGB, GL_UNSIGNED_BYTE, image.data());
                 std::ofstream output(std::string(argv[2]) + suffix + ".ppm", std::ios::binary);
-                output << "P6\n960 600\n255\n";
-                for (int y = 599; y >= 0; --y) output.write(reinterpret_cast<const char*>(image.data() + y * 960 * 3), 960 * 3);
+                output << "P6\n" << captureWidth << ' ' << captureHeight << "\n255\n";
+                for (int y = captureHeight - 1; y >= 0; --y)
+                    output.write(reinterpret_cast<const char*>(image.data() + y * captureWidth * 3), captureWidth * 3);
                 require(bool(output), "Cannot save editor QA capture");
+                if (captureWidth != 960 || captureHeight != 600) draw(screen);
             };
         const auto disabledRetire = color(80,472);
         click(145,480);
@@ -368,7 +380,6 @@ int main(int argc, char** argv) {
         multiplayer::CharacterCanvas saved; std::string savedFace;
         multiplayer::loadCharacterProfile(maraPath,saved,savedFace);
         require(savedFace == creation->faces()[19].id, "Reset must leave the existing save intact until Save is clicked");
-        std::filesystem::remove_all(directory);
         draw(); theme(false); draw();
         require(near(color(5, 5), {6, 10, 14}), "Classic must remain available after sessions and character preview");
         // A wider framebuffer moves the centered layout; hit testing must use
@@ -398,6 +409,171 @@ int main(int argc, char** argv) {
         theme(true); capture("-arena-modern", multiplayer::MenuScreen::Host);
         menu.pointer(820.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         capture("-campaign-modern",multiplayer::MenuScreen::Host);
+        {
+            multiplayer::CampaignSaves saves(campaignDirectory);
+            const auto fixtureNow = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+            const auto seedRun = [&](const char* name, std::uint32_t completed, std::int64_t played,
+                                     bool singlePlayer = false, bool archived = false) {
+                const auto run = saves.create(name);
+                const auto path = campaignDirectory / (run.id + ".json");
+                nlohmann::json data;
+                { std::ifstream input(path); input >> data; }
+                data["completed"] = completed;
+                data["last_played"] = fixtureNow - (600 - played) * 60000;
+                data["single_player"] = singlePlayer;
+                data["archived"] = archived;
+                std::ofstream(path) << data.dump();
+                return saves.read(run.id);
+            };
+            const auto friends = seedRun("Friday friends", 1, 100);
+            const auto solo = seedRun("Solo route", 0, 200, true);
+            const auto finished = seedRun("Finished group", 3, 400);
+            const auto archived = seedRun("Archived group", 1, 500, false, true);
+            const auto legacy = saves.create("Legacy group");
+            {
+                const auto path = campaignDirectory / (legacy.id + ".json");
+                nlohmann::json data;
+                { std::ifstream input(path); input >> data; }
+                data.erase("last_played"); data.erase("single_player"); data.erase("archived");
+                std::ofstream(path) << data.dump();
+            }
+            auto* context = Rml::GetContext("main-menu");
+            auto* document = context->GetDocument(0);
+            const auto element = [&](const char* id) -> Rml::Element& {
+                auto* found = document->GetElementById(id);
+                require(found != nullptr, "Missing campaign menu control");
+                return *found;
+            };
+            const auto clickElement = [&](Rml::Element& target, multiplayer::MenuScreen screen) {
+                target.ScrollIntoView(); draw(screen);
+                require(target.IsVisible(true), "Campaign control must be visible before clicking");
+                const auto low = target.GetAbsoluteOffset(Rml::BoxArea::Border);
+                const auto size = target.GetBox().GetSize(Rml::BoxArea::Border);
+                require(size.x > 0 && size.y > 0, "Campaign control must have a clickable area");
+                menu.pointer((low.x + size.x * .5f) / 960, (low.y + size.y * .5f) / 600);
+                menu.button(0, true, 0); menu.button(0, false, 0); draw(screen);
+            };
+            const auto runRow = [&](const std::string& id) -> Rml::Element* {
+                auto& list = element("campaign-run-list");
+                for (int i = 0; i < list.GetNumChildren(); ++i) {
+                    auto* row = list.GetChild(i);
+                    if (row->GetAttribute<Rml::String>("data-run", "") == id) return row;
+                }
+                return nullptr;
+            };
+            const auto selectRun = [&](const std::string& id) {
+                auto* row = runRow(id);
+                require(row != nullptr, "Saved run must appear in the campaign list");
+                clickElement(*row, multiplayer::MenuScreen::Host);
+            };
+            draw();
+            require(element("continue-run-name").GetInnerRML().find("Solo route") != std::string::npos &&
+                    element("continue-run-detail").GetInnerRML().find("Single player") != std::string::npos,
+                    "Continue must identify the newest incomplete active run and its latest mode");
+            capture("-campaign-continue-modern", multiplayer::MenuScreen::Choose);
+            {
+                const auto low = element("play-single").GetAbsoluteOffset(Rml::BoxArea::Border);
+                menu.pointer((low.x + 30) / 960, (low.y + 20) / 600); draw();
+            }
+            key(GLFW_KEY_UP); draw();
+            require(context->GetFocusElement() == &element("continue-run"),
+                    "Arrow navigation must focus the selected Continue shortcut");
+            key(GLFW_KEY_ENTER); draw();
+            require(menu.takeCommand() == multiplayer::MenuCommand::ContinueSinglePlayer && saves.list().size() == 5,
+                    "Continue must navigate to saved-run setup without creating or launching a run");
+            draw(multiplayer::MenuScreen::SinglePlayer);
+            require(menu.hostOptions(true).campaignRun == solo.id,
+                    "Continue must select the displayed solo run for checkpoint review");
+            draw(multiplayer::MenuScreen::Host);
+            require(runRow(archived.id) == nullptr && runRow(finished.id) != nullptr,
+                    "The run list must hide archived runs while retaining completed runs");
+            selectRun(friends.id);
+            require(menu.hostOptions().campaignRun == friends.id && saves.read(friends.id).completed == 1 &&
+                    saves.read(solo.id).completed == 0 && element("host-start").GetInnerRML().find("CONTINUE") != std::string::npos,
+                    "Switching runs must preserve independent progress and offer Continue");
+            require(element("campaign-next").GetInnerRML().find("Supply run") != std::string::npos &&
+                    !element("campaign-checkpoint").GetInnerRML().empty(),
+                    "Existing runs must show their next mission and restart checkpoint");
+            element("campaign-run-list").SetScrollTop(0); draw(multiplayer::MenuScreen::Host);
+            capture("-campaign-runs-modern", multiplayer::MenuScreen::Host);
+            element("campaign-run-list").SetScrollTop(0);
+            capture("-campaign-runs-modern-small", multiplayer::MenuScreen::Host, 640, 400);
+            theme(false); draw(multiplayer::MenuScreen::Host);
+            element("campaign-run-list").SetScrollTop(0);
+            capture("-campaign-runs-classic", multiplayer::MenuScreen::Host);
+            require(element("campaign-brief").GetScrollHeight() < 150,
+                    "Classic mission briefings must retain their reading width when a scrollbar appears");
+            capture("-campaign-runs-classic-small", multiplayer::MenuScreen::Host, 640, 400);
+            theme(true); draw(multiplayer::MenuScreen::Host);
+            selectRun(finished.id);
+            require(element("host-start").HasAttribute("disabled"), "Completed runs must not offer a launch");
+            selectRun(legacy.id);
+            require(saves.read(legacy.id).lastPlayed == 0 && !element("campaign-last-played").GetInnerRML().empty(),
+                    "Legacy runs must remain selectable without inventing a last-played date");
+            clickElement(element("campaign-manage"), multiplayer::MenuScreen::Host);
+            key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
+            require(menu.takeCommand() == multiplayer::MenuCommand::None && element("campaign-dialog").IsVisible(true),
+                    "Enter in run management must stay in the dialog and never launch setup");
+            key(GLFW_KEY_ESCAPE); draw(multiplayer::MenuScreen::Host);
+            require(menu.takeCommand() == multiplayer::MenuCommand::None && !element("campaign-dialog").IsVisible(true),
+                    "Escape must dismiss run management before returning to the main menu");
+            clickElement(element("campaign-manage"), multiplayer::MenuScreen::Host);
+            clickElement(element("campaign-rename"), multiplayer::MenuScreen::Host);
+            key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("Legacy renamed"); key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
+            require(saves.read(legacy.id).name == "Legacy group", "Renaming must wait for its explicit save action");
+            key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
+            require(saves.read(legacy.id).name == "Legacy renamed" && !element("campaign-dialog").IsVisible(true),
+                    "The focused rename action must persist the name and close management");
+            clickElement(element("campaign-manage"), multiplayer::MenuScreen::Host);
+            capture("-campaign-manage-modern", multiplayer::MenuScreen::Host);
+            capture("-campaign-manage-modern-small", multiplayer::MenuScreen::Host, 640, 400);
+            clickElement(element("campaign-archive"), multiplayer::MenuScreen::Host);
+            require(saves.read(legacy.id).archived && runRow(legacy.id) == nullptr,
+                    "Archiving must preserve progress and remove the run from the active list");
+            clickElement(element("campaign-show-archived"), multiplayer::MenuScreen::Host);
+            selectRun(legacy.id);
+            require(element("host-start").HasAttribute("disabled"), "Archived runs must be restored before continuing");
+            capture("-campaign-archived-modern", multiplayer::MenuScreen::Host);
+            clickElement(element("campaign-manage"), multiplayer::MenuScreen::Host);
+            clickElement(element("campaign-archive"), multiplayer::MenuScreen::Host);
+            require(!saves.read(legacy.id).archived, "Restore must return an archived run to active saves");
+            clickElement(element("campaign-manage"), multiplayer::MenuScreen::Host);
+            clickElement(element("campaign-delete"), multiplayer::MenuScreen::Host);
+            require(context->GetFocusElement() == &element("campaign-dialog-cancel"),
+                    "Delete confirmation must initially focus its safe Cancel action");
+            key(GLFW_KEY_TAB, GLFW_MOD_SHIFT); draw(multiplayer::MenuScreen::Host);
+            require(context->GetFocusElement() == &element("campaign-delete-confirm"), "Delete confirmation must trap reverse Tab");
+            key(GLFW_KEY_TAB); draw(multiplayer::MenuScreen::Host);
+            require(context->GetFocusElement() == &element("campaign-dialog-cancel"), "Delete confirmation must trap Tab");
+            capture("-campaign-delete-modern", multiplayer::MenuScreen::Host);
+            key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
+            require(saves.read(legacy.id).name == "Legacy renamed" && menu.takeCommand() == multiplayer::MenuCommand::None,
+                    "Default delete confirmation must cancel without changing the save or launching");
+            clickElement(element("campaign-manage"), multiplayer::MenuScreen::Host);
+            clickElement(element("campaign-delete"), multiplayer::MenuScreen::Host);
+            clickElement(element("campaign-delete-confirm"), multiplayer::MenuScreen::Host);
+            require(!std::filesystem::exists(campaignDirectory / (legacy.id + ".json")) && saves.list().size() == 4,
+                    "Confirmed deletion must remove only the selected run");
+            clickElement(element("campaign-new"), multiplayer::MenuScreen::Host);
+            require(saves.list().size() == 4 && element("host-start").GetInnerRML().find("START NEW") != std::string::npos,
+                    "New run navigation must show a distinct action without creating a save");
+            clickElement(element("campaign-name"), multiplayer::MenuScreen::Host);
+            key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("Weekend run"); key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
+            const auto newRun = menu.hostOptions(true).campaignRun;
+            require(saves.read(newRun).name == "Weekend run" && saves.list().size() == 5 &&
+                    menu.hostOptions(true).campaignRun == newRun && saves.list().size() == 5,
+                    "Starting a new named run must create once and retain its identity for launch retry");
+            saves.played(friends.id, false);
+            draw();
+            require(element("continue-run-name").GetInnerRML().find("Friday friends") != std::string::npos &&
+                    element("continue-run-detail").GetInnerRML().find("Host game") != std::string::npos,
+                    "Returning from setup must refresh Continue to the latest hosted run");
+            clickElement(element("continue-run"), multiplayer::MenuScreen::Choose);
+            require(menu.takeCommand() == multiplayer::MenuCommand::ContinueHost, "Hosted Continue must enter Host Game setup");
+            draw(multiplayer::MenuScreen::Host);
+            require(menu.hostOptions().campaignRun == friends.id, "Hosted Continue must retain the selected run and editable port");
+        }
         {
             multiplayer::BriefingView briefing(ui);
             multiplayer::MissionStatus status;
@@ -435,6 +611,7 @@ int main(int argc, char** argv) {
         }
         menu.pointer(200.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         theme(true); capture("-single-player-modern", multiplayer::MenuScreen::SinglePlayer);
+        std::filesystem::remove_all(directory);
         std::cout << "Menu themes, scenario categories, offline setup, empty launch guards, roster, named saves, native preview, unsaved guards, retirement and resize passed.\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
     glfwDestroyWindow(window); glfwTerminate();

@@ -44,7 +44,7 @@ public:
     std::size_t dogCount;
     double startHour, dayLengthSeconds;
     mutable std::string campaignRun; // Empty creates a new named run on launch; retained for startup retry.
-    std::string campaignName = "My group";
+    std::string campaignName = "New run";
     std::filesystem::path campaignDirectory = campaignSaveDirectory();
     void selectScenario(std::size_t index);
     void restoreOptions();

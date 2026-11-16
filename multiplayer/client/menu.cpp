@@ -34,7 +34,10 @@ void GameMenu::handleCommand() {
     switch (command) {
     case MenuCommand::SinglePlayer:
     case MenuCommand::Host:
-        setupMode_ = command == MenuCommand::SinglePlayer ? GameMode::SinglePlayer : GameMode::Host;
+    case MenuCommand::ContinueSinglePlayer:
+    case MenuCommand::ContinueHost:
+        setupMode_ = command == MenuCommand::SinglePlayer || command == MenuCommand::ContinueSinglePlayer ?
+            GameMode::SinglePlayer : GameMode::Host;
         launchOptions_.reset();
         status_.clear();
         glfwSetWindowTitle(window_, setupMode_ == GameMode::SinglePlayer ? "Godollo | Single player" : "Godollo | Host game");

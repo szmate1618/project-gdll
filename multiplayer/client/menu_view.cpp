@@ -61,7 +61,7 @@ struct MenuView::Impl final : Rml::EventListener {
     MenuCommand command = MenuCommand::None;
     int selected = 0, width = 0, height = 0;
     glm::vec2 pointer{-1};
-    bool left = false, right = false;
+    bool left = false, right = false, suppressCampaignEnterRelease = false;
     struct Input {
         enum Kind { Key, Character, Move, Button, Blur, Wheel } kind;
         int code = 0, action = 0, mods = 0;
@@ -99,9 +99,37 @@ struct MenuView::Impl final : Rml::EventListener {
         if (!result) throw std::runtime_error(std::string("Missing main menu element: ") + id);
         return *result;
     }
-    void select(int row) {
+    void select(int row, bool focus = false) {
         selected = row;
+        element("continue-run").SetClass("selected", row == -1);
         for (int i = 0; i < int(actionIds.size()); ++i) element(actionIds[i]).SetClass("selected", i == row);
+        if (focus) element(row == -1 ? "continue-run" : actionIds[row]).Focus();
+    }
+    void refreshContinue() {
+        const auto* run = host ? host->latestCampaignRun() : nullptr;
+        document->SetClass("has-continue-run", run != nullptr);
+        auto& button = element("continue-run");
+        if (run) {
+            button.RemoveAttribute("disabled");
+            button.SetProperty("tab-index", "auto");
+            setText(element("continue-run-name"), "CONTINUE: " + run->name);
+            setText(element("continue-run-detail"), std::string("Máriabesnyő / ") +
+                (run->singlePlayer ? "Single player" : "Host game") + " / " + std::to_string(run->completed) +
+                " of 3 complete / Next: " + campaignMissionTitle(run->completed));
+        } else {
+            button.SetAttribute("disabled", true);
+            button.SetProperty("tab-index", "none");
+            if (selected == -1) select(0);
+        }
+    }
+    void continueCampaign() {
+        const auto* run = host ? host->latestCampaignRun() : nullptr;
+        if (!run) return;
+        // Selecting a run refreshes the save list, so retain these values first.
+        const auto id = run->id;
+        const bool singlePlayer = run->singlePlayer;
+        if (host->selectCampaignRun(id))
+            command = singlePlayer ? MenuCommand::ContinueSinglePlayer : MenuCommand::ContinueHost;
     }
     void theme(bool modern) {
         document->SetClass("classic", !modern);
@@ -110,6 +138,7 @@ struct MenuView::Impl final : Rml::EventListener {
         element("theme-modern").SetClass("active", modern);
     }
     void ProcessEvent(Rml::Event& event) override {
+        if ((screen == MenuScreen::Host || screen == MenuScreen::SinglePlayer) && host && host->campaignDialogOpen()) return;
         for (auto* target = event.GetTargetElement(); target && target != document; target = target->GetParentNode()) {
             const auto& id = target->GetId();
             if (event.GetId() == Rml::EventId::Click) {
@@ -123,6 +152,11 @@ struct MenuView::Impl final : Rml::EventListener {
                 }
             }
             if (screen != MenuScreen::Choose) continue;
+            if (id == "continue-run" && host && host->latestCampaignRun()) {
+                select(-1);
+                if (event.GetId() == Rml::EventId::Click) continueCampaign();
+                return;
+            }
             for (int i = 0; i < int(actionIds.size()); ++i) if (id == actionIds[i]) {
                 select(i);
                 if (event.GetId() == Rml::EventId::Click) command = commands[i];
@@ -141,10 +175,56 @@ struct MenuView::Impl final : Rml::EventListener {
         const int end = int(field.GetValue().size());
         field.SetSelectionRange(end, end);
     }
+    void campaignDialogKey(const Input& input) {
+        const bool pressed = input.action != GLFW_RELEASE;
+        if (input.code == GLFW_KEY_ESCAPE) {
+            if (pressed) host->dismissCampaignDialog();
+            return;
+        }
+        std::vector<Rml::Element*> controls;
+        const bool deleting = element("campaign-delete-confirm").IsVisible(true);
+        if (deleting) {
+            controls = {&element("campaign-dialog-cancel"), &element("campaign-delete-confirm")};
+        } else {
+            for (const auto* id : {"campaign-rename", "campaign-rename-save", "campaign-archive", "campaign-delete", "campaign-dialog-cancel"}) {
+                auto& control = element(id);
+                if (control.IsVisible(true)) controls.push_back(&control);
+            }
+        }
+        auto* focused = context->GetFocusElement();
+        const auto found = std::find(controls.begin(), controls.end(), focused);
+        if (input.code == GLFW_KEY_TAB) {
+            if (pressed && !controls.empty()) {
+                const int count = int(controls.size());
+                const int previous = found == controls.end() ? ((input.mods & GLFW_MOD_SHIFT) ? 0 : count - 1) : int(found - controls.begin());
+                auto* next = controls[(previous + ((input.mods & GLFW_MOD_SHIFT) ? count - 1 : 1)) % count];
+                if (auto* field = dynamic_cast<Rml::ElementFormControlInput*>(next)) focusField(*field);
+                else next->Focus();
+            }
+            return;
+        }
+        if (input.code == GLFW_KEY_ENTER || input.code == GLFW_KEY_KP_ENTER) {
+            if (pressed && (found == controls.end() || editing())) {
+                element(editing() && !deleting ? "campaign-rename-save" : "campaign-dialog-cancel").Focus();
+                suppressCampaignEnterRelease = true;
+                return;
+            }
+        } else if ((input.code == GLFW_KEY_UP || input.code == GLFW_KEY_DOWN) && !editing()) return;
+        const auto translated = inputKey(input.code);
+        if (translated != Rml::Input::KI_UNKNOWN && found != controls.end()) {
+            if (pressed) context->ProcessKeyDown(translated, modifiers(input.mods));
+            else context->ProcessKeyUp(translated, modifiers(input.mods));
+        }
+    }
     void key(const Input& input) {
         const int code = input.code, mods = modifiers(input.mods);
         const bool pressed = input.action != GLFW_RELEASE;
+        if (!pressed && suppressCampaignEnterRelease && (code == GLFW_KEY_ENTER || code == GLFW_KEY_KP_ENTER)) {
+            suppressCampaignEnterRelease = false;
+            return;
+        }
         if (screen == MenuScreen::Host || screen == MenuScreen::SinglePlayer) {
+            if (host && host->campaignDialogOpen()) { campaignDialogKey(input); return; }
             if (pressed && code == GLFW_KEY_ESCAPE) {
                 auto* select = dynamic_cast<Rml::ElementFormControlSelect*>(context->GetFocusElement());
                 if (select && select->IsSelectBoxVisible()) select->CancelSelectBox();
@@ -203,10 +283,15 @@ struct MenuView::Impl final : Rml::EventListener {
             return;
         }
         if (code == GLFW_KEY_ESCAPE) command = MenuCommand::Quit;
-        else if (code == GLFW_KEY_UP) select((selected + 4) % 5);
-        else if (code == GLFW_KEY_DOWN) select((selected + 1) % 5);
-        else if (code == GLFW_KEY_ENTER || code == GLFW_KEY_KP_ENTER) command = commands[selected];
-        else if (code >= GLFW_KEY_1 && code <= GLFW_KEY_5) command = commands[code - GLFW_KEY_1];
+        else if (code == GLFW_KEY_UP) {
+            const int first = host && host->latestCampaignRun() ? -1 : 0;
+            select(selected == first ? 4 : selected - 1, true);
+        } else if (code == GLFW_KEY_DOWN) {
+            const int first = host && host->latestCampaignRun() ? -1 : 0;
+            select(selected == 4 ? first : selected + 1, true);
+        } else if (code == GLFW_KEY_ENTER || code == GLFW_KEY_KP_ENTER) {
+            if (selected == -1) continueCampaign(); else command = commands[selected];
+        } else if (code >= GLFW_KEY_1 && code <= GLFW_KEY_5) command = commands[code - GLFW_KEY_1];
     }
     void processInput() {
         if (editor) editor->focusPendingInput();
@@ -236,8 +321,10 @@ struct MenuView::Impl final : Rml::EventListener {
 
 MenuView::MenuView(const std::filesystem::path& directory) : impl_(std::make_unique<Impl>(directory)) {}
 MenuView::~MenuView() = default;
-void MenuView::configureHost(const Options& defaults, const std::vector<std::filesystem::path>& directories) {
-    impl_->host = std::make_unique<HostSetupView>(*impl_->document, defaults, directories);
+void MenuView::configureHost(const Options& defaults, const std::vector<std::filesystem::path>& directories,
+                             const std::filesystem::path& campaignDirectory) {
+    impl_->host = std::make_unique<HostSetupView>(*impl_->document, defaults, directories, campaignDirectory);
+    impl_->refreshContinue();
 }
 ServerOptions MenuView::hostOptions(bool singlePlayer) {
     if (!impl_->host) throw std::runtime_error("Host setup is not configured");
@@ -256,7 +343,9 @@ void MenuView::draw(MenuScreen screen, const std::string& message, const std::st
     auto& self = *impl_;
     const bool setup = screen == MenuScreen::Host || screen == MenuScreen::SinglePlayer;
     const bool enteringSetup = self.screen != screen && setup;
-    if (enteringSetup && self.host) self.host->refreshCampaignProgress();
+    const bool enteringChoose = self.screen != screen && screen == MenuScreen::Choose;
+    if ((enteringSetup || enteringChoose) && self.host) self.host->refreshCampaignProgress();
+    if (enteringChoose) self.refreshContinue();
     if (self.screen != screen) { self.blur(); self.screen = screen; }
     self.document->SetClass("creating", screen == MenuScreen::Character);
     self.document->SetClass("loading", screen == MenuScreen::Loading);
@@ -267,7 +356,6 @@ void MenuView::draw(MenuScreen screen, const std::string& message, const std::st
         screen == MenuScreen::SinglePlayer ? "SINGLE PLAYER" : screen == MenuScreen::Host ? "HOST GAME" : "GODOLLO");
     setText(self.element("menu-subtitle"), screen == MenuScreen::Character ? "YOUR CHARACTERS / LOCAL STUDIO" :
         setup ? "CHOOSE A CATEGORY, SCENARIO AND SESSION OPTIONS" : "CHOOSE YOUR NEXT SESSION");
-    setText(self.element("host-start"), screen == MenuScreen::SinglePlayer ? "START PLAYING" : "START HOSTING");
     setText(self.element("host-network-note"), screen == MenuScreen::SinglePlayer ?
         "A private, offline session. Your scenario and session options are kept when you return." :
         "Friends join by IP address and UDP port. Internet play may need router/firewall setup.");
@@ -283,6 +371,8 @@ void MenuView::draw(MenuScreen screen, const std::string& message, const std::st
     self.runtime->renderer().render(*self.context, width, height, [&] {
         if (enteringSetup && self.host && self.host->canStart()) self.element("host-start").Focus();
         self.processInput();
+        setText(self.element("host-start"), self.host ? self.host->startLabel(screen == MenuScreen::SinglePlayer) :
+            screen == MenuScreen::SinglePlayer ? "START PLAYING" : "START HOSTING");
     });
 }
 void MenuView::key(int key, int action, int modifiers) { impl_->inputs.push_back({Impl::Input::Key, key, action, modifiers}); }

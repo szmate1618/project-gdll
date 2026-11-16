@@ -1,11 +1,15 @@
 #pragma once
 #include "scene.hpp"
+#include <cstdint>
 
 namespace multiplayer {
 inline constexpr std::uint32_t campaignMissionCount = 3;
 struct CampaignRun {
     std::string id, name;
     std::uint32_t completed = 0;
+    std::int64_t lastPlayed = 0; // Unix milliseconds; zero for legacy or never-played runs.
+    bool archived = false;
+    bool singlePlayer = false; // Latest launch mode, used by the main-menu shortcut.
 };
 // Host-owned saves. A run is independent of character selection and other runs.
 class CampaignSaves {
@@ -14,6 +18,10 @@ public:
     std::vector<CampaignRun> list() const;
     CampaignRun create(const std::string& name) const;
     CampaignRun read(const std::string& id) const;
+    CampaignRun rename(const std::string& id, const std::string& name) const;
+    CampaignRun setArchived(const std::string& id, bool archived) const;
+    void remove(const std::string& id) const;
+    CampaignRun played(const std::string& id, bool singlePlayer) const;
     CampaignRun complete(const std::string& id, std::uint32_t mission) const;
 private:
     void write(const CampaignRun& run) const;

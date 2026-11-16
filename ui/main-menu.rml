@@ -19,6 +19,7 @@
         </div>
         <div id="header-rule"></div>
         <div id="choose-screen">
+            <button id="continue-run"><span id="continue-run-name"></span><span id="continue-run-detail"></span></button>
             <div id="menu-actions">
                 <button id="play-single" class="menu-action selected"><span class="action-key">1</span><span class="action-name">SINGLE PLAYER</span><span class="action-detail">A private, offline session</span></button>
                 <button id="play-host" class="menu-action"><span class="action-key">2</span><span class="action-name">HOST GAME</span><span class="action-detail">Start a session with friends</span></button>
@@ -41,18 +42,27 @@
             <div id="host-scenarios-heading">CHOOSE A SCENARIO</div>
             <div id="host-scenario-list"></div>
             <div id="host-list-empty">No scenarios in this category.</div>
+            <div id="campaign-runs-panel">
+                <div id="campaign-runs-heading">YOUR RUNS</div>
+                <button id="campaign-new">+ NEW RUN</button>
+                <button id="campaign-show-archived">SHOW ARCHIVED RUNS</button>
+                <div id="campaign-run-list"></div>
+                <div id="campaign-empty"></div>
+            </div>
             <div id="host-options-panel">
                 <div id="host-campaign-settings">
                     <div id="campaign-title">MÁRIABESNYŐ</div>
-                    <label for="campaign-run" id="campaign-run-label">CAMPAIGN RUN / FRIEND GROUP</label>
-                    <select id="campaign-run"></select>
+                    <div id="campaign-selected-name"></div>
+                    <button id="campaign-manage">MANAGE...</button>
                     <div id="campaign-new-run">
                         <label for="campaign-name">NAME THIS RUN</label>
-                        <input id="campaign-name" type="text" maxlength="48" value="My group" />
+                        <input id="campaign-name" type="text" maxlength="48" value="New run" />
                     </div>
                     <div id="campaign-progress"></div>
+                    <div id="campaign-last-played"></div>
                     <div id="campaign-next"></div>
                     <div id="campaign-brief"></div>
+                    <div id="campaign-checkpoint"></div>
                     <div id="campaign-error"></div>
                 </div>
                 <div id="host-scenario-settings">
@@ -105,6 +115,22 @@
             <button id="host-back">BACK</button>
             <button id="host-start">START HOSTING</button>
             <div id="host-network-note">Friends join by IP address and UDP port. Internet play may need router/firewall setup.</div>
+            <div id="campaign-dialog">
+                <div id="campaign-dialog-panel">
+                    <div id="campaign-dialog-title"></div>
+                    <div id="campaign-dialog-message"></div>
+                    <div id="campaign-manage-fields">
+                        <label for="campaign-rename">RUN NAME</label>
+                        <input id="campaign-rename" type="text" maxlength="48" />
+                        <button id="campaign-rename-save">SAVE NAME</button>
+                        <button id="campaign-archive">ARCHIVE RUN</button>
+                        <button id="campaign-delete">DELETE RUN...</button>
+                    </div>
+                    <div id="campaign-dialog-error"></div>
+                    <button id="campaign-dialog-cancel">CANCEL</button>
+                    <button id="campaign-delete-confirm">DELETE RUN</button>
+                </div>
+            </div>
         </div>
         <div id="character-screen" class="empty">
             <div id="character-roster" class="panel">

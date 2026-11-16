@@ -21,24 +21,39 @@ unattended start path for existing command-line sessions and automated checks.
 
 ## Campaign runs
 
-Choose **Campaign → Máriabesnyő** in Single Player or Host Game. Select an
-existing named run, or **New campaign run** and give it a group name, such as
-“Friday friends”. Several runs can use the same campaign and even the same name;
-each has a distinct ID and independent progress. Existing runs show completed
-missions and the next briefing. Completed runs remain listed but cannot launch;
-create another run to play again. Setup refreshes progress when reopened.
+Choose **Campaign → Máriabesnyő** in Single Player or Host Game. The campaign
+describes the missions; each named run stores one group's progress through them.
+The visible run list shows the name, completed missions, next mission and last
+played time. Select a run and choose **Continue run**, or choose **New run**, give
+it a name such as “Friday friends”, and choose **Start new run**. Several runs can
+use the same campaign and even the same name; each has a distinct ID and
+independent progress. The main-menu **Continue** shortcut identifies the latest
+unfinished, active run and uses its most recent Single Player or Host Game mode.
+It opens setup for review before launch. Setup refreshes progress when reopened.
+
+Rename changes only the selected run's display name. Archive removes a run from
+the active list while keeping its progress; show archived runs to restore one.
+Deleting a run permanently removes only its save and requires confirmation with
+the run name. Completed runs remain available for management but cannot launch;
+start a new run to play again. Starting a new run preserves every existing run.
 
 Only the host writes `userdata/campaigns/mariabesnyo/<run-id>.json`, beside the
-game executable. Each versioned save records the run ID, display name, campaign ID
-and number of completed missions. Character selection is independent of the run.
+game executable. Each versioned save records the run ID, display name, campaign
+ID, number of completed missions, archive state, last played time and most recent
+launch mode. Last played uses Unix milliseconds and updates on launch and mission
+completion; a newly created run has no played time until launched. Older version
+1 saves remain readable and show an unknown last-played time until played again.
+Character selection is independent of the run.
 Clients never receive save paths and cannot choose or edit progress. Completion
 uses validated atomic replacement before announcing the next mission. A write
 failure returns to briefing with an explanation; ready/start retries the save.
 Malformed saves are retained and reported.
 
-Every attempt starts from its mission setup. Inventory, health, moved props and
-individual kills are not campaign persistence. Starting a saved run always opens
-the newest unfinished mission. The map must be installed as
+Progress is saved at **mission checkpoints**: the completed-mission count, rather
+than the exact state within an attempt. Every attempt starts from its mission
+setup. Inventory, health, moved props and individual kills are not campaign
+persistence. Continuing a saved run always opens the newest unfinished mission.
+The map must be installed as
 `mariabesnyo/mariabesnyo.glb` beneath the map/content directory (the development
 copy is `output/mariabesnyo/mariabesnyo.glb`). The ordinary map fingerprint handshake
 still validates joining clients. Campaign generation never modifies this map.
@@ -86,9 +101,11 @@ asset metadata and monotonic actor revisions.
 
 ## Validation
 
-`test_campaign` covers isolated saves, readiness/leader rules, late joining,
-abandon/retry, exact house populations, extraction consensus, cache replication,
-retry stability and church completion. It uses a synthetic map by default:
+`test_campaign` covers isolated saves, legacy save loading, recent-run ordering,
+renaming, archiving/restoring, deletion, launch metadata, readiness/leader rules,
+late joining, abandon/retry, exact house populations, extraction consensus, cache
+replication, retry stability and church completion. It uses a synthetic map by
+default:
 
 ```
 ./build/multiplayer/test_campaign assets/test.glb build/multiplayer/campaign-qa

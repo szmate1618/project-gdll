@@ -5,8 +5,10 @@
 #include "inventory/item_config.hpp"
 #include "json.hpp"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <fstream>
+#include <limits>
 #include <random>
 #ifdef _WIN32
 #define NOMINMAX
@@ -22,8 +24,18 @@ bool validId(const std::string& id) {
 }
 void validate(const CampaignRun& run) {
     if (!validId(run.id) || run.name.empty() || run.name.size()>64 ||
-        run.name.find_first_of("\r\n\t")!=std::string::npos || run.completed>campaignMissionCount)
+        run.name.find_first_of("\r\n\t")!=std::string::npos || run.completed>campaignMissionCount || run.lastPlayed<0)
         throw std::runtime_error("Invalid campaign run");
+}
+std::int64_t playedTime() {
+    const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    // Launches within one clock tick still need a strict order across save objects.
+    static std::atomic<std::int64_t> previous{0};
+    auto observed=previous.load(std::memory_order_relaxed);
+    for (;;) {
+        const auto next=std::max<std::int64_t>(now,observed+1);
+        if (previous.compare_exchange_weak(observed,next,std::memory_order_relaxed)) return next;
+    }
 }
 }
 std::filesystem::path campaignSaveDirectory() { return userDataDirectory()/"campaigns/mariabesnyo"; }
@@ -43,6 +55,14 @@ CampaignRun CampaignSaves::read(const std::string& id) const {
         data.at("completed").get<std::uint64_t>()>campaignMissionCount)
         throw std::runtime_error("Unsupported campaign save");
     CampaignRun run{data.at("id").get<std::string>(),data.at("name").get<std::string>(),data.at("completed").get<std::uint32_t>()};
+    if (const auto played=data.find("last_played"); played!=data.end()) {
+        if (!played->is_number_integer() || (played->is_number_unsigned() &&
+            played->get<std::uint64_t>()>std::uint64_t(std::numeric_limits<std::int64_t>::max())))
+            throw std::runtime_error("Invalid campaign last-played time");
+        run.lastPlayed=played->get<std::int64_t>();
+    }
+    run.archived=data.value("archived",false);
+    run.singlePlayer=data.value("single_player",false);
     validate(run);
     if (run.id!=id) throw std::runtime_error("Campaign save ID does not match its filename");
     return run;
@@ -52,7 +72,10 @@ std::vector<CampaignRun> CampaignSaves::list() const {
     if (!std::filesystem::exists(directory_)) return runs;
     for (const auto& entry:std::filesystem::directory_iterator(directory_))
         if (entry.is_regular_file() && entry.path().extension()==".json") runs.push_back(read(entry.path().stem().string()));
-    std::sort(runs.begin(),runs.end(),[](const auto& a,const auto& b) { return a.name==b.name ? a.id<b.id : a.name<b.name; });
+    std::sort(runs.begin(),runs.end(),[](const auto& a,const auto& b) {
+        if (a.lastPlayed!=b.lastPlayed) return a.lastPlayed>b.lastPlayed;
+        return a.name==b.name ? a.id<b.id : a.name<b.name;
+    });
     return runs;
 }
 void CampaignSaves::write(const CampaignRun& run) const {
@@ -63,7 +86,8 @@ void CampaignSaves::write(const CampaignRun& run) const {
     {
         std::ofstream output(temporary,std::ios::trunc);
         output << nlohmann::json{{"schema","godollo.campaign-run"},{"version",1},{"campaign","mariabesnyo"},
-            {"id",run.id},{"name",run.name},{"completed",run.completed}}.dump(2) << '\n';
+            {"id",run.id},{"name",run.name},{"completed",run.completed},{"last_played",run.lastPlayed},
+            {"archived",run.archived},{"single_player",run.singlePlayer}}.dump(2) << '\n';
         output.close();
         if (!output) throw std::runtime_error("Cannot save campaign progress");
     }
@@ -82,10 +106,24 @@ CampaignRun CampaignSaves::create(const std::string& name) const {
     while (std::filesystem::exists(path(run.id)));
     write(run); return run;
 }
+CampaignRun CampaignSaves::rename(const std::string& id,const std::string& name) const {
+    auto run=read(id); run.name=name; write(run); return run;
+}
+CampaignRun CampaignSaves::setArchived(const std::string& id,bool archived) const {
+    auto run=read(id); run.archived=archived; write(run); return run;
+}
+void CampaignSaves::remove(const std::string& id) const {
+    if (!std::filesystem::remove(path(id))) throw std::runtime_error("Campaign run no longer exists");
+}
+CampaignRun CampaignSaves::played(const std::string& id,bool singlePlayer) const {
+    auto run=read(id);
+    if (run.archived) throw std::runtime_error("Restore this archived run before continuing it.");
+    run.lastPlayed=playedTime(); run.singlePlayer=singlePlayer; write(run); return run;
+}
 CampaignRun CampaignSaves::complete(const std::string& id,std::uint32_t mission) const {
     auto run=read(id);
     if (mission!=run.completed || mission>=campaignMissionCount) throw std::runtime_error("Campaign progress changed; reopen this run");
-    ++run.completed; write(run); return run;
+    ++run.completed; run.lastPlayed=playedTime(); write(run); return run;
 }
 std::string campaignMissionTitle(std::uint32_t mission) {
     switch (mission) {
@@ -100,7 +138,7 @@ std::string campaignMissionBriefing(std::uint32_t mission) {
     case 0: return "Wake in separate random family houses with empty inventories. A hunting knife lies beside each survivor. Twenty zombies occupy each starting house. Get every survivor to the extraction zone at the middle of the eastern map edge.";
     case 1: return "Start at eastern extraction. Find the marked supply cache: a kei truck, 2 SMGs, 4 pistols, ammunition, 6 grenades and 2 hunting knives. Collect every supply and drive the truck back. All survivors must return to extraction.";
     case 2: return "Start at eastern extraction with a fresh mission kit. Reach the Nagyboldogasszony Basilica, eliminate its entire garrison, then bring every survivor back to extraction. Equipment and kills are reset for every attempt.";
-    default: return "All three missions are complete. Create another named run to play with a different group.";
+    default: return "All three missions are complete. Create another named run to play again.";
     }
 }
 void configureCampaign(Options& options) {

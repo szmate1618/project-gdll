@@ -66,7 +66,7 @@ HostSetup::HostSetup(const Options& defaults, const std::vector<std::filesystem:
     if (defaults.arenaMode) selected=scenarios_.size()-1;
     HostScenario campaign;
     campaign.category=HostScenarioCategory::Campaign; campaign.name="Máriabesnyő";
-    campaign.description="Three cooperative missions. Independent named runs for each friend group; progress stays on this host.";
+    campaign.description="Three cooperative missions. Switch between independent named runs; progress is saved on this host.";
     campaign.authoredDogs=0;
     try { auto options=defaults; configureCampaign(options); }
     catch (const std::exception& error) { campaign.error=error.what(); }
@@ -167,7 +167,9 @@ ServerOptions HostSetup::options(bool singlePlayer) const {
         CampaignSaves saves(campaignDirectory);
         const auto run=campaignRun.empty()?saves.create(campaignName):saves.read(campaignRun);
         if (run.completed==campaignMissionCount) throw std::runtime_error("This campaign run is complete. Create a new run to play again.");
+        if (run.archived) throw std::runtime_error("Restore this archived run before continuing it.");
         campaignRun=run.id;
+        saves.played(run.id,singlePlayer);
         result.campaignRun=run.id; result.campaignDirectory=campaignDirectory;
         return result;
     }
