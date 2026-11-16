@@ -21,6 +21,7 @@ Use this guide as a navigation aid; read the relevant code for current behavior.
 | Standard benchmarks and reports | [docs/BENCHMARKS.md](docs/BENCHMARKS.md), [CPU-load-dependent GPU timing on integrated hardware](docs/benchmarks/cpu-gpu-overlap-2026-10-22.txt), `tests/benchmark_*.cpp`, `src/frame_profile.hpp/.cpp`, `tools/summarize_render_benchmark.py`; rendering comparisons include the 100,000-zombie open-area case |
 | Simulation spatial queries and candidate reuse | [docs/SIMULATION_QUERIES.md](docs/SIMULATION_QUERIES.md): callers, cadence, existing indexes, and requirements for batched neighbor candidates |
 | Known correctness tasks | [tasks/review-follow-ups.md](tasks/review-follow-ups.md) |
+| Household furnishing follow-ups | [tasks/interior-furnishing.md](tasks/interior-furnishing.md) |
 | Setup, generator usage, geography | [README.md](README.md), `config.json`, `src/config.py` |
 | Downloads and map publication | `src/data.py`, `src/generate.py`, `src/fence_scene_update.py`, `src/glb.py`, `src/verify.py` |
 | Terrain and town geometry | `src/terrain.py`, `src/osm.py`, `src/buildings.py`, `src/building_details.py`, `src/wall_openings.py`, `src/facade_surface.py`, `src/building_caps.py`, `src/roads.py`, `src/road_scene_update.py`, `src/terrain_surface_update.py`, `src/scene_mesh_update.py`, `tools/update_road_offset.py`, `src/railways.py`, `src/fences.py`, `src/terrain_surfaces.py`, `src/terrain_profile.py` |

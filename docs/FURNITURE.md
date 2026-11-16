@@ -1,5 +1,8 @@
 # Household furniture
 
+Planned layout, walking-route and variation work is tracked in
+[house furnishing follow-ups](../tasks/interior-furnishing.md).
+
 The first set comprises a two-seat sofa, dining table, wooden dining chair,
 double bed, kitchen cupboard, and an independently movable pillow. The bed
 contains its wooden frame and a single mattress; there are no sheet meshes or
