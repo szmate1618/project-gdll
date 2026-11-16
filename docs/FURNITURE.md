@@ -27,6 +27,7 @@ display, stock cartons and packaged goods. `src/shop_furniture.cpp` defines
 these colored box compounds. Shelf bays and the checkout's cashier space are
 physically open. Named shelf boards and the register platform provide exact
 support surfaces; cartons and products remain independently movable bodies.
+See [shop interiors](SHOPS.md) for generation, placement and runtime behavior.
 
 `src/furniture.cpp` registers the native item prototypes;
 `src/household_furniture.cpp` defines storage/appliances and

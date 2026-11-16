@@ -237,6 +237,8 @@ The loader reserves two stable internal-door slots before streaming. Layouts
 are generated independently on both peers; `shopFloorplanVersion` participates
 in the multiplayer fingerprint. Unsupported candidates retain ordinary utility
 or basic-floor fallbacks, without changing their recorded building use.
+The [shop interior guide](SHOPS.md) covers physical fixtures, merchandise,
+session persistence, multiplayer and the publication audit.
 
 ## Secondary activity evidence
 
