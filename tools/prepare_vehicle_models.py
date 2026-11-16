@@ -107,11 +107,12 @@ def main():
     sheet=Image.new('RGB',(1600,round(rows*418*2/3)+104),'#101722')
     draw=ImageDraw.Draw(sheet)
     draw.text((25,18),'VEHICLE MESH COMPARISONS',font=font(30),fill='white')
-    draw.text((25,60),'Original on left | selected output on right | 999 triangles by default; up to 1,500 where useful',font=font(18),fill='#a7bfd9')
+    maximum=max((row['triangle_budget'] for row in records),default=999)
+    draw.text((25,60),f'Original on left | selected output on right | 999 triangles by default; up to {maximum:,} where useful',font=font(18),fill='#a7bfd9')
     for i,card in enumerate(cards):
         sheet.paste(card.resize((800,round(418*2/3)),Image.Resampling.LANCZOS),((i%columns)*800,104+(i//columns)*round(418*2/3)))
     atomic(root/'comparisons/overview.png',image_bytes(sheet))
-    atomic(root/'preparation.json',json_bytes({'default_maximum_triangles':999,'maximum_triangles':1500,'meshoptimizer':'1.3',
+    atomic(root/'preparation.json',json_bytes({'default_maximum_triangles':999,'maximum_triangles':maximum,'meshoptimizer':'1.3',
         'preview':'Deterministic textured CPU rasterization; no normal maps, environment reflections or PBR specular highlights.',
         'variants':records}))
 

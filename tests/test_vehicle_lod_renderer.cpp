@@ -32,6 +32,15 @@ void move(viewer::VehicleLayer& cars,std::size_t id,glm::vec3 delta) {
     for(auto& wheel:pose.wheels) wheel[3]+=glm::vec4(delta,0);
     cars.setPose(id,pose,{});
 }
+void validateAssets(const std::filesystem::path& models,const viewer::VehicleConfig& type) {
+    const auto levels=viewer::loadVehicleLods(models,type.id,&type);
+    require(levels.size()==4,"Prepared asset type failed validation");
+    if(type.id=="ural_4320") for(const auto& level:levels) {
+        std::size_t triangles=0;
+        for(const auto& primitive:level.primitives) triangles+=primitive.indices.size()/3;
+        require(triangles>0 && triangles<=3000,"Ural mesh exceeds its 3000-triangle budget");
+    }
+}
 void run(const std::filesystem::path& models,const std::filesystem::path& configs,const std::filesystem::path& output) {
     std::filesystem::create_directories(output);
     viewer::Model scene; scene.materials.push_back({});
@@ -43,7 +52,7 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
     renderer.setVehicleAssets(models);
     const auto types=viewer::loadVehicleConfigs(configs);
     for(const auto& type:types) {
-        require(viewer::loadVehicleLods(models,type.id,&type).size()==4,"Prepared asset type failed validation");
+        validateAssets(models,type);
         viewer::VehicleLayer car(physics,{type}); car.add({0,.8f,0});
         renderer.setVehicleInstancing(false);
         renderer.updateVehicles(car);
@@ -61,12 +70,16 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         renderer.setSkipHighestDetail(false); renderer.render(camera);
         require(renderer.vehicleStats().levels[0]==1,"Disabling the restriction must restore car LOD0");
         renderer.writeScreenshot(output/(type.id+".ppm"));
-        if (type.id == "japanese_kei_truck_1990s") {
+        if (type.id == "japanese_kei_truck_1990s" || type.id == "ural_4320") {
             const auto eye = car.pose(0).chassis.center + type.seats[0].eyePosition;
             lookAt(camera,eye,eye+glm::vec3(0,0,-10));
             renderer.updateVehicles(car,0); renderer.render(camera);
-            renderer.writeScreenshot(output/"kei-truck-driver.ppm");
+            renderer.writeScreenshot(output/(type.id=="ural_4320" ? "ural-4320-driver.ppm" : "kei-truck-driver.ppm"));
             renderer.updateVehicles(car);
+        }
+        if (type.id == "ural_4320") {
+            lookAt(camera,{-6,3.5f,8},{0,1.3f,0}); renderer.render(camera);
+            renderer.writeScreenshot(output/"ural-4320-rear.ppm");
         }
         const float distances[]{30,70,140};
         for(std::size_t level=1;level<4;++level) {
@@ -153,6 +166,15 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         lookAt(camera,{6,3,-8},{0,.8f,0}); renderer.render(camera);
         renderer.writeScreenshot(output/"kei-truck-scale.ppm");
     }
+    const auto ural = std::find_if(types.begin(),types.end(),[](const auto& type) { return type.id=="ural_4320"; });
+    if (ural != types.end()) {
+        viewer::VehicleLayer comparison(physics,types);
+        comparison.add({-2.5f,viewer::vehiclePivotHeight,0},0,0);
+        comparison.add({2.5f,viewer::vehiclePivotHeight,0},0,std::size_t(ural-types.begin()));
+        renderer.updateVehicles(comparison);
+        lookAt(camera,{10,5,-13},{0,1.2f,0}); renderer.render(camera);
+        renderer.writeScreenshot(output/"ural-4320-scale.ppm");
+    }
     viewer::Renderer::checkErrors("vehicle fleet");
 }
 }
@@ -164,7 +186,7 @@ int main(int argc,char** argv) {
         try {
             const auto types = viewer::loadVehicleConfigs(argv[2]);
             for (const auto& type : types)
-                require(viewer::loadVehicleLods(argv[1],type.id,&type).size()==4,"Prepared asset type failed validation");
+                validateAssets(argv[1],type);
             std::cout<<"All "<<types.size()<<" vehicle types and "<<types.size()*4<<" LoDs match their configured fitting frames\n";
             return 0;
         } catch (const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }

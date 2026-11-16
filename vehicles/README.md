@@ -1,7 +1,7 @@
 # Vehicle definitions
 
 Each TOML file defines a car type, following the gameplay definitions in `storage/weapons/*.gameplay.toml`.
-There are 17 definitions for the downloaded vehicle types, including the three Fiat
+There are 18 definitions for the downloaded vehicle types, including the three Fiat
 variants. The filename stem is its stable type name. Definitions are loaded once
 at startup; the default spawned car uses `toyota_corolla_1999.toml`.
 
@@ -9,16 +9,19 @@ at startup; the default spawned car uses `toyota_corolla_1999.toml`.
 | --- | --- |
 | `name` | Display name used by the entry action |
 | `seat_count` | Number of seats, from 1 to 4; must match the `[[seats]]` tables |
-| `weight_kg` | Total gameplay mass; the chassis uses this minus the four 25 kg wheels |
+| `weight_kg` | Total gameplay mass; the chassis uses this minus the four physical wheels |
 | `[dimensions]` | `length_m` real-car fitting target; `width_m` and `height_m` measured fitted mesh bounds, including mirrors |
 | `[dimensions].body_width_m` (optional) | Body width excluding mirrors, used for chassis collision and inertia; absent uses `width_m` |
+| `[chassis].half_height_m` (optional) | Half-height of the dynamic lower body about the shared pivot; absent uses the scaled car hull |
 | `[cabin]` (optional) | Chassis-local `center` and `half_extents` in meters for a cab-over vehicle; absent preserves the scaled sedan fit |
 | `[suspension]` (optional) | Body ride frequencies, damping, loaded travel, chassis center of mass and axle weight distribution; see below |
 | `[drivetrain].layout` (optional table) | `fwd`, `rwd`, or `awd`; absent table preserves the legacy `awd` default |
 | `[engine]` (optional) | RPM limits, launch RPM, torque curve in N·m and throttle-release engine braking |
 | `[transmission]` (optional) | Forward/reverse ratios, final drive, automatic shift thresholds/delay and reverse RPM limit |
 | `[resistance]` (optional) | Aerodynamic `drag_area_m2` (Cd × frontal area) and dimensionless `rolling_coefficient` |
+| `[brakes].torque_nm` (optional) | Maximum service-brake torque per physical wheel; defaults to 1,400 N·m; shared slip control still applies |
 | `[wheels].radius_m`, `width_m` | Per-type physical tire cylinder dimensions in meters |
+| `[wheels].mass_kg` (optional) | Mass per physical wheel, default 25 kg; also used for wheel inertia and suspension tuning |
 | `[wheels]` | `front_left`, `front_right`, `rear_left`, `rear_right` wheel centers |
 | `[headlights]` | `left` and `right` light-emitter positions |
 | `[[seats]].eye_position` | Seated player's eye/camera position |
@@ -68,7 +71,7 @@ Every catalog vehicle explicitly selects a drivetrain layout:
 | --- | --- |
 | `fwd` | Corolla, both Golfs, Focus, V70, Passat, Astra, Corsa, Octavia, Swift |
 | `rwd` | All three Fiat 126p variants, Lada 2107, Mercedes S 500 |
-| `awd` | Grand Vitara and the kei truck |
+| `awd` | Grand Vitara, the kei truck and Ural-4320 |
 
 Source models do not consistently identify drivetrain trim. These are selected
 gameplay variants; the V70 and Swift use their front-drive variants. All layouts
@@ -97,7 +100,7 @@ for controls and the distinction between tire grip and arcade assistance.
 
 ## Engines, automatic gears and road resistance
 
-All 17 definitions specify a gameplay engine and transmission. The model assets
+All 18 definitions specify a gameplay engine and transmission. The model assets
 do not reliably identify engines, model-year trims or gearboxes. These values
 are tuning estimates for selected variants, not manufacturer specifications.
 Automatic shifting assists every car, including cars represented with manual
@@ -118,6 +121,7 @@ gear ratios. The tuned Fiat has a stronger engine as well as firmer suspension.
 | Suzuki Grand Vitara 2000 | 174 | 6500 | 5 | 4.88 |
 | Suzuki Swift 2024 | 112 | 6500 | 5 | 4.29 |
 | Toyota Corolla 1999 | 115 | 6500 | 5 | 4.05 |
+| Ural-4320 military truck | 637 | 2800 | 5 | 7.32 |
 | Volkswagen Golf Mk1 1983 | 132 | 6200 | 5 | 3.9 |
 | Volkswagen Golf V 2006 | 148 | 6500 | 5 | 3.65 |
 | Volkswagen Passat B8 | 250 | 6000 | 6 | 4.06 |
@@ -175,7 +179,8 @@ the shared road-car default:
 | `center_of_mass_height_m` | 0.52 | Chassis COM above the neutral tire support plane; 0.2–1.2 m, within vehicle height |
 | `front_weight_fraction` | 0.55 | Fraction of sprung chassis mass supported by the front axle; 0.25–0.75 |
 
-Each wheel supports half its axle's sprung mass plus its own 25 kg. The chassis
+Each wheel supports half its axle's sprung mass plus its configured wheel mass
+(25 kg by default). The chassis
 COM lies between the axle midpoints according to the configured weight fraction.
 Spring stiffness and damping are derived from each corner's sprung mass, then
 converted to Box3D's wheel-joint effective-mass settings. Spring preload keeps
@@ -234,3 +239,23 @@ It has exactly two cab seats and two side entry/exit points, with no cargo-bed
 seats. Seat 0 remains the front-left driver under the shared game convention.
 The explicit forward `[cabin]` moves its collider away from the open bed. Enter,
 WASD, Space braking and the existing third-person camera work as for other cars.
+
+## Ural-4320 military truck
+
+`ural_4320.toml` joins the normal seeded vehicle population in standalone and
+multiplayer. It uses a 7.366 m length and 8,020 kg empty mass reference, a diesel
+torque curve, five automatically shifted gears and 6,500 N·m service-brake torque
+per physical wheel. A 0.28 m dynamic chassis half-height retains 0.40 m neutral
+ground clearance independently of the tall canvas roof. Steering torque scales
+with supported tire load and radius above the existing car baseline.
+Each physical wheel weighs 150 kg, a gameplay estimate for the large truck tires
+and four-contact representation of the rear bogie.
+Engine, gearing, drag and suspension remain gameplay estimates.
+Two usable cab seats follow the game's left-driver/right-passenger convention;
+the reference truck's three-person bench and cargo passengers are not simulated.
+
+The mesh retains six visible wheels, while the existing four-contact physics uses
+the midpoint of the rear bogie for its rear contacts. Imported tires remain static
+visual geometry. The covered bed has no entry points. See the
+[asset preparation notes](../assets/vehicles/README.md#ural-4320-military-truck)
+and [reference dimensions](../assets/vehicles/DIMENSIONS.md).

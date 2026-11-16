@@ -6,7 +6,7 @@ namespace viewer {
 namespace {
 float sprungMass(const VehicleConfig& config, std::size_t wheel) {
     const float fraction = wheel < 2 ? config.suspension.frontWeightFraction : 1 - config.suspension.frontWeightFraction;
-    return (config.weightKg - 4 * vehicleWheelMassKg) * fraction * .5f;
+    return (config.weightKg - 4 * config.wheelMassKg) * fraction * .5f;
 }
 }
 glm::vec3 vehicleChassisCenterOfMass(const VehicleConfig& config) {
@@ -17,7 +17,7 @@ glm::vec3 vehicleChassisCenterOfMass(const VehicleConfig& config) {
     return center;
 }
 float vehicleWheelSupportMass(const VehicleConfig& config, std::size_t wheel) {
-    return sprungMass(config, wheel) + vehicleWheelMassKg;
+    return sprungMass(config, wheel) + config.wheelMassKg;
 }
 void configureVehicleSuspension(b3WheelJointDef& joint, const VehicleConfig& config,
                                const b3MassData& chassis, std::size_t wheel, float gravity) {
@@ -34,7 +34,7 @@ void configureVehicleSuspension(b3WheelJointDef& joint, const VehicleConfig& con
     const auto lever = glm::cross(anchor - glm::vec3(chassis.center.x, chassis.center.y, chassis.center.z), glm::vec3(0, 1, 0));
     const auto& i = chassis.inertia;
     const glm::mat3 inertia({i.cx.x, i.cx.y, i.cx.z}, {i.cy.x, i.cy.y, i.cy.z}, {i.cz.x, i.cz.y, i.cz.z});
-    const float inverseMass = 1 / chassis.mass + 1 / vehicleWheelMassKg + glm::dot(lever, glm::inverse(inertia) * lever);
+    const float inverseMass = 1 / chassis.mass + 1 / config.wheelMassKg + glm::dot(lever, glm::inverse(inertia) * lever);
     // Box3D derives stiffness/damping from the two-body joint effective mass.
     // Convert body ride settings so k=m_sprung*omega^2 and c=2*zeta*m_sprung*omega.
     const float massRatio = std::sqrt(mass * inverseMass);

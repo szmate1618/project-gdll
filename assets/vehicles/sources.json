@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "checked_on": "2026-10-24",
+  "checked_on": "2026-11-16",
   "license_policy": "Commercial use and modification permitted; preserve attribution, license link and modification notice.",
   "triangle_count_source": "sources.json lists Sketchfab API faceCount; preparation.json records measured triangles from downloaded glTF and output GLBs, counting scene instances.",
-  "download_status": "All 15 official glTF archives downloaded and SHA-256 recorded; all bundled notices verified CC BY 4.0.",
+  "download_status": "Official glTF archives downloaded; see per-model hashes and bundled notices.",
   "models": [
     {
       "requested_name": "Toyota Corolla 1999",
@@ -515,9 +515,43 @@
         "source/japanese-kei-truck-1990s/license.txt"
       ],
       "download_method": "Official Sketchfab glTF ZIP downloaded by the user through Firefox"
+    },
+    {
+      "requested_name": "Ural 4320",
+      "uid": "f953c51a5dbc4a15949f4dcc0905c4e8",
+      "slug": "ural-4320",
+      "api_url": "https://api.sketchfab.com/v3/models/f953c51a5dbc4a15949f4dcc0905c4e8",
+      "metadata_status": 200,
+      "checked_on": "2026-11-16",
+      "name": "Ural 4320",
+      "author": "Brout",
+      "author_url": "https://sketchfab.com/davidbroutian",
+      "url": "https://sketchfab.com/3d-models/ural-4320-f953c51a5dbc4a15949f4dcc0905c4e8",
+      "listed_triangles": 8492,
+      "license": {
+        "uri": "https://api.sketchfab.com/v3/licenses/322a749bcfa841b29dff1e8a1bb74b0b",
+        "label": "CC Attribution",
+        "fullName": "Creative Commons Attribution",
+        "requirements": "Author must be credited. Commercial use is allowed.",
+        "url": "http://creativecommons.org/licenses/by/4.0/",
+        "slug": "by"
+      },
+      "downloadable": true,
+      "description": "Russian Military truck Ural 4320 model ready for use in game engines.",
+      "license_eligible": true,
+      "download_status": 200,
+      "triangle_budget": 3000,
+      "archive_path": "downloads/ural-4320.zip",
+      "archive_bytes": 4223542,
+      "archive_sha256": "cccfffe9c45a6a86531477126b30751f77cd4bd3214a9e15c0c78ab5397c6b0c",
+      "scene_path": "source/ural-4320/scene.gltf",
+      "bundled_notices": [
+        "source/ural-4320/license.txt"
+      ],
+      "download_method": "Official Sketchfab glTF ZIP downloaded by the user and imported from the cached archive"
     }
   ],
   "default_maximum_triangles": 999,
-  "maximum_triangles": 1500,
-  "budget_policy": "Default 999; user authorized up to 1500 when the original budget visibly damaged shape or wheels."
+  "maximum_triangles": 3000,
+  "budget_policy": "Default 999; up to 1500 for selected cars where reduction damaged shape or wheels; Ural-4320 explicitly allows up to 3000."
 }

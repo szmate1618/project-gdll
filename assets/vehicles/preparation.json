@@ -1,6 +1,6 @@
 {
   "default_maximum_triangles": 999,
-  "maximum_triangles": 1500,
+  "maximum_triangles": 3000,
   "meshoptimizer": "1.3",
   "preview": "Deterministic textured CPU rasterization; no normal maps, environment reflections or PBR specular highlights.",
   "variants": [
@@ -275,6 +275,22 @@
       "before": 638,
       "after": 638,
       "simplified": false
+    },
+    {
+      "slug": "ural-4320",
+      "name": "Ural 4320",
+      "source_slug": "ural-4320",
+      "author": "Brout",
+      "source_url": "https://sketchfab.com/3d-models/ural-4320-f953c51a5dbc4a15949f4dcc0905c4e8",
+      "triangle_budget": 3000,
+      "original_glb": "models/ural-4320-original.glb",
+      "output_glb": "models/ural-4320-optimized.glb",
+      "comparison": "comparisons/ural-4320.png",
+      "original_sha256": "85c0a2639357b9d148a978afad0efe63626da52773269f43dae05d599e01834d",
+      "output_sha256": "be5071da9a1c09033833f4d280e81549708750f7651b56c93e7b1d591575264f",
+      "before": 8492,
+      "after": 2996,
+      "simplified": true
     }
   ]
 }

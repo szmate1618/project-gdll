@@ -43,12 +43,14 @@ struct VehicleTransmissionConfig {
 };
 struct VehicleConfig {
     std::string id = "prototype", name = "Prototype car";
-    float weightKg = 1100; // Total mass, including the four 25 kg wheels.
+    float weightKg = 1100; // Total mass, including the four physical wheels.
     // Full fitted mesh bounds (including mirrors), in meters. Length is the
     // real-car reference; ordinarily width/height retain the authored proportions.
     glm::vec3 dimensions{1.7f, 1.56f, 3.6f}; // width, height, length
     // Optional body width excluding mirrors, for chassis collision and inertia.
     std::optional<float> bodyWidth;
+    // Active chassis half-height in meters; tall cargo must not lower the frame into the ground.
+    std::optional<float> chassisHalfHeight;
     // Cab-over trucks need a forward cabin; absent preserves the sedan fit.
     std::optional<VehicleCabinConfig> cabin;
     VehicleSuspensionConfig suspension;
@@ -56,7 +58,9 @@ struct VehicleConfig {
     VehicleEngineConfig engine;
     VehicleTransmissionConfig transmission;
     float dragAreaM2 = .65f, rollingResistance = .012f;
+    float serviceBrakeTorqueNm = 1400; // Maximum service/holding torque per physical wheel.
     float tireRadius = .36f, tireWidth = .24f;
+    float wheelMassKg = vehicleWheelMassKg;
     std::array<glm::vec3, 4> wheels{{{-.83f,-.32f,-1.15f},{.83f,-.32f,-1.15f},
                                   {-.83f,-.32f,1.15f},{.83f,-.32f,1.15f}}};
     std::array<glm::vec3, 2> headlights{{{-.64f,.08f,-1.83f},{.64f,.08f,-1.83f}}};

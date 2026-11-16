@@ -1,6 +1,7 @@
 #include "vehicle_player.hpp"
 #include "physics_world.hpp"
 #include "physics_scene.hpp"
+#include "vehicle_steering.hpp"
 #include "interior_fixture.hpp"
 #include <glm/gtc/constants.hpp>
 #include <fstream>
@@ -28,23 +29,73 @@ void powertrainDefinitions(const std::string& valid, const std::filesystem::path
     const auto old = read(legacy);
     require(old.engine.redlineRpm == defaults.engine.redlineRpm &&
             old.transmission.forwardRatios == defaults.transmission.forwardRatios &&
-            old.dragAreaM2 == defaults.dragAreaM2, "Old definitions must receive complete road-car powertrain defaults");
+            old.dragAreaM2 == defaults.dragAreaM2 && old.serviceBrakeTorqueNm == 1400 && !old.chassisHalfHeight &&
+            old.wheelMassKg == 25,
+            "Old definitions must receive complete road-car powertrain and brake defaults");
     auto partial = legacy;
     partial.insert(partial.find("[suspension]"), "[engine]\nengine_brake_nm = 42\n\n");
     const auto custom = read(partial);
     require(custom.engine.engineBrakeNm == 42 && custom.engine.idleRpm == defaults.engine.idleRpm,
             "Partial engine tables must override only supplied settings");
+    auto diesel = legacy;
+    diesel.insert(diesel.find("[suspension]"), R"([engine]
+idle_rpm = 600.0
+redline_rpm = 2600.0
+launch_rpm = 1100.0
+engine_brake_nm = 500.0
+torque_curve = [[600.0, 400.0], [1500.0, 640.0], [2600.0, 500.0]]
+
+[transmission]
+forward_ratios = [7.82, 4.03, 2.50, 1.53, 1.0]
+reverse_ratio = 8.0
+final_drive = 7.32
+upshift_rpm = 2300.0
+downshift_rpm = 1100.0
+reverse_max_rpm = 1800.0
+
+[resistance]
+drag_area_m2 = 4.5
+
+[brakes]
+torque_nm = 6500.0
+
+[chassis]
+half_height_m = 0.28
+
+)");
+    diesel.insert(diesel.find("[wheels]") + std::string("[wheels]").size(), "\nmass_kg = 150.0");
+    const auto truck = read(diesel);
+    require(truck.engine.redlineRpm == 2600 && truck.engine.engineBrakeNm == 500 &&
+            truck.transmission.forwardRatios.front() == 7.82f && truck.transmission.reverseRatio == 8 &&
+            truck.transmission.finalDrive == 7.32f && truck.dragAreaM2 == 4.5f && truck.serviceBrakeTorqueNm == 6500 &&
+            truck.chassisHalfHeight && *truck.chassisHalfHeight == .28f && truck.wheelMassKg == 150,
+            "Heavy diesel powertrain and brake settings must load without road-car limits");
+    for (const std::string mass : {"0", "-1", "300", "nan", "inf", "true"}) {
+        auto invalid = legacy;
+        invalid.insert(invalid.find("[wheels]") + std::string("[wheels]").size(), "\nmass_kg = " + mass);
+        rejects([&] { read(invalid); });
+    }
     for (const std::string body : {
         "[engine]\ntorque_curve = []", "[engine]\ntorque_curve = [[850, 40], [850, 90], [6500, 50]]",
         "[engine]\ntorque_curve = [[850, 40], [5000, 90]]", "[engine]\ntorque_curve = [[850, 0], [6500, 0]]",
         "[engine]\ntorque_curve = [[850, 40], [6500, -1]]", "[engine]\ntorque_curve = [[850, 40], [6500]]",
         "[engine]\ntorque_curve = [[850, 40], [6500, true]]", "[engine]\nlaunch_rpm = 9000",
-        "[engine]\nidle_rpm = nan", "[transmission]\nforward_ratios = []",
+        "[engine]\nidle_rpm = nan", "[engine]\nredline_rpm = 1999",
+        "[engine]\nengine_brake_nm = 1001", "[engine]\nengine_brake_nm = nan",
+        "[transmission]\nforward_ratios = []",
         "[transmission]\nforward_ratios = [3.5, 4.0]", "[transmission]\nforward_ratios = [3.5, 0]",
+        "[transmission]\nforward_ratios = [10.1, 4.0]", "[transmission]\nforward_ratios = [8.0, 8.0]",
+        "[transmission]\nreverse_ratio = 10.1", "[transmission]\nreverse_ratio = inf",
+        "[transmission]\nfinal_drive = 12.1", "[transmission]\nfinal_drive = nan",
         "[transmission]\nforward_ratios = [true]", "[transmission]\nshift_seconds = 0",
         "[transmission]\nreverse_max_rpm = 7000", "[transmission]\ndownshift_rpm = 6000",
-        "[resistance]\ndrag_area_m2 = inf", "[resistance]\nrolling_coefficient = -0.1",
-        "engine = 1", "transmission = []", "resistance = false"}) {
+        "[resistance]\ndrag_area_m2 = inf", "[resistance]\ndrag_area_m2 = 10.1",
+        "[resistance]\nrolling_coefficient = -0.1",
+        "[brakes]\ntorque_nm = 0", "[brakes]\ntorque_nm = -1", "[brakes]\ntorque_nm = 20001",
+        "[brakes]\ntorque_nm = nan", "[brakes]\ntorque_nm = inf", "[brakes]\ntorque_nm = true",
+        "[chassis]\nhalf_height_m = 0", "[chassis]\nhalf_height_m = -1", "[chassis]\nhalf_height_m = 1",
+        "[chassis]\nhalf_height_m = inf", "[chassis]\nhalf_height_m = nan", "[chassis]\nhalf_height_m = false",
+        "engine = 1", "transmission = []", "resistance = false", "brakes = 1", "chassis = []"}) {
         auto text = legacy;
         // Root scalar/table-type errors must precede the first TOML section.
         text.insert(body.front() == '[' ? text.find("[suspension]") : 0, body + "\n\n");
@@ -106,13 +157,76 @@ void truckEntryAndDriving(const viewer::VehicleConfig& config) {
     require(passenger.toggle(cars,passengerRig,world) && !passenger.occupied(), "Truck passenger could not exit");
     require(driver.toggle(cars,driverRig,world) && !driver.occupied(), "Truck driver could not exit");
 }
+void militaryTruckEntryAndDriving(const viewer::VehicleConfig& config) {
+    require(config.seats.size() == 2 && config.cabin && config.weightKg > 6000,
+            "Military truck needs a heavy chassis and two cab seats");
+    viewer::Model terrain; terrain.materials.push_back({});
+    interior_fixture::quad(terrain, {-200,0,-200}, {-200,0,200}, {200,0,200}, {200,0,-200}, "terrain");
+    interior_fixture::bounds(terrain); terrain.boundsMax.y = 8;
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::VehicleLayer cars(physics,{config}); cars.add({0,viewer::vehiclePivotHeight,0});
+    viewer::CollisionWorld world(terrain); world.setVehicles(&cars);
+    viewer::PhysicsScene scene(physics,world,terrain.boundsMin,terrain.boundsMax);
+    viewer::CameraRig driverRig(world,terrain.boundsMin,terrain.boundsMax,1.5f);
+    viewer::CameraRig passengerRig(world,terrain.boundsMin,terrain.boundsMax,1.5f);
+    const auto standBeside = [&](viewer::CameraRig& rig, std::size_t seat) {
+        auto eye = cars.pose(0).chassis.center + config.seats[seat].exitPosition;
+        eye.y = rig.player().config().eyeHeight + .005f;
+        return rig.enterWalking(eye);
+    };
+    require(standBeside(driverRig,0) && standBeside(passengerRig,1),
+            "Military truck occupants could not stand beside the cab doors");
+    viewer::VehiclePlayer driver, passenger;
+    require(passenger.toggle(cars,passengerRig,world) && passenger.seat() == 1 && !cars.simulating(0),
+            "Military truck passenger entry must preserve parked physics");
+    require(driver.toggle(cars,driverRig,world) && driver.driving(),
+            "Military truck driver entry must enable driving");
+    require(config.chassisHalfHeight && cars.pose(0).chassis.halfExtents.y == *config.chassisHalfHeight,
+            "Military truck active collider must use the configured chassis height");
+    const auto tick = [&](int frames) {
+        for (int i=0;i<frames;++i) physics->step(1.f/60,[&](float seconds) {
+            viewer::prepareVehicleScene(cars,scene); cars.beforeStep(seconds);
+        });
+    };
+    tick(120);
+    cars.drive(0,0,1,false); tick(90);
+    const auto steered = cars.pose(0);
+    const auto targets = viewer::vehicleFrontSteeringAngles(config,viewer::vehicleSteeringTarget(1));
+    for (std::size_t wheel = 0; wheel < targets.size(); ++wheel) {
+        const auto axle = glm::conjugate(steered.chassis.rotation) * glm::vec3(steered.wheels[wheel][1]);
+        const float angle = std::atan2(axle.z,axle.x);
+        require(std::abs(angle + targets[wheel]) < .15f,
+                "Military truck front tires cannot reach useful loaded steering lock");
+    }
+    require(cars.groundedWheels(0) == 4 && glm::length(cars.velocity(0)) < .3f,
+            "Military truck stationary steering must retain supported, stationary tires");
+    cars.drive(0,0,0,false); tick(90);
+    const auto start = cars.pose(0).chassis.center;
+    cars.drive(0,1,0,false);
+    for (int frame = 0; frame < 600 && -cars.velocity(0).z < 8; ++frame) tick(1);
+    const float roadSpeed = -cars.velocity(0).z;
+    require(roadSpeed >= 8 && cars.pose(0).chassis.center.z < start.z - 12,
+            "Military truck diesel drivetrain failed to reach a useful road speed");
+    const auto brakeStart = cars.pose(0).chassis.center;
+    cars.drive(0,0,0,true); tick(240);
+    require(glm::length(cars.velocity(0)) < .3f &&
+            glm::distance(cars.pose(0).chassis.center,brakeStart) < 12 && cars.groundedWheels(0) == 4,
+            "Military truck must stop from 8 m/s using its configured heavy-vehicle brakes");
+    std::cout << "Military truck road speed=" << roadSpeed
+              << " braking distance=" << glm::distance(cars.pose(0).chassis.center,brakeStart) << '\n';
+    require(passenger.toggle(cars,passengerRig,world) && !passenger.occupied(),
+            "Military truck passenger could not exit after driving");
+    require(driver.toggle(cars,driverRig,world) && !driver.occupied(),
+            "Military truck driver could not exit after braking");
+}
 }
 int main(int argc, char** argv) {
     try {
         require(argc == 2, "Fixture directory missing");
         const auto types = viewer::loadVehicleConfigs(TEST_VEHICLE_CONFIGS);
-        require(types.size() == 17 && types[0].id == "toyota_corolla_1999", "Missing car types or unstable default");
+        require(types.size() == 18 && types[0].id == "toyota_corolla_1999", "Missing car types or unstable default");
         truckEntryAndDriving(viewer::loadVehicleConfig(std::filesystem::path(TEST_VEHICLE_CONFIGS) / "japanese_kei_truck_1990s.toml"));
+        militaryTruckEntryAndDriving(viewer::loadVehicleConfig(std::filesystem::path(TEST_VEHICLE_CONFIGS) / "ural_4320.toml"));
         for (const auto& c : types) require(c.seats.size() <= 4 && c.seats.size() >= 1 && !c.name.empty(), "Invalid car seats/name");
         std::filesystem::create_directories(argv[1]);
         const auto path = std::filesystem::path(argv[1]) / "car.toml";
@@ -140,8 +254,8 @@ int main(int argc, char** argv) {
         require(types[0].driveLayout == viewer::VehicleDriveLayout::Front, "Corolla must use front-wheel drive");
         std::array<std::size_t, 3> driveCounts{};
         for (const auto& type : types) ++driveCounts[static_cast<std::size_t>(type.driveLayout)];
-        require(driveCounts == std::array<std::size_t, 3>{10, 5, 2},
-                "The catalog must explicitly select ten front-drive, five rear-drive and two all-wheel-drive variants");
+        require(driveCounts == std::array<std::size_t, 3>{10, 5, 3},
+                "The catalog must explicitly select ten front-drive, five rear-drive and three all-wheel-drive variants");
         auto invalidDrive = types[0]; invalidDrive.driveLayout = static_cast<viewer::VehicleDriveLayout>(99);
         rejects([&] { viewer::validateVehicleConfig(invalidDrive); });
         auto legacy = valid;

@@ -1,0 +1,216 @@
+{
+  "animationCount": 0,
+  "categories": [
+    {
+      "uid": "22a2f677efad4d7bbca5ad45f9b5868e",
+      "name": "Cars & Vehicles",
+      "slug": "cars-vehicles",
+      "uri": "https://api.sketchfab.com/v3/categories/22a2f677efad4d7bbca5ad45f9b5868e",
+      "icon": "https://static.sketchfab.com/static/builds/web/dist/static/assets/images/icons/categories/45dd0cc0860ac57fcd63bde1cc3f2b7c-v2.svg",
+      "thumbnails": [
+        {
+          "width": "512",
+          "height": "288",
+          "url": "https://static.sketchfab.com/categories/22a2f677efad4d7bbca5ad45f9b5868e/512x288.png"
+        },
+        {
+          "width": "800",
+          "height": "450",
+          "url": "https://static.sketchfab.com/categories/22a2f677efad4d7bbca5ad45f9b5868e/800x450.png"
+        }
+      ]
+    },
+    {
+      "uid": "3badf36bd9f549bdba295334d75e04d3",
+      "name": "Weapons & Military",
+      "slug": "weapons-military",
+      "uri": "https://api.sketchfab.com/v3/categories/3badf36bd9f549bdba295334d75e04d3",
+      "icon": "https://static.sketchfab.com/static/builds/web/dist/static/assets/images/icons/categories/6f71af8dadcca706c7404c9a0f82c1a3-v2.svg",
+      "thumbnails": [
+        {
+          "width": "512",
+          "height": "288",
+          "url": "https://static.sketchfab.com/categories/3badf36bd9f549bdba295334d75e04d3/512x288.png"
+        },
+        {
+          "width": "800",
+          "height": "450",
+          "url": "https://static.sketchfab.com/categories/3badf36bd9f549bdba295334d75e04d3/800x450.png"
+        }
+      ]
+    }
+  ],
+  "commentCount": 14,
+  "createdAt": "2022-01-20T10:41:16.424104",
+  "embedUrl": "https://sketchfab.com/models/f953c51a5dbc4a15949f4dcc0905c4e8/embed",
+  "faceCount": 8492,
+  "isAgeRestricted": false,
+  "license": {
+    "uri": "https://api.sketchfab.com/v3/licenses/322a749bcfa841b29dff1e8a1bb74b0b",
+    "label": "CC Attribution",
+    "fullName": "Creative Commons Attribution",
+    "requirements": "Author must be credited. Commercial use is allowed.",
+    "url": "http://creativecommons.org/licenses/by/4.0/",
+    "slug": "by"
+  },
+  "likeCount": 593,
+  "name": "Ural 4320",
+  "publishedAt": "2022-01-20T10:45:24.455373",
+  "soundCount": 0,
+  "staffpickedAt": null,
+  "tags": [
+    {
+      "name": "truck",
+      "slug": "truck",
+      "uri": "https://api.sketchfab.com/v3/tags/truck"
+    },
+    {
+      "name": "army",
+      "slug": "army",
+      "uri": "https://api.sketchfab.com/v3/tags/army"
+    },
+    {
+      "name": "russian",
+      "slug": "russian",
+      "uri": "https://api.sketchfab.com/v3/tags/russian"
+    },
+    {
+      "name": "ural",
+      "slug": "ural",
+      "uri": "https://api.sketchfab.com/v3/tags/ural"
+    },
+    {
+      "name": "military-vehicle",
+      "slug": "military-vehicle",
+      "uri": "https://api.sketchfab.com/v3/tags/military-vehicle"
+    },
+    {
+      "name": "russian-army",
+      "slug": "russian-army",
+      "uri": "https://api.sketchfab.com/v3/tags/russian-army"
+    },
+    {
+      "name": "military-truck",
+      "slug": "military-truck",
+      "uri": "https://api.sketchfab.com/v3/tags/military-truck"
+    },
+    {
+      "name": "military",
+      "slug": "military",
+      "uri": "https://api.sketchfab.com/v3/tags/military"
+    },
+    {
+      "name": "car",
+      "slug": "car",
+      "uri": "https://api.sketchfab.com/v3/tags/car"
+    },
+    {
+      "name": "war",
+      "slug": "war",
+      "uri": "https://api.sketchfab.com/v3/tags/war"
+    },
+    {
+      "name": "ural-4320",
+      "slug": "ural-4320",
+      "uri": "https://api.sketchfab.com/v3/tags/ural-4320"
+    }
+  ],
+  "thumbnails": {
+    "images": [
+      {
+        "uid": "436abed21b2a4159a8b4be0139b18c2a",
+        "width": 1920,
+        "height": 1080,
+        "size": 355077,
+        "url": "https://media.sketchfab.com/models/f953c51a5dbc4a15949f4dcc0905c4e8/thumbnails/c458037f1854482ebcf1de626a12a6aa/5c23f2fe4348483493e24dd932354ae0.jpeg"
+      },
+      {
+        "uid": "883d4d054d814ab4bfce6fac51377f84",
+        "width": 1024,
+        "height": 576,
+        "size": 51915,
+        "url": "https://media.sketchfab.com/models/f953c51a5dbc4a15949f4dcc0905c4e8/thumbnails/c458037f1854482ebcf1de626a12a6aa/1adc418a87e748da9f8193468c760290.jpeg"
+      },
+      {
+        "uid": "75ea9b23551f4fbcb9b24e4638c7db8b",
+        "width": 720,
+        "height": 405,
+        "size": 28066,
+        "url": "https://media.sketchfab.com/models/f953c51a5dbc4a15949f4dcc0905c4e8/thumbnails/c458037f1854482ebcf1de626a12a6aa/ab0ce96c09c947c78521d1dcda2dc23c.jpeg"
+      },
+      {
+        "uid": "fb4a94027f4041e4a1aceabb306ebd43",
+        "width": 256,
+        "height": 144,
+        "size": 5350,
+        "url": "https://media.sketchfab.com/models/f953c51a5dbc4a15949f4dcc0905c4e8/thumbnails/c458037f1854482ebcf1de626a12a6aa/36c139471ca0440990ac8ac2a8755555.jpeg"
+      },
+      {
+        "uid": "9c79f3f12fbe432a8c84dc8690b9827c",
+        "width": 64,
+        "height": 36,
+        "size": 1170,
+        "url": "https://media.sketchfab.com/models/f953c51a5dbc4a15949f4dcc0905c4e8/thumbnails/c458037f1854482ebcf1de626a12a6aa/d418bd3142a64278ab5e10bf994a41b3.jpeg"
+      }
+    ]
+  },
+  "uid": "f953c51a5dbc4a15949f4dcc0905c4e8",
+  "uri": "https://api.sketchfab.com/v3/models/f953c51a5dbc4a15949f4dcc0905c4e8",
+  "user": {
+    "uid": "5ffd4345f11645cb9fce7fdfebc598af",
+    "username": "davidbroutian",
+    "displayName": "Brout",
+    "account": "basic",
+    "profileUrl": "https://sketchfab.com/davidbroutian",
+    "avatar": {
+      "uid": "ab3eb5e180da46978a0dd07f16b34680",
+      "uri": "https://api.sketchfab.com/v3/avatars/ab3eb5e180da46978a0dd07f16b34680",
+      "images": [
+        {
+          "width": 32,
+          "height": 32,
+          "size": 1013,
+          "url": "https://media.sketchfab.com/avatars/ab3eb5e180da46978a0dd07f16b34680/a0a7783cc27745819712bac753e786ec.jpeg"
+        },
+        {
+          "width": 48,
+          "height": 48,
+          "size": 1329,
+          "url": "https://media.sketchfab.com/avatars/ab3eb5e180da46978a0dd07f16b34680/62fb6f6b52bf444c9ca5f2a63e00cc4e.jpeg"
+        },
+        {
+          "width": 90,
+          "height": 90,
+          "size": 2494,
+          "url": "https://media.sketchfab.com/avatars/ab3eb5e180da46978a0dd07f16b34680/3ef889e30e314f679d5545f1863970d7.jpeg"
+        },
+        {
+          "width": 100,
+          "height": 100,
+          "size": 2832,
+          "url": "https://media.sketchfab.com/avatars/ab3eb5e180da46978a0dd07f16b34680/daf09e2d12da4c62bcc373b31b3cc926.jpeg"
+        }
+      ]
+    },
+    "uri": "https://api.sketchfab.com/v3/users/5ffd4345f11645cb9fce7fdfebc598af"
+  },
+  "vertexCount": 5260,
+  "viewCount": 33278,
+  "viewerUrl": "https://sketchfab.com/3d-models/ural-4320-f953c51a5dbc4a15949f4dcc0905c4e8",
+  "isDownloadable": true,
+  "isProtected": false,
+  "description": "Russian Military truck Ural 4320 model ready for use in game engines.",
+  "price": null,
+  "downloadCount": 11287,
+  "editorUrl": "https://sketchfab.com/models/f953c51a5dbc4a15949f4dcc0905c4e8/edit",
+  "status": {
+    "warning": {},
+    "processing": "SUCCEEDED"
+  },
+  "source": "website",
+  "hasCommentsDisabled": false,
+  "updatedAt": "2022-07-21T10:13:05.615324",
+  "pbrType": null,
+  "textureCount": 1,
+  "materialCount": 1
+}

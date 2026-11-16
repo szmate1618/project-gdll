@@ -96,7 +96,7 @@ VehiclePowertrainOutput advanceVehiclePowertrain(const VehicleConfig& config, Ve
     const float engineBraking = (1 - pedal) * engine.engineBrakeNm * std::clamp(coupledRpm / 4000.f, 0.f, 1.5f);
     float torque = (positiveTorque * efficiency - engineBraking / efficiency) * ratio * state.clutch;
     const int drivenCount = config.driveLayout == VehicleDriveLayout::All ? 4 : 2;
-    const float wheelInertia = drivenCount * .5f * vehicleWheelMassKg * config.tireRadius * config.tireRadius;
+    const float wheelInertia = drivenCount * .5f * config.wheelMassKg * config.tireRadius * config.tireRadius;
     // Fuel cut near redline and engine braking cannot reverse free-wheel spin
     // in one step. Ground/tire loads may reduce actual acceleration further.
     const float maxDrivingSpin = maxRpm / (ratio * rpmPerRad);

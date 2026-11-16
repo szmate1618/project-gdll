@@ -1,0 +1,90 @@
+name = "Ural-4320 military truck"
+seat_count = 2
+# Empty Ural-4320A reference from the Hungarian military logistics report.
+weight_kg = 8020.0
+
+# Reference length with the model's uniformly fitted width/height.
+# See assets/vehicles/DIMENSIONS.md; the canvas and mirrors retain authored proportions.
+[dimensions]
+length_m = 7.3660
+width_m = 2.9713
+body_width_m = 2.8000
+height_m = 3.1829
+
+# Dynamic lower hull: retain 0.40 m neutral clearance beneath the tall cargo bed.
+[chassis]
+half_height_m = 0.28
+
+# Cab behind the hood; no passenger seats in the covered cargo bed.
+[cabin]
+center = [0.0000, 1.2640, -1.2930]
+half_extents = [1.0550, 0.8400, 0.5880]
+
+# Chassis-local meters: X right, Y up, -Z forward; ground is Y=-0.68.
+# Four-contact proxy: rear contacts sit midway between the two visible rear axles.
+# The imported model retains all six visible wheels, as static geometry.
+[wheels]
+mass_kg = 150.0
+radius_m = 0.5805
+width_m = 0.4750
+front_left = [-1.1560, -0.0995, -2.2340]
+front_right = [1.1560, -0.0995, -2.2340]
+rear_left = [-1.1560, -0.0995, 1.8830]
+rear_right = [1.1560, -0.0995, 1.8830]
+
+[drivetrain]
+layout = "awd"
+
+# Gameplay approximation of the early V8 diesel; automatic shifting is shared
+# with the cars. No separately selectable low range or differential locks.
+[engine]
+idle_rpm = 650.0
+redline_rpm = 2800.0
+launch_rpm = 1200.0
+engine_brake_nm = 100.0
+torque_curve = [[650.0, 330.0], [1200.0, 580.0], [1600.0, 637.0], [2200.0, 610.0], [2600.0, 566.0], [2800.0, 450.0]]
+
+[transmission]
+forward_ratios = [7.82, 4.03, 2.50, 1.53, 1.00]
+reverse_ratio = 7.38
+final_drive = 7.32
+upshift_rpm = 2450.0
+downshift_rpm = 1000.0
+shift_seconds = 0.50
+reverse_max_rpm = 1400.0
+
+[resistance]
+drag_area_m2 = 4.50
+rolling_coefficient = 0.018
+
+# Per proxy wheel, sufficient for the empty truck; existing slip control applies.
+[brakes]
+torque_nm = 6500.0
+
+# Empty-truck gameplay suspension estimates, not manufacturer specifications.
+[suspension]
+front_frequency_hz = 1.30
+rear_frequency_hz = 1.45
+front_damping_ratio = 0.82
+rear_damping_ratio = 0.85
+compression_travel_m = 0.18
+droop_travel_m = 0.16
+center_of_mass_height_m = 1.05
+front_weight_fraction = 0.52
+
+[headlights]
+left = [-0.9100, 0.6650, -3.1980]
+right = [0.9100, 0.6650, -3.1980]
+
+# Two usable cab positions under the shared front-left/front-right seat convention.
+[[seats]]
+eye_position = [-0.5200, 1.6500, -1.2500]
+entry_position = [-1.6000, 1.2500, -1.2930]
+entry_radius = 1.8
+exit_position = [-2.0000, 0.4000, -1.2930]
+
+[[seats]]
+eye_position = [0.5200, 1.6500, -1.2500]
+entry_position = [1.6000, 1.2500, -1.2930]
+entry_radius = 1.8
+exit_position = [2.0000, 0.4000, -1.2930]

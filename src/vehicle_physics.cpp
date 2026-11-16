@@ -30,7 +30,11 @@ glm::vec3 fittedCenter(glm::vec3 center, const VehicleConfig& config) {
     // Scale about the tire support plane so every type keeps the same pivot.
     return (center + glm::vec3(0, vehiclePivotHeight, 0)) * bodyScale(config) - glm::vec3(0, vehiclePivotHeight, 0);
 }
-glm::vec3 activeHalf(const VehicleConfig& config) { return glm::vec3(.85f, .325f, 1.8f) * bodyScale(config); }
+glm::vec3 activeHalf(const VehicleConfig& config) {
+    auto half = glm::vec3(.85f, .325f, 1.8f) * bodyScale(config);
+    if (config.chassisHalfHeight) half.y = *config.chassisHalfHeight;
+    return half;
+}
 glm::vec3 cabinPosition(const VehicleConfig& config) {
     return config.cabin ? config.cabin->center : fittedCenter(cabinCenter, config);
 }
@@ -80,7 +84,7 @@ void VehiclePhysics::replaceBoxes(bool active) {
     const auto scale = bodyScale(config);
     if (active) {
         const auto half = activeHalf(config);
-        shape.density = (config.weightKg - 4 * vehicleWheelMassKg) / (8 * half.x * half.y * half.z);
+        shape.density = (config.weightKg - 4 * config.wheelMassKg) / (8 * half.x * half.y * half.z);
         const auto hull = b3MakeBoxHull(half.x, half.y, half.z);
         boxes[0] = b3CreateHullShape(body, &shape, &hull.base);
         // The cabin participates in contacts without changing the tuned chassis
@@ -110,7 +114,7 @@ void VehiclePhysics::activate(const b3HullData* tire) {
     replaceBoxes(true);
     auto shape = b3DefaultShapeDef();
     shape.filter = b3Shape_GetFilter(boxes[0]);
-    shape.density = vehicleWheelMassKg / (3.14159265f * config.tireRadius * config.tireRadius * config.tireWidth);
+    shape.density = config.wheelMassKg / (3.14159265f * config.tireRadius * config.tireRadius * config.tireWidth);
     shape.baseMaterial.friction = rollingTireFriction;
     auto wheelDefinition = b3DefaultBodyDef();
     wheelDefinition.type = b3_dynamicBody;
@@ -119,6 +123,7 @@ void VehiclePhysics::activate(const b3HullData* tire) {
     wheelDefinition.allowFastRotation = true;
     wheelDefinition.angularDamping = 0;
     const auto axle = glm::angleAxis(-glm::half_pi<float>(), glm::vec3(0, 0, 1));
+    const float gravity = std::abs(b3World_GetGravity(world.id()).y);
     for (std::size_t i = 0; i < 4; ++i) {
         const auto p = glm::vec3(storedWheels[i][3]);
         const auto wheelQ = glm::quat_cast(glm::mat3(storedWheels[i]));
@@ -131,7 +136,7 @@ void VehiclePhysics::activate(const b3HullData* tire) {
         auto joint = b3DefaultWheelJointDef();
         joint.base.bodyIdA = body;
         joint.base.bodyIdB = wheels[i];
-        configureVehicleSuspension(joint, config, b3Body_GetMassData(body), i, std::abs(b3World_GetGravity(world.id()).y));
+        configureVehicleSuspension(joint, config, b3Body_GetMassData(body), i, gravity);
         // Joint X = suspension up, Z = axle right, Y = car forward (+Z).
         const auto frame = glm::quat_cast(glm::mat3({0, 1, 0}, {0, 0, 1}, {1, 0, 0}));
         const auto localB = glm::conjugate(axle) * frame;
@@ -140,9 +145,10 @@ void VehiclePhysics::activate(const b3HullData* tire) {
         joint.enableSteering = i < 2;
         // A compliant steering joint and rigid tire contacts can feed yaw
         // oscillation back into each other. Hold the commanded lock firmly
-        // against contact torque, including on heavier cars.
+        // against contact torque. Large loaded truck tires need more torque
+        // than the road-car baseline to swivel while stationary.
         joint.steeringHertz = 90; joint.steeringDampingRatio = 1;
-        joint.maxSteeringTorque = 1800;
+        joint.maxSteeringTorque = std::max(1800.f, vehicleWheelSupportMass(config, i) * gravity * config.tireRadius);
         joint.enableSteeringLimit = true;
         joint.lowerSteeringLimit = -maxVehicleWheelSteeringAngle;
         joint.upperSteeringLimit = maxVehicleWheelSteeringAngle;

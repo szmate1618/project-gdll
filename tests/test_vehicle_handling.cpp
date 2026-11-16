@@ -135,7 +135,8 @@ void rideHeightAndAxleLoads() {
                   << " front load fraction=" << frontLoad / (frontLoad + rearLoad) << '\n';
         require(std::abs(pose.chassis.center.y - viewer::vehiclePivotHeight) < .025f && std::abs(forward.y) < .015f,
                 config.name + ": preloaded suspension must settle level at the published ride height");
-        const float expectedFront = ((config.weightKg - 100) * config.suspension.frontWeightFraction + 50) / config.weightKg;
+        const float expectedFront = ((config.weightKg - 4 * config.wheelMassKg) * config.suspension.frontWeightFraction +
+                                     2 * config.wheelMassKg) / config.weightKg;
         require(std::abs(frontLoad / (frontLoad + rearLoad) - expectedFront) < .025f,
                 config.name + ": physical axle loads must match the configured chassis weight distribution");
         const float weight = config.weightKg * std::abs(b3World_GetGravity(f.physics->id()).y);

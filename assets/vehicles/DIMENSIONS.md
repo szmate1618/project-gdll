@@ -41,6 +41,7 @@ selected mesh; simplification can slightly change its original bounds.
 | suzuki-swift-2024 | 3.8269 | 3.8600 | 1.8694 | 1.5196 | 1.009339 |
 | skoda-octavia-2001 | 3.0378 | 4.5070 | 2.0331 | 1.4367 | 1.484909 |
 | japanese-kei-truck-1990s | 3.9991 | 3.2550 | 1.7045 | 1.7150 | 0.813940 + component refit |
+| ural-4320 | 7.5784 | 7.3660 | 2.9713 | 3.1829 | 0.971974 |
 
 ## Reference lengths and assumptions
 
@@ -100,11 +101,28 @@ selected mesh; simplification can slightly change its original bounds.
 
 ## Physics and occupants
 
+The Ural-4320 uses the **7.366 m** length and **8,020 kg** empty mass documented
+for the Hungarian Ural-4320A in the [2001 military logistics report](https://epa.oszk.hu/02700/02735/00036/pdf/EPA02735_katonai_logisztika_2001_1_068-077.pdf).
+Its 2.9713 m fitted width and 3.1829 m height preserve the source mesh, including
+the canvas-covered cargo bed; the report's 2.500 m width and 2.580 m height are
+reference-vehicle measurements, rather than fitted asset bounds. A 2.800 m body
+collision width excludes the outer protrusions. Tire sizes, headlights, cabin
+box and occupants are approximate fits to the imported geometry. The source has
+one front axle and two rear axles; the 180-degree yaw correction puts the front
+axle at local Z=-2.234 m. Its two physical rear contacts use local Z=1.883 m,
+midway between the visible rear axles, under the existing four-wheel physics.
+There are two usable cab seats and no cargo-bed seats. This is a gameplay
+approximation of the reference truck's three-person cab and 6×6 suspension.
+
 Every type retains the common chassis pivot 0.68 m above its neutral tire support
 plane. This preserves ground placement and tilt without changing map sidecars.
 Collision boxes use fitted height/length and `body_width_m` where supplied,
 otherwise the full fitted width; they remain coarse body/cabin
-approximations. Active suspension still uses the original single-body-box policy.
+approximations. Active suspension uses a lower body box plus the cabin. The Ural's
+explicit 0.28 m active chassis half-height gives 0.40 m neutral ground clearance;
+its canvas roof does not enlarge the lower hull down to the road surface.
+Its four proxy wheels use a 150 kg mass estimate each, shared by rigid-body mass,
+suspension support and powertrain inertia; ordinary car wheels retain 25 kg.
 
 TOMLs also specify per-type tire radius/width, approximate axle centers using the
 corresponding wheelbase, lights, and per-seat entry/exit positions. These are
@@ -112,7 +130,8 @@ initial fitting estimates, not measurements of detailed interiors or separate
 wheel meshes. Eye positions stay below fitted roofs, and exits clear the sides.
 Imported wheels remain static visual geometry; physical wheels have per-type
 cylinder shapes. The procedural fallback scales its tires and body to the config.
-Masses remain the existing gameplay values, with the truck using the 710 kg empty reference.
+Masses remain the existing gameplay values, with the kei truck using the 710 kg
+empty reference and the Ural using the 8,020 kg empty reference.
 
 ## LoD publication
 

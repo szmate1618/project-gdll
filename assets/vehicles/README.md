@@ -1,15 +1,16 @@
 # Vehicle asset preparation
 
 The original 14 models were downloaded from the official Sketchfab download API;
-the Japanese kei truck was added from the user's official Sketchfab glTF ZIP.
+the Japanese kei truck and Ural-4320 were added from the user's official Sketchfab glTF ZIPs.
 Both the listing metadata and the bundled license files specify **CC BY 4.0**.
 All pass the commercial-use-and-modification license filter; none were excluded.
 Preserve the [author credits and modification notice](CREDITS.md) when distributing
 assets or derivatives. License evidence is in `license-audit/` and [sources.json](sources.json).
 
-The Fiat archive contains three complete variants, so there are 17 prepared vehicles.
+The Fiat archive contains three complete variants, so there are 18 prepared vehicles.
 The default budget is 999 triangles. Following approval to increase the budget where
 it improves quality, the Corsa, three Fiats, Passat and Swift allow up to 1,500.
+The Ural-4320 has an explicitly selected 3,000-triangle budget.
 Models already below budget retain their geometry.
 
 Open the [comparison overview](comparisons/overview.png), or the individual three-view
@@ -35,6 +36,7 @@ display scale. The third view overlays triangle edges.
 | Suzuki Swift 2024 | 21,743 | 1,499 | 1,500 | [View](comparisons/suzuki-swift-2024.png) |
 | Skoda Octavia 2001 | 4,842 | 996 | 999 | [View](comparisons/skoda-octavia-2001.png) |
 | Japanese kei truck (1990s) | 638 | 638 | 999 | [View](comparisons/japanese-kei-truck-1990s.png) |
+| Ural-4320 | 8,492 | 2,996 | 3,000 | [View](comparisons/ural-4320.png) |
 
 Counts are measured from actual triangle primitives, including each active scene
 instance. Ford Focus has 608 downloaded triangles versus 612 listed; Corsa has
@@ -67,7 +69,7 @@ environment reflections or PBR specular highlights. The runtime now uses the fit
 
 ## Reproduce
 
-Reuse the repository Python environment. Downloading requires a Sketchfab API
+Reuse the repository Python environment. Fetching a new archive requires a Sketchfab API
 credential supplied through `SKETCHFAB_API_TOKEN` or `--token-file`; credentials
 are never written into the asset manifest or forwarded to the download CDN.
 
@@ -82,6 +84,14 @@ and prepare using a fresh build directory:
 cmake -S . -B build/vehicle-assets -DGD_VIEWER=OFF
 cmake --build build/vehicle-assets --target vehicle_mesh_simplify -j4
 .venv/bin/python tools/prepare_vehicle_models.py --helper build/vehicle-assets/vehicle_mesh_simplify
+```
+
+An official glTF ZIP downloaded in a browser can instead be placed at
+`downloads/<manifest-slug>.zip`. Import just that model and verify its current
+public listing license without an API token:
+
+```bash
+.venv/bin/python tools/download_vehicle_models.py --assets assets/vehicles --model ural-4320
 ```
 
 The preparation command is offline. Completed comparisons are reused when their
@@ -187,7 +197,7 @@ the downloaded source and selected source GLB remain unchanged. Imported wheels
 retain the same static visual treatment as the other cars.
 
 `viewer_vehicle_lod` tests policy and stale/invalid publications without a GPU.
-`viewer_vehicle_lod_renderer` loads all 17 types when the local cache exists,
+`viewer_vehicle_lod_renderer` loads all 18 types when the local cache exists,
 checks distance/zoom/occupied selection and GL state, writes per-type captures,
 and checks moving/parked spatial bounds in a 1,000-car population. It also records
 a 192-car diagnostic in `build/vehicle-asset-check/vehicle-lod-renderer/`.
@@ -197,3 +207,21 @@ frames and four alternating 20-frame rounds of near individual, LoD individual,
 and LoD instanced drawing. Simulation is not advanced between variants. Blocking timestamp queries
 are confined to this diagnostic. Its timings do not isolate texture size from
 mesh reduction or predict performance in the generated town.
+
+## Ural-4320 military truck
+
+Brout's complete textured model is reduced from 8,492 to **2,996 triangles** before
+generating the four runtime LoDs. Its 180-degree yaw correction puts the hood and
+single front axle along runtime -Z. The 7.366 m length and 8,020 kg empty mass use
+the Hungarian Ural-4320A reference in [DIMENSIONS.md](DIMENSIONS.md). Width and
+height retain the source's proportions, including the canvas-covered cargo bed.
+Two cab positions, side entry/exit points, headlights, diesel gearing, suspension
+and service brakes are defined in `vehicles/ural_4320.toml`.
+
+All six visible tires remain in the imported static mesh. The shared four-wheel
+physics represents the rear bogie with a contact pair at the midpoint of its two
+axles; this is an approximation rather than an independently articulated 6×6.
+There are no cargo-bed seats or separate low-range/differential-lock controls.
+The exterior is single-sided in runtime LoDs so the seated camera can see out;
+the asset has no detailed cab interior. Source archives and selected source GLBs
+remain unchanged by the runtime material setting.

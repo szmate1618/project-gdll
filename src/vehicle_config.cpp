@@ -36,6 +36,9 @@ void validateVehicleConfig(const VehicleConfig& c) {
             throw std::runtime_error("Invalid vehicle dimensions");
     if (c.bodyWidth && (!std::isfinite(*c.bodyWidth) || *c.bodyWidth < .5f || *c.bodyWidth > c.dimensions.x))
         throw std::runtime_error("Body width must be positive and fit inside the full vehicle width");
+    if (c.chassisHalfHeight && (!std::isfinite(*c.chassisHalfHeight) || *c.chassisHalfHeight <= 0 ||
+        *c.chassisHalfHeight > vehiclePivotHeight || *c.chassisHalfHeight > c.dimensions.y - vehiclePivotHeight))
+        throw std::runtime_error("Active chassis half-height must fit inside the vehicle dimensions");
     if (c.cabin) {
         const auto minimum = c.cabin->center - c.cabin->halfExtents;
         const auto maximum = c.cabin->center + c.cabin->halfExtents;
@@ -50,6 +53,8 @@ void validateVehicleConfig(const VehicleConfig& c) {
     if (!std::isfinite(c.tireRadius) || c.tireRadius < .1f || c.tireRadius > 1 ||
         !std::isfinite(c.tireWidth) || c.tireWidth < .05f || c.tireWidth > .6f)
         throw std::runtime_error("Invalid tire dimensions");
+    if (!std::isfinite(c.wheelMassKg) || c.wheelMassKg <= 0 || 4 * c.wheelMassKg >= c.weightKg)
+        throw std::runtime_error("Physical wheel mass must be positive and leave a positive chassis mass");
     for (auto v : {c.wheels[0],c.wheels[1],c.wheels[2],c.wheels[3],c.headlights[0],c.headlights[1]})
         for (int axis = 0; axis < 3; ++axis)
             if (!std::isfinite(v[axis]) || std::abs(v[axis]) > 20)
@@ -68,8 +73,8 @@ void validateVehicleConfig(const VehicleConfig& c) {
         throw std::runtime_error("Invalid vehicle suspension, center of mass or weight distribution");
     const auto& e = c.engine;
     const auto& t = c.transmission;
-    if (!within(e.idleRpm, 500, 1500) || !within(e.redlineRpm, 3000, 9000) ||
-        !within(e.launchRpm, e.idleRpm, e.redlineRpm * .7f) || !within(e.engineBrakeNm, 0, 200) ||
+    if (!within(e.idleRpm, 500, 1500) || !within(e.redlineRpm, 2000, 9000) ||
+        !within(e.launchRpm, e.idleRpm, e.redlineRpm * .7f) || !within(e.engineBrakeNm, 0, 1000) ||
         e.torqueCurve.size() < 2 || e.torqueCurve.size() > 16)
         throw std::runtime_error("Invalid vehicle engine settings");
     float previousRpm = -1; bool hasTorque = false;
@@ -80,20 +85,22 @@ void validateVehicleConfig(const VehicleConfig& c) {
     }
     if (!hasTorque || e.torqueCurve.front().rpm > e.idleRpm || e.torqueCurve.back().rpm < e.redlineRpm)
         throw std::runtime_error("Engine torque curve must span idle through redline");
-    if (t.forwardRatios.empty() || t.forwardRatios.size() > 8 || !within(t.reverseRatio, 1, 6) ||
-        !within(t.finalDrive, 1.5f, 6.5f) || !within(t.shiftSeconds, .1f, 1) ||
+    if (t.forwardRatios.empty() || t.forwardRatios.size() > 8 || !within(t.reverseRatio, 1, 10) ||
+        !within(t.finalDrive, 1.5f, 12) || !within(t.shiftSeconds, .1f, 1) ||
         !within(t.downshiftRpm, e.idleRpm + 200, e.redlineRpm * .6f) ||
         !within(t.upshiftRpm, t.downshiftRpm + 500, e.redlineRpm) ||
         !within(t.reverseMaxRpm, e.idleRpm + 300, e.redlineRpm))
         throw std::runtime_error("Invalid vehicle transmission settings");
-    float previousRatio = 7;
+    float previousRatio = 11;
     for (const float ratio : t.forwardRatios) {
-        if (!within(ratio, .2f, 6) || ratio >= previousRatio)
+        if (!within(ratio, .2f, 10) || ratio >= previousRatio)
             throw std::runtime_error("Forward gear ratios must be positive and strictly decreasing");
         previousRatio = ratio;
     }
-    if (!within(c.dragAreaM2, 0, 3) || !within(c.rollingResistance, 0, .05f))
+    if (!within(c.dragAreaM2, 0, 10) || !within(c.rollingResistance, 0, .05f))
         throw std::runtime_error("Invalid vehicle road-load settings");
+    if (!std::isfinite(c.serviceBrakeTorqueNm) || c.serviceBrakeTorqueNm <= 0 || c.serviceBrakeTorqueNm > 20000)
+        throw std::runtime_error("Invalid per-wheel service-brake torque");
     for (std::size_t i = 0; i < c.seats.size(); ++i) {
         const auto& s = c.seats[i];
         for (auto v : {s.eyePosition, s.entryPosition, s.exitPosition})
@@ -165,9 +172,13 @@ VehicleConfig loadVehicleConfig(const std::filesystem::path& path) {
         if (const auto* resistance = optionalTable("resistance")) {
             read(*resistance, "drag_area_m2", c.dragAreaM2); read(*resistance, "rolling_coefficient", c.rollingResistance);
         }
+        if (const auto* brakes = optionalTable("brakes")) read(*brakes, "torque_nm", c.serviceBrakeTorqueNm);
+        if (const auto* chassis = optionalTable("chassis"))
+            c.chassisHalfHeight = static_cast<float>(required<double>(*chassis, "half_height_m"));
         const auto* wheels = table["wheels"].as_table();
         const auto* lights = table["headlights"].as_table();
         if (!wheels || !lights) throw std::runtime_error("Expected [wheels] and [headlights] tables");
+        read(*wheels, "mass_kg", c.wheelMassKg);
         if (table.contains("dimensions")) {
             const auto* dimensions = table["dimensions"].as_table();
             if (!dimensions) throw std::runtime_error("Expected [dimensions] table");

@@ -2138,7 +2138,8 @@ have static wheel visuals. Driven cars retain independent wheel bodies and suspe
 Vehicle definitions set per-type length, fitted bounds, tire dimensions and
 approximate seats/lights; see [source scale and fitting](../assets/vehicles/DIMENSIONS.md).
 The configured total mass defaults to a 1,000 kg chassis plus
-four 25 kg wheels with centered 24-sided convex cylinder colliders, independent damped suspension
+four 25 kg wheels; wheel mass is configurable per type. Tires use centered
+24-sided convex cylinder colliders, independent damped suspension
 springs and travel limits. [Vehicle definitions](../vehicles/README.md#suspension-and-tire-grip)
 set front/rear body ride frequencies and damping, compression/droop travel,
 center-of-mass height and front axle weight fraction. Springs use each corner's
@@ -2147,7 +2148,7 @@ dive and roll under physical load; no cosmetic body tilt is applied.
 [Vehicle definitions](../vehicles/README.md#engines-automatic-gears-and-road-resistance)
 provide individual torque curves, idle/launch/redline RPM, gear ratios, final
 drive, automatic shift thresholds and delays, engine braking and road resistance
-for all 17 types. These are selected gameplay variants and estimates. `W`
+for all 18 types. These are selected gameplay variants and estimates. `W`
 controls engine torque. The automatic launch clutch slips to avoid stalling;
 engine RPM then follows the average signed spin of driven wheels through the
 selected ratio. There is no independent flywheel simulation. Shifts cut torque
@@ -2173,6 +2174,14 @@ scales with supported tire load. These replace generic linear/wheel-spin damping
 The [wheel-motor correction](../patches/README.md#wheel-motor-impulse-correction)
 keeps service-brake torque within its configured limits. Drive uses direct
 wheel/chassis torques. Limited-slip/locking differentials are not simulated.
+
+The [Ural-4320 military truck](../vehicles/README.md#ural-4320-military-truck)
+joins the seeded vehicle catalog with an 8,020 kg empty mass, two usable cab seats,
+diesel gearing and stronger per-wheel brakes. Its complete mesh has 2,996 near
+triangles and six visible static tires. Physics uses four contacts, with the rear
+pair at the rear-bogie midpoint. A separate active chassis height keeps the tall
+canvas body from lowering the collision hull onto the road; wheel mass and
+load-scaled steering torque support its larger tires.
 
 Each wheel independently samples its rotating contact-point velocity relative
 to the supporting body. Longitudinal slip detects wheelspin or locked-wheel

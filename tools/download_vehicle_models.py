@@ -37,12 +37,16 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--assets', type=Path, required=True)
     parser.add_argument('--token-file', type=Path)
+    parser.add_argument('--model', help='Download or import only this manifest slug')
     args=parser.parse_args()
     token=args.token_file.read_text().strip() if args.token_file else os.environ.get('SKETCHFAB_API_TOKEN','').strip()
-    if not token or '\n' in token:
-        parser.error('Provide SKETCHFAB_API_TOKEN or a --token-file containing one nonempty line')
+    if '\n' in token:
+        parser.error('The Sketchfab API token must contain one nonempty line')
     manifest_path=args.assets/'sources.json'
     manifest=json.loads(manifest_path.read_text())
+    selected=[row for row in manifest['models'] if not args.model or row.get('slug')==args.model]
+    if not selected:
+        parser.error('Unknown model slug: '+args.model)
 
     def download(row):
         row=dict(row)
@@ -66,6 +70,8 @@ def main():
             if previous and hashlib.sha256(data).hexdigest()!=previous:
                 raise ValueError('Cached archive hash mismatch: '+slug)
         else:
+            if not token:
+                raise ValueError(slug+': provide SKETCHFAB_API_TOKEN, --token-file, or the official glTF ZIP at '+str(archive))
             request=urllib.request.Request(api+'/download',headers={'Authorization':'Token '+token})
             with urllib.request.build_opener(NoRedirect).open(request,timeout=45) as response:
                 available=json.load(response)
@@ -101,7 +107,8 @@ def main():
         return row
 
     with ThreadPoolExecutor(max_workers=3) as pool:
-        manifest['models']=list(pool.map(download,manifest['models']))
+        updated={row['uid']:row for row in pool.map(download,selected)}
+    manifest['models']=[updated.get(row['uid'],row) for row in manifest['models']]
     manifest['download_status']='Official glTF archives downloaded; see per-model hashes and bundled notices.'
     atomic(manifest_path,json_bytes(manifest))
 
