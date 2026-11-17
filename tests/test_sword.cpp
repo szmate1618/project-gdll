@@ -107,6 +107,38 @@ void scaledTiming() {
     sword.drag({-40, 0});
     require(sword.update(ready + 1e-6), "A fast swing must accept a fresh cut after its recovery boundary");
 }
+void thrustGestures() {
+    viewer::SwordMelee sword;
+    sword.setThrustPlaybackRate(.5f);
+    sword.thrust(true);
+    require(sword.update(1) && sword.pose(1).attack == viewer::MeleeAttack::Thrust,
+            "A secondary press must start a forward thrust without a mouse drag");
+    sword.setThrustPlaybackRate(2.f);
+    require(sword.playbackRate() == .5f && std::abs(sword.pose(1.4).elapsed - .2f) < 1e-6f,
+            "Strength changes must preserve the active thrust's latched speed");
+    sword.thrust(false); sword.thrust(true);
+    require(!sword.update(1.4) && !sword.update(3),
+            "A thrust pressed during recovery must be consumed instead of queued");
+    sword.thrust(true);
+    require(!sword.update(3), "Holding secondary through recovery must not repeat a thrust");
+    sword.thrust(false); sword.thrust(true);
+    require(sword.update(3) && sword.playbackRate() == 2.f,
+            "A new secondary press must use the updated physical thrust speed");
+    sword.stopAt(.18f);
+    const auto advanced = viewer::advanceMeleePose(sword.pose(3.1), .02, sword.playbackRate());
+    require(advanced.attack == viewer::MeleeAttack::Thrust && advanced.playbackRate == 2.f &&
+            advanced.stoppedElapsed == .18f,
+            "Advancing a network pose must retain the thrust kind, speed and contact stop");
+    sword.cancel(); sword.thrust(true);
+    require(!sword.update(4), "Cancellation must suppress a held secondary button until release");
+    sword.thrust(false); sword.thrust(true);
+    require(sword.update(4), "Releasing secondary must rearm a cancelled thrust");
+    sword.thrust(false);
+    require(sword.pose(4.1).elapsed >= 0, "A secondary release must let an active thrust finish");
+    sword.setPlaybackRate(.75f); sword.trigger(true); sword.drag({-40, 0});
+    require(sword.update(5) && sword.pose(5).attack == viewer::MeleeAttack::Swing && sword.playbackRate() == .75f,
+            "Left-drag cuts must keep their separate swing speed after a thrust");
+}
 void geometryAndItem() {
     const auto item = viewer::loadItem(std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/weapons", "sword");
     require(item.gameplay().melee && item.gameplay().ammoPerShot == 0 && item.hasTag("bladed"),
@@ -384,7 +416,7 @@ void corpseMovementAndLifetime() {
 }
 }
 int main() {
-    try { gestures(); heldSwings(); scaledTiming(); geometryAndItem(); contacts(); bodyThenJoint(); cancelAfterBody();
+    try { gestures(); heldSwings(); scaledTiming(); thrustGestures(); geometryAndItem(); contacts(); bodyThenJoint(); cancelAfterBody();
         finiteBladeQueries(); wallAfterBody(); corpseMovementAndLifetime(); dogQueries(); swordDogs(); itemDamagePolicy();
         std::cout << "Sword gesture, geometry and contact checks passed\n"; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

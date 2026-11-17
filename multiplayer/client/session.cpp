@@ -23,6 +23,7 @@
 #include "weapon_accuracy.hpp"
 #include "action_selection.hpp"
 #include "crafted_swing.hpp"
+#include "melee_thrust.hpp"
 #include "player_eyesight.hpp"
 
 #include "vehicle_player.hpp"
@@ -423,7 +424,8 @@ void button(GLFWwindow* window, int buttonCode, int action, int) {
         in.leftPressed = true;
         if (viewer::directionalMeleeSlot(in.equippedSlot)) in.drag = {};
     }
-    if (buttonCode == GLFW_MOUSE_BUTTON_RIGHT && (in.handling() || in.canThrowGrenade)) in.rightPressed = true;
+    if (buttonCode == GLFW_MOUSE_BUTTON_RIGHT &&
+        (in.handling() || in.canThrowGrenade || viewer::directionalMeleeSlot(in.equippedSlot))) in.rightPressed = true;
     if (buttonCode == GLFW_MOUSE_BUTTON_RIGHT && in.canScope && !in.handling()) in.camera.cycleViewMode();
 }
 void scroll(GLFWwindow* window, double, double y) {
@@ -654,7 +656,8 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
     c.left = (!in.driver.occupied() || in.seatedFirearm) && !c.cancelInteraction && !in.wheelOpen && !in.signalMouseSuppressed && !in.actionSelection.open() && !in.suppressLeftUntilRelease && !in.weaponSwitching && !in.weaponReloading && in.slot == in.equippedSlot &&
         (in.freehandCursor() ? in.equipmentGripHeld : in.handling() ? in.leftHeld : (in.leftPressed || in.leftHeld));
     c.right = !in.driver.occupied() && !c.cancelInteraction && !in.suppressRightUntilRelease && !in.wheelOpen && !in.signalMouseSuppressed &&
-        !in.weaponSwitching && !in.weaponReloading && in.slot == in.equippedSlot && (in.handling() || in.canThrowGrenade) &&
+        !in.weaponSwitching && !in.weaponReloading && in.slot == in.equippedSlot &&
+        (in.handling() || in.canThrowGrenade || viewer::directionalMeleeSlot(in.equippedSlot)) &&
         (in.rightPressed || in.rightHeld);
     c.throwHeld = in.handling() && !in.driver.occupied() && !c.cancelInteraction && !in.suppressThrowUntilRelease &&
         !in.weaponSwitching && !in.weaponReloading && in.slot == in.equippedSlot && (in.throwPressed || in.throwHeld);
@@ -742,7 +745,6 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     }
     double ownStateReceivedAt = 0;
     std::uint64_t localMeleeCommand = 0;
-    float meleePlaybackRate = 1;
 #ifdef MP_GRAPHICS
     double lastDamageSeconds = -1;
     auto titleTime = start;
@@ -903,9 +905,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     inventoryWeapons.synchronizeCrafted(crafted);
                     if (p.slot<viewer::weaponIds.size() && !weaponDefinitions.state(p.slot).owned)
                         weaponDefinitions.pickUp({p.slot,static_cast<int>(p.loaded),0});
-                    meleePlaybackRate = p.slot == viewer::craftedSlot && crafted ?
+                    const float swingPlaybackRate = p.slot == viewer::craftedSlot && crafted ?
                         viewer::craftedSwingProperties(*crafted).playbackRate : 1.f;
-                    in.sword.setPlaybackRate(meleePlaybackRate);
+                    in.sword.setPlaybackRate(swingPlaybackRate);
                     if (!ready || p.slot != ownState.slot || p.vehicle != ownState.vehicle || p.seat != ownState.seat) {
                         in.sword.cancel(); localMeleeCommand = 0;
                         if (ready && p.slot != ownState.slot) {
@@ -918,6 +920,10 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         while (in.camera.viewMode() != viewer::Camera::ViewMode::original)
                             in.camera.cycleViewMode();
                     }
+                    weaponDefinitions.setMeleeStrength(p.attributes.upperBodyMuscleMass());
+                    const auto* meleeItem = weaponDefinitions.meleeItem();
+                    in.sword.setThrustPlaybackRate(viewer::meleeThrustPlaybackRate(
+                        meleeItem ? meleeItem->inventory().model.massKg : 0.f, p.attributes.upperBodyMuscleMass()));
                     in.canScope = weaponDefinitions.equipped().config.hasScope;
                     in.seatedFirearm = p.slot < 4 && !weaponDefinitions.equipped().config.grenade && !weaponDefinitions.equipped().config.melee;
                     in.canThrowGrenade = p.vehicle == multiplayer::noVehicle && weaponDefinitions.equipped().config.grenade.has_value();
@@ -1121,7 +1127,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 if (ownState.arena) constrainArenaCommand(nextCommand,ownState.health>0 && !ownState.arena->finished);
                 if (nextCommand.crafting && !in.crafting()) in.craftingExitSequence = prediction.nextSequence();
                 const bool directional = viewer::directionalMeleeSlot(in.equippedSlot);
-                const auto confirmedSwing = viewer::advanceMeleePose(ownState.sword, now - ownStateReceivedAt, meleePlaybackRate);
+                const auto confirmedSwing = viewer::advanceMeleePose(ownState.sword, now - ownStateReceivedAt, ownState.sword.playbackRate);
                 const auto movementSwing = !localMeleeCommand ? confirmedSwing : in.sword.pose(now);
                 // The server moves before starting this command's new cut.
                 // Keep this derived value in the pending input for reconciliation;
@@ -1130,8 +1136,12 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     1.f : weaponDefinitions.swingMovementScale(movementSwing);
                 in.sword.trigger(directional && nextCommand.slot == in.equippedSlot &&
                     nextCommand.left && !nextCommand.objectHandling && !nextCommand.crafting);
+                const bool predictingMelee = localMeleeCommand || confirmedSwing.elapsed < 0;
+                if (!predictingMelee && nextCommand.right) in.suppressRightUntilRelease |= in.rightHeld;
+                in.sword.thrust(directional && nextCommand.slot == in.equippedSlot &&
+                    nextCommand.right && predictingMelee && !nextCommand.objectHandling && !nextCommand.crafting);
                 if (!directional || nextCommand.slot != in.equippedSlot || nextCommand.cancelInteraction ||
-                    nextCommand.objectHandling || nextCommand.crafting || nextCommand.reload || in.actionSelection.open() ||
+                    nextCommand.objectHandling || nextCommand.crafting || nextCommand.reload ||
                     in.weaponSwitching || in.weaponReloading || in.driver.occupied()) {
                     in.sword.cancel(); localMeleeCommand = prediction.nextSequence();
                 } else if (localMeleeCommand || confirmedSwing.elapsed < 0) {
@@ -1296,10 +1306,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 pointLights.insert(pointLights.end(), remoteFlashes.begin(), remoteFlashes.end());
                 const auto viewCamera = in.combatCamera.camera(in.weaponMotion.aimCamera(in.camera, in.equippedSlot, now,
                     !in.driver.occupied() && !in.handling(), swayScale()), now);
-                const auto heldMotion=(ownState.slot==viewer::axeSlot || ownState.slot==viewer::craftedSlot) && !in.temporaryHandling() ?
-                    viewer::swordMotion(viewer::advanceMeleePose(ownState.sword,now-ownStateReceivedAt,
-                        ownState.slot==viewer::craftedSlot && weaponDefinitions.craftedItem() ?
-                        viewer::craftedSwingProperties(*weaponDefinitions.craftedItem()).playbackRate : 1.f)) :
+                const auto heldMotion=(ownState.slot==viewer::axeSlot || ownState.slot==viewer::craftedSlot ||
+                    (ownState.slot==viewer::swordSlot && ownState.sword.attack==viewer::MeleeAttack::Thrust)) && !in.temporaryHandling() ?
+                    viewer::swordMotion(viewer::advanceMeleePose(ownState.sword,now-ownStateReceivedAt,ownState.sword.playbackRate)) :
                     ownState.slot==viewer::swordSlot && !in.temporaryHandling() ? viewer::swordMotion(in.sword.pose(now)) :
                     in.weaponMotion.pose(ownState.slot,now,in.temporaryHandling());
                 const auto* localTorch=inventory && !in.driver.occupied() && !in.weaponSwitching ?
@@ -1446,7 +1455,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     hudState.equipment = multiplayer::arenaProgressLabel(*ownState.arena,arenaRecord ? arenaRecord->best() : 0);
                     hudState.mode = "ARENA";
                     hudState.prompt = ownState.arena->finished ? "Run ended / Esc: mission menu" :
-                        ownState.health<=0 ? "You are down / Team still fighting / Esc: mission menu" : "Reference axe / Left click + drag to chop";
+                        ownState.health<=0 ? "You are down / Team still fighting / Esc: mission menu" : "Reference axe / Left-drag: chop / Right click: thrust";
                 }
                 else if (in.driver.occupied()) hudState.prompt = "Enter: exit vehicle";
                 else if (in.handling())
@@ -1456,6 +1465,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         if (flock.control.mode==viewer::boid::Mode::gathering || flock.control.mode==viewer::boid::Mode::swooping) {
                             hudState.prompt="Birds diving! Move aside, duck or reach cover"; break;
                         }
+                if (hudState.prompt.empty() && viewer::directionalMeleeSlot(ownState.slot))
+                    hudState.prompt = "Left click + drag: swing / Right click: thrust";
                 graphics.hud->draw(hudState, width, height);
                 if (const auto mark = graphics.hud->takeMapMarkRemoval()) in.removeMapMark = *mark;
                 if (const auto action = graphics.hud->takeMissionMenuAction()) {
@@ -1494,7 +1505,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                             }) : std::optional<viewer::VehicleSeatRef>{};
                     const auto title = "Godollo | Player " + std::to_string(self) + " | " +
                         (ownState.race ? raceProgressLabel(*ownState.race) : in.driver.occupied() ? (in.driver.driving() ? "Driving | WASD, Space brake, Enter exit, Alt camera" : "Passenger | Mouse look, Enter exit, Alt camera") :
-                         in.handling() ? "Object handling" : "Combat") + (ownState.slot==viewer::punchSlot ? " | Fists: left click punch" : ownState.slot==viewer::swordSlot ? " | Sword: left click + drag" : ownState.slot==viewer::axeSlot ? " | Axe: left click + drag" :
+                         in.handling() ? "Object handling" : "Combat") + (ownState.slot==viewer::punchSlot ? " | Fists: left click punch" : viewer::directionalMeleeSlot(ownState.slot) ? " | Left-drag: swing, right click: thrust" :
                             " | Ammo " + std::to_string(ownState.loaded) + "/" + std::to_string(ownState.reserve))
                         + (entry ? " | " + viewer::vehicleEntryLabel(*scene.vehicles, *entry) : "")
                         + " | " + std::to_string(fps) + " FPS | GPU " + gpuTime

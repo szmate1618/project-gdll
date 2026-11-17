@@ -46,6 +46,12 @@ endurance. Its healing rate and movement's pain tolerance come from base stats.
 stamina and stamina regeneration from the movement checkpoint. Medical snapshots
 and movement replay receive the same authoritative attributes.
 
+Forward melee thrusts use upper-body muscle mass to scale their physical work
+budget. Peak speed scales with its square root and decreases with total item
+mass; the rate is fixed when the thrust starts. This applies to native Sword,
+Axe, and gripped crafted equipment. See the [thrust model](CRAFTED_SWINGS.md#forward-thrusts)
+for calibration, timing, and impact damage.
+
 ## Percentage conventions
 
 Unless stated otherwise, percentages describing attribute/stat buffs, nerfs,

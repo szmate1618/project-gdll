@@ -1,6 +1,7 @@
 #pragma once
 #include "sword_melee.hpp"
 #include "melee_initial_overlaps.hpp"
+#include "crafted_combat.hpp"
 #include <map>
 #include <set>
 #include <cstdint>
@@ -15,11 +16,12 @@ class Item;
 // Actors overlapping the initial head, handle or edge are excluded this swing.
 class AxeCombat {
 public:
-    std::uint64_t hitEvents() const { return hitEvents_; }
+    std::uint64_t hitEvents() const { return hitEvents_ + thrust_.hitEvents(); }
     void update(SwordMelee& axe, const Camera& camera, double seconds,
         double animationSeconds, const CollisionWorld& world, ZombieLayer* zombies, DogLayer* dogs,
         const Item* item = nullptr, glm::vec3 playerVelocity = glm::vec3(0));
 private:
+    CraftedCombat thrust_;
     std::uint64_t hitEvents_ = 0;
     bool notified_ = false;
     double startedAt_ = -std::numeric_limits<double>::infinity();

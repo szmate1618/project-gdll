@@ -127,6 +127,27 @@ int main(int argc, char** argv) {
         if (customRest.second!=24 || customRest.second!=customCut.second || customRest.first==customCut.first ||
             customRest.first==axeRest.first)
             throw std::runtime_error("Custom equipment must render and swing its saved parts instead of the axe mesh");
+        viewer::ItemModelConfig spearModel;
+        part.name="spear shaft"; part.material="wood"; part.center={0,.65f,0}; part.size={.035f,1.3f,.035f};
+        part.color={.6f,.35f,.12f}; spearModel.parts.push_back(part);
+        part.name="spear point"; part.material="steel"; part.center={0,1.4f,0}; part.size={.09f,.2f,.025f};
+        part.shape=viewer::ItemModelShape::Frustum; part.topSize={.001f,.001f};
+        part.color={.7f,.75f,.8f}; spearModel.parts.push_back(part);
+        const auto spear=base.withCrafting(spearModel,{viewer::modelYMeleeGrip()});
+        viewer::SwordPose thrust; thrust.attack=viewer::MeleeAttack::Thrust;
+        thrust.elapsed=viewer::swordWindupSeconds;
+        const auto spearReady=render(viewer::craftedSlot,viewer::swordMotion(thrust),"spear-ready",&spear);
+        thrust.elapsed=viewer::swordWindupSeconds+viewer::swordCutSeconds*.5f;
+        const auto spearExtended=render(viewer::craftedSlot,viewer::swordMotion(thrust),"spear-extension",&spear);
+        thrust.stoppedElapsed=thrust.elapsed; thrust.elapsed+=.02f;
+        const auto spearContact=render(viewer::craftedSlot,viewer::swordMotion(thrust),"spear-contact",&spear);
+        thrust.elapsed+=.02f;
+        const auto spearHeld=render(viewer::craftedSlot,viewer::swordMotion(thrust),"spear-held-contact",&spear);
+        thrust.elapsed=viewer::swordWindupSeconds+viewer::swordCutSeconds+.1f;
+        const auto spearRecovery=render(viewer::craftedSlot,viewer::swordMotion(thrust),"spear-recovery",&spear);
+        if (spearReady.second!=24 || spearReady.second!=spearExtended.second ||
+            spearReady.first==spearExtended.first || spearContact!=spearHeld || spearContact.first==spearRecovery.first)
+            throw std::runtime_error("A spear must render its forward extension, hold the stopped contact and recover to guard");
         const auto movedGrip=base.withCrafting(customModel,{{{.08f,.12f,0},glm::angleAxis(.5f,glm::vec3(0,1,0))}});
         const auto changedGrip=render(viewer::craftedSlot,{},"custom-grip",&movedGrip);
         if (changedGrip.first==customRest.first || changedGrip.second!=customRest.second ||

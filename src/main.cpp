@@ -422,6 +422,7 @@ void printHelp() {
               << "Tap F to drop; hold F and release to throw. Heavy boxes drag; light boxes lift. Door mouse up/down still pushes/pulls\n"
               << "Hotbar: 0 Object handling, 1 Punch, 2 pistol, 3 SMG, 4 shotgun, 5 sniper, 6 HE grenade, 7 Molotov, 8 Sword, 9 Axe; R reload; hold left mouse for automatic fire\n"
               << "Combat: scoped weapons use right mouse to cycle normal, 10-degree, and 1-degree views\n"
+              << "Sword, axe and crafted equipment: left click + drag swings; right click thrusts forward\n"
               << "Alt handling / vehicle camera, Tab Sleep/Inventory cursor, Home cursor, wheel preview action, F throw, G pick up into backpack, H pick up and equip, L toggle flashlight, End frame model, Escape mission menu\n\n"
               << "F1 Inventory, F2 Skills, F3 Health, F4 Map, F5 Crafting, F12 Settings, F8 free-fly, F9 FPS walking, F10 collision overlay; Space jump, C prone in FPS\n\n"
               << "  --fps               Start in walking mode\n"
@@ -908,7 +909,7 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
             app.weapons.equipped().config.melee)) return;
     if (app.weaponSwitch.pending() || app.weaponReload.pending()) return;
     if (button == GLFW_MOUSE_BUTTON_RIGHT && !app.handling()) {
-        if (app.weapons.equipped().config.grenade)
+        if (app.weapons.equipped().config.grenade || viewer::directionalMeleeSlot(app.weapons.slot()))
             app.weapons.secondaryTrigger(true, viewer::SimulationClock::instance().seconds());
         else if (app.weapons.equipped().owned && app.weapons.equipped().config.hasScope) app.rig.camera().cycleViewMode();
         return;
@@ -966,6 +967,7 @@ void focusCallback(GLFWwindow* window, int focused) {
 
 // True only for a firearm shot that should pulse the held muzzle light.
 bool updateWeapons(AppState& app, double seconds) {
+    app.weapons.setMeleeStrength(app.vitals.attributes().upperBodyMuscleMass());
     if ((app.driver.occupied() && (app.weapons.slot() >= 4 ||
             app.weapons.equipped().config.grenade || app.weapons.equipped().config.melee)) || !app.capture || app.weaponSwitch.pending() ||
         app.handling() || !app.weapons.equipped().owned) {
@@ -2611,6 +2613,8 @@ int run(const Options& options) {
                 }
             }
         }
+        if (hudState.prompt.empty() && viewer::directionalMeleeSlot(app.weapons.slot()))
+            hudState.prompt = "Left click + drag: swing / Right click: thrust";
         {
             viewer::frame_stage_profile::Timer timer(viewer::frame_stage_profile::Stage::hud);
             hud.draw(hudState, app.width, app.height);

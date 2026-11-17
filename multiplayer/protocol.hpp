@@ -48,7 +48,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 90; // Authoritative quadruped corpse poses.
+constexpr std::uint32_t protocolVersion = 91; // Melee attack kind and latched playback rate.
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
 constexpr std::uint64_t signalLifetimeTicks = 6 * 60, signalCooldownTicks = 60;
@@ -213,7 +213,7 @@ struct PlayerState {
     bool handInventoryActive = false;
     float handAccessRemaining = 0;
     std::uint32_t handStoreRejections = 0;
-    viewer::SwordPose sword{}; // Shared directional pose for sword and axe, selected by slot.
+    viewer::SwordPose sword{}; // Shared swing/thrust pose for sword, axe and crafted equipment.
     float swordSampleSeconds = 0;
     std::optional<viewer::PlayerHealth> medical{}; // Observer medical records only.
     std::uint64_t damageEvents = 0; // Monotonic successful direct hits, independent of blood loss.

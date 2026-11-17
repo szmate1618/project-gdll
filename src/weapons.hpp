@@ -75,6 +75,7 @@ public:
     // Grenades: tap (<= 0.2 s) drops; hold charges linearly to an automatic
     // full-power throw at 2 s. Uses the same simulation clock as fireAttempt.
     void secondaryTrigger(bool held, double seconds);
+    void setMeleeStrength(float upperBodyMuscleMass);
     // Launch fraction for the last successful fireAttempt (primary always 1).
     float grenadeThrowPower() const { return grenadeThrowPower_; }
     // Hotbar selection consumes primary input while secondary actions stay usable.
@@ -110,6 +111,7 @@ private:
     std::optional<double> grenadeChargeAt_;
     std::optional<float> pendingGrenadePower_;
     float grenadeThrowPower_ = 1;
+    float meleeStrength_ = 1;
 };
 
 // Deterministic cone pattern, including a centered pellet. Each direction uses

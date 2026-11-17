@@ -830,9 +830,17 @@ void payload(Wire& w, Snapshot& s) {
         w.number(p.yaw); w.number(p.pitch); w.integer(p.slot); w.integer(p.loaded); w.integer(p.reserve); w.integer(p.shots);
         w.flag(p.weaponCoolingDown); w.flag(p.flashlight);
         if (viewer::directionalMeleeSlot(p.slot)) {
+            auto attack = static_cast<std::uint8_t>(p.sword.attack);
+            w.integer(attack);
+            if (attack > static_cast<std::uint8_t>(viewer::MeleeAttack::Thrust))
+                throw std::runtime_error("Invalid melee attack kind");
+            p.sword.attack = static_cast<viewer::MeleeAttack>(attack);
+            w.number(p.sword.playbackRate);
+            if (p.sword.playbackRate <= 0)
+                throw std::runtime_error("Invalid melee playback rate");
             w.number(p.sword.direction.x); w.number(p.sword.direction.y);
             w.number(p.sword.elapsed); w.number(p.swordSampleSeconds);
-            if (p.slot == viewer::axeSlot || p.slot == viewer::craftedSlot) {
+            if (p.slot == viewer::axeSlot || p.slot == viewer::craftedSlot || p.sword.attack == viewer::MeleeAttack::Thrust) {
                 w.number(p.sword.stoppedElapsed);
                 if (p.sword.stoppedElapsed != -1 &&
                     (p.sword.stoppedElapsed < viewer::swordWindupSeconds ||

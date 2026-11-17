@@ -1,6 +1,8 @@
 #include "weapons.hpp"
 #include "throw_charge.hpp"
 #include "crafted_swing.hpp"
+#include "melee_thrust.hpp"
+#include "player_attributes.hpp"
 #include "melee_grip.hpp"
 #include "swing_movement.hpp"
 #include "inventory/item_config.hpp"
@@ -104,6 +106,7 @@ Weapons::Weapons(const std::filesystem::path& definitions, const std::filesystem
             throw std::runtime_error(inventory.string() + ": unknown weapon " + std::string(key.str()));
     }
     if (!foundEquipped) throw std::runtime_error(inventory.string() + ": equipped must name an owned weapon");
+    setMeleeStrength(meleeStrength_);
 }
 
 void Weapons::retainOnly(std::size_t slot) {
@@ -143,6 +146,7 @@ void Weapons::synchronizeCrafted(const Item* item) {
     craftedItem_ = *item;
     const auto swing = craftedSwingProperties(*item);
     crafted_.setPlaybackRate(swing.playbackRate);
+    crafted_.setThrustPlaybackRate(meleeThrustPlaybackRate(swing.massKg, meleeStrength_));
     swingMovementScales_[2] = viewer::swingMovementScale(swing.inertiaKgM2);
     auto& state = weapons_[craftedSlot];
     state.owned = true;
@@ -166,6 +170,9 @@ void Weapons::trigger(bool held) {
 void Weapons::secondaryTrigger(bool held, double seconds) {
     if (held == secondaryHeld_) return;
     secondaryHeld_ = held;
+    sword_.thrust(slot_ == swordSlot && held);
+    axe_.thrust(slot_ == axeSlot && held);
+    crafted_.thrust(slot_ == craftedSlot && held);
     if (!std::isfinite(seconds)) { grenadeChargeAt_.reset(); return; }
     if (held) {
         const auto& weapon = equipped();
@@ -177,6 +184,13 @@ void Weapons::secondaryTrigger(bool held, double seconds) {
         pendingGrenadePower_ = throwChargePower(elapsed);
         grenadeChargeAt_.reset();
     }
+}
+void Weapons::setMeleeStrength(float upperBodyMuscleMass) {
+    if (!std::isfinite(upperBodyMuscleMass)) return;
+    meleeStrength_ = std::clamp(upperBodyMuscleMass, PlayerAttributes::minimumMuscleMass, PlayerAttributes::maximumMuscleMass);
+    sword_.setThrustPlaybackRate(meleeThrustPlaybackRate(meleeItems_[0]->inventory().model.massKg, meleeStrength_));
+    axe_.setThrustPlaybackRate(meleeThrustPlaybackRate(meleeItems_[1]->inventory().model.massKg, meleeStrength_));
+    if (craftedItem_) crafted_.setThrustPlaybackRate(meleeThrustPlaybackRate(craftedItem_->inventory().model.massKg, meleeStrength_));
 }
 void Weapons::cancelPrimaryTrigger() {
     held_ = pressed_ = emptyClicked_ = false;

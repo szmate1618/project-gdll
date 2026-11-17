@@ -62,7 +62,7 @@ struct ServerPlayer {
     std::uint64_t nextSignalTick = 0;
     std::optional<std::uint64_t> birdTick;
     viewer::PlayerHouseState house;
-    bool started = false, triggerNeedsRelease = false, reloadRequested = false;
+    bool started = false, triggerNeedsRelease = false, secondaryNeedsRelease = false, reloadRequested = false;
     std::uint64_t sleepDamageEvents = 0;
     std::string characterName;
     viewer::SleepGuardWatch sleepWatch;

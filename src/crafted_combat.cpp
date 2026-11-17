@@ -2,6 +2,7 @@
 #include "crafted_melee_geometry.hpp"
 #include "crafted_swing.hpp"
 #include "melee_swing.hpp"
+#include "melee_thrust.hpp"
 #include "collision_world.hpp"
 #include "dog_hit_query.hpp"
 #include "zombie_melee_query.hpp"
@@ -28,7 +29,13 @@ glm::vec3 direction(const MeleeSweep& sweep,glm::vec3 fallback) {
 void CraftedCombat::update(SwordMelee& swing,const Item& item,const Camera& camera,double seconds,
         double animationSeconds,const CollisionWorld& world,ZombieLayer* zombies,DogLayer* dogs,
         glm::vec3 playerVelocity) {
-    if (!std::isfinite(seconds) || !std::isfinite(animationSeconds) || item.grips().empty() ||
+    if (item.grips().empty()) return;
+    update(swing,item,item.grips().front(),camera,seconds,animationSeconds,world,zombies,dogs,playerVelocity);
+}
+void CraftedCombat::update(SwordMelee& swing,const Item& item,const ItemGrip& grip,const Camera& camera,double seconds,
+        double animationSeconds,const CollisionWorld& world,ZombieLayer* zombies,DogLayer* dogs,
+        glm::vec3 playerVelocity) {
+    if (!std::isfinite(seconds) || !std::isfinite(animationSeconds) ||
         item.inventory().model.parts.empty()) return;
     if (!std::isfinite(swing.startedAt())) { startedAt_=swing.startedAt(); return; }
     if (startedAt_!=swing.startedAt()) {
@@ -38,8 +45,8 @@ void CraftedCombat::update(SwordMelee& swing,const Item& item,const Camera& came
     if (stopped_) return;
     const float end=std::clamp(static_cast<float>(swing.elapsed(seconds)),swordWindupSeconds,swordWindupSeconds+swordCutSeconds);
     if (end<=sampled_) return;
-    const auto parts=craftedMeleeParts(item);
-    const auto properties=craftedSwingProperties(item);
+    const auto parts=craftedMeleeParts(item.inventory().model,grip);
+    const auto properties=craftedSwingProperties(item.inventory().model,grip);
     float reach=1.2f;
     for (const auto& part:parts) for (const auto point:part) reach=std::max(reach,glm::length(point)+1.2f);
     std::vector<std::size_t> candidates;
@@ -101,11 +108,14 @@ void CraftedCombat::update(SwordMelee& swing,const Item& item,const Camera& came
             const auto& hit=*first;
             if (hit.type==ContactType::Zombie) ++hitEvents_;
             sampled_=glm::mix(sampled_,next,hit.fraction);
-            const auto motion=sampleMeleeSwing(swing.pose(startedAt_).direction,sampled_,swing.playbackRate()).transformed(eyeToWorld);
+            auto pose=swing.pose(startedAt_); pose.elapsed=sampled_;
+            const auto motion=sampleMeleeAttack(pose,swing.playbackRate()).transformed(eyeToWorld);
             const auto velocity=playerVelocity+motion.velocityAt(hit.point);
             const auto targetVelocity=hit.type==ContactType::Zombie ? zombies->instances[hit.id].locomotionVelocity :
                 hit.type==ContactType::Dog ? dogs->instances[hit.id].locomotionVelocity : glm::vec3(0);
-            const auto impact=meleeSwingImpact(motion,properties,hit.point,playerVelocity-targetVelocity,hit.normal);
+            const auto impact=pose.attack==MeleeAttack::Thrust ?
+                meleeThrustImpact(motion,properties.massKg,playerVelocity-targetVelocity,hit.normal) :
+                meleeSwingImpact(motion,properties,hit.point,playerVelocity-targetVelocity,hit.normal);
             const float damage=item.inventory().meleeDamage.value_or(impact.damage);
             const auto incoming=glm::length(velocity-targetVelocity)>1e-6f ?
                 glm::normalize(velocity-targetVelocity) : hit.direction;

@@ -1,6 +1,7 @@
 #include "melee_swing.hpp"
 #include "sword_melee.hpp"
 #include "crafted_swing.hpp"
+#include "melee_thrust.hpp"
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
@@ -12,6 +13,10 @@ glm::vec3 MeleeSwingSample::velocityAt(glm::vec3 point) const {
 MeleeSwingSample MeleeSwingSample::transformed(const glm::mat4& rigidFrame) const {
     return {rigidFrame * transform, glm::mat3(rigidFrame) * gripVelocity,
             glm::mat3(rigidFrame) * angularVelocity};
+}
+MeleeSwingSample sampleMeleeAttack(const SwordPose& pose, float playbackRate) {
+    return pose.attack == MeleeAttack::Thrust ? sampleMeleeThrust(pose.elapsed, playbackRate) :
+        sampleMeleeSwing(pose.direction, pose.elapsed, playbackRate);
 }
 MeleeSwingSample sampleMeleeSwing(glm::vec2 direction, float elapsed, float playbackRate) {
     const float cut = std::clamp((elapsed - swordWindupSeconds) / swordCutSeconds, 0.f, 1.f);

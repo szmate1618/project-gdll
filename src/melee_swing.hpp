@@ -4,6 +4,7 @@
 
 namespace viewer {
 struct CraftedSwingProperties;
+struct SwordPose;
 // A rigid weapon frame and its instantaneous motion. Eye-local X right, Y up,
 // forward -Z; positions are metres and velocities use real seconds. The saved
 // palm is the weapon origin, but moves along an upper-body arm arc.
@@ -18,6 +19,7 @@ struct MeleeSwingSample {
 // Canonical cut time, before contact clamping/recovery. Direction is normalized
 // screen-space drag (X right, Y up). Playback rate scales both velocity terms.
 MeleeSwingSample sampleMeleeSwing(glm::vec2 direction, float elapsed, float playbackRate = 1);
+MeleeSwingSample sampleMeleeAttack(const SwordPose& pose, float playbackRate = 1);
 // Shift grip-local mass properties to the instantaneous centre of the moving
 // weapon before evaluating impact. This keeps the existing damage conversion.
 BluntImpact meleeSwingImpact(const MeleeSwingSample& motion, const CraftedSwingProperties& mass,

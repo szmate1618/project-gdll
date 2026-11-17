@@ -11,26 +11,33 @@ void SwordMelee::trigger(bool held) {
     if (!held) { armed_ = false; drag_ = {}; }
     held_ = held;
 }
+void SwordMelee::thrust(bool held) {
+    if (held && !thrustHeld_) thrustPressed_ = true;
+    thrustHeld_ = held;
+}
 void SwordMelee::drag(glm::vec2 pixels) {
     if (held_ && armed_ && std::isfinite(pixels.x) && std::isfinite(pixels.y))
         drag_ = glm::clamp(drag_ + pixels, glm::vec2(-2000), glm::vec2(2000));
 }
 bool SwordMelee::update(double seconds) {
-    if (!std::isfinite(seconds) || !held_ || !armed_) return false;
+    if (!std::isfinite(seconds)) return false;
+    const bool thrust = thrustPressed_;
+    thrustPressed_ = false; // Presses during recovery are consumed, never queued.
     if (elapsed(seconds) < swordDurationSeconds) {
         drag_ = {}; // Recovery motion never queues or contributes to the next cut.
         return false;
     }
-    if (glm::length(drag_) < 12) return false;
-    direction_ = glm::normalize(drag_);
+    if (!thrust && (!held_ || !armed_ || glm::length(drag_) < 12)) return false;
+    attack_ = thrust ? MeleeAttack::Thrust : MeleeAttack::Swing;
+    if (!thrust) direction_ = glm::normalize(drag_);
     drag_ = {}; // Another cut needs fresh movement, even while the button stays held.
     startedAt_ = seconds;
     stoppedElapsed_ = -1;
-    playbackRate_ = nextPlaybackRate_;
+    playbackRate_ = thrust ? nextThrustPlaybackRate_ : nextPlaybackRate_;
     return true;
 }
 void SwordMelee::cancel() {
-    armed_ = false; drag_ = {}; startedAt_ = -std::numeric_limits<double>::infinity();
+    armed_ = false; thrustPressed_ = false; drag_ = {}; startedAt_ = -std::numeric_limits<double>::infinity();
     stoppedElapsed_ = -1;
     // Keep the physical hold latched until a real release.
 }
@@ -42,10 +49,13 @@ void SwordMelee::stopAt(float elapsed) {
 void SwordMelee::setPlaybackRate(float rate) {
     if (std::isfinite(rate) && rate > 0) nextPlaybackRate_ = rate;
 }
+void SwordMelee::setThrustPlaybackRate(float rate) {
+    if (std::isfinite(rate) && rate > 0) nextThrustPlaybackRate_ = rate;
+}
 SwordPose SwordMelee::pose(double seconds) const {
     const double animationElapsed = elapsed(seconds);
     return {direction_, std::isfinite(animationElapsed) && animationElapsed >= 0 && animationElapsed < swordDurationSeconds ?
-        static_cast<float>(animationElapsed) : -1.f, stoppedElapsed_};
+        static_cast<float>(animationElapsed) : -1.f, stoppedElapsed_, attack_, playbackRate_};
 }
 glm::mat4 swordRestPose() {
     return glm::translate(glm::mat4(1), {.30f, -.20f, -.95f}) *
@@ -55,7 +65,9 @@ WeaponMotionPose swordMotion(const SwordPose& pose) {
     WeaponMotionPose motion;
     if (pose.elapsed < 0) return motion;
     const float swingElapsed = pose.stoppedElapsed < 0 ? pose.elapsed : std::min(pose.elapsed, pose.stoppedElapsed);
-    const auto swing = sampleMeleeSwing(pose.direction, swingElapsed).transform;
+    auto sampledPose = pose;
+    sampledPose.elapsed = swingElapsed;
+    const auto swing = sampleMeleeAttack(sampledPose).transform;
     float recovery = std::clamp((pose.elapsed - swordWindupSeconds - swordCutSeconds) /
         (swordDurationSeconds - swordWindupSeconds - swordCutSeconds), 0.f, 1.f);
     recovery = recovery * recovery * (3 - 2 * recovery);

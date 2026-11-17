@@ -196,10 +196,61 @@ raw collision-energy maximum across a 0.5-8 kg mass sweep are checked in
 `tests/test_crafted_swing.cpp`, using the actual reference item definitions.
 Melee and multiplayer playback regressions also cover the scaled timing.
 
+## Forward thrusts
+
+Right click thrusts with Sword, Axe, or any gripped crafted item. A spear-like
+assembly needs no separate item type: its saved grip and primitive geometry
+set the forward tip and physical reach. Left click and drag still select the
+existing directional swing. Each right press starts at most one thrust;
+presses during another attack are discarded, and holding does not repeat.
+
+`src/melee_thrust.hpp/.cpp` moves the palm forward along eye-local -Z without
+active-strike rotation. The saved melee-local +Y shaft points forward. During
+the same canonical 0.09-second windup, 0.36-second strike, and 0.20-second
+recovery, the palm draws back, extends 0.48 m along a cubic smoothstep, then
+blends back to guard. Windup and recovery do no damage. For canonical strike
+progress `u` and the latched rate:
+
+```text
+extension = 0.48 * (3*u*u - 2*u*u*u)
+palmSpeed = 0.48 * 6*u*(1-u) * playbackRate / 0.36
+peakSpeed = 4 * sqrt(upperBodyMuscleMass * (3 + 1.25) / (3 + itemMassKg))
+playbackRate = peakSpeed / (1.5 * 0.48 / 0.36)
+```
+
+The 3 kg effective arm and 1.25 kg reference sword are gameplay calibration
+anchors. At default strength, the sword reaches 4 m/s peak palm speed and
+finishes the attack in 0.325 real seconds. Upper-body muscle mass scales the
+work budget, while greater total item mass reduces speed without a minimum
+speed floor. The rate is fixed when the attack starts. Native and crafted
+equipment use the same model; rotational swing calibration remains separate.
+
+All parts share the palm's translational velocity. The existing swept
+primitive contacts and initial-overlap exclusions apply, and the first new
+solid contact stops the extension until recovery. Thrusts use ordinary blunt
+hit responses without the native swing's severing checks. Item damage
+overrides retain their meaning; without an override, the finite-mass impact is:
+
+```text
+closingSpeed = max(0, dot(playerVelocity + palmVelocity - targetVelocity, normalIntoTarget))
+contactMass = 1 / (1/itemMassKg + 1/10)
+impactEnergy = 0.5 * contactMass * closingSpeed*closingSpeed
+damage = 0.05 * impactEnergy / 16.14369
+```
+
+The normal is unit length and points into the target. Region multipliers and
+player movement apply as for existing blunt contacts. Pure translation uses
+item mass instead of a rotational lever or moment of inertia. The existing
+active-attack movement limit still applies during thrusts. Multiplayer
+publishes the attack kind and its latched playback rate, preserving contact
+stops and timing even when attributes or the equipped definition change.
+Protocol 91 requires matching client and server builds; crafted saves retain
+their existing schema.
+
 ## Movement during a swing
 
-Directional sword, axe and crafted swings reduce the normal horizontal target
-speed during windup, cut and recovery. Holding an idle item has no effect.
+Sword, axe and crafted attacks reduce the normal horizontal target speed
+during windup, strike and recovery, including thrusts. Holding an idle item has no effect.
 The physical inertia about the grip determines the multiplier, including for
 items with an explicit damage override:
 

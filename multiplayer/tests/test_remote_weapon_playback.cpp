@@ -1,6 +1,7 @@
 #include "client/remote_weapon_playback.hpp"
 #include "weapons.hpp"
 #include "crafted_swing.hpp"
+#include "melee_thrust.hpp"
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -90,6 +91,7 @@ void craftedSwingSpeed() {
     PlayerState player; player.id=2; player.slot=static_cast<std::uint8_t>(viewer::craftedSlot);
     player.equippedCrafted=viewer::captureCraftedItem(item);
     player.sword={{-1,0},0}; player.swordSampleSeconds=10;
+    player.sword.playbackRate=rate;
     RemoteWeaponPlayback playback;
     const auto slow=playback.sample(player,10.6);
     require(slow && slow->motion.localTransform!=glm::mat4(1),
@@ -106,6 +108,35 @@ void craftedSwingSpeed() {
     for (int column=0;column<4;++column)
         require(remote && glm::length(remote->motion.localTransform[column]-expected[column])<1e-5f,
                 "Remote crafted playback must advance at the same speed as the local swing");
+}
+
+void thrustPlayback() {
+    RemoteWeaponPlayback playback;
+    for (const std::size_t slot : {viewer::swordSlot, viewer::axeSlot, viewer::craftedSlot}) {
+        PlayerState player; player.id=2; player.slot=static_cast<std::uint8_t>(slot);
+        viewer::SwordMelee local;
+        const float rate=viewer::meleeThrustPlaybackRate(12.f,.5f);
+        local.setThrustPlaybackRate(rate); local.thrust(true);
+        require(local.update(10),"Local thrust fixture did not start");
+        player.sword=local.pose(10); player.swordSampleSeconds=10;
+        require(player.sword.attack==viewer::MeleeAttack::Thrust,"Thrust fixture published a swing");
+        // Published rate remains authoritative even if strength changes after release.
+        player.attributes.setUpperBodyMuscleMass(2.f);
+        for (const float elapsed : {.04f,.2f,.46f,.64f,.7f}) {
+            const double seconds=10+elapsed/rate;
+            const auto remote=playback.sample(player,seconds);
+            const auto expected=viewer::swordMotion(local.pose(seconds)).localTransform;
+            for (int column=0;column<4;++column)
+                require(remote && glm::length(remote->motion.localTransform[column]-expected[column])<1e-5f,
+                        "Remote thrust must preserve attack kind and latched speed through recovery");
+        }
+        local.stopAt(.18f); player.sword=local.pose(10+.2/rate); player.swordSampleSeconds=10+.2/rate;
+        const auto stopped=playback.sample(player,10+.3/rate);
+        const auto expected=viewer::swordMotion(local.pose(10+.3/rate)).localTransform;
+        for (int column=0;column<4;++column)
+            require(stopped && glm::length(stopped->motion.localTransform[column]-expected[column])<1e-5f,
+                    "A remote thrust must preserve its authoritative contact stop");
+    }
 }
 
 void tickTimedFeedback() {
@@ -181,7 +212,7 @@ void membershipAndFutureEvents() {
 
 int main() {
     try {
-        eyeMount(); craftedSwingSpeed(); tickTimedFeedback(); sourceAndWeaponIdentity(); membershipAndFutureEvents();
+        eyeMount(); craftedSwingSpeed(); thrustPlayback(); tickTimedFeedback(); sourceAndWeaponIdentity(); membershipAndFutureEvents();
         std::cout << "Remote weapon mounts, shot clocks, lights and membership passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

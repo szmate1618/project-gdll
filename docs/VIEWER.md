@@ -250,8 +250,8 @@ orientations, and local grip preserved. Its complete definition is saved under
 or cancelling the interaction discards the preview.
 
 Press **G** on the finished item to acquire and equip it, including when the
-backpack is full. Close Crafting to use the normal axe-style left-click and drag
-swing controls. Rendering and melee contacts use the saved geometry and grip;
+backpack is full. Close Crafting to use **left click + drag** to swing or
+**right click** to thrust forward. Rendering and melee contacts use the saved geometry and grip;
 **F** drops that same item for another player to pick up.
 Swing speed follows the weight distribution around the grip. Items without an
 explicit damage setting use impact-based blunt damage: faster tip contacts hurt
@@ -2678,7 +2678,26 @@ same cut remain eligible. The skill uses no ammunition or storage. Switching
 away removes the sword; switching or cancelling stops further joint checks.
 Multiplayer uses server-owned damage and publishes the sword pose to other players.
 
-At the start of the damaging cut, Sword, Axe and crafted weapons ignore any
+**Right click** makes Sword, Axe, or a gripped crafted item thrust along the
+view direction. Each press produces one attack; holding right click does not
+repeat it, and a press during windup, strike, or recovery is discarded. The
+palm draws back, extends **0.48 m**, then returns to guard. The item's saved
+grip determines which end points forward, so a gripped spear-like assembly
+uses its actual shaft and tip geometry. Upper-body muscle mass increases
+thrust speed; greater total item mass slows it. At default strength the
+1.25 kg reference sword reaches **4 m/s** peak palm speed, with a **0.325 s**
+complete attack. This work-budget approximation and the impact formula are
+documented in the [thrust model](CRAFTED_SWINGS.md#forward-thrusts).
+Swept physical parts stop at the first solid contact and hold there until
+recovery. Contacts use the item's explicit damage override when present,
+otherwise normal closing speed and finite item/target mass determine blunt
+damage. Thrusts do not perform the sword/axe swing's joint-severing checks.
+Initial-overlap exclusions and wall occlusion also apply to thrusts.
+Switching, handling, or cancelling requires releasing right mouse before
+another thrust. Multiplayer publishes attack kind, contact stop, and the
+latched speed, so strength changes do not change an attack already in progress.
+
+At the start of the damaging strike, Sword, Axe and crafted weapons ignore any
 enemy already overlapping their contact shape. That enemy cannot take damage
 or be dismembered by this swing, even after the weapon separates and returns;
 other enemies remain eligible. Exclusions clear for the next swing. Crafted

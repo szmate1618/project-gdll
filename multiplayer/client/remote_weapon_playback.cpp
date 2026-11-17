@@ -1,7 +1,6 @@
 #include "remote_weapon_playback.hpp"
 #include "camera.hpp"
 #include "weapons.hpp"
-#include "crafted_swing.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -45,10 +44,7 @@ std::optional<RemoteWeaponSample> RemoteWeaponPlayback::sample(const PlayerState
     result.slot = player.slot;
     result.eyeToWorld = glm::inverse(eye.view());
     if (viewer::directionalMeleeSlot(player.slot)) {
-        const auto* crafted = player.equippedCrafted ? &*player.equippedCrafted : nullptr;
-        const float playbackRate = player.slot == viewer::craftedSlot && crafted && !crafted->grips.empty() ?
-            viewer::craftedSwingProperties(crafted->model, crafted->grips.front()).playbackRate : 1.f;
-        const auto pose = viewer::advanceMeleePose(player.sword, seconds - player.swordSampleSeconds, playbackRate);
+        const auto pose = viewer::advanceMeleePose(player.sword, seconds - player.swordSampleSeconds, player.sword.playbackRate);
         result.motion = viewer::swordMotion(pose);
         return result;
     }

@@ -13,6 +13,10 @@ struct BluntImpact {
     float damage = 0; // Base health loss: 1 is full health; uncapped, before body-region modifiers.
 };
 
+// Shared collision-energy calibration for rotating and translating melee.
+// Positive joules map linearly to normalized health damage, without a cap.
+float bluntDamageFromEnergy(double energyJoules);
+
 // Rotational impact about the supplied axis against the effective target mass
 // above. contactOffset is measured from that axis's origin. All vectors share
 // a world-space metre frame; relativeVelocity is weapon minus

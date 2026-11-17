@@ -5,6 +5,7 @@
 #include "dog_layer.hpp"
 #include "melee_sweep.hpp"
 #include "melee_grip.hpp"
+#include "melee_thrust.hpp"
 #include "weapons.hpp"
 #include "zombie_layer.hpp"
 #include <glm/gtc/matrix_transform.hpp>
@@ -124,6 +125,102 @@ void equipment() {
     weapons.trigger(false); weapons.trigger(true); weapons.craftedMelee().drag({-40,0});
     require(weapons.craftedMelee().update(20) && weapons.craftedMelee().playbackRate()<heavyRate,
             "Re-equipping with a different grip must apply its new swing speed");
+    weapons.setMeleeStrength(.5f); weapons.secondaryTrigger(true,30);
+    require(weapons.craftedMelee().update(30) && weapons.craftedMelee().pose(30).attack==viewer::MeleeAttack::Thrust,
+            "Secondary input must dispatch to the equipped crafted item's thrust");
+    const float weakRate=weapons.craftedMelee().playbackRate();
+    weapons.setMeleeStrength(2.f);
+    require(weapons.craftedMelee().playbackRate()==weakRate,
+            "Updating muscle attributes must preserve an active thrust's speed");
+    weapons.secondaryTrigger(false,32); weapons.secondaryTrigger(true,32);
+    require(weapons.craftedMelee().update(32) && weapons.craftedMelee().playbackRate()>weakRate,
+            "The next crafted thrust must use the stronger upper-body attribute");
+}
+viewer::Item spear(std::optional<float> damage=.2f) {
+    viewer::ItemModelConfig model; model.massKg=1.25f;
+    viewer::ItemModelPart shaft;
+    shaft.name="spear shaft"; shaft.material="wood"; shaft.massKg=1.25f;
+    shaft.center={0,.6f,0}; shaft.size={.025f,1.2f,.025f}; model.parts.push_back(shaft);
+    return prototype(damage).withCrafting(model,{viewer::modelYMeleeGrip()});
+}
+viewer::ZombieLayer thrustTargets() {
+    auto zombies=bodies(); zombies.instances.resize(3);
+    for (std::size_t id=0;id<zombies.instances.size();++id) {
+        auto& instance=zombies.instances[id];
+        const glm::vec3 position=id==0 ? glm::vec3(0,0,-1.9f) :
+            id==1 ? glm::vec3(1,0,-1.9f) : glm::vec3(0,0,-2.1f);
+        instance.restRoot=instance.restTransform=instance.transform=glm::translate(glm::mat4(1),position);
+    }
+    zombies.rebuildSpatialIndex(); return zombies;
+}
+void thrustContacts() {
+    float contact=-1;
+    const auto item=spear();
+    for (const bool blocked:{false,true}) for (const bool coarse:{false,true}) {
+        auto scene=wall();
+        for (auto& vertex:scene.primitives.front().vertices) vertex.position.z=-1.55f;
+        const viewer::CollisionWorld world(blocked ? scene : viewer::Model{});
+        auto zombies=thrustTargets(); viewer::SwordMelee thrust; viewer::CraftedCombat combat;
+        const float rate=viewer::meleeThrustPlaybackRate(item.inventory().model.massKg);
+        thrust.setThrustPlaybackRate(rate); thrust.thrust(true);
+        require(thrust.update(1),"A spear thrust must start without dragging");
+        const double windup=1+viewer::swordWindupSeconds*.5/rate;
+        combat.update(thrust,item,eye(),windup,windup,world,&zombies,nullptr);
+        require(!zombies.damage().injury(0),"A spear must not damage targets while drawing back");
+        if (coarse) combat.update(thrust,item,eye(),1+1/rate,1+1/rate,world,&zombies,nullptr);
+        else for (int step=1;step<=120;++step)
+            combat.update(thrust,item,eye(),1+step/(180.*rate),1+step/(180.*rate),world,&zombies,nullptr);
+        const auto pose=thrust.pose(1+.3/rate);
+        require(pose.stoppedElapsed>=viewer::swordWindupSeconds,
+                "The forward spear volume must stop at its first solid contact");
+        require(!zombies.damage().injury(1) && !zombies.damage().injury(2),
+                "A narrow thrust must miss side targets and stop before a second target");
+        const auto* injury=zombies.damage().injury(0);
+        require(blocked ? !injury : injury && std::abs(injury->health-.8f)<1e-6f,
+                "A spear must hit the frontal target once and stop against an earlier wall");
+        combat.update(thrust,item,eye(),1+2/rate,1+2/rate,world,&zombies,nullptr);
+        require(combat.hitEvents()==(blocked ? 0u : 1u),
+                "Recovery must not replay a thrust contact or create damage behind a wall");
+        if (!blocked) {
+            if (contact<0) contact=pose.stoppedElapsed;
+            else require(std::abs(contact-pose.stoppedElapsed)<.003f,
+                    "Thrust contact timing must survive a frame stall without changing the hit");
+        }
+    }
+    const auto physical=spear(std::nullopt);
+    const viewer::CollisionWorld world(viewer::Model{});
+    float weakDamage=0;
+    for (const float strength:{.5f,2.f}) {
+        auto zombies=thrustTargets(); viewer::SwordMelee thrust; viewer::CraftedCombat combat;
+        const float rate=viewer::meleeThrustPlaybackRate(physical.inventory().model.massKg,strength);
+        thrust.setThrustPlaybackRate(rate); thrust.thrust(true); thrust.update(1);
+        combat.update(thrust,physical,eye(),1+1/rate,1+1/rate,world,&zombies,nullptr);
+        const auto* injury=zombies.damage().injury(0);
+        require(injury && injury->health<1 && injury->health>0,
+                "A physical spear thrust must apply finite, nonzero contact energy damage");
+        const float damage=1-injury->health;
+        if (strength<1) weakDamage=damage;
+        else require(damage>weakDamage,
+                "A stronger player must deliver more damage through the actual spear collision");
+    }
+    auto zombies=thrustTargets();
+    zombies.instances[0].restRoot=zombies.instances[0].restTransform=zombies.instances[0].transform=
+        glm::translate(glm::mat4(1),{0,0,-1.2f});
+    zombies.rebuildSpatialIndex();
+    viewer::SwordMelee thrust; viewer::CraftedCombat combat;
+    thrust.thrust(true); thrust.update(1);
+    combat.update(thrust,item,eye(),2,2,world,&zombies,nullptr);
+    require(!zombies.damage().injury(0) && zombies.damage().injury(2),
+            "A spear already inside one actor must exclude that actor while still hitting a later target");
+    zombies.instances[0].restRoot=zombies.instances[0].restTransform=zombies.instances[0].transform=
+        glm::translate(glm::mat4(1),{0,0,-1.9f});
+    zombies.instances[2].restRoot=zombies.instances[2].restTransform=zombies.instances[2].transform=
+        glm::translate(glm::mat4(1),{3,0,-2.1f});
+    zombies.rebuildSpatialIndex();
+    thrust.thrust(false); thrust.thrust(true); thrust.update(3);
+    combat.update(thrust,item,eye(),4,4,world,&zombies,nullptr);
+    require(zombies.damage().injury(0),
+            "An initial-overlap exclusion must reset when the next thrust starts");
 }
 void stoppedCuts() {
     float reference=-1;
@@ -266,7 +363,7 @@ void relativeVelocity() {
 }
 int main() {
     try {
-        geometry(); equipment(); stoppedCuts(); worldAndDogs(); physicalDamage(); relativeVelocity();
+        geometry(); equipment(); thrustContacts(); stoppedCuts(); worldAndDogs(); physicalDamage(); relativeVelocity();
         std::cout<<"Crafted grip geometry, equipment and actual-volume combat checks passed\n";
     } catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }
 }

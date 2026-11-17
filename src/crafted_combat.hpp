@@ -6,6 +6,7 @@
 
 namespace viewer {
 class Item;
+struct ItemGrip;
 class CollisionWorld;
 struct ZombieLayer;
 class DogLayer;
@@ -17,6 +18,10 @@ class CraftedCombat {
 public:
     std::uint64_t hitEvents() const { return hitEvents_; }
     void update(SwordMelee& swing,const Item& item,const Camera& camera,double seconds,
+                double animationSeconds,const CollisionWorld& world,ZombieLayer* zombies,DogLayer* dogs,
+                glm::vec3 playerVelocity = glm::vec3(0));
+    // Native tools supply their catalog grip instead of a saved crafted grip.
+    void update(SwordMelee& swing,const Item& item,const ItemGrip& grip,const Camera& camera,double seconds,
                 double animationSeconds,const CollisionWorld& world,ZombieLayer* zombies,DogLayer* dogs,
                 glm::vec3 playerVelocity = glm::vec3(0));
 private:

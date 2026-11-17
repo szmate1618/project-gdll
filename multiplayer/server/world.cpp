@@ -388,12 +388,14 @@ void World::step() {
         auto movementOrigin = player.controller.feet();
         player.controller.setMovementHealth(player.vitals.healthState());
         player.controller.setMovementAttributes(player.vitals.attributes());
+        player.weapons.setMeleeStrength(player.vitals.attributes().upperBodyMuscleMass());
         player.signals.erase(std::remove_if(player.signals.begin(), player.signals.end(),
             [&](const SignalState& signal) { return signal.expires <= tick_; }), player.signals.end());
         player.weaponReload.update(player.weapons, player.inventory, now);
         player.weapons.syncAmmo(player.inventory);
         const bool completedSwitch = player.weaponSwitch.update(player.weapons, now);
         if (completedSwitch && player.held.left) player.triggerNeedsRelease = true;
+        if (completedSwitch && player.held.right) player.secondaryNeedsRelease = true;
         // A small startup buffer absorbs ordinary packet jitter without delaying local prediction.
         if (!player.started && (player.pending.size() >= 3 || tick_ - player.lastPacketTick > 3)) player.started = true;
         // Drain jitter backlogs using the existing 120 Hz substeps, never extra movement time.
@@ -458,6 +460,7 @@ void World::step() {
             if (player.weapons.slot() != slotBeforeInventory) {
                 command.slot = static_cast<std::uint8_t>(player.weapons.slot());
                 player.triggerNeedsRelease |= command.left;
+                player.secondaryNeedsRelease |= command.right;
                 command.left = command.right = command.throwHeld = false;
             }
             if (command.enterVehicle && vehicleSeats_.toggle(id, player.controller, player.camera)) {
@@ -465,6 +468,7 @@ void World::step() {
                 movementOrigin = player.controller.feet();
                 player.handInventory.release(player.interaction, *scene_.groundItems, player.weapons); player.weapons.cancelTrigger();
                 player.triggerNeedsRelease = command.left;
+                player.secondaryNeedsRelease = command.right;
             }
             const bool seated = vehicleSeats_.car(id) != noVehicle;
             glm::vec3 playerVelocity{0};
@@ -592,7 +596,11 @@ void World::step() {
             if ((player.weaponSwitch.pending() || player.weaponReload.pending() || player.reloadRequested) && command.left) player.triggerNeedsRelease = true;
             player.weapons.trigger(command.left && !handlingMode && !player.triggerNeedsRelease &&
                 !player.weaponSwitch.pending() && !player.weaponReload.pending() && !player.reloadRequested);
-            player.weapons.secondaryTrigger(command.right && !handlingMode, now);
+            if (consumed && !command.right) player.secondaryNeedsRelease = false;
+            if ((handlingMode || command.cancelInteraction || player.weaponSwitch.pending() ||
+                 player.weaponReload.pending() || player.reloadRequested) && command.right)
+                player.secondaryNeedsRelease = true;
+            player.weapons.secondaryTrigger(command.right && !handlingMode && !player.secondaryNeedsRelease, now);
             if (command.cancelInteraction || handlingMode || player.weaponSwitch.pending() ||
                 player.weaponReload.pending() || player.reloadRequested)
                 player.weapons.cancelTrigger();

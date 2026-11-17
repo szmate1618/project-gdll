@@ -10,6 +10,13 @@ bool finite(glm::vec3 value) {
     return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
 }
+float bluntDamageFromEnergy(double energyJoules) {
+    if (!std::isfinite(energyJoules) || energyJoules <= 0) return 0;
+    // Original fixed-grip Reference Broom Stick collision-energy calibration.
+    constexpr double referenceBroomEnergyJoules = 16.14369;
+    constexpr double referenceBroomDamage = .05;
+    return static_cast<float>(referenceBroomDamage * energyJoules / referenceBroomEnergyJoules);
+}
 BluntImpact bluntImpact(float inertiaKgM2, glm::vec3 swingAxis, glm::vec3 contactOffset,
                        glm::vec3 relativeVelocity, glm::vec3 normalIntoTarget) {
     if (!std::isfinite(inertiaKgM2) || inertiaKgM2 <= 0 || !finite(swingAxis) ||
@@ -24,12 +31,6 @@ BluntImpact bluntImpact(float inertiaKgM2, glm::vec3 swingAxis, glm::vec3 contac
     const double lever = glm::dot(axis, glm::cross(glm::dvec3(contactOffset), normal));
     const double mass = 1 / (lever * lever / inertiaKgM2 + 1 / bluntTargetEffectiveMassKg);
     const double energy = .5 * mass * closingSpeed * closingSpeed;
-    // Reference Broom Stick: full-speed square-on tip hit, held at the opposite
-    // end (1.30 m lever), against the 10 kg effective target. The catalog swing
-    // regression guards this energy anchor against geometry/calibration drift.
-    constexpr double referenceBroomEnergyJoules = 16.14369;
-    constexpr double referenceBroomDamage = .05;
-    const double damage = referenceBroomDamage * energy / referenceBroomEnergyJoules;
-    return {static_cast<float>(mass), static_cast<float>(energy), static_cast<float>(damage)};
+    return {static_cast<float>(mass), static_cast<float>(energy), bluntDamageFromEnergy(energy)};
 }
 } // namespace viewer

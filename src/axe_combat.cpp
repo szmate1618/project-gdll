@@ -42,6 +42,11 @@ glm::vec3 motionDirection(const MeleeSweep& sweep, glm::vec3 fallback) {
 void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
         double animationSeconds, const CollisionWorld& world, ZombieLayer* zombies, DogLayer* dogs,
         const Item* item, glm::vec3 playerVelocity) {
+    if (axe.pose(axe.startedAt()).attack == MeleeAttack::Thrust) {
+        if (item) thrust_.update(axe, *item, modelYMeleeGrip(), camera, seconds,
+            animationSeconds, world, zombies, dogs, playerVelocity);
+        return;
+    }
     if (!std::isfinite(seconds) || !std::isfinite(animationSeconds)) return;
     if (!std::isfinite(axe.startedAt())) { startedAt_ = axe.startedAt(); return; }
     if (startedAt_ != axe.startedAt()) {

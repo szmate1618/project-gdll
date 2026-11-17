@@ -5,6 +5,7 @@
 #include "box_layer.hpp"
 #include "zombie_replication_fixture.hpp"
 #include "swing_movement.hpp"
+#include "melee_thrust.hpp"
 #include "../../tests/sword_fixture.hpp"
 #include <box3d/box3d.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -379,6 +380,77 @@ void axeAuthority(const Options& options) {
     world.submit(id, Commands{{command}}); world.step();
     require(wire(world.snapshot(id)).players[0].sword.elapsed == -1, "Cancellation must clear authoritative axe motion");
 }
+void thrustAuthority(const Options& options) {
+    for (const auto slot : {viewer::swordSlot, viewer::axeSlot, viewer::craftedSlot}) {
+        Scene scene(options); openScene(scene);
+        scene.zombies.instances.clear(); scene.zombies.rebuildSpatialIndex();
+        World world(scene); const auto id=world.join();
+        for (int tick=0;tick<5;++tick) world.step();
+        auto& player=const_cast<ServerPlayer&>(world.players().at(id));
+        player.vitals.attributes().setUpperBodyMuscleMass(.5f);
+        if (slot==viewer::craftedSlot) {
+            const auto* reference=player.inventory.find("reference_axe");
+            require(reference && player.weapons.equipCrafted(reference->withCrafting(
+                reference->inventory().model,{viewer::modelYMeleeGrip()}).renamed("thrust_fixture")),
+                "Thrust fixture must equip a gripped crafted item");
+        } else require(player.weapons.equip(slot),"Thrust fixture must equip the native melee skill");
+        auto command=fists(1); command.slot=static_cast<std::uint8_t>(slot); command.right=true;
+        const float rate=viewer::meleeThrustPlaybackRate(player.weapons.meleeItem()->inventory().model.massKg,.5f);
+        world.submit(id,Commands{{command}}); world.submit(id,Commands{{command}}); world.step();
+        auto state=wire(world.snapshot(id)).players[0];
+        require(state.shots==1 && state.sword.attack==viewer::MeleeAttack::Thrust && state.sword.elapsed>=0 &&
+                std::abs(state.sword.playbackRate-rate)<1e-6f,
+                "A right press must start one authoritative thrust and publish its latched physical rate");
+        auto invalid=world.snapshot(id);
+        invalid.players[0].sword.attack=static_cast<viewer::MeleeAttack>(2);
+        rejects([&]{encode(invalid);},"Invalid melee attack kind was accepted");
+        invalid=world.snapshot(id); invalid.players[0].sword.playbackRate=0;
+        rejects([&]{encode(invalid);},"A nonpositive melee playback rate was accepted");
+        if (slot==viewer::swordSlot) {
+            auto stopped=world.snapshot(id); stopped.players[0].sword.stoppedElapsed=.18f;
+            require(wire(stopped).players[0].sword.stoppedElapsed==.18f,
+                    "Sword thrust contact stops must survive the snapshot round trip");
+        }
+        player.vitals.attributes().setUpperBodyMuscleMass(2.f);
+        command.sequence=2; command.right=false;
+        world.submit(id,Commands{{command}}); world.step();
+        command.sequence=3; command.right=true;
+        world.submit(id,Commands{{command}}); world.step();
+        state=wire(world.snapshot(id)).players[0];
+        require(state.shots==1 && std::abs(state.sword.playbackRate-rate)<1e-6f,
+                "A cooldown press must be discarded and active thrust speed must survive a strength change");
+        const auto recovered=4+static_cast<std::uint64_t>(std::ceil(viewer::swordDurationSeconds/rate/tickSeconds));
+        for (std::uint64_t sequence=4;sequence<recovered;++sequence) {
+            command.sequence=sequence; world.submit(id,Commands{{command}}); world.step();
+        }
+        require(player.shots==1,"A held secondary button must not repeat or queue a cooldown thrust");
+        command.sequence=recovered; command.cancelInteraction=true;
+        world.submit(id,Commands{{command}}); world.step();
+        command.sequence++; command.cancelInteraction=false;
+        world.submit(id,Commands{{command}}); world.step();
+        require(player.shots==1,"Cancelling a thrust must require a real secondary release");
+        command.sequence++; command.right=false;
+        world.submit(id,Commands{{command}}); world.step();
+        command.sequence++; command.right=true;
+        world.submit(id,Commands{{command}}); world.step();
+        state=wire(world.snapshot(id)).players[0];
+        require(state.shots==2 && state.sword.attack==viewer::MeleeAttack::Thrust &&
+                std::abs(state.sword.playbackRate-viewer::meleeThrustPlaybackRate(
+                    player.weapons.meleeItem()->inventory().model.massKg,2.f))<1e-6f,
+                "A fresh secondary press must thrust at the new authoritative strength");
+        command.sequence++; command.objectHandling=true;
+        world.submit(id,Commands{{command}}); world.step();
+        command.sequence++; command.objectHandling=false;
+        world.submit(id,Commands{{command}}); world.step();
+        require(player.shots==2 && wire(world.snapshot(id)).players[0].sword.elapsed<0,
+                "Holding secondary through temporary handling must not restart a cancelled thrust");
+        command.sequence++; command.right=false;
+        world.submit(id,Commands{{command}}); world.step();
+        command.sequence++; command.right=true;
+        world.submit(id,Commands{{command}}); world.step();
+        require(player.shots==3,"A physical release after handling must rearm thrust input");
+    }
+}
 void currentVelocityForCraftedContact(const Options& options) {
     const auto healthAfterCut = [&](float publishedVelocityX) {
         Scene scene(options); openScene(scene);
@@ -534,7 +606,7 @@ int main(int argc,char** argv) {
     try {
         require(argc==2,"Expected test map");
         Options options; options.map=argv[1]; options.zombieCount=0; options.trees=options.forests=false;
-        poseProtocol(); swordAuthority(options); axeAuthority(options); currentVelocityForCraftedContact(options); authoritativeSwingMovement(options); swordCorpseUpgrade(options); authoritativeHits(options); rejectedPunches(options); movingTargetContactsMatchSnapshot(options);
+        poseProtocol(); swordAuthority(options); axeAuthority(options); thrustAuthority(options); currentVelocityForCraftedContact(options); authoritativeSwingMovement(options); swordCorpseUpgrade(options); authoritativeHits(options); rejectedPunches(options); movingTargetContactsMatchSnapshot(options);
         runningPunchStartsAtSolvedEye(options); simultaneousSharedImpact(options); seatedFists(options); interpolation(options);
         std::cout<<"Multiplayer melee authority, shared contacts, replication and cleanup passed\n";
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
