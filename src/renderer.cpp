@@ -218,7 +218,7 @@ void Renderer::release() noexcept {
     releaseVehicleAssets();
     if (boxInstanceBuffer_) glDeleteBuffers(1, &boxInstanceBuffer_);
     boxInstanceBuffer_ = 0;
-    releaseModel(roofModel_);
+    releaseModel(fixedExteriorModel_);
     releaseModel(wallModel_);
     releaseModel(forestModel_);
     for (auto& batch : treeBatches_) {
@@ -310,13 +310,18 @@ void Renderer::applyMaterial(const ModelGPU& model, int index, bool mirrored) {
     materialState_ = state;
 }
 
-void Renderer::draw(const DrawGPU& draw) {
+const Renderer::MeshGPU& Renderer::bindSceneMesh(const DrawGPU& draw) {
     setTerrainGrassDraw(draw.terrain);
     const auto& mesh = model_.meshes[draw.primitive];
     applyMaterial(model_, mesh.material, draw.mirrored);
     glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(draw.transform));
     glUniformMatrix3fv(normalLocation_, 1, GL_FALSE, glm::value_ptr(draw.normalMatrix));
     glBindVertexArray(mesh.vao);
+    return mesh;
+}
+
+void Renderer::draw(const DrawGPU& draw) {
+    const auto& mesh = bindSceneMesh(draw);
     glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
 }
 
@@ -357,9 +362,9 @@ void Renderer::sortOpaqueScene() {
 void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const glm::vec3& eye,
                                       const glm::mat4& projection) {
     std::size_t extraBatchSources = 0;
-    if ((roofBatching_ || wallBatching_) && !buildingVisibility_.empty()) {
+    if ((fixedExteriorBatching_ || wallBatching_) && !buildingVisibility_.empty()) {
         const BuildingVisibilityView view{projectionView, projection, eye, forestVisibilityRange(),
-                                           sceneCulling_, roofBatching_, wallBatching_};
+                                           sceneCulling_, fixedExteriorBatching_, wallBatching_};
         const auto stats = buildingVisibility_.query(view, visibleScene_, buildingCameraVisibility_);
         extraBatchSources = stats.extraSources;
     } else if (sceneCulling_ || forestViewRange_)
@@ -491,6 +496,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const auto lighting = lightingForFrame();
     const auto view = camera.view();
     const auto projection = camera.projection(static_cast<float>(width_) / static_cast<float>(height_));
+    const auto projectionView = projection * view;
     if (playerAttributes_) actorEyesight_ = eyesightRenderSettings(*playerAttributes_, projection[1][1]);
     prepareForestView(camera);
     prepareVehicleDraws(camera, projection);
@@ -504,9 +510,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const Frustum lightFrustum(shadowView.projectionView());
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::zombiePreparation);
-        prepareZombieDraws(Frustum(projection * view), castShadows ? &lightFrustum : nullptr, camera, projection, animationSeconds, flashlightCasting ? &flashlightFrustum : nullptr);
+        prepareZombieDraws(Frustum(projectionView), castShadows ? &lightFrustum : nullptr, camera, projection, animationSeconds, flashlightCasting ? &flashlightFrustum : nullptr);
     }
-    prepareDogDraws(Frustum(projection * view), castShadows && zombieShadows_ ? &lightFrustum : nullptr,
+    prepareDogDraws(Frustum(projectionView), castShadows && zombieShadows_ ? &lightFrustum : nullptr,
         flashlightCasting && zombieShadows_ ? &flashlightFrustum : nullptr, camera, animationSeconds);
     if (castShadows) {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::shadows);
@@ -557,7 +563,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     };
     const bool cacheRequested = distantEnabled_ && camera.viewMode() == Camera::ViewMode::original;
     if (cacheRequested) {
-        gatherVisibleSceneDraws(projection * view, camera.position(), projection);
+        gatherVisibleSceneDraws(projectionView, camera.position(), projection);
         if (!opaqueScene_.empty() || !transparentScene_.empty()) prepareTownShader();
         selectBasicShader(true);
     }
@@ -591,7 +597,6 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         materialState_.reset();
         staticPass_ = StaticPass::Near;
     }
-    staticProjectionView_ = projection * view;
     glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
     glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));
     glActiveTexture(GL_TEXTURE0);
@@ -602,19 +607,19 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::town);
         if (!cacheRequested) {
-            gatherVisibleSceneDraws(projection * view, camera.position(), projection);
+            gatherVisibleSceneDraws(projectionView, camera.position(), projection);
             if (!opaqueScene_.empty() || !transparentScene_.empty()) prepareTownShader();
         } else if (!opaqueScene_.empty() || !transparentScene_.empty()) selectTownShader();
         beginTownPass(camera.position(), projection);
         for (const auto index : opaqueScene_) {
-            if (drawTownSource(index)) ++sceneStats_.drawCalls;
+            if (drawTownSource(index, projectionView, sceneCulling_)) ++sceneStats_.drawCalls;
         }
     }
     selectBasicShader(true);
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::vegetation);
-        drawTrees(projection * view, false, cameraVisibility_);
-        drawForests(projection * view, false, cameraVisibility_.forests);
+        drawTrees(projectionView, false, cameraVisibility_);
+        drawForests(projectionView, false, cameraVisibility_.forests);
     }
     staticPass_ = StaticPass::All;
     if (!playerAttributes_) {
@@ -625,13 +630,13 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::props);
         drawFloorplans();
-        drawBoxes(projection * view);
-        drawDoodads(projection * view);
-        drawDroppedWeapons(projection * view);
-        drawWoundContents(projection * view);
-        drawGrenades(projection * view);
+        drawBoxes(projectionView);
+        drawDoodads(projectionView);
+        drawDroppedWeapons(projectionView);
+        drawWoundContents(projectionView);
+        drawGrenades(projectionView);
 
-        drawVehicles(projection * view);
+        drawVehicles(projectionView);
     }
     if (drawOpaque) drawOpaque();
     // Actor eyesight blends over all opaque scenery using existing batches.

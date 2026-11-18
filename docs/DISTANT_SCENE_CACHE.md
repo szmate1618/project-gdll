@@ -35,23 +35,22 @@ capture. Bounds crossing that distance stay at full rate; complete building
 batches share one decision. Translucent surfaces, movable panels, actors,
 vehicles, props, effects, shadows and the HUD retain their normal cadence.
 Views without distant static candidates bypass capture allocation and drawing.
-The camera visibility list may represent a complete roof or distant wall batch
-with one source ID. Cache eligibility uses the complete batch bounds rather than
-that representative's bounds, including when deciding whether any distant work
-exists. Visible-object counters still include all selected sources.
+The camera visibility list may represent a batch of fixed roofs, entrances,
+balcony railings or distant walls with one source ID. The complete batch bounds
+determine cache eligibility. Visible-object counters include all selected sources.
 
 Both cached and full-rate town passes use the specialized town shader. Its
 lighting and camera uniforms are prepared before a capture refresh, including
 glass-only scenes. Each pass restores the full shader and camera matrices before
 drawing instanced trees and forest volumes.
 
-The existing terrain/road/railway/fence index partitions remain: map-wide meshes
-have 128 m cells with conservative bounds and a BVH, sharing original vertices
-and transforms. Long triangles stay whole. These partitions also let nearby
-sections remain at full rate. Disabled rendering and shadows use original lists.
-Each source mesh submits its selected chunk ranges with one `glMultiDrawElements`
-call per pass, preserving range order. Reusable CPU argument arrays avoid frame
-allocations. Draw counters count GL submissions, including each multi-draw once.
+Map-wide static meshes have a BVH over 128 m cells with conservative bounds.
+The cache can keep nearby terrain, roads, railways and fences at full rate
+while capturing distant sections of the same mesh. Triangles stay whole and
+share the original vertices and transforms. Direct camera rendering and sun
+shadows also query this index for terrain and roads. They select ranges from
+the original index buffer in source order. Cache passes use a separate index
+buffer arranged by cell. Each multi-draw counts as one GL submission.
 
 At 1280x720, one RGBA8 image plus a depth24 renderbuffer with four-byte storage
 uses approximately **7 MiB**, compared with approximately 75 MiB for the earlier

@@ -28,6 +28,9 @@ struct BuildingBatches {
 // are baked into the runtime world frame (X east, Y up, Z south). No collision
 // geometry, source transforms, or building detail metadata is modified.
 BuildingBatches buildRoofBatches(const Model& model);
+// Roofs and fixed entrances use opaque materials. Balcony railings can also
+// use a cutout texture; the original material and vertex UVs are retained.
+BuildingBatches buildFixedExteriorBatches(const Model& model);
 // Simple static opaque walls only. Near-cell fallback uses the same group bounds
 // as ModelVisibility, including alternative geometry and moving-panel padding.
 BuildingBatches buildWallBatches(const Model& model, const ModelVisibility& visibility);

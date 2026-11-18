@@ -8,12 +8,12 @@
 namespace viewer {
 
 void Renderer::uploadBuildingBatches(const Model& source) {
-    auto roofs = buildRoofBatches(source);
+    auto fixedExteriors = buildFixedExteriorBatches(source);
     auto walls = buildWallBatches(source, sceneVisibility_);
-    buildingVisibility_ = BuildingVisibility(source, sceneVisibility_, roofs, walls);
-    uploadMeshes(roofs.meshes, roofModel_);
-    roofBatchForDraw_ = std::move(roofs.batchForDraw);
-    roofBatchDrawn_.assign(roofs.meshes.size(), false);
+    buildingVisibility_ = BuildingVisibility(source, sceneVisibility_, fixedExteriors, walls);
+    uploadMeshes(fixedExteriors.meshes, fixedExteriorModel_);
+    fixedExteriorBatchForDraw_ = std::move(fixedExteriors.batchForDraw);
+    fixedExteriorBatchDrawn_.assign(fixedExteriors.meshes.size(), false);
     uploadMeshes(walls.meshes, wallModel_);
     wallBatchForDraw_ = std::move(walls.batchForDraw);
     wallBatchDetails_ = std::move(walls.details);
@@ -21,18 +21,18 @@ void Renderer::uploadBuildingBatches(const Model& source) {
 }
 
 void Renderer::beginTownPass(glm::vec3 eye, const glm::mat4& projection, bool sunShadow) {
-    std::fill(roofBatchDrawn_.begin(), roofBatchDrawn_.end(), false);
+    std::fill(fixedExteriorBatchDrawn_.begin(), fixedExteriorBatchDrawn_.end(), false);
     std::fill(wallBatchStates_.begin(), wallBatchStates_.end(), WallBatchState::Unchecked);
     wallBatchEye_ = eye;
     wallBatchProjection_ = projection;
     wallBatchSunShadow_ = sunShadow;
 }
 
-bool Renderer::drawTownSource(std::size_t index) {
-    if (staticPass_ != StaticPass::All) {
-        if (staticChunks_[index].buffer) return drawStaticChunks(index);
-        if (!keepStaticDraw(index)) return false;
-    }
+bool Renderer::drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullGround) {
+    const auto& chunks = staticChunks_[index];
+    if (chunks && (staticPass_ != StaticPass::All || (cullGround && !chunks->sourceRuns.empty())))
+        return drawStaticChunks(index, projectionView);
+    if (!keepStaticDraw(index)) return false;
     const auto wall = wallBatchForDraw_[index];
     if (wallBatching_ && wall != noBuildingBatch) {
         auto& state = wallBatchStates_[wall];
@@ -51,17 +51,16 @@ bool Renderer::drawTownSource(std::size_t index) {
             return true;
         }
     }
-    const auto batch = roofBatchForDraw_[index];
-    if (!roofBatching_ || batch == noBuildingBatch) {
+    const auto batch = fixedExteriorBatchForDraw_[index];
+    if (!fixedExteriorBatching_ || batch == noBuildingBatch) {
         draw(sceneDraws_[index]);
         return true;
     }
-    if (roofBatchDrawn_[batch]) return false;
-    roofBatchDrawn_[batch] = true;
+    if (fixedExteriorBatchDrawn_[batch]) return false;
+    fixedExteriorBatchDrawn_[batch] = true;
     // Camera and light queries select occupied cells independently.
-    // Draw the full cell when any member is visible; clip/depth tests handle the
-    // conservative extra roofs. No per-frame geometry or index uploads needed.
-    drawBuildingBatch(roofModel_, batch);
+    // The batch contains complete geometry even for members crossing the cell boundary.
+    drawBuildingBatch(fixedExteriorModel_, batch);
     return true;
 }
 

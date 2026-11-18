@@ -156,7 +156,7 @@ public:
     // settings; consumers must stop using it before this renderer is destroyed.
     GLuint sceneTexture(std::size_t index) const { return model_.textures.at(index); }
     void setSceneCulling(bool enabled) { sceneCulling_ = enabled; }
-    void setRoofBatching(bool enabled) { roofBatching_ = enabled; }
+    void setRoofBatching(bool enabled) { fixedExteriorBatching_ = enabled; }
     void setWallBatching(bool enabled) { wallBatching_ = enabled; }
     // Experimental static scenery cache: whole conservative bounds beyond 1 km,
     // 15 Hz color capture on a background rectangle. Scope views bypass it.
@@ -254,7 +254,8 @@ private:
     bool keepStaticDraw(std::size_t index) const;
     const VisibilityBounds& cacheBoundsForDraw(std::size_t index, glm::vec3 eye, const glm::mat4& projection) const;
     bool hasDistantStatic(const Camera& camera, const glm::mat4& projection);
-    bool drawStaticChunks(std::size_t index);
+    void prepareStaticChunks(std::size_t index, const Model& model);
+    bool drawStaticChunks(std::size_t index, const glm::mat4& projectionView);
     void drawStaticScene(const glm::mat4& view, const glm::mat4& projection, const glm::mat4& gpuProjection);
     enum class StaticPass { All, Near, Far };
     StaticPass staticPass_ = StaticPass::All;
@@ -264,19 +265,23 @@ private:
     std::unique_ptr<DistantSceneCache> distantCache_;
     DistantCacheStats distantStats_;
     struct StaticChunk { VisibilityBounds bounds; GLsizei count; std::size_t offset; };
+    struct SourceRun { GLsizei firstIndex; std::uint32_t chunk; };
     struct StaticChunks {
         GLuint buffer = 0;
         std::vector<StaticChunk> chunks;
         VisibilityIndex visibility;
         std::vector<std::size_t> visible;
+        // Consecutive index ranges in the original terrain or road primitive.
+        std::vector<SourceRun> sourceRuns;
     };
-    std::vector<StaticChunks> staticChunks_;
+    std::vector<std::unique_ptr<StaticChunks>> staticChunks_;
+    void selectSourceRanges(const StaticChunks& chunks, GLsizei endIndex);
     // Shared CPU argument scratch; glMultiDrawElements consumes it immediately.
     std::vector<GLsizei> staticChunkCounts_;
     std::vector<const void*> staticChunkOffsets_;
+    std::vector<unsigned char> selectedChunks_;
     std::vector<bool> staticCacheable_;
-    std::vector<VisibilityBounds> roofCacheBounds_, wallCacheBounds_, treeCacheBounds_;
-    glm::mat4 staticProjectionView_{1};
+    std::vector<VisibilityBounds> fixedExteriorCacheBounds_, wallCacheBounds_, treeCacheBounds_;
     PFNGLCLIPCONTROLPROC clipControl_ = nullptr;
     SceneDepthMode sceneDepthMode_ = SceneDepthMode::Conventional32;
     const HorizontalVisibilityRange* forestVisibilityRange() const {
@@ -442,8 +447,8 @@ private:
     void setupInstanceMatrices(ModelGPU& model, GLuint& buffer);
     void drawDroppedWeapons(const glm::mat4& projectionView);
     void releaseDroppedWeapons() noexcept;
-    // Returns false when a building's spatial batch was already drawn in this pass.
-    bool drawTownSource(std::size_t index);
+    // Returns true when the source contributes a GL submission in this pass.
+    bool drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullGround);
     std::vector<VisibilityBounds> uploadTrees(const TreeLayer& trees, const ForestLayer* forests);
     void drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal);
     void uploadForests(const ForestLayer& forests);
@@ -494,6 +499,7 @@ private:
     void applyBasicSamplersAndVisibility();
     void applyMaterial(const ModelGPU& model, int index, bool mirrored);
     void setTerrainGrassDraw(bool terrain);
+    const MeshGPU& bindSceneMesh(const DrawGPU& draw);
     void draw(const DrawGPU& draw);
     void drawGrenades(const glm::mat4& projectionView);
     void gatherVisibleSceneDraws(const glm::mat4& projectionView, const glm::vec3& eye,
@@ -603,10 +609,10 @@ private:
     std::vector<std::size_t> visibleDoodads_;
     std::uint64_t doodadRevision_ = 0;
     std::size_t doodadVisibleCount_ = 0;
-    ModelGPU roofModel_;
-    std::vector<std::size_t> roofBatchForDraw_;
-    std::vector<bool> roofBatchDrawn_;
-    bool roofBatching_ = true;
+    ModelGPU fixedExteriorModel_;
+    std::vector<std::size_t> fixedExteriorBatchForDraw_;
+    std::vector<bool> fixedExteriorBatchDrawn_;
+    bool fixedExteriorBatching_ = true;
     BuildingVisibility buildingVisibility_;
     BuildingVisibilityState buildingCameraVisibility_;
     ModelGPU wallModel_;

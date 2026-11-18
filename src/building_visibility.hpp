@@ -8,7 +8,7 @@ struct BuildingVisibilityView {
     glm::mat4 projectionView{1}, projection{1};
     glm::vec3 eye{0};
     const HorizontalVisibilityRange* range = nullptr;
-    bool frustumCulling = true, roofs = true, walls = true;
+    bool frustumCulling = true, fixedExteriors = true, walls = true;
 };
 
 // Caller-owned scratch and temporal hints; use separate state for each camera.
@@ -24,7 +24,7 @@ struct BuildingVisibilityStats {
     std::size_t extraSources = 0;
 };
 
-// Camera BVH over roof/wall batches and remaining individual scene sources.
+// Camera BVH over fixed exterior and wall batches and remaining individual scene sources.
 // Owns full transformed bounds in world X-east/Y-up/Z-south metres. Nearby wall
 // batches expand to original source IDs; distant batches omit facade alternatives.
 // Source IDs remain authoritative for detail filtering, material and draw order.
@@ -32,7 +32,7 @@ class BuildingVisibility {
 public:
     BuildingVisibility() = default;
     BuildingVisibility(const Model& model, const ModelVisibility& source,
-                       const BuildingBatches& roofs, const BuildingBatches& walls);
+                       const BuildingBatches& fixedExteriors, const BuildingBatches& walls);
     bool empty() const { return batches_.empty(); }
     BuildingVisibilityStats query(const BuildingVisibilityView& view,
                                   std::vector<std::size_t>& visible,
@@ -44,7 +44,7 @@ private:
         VisibilityBounds bounds;
         BuildingBatchDetail detail;
         std::size_t first = 0, count = 0, simpleCount = 0, firstSimple = 0;
-        bool roof = false;
+        bool fixedExterior = false;
     };
     VisibilityIndex index_;
     std::vector<std::size_t> items_; // Source ID, or sourceCount_ + batch ID.

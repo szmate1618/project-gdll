@@ -885,12 +885,14 @@ fences. Mapped breaks remain actual gaps in both rendering and collision.
 
 ## Town visibility
 
-The viewer also culls town draw instances outside the camera frustum by default.
-It indexes conservative full transformed bounds for terrain, roads, walls, and
-roofs; the `Town V/T` title values are visible and total draw instances, not a
-count of physical buildings. Use `--no-town-culling` for a same-camera draw
-comparison. This does not affect collision. Buildings retain their facade detail
-LoD; there is no town occlusion culling.
+The viewer culls town draw instances outside the camera frustum by default.
+The `Town V/T` title shows visible and total source draw instances. Terrain and
+road meshes spanning more than 256 m also use the 128 m chunk index. The camera
+and sun each query the full triangle bounds against their own frustum. Direct
+draws keep the original triangle order and combine adjacent visible index ranges
+into one multi-draw per mesh. This preserves road junctions and terrain overlays
+with equal depth. Use `--no-town-culling` for a same-camera comparison with full
+mesh draws. Sun shadows use the light's chunk selection in both modes.
 
 Before the camera pass submits opaque geometry, it restores ascending source-ID
 order so coplanar surfaces keep the same depth winner. Up to 256 opaque entries
@@ -903,20 +905,21 @@ records sorting cost, full-render timings and matching captures.
 ./build/godollo_viewer output/godollo.glb --fps --no-town-culling
 ```
 
-Static opaque roofs are merged at load time by material and 128 m world X/Z
-cell. The camera queries a BVH containing complete roof/wall-batch bounds and
-remaining individual sources. Fully contained roof batches emit one representative
-directly; boundary batches check source bounds to preserve the earliest visible source
-ID and exact source counts. Bounds include complete transformed geometry beyond
-cell edges. Sun and flashlight shadows retain their source-object queries.
-A selected cell draws all its roofs, trading a small amount
-of conservative overdraw for fewer draw calls, without rebuilding GPU buffers
-each frame. `Town V/T` still counts source objects passing visibility checks;
-the title also shows actual color-pass draws, which are printed on exit. Roof
-transforms, normals, texture coordinates, vertex colors, and reflected winding
-are baked once.
+At load time the renderer merges fixed roofs, entrance ramps and landings, and
+balcony railings by material and 128 m world X/Z cell. Roofs and entrances use
+opaque materials. Railings can also use cutout materials, with the same texture,
+alpha cutoff and sidedness in the color and shadow passes. Each batch preserves
+the source transforms, normals, UVs, vertex colors and reflected winding.
+The camera queries complete batch bounds, including geometry beyond a cell
+edge. Fully visible batches emit one representative. At boundaries the camera
+checks individual members to find the earliest visible source ID and count the
+visible objects. Sun and flashlight shadows select batches independently.
+A selected cell can submit extra geometry. The title and exit log report
+actual color-pass draw calls alongside the source counts.
 The [direct roof visibility trial](benchmarks/direct-roof-visibility-2026-11-02.txt)
 records battery and AC timing comparisons and extra camera-index storage.
+The [exterior and ground benchmark](benchmarks/fixed-exteriors-ground-chunks-2026-11-18.md)
+includes in-game frame times, terrain and road triangle counts, and capture comparisons.
 Doors, facade detail alternatives, transparent surfaces, and collision keep
 their original geometry and behavior. No map regeneration is needed.
 
@@ -949,7 +952,8 @@ source BVH queries. Camera range clipping uses complete batch bounds, resolving
 members at the range boundary. As with roofs, drawing a complete cell may submit
 some extra geometry outside the view, and merged GPU meshes require extra storage.
 
-Use `--no-roof-batching` to compare the same view with individual roof draws:
+Use `--no-roof-batching` to compare the same view with individual roofs,
+entrances and balcony railings.
 
 ```bash
 ./build/godollo_viewer output/godollo.glb --no-roof-batching

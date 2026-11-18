@@ -463,7 +463,7 @@ void printHelp() {
               << "  --no-poles          Disable pole columns, shadows and collisions\n"
               << "  --guardrails FILE   Load a mapped guardrail GLB layer explicitly\n"
               << "  --no-guardrails     Disable guardrail strips, shadows and collisions\n"
-              << "  --no-roof-batching  Draw static roofs individually for comparison\n"
+              << "  --no-roof-batching  Draw fixed roofs, entrances and balcony railings individually\n"
               << "  --no-wall-batching  Draw simple building walls individually for comparison\n"
               << "  --no-tree-culling   Render all tree instances for comparison\n"
               << "  --no-tree-card-splitting Keep full-width healthy tree cards for comparison\n"

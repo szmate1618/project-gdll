@@ -1,0 +1,114 @@
+#include "renderer.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <map>
+
+namespace viewer {
+
+void Renderer::prepareStaticChunks(std::size_t index, const Model& model) {
+    const auto& draw = model.draws[index];
+    const auto& mesh = model.primitives[draw.primitive];
+    const bool ground = sceneDraws_[index].terrain || draw.name.rfind("roads_", 0) == 0;
+    struct Cell {
+        VisibilityBounds bounds{glm::vec3(std::numeric_limits<float>::max()),
+                                glm::vec3(std::numeric_limits<float>::lowest())};
+        std::vector<std::uint32_t> indices;
+        std::vector<GLsizei> runStarts;
+    };
+    std::map<std::pair<int, int>, Cell> cells;
+    const Cell* previous = nullptr;
+    for (std::size_t first = 0; first + 2 < mesh.indices.size(); first += 3) {
+        glm::vec3 points[3];
+        for (int v = 0; v < 3; ++v)
+            points[v] = glm::vec3(draw.transform * glm::vec4(mesh.vertices[mesh.indices[first + v]].position, 1));
+        const auto center = (points[0] + points[1] + points[2]) / 3.0f;
+        auto& cell = cells[{static_cast<int>(std::floor(center.x / 128)), static_cast<int>(std::floor(center.z / 128))}];
+        if (ground && previous != &cell) cell.runStarts.push_back(static_cast<GLsizei>(first));
+        previous = &cell;
+        // A triangle can cross several cells. Its full bounds decide visibility.
+        for (int v = 0; v < 3; ++v) {
+            cell.bounds.minimum = glm::min(cell.bounds.minimum, points[v]);
+            cell.bounds.maximum = glm::max(cell.bounds.maximum, points[v]);
+            cell.indices.push_back(mesh.indices[first + v]);
+        }
+    }
+    if (cells.empty()) return;
+    staticChunks_[index] = std::make_unique<StaticChunks>();
+    auto& chunks = *staticChunks_[index];
+    std::vector<std::uint32_t> indices;
+    indices.reserve(mesh.indices.size());
+    std::vector<VisibilityBounds> bounds;
+    for (const auto& entry : cells) {
+        const auto& cell = entry.second;
+        const auto id = static_cast<std::uint32_t>(chunks.chunks.size());
+        for (const auto first : cell.runStarts) chunks.sourceRuns.push_back({first, id});
+        chunks.chunks.push_back({cell.bounds, static_cast<GLsizei>(cell.indices.size()), indices.size() * sizeof(std::uint32_t)});
+        bounds.push_back(cell.bounds);
+        indices.insert(indices.end(), cell.indices.begin(), cell.indices.end());
+    }
+    std::sort(chunks.sourceRuns.begin(), chunks.sourceRuns.end(),
+              [](const SourceRun& a, const SourceRun& b) { return a.firstIndex < b.firstIndex; });
+    chunks.visibility = VisibilityIndex(bounds);
+    // The cache draws entire cell ranges from this buffer. Both paths use the
+    // original vertices. Binding as an array buffer leaves the source VAO intact.
+    glGenBuffers(1, &chunks.buffer);
+    glBindBuffer(GL_ARRAY_BUFFER, chunks.buffer);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(indices.size() * sizeof(std::uint32_t)),
+                 indices.data(), GL_STATIC_DRAW);
+}
+
+void Renderer::selectSourceRanges(const StaticChunks& chunks, GLsizei endIndex) {
+    selectedChunks_.assign(chunks.chunks.size(), 0);
+    for (const auto id : chunks.visible) selectedChunks_[id] = 1;
+    // Keep overlapping, coplanar road triangles in their authored depth-tie
+    // order. Adjacent visible cells can share a single original index range.
+    GLsizei first = -1;
+    for (const auto& run : chunks.sourceRuns) {
+        if (selectedChunks_[run.chunk]) {
+            if (first < 0) first = run.firstIndex;
+        } else if (first >= 0) {
+            staticChunkCounts_.push_back(run.firstIndex - first);
+            staticChunkOffsets_.push_back(reinterpret_cast<const void*>(std::size_t(first) * sizeof(std::uint32_t)));
+            first = -1;
+        }
+    }
+    if (first >= 0) {
+        staticChunkCounts_.push_back(endIndex - first);
+        staticChunkOffsets_.push_back(reinterpret_cast<const void*>(std::size_t(first) * sizeof(std::uint32_t)));
+    }
+}
+
+bool Renderer::drawStaticChunks(std::size_t index, const glm::mat4& projectionView) {
+    auto& chunks = *staticChunks_[index];
+    chunks.visibility.query(projectionView, chunks.visible, forestVisibilityRange());
+    if (chunks.visible.empty()) return false;
+    const auto& source = sceneDraws_[index];
+    const bool originalOrder = staticPass_ == StaticPass::All;
+    if (originalOrder && chunks.visible.size() == chunks.chunks.size()) {
+        draw(source);
+        return true;
+    }
+    staticChunkCounts_.clear();
+    staticChunkOffsets_.clear();
+    if (originalOrder) {
+        selectSourceRanges(chunks, model_.meshes[source.primitive].count);
+    } else {
+        for (const auto id : chunks.visible) {
+            const auto& chunk = chunks.chunks[id];
+            if (!keepStaticBounds(chunk.bounds)) continue;
+            staticChunkCounts_.push_back(chunk.count);
+            staticChunkOffsets_.push_back(reinterpret_cast<const void*>(chunk.offset));
+        }
+    }
+    if (staticChunkCounts_.empty()) return false;
+    const auto& mesh = bindSceneMesh(source);
+    if (!originalOrder) glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, chunks.buffer);
+    glMultiDrawElements(GL_TRIANGLES, staticChunkCounts_.data(), GL_UNSIGNED_INT,
+                        staticChunkOffsets_.data(), static_cast<GLsizei>(staticChunkCounts_.size()));
+    if (!originalOrder) glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
+    return true;
+}
+
+} // namespace viewer

@@ -34,7 +34,7 @@ void quad(viewer::Model& model, const std::array<glm::vec3, 4>& positions,
 
 viewer::Model fixture() {
     viewer::Model model;
-    model.materials.resize(2);
+    model.materials.resize(3);
     model.materials[1].baseColorTexture = 0;
     // Single-sided roofs exercise reflection/winding rather than hiding errors.
     viewer::ImageData image;
@@ -44,6 +44,15 @@ viewer::Model fixture() {
     viewer::Texture texture;
     texture.image = 0;
     texture.minFilter = texture.magFilter = GL_NEAREST;
+    model.textures.push_back(texture);
+    model.materials[2].baseColorTexture = 1;
+    model.materials[2].alphaMode = "MASK";
+    model.materials[2].alphaCutoff = .6f;
+    model.materials[2].doubleSided = true;
+    image.rgba[3] = 0;
+    image.rgba[15] = 128;
+    model.images.push_back(image);
+    texture.image = 1;
     model.textures.push_back(texture);
     quad(model, {{{-10, 0, -12}, {-10, 0, 12}, {16, 0, 12}, {16, 0, -12}}}, {0, 1, 0}, 0, "ground");
     const std::array<glm::vec3, 4> roof{{{1, 2, -3}, {1, 2, -1}, {3, 2, -1}, {3, 2, -3}}};
@@ -55,6 +64,13 @@ viewer::Model fixture() {
     mirrored[3][0] = 8;
     quad(model, roof, {0, 1, 0}, 1, "building_b_roof", mirrored);
     quad(model, roof, {0, 1, 0}, 0, "building_c_roof", glm::translate(glm::mat4(1), {8, 0, 0}));
+    for (float x : {0.f, 3.f}) {
+        const auto transform = glm::translate(glm::mat4(1), {x, 0, 0});
+        quad(model, {{{1,.3f,-1}, {1,.3f,1}, {3,.8f,1}, {3,.8f,-1}}},
+             {0,1,0}, 0, "building_shop_entrances", transform);
+        quad(model, {{{1,1,1}, {3,1,1}, {3,3,1}, {1,3,1}}},
+             {0,0,1}, 2, "building_shop_balcony_railings", transform);
+    }
     // Behind the camera, but its shadow falls onto the visible ground.
     quad(model, {{{1, 3, 7}, {5, 3, 7}, {5, 5, 7}, {1, 5, 7}}}, {0, 0, 1}, 0, "building_offscreen_roof");
     return model;
@@ -101,7 +117,8 @@ void compare(const std::filesystem::path& captures) {
                 require(differences < before.size() / 1000,
                         "Roof batching changed textures, colors, normals, culling, or shadows");
                 if (scope == 0) {
-                    require(renderer.sceneStats().drawCalls < originalCalls, "Compatible roofs did not reduce draw calls");
+                    require(renderer.sceneStats().drawCalls + 3 <= originalCalls,
+                            "Compatible roofs, entrances and cutout railings should each save a draw");
                     if (culling) {
                         if (shadows) shadowed = after;
                         else lit = after;

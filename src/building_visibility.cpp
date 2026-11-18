@@ -20,30 +20,30 @@ DetailKey detailKey(const DrawInstance& draw) {
 } // namespace
 
 BuildingVisibility::BuildingVisibility(const Model& model, const ModelVisibility& source,
-                                       const BuildingBatches& roofs, const BuildingBatches& walls)
-    : batches_(roofs.meshes.size() + walls.meshes.size()), sourceCount_(model.draws.size()) {
-    if (roofs.batchForDraw.size() != sourceCount_ || walls.batchForDraw.size() != sourceCount_ ||
+                                       const BuildingBatches& fixedExteriors, const BuildingBatches& walls)
+    : batches_(fixedExteriors.meshes.size() + walls.meshes.size()), sourceCount_(model.draws.size()) {
+    if (fixedExteriors.batchForDraw.size() != sourceCount_ || walls.batchForDraw.size() != sourceCount_ ||
         walls.details.size() != walls.meshes.size())
         throw std::invalid_argument("Building visibility requires matching source/batch populations");
     const VisibilityBounds empty{glm::vec3(std::numeric_limits<float>::max()),
                                  glm::vec3(std::numeric_limits<float>::lowest())};
     for (std::size_t b = 0; b < batches_.size(); ++b) {
         batches_[b].bounds = empty;
-        batches_[b].roof = b < roofs.meshes.size();
-        if (!batches_[b].roof) batches_[b].detail = walls.details[b - roofs.meshes.size()];
+        batches_[b].fixedExterior = b < fixedExteriors.meshes.size();
+        if (!batches_[b].fixedExterior) batches_[b].detail = walls.details[b - fixedExteriors.meshes.size()];
     }
     std::vector<std::size_t> owner(sourceCount_, noBuildingBatch);
     std::vector<bool> simple(sourceCount_, false);
     std::map<DetailKey, std::size_t> detailOwners;
     for (std::size_t draw = 0; draw < sourceCount_; ++draw) {
-        const auto roof = roofs.batchForDraw[draw], wall = walls.batchForDraw[draw];
-        if (roof != noBuildingBatch) {
-            if (roof >= roofs.meshes.size() || wall != noBuildingBatch)
-                throw std::invalid_argument("Invalid roof visibility ownership");
-            owner[draw] = roof;
+        const auto fixedExterior = fixedExteriors.batchForDraw[draw], wall = walls.batchForDraw[draw];
+        if (fixedExterior != noBuildingBatch) {
+            if (fixedExterior >= fixedExteriors.meshes.size() || wall != noBuildingBatch)
+                throw std::invalid_argument("Invalid fixed exterior visibility ownership");
+            owner[draw] = fixedExterior;
         } else if (wall != noBuildingBatch) {
             if (wall >= walls.meshes.size()) throw std::invalid_argument("Invalid wall visibility ownership");
-            owner[draw] = roofs.meshes.size() + wall;
+            owner[draw] = fixedExteriors.meshes.size() + wall;
             const auto& instance = model.draws[draw];
             if (!instance.detailGroup.empty() && instance.detailDistance > 0) {
                 auto inserted = detailOwners.emplace(detailKey(instance), owner[draw]);
@@ -114,7 +114,7 @@ BuildingVisibilityStats BuildingVisibility::query(const BuildingVisibilityView& 
             continue;
         }
         const auto& batch = batches_[item - sourceCount_];
-        const bool grouped = batch.roof ? view.roofs :
+        const bool grouped = batch.fixedExterior ? view.fixedExteriors :
             view.walls && !buildingDetailsNear(batch.detail.bounds, batch.detail.distance, view.eye, view.projection);
         const bool contained = batch.count == 1 ||
             ((!frustum || frustum->classify(batch.bounds.minimum, batch.bounds.maximum) == Frustum::Relation::Inside) &&

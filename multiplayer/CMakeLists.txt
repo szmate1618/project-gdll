@@ -391,8 +391,9 @@ if(BUILD_TESTING)
         set_tests_properties(multiplayer_players_render PROPERTIES SKIP_RETURN_CODE 77)
 
         add_executable(test_client_weapons tests/test_client_weapons.cpp client/players.cpp client/window.cpp client/audio_playback.cpp
-            "${PROJECT_SOURCE_DIR}/src/reticle_overlay.cpp")
-        target_link_libraries(test_client_weapons PRIVATE multiplayer_character_canvas multiplayer_core viewer_renderer viewer_hud viewer_undergrowth_audio viewer_audio_cues multiplayer_voice glfw)
+            client/briefing_view.cpp "${PROJECT_SOURCE_DIR}/src/reticle_overlay.cpp")
+        target_link_libraries(test_client_weapons PRIVATE multiplayer_character_canvas multiplayer_core viewer_renderer viewer_hud
+            RmlUi::Core viewer_undergrowth_audio viewer_audio_cues multiplayer_voice glfw)
         target_compile_definitions(test_client_weapons PRIVATE MP_GRAPHICS GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
             VIEWER_WEAPON_ASSETS="${VIEWER_WEAPON_ASSETS}" VIEWER_AUDIO_DIR="${VIEWER_AUDIO_DIR}"
             VIEWER_GRIP_MODEL="${VIEWER_GRIP_MODEL}")

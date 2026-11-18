@@ -5,33 +5,40 @@
 #include <cstdint>
 #include <map>
 #include <stdexcept>
+#include <string_view>
 #include <tuple>
 
 #include <glm/gtc/matrix_inverse.hpp>
 
 namespace viewer {
 namespace {
+bool endsWith(std::string_view name, std::string_view suffix) {
+    return name.size() >= suffix.size() && name.substr(name.size() - suffix.size()) == suffix;
+}
+
+bool fixedExterior(const DrawInstance& draw, const Primitive& mesh, const Model& model) {
+    if (draw.name.rfind("building_", 0) != 0 || draw.horizontalMotionRadius != 0 ||
+        draw.detailDistance != 0 || !draw.detailGroup.empty() || draw.lowDetail || draw.fence) return false;
+    const bool railing = endsWith(draw.name, "_balcony_railings");
+    if (!railing && !endsWith(draw.name, "_roof") && !endsWith(draw.name, "_entrances")) return false;
+    if (mesh.material < 0) return true;
+    const auto& alpha = model.materials.at(static_cast<std::size_t>(mesh.material)).alphaMode;
+    return alpha == "OPAQUE" || (railing && alpha == "MASK");
+}
+
 bool staticRoof(const DrawInstance& draw, const Primitive& mesh, const Model& model) {
-    const auto& name = draw.name;
-    return name.rfind("building_", 0) == 0 && name.size() >= 5 &&
-        name.compare(name.size() - 5, 5, "_roof") == 0 &&
-        draw.horizontalMotionRadius == 0 && draw.detailDistance == 0 &&
-        draw.detailGroup.empty() && !draw.lowDetail && !draw.fence &&
-        (mesh.material < 0 || model.materials.at(static_cast<std::size_t>(mesh.material)).alphaMode == "OPAQUE");
+    return endsWith(draw.name, "_roof") && fixedExterior(draw, mesh, model);
 }
 bool staticWall(const DrawInstance& draw, const Primitive& mesh, const Model& model) {
     const auto& name = draw.name;
-    const auto ends = [&](const std::string& suffix) {
-        return name.size() >= suffix.size() && name.compare(name.size()-suffix.size(), suffix.size(), suffix) == 0;
-    };
-    return name.rfind("building_", 0) == 0 && ends("_walls") && !ends("_detailed_walls") &&
+    return name.rfind("building_", 0) == 0 && endsWith(name, "_walls") && !endsWith(name, "_detailed_walls") &&
         draw.horizontalMotionRadius == 0 && !draw.fence &&
         (draw.detailDistance == 0 || draw.lowDetail) &&
         (mesh.material < 0 || model.materials.at(static_cast<std::size_t>(mesh.material)).alphaMode == "OPAQUE");
 }
 
-// A visibility object requests wall batches; roofs have no detail alternatives.
-BuildingBatches buildBatches(const Model& model, const ModelVisibility* visibility) {
+template<class Eligible>
+BuildingBatches buildBatches(const Model& model, Eligible eligible, const ModelVisibility* visibility = nullptr) {
     BuildingBatches result;
     result.batchForDraw.assign(model.draws.size(), noBuildingBatch);
     // floor retains separate cells on either side of the geographic origin.
@@ -41,8 +48,7 @@ BuildingBatches buildBatches(const Model& model, const ModelVisibility* visibili
     for (std::size_t drawIndex = 0; drawIndex < model.draws.size(); ++drawIndex) {
         const auto& draw = model.draws[drawIndex];
         const auto& source = model.primitives.at(draw.primitive);
-        const bool eligible = visibility ? staticWall(draw, source, model) : staticRoof(draw, source, model);
-        if (!eligible || source.vertices.empty() || source.indices.empty()) continue;
+        if (!eligible(draw, source, model) || source.vertices.empty() || source.indices.empty()) continue;
         const float determinant = glm::determinant(glm::mat3(draw.transform));
         // Degenerate transforms cannot be baked with a usable normal matrix.
         if (!std::isfinite(determinant) || determinant == 0) continue;
@@ -98,8 +104,9 @@ BuildingBatches buildBatches(const Model& model, const ModelVisibility* visibili
 }
 } // namespace
 
-BuildingBatches buildRoofBatches(const Model& model) { return buildBatches(model, nullptr); }
+BuildingBatches buildRoofBatches(const Model& model) { return buildBatches(model, staticRoof); }
+BuildingBatches buildFixedExteriorBatches(const Model& model) { return buildBatches(model, fixedExterior); }
 BuildingBatches buildWallBatches(const Model& model, const ModelVisibility& visibility) {
-    return buildBatches(model, &visibility);
+    return buildBatches(model, staticWall, &visibility);
 }
 } // namespace viewer

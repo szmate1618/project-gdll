@@ -96,10 +96,40 @@ void transformsAndWinding() {
     catch (const std::invalid_argument&) { rejected = true; }
     require(rejected, "Invalid roof indices were accepted");
 }
+
+void fixedExteriors() {
+    auto model = fixture();
+    model.materials[1].alphaMode = "MASK";
+    auto railing = model.primitives[0];
+    railing.material = 1;
+    model.primitives.push_back(railing);
+    model.materials.emplace_back();
+    model.materials.back().alphaMode = "BLEND";
+    railing.material = 2;
+    model.primitives.push_back(railing);
+    model.draws.push_back({0, glm::mat4(1), "building_a_entrances"});
+    model.draws.push_back({1, glm::mat4(1), "building_a_balcony_railings"});
+    model.draws.push_back({1, glm::mat4(1), "building_b_balcony_railings"});
+    const auto firstExcluded = model.draws.size();
+    model.draws.push_back({1, glm::mat4(1), "building_masked_entrances"});
+    model.draws.push_back({2, glm::mat4(1), "building_glass_balcony_railings"});
+    model.draws.push_back({1, glm::mat4(1), "building_moving_balcony_railings"});
+    model.draws.back().horizontalMotionRadius = 1;
+    model.draws.push_back({0, glm::mat4(1), "building_lod_entrances", 100});
+    model.draws.push_back({0, glm::mat4(1), "building_a_doors"});
+    const auto batches = viewer::buildFixedExteriorBatches(model);
+    require(batches.meshes.size() == 2 && batches.batchForDraw[0] == batches.batchForDraw[2],
+            "Fixed opaque entrances should share a cell with matching roofs");
+    require(batches.batchForDraw[3] == batches.batchForDraw[4] &&
+            batches.meshes.at(batches.batchForDraw[3]).material == 1,
+            "Batched balcony railings must keep their own cutout material");
+    for (std::size_t i = firstExcluded; i < model.draws.size(); ++i)
+        require(batches.batchForDraw[i] == viewer::noBuildingBatch, "Ineligible building exterior was batched");
+}
 } // namespace
 
 int main() {
-    try { groupingAndEligibility(); transformsAndWinding(); }
+    try { groupingAndEligibility(); transformsAndWinding(); fixedExteriors(); }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
     std::cout << "Roof batching geometry checks passed\n";
 }

@@ -573,6 +573,10 @@ four views with the cache both off and on; all 24 paired captures are identical.
 These static rendering results do not measure full-game simulation or networking,
 or separate the contributions of the two changes.
 
+The [fixed exterior and ground chunk comparison](benchmarks/fixed-exteriors-ground-chunks-2026-11-18.md)
+includes the in-game shop camera at two resolutions, standard map views, town
+turns, isolated camera and sun triangle counts, and the 100,000-zombie control.
+
 The preparation case uses a synthetic animated four-vertex marker, with 100,000
 instances split between walking and running. Every fixed step changes only
 locomotion time. It times `Renderer::updateZombies()` alone, excluding caller

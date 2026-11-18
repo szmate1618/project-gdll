@@ -85,7 +85,7 @@ glm::vec3 pixel(const viewer::Camera& camera, glm::vec3 point) {
 }
 void checkBatchedTown(viewer::SceneDepthMode mode) {
     viewer::Camera camera; camera.setPosition({0,0,0}); camera.setOrientation(-90,0);
-    for (const auto* suffix : {"roof","walls"}) {
+    for (const auto* suffix : {"roof","entrances","balcony_railings","walls"}) {
         viewer::Model model;
         // Both centers share a 128 m cell. The representative is beyond 1 km,
         // but the complete batch touches the full-rate near region.
@@ -150,6 +150,7 @@ void run(viewer::SceneDepthMode mode) {
     quad(model, {0,1700,0}, {650,0,0}, {0,0,650}, {1,1,1,1});
     // A transformed map-wide surface spans both sides of the 1 km boundary.
     quad(model, {0,-200,0}, {2400,0,0}, {0,0,2400}, {0,1,1,1});
+    model.draws.back().name = "roads_transformed";
     model.draws.back().transform[3] = {80,0,-70,1};
     viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
     renderer.setSceneDepthMode(mode);
