@@ -576,6 +576,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         if (result) {
             occlusion = &*result;
             sceneStats_.occludedTiles = result->coveredTiles;
+            sceneStats_.portalVisibility = result->portalVisibility;
             sceneStats_.fullyCovered = result->full;
         }
     }

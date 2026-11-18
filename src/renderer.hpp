@@ -88,7 +88,7 @@ struct ZombieUpdateStats {
 struct SceneRenderStats {
     std::size_t total = 0, visible = 0, drawCalls = 0;
     int occludedTiles = 0;
-    bool fullyCovered = false;
+    bool fullyCovered = false, portalVisibility = false;
 };
 
 struct ForestRenderStats { std::size_t patches = 0, volumes = 0, detailedPatches = 0, drawCalls = 0; };

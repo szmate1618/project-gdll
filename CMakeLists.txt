@@ -173,7 +173,8 @@ target_include_directories(viewer_scenario_config PUBLIC "${CMAKE_CURRENT_SOURCE
 target_link_libraries(viewer_scenario_config PUBLIC glm::glm PRIVATE tomlplusplus::tomlplusplus)
 viewer_warnings(viewer_scenario_config)
 
-add_library(viewer_visibility STATIC src/visibility.cpp src/model_visibility.cpp src/occlusion_tiles.cpp)
+add_library(viewer_visibility STATIC src/visibility.cpp src/model_visibility.cpp src/occlusion_tiles.cpp
+    src/indoor_portal_grid.cpp src/indoor_portal_builder.cpp)
 target_link_libraries(viewer_visibility PUBLIC viewer_model)
 viewer_warnings(viewer_visibility)
 
@@ -845,6 +846,11 @@ if(BUILD_TESTING AND GD_VIEWER)
     target_link_libraries(test_visibility PRIVATE viewer_visibility)
     viewer_warnings(test_visibility)
     add_test(NAME viewer_visibility COMMAND test_visibility)
+    add_executable(test_indoor_portals tests/test_indoor_portals.cpp)
+    target_link_libraries(test_indoor_portals PRIVATE viewer_visibility)
+    viewer_warnings(test_indoor_portals)
+    add_test(NAME viewer_indoor_portals COMMAND test_indoor_portals)
+
     add_executable(test_occlusion_tiles tests/test_occlusion_tiles.cpp)
     target_link_libraries(test_occlusion_tiles PRIVATE viewer_visibility)
     viewer_warnings(test_occlusion_tiles)

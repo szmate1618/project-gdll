@@ -291,6 +291,7 @@ void FloorplanLayer::pinBuildings(const std::vector<std::string>& buildings) {
 std::uint64_t FloorplanLayer::revision() const { return impl_->revision; }
 std::size_t FloorplanLayer::residentCount() const { return impl_->resident.size(); }
 const std::map<std::string, HouseFloorplan>& FloorplanLayer::resident() const { return impl_->resident; }
+bool FloorplanLayer::isRendered(const std::string& building) const { return impl_->rendered.count(building)!=0; }
 const Model& FloorplanLayer::renderModel() const { return impl_->renderModel; }
 const std::map<std::size_t, std::size_t>& FloorplanLayer::doorDraws() const { return impl_->doorDraws; }
 const DoorLayer& FloorplanLayer::doors() const { return *impl_->doors; }

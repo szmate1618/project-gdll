@@ -146,12 +146,13 @@ void metadata(const std::filesystem::path& output, const std::filesystem::path& 
 } // namespace
 
 int main(int argc, char** argv) {
-    bool compareDepth=false, compareOcclusion=false, fullViewOnly=false;
+    bool compareDepth=false, compareOcclusion=false, fullViewOnly=false, connected=false;
     std::vector<char*> positional{argv[0]};
     std::filesystem::path graphBake;
     for (int i=1;i<argc;++i) {
         if (std::string_view(argv[i])=="--visibility-graphs" && i+1<argc) { graphBake=argv[++i]; compareOcclusion=true; }
         else if (std::string_view(argv[i])=="--compare-depth") compareDepth=true;
+        else if (std::string_view(argv[i])=="--connected-portals") { connected=true; compareOcclusion=true; }
         else if (std::string_view(argv[i])=="--compare-occlusion") compareOcclusion=true;
         else if (std::string_view(argv[i])=="--full-view-only") fullViewOnly=true;
         else positional.push_back(argv[i]);
@@ -159,7 +160,7 @@ int main(int argc, char** argv) {
     argc=int(positional.size()); argv=positional.data();
     constexpr auto usage = "Usage: benchmark_zombie_crowd ZOMBIE_MODEL_DIRECTORY OUTPUT_DIRECTORY"
                            " [--wounded N] [--shadow-resolution N] [--distant-cache 0|1] [--depth-mode 0|1|2]"
-                           " [--compare-depth | --compare-occlusion [--full-view-only] | --visibility-graphs BAKE]\n";
+                           " [--compare-depth | --compare-occlusion [--full-view-only] | --visibility-graphs BAKE | --connected-portals]\n";
     if (argc<3 || (fullViewOnly && !compareOcclusion)) {
         std::cerr << usage;
         return 1;
@@ -214,7 +215,11 @@ int main(int argc, char** argv) {
         viewer::Renderer renderer(scene,"shaders",nullptr,&zombies);
         renderer.setDistantSceneCache(distantCache);
         if (depthMode) renderer.setSceneDepthMode(*depthMode);
-        viewer::CameraOcclusion current(scene);
+        viewer::CameraOcclusion current(scene,viewer::CameraOcclusionMode::IndoorFullView), targeted(scene);
+        if (connected) {
+            policies={nullptr,&current,&targeted};
+            policyNames={"off","whole","connected"};
+        }
         std::unique_ptr<viewer::trial::VisibilityGraphTrial> portals, street;
         if (!graphBake.empty()) {
             using Trial=viewer::trial::VisibilityGraphTrial;

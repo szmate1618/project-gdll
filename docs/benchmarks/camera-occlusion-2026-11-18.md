@@ -1,13 +1,15 @@
 # General and indoor camera occlusion on Radeon 660M
 
-The standalone viewer and multiplayer client now use the indoor whole-view
-mode by default. In the full game it saved a median 1.37 ms per frame facing
+The standalone viewer and multiplayer client adopted the indoor whole-view
+mode at `b4f63b8`. In the full game it saved a median 1.37 ms per frame facing
 a solid shop partition at 1280×720 and 0.54 ms with the saved 960×540
 graphics settings. Looking through the window showed little benefit. The
 broader indoor mode also helped at an opening door in the map benchmark.
 General culling had no consistent benefit on the street or apartment stairs.
 Both broader modes remain opt-in standalone experiments. Use
 `--no-indoor-wall-occlusion` in either application to reproduce the baseline.
+The subsequent [connected-room trial](connected-room-portals-2026-11-18.md)
+measures the additional benefit of following doorways.
 
 ## First-person game frames
 

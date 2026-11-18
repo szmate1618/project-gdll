@@ -27,6 +27,7 @@ public:
     std::uint64_t revision() const;
     std::size_t residentCount() const;
     const std::map<std::string, HouseFloorplan>& resident() const;
+    bool isRendered(const std::string& building) const;
     const Model& renderModel() const;
     const std::map<std::size_t, std::size_t>& doorDraws() const; // Render draw -> stable door ID.
     const DoorLayer& doors() const;

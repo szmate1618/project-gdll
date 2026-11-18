@@ -1,13 +1,12 @@
 #pragma once
 
-#include "model_visibility.hpp"
-#include "occlusion_tiles.hpp"
+#include "indoor_portal_builder.hpp"
 #include <string>
 
 namespace viewer {
 class FloorplanLayer;
-enum class CameraOcclusionMode { General, Indoor, IndoorFullView };
-inline constexpr auto defaultCameraOcclusionMode = CameraOcclusionMode::IndoorFullView;
+enum class CameraOcclusionMode { General, Indoor, IndoorFullView, IndoorPortals };
+inline constexpr auto defaultCameraOcclusionMode = CameraOcclusionMode::IndoorPortals;
 
 class CameraOcclusion {
 public:
@@ -38,7 +37,8 @@ private:
     glm::mat4 previousView_{0}, previousProjection_{0};
     glm::ivec2 size_{0};
     float cacheDistance_ = -1;
-    bool prepared_ = false;
+    bool prepared_ = false, portalBuildAttempted_ = false;
+    std::optional<BuildingPortals> portals_;
     std::optional<OcclusionView> result_;
 };
 } // namespace viewer

@@ -123,7 +123,11 @@ const std::optional<OcclusionView>& CameraOcclusion::evaluate(const ModelVisibil
         }
     }
     if (indoor && !plan) {
-        prepared_ = false;
+        if (prepared_) {
+            portals_.reset();
+            portalBuildAttempted_=false;
+            prepared_=false;
+        }
         result_.reset();
         return result_;
     }
@@ -134,6 +138,10 @@ const std::optional<OcclusionView>& CameraOcclusion::evaluate(const ModelVisibil
         size_ == glm::ivec2(width, height) && cacheDistance_ == cacheDistance) return result_;
     const float limit = indoor ? indoorDepth : outdoorDepth;
     if (rebuild) {
+        if (floors_!=floors || revision_!=revision || (plan && building_!=plan->name)) {
+            portals_.reset();
+            portalBuildAttempted_=false;
+        }
         prepared_ = true;
         anchor_ = eye;
         floors_ = floors;
@@ -177,7 +185,8 @@ const std::optional<OcclusionView>& CameraOcclusion::evaluate(const ModelVisibil
     previousProjection_ = projection;
     size_ = {width, height};
     cacheDistance_ = cacheDistance;
-    const bool fullViewOnly = mode_ == CameraOcclusionMode::IndoorFullView;
+    const bool portalsEnabled = mode_ == CameraOcclusionMode::IndoorPortals;
+    const bool fullViewOnly = portalsEnabled || mode_ == CameraOcclusionMode::IndoorFullView;
     OcclusionTiles tiles(projection, width, height, limit, fullViewOnly);
     const Frustum frustum(projection*view);
     for (const auto& surface:surfaces_) {
@@ -206,6 +215,15 @@ const std::optional<OcclusionView>& CameraOcclusion::evaluate(const ModelVisibil
         if (fullViewOnly && tiles.fullViewCovered()) break;
     }
     result_=tiles.result(projection,view);
+    if (!result_ && portalsEnabled && (!portalBuildAttempted_ || portals_) &&
+        looksThroughInteriorDoor(*plan,eye,view) && floors->isRendered(plan->name)) {
+        if (!portalBuildAttempted_) {
+            portals_=buildIndoorPortals(*plan,scene_,visibility);
+            portalBuildAttempted_=true;
+        }
+        if (portals_ && portals_->wallsAreLive(scene_,visibility,eye,projection,cacheDistance))
+            result_=portals_->grid.evaluate(eye,view,projection,width,height);
+    }
     return result_;
 }
 } // namespace viewer

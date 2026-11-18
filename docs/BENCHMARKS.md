@@ -625,15 +625,38 @@ The four arguments after the map output directory select the round count, measur
 block, distant-cache distance in metres (zero disables it) and a view-name
 substring or `all`. The map benchmark writes block timings, mean town draw
 calls, mean visible trees and coverage counts to `blocks.csv`. The poses,
-image differences and captures are in the same directory. The commands use the
-default gameplay policy, which requires an opaque indoor surface to cover the
-screen. Omit `--full-view-only` to compare the partial-coverage experiment.
+image differences and captures are in the same directory. These commands exercise the
+whole-wall policy, which requires an opaque indoor surface to cover the screen. Omit `--full-view-only` to compare the partial-coverage experiment.
 The benchmark's off mode corresponds to `--no-indoor-wall-occlusion` in the
 game. See the [full-game timings and open-field crowd control on Radeon 660M](benchmarks/camera-occlusion-2026-11-18.md).
 
+### Connected-room portal culling
+
+Compare culling off, the whole-wall policy, and the gameplay default with
+`--connected-portals`. The last mode builds its portal graph from the loaded
+model and floorplan when a view qualifies. The camera benchmark includes a
+shop and two family houses with a sight line through an interior door and
+an exterior window. One house repeats the same camera path with the door leaf
+swung towards and away from the player. The `graph_frames` column counts frames that used a portal
+visibility result. Pair `whole` and `connected` by camera and round.
+
+```bash
+trial=$(mktemp -d build/benchmarks/connected-portals-XXXXXXXX)
+map=output/godollo.glb
+trees=output/trees.instances.json
+forests=output/osm/forest_patches.json
+cmake --build build --target benchmark_camera_occlusion benchmark_zombie_crowd -j4
+./build/benchmark_camera_occlusion "$map" "$trees" "$forests" "$trial/direct" 6 96 0 all --connected-portals
+./build/benchmark_camera_occlusion "$map" "$trees" "$forests" "$trial/cache" 6 96 500 all --connected-portals
+./build/benchmark_zombie_crowd assets/zombies/models "$trial/crowd" --connected-portals
+```
+
+The [connected-room report](benchmarks/connected-room-portals-2026-11-18.md)
+also gives completed game-frame times and CPU preparation and traversal costs.
+
 ### Baked shop portals and sidewalk visibility
 
-The graph trial compares the current whole-wall policy with each prototype on
+The graph trial compares the whole-wall policy with each baked prototype on
 the same frames. Export the live shop surfaces and camera batch bounds before
 baking. This requires NumPy and Shapely 2.1 with constrained triangulation.
 

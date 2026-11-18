@@ -340,9 +340,10 @@ shadow-caster, LoD and master game-volume controls. An explicit resolution also 
 a resizable window. These are local settings and do not need to match the server.
 `--hidden --fullscreen` uses a hidden desktop-sized window without occupying the
 monitor, for captures and checks.
-The client also culls distant scenery when a nearby opaque indoor surface
-covers the entire view. Use `--no-indoor-wall-occlusion` to disable this
-local optimization for comparison.
+The client culls distant scenery behind indoor walls. In small buildings it
+also checks sight lines through interior doorways. The calculation uses the
+local camera and the currently rendered floorplan. Use
+`--no-indoor-wall-occlusion` to disable it for comparison.
 Graphics and audio changes save automatically to `userdata/settings.toml` beside the client
 executable and load on the next launch. Explicit CLI display options override the
 save for that launch. **Reset Graphics** and **Reset Audio** apply and save defaults for their respective tabs.

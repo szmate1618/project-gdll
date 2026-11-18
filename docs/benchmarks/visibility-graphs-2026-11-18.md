@@ -11,7 +11,8 @@ with the saved 250 m cache. Looking straight through one window gave no
 consistent improvement. The street bake saved 0.04 ms with direct rendering
 and 0.01 ms with the saved settings. That puts a city-wide bake below the
 indoor graph in priority on this hardware.
-The existing whole-wall policy remains the game default.
+The [follow-up on connected rooms](connected-room-portals-2026-11-18.md) measures
+the on-demand policy subsequently enabled in the game.
 
 ## Complete game results
 

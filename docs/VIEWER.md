@@ -968,19 +968,28 @@ entrances and balcony railings.
 Use `--no-wall-batching` for the corresponding wall comparison. The two switches
 are independent; selected source counts and collision remain unchanged.
 
-The standalone viewer and multiplayer client enable indoor wall occlusion by
-default. When the camera is inside a streamed building and a nearby opaque
-surface covers the entire screen, the renderer limits the exterior scenery
-search to that surface's depth. Looking through a window or doorway keeps the
-ordinary scenery search. The coverage test uses the rendered shell, partitions,
-floors and ceilings. It excludes glass and moving door panels. Use
-`--no-indoor-wall-occlusion` in either application to compare the same view
-with the optimization off.
+The standalone viewer and multiplayer client first test whether a nearby
+opaque indoor surface covers the entire screen. A successful test limits the
+exterior scenery search to that depth. When the camera looks through an
+interior doorway in a rendered floorplan, the renderer can also follow sight
+lines through the adjoining rooms. On the first eligible view it builds a
+small grid from the actual detailed facade and static partitions, floors and
+ceilings. Both open and closed doors, windows and gaps transmit sight in the
+grid. Scenery beyond the building can be culled when masonry blocks every
+route to it. A direct window view or an outdoor camera skips this traversal.
 
-The standalone viewer also accepts `--indoor-occlusion` to test culling behind
-partially covered screen regions and `--general-occlusion` to test nearby
-opaque building walls and roofs outdoors. Select `--indoor-wall-occlusion`
-for the default whole-view rule. See the [indoor and outdoor measurements](benchmarks/camera-occlusion-2026-11-18.md).
+The renderer keeps one building's grid. It releases it when the camera leaves
+the interior and invalidates it when streamed geometry changes. Large layouts
+use the whole-wall test. The portal result applies to town geometry and
+vegetation. Actors, furniture and shadows retain their usual visibility rules.
+See the [connected-room measurements](benchmarks/connected-room-portals-2026-11-18.md).
+
+Use `--no-indoor-wall-occlusion` in either application to disable indoor
+camera culling. In the standalone viewer, `--indoor-wall-occlusion` selects
+the whole-wall test alone. Two experimental switches are available there.
+`--indoor-occlusion` tests partially covered screen regions and
+`--general-occlusion` tests nearby opaque building walls and roofs outdoors.
+See the [whole-wall and outdoor measurements](benchmarks/camera-occlusion-2026-11-18.md).
 
 ## Forest ground doodads
 

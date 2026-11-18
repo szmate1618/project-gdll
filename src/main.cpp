@@ -492,7 +492,7 @@ void printHelp() {
               << "  --no-town-culling   Render all town draw instances for comparison\n"
               << "  --general-occlusion Test nearby opaque map surfaces for camera culling\n"
               << "  --indoor-occlusion  Test streamed interior surfaces and the occupied building shell\n"
-              << "  --indoor-wall-occlusion Cull scenery behind an opaque indoor surface covering the viewport (default)\n"
+              << "  --indoor-wall-occlusion Use whole-wall indoor culling only (default also follows interior doorways)\n"
               << "  --no-indoor-wall-occlusion Disable camera occlusion culling for comparison\n"
               << "  --no-tree-collisions Disable the estimated trunk colliders\n"
               << "  --dogs PATH         Approved dog asset directory\n"
