@@ -1,0 +1,54 @@
+#include "building_draw_buffer.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <stdexcept>
+
+namespace viewer {
+BuildingDrawBuffer packBuildingDraws(std::vector<Primitive> fixedExteriors, std::vector<Primitive> walls,
+                                     const std::vector<Material>& materials, const Material& fallback) {
+    BuildingDrawBuffer result;
+    if (fixedExteriors.empty() && walls.empty()) return result;
+    result.materials = materials;
+    const auto fallbackId = result.materials.size();
+    result.materials.push_back(fallback);
+    const auto solidBase = result.materials.size();
+    for (bool unlit : {false, true}) for (bool doubleSided : {false, true}) {
+        auto& solid = result.materials.emplace_back();
+        solid.unlit = unlit;
+        solid.doubleSided = doubleSided;
+    }
+
+    const auto pack = [&](std::vector<Primitive>& cells, std::vector<BuildingDrawRange>& ranges) {
+        constexpr std::size_t maxVertices = std::numeric_limits<std::uint32_t>::max();
+        constexpr std::size_t maxIndices = std::numeric_limits<int>::max();
+        ranges.reserve(cells.size());
+        for (auto& cell : cells) {
+            if (cell.vertices.size() > maxVertices || cell.indices.size() > maxIndices)
+                throw std::length_error("Building cell exceeds OpenGL index limits");
+            if (result.pages.empty() || result.pages.back().vertices.size() > maxVertices - cell.vertices.size() ||
+                result.pages.back().indices.size() > maxIndices - cell.indices.size())
+                result.pages.emplace_back();
+            auto& page = result.pages.back();
+            auto material = cell.material < 0 ? fallbackId : static_cast<std::size_t>(cell.material);
+            const auto& source = cell.material < 0 ? fallback : materials.at(material);
+            // A constant solid can travel in the existing vertex color attribute.
+            // Authored gradients keep their original post-interpolation multiplier.
+            if (source.alphaMode == "OPAQUE" && source.baseColorTexture < 0 &&
+                std::all_of(cell.vertices.begin(), cell.vertices.end(),
+                            [](const Vertex& v) { return v.color == glm::vec4(1); })) {
+                for (auto& vertex : cell.vertices) vertex.color = source.baseColor;
+                material = solidBase + 2 * source.unlit + source.doubleSided;
+            }
+            ranges.push_back({result.pages.size() - 1, material, page.indices.size(), static_cast<int>(cell.indices.size())});
+            const auto base = static_cast<std::uint32_t>(page.vertices.size());
+            for (const auto index : cell.indices) page.indices.push_back(base + index);
+            page.vertices.insert(page.vertices.end(), cell.vertices.begin(), cell.vertices.end());
+            cell = {}; // Release the consumed cell's storage during map loading.
+        }
+    };
+    pack(fixedExteriors, result.fixedExteriors);
+    pack(walls, result.walls);
+    return result;
+}
+} // namespace viewer

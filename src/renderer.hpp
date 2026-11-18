@@ -44,6 +44,7 @@
 #include "tree_billboard.hpp"
 #include "tree_depth_order.hpp"
 #include "building_batch.hpp"
+#include "building_draw_buffer.hpp"
 #include "vegetation_blast.hpp"
 #include "distant_scene_cache.hpp"
 
@@ -429,7 +430,8 @@ private:
     void uploadMeshes(const std::vector<Primitive>& source, ModelGPU& destination);
     void uploadBuildingBatches(const Model& source);
     void beginTownPass(glm::vec3 eye, const glm::mat4& projection, bool sunShadow = false);
-    void drawBuildingBatch(const ModelGPU& model, std::size_t batch);
+    std::size_t queueBuildingDraw(const BuildingDrawRange& range);
+    std::size_t flushBuildingDraws();
     void drawBoxes(const glm::mat4& projectionView);
     void drawFloorplans();
     void applyInteriorSunOcclusion(const Camera& camera);
@@ -447,8 +449,8 @@ private:
     void setupInstanceMatrices(ModelGPU& model, GLuint& buffer);
     void drawDroppedWeapons(const glm::mat4& projectionView);
     void releaseDroppedWeapons() noexcept;
-    // Returns true when the source contributes a GL submission in this pass.
-    bool drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullGround);
+    // Counts GL submissions, including any preceding building ranges flushed in source order.
+    std::size_t drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullGround);
     std::vector<VisibilityBounds> uploadTrees(const TreeLayer& trees, const ForestLayer* forests);
     void drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal);
     void uploadForests(const ForestLayer& forests);
@@ -498,6 +500,7 @@ private:
     void bindBasicProgram(GLuint program, const BasicShaderUniforms& uniforms);
     void applyBasicSamplersAndVisibility();
     void applyMaterial(const ModelGPU& model, int index, bool mirrored);
+    void applyMaterial(const ModelGPU& textures, const Material& material, bool mirrored);
     void setTerrainGrassDraw(bool terrain);
     const MeshGPU& bindSceneMesh(const DrawGPU& draw);
     void draw(const DrawGPU& draw);
@@ -609,13 +612,16 @@ private:
     std::vector<std::size_t> visibleDoodads_;
     std::uint64_t doodadRevision_ = 0;
     std::size_t doodadVisibleCount_ = 0;
-    ModelGPU fixedExteriorModel_;
+    ModelGPU buildingModel_;
+    std::vector<BuildingDrawRange> fixedExteriorRanges_, wallRanges_;
+    std::vector<GLsizei> buildingCounts_;
+    std::vector<const void*> buildingOffsets_;
+    std::size_t pendingBuildingPage_ = 0, pendingBuildingMaterial_ = 0;
     std::vector<std::size_t> fixedExteriorBatchForDraw_;
     std::vector<bool> fixedExteriorBatchDrawn_;
     bool fixedExteriorBatching_ = true;
     BuildingVisibility buildingVisibility_;
     BuildingVisibilityState buildingCameraVisibility_;
-    ModelGPU wallModel_;
     std::vector<std::size_t> wallBatchForDraw_;
     std::vector<BuildingBatchDetail> wallBatchDetails_;
     enum class WallBatchState { Unchecked, Individual, Ready, Drawn };

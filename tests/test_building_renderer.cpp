@@ -344,6 +344,49 @@ std::vector<unsigned char> colorPixels() {
     return result;
 }
 
+void checkCrossCellDraws() {
+    viewer::Model model;
+    model.materials.resize(4);
+    for (auto& material : model.materials) material.unlit = true;
+    model.materials[0].baseColor = {.5f, 0, 0, 1};
+    model.materials[1].baseColor = {0, .5f, 0, 1};
+    model.materials[2].baseColor = {0, 0, .5f, 1};
+    model.materials[3].baseColor = {.5f, .75f, .25f, 1};
+    const auto place = [&](float x, int material, const char* name) {
+        card(model, {x, 3, -32}, {3, 3}, material);
+        model.draws.back().name = name;
+    };
+    // The first and third cards straddle the x=0 cell boundary. The wall
+    // between them has another base color but can share their GPU state.
+    place(-7, 0, "building_a_roof");
+    place(-2, 1, "building_b_walls");
+    place(3, 0, "building_c_entrances");
+    place(8, 1, "green_overlay");
+    place(8, 2, "building_d_roof");
+    place(13, 3, "building_e_roof");
+    model.primitives.back().vertices[0].color = {.1f, .5f, 1, 1};
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.setShadows(false);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    renderer.resize(width, height);
+    viewer::Camera camera;
+    camera.setPosition({0, 3, 0});
+    camera.setOrientation(-90, 0);
+    renderer.setRoofBatching(false);
+    renderer.setWallBatching(false);
+    renderer.render(camera);
+    const auto original = colorPixels();
+    require(renderer.sceneStats().drawCalls == 6, "Reference scene must draw six individual cards");
+    renderer.setRoofBatching(true);
+    renderer.setWallBatching(true);
+    renderer.render(camera);
+    require(renderer.sceneStats().visible == 6 && renderer.sceneStats().drawCalls == 4,
+            "Three compatible cell ranges must share one call before the overlay");
+    require(colorPixels() == original, "Multi-draw must preserve solid colors, the coplanar overlay and the gradient");
+    viewer::Renderer::checkErrors("cross-cell building draws");
+}
+
 void checkSceneOrdering() {
     viewer::Camera camera;
     camera.setPosition({0,3,0});
@@ -449,6 +492,7 @@ int main(int argc, char** argv) {
         checkMaterialTexturesBetweenFrames();
         checkGlassOnlyLighting();
         checkBatchSourceOrdering();
+        checkCrossCellDraws();
         checkSceneOrdering();
         checkHingedDoor(argc == 3 ? std::filesystem::path(std::string(argv[2]) + ".hinge.ppm") : std::filesystem::path{});
         for (const bool culling : {true, false}) {

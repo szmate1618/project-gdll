@@ -520,7 +520,7 @@ cmake --build build --target benchmark_render_wins benchmark_zombie_render_prepa
 ```
 
 The map case accepts `MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1]
-[FRAMES=96] [CASE_FILTER=all] [--profile]`. Camera files use the format described above;
+[FRAMES=96] [CASE_FILTER=all]`. Camera files use the format described above;
 they must match the published map. The case adds grounded old-forest and town
 views, plus forest/town nighttime controls with the flashlight off, on, and
 suppressed while driving with flashlight shadows enabled. The optional filter
@@ -530,6 +530,11 @@ updates or dynamic physics runs. Animation input follows a fixed 60 Hz timeline.
 Warmup completion, bounded asynchronous query draining and captures are outside
 the CPU render timer. Per-view CSVs record GPU and CPU render milliseconds;
 metadata records input/shader fingerprints, cameras and draw counts.
+
+Use `--throughput` for elapsed milliseconds per completed render frame. Each
+round waits for warmup to finish, times a block of renders including the final
+GPU fence, and writes the result to `throughput.csv`. Add `--distant-cache`
+to enable the 1 km scenery cache on the same fixed 60 Hz timeline.
 
 For a separate opaque-ordering diagnostic, supply all three optional positional
 values and append `--profile`. This also writes `opaque-sort-stages.csv` with
@@ -576,6 +581,9 @@ or separate the contributions of the two changes.
 The [fixed exterior and ground chunk comparison](benchmarks/fixed-exteriors-ground-chunks-2026-11-18.md)
 includes the in-game shop camera at two resolutions, standard map views, town
 turns, isolated camera and sun triangle counts, and the 100,000-zombie control.
+The [cross-cell building comparison](benchmarks/building-cell-multidraw-2026-11-18.md)
+measures the next change against that implementation, including completed town
+and shop frames with the distant cache off and on.
 
 The preparation case uses a synthetic animated four-vertex marker, with 100,000
 instances split between walking and running. Every fixed step changes only

@@ -29,8 +29,8 @@ void Renderer::setDistantSceneCache(bool enabled) {
 }
 
 void Renderer::prepareDistantScene(const Model& source) {
-    fixedExteriorCacheBounds_.assign(fixedExteriorModel_.meshes.size(), emptyBounds());
-    wallCacheBounds_.assign(wallModel_.meshes.size(), emptyBounds());
+    fixedExteriorCacheBounds_.assign(fixedExteriorRanges_.size(), emptyBounds());
+    wallCacheBounds_.assign(wallRanges_.size(), emptyBounds());
     staticChunks_.resize(source.draws.size());
     staticCacheable_.resize(source.draws.size());
     for (std::size_t i = 0; i < source.draws.size(); ++i) {
@@ -123,7 +123,8 @@ void Renderer::drawStaticScene(const glm::mat4& view, const glm::mat4& projectio
     // Capture and near draws share the camera and the already gathered list.
     beginTownPass(eye, projection);
     for (const auto index : opaqueScene_)
-        if (drawTownSource(index, projectionView, sceneCulling_)) ++sceneStats_.drawCalls;
+        sceneStats_.drawCalls += drawTownSource(index, projectionView, sceneCulling_);
+    sceneStats_.drawCalls += flushBuildingDraws();
     selectBasicShader(true);
     glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
     glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));

@@ -914,6 +914,12 @@ The camera queries complete batch bounds, including geometry beyond a cell
 edge. Fully visible batches emit one representative. At boundaries the camera
 checks individual members to find the earliest visible source ID and count the
 visible objects. Sun and flashlight shadows select batches independently.
+A selected batch addresses a range in shared building geometry. Consecutive
+compatible ranges from different cells share an OpenGL draw call in source
+order. Solid opaque surfaces can share a call across base colors by storing
+each surface's color on its vertices. Textured railings keep their mask.
+The [cross-cell benchmark](benchmarks/building-cell-multidraw-2026-11-18.md)
+measures the frame-time effect at a shop entrance and in the standard town views.
 A selected cell can submit extra geometry. The title and exit log report
 actual color-pass draw calls alongside the source counts.
 The [direct roof visibility trial](benchmarks/direct-roof-visibility-2026-11-02.txt)

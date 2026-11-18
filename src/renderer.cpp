@@ -218,8 +218,7 @@ void Renderer::release() noexcept {
     releaseVehicleAssets();
     if (boxInstanceBuffer_) glDeleteBuffers(1, &boxInstanceBuffer_);
     boxInstanceBuffer_ = 0;
-    releaseModel(fixedExteriorModel_);
-    releaseModel(wallModel_);
+    releaseModel(buildingModel_);
     releaseModel(forestModel_);
     for (auto& batch : treeBatches_) {
         releaseModel(batch.model);
@@ -284,7 +283,10 @@ void Renderer::resize(int width, int height) {
 }
 
 void Renderer::applyMaterial(const ModelGPU& model, int index, bool mirrored) {
-    const auto& mat = material(model, index);
+    applyMaterial(model, material(model, index), mirrored);
+}
+
+void Renderer::applyMaterial(const ModelGPU& model, const Material& mat, bool mirrored) {
     const int texture = mat.baseColorTexture;
     const bool textured = texture >= 0 && static_cast<std::size_t>(texture) < model.textures.size() && model.textures[static_cast<std::size_t>(texture)] != 0;
     if (mat.doubleSided) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
@@ -612,8 +614,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         } else if (!opaqueScene_.empty() || !transparentScene_.empty()) selectTownShader();
         beginTownPass(camera.position(), projection);
         for (const auto index : opaqueScene_) {
-            if (drawTownSource(index, projectionView, sceneCulling_)) ++sceneStats_.drawCalls;
+            sceneStats_.drawCalls += drawTownSource(index, projectionView, sceneCulling_);
         }
+        sceneStats_.drawCalls += flushBuildingDraws();
     }
     selectBasicShader(true);
     {

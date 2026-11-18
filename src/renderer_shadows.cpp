@@ -88,6 +88,7 @@ void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& project
         if ((detailedBuildings || !caster.buildingDetail) && material(model_, mesh.material).alphaMode != "BLEND")
             drawTownSource(index, projectionView, pass == ZombiePass::SunShadow);
     }
+    flushBuildingDraws();
     if (treeShadows_) {
         drawTrees(projectionView, true, temporal);
         drawForests(projectionView, true, temporal.forests);

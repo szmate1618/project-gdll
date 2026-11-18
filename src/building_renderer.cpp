@@ -11,16 +11,22 @@ void Renderer::uploadBuildingBatches(const Model& source) {
     auto fixedExteriors = buildFixedExteriorBatches(source);
     auto walls = buildWallBatches(source, sceneVisibility_);
     buildingVisibility_ = BuildingVisibility(source, sceneVisibility_, fixedExteriors, walls);
-    uploadMeshes(fixedExteriors.meshes, fixedExteriorModel_);
+    auto packed = packBuildingDraws(std::move(fixedExteriors.meshes), std::move(walls.meshes),
+                                    model_.materials, fallback_);
+    uploadMeshes(packed.pages, buildingModel_);
+    buildingModel_.materials = std::move(packed.materials);
+    fixedExteriorRanges_ = std::move(packed.fixedExteriors);
+    wallRanges_ = std::move(packed.walls);
     fixedExteriorBatchForDraw_ = std::move(fixedExteriors.batchForDraw);
-    fixedExteriorBatchDrawn_.assign(fixedExteriors.meshes.size(), false);
-    uploadMeshes(walls.meshes, wallModel_);
+    fixedExteriorBatchDrawn_.assign(fixedExteriorRanges_.size(), false);
     wallBatchForDraw_ = std::move(walls.batchForDraw);
     wallBatchDetails_ = std::move(walls.details);
-    wallBatchStates_.resize(walls.meshes.size());
+    wallBatchStates_.resize(wallRanges_.size());
 }
 
 void Renderer::beginTownPass(glm::vec3 eye, const glm::mat4& projection, bool sunShadow) {
+    buildingCounts_.clear();
+    buildingOffsets_.clear();
     std::fill(fixedExteriorBatchDrawn_.begin(), fixedExteriorBatchDrawn_.end(), false);
     std::fill(wallBatchStates_.begin(), wallBatchStates_.end(), WallBatchState::Unchecked);
     wallBatchEye_ = eye;
@@ -28,11 +34,13 @@ void Renderer::beginTownPass(glm::vec3 eye, const glm::mat4& projection, bool su
     wallBatchSunShadow_ = sunShadow;
 }
 
-bool Renderer::drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullGround) {
+std::size_t Renderer::drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullGround) {
     const auto& chunks = staticChunks_[index];
-    if (chunks && (staticPass_ != StaticPass::All || (cullGround && !chunks->sourceRuns.empty())))
-        return drawStaticChunks(index, projectionView);
-    if (!keepStaticDraw(index)) return false;
+    if (chunks && (staticPass_ != StaticPass::All || (cullGround && !chunks->sourceRuns.empty()))) {
+        const auto pending = flushBuildingDraws();
+        return pending + drawStaticChunks(index, projectionView);
+    }
+    if (!keepStaticDraw(index)) return 0;
     const auto wall = wallBatchForDraw_[index];
     if (wallBatching_ && wall != noBuildingBatch) {
         auto& state = wallBatchStates_[wall];
@@ -44,36 +52,65 @@ bool Renderer::drawTownSource(std::size_t index, const glm::mat4& projectionView
                                                                wallBatchEye_, wallBatchProjection_)
                 ? WallBatchState::Ready : WallBatchState::Individual;
         }
-        if (state == WallBatchState::Drawn) return false;
+        if (state == WallBatchState::Drawn) return 0;
         if (state == WallBatchState::Ready) {
             state = WallBatchState::Drawn;
-            drawBuildingBatch(wallModel_, wall);
-            return true;
+            return queueBuildingDraw(wallRanges_[wall]);
         }
     }
     const auto batch = fixedExteriorBatchForDraw_[index];
     if (!fixedExteriorBatching_ || batch == noBuildingBatch) {
+        const auto pending = flushBuildingDraws();
         draw(sceneDraws_[index]);
-        return true;
+        return pending + 1;
     }
-    if (fixedExteriorBatchDrawn_[batch]) return false;
+    if (fixedExteriorBatchDrawn_[batch]) return 0;
     fixedExteriorBatchDrawn_[batch] = true;
     // Camera and light queries select occupied cells independently.
     // The batch contains complete geometry even for members crossing the cell boundary.
-    drawBuildingBatch(fixedExteriorModel_, batch);
-    return true;
+    return queueBuildingDraw(fixedExteriorRanges_[batch]);
 }
 
-void Renderer::drawBuildingBatch(const ModelGPU& model, std::size_t batch) {
-    setTerrainGrassDraw(false);
-    const auto& mesh = model.meshes[batch];
-    applyMaterial(model_, mesh.material, false);
-    const glm::mat4 identity(1);
-    const glm::mat3 normalIdentity(1);
-    glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(identity));
-    glUniformMatrix3fv(normalLocation_, 1, GL_FALSE, glm::value_ptr(normalIdentity));
-    glBindVertexArray(mesh.vao);
-    glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
+std::size_t Renderer::queueBuildingDraw(const BuildingDrawRange& range) {
+    // Ordinary draws flush the queue before changing GL state. Consecutive
+    // building ranges can therefore keep the same world transform and VAO.
+    const bool first = buildingCounts_.empty();
+    const bool changePage = first || pendingBuildingPage_ != range.page;
+    const bool changeMaterial = first || pendingBuildingMaterial_ != range.material;
+    std::size_t calls = 0;
+    if (changePage || changeMaterial) {
+        calls = flushBuildingDraws();
+        if (first) {
+            setTerrainGrassDraw(false);
+            const glm::mat4 identity(1);
+            const glm::mat3 normalIdentity(1);
+            glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(identity));
+            glUniformMatrix3fv(normalLocation_, 1, GL_FALSE, glm::value_ptr(normalIdentity));
+        }
+        if (changePage) {
+            glBindVertexArray(buildingModel_.meshes[range.page].vao);
+            pendingBuildingPage_ = range.page;
+        }
+        if (changeMaterial) {
+            applyMaterial(model_, buildingModel_.materials[range.material], false);
+            pendingBuildingMaterial_ = range.material;
+        }
+    }
+    buildingCounts_.push_back(range.count);
+    buildingOffsets_.push_back(reinterpret_cast<const void*>(range.firstIndex * sizeof(std::uint32_t)));
+    return calls;
+}
+
+std::size_t Renderer::flushBuildingDraws() {
+    if (buildingCounts_.empty()) return 0;
+    if (buildingCounts_.size() == 1)
+        glDrawElements(GL_TRIANGLES, buildingCounts_.front(), GL_UNSIGNED_INT, buildingOffsets_.front());
+    else
+        glMultiDrawElements(GL_TRIANGLES, buildingCounts_.data(), GL_UNSIGNED_INT, buildingOffsets_.data(),
+                            static_cast<GLsizei>(buildingCounts_.size()));
+    buildingCounts_.clear();
+    buildingOffsets_.clear();
+    return 1;
 }
 
 } // namespace viewer

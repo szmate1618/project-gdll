@@ -49,9 +49,9 @@ void drain(viewer::FrameProfile& profile, std::size_t limit = 0) {
     }
 }
 
-void finishWarmup() {
+void waitForGpu() {
     const auto fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-    if (!fence) throw std::runtime_error("Cannot fence renderer warmup");
+    if (!fence) throw std::runtime_error("Cannot fence renderer work");
     glFlush();
     const auto deadline = Clock::now() + std::chrono::seconds(30);
     for (;;) {
@@ -59,7 +59,7 @@ void finishWarmup() {
         if (result == GL_ALREADY_SIGNALED || result == GL_CONDITION_SATISFIED) break;
         if (result == GL_WAIT_FAILED || Clock::now() > deadline) {
             glDeleteSync(fence);
-            throw std::runtime_error("Renderer warmup fence failed/timed out");
+            throw std::runtime_error("Renderer completion fence failed/timed out");
         }
         glfwWaitEventsTimeout(.0005);
     }
@@ -118,6 +118,33 @@ std::vector<View> mapViews(const viewer::Model& scene, const viewer::CollisionWo
     return views;
 }
 
+void profileRound(viewer::Renderer& renderer, const viewer::Camera& camera, const std::filesystem::path& output,
+                  const std::string& caseName, int round, int frames, bool profileStages, std::ostream& stageOutput) {
+    viewer::FrameProfile profile(output / (caseName + "-round-" + std::to_string(round) + ".csv"));
+    viewer::frame_stage_profile::Profile stages;
+    for (int frame = 0; frame < frames; ++frame) {
+        drain(profile, 3);
+        profile.beginGpu();
+        const auto start = Clock::now();
+        {
+            viewer::frame_stage_profile::Capture capture(profileStages ? &stages : nullptr);
+            const double seconds = (frame + warmup) / 60.0;
+            renderer.render(camera, seconds, {}, seconds);
+        }
+        const auto end = Clock::now();
+        profile.endGpu();
+        profile.record({static_cast<std::uint64_t>(frame), std::chrono::duration<double, std::milli>(end - start).count(), 0, 0, 0, 0});
+    }
+    drain(profile);
+    if (profileStages) {
+        const auto& sort = stages.stages[std::size_t(viewer::frame_stage_profile::Stage::townSort)];
+        if (sort.calls != static_cast<std::uint64_t>(frames))
+            throw std::runtime_error("Missing measured opaque-sort samples");
+        stageOutput << caseName << ',' << round << ',' << frames << ','
+                    << sort.seconds * 1000 / frames << ',' << sort.calls << '\n' << std::flush;
+    }
+}
+
 int positive(const char* text) {
     const auto result = std::stoi(text);
     if (result < 1) throw std::runtime_error("Rounds and frames must be positive");
@@ -126,23 +153,26 @@ int positive(const char* text) {
 } // namespace
 
 int main(int argc, char** argv) {
-    bool compareDepth = false;
+    bool compareDepth = false, throughput = false, distantCache = false;
     std::vector<char*> positional{argv[0]};
     for (int i=1;i<argc;++i) {
         const std::string arg(argv[i]);
         if (arg == "--compare-depth") compareDepth = true;
+        else if (arg == "--throughput") throughput = true;
+        else if (arg == "--distant-cache") distantCache = true;
         else if (arg == "--1080p") { width = 1920; height = 1080; }
         else positional.push_back(argv[i]);
     }
     argc = int(positional.size()); argv = positional.data();
     if (argc < 7 || argc > 11) {
-        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-depth] [--1080p]\n";
+        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-depth] [--1080p] [--throughput] [--distant-cache]\n";
         return 1;
     }
     try {
         const bool profileStages = argc == 11;
         if (profileStages && std::string(argv[10]) != "--profile")
             throw std::runtime_error("The final optional argument must be --profile");
+        if (profileStages && throughput) throw std::runtime_error("Stage profiling requires per-frame timing");
         const int rounds = argc > 7 ? positive(argv[7]) : 1, frames = argc > 8 ? positive(argv[8]) : 96;
         const std::string filter = argc > 9 ? argv[9] : "all";
         const std::filesystem::path shaders(argv[5]), output(argv[6]);
@@ -163,6 +193,7 @@ int main(int argc, char** argv) {
         viewer::VehicleLayer emptyCars(physics);
         viewer::Renderer renderer(scene, shaders, &trees, nullptr, &forest);
         renderer.resize(width, height);
+        renderer.setDistantSceneCache(distantCache);
         if (compareDepth && !renderer.reversedDepthSupported())
             throw std::runtime_error("Depth comparison requires ARB_clip_control");
         const std::array<viewer::SceneDepthMode,3> depthModes{viewer::SceneDepthMode::Conventional24,
@@ -175,15 +206,23 @@ int main(int argc, char** argv) {
                  << "\nshader_directory=" << shaders.generic_string()
                  << "\nfiltering=nearest texels and nearest mip levels\ncard_splitting=enabled\nsun_resolution=" << renderer.sunShadowResolution()
                  << "\nworkload=static map/camera; no AI/audio/player updates/dynamic physics/presentation"
-                 << "\nclock=deterministic 60 Hz animation input; no simulation steps"
-                 << "\ntiming=asynchronous GPU timestamps; max four frames in flight; waits outside CPU timers"
+                 << "\nclock=deterministic 60 Hz animation and scenery cache; no simulation steps"
+                 << "\ndistant_cache=" << distantCache
+                 << "\ntiming=" << (throughput ? "completed block wall time including final GPU fence" :
+                                    "asynchronous GPU timestamps; max four frames in flight; waits outside CPU timers")
                  << "\ndriving=prototype vehicle below camera; occupancy suppresses held flashlight; headlights retained"
                  << "\nmap_sha256=" << viewer::fileSha256(argv[1]) << "\ntrees_sha256=" << viewer::fileSha256(argv[2])
                  << "\nforests_sha256=" << viewer::fileSha256(argv[3]) << '\n';
         for (const auto* file : {"basic.vert", "basic.frag"})
             settings << "sha256 " << file << ' ' << viewer::fileSha256(shaders / file) << '\n';
+        std::ofstream completed;
+        if (throughput) {
+            completed.open(output / "throughput.csv");
+            if (!completed) throw std::runtime_error("Cannot write completed-frame timings");
+            completed << "view,round,completed_ms_per_frame\n" << std::setprecision(9);
+        }
         std::ofstream counters(output / "geometry.csv");
-        counters << "view,round,trees,tree_calls,tree_triangles,town_visible,town_calls,forest_calls,vehicle_calls\n";
+        counters << "view,round,trees,tree_calls,tree_triangles,town_visible,town_calls,forest_calls,vehicle_calls,cache_capture_calls\n";
         std::ofstream stageOutput;
         if (profileStages) {
             stageOutput.open(output / "opaque-sort-stages.csv");
@@ -207,43 +246,34 @@ int main(int argc, char** argv) {
                 const int mode=(round+variant)%3;
                 if (compareDepth) renderer.setSceneDepthMode(depthModes[std::size_t(mode)]);
                 const auto caseName = view.name + (compareDepth ? std::string("-")+depthNames[std::size_t(mode)] : "");
-                for (int frame = 0; frame < warmup; ++frame) { renderer.render(view.camera, frame / 60.0); glfwPollEvents(); }
-                finishWarmup(); // Untimed warmup must not spill into measured submission.
-                viewer::FrameProfile profile(output / (caseName + "-round-" + std::to_string(round) + ".csv"));
-                viewer::frame_stage_profile::Profile stages;
-                for (int frame = 0; frame < frames; ++frame) {
-                    drain(profile, 3);
-                    profile.beginGpu();
+                for (int frame = 0; frame < warmup; ++frame) { renderer.render(view.camera, frame / 60.0, {}, frame / 60.0); glfwPollEvents(); }
+                waitForGpu(); // Untimed warmup must not spill into measured submission.
+                if (throughput) {
                     const auto start = Clock::now();
-                    {
-                        viewer::frame_stage_profile::Capture capture(profileStages ? &stages : nullptr);
-                        renderer.render(view.camera, (frame + warmup) / 60.0);
+                    for (int frame = 0; frame < frames; ++frame) {
+                        const double seconds = (frame + warmup) / 60.0;
+                        renderer.render(view.camera, seconds, {}, seconds);
+                        glFlush();
                     }
-                    const auto end = Clock::now();
-                    profile.endGpu();
-                    profile.record({static_cast<std::uint64_t>(frame), std::chrono::duration<double, std::milli>(end - start).count(), 0, 0, 0, 0});
-                }
-                drain(profile);
-                if (profileStages) {
-                    const auto& sort = stages.stages[std::size_t(viewer::frame_stage_profile::Stage::townSort)];
-                    if (sort.calls != static_cast<std::uint64_t>(frames))
-                        throw std::runtime_error("Missing measured opaque-sort samples");
-                    stageOutput << view.name << ',' << round << ',' << frames << ','
-                                << sort.seconds * 1000 / frames << ',' << sort.calls << '\n' << std::flush;
+                    waitForGpu();
+                    const double ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+                    completed << caseName << ',' << round << ',' << ms / frames << '\n';
+                } else {
+                    profileRound(renderer, view.camera, output, caseName, round, frames, profileStages, stageOutput);
                 }
                 if (round == 0) {
-                    renderer.render(view.camera, 0);
+                    renderer.render(view.camera, 0, {}, 0);
                     renderer.writeScreenshot(output / (caseName + ".ppm"));
                 }
                 const auto stats = renderer.treeStats();
                 counters << caseName << ',' << round << ',' << stats.visible << ',' << stats.drawCalls << ',' << stats.triangles << ','
                          << renderer.sceneStats().visible << ',' << renderer.sceneStats().drawCalls << ',' << renderer.forestStats().drawCalls << ','
-                         << renderer.vehicleStats().drawCalls << '\n' << std::flush;
+                         << renderer.vehicleStats().drawCalls << ',' << renderer.distantCacheStats().drawCalls << '\n' << std::flush;
                 viewer::Renderer::checkErrors("Renderer optimization benchmark");
                 std::cout << "view=" << caseName << " round=" << round << " trees=" << stats.visible
                           << " town_draws=" << renderer.sceneStats().drawCalls << '\n' << std::flush;
             }
-            renderer.render(view.camera, 0);
+            renderer.render(view.camera, 0, {}, 0);
             renderer.writeScreenshot(output / (view.name + ".ppm"));
             // Clear the borrowed pointer before destroying this view's car.
             renderer.updateVehicles(emptyCars);

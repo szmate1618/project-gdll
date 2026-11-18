@@ -185,7 +185,7 @@ add_library(viewer_zombie_animation_buffer STATIC src/zombie_animation_buffer.cp
 target_link_libraries(viewer_zombie_animation_buffer PUBLIC viewer_model)
 viewer_warnings(viewer_zombie_animation_buffer)
 
-add_library(viewer_building_batches STATIC src/building_batch.cpp src/building_visibility.cpp)
+add_library(viewer_building_batches STATIC src/building_batch.cpp src/building_draw_buffer.cpp src/building_visibility.cpp)
 target_link_libraries(viewer_building_batches PUBLIC viewer_visibility)
 viewer_warnings(viewer_building_batches)
 
