@@ -67,6 +67,7 @@ class VisibilityIndex {
 public:
     VisibilityIndex() = default;
     explicit VisibilityIndex(const std::vector<VisibilityBounds>& bounds);
+    std::size_t size() const { return bounds_.size(); }
     const VisibilityBounds& bounds(std::size_t id) const { return bounds_.at(id); }
     // Optional horizontal range is enforced even when frustum culling is off.
     // History tries the previous rejecting plane first; large view/projection

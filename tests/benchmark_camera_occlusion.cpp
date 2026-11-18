@@ -1,7 +1,11 @@
 #include "renderer.hpp"
 #include "camera_occlusion.hpp"
+#include "visibility_graph_trial.hpp"
 #include "floorplan_layer.hpp"
 #include "door_layer.hpp"
+#include "pole_layer.hpp"
+#include "guardrail_layer.hpp"
+#include "model_merge.hpp"
 #include "physics_world.hpp"
 #include "physics_scene.hpp"
 #include "interior_objects.hpp"
@@ -23,7 +27,7 @@ using namespace viewer;
 using Clock=std::chrono::steady_clock;
 constexpr int width=1280,height=720,warmup=24;
 const char* names[]={"off","general","indoor"};
-struct View { std::string name; Camera camera; bool moving=false; float forwardTravel=0; };
+struct View { std::string name; Camera camera; bool moving=false; float forwardTravel=0; std::optional<std::size_t> interiorDoor{}; };
 Camera aim(glm::vec3 eye,glm::vec3 target) { Camera c; c.setPosition(eye); return c.aimed(target-eye); }
 View outdoor(std::string name,glm::vec3 eye,float yaw,float pitch,bool moving=false) {
     Camera c; c.setPosition(eye); c.setOrientation(yaw,pitch); return {std::move(name),c,moving};
@@ -44,8 +48,57 @@ void roomView(std::vector<View>& views,const HouseFloorplan& plan,const HouseRoo
     }
     throw std::runtime_error("Cannot place room camera "+name);
 }
+// Use a real sight line that crosses an interior doorway before an exterior
+// window. Both openings must remain visible when the player turns in place.
+bool crossesOpaqueMesh(const Model& m,const DrawInstance& draw,glm::vec3 start,glm::vec3 end) {
+    const auto flight=glm::dvec3(end-start);
+    const auto& mesh=m.primitives[draw.primitive];
+    for (std::size_t i=0;i+2<mesh.indices.size();i+=3) {
+        std::array<glm::dvec3,3> t;
+        for (int j=0;j<3;++j) t[j]=glm::vec3(draw.transform*glm::vec4(mesh.vertices[mesh.indices[i+j]].position,1));
+        const auto edge=t[1]-t[0],other=t[2]-t[0],h=glm::cross(flight,other);
+        const double determinant=glm::dot(edge,h);
+        if (std::abs(determinant)<1e-8) continue;
+        const auto offset=glm::dvec3(start)-t[0],q=glm::cross(offset,edge);
+        const double u=glm::dot(offset,h)/determinant,v=glm::dot(flight,q)/determinant;
+        const double along=glm::dot(other,q)/determinant;
+        if (u>=0 && v>=0 && u+v<=1 && along>0 && along<1) return true;
+    }
+    return false;
+}
+void doorToWindow(std::vector<View>& views,const Model& scene,const HouseFloorplan& plan) {
+    const auto drawOf=[&](const char* suffix)->const DrawInstance& {
+        const auto found=std::find_if(scene.draws.begin(),scene.draws.end(),[&](const auto& d){return d.name==plan.name+suffix;});
+        if (found==scene.draws.end()) throw std::runtime_error("Missing shop facade fixture");
+        return *found;
+    };
+    const auto& windows=drawOf("_windows");
+    const auto& wall=drawOf("_detailed_walls");
+    const auto& mesh=scene.primitives[windows.primitive];
+    for (const auto& door:plan.doors) {
+        if (door.entrance) continue;
+        for (std::size_t i=0;i+2<mesh.indices.size();i+=3) {
+            glm::vec3 target(0);
+            for(int j=0;j<3;++j)
+                target+=glm::vec3(windows.transform*glm::vec4(mesh.vertices[mesh.indices[i+j]].position,1))/3.f;
+            if (target.y>plan.floor+3 || target.y<plan.floor+.7f) continue;
+            const glm::vec3 gate{door.panel.center.x,target.y,door.panel.center.z};
+            if (std::abs(gate.y-door.panel.center.y)>door.panel.halfExtents.y-.08f || glm::distance(target,gate)<1.5f) continue;
+            const auto ray=glm::normalize(target-gate);
+            if (std::abs(glm::dot(ray,door.panel.outward))<.45f) continue;
+            const auto eye=gate-1.1f*ray,end=target+.25f*ray;
+            if (!plan.containsInterior(eye) || plan.containsInterior(end) || crossesOpaqueMesh(scene,wall,eye,end)) continue;
+            if (std::any_of(plan.structure.draws.begin(),plan.structure.draws.end(),[&](const auto& d){
+                return crossesOpaqueMesh(plan.structure,d,eye,end);
+            })) continue;
+            views.push_back({"shop-door-to-window",aim(eye,target),true,0,door.id});
+            return;
+        }
+    }
+    throw std::runtime_error("No unobstructed route through the shop's interior door and exterior window");
+}
 std::vector<View> cameras(const Model& scene,const FloorplanLayer& floors,const std::vector<DoorPanel>& panels,
-                          std::vector<std::size_t>& openDoors) {
+                          std::vector<std::size_t>& openDoors,bool graphs) {
     std::vector<View> v{
         outdoor("town",{-526.465f,.127522f,296.095f},-90,0,true),
         outdoor("large-facade",{-656.325f,3.13896f,229.86f},-90,0,true),
@@ -57,7 +110,14 @@ std::vector<View> cameras(const Model& scene,const FloorplanLayer& floors,const 
     walk.name="street-walk";
     walk.forwardTravel=12.f;
     v.push_back(walk);
+    if (graphs) {
+        auto crossing=walk;
+        crossing.name="street-boundary";
+        crossing.forwardTravel=24.f;
+        v.push_back(crossing);
+    }
     const auto& shop=floors.resident().at("building_way_1339109106_0");
+    if (graphs) doorToWindow(v,scene,shop);
     const auto& flat=floors.resident().at("building_way_183872195_0");
     for (const auto& room:shop.rooms) {
         if (room.purpose==HouseRoom::Purpose::Stockroom) roomView(v,shop,room,"shop-stockroom");
@@ -114,7 +174,13 @@ std::vector<View> cameras(const Model& scene,const FloorplanLayer& floors,const 
             if (target.y>shop.floor+3 || std::abs(n.y)>.1f) continue;
             eye=target-n*1.4f;
             if (!shop.containsInterior(eye)) eye=target+n*1.4f;
-            if (shop.containsInterior(eye)) { v.push_back({"shop-window",aim(eye,target),true}); return v; }
+            if (shop.containsInterior(eye)) { auto window=aim(eye,target);
+                v.push_back({"shop-window",window,true});
+                if (graphs) {
+                    window.setOrientation(window.yawDegrees()+32,window.pitchDegrees());
+                    v.push_back({"shop-oblique",window,true});
+                }
+                return v; }
         }
     }
     throw std::runtime_error("Shop requires a visible ground-floor window");
@@ -138,7 +204,9 @@ Image readImage() {
 }
 int main(int argc,char** argv) {
     const bool fullViewOnly = argc == 10 && std::string_view(argv[9]) == "--full-view-only";
-    if(argc!=9 && !fullViewOnly) { std::cerr<<"Usage: benchmark_camera_occlusion MAP TREES FORESTS OUTPUT ROUNDS FRAMES CACHE_METRES FILTER [--full-view-only]\n"; return 1; }
+    const bool exportGraph=argc==10 && std::string_view(argv[9])=="--export-visibility";
+    const bool graphTrial=argc==11 && std::string_view(argv[9])=="--visibility-graphs";
+    if(argc!=9 && !fullViewOnly && !exportGraph && !graphTrial) { std::cerr<<"Usage: benchmark_camera_occlusion MAP TREES FORESTS OUTPUT ROUNDS FRAMES CACHE_METRES FILTER [--full-view-only | --export-visibility | --visibility-graphs BAKE]\n"; return 1; }
     try {
         const std::filesystem::path out=argv[4]; std::filesystem::create_directories(out);
         const int rounds=std::stoi(argv[5]),frames=std::stoi(argv[6]),cache=std::stoi(argv[7]);
@@ -149,14 +217,22 @@ int main(int argc,char** argv) {
         auto* w=glfwCreateWindow(width,height,"Camera occlusion comparison",nullptr,nullptr);
         if(!w) throw std::runtime_error("OpenGL window unavailable");
         glfwMakeContextCurrent(w); glfwSwapInterval(0); viewer::initializeOpenGL();
-        auto model=viewer::loadModel(argv[1]); const auto panels=viewer::prepareDoorPanels(model);
+        auto model=viewer::loadModel(argv[1]);
+        if (graphTrial || exportGraph) {
+            const auto root=std::filesystem::path(argv[1]).parent_path();
+            if (std::filesystem::exists(root/"poles.instances.json"))
+                viewer::appendPoleLayer(model,viewer::loadPoleLayer(root/"poles.instances.json",argv[1]));
+            if (std::filesystem::exists(root/"guardrails.glb"))
+                viewer::appendStaticModel(model,std::move(viewer::loadGuardrailLayer(root/"guardrails.glb",argv[1]).model));
+        }
+        const auto panels=viewer::prepareDoorPanels(model);
         auto trees=viewer::loadTreeLayer(argv[2],argv[1]);
         auto physics=std::make_shared<viewer::PhysicsWorld>(); viewer::DoorLayer doors(panels,physics);
         viewer::CollisionWorld collision(model,{},&doors);
         const auto forest=viewer::loadForestLayer(argv[3],argv[1],model,collision,trees);
         viewer::FloorplanLayer floors(model,doors,collision);
         floors.pinBuildings({"building_way_1339109106_0","building_way_183872195_0"}); floors.update({});
-        std::vector<std::size_t> openDoors; auto views=cameras(model,floors,panels,openDoors);
+        std::vector<std::size_t> openDoors; auto views=cameras(model,floors,panels,openDoors,graphTrial);
         viewer::BoxLayer boxes(physics); viewer::GroundItems items(physics);
         viewer::PhysicsScene supports(physics,collision,model.boundsMin,model.boundsMax);
         collision.setBoxes(&boxes); collision.setItemBoxes(&items.collisionBodies());
@@ -165,12 +241,27 @@ int main(int argc,char** argv) {
         viewer::CameraOcclusion general(model,viewer::CameraOcclusionMode::General);
         viewer::CameraOcclusion indoor(model,fullViewOnly ? viewer::CameraOcclusionMode::IndoorFullView : viewer::CameraOcclusionMode::Indoor);
         viewer::Renderer renderer(model,"shaders",&trees,nullptr,&forest);
+        if (exportGraph) {
+            viewer::trial::exportVisibilityGeometry(model,floors,renderer.cameraBuildingIndex(),argv[1],out/"geometry.json");
+            return 0;
+        }
+        viewer::CameraOcclusion current(model);
+        std::unique_ptr<viewer::trial::VisibilityGraphTrial> portals, street;
+        std::array<viewer::CameraOcclusion*,3> modes{nullptr,&general,&indoor};
+        if (graphTrial) {
+            using Trial=viewer::trial::VisibilityGraphTrial;
+            portals=std::make_unique<Trial>(model,Trial::Kind::Portals,argv[10],&renderer.cameraBuildingIndex(),argv[1]);
+            street=std::make_unique<Trial>(model,Trial::Kind::Street,argv[10],&renderer.cameraBuildingIndex(),argv[1]);
+            modes={&current,portals.get(),street.get()};
+            names[0]="current"; names[1]="portals"; names[2]="street";
+        }
         renderer.resize(width,height); renderer.setHaze(false); renderer.setGroundFog(false);
         if(cache) renderer.setDistantSceneDistance(float(cache));
         std::ofstream times(out/"blocks.csv"), images(out/"images.csv"), poses(out/"views.csv"), metadata(out/"metadata.txt");
         metadata<<glGetString(GL_RENDERER)<<"\n"<<glGetString(GL_VERSION)<<"\nresolution=1280x720\ncache="<<cache<<"\nrounds="<<rounds<<"\nframes="<<frames<<"\n";
-        metadata << "indoor_full_view_only=" << fullViewOnly << '\n';
-        poses<<"view,x,y,z,yaw,pitch\n"; times<<"view,round,mode,completed_ms,town_calls,trees,active_frames,full_frames\n";
+        if (graphTrial) metadata << "visibility_graphs=1\nbaseline=indoor_full_view\nbake=" << argv[10] << '\n';
+        else metadata << "indoor_full_view_only=" << fullViewOnly << '\n';
+        poses<<"view,x,y,z,yaw,pitch\n"; times<<"view,round,mode,completed_ms,town_calls,trees,active_frames,full_frames,graph_frames\n";
         images<<"view,step,mode,color_bytes_different,depth_pixels_different\n";
         const int order[6][3]={{0,1,2},{2,1,0},{1,2,0},{0,2,1},{2,0,1},{1,0,2}};
         bool selected=false, mismatch=false;
@@ -191,11 +282,12 @@ int main(int argc,char** argv) {
                 const double seconds=(step+warmup)/60.;
                 renderer.render(pose(v,step,total),seconds,{},seconds);
             };
+            if (v.interiorDoor) doors.setAngle(*v.interiorDoor,1.45f);
             for (auto id:openDoors) doors.setAngle(id,0);
             renderer.updateDoors(doors); renderer.updateFloorplans(floors);
             std::vector<Image> reference;
             for(int mode=0;mode<3;++mode) {
-                renderer.setCameraOcclusion(mode==0?nullptr:mode==1?&general:&indoor);
+                renderer.setCameraOcclusion(modes[mode]);
                 renderer.setDistantSceneCache(cache!=0);
                 std::size_t sample=0;
                 for(int step=0;step<25;++step) {
@@ -217,18 +309,20 @@ int main(int argc,char** argv) {
                 }
             }
             for(int round=0;round<rounds;++round) for(int mode:order[round%6]) {
-                auto* trial=mode==0?nullptr:mode==1?&general:&indoor;
+                auto* trial=modes[mode];
                 renderer.setCameraOcclusion(trial); renderer.setDistantSceneCache(cache!=0);
                 for(int i=-warmup;i<0;++i) frame(i,frames);
                 glFinish(); const auto begin=Clock::now();
-                std::size_t draws=0,treesVisible=0,active=0,full=0;
+                std::size_t draws=0,treesVisible=0,active=0,full=0,used=0;
                 for(int i=0;i<frames;++i) {
                     frame(i,frames); glFlush(); draws+=renderer.sceneStats().drawCalls; treesVisible+=renderer.treeStats().visible;
+                    if(graphTrial && mode!=0) used+=(mode==1?portals:street)->usedProof();
                     if(renderer.sceneStats().occludedTiles) { ++active; full+=renderer.sceneStats().fullyCovered; }
                 }
                 glFinish(); const double ms=std::chrono::duration<double,std::milli>(Clock::now()-begin).count()/frames;
-                times<<std::setprecision(9)<<v.name<<','<<round<<','<<names[mode]<<','<<ms<<','<<double(draws)/frames<<','<<double(treesVisible)/frames<<','<<active<<','<<full<<std::endl;
+                times<<std::setprecision(9)<<v.name<<','<<round<<','<<names[mode]<<','<<ms<<','<<double(draws)/frames<<','<<double(treesVisible)/frames<<','<<active<<','<<full<<','<<used<<std::endl;
             }
+            if (v.interiorDoor) doors.setAngle(*v.interiorDoor,0);
             viewer::Renderer::checkErrors("camera occlusion comparison"); images.flush(); poses.flush();
             std::cout<<v.name<<" finished\n"<<std::flush;
         }

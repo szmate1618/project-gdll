@@ -146,6 +146,13 @@ void OcclusionTiles::coverSurface(const OcclusionSurface& surface, const glm::ma
     }
 }
 
+std::optional<OcclusionView> OcclusionTiles::throughPortals(const TileMask& openings,
+        float farthest, const glm::mat4& projection, const glm::mat4& view) {
+    for (int y=0; y<rows; ++y)
+        for (int x=0; x<columns; ++x) depths_[y*columns+x]=(openings[y] & (1u<<x)) ? 0.f : farthest;
+    return visibleRegion<maxColumns,maxRows>(projection,view);
+}
+
 std::optional<OcclusionView> OcclusionTiles::result(const glm::mat4& projection, const glm::mat4& view) const {
     return fullViewOnly_ ? visibleRegion<1,1>(projection, view) : visibleRegion<maxColumns,maxRows>(projection, view);
 }

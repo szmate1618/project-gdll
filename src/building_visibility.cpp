@@ -108,7 +108,8 @@ BuildingVisibilityStats BuildingVisibility::query(const BuildingVisibilityView& 
     const auto frustum = view.frustumCulling ? std::optional<Frustum>(view.projectionView) : std::nullopt;
     visible.clear();
     for (const auto itemIndex : state.coarse) {
-        if (view.occlusion && frustum) {
+        if (view.occlusion && view.occlusion->hiddenItems && (*view.occlusion->hiddenItems)[itemIndex]) continue;
+        if (view.occlusion && frustum && (view.occlusion->cropped || view.occlusion->coneCount)) {
             const auto& bounds=index_.bounds(itemIndex);
             if ((view.occlusion->cropped && !view.occlusion->full && !frustum->intersects(bounds.minimum,bounds.maximum)) ||
                 view.occlusion->hides(bounds)) continue;
@@ -134,6 +135,7 @@ BuildingVisibilityStats BuildingVisibility::query(const BuildingVisibilityView& 
         std::size_t selected = 0, first = 0;
         for (std::size_t i = batch.first; i < batch.first + batch.count; ++i) {
             const auto& member = members_[i];
+            if (!grouped && view.occlusion && view.occlusion->hiddenSources && (*view.occlusion->hiddenSources)[member.source]) continue;
             if (grouped && !member.simple) { ++stats.skippedDetails; continue; }
             if (!contained) {
                 ++stats.testedMembers;

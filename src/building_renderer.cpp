@@ -34,13 +34,22 @@ void Renderer::beginTownPass(glm::vec3 eye, const glm::mat4& projection, bool su
     wallBatchSunShadow_ = sunShadow;
 }
 
-std::size_t Renderer::drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullGround) {
+std::size_t Renderer::drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullGround,
+                                     const OcclusionView* cachedVisibility) {
     const auto& chunks = staticChunks_[index];
     if (chunks && (staticPass_ != StaticPass::All || (cullGround && !chunks->sourceRuns.empty()))) {
         const auto pending = flushBuildingDraws();
         return pending + drawStaticChunks(index, projectionView);
     }
     if (!keepStaticDraw(index)) return 0;
+    if (cachedVisibility) {
+        const auto& submitted=cacheBoundsForDraw(index,wallBatchEye_,wallBatchProjection_);
+        // A representative can submit an entire batch. A source-only proof
+        // applies only when this draw actually submits that individual source.
+        if (cachedVisibility->hiddenSources && (*cachedVisibility->hiddenSources)[index] &&
+            &submitted==&sceneVisibility_.drawBounds(index)) return 0;
+        if (cachedVisibility->coneCount && cachedVisibility->hides(submitted)) return 0;
+    }
     const auto wall = wallBatchForDraw_[index];
     if (wallBatching_ && wall != noBuildingBatch) {
         auto& state = wallBatchStates_[wall];

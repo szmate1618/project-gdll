@@ -579,7 +579,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             sceneStats_.fullyCovered = result->full;
         }
     }
-    const auto& nearQuery = occlusion && occlusion->full ? occlusion->query : projectionView;
+    const auto& nearQuery = occlusion && (occlusion->full || occlusion->portalVisibility) ? occlusion->query : projectionView;
     if (cacheRequested) {
         gatherVisibleSceneDraws(projectionView, camera.position(), projection);
         if (!opaqueScene_.empty() || !transparentScene_.empty()) prepareTownShader();
@@ -611,6 +611,10 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     if (cache) distantCache_->composite(camera, projection);
     selectBasicShader(true);
+    // The cache already gathered the full camera list. Filter its live draws
+    // after the near/far split, preserving the original list for far captures.
+    const auto* cachedVisibility=cache && occlusion && (occlusion->hiddenItems || occlusion->portalVisibility)
+        ? occlusion : nullptr;
     if (cache) {
         materialState_.reset();
         staticPass_ = StaticPass::Near;
@@ -630,19 +634,19 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         } else {
             // Far captures are reused after camera turns. Only the live
             // foreground can use this frame's opaque coverage.
-            if (occlusion) gatherVisibleSceneDraws(projectionView, camera.position(), projection, occlusion);
+            if (occlusion && !cachedVisibility) gatherVisibleSceneDraws(projectionView, camera.position(), projection, occlusion);
             if (!opaqueScene_.empty() || !transparentScene_.empty()) selectTownShader();
         }
         beginTownPass(camera.position(), projection);
         for (const auto index : opaqueScene_) {
-            sceneStats_.drawCalls += drawTownSource(index, nearQuery, sceneCulling_);
+            sceneStats_.drawCalls += drawTownSource(index, nearQuery, sceneCulling_, cachedVisibility);
         }
         sceneStats_.drawCalls += flushBuildingDraws();
     }
     selectBasicShader(true);
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::vegetation);
-        const auto* vegetationOcclusion = treeCulling_ ? occlusion : nullptr;
+        const auto* vegetationOcclusion = treeCulling_ && occlusion && occlusion->coneCount ? occlusion : nullptr;
         drawTrees(nearQuery, false, cameraVisibility_, vegetationOcclusion);
         drawForests(nearQuery, false, cameraVisibility_.forests, vegetationOcclusion);
     }

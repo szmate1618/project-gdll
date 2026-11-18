@@ -60,6 +60,23 @@ void run() {
     require(wholeView.fullViewCovered() && closed && closed->full && rejected(*closed,{0,0,-30}),
             "One opaque wall covering the viewport must activate full-view culling");
 
+    OcclusionTiles apertures(projection,800,800,20);
+    OcclusionTiles::TileMask reachable{};
+    reachable[2]=1u<<3; reachable[5]=1u<<8;
+    const auto twoDoors=apertures.throughPortals(reachable,12,projection,view);
+    require(twoDoors && !twoDoors->full && rejected(*twoDoors,{0,0,-80}),
+            "Separated room exits should hide distant geometry between the openings");
+    for (const float depth:{2.f,10.f,50.f,200.f}) {
+        for (const auto tile:{glm::ivec2(3,2),glm::ivec2(8,5)}) {
+            const auto ndc=glm::vec2((2.f*tile.x+1)/OcclusionTiles::columns-1,
+                                     (2.f*tile.y+1)/OcclusionTiles::rows-1);
+            require(!rejected(*twoDoors,{ndc.x*depth,ndc.y*depth,-depth}),"Keep sight through either doorway");
+        }
+    }
+    require(!rejected(*twoDoors,{4,0,-6}),"Keep foreground through the depth of the building");
+    reachable.fill((1u<<OcclusionTiles::columns)-1);
+    require(!apertures.throughPortals(reachable,12,projection,view),"Every direction open must retain normal rendering");
+
     // The reference ray crosses the plane z = -3 - 0.5*x. Only its finite
     // rectangle can block a point. Exercise an off-centre aperture at several
     // depths, including foreground points inside the wall's depth range.

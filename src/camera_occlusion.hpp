@@ -14,7 +14,8 @@ public:
     // The immutable scene must outlive this camera visibility cache.
     explicit CameraOcclusion(const Model& scene, CameraOcclusionMode mode = defaultCameraOcclusionMode)
         : scene_(scene), mode_(mode) {}
-    const std::optional<OcclusionView>& evaluate(const ModelVisibility& visibility, const FloorplanLayer* floors,
+    virtual ~CameraOcclusion() = default;
+    virtual const std::optional<OcclusionView>& evaluate(const ModelVisibility& visibility, const FloorplanLayer* floors,
         glm::vec3 eye, const glm::mat4& view, const glm::mat4& projection, int width, int height, float cacheDistance);
 private:
     struct Face { std::array<glm::vec3,4> points; int count; };

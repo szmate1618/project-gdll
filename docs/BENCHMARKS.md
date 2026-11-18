@@ -631,6 +631,31 @@ screen. Omit `--full-view-only` to compare the partial-coverage experiment.
 The benchmark's off mode corresponds to `--no-indoor-wall-occlusion` in the
 game. See the [full-game timings and open-field crowd control on Radeon 660M](benchmarks/camera-occlusion-2026-11-18.md).
 
+### Baked shop portals and sidewalk visibility
+
+The graph trial compares the current whole-wall policy with each prototype on
+the same frames. Export the live shop surfaces and camera batch bounds before
+baking. This requires NumPy and Shapely 2.1 with constrained triangulation.
+
+```bash
+cmake --build build --target benchmark_camera_occlusion benchmark_zombie_crowd -j4
+trial=$(mktemp -d build/benchmarks/visibility-graphs-XXXXXXXX)
+map=output/godollo.glb
+trees=output/trees.instances.json
+forests=output/osm/forest_patches.json
+./build/benchmark_camera_occlusion "$map" "$trees" "$forests" "$trial" 1 1 0 all --export-visibility
+OPENBLAS_NUM_THREADS=1 .venv/bin/python tools/bake_visibility_trial.py "$trial/geometry.json" "$trial/bake.json"
+./build/benchmark_camera_occlusion "$map" "$trees" "$forests" "$trial/direct" 6 96 0 all --visibility-graphs "$trial/bake.json"
+./build/benchmark_camera_occlusion "$map" "$trees" "$forests" "$trial/cache" 6 96 500 all --visibility-graphs "$trial/bake.json"
+./build/benchmark_zombie_crowd assets/zombies/models "$trial/crowd" --visibility-graphs "$trial/bake.json"
+```
+
+`graph_frames` counts frames where the experimental policy supplied a visibility
+result. Pair completed times by view and round in `blocks.csv`. The geometry
+export includes adjacent pole and guardrail layers when present. The trial
+checks the map fingerprint and street batch layout on load. See the
+[shop and street results](benchmarks/visibility-graphs-2026-11-18.md).
+
 ## Scenario movement CPU microbenchmark
 
 ```bash

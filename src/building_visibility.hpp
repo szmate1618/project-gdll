@@ -35,6 +35,7 @@ public:
     BuildingVisibility() = default;
     BuildingVisibility(const Model& model, const ModelVisibility& source,
                        const BuildingBatches& fixedExteriors, const BuildingBatches& walls);
+    const VisibilityIndex& cameraIndex() const { return index_; }
     bool empty() const { return batches_.empty(); }
     BuildingVisibilityStats query(const BuildingVisibilityView& view,
                                   std::vector<std::size_t>& visible,

@@ -219,6 +219,7 @@ public:
     // Effective camera fog, including day/night color and enabled layers, for
     // renderers drawn by the scene callback. Does not apply player eyesight.
     Atmosphere cameraAtmosphere() const;
+    const VisibilityIndex& cameraBuildingIndex() const { return buildingVisibility_.cameraIndex(); }
     const SceneRenderStats& sceneStats() const { return sceneStats_; }
     void setVehicleAssets(const std::filesystem::path& directory);
     void setVehicleInstancing(bool enabled) { vehicleInstancing_ = enabled; }
@@ -455,7 +456,8 @@ private:
     void drawDroppedWeapons(const glm::mat4& projectionView);
     void releaseDroppedWeapons() noexcept;
     // Counts GL submissions, including any preceding building ranges flushed in source order.
-    std::size_t drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullGround);
+    std::size_t drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullGround,
+                               const OcclusionView* cachedVisibility = nullptr);
     std::vector<VisibilityBounds> uploadTrees(const TreeLayer& trees, const ForestLayer* forests);
     void drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal,
                    const OcclusionView* occlusion = nullptr);

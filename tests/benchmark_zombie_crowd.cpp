@@ -1,5 +1,6 @@
 #include "renderer.hpp"
 #include "camera_occlusion.hpp"
+#include "visibility_graph_trial.hpp"
 #include "frame_profile.hpp"
 #include "file_fingerprint.hpp"
 #include "simulation_clock.hpp"
@@ -147,8 +148,10 @@ void metadata(const std::filesystem::path& output, const std::filesystem::path& 
 int main(int argc, char** argv) {
     bool compareDepth=false, compareOcclusion=false, fullViewOnly=false;
     std::vector<char*> positional{argv[0]};
+    std::filesystem::path graphBake;
     for (int i=1;i<argc;++i) {
-        if (std::string_view(argv[i])=="--compare-depth") compareDepth=true;
+        if (std::string_view(argv[i])=="--visibility-graphs" && i+1<argc) { graphBake=argv[++i]; compareOcclusion=true; }
+        else if (std::string_view(argv[i])=="--compare-depth") compareDepth=true;
         else if (std::string_view(argv[i])=="--compare-occlusion") compareOcclusion=true;
         else if (std::string_view(argv[i])=="--full-view-only") fullViewOnly=true;
         else positional.push_back(argv[i]);
@@ -156,7 +159,7 @@ int main(int argc, char** argv) {
     argc=int(positional.size()); argv=positional.data();
     constexpr auto usage = "Usage: benchmark_zombie_crowd ZOMBIE_MODEL_DIRECTORY OUTPUT_DIRECTORY"
                            " [--wounded N] [--shadow-resolution N] [--distant-cache 0|1] [--depth-mode 0|1|2]"
-                           " [--compare-depth | --compare-occlusion [--full-view-only]]\n";
+                           " [--compare-depth | --compare-occlusion [--full-view-only] | --visibility-graphs BAKE]\n";
     if (argc<3 || (fullViewOnly && !compareOcclusion)) {
         std::cerr << usage;
         return 1;
@@ -207,10 +210,19 @@ int main(int argc, char** argv) {
         viewer::CameraOcclusion indoor(scene, fullViewOnly ? viewer::CameraOcclusionMode::IndoorFullView
                                                             : viewer::CameraOcclusionMode::Indoor);
         std::array<viewer::CameraOcclusion*,3> policies{nullptr, &general, &indoor};
-        const std::array<const char*,3> policyNames{"off", "general", "indoor"};
+        std::array<const char*,3> policyNames{"off", "general", "indoor"};
         viewer::Renderer renderer(scene,"shaders",nullptr,&zombies);
         renderer.setDistantSceneCache(distantCache);
         if (depthMode) renderer.setSceneDepthMode(*depthMode);
+        viewer::CameraOcclusion current(scene);
+        std::unique_ptr<viewer::trial::VisibilityGraphTrial> portals, street;
+        if (!graphBake.empty()) {
+            using Trial=viewer::trial::VisibilityGraphTrial;
+            portals=std::make_unique<Trial>(scene,Trial::Kind::Portals,graphBake,nullptr);
+            street=std::make_unique<Trial>(scene,Trial::Kind::Street,graphBake,nullptr);
+            policies={&current,portals.get(),street.get()};
+            policyNames={"current","portals","street"};
+        }
         renderer.resize(width,height); renderer.setZombieDrawDistance(0);
         if (shadowResolution) renderer.setSunShadowResolution(*shadowResolution);
         renderer.setHaze(false); renderer.setGroundFog(false);
@@ -222,7 +234,8 @@ int main(int argc, char** argv) {
             extra << "distant_cache=" << distantCache << "\ndistant_cache_active=" << renderer.distantCacheStats().active << '\n';
             std::ofstream settings(output/"metadata.txt",std::ios::app);
             settings << "\ncompare_depth=" << compareDepth << "\ncompare_occlusion=" << compareOcclusion
-                     << "\nindoor_full_view_only=" << fullViewOnly
+                     << "\nvisibility_graphs=" << !graphBake.empty()
+                     << "\nindoor_full_view_only=" << (fullViewOnly || !graphBake.empty())
                      << "\nwarmup_completion=untimed GPU fence"
                      << "\ncompleted_frame_timing=simulation/preparation/render plus query scheduling and final GPU drain; excludes presentation"
                      << "\ndepth_comparison_order=rotating per round when enabled\n";
