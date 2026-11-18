@@ -34,6 +34,7 @@
 #include "voice.hpp"
 #include "flashlights.hpp"
 #include "renderer.hpp"
+#include "camera_occlusion.hpp"
 #include "gpu_timer.hpp"
 #include "boid/bird_renderer.hpp"
 #include "reticle_overlay.hpp"
@@ -469,6 +470,7 @@ struct Graphics {
     GLFWwindow* window = nullptr;
     bool ownsWindow = false;
 #ifdef MP_GRAPHICS
+    std::optional<viewer::CameraOcclusion> cameraOcclusion;
     std::unique_ptr<viewer::Renderer> renderer;
     std::unique_ptr<viewer::RuntimeGraphicsSettings> settings;
     viewer::Settings preferences;
@@ -524,6 +526,8 @@ struct Graphics {
         const auto shaders = multiplayer::resourceRoot() / "shaders";
         renderer = std::make_unique<viewer::Renderer>(scene.model, shaders, scene.trees ? &*scene.trees : nullptr,
             &scene.zombies, scene.forests ? &*scene.forests : nullptr, &scene.dogs);
+        if (options.indoorWallOcclusion)
+            renderer->setCameraOcclusion(&cameraOcclusion.emplace(scene.model));
         if (options.arenaMode) {
             viewer::Atmosphere atmosphere;
             atmosphere.density=atmosphere.groundFog.density=0;

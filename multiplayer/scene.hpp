@@ -56,6 +56,7 @@ struct Options {
     bool cars = true;
     bool collideTerrainOverlays = false; // Headless experiment control; fitted overlays normally use terrain.
     bool audio = true;
+    bool indoorWallOcclusion = true; // Local camera visibility.
     bool distantSceneCache = false; // Experimental client presentation only; outside scene identity.
     ClientDisplay display; // Client presentation only; excluded from scene identity.
     viewer::GraphicsSettings graphics; // Local preferences, never negotiated with the host.

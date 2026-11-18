@@ -62,6 +62,7 @@ class FireEffects;
 class GpuTimer;
 class DoorLayer;
 class FloorplanLayer;
+class CameraOcclusion;
 class BoxLayer;
 class VehicleLayer;
 class DoodadLayer;
@@ -86,6 +87,8 @@ struct ZombieUpdateStats {
 
 struct SceneRenderStats {
     std::size_t total = 0, visible = 0, drawCalls = 0;
+    int occludedTiles = 0;
+    bool fullyCovered = false;
 };
 
 struct ForestRenderStats { std::size_t patches = 0, volumes = 0, detailedPatches = 0, drawCalls = 0; };
@@ -157,6 +160,8 @@ public:
     // settings; consumers must stop using it before this renderer is destroyed.
     GLuint sceneTexture(std::size_t index) const { return model_.textures.at(index); }
     void setSceneCulling(bool enabled) { sceneCulling_ = enabled; }
+    // Borrows the trial until it is replaced or cleared with nullptr.
+    void setCameraOcclusion(CameraOcclusion* trial) { cameraOcclusion_ = trial; }
     void setRoofBatching(bool enabled) { fixedExteriorBatching_ = enabled; }
     void setWallBatching(bool enabled) { wallBatching_ = enabled; }
     // Experimental static scenery cache: whole conservative bounds beyond 1 km,
@@ -452,10 +457,12 @@ private:
     // Counts GL submissions, including any preceding building ranges flushed in source order.
     std::size_t drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullGround);
     std::vector<VisibilityBounds> uploadTrees(const TreeLayer& trees, const ForestLayer* forests);
-    void drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal);
+    void drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal,
+                   const OcclusionView* occlusion = nullptr);
     void uploadForests(const ForestLayer& forests);
     void prepareForestView(const Camera& camera);
-    void drawForests(const glm::mat4& projectionView, bool shadowPass, VisibilityQueryState& temporal);
+    void drawForests(const glm::mat4& projectionView, bool shadowPass, VisibilityQueryState& temporal,
+                     const OcclusionView* occlusion = nullptr);
     void uploadZombies(const ZombieLayer& zombies);
     void updateZombieInstance(std::size_t id, bool bounds, bool full);
     void beginZombiePoseTransition(std::size_t id, bool full);
@@ -506,7 +513,7 @@ private:
     void draw(const DrawGPU& draw);
     void drawGrenades(const glm::mat4& projectionView);
     void gatherVisibleSceneDraws(const glm::mat4& projectionView, const glm::vec3& eye,
-                                const glm::mat4& projection);
+                                 const glm::mat4& projection, const OcclusionView* occlusion = nullptr);
     void sortOpaqueScene();
     const Material& material(const ModelGPU& model, int index) const;
     std::filesystem::path shaderDirectory_;
@@ -640,6 +647,7 @@ private:
     VisibilityPassState cameraVisibility_, sunShadowVisibility_, flashlightVisibility_;
     SceneRenderStats sceneStats_;
     bool sceneCulling_ = true;
+    CameraOcclusion* cameraOcclusion_ = nullptr;
     std::vector<TreeBatch> treeBatches_;
     std::vector<InstanceGPU> treeInstances_;
     std::vector<VisibilityBounds> treeAuthoredBounds_;

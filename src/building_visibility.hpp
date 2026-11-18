@@ -1,6 +1,7 @@
 #pragma once
 
 #include "building_batch.hpp"
+#include "occlusion_tiles.hpp"
 
 namespace viewer {
 
@@ -9,6 +10,7 @@ struct BuildingVisibilityView {
     glm::vec3 eye{0};
     const HorizontalVisibilityRange* range = nullptr;
     bool frustumCulling = true, fixedExteriors = true, walls = true;
+    const OcclusionView* occlusion = nullptr;
 };
 
 // Caller-owned scratch and temporal hints; use separate state for each camera.

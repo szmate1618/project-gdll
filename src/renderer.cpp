@@ -1,7 +1,9 @@
 #include "renderer.hpp"
+#include "camera_occlusion.hpp"
 #include "tunnel_vision.hpp"
 #include "frame_stage_profile.hpp"
 #include "door_layer.hpp"
+#include "floorplan_layer.hpp"
 #include "rain_renderer.hpp"
 #include "blood_mist_renderer.hpp"
 #include "liquid_renderer.hpp"
@@ -362,15 +364,16 @@ void Renderer::sortOpaqueScene() {
 }
 
 void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const glm::vec3& eye,
-                                      const glm::mat4& projection) {
+                                      const glm::mat4& projection, const OcclusionView* occlusion) {
     std::size_t extraBatchSources = 0;
     if ((fixedExteriorBatching_ || wallBatching_) && !buildingVisibility_.empty()) {
         const BuildingVisibilityView view{projectionView, projection, eye, forestVisibilityRange(),
-                                           sceneCulling_, fixedExteriorBatching_, wallBatching_};
+                                           sceneCulling_, fixedExteriorBatching_, wallBatching_, occlusion};
         const auto stats = buildingVisibility_.query(view, visibleScene_, buildingCameraVisibility_);
         extraBatchSources = stats.extraSources;
     } else if (sceneCulling_ || forestViewRange_)
-        sceneVisibility_.query(projectionView, visibleScene_, forestVisibilityRange(), sceneCulling_,
+        sceneVisibility_.query(occlusion && occlusion->full ? occlusion->query : projectionView,
+                               visibleScene_, forestVisibilityRange(), sceneCulling_,
                                &cameraVisibility_.scene);
     else {
         visibleScene_.resize(sceneDraws_.size());
@@ -564,6 +567,19 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));
     };
     const bool cacheRequested = distantEnabled_ && camera.viewMode() == Camera::ViewMode::original;
+    const OcclusionView* occlusion = nullptr;
+    if (cameraOcclusion_ && sceneCulling_ && !forestViewRange_ && camera.viewMode()==Camera::ViewMode::original) {
+        const auto* floors = floorplanSource_ && floorplanSource_->revision() == floorplanRevision_
+            ? floorplanSource_ : nullptr;
+        const auto& result = cameraOcclusion_->evaluate(sceneVisibility_, floors, camera.position(), view, projection,
+                                                        width_, height_, cacheRequested ? distantSceneDistance_ : 0.f);
+        if (result) {
+            occlusion = &*result;
+            sceneStats_.occludedTiles = result->coveredTiles;
+            sceneStats_.fullyCovered = result->full;
+        }
+    }
+    const auto& nearQuery = occlusion && occlusion->full ? occlusion->query : projectionView;
     if (cacheRequested) {
         gatherVisibleSceneDraws(projectionView, camera.position(), projection);
         if (!opaqueScene_.empty() || !transparentScene_.empty()) prepareTownShader();
@@ -609,20 +625,26 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::town);
         if (!cacheRequested) {
-            gatherVisibleSceneDraws(projectionView, camera.position(), projection);
+            gatherVisibleSceneDraws(projectionView, camera.position(), projection, occlusion);
             if (!opaqueScene_.empty() || !transparentScene_.empty()) prepareTownShader();
-        } else if (!opaqueScene_.empty() || !transparentScene_.empty()) selectTownShader();
+        } else {
+            // Far captures are reused after camera turns. Only the live
+            // foreground can use this frame's opaque coverage.
+            if (occlusion) gatherVisibleSceneDraws(projectionView, camera.position(), projection, occlusion);
+            if (!opaqueScene_.empty() || !transparentScene_.empty()) selectTownShader();
+        }
         beginTownPass(camera.position(), projection);
         for (const auto index : opaqueScene_) {
-            sceneStats_.drawCalls += drawTownSource(index, projectionView, sceneCulling_);
+            sceneStats_.drawCalls += drawTownSource(index, nearQuery, sceneCulling_);
         }
         sceneStats_.drawCalls += flushBuildingDraws();
     }
     selectBasicShader(true);
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::vegetation);
-        drawTrees(projectionView, false, cameraVisibility_);
-        drawForests(projectionView, false, cameraVisibility_.forests);
+        const auto* vegetationOcclusion = treeCulling_ ? occlusion : nullptr;
+        drawTrees(nearQuery, false, cameraVisibility_, vegetationOcclusion);
+        drawForests(nearQuery, false, cameraVisibility_.forests, vegetationOcclusion);
     }
     staticPass_ = StaticPass::All;
     if (!playerAttributes_) {

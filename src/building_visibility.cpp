@@ -103,11 +103,16 @@ BuildingVisibilityStats BuildingVisibility::query(const BuildingVisibilityView& 
                                                   std::vector<std::size_t>& visible,
                                                   BuildingVisibilityState& state) const {
     BuildingVisibilityStats stats;
-    stats.coarse = index_.query(view.projectionView, state.coarse, view.range,
+    stats.coarse = index_.query(view.occlusion ? view.occlusion->query : view.projectionView, state.coarse, view.range,
                                 view.frustumCulling, &state.temporal);
     const auto frustum = view.frustumCulling ? std::optional<Frustum>(view.projectionView) : std::nullopt;
     visible.clear();
     for (const auto itemIndex : state.coarse) {
+        if (view.occlusion && frustum) {
+            const auto& bounds=index_.bounds(itemIndex);
+            if ((view.occlusion->cropped && !view.occlusion->full && !frustum->intersects(bounds.minimum,bounds.maximum)) ||
+                view.occlusion->hides(bounds)) continue;
+        }
         const auto item = items_[itemIndex];
         if (item < sourceCount_) {
             visible.push_back(item);

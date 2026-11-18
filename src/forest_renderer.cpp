@@ -47,7 +47,8 @@ void Renderer::prepareForestView(const Camera& camera) {
     }
 }
 
-void Renderer::drawForests(const glm::mat4& projectionView,bool shadowPass, VisibilityQueryState& temporal) {
+void Renderer::drawForests(const glm::mat4& projectionView,bool shadowPass, VisibilityQueryState& temporal,
+                           const OcclusionView* occlusion) {
     if (forestPatches_.empty()) return;
     if (shadowPass||treeCulling_||forestViewRange_)
         forestVisibility_.query(projectionView,visibleForests_,forestVisibilityRange(),shadowPass||treeCulling_,&temporal);
@@ -64,6 +65,7 @@ void Renderer::drawForests(const glm::mat4& projectionView,bool shadowPass, Visi
     std::fill(forestVolumeVisible_.begin(), forestVolumeVisible_.end(), false);
     for (const auto index:visibleForests_) {
         if (!shadowPass && !keepStaticBounds(forestPatches_[index].bounds)) continue;
+        if (occlusion && occlusion->hides(forestPatches_[index].bounds)) continue;
         if (forestDetail_[index]) continue;
         forestVolumeVisible_[index] = true;
         if (!shadowPass) ++forestStats_.volumes;

@@ -28,6 +28,7 @@ public:
                        std::vector<std::size_t>& visible) const;
     const VisibilityBounds& detailBounds(std::size_t draw) const { return detailBounds_.at(draw); }
     const VisibilityBounds& drawBounds(std::size_t draw) const { return drawBounds_.at(draw); }
+    void query(const VisibilityBounds& region, std::vector<std::size_t>& visible) const { index_.query(region, visible); }
 
 private:
     VisibilityIndex index_;

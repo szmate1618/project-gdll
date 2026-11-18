@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "camera_occlusion.hpp"
 #include "frame_profile.hpp"
 #include "file_fingerprint.hpp"
 #include "simulation_clock.hpp"
@@ -105,7 +106,7 @@ void checkPopulation(const viewer::Renderer& renderer, std::size_t wounded) {
 
 void metadata(const std::filesystem::path& output, const std::filesystem::path& assets,
               const viewer::ZombieLayer& zombies, const viewer::Camera& camera, const viewer::Renderer& renderer,
-              std::size_t wounded) {
+              std::size_t wounded, int comparisonVariants) {
     std::ofstream file(output / "metadata.txt");
     if (!file) throw std::runtime_error("Cannot write benchmark metadata");
     file << "scenario=" << (wounded ? "zombies-open-100k-wounded-v1" : "zombies-open-100k-v1")
@@ -115,7 +116,7 @@ void metadata(const std::filesystem::path& output, const std::filesystem::path& 
          << "\nassets=" << zombies.assets.size() << "\nwounded_actors=" << wounded
          << "\nwound_mask=" << (wounded ? "all-zero vertex mask; full wound rendering without removed geometry or physics" : "none")
          << "\nrounds=" << rounds << "\nframes_per_round=" << frames
-         << "\ncomparison_variants=" << variants
+         << "\ncomparison_variants=" << comparisonVariants
          << "\nrendered=" << renderer.zombieVisibleCount() << "\ndraw_calls=" << renderer.zombieDrawCalls()
          << "\ntriangles=" << renderer.zombieRenderStats().cameraTriangles << "\ncamera_lod_counts=";
     for (std::size_t i=0;i<4;++i) file << (i ? " " : "") << renderer.zombieRenderStats().cameraLevels[i];
@@ -144,16 +145,19 @@ void metadata(const std::filesystem::path& output, const std::filesystem::path& 
 } // namespace
 
 int main(int argc, char** argv) {
-    bool compareDepth=false;
+    bool compareDepth=false, compareOcclusion=false, fullViewOnly=false;
     std::vector<char*> positional{argv[0]};
     for (int i=1;i<argc;++i) {
         if (std::string_view(argv[i])=="--compare-depth") compareDepth=true;
+        else if (std::string_view(argv[i])=="--compare-occlusion") compareOcclusion=true;
+        else if (std::string_view(argv[i])=="--full-view-only") fullViewOnly=true;
         else positional.push_back(argv[i]);
     }
     argc=int(positional.size()); argv=positional.data();
     constexpr auto usage = "Usage: benchmark_zombie_crowd ZOMBIE_MODEL_DIRECTORY OUTPUT_DIRECTORY"
-                           " [--wounded N] [--shadow-resolution N] [--distant-cache 0|1] [--depth-mode 0|1|2] [--compare-depth]\n";
-    if (argc<3) {
+                           " [--wounded N] [--shadow-resolution N] [--distant-cache 0|1] [--depth-mode 0|1|2]"
+                           " [--compare-depth | --compare-occlusion [--full-view-only]]\n";
+    if (argc<3 || (fullViewOnly && !compareOcclusion)) {
         std::cerr << usage;
         return 1;
     }
@@ -199,6 +203,11 @@ int main(int argc, char** argv) {
         Window window;
         std::cout << "GPU " << glGetString(GL_RENDERER) << "\nScenario "
                   << (wounded ? "zombies-open-100k-wounded-v1" : "zombies-open-100k-v1") << '\n' << std::flush;
+        viewer::CameraOcclusion general(scene, viewer::CameraOcclusionMode::General);
+        viewer::CameraOcclusion indoor(scene, fullViewOnly ? viewer::CameraOcclusionMode::IndoorFullView
+                                                            : viewer::CameraOcclusionMode::Indoor);
+        std::array<viewer::CameraOcclusion*,3> policies{nullptr, &general, &indoor};
+        const std::array<const char*,3> policyNames{"off", "general", "indoor"};
         viewer::Renderer renderer(scene,"shaders",nullptr,&zombies);
         renderer.setDistantSceneCache(distantCache);
         if (depthMode) renderer.setSceneDepthMode(*depthMode);
@@ -206,18 +215,22 @@ int main(int argc, char** argv) {
         if (shadowResolution) renderer.setSunShadowResolution(*shadowResolution);
         renderer.setHaze(false); renderer.setGroundFog(false);
         renderer.render(camera,.5,{},.5); checkPopulation(renderer,wounded);
-        metadata(output,assets,zombies,camera,renderer,wounded);
+        const int trialCount = compareDepth || compareOcclusion ? 3 : 1;
+        metadata(output,assets,zombies,camera,renderer,wounded,variants * trialCount);
         {
             std::ofstream extra(output / "metadata.txt", std::ios::app);
             extra << "distant_cache=" << distantCache << "\ndistant_cache_active=" << renderer.distantCacheStats().active << '\n';
             std::ofstream settings(output/"metadata.txt",std::ios::app);
-            settings << "\ncompare_depth=" << compareDepth
+            settings << "\ncompare_depth=" << compareDepth << "\ncompare_occlusion=" << compareOcclusion
+                     << "\nindoor_full_view_only=" << fullViewOnly
                      << "\nwarmup_completion=untimed GPU fence"
                      << "\ncompleted_frame_timing=simulation/preparation/render plus query scheduling and final GPU drain; excludes presentation"
                      << "\ndepth_comparison_order=rotating per round when enabled\n";
         }
         if (compareDepth && (!renderer.reversedDepthSupported() || variants!=1 || depthMode))
             throw std::runtime_error("Depth comparison requires clip control and no explicit depth/Hi-Z variant");
+        if (compareOcclusion && (compareDepth || variants!=1))
+            throw std::runtime_error("Run one renderer comparison at a time");
         std::ofstream throughput(output/"throughput.csv");
         throughput << "round,variant,completed_ms_per_frame\n";
         throughput << std::setprecision(9);
@@ -230,6 +243,12 @@ int main(int argc, char** argv) {
             renderer.render(camera,.5,{},.5); checkPopulation(renderer,wounded);
             renderer.writeScreenshot(output / (enabled ? "tree-hiz.ppm" : "baseline.ppm"));
         }
+        if (compareOcclusion) for (std::size_t i=0; i<policies.size(); ++i) {
+            renderer.setCameraOcclusion(policies[i]);
+            renderer.render(camera,.5,{},.5);
+            checkPopulation(renderer,wounded);
+            renderer.writeScreenshot(output / (std::string(policyNames[i])+".ppm"));
+        }
         const viewer::ZombiePlayer observer{{0,0,halfField+100}};
         auto& clock = viewer::SimulationClock::instance();
         const auto update = [&] {
@@ -237,12 +256,14 @@ int main(int argc, char** argv) {
             zombies.updateBehavior(dt,observer,world,clock.seconds());
             if (!zombies.behaviors.entries().empty()) throw std::runtime_error("Idle overview unexpectedly activated zombie AI");
         };
+        const int order[6][3]={{0,1,2},{2,1,0},{1,2,0},{0,2,1},{2,0,1},{1,0,2}};
         for (int round=0;round<rounds;++round) for (int variant=0;variant<variants;++variant)
-        for (int depthVariant=0;depthVariant<(compareDepth?3:1);++depthVariant) {
+        for (int trial=0;trial<trialCount;++trial) {
             const bool enabled = variants>1 && (round+variant)%2 != 0;
-            const int mode=(round+depthVariant)%3;
-            const std::string name = compareDepth ? depthNames[std::size_t(mode)] : enabled ? "tree-hiz" : "baseline";
+            const int mode=compareOcclusion ? order[round%6][trial] : (round+trial)%3;
+            const std::string name = compareOcclusion ? policyNames[mode] : compareDepth ? depthNames[mode] : enabled ? "tree-hiz" : "baseline";
             if (compareDepth) renderer.setSceneDepthMode(depthModes[std::size_t(mode)]);
+            if (compareOcclusion) renderer.setCameraOcclusion(policies[mode]);
             selectVariant(renderer,enabled);
             clock.reset();
             for (int i=0;i<32;++i) { update(); renderer.updateZombies(zombies); renderer.render(camera,clock.seconds(),{},clock.seconds()); }

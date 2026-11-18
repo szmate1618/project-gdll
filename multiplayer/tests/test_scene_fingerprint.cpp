@@ -64,6 +64,12 @@ int main(int argc, char** argv) {
         }
         multiplayer::Options options;
         {
+            const char* args[] = {"client", "--no-indoor-wall-occlusion"};
+            require(multiplayer::parseOptions(1, const_cast<char**>(args), false).indoorWallOcclusion &&
+                    !multiplayer::parseOptions(2, const_cast<char**>(args), false).indoorWallOcclusion,
+                    "Indoor wall occlusion must default on and accept the client opt-out");
+        }
+        {
             const char* args[] = {"client", "--distant-scene-cache"};
             require(multiplayer::parseOptions(2, const_cast<char**>(args), false).distantSceneCache,
                     "Client ignored the experimental distant cache flag");
@@ -98,6 +104,7 @@ int main(int argc, char** argv) {
         require(multiplayer::sceneFingerprint(options, 7, {1.5f, -2.25f, -0.0f}, {first}) == fingerprint,
                 "Signed zero changed the scene fingerprint");
         auto changed = options;
+        changed.indoorWallOcclusion = false;
         changed.display.fullscreen = false;
         changed.display.resolution = glm::ivec2(960, 540);
         changed.graphics.shadowCasters = viewer::ShadowCasters::Trees;

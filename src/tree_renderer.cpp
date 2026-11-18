@@ -126,7 +126,8 @@ void Renderer::updateVegetationBlasts(const std::vector<GrenadeExplosion>& explo
         treeInstances_[bend.instance].data.transform = bend.transform;
 }
 
-void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal) {
+void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal,
+                         const OcclusionView* occlusion) {
     if (!shadowPass) {
         treeStats_.visible = 0;
         treeStats_.drawCalls = 0;
@@ -155,6 +156,7 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
     std::size_t drawn = 0;
     for (const auto index : selected) {
         if (!shadowPass && !keepStaticBounds(treeCacheBounds_[index])) continue;
+        if (occlusion && occlusion->hides(treeCacheBounds_[index])) continue;
         const auto& instance = treeInstances_[index];
         auto& batch = treeBatches_[instance.asset];
         const auto mode = billboards && batch.billboard

@@ -173,7 +173,7 @@ target_include_directories(viewer_scenario_config PUBLIC "${CMAKE_CURRENT_SOURCE
 target_link_libraries(viewer_scenario_config PUBLIC glm::glm PRIVATE tomlplusplus::tomlplusplus)
 viewer_warnings(viewer_scenario_config)
 
-add_library(viewer_visibility STATIC src/visibility.cpp src/model_visibility.cpp)
+add_library(viewer_visibility STATIC src/visibility.cpp src/model_visibility.cpp src/occlusion_tiles.cpp)
 target_link_libraries(viewer_visibility PUBLIC viewer_model)
 viewer_warnings(viewer_visibility)
 
@@ -599,7 +599,7 @@ viewer_warnings(viewer_grenades)
 
 if(GD_VIEWER)
 add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src/binding_renderer.cpp src/grip_renderer.cpp src/basic_shader_uniforms.cpp src/graphics_settings.cpp
-    src/distant_scene_cache.cpp src/renderer_distant.cpp src/renderer_chunks.cpp
+    src/distant_scene_cache.cpp src/renderer_distant.cpp src/renderer_chunks.cpp src/camera_occlusion.cpp
     src/terrain_grass.cpp
     src/renderer_presentation.cpp src/window_mode.cpp
     src/tunnel_vision.cpp
@@ -845,6 +845,10 @@ if(BUILD_TESTING AND GD_VIEWER)
     target_link_libraries(test_visibility PRIVATE viewer_visibility)
     viewer_warnings(test_visibility)
     add_test(NAME viewer_visibility COMMAND test_visibility)
+    add_executable(test_occlusion_tiles tests/test_occlusion_tiles.cpp)
+    target_link_libraries(test_occlusion_tiles PRIVATE viewer_visibility)
+    viewer_warnings(test_occlusion_tiles)
+    add_test(NAME viewer_occlusion_tiles COMMAND test_occlusion_tiles)
 
     add_executable(test_undergrowth tests/test_undergrowth.cpp)
     target_link_libraries(test_undergrowth PRIVATE viewer_undergrowth)
@@ -1097,6 +1101,11 @@ if(BUILD_TESTING AND GD_VIEWER)
     target_link_libraries(benchmark_render_wins PRIVATE viewer_renderer glfw)
     target_compile_definitions(benchmark_render_wins PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES)
     viewer_warnings(benchmark_render_wins)
+
+    add_executable(benchmark_camera_occlusion EXCLUDE_FROM_ALL tests/benchmark_camera_occlusion.cpp)
+    target_link_libraries(benchmark_camera_occlusion PRIVATE viewer_renderer glfw)
+    target_compile_definitions(benchmark_camera_occlusion PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES)
+    viewer_warnings(benchmark_camera_occlusion)
 
     add_executable(test_muzzle_flash_render tests/test_muzzle_flash_render.cpp)
     target_link_libraries(test_muzzle_flash_render PRIVATE viewer_renderer viewer_weapons glfw)

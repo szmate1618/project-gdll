@@ -3,6 +3,7 @@
 #include "torch_item.hpp"
 #include "zombie_update_profile.hpp"
 #include "renderer.hpp"
+#include "camera_occlusion.hpp"
 #include "settings_file.hpp"
 #include "window_mode.hpp"
 #include "boid/bird_flock.hpp"
@@ -138,6 +139,7 @@ struct Options {
     bool haze = true;
     bool groundFog = true;
     bool noTrees = false, treeCulling = true, treeCollisions = true, sceneCulling = true;
+    std::optional<viewer::CameraOcclusionMode> cameraOcclusion = viewer::defaultCameraOcclusionMode;
     bool noZombies = false, zombieView = false, explicitZombies = false, zombieCulling = true;
     bool zombiePerceptionStaggering = true;
     bool zombiePerception = true;
@@ -317,6 +319,10 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--no-zombie-staggering") options.zombiePerceptionStaggering = false;
         else if (argument == "--no-zombie-perception") options.zombiePerception = false;
         else if (argument == "--no-town-culling") options.sceneCulling = false;
+        else if (argument == "--indoor-occlusion") options.cameraOcclusion = viewer::CameraOcclusionMode::Indoor;
+        else if (argument == "--indoor-wall-occlusion") options.cameraOcclusion = viewer::CameraOcclusionMode::IndoorFullView;
+        else if (argument == "--no-indoor-wall-occlusion") options.cameraOcclusion.reset();
+        else if (argument == "--general-occlusion") options.cameraOcclusion = viewer::CameraOcclusionMode::General;
         else if (argument == "--no-tree-collisions") options.treeCollisions = false;
         else if (argument == "--zombies") { options.zombies = value(); options.explicitZombies = true; }
         else if (argument == "--dogs") options.dogs = value();
@@ -484,6 +490,10 @@ void printHelp() {
               << "  --no-zombie-staggering Check zombie sight every simulation step\n"
               << "  --no-zombie-perception Skip activation scans, behaviors, sight and hearing\n"
               << "  --no-town-culling   Render all town draw instances for comparison\n"
+              << "  --general-occlusion Test nearby opaque map surfaces for camera culling\n"
+              << "  --indoor-occlusion  Test streamed interior surfaces and the occupied building shell\n"
+              << "  --indoor-wall-occlusion Cull scenery behind an opaque indoor surface covering the viewport (default)\n"
+              << "  --no-indoor-wall-occlusion Disable camera occlusion culling for comparison\n"
               << "  --no-tree-collisions Disable the estimated trunk colliders\n"
               << "  --dogs PATH         Approved dog asset directory\n"
               << "  --dog-count N       Separate dog population, 0.." << viewer::maxDogs << " (default 0)\n"
@@ -2104,6 +2114,7 @@ int run(const Options& options) {
     },[&](const viewer::PhysicsProp& prop) { return zombies->erasePropItem(prop); });
     viewer::StakeProjectiles stakes(groundItems,physics,collision,zombies ? &*zombies : nullptr);
     app.groundItems = &groundItems;
+    std::optional<viewer::CameraOcclusion> cameraOcclusion;
     viewer::Renderer renderer(model, options.shaders, trees ? &*trees : nullptr,
                               zombies ? &*zombies : nullptr, forests ? &*forests : nullptr, &dogs);
     app.renderer = &renderer;
@@ -2159,6 +2170,8 @@ int run(const Options& options) {
     }
     renderer.setZombieShadows(options.zombieShadows);
     renderer.setSceneCulling(options.sceneCulling);
+    if (options.cameraOcclusion)
+        renderer.setCameraOcclusion(&cameraOcclusion.emplace(model, *options.cameraOcclusion));
     renderer.setRoofBatching(options.roofBatching);
     app.distantSceneCache = options.distantSceneCache;
     renderer.setDistantSceneCache(app.distantSceneCache);

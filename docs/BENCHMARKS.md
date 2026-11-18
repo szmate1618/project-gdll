@@ -604,6 +604,33 @@ cost and preparation stages, not gameplay FPS.
 Recorded comparison: [three isolated render changes on Radeon 660M,
 2026-10-26](benchmarks/render-wins-2026-10-26.txt).
 
+## Camera occlusion in town and inside buildings
+
+`benchmark_camera_occlusion` compares ordinary rendering, nearby opaque map
+geometry as occluders, and occlusion restricted to the player's current
+building. It uses the published Gödöllő map, two furnished interiors, moving
+cameras, and an opening shop door. Each trial uses the same camera path and
+lighting. Six rounds exercise all six orders of the three modes. Each timing
+block waits for GPU completion at both ends. A separate pass compares the RGB
+and depth buffers at eight camera poses per view.
+
+```bash
+cmake --build build --target benchmark_camera_occlusion benchmark_zombie_crowd -j4
+./build/benchmark_camera_occlusion output/godollo.glb output/trees.instances.json output/osm/forest_patches.json build/benchmarks/occlusion-direct 6 96 0 all --full-view-only
+./build/benchmark_camera_occlusion output/godollo.glb output/trees.instances.json output/osm/forest_patches.json build/benchmarks/occlusion-cache 6 96 500 all --full-view-only
+./build/benchmark_zombie_crowd assets/zombies/models build/benchmarks/occlusion-crowd --compare-occlusion --full-view-only
+```
+
+The four arguments after the map output directory select the round count, measured frames per
+block, distant-cache distance in metres (zero disables it) and a view-name
+substring or `all`. The map benchmark writes block timings, mean town draw
+calls, mean visible trees and coverage counts to `blocks.csv`. The poses,
+image differences and captures are in the same directory. The commands use the
+default gameplay policy, which requires an opaque indoor surface to cover the
+screen. Omit `--full-view-only` to compare the partial-coverage experiment.
+The benchmark's off mode corresponds to `--no-indoor-wall-occlusion` in the
+game. See the [full-game timings and open-field crowd control on Radeon 660M](benchmarks/camera-occlusion-2026-11-18.md).
+
 ## Scenario movement CPU microbenchmark
 
 ```bash

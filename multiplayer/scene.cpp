@@ -114,6 +114,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
         }
         else if (arg == "--no-audio" && !server) o.audio = false;
         else if (arg == "--distant-scene-cache" && !server) { o.distantSceneCache = true; o.graphics.distantScenery = viewer::distantSceneryShortcutIndex; }
+        else if (arg == "--no-indoor-wall-occlusion" && !server) o.indoorWallOcclusion = false;
         else if (arg == "--hidden" && !server) o.hidden = true;
         else if (arg == "--look" && !server) {
             const auto yaw = number(i), pitch = number(i);
@@ -132,7 +133,8 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
                    "        --birds enables server-owned deterministic flocks; --no-birds disables them\n"
                    "        --time-of-day H --day-length S (0 freezes time)\n"
                    "        --arena starts the enclosed axe-only survival arena\n";
-            if (!server) std::cout << "Client: --distant-scene-cache starts the experimental cache; F7 toggles it during gameplay\n";
+            if (!server) std::cout << "Client: --distant-scene-cache starts the experimental cache; F7 toggles it during gameplay\n"
+                                  << "        --no-indoor-wall-occlusion disables indoor camera culling for comparison\n";
             std::exit(0);
         } else if (!arg.empty() && arg[0] != '-' && !map) { o.map = arg; map = true; }
         else throw std::runtime_error("Unknown option: " + arg);

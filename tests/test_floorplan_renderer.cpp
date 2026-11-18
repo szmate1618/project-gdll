@@ -4,6 +4,7 @@
 #include "floorplan_layer.hpp"
 #include "door_layer.hpp"
 #include "collision_world.hpp"
+#include "camera_occlusion.hpp"
 #include "physics_world.hpp"
 #include "renderer.hpp"
 
@@ -32,15 +33,46 @@ float depth(const viewer::Camera& camera, glm::vec3 point) {
     glReadPixels(int((ndc.x + 1) * width * .5f), int((ndc.y + 1) * height * .5f), 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &result);
     return viewer::sceneClipControl() ? 1.f-result : result;
 }
+void checkIndoorWallOcclusion(viewer::Renderer& renderer, viewer::CameraOcclusion& occlusion) {
+    viewer::Camera camera;
+    camera.setOrientation(90, 0);
+    const glm::vec3 wall{3.5f, 1.5f, 6};
+    for (const bool batched : {true, false}) {
+        renderer.setRoofBatching(batched);
+        renderer.setWallBatching(batched);
+        camera.setPosition({wall.x, wall.y, 5.6f});
+        renderer.setCameraOcclusion(nullptr);
+        renderer.render(camera);
+        const auto visible = renderer.sceneStats().visible;
+        const auto color = pixel(camera, wall);
+        const auto wallDepth = depth(camera, wall);
+        renderer.setCameraOcclusion(&occlusion);
+        renderer.render(camera);
+        require(renderer.sceneStats().fullyCovered && renderer.sceneStats().visible < visible,
+                "A solid indoor wall must cull scenery behind it with either batching setting");
+        require(pixel(camera, wall) == color && depth(camera, wall) == wallDepth,
+                "Culling scenery behind a solid wall must preserve its color and depth");
+
+        camera.setPosition({.45f, 1.5f, 5.55f});
+        renderer.render(camera);
+        require(renderer.sceneStats().occludedTiles == 0,
+                "A partially visible doorway must keep the full scenery query by default");
+    }
+    renderer.setRoofBatching(true);
+    renderer.setWallBatching(true);
+}
 void render(const std::filesystem::path& capture) {
     auto model = house_fixture::house();
     // This stable identity creates upper living rooms as well as both entries.
     for (auto& draw : model.draws) if (draw.name.rfind("building_house", 0) == 0)
         draw.name.replace(0, 14, "building_render_0");
+    interior_fixture::quad(model, {0, 0, 40}, {12, 0, 40}, {12, 9, 40}, {0, 9, 40}, "distant_scenery");
+    interior_fixture::bounds(model);
     auto physics = std::make_shared<viewer::PhysicsWorld>();
     viewer::DoorLayer doors(viewer::prepareDoorPanels(model), physics);
     viewer::CollisionWorld collision(model, {}, &doors);
     viewer::FloorplanLayer layer(model, doors, collision);
+    viewer::CameraOcclusion occlusion(model);
     viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
     renderer.resize(width, height); renderer.setHaze(false); renderer.setGroundFog(false); renderer.setShadows(false);
     viewer::Camera camera;
@@ -55,6 +87,7 @@ void render(const std::filesystem::path& capture) {
     renderer.updateDoors(doors); renderer.updateFloorplans(layer); renderer.render(camera);
     const auto partition = pixel(camera, {2, 1.65f, 4});
     require(partition != bare, "A generated partition must replace the distant bare shell in the camera view");
+    checkIndoorWallOcclusion(renderer, occlusion);
     camera.setPosition({0, 1.65f, 5.6f});
     renderer.render(camera);
     const auto closed = depth(camera, {.35f, 1.4f, 4});

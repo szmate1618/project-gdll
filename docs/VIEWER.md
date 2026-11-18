@@ -968,6 +968,20 @@ entrances and balcony railings.
 Use `--no-wall-batching` for the corresponding wall comparison. The two switches
 are independent; selected source counts and collision remain unchanged.
 
+The standalone viewer and multiplayer client enable indoor wall occlusion by
+default. When the camera is inside a streamed building and a nearby opaque
+surface covers the entire screen, the renderer limits the exterior scenery
+search to that surface's depth. Looking through a window or doorway keeps the
+ordinary scenery search. The coverage test uses the rendered shell, partitions,
+floors and ceilings. It excludes glass and moving door panels. Use
+`--no-indoor-wall-occlusion` in either application to compare the same view
+with the optimization off.
+
+The standalone viewer also accepts `--indoor-occlusion` to test culling behind
+partially covered screen regions and `--general-occlusion` to test nearby
+opaque building walls and roofs outdoors. Select `--indoor-wall-occlusion`
+for the default whole-view rule. See the [indoor and outdoor measurements](benchmarks/camera-occlusion-2026-11-18.md).
+
 ## Forest ground doodads
 
 The experimental single-player layer streams branches, stones and occasional
