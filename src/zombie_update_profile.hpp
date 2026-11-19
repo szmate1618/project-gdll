@@ -44,6 +44,7 @@ struct Profile {
     double seconds = 0;
     std::uint64_t steps = 0;
     std::uint64_t doorCandidates = 0, doorOverlaps = 0, walkingRegionReuses = 0, simpleTravelerClears = 0;
+    std::uint64_t travelerCrowdStops = 0, travelerCrowdSlides = 0;
     std::uint64_t travelerPlans = 0, travelerFallbacks = 0, travelerInterpolations = 0;
     std::array<std::uint64_t, std::size_t(TravelerFailure::count)> travelerFailures{};
     std::array<std::uint64_t, std::size_t(TravelerSolver::count)> travelerSolverSteps{};
@@ -82,7 +83,9 @@ struct Profile {
         out << "  walking contact region reuses: " << double(walkingRegionReuses)/steps << "/step\n";
         out << "  traveler detail: " << double(travelerPlans)/steps << " segment refreshes, "
             << double(travelerFallbacks)/steps << " fallbacks, " << double(travelerInterpolations)/steps
-            << " smooth steps, " << double(simpleTravelerClears)/steps << " simple clear sweeps/step\n";
+            << " smooth steps, " << double(simpleTravelerClears)/steps << " simple clear sweeps, "
+            << double(travelerCrowdStops)/steps << " crowd stops, "
+            << double(travelerCrowdSlides)/steps << " crowd slides/step\n";
         out << "  traveler full solver/step:";
         for (std::size_t i=0;i<travelerSolverSteps.size();++i)
             out << ' ' << travelerSolverNames[i] << ' ' << double(travelerSolverSteps[i])/steps;

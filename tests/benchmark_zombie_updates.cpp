@@ -75,10 +75,12 @@ int main(int argc, char** argv) {
         viewer::zombie_profile::initializeClock();
         metadata << "seconds_per_tick=" << viewer::zombie_profile::detail::secondsPerTick
                  << "\ntimer=" << viewer::zombie_profile::timerName() << '\n';
+        std::vector<std::size_t> routeIds;
         std::ofstream routes(output/"routes.csv");
         routes<<std::setprecision(12)<<"id,start_x,start_z,goal_x,goal_z\n";
         for (std::size_t id=0;id<scene.zombies.instances.size();++id) {
             if (const auto* goal=scene.zombies.scenarioDestination(id)) {
+                routeIds.push_back(id);
                 const auto feet=glm::vec3(scene.zombies.instances[id].restRoot[3]);
                 routes<<id<<','<<feet.x<<','<<feet.z<<','<<goal->x<<','<<goal->z<<'\n';
             }
@@ -118,9 +120,21 @@ int main(int argc, char** argv) {
             for (const auto name:viewer::zombie_profile::travelerSolverNames) rows<<",traveler_full_"<<name;
             for (const auto name:viewer::zombie_profile::travelerFailureNames) rows<<",traveler_failure_"<<name;
             for (const auto name:viewer::zombie_profile::travelerSceneNames) rows<<",traveler_scene_"<<name;
-            rows<<'\n';
+            rows<<",traveler_crowd_stops,traveler_crowd_slides\n";
             viewer::zombie_profile::Profile aggregate;
             for (std::size_t frame=0;frame<warmupSteps+measuredSteps;++frame) {
+                if (run==0 && frame==warmupSteps) {
+                    // Paired with final poses to measure stalls during the timed window.
+                    std::ofstream start(output/"window-start.csv");
+                    if (!start) throw std::runtime_error("Cannot write traveler window-start positions");
+                    start<<std::setprecision(12)<<"id,x,z,walk_seconds,active\n";
+                    for (auto id:routeIds) {
+                        const auto& instance=scene.zombies.instances[id];
+                        const auto feet=glm::vec3(instance.restRoot[3]);
+                        start<<id<<','<<feet.x<<','<<feet.z<<','<<instance.walkSeconds<<','
+                             <<(scene.zombies.scenarioDestination(id) && !scene.zombies.scenarioFinished(id))<<'\n';
+                    }
+                }
                 clock.advance(dt);
                 viewer::zombie_profile::Profile sample;
                 const bool measured=frame>=warmupSteps;
@@ -171,7 +185,9 @@ int main(int argc, char** argv) {
                     rows<<','<<sample.travelerSceneRejects[i];
                     aggregate.travelerSceneRejects[i]+=sample.travelerSceneRejects[i];
                 }
-                rows<<'\n';
+                rows<<','<<sample.travelerCrowdStops<<','<<sample.travelerCrowdSlides<<'\n';
+                aggregate.travelerCrowdStops+=sample.travelerCrowdStops;
+                aggregate.travelerCrowdSlides+=sample.travelerCrowdSlides;
                 aggregate.travelerFullSeconds+=sample.travelerFullSeconds;
                 aggregate.travelerFullCoverageSeconds+=sample.travelerFullCoverageSeconds;
                 aggregate.doorCandidates+=sample.doorCandidates;

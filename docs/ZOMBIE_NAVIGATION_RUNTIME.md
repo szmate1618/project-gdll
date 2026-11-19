@@ -502,29 +502,40 @@ catch-up update. Ordinary behavior zombies always use their original movement.
 Only the expensive segment refresh slows down. The authoritative feet advance
 smoothly every frame; rendering, shooting, perception, ragdoll handoff and server
 snapshots all use that same current position. Ground height and crowd sweeps
-remain current. Every accepted step still receives navmesh coverage validation.
+remain current. Every change of position still receives navmesh coverage validation.
 These segment refreshes follow the existing path; they never search for a path.
 
 The segment guard uses conservative horizontal wall segments and trunk circles.
 Wall segments include the third projected triangle vertex and building padding;
 trunks use a swept radius test. Potential door sweeps, nearby live props, unusual
 geometry and overflowing candidate patches trigger the existing full solver.
-Ground support must remain terrain with the existing slope limit. Sharp height
-changes outside the certified endpoint envelope, crowd interference and rejected
-coverage discard the segment and retain full physical collision updates for a
-short cooldown. Distant cooldown movement still refreshes navigation/steering
+Ground support must remain terrain with the existing slope limit. A distant
+traveler blocked by another zombie can wait at its supported feet or take a
+short slide. A slide requires a clear straight sweep from the current feet to
+the grounded landing point, including crowd and navmesh coverage. After either
+correction, every remaining step of that command checks current scene clearance.
+An already stationary traveller first checks whether the crowd still blocks
+its next step at its current height. If so, it keeps the same supported position.
+A live prop entering the space invokes physical collision. Replacing streamed
+geometry invalidates the position's support before it can be reused.
+Time spent waiting consumes the steering command's original 100 ms budget.
+Sharp height changes outside the certified endpoint envelope, uncertain contacts
+and rejected coverage still trigger the short full-physics cooldown. Distant
+cooldown movement refreshes navigation/steering
 at about 10 Hz, retaining a bounded command between refreshes. Every physical
 step checks current scene/crowd contacts, ground support and navmesh coverage.
 A rejected cached command refreshes immediately with a frame-sized sample;
 float portal recovery may temporarily use the ordinary frame cadence.
 World replacement, external feet changes, looking reactions, mode changes and
 ordinary-behavior takeover invalidate pending segments.
-Navigation reset/replacement also invalidates cached fallback commands. Commands
+Navigation reset/replacement also invalidates crowd-adjusted and fallback commands. Commands
 expire within 100 ms and cannot catch up distance lost to collisions. A close
 representable corner or goal can finish only within the current step's speed
 budget. A frame crossing command boundaries retains the complete chord guard.
 The [fallback cadence benchmark](benchmarks/traveler-nav-cadence-2026-11-04.txt)
 records the aged CPU gain, route progress and remaining collision differences.
+Route completions, stalled travelers and whole-game frame times with a visible
+horde are recorded in the [crowd queue benchmark](benchmarks/traveler-crowd-2026-11-19.md).
 
 This is a distant movement approximation. Steering decisions may differ near
 trees/corners, and a moving or newly spawned prop can enter a segment before

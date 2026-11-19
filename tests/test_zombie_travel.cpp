@@ -347,11 +347,11 @@ void fallbackDoorPoses() {
     require(layer.scenarioFinished(0) && std::abs(layer.instances[0].restRoot[3].z+2)<.0001f,
             "Reopened doorway failed to release cached fallback movement");
 }
-void fallbackCrowdChanges() {
-    const viewer::CollisionWorld world(terrain());
+void distantCrowdQueue() {
+    viewer::CollisionWorld world(terrain());
     viewer::ZombieNavigation navigation(openMesh(),1);
     glm::vec3 feet(0);
-    require(navigation.plan(0,feet,{10,0,0}),"Crowd fallback fixture failed to plan");
+    require(navigation.plan(0,feet,{10,0,0}),"Queue fixture requires a route");
     viewer::ZombieCrowd crowd;crowd.reset(2);crowd.update(0,feet);crowd.update(1,{100,0,100});
     viewer::WalkingGroundCache ground;viewer::ContactCandidates contacts;viewer::TravelerPlan plan;
     viewer::zombie_profile::Profile profile;
@@ -362,8 +362,9 @@ void fallbackCrowdChanges() {
             viewer::zombie_profile::Capture capture(&profile);
             feet=viewer::moveScenarioTraveler(0,feet,dt,world,navigation,crowd,ground,contacts,plan,true).movement.feet;
         }
-        require(glm::length(feet-before)<=1.2f*dt+.0001f,"Releasing a crowd blocker caused a catch-up step");
-        require(navigation.segmentClear(before,feet),"Crowd fallback escaped the mesh");
+        require(glm::length(glm::vec2(feet.x-before.x,feet.z-before.z))<=1.2f*dt+.0001f,
+                "Releasing a crowd blocker caused a catch-up step");
+        require(navigation.segmentClear(before,feet),"A queued traveler escaped the mesh");
         navigation.recordMovement(0,before,feet,dt);crowd.update(0,feet);
     };
     step();
@@ -372,18 +373,119 @@ void fallbackCrowdChanges() {
         step();
         require(glm::length(feet-blocker)>=.6f-.0001f,"Cached navigation passed through a newly nearby zombie");
     }
-    require(profile.travelerFailures[std::size_t(viewer::zombie_profile::TravelerFailure::crowdCorrection)]>0 &&
-            navigation.stats().steeringCalls<16,"Crowd fallback retained full-rate navigation");
+    require(profile.travelerCrowdStops>0 && profile.travelerFallbacks==0 &&
+            navigation.stats().steeringCalls<16,"An ordinary queue must wait without entering collision cooldown");
     const auto stopped=feet;crowd.update(1,{100,0,100});
     for (int i=0;i<120;++i) step();
     require(feet.x>stopped.x+2.3f,"Cached navigation failed to resume after the crowd cleared");
+    const auto waitBehind=[&](float offset) {
+        crowd.update(1,feet+glm::vec3(offset,0,0));
+        for (int i=0;i<24;++i) {
+            step();
+            if (plan.crowdMotion==viewer::TravelerPlan::CrowdMotion::waiting && plan.remaining>dt) return;
+        }
+        throw std::runtime_error("Queue fixture requires an unexpired stationary command");
+    };
+    waitBehind(.60f);
+    const auto queued=feet;
+    crowd.update(1,{100,0,100});
+    require(navigation.plan(0,feet,feet-glm::vec3(1,0,0)),"Could not reverse a queued route");
+    step();
+    require(feet.x<queued.x,"A queued traveler used stale steering after its route was replaced");
+
+    waitBehind(-.60f);
+    const auto physics=std::make_shared<viewer::PhysicsWorld>();
+    viewer::BoxLayer boxes(physics);
+    boxes.add(feet+glm::vec3(0,.5f,.58f),{.5f,1,.5f});
+    world.setBoxes(&boxes);
+    const auto fallbacks=profile.travelerFallbacks;
+    step();
+    require(profile.travelerFallbacks>fallbacks,"A new live prop beside a held position must trigger collision checks");
+    world.setBoxes(nullptr);
+    waitBehind(-.60f);
+    const auto refreshes=profile.travelerPlans;
+    world.setRuntimeGeometry(terrain(0,.1f));
+    step();
+    require(profile.travelerPlans>refreshes,"A streamed support change must invalidate a held position");
+    crowd.update(1,{100,0,100});step();
+    require(std::abs(feet.y-.1f)<.0001f,"A released traveler must step onto the replacement terrain");
 }
+void crowdSlideAndLiveObstacle() {
+    const auto physics=std::make_shared<viewer::PhysicsWorld>();
+    viewer::BoxLayer boxes(physics);
+    boxes.add({10,.5f,10},{.5f,1,.5f});
+    viewer::CollisionWorld world(terrain());
+    world.setBoxes(&boxes);
+    viewer::ZombieNavigation navigation(openMesh(),1);
+    glm::vec3 feet(0);
+    require(navigation.plan(0,feet,{10,0,0}),"Slide fixture requires a route");
+    viewer::ZombieCrowd crowd;
+    crowd.reset(2); crowd.update(0,feet);
+    const glm::vec3 blocker{.535f,0,.30f};
+    crowd.update(1,blocker);
+    viewer::WalkingGroundCache ground;
+    viewer::ContactCandidates contacts;
+    viewer::TravelerPlan plan;
+    viewer::zombie_profile::Profile profile;
+    const auto step=[&] {
+        const auto start=feet;
+        crowd.beginStep(dt);
+        viewer::zombie_profile::Capture capture(&profile);
+        feet=viewer::moveScenarioTraveler(0,start,dt,world,navigation,crowd,ground,contacts,plan,true).movement.feet;
+        require(glm::distance(start,feet)<=1.2f*dt+.0001f && navigation.segmentClear(start,feet),
+                "A corrected step must respect speed and route coverage");
+        navigation.recordMovement(0,start,feet,dt);crowd.update(0,feet);
+    };
+    for (int i=0;i<12 && !profile.travelerCrowdSlides;++i) step();
+    require(feet.z<0 && glm::distance(feet,blocker)>=.5999f &&
+            profile.travelerCrowdSlides>0 && profile.travelerFallbacks==0,
+            "A clear lateral crowd slide should advance around its neighbor");
+    const float boxX=feet.x+.56f;
+    boxes.setPose(0,{boxX,.5f,feet.z},{1,0,0,0});
+    crowd.update(1,{100,0,100});
+    for (int i=0;i<12;++i) {
+        step();
+        require(feet.x<=boxX-.55f+.002f && profile.travelerFallbacks>0,
+                "A prop entering a corrected command must restore physical collision immediately");
+    }
+    boxes.setPose(0,{10,.5f,10},{1,0,0,0});
+    for (int i=0;i<25;++i) step();
+    require(feet.x>boxX-.3f,"The traveler must resume after a prop moves away");
+}
+
+void crowdSlideAtNavmeshEdge() {
+    using namespace viewer::navmesh_path;
+    Mesh mesh({{-10,0},{10,0},{10,10},{-10,10}},{{0,4}},
+              {{0,noPolygon},{1,noPolygon},{2,noPolygon},{3,noPolygon}});
+    viewer::ZombieNavigation navigation(std::move(mesh),1);
+    const viewer::CollisionWorld world(terrain());
+    glm::vec3 feet{0,0,.001f};
+    require(navigation.plan(0,feet,{5,0,.001f}),"Mesh-edge fixture requires a covered straight route");
+    viewer::ZombieCrowd crowd;
+    crowd.reset(2);crowd.update(0,feet);crowd.update(1,feet+glm::vec3(.535f,0,.30f));
+    viewer::WalkingGroundCache ground;
+    viewer::ContactCandidates contacts;
+    viewer::TravelerPlan plan;
+    viewer::zombie_profile::Profile profile;
+    viewer::zombie_profile::Capture capture(&profile);
+    for (int i=0;i<12;++i) {
+        const auto before=feet;
+        crowd.beginStep(dt);
+        feet=viewer::moveScenarioTraveler(0,feet,dt,world,navigation,crowd,ground,contacts,plan,true).movement.feet;
+        require(navigation.segmentClear(before,feet) && feet.z>=0,"Crowd slide crossed the navmesh boundary");
+        navigation.recordMovement(0,before,feet,dt);crowd.update(0,feet);
+    }
+    require(profile.travelerFailures[std::size_t(viewer::zombie_profile::TravelerFailure::sliceCoverage)]>0,
+            "Mesh-edge fixture must reject the corrected step");
+}
+
 }
 int main() {
     try {
         viewer::SimulationClock::instance().reset();
         sleepApproximation(); sleepHordeMembership();
-        modesAndGround();profileSeparatesTravelAndPursuit();allPlayersAndTransitions();arrivalAndReplacement();representableCorners();obstacleFallback();conservativeSlopeFallback();fallbackNavigationInvalidation();fallbackDoorPoses();fallbackCrowdChanges();
+        modesAndGround();profileSeparatesTravelAndPursuit();allPlayersAndTransitions();arrivalAndReplacement();representableCorners();obstacleFallback();conservativeSlopeFallback();fallbackNavigationInvalidation();fallbackDoorPoses();
+        distantCrowdQueue();crowdSlideAndLiveObstacle();crowdSlideAtNavmeshEdge();
         std::cout<<"Scenario traveler tests passed\n";return 0;
     } catch(const std::exception& e) { std::cerr<<e.what()<<'\n';return 1; }
 }

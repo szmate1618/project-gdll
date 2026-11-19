@@ -12,6 +12,7 @@ namespace viewer {
 namespace {
 constexpr float speed=1.2f, period=.1f, radius=ZombieCrowd::bodyRadius, height=ZombieCrowd::bodyHeight;
 constexpr float minNormalY=.70710678f;
+using CrowdMotion=TravelerPlan::CrowdMotion;
 float distance(glm::vec3 a,glm::vec3 b) { return glm::length(glm::vec2(a.x-b.x,a.z-b.z)); }
 
 std::optional<glm::vec3> terrainFeet(glm::vec3 target,glm::vec3 start,const CollisionWorld& world,
@@ -27,7 +28,7 @@ void seedFallbackNavigation(TravelerPlan& plan,const ZombieNavigation& navigatio
     plan.fallbackVelocity=velocity;
     plan.fallbackTarget=target;
     plan.fallbackNavigationSeconds=seconds;
-    plan.fallbackPath=navigation.pathFor(id);
+    plan.commandPath=navigation.pathFor(id);
 }
 
 void refreshFallbackNavigation(TravelerPlan& plan,ZombieNavigation& navigation,std::size_t id,
@@ -46,6 +47,81 @@ void refreshFallbackNavigation(TravelerPlan& plan,ZombieNavigation& navigation,s
     seedFallbackNavigation(plan,navigation,id,velocity,target,velocity==glm::vec2(0)?period:duration);
 }
 
+// A blocked command loses that part of its time budget. Even after a slide,
+// it cannot overrun its sampled corner or catch up the lost distance.
+glm::vec3 commandStep(glm::vec3 feet,glm::vec2 velocity,glm::vec2 target,float seconds) {
+    const auto start=glm::vec2(feet.x,feet.z);
+    const auto offset=target-start;
+    // Finish representable corners within one frame, including a one-ULP gap.
+    if (glm::length(offset)<=speed*seconds) return {target.x,feet.y,target.y};
+    const float magnitude=glm::length(velocity);
+    if (magnitude==0) return feet;
+    const auto direction=velocity/magnitude;
+    const float ahead=std::max(0.f,glm::dot(offset,direction));
+    const float travel=std::min(std::min(speed,magnitude)*seconds,ahead);
+    return feet+glm::vec3(direction.x*travel,0,direction.y*travel);
+}
+
+zombie_profile::TravelerFailure trySegmentStep(std::size_t id,glm::vec3 feet,float slice,
+    const CollisionWorld& world,ZombieNavigation& navigation,ZombieCrowd& crowd,
+    WalkingGroundCache& ground,ContactCandidates& contacts,TravelerPlan& plan,glm::vec3& accepted) {
+    using Failure=zombie_profile::TravelerFailure;
+    const auto onTerrain=[&](glm::vec3 point) -> std::optional<glm::vec3> {
+        const auto hit=terrainFeet(point,feet,world,ground);
+        if (!hit || hit->y<std::min(plan.startHeight,plan.target.y)-.001f ||
+            hit->y>std::max(plan.startHeight,plan.target.y)+.001f) return std::nullopt;
+        return hit;
+    };
+
+    std::size_t checks=0;
+    bool sweptAtFeetHeight=false;
+    auto desired=plan.target;
+    if (plan.crowdMotion!=CrowdMotion::straight || slice<plan.remaining) {
+        desired=plan.crowdMotion==CrowdMotion::straight ? feet+(plan.target-feet)*(slice/plan.remaining)
+                  : commandStep(feet,plan.velocity,{plan.target.x,plan.target.z},slice);
+        if (plan.crowdMotion==CrowdMotion::waiting && desired!=feet) {
+            // Test if the queue still holds at the current height. Waiting
+            // publishes the identical, already grounded and covered position.
+            accepted=crowd.constrainFrom(id,feet,desired,checks);
+            if (accepted==feet) {
+                // Replacing static or streamed support resets the plan via
+                // worldId. A new live obstacle still needs physical resolution.
+                if (!world.simpleTravelerClear(feet,feet,radius,height,contacts)) return Failure::crowdCorrection;
+                if (zombie_profile::activeProfile) ++zombie_profile::activeProfile->travelerCrowdStops;
+                return Failure::count;
+            }
+            sweptAtFeetHeight=true;
+        }
+        const auto hit=onTerrain(desired);
+        if (!hit) return Failure::sliceSupport;
+        desired=*hit;
+    }
+    if (!sweptAtFeetHeight || feet.y!=desired.y) accepted=crowd.constrainFrom(id,feet,desired,checks);
+    const bool corrected=accepted.x!=desired.x || accepted.z!=desired.z;
+    if (corrected) {
+        const bool stopped=accepted.x==feet.x && accepted.z==feet.z;
+        const auto hit=onTerrain(accepted);
+        if (!hit || (stopped && std::abs(hit->y-feet.y)>.001f)) return Failure::crowdCorrection;
+        accepted=stopped?feet:*hit;
+        // A slide can bend around a neighbor. Check the published straight
+        // chord and its actual vertical extent within the same neighbor budget.
+        if (!stopped && crowd.constrainFrom(id,feet,accepted,checks)!=accepted) return Failure::crowdCorrection;
+        plan.crowdMotion=stopped?CrowdMotion::waiting:CrowdMotion::adjusted;
+        plan.commandPath=navigation.pathFor(id);
+    } else if (plan.crowdMotion==CrowdMotion::waiting && accepted!=feet) {
+        plan.crowdMotion=CrowdMotion::adjusted;
+    }
+    // The original sweep no longer covers the rest of an adjusted command.
+    if (plan.crowdMotion!=CrowdMotion::straight && !world.simpleTravelerClear(feet,accepted,radius,height,contacts))
+        return Failure::crowdCorrection;
+    if (!navigation.movementClear(id,feet,accepted)) return Failure::sliceCoverage;
+    if (corrected && zombie_profile::activeProfile) {
+        if (accepted==feet) ++zombie_profile::activeProfile->travelerCrowdStops;
+        else ++zombie_profile::activeProfile->travelerCrowdSlides;
+    }
+    return Failure::count;
+}
+
 TravelerMovement cachedFallbackStep(std::size_t id,glm::vec3 start,float seconds,const CollisionWorld& world,
     ZombieNavigation& navigation,ZombieCrowd& crowd,WalkingGroundCache& ground,ContactCandidates& contacts,
     TravelerPlan& plan) {
@@ -54,27 +130,13 @@ TravelerMovement cachedFallbackStep(std::size_t id,glm::vec3 start,float seconds
     std::size_t crowdChecks=0;
     while (left>1e-7f) {
         const auto feet=result.movement.feet;
-        if (plan.fallbackNavigationSeconds<=1e-7f || plan.fallbackPath!=navigation.pathFor(id))
+        if (plan.fallbackNavigationSeconds<=1e-7f || plan.commandPath!=navigation.pathFor(id))
             refreshFallbackNavigation(plan,navigation,id,feet,left,world);
         bool accepted=false;
         for (int attempt=0;attempt<2;++attempt) {
             if (attempt) refreshFallbackNavigation(plan,navigation,id,feet,left,world,true);
             const float slice=std::min(left,plan.fallbackNavigationSeconds);
-            const float magnitude=glm::length(plan.fallbackVelocity);
-            const auto direction=magnitude>0?plan.fallbackVelocity/magnitude:glm::vec2(0);
-            // Never catch up distance lost to crowd/wall contact, and never
-            // walk past the sampled corner/goal plane before the next refresh.
-            const float ahead=std::max(0.f,glm::dot(plan.fallbackTarget-glm::vec2(feet.x,feet.z),direction));
-            const float travel=std::min(std::min(speed,magnitude)*slice,ahead);
-            auto desired=feet+glm::vec3(direction.x*travel,0,direction.y*travel);
-            // A close corner/goal may be one float ULP away while each sampled
-            // velocity step rounds to zero. Finish only within this frame's
-            // speed budget; the normal physical and mesh guards still apply.
-            const auto endpoint=plan.fallbackTarget-glm::vec2(feet.x,feet.z);
-            if (glm::length(endpoint)<=speed*slice) {
-                desired.x=plan.fallbackTarget.x;
-                desired.z=plan.fallbackTarget.y;
-            }
+            const auto desired=commandStep(feet,plan.fallbackVelocity,plan.fallbackTarget,slice);
             auto movement=moveZombieBody(feet,desired,world,&crowd,id,&ground,&contacts,&crowdChecks);
             if (!navigation.movementClear(id,feet,movement.feet)) {
                 plan.fallbackNavigationSeconds=0;
@@ -136,6 +198,7 @@ TravelerMovement moveScenarioTraveler(std::size_t id,glm::vec3 start,float secon
     if (!plan.distant) {
         plan={}; plan.distant=true;plan.worldId=worldId;plan.lastFeet=start;
     }
+    if (plan.crowdMotion!=CrowdMotion::straight && plan.commandPath!=navigation.pathFor(id)) plan.remaining=0;
     plan.fallbackSeconds=std::max(0.f,plan.fallbackSeconds-seconds);
     if (plan.fallbackSeconds>0) {
         const auto step=fullStep(id,start,seconds,world,navigation,crowd,ground,contacts,zombie_profile::TravelerSolver::cooldown,&plan);
@@ -183,26 +246,13 @@ TravelerMovement moveScenarioTraveler(std::size_t id,glm::vec3 start,float secon
                 break;
             }
             plan.target=*target;plan.remaining=duration;plan.startHeight=feet.y;
+            plan.crowdMotion=CrowdMotion::straight;
             plan.fallbackFrameSized=false;
         }
         const float slice=std::min(left,plan.remaining);
-        const bool endpoint=slice>=plan.remaining;
-        auto desired=endpoint?plan.target:feet+(plan.target-feet)*(slice/plan.remaining);
-        bool supported=true;
-        if (!endpoint) {
-            const auto grounded=terrainFeet(desired,feet,world,ground);
-            // Stay in the height envelope certified by the swept body query.
-            // Sharp crests, dips and changed support resume full movement now.
-            if (grounded && grounded->y>=std::min(plan.startHeight,plan.target.y)-.001f &&
-                grounded->y<=std::max(plan.startHeight,plan.target.y)+.001f) desired=*grounded;
-            else supported=false;
-        }
-        std::size_t checks=0;
-        auto accepted=supported?crowd.constrainFrom(id,feet,desired,checks):feet;
+        glm::vec3 accepted;
         using Failure=zombie_profile::TravelerFailure;
-        const auto failure=!supported?Failure::sliceSupport:
-            accepted.x!=desired.x || accepted.z!=desired.z?Failure::crowdCorrection:
-            !navigation.movementClear(id,feet,accepted)?Failure::sliceCoverage:Failure::count;
+        const auto failure=trySegmentStep(id,feet,slice,world,navigation,crowd,ground,contacts,plan,accepted);
         if (failure!=Failure::count) {
             plan.fallbackNavigationSeconds=0;
             plan.fallbackFrameSized=failure==Failure::sliceCoverage;

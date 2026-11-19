@@ -1,0 +1,26 @@
+# Two opposing groups and a standing crowd on the published town map.
+# The zombie overview camera frames both queues.
+version = 4
+seed = 42
+
+[zombies.west_travellers]
+count = 500
+movement = "travel"
+spawn = [2560, -750, 2600, -724]
+destination = [2830, -751, 2855, -725]
+
+[zombies.east_travellers]
+count = 500
+movement = "travel"
+spawn = [2790, -750, 2830, -724]
+destination = [2525, -751, 2550, -725]
+
+[zombies.west_queue]
+count = 250
+movement = "idle"
+spawn = [2580, -751, 2609, -724]
+
+[zombies.east_queue]
+count = 250
+movement = "idle"
+spawn = [2781, -751, 2810, -724]

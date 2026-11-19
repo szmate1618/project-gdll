@@ -10,6 +10,7 @@ class ZombieNavigation;
 // Short accepted straight segment. Authoritative feet advance smoothly each
 // frame; no separate render position or future position enters gameplay indexes.
 struct TravelerPlan {
+    enum class CrowdMotion : std::uint8_t { straight, adjusted, waiting };
     glm::vec3 target{0}, lastFeet{0};
     std::uint64_t worldId = 0;
     glm::vec2 velocity{0};
@@ -18,8 +19,12 @@ struct TravelerPlan {
     // full physical solver and final mesh guards still run each movement step.
     glm::vec2 fallbackVelocity{0}, fallbackTarget{0};
     float fallbackNavigationSeconds = 0;
-    std::uint64_t fallbackPath = 0;
+    // Route that supplied the command retained after a crowd or scene contact.
+    std::uint64_t commandPath = 0;
     bool distant = false, phased = false, fallbackFrameSized = false;
+    // A crowd correction invalidates the swept corridor, but the original
+    // navigation command still has the same absolute expiry and speed bound.
+    CrowdMotion crowdMotion = CrowdMotion::straight;
 };
 struct TravelerMovement {
     ZombieMovement movement;

@@ -788,10 +788,15 @@ rounds; zero retains the default continuous profiling. A 61-step block avoids
 locking the sample to the 6-step navigation and 16-step fallback cycles. CSV
 `detailed` identifies each frame's actual profiling mode. Navigation steering
 counts are cumulative; difference them over a measurement window. `routes.csv`
-records original traveler starts/goals, and quality CSVs include route status
-and locomotion clocks for progress comparisons.
+records original traveler starts/goals. `window-start.csv` records their positions,
+locomotion clocks and active routes immediately before the first measured round.
+Compare this with final poses and the route status and locomotion clocks in
+`quality.csv` to count stalls over the measured window. The per-step CSV also
+counts accepted crowd stops and slides in profiled frames.
 The [distant fallback cadence benchmark](benchmarks/traveler-nav-cadence-2026-11-04.txt)
 records an aged control/cached comparison, route progress and collision limits.
+The startup and aged windows, a rejected slope shortcut and a 1,500-zombie
+viewer replay are covered in the [crowd queue comparison](benchmarks/traveler-crowd-2026-11-19.md).
 
 Raw CSVs and scene/timer metadata go in the requested output directory. Report
 both control and detailed totals to reveal instrumentation overhead. On x86-64
