@@ -1,4 +1,5 @@
 #include "session_peer.hpp"
+#include "client/connection.hpp"
 #include "client/session.hpp"
 #include "client/hosted_session.hpp"
 #include "server/player_sessions.hpp"
@@ -19,13 +20,33 @@ void reservationDeadline() {
     auto unknown = hello;
     unknown.token[0] ^= 1;
     require(!slots.resume(unknown, 12, start), "Another token claimed the reserved player");
-    require(slots.expired(start + seconds(29)).empty(), "Lost slot expired early");
-    require(slots.resume(hello, 12, start + seconds(29)).has_value(), "Last-second resume failed");
-    require(!slots.resume(hello, 13, start + seconds(29)), "Late handshake replaced a newer socket");
-    slots.interrupt(1, start + seconds(29));
+    const auto cutoff = start + 30s;
+    const auto accepted = cutoff - 100ms;
+    require(slots.expired(accepted).empty(), "Lost slot expired early");
+    require(slots.resume(hello, 12, accepted).has_value(), "Last-second resume failed");
+    require(!slots.resume(hello, 13, accepted), "Late handshake replaced a newer socket");
     ++hello.attempt;
-    require(slots.expired(start + seconds(30)) == std::vector<std::uint32_t>{1} &&
-            !slots.resume(hello, 14, start + seconds(30)), "Unconfirmed retries extended the reservation");
+    require(!slots.resume(hello, 13, cutoff), "A new socket took over at the admission cutoff");
+    require(slots.expired(cutoff + 100ms).empty(), "Accepted socket lost its player before its first input");
+    slots.confirm(1);
+    require(slots.expired(cutoff + 10s).empty(), "A confirmed player expired");
+
+    slots.interrupt(1, start + 40s);
+    const auto acceptedAgain = accepted + 40s;
+    require(slots.resume(hello, 13, acceptedAgain).has_value(), "Second interruption lost its reconnect window");
+    const auto confirmationEnds = acceptedAgain + 5s;
+    require(slots.expired(confirmationEnds - 1ms).empty() &&
+            slots.expired(confirmationEnds) == std::vector<std::uint32_t>{1},
+            "An unconfirmed socket must expire five seconds after its late admission");
+    slots.leave(1);
+
+    hello.token = slots.join(2, 21);
+    slots.interrupt(2, start);
+    require(slots.resume(hello, 22, accepted).has_value(), "Could not resume the dropped-handshake fixture");
+    slots.interrupt(2, cutoff + 1ms);
+    ++hello.attempt;
+    require(slots.expired(cutoff + 1ms) == std::vector<std::uint32_t>{2} &&
+            !slots.resume(hello, 23, cutoff + 1ms), "Losing the accepted socket extended admission");
 }
 
 const PlayerState* playerState(const Peer& peer, std::uint32_t id) {
@@ -36,9 +57,33 @@ const PlayerState* playerState(const Peer& peer, std::uint32_t id) {
 void retainedPlayer(const ServerOptions& options, const std::string& fingerprint) {
     LocalServer server(options, {true, 1});
     const auto port = ready(server);
-    Peer player(port, fingerprint);
-    waitFor([&] { player.poll(); return player.id && playerState(player, player.id); }, "Player never spawned");
-    const auto origin = playerState(player, player.id)->movement.feet;
+    Network network;
+    ClientConnection link(network, "127.0.0.1:" + std::to_string(port), {fingerprint});
+    Welcome identity;
+    std::optional<PlayerState> state;
+    const auto receive = [&](double now) {
+        link.update(now);
+        auto messages = network.receive();
+        for (const auto& event : network.events) link.event(event, now);
+        return messages;
+    };
+    const auto poll = [&](double now) {
+        for (const auto& [c, message] : receive(now)) {
+            if (c != link.handle()) continue;
+            if (const auto* welcome = std::get_if<Welcome>(&message)) {
+                link.accept(*welcome, now);
+                identity = *welcome;
+            }
+            if (const auto* snapshot = std::get_if<Snapshot>(&message); snapshot && link.welcomed()) {
+                require(snapshot->players.size() == 1 && snapshot->players.front().id == identity.player,
+                        "Snapshot contains a different or duplicate player");
+                state = snapshot->players.front();
+                link.receivedPlayerState();
+            }
+        }
+    };
+    waitFor([&] { poll(0); return state.has_value(); }, "Player never spawned");
+    const auto origin = state->movement.feet;
     for (unsigned batch = 0; batch < 4; ++batch) {
         Commands inputs;
         for (unsigned i = 0; i < 30; ++i) {
@@ -51,23 +96,45 @@ void retainedPlayer(const ServerOptions& options, const std::string& fingerprint
                 c.inventoryActions = {{Action::PickUp, "pistol_rounds_1", ""}, {Action::DropGround, "pistol_rounds_1", ""}};
             }
         }
-        require(player.network.send(player.connection, inputs, true), "Could not move player or drop inventory");
+        require(network.send(link.handle(), inputs, true), "Could not move player or drop inventory");
     }
-    waitFor([&] { player.poll(); return playerState(player, player.id)->resolved == 120; }, "Player inputs were not resolved");
-    const auto before = *playerState(player, player.id);
+    // Observe the server's committed drop on the wire, but discard the acknowledgements before client playback.
+    std::optional<PlayerState> committed;
+    waitFor([&] {
+        for (const auto& [c, message] : receive(0)) {
+            const auto* snapshot = std::get_if<Snapshot>(&message);
+            if (c == link.handle() && snapshot && snapshot->players.at(0).resolved == 120)
+                committed = snapshot->players.front();
+        }
+        return committed.has_value();
+    }, "Player inputs were not resolved");
+    const auto& before = *committed;
+    require(state->resolved == 0 && state->inventoryState &&
+        std::any_of(state->inventoryState->items.begin(), state->inventoryState->items.end(),
+            [](const auto& item) { return item.id == "pistol_rounds_1"; }), "Client already observed the inventory drop");
     require(glm::distance(origin, before.movement.feet) > .5f, "Player did not move away from spawn");
     require(before.inventoryState &&
         std::none_of(before.inventoryState->items.begin(), before.inventoryState->items.end(),
             [](const auto& item) { return item.id == "pistol_rounds_1"; }), "Player did not drop the ammunition stack");
-    player.network.close(player.connection, "Lost link", interruptedConnection);
+    link.interrupt("Lost link", 0);
     Peer other(port, fingerprint);
     waitFor([&] { other.poll(); return !other.ended.empty(); }, "Unrelated join took the reserved slot");
     require(other.ended == "Server full", "Unexpected reserved-slot rejection");
-    Peer resumed(port, fingerprint, false, player.token, 1);
-    waitFor([&] { resumed.poll(); return resumed.id && playerState(resumed, resumed.id); }, "Returning player never received state");
-    const auto& after = *playerState(resumed, resumed.id);
-    require(resumed.id == player.id && resumed.population == 1 && glm::distance(after.movement.feet, before.movement.feet) < .03f,
-            "Reconnection spawned a duplicate or moved the player");
+    // The server accepts the last request, but its Welcome and state reach the client after second 30.
+    std::optional<Welcome> delayedWelcome;
+    waitFor([&] {
+        for (const auto& [c, message] : receive(25.0))
+            if (const auto* welcome = std::get_if<Welcome>(&message); c == link.handle() && welcome)
+                delayedWelcome = *welcome;
+        return delayedWelcome.has_value();
+    }, "Server did not accept the final reconnect request");
+    const auto resumed = link.handle();
+    link.update(30.1);
+    link.accept(*delayedWelcome, 30.1);
+    waitFor([&] { poll(32.0); return !link.recovering(); }, "Returning player never received state");
+    const auto& after = *state;
+    require(resumed == link.handle() && glm::distance(after.movement.feet, before.movement.feet) < .03f,
+            "Reconnection replaced the accepted socket or moved the player");
     require(!before.flashlight && !after.flashlight, "Neutralizing input toggled the player's flashlight");
     require(after.inventoryState && after.inventoryState->items.size() == before.inventoryState->items.size() &&
             after.inventoryState->hotbar == before.inventoryState->hotbar, "Reconnection replaced the player's inventory");
@@ -79,15 +146,22 @@ void retainedPlayer(const ServerOptions& options, const std::string& fingerprint
                 "Owned items, quantities or placements changed");
     }
     Command command; command.sequence = 1;
-    resumed.network.send(resumed.connection, Commands{{command}}, true);
-    waitFor([&] { resumed.poll(); return playerState(resumed, resumed.id)->resolved == 1; }, "Resumed input was not acknowledged");
+    network.send(resumed, Commands{{command}}, true);
+    waitFor([&] { poll(32.1); return state->resolved == 1; }, "Resumed input was not acknowledged");
     // One-way loss can leave the old socket connected even in a full lobby.
-    Peer replacement(port, fingerprint, false, player.token, 2);
-    waitFor([&] { resumed.poll(); replacement.poll(); return replacement.id && !resumed.ended.empty(); }, "Stale socket blocked resume");
-    require(replacement.id == player.id && resumed.ended == "Connection replaced", "Old socket retained ownership");
+    Peer replacement(port, fingerprint, false, identity.token, 2);
+    std::string ended;
+    waitFor([&] {
+        network.receive();
+        for (const auto& event : network.events)
+            if (event.connection == resumed && event.state == k_ESteamNetworkingConnectionState_ClosedByPeer) ended = event.reason;
+        replacement.poll();
+        return replacement.id && !ended.empty();
+    }, "Stale socket blocked resume");
+    require(replacement.id == identity.player && ended == "Connection replaced", "Old socket retained ownership");
     replacement.network.send(replacement.connection, Goodbye{}, true);
     waitFor([&] { replacement.poll(); return !replacement.ended.empty(); }, "Explicit leave failed");
-    Peer departed(port, fingerprint, false, player.token, 3);
+    Peer departed(port, fingerprint, false, identity.token, 3);
     waitFor([&] { departed.poll(); return !departed.ended.empty(); }, "Explicit leave retained a resume token");
     require(!departed.id && departed.ended.find("unavailable") != std::string::npos, "Departed player was silently respawned");
 }

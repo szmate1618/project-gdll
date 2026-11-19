@@ -600,8 +600,11 @@ The loaded client connects directly back to the same host.
 
 The server reserves the existing player and their slot for 30 seconds after
 detecting the interruption. A private token issued at admission identifies the
-player across sockets, including when the lobby is full. The character remains
-in the live world with their position, health, inventory and mission progress.
+player across sockets, including when the lobby is full. If the server accepts
+a reconnect just before the cutoff, that connection has five seconds from
+acceptance to deliver its first gameplay packet. New attempts still have to
+arrive within 30 seconds. The character remains in the live world with their
+position, health, inventory and mission progress.
 Unattended controls go neutral and vehicles brake. An interrupted inventory
 drag returns the item to its reserved slot. Gripped world objects are released.
 The replacement connection starts with authoritative state and a fresh input

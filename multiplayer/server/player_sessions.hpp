@@ -11,7 +11,7 @@ public:
     struct Binding { std::uint32_t player; HSteamNetConnection previous; };
     std::optional<Binding> resume(const Hello& hello, HSteamNetConnection connection, Clock::time_point now);
     void interrupt(std::uint32_t player, Clock::time_point now);
-    void confirm(std::uint32_t player) { slots_.at(player).deadline.reset(); }
+    void confirm(std::uint32_t player) { slots_.at(player).resumeDeadline.reset(); }
     void leave(std::uint32_t player) { slots_.erase(player); }
     std::vector<std::uint32_t> expired(Clock::time_point now) const;
 private:
@@ -19,7 +19,8 @@ private:
         ResumeToken token;
         HSteamNetConnection connection;
         std::uint32_t attempt = 0;
-        std::optional<Clock::time_point> deadline{};
+        std::optional<Clock::time_point> resumeDeadline{};
+        Clock::time_point confirmationDeadline{};
     };
     std::map<std::uint32_t, Slot> slots_;
 };

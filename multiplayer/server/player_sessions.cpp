@@ -17,11 +17,12 @@ ResumeToken PlayerSessions::join(std::uint32_t player, HSteamNetConnection conne
 std::optional<PlayerSessions::Binding> PlayerSessions::resume(const Hello& hello, HSteamNetConnection connection, Clock::time_point now) {
     for (auto& [id, slot] : slots_) {
         if (slot.token != hello.token) continue;
-        if (hello.attempt <= slot.attempt || (slot.deadline && now >= *slot.deadline)) return {};
-        if (!slot.deadline) slot.deadline = now + reconnectWindow;
+        if (hello.attempt <= slot.attempt || (slot.resumeDeadline && now >= *slot.resumeDeadline)) return {};
+        if (!slot.resumeDeadline) slot.resumeDeadline = now + reconnectWindow;
         const Binding binding{id, slot.connection};
         slot.connection = connection;
         slot.attempt = hello.attempt;
+        slot.confirmationDeadline = now + reconnectHandshakeTimeout;
         return binding;
     }
     return {};
@@ -29,12 +30,16 @@ std::optional<PlayerSessions::Binding> PlayerSessions::resume(const Hello& hello
 void PlayerSessions::interrupt(std::uint32_t player, Clock::time_point now) {
     auto& slot = slots_.at(player);
     slot.connection = k_HSteamNetConnection_Invalid;
-    if (!slot.deadline) slot.deadline = now + reconnectWindow;
+    if (!slot.resumeDeadline) slot.resumeDeadline = now + reconnectWindow;
 }
 std::vector<std::uint32_t> PlayerSessions::expired(Clock::time_point now) const {
     std::vector<std::uint32_t> result;
-    for (const auto& [id, slot] : slots_)
-        if (slot.deadline && now >= *slot.deadline) result.push_back(id);
+    for (const auto& [id, slot] : slots_) {
+        if (!slot.resumeDeadline || now < *slot.resumeDeadline) continue;
+        // Only the already accepted socket can still confirm this player.
+        if (slot.connection == k_HSteamNetConnection_Invalid || now >= slot.confirmationDeadline)
+            result.push_back(id);
+    }
     return result;
 }
 } // namespace multiplayer

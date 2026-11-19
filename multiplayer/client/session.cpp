@@ -857,7 +857,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         for (const auto& [c, message] : messages) {
             if (c != link.handle()) continue;
             if (const auto* welcome = std::get_if<multiplayer::Welcome>(&message)) {
-                link.accept(*welcome);
+                link.accept(*welcome, now);
                 if (link.recovering()) {
                     // The server starts a new input sequence on the replacement socket.
                     // Discard local gestures and predicted actions from the lost connection.

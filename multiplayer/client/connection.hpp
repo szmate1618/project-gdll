@@ -10,12 +10,12 @@ public:
     ClientConnection(Network& network, std::string address, Hello hello);
     HSteamNetConnection handle() const { return handle_; }
     bool welcomed() const { return welcomed_; }
-    bool recovering() const { return deadline_.has_value(); }
+    bool recovering() const { return retryDeadline_.has_value(); }
     std::string progress(double now) const;
     void update(double now);
     void event(const Network::Event& event, double now);
-    void accept(const Welcome& welcome);
-    void receivedPlayerState() { deadline_.reset(); }
+    void accept(const Welcome& welcome, double now);
+    void receivedPlayerState() { retryDeadline_.reset(); }
     void interrupt(const std::string& reason, double now);
 private:
     Network& network_;
@@ -24,7 +24,7 @@ private:
     HSteamNetConnection handle_;
     std::uint32_t player_ = 0;
     bool welcomed_ = false;
-    std::optional<double> deadline_;
+    std::optional<double> retryDeadline_;
     double nextAttempt_ = 0, attemptDeadline_ = 0, delay_ = 0;
 };
 } // namespace multiplayer
