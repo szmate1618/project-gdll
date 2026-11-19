@@ -45,6 +45,8 @@ add_library(multiplayer_core STATIC server/dog_replication.cpp client/dog_playba
 target_include_directories(multiplayer_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(multiplayer_core PUBLIC viewer_sleep_world)
 target_sources(multiplayer_core PRIVATE arena.cpp server/arena_session.cpp server/voice_relay.cpp)
+target_sources(multiplayer_core PRIVATE server/player_sessions.cpp client/connection.cpp client/hosted_session.cpp)
+target_link_libraries(multiplayer_core PRIVATE OpenSSL::Crypto)
 target_sources(multiplayer_core PRIVATE campaign.cpp server/campaign_session.cpp server/world_mission.cpp)
 target_link_libraries(multiplayer_core PUBLIC viewer_arena)
 target_link_libraries(multiplayer_core PUBLIC viewer_race_generator)
@@ -209,12 +211,15 @@ if(BUILD_TESTING)
     viewer_warnings(test_multiplayer_birds)
     add_dependencies(test_multiplayer_birds viewer_test_asset)
     add_test(NAME multiplayer_birds COMMAND test_multiplayer_birds "${VIEWER_TEST_ASSET}")
-    add_executable(test_game_sessions tests/test_game_sessions.cpp client/session.cpp client/options.cpp)
+    add_executable(test_game_sessions tests/test_game_sessions.cpp tests/reconnection.cpp client/session.cpp client/options.cpp)
     target_link_libraries(test_game_sessions PRIVATE multiplayer_server_runtime multiplayer_character_canvas)
     viewer_warnings(test_game_sessions)
     add_dependencies(test_game_sessions viewer_test_asset)
     add_test(NAME multiplayer_game_sessions COMMAND test_game_sessions "${VIEWER_TEST_ASSET}")
     set_tests_properties(multiplayer_game_sessions PROPERTIES TIMEOUT 60)
+    add_test(NAME multiplayer_reconnection COMMAND test_game_sessions "${VIEWER_TEST_ASSET}" --reconnect)
+    add_test(NAME multiplayer_host_reconnect_expiry COMMAND test_game_sessions "${VIEWER_TEST_ASSET}" --reconnect-expiry)
+    set_tests_properties(multiplayer_reconnection multiplayer_host_reconnect_expiry PROPERTIES TIMEOUT 75)
     if(EXISTS "${PROJECT_SOURCE_DIR}/output/mariabesnyo/mariabesnyo.glb")
         add_test(NAME multiplayer_campaign_sessions COMMAND test_game_sessions "${VIEWER_TEST_ASSET}"
             "${PROJECT_SOURCE_DIR}/output/mariabesnyo/mariabesnyo.glb")
@@ -222,7 +227,7 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME multiplayer_game_modes COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/game_modes.py" "$<TARGET_FILE:godollo_client>" "${VIEWER_TEST_ASSET}")
-    set_tests_properties(multiplayer_game_modes PROPERTIES TIMEOUT 45)
+    set_tests_properties(multiplayer_game_modes PROPERTIES TIMEOUT 65)
     add_test(NAME multiplayer_arena_sessions COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/arena_sessions.py" "$<TARGET_FILE:godollo_client>")
     set_tests_properties(multiplayer_arena_sessions PROPERTIES TIMEOUT 45)
@@ -376,8 +381,8 @@ if(BUILD_TESTING)
             add_test(NAME multiplayer_game_menu COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/game_menu.py" "$<TARGET_FILE:godollo_client>"
                 "$<TARGET_FILE:godollo_server>" "${VIEWER_TEST_ASSET}" "${CMAKE_CURRENT_BINARY_DIR}/menu-fixture")
-            # Repeated scene loads, captures and the deliberate disconnect timeout run in sequence.
-            set_tests_properties(multiplayer_game_menu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 150
+            # Scene loads, a client timeout and the full reconnect window run in sequence.
+            set_tests_properties(multiplayer_game_menu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 210
                 ENVIRONMENT "ALSOFT_DRIVERS=null;ALSOFT_LOGLEVEL=0")
         endif()
         add_executable(test_players_render tests/test_players_render.cpp client/players.cpp)

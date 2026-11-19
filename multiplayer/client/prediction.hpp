@@ -6,6 +6,7 @@
 namespace multiplayer {
 class Prediction {
 public:
+    static constexpr std::size_t commandLimit = 180;
     void setDayLengthSeconds(double seconds) { controller_.setDayLengthSeconds(seconds); }
     Command advance(Command command, const viewer::CollisionWorld& collision);
     void reconcile(const PlayerState& authoritative, const viewer::CollisionWorld& collision);

@@ -30,8 +30,8 @@ body.modern { font-size: 14dp; background-color: #2b2d2f; }
 .modern #controls-hint { top: 480dp; font-size: 10dp; color: #f5f6f280; }
 .modern #session-hint { top: 500dp; font-size: 10dp; color: #f5f6f280; }
 .modern #menu-message { top: 537dp; font-size: 12dp; color: #f5f6f2bf; max-height: 40dp; }
-.modern #loading-cancel { background-color: #383a3c; border-width: 1dp; border-color: #f5f6f24d; font-size: 11dp; }
-.modern #loading-cancel:hover { background-color: #f5f6f21a; }
+.modern .session-action { background-color: #383a3c; border-width: 1dp; border-color: #f5f6f24d; font-size: 11dp; }
+.modern .session-action:hover { background-color: #f5f6f21a; }
 .modern #loading-heading { font-size: 11dp; letter-spacing: 2dp; color: #f5f6f280; }
 .modern #loading-message { font-size: 17dp; line-height: 28dp; }
 .modern input selection { color: #2b2d2f; background-color: #f5f6f2; }

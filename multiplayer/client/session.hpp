@@ -4,7 +4,7 @@
 #include <optional>
 struct GLFWwindow;
 namespace multiplayer {
-// Called on the window thread during loading/connection. False cancels startup.
+// Called on the window thread during startup and connection recovery. False cancels the attempt.
 using SessionFeedback = std::function<bool(const std::string&)>;
 int runClientSession(const Options& options, GLFWwindow* window = nullptr,
                      const SessionFeedback& feedback = {}, const std::function<void()>& checkServer = {},

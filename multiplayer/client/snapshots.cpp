@@ -10,6 +10,18 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace multiplayer {
+void Snapshots::resetConnection(Scene& scene) {
+    // Setup versions and in-flight physics poses belong to one connection.
+    // Publish removals before discarding the IDs used by rendering and collision.
+    for (const auto id : trackedZombieIds_) forgetZombie(id);
+    trackedZombieIds_.clear();
+    applyZombies(scene, 0, 0);
+    zombies_.clear();
+    frames_.clear();
+    vehicles_ = {};
+    dogs_ = {};
+    zombieClock_ = {};
+}
 Snapshots::ZombieReplica& Snapshots::zombie(std::uint32_t id) {
     if (id >= maxZombies) throw std::runtime_error("Zombie ID exceeds session capacity");
     if (zombies_.size() <= id) zombies_.resize(static_cast<std::size_t>(id) + 1);

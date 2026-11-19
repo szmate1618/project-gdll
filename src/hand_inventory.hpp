@@ -20,11 +20,14 @@ public:
     bool equip(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons,
                const Camera& camera, const CollisionWorld& collision, glm::vec3 velocity);
     void release(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons);
+    // Roll back an unfinished inventory retrieval when network controls go idle.
+    void interrupt(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons);
     bool active() const { return !item_.empty(); }
     double remaining() const { return remaining_; }
     double duration() const { return duration_; }
     std::uint32_t rejectedStores() const { return rejectedStores_; }
 private:
+    bool returnReservedItem(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons);
     void syncLiquidFill(const GroundItems& ground);
     PlayerInventory& inventory_;
     InventoryDrag drag_;

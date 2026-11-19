@@ -89,8 +89,10 @@ HSteamNetConnection Network::connect(const std::string& text) {
     if (c == k_HSteamNetConnection_Invalid) throw std::runtime_error("Cannot connect to server");
     connections_.insert(c);
     owners[c] = this;
-    if (!configureLanes(c)) throw std::runtime_error("Cannot configure network priorities");
-    if (!sockets_->SetConnectionPollGroup(c, group_)) throw std::runtime_error("Cannot assign connection poll group");
+    if (!configureLanes(c) || !sockets_->SetConnectionPollGroup(c, group_)) {
+        close(c, "Cannot configure peer transport");
+        throw std::runtime_error("Cannot configure peer transport");
+    }
     return c;
 }
 void Network::status(SteamNetConnectionStatusChangedCallback_t* info) {
@@ -102,8 +104,10 @@ void Network::status(SteamNetConnectionStatusChangedCallback_t* info) {
     if (!owner) return; // Late callback for an endpoint already destroyed.
     auto& self = *owner;
     if (info->m_info.m_eState == k_ESteamNetworkingConnectionState_Connecting && self.listener_ != k_HSteamListenSocket_Invalid) {
-        if (self.connections_.size() >= self.capacity_ || self.sockets_->AcceptConnection(c) != k_EResultOK) {
-            self.sockets_->CloseConnection(c, 0, "Server full", false); return;
+        // A returning player may still own a stale socket. Player admission is
+        // checked after Hello; allow bounded room for replacement handshakes.
+        if (self.connections_.size() >= self.capacity_ * 2 || self.sockets_->AcceptConnection(c) != k_EResultOK) {
+            self.sockets_->CloseConnection(c, interruptedConnection, "Server busy accepting connections", false); return;
         }
         self.connections_.insert(c);
         owners[c] = &self;
@@ -111,7 +115,7 @@ void Network::status(SteamNetConnectionStatusChangedCallback_t* info) {
             self.close(c, "Cannot configure peer transport"); return;
         }
     }
-    self.pendingEvents_.push_back({c, info->m_info.m_eState, info->m_info.m_szEndDebug});
+    self.pendingEvents_.push_back({c, info->m_info.m_eState, info->m_info.m_szEndDebug, info->m_info.m_eEndReason});
 }
 std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
     std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
@@ -192,7 +196,7 @@ bool Network::send(HSteamNetConnection c, const Message& message, bool reliable)
     }
     const auto result = sockets_->SendMessageToConnection(c, bytes.data(), static_cast<std::uint32_t>(bytes.size()),
         reliable ? k_nSteamNetworkingSend_Reliable : k_nSteamNetworkingSend_UnreliableNoDelay, nullptr);
-    if (result == k_EResultLimitExceeded && reliable) close(c, "Outgoing queue full");
+    if (result == k_EResultLimitExceeded && reliable) close(c, "Outgoing queue full", interruptedConnection);
     return result == k_EResultOK;
 }
 bool Network::configureLanes(HSteamNetConnection c) {
@@ -219,14 +223,14 @@ void Network::pump(HSteamNetConnection c) {
             k_nSteamNetworkingSend_UnreliableNoDelay, nullptr) == k_EResultOK;
     });
 }
-void Network::close(HSteamNetConnection c, const std::string& reason) {
+void Network::close(HSteamNetConnection c, const std::string& reason, int endReason) {
     std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
     if (connections_.erase(c)) {
         owners.erase(c);
         fragments_.erase(c);
         outgoing_.erase(c);
-        sockets_->CloseConnection(c, 0, reason.c_str(), false);
-        pendingEvents_.push_back({c, k_ESteamNetworkingConnectionState_ProblemDetectedLocally, reason});
+        sockets_->CloseConnection(c, endReason, reason.c_str(), false);
+        pendingEvents_.push_back({c, k_ESteamNetworkingConnectionState_ProblemDetectedLocally, reason, endReason});
     }
 }
 } // namespace multiplayer

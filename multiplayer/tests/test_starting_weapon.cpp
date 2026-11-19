@@ -21,6 +21,7 @@ const std::filesystem::path& resourceRoot() { return resources; }
 std::filesystem::path weaponModelDirectory() { return VIEWER_WEAPON_ASSETS; }
 Network::Network(float, float) {}
 Network::~Network() = default;
+void Network::close(HSteamNetConnection, const std::string&, int) {}
 HSteamNetConnection Network::connect(const std::string&) { return connection; }
 double Network::estimatedOneWaySeconds(HSteamNetConnection) const { return 0; }
 std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {

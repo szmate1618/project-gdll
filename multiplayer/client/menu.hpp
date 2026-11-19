@@ -2,11 +2,14 @@
 #include "options.hpp"
 #include "server/options.hpp"
 #include <memory>
+#include <functional>
+#include <optional>
 #include <string>
 struct GLFWwindow;
 namespace multiplayer {
 class CharacterCreation;
 class MenuView;
+enum class MenuScreen;
 // Owns the application window and RmlUi menu. Gameplay borrows
 // its context; all GLFW and GL work remains on the application thread.
 class GameMenu {
@@ -18,6 +21,7 @@ public:
     GLFWwindow* window() const { return window_; }
     GameMode choose(const std::string& message);
     bool progress(const std::string& message);
+    bool waitWhileHosting(const std::string& message, const std::function<void()>& checkServer);
     bool closed() const;
     ServerOptions hostOptions();
     std::string address = "127.0.0.1:27020";
@@ -27,7 +31,7 @@ private:
     void handleCommand();
     bool prepareCharacter();
     void leaveCharacterCreation();
-    void draw(const std::string& message, bool loading);
+    void draw(const std::string& message, std::optional<MenuScreen> screen = {});
     static void key(GLFWwindow*, int, int, int, int);
     static void character(GLFWwindow*, unsigned int);
     static void click(GLFWwindow*, int, int, int);

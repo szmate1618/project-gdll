@@ -13,6 +13,7 @@
 namespace multiplayer {
 class Snapshots {
 public:
+    void resetConnection(Scene& scene);
     bool push(Snapshot snapshot, double receivedSeconds, double transitSeconds = 0);
     void pushDogs(const DogFrame& frame, double received) { dogs_.push(frame.tick,frame.dogs,received); }
     void pushSetups(Scene& scene, const ZombieSetups& setups);

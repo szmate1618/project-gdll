@@ -6,6 +6,9 @@
 #include "session_settings.hpp"
 #include "client/session_setup.hpp"
 #include "campaign.hpp"
+#include "session_peer.hpp"
+
+void testReconnection(const multiplayer::ServerOptions& options, const std::string& fingerprint, bool expire);
 #include <atomic>
 #include <algorithm>
 #include <chrono>
@@ -17,54 +20,7 @@
 #include <thread>
 
 namespace {
-using Clock = std::chrono::steady_clock;
-void require(bool value, const std::string& message) { if (!value) throw std::runtime_error(message); }
-template<class Predicate> void waitFor(Predicate predicate, const char* message) {
-    const auto deadline = Clock::now() + std::chrono::seconds(8);
-    while (!predicate()) {
-        require(Clock::now() < deadline, message);
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    }
-}
-std::uint16_t ready(multiplayer::LocalServer& server) {
-    waitFor([&] { const auto state = server.state(); return state.port || state.finished; }, "Server did not finish startup");
-    const auto state = server.state();
-    require(state.error.empty() && state.port && !state.finished, "Server startup: " + state.error);
-    return state.port;
-}
-struct Peer {
-    multiplayer::Network network;
-    HSteamNetConnection connection;
-    std::string fingerprint, ended;
-    std::size_t population = 0, snapshots = 0;
-    std::uint32_t id = 0;
-    std::uint64_t tick = 0;
-    viewer::SleepPlanState sleep;
-    bool briefingEnabled;
-    multiplayer::MissionStatus mission;
-    std::optional<multiplayer::Snapshot> snapshotState;
-    Peer(std::uint16_t port, std::string identity, bool briefing = false) :
-        connection(network.connect("127.0.0.1:" + std::to_string(port))), fingerprint(std::move(identity)), briefingEnabled(briefing) {}
-    void poll() {
-        const auto messages = network.receive();
-        for (const auto& event : network.events) {
-            if (event.state == k_ESteamNetworkingConnectionState_Connected)
-                network.send(connection, multiplayer::Hello{fingerprint,{},briefingEnabled}, true);
-            if (event.state == k_ESteamNetworkingConnectionState_ClosedByPeer ||
-                event.state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally) ended = event.reason;
-        }
-        for (const auto& [c, message] : messages) {
-            (void)c;
-            if (const auto* welcome = std::get_if<multiplayer::Welcome>(&message)) id = welcome->player;
-            if (const auto* status=std::get_if<multiplayer::MissionStatus>(&message)) mission=*status;
-            if (const auto* snapshot = std::get_if<multiplayer::Snapshot>(&message)) {
-                if (snapshot->tick < tick) continue;
-                ++snapshots; population = snapshot->players.size(); tick = snapshot->tick; sleep = snapshot->sleepPlan;
-                snapshotState=*snapshot;
-            }
-        }
-    }
-};
+using namespace session_test;
 void campaignSessions(const std::filesystem::path& map) {
     const auto directory=std::filesystem::temp_directory_path()/
         ("godollo-campaign-network-"+std::to_string(Clock::now().time_since_epoch().count()));
@@ -227,13 +183,15 @@ void setupBeforeWelcome(const multiplayer::Options& options) {
 int main(int argc, char** argv) {
     try {
         require(argc == 2 || argc==3, "Expected synthetic map and optional campaign map");
-        if (argc==3) { campaignSessions(argv[2]); return 0; }
+        const bool expire = argc == 3 && std::string(argv[2]) == "--reconnect-expiry";
+        if (argc == 3 && !expire && std::string(argv[2]) != "--reconnect") { campaignSessions(argv[2]); return 0; }
         parser();
         multiplayer::ServerOptions options;
         options.scene.map = argv[1]; options.scene.port = 0;
         options.scene.trees = options.scene.forests = false; options.scene.zombieCount = 0;
         std::string fingerprint;
         { multiplayer::Scene scene(options.scene); fingerprint = scene.fingerprint; }
+        if (argc == 3) { testReconnection(options, fingerprint, expire); return 0; }
         for (int cycle = 0; cycle < 3; ++cycle) {
             multiplayer::LocalServer server(options, {true, 1});
             const auto port = ready(server);

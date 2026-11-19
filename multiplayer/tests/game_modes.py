@@ -66,21 +66,23 @@ with tempfile.TemporaryDirectory(prefix="godollo-game-modes-") as directory:
         remote = None
         try:
             wait_for(host, log, "Connected as player")
-            remote = subprocess.Popen([*base, "--connect", f"127.0.0.1:{port}", "--seconds", "12"],
+            remote = subprocess.Popen([*base, "--connect", f"127.0.0.1:{port}"],
                                       stdout=remote_output, stderr=subprocess.STDOUT)
             # Server admission (and even the client's Welcome) can precede the
             # first usable snapshot. Kill only after client-side spawn so this
             # exercises connection loss rather than the longer join timeout.
             wait_for(remote, remote_log, "Spawned as player 2")
+            lost_at = time.monotonic()
             host.kill()
             host.wait()
             try:
-                remote.wait(timeout=10)
+                remote.wait(timeout=42)
             except subprocess.TimeoutExpired as error:
                 raise RuntimeError("Lost host did not time out:\n" + remote_log.read_text() +
                                    "\nHost:\n" + log.read_text()) from error
             text = remote_log.read_text()
-            if remote.returncode == 0 or "Connection lost: server stopped responding" not in text:
+            if (remote.returncode == 0 or "30-second reconnect window expired" not in text
+                    or time.monotonic() - lost_at < 30):
                 raise RuntimeError("Lost host did not produce timeout feedback:\n" + text)
         finally:
             for process in (remote, host):

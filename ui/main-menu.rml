@@ -168,7 +168,8 @@
         <div id="loading-screen">
             <div id="loading-heading">PREPARING SESSION</div>
             <div id="loading-message"></div>
-            <button id="loading-cancel">ESC - CANCEL / RETURN TO MENU</button>
+            <button id="hosting-rejoin" class="session-action">ENTER - JOIN AS A NEW PLAYER</button>
+            <button id="loading-cancel" class="session-action">ESC - CANCEL</button>
         </div>
         <div id="menu-message"></div>
     </div>

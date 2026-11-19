@@ -427,10 +427,15 @@ void payload(Wire& w, Hello& hello) {
     }
     characterName(w, hello.characterName);
     w.flag(hello.briefing);
+    for (auto& byte : hello.token) w.integer(byte);
+    w.integer(hello.attempt);
+    if ((hello.token == ResumeToken{}) != (hello.attempt == 0))
+        throw std::runtime_error("Invalid reconnect handshake");
 }
 void payload(Wire& w, Welcome& welcome) {
     w.integer(welcome.player);
     if (!welcome.player) throw std::runtime_error("Invalid player ID");
+    for (auto& byte : welcome.token) w.integer(byte);
 }
 void payload(Wire&, RequestSessionSettings&) {}
 void payload(Wire& w, MissionControl& control) {

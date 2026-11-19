@@ -146,6 +146,7 @@ struct MenuView::Impl final : Rml::EventListener {
                 if (id == "theme-modern") { theme(true); return; }
                 if (id == "character-back" && !editor) { command = MenuCommand::Back; return; }
                 if (id == "loading-cancel") { command = MenuCommand::Cancel; return; }
+                if (id == "hosting-rejoin" && screen == MenuScreen::HostingOnly) { command = MenuCommand::Join; return; }
                 if (screen == MenuScreen::Host || screen == MenuScreen::SinglePlayer) {
                     if (id == "host-back") { command = MenuCommand::Back; return; }
                     if (id == "host-start" && host && host->canStart()) { command = MenuCommand::StartHost; return; }
@@ -251,8 +252,9 @@ struct MenuView::Impl final : Rml::EventListener {
             if (code == GLFW_KEY_S) { editor->save(); return; }
             if (code == GLFW_KEY_N) { editor->newCharacter(); return; }
         }
-        if (screen == MenuScreen::Loading) {
-            if (pressed && code == GLFW_KEY_ESCAPE) command = MenuCommand::Cancel;
+        if (screen == MenuScreen::Loading || screen == MenuScreen::HostingOnly) {
+            if (input.action == GLFW_PRESS && code == GLFW_KEY_ESCAPE) command = MenuCommand::Cancel;
+            if (input.action == GLFW_PRESS && code == GLFW_KEY_ENTER && screen == MenuScreen::HostingOnly) command = MenuCommand::Join;
             return;
         }
         if (pressed && code == GLFW_KEY_TAB) {
@@ -348,13 +350,17 @@ void MenuView::draw(MenuScreen screen, const std::string& message, const std::st
     if (enteringChoose) self.refreshContinue();
     if (self.screen != screen) { self.blur(); self.screen = screen; }
     self.document->SetClass("creating", screen == MenuScreen::Character);
-    self.document->SetClass("loading", screen == MenuScreen::Loading);
+    const bool hostingOnly = screen == MenuScreen::HostingOnly;
+    self.document->SetClass("loading", screen == MenuScreen::Loading || hostingOnly);
+    self.document->SetClass("hosting-only", hostingOnly);
+    setText(self.element("loading-heading"), hostingOnly ? "SERVER RUNNING" : "PREPARING SESSION");
+    setText(self.element("loading-cancel"), hostingOnly ? "ESC - END HOSTING" : "ESC - CANCEL");
     self.document->SetClass("hosting", setup);
     self.document->SetClass("single-player", screen == MenuScreen::SinglePlayer);
     self.document->SetClass("has-message", !message.empty());
     setText(self.element("menu-title"), screen == MenuScreen::Character ? "CHARACTERS" :
         screen == MenuScreen::SinglePlayer ? "SINGLE PLAYER" : screen == MenuScreen::Host ? "HOST GAME" : "GODOLLO");
-    setText(self.element("menu-subtitle"), screen == MenuScreen::Character ? "YOUR CHARACTERS / LOCAL STUDIO" :
+    setText(self.element("menu-subtitle"), hostingOnly ? "" : screen == MenuScreen::Character ? "YOUR CHARACTERS / LOCAL STUDIO" :
         setup ? "CHOOSE A CATEGORY, SCENARIO AND SESSION OPTIONS" : "CHOOSE YOUR NEXT SESSION");
     setText(self.element("host-network-note"), screen == MenuScreen::SinglePlayer ?
         "A private, offline session. Your scenario and session options are kept when you return." :

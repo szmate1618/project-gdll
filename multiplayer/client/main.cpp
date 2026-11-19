@@ -1,5 +1,6 @@
 #include "options.hpp"
 #include "session.hpp"
+#include "hosted_session.hpp"
 #include "server/runtime.hpp"
 #ifdef MP_GRAPHICS
 #include "menu.hpp"
@@ -90,11 +91,26 @@ int main(int argc, char** argv) {
                 }
                 std::function<std::optional<double>()> serverSimulationMilliseconds;
                 if (server) serverSimulationMilliseconds = [&] { return server->state().simulationMilliseconds; };
-                multiplayer::runClientSession(options, window, feedback, [&] {
+                const auto checkServer = [&] {
                     if (!server) return;
                     const auto state = server->state();
                     if (state.finished) throw std::runtime_error(state.error.empty() ? "Local server stopped" : state.error);
-                }, serverSimulationMilliseconds);
+                };
+                const auto started = std::chrono::steady_clock::now();
+                const auto play = [&] { multiplayer::runClientSession(options, window, feedback, checkServer, serverSimulationMilliseconds); };
+                if (mode == multiplayer::GameMode::Host) multiplayer::runHostingClient(play, [&](const std::string& status) {
+                    checkServer();
+                    std::cerr << "Game: " << status << std::endl;
+#ifdef MP_GRAPHICS
+                    if (menu) return menu->waitWhileHosting(status, checkServer);
+#endif
+                    while (!options.seconds || std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count() < options.seconds) {
+                        checkServer();
+                        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                    }
+                    return false;
+                });
+                else play();
                 message = "Session ended.";
                 stopServer();
             } catch (const std::exception& error) {

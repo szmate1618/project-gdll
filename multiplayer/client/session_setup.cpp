@@ -1,6 +1,7 @@
 #include "session_setup.hpp"
 #include "session_settings.hpp"
 #include "network.hpp"
+#include "reconnection.hpp"
 #include <chrono>
 #include <thread>
 
@@ -26,8 +27,10 @@ std::optional<Options> discoverSession(const Options& local, const SessionFeedba
                 // reconnecting, including fast loads in one-player sessions.
                 return configured;
             } else if (event.state == k_ESteamNetworkingConnectionState_ClosedByPeer ||
-                       event.state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally)
+                       event.state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally) {
+                if (canReconnect(event.endReason)) throw ConnectionLost("Connection ended: " + event.reason);
                 throw std::runtime_error("Connection ended: " + event.reason);
+            }
         }
         for (const auto& [sender, message] : messages) {
             if (sender != connection) continue;
@@ -41,6 +44,6 @@ std::optional<Options> discoverSession(const Options& local, const SessionFeedba
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    throw std::runtime_error("Timed out reading host session settings");
+    throw ConnectionLost("Timed out reading host session settings");
 }
 } // namespace multiplayer

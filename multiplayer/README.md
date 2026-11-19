@@ -583,13 +583,35 @@ world settings automatically.
   It starts no server. For IPv6, use `[ADDRESS]:PORT`.
 
 Startup shows loading/connection feedback. Gameplay starts after the initial
-server-confirmed player state arrives. Confirming **Abandon mission** leaves a
-session and returns to the menu; closing the window also stops any embedded server. A normal host exit
-reports "Host ended the session" to remote clients; an abrupt crash or lost
-connection produces a server timeout and returns graphical clients to the menu.
+server-confirmed player state arrives. Leaving the hosted session or closing the
+host window deliberately ends hosting. Guests see "Host ended the session".
 Startup and connection errors also return to the menu for retry. Cancellation
 waits for any current CPU scene preparation to finish, with feedback, before
 releasing its resources. No pause or game-state save system is added.
+
+### Reconnecting during play
+
+A short interruption keeps the current connection open. The client retransmits
+outstanding commands and pauses prediction when its 180-command buffer fills.
+After five seconds without a world update or an advancing acknowledgement for a
+full command buffer, the client starts a cancellable **30-second** reconnect
+window. An unexpected transport disconnect starts that window immediately.
+The loaded client connects directly back to the same host.
+
+The server reserves the existing player and their slot for 30 seconds after
+detecting the interruption. A private token issued at admission identifies the
+player across sockets, including when the lobby is full. The character remains
+in the live world with their position, health, inventory and mission progress.
+Unattended controls go neutral and vehicles brake. An interrupted inventory
+drag returns the item to its reserved slot. Gripped world objects are released.
+The replacement connection starts with authoritative state and a fresh input
+sequence. Explicit departure or expiry releases the reservation. Tokens live
+in memory and are valid for the lifetime of one server session.
+
+In **Host Game**, the server keeps running while the local client reconnects.
+If recovery expires or is cancelled, guests can continue playing. The host
+can join as a new player or choose **End hosting**. Closing the host application
+still ends the server.
 
 Direct-start options remain useful for development and automated checks:
 
@@ -636,7 +658,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 91; rebuild both client and server together.
+The current wire protocol is version 92. Rebuild both client and server together.
 Sword, Axe, and gripped crafted items use left click and drag for swings and
 right click for one forward thrust per press. The server owns contacts and
 damage; snapshots publish attack kind, stopped contact pose, and latched

@@ -255,6 +255,14 @@ int main(int argc, char** argv) {
             key(GLFW_KEY_ESCAPE); draw(multiplayer::MenuScreen::Loading);
             require(menu.takeCommand() == multiplayer::MenuCommand::Cancel, "Loading must remain cancellable beside the HUD");
         }
+        draw(multiplayer::MenuScreen::HostingOnly);
+        menu.key(GLFW_KEY_ESCAPE, GLFW_REPEAT, 0);
+        draw(multiplayer::MenuScreen::HostingOnly);
+        require(menu.takeCommand() == multiplayer::MenuCommand::None, "Holding Escape after cancelling reconnect must keep hosting");
+        key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::HostingOnly);
+        require(menu.takeCommand() == multiplayer::MenuCommand::Join, "The host must be able to rejoin the running server");
+        key(GLFW_KEY_ESCAPE); draw(multiplayer::MenuScreen::HostingOnly);
+        require(menu.takeCommand() == multiplayer::MenuCommand::Cancel, "The host must be able to explicitly end hosting");
         draw();
         require(near(color(5, 5), {43, 45, 47}), "Returning from gameplay must retain the modern theme");
         require(menu.address() == "127.0.0.1:12345", "HUD teardown must preserve menu fields");
@@ -282,7 +290,9 @@ int main(int argc, char** argv) {
                 if (argc <= 2) return;
                 glDisable(GL_SCISSOR_TEST); glDepthMask(GL_TRUE);
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-                menu.draw(screen, "Status <&> stays literal", "TEST FACE", captureWidth, captureHeight);
+                const char* message = screen == multiplayer::MenuScreen::HostingOnly ?
+                    "Your reconnect window expired. The server is still running." : "Status <&> stays literal";
+                menu.draw(screen, message, "TEST FACE", captureWidth, captureHeight);
                 std::vector<unsigned char> image(captureWidth * captureHeight * 3);
                 glPixelStorei(GL_PACK_ALIGNMENT, 1);
                 glReadPixels(0, 0, captureWidth, captureHeight, GL_RGB, GL_UNSIGNED_BYTE, image.data());
@@ -392,7 +402,11 @@ int main(int argc, char** argv) {
         draw(multiplayer::MenuScreen::Host);
         menu.pointer(160.f / 960,390.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
         capture("-host-classic", multiplayer::MenuScreen::Host);
+        capture("-hosting-only-classic", multiplayer::MenuScreen::HostingOnly);
+        draw(multiplayer::MenuScreen::Host);
         theme(true); capture("-host-modern", multiplayer::MenuScreen::Host);
+        capture("-hosting-only-modern", multiplayer::MenuScreen::HostingOnly);
+        draw(multiplayer::MenuScreen::Host);
         menu.pointer(380.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         draw(multiplayer::MenuScreen::Host);
         menu.pointer(160.f / 960,245.f / 600); menu.button(0,true,0); menu.button(0,false,0);

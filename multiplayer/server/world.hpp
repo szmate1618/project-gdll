@@ -79,6 +79,7 @@ class World {
 public:
     explicit World(Scene& scene, MissionOptions mission = {});
     std::uint32_t join(const std::string& characterName = {});
+    void interruptConnection(std::uint32_t id);
     void leave(std::uint32_t id);
     void submit(std::uint32_t id, const Commands& commands);
     void step();

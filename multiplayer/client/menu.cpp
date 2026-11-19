@@ -46,7 +46,7 @@ void GameMenu::handleCommand() {
         try {
             launchOptions_.reset();
             status_ = "Preparing scenario...";
-            draw(status_, false);
+            draw(status_);
             auto options = view_->hostOptions(setupMode_ == GameMode::SinglePlayer);
             status_.clear();
             if (prepareCharacter()) {
@@ -136,15 +136,29 @@ GameMode GameMenu::choose(const std::string& message) {
                 leaveCharacterCreation();
             }
         }
-        draw(status_, false); handleCommand(); glfwWaitEventsTimeout(.016);
+        draw(status_); handleCommand(); glfwWaitEventsTimeout(.016);
     }
     return closed() ? GameMode::Quit : choice_;
 }
 bool GameMenu::progress(const std::string& message) {
-    callbacks(); glfwPollEvents(); draw(message, true); handleCommand();
+    callbacks(); glfwPollEvents(); draw(message, MenuScreen::Loading); handleCommand();
     return !closed() && !cancelled_;
 }
-void GameMenu::draw(const std::string& message, bool loading) {
+bool GameMenu::waitWhileHosting(const std::string& message, const std::function<void()>& checkServer) {
+    cancelled_ = false;
+    callbacks();
+    glfwSetWindowTitle(window_, "Godollo | Server running");
+    while (!closed()) {
+        checkServer();
+        draw(message, MenuScreen::HostingOnly);
+        const auto action = view_->takeCommand();
+        if (action == MenuCommand::Join) return true;
+        if (action == MenuCommand::Cancel) return false;
+        glfwWaitEventsTimeout(.05);
+    }
+    return false;
+}
+void GameMenu::draw(const std::string& message, std::optional<MenuScreen> screen) {
     int width = 0, height = 0; glfwGetFramebufferSize(window_, &width, &height);
     if (width <= 0 || height <= 0) return;
     const bool depth = glIsEnabled(GL_DEPTH_TEST), cull = glIsEnabled(GL_CULL_FACE), blend = glIsEnabled(GL_BLEND);
@@ -157,10 +171,9 @@ void GameMenu::draw(const std::string& message, bool loading) {
     glDepthMask(GL_TRUE); glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glClearDepth(1);
     glClearColor(.025f,.04f,.055f,1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    view_->draw(loading ? MenuScreen::Loading : creating_ ? MenuScreen::Character :
-                setupMode_ == GameMode::SinglePlayer ? MenuScreen::SinglePlayer :
-                setupMode_ == GameMode::Host ? MenuScreen::Host : MenuScreen::Choose,
-                message, characterCreation_ ? characterCreation_->faceName() : "", width, height);
+    if (!screen) screen = creating_ ? MenuScreen::Character : setupMode_ == GameMode::SinglePlayer ?
+        MenuScreen::SinglePlayer : setupMode_ == GameMode::Host ? MenuScreen::Host : MenuScreen::Choose;
+    view_->draw(*screen, message, characterCreation_ ? characterCreation_->faceName() : "", width, height);
     port = view_->port(); address = view_->address();
     glfwSwapBuffers(window_);
     if (depth) glEnable(GL_DEPTH_TEST);

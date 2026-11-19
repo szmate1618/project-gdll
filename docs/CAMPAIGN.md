@@ -80,9 +80,11 @@ still validates joining clients. Campaign generation never modifies this map.
 Extraction is a clear terrain-supported location near the middle of the eastern
 map edge, inset about 22 metres. Every survivor must be alive and within a 15 m
 horizontal / 5 m vertical zone at the same time. A survivor's death fails the
-attempt and returns the team to briefing. Disconnecting removes that survivor
-from the current team. Mission targets appear as X marks on **F4 Map**; extraction
-is the mark at the eastern edge. Mission two/three also mark the cache/Basilica.
+attempt and returns the team to briefing. An interrupted connection keeps the
+survivor on the team for the 30-second reconnect window. Leaving explicitly or
+letting the reservation expire removes that survivor. Mission targets appear as X
+marks on **F4 Map**. Extraction is the mark at the eastern edge. Missions two and
+three also mark the cache and Basilica, respectively.
 Mission-owned marks cannot be deleted.
 
 The authority uses building-use metadata to select family houses and the

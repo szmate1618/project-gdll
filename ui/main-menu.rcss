@@ -42,4 +42,7 @@ input { tab-index: auto; }
 .creating #menu-message, .loading #menu-message { display: none; }
 #loading-heading { position: absolute; left: 60dp; top: 145dp; }
 #loading-message { position: absolute; left: 60dp; right: 60dp; top: 185dp; white-space: pre-wrap; word-break: break-word; max-height: 280dp; overflow: auto; }
-#loading-cancel { position: absolute; left: 60dp; top: 500dp; height: 40dp; padding: 8dp 12dp; }
+.session-action { position: absolute; left: 60dp; height: 40dp; padding: 8dp 12dp; }
+#loading-cancel { top: 500dp; }
+#hosting-rejoin { display: none; top: 440dp; }
+.hosting-only #hosting-rejoin { display: block; }

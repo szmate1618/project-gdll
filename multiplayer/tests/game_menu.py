@@ -5,6 +5,7 @@ import os
 import json
 from pathlib import Path
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -148,6 +149,21 @@ def key(name):
     time.sleep(.04)
 
 
+def start_mission():
+    wait_for(lambda: "Mission briefing" in title(window), "Session did not reach its briefing")
+    key("r")
+    # The server publishes the updated ready roster every 150 ms.
+    time.sleep(.3)
+    start_deadline = time.monotonic() + 12
+    while "| Player" not in title(window):
+        if game.poll() is not None or time.monotonic() >= start_deadline:
+            if game.poll() is None:
+                capture("briefing-start-failed")
+            raise RuntimeError("Ready player did not enter the mission\n" + log.read_text())
+        key("Return")
+        time.sleep(.35)
+
+
 def abandon_mission():
     key("Escape")
     time.sleep(.1)
@@ -155,6 +171,9 @@ def abandon_mission():
     key("Return")
     time.sleep(.1)
     key("Down")
+    key("Return")
+    wait_for(lambda: "Mission briefing" in title(window), "Abandoning did not return to briefing")
+    key("Tab")  # Leave Session is the first briefing action.
     key("Return")
 
 
@@ -210,7 +229,7 @@ with log.open("w") as output:
             if cycle == 0:
                 capture("single-player-setup")
             key("Return")
-            wait_for(lambda: "| Player" in title(window), "Single-player did not become playable")
+            start_mission()
             if cycle == 0:
                 time.sleep(.15)
                 capture("single-player")
@@ -228,8 +247,8 @@ with log.open("w") as output:
         wait_for(lambda: "| Host game" in title(window), "Host setup did not open")
         capture("host-setup")
         key("Return")
-        wait_for(lambda: "| Player" in title(window), "Hosting did not become playable")
-        remote = subprocess.Popen([client, *base, "--connect", f"127.0.0.1:{port}", "--headless", "--seconds", "10"],
+        start_mission()
+        remote = subprocess.Popen([client, *base, "--connect", f"127.0.0.1:{port}", "--headless"],
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         children.append(remote)
         wait_for(lambda: "Joined player 2" in log.read_text(), "Remote client did not join integrated host")
@@ -262,18 +281,30 @@ with log.open("w") as output:
                 key({".": "period", ":": "colon"}.get(char, char))
             key("Return")
             key("3")
-            wait_for(lambda: "| Player" in title(window), "Join mode did not become playable")
+            start_mission()
             wait_for(lambda: "Joined player 1" in server_log.read_text(), "Join did not reach dedicated server")
+            joined = len(server_log.read_text())
+            game.send_signal(signal.SIGSTOP)
+            try:
+                wait_for(lambda: "Disconnected:" in server_log.read_text()[joined:],
+                         "Server did not notice the suspended graphical client", timeout=18)
+            finally:
+                game.send_signal(signal.SIGCONT)
+            wait_for(lambda: "Resumed as player 1" in log.read_text() and "Reconnected player 1" in server_log.read_text(),
+                     "Graphical client did not return to its player")
+            resumed = len(log.read_text())
             dedicated.kill()
             dedicated.wait()
-            wait_for(lambda: "Connection lost: server stopped responding" in log.read_text(), "Host loss did not report timeout")
-            wait_for(lambda: "Choose a game mode" in title(window), "Host loss did not restore menu")
+            wait_for(lambda: "Reconnecting for 30 seconds" in log.read_text()[resumed:], "Host loss did not start automatic recovery")
+            time.sleep(.4)  # The retry notice is logged before the first countdown frame is presented.
+            capture("reconnecting")
+            wait_for(lambda: "Choose a game mode" in title(window), "Host loss did not restore menu after the grace period", timeout=42)
             capture("disconnect")
         # A fresh hosted session must still work; close the actual window in play.
         key("2")
         wait_for(lambda: "| Host game" in title(window), "Final host setup did not open")
         key("Return")
-        wait_for(lambda: "| Player" in title(window), "Retry after disconnect failed")
+        start_mission()
         close_window()
         if game.wait(timeout=10):
             raise RuntimeError("Closing the application failed:\n" + log.read_text())

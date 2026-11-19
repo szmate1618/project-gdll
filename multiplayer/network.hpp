@@ -7,9 +7,17 @@
 #include <utility>
 
 namespace multiplayer {
+// GameNetworkingSockets reserves 1000–1999 for application end reasons.
+constexpr int interruptedConnection = k_ESteamNetConnectionEnd_App_Min + 1;
+constexpr int resumeUnavailable = k_ESteamNetConnectionEnd_App_Min + 2;
+inline bool canReconnect(int reason) {
+    return reason == interruptedConnection || reason == k_ESteamNetConnectionEnd_Remote_Timeout ||
+        reason == k_ESteamNetConnectionEnd_Misc_Timeout || reason == k_ESteamNetConnectionEnd_Misc_PeerSentNoConnection ||
+        reason == k_ESteamNetConnectionEnd_Local_OfflineMode || reason == k_ESteamNetConnectionEnd_Local_NetworkConfig;
+}
 class Network {
 public:
-    struct Event { HSteamNetConnection connection; ESteamNetworkingConnectionState state; std::string reason; };
+    struct Event { HSteamNetConnection connection; ESteamNetworkingConnectionState state; std::string reason; int endReason = 0; };
     explicit Network(float fakeLagMs = 0, float fakeLossPercent = 0);
     ~Network();
     Network(const Network&) = delete;
@@ -26,7 +34,7 @@ public:
     // CorpsePose, zombie setups and character appearances require reliable bulk delivery.
     // BirdFrame must be reliable: its watermark completes an ordered tick range.
     bool send(HSteamNetConnection connection, const Message& message, bool reliable);
-    void close(HSteamNetConnection connection, const std::string& reason);
+    void close(HSteamNetConnection connection, const std::string& reason, int endReason = k_ESteamNetConnectionEnd_App_Generic);
 private:
     static void status(SteamNetConnectionStatusChangedCallback_t* info);
     bool configureLanes(HSteamNetConnection connection);

@@ -258,6 +258,28 @@ std::uint32_t World::join(const std::string& characterName) {
     if (player.deployed) sleepPlan_.join(id, viewer::SimulationClock::instance().seconds());
     return id;
 }
+void World::interruptConnection(std::uint32_t id) {
+    auto& player = players_.at(id);
+    player.pending.clear();
+    player.resolved = player.lastViewSequence = 0;
+    player.started = false;
+    Command neutral;
+    neutral.movement.yawDegrees = player.camera.yawDegrees();
+    neutral.pitch = player.camera.pitchDegrees();
+    neutral.movement.jump = vehicleSeats_.car(id) != noVehicle; // Brake while unattended.
+    neutral.preserveEquippedSlot = true;
+    neutral.flashlight = player.held.flashlight;
+    player.held = std::move(neutral);
+    player.reloadRequested = false;
+    player.weapons.cancelTrigger();
+    player.inventoryDrag.cancel();
+    player.pendingInventoryActions.clear();
+    player.handInventory.interrupt(player.interaction, *scene_.groundItems, player.weapons);
+    // Reliable transfers and their acknowledgements belonged to the old socket.
+    player.replication = Replication{};
+    player.replicationView.reset();
+    player.birdTick.reset();
+}
 void World::leave(std::uint32_t id) {
     const auto it = players_.find(id);
     if (it != players_.end()) {
@@ -425,7 +447,7 @@ void World::step() {
                 command.crafting = false; command.interactionDirection.reset();
                 command.enterVehicle = false;
                 command.movement.jump = vehicleSeats_.car(id) != noVehicle; // Stop an unattended car.
-                player.handInventory.release(player.interaction, *scene_.groundItems, player.weapons);
+                player.handInventory.interrupt(player.interaction, *scene_.groundItems, player.weapons);
             }
             if (arena_) constrainArenaCommand(command,player.vitals.health()>0 && !arena_->progress().finished);
             player.camera.setOrientation(command.movement.yawDegrees, command.pitch);

@@ -1960,6 +1960,15 @@ void serverHandInventory(const std::filesystem::path& asset) {
         "Returning a continuous network grip must restore its original placement and magazine");
     submit({{Action::HandPickUp,"pistol",""}});
     for (int tick = 0; tick < 120 && !player.interaction.grabbing(); ++tick) submit();
+    require(player.interaction.grabbing(), "Could not retrieve the pistol before interrupting input");
+    for (int tick = 0; tick < 20; ++tick) world.step();
+    const auto& returned = player.inventory.placements().at("pistol");
+    require(!player.handInventory.active() && !player.interaction.grabbing() && scene.groundItems->count() == 0 &&
+        returned.storage == original.storage && returned.x == original.x && returned.y == original.y &&
+        returned.rotation == original.rotation && player.weapons.state(0).loaded == 12,
+        "Interrupted input must put the retrieved weapon back in its reserved slot with its magazine");
+    submit({{Action::HandPickUp,"pistol",""}});
+    for (int tick = 0; tick < 120 && !player.interaction.grabbing(); ++tick) submit();
     submit({{Action::HandRelease,"",""}}, false);
     require(!player.inventory.owns("pistol") && !player.weapons.state(0).owned && scene.groundItems->count() == 1,
         "Network release must commit physical ownership exactly once");

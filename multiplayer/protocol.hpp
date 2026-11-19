@@ -48,7 +48,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 91; // Melee attack kind and latched playback rate.
+constexpr std::uint32_t protocolVersion = 92; // Session-bound player reconnection.
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
 constexpr std::uint64_t signalLifetimeTicks = 6 * 60, signalCooldownTicks = 60;
@@ -66,8 +66,15 @@ constexpr std::size_t maxNetworkBirds = 4096, maxBirdCommands = 1024;
 using BirdFrame = viewer::boid::Frame;
 struct BirdResync {};
 
-struct Hello { std::string fingerprint; std::string characterName{}; bool briefing = false; };
-struct Welcome { std::uint32_t player = 0; };
+using ResumeToken = std::array<std::uint8_t, 16>;
+struct Hello {
+    std::string fingerprint;
+    std::string characterName{};
+    bool briefing = false;
+    ResumeToken token{};
+    std::uint32_t attempt = 0; // Increasing per player, so a late socket cannot replace its successor.
+};
+struct Welcome { std::uint32_t player = 0; ResumeToken token{}; };
 struct Goodbye {};
 struct RequestSessionSettings {};
 // Only world settings travel here. Local paths, graphics and audio stay local;

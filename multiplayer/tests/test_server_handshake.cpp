@@ -45,7 +45,7 @@ bool Network::send(HSteamNetConnection c, const Message& message, bool reliable)
     }
     return true;
 }
-void Network::close(HSteamNetConnection, const std::string& reason) { ++closes; closeReason = reason; }
+void Network::close(HSteamNetConnection, const std::string& reason, int) { ++closes; closeReason = reason; }
 }
 
 int main(int argc, char** argv) {

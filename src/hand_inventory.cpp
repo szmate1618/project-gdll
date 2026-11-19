@@ -113,31 +113,32 @@ bool HandInventory::finishCraftingPlacement(PlayerInteraction& interaction, Grou
     weapons.syncAmmo(inventory_);
     return true;
 }
+bool HandInventory::returnReservedItem(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons) {
+    if (singleNail_ && (!inventory_.find(item_) || !inventory_.setQuantity(item_, inventory_.quantity(item_) + 1))) {
+        ++rejectedStores_;
+        return false;
+    }
+    interaction.cancel();
+    if (groundId_) ground.erase(*groundId_);
+    if (!singleNail_) {
+        drag_.cancel(); // Restores the exact reserved position and orientation.
+        weapons.syncAmmo(inventory_);
+    }
+    singleNail_ = finishWhenRetrieved_ = false;
+    item_.clear(); groundId_.reset(); remaining_ = duration_ = 0;
+    return true;
+}
+void HandInventory::interrupt(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons) {
+    if (!active()) { interaction.cancel(); return; }
+    syncLiquidFill(ground);
+    if (!returnReservedItem(interaction, ground, weapons)) release(interaction, ground, weapons);
+}
 bool HandInventory::store(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons) {
     syncLiquidFill(ground);
     if (interaction.settingGrip()) { interaction.cancel(); return true; }
     if (active() && groundId_ && !(interaction.heldProp() == ground.prop(*groundId_)))
         release(interaction, ground, weapons);
-    if (active()) {
-        if (singleNail_) {
-            const auto* source = inventory_.find(item_);
-            if (!source || !inventory_.setQuantity(item_, inventory_.quantity(item_) + 1)) {
-                ++rejectedStores_;
-                return false;
-            }
-            interaction.cancel();
-            if (groundId_) ground.erase(*groundId_);
-            singleNail_ = finishWhenRetrieved_ = false;
-            item_.clear(); groundId_.reset(); remaining_ = duration_ = 0;
-            return true;
-        }
-        interaction.cancel();
-        if (groundId_) ground.erase(*groundId_);
-        item_.clear(); groundId_.reset(); remaining_ = duration_ = 0; finishWhenRetrieved_ = false;
-        drag_.cancel(); // Restores the exact reserved position and orientation.
-        weapons.syncAmmo(inventory_);
-        return true;
-    }
+    if (active()) return returnReservedItem(interaction, ground, weapons);
     const auto prop = interaction.heldProp();
     if (!prop) { if (!interaction.craftingMode()) interaction.cancel(); return false; }
     // The existing grip establishes reach even when cursor motion has lifted

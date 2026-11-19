@@ -1,4 +1,5 @@
 #include "runtime.hpp"
+#include "player_sessions.hpp"
 #include "ragdoll_pose_codec.hpp"
 #include "network.hpp"
 #include "world.hpp"
@@ -94,6 +95,7 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
     };
     std::map<HSteamNetConnection, Peer> peers;
+    PlayerSessions sessions;
     ServerCharacterAppearances appearances;
     const auto sendVoiceRoster = [&] {
         VoiceRoster roster;
@@ -104,15 +106,25 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         for (const auto& [connection, peer] : peers)
             if (peer.id) network.send(connection, roster, true);
     };
-    auto disconnect = [&](HSteamNetConnection c, const std::string& reason) {
+    auto disconnect = [&](HSteamNetConnection c, const std::string& reason, int endReason = k_ESteamNetConnectionEnd_App_Generic) {
         const auto p = peers.find(c);
         if (p != peers.end()) {
-            appearances.leave(p->second.id);
-            world.leave(p->second.id); peers.erase(p);
+            const auto id = p->second.id;
+            if (id) {
+                appearances.leave(id);
+                if (endReason == interruptedConnection) {
+                    sessions.interrupt(id, Clock::now());
+                    world.interruptConnection(id);
+                } else {
+                    sessions.leave(id);
+                    world.leave(id);
+                }
+            }
+            peers.erase(p);
             sendVoiceRoster();
             std::cout << "Disconnected: " << reason << std::endl;
         }
-        network.close(c, reason);
+        network.close(c, reason, endReason);
     };
     const auto sendState = [&](HSteamNetConnection c, std::uint32_t id) {
         network.send(c, world.snapshot(id), false);
@@ -147,11 +159,19 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
     std::cout << "Listening on UDP " << network.listeningPort() << " (maximum " << settings.capacity << " players)" << std::endl;
     while (!shouldStop() && (!options.seconds || std::chrono::duration<double>(Clock::now() - start).count() < options.seconds)) {
         const auto messages = network.receive();
+        for (const auto id : sessions.expired(Clock::now())) {
+            const auto peer = std::find_if(peers.begin(), peers.end(), [id](const auto& entry) { return entry.second.id == id; });
+            if (peer != peers.end()) disconnect(peer->first, "Player reconnect window expired", resumeUnavailable);
+            else {
+                sessions.leave(id);
+                world.leave(id);
+            }
+        }
         for (const auto& event : network.events) {
             // Network emits Connecting only after accepting the peer; Hello may already be queued.
             if (event.state == k_ESteamNetworkingConnectionState_Connecting) peers.try_emplace(event.connection);
             else if (event.state == k_ESteamNetworkingConnectionState_ClosedByPeer || event.state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally)
-                disconnect(event.connection, event.reason);
+                disconnect(event.connection, event.reason, canReconnect(event.endReason) ? interruptedConnection : k_ESteamNetConnectionEnd_App_Generic);
         }
         for (const auto& [c, message] : messages) {
             const auto it = peers.find(c);
@@ -161,28 +181,52 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
                 auto& peer = it->second;
                 if (std::holds_alternative<RequestSessionSettings>(message)) {
                     if (peer.id || peer.settingsRequested) throw std::runtime_error("Duplicate session settings request");
+                    if (world.players().size() >= settings.capacity) throw std::runtime_error("Server full");
                     peer.settingsRequested = true;
                     if (!network.send(c, configuration, true)) throw std::runtime_error("Cannot send session settings");
                 } else if (const auto* hello = std::get_if<multiplayer::Hello>(&message)) {
                     if (peer.id || hello->fingerprint != scene.fingerprint) throw std::runtime_error("Content mismatch or duplicate hello");
-                    peer.id = world.join(hello->characterName);
+                    auto token = hello->token;
+                    if (hello->attempt) {
+                        const auto binding = sessions.resume(*hello, c, Clock::now());
+                        if (!binding) {
+                            disconnect(c, "Player reconnect reservation is unavailable", resumeUnavailable);
+                            continue;
+                        }
+                        if (binding->previous != k_HSteamNetConnection_Invalid) {
+                            // The client can detect a one-way outage before the server does.
+                            peers.erase(binding->previous);
+                            network.close(binding->previous, "Connection replaced");
+                            appearances.leave(binding->player);
+                        }
+                        peer.id = binding->player;
+                        world.interruptConnection(peer.id);
+                    } else {
+                        if (world.players().size() >= settings.capacity) throw std::runtime_error("Server full");
+                        peer.id = world.join(hello->characterName);
+                        token = sessions.join(peer.id, c);
+                    }
                     peer.briefing=hello->briefing;
                     // Scripted/headless clients retain their unattended startup path.
-                    if (!peer.briefing) {
+                    if (!peer.briefing && !hello->attempt) {
                         auto status=world.missionStatus(peer.id);
                         world.missionControl(peer.id,{MissionAction::Ready,status.revision,true});
                         status=world.missionStatus(peer.id);
                         world.missionControl(peer.id,{MissionAction::Start,status.revision,false});
                     }
-                    peer.name = hello->characterName.empty() ? "Player " + std::to_string(peer.id) : hello->characterName;
+                    peer.name = world.players().at(peer.id).characterName;
                     appearances.join(peer.id);
-                    if (!network.send(c, multiplayer::Welcome{peer.id}, true)) throw std::runtime_error("Cannot send welcome");
+                    if (!network.send(c, multiplayer::Welcome{peer.id, token}, true)) {
+                        disconnect(c, "Cannot send welcome", interruptedConnection);
+                        continue;
+                    }
                     sendVoiceRoster();
                     sendState(c, peer.id);
-                    std::cout << "Joined player " << peer.id << std::endl;
-                } else if (const auto* commands = std::get_if<multiplayer::Commands>(&message); commands && peer.id)
+                    std::cout << (hello->attempt ? "Reconnected player " : "Joined player ") << peer.id << std::endl;
+                } else if (const auto* commands = std::get_if<multiplayer::Commands>(&message); commands && peer.id) {
                     world.submit(peer.id, *commands);
-                else if (const auto* control=std::get_if<MissionControl>(&message); control && peer.id)
+                    sessions.confirm(peer.id);
+                } else if (const auto* control=std::get_if<MissionControl>(&message); control && peer.id)
                     world.missionControl(peer.id,*control);
                 else if (const auto* chunk = std::get_if<CharacterAppearanceChunk>(&message); chunk && peer.id) {
                     if (appearances.receive(peer.id, *chunk))
@@ -214,14 +258,14 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
             const auto current = it++;
             if (current->second.id && !appearances.pump(current->second.id,
                     [&](const auto& chunk) { return network.send(current->first, chunk, true); }))
-                disconnect(current->first, "Character appearance queue capacity exceeded");
+                disconnect(current->first, "Character appearance queue capacity exceeded", interruptedConnection);
         }
         for (auto it = peers.begin(); it != peers.end();) {
             const auto current = it++;
             // Discovery may transfer a generated height field before Goodbye.
             const auto timeout = current->second.id ? 10 : current->second.settingsRequested ? 30 : 5;
             if (std::chrono::duration<double>(now - current->second.last).count() > timeout)
-                disconnect(current->first, "Client timeout");
+                disconnect(current->first, "Client timeout", interruptedConnection);
         }
         int steps = 0;
         while (next <= now && steps++ < 8) {

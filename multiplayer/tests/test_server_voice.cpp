@@ -45,7 +45,7 @@ bool Network::send(HSteamNetConnection c, const Message& message, bool reliable)
     }
     return true;
 }
-void Network::close(HSteamNetConnection c, const std::string&) { if (c == unjoined) rejectedUnjoined = true; }
+void Network::close(HSteamNetConnection c, const std::string&, int) { if (c == unjoined) rejectedUnjoined = true; }
 }
 int main(int argc, char** argv) {
     try {
