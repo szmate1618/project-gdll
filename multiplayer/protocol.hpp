@@ -29,6 +29,7 @@
 #include "boid/simulation.hpp"
 #include <glm/gtc/quaternion.hpp>
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <variant>
 #include <vector>
@@ -335,6 +336,10 @@ struct Snapshot {
 using Message = std::variant<Hello, Welcome, Commands, Snapshot, Goodbye, Fragment, CorpsePose, PoseAck, BirdFrame, BirdResync,
                              ZombieSetups, ZombieSetupAck, CharacterAppearanceChunk, RequestSessionSettings, SessionSettings, DogFrame, VoicePacket, VoiceRoster,
                              MissionControl, MissionStatus>;
+class OutgoingMessageTooLarge : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
 std::vector<std::uint8_t> encode(const Message& message);
 Message decode(const void* data, std::size_t bytes);
 } // namespace multiplayer

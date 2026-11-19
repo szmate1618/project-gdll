@@ -17,7 +17,7 @@ void VehicleReplication::append(const viewer::VehicleLayer& vehicles, std::uint6
     if (lastSnapshotTick_ && tick < *lastSnapshotTick_)
         throw std::logic_error("Vehicle snapshot ticks moved backwards");
     if (vehicles.count() > maxVehicles)
-        throw std::runtime_error("Vehicle replication budget exceeded");
+        throw OutgoingMessageTooLarge("Vehicle replication budget exceeded");
     if (layerId_ != vehicles.instanceId()) {
         entries_.clear();
         layerId_ = vehicles.instanceId();

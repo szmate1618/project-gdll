@@ -54,7 +54,8 @@ void ClientConnection::event(const Network::Event& event, double now) {
                event.state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally) {
         const auto reason = "Connection ended: " + event.reason;
         if (canReconnect(event.endReason)) interrupt(reason, now);
-        else if (recovering() || event.endReason == resumeUnavailable) throw ConnectionLost(reason);
+        else if (recovering() || event.endReason == resumeUnavailable || event.endReason == outgoingSizeLimit)
+            throw ConnectionLost(reason);
         else throw std::runtime_error(reason);
     }
 }

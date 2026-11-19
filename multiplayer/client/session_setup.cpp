@@ -28,7 +28,8 @@ std::optional<Options> discoverSession(const Options& local, const SessionFeedba
                 return configured;
             } else if (event.state == k_ESteamNetworkingConnectionState_ClosedByPeer ||
                        event.state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally) {
-                if (canReconnect(event.endReason)) throw ConnectionLost("Connection ended: " + event.reason);
+                if (canReconnect(event.endReason) || event.endReason == outgoingSizeLimit)
+                    throw ConnectionLost("Connection ended: " + event.reason);
                 throw std::runtime_error("Connection ended: " + event.reason);
             }
         }

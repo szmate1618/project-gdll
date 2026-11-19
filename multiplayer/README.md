@@ -1004,6 +1004,16 @@ prefix. Queued essential data is bounded to roughly 10 ms of estimated link
 capacity, capped at 16 KiB. Incomplete received snapshots do not block newer
 complete ones.
 
+The encoder enforces a 256 KiB limit while writing each message. If a player's
+world snapshot exceeds that limit, the server logs the first occurrence and
+skips that entire update. It tries the current world state again at the next
+snapshot tick. A snapshot that fits resets the timer. If snapshots still exceed
+the limit after two seconds, the server closes that player's connection with a
+size-limit reason. Other players keep receiving updates. If the affected player
+is hosting the game, the hosting screen stays open so guests can keep playing.
+An oversized control message, such as a mission briefing, closes only its
+recipient's connection immediately.
+
 On foot, the local client predicts movement at 60 Hz using local collision checks
 without waiting for a server response. It retains unacknowledged inputs; each new
 authoritative snapshot restores the complete confirmed movement state and

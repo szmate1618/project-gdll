@@ -23,13 +23,20 @@ struct Wire {
     const std::uint8_t* input = nullptr;
     std::size_t size = 0, offset = 0;
     bool reading = false;
+    void requireWriteSpace(std::size_t count) const {
+        if (count > maxMessageBytes || bytes.size() > maxMessageBytes - count)
+            throw OutgoingMessageTooLarge("Multiplayer message exceeds the " +
+                std::to_string(maxMessageBytes / 1024) + " KiB limit");
+    }
     template<class T> void integer(T& value) {
         static_assert(std::is_unsigned_v<T>);
-        if (reading && size - offset < sizeof(T)) throw std::runtime_error("Truncated multiplayer message");
-        if (reading) value = 0;
-        for (std::size_t i = 0; i < sizeof(T); ++i) {
-            if (reading) value |= T(input[offset++]) << (8 * i);
-            else bytes.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+        if (reading) {
+            if (size - offset < sizeof(T)) throw std::runtime_error("Truncated multiplayer message");
+            value = 0;
+            for (std::size_t i = 0; i < sizeof(T); ++i) value |= T(input[offset++]) << (8 * i);
+        } else {
+            requireWriteSpace(sizeof(T));
+            for (std::size_t i = 0; i < sizeof(T); ++i) bytes.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
         }
     }
     void number(float& value) {
@@ -53,12 +60,15 @@ struct Wire {
         if (!std::isfinite(value) || std::abs(value) > 1e8) throw std::runtime_error("Invalid multiplayer number");
     }
     void text(std::string& value, std::size_t maximum) {
-        if (value.size() > maximum) throw std::runtime_error("Multiplayer string too long");
+        if (!reading && value.size() > maximum) throw OutgoingMessageTooLarge("Multiplayer string too long");
         auto length = static_cast<std::uint16_t>(value.size());
         integer(length);
         if (length > maximum || (reading && length > size - offset)) throw std::runtime_error("Invalid multiplayer string");
         if (reading) { value.assign(reinterpret_cast<const char*>(input + offset), length); offset += length; }
-        else bytes.insert(bytes.end(), value.begin(), value.end());
+        else {
+            requireWriteSpace(value.size());
+            bytes.insert(bytes.end(), value.begin(), value.end());
+        }
     }
     void vector(glm::vec3& p) { number(p.x); number(p.y); number(p.z); }
     void matrix(glm::mat4& m) { for (int c = 0; c < 4; ++c) for (int r = 0; r < 4; ++r) number(m[c][r]); }
@@ -78,11 +88,15 @@ struct Wire {
             std::abs(glm::length(rotation)-1)>.001f) throw std::runtime_error("Invalid physical body box");
         if (reading) m=glm::translate(glm::mat4(1),center)*glm::mat4_cast(glm::normalize(rotation))*glm::scale(glm::mat4(1),size);
     }
-    template<class T, class F> void list(std::vector<T>& values, std::size_t limit, F item) {
-        if (values.size() > limit) throw std::runtime_error("Too many multiplayer records");
-        auto count = static_cast<std::uint32_t>(values.size());
+    std::uint32_t recordCount(std::size_t length, std::size_t limit, const char* error) {
+        if (!reading && length > limit) throw OutgoingMessageTooLarge(error);
+        auto count = static_cast<std::uint32_t>(length);
         integer(count);
-        if (count > limit) throw std::runtime_error("Too many multiplayer records");
+        if (count > limit) throw std::runtime_error(error);
+        return count;
+    }
+    template<class T, class F> void list(std::vector<T>& values, std::size_t limit, F item) {
+        const auto count = recordCount(values.size(), limit, "Too many multiplayer records");
         if (reading && count > size - offset) throw std::runtime_error("Truncated multiplayer list");
         if (reading) values.resize(count);
         for (auto& value : values) item(value);
@@ -107,8 +121,8 @@ void itemTagState(Wire& w,std::optional<viewer::ItemTagState>& state) {
     w.list(state->partTags,64,[&](std::vector<std::string>& tags) { itemTags(w,tags); });
 }
 void itemMesh(Wire& w,std::vector<viewer::ItemModelVertex>& mesh) {
-    auto count=static_cast<std::uint32_t>(mesh.size()); w.integer(count);
-    if ((!w.reading && mesh.size()>4095) || count>4095 || count%3) throw std::runtime_error("Invalid custom mesh size");
+    const auto count = w.recordCount(mesh.size(), 4095, "Invalid custom mesh size");
+    if (count % 3) throw std::runtime_error("Invalid custom mesh size");
     if (!count) { if (w.reading) mesh.clear(); return; }
     std::array<std::vector<glm::vec3>,3> dictionaries;
     std::vector<std::array<std::uint16_t,3>> indices;
@@ -775,9 +789,7 @@ void medicalRecords(Wire& w, std::optional<viewer::PlayerHealth>& medical, const
     if (!present) { medical.reset(); return; }
     viewer::PlayerHealth restored;
     restored.attributes() = attributes;
-    std::uint32_t count = w.reading ? 0 : static_cast<std::uint32_t>(medical->injuries().size());
-    w.integer(count);
-    if (count > 1024) throw std::runtime_error("Too many player injuries");
+    const auto count = w.recordCount(w.reading ? 0 : medical->injuries().size(), 1024, "Too many player injuries");
     for (std::uint32_t i = 0; i < count; ++i) {
         std::uint64_t id = 0;
         std::uint8_t part = 0, type = 0;
@@ -1220,7 +1232,6 @@ std::vector<std::uint8_t> encode(const Message& message) {
     std::uint8_t type = static_cast<std::uint8_t>(message.index());
     w.integer(magic); w.integer(version); w.integer(type);
     std::visit([&](auto value) { payload(w, value); }, message);
-    if (w.bytes.size() > maxMessageBytes) throw std::runtime_error("Multiplayer message exceeds budget");
     return w.bytes;
 }
 Message decode(const void* data, std::size_t bytes) {
