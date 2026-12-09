@@ -4,7 +4,8 @@
 #include "shader_program.hpp"
 #include <glm/gtc/noise.hpp>
 #include <glm/gtc/type_ptr.hpp>
-#include <cstdint>
+#include <array>
+#include <optional>
 
 namespace viewer {
 namespace {
@@ -12,13 +13,7 @@ constexpr float spacing = 18.f;
 constexpr int resolution = 64;
 
 std::optional<glm::vec4> placePatch(const CollisionWorld& world, glm::ivec2 cell) {
-    // Stable positions on both sides of the world origin, independent of visit order.
-    std::uint32_t seed = std::uint32_t(cell.x) * 0x9e3779b9u ^ std::uint32_t(cell.y) * 0x85ebca6bu;
-    seed ^= seed >> 16;
-    seed *= 0x7feb352du;
-    seed ^= seed >> 15;
-    seed *= 0x846ca68bu;
-    seed ^= seed >> 16;
+    const auto seed = groundCellSeed(cell);
     if ((seed & 255u) < 92u) return std::nullopt;
     const glm::vec2 jitter((seed >> 8) & 255u, (seed >> 16) & 255u);
     const auto p = (glm::vec2(cell) + .18f + jitter * (.64f / 255.f)) * spacing;
@@ -72,26 +67,15 @@ FogPatchRenderer::~FogPatchRenderer() {
 }
 
 void FogPatchRenderer::updateCells(glm::ivec2 center) {
-    std::array<glm::vec4, side * side> patches;
-    count_ = 0;
-    for (int z = center.y - radius; z <= center.y + radius; ++z) {
-        for (int x = center.x - radius; x <= center.x + radius; ++x) {
-            // Wrap the grid so adjacent windows share all but one row or column.
-            const auto wrap = [](int v) { return (v % side + side) % side; };
-            auto& cell = cells_[wrap(z) * side + wrap(x)];
-            const glm::ivec2 position(x, z);
-            if (!center_ || cell.position != position) cell = {position, placePatch(world_, position)};
-            if (cell.patch) patches[count_++] = *cell.patch;
-        }
-    }
-    center_ = center;
+    Grid::Instances patches;
+    count_ = GLsizei(grid_.gather(center, patches, [&](glm::ivec2 position) { return placePatch(world_, position); }));
     glBindBuffer(GL_ARRAY_BUFFER, buffer_);
     glBufferData(GL_ARRAY_BUFFER, count_ * sizeof(glm::vec4), patches.data(), GL_DYNAMIC_DRAW);
 }
 
 void FogPatchRenderer::draw(glm::vec3 eye, const glm::mat4& projectionView, glm::vec3 color, double seconds) {
     const glm::ivec2 cell(glm::floor(glm::vec2(eye.x, eye.z) / spacing));
-    const bool moved = !center_ || *center_ != cell;
+    const bool moved = !grid_.centeredAt(cell);
     if (!moved && !count_) return;
     ParticleDrawState state;
     if (moved) updateCells(cell);

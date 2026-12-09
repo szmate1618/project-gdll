@@ -3,7 +3,7 @@
 These are optional local rendering ideas. Prefer a bounded number of nearby
 effects, skip inactive work and check the result on the game map.
 
-- [ ] **Wind-blown leaves and debris** — Tumble a few leaves and scraps of paper across roads in the same direction as tree movement.
+- [x] **[Wind-blown leaves and debris](../docs/VIEWER.md#wind-blown-leaves-and-debris)** — Enable tumbling leaves and paper with `--wind-debris`.
 - [ ] **Illuminated windows** — Give a small, stable selection of windows a warm glow at night while keeping the view through the glass clear.
 - [ ] **Moths around streetlights** — Circle a few tiny particles around nearby lit bulbs and follow their flicker.
 - [ ] **Moving cloud shadows** — Let the drifting cloud pattern gently shade sunlit parts of the landscape.

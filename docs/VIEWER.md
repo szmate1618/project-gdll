@@ -4165,6 +4165,27 @@ Disable just the mist, or both atmospheric effects, for comparisons:
 ./build/godollo_viewer output/godollo.glb --fps --no-ground-fog --no-haze
 ```
 
+## Wind-blown leaves and debris
+
+Use `--wind-debris` in the viewer or multiplayer client to send dry leaves and
+scraps of paper tumbling across nearby roads and terrain. They follow the
+same gusts as the trees. The effect defaults off and works independently of
+`--tree-wind` and rain.
+
+```bash
+./build/godollo_viewer output/godollo.glb --fps --tree-wind --wind-debris
+```
+
+A rolling 11 × 11 grid caches short paths in 4.5 m cells. Only newly entered
+cells need ground queries. Each path samples five points and skips missing
+ground, steep slopes and building interiors. Pieces can still clip small
+obstacles or uneven ground between samples. They have no gameplay physics.
+
+One instanced draw animates the pieces and their soft contact shadows.
+They fade from 11 to 18 m. Use `--animation-time` to freeze the motion.
+When disabled, the renderer loads no debris shaders, allocates no debris
+buffers or grid, and skips placement, animation and drawing.
+
 ## Localized fog patches
 
 Use `--fog-patches` in the viewer or multiplayer client for wisps that drift

@@ -530,6 +530,7 @@ struct Graphics {
         const bool rain = options.rain && !options.arenaMode;
         if (rain) renderer->setRain(true, options.rainEffects);
         if (options.fogPatches && !options.arenaMode) renderer->setFogPatches(scene.collision.get());
+        if (options.windDebris && !options.arenaMode) renderer->setWindDebris(scene.collision.get());
         if (options.streetlights && !scene.mapPath.empty())
             renderer->setStreetlights(scene.mapPath.parent_path() / "poles.instances.json");
         renderer->setFlashlightDust(true);

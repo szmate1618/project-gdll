@@ -1,4 +1,5 @@
 #include "collision_world.hpp"
+#include "ground_effect_grid.hpp"
 #include "renderer.hpp"
 
 #include <GLFW/glfw3.h>
@@ -138,7 +139,25 @@ glm::vec3 renderCard(Layer kind, float distance, bool haze, bool groundFog = fal
     return result;
 }
 
-void checkFogPatches() {
+void checkGroundGrid() {
+    viewer::GroundEffectGrid<glm::ivec2, 1> grid;
+    decltype(grid)::Instances points;
+    int queries = 0;
+    const auto place = [&](glm::ivec2 cell) -> std::optional<glm::ivec2> {
+        ++queries;
+        if (!cell.x) return std::nullopt;
+        return cell;
+    };
+    require(grid.gather({0, 0}, points, place) == 6 && queries == 9, "Initial ground cell placement failed");
+    require(grid.gather({0, 0}, points, place) == 6 && queries == 9, "Empty cells must also stay cached");
+    require(grid.gather({-1, 0}, points, place) == 6 && queries == 12,
+            "Moving one cell across zero should sample just one new column");
+    require(grid.gather({10, -10}, points, place) == 9 && queries == 21 &&
+            points.front() == glm::ivec2(9, -11) && points.back() == glm::ivec2(11, -9),
+            "Teleporting must replace the entire grid without retaining stale paths");
+}
+
+void checkGroundEffects() {
     auto terrain = card({0, 0, 0});
     terrain.draws.front().name = "terrain";
     terrain.draws.front().transform = glm::scale(glm::rotate(glm::mat4(1), glm::radians(-90.f),
@@ -164,8 +183,14 @@ void checkFogPatches() {
         glReadPixels(0, 0, width, height, GL_RED, GL_UNSIGNED_BYTE, red.data());
         return std::make_pair(primitives, red);
     };
+    const auto readDepth = [] {
+        std::vector<float> depth(width * height);
+        glReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+        return depth;
+    };
     const auto clear = frame(0);
-    require(frame(5) == clear, "Disabled patches changed the scene");
+    const auto clearDepth = readDepth();
+    require(frame(5) == clear, "Disabled ground effects changed the scene");
     renderer.setFogPatches(&world);
     const auto mist = frame(0);
     require(mist.first > clear.first && mist.second != clear.second, "Missing local mist");
@@ -180,8 +205,37 @@ void checkFogPatches() {
     renderer.setFogPatches(&empty);
     require(frame(0) == clear, "Fog appeared without supporting terrain");
     renderer.setFogPatches(nullptr);
+    renderer.setWindDebris(&world);
+    const auto debris = frame(0);
+    require(debris.first > clear.first && debris.second != clear.second, "No wind-blown debris on outdoor terrain");
+    require(readDepth() == clearDepth, "Debris and contact shadows must preserve scene depth");
+    require(frame(.4).second != debris.second, "Debris must move with animation time");
+    view.setPosition({-45, 1.7f, 19});
+    frame(3);
+    view = camera();
+    require(frame(0) == debris, "Frozen debris must stay anchored after crossing grid boundaries");
+    renderer.setFogPatches(&world);
+    require(frame(0).first == mist.first + debris.first - clear.first, "Fog and debris must draw together");
+    renderer.setWindDebris(nullptr);
+    require(frame(0) == mist, "Removing debris must preserve fog and leave no extra draws");
+    renderer.setWindDebris(&world);
+    renderer.setFogPatches(nullptr);
+    require(frame(0) == debris, "Removing fog must preserve wind-blown debris");
+    renderer.setWindDebris(nullptr);
+    require(frame(.4) == clear, "Disabling debris must restore the original pixels and primitive count");
+    renderer.setWindDebris(&empty);
+    require(frame(0) == clear, "Debris must not draw without supporting ground");
+
+    auto building = terrain;
+    const auto floor = terrain.draws.front().transform;
+    building.draws.push_back({0, floor, "building_test_walls"});
+    building.draws.push_back({0, glm::translate(glm::mat4(1), {0, 4, 0}) * floor, "building_test_roof"});
+    viewer::CollisionWorld enclosed(building);
+    renderer.setWindDebris(&enclosed);
+    require(frame(0) == clear, "Outdoor debris must skip paths inside buildings");
+    renderer.setWindDebris(nullptr);
     glDeleteQueries(1, &query);
-    viewer::Renderer::checkErrors("fog patches");
+    viewer::Renderer::checkErrors("local ground effects");
 }
 
 void checkLayers() {
@@ -449,7 +503,8 @@ int main() {
     glfwMakeContextCurrent(window);
     int result = 0;
     try {
-        checkFogPatches();
+        checkGroundGrid();
+        checkGroundEffects();
         checkLayers();
         checkLinearBlend();
         checkGroundLayers();

@@ -91,6 +91,11 @@ int main(int argc, char** argv) {
             require(!options.treeWind && !options.fogPatches && !options.clouds && !options.rain &&
                     effects.treeWind && effects.fogPatches && effects.clouds && effects.rain,
                     "Wind, fog patches, clouds and rain must be opt-in");
+            const char* debris[] = {"client", "--wind-debris"};
+            const auto windy = multiplayer::parseOptions(2, const_cast<char**>(debris), false);
+            require(windy.windDebris && !windy.treeWind && !windy.rain && !windy.fogPatches &&
+                    !effects.windDebris && !options.windDebris,
+                    "Wind debris must be opt-in and independent of tree wind, fog and rain");
             const char* reduced[] = {"client", "--rain", "--no-puddles", "--no-tire-spray"};
             const auto limited = multiplayer::parseOptions(4, const_cast<char**>(reduced), false);
             require(effects.rainEffects.puddles && effects.rainEffects.tireSpray && limited.rain &&
@@ -101,6 +106,7 @@ int main(int argc, char** argv) {
             lit.rainEffects = limited.rainEffects;
             lit.clouds = true;
             lit.treeWind = true;
+            lit.windDebris = true;
             lit.fogPatches = true;
             lit.streetlights = true;
             require(multiplayer::sceneFingerprint(lit, 7, spawn, {first}) == fingerprint,

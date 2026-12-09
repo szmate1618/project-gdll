@@ -63,6 +63,7 @@ struct Options {
     viewer::RainEffects rainEffects;
     bool clouds = false;
     bool treeWind = false;
+    bool windDebris = false;
     bool fogPatches = false;
     bool streetlights = false; // Local night visuals only.
     ClientDisplay display; // Client presentation only; excluded from scene identity.

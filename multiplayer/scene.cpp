@@ -118,6 +118,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
         else if (arg == "--no-tire-spray" && !server) o.rainEffects.tireSpray = false;
         else if (arg == "--clouds" && !server) o.clouds = true;
         else if (arg == "--tree-wind" && !server) o.treeWind = true;
+        else if (arg == "--wind-debris" && !server) o.windDebris = true;
         else if (arg == "--fog-patches" && !server) o.fogPatches = true;
         else if (arg == "--streetlights" && !server) o.streetlights = true;
         else if (arg == "--distant-scene-cache" && !server) { o.distantSceneCache = true; o.graphics.distantScenery = viewer::distantSceneryShortcutIndex; }
@@ -145,6 +146,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
                                   << "        --no-puddles and --no-tire-spray disable those effects independently\n"
                                   << "        --clouds enables drifting clouds in the sky\n"
                                   << "        --tree-wind enables wind in nearby trees and shrubs\n"
+                                  << "        --wind-debris enables wind-blown leaves and scraps of paper\n"
                                   << "        --fog-patches enables drifting patches of ground mist\n"
                                   << "        --streetlights enables decorative lamps on mapped poles at night\n"
                                   << "        --no-indoor-wall-occlusion disables indoor camera culling for comparison\n";

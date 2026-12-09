@@ -10,6 +10,7 @@
 #include "sky_renderer.hpp"
 #include "streetlight_renderer.hpp"
 #include "fog_patch_renderer.hpp"
+#include "wind_debris_renderer.hpp"
 #include "blood_mist_renderer.hpp"
 #include "liquid_renderer.hpp"
 #include "binding_renderer.hpp"
@@ -70,6 +71,12 @@ float fenceAnisotropy() {
     return 1;
 }
 } // namespace
+
+// Keep the existing single guard for local ground effects on ordinary frames.
+struct Renderer::GroundEffects {
+    std::unique_ptr<FogPatchRenderer> fog;
+    std::unique_ptr<WindDebrisRenderer> debris;
+};
 
 Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirectory,
                    const TreeLayer* trees, const ZombieLayer* zombies, const ForestLayer* forests, const DogLayer* dogs,
@@ -281,7 +288,7 @@ void Renderer::release() noexcept {
     flashlightDust_.reset();
     sky_.reset();
     streetlights_.reset();
-    fogPatches_.reset();
+    groundEffects_.reset();
     tunnelVision_.reset();
     ambientOcclusion_.reset();
     releaseZombies();
@@ -520,8 +527,25 @@ void Renderer::setSky(bool enabled, bool clouds) {
 }
 
 void Renderer::setFogPatches(const CollisionWorld* world) {
-    if (world) fogPatches_ = std::make_unique<FogPatchRenderer>(shaderDirectory_, *world);
-    else fogPatches_.reset();
+    if (world) {
+        auto fog = std::make_unique<FogPatchRenderer>(shaderDirectory_, *world);
+        if (!groundEffects_) groundEffects_ = std::make_unique<GroundEffects>();
+        groundEffects_->fog = std::move(fog);
+    } else if (groundEffects_) {
+        groundEffects_->fog.reset();
+        if (!groundEffects_->debris) groundEffects_.reset();
+    }
+}
+
+void Renderer::setWindDebris(const CollisionWorld* world) {
+    if (world) {
+        auto debris = std::make_unique<WindDebrisRenderer>(shaderDirectory_, *world);
+        if (!groundEffects_) groundEffects_ = std::make_unique<GroundEffects>();
+        groundEffects_->debris = std::move(debris);
+    } else if (groundEffects_) {
+        groundEffects_->debris.reset();
+        if (!groundEffects_->fog) groundEffects_.reset();
+    }
 }
 
 void Renderer::setStreetlights(const std::filesystem::path& poles) {
@@ -945,11 +969,15 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                                   animationSeconds, height_);
         }
     }
-    if (fogPatches_) {
-        // Lift the mist slightly above the horizon color so it remains visible in dense haze.
-        const auto tint = glm::mix(glm::vec3(.94f, .97f, 1.f), glm::vec3(.20f, .25f, .32f), lighting.nightBlend);
-        const auto color = glm::mix(backgroundSrgb_, tint, .5f);
-        fogPatches_->draw(camera.position(), gpuProjection * view, color, animationSeconds);
+    if (groundEffects_) {
+        const auto matrix = gpuProjection * view;
+        if (groundEffects_->debris)
+            groundEffects_->debris->draw(camera.position(), matrix, dayNightDisplayTint(lighting), animationSeconds);
+        if (groundEffects_->fog) {
+            // Lift the mist slightly above the horizon color so it remains visible in dense haze.
+            const auto tint = glm::mix(glm::vec3(.94f, .97f, 1.f), glm::vec3(.20f, .25f, .32f), lighting.nightBlend);
+            groundEffects_->fog->draw(camera.position(), matrix, glm::mix(backgroundSrgb_, tint, .5f), animationSeconds);
+        }
     }
     if (rain_) drawRain(camera, animationSeconds, lighting.nightBlend, flashlight);
     glBindVertexArray(0);

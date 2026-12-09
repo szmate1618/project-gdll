@@ -1,10 +1,9 @@
 #pragma once
 
+#include "ground_effect_grid.hpp"
 #include "opengl.hpp"
 #include <glm/glm.hpp>
-#include <array>
 #include <filesystem>
-#include <optional>
 
 namespace viewer {
 class CollisionWorld;
@@ -20,15 +19,9 @@ public:
     void draw(glm::vec3 eye, const glm::mat4& projectionView, glm::vec3 color, double seconds);
 
 private:
-    struct Cell {
-        glm::ivec2 position{0};
-        std::optional<glm::vec4> patch; // Ground position and animation phase.
-    };
-    static constexpr int radius = 4;
-    static constexpr int side = 2 * radius + 1;
     const CollisionWorld& world_;
-    std::optional<glm::ivec2> center_;
-    std::array<Cell, side * side> cells_;
+    using Grid = GroundEffectGrid<glm::vec4, 4>;
+    Grid grid_;
     GLsizei count_ = 0;
     GLuint program_ = 0, vao_ = 0, buffer_ = 0, noise_ = 0;
     GLint projectionView_ = -1, eyeTime_ = -1, color_ = -1;

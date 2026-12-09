@@ -617,7 +617,8 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src
     src/building_renderer.cpp
     src/tree_renderer.cpp src/forest_renderer.cpp
     src/dog_renderer.cpp src/zombie_renderer.cpp src/zombie_animation_transition.cpp src/zombie_wound_renderer.cpp src/zombie_palette_cache.cpp src/shadow_map.cpp
-    src/ambient_occlusion.cpp src/renderer_weather.cpp src/fog_patch_renderer.cpp src/sky_renderer.cpp src/cloud_renderer.cpp
+    src/ambient_occlusion.cpp src/renderer_weather.cpp src/fog_patch_renderer.cpp src/wind_debris_renderer.cpp
+    src/sky_renderer.cpp src/cloud_renderer.cpp
     src/rain_renderer.cpp src/lightning_renderer.cpp src/streetlight_renderer.cpp src/streetlight_field.cpp
     src/flashlight_dust.cpp src/blood_mist_renderer.cpp src/fire_renderer.cpp src/shader_program.cpp)
 target_link_libraries(viewer_renderer PUBLIC

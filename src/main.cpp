@@ -128,6 +128,7 @@ struct Options {
     viewer::RainEffects rainEffects;
     bool flashlightDust = true;
     bool treeWind = false;
+    bool windDebris = false;
     bool fogPatches = false;
     bool streetlights = false;
     bool sky = true;
@@ -315,6 +316,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--no-guardrails") options.noGuardrails = true;
         else if (argument == "--no-poles") options.noPoles = true;
         else if (argument == "--tree-wind") options.treeWind = true;
+        else if (argument == "--wind-debris") options.windDebris = true;
         else if (argument == "--fog-patches") options.fogPatches = true;
         else if (argument == "--streetlights") options.streetlights = true;
         else if (argument == "--forests" || argument == "--forest")
@@ -495,6 +497,7 @@ void printHelp() {
               << "  --poles FILE        Load a mapped pole column JSON explicitly\n"
               << "  --no-poles          Disable pole columns, shadows and collisions\n"
               << "  --tree-wind         Enable wind in nearby trees and shrubs\n"
+              << "  --wind-debris       Blow leaves and scraps of paper across the ground\n"
               << "  --fog-patches       Enable drifting patches of ground mist\n"
               << "  --streetlights      Enable decorative lamps on mapped poles at night\n"
               << "  --guardrails FILE   Load a mapped guardrail GLB layer explicitly\n"
@@ -2232,6 +2235,7 @@ int run(const Options& options) {
     renderer.setNight(options.night);
     renderer.setSky(options.sky, options.clouds);
     if (options.fogPatches) renderer.setFogPatches(&collision);
+    if (options.windDebris) renderer.setWindDebris(&collision);
     if (!streetlightPoles.empty()) renderer.setStreetlights(streetlightPoles);
     renderer.setRain(options.rain, options.rainEffects);
     renderer.setFlashlightDust(options.flashlightDust);

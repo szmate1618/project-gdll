@@ -57,7 +57,6 @@ class AmbientOcclusion;
 class RainRenderer;
 class SkyRenderer;
 class StreetlightRenderer;
-class FogPatchRenderer;
 class TunnelVisionRenderer;
 class BloodMistRenderer;
 class LiquidRenderer;
@@ -223,6 +222,7 @@ public:
     void setSky(bool enabled, bool clouds = false);
     // The static world must outlive the effect. Pass nullptr to release it.
     void setFogPatches(const CollisionWorld* world);
+    void setWindDebris(const CollisionWorld* world);
     // Pass the validated pole manifest. An empty path disables night lighting.
     void setStreetlights(const std::filesystem::path& poles);
     // Borrow only during render's drawOpaque callback, while the field is bound.
@@ -786,7 +786,8 @@ private:
     std::unique_ptr<SkyRenderer> sky_;
     std::unique_ptr<StreetlightRenderer> streetlights_;
     StreetlightRenderer* streetlightFrame_ = nullptr;
-    std::unique_ptr<FogPatchRenderer> fogPatches_;
+    struct GroundEffects;
+    std::unique_ptr<GroundEffects> groundEffects_;
     std::unique_ptr<RainRenderer> rain_;
     bool flashlightDustEnabled_ = false;
     std::unique_ptr<FlashlightDust> flashlightDust_;

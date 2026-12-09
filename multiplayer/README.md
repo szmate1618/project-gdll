@@ -355,9 +355,11 @@ skips the enclosed arena and applies only to your client. The host does
 not need to enable it. The client does not trigger lightning flashes.
 
 Use `--clouds` for [drifting clouds](../docs/VIEWER.md#sky), `--tree-wind`
-for nearby tree and shrub movement and `--fog-patches` for
-[drifting ground mist](../docs/VIEWER.md#localized-fog-patches).
-All three default off and affect only this client. The enclosed arena skips mist.
+for nearby tree and shrub movement, `--wind-debris` for
+[wind-blown leaves and paper](../docs/VIEWER.md#wind-blown-leaves-and-debris)
+and `--fog-patches` for [drifting ground mist](../docs/VIEWER.md#localized-fog-patches).
+All four default off and affect only this client. The enclosed arena skips
+mist and debris.
 
 Use `--streetlights` to enable [decorative night lighting](../docs/VIEWER.md#optional-streetlights)
 for this client. Lamps illuminate nearby cars, zombies, dogs, other players
