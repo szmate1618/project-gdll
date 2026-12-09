@@ -317,10 +317,10 @@ void checkWetAsphalt() {
     view.setOrientation(-90, -25);
     renderer.render(view);
     const auto dry = pixels();
-    renderer.setRain(true, false, false);
+    renderer.setRain(true, {false, false});
     renderer.render(view, .5);
     const auto plain = pixels();
-    renderer.setRain(true, true, false);
+    renderer.setRain(true, {true, false, false});
     renderer.render(view, .5);
     const auto wet = pixels();
     require(addedBrightness(wet, plain, 80, 260, 20, 90) < -10,
@@ -338,7 +338,7 @@ void checkWetAsphalt() {
     require(renderer.distantCacheStats().refreshed &&
             addedBrightness(pixels(), plain, 80, 260, 20, 90) < -10,
             "The far capture must shade asphalt with the same wet material");
-    renderer.setRain(true, false, false);
+    renderer.setRain(true, {false, false});
     renderer.render(view, .5, {}, .001);
     require(renderer.distantCacheStats().refreshed &&
             std::abs(addedBrightness(pixels(), plain, 80, 260, 20, 90)) < 1,
@@ -347,6 +347,114 @@ void checkWetAsphalt() {
     renderer.setRain(false);
     renderer.render(view, .5);
     require(dry == pixels(), "Turning rain off must restore the dry asphalt shader");
+}
+
+void checkPuddles() {
+    viewer::Model model;
+    addSurface(model, "roads_procedural_asphalt", 0, 0);
+    addSurface(model, "building_test_roof", -15, 8, 15);
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.resize(width, height);
+    renderer.setShadows(false);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    auto view = camera();
+    view.setOrientation(-90, -32);
+    const auto frame = [&](bool puddles, double time) {
+        renderer.setRain(true, {true, false, puddles, false});
+        renderer.render(view, time);
+        return pixels();
+    };
+    const auto wet = frame(false, .7);
+    const auto first = frame(true, .7);
+    require(changed(wet, first) > 2000, "Exposed asphalt must have distinct patches of water");
+    require(first == frame(true, .7), "Puddle positions and ripples must repeat at frozen time");
+    const auto later = frame(true, .83);
+    const auto laterWet = frame(false, .83);
+    std::size_t steady = 0, moving = 0;
+    for (int i = 0; i < width * height; ++i) {
+        const int difference = first[3*i] - wet[3*i];
+        const int next = later[3*i] - laterWet[3*i];
+        if (i % width < width / 2 - 20)
+            require(difference == 0 && next == 0, "Sheltered asphalt must stay free of puddles");
+        if (difference > 4 && difference == next) ++steady;
+        if (std::abs(difference - next) > 4) ++moving;
+    }
+    require(moving > 100 && steady > moving, "Ripples must animate within stable puddle outlines");
+    require(frame(false, .7) == wet, "Switching off puddles must keep the original wet asphalt");
+    renderer.setNight(true);
+    const auto dark = frame(false, .5);
+    require(changed(frame(true, .5), dark) > 100, "The night road pass must also show puddles");
+    viewer::Renderer::checkErrors("puddles");
+}
+
+void checkTireSpray() {
+    viewer::Model model;
+    addSurface(model, "roads_asphalt", 0, 0);
+    addSurface(model, "building_test_roof", -17, 8, 15);
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::VehicleLayer cars(physics);
+    cars.add({0, viewer::vehiclePivotHeight, -8});
+    const auto initial = cars.pose(0);
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.resize(width, height);
+    renderer.setShadows(false);
+    renderer.setGroundFog(false);
+    renderer.updateVehicles(cars);
+    auto view = camera();
+    view.setOrientation(-90, -12);
+    const auto frame = [&](float speed, double time = .5, glm::vec3 offset = glm::vec3(0)) {
+        auto pose = initial;
+        pose.chassis.center += offset;
+        for (auto& wheel : pose.wheels) wheel[3] += glm::vec4(offset, 0);
+        cars.setPose(0, pose, {0, 0, -speed});
+        renderer.render(view, time);
+        return pixels();
+    };
+    require(frame(0) == frame(16), "Moving tires must add nothing to dry frames");
+    renderer.setRain(true, {true, false, false, false});
+    const auto primitives = [&](float speed) {
+        frame(speed); // Exclude the height-map refresh after changing options.
+        GLuint query, count;
+        glGenQueries(1, &query);
+        glBeginQuery(GL_PRIMITIVES_GENERATED, query);
+        renderer.render(view, .5);
+        glEndQuery(GL_PRIMITIVES_GENERATED);
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &count);
+        glDeleteQueries(1, &query);
+        return count;
+    };
+    const auto baseline = primitives(16);
+    const auto disabled = frame(16);
+    renderer.setRain(true, {true, false, false, true});
+    require(primitives(0) == baseline && primitives(16) > baseline,
+            "The spray draw must be skipped when no car is moving");
+    const auto stopped = frame(0);
+    require(disabled == stopped && frame(1) == stopped, "Disabled, parked and creeping cars must have no spray");
+    const auto fast = frame(16);
+    require(changed(fast, stopped) > 400 && frame(16) == fast, "Moving tires must create repeatable spray");
+    const auto later = frame(16, .6);
+    const auto laterStopped = frame(0, .6);
+    std::size_t moving = 0;
+    for (std::size_t i = 0; i < fast.size(); i += 3)
+        if (std::abs((fast[i] - stopped[i]) - (later[i] - laterStopped[i])) > 3) ++moving;
+    require(moving > 100, "Spray must animate independently of the falling rain");
+    const auto brightness = [&](const auto& a, const auto& b) {
+        return addedBrightness(a, b, 0, width, 0, height / 2);
+    };
+    require(brightness(fast, stopped) > brightness(frame(5), stopped) * 2,
+            "Fast tires must throw a stronger plume");
+    require(brightness(fast, stopped) > brightness(frame(-16), stopped) * 2,
+            "Reversing must throw spray away from a rear observer");
+    for (const glm::vec3 offset : {glm::vec3(-3.5f, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, -12)})
+        require(frame(16, .5, offset) == frame(0, .5, offset), "Covered, airborne and distant wheels must stay clear");
+    renderer.setNight(true);
+    renderer.setFlashlight(false);
+    const auto unlit = brightness(frame(16), frame(0));
+    renderer.setFlashlight(true);
+    const auto lit = brightness(frame(16), frame(0));
+    require(lit > 0 && lit > unlit * 1.5, "Spray in a flashlight beam must brighten at night");
+    viewer::Renderer::checkErrors("tire spray");
 }
 
 void checkSplashes() {
@@ -363,7 +471,7 @@ void checkSplashes() {
     view.setPosition({-90, 15.7f, 0});
     view.setOrientation(-90, -25);
     const auto frame = [&](bool splash, double time) {
-        renderer.setRain(true, false, splash);
+        renderer.setRain(true, {false, splash, false, false});
         renderer.render(view, time);
         return pixels();
     };
@@ -523,6 +631,8 @@ int main() {
         checkOcclusion();
         checkShelter();
         checkWetAsphalt();
+        checkPuddles();
+        checkTireSpray();
         checkSplashes();
         checkDust();
         checkState();

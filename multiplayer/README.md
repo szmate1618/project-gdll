@@ -346,8 +346,11 @@ local camera and the currently rendered floorplan. Use
 `--no-indoor-wall-occlusion` to disable it for comparison.
 
 Use `--rain` for [rain, ground splashes and wet roads](../docs/VIEWER.md#rain).
-At night your flashlight, nearby players' flashlights and car headlights
-illuminate the rain. Rain audio softens indoors. The effect defaults off,
+Exposed asphalt shows puddles with expanding ripples. Nearby moving cars
+throw spray behind their wheels. Disable either effect locally with
+`--no-puddles` or `--no-tire-spray`. At night your flashlight, nearby players'
+flashlights and car headlights illuminate the rain and spray. Rain audio
+softens indoors. The effect defaults off,
 skips the enclosed arena and applies only to your client. The host does
 not need to enable it. The client does not trigger lightning flashes.
 

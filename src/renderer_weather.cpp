@@ -1,47 +1,46 @@
 #include "renderer.hpp"
 #include "rain_renderer.hpp"
 #include "shader_program.hpp"
+#include "vehicle_layer.hpp"
 #include <glm/gtc/type_ptr.hpp>
+#include <limits>
 #include <utility>
 
 namespace viewer {
 
-Renderer::WetAsphalt::WetAsphalt(const std::filesystem::path& directory) {
-    const std::string defines = "#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0\n#define WET_ASPHALT 1";
-    const auto vertex = directory / "basic.vert", fragment = directory / "basic.frag";
-    try {
-        program = createShaderProgram(vertex, fragment, defines);
-        uniforms = BasicShaderUniforms(program);
-        daylight = createShaderProgram(vertex, fragment, defines + "\n#define TOWN_DAYLIGHT 1");
-        daylightUniforms = BasicShaderUniforms(daylight);
-    } catch (...) {
-        glDeleteProgram(program);
-        glDeleteProgram(daylight);
-        throw;
-    }
+Renderer::WetAsphalt::Surface::Surface(const std::filesystem::path& directory, bool daylight, bool puddles) {
+    std::string defines = "#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0\n#define WET_ASPHALT 1";
+    if (daylight) defines += "\n#define TOWN_DAYLIGHT 1";
+    if (puddles) defines += "\n#define RAIN_PUDDLES 1";
+    program = createShaderProgram(directory / "basic.vert", directory / "basic.frag", defines);
+    uniforms = BasicShaderUniforms(program);
+    shelterMap = glGetUniformLocation(program, "uShelterMap");
+    shelter = glGetUniformLocation(program, "uShelter");
+    time = glGetUniformLocation(program, "uRainTime");
 }
 
-Renderer::WetAsphalt::~WetAsphalt() {
-    glDeleteProgram(program);
-    glDeleteProgram(daylight);
+Renderer::WetAsphalt::Surface::~Surface() { glDeleteProgram(program); }
+
+Renderer::WetAsphalt::WetAsphalt(const std::filesystem::path& directory, bool enabled)
+    : puddles(enabled), general(directory, false, enabled), daylight(directory, true, enabled) {}
+
+const Renderer::WetAsphalt::Surface& Renderer::selectWetAsphaltShader() {
+    const auto& road = daylightTown_ && !insideSunShell_ ? wetAsphalt_->daylight : wetAsphalt_->general;
+    bindBasicProgram(road.program, road.uniforms);
+    return road;
 }
 
-void Renderer::selectWetAsphaltShader() {
-    if (daylightTown_ && !insideSunShell_) bindBasicProgram(wetAsphalt_->daylight, wetAsphalt_->daylightUniforms);
-    else bindBasicProgram(wetAsphalt_->program, wetAsphalt_->uniforms);
-}
-
-void Renderer::setRain(bool enabled, bool wetAsphalt, bool splashes) {
+void Renderer::setRain(bool enabled, RainEffects effects) {
     if (!enabled) rain_.reset();
-    else if (!rain_ || rain_->splashesEnabled() != splashes) {
+    else if (!rain_ || rain_->splashesEnabled() != effects.splashes || rain_->tireSprayEnabled() != effects.tireSpray) {
         rain_ = std::make_unique<RainRenderer>(shaderDirectory_,
             [this](const VisibilityBounds& area, GLint model, GLint ground) {
                 drawRainSurfaces(area, model, ground);
-            }, splashes);
+            }, effects);
     }
-    const bool wet = enabled && wetAsphalt && !asphaltSources_.empty();
-    if (wet == bool(wetAsphalt_)) return;
-    if (wet) wetAsphalt_ = std::make_unique<WetAsphalt>(shaderDirectory_);
+    const bool wet = enabled && effects.wetAsphalt && !asphaltSources_.empty();
+    if (wet == bool(wetAsphalt_) && (!wet || wetAsphalt_->puddles == effects.puddles)) return;
+    if (wet) wetAsphalt_ = std::make_unique<WetAsphalt>(shaderDirectory_, effects.puddles);
     else wetAsphalt_.reset();
     if (distantCache_) distantCache_->invalidate();
 }
@@ -49,18 +48,17 @@ void Renderer::setRain(bool enabled, bool wetAsphalt, bool splashes) {
 namespace {
 constexpr float rainLightCutoff = 30.f; // Camera distance in meters.
 
-// Keep only the nearest few sources from the existing scene light lists.
-// A pair of headlights always enters or leaves the rain pass together.
+// Reuse the visible car and lighting lists, retaining only a bounded set.
 template<class T, int Limit>
-struct NearbyLights {
+struct NearbySources {
     struct Entry {
-        float distance = rainLightCutoff;
-        T light{};
+        float distance = std::numeric_limits<float>::infinity();
+        T source{};
     };
     std::array<Entry, Limit> entries;
 
-    void offer(float distance, T light) {
-        Entry candidate{distance, light};
+    void offer(float distance, T source) {
+        Entry candidate{distance, source};
         for (auto& entry : entries)
             if (candidate.distance < entry.distance) std::swap(candidate, entry);
     }
@@ -78,15 +76,16 @@ void Renderer::drawRain(const Camera& camera, double seconds, float nightBlend, 
         };
         if (flashlightEnabled_ && !vehicleDriver_) add(flashlight.position, flashlight.direction, 0.f, false);
 
-        NearbyLights<const FlashlightView*, RainBeams::nearbyFlashlights> handhelds;
+        NearbySources<const FlashlightView*, RainBeams::nearbyFlashlights> handhelds;
         for (std::size_t i = 0; i < remoteFlashlightCount_; ++i) {
             const auto& light = remoteFlashlights_[i];
-            handhelds.offer(glm::distance(camera.position(), light.position), &light);
+            const float distance = glm::distance(camera.position(), light.position);
+            if (distance < rainLightCutoff) handhelds.offer(distance, &light);
         }
         for (const auto& entry : handhelds.entries)
-            if (entry.light) add(entry.light->position, entry.light->direction, entry.distance, false);
+            if (entry.source) add(entry.source->position, entry.source->direction, entry.distance, false);
 
-        NearbyLights<Headlights, RainBeams::nearbyCars> cars;
+        NearbySources<Headlights, RainBeams::nearbyCars> cars;
         for (const auto car : headlightVehicles_) {
             const auto lights = vehicleHeadlights(car);
             const auto center = .5f * (lights.positions[0] + lights.positions[1]);
@@ -94,11 +93,40 @@ void Renderer::drawRain(const Camera& camera, double seconds, float nightBlend, 
         }
         for (const auto& entry : cars.entries) {
             if (entry.distance >= rainLightCutoff) break;
-            for (const auto position : entry.light.positions)
-                add(position, entry.light.direction, entry.distance, true);
+            for (const auto position : entry.source.positions)
+                add(position, entry.source.direction, entry.distance, true);
         }
     }
-    rain_->draw(camera, float(width_) / float(height_), seconds, nightBlend, nightLighting_, beams);
+    TireSpray spray;
+    if (rain_->tireSprayEnabled() && vehicleSource_) {
+        // Leave room inside the cached height map for the axles, even just
+        // before recentering. Replicas provide velocity without local physics.
+        constexpr float cutoff = 16.f;
+        struct MovingCar { std::size_t id; glm::vec3 velocity; };
+        NearbySources<MovingCar, TireSpray::maxCars> cars;
+        for (auto id : visibleVehicles_) {
+            const auto& car = vehicleInstances_[id];
+            if (vehicleRangeLimited_ && !car.detail.visible) continue;
+            const float distance = glm::distance(car.center, camera.position());
+            if (distance >= cutoff) continue;
+            const auto velocity = vehicleSource_->velocity(id);
+            if (velocity.x * velocity.x + velocity.z * velocity.z > 4.f) cars.offer(distance, {id, velocity});
+        }
+        for (const auto& entry : cars.entries) {
+            if (entry.distance >= cutoff) break;
+            const auto id = entry.source.id;
+            const auto& wheels = vehicleInstances_[id].wheels;
+            const float radius = vehicleSource_->config(id).tireRadius;
+            const float fade = 1.f - glm::smoothstep(12.f, cutoff, entry.distance);
+            spray.motion[spray.count] = glm::vec4(entry.source.velocity, fade);
+            for (std::size_t i = 0; i < wheels.size(); ++i) {
+                const auto bottom = glm::vec3(wheels[i][3]) - glm::vec3(0, radius, 0);
+                spray.wheels[4 * spray.count + i] = glm::vec4(bottom, float(id * 4 + i));
+            }
+            ++spray.count;
+        }
+    }
+    rain_->draw(camera, float(width_) / float(height_), seconds, nightBlend, nightLighting_, beams, spray);
 }
 
 void Renderer::drawRainSurfaces(const VisibilityBounds& area, GLint modelLocation, GLint groundLocation) {

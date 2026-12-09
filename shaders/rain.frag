@@ -27,6 +27,10 @@ void main() {
     float bead = max(0.0, 1.0 - length(p - tip) * 7.5);
     float base = max(0.0, 1.0 - abs(p.y) * 8.0) * (1.0 - smoothstep(0.0, 0.25 + 0.75 * vAge, p.x));
     float alpha = (0.35 * crown + 0.49 * bead + 0.36 * base) * (1.0 - vAge) * vFade;
+#elif defined(TIRE_SPRAY)
+    vec2 p = vUV * 2.0 - 1.0;
+    float mist = max(0.0, 1.0 - dot(p, p));
+    float alpha = 0.080 * mist * mist * vFade;
 #else
     float across = max(1.0 - abs(vUV.x * 2.0 - 1.0), 0.0);
     float along = smoothstep(0.0, 0.15, vUV.y) * (1.0 - smoothstep(0.75, 1.0, vUV.y));

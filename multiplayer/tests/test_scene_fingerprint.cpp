@@ -91,8 +91,14 @@ int main(int argc, char** argv) {
             require(!options.treeWind && !options.fogPatches && !options.clouds && !options.rain &&
                     effects.treeWind && effects.fogPatches && effects.clouds && effects.rain,
                     "Wind, fog patches, clouds and rain must be opt-in");
+            const char* reduced[] = {"client", "--rain", "--no-puddles", "--no-tire-spray"};
+            const auto limited = multiplayer::parseOptions(4, const_cast<char**>(reduced), false);
+            require(effects.rainEffects.puddles && effects.rainEffects.tireSpray && limited.rain &&
+                    !limited.rainEffects.puddles && !limited.rainEffects.tireSpray,
+                    "Puddles and tire spray must follow rain unless opted out");
             auto lit = options;
             lit.rain = true;
+            lit.rainEffects = limited.rainEffects;
             lit.clouds = true;
             lit.treeWind = true;
             lit.fogPatches = true;

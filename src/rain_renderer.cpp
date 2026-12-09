@@ -15,6 +15,7 @@
 
 namespace viewer {
 namespace {
+constexpr GLint puddleUnit = 8; // Scene materials, shadows, vegetation and streetlights use 0–7.
 constexpr int shelterResolution = 256;
 constexpr float shelterSize = 48.0f;
 constexpr float texelSize = shelterSize / shelterResolution;
@@ -23,11 +24,9 @@ constexpr float texelSize = shelterSize / shelterResolution;
 constexpr float recenterDistance = 5.0f;
 }
 
-void RainRenderer::Pass::init(const std::filesystem::path& directory, bool splashes) {
-    std::string definitions = "#define MAX_RAIN_BEAMS " + std::to_string(RainBeams::capacity);
-    if (splashes) definitions += "\n#define RAIN_SPLASH 1";
-    program = createShaderProgram(directory / (splashes ? "rain_splash.vert" : "rain.vert"),
-                                  directory / "rain.frag", definitions);
+void RainRenderer::Pass::init(const std::filesystem::path& directory, const char* vertex, std::string definitions) {
+    definitions += "\n#define MAX_RAIN_BEAMS " + std::to_string(RainBeams::capacity);
+    program = createShaderProgram(directory / vertex, directory / "rain.frag", definitions);
     view = glGetUniformLocation(program, "uView");
     projection = glGetUniformLocation(program, "uProjection");
     eye = glGetUniformLocation(program, "uEye");
@@ -42,12 +41,19 @@ void RainRenderer::Pass::init(const std::filesystem::path& directory, bool splas
     cone = glGetUniformLocation(program, "uFlashlightCone");
 }
 
-RainRenderer::RainRenderer(const std::filesystem::path& shaderDirectory, DrawSurfaces drawSurfaces, bool splashes)
+RainRenderer::RainRenderer(const std::filesystem::path& shaderDirectory, DrawSurfaces drawSurfaces, RainEffects effects)
     : lightning(shaderDirectory), drawSurfaces_(std::move(drawSurfaces)) {
     ParticleDrawState state;
     try {
-        streaks_.init(shaderDirectory, false);
-        if (splashes) splashes_.init(shaderDirectory, true);
+        streaks_.init(shaderDirectory, "rain.vert");
+        if (effects.splashes) splashes_.init(shaderDirectory, "rain_splash.vert", "#define RAIN_SPLASH 1");
+        if (effects.tireSpray) {
+            static_assert(TireSpray::maxCars * 4 * TireSpray::particlesPerWheel <= streakCount);
+            spray_.init(shaderDirectory, "tire_spray.vert", "#define TIRE_SPRAY 1\n#define SPRAY_CARS " +
+                std::to_string(TireSpray::maxCars) + "\n#define SPRAY_PARTICLES " + std::to_string(TireSpray::particlesPerWheel));
+            wheels_ = glGetUniformLocation(spray_.program, "uWheels[0]");
+            motion_ = glGetUniformLocation(spray_.program, "uMotion[0]");
+        }
         createShelterMap(shaderDirectory);
         std::mt19937 random(0x7261696e);
         std::uniform_real_distribution<float> unit(0.0f, 1.0f);
@@ -73,15 +79,16 @@ void RainRenderer::createShelterMap(const std::filesystem::path& directory) {
     shelterProgram_ = createShaderProgram(directory / "rain_shelter.vert", directory / "rain_shelter.frag");
     shelterModelLocation_ = glGetUniformLocation(shelterProgram_, "uModel");
     shelterWriteLocation_ = glGetUniformLocation(shelterProgram_, "uShelter");
-    if (splashesEnabled()) groundLocation_ = glGetUniformLocation(shelterProgram_, "uGround");
+    const bool ground = splashesEnabled() || tireSprayEnabled();
+    if (ground) groundLocation_ = glGetUniformLocation(shelterProgram_, "uGround");
 
     GLint texture, framebuffer;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
     glGenTextures(1, &shelterTexture_);
     glBindTexture(GL_TEXTURE_2D, shelterTexture_);
-    glTexImage2D(GL_TEXTURE_2D, 0, splashesEnabled() ? GL_RG16 : GL_R16, shelterResolution, shelterResolution,
-                 0, splashesEnabled() ? GL_RG : GL_RED, GL_UNSIGNED_SHORT, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, ground ? GL_RG16 : GL_R16, shelterResolution, shelterResolution,
+                 0, ground ? GL_RG : GL_RED, GL_UNSIGNED_SHORT, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glGenFramebuffers(1, &shelterFramebuffer_);
@@ -93,9 +100,38 @@ void RainRenderer::createShelterMap(const std::filesystem::path& directory) {
     if (status != GL_FRAMEBUFFER_COMPLETE) throw std::runtime_error("Cannot create rain shelter framebuffer");
 }
 
+RainRenderer::PuddleBinding::PuddleBinding(RainRenderer& rain, glm::vec3 eye, GLint map, GLint shelter,
+                                            GLint time, double seconds) {
+    rain.updateShelterMap(eye);
+    const auto center = *rain.shelterCenter_;
+    glUniform1i(map, puddleUnit);
+    glUniform4f(shelter, center.x, center.y, center.z, 1.f / shelterSize);
+    glUniform1f(time, float(seconds));
+    GLint active;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+    glActiveTexture(GL_TEXTURE0 + puddleUnit);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture_);
+    glGetIntegerv(GL_SAMPLER_BINDING, &sampler_);
+    glBindSampler(puddleUnit, 0);
+    glBindTexture(GL_TEXTURE_2D, rain.shelterTexture_);
+    glActiveTexture(active);
+}
+
+RainRenderer::PuddleBinding::~PuddleBinding() {
+    GLint active;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+    glActiveTexture(GL_TEXTURE0 + puddleUnit);
+    glBindTexture(GL_TEXTURE_2D, texture_);
+    glBindSampler(puddleUnit, sampler_);
+    glActiveTexture(active);
+}
+
 void RainRenderer::updateShelterMap(glm::vec3 eye) {
     if (shelterCenter_ && glm::all(glm::lessThanEqual(glm::abs(eye - *shelterCenter_), glm::vec3(recenterDistance))))
         return;
+    ParticleDrawState state;
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
     // Keep texels fixed in the world across refreshes, even at negative coordinates.
     const auto center = glm::round(eye / texelSize) * texelSize;
     const auto low = center - shelterSize * .5f;
@@ -131,10 +167,11 @@ void RainRenderer::release() noexcept {
     glDeleteVertexArrays(1, &vao_);
     glDeleteProgram(streaks_.program);
     glDeleteProgram(splashes_.program);
+    glDeleteProgram(spray_.program);
 }
 
 void RainRenderer::draw(const Camera& camera, float aspect, double seconds, float nightBlend,
-                        const NightLighting& lighting, const RainBeams& beams) {
+                        const NightLighting& lighting, const RainBeams& beams, const TireSpray& spray) {
     ParticleDrawState state;
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
@@ -150,7 +187,7 @@ void RainRenderer::draw(const Camera& camera, float aspect, double seconds, floa
     glBlendEquation(GL_FUNC_ADD);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
     glBindVertexArray(vao_);
-    const auto drawPass = [&](const Pass& pass, GLsizei count) {
+    const auto prepare = [&](const Pass& pass) {
         glUseProgram(pass.program);
         glUniform1i(pass.map, 0);
         glUniform4f(pass.shelter, center.x, center.y, center.z, 1.0f / shelterSize);
@@ -169,10 +206,19 @@ void RainRenderer::draw(const Camera& camera, float aspect, double seconds, floa
                             std::cos(glm::radians(lighting.innerAngle)), std::cos(glm::radians(lighting.outerAngle)));
             }
         }
-        glDrawArraysInstanced(GL_TRIANGLES, 0, 6, count);
     };
-    drawPass(streaks_, streakCount);
-    if (splashesEnabled()) drawPass(splashes_, splashCount);
+    prepare(streaks_);
+    glDrawArraysInstanced(GL_TRIANGLES, 0, 6, streakCount);
+    if (splashesEnabled()) {
+        prepare(splashes_);
+        glDrawArraysInstanced(GL_TRIANGLES, 0, 6, splashCount);
+    }
+    if (tireSprayEnabled() && spray.count) {
+        prepare(spray_);
+        glUniform4fv(wheels_, 4 * spray.count, glm::value_ptr(spray.wheels[0]));
+        glUniform4fv(motion_, spray.count, glm::value_ptr(spray.motion[0]));
+        glDrawArraysInstanced(GL_TRIANGLES, 0, 6, 4 * spray.count * TireSpray::particlesPerWheel);
+    }
 }
 
 } // namespace viewer

@@ -4044,8 +4044,8 @@ writes. Buildings and opaque tree texels hide rain behind them; alpha-mask holes
 remain open. Rain does not cast shadows or collide with surfaces.
 `--animation-time` freezes rain as well as character animation for repeatable captures.
 
-At dusk and night, car headlights and handheld flashlights brighten both
-falling streaks and ground splashes. The beams follow the same positions,
+At dusk and night, car headlights and handheld flashlights brighten falling
+streaks, ground splashes and tire spray. The beams follow the same positions,
 directions and falloff as the scene lights. The local flashlight switches
 off in a vehicle. Rain lighting uses up to two pairs of headlights, giving
 the occupied car priority, and up to two other players' flashlights in
@@ -4053,7 +4053,7 @@ the occupied car priority, and up to two other players' flashlights in
 a separate slot. Nearby sources are selected by distance to the camera and
 fade out from 24 to 30 m. This cutoff only affects rain.
 
-Both particle draws reuse the same light list. Rain lighting adds no draw
+All three particle draws share one light list. Rain lighting adds no draw
 calls or shadow maps. A visible drop can still appear lit when a wall
 blocks the beam. Dry frames and full daylight skip the
 rain light selection and beam uploads.
@@ -4068,9 +4068,23 @@ becomes quieter and muffled when the camera enters a building.
 Rain darkens asphalt and adds a sheen that picks up the horizon color at
 shallow angles, including during lightning. The viewer uses the existing
 road draw with a wet shader for `roads_asphalt` and `roads_procedural_asphalt`.
-This applies to the whole asphalt surface, including under cover. Other
-materials keep their usual shading. There is no reflection pass, puddle
-simulation or lingering wetness. Use `--no-wet-asphalt` to disable the effect.
+The basic sheen applies to all asphalt, including under cover. Other materials
+keep their usual shading. Use `--no-wet-asphalt` to disable wet roads and puddles.
+
+On exposed, nearly level asphalt, irregular puddles reflect the sky color.
+Expanding rings appear at staggered intervals and fade as they spread.
+The outlines stay fixed in world space. Puddles fade from 12 to 18 m and use
+the existing road draw and roof map. They approximate sky reflections only,
+with no scene reflection pass, water simulation or lingering wetness.
+Use `--no-puddles` to keep just the underlying wet sheen.
+
+Tires throw mist and droplets opposite the direction of travel, including
+in reverse. Spray starts above 2 m/s, reaches full strength at 15 m/s and
+fades from 12 to 16 m from the camera. One instanced draw covers up to four
+nearby moving cars from the visible list, with 48 particles per wheel.
+The ground and roof map suppresses spray from airborne or sheltered tires.
+The short trail follows current velocity, so it straightens immediately when
+a car turns. Use `--no-tire-spray` to switch it off independently.
 
 Up to 512 small splashes animate on exposed terrain and roads within 10 m.
 They sample ground heights independently of the visible streaks. Each splash
@@ -4080,16 +4094,17 @@ splashes as one additional draw. Use `--no-rain-splashes` to disable them.
 
 The first rainy frame draws the highest exterior surface and ground into
 separate 16-bit channels of a 256 × 256 texture covering 48 × 48 m (256 KiB).
-With splashes off, the renderer skips ground draws and stores only shelter
-heights (128 KiB). Both channels share the scene spatial query and refresh
-when the eye moves more than 5 m from the map center on any axis. Large
+With both splashes and tire spray off, the renderer skips ground draws and
+stores only shelter heights (128 KiB). Both channels share one spatial query
+and refresh when the eye moves over 5 m from the map center on any axis. Large
 terrain and road meshes use their existing chunk indexes. Four neighboring
 samples give roof edges a safety margin of about one texel (19 cm).
 Dry sessions skip wet shader compilation, height map allocation, surface
 queries and particle draws for rain. Turning rain off releases those resources.
 
 See `src/rain_renderer.hpp` for particle counts, `shaders/rain.vert` for
-streak motion and `shaders/rain_splash.vert` for ground impact placement.
+streak motion, `shaders/rain_splash.vert` for ground impact placement,
+`shaders/tire_spray.vert` for wheel spray and `shaders/basic.frag` for puddles.
 
 ## Atmospheric haze
 

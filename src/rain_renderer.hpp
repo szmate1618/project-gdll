@@ -4,16 +4,18 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <string>
 #include "opengl.hpp"
 
 #include "camera.hpp"
 #include "lightning_renderer.hpp"
 #include "night_lighting.hpp"
+#include "rain_effects.hpp"
 
 namespace viewer {
 struct VisibilityBounds;
 
-// Shared by the streak and splash passes. Each car contributes a pair of
+// Shared by streaks, ground impacts and tire spray. Each car contributes a pair of
 // beams. The local flashlight has its own slot outside the remote limit.
 struct RainBeams {
     static constexpr int nearbyCars = 2, nearbyFlashlights = 2;
@@ -23,19 +25,39 @@ struct RainBeams {
     int count = 0;
 };
 
-// GPU-animated streaks and optional ground impacts reuse the same seeds
+struct TireSpray {
+    static constexpr int maxCars = 4;
+    static constexpr int particlesPerWheel = 48;
+    std::array<glm::vec4, maxCars * 4> wheels; // World tire bottoms and stable phase offsets.
+    std::array<glm::vec4, maxCars> motion;    // Velocity in m/s and camera fade.
+    int count = 0;
+};
+
+// GPU-animated streaks, impacts and tire spray reuse the same seeds
 // and cached top-down height map. All distances are in meters.
 class RainRenderer {
 public:
     // Called only on cache misses. The second uniform selects ground instead
     // of shelter geometry. A negative location disables ground draws.
     using DrawSurfaces = std::function<void(const VisibilityBounds&, GLint, GLint)>;
-    RainRenderer(const std::filesystem::path& shaderDirectory, DrawSurfaces drawSurfaces, bool splashes = true);
+    RainRenderer(const std::filesystem::path& shaderDirectory, DrawSurfaces drawSurfaces, RainEffects effects = {});
     ~RainRenderer();
     RainRenderer(const RainRenderer&) = delete;
     RainRenderer& operator=(const RainRenderer&) = delete;
 
     bool splashesEnabled() const { return splashes_.program != 0; }
+    bool tireSprayEnabled() const { return spray_.program != 0; }
+
+    // Let wet asphalt sample the same roof map before the particle pass.
+    class PuddleBinding {
+    public:
+        PuddleBinding(RainRenderer& rain, glm::vec3 eye, GLint map, GLint shelter, GLint time, double seconds);
+        ~PuddleBinding();
+        PuddleBinding(const PuddleBinding&) = delete;
+        PuddleBinding& operator=(const PuddleBinding&) = delete;
+    private:
+        GLint texture_, sampler_;
+    };
 
     // Bolts draw behind the town in the sky pass, before foreground rain.
     LightningRenderer lightning;
@@ -44,7 +66,7 @@ public:
     // Restores framebuffer, viewport, texture, program, VAO, blend, depth and culling state.
     // nightBlend is in [0, 1], from full daylight to the fixed night palette.
     void draw(const Camera& camera, float aspect, double seconds, float nightBlend,
-              const NightLighting& lighting, const RainBeams& beams);
+              const NightLighting& lighting, const RainBeams& beams, const TireSpray& spray = {});
 
 private:
     void createShelterMap(const std::filesystem::path& shaderDirectory);
@@ -54,9 +76,10 @@ private:
         GLuint program = 0;
         GLint view, projection, eye, time, shelter, map;
         GLint nightBlend, beamCount, positions, directions, color, cone;
-        void init(const std::filesystem::path& directory, bool splashes);
+        void init(const std::filesystem::path& directory, const char* vertex, std::string definitions = {});
     };
-    Pass streaks_{}, splashes_{};
+    Pass streaks_{}, splashes_{}, spray_{};
+    GLint wheels_ = -1, motion_ = -1;
     DrawSurfaces drawSurfaces_;
     std::optional<glm::vec3> shelterCenter_;
     GLuint shelterProgram_ = 0, shelterFramebuffer_ = 0, shelterTexture_ = 0;

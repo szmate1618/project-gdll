@@ -712,10 +712,13 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         prepareReceiver(true, false);
     if (activeBasicProgram_ != program_) selectBasicShader(true);
     applyLighting(camera, shadowView, lighting, flashlight, flashlightCasting);
+    std::optional<RainRenderer::PuddleBinding> puddleMap;
     if (wetAsphalt_) {
         // The general lighting pass above establishes indoor sun occlusion.
-        selectWetAsphaltShader();
+        const auto& road = selectWetAsphaltShader();
         prepareCameraProgram();
+        if (wetAsphalt_->puddles)
+            puddleMap.emplace(*rain_, camera.position(), road.shelterMap, road.shelter, road.time, animationSeconds);
         selectBasicShader(true);
     }
     auto atmosphere = atmosphere_;
@@ -819,6 +822,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             if (!opaqueScene_.empty() || !transparentScene_.empty()) selectTownShader();
         }
         drawOpaqueTown(first, nearQuery, cachedVisibility);
+        puddleMap.reset();
     }
     selectBasicShader(true);
     {

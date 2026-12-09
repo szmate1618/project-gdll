@@ -21,6 +21,7 @@
 #include "vehicle_layer.hpp"
 #include "vehicle_placement.hpp"
 #include "day_night.hpp"
+#include "rain_effects.hpp"
 #include "client/display.hpp"
 #include "settings.hpp"
 #include <filesystem>
@@ -59,6 +60,7 @@ struct Options {
     bool indoorWallOcclusion = true; // Local camera visibility.
     bool distantSceneCache = false; // Experimental client presentation only; outside scene identity.
     bool rain = false;
+    viewer::RainEffects rainEffects;
     bool clouds = false;
     bool treeWind = false;
     bool fogPatches = false;

@@ -125,7 +125,8 @@ struct Options {
     bool explicitDayNight = false;
     bool rain = false;
     bool lightning = true;
-    bool wetAsphalt = true, rainSplashes = true, flashlightDust = true;
+    viewer::RainEffects rainEffects;
+    bool flashlightDust = true;
     bool treeWind = false;
     bool fogPatches = false;
     bool streetlights = false;
@@ -290,8 +291,10 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
             options.explicitDayNight = true;
         }
         else if (argument == "--rain") options.rain = true;
-        else if (argument == "--no-wet-asphalt") options.wetAsphalt = false;
-        else if (argument == "--no-rain-splashes") options.rainSplashes = false;
+        else if (argument == "--no-wet-asphalt") options.rainEffects.wetAsphalt = false;
+        else if (argument == "--no-rain-splashes") options.rainEffects.splashes = false;
+        else if (argument == "--no-puddles") options.rainEffects.puddles = false;
+        else if (argument == "--no-tire-spray") options.rainEffects.tireSpray = false;
         else if (argument == "--no-flashlight-dust") options.flashlightDust = false;
         else if (argument == "--no-lightning") options.lightning = false;
         else if (argument == "--clouds") options.clouds = true;
@@ -456,6 +459,8 @@ void printHelp() {
               << "  --night             Fixed night with a camera flashlight\n"
               << "  --rain              Enable rain and occasional lightning\n"
               << "  --no-wet-asphalt    Keep asphalt dry during rain\n"
+              << "  --no-puddles        Keep wet asphalt without puddles or ripples\n"
+              << "  --no-tire-spray     Disable spray behind moving cars\n"
               << "  --no-rain-splashes  Disable ground splashes during rain\n"
               << "  --no-flashlight-dust Disable floating dust in the flashlight beam\n"
               << "  --no-lightning      Keep rain without flashes\n"
@@ -2228,7 +2233,7 @@ int run(const Options& options) {
     renderer.setSky(options.sky, options.clouds);
     if (options.fogPatches) renderer.setFogPatches(&collision);
     if (!streetlightPoles.empty()) renderer.setStreetlights(streetlightPoles);
-    renderer.setRain(options.rain, options.wetAsphalt, options.rainSplashes);
+    renderer.setRain(options.rain, options.rainEffects);
     renderer.setFlashlightDust(options.flashlightDust);
     renderer.setHaze(options.haze);
     renderer.setGroundFog(options.groundFog);

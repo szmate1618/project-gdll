@@ -528,7 +528,7 @@ struct Graphics {
             &scene.zombies, scene.forests ? &*scene.forests : nullptr, &scene.dogs, options.treeWind);
         renderer->setSky(true, options.clouds);
         const bool rain = options.rain && !options.arenaMode;
-        if (rain) renderer->setRain(true);
+        if (rain) renderer->setRain(true, options.rainEffects);
         if (options.fogPatches && !options.arenaMode) renderer->setFogPatches(scene.collision.get());
         if (options.streetlights && !scene.mapPath.empty())
             renderer->setStreetlights(scene.mapPath.parent_path() / "poles.instances.json");

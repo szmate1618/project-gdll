@@ -2,6 +2,7 @@
 
 #include "opengl.hpp"
 #include "graphics_settings.hpp"
+#include "rain_effects.hpp"
 #include "scene_depth.hpp"
 #include "building_visibility.hpp"
 #include "basic_shader_uniforms.hpp"
@@ -226,7 +227,7 @@ public:
     void setStreetlights(const std::filesystem::path& poles);
     // Borrow only during render's drawOpaque callback, while the field is bound.
     const StreetlightRenderer* streetlightFrame() const { return streetlightFrame_; }
-    void setRain(bool enabled, bool wetAsphalt = true, bool splashes = true);
+    void setRain(bool enabled, RainEffects effects = {});
     void setFlashlightDust(bool enabled) { flashlightDustEnabled_ = enabled; }
     void setHaze(bool enabled) { haze_ = enabled; }
     void setTerrainGrass(bool enabled) { terrainGrassEnabled_ = enabled; }
@@ -561,12 +562,18 @@ private:
     BasicShaderUniforms daylightTownUniforms_;
     std::vector<std::size_t> asphaltSources_;
     struct WetAsphalt {
-        explicit WetAsphalt(const std::filesystem::path& directory);
-        ~WetAsphalt();
-        GLuint program = 0, daylight = 0;
-        BasicShaderUniforms uniforms, daylightUniforms;
+        struct Surface {
+            Surface(const std::filesystem::path& directory, bool daylight, bool puddles);
+            ~Surface();
+            GLuint program;
+            BasicShaderUniforms uniforms;
+            GLint shelterMap, shelter, time;
+        };
+        WetAsphalt(const std::filesystem::path& directory, bool puddles);
+        bool puddles;
+        Surface general, daylight;
     };
-    void selectWetAsphaltShader();
+    const WetAsphalt::Surface& selectWetAsphaltShader();
     std::unique_ptr<WetAsphalt> wetAsphalt_;
     GLuint daylightTerrainProgram_ = 0;
     BasicShaderUniforms daylightTerrainUniforms_;

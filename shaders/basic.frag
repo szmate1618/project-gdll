@@ -262,6 +262,60 @@ float alphaMaskCutoff() {
     return mix(uAlphaCutoff, min(uAlphaCutoff, uMinifiedAlphaCutoff), smoothstep(1.0, 4.0, lod));
 }
 
+#ifdef RAIN_PUDDLES
+uniform sampler2D uShelterMap;
+uniform vec4 uShelter;
+uniform float uRainTime;
+
+// World-space value noise keeps puddle outlines fixed as the camera moves.
+float rainHash(vec2 cell) {
+    vec3 p = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+
+float roadNoise(vec2 p) {
+    vec2 cell = floor(p);
+    vec2 f = smoothstep(vec2(0.0), vec2(1.0), fract(p));
+    return mix(mix(rainHash(cell), rainHash(cell + vec2(1, 0)), f.x),
+               mix(rainHash(cell + vec2(0, 1)), rainHash(cell + vec2(1, 1)), f.x), f.y);
+}
+
+float ripple(vec2 p, float footprint) {
+    // Randomize each impact within a cell, leaving room for the expanding
+    // crest to dissipate before the boundary. Fade subpixel rings away.
+    vec2 cell = floor(p);
+    float cycle = uRainTime * 1.6 + rainHash(cell);
+    vec2 seed = cell + floor(cycle) * vec2(7.0, 13.0);
+    vec2 center = 0.29 + 0.42 * vec2(rainHash(seed), rainHash(seed + vec2(2, 5)));
+    float age = fract(cycle);
+    float d = length(fract(p) - center) - 0.25 * age;
+    float width = max(0.012, footprint);
+    float crest = 1.0 - smoothstep(0.0, width, abs(d));
+    float trough = 1.0 - smoothstep(0.0, width, abs(d + 0.023));
+    return (crest - trough) * (1.0 - age) * smoothstep(0.0, 0.12, age)
+         * (1.0 - smoothstep(0.02, 0.065, footprint));
+}
+
+vec3 puddles(vec3 road, float distanceFromEye, float grazing, float slope) {
+    vec2 p = vWorldPosition.xz;
+    float footprint = length(fwidth(p));
+    if (distanceFromEye >= 18.0 || slope <= 0.97) return road;
+    vec3 local = (vWorldPosition - uShelter.xyz) * uShelter.w + 0.5;
+    if (textureLod(uShelterMap, local.xz, 0.0).r >= local.y) return road;
+    vec2 axis = mat2(0.8, 0.6, -0.6, 0.8) * p;
+    float pools = 0.62 * roadNoise(axis * vec2(0.65, 0.88))
+                + 0.27 * roadNoise(p * 2.1) + 0.11 * roadNoise(axis * 6.2);
+    float coverage = smoothstep(0.59, 0.64, pools) * smoothstep(0.97, 0.995, slope)
+                   * (1.0 - smoothstep(12.0, 18.0, distanceFromEye));
+    if (coverage <= 0.0) return road;
+    float wave = ripple(p * 1.38, footprint * 1.38);
+    // Approximate the reflected overcast sky with the live horizon color.
+    float reflection = 0.14 + 0.60 * grazing * grazing + 0.24 * wave;
+    return mix(road, mix(road * 0.65, uHazeColor, clamp(reflection, 0.0, 1.0)), coverage);
+}
+#endif
+
 void main() {
 #ifdef ACTOR_EYESIGHT
     // Zero-alpha actors must not write depth and hide scenery/other actors.
@@ -346,6 +400,9 @@ void main() {
     float grazing = 1.0 - clamp(abs(dot(normal, toEye)), 0.0, 1.0);
     float sheen = 0.48 * grazing * grazing * grazing;
     linearColor = mix(linearColor * 0.54, uHazeColor, sheen);
+#ifdef RAIN_PUDDLES
+    linearColor = puddles(linearColor, distanceFromEye, grazing, abs(normal.y));
+#endif
 #endif
     // Haze affects unlit tree cards too, after alpha discard and lighting but
     // before output encoding. Keep material alpha intact for blended surfaces.
