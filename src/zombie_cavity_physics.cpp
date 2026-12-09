@@ -3,6 +3,7 @@
 #include "physics_world.hpp"
 #include "physics_scene.hpp"
 #include "zombie_wound_surface.hpp"
+#include "zombie_gore_geometry.hpp"
 #include <box3d/box3d.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -70,6 +71,16 @@ struct ZombieCavityPhysics::Impl {
         std::vector<std::unique_ptr<b3MeshData, DeleteMesh>> meshes;
         int ownerGroup = 0;
         BoxLayer objects;
+        // Scale the shared organic mesh inside each unchanged box collider.
+        // The visual transform is also the pose sent to multiplayer observers.
+        std::array<glm::vec3, torsoObjectCount> proportions{};
+        glm::mat4 visual(std::size_t index) const {
+            return glm::scale(objects.pose(index).transform(), proportions[index]);
+        }
+        void remove(std::size_t index) {
+            proportions[index] = proportions[objects.count()-1];
+            objects.remove(index);
+        }
         glm::vec3 scale{1};
         std::uint64_t revision = 0;
         ~Entry() {
@@ -138,6 +149,8 @@ void ZombieCavityPhysics::wound(std::size_t id, const AnimatedModel& asset, cons
             // Two columns and three rows leave gaps between the larger contents.
             const auto local=localCenter+(head ? glm::vec3(0) : glm::vec3((float(i%2)-.5f)*.09f,(float(i/2)-1)*.10f,0));
             const auto center=frame*glm::vec4(local,1);
+            static constexpr std::array<glm::vec3,3> shapes{{{1,.8f,1},{.69f,1,.76f},{.93f,.96f,.72f}}};
+            entry.proportions[i] = head ? glm::vec3(1,.86f,1) : shapes[(i+id)%shapes.size()];
             entry.objects.add(glm::vec3(center),contentsSize,motion);
         }
     }
@@ -161,7 +174,7 @@ void ZombieCavityPhysics::removeContentsBelow(float cutoffY) {
     for (const auto& item : impl_->entries)
         for (const auto& entry : item.second) if (entry)
             for (std::size_t i = 0; i < entry->objects.count();) {
-                if (entry->objects.belowHeight(i, cutoffY)) entry->objects.remove(i);
+                if (entry->objects.belowHeight(i, cutoffY)) entry->remove(i);
                 else ++i;
             }
 }
@@ -178,14 +191,18 @@ std::vector<glm::mat4> ZombieCavityPhysics::contents() const {
     for (const auto& item : impl_->entries)
         for (const auto& entry : item.second) if (entry)
             for (std::size_t i=0; i<entry->objects.count(); ++i)
-                result.push_back(entry->objects.pose(i).transform());
+                result.push_back(entry->visual(i));
     return result;
 }
 std::optional<PropItemGeometry> ZombieCavityPhysics::captureItem(const PhysicsProp& prop) const {
     for (const auto& [id,regions]:impl_->entries) {
         (void)id;
         for (const auto& entry:regions) if (entry)
-            if (auto result=captureBoxPropItem(entry->objects,prop,"Zombie contents",{.5f,.025f,.035f})) return result;
+            if (auto result=captureBoxPropItem(entry->objects,prop,"Zombie contents",{.5f,.025f,.035f})) {
+                const auto dimensions = contentsSize * entry->proportions[result->pose.index];
+                result->model.mesh = propItemVisual(zombieCavityContents(), glm::scale(glm::mat4(1), dimensions));
+                return result;
+            }
     }
     return {};
 }
@@ -193,7 +210,7 @@ bool ZombieCavityPhysics::eraseItem(const PhysicsProp& prop) {
     for (const auto& [id,regions]:impl_->entries) {
         (void)id;
         for (const auto& entry:regions) if (entry) if (const auto index=entry->objects.indexOf(prop)) {
-            entry->objects.remove(*index); return true;
+            entry->remove(*index); return true;
         }
     }
     return false;
@@ -209,7 +226,7 @@ std::vector<glm::mat4> ZombieCavityPhysics::contentsForIds(const std::vector<std
         if (found == impl_->entries.end()) continue;
         for (const auto& entry : found->second) if (entry)
             for (std::size_t i = 0; i < entry->objects.count(); ++i) {
-                result.push_back(entry->objects.pose(i).transform());
+                result.push_back(entry->visual(i));
                 if (result.size() == maxCount) return result;
             }
     }

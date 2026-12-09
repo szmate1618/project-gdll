@@ -87,8 +87,8 @@ void cavityOwnerCleanup() {
     require(hit.has_value(),"The cavity fixture must expose a normally grabbable loose prop");
     const auto captured=cavities.captureItem(hit->prop);
     require(captured && captured->model.parts.size()==1 && captured->model.parts[0].color==glm::vec3(.5f,.025f,.035f) &&
-            captured->model.massKg>0 && cavities.contents().size()==7,
-            "Cavity capture must preserve its red rendered cube without changing the wound or its contents");
+            captured->model.massKg>0 && captured->model.mesh.size()>36 && cavities.contents().size()==7,
+            "Cavity capture must preserve its organic mesh and physical box without changing the wound or its contents");
     require(cavities.eraseItem(hit->prop) && !hit->prop.valid() && !cavities.eraseItem(hit->prop) &&
             cavities.contents().size()==6 && cavities.contentsForIds({0},20).empty() && cavities.contentsForIds({1},20).size()==6,
             "Acquiring one cavity prop must remove only its owned body and omit it from rendered and replicated contents");

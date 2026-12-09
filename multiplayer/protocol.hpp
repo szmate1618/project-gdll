@@ -49,7 +49,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 92; // Session-bound player reconnection.
+constexpr std::uint32_t protocolVersion = 93; // Regional zombie stains and compact stain-only setup revisions.
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
 constexpr std::uint64_t signalLifetimeTicks = 6 * 60, signalCooldownTicks = 60;
@@ -252,6 +252,8 @@ struct ZombieSetup {
     glm::mat4 normalization{1}; // Complete fixed asset-to-character affine map.
     float phase = 0;
     std::vector<std::uint8_t> woundMask{};
+    std::uint32_t bodyStains = 0; // Low 24 bits, six four-bit intensities.
+    bool stainsOnly = false; // Requires a previously acknowledged full setup.
 };
 struct ZombieSetups { std::vector<ZombieSetup> zombies; };
 struct ZombieSetupReceipt { std::uint32_t id = 0; std::uint64_t version = 0; };

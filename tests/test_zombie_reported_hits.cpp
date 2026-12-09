@@ -84,6 +84,8 @@ void trustedIntersectionFollowsMovingActor() {
     require(head && head->claim.headshot && layer.applyReportedShot(head->claim, {10, 1.65f, 0},
                 {0, 0, -1}, 0, world, viewer::ShotCaliber::high) && layer.damage().injury(0)->health == .5f,
         "Reported head classification must retain server-owned caliber and head damage");
+    require((layer.instances[0].bodyStains & 15u) && (layer.instances[0].bodyStains & 0xf0u) &&
+            !(layer.instances[0].bodyStains >> 8), "Body and head stains must persist in separate regions");
 }
 
 void invalidReportsAreIgnored() {
@@ -105,7 +107,7 @@ void invalidReportsAreIgnored() {
     claim = trace->claim; claim.woundRegion = viewer::ZombieWoundRegion::head; rejected(claim);
     layer.instances[0].removed = true; rejected(trace->claim);
     layer.instances[0].removed = false; layer.instances[0].ragdoll = true; rejected(trace->claim);
-    require(!layer.damage().injury(0) && layer.bloodMist().sample(0).empty(),
+    require(!layer.damage().injury(0) && !layer.instances[0].bodyStains && layer.bloodMist().sample(0).empty(),
         "Rejected reports must not mutate health or blood effects");
 }
 

@@ -105,6 +105,78 @@ void attachments() {
     playback.apply(starts,0,0,100.2,zombies,world);
     require(emitters[0].end==0,"Removed actor retained an attached emitter");
 }
+void surfaceMarks() {
+    auto model = floorModel();
+    auto& walls = model.primitives.emplace_back();
+    for (float z : {-1.8f,-.5f}) {
+        const auto first = std::uint32_t(walls.vertices.size());
+        for (auto point : {glm::vec3(-2,0,z),{2,0,z},{0,3,z}}) {
+            viewer::Vertex v; v.position = point; walls.vertices.push_back(v);
+        }
+        walls.indices.insert(walls.indices.end(), {first,first+1,first+2});
+    }
+    model.draws.push_back({1,glm::mat4(1),"wall"});
+    viewer::CollisionWorld world(model);
+    viewer::ZombieLayer zombies;
+    const auto& marks = zombies.bloodParticles().marks();
+    zombies.startBloodSpurt({1,{0,1,0},{0,0,1},0,{}},0,&world);
+    require(marks[0].kind == viewer::BloodMarkKind::splatter && marks[0].normal.z > .99f &&
+            std::abs(marks[0].point.z + .495f) < .001f && !marks[1].length,
+            "Wall projection crossed a nearer face or landed on its back");
+    auto& asset = zombies.assets.emplace_back(); asset.skeleton.resize(1);
+    asset.ragdollBones[std::size_t(viewer::RagdollPart::torso)] = 0;
+    auto& body = zombies.instances.emplace_back(); body.bodyStains = 5;
+    body.transform[3] = {0,.18f,0,1};
+    zombies.setRagdollPalette(0,{glm::mat4(1)});
+    zombies.updateBloodEffects(3,&world);
+    require(particleCount(zombies)==1, "A fresh wound above the floor did not drip");
+    body.transform[3].x = .32f;
+    zombies.updateBloodEffects(3.2,&world);
+    require(marks[1].kind == viewer::BloodMarkKind::smear && marks[1].length > .32f &&
+            std::abs(marks[1].point.x-.16f)<.001f, "Sliding corpse left no aligned drag mark");
+    zombies.updateBloodEffects(4,&world);
+    zombies.updateBloodEffects(5,&world);
+    require(marks[2].length > .8f && marks[2].kind == viewer::BloodMarkKind::pool &&
+            !marks[3].length, "Stationary corpse should create one growing pool");
+    body.transform[3].x = 10;
+    zombies.updateBloodEffects(5.2,&world);
+    require(!marks[3].length,"A discontinuous pose drew a smear across the room");
+    zombies.updateBloodEffects(16,&world);
+    require(!marks[3].length, "An old corpse kept producing new pools");
+    zombies.startBloodSpurt({2,{10,.18f,0},{1,0,0},0,{0,0,{},{1,0,0}}},17,&world);
+    zombies.updateBloodEffects(17,&world);
+    zombies.updateBloodEffects(18,&world);
+    require(marks[3].length > 0 && marks[3].kind == viewer::BloodMarkKind::pool && !marks[4].length,
+            "A new wound on an old corpse should restart a single trail");
+    zombies.removeRagdoll(0);
+    zombies.updateBloodEffects(40,&world);
+    require(zombies.bloodParticles().hasEffects(40) && !marks[4].length,
+            "Removing a corpse should stop bleeding and preserve its old marks");
+    require(!zombies.bloodParticles().hasEffects(320),"Long-lived environmental marks never retired");
+}
+void trailBudget() {
+    viewer::BloodParticles effects;
+    viewer::BloodTrail trail;
+    const auto sample = [&](float x, float y, double seconds) {
+        effects.trail(trail,{x,y+.05f,0},{{x,y,0},{0,1,0},true},seconds,false);
+    };
+    sample(0,0,0); sample(.12f,0,.1); sample(.24f,0,.2);
+    const auto& marks = effects.marks();
+    require(marks[0].length > .3f && !marks[1].length, "Straight slides should extend one stroke");
+    for (std::size_t i=0; i<marks.size(); ++i)
+        effects.splatter({0,1,0},{0,0,1},.22);
+    sample(.36f,0,.3);
+    require(marks[0].kind == viewer::BloodMarkKind::splatter && marks[1].kind == viewer::BloodMarkKind::smear,
+            "A wrapped contact overwrote a newer wall mark");
+    sample(.5f,.3f,.4);
+    require(marks[2].kind == viewer::BloodMarkKind::splatter, "A smear bridged two stair treads");
+    sample(.5f,.3f,1);
+    const float size = marks[2].length;
+    trail = {};
+    sample(.6f,.3f,1.1); sample(.6f,.3f,1.8);
+    require(marks[2].kind == viewer::BloodMarkKind::pool && marks[2].length > size &&
+            marks[3].kind == viewer::BloodMarkKind::splatter, "Nearby resting contacts should share a pool");
+}
 void rotatedHistory() {
     const auto model = floorModel(); viewer::CollisionWorld world(model);
     viewer::ZombieLayer zombies; multiplayer::BloodPlayback playback;
@@ -131,7 +203,7 @@ void history() {
 }
 }
 int main() {
-    try { protocol(); localPlayback(); attachments(); history(); rotatedHistory();
+    try { protocol(); localPlayback(); attachments(); surfaceMarks(); trailBudget(); history(); rotatedHistory();
         std::cout << "Blood start replication, deduplication, local stains and attachments passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

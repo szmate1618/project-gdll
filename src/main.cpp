@@ -2470,7 +2470,7 @@ int run(const Options& options) {
             }
             if (zombies) {
                 viewer::frame_stage_profile::Timer timer(viewer::frame_stage_profile::Stage::blood);
-                zombies->updateBloodEffects(app.displayedAnimationSeconds);
+                zombies->updateBloodEffects(app.displayedAnimationSeconds, &collision);
             }
             const auto impactEvents = physics->impacts().take();
             for (const auto& noise : physics->impacts().takeNoises()) emitNoise(app, noise);

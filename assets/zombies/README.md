@@ -109,10 +109,14 @@ packs and content fingerprints, with LF line endings.
 Torso hits additionally test the remaining original posed triangles, removing
 triangles with a torso vertex within 10 cm of the impact. The visible surface
 and an 80%-scale inner collision shell share the original triangle mask.
-Three small dark red boxes demonstrate loose contents inside a wounded torso.
+Torso cavities hold six grabbable pieces and a head cavity holds one. The
+runtime builds a shared faceted, lobed mesh with varied proportions over
+the original box colliders. No additional GLB assets are required.
 Bullet impacts also emit one short-lived textured blood-mist quad: small for
 ordinary hits, medium for dismemberment, and large when torso damage opens more
-geometry. The effect shares one texture and one instanced batch across hits.
+geometry. Mist, droplets, growing pools, wall splatter and drag smears share
+one texture and one instanced batch. Body stains use the dominant skinning
+bone of each vertex and persist through animation, separation and ragdoll motion.
 Anatomical torso boundaries receive dark red closures before shot removal;
 the camera and inner collider remove matching cap triangles when wounded.
 Surviving torso walls expose dark red backfaces, while shadow geometry stays
@@ -129,7 +133,9 @@ ragdoll body. The source GLB and every prepared mesh are checked by SHA-256.
 
 A joint hit kills immediately, removes any health injury record, releases the
 matching ragdoll connection and selects that joint's prepared corpse mesh.
-Both sides of each cut have dark red opaque caps. Skin weights stay on their
+Both sides of each cut have opaque caps. During upload the renderer projects
+a shared rim, folds and pale central detail onto the cap primitive in the
+reference pose. The prepared files and triangle IDs stay intact. Skin weights stay on their
 own side of the separation; detached upper limbs retain their lower sections.
 All pieces use the original skeleton palette, so bone IDs remain stable.
 Corpses retain the selected separation independently of the health subsystem.
@@ -179,6 +185,7 @@ Runtime checks (without generating assets):
 ./build/test_zombie_melee_attack assets/zombies/models
 ./build/test_zombie_renderer --attacks assets/zombies/models/ZombieMale_A.glb build/attacks.ppm
 ./build/test_zombie_renderer --dismemberment assets/zombies/models/ZombieMale_A.glb build/dismemberment.ppm
+./build/test_zombie_renderer --blood-effects assets/zombies/models/ZombieMale_A.glb build/blood.ppm
 ```
 
 ## Reduced-detail meshes

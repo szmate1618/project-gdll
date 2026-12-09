@@ -20,6 +20,7 @@ uniform float uActorFogScale;
 #endif
 uniform vec3 uForestVisibility; // World X/Z center, horizontal radius; zero disables.
 #if !TOWN_GEOMETRY
+in vec4 vBodyStain;
 in float vCanopyHeight;
 flat in vec2 vCanopyLight;
 #endif
@@ -316,6 +317,21 @@ vec3 puddles(vec3 road, float distanceFromEye, float grazing, float slope) {
 }
 #endif
 
+#if !TOWN_GEOMETRY && !defined(TREE_CARDS)
+// Four lattice values at once, interpolated in bind space. No extra texture
+// bindings or dependencies on the palette UVs used by the polyart models.
+float stainNoise(vec2 p) {
+    vec2 cell = floor(p);
+    vec2 f = fract(p);
+    f *= f * (3.0 - 2.0*f);
+    vec4 h = dot(cell, vec2(37.0, 113.0)) + vec4(0.0, 37.0, 113.0, 150.0);
+    h = fract(h * .1031);
+    h *= h + 33.33;
+    h = fract(h * (h + h));
+    return mix(mix(h.x,h.y,f.x), mix(h.z,h.w,f.x), f.y);
+}
+#endif
+
 void main() {
 #ifdef ACTOR_EYESIGHT
     // Zero-alpha actors must not write depth and hide scenery/other actors.
@@ -352,9 +368,28 @@ void main() {
     }
     vec3 normal = normalize(vNormal);
     if (!gl_FrontFacing) normal = -normal;
+    float distanceFromEye = length(vWorldPosition - uEye);
+#if !TOWN_GEOMETRY && !defined(TREE_CARDS)
+    if (vBodyStain.w > .001 && distanceFromEye < 50.0) {
+        float coverage = .54 * vBodyStain.w;
+        if (distanceFromEye < 22.0) {
+            vec3 p = vBodyStain.xyz;
+            vec2 surface = vec2(p.x + .73*p.z, p.y - .37*p.z);
+            float pattern = .57*stainNoise(surface * vec2(17,9))
+                          + .29*stainNoise(surface * vec2(48,23))
+                          + .14*stainNoise(surface * 137.0);
+            // A saturated region stays soaked even between the darker flecks.
+            float stain = mix(.24*vBodyStain.w, 1.0,
+                              smoothstep(.60, .685, pattern + .255*vBodyStain.w));
+            coverage = mix(.87*stain*smoothstep(0.0,.22,vBodyStain.w), coverage,
+                           smoothstep(13.0,22.0,distanceFromEye));
+        }
+        vec3 soaked = color.rgb * vec3(.32,.052,.068) + vec3(.115,.002,.004);
+        color.rgb = mix(color.rgb, soaked, coverage * (1.0-smoothstep(35.0,50.0,distanceFromEye)));
+    }
+#endif
     float sunFacing = max(dot(normal, uSunDirection), 0.0);
     vec3 ambient = mix(uGroundAmbient, uSkyAmbient, normal.y * 0.5 + 0.5);
-    float distanceFromEye = length(vWorldPosition - uEye);
 #if TOWN_GEOMETRY && !defined(WET_ASPHALT)
     if (uTerrainGrass) {
         // Classify the original, unlit terrain color. Red/brown, blue and gray

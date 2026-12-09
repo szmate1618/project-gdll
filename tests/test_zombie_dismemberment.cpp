@@ -1,4 +1,5 @@
 #include "zombie_animation.hpp"
+#include "zombie_gore_geometry.hpp"
 #include "zombie_layer.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -41,8 +42,14 @@ void jointHitAndCleanup() {
             "Joint hit must kill immediately, release behavior and remove the existing injury");
     require(!layer.shoot({2, 1, 3}, {0, 0, -1}), "Dead joint regions must leave the shooting index");
     auto fresh = fixture();
+    fresh.assets[0].ragdollBones[std::size_t(viewer::RagdollPart::lowerArmLeft)] = 0;
     require(fresh.shoot({2, 1, 3}, {0, 0, -1}) && !fresh.damage().injury(0),
             "A first-hit dismemberment must not create a health injury");
+    const auto stains = fresh.instances[0].bodyStains;
+    require((stains & 15u) && (stains >> 8) == 15u && !(stains & 0xf0u),
+            "The detached left arm and torso must retain separate stains");
+    fresh.removeRagdoll(0);
+    require(!fresh.instances[0].bodyStains, "Retiring a corpse left stains on its reusable slot");
 }
 void animatedAffineColliders() {
     auto layer = fixture();
@@ -127,6 +134,17 @@ void preparedAsset(const std::filesystem::path& path) {
         const auto& cap = mesh.model.primitives[1];
         require(!cap.indices.empty() && mesh.model.materials[std::size_t(cap.material)].baseColor.r > .1f,
                 "Prepared variant must contain visible dark-red cap triangles");
+        const auto shaded = viewer::shadedZombieCut(mesh.model);
+        const auto& surface = shaded.primitives[1];
+        require(surface.indices == cap.indices && surface.vertices.size() == cap.vertices.size() &&
+                shaded.materials.at(surface.material).baseColorTexture >= 0 &&
+                shaded.images.size() == mesh.model.images.size() + 1,
+                "The cut needs its own material texture without changing wound triangle IDs");
+        for (std::size_t i = 0; i < cap.vertices.size(); ++i) {
+            const auto& vertex = surface.vertices[i];
+            require(vertex.position == cap.vertices[i].position && vertex.uv.x >= 0 && vertex.uv.x <= 1 &&
+                    vertex.uv.y >= 0 && vertex.uv.y <= 1, "Cut projection displaced a rim or produced invalid UVs");
+        }
     }
 }
 void detachedSpin() {

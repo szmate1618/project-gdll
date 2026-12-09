@@ -205,10 +205,19 @@ void metadataAndNormalization(Scene& scene) {
     require(instance.phase == .75f && scene.zombies.wounds().find(0) &&
             scene.zombies.wounds().find(0)->vertexMask == std::vector<std::uint8_t>{1},
         "Versioned setup did not publish authoritative wound metadata");
-    auto cleared = wounded; cleared.version = 3; cleared.woundMask.clear();
+    auto stained = setup(0,3);
+    stained.stainsOnly = true; stained.bodyStains = 0xf3ee60;
+    rejects([&] { Snapshots{}.pushSetups(scene, ZombieSetups{{stained}}); },
+            "Stains without an established setup should be rejected");
+    playback.pushSetups(scene, ZombieSetups{{stained}});
+    playback.pushSetups(scene, ZombieSetups{{wounded}}); playback.apply(scene, .5);
+    require(instance.bodyStains == stained.bodyStains && instance.phase == .75f &&
+            scene.zombies.wounds().find(0)->vertexMask == wounded.woundMask,
+            "Stain revision or reordered full setup lost the established wound");
+    auto cleared = wounded; cleared.version = 4; cleared.woundMask.clear();
     playback.pushSetups(scene, ZombieSetups{{cleared}});
     playback.pushSetups(scene, ZombieSetups{{wounded}}); playback.apply(scene, .5);
-    require(!scene.zombies.wounds().find(0) && instance.phase == .75f,
+    require(!scene.zombies.wounds().find(0) && !instance.bodyStains && instance.phase == .75f,
         "Stale metadata restored an older wound or phase");
     auto bad = setup(0, 4); bad.asset = 1;
     rejects([&] { playback.pushSetups(scene, ZombieSetups{{bad}}); }, "Unknown setup asset was accepted");

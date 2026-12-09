@@ -75,7 +75,7 @@ bool segmentBounds(glm::vec3 origin, glm::vec3 target, const Bounds& bounds) {
     return true;
 }
 
-bool segmentTriangle(glm::vec3 origin, glm::vec3 target, const Triangle& triangle) {
+bool segmentTriangle(glm::vec3 origin, glm::vec3 target, const Triangle& triangle, double* hit = nullptr) {
     const auto a = glm::dvec3(triangle.a);
     const auto edge1 = glm::dvec3(triangle.b) - a;
     const auto edge2 = glm::dvec3(triangle.c) - a;
@@ -88,6 +88,7 @@ bool segmentTriangle(glm::vec3 origin, glm::vec3 target, const Triangle& triangl
     const auto q = glm::cross(offset, edge1);
     const double v = glm::dot(delta, q) / determinant;
     const double fraction = glm::dot(edge2, q) / determinant;
+    if (hit) *hit = fraction;
     return u >= -1e-8 && v >= -1e-8 && u + v <= 1.00000001 &&
            fraction >= 0 && fraction <= 1;
 }
@@ -602,6 +603,29 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
 CollisionWorld::~CollisionWorld() = default;
 CollisionWorld::CollisionWorld(CollisionWorld&&) noexcept = default;
 CollisionWorld& CollisionWorld::operator=(CollisionWorld&&) noexcept = default;
+
+std::optional<Contact> CollisionWorld::staticSurface(glm::vec3 start, glm::vec3 end) const {
+    if (!finite(start) || !finite(end)) return {};
+    std::optional<Contact> result;
+    double nearest = 1;
+    Bounds region;
+    region.include(start);
+    region.include(end);
+    impl_->visitTriangles(region, [&](const Triangle& triangle) {
+        double fraction;
+        if (segmentTriangle(start, end, triangle, &fraction) && fraction <= nearest) {
+            nearest = fraction;
+            const auto normal = glm::dot(end - start, triangle.normal) > 0 ? -triangle.normal : triangle.normal;
+            result = Contact{normal, start + (end - start) * float(nearest), 0, triangle.terrain};
+        }
+        return true;
+    });
+    if (impl_->runtime) {
+        const auto other = impl_->runtime->staticSurface(start, result ? result->point : end);
+        if (other) return other;
+    }
+    return result;
+}
 
 bool CollisionWorld::lineOfSight(glm::vec3 origin, glm::vec3 target) const {
     if (!finite(origin) || !finite(target)) return false;

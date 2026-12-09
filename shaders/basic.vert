@@ -22,7 +22,7 @@ layout(location = 8) in vec4 aInstanceInfo;
 #endif
 layout(location = 9) in float aAnimationFrame;
 layout(location = 10) in vec2 aSkinningAndStep; // Live skinning, stepped animation.
-layout(location = 11) in float aBoneBase;
+layout(location = 11) in vec2 aBoneAndStains; // Palette offset, packed regional stain levels.
 layout(location = 12) in uvec4 aJoints0;
 layout(location = 13) in vec4 aWeights0;
 layout(location = 14) in uvec4 aJoints1;
@@ -78,6 +78,7 @@ flat out float vActorOpacity;
 flat out float vActorSaturation;
 #endif
 #if !TOWN_GEOMETRY
+out vec4 vBodyStain;
 out float vCanopyHeight;
 flat out vec2 vCanopyLight;
 #endif
@@ -116,8 +117,9 @@ void main() {
         for (int influence = 0; influence < 8; ++influence) {
             uint joint = influence < 4 ? aJoints0[influence] : aJoints1[influence - 4];
             float weight = influence < 4 ? aWeights0[influence] : aWeights1[influence - 4];
+            if (influence == 0) joint &= 0xffffffu;
             if (weight > 0.0 && int(joint) < uSkinningBoneCount) {
-                int texel = (int(aBoneBase) + int(joint)) * 4;
+                int texel = (int(aBoneAndStains.x) + int(joint)) * 4;
                 mat4 bone = mat4(texelFetch(uSkinningBones, texel),
                                  texelFetch(uSkinningBones, texel + 1),
                                  texelFetch(uSkinningBones, texel + 2),
@@ -203,6 +205,14 @@ void main() {
     gl_Position = uProjection * uView * worldPosition;
     vWorldPosition = worldPosition.xyz;
 #if !TOWN_GEOMETRY
+    vBodyStain = vec4(0.0);
+    if (uAnimated && !uShadowPass && aBoneAndStains.y > 0.0) {
+        uint region = aJoints0.x >> 24u;
+        uint intensity = (uint(aBoneAndStains.y) >> (4u * region)) & 15u;
+        // Anchor the pattern to the source mesh through baked poses and
+        // skinning. The asset's phase provides stable per-actor variation.
+        vBodyStain = vec4(aPosition * .01 + vec3(aInstanceInfo.x), float(intensity) / 15.0);
+    }
     vCanopyHeight = uTreeCanopyShading ? (worldPosition.y - aInstanceInfo.x) * aInstanceInfo.y : 0.0;
     vCanopyLight = uTreeCanopyShading ? aInstanceInfo.zw : vec2(1.0);
     // Impostors are unlit. Keep the general instanced path correct for shear

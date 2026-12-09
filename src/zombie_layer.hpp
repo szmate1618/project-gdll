@@ -74,6 +74,7 @@ struct ZombieInstance {
     bool ragdollSleeping = false; // Replicated stop marker, including sleep-only transitions.
     bool blastRagdoll = false; // Explosion-created corpse; retained through its physics lifetime.
     bool vehicleImpactRagdoll = false; // Car knockdown; eligible for nearby 20 Hz pose updates.
+    std::uint32_t bodyStains = 0; // Six 4-bit intensities, independent of geometry and health.
     int severedJoint = -1; // Index in the original asset's joint manifest; persists on corpses.
     bool springRagdoll = false; // Melee pose springs and persistent rigid bone-mesh contacts.
     std::uint64_t physicsPoseRevision = 0;
@@ -159,7 +160,7 @@ struct ZombieLayer {
     const BloodSpurts& bloodSpurts() const { return bloodSpurts_; }
     void setBloodParticlesEnabled(bool enabled) { bloodParticlesEnabled_ = enabled; }
     void startBloodSpurt(const BloodSpurtStart& start, double seconds, const CollisionWorld* world);
-    void updateBloodEffects(double seconds); // Resolve sparse ragdoll emitters, then retire droplets.
+    void updateBloodEffects(double seconds, const CollisionWorld* world = nullptr);
     void setReplicatedBloodMist(const std::vector<BloodMistBurst>& bursts, double snapshotSeconds) {
         bloodMist_.replace(bursts,snapshotSeconds);
     }
@@ -313,6 +314,15 @@ private:
     ZombieWounds wounds_;
     BloodMist bloodMist_;
     BloodParticles bloodParticles_;
+    struct BleedingCorpse {
+        std::size_t id = 0;
+        double start = -1, next = -1;
+        BloodTrail body, limb;
+        bool active = false;
+    };
+    std::array<BleedingCorpse, 128> bleedingCorpses_{};
+    std::size_t nextCorpse_ = 0;
+    void beginBleeding(std::size_t id);
     BloodSpurts bloodSpurts_;
     bool bloodParticlesEnabled_ = true;
     mutable std::vector<ZombieWoundRegions> woundGeometry_;

@@ -2051,8 +2051,8 @@ non-targetable shooting behavior.
 Head surfaces use the same 10 cm vertex-distance opening rule, triggered only
 by **high-caliber rounds**. Low-caliber bullets and shotgun pellets still deal
 normal doubled headshot damage, without opening or enlarging the head mesh.
-The first head opening creates **one** loose dark red box inside its own hollow
-head collider; later wounds preserve that same object. Torso openings retain
+The first head opening creates **one** loose, lobed mesh inside its own hollow
+head collider. Later wounds preserve that same object. Torso openings retain
 their six objects. Neck joint hits retain dismemberment precedence. Head and
 torso cavities follow their respective bones during animation and ragdoll motion,
 share one persistent wound mask, and use the same dark red interior closures.
@@ -2065,7 +2065,7 @@ depth writes. Wounded camera instances use the original mesh so LOD changes
 cannot close a hole. Prepared severed meshes match wounded reference vertices
 when selecting their visual triangle mask. **Sun and flashlight shadow casting
 keep their existing geometry and LODs**, without wound removal or shadows from
-the placeholder contents.
+the loose contents.
 
 The intact torso's anatomical boundary loops are closed before damage is
 applied. Camera-only dark red cap triangles follow their original rim vertices
@@ -2081,17 +2081,27 @@ The first wound creates an inward-facing torso collider, contracted to 80% of
 the reference surface around its center. Its fixed shape follows the torso's
 rigid animation/ragdoll frame. Anatomical boundary loops are capped; shot
 openings are left open. The collider is partitioned below Box3D's per-contact
-triangle-cache limit and rebuilt only when damage changes. Six dark red boxes,
-each 7.5 × 9 × 7.5 cm, are created inside as loose demonstration contents. They
-collide with their own cavity and streamed terrain/building surfaces, and ignore the solid
-ragdoll capsules. Physics determines whether they fit through an opening.
+triangle-cache limit and rebuilt only when damage changes. Six loose pieces
+share a faceted mesh with asymmetric lobes, dark folds and varied proportions.
+Each keeps a 7.5 × 9 × 7.5 cm box collider. The mesh follows the object when
+grabbed or picked up. The pieces collide with their own cavity and streamed
+terrain and building surfaces. They ignore the solid ragdoll capsules.
+Physics determines whether they fit through an opening.
 Crates, dropped weapons and torso contents share `BoxLayer` body ownership;
 their appearance, equipment metadata and cavity collision settings remain separate.
 The shell is an approximate fit during animation; rapid motion also inherits
 Box3D's moving-mesh continuous-collision limitations. Removing a corpse releases
 its cavity, objects, wound record and GPU mask slot. Unwounded actors do not
 create these extra physics bodies. Multiplayer snapshots carry packed vertex
-masks and authoritative placeholder poses; clients do not simulate the contents.
+masks and authoritative transforms for the contents, including their proportions.
+Clients do not simulate these bodies.
+
+Hits also build up persistent stains on the head, torso, left and right arms,
+and left and right legs. Each region has 16 saturation levels. The renderer
+anchors the mottled pattern to the original mesh, so it follows skinning,
+ragdoll motion and detached parts. Stains can accumulate without opening any
+geometry and clear when the corpse is retired. Detail blends into a cheaper
+tint between 13 and 22 m, then fades out between 35 and 50 m.
 
 Accepted bullet hits emit one camera-facing blood-mist quad: ordinary hits use
 a 36 cm burst, dismemberment uses 70 cm, and shots that open more torso geometry
@@ -2118,25 +2128,43 @@ Each hit queries static ground/floor once, excluding movable boxes, and caches
 a local plane. Predicted landings retire droplets and leave randomly rotated
 splats aligned to that plane, offset 8 mm to reduce depth fighting. Stains fade
 over their final three seconds and expire after twenty seconds. This deliberately
-approximates uneven terrain, stairs and ledges; spray ignores walls and moving
-objects. Emitters retain their initial floor plane while following the ragdoll.
-There are no wall stains, moving-object attachments or blood shadow passes.
-Multiplayer protocol 57 adds bounded spurt-start history (ID, world position,
-direction, age and optional bone-local wound attachment). The server retains
-starts for 1.8 seconds to cover packet loss; it does not simulate droplets,
-query cosmetic floor planes or create stains. Each client starts an event once
+approximates uneven terrain, stairs and ledges. Emitters retain their initial
+floor plane while following the ragdoll. Two short projections per spurt find
+the nearest static surface in each direction. Steep faces receive splatter
+with downward runs and scattered drops. Individual droplets use the cached
+floor plane throughout their flight.
+
+The viewer samples up to 128 recent corpses at most ten times per second for
+12 seconds. Stained or severed bodies and detached parts drip above the floor,
+leave directional smears while sliding, and start a pool after 0.55 seconds
+at rest. A fresh cut restarts bleeding. Straight strokes join, large jumps and
+changes of floor break the trail, and nearby resting contacts share a pool.
+Pools spread for ten seconds. Pools, smears and wall splatter share 512 slots
+in the existing blood draw. They darken as they dry, fade beyond 35 m and
+disappear at 40 m. They fade over their last eight seconds and expire after
+five minutes or earlier if newer marks replace them. The flat marks can
+overhang corners and ledges. They do not attach to movable objects or cast
+shadows.
+
+Multiplayer carries bounded spurt-start history (ID, world position, direction,
+age and optional bone-local wound attachment). The server retains starts for
+1.8 seconds to cover packet loss. It tracks body stain levels but leaves
+cosmetic surface queries and particles to clients. Each client starts an event once
 when its timestamp reaches buffered presentation, queries its local static floor,
 and follows available replicated ragdoll poses. Droplets and stains advance on
 the client's monotonic clock, including during server stalls. Confirmed starts
 also reach the shooter whose mist was predicted, without replaying that mist.
-Late joins see only recent starts; old stains are not synchronized.
+Late joins receive the current body stains and recent starts. Floor and wall
+marks are local, so their timing and placement can differ between clients.
 
 Prepared characters also load `NAME.hitboxes.json` beside their original GLB.
 These spherical colliders follow the authored waist, neck, shoulders, elbows,
 hips and knees. A joint hit overrides the ordinary damage volumes on
 that actor and checks world occlusion to the joint collider. It immediately
 kills regardless of HP, removes the health injury record, selects a precomputed
-separation mesh with dark red caps, and releases the matching ragdoll constraint.
+separation mesh and releases the matching ragdoll constraint. Both opaque cut
+faces share a projected texture with an uneven dark rim, creases and a lighter
+core. The projection preserves prepared vertices, skin weights and triangle IDs.
 Joint dismemberment uses its colliders and prepared meshes. The hit physics body
 receives a random impulse along the shot direction: 4–8 N·s for low caliber or
 10–16 N·s for high caliber. Non-head parts also receive an equally strong impulse

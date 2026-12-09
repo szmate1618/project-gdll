@@ -7,6 +7,8 @@
 #include "zombie_lod.hpp"
 #include "zombie_bounds.hpp"
 #include "zombie_wound_surface.hpp"
+#include "zombie_stains.hpp"
+#include "zombie_gore_geometry.hpp"
 
 #include <cmath>
 #include <cstddef>
@@ -70,7 +72,7 @@ Renderer::ZombieGPUInstance Renderer::zombieGPUInstance(const AnimatedModel& ass
             clip ? static_cast<float>(clip->frameCount) : 0.0f,
             0.0f,
             -1.0f, // Draw preparation assigns the pose after visibility selection.
-            instance.hasPhysicalPose() ? 1.0f : 0.0f, 0.0f, boneBase};
+            instance.hasPhysicalPose() ? 1.0f : 0.0f, 0.0f, boneBase, float(instance.bodyStains)};
 }
 
 void Renderer::uploadZombies(const ZombieLayer& zombies) {
@@ -166,7 +168,7 @@ void Renderer::uploadZombies(const ZombieLayer& zombies) {
             const auto& prepared = zombies.dismembermentAssets[i].meshes;
             batch.severed.resize(prepared.size());
             for (std::size_t j = 0; j < prepared.size(); ++j) {
-                uploadZombieGeometry(prepared[j], batch.severed[j], batch.staging.size(), maximumTexels);
+                uploadZombieGeometry(prepared[j], batch.severed[j], batch.staging.size(), maximumTexels, true);
                 for (const auto& primitive : prepared[j].model.primitives)
                     for (const auto& vertex : primitive.vertices) {
                         batch.bindBounds.minimum = glm::min(batch.bindBounds.minimum, vertex.position);
@@ -197,14 +199,15 @@ void Renderer::uploadZombies(const ZombieLayer& zombies) {
 }
 
 void Renderer::uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry& geometry,
-                                    std::size_t capacity, GLint maximumTexels) {
+                                    std::size_t capacity, GLint maximumTexels, bool severed) {
     geometry.skinningBoneCount = static_cast<GLint>(source.skeleton.size());
     geometry.frameCount = static_cast<GLint>(source.frameCount);
     geometry.duration = source.duration;
     geometry.count = static_cast<GLsizei>(capacity);
     geometry.cameraInstances.reserve(capacity);
     geometry.shadowInstances.reserve(capacity);
-    uploadModel(source.model, geometry.model);
+    if (severed) uploadModel(shadedZombieCut(source.model), geometry.model);
+    else uploadModel(source.model, geometry.model);
     glGenBuffers(1, &geometry.instanceBuffer);
     glBindBuffer(GL_ARRAY_BUFFER, geometry.instanceBuffer);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(capacity * sizeof(ZombieGPUInstance)),
@@ -251,7 +254,7 @@ void Renderer::uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry&
                               reinterpret_cast<const void*>(offsetof(ZombieGPUInstance, liveSkinning)));
         glVertexAttribDivisor(10, 1);
         glEnableVertexAttribArray(11);
-        glVertexAttribPointer(11, 1, GL_FLOAT, GL_FALSE, sizeof(ZombieGPUInstance),
+        glVertexAttribPointer(11, 2, GL_FLOAT, GL_FALSE, sizeof(ZombieGPUInstance),
                               reinterpret_cast<const void*>(offsetof(ZombieGPUInstance, boneBase)));
         glVertexAttribDivisor(11, 1);
         std::vector<SkinVertexGPU> skinVertices(count);
@@ -260,6 +263,12 @@ void Renderer::uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry&
             for (std::size_t vertex = 0; vertex < count; ++vertex) {
                 skinVertices[vertex].joints0 = {skinning[vertex].joints[0], skinning[vertex].joints[1],
                                                 skinning[vertex].joints[2], skinning[vertex].joints[3]};
+                // All 16 GL 3.3 attribute locations are in use. Store the
+                // region in the high byte of the first packed joint index.
+                const auto& skin = skinning[vertex];
+                const auto dominant = std::max_element(skin.weights.begin(), skin.weights.end()) - skin.weights.begin();
+                const auto region = zombieStainRegion(source, int(skin.joints[dominant]));
+                skinVertices[vertex].joints0[0] |= region << 24;
                 skinVertices[vertex].weights0 = {skinning[vertex].weights[0], skinning[vertex].weights[1],
                                                  skinning[vertex].weights[2], skinning[vertex].weights[3]};
                 skinVertices[vertex].joints1 = {skinning[vertex].joints[4], skinning[vertex].joints[5],

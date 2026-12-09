@@ -188,6 +188,7 @@ void ZombieLayer::registerRagdoll(std::size_t zombie) {
     if (!inserted.second) return;
     try {
         ragdollIds_.push_back(zombie);
+        beginBleeding(zombie);
     } catch (...) {
         ragdollSlots_.erase(inserted.first);
         throw;
@@ -617,6 +618,7 @@ void ZombieLayer::removeRagdoll(std::size_t zombie) {
     if (instance.physicsRagdoll && physics_) physics_->world.destroy(instance.ragdollHandle);
     if (physics_) physics_->cavities.remove(zombie);
     wounds_.remove(zombie);
+    instance.bodyStains = 0;
     unregisterRagdoll(zombie);
     instance.removed = true;
     instance.ragdoll = instance.physicsRagdoll = instance.springRagdoll = instance.walking = false;

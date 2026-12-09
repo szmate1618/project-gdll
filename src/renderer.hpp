@@ -372,6 +372,7 @@ private:
         float liveSkinning;
         float animationStep; // Nonzero bypasses interpolation and second-pose fetches.
         float boneBase; // Matrix offset into the batch's skinning palette, or -1.
+        float bodyStains; // Packed 24-bit region intensities are exact in float32.
     };
     static ZombieGPUInstance zombieGPUInstance(const AnimatedModel& asset, const ZombieInstance& instance,
                                                float boneBase = -1.0f);
@@ -509,7 +510,7 @@ private:
     void updateZombieWound(std::size_t id, ZombieBatch& batch, ZombieGPUInstance& instance);
     void drawWoundContents(const glm::mat4& projectionView);
     void releaseWoundContents() noexcept;
-    void uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry& geometry, std::size_t capacity, GLint maximumTexels);
+    void uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry& geometry, std::size_t capacity, GLint maximumTexels, bool severed = false);
     void prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* lightFrustum,
                             const Camera& camera, const glm::mat4& projection, double seconds, const Frustum* flashlightFrustum);
     enum class ZombiePass { Camera, SunShadow, FlashlightShadow };

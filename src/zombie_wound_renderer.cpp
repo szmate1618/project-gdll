@@ -1,5 +1,5 @@
 #include "renderer.hpp"
-#include "box_layer.hpp"
+#include "zombie_gore_geometry.hpp"
 #include "zombie_wound_surface.hpp"
 
 #include <algorithm>
@@ -85,9 +85,7 @@ void Renderer::drawWoundContents(const glm::mat4& projectionView) {
     }
     if (visible.empty()) return;
     if (woundContentsModel_.meshes.empty()) {
-        auto model = BoxLayer::unitCube();
-        model.materials.front().baseColor = {.5f, .025f, .035f, 1};
-        uploadModel(model, woundContentsModel_);
+        uploadModel(zombieCavityContents(), woundContentsModel_);
         glGenBuffers(1, &woundContentsBuffer_);
         glBindBuffer(GL_ARRAY_BUFFER, woundContentsBuffer_);
         glBindVertexArray(woundContentsModel_.meshes.front().vao);

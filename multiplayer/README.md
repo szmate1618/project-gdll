@@ -688,7 +688,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 92. Rebuild both client and server together.
+The current wire protocol is version 93. Rebuild both client and server together.
 Sword, Axe, and gripped crafted items use left click and drag for swings and
 right click for one forward thrust per press. The server owns contacts and
 damage; snapshots publish attack kind, stopped contact pose, and latched
@@ -896,15 +896,16 @@ accepted server mist is then omitted only for that shooter. Other observers and
 unpredicted shots retain authoritative mist. These effects do not change ammo,
 damage, wounds or ragdolls, and confirmations never replay local recoil or flash.
 
-Blood spurts and ground stains use client-side fixed particle pools. Protocol 57
-adds a spurt-start event for every accepted zombie bullet/pellet hit, including
+Blood spurts and environmental marks use client-side fixed pools. The server
+sends a spurt-start event for every accepted zombie bullet/pellet hit, including
 the shooter's predicted hits. Starts carry an ID, impact position, direction,
 age and an optional bone-local wound attachment; 1.8 seconds of repeated history
-covers packet loss. Clients deduplicate starts, resolve their own static floor
-plane and follow replicated ragdolls for attached spurts. Droplets, stains and
-fading continue on local time during server stalls. The server simulates none
-of these particles or stains, and late joins do not reconstruct old stains.
-Client and server must both be rebuilt for protocol 58.
+covers packet loss. Clients deduplicate starts, project splatter onto nearby
+static walls and follow replicated ragdolls to place drips, smears and growing
+pools. Particles and environmental marks age locally during server stalls.
+They add no records to the network stream. Late joins receive persistent
+body stains, but floor and wall marks depend on locally observed events and
+poses and may differ between clients.
 
 Remote players render their equipped firearm without additional arm geometry.
 The shared weapon meshes use the same eye-relative mount as the local view,
@@ -1129,8 +1130,12 @@ flags, three signed 24-bit millimeter coordinates, one byte of yaw and float32
 locomotion time. Coordinates use the shared runtime map origin; simulation
 precision remains unchanged. Coordinates outside the fixed-point range use an
 explicit 22-byte float32-position record. Asset identity, complete affine model
-normalization, idle phase and wounds use versioned reliable setup messages;
-motion starts after the setup acknowledgement. Setup changes coalesce and each
+normalization, idle phase, wounds and body stains use versioned reliable setup
+messages. Motion starts after the setup acknowledgement. Six four-bit regional
+stain levels share a four-byte field with the update flag. Once the peer has
+acknowledged the latest geometry, a stain-only change costs 16 bytes (ID,
+version and packed appearance) before batch framing and acknowledgements.
+Ordinary motion records keep their existing size. Setup changes coalesce and each
 peer has at most 128 unacknowledged setup records, in batches of up to 64 and
 16 KiB. Motion batches contain at most 1,024 records and also respect the shared
 256 KiB world-message budget. Cavity contents are restricted to selected owners

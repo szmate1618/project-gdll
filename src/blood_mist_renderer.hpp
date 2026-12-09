@@ -24,7 +24,7 @@ private:
         glm::vec4 velocityAge, normalKind; // Kind: mist 0, droplet 1, stain 2.
         float distance;
     };
-    static constexpr std::size_t capacity = BloodMist::capacity+BloodParticles::particleCapacity+BloodParticles::stainCapacity;
+    static constexpr std::size_t capacity = BloodMist::capacity+BloodParticles::particleCapacity+BloodParticles::stainCapacity+BloodParticles::markCapacity;
     std::array<Instance,capacity> scratch_{};
     void release() noexcept;
     GLuint program_ = 0, vao_ = 0, instances_ = 0, texture_ = 0;

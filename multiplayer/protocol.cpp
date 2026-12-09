@@ -1199,10 +1199,19 @@ void payload(Wire& w, PoseAck& ack) {
 }
 void payload(Wire& w, ZombieSetups& batch) {
     w.list(batch.zombies, maxZombieSetupsPerBatch, [&](ZombieSetup& z) {
-        w.integer(z.id); w.integer(z.asset); w.integer(z.version);
+        w.integer(z.id); w.integer(z.version);
+        std::uint32_t appearance = z.bodyStains | (z.stainsOnly ? 1u << 24 : 0u);
+        if (!w.reading && z.bodyStains > 0xffffffu) throw std::runtime_error("Invalid zombie stains");
+        w.integer(appearance);
+        if (z.id >= maxZombies || !z.version || appearance >= (1u << 25))
+            throw std::runtime_error("Invalid zombie appearance");
+        z.bodyStains = appearance & 0xffffffu;
+        z.stainsOnly = (appearance >> 24) != 0;
+        if (z.stainsOnly) return;
+        w.integer(z.asset);
         w.matrix(z.normalization); w.number(z.phase);
         w.list(z.woundMask, 1024, [&](std::uint8_t& value) { w.integer(value); });
-        if (z.id >= maxZombies || z.asset >= maxZombies || !z.version || z.phase < 0 || z.phase >= 1)
+        if (z.asset >= maxZombies || z.phase < 0 || z.phase >= 1)
             throw std::runtime_error("Invalid zombie setup");
         if (z.normalization[0][3] != 0 || z.normalization[1][3] != 0 ||
             z.normalization[2][3] != 0 || z.normalization[3][3] != 1)

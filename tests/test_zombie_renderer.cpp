@@ -236,6 +236,34 @@ std::vector<unsigned char> colorPixels() {
     return pixels;
 }
 
+void renderBodyStains() {
+    viewer::ZombieLayer layer;
+    auto& asset = layer.assets.emplace_back(makeAsset(1,2));
+    asset.ragdollBones[std::size_t(viewer::RagdollPart::upperArmRight)] = 1;
+    auto& actor = layer.instances.emplace_back();
+    viewer::Camera camera; camera.setPosition({0,.75f,2}); camera.setOrientation(-90,0);
+    viewer::Renderer renderer(viewer::Model{},VIEWER_SHADER_DIR,nullptr,&layer);
+    renderer.resize(width,height); renderer.setHaze(false); renderer.setGroundFog(false);
+    renderer.setShadows(false); renderer.setFlashlight(false);
+    const auto frame = [&] {
+        layer.markRenderChanged(0,false);
+        renderer.updateZombies(layer); renderer.render(camera,0);
+        return colorPixels();
+    };
+    const auto clean = frame();
+    actor.bodyStains = 15u << 12; // Right arm, weighted by the second set of joint attributes.
+    const auto stained = frame();
+    std::size_t left = 0, right = 0;
+    for (std::size_t i=0; i<clean.size(); ++i)
+        if (stained[i] != clean[i]) ++((i/3)%width < width/2 ? left : right);
+    if (left || right < 100 || layer.wounds().find(0))
+        throw std::runtime_error("Regional staining tinted the wrong limb or opened geometry");
+    layer.setRagdollPalette(0,std::vector<glm::mat4>(2, glm::translate(glm::mat4(1),{0,.75f,0})));
+    if (frame() != stained) throw std::runtime_error("Body stain changed at a matching physical pose");
+    actor.bodyStains = 0;
+    if (frame() != clean) throw std::runtime_error("Clearing a regional stain left stale GPU colors");
+}
+
 void renderHealthyAndWoundedBatches() {
     auto asset = makeAsset(2, 2);
     // Supply reference vertices for replicated masks without anatomical caps
@@ -1527,6 +1555,55 @@ void renderAuthoredAssets(const std::filesystem::path& directory, const std::fil
     }
 }
 
+// A controlled slide and stop on a supported floor, with a second stained
+// actor and loose contents. Keep the scene clock separate from effect age.
+void renderBloodSurfaces(const std::filesystem::path& path, const std::filesystem::path& screenshot) {
+    auto layer = viewer::loadZombieLayer(path, std::vector<glm::mat4>{
+        glm::translate(glm::mat4(1), {-.9f,0,-.7f}), glm::mat4(1)});
+    viewer::Model model;
+    const auto quad = [&](std::array<glm::vec3,4> corners, glm::vec3 normal) {
+        auto& mesh = model.primitives.emplace_back();
+        for (auto v : corners) mesh.vertices.push_back({v,normal,{},glm::vec4(.42f,.41f,.39f,1)});
+        mesh.indices = {0,1,2,0,2,3};
+        model.draws.push_back({model.primitives.size()-1,glm::mat4(1),"room"});
+    };
+    quad({{{-5,0,5},{5,0,5},{5,0,-2},{-5,0,-2}}},{0,1,0});
+    quad({{{-5,0,-2},{5,0,-2},{5,4,-2},{-5,4,-2}}},{0,0,1});
+    viewer::CollisionWorld world(model);
+    auto& actor = layer.instances[1];
+    const auto& asset = layer.assets[0];
+    const auto pose = viewer::sampleZombiePose(asset,actor,0);
+    std::vector<glm::mat4> palette;
+    for (std::size_t i=0; i<pose.size(); ++i) palette.push_back(pose[i]*asset.skeleton[i].inverseBind);
+    layer.setRagdollPalette(1,palette);
+    actor.bodyStains = 0xf89;
+    layer.instances[0].bodyStains = 0x9c9;
+    const auto flat = glm::rotate(glm::mat4(1),glm::radians(-90.f),glm::vec3(1,0,0))*actor.restTransform;
+    const auto torso = glm::vec3(flat * pose.at(asset.ragdollBones[std::size_t(viewer::RagdollPart::torso)])[3]);
+    layer.startBloodSpurt({1,{.2f,1,-1.2f},{0,0,1},0,{}},0,&world);
+    for (int step=0; step<100; ++step) {
+        actor.transform = glm::translate(glm::mat4(1),
+            glm::vec3(-.6f + .115f*std::min(step,14),.15f,.34f)-torso)*flat;
+        layer.updateBloodEffects(step*.125,&world);
+    }
+    const auto& marks = layer.bloodParticles().marks();
+    for (auto kind : {viewer::BloodMarkKind::smear,viewer::BloodMarkKind::pool,viewer::BloodMarkKind::splatter})
+        if (std::none_of(marks.begin(),marks.end(),[&](const auto& m){return m.length > 0 && m.kind == kind;}))
+            throw std::runtime_error("Controlled slide failed to generate a surface effect");
+    layer.setReplicatedWoundContents({glm::scale(glm::translate(glm::mat4(1),{.05f,.046f,.71f}),{.075f,.09f,.075f}),
+        glm::scale(glm::translate(glm::mat4(1),{.19f,.04f,.78f}),{.068f,.078f,.072f})});
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR,nullptr,&layer);
+    renderer.resize(1280,900); renderer.setHaze(false); renderer.setGroundFog(false);
+    renderer.setFlashlight(false);
+    viewer::Camera camera; camera.setPosition({0,1.58f,2.7f}); camera.setOrientation(-90,-19);
+    renderer.setBloodEffectSeconds(12.5); renderer.render(camera,0);
+    if (!screenshot.empty()) renderer.writeScreenshot(screenshot);
+    camera.setPosition({.13f,.29f,1.24f}); camera.setOrientation(-90,-26);
+    renderer.render(camera,0);
+    if (!screenshot.empty()) renderer.writeScreenshot(screenshot.parent_path() / "contents.ppm");
+    viewer::Renderer::checkErrors("persistent body and surface blood");
+}
+
 void renderCombatFeedback(const std::filesystem::path& path, const std::filesystem::path& screenshot) {
     const std::vector<glm::mat4> placements{
         glm::translate(glm::mat4(1), {-2.f, 0, 0}), glm::mat4(1), glm::translate(glm::mat4(1), {2.f, 0, 0})};
@@ -1703,6 +1780,27 @@ void renderJointSeparations(const std::filesystem::path& path, const std::filesy
         camera.setPosition({-2.6f, 2.3f, 3.2f}); camera.setOrientation(-90, -20);
         renderer.render(camera, .5);
         renderer.writeScreenshot(screenshot.parent_path() / (screenshot.stem().string() + "-neck.ppm"));
+        // Frame the actual settled surface even when the randomized separation
+        // sends the body outside the fixed camera's close-up.
+        const auto& joints = layer.dismembermentAssets[0].joints;
+        for (std::size_t j = 0; j < joints.size(); ++j) if (joints[j].part == viewer::RagdollPart::torso) {
+            const auto& actor = layer.instances[j];
+            const auto& rig = layer.assets[0];
+            const auto center = [&](viewer::RagdollPart part) {
+                const int bone = rig.ragdollBones.at(std::size_t(part));
+                return glm::vec3((actor.transform * actor.ragdollBones.at(bone) *
+                    glm::inverse(rig.skeleton.at(bone).inverseBind))[3]);
+            };
+            const auto waist = center(viewer::RagdollPart::torso);
+            const auto outward = glm::normalize(waist - center(viewer::RagdollPart::head));
+            camera.setPosition(waist + .65f*outward + glm::vec3(0,.14f,0));
+            // Keep the material legible regardless of the final roll.
+            renderer.setLighting(viewer::SunLighting{outward});
+            renderer.setShadows(false);
+            renderer.render(camera.aimed(waist - camera.position()), .5);
+            renderer.writeScreenshot(screenshot.parent_path() / (screenshot.stem().string() + "-cut.ppm"));
+            break;
+        }
     }
 }
 
@@ -1731,6 +1829,7 @@ int main(int argc, char** argv) {
         renderHalfRoundedAnimationBounds();
         renderAnimationFloatFallbackAndLivePalette();
         renderHealthyAndWoundedBatches();
+        renderBodyStains();
         renderDistantHeadSurfaces();
         renderFrustumCulling();
         paletteVisibilityAndDeferredChanges();
@@ -1745,7 +1844,10 @@ int main(int argc, char** argv) {
         traceLastRenderedWoundMask(true);
         renderPosePublicationChanges();
         paletteGrowthAndReuse();
-        if (mode == "--combat-feedback") {
+        if (mode == "--blood-effects") {
+            if (argc < 3) throw std::runtime_error("--blood-effects requires a prepared character GLB");
+            renderBloodSurfaces(argv[2], argc > 3 ? argv[3] : "");
+        } else if (mode == "--combat-feedback") {
             if (argc < 3) throw std::runtime_error("--combat-feedback requires a prepared character GLB");
             renderCombatFeedback(argv[2], argc > 3 ? argv[3] : "");
         } else if (mode == "--transitions") {

@@ -8,20 +8,24 @@ uniform mat4 uProjection;
 out vec2 vUV;
 out float vOpacity;
 flat out float vKind;
+flat out float vDry;
 void main() {
     const vec2 corners[6] = vec2[6](vec2(-.5,-.5),vec2(.5,-.5),vec2(.5,.5),
                                   vec2(-.5,-.5),vec2(.5,.5),vec2(-.5,.5));
     vec2 corner = corners[gl_VertexID];
     vUV = corner+.5;
+    vDry = aVelocityAge.w;
     vOpacity = aRotationOpacity.y;
     vKind = aNormalKind.w;
+    if (vKind >= 3.0) corner.y *= aVelocityAge.x / aCenterSize.w;
     float c = cos(aRotationOpacity.x), s = sin(aRotationOpacity.x);
     vec2 rotated = vec2(c*corner.x-s*corner.y,s*corner.x+c*corner.y);
     vec3 point = aCenterSize.xyz;
-    if (vKind==2.0) {
+    if (vKind>=2.0) {
         vec3 n = aNormalKind.xyz;
         vec3 tangent = normalize(cross(n,abs(n.y)>.9 ? vec3(1,0,0) : vec3(0,1,0)));
         vec3 bitangent = cross(n,tangent);
+        if (vKind==5.0) bitangent = -bitangent;
         gl_Position = uProjection*uView*vec4(point+(tangent*rotated.x+bitangent*rotated.y)*aCenterSize.w,1);
         return;
     }

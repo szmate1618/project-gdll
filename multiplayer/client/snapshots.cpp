@@ -112,8 +112,14 @@ void Snapshots::pushSetups(Scene& scene, const ZombieSetups& setups) {
     if (setups.zombies.size() > maxZombieSetupsPerBatch) throw std::runtime_error("Zombie setup batch exceeds capacity");
     // Validate before changing caches, including calls from CPU-only fixtures.
     for (const auto& setup : setups.zombies) {
-        if (setup.id >= scene.zombies.instances.size() || setup.asset >= scene.zombies.assets.size() ||
-            setup.asset != scene.zombies.instances[setup.id].asset || !setup.version ||
+        if (setup.id >= scene.zombies.instances.size() || !setup.version || setup.bodyStains > 0xffffffu)
+            throw std::runtime_error("Invalid zombie appearance");
+        if (setup.stainsOnly) {
+            if (setup.id >= zombies_.size() || !zombies_[setup.id] || !zombies_[setup.id]->setup)
+                throw std::runtime_error("Zombie stain update arrived without a setup");
+            continue;
+        }
+        if (setup.asset >= scene.zombies.assets.size() || setup.asset != scene.zombies.instances[setup.id].asset ||
             !std::isfinite(setup.phase) || setup.phase < 0 || setup.phase >= 1 || setup.woundMask.size() > 1024)
             throw std::runtime_error("Zombie setup does not match session assets");
         for (int c = 0; c < 4; ++c) for (int r = 0; r < 4; ++r)
@@ -125,7 +131,11 @@ void Snapshots::pushSetups(Scene& scene, const ZombieSetups& setups) {
     }
     for (const auto& setup : setups.zombies) {
         auto& cached = zombie(setup.id).setup;
-        if (!cached || cached->version < setup.version) cached = setup;
+        if (cached && cached->version >= setup.version) continue;
+        if (setup.stainsOnly) {
+            cached->version = setup.version;
+            cached->bodyStains = setup.bodyStains;
+        } else cached = setup;
     }
 }
 void Snapshots::pushPose(const Scene& scene, const CorpsePose& pose, double receivedSeconds, double transitSeconds) {
@@ -279,6 +289,7 @@ void Snapshots::applyZombies(Scene& scene, double now, double estimatedServerTic
         const auto& setup = *replica.setup;
         if (setup.asset != instance.asset || setup.asset >= scene.zombies.assets.size()) throw std::runtime_error("Zombie asset mismatch");
         if (replica.appliedSetupVersion != setup.version) {
+            instance.bodyStains = setup.bodyStains;
             if (!setup.woundMask.empty() || scene.zombies.wounds().find(id))
                 scene.zombies.setWoundMask(id, setup.woundMask);
             replica.appliedSetupVersion = setup.version;

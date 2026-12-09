@@ -162,6 +162,8 @@ public:
     // Static floor/terrain only, including exposed foundation caps. Decorative
     // effects must not attach their cached floor plane to a movable box.
     std::optional<GroundHit> staticGroundAt(float x, float z, float minY, float maxY) const;
+    // Nearest static face on a finite segment. Normal faces the start.
+    std::optional<Contact> staticSurface(glm::vec3 start, glm::vec3 end) const;
     // Walking also supports the exposed upper side of generated foundation
     // bottom caps. Other downward faces (ceilings/roofs) remain excluded.
     // Callers bound maxY by their step height and check slope/body clearance.

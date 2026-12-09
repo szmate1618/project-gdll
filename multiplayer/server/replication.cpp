@@ -77,12 +77,18 @@ Snapshot Replication::snapshot(Scene& scene, glm::vec3 feet, Snapshot s,
             }
             state.current.phase = instance.phase;
             state.current.woundMask = mask;
+            state.current.bodyStains = instance.bodyStains;
         } else {
             if (state.current.asset != instance.asset)
                 throw std::runtime_error("Zombie asset changed during replication");
-            if (state.current.woundMask != mask) {
+            const bool geometryChanged = state.current.woundMask != mask;
+            if (geometryChanged || state.current.bodyStains != instance.bodyStains) {
                 ++state.current.version;
-                state.current.woundMask = mask;
+                state.current.bodyStains = instance.bodyStains;
+                if (geometryChanged) {
+                    state.fullVersion = state.current.version;
+                    state.current.woundMask = mask;
+                }
             }
         }
         if (!state.queued && state.acknowledged < state.current.version) {
@@ -140,9 +146,17 @@ std::optional<ZombieSetups> Replication::nextSetups(const Scene&) const {
     for (const auto id : pendingSetups_) {
         const auto& state = setups_[setupSlots_[id] - 1];
         if (state.inFlight || state.acknowledged >= state.current.version) continue;
-        const auto cost = 88 + state.current.woundMask.size();
+        const bool stainsOnly = state.acknowledged >= state.fullVersion;
+        const auto cost = stainsOnly ? 16 : 92 + state.current.woundMask.size();
         if (bytes + cost > maxSetupBytes) break;
-        batch.zombies.push_back(state.current); bytes += cost;
+        if (stainsOnly) {
+            auto& delta = batch.zombies.emplace_back();
+            delta.id = state.current.id;
+            delta.version = state.current.version;
+            delta.bodyStains = state.current.bodyStains;
+            delta.stainsOnly = true;
+        } else batch.zombies.push_back(state.current);
+        bytes += cost;
         if (batch.zombies.size() == maxZombieSetupsPerBatch ||
             batch.zombies.size() + setupTransfers_ == maxSetupTransfers) break;
     }

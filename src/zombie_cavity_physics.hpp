@@ -6,7 +6,7 @@
 namespace viewer {
 class PhysicsWorld;
 class PhysicsScene;
-// Owns hollow kinematic cavities and their loose demonstration props.
+// Owns hollow kinematic cavities and their loose grabbable contents.
 // Geometry is rebuilt on damage; normal movement changes only the rigid frame.
 class ZombieCavityPhysics {
 public:

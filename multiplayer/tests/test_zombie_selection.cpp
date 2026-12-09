@@ -101,6 +101,22 @@ void affineSetup(Scene& scene) {
         for (int row = 0; row < 4; ++row)
             require(std::abs(decoded[column][row] - normalization[column][row]) < .0001f,
                     "Setup lost normalization while separating a rotated root");
+    replication.setupsSent(*setup);
+    zombie.bodyStains = 0x200f;
+    replication.snapshot(scene, {}, {});
+    require(!replication.nextSetups(scene), "Stain update overtook its full setup");
+    replication.acknowledgeSetups({{{0,setup->zombies[0].version}}});
+    const auto delta = replication.nextSetups(scene);
+    require(delta && delta->zombies[0].stainsOnly && delta->zombies[0].bodyStains == zombie.bodyStains,
+            "Deferred regional stains failed to use a compact revision");
+    acknowledge(replication,*delta);
+    replication.snapshot(scene, {}, {});
+    require(!replication.nextSetups(scene), "Stable stains wasted bandwidth");
+    Replication late;
+    late.snapshot(scene, {}, {});
+    const auto joined = late.nextSetups(scene);
+    require(joined && !joined->zombies[0].stainsOnly && joined->zombies[0].bodyStains == zombie.bodyStains,
+            "Late join lost persistent stains");
 }
 
 void interestReentry(Scene& scene) {

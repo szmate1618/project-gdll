@@ -108,14 +108,24 @@ void setupProtocol() {
     setup.normalization[1].x = .3f;
     setup.normalization[3] = {1, 2, 3, 1};
     setup.woundMask = {0, 1, 128, 255};
+    setup.bodyStains = 0xff6942;
     const auto bytes = encode(ZombieSetups{{setup}});
     const auto copy = std::get<ZombieSetups>(decode(bytes.data(), bytes.size())).zombies.at(0);
     require(copy.id == setup.id && copy.asset == setup.asset && copy.version == setup.version &&
-            copy.phase == setup.phase && copy.normalization == setup.normalization && copy.woundMask == setup.woundMask,
+            copy.bodyStains == setup.bodyStains && !copy.stainsOnly && copy.phase == setup.phase && copy.normalization == setup.normalization && copy.woundMask == setup.woundMask,
             "Setup lost fixed affine normalization, phase or wound data");
     const auto ack = encode(ZombieSetupAck{{{setup.id, setup.version}}});
     require(std::get<ZombieSetupAck>(decode(ack.data(), ack.size())).zombies.at(0).version == setup.version,
             "Setup acknowledgement lost its version");
+    auto delta = setup; delta.stainsOnly = true; delta.bodyStains = 0x692aff;
+    const auto compact = encode(ZombieSetups{{delta}});
+    const auto decoded = std::get<ZombieSetups>(decode(compact.data(),compact.size())).zombies.at(0);
+    require(compact.size() == encode(ZombieSetups{}).size()+16 && decoded.stainsOnly &&
+            decoded.id == delta.id && decoded.version == delta.version &&
+            decoded.bodyStains == delta.bodyStains && decoded.woundMask.empty(),
+            "Stain-only update lost regional intensities or resent fixed setup data");
+    delta.bodyStains = 1u << 24;
+    rejects([&] { encode(ZombieSetups{{delta}}); }, "An out-of-range stain mask was accepted");
     auto invalid = setup;
     invalid.version = 0;
     rejects([&] { encode(ZombieSetups{{invalid}}); }, "Zero setup version was accepted");

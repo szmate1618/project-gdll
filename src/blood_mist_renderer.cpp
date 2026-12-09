@@ -14,9 +14,9 @@ namespace viewer {
 namespace {
 
 
-// Generated once: a soft, irregular cloud mask shared by every burst size.
-std::array<std::uint8_t,128*128> mistTexture() {
-    std::array<std::uint8_t,128*128> pixels{};
+// One texture, four independent masks for mist, puddles, drag streaks and wall splashes.
+std::array<std::uint8_t,128*128*4> mistTexture() {
+    std::array<std::uint8_t,128*128*4> pixels{};
     const std::array<glm::vec3,7> lobes{{{-.35f,.15f,8},{.22f,.28f,10},{.4f,-.22f,12},
         {-.2f,-.32f,12},{0,0,5},{-.55f,-.15f,24},{.1f,.55f,28}}};
     for (int y=0;y<128;++y) for (int x=0;x<128;++x) {
@@ -28,7 +28,43 @@ std::array<std::uint8_t,128*128> mistTexture() {
         }
         const float rim=std::max(0.0f,1-glm::dot(p,p));
         const float wisps=.78f+.22f*std::sin(17*p.x+4*std::sin(13*p.y))*std::cos(19*p.y);
-        pixels[std::size_t(y*128+x)]=std::uint8_t(255*std::clamp(cloud*.38f*rim*rim*wisps,0.0f,1.0f));
+        auto* pixel = &pixels[std::size_t(y*128+x)*4];
+        pixel[0]=std::uint8_t(255*std::clamp(cloud*.38f*rim*rim*wisps,0.0f,1.0f));
+        const float noise = .07f*std::sin(12*p.x + 5*p.y) + .045f*std::sin(24*p.y - 7*p.x)
+                          + .023f*std::cos(37*p.x + 27*p.y);
+        const float radius = glm::length(p);
+        pixel[1] = std::uint8_t(255*glm::smoothstep(.0f,.065f,.78f + noise - radius) *
+            (.78f + .2f*glm::smoothstep(.52f,.76f,radius-noise)));
+        // Two broad pressure patches with intermittent thinner tracks along
+        // their edges. Vary their widths independently along the drag.
+        const float across = p.y + .048f*std::sin(5*p.x) + .31f*noise;
+        const float broad = .36f + .075f*std::sin(6*p.x) + noise - std::abs(across + .18f);
+        const float narrow = .17f + .09f*std::cos(5*p.x) - noise - std::abs(across - .34f);
+        float smear = .83f*glm::smoothstep(-.06f,.12f,std::max(broad,narrow));
+        for (float center : {-.71f,-.58f,-.11f,.17f,.56f,.68f}) {
+            const float width = .034f + .027f*std::sin(6*p.x+21*center) + .17f*noise;
+            smear = std::max(smear, .71f*glm::smoothstep(-.016f,.029f,width-std::abs(across-center)));
+        }
+        const float taper = glm::smoothstep(.0f,.26f,1.f-std::abs(p.x)+.1f*std::sin(27*p.y));
+        pixel[2] = std::uint8_t(255*smear*taper*(.9f + .1f*std::sin(41*across+noise*6)));
+        const auto q = p - glm::vec2(.02f,.16f);
+        const float angle = std::atan2(q.y,q.x);
+        const float rays = std::pow(std::abs(std::cos(angle*8 + 1.6f*std::sin(5*angle))), 8.f);
+        const float reach = .11f + .10f*std::sin(angle*7) + .045f*std::cos(angle*13);
+        float splash = glm::smoothstep(0.f,.045f,.32f + noise + reach*rays - glm::length(q));
+        for (int i=0; i<5; ++i) {
+            const float dx = q.x - (i-2)*.108f + .012f*std::sin(10*q.y+i);
+            const float dy = .65f + .32f*std::cos(i*4.3f);
+            if (q.y < 0 && q.y > -dy)
+                splash = std::max(splash,1.f-glm::smoothstep(.008f,.026f,std::abs(dx)));
+        }
+        pixel[3] = std::uint8_t(255*splash);
+    }
+    for (int i=0; i<43; ++i) {
+        const float angle = i*2.39996f, r = 28.f + float(i*13%25);
+        const int cx = 64 + int(r*std::cos(angle)), cy = 69 + int(r*std::sin(angle));
+        for (int y=-3; y<=3; ++y) for (int x=-3; x<=3; ++x)
+            if (x*x+y*y <= 1 + (i*3)%8) pixels[((cy+y)*128+cx+x)*4+3]=235;
     }
     return pixels;
 }
@@ -55,7 +91,7 @@ BloodMistRenderer::BloodMistRenderer(const std::filesystem::path& shaders) {
         glVertexAttribDivisor(3,1);
         glGenTextures(1,&texture_); glBindTexture(GL_TEXTURE_2D,texture_);
         const auto pixels=mistTexture();
-        glTexImage2D(GL_TEXTURE_2D,0,GL_R8,128,128,0,GL_RED,GL_UNSIGNED_BYTE,pixels.data());
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,128,128,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
@@ -101,6 +137,20 @@ void BloodMistRenderer::draw(const Camera& camera, float aspect, const std::vect
             if (s.size<=0 || age<0 || age>=BloodParticles::stainDuration) continue;
             const float fade = .85f*std::min(1.0f,(BloodParticles::stainDuration-age)/3);
             append(s.point,s.size,{s.angle,fade},glm::vec4(0),glm::vec4(s.normal,2),s.point);
+        }
+        for (const auto& m : particles->marks()) {
+            const float age = float(seconds - m.born);
+            if (m.length <= 0 || age < 0 || age >= BloodParticles::markDuration) continue;
+            const auto offset = m.point - eye;
+            const float distance2 = glm::dot(offset,offset);
+            if (distance2 >= 40*40) continue;
+            const float grow = m.kind == BloodMarkKind::pool ?
+                .22f + .78f*glm::smoothstep(0.f, 10.f, age) : 1.f;
+            const float opacity = std::min(1.f,(BloodParticles::markDuration-age)/8.f) *
+                (1.f-glm::smoothstep(35.f*35.f,40.f*40.f,distance2));
+            append(m.point, m.length*grow, {m.angle,opacity},
+                {m.width*grow,0,0,glm::smoothstep(5.f,70.f,age)},
+                glm::vec4(m.normal,3.f + float(m.kind)),m.point);
         }
     }
     if (!count) return;

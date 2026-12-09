@@ -19,6 +19,6 @@ void BloodPlayback::apply(const std::vector<viewer::BloodSpurtStart>& starts, do
     // History is complete and snapshot ticks never regress. Forget only IDs
     // that left that history, independent of its rotated ring storage order.
     seen_ = retained;
-    zombies.updateBloodEffects(now);
+    zombies.updateBloodEffects(now, &world);
 }
 } // namespace multiplayer

@@ -36,6 +36,7 @@ private:
     struct SetupState {
         ZombieSetup current;
         std::uint64_t acknowledged = 0, inFlight = 0, lastMotionTick = 0;
+        std::uint64_t fullVersion = 1; // Latest change to fields omitted by stain-only updates.
         std::uint8_t lastMode = 0, lastPeriod = 0;
         bool sentMotion = false, queued = false;
         std::list<std::size_t>::iterator pending;
