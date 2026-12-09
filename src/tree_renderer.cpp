@@ -1,6 +1,7 @@
 #include "renderer.hpp"
 #include "tree_color.hpp"
 #include "tree_card_split.hpp"
+#include "shader_program.hpp"
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <cstddef>
@@ -20,6 +21,7 @@ std::vector<VisibilityBounds> Renderer::uploadTrees(const TreeLayer& trees, cons
     if (trees.instances.size() > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()))
         throw std::runtime_error("Too many tree instances for an OpenGL instanced draw");
     treeInstances_.reserve(trees.instances.size());
+    treeRecords_.reserve(trees.instances.size());
     treeAuthoredBounds_.reserve(trees.instances.size());
     visibleTrees_.reserve(trees.instances.size());
     shadowTrees_.reserve(trees.instances.size());
@@ -28,7 +30,8 @@ std::vector<VisibilityBounds> Renderer::uploadTrees(const TreeLayer& trees, cons
     for (std::size_t i = 0; i < trees.instances.size(); ++i) {
         const auto& instance = trees.instances[i];
         if (instance.asset >= trees.assets.size()) throw std::runtime_error("Tree instance references an unknown asset");
-        treeInstances_.push_back({instance.asset, {instance.transform, canopy[i]}});
+        treeInstances_.push_back({instance.asset, glm::vec3(instance.transform[3])});
+        treeRecords_.push_back({instance.transform, canopy[i]});
         treeAuthoredBounds_.push_back(vegetationBlastBounds(instance));
         ++counts[instance.asset];
     }
@@ -56,7 +59,7 @@ std::vector<VisibilityBounds> Renderer::uploadTrees(const TreeLayer& trees, cons
         }
         if (canopyColor && trees.assets[index].matchCanopyColor)
             batch.model.materials = matchTreeTextureColors(source, *canopyColor);
-        batch.visibleInstances.reserve(counts[index]);
+        batch.visibleInstances[0].reserve(counts[index]);
         glGenBuffers(1, &batch.instanceBuffer);
         glBindBuffer(GL_ARRAY_BUFFER, batch.instanceBuffer);
         for (const auto& mesh : batch.model.meshes) {
@@ -97,6 +100,49 @@ std::vector<VisibilityBounds> Renderer::uploadTrees(const TreeLayer& trees, cons
     return bounds;
 }
 
+void Renderer::uploadTreeRecords() {
+    // Five RGBA32F texels per tree, in the same source order as the BVH IDs.
+    // Small texture-buffer limits are legal in GL 3.3. Keep the streamed
+    // path for those devices and for moving vegetation and shadow passes.
+    static_assert(sizeof(TreeGPUInstance) == 5 * sizeof(glm::vec4));
+    GLint limit = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &limit);
+    if (treeInstances_.size() > static_cast<std::size_t>(limit / 5)) return;
+    indexedTreeProgram_ = createShaderProgram(shaderDirectory_ / "basic.vert", shaderDirectory_ / "basic.frag",
+        "#define TREE_CARDS 1\n#define ZOMBIE_WOUNDS 0\n#define INDEXED_TREES 1\n#define TOWN_DAYLIGHT 1");
+    indexedTreeUniforms_ = BasicShaderUniforms(indexedTreeProgram_);
+    treeRecordsLocation_ = glGetUniformLocation(indexedTreeProgram_, "uTreeRecords");
+    glGenBuffers(1, &treeRecordBuffer_);
+    glBindBuffer(GL_TEXTURE_BUFFER, treeRecordBuffer_);
+    glBufferData(GL_TEXTURE_BUFFER, static_cast<GLsizeiptr>(treeRecords_.size() * sizeof(TreeGPUInstance)),
+                 treeRecords_.data(), GL_STATIC_DRAW);
+    glGenTextures(1, &treeRecordTexture_);
+    glBindTexture(GL_TEXTURE_BUFFER, treeRecordTexture_);
+    glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, treeRecordBuffer_);
+    glBindTexture(GL_TEXTURE_BUFFER, 0);
+    glBindBuffer(GL_TEXTURE_BUFFER, 0);
+    for (auto& batch : treeBatches_) {
+        batch.indexedVaos.resize(batch.model.meshes.size());
+        for (std::size_t i = 0; i < batch.indexedVaos.size(); ++i) {
+            const auto& mesh = batch.model.meshes[i];
+            glGenVertexArrays(1, &batch.indexedVaos[i]);
+            glBindVertexArray(batch.indexedVaos[i]);
+            glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
+            bindMeshAttributes(false);
+            glBindBuffer(GL_ARRAY_BUFFER, batch.instanceBuffer);
+            glEnableVertexAttribArray(4);
+            glVertexAttribIPointer(4, 1, GL_UNSIGNED_INT, sizeof(GLuint), nullptr);
+            glVertexAttribDivisor(4, 1);
+        }
+    }
+}
+
+void Renderer::selectTreeShader() {
+    if (indexedTrees_) bindBasicProgram(indexedTreeProgram_, indexedTreeUniforms_);
+    else bindBasicProgram(treeProgram_, treeUniforms_);
+}
+
 void Renderer::setTreeBillboardDistance(float meters) {
     if (!std::isfinite(meters) || meters < 0) throw std::invalid_argument("Tree billboard distance must be finite and nonnegative");
     treeBillboardDistance_ = meters;
@@ -120,10 +166,10 @@ void Renderer::setTreeNearestFiltering(bool enabled) {
 
 void Renderer::updateVegetationBlasts(const std::vector<GrenadeExplosion>& explosions) {
     for (const auto& bend : vegetationBends_)
-        treeInstances_[bend.instance].data.transform = bend.rest;
+        treeRecords_[bend.instance].transform = bend.rest;
     vegetationBends_ = vegetationBlastMotion_.sample(explosions);
     for (const auto& bend : vegetationBends_)
-        treeInstances_[bend.instance].data.transform = bend.transform;
+        treeRecords_[bend.instance].transform = bend.transform;
 }
 
 void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal,
@@ -161,8 +207,10 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
             treeDepthOrder_.sort(selected, treeAuthoredBounds_, treeViewEye_, treeViewForward_);
         if (!shadowPass) treeStats_.queriedForestPatches = visibility.queriedPatches;
     }
+    const bool indexed = !shadowPass && indexedTrees_;
     for (auto& batch : treeBatches_) {
-        batch.visibleInstances.clear(); batch.sideInstances.clear(); batch.topInstances.clear();
+        if (indexed) for (auto& ids : batch.visibleIds) ids.clear();
+        else for (auto& instances : batch.visibleInstances) instances.clear();
     }
     const Frustum frustum(projectionView);
     std::size_t drawn = 0;
@@ -172,7 +220,7 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
         const auto& instance = treeInstances_[index];
         auto& batch = treeBatches_[instance.asset];
         const auto mode = billboards && batch.billboard
-            ? treeBillboardMode(glm::vec3(instance.data.transform[3]), treeViewEye_, treeBillboardDistance_)
+            ? treeBillboardMode(instance.root, treeViewEye_, treeBillboardDistance_)
             : TreeBillboardMode::Full;
         // The broad query covers every rotated pose. A nearby tree still uses
         // its authored bounds, avoiding extra full-card draws at the view edge.
@@ -182,29 +230,36 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
                 (range && !range->intersects(bounds))) continue;
         }
         ++drawn;
-        if (mode == TreeBillboardMode::Side) {
-            batch.sideInstances.push_back(instance.data); ++treeStats_.sideBillboards;
-        } else if (mode == TreeBillboardMode::Top) {
-            batch.topInstances.push_back(instance.data); ++treeStats_.topBillboards;
-        } else {
-            batch.visibleInstances.push_back(instance.data);
-            if (!shadowPass) ++treeStats_.fullDetail;
-        }
+        const auto level = static_cast<std::size_t>(mode);
+        if (indexed) batch.visibleIds[level].push_back(static_cast<GLuint>(index));
+        else batch.visibleInstances[level].push_back(treeRecords_[index]);
+        if (mode == TreeBillboardMode::Side) ++treeStats_.sideBillboards;
+        else if (mode == TreeBillboardMode::Top) ++treeStats_.topBillboards;
+        else if (!shadowPass) ++treeStats_.fullDetail;
     }
     if (!shadowPass) {
         treeStats_.visible = drawn;
-        bindBasicProgram(treeProgram_, treeUniforms_);
+        selectTreeShader();
+        if (indexed) {
+            glUniform1i(treeRecordsLocation_, 1);
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_BUFFER, treeRecordTexture_);
+            glActiveTexture(GL_TEXTURE0);
+        }
     }
     glUniform1i(instancedLocation_, GL_TRUE);
     glUniform1i(treeCanopyLocation_, !shadowPass && treeCanopyShading_);
     for (const auto& batch : treeBatches_) {
-        const auto submit = [&](const std::vector<TreeGPUInstance>& instances, const DrawGPU* single, int mode) {
-            if (instances.empty()) return;
-            const auto size = static_cast<GLsizeiptr>(instances.size() * sizeof(TreeGPUInstance));
+        const auto submit = [&](const DrawGPU* single, int mode) {
+            const auto& instances = batch.visibleInstances[mode];
+            const auto& ids = batch.visibleIds[mode];
+            const auto instanceCount = indexed ? ids.size() : instances.size();
+            if (!instanceCount) return;
+            const auto size = static_cast<GLsizeiptr>(instanceCount * (indexed ? sizeof(GLuint) : sizeof(TreeGPUInstance)));
+            const void* data = indexed ? static_cast<const void*>(ids.data()) : instances.data();
             glBindBuffer(GL_ARRAY_BUFFER, batch.instanceBuffer);
             // Each LoD group uploads once, shared by its selected card draws.
-            glBufferData(GL_ARRAY_BUFFER, size, nullptr, GL_STREAM_DRAW);
-            glBufferSubData(GL_ARRAY_BUFFER, 0, size, instances.data());
+            glBufferData(GL_ARRAY_BUFFER, size, data, GL_STREAM_DRAW);
             glUniform1i(treeBillboardModeLocation_, mode);
             const auto pivot = batch.billboard ? batch.billboard->topPivot : glm::vec3(0);
             glUniform3fv(treeBillboardPivotLocation_, 1, glm::value_ptr(pivot));
@@ -217,27 +272,32 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
                     glEnable(GL_CULL_FACE); glFrontFace(GL_CCW);
                 }
                 glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(draw.transform));
-                glBindVertexArray(mesh.vao);
+                glBindVertexArray(indexed ? batch.indexedVaos[draw.primitive] : mesh.vao);
                 const bool split=treeCardSplitting_ && mesh.splitCount;
                 const auto count=split ? mesh.splitCount : mesh.count;
                 const auto offset=split ? static_cast<std::size_t>(mesh.count)*sizeof(std::uint32_t) : 0;
                 glDrawElementsInstanced(GL_TRIANGLES, count, GL_UNSIGNED_INT, reinterpret_cast<const void*>(offset),
-                                       static_cast<GLsizei>(instances.size()));
-                if (!shadowPass) { ++treeStats_.drawCalls; treeStats_.triangles += count/3 * instances.size(); }
+                                       static_cast<GLsizei>(instanceCount));
+                if (!shadowPass) { ++treeStats_.drawCalls; treeStats_.triangles += count/3 * instanceCount; }
             };
             if (single) drawCard(*single);
             else for (const auto& draw : batch.draws) drawCard(draw);
         };
-        submit(batch.visibleInstances, nullptr, 0);
+        submit(nullptr, 0);
         if (batch.billboard) {
-            submit(batch.sideInstances, &batch.draws[batch.billboard->sideDraw], 1);
-            submit(batch.topInstances, &batch.draws[batch.billboard->topDraw], 2);
+            submit(&batch.draws[batch.billboard->sideDraw], 1);
+            submit(&batch.draws[batch.billboard->topDraw], 2);
         }
     }
     glUniform1i(treeBillboardModeLocation_, 0);
     glUniform1i(instancedLocation_, GL_FALSE);
     glUniform1i(treeCanopyLocation_, GL_FALSE);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
+    if (indexed) {
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_BUFFER, 0);
+        glActiveTexture(GL_TEXTURE0);
+    }
     glFrontFace(GL_CCW);
     glDisable(GL_CULL_FACE);
     if (!shadowPass) selectBasicShader(true);

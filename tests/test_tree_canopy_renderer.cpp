@@ -98,6 +98,13 @@ void checkRendering(const std::string& capture) {
     renderer.render(camera);
     require(std::abs(brightness(camera,lower) - dark) < 2,
             "Shadow-pass instance uploads corrupted canopy data");
+    renderer.setExplosionLights({{lower + glm::vec3(0,0,-1), glm::vec3(2), 5}});
+    renderer.render(camera);
+    require(brightness(camera, lower) > dark + 30, "Daylight trees ignored a nearby point light");
+    renderer.setExplosionLights({});
+    renderer.render(camera);
+    require(std::abs(brightness(camera, lower) - dark) < 2,
+            "Restoring daylight trees changed the canopy or retained a point light");
     renderer.setNight(true);
     renderer.render(camera);
     const float night = brightness(camera,lower);

@@ -40,7 +40,10 @@ viewer::Model scene() {
     model.materials.push_back(prop);
     model.primitives = {plane(-12,8,0), plane(8,12,1)};
     model.draws = {{0,glm::mat4(1),"terrain"}, {1,glm::mat4(1),"green_prop"}};
-    model.boundsMin = {-12,0,-6}; model.boundsMax = {12,0,6};
+    // Cover several terrain chunks so the daylight draw, full lighting
+    // fallback and subsequent ordinary prop all exercise the map paths.
+    for (auto& vertex : model.primitives.front().vertices) vertex.position.z *= 25;
+    model.boundsMin = {-12,0,-150}; model.boundsMax = {12,0,150};
     return model;
 }
 

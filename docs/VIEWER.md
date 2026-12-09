@@ -683,8 +683,13 @@ parts write depth while transparent texels do not block the background.
 When the scene contains tree instances, the renderer compiles a camera shader
 for these unlit masks at load time. It omits actor animation, wounds and
 surface-normal lighting while retaining billboard rotation, canopy shading,
-local lights and fog. Direct rendering and distant captures use the same
-program. Shadow passes still use the authored poses and alpha masks.
+local lights and fog. In full daylight without point lights or bending
+vegetation, the camera streams one 32-bit ID per visible tree. The shader
+reads the transform and canopy values from a static texture buffer. If the
+layer exceeds the device's texture buffer limit, the renderer streams the
+full records as it does for twilight, night and moving foliage. Direct
+rendering and distant captures use the same selection. Shadow passes still
+use the authored poses and alpha masks.
 Distance haze and ground fog apply to their visible texels, so cards blend with
 the rest of the scene. Trees also cast alpha-masked sun shadows into the local
 shadow map, using a separate query of the light volume. They retain their unlit
@@ -900,12 +905,20 @@ into one multi-draw per mesh. This preserves road junctions and terrain overlays
 with equal depth. Use `--no-town-culling` for a same-camera comparison with full
 mesh draws. Both shadow passes keep their own chunk selection in either mode.
 
-In full daylight, town geometry uses a shader that skips inactive local lights.
-It retains sunlight, shadows, fog and the same grass texture. Twilight, night
-or an active point light such as a torch selects the full lighting shader for
-that frame. The renderer compiles both programs at load time and uses the same
-selection for the distant capture, foreground and glass. See the
+In full daylight outdoors, town geometry skips inactive local lights and
+interior shadow checks. With the cache off, the first opaque terrain draw
+also skips alpha and forest clipping tests when neither can discard a pixel.
+It retains sunlight, shadows, fog and the same grass texture. A camera inside
+a resident building shell, twilight, night or an active point light such as
+a torch selects the full lighting shader. The renderer compiles these programs
+at load time. See the
 [daytime town measurements](benchmarks/daytime-town-2026-12-09.md).
+
+Large town meshes use four normalized bytes for vertex color when every
+component, including alpha, converts back to the original float. Other
+meshes retain full precision. Position, normal and UV data stay unchanged.
+The [uncached town comparison](benchmarks/town-typical-2026-12-09.md)
+reports completed frame times and the moving camera results.
 
 Before the camera pass submits opaque geometry, it restores ascending source-ID
 order so coplanar surfaces keep the same depth winner. Up to 256 opaque entries

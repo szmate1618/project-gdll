@@ -11,10 +11,15 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUV;
 layout(location = 3) in vec4 aColor;
 #if !TOWN_GEOMETRY
+#ifdef INDEXED_TREES
+layout(location = 4) in uint aTreeId;
+uniform samplerBuffer uTreeRecords;
+#else
 layout(location = 4) in mat4 aInstanceModel;
 // Zombie VAOs: phase, clip first frame, clip frame count (xyz).
 // Tree VAOs: foot Y, inverse visible height, lower light, upper light.
 layout(location = 8) in vec4 aInstanceInfo;
+#endif
 layout(location = 9) in float aAnimationFrame;
 layout(location = 10) in vec2 aSkinningAndStep; // Live skinning, stepped animation.
 layout(location = 11) in float aBoneBase;
@@ -87,6 +92,12 @@ vec3 turnToward(vec3 point, vec3 from, vec3 toward) {
 #endif
 
 void main() {
+#ifdef INDEXED_TREES
+    int start = int(aTreeId) * 5;
+    mat4 aInstanceModel = mat4(texelFetch(uTreeRecords, start), texelFetch(uTreeRecords, start + 1),
+                               texelFetch(uTreeRecords, start + 2), texelFetch(uTreeRecords, start + 3));
+    vec4 aInstanceInfo = texelFetch(uTreeRecords, start + 4);
+#endif
 #if ZOMBIE_WOUNDS
     vWoundBase = uAnimated ? int(aInstanceInfo.w) : 0;
 #endif

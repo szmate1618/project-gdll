@@ -512,6 +512,8 @@ The [daytime town motion comparison](benchmarks/town-motion-2026-12-09.md)
 uses `4 240 town`, repeats the runs in reverse order and separates cache
 refreshes from intervening frames. Join timing and draw data by frame ID
 within each round and mode because asynchronous queries can finish out of order.
+The [uncached daytime follow-up](benchmarks/town-typical-2026-12-09.md)
+compares the same walk with completed frames at four fixed town cameras.
 
 ### Other isolated renderer comparisons
 

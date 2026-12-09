@@ -173,6 +173,42 @@ void checkDoubleSidedSurfaces() {
     viewer::Renderer::checkErrors("double-sided building surfaces");
 }
 
+void checkVertexAlphaCutoff() {
+    viewer::Model model;
+    viewer::Material wall, mask;
+    wall.unlit = mask.unlit = true;
+    wall.baseColor = {0, 0, 1, 1};
+    mask.baseColor = {1, 0, 0, 1};
+    mask.alphaMode = "MASK";
+    mask.alphaCutoff = .501f;
+    model.materials = {wall, mask};
+    card(model, {0, 3, -21}, {12, 6}, 0);
+    // Both alpha values round to the same byte but straddle the cutoff.
+    viewer::Primitive panels;
+    panels.material = 1;
+    for (std::uint32_t i = 0; i < 64; ++i) {
+        const float x = -4.f + i * .125f;
+        const glm::vec4 color(1, 1, 1, x < 0 ? .5002f : .5015f);
+        for (float y : {2.f, 4.f})
+            for (float edge : {x, x + .125f})
+                panels.vertices.push_back({{edge, y, -20}, {0, 0, 1}, {}, color});
+        for (auto corner : {0, 1, 2, 1, 3, 2}) panels.indices.push_back(4 * i + corner);
+    }
+    model.draws.push_back({model.primitives.size(), glm::mat4(1), "panels"});
+    model.primitives.push_back(std::move(panels));
+    viewer::Camera camera;
+    camera.setPosition({0, 3, 0});
+    camera.look(0, 200);
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    renderer.resize(width, height);
+    renderer.render(camera);
+    require(pixel(camera, {-2, 3, -20}).b > 250 && pixel(camera, {2, 3, -20}).r > 250,
+            "Vertex colors must preserve sub-byte differences across a mask cutoff");
+    viewer::Renderer::checkErrors("vertex alpha cutoff");
+}
+
 void checkMaterialTexturesBetweenFrames() {
     auto texturedCard = [](std::array<std::uint8_t, 4> rgba) {
         viewer::Model model;
@@ -499,6 +535,7 @@ int main(int argc, char** argv) {
     try {
         std::cout << "OpenGL renderer: " << glGetString(GL_RENDERER) << '\n';
         checkDoubleSidedSurfaces();
+        checkVertexAlphaCutoff();
         checkMaterialTexturesBetweenFrames();
         checkGlassOnlyLighting();
         checkBatchSourceOrdering();

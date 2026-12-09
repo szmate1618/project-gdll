@@ -28,6 +28,28 @@
 
 namespace viewer {
 namespace {
+// Town meshes often contain hundreds of thousands of vertices with white
+// or palette colors. Keep positions, normals and UVs at source precision.
+struct TownVertex {
+    glm::vec3 position, normal;
+    glm::vec2 uv;
+    glm::u8vec4 color;
+};
+
+bool uploadTownVertices(const std::vector<Vertex>& vertices) {
+    std::vector<TownVertex> packed;
+    packed.reserve(vertices.size());
+    for (const auto& v : vertices) {
+        const auto bytes = glm::round(v.color * 255.f);
+        // Keep authored gradients, HDR colors and mask alpha lossless.
+        if (glm::vec4(glm::clamp(bytes, 0.f, 255.f)) / 255.f != v.color) return false;
+        packed.push_back({v.position, v.normal, v.uv, glm::u8vec4(bytes)});
+    }
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(packed.size() * sizeof(TownVertex)),
+                 packed.data(), GL_STATIC_DRAW);
+    return true;
+}
+
 float fenceAnisotropy() {
     GLint count = 0;
     glGetIntegerv(GL_NUM_EXTENSIONS, &count);
@@ -76,9 +98,13 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
             draw.terrain = source.name.rfind("terrain", 0) == 0;
             sceneDraws_.push_back(draw);
         }
-        if (std::any_of(sceneDraws_.begin(), sceneDraws_.end(), [](const auto& draw) { return draw.terrain; }))
+        if (std::any_of(sceneDraws_.begin(), sceneDraws_.end(), [](const auto& draw) { return draw.terrain; })) {
             terrainGrass_ = std::make_unique<TerrainGrass>(
                 shaderDirectory.parent_path() / "assets/terrain/Grass004_1K-JPG_Color.jpg");
+            daylightTerrainProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag",
+                townDefines + "\n#define TOWN_DAYLIGHT 1\n#define OPAQUE_TERRAIN 1");
+            daylightTerrainUniforms_ = BasicShaderUniforms(daylightTerrainProgram_);
+        }
         visibleScene_.reserve(sceneDraws_.size());
         opaqueScene_.reserve(sceneDraws_.size());
         transparentScene_.reserve(sceneDraws_.size());
@@ -90,6 +116,7 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
             treeProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag",
                                               "#define TREE_CARDS 1\n#define ZOMBIE_WOUNDS 0");
             treeUniforms_ = BasicShaderUniforms(treeProgram_);
+            uploadTreeRecords();
         }
         treeCacheBounds_ = treeBounds;
         if (forests) uploadForests(*forests);
@@ -184,16 +211,26 @@ void Renderer::uploadMeshes(const std::vector<Primitive>& source, ModelGPU& dest
         glGenBuffers(1, &mesh.ebo);
         glBindVertexArray(mesh.vao);
         glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
-        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(input.vertices.size() * sizeof(Vertex)), input.vertices.data(), GL_STATIC_DRAW);
+        // Avoid allocating conversion buffers for the many small facade details.
+        const bool byteColors = input.vertices.size() >= 128 && (&destination == &model_ || &destination == &buildingModel_) &&
+                                uploadTownVertices(input.vertices);
+        if (!byteColors)
+            glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(input.vertices.size() * sizeof(Vertex)), input.vertices.data(), GL_STATIC_DRAW);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(input.indices.size() * sizeof(std::uint32_t)), input.indices.data(), GL_STATIC_DRAW);
-        const std::size_t offsets[] = {offsetof(Vertex, position), offsetof(Vertex, normal), offsetof(Vertex, uv), offsetof(Vertex, color)};
-        const GLint sizes[] = {3, 3, 2, 4};
-        for (GLuint attribute = 0; attribute < 4; ++attribute) {
-            glEnableVertexAttribArray(attribute);
-            glVertexAttribPointer(attribute, sizes[attribute], GL_FLOAT, GL_FALSE,
-                                  sizeof(Vertex), reinterpret_cast<const void*>(offsets[attribute]));
-        }
+        bindMeshAttributes(byteColors);
+    }
+}
+
+void Renderer::bindMeshAttributes(bool byteColors) {
+    static_assert(offsetof(TownVertex, color) == offsetof(Vertex, color));
+    const std::size_t offsets[] = {offsetof(Vertex, position), offsetof(Vertex, normal), offsetof(Vertex, uv), offsetof(Vertex, color)};
+    const GLint sizes[] = {3, 3, 2, 4};
+    for (GLuint attribute = 0; attribute < 4; ++attribute) {
+        const bool normalized = byteColors && attribute == 3;
+        glEnableVertexAttribArray(attribute);
+        glVertexAttribPointer(attribute, sizes[attribute], normalized ? GL_UNSIGNED_BYTE : GL_FLOAT, normalized,
+                              byteColors ? sizeof(TownVertex) : sizeof(Vertex), reinterpret_cast<const void*>(offsets[attribute]));
     }
 }
 
@@ -236,9 +273,13 @@ void Renderer::release() noexcept {
     releaseModel(buildingModel_);
     releaseModel(forestModel_);
     for (auto& batch : treeBatches_) {
+        for (auto vao : batch.indexedVaos) glDeleteVertexArrays(1, &vao);
         releaseModel(batch.model);
         glDeleteBuffers(1, &batch.instanceBuffer);
     }
+    glDeleteTextures(1, &treeRecordTexture_);
+    glDeleteBuffers(1, &treeRecordBuffer_);
+    if (indexedTreeProgram_) glDeleteProgram(indexedTreeProgram_);
     glDeleteFramebuffers(1, &framebuffer_);
     glDeleteTextures(1, &colorBuffer_);
     glDeleteRenderbuffers(1, &depthBuffer_);
@@ -249,6 +290,7 @@ void Renderer::release() noexcept {
     eyesightActorPrograms_ = {};
     if (townProgram_) glDeleteProgram(townProgram_);
     if (daylightTownProgram_) glDeleteProgram(daylightTownProgram_);
+    if (daylightTerrainProgram_) glDeleteProgram(daylightTerrainProgram_);
     if (treeProgram_) glDeleteProgram(treeProgram_);
     if (program_) glDeleteProgram(program_);
     healthyZombieProgram_ = townProgram_ = daylightTownProgram_ = treeProgram_ = activeBasicProgram_ = program_ = 0;
@@ -464,7 +506,7 @@ void Renderer::selectBasicShader(bool wounds, bool actorEyesight) {
 }
 
 void Renderer::selectTownShader() {
-    if (daylightTown_) bindBasicProgram(daylightTownProgram_, daylightTownUniforms_);
+    if (daylightTown_ && !insideSunShell_ && daylightTownProgram_) bindBasicProgram(daylightTownProgram_, daylightTownUniforms_);
     else bindBasicProgram(townProgram_, townUniforms_);
 }
 
@@ -519,8 +561,10 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const auto lighting = lightingForFrame();
     // Flashlights and headlights fade to zero in full daylight. Point lights
     // can still illuminate the town, even at noon.
-    daylightTown_ = daylightTownProgram_ && lighting.nightBlend == 0.f &&
+    daylightTown_ = lighting.nightBlend == 0.f &&
                     explosionLightCount_ == 0 && muzzleFlash_.color == glm::vec3(0);
+    indexedTrees_ = indexedTreeProgram_ && daylightTown_ && vegetationBends_.empty();
+    insideSunShell_ = false;
     const auto view = camera.view();
     const auto projection = camera.projection(static_cast<float>(width_) / static_cast<float>(height_));
     const auto projectionView = projection * view;
@@ -565,7 +609,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));
     };
     if (treeProgram_) {
-        bindBasicProgram(treeProgram_, treeUniforms_);
+        selectTreeShader();
         prepareCameraProgram();
     }
     if (playerAttributes_) {
@@ -586,8 +630,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     auto atmosphere = atmosphere_;
     atmosphere.color = lighting.fogColor;
     backgroundSrgb_ = atmosphere.backgroundSrgb();
-    const auto prepareTownShader = [&] {
-        selectTownShader();
+    const auto prepareTownShader = [&](bool opaqueTerrain = false) {
+        if (opaqueTerrain) bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
+        else selectTownShader();
         prepareCameraProgram();
         if (terrainGrass_) {
             terrainGrass_->bind(grassDetailLocation_);
@@ -660,18 +705,31 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     glUniform1i(animatedLocation_, GL_FALSE);
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::town);
+        beginTownPass(camera.position(), projection);
+        std::size_t first = 0;
         if (!cacheRequested) {
             gatherVisibleSceneDraws(projectionView, camera.position(), projection, occlusion);
-            if (!opaqueScene_.empty() || !transparentScene_.empty()) prepareTownShader();
+            // Generated maps start with the terrain. Only specialize this
+            // leading draw so source order and building batches stay intact.
+            if (daylightTown_ && !insideSunShell_ && !forestViewRange_ && !opaqueScene_.empty()) {
+                const auto index = opaqueScene_.front();
+                const auto& draw = sceneDraws_[index];
+                const auto& surface = material(model_, model_.meshes[draw.primitive].material);
+                if (draw.terrain && !surface.unlit && surface.alphaMode == "OPAQUE" && staticChunks_[index]) {
+                    prepareTownShader(true);
+                    sceneStats_.drawCalls += drawTownSource(index, nearQuery, sceneCulling_);
+                    ++first;
+                }
+            }
+            if (first < opaqueScene_.size() || !transparentScene_.empty()) prepareTownShader();
         } else {
             // Far captures are reused after camera turns. Only the live
             // foreground can use this frame's opaque coverage.
             if (occlusion && !cachedVisibility) gatherVisibleSceneDraws(projectionView, camera.position(), projection, occlusion);
             if (!opaqueScene_.empty() || !transparentScene_.empty()) selectTownShader();
         }
-        beginTownPass(camera.position(), projection);
-        for (const auto index : opaqueScene_) {
-            sceneStats_.drawCalls += drawTownSource(index, nearQuery, sceneCulling_, cachedVisibility);
+        for (; first < opaqueScene_.size(); ++first) {
+            sceneStats_.drawCalls += drawTownSource(opaqueScene_[first], nearQuery, sceneCulling_, cachedVisibility);
         }
         sceneStats_.drawCalls += flushBuildingDraws();
     }

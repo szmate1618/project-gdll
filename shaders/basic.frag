@@ -34,7 +34,12 @@ uniform bool uHasTexture;
 uniform bool uTerrainGrass;
 uniform sampler2D uGrassDetail;
 #endif
-#ifdef TREE_CARDS
+#ifdef OPAQUE_TERRAIN
+// The direct daylight terrain draw has no masks or per-pixel clipping.
+const bool uUnlit = false;
+const int uAlphaMode = 0;
+const bool uShadowPass = false;
+#elif defined(TREE_CARDS)
 // uploadTrees requires unlit, alpha-masked materials for every card.
 const bool uUnlit = true;
 const int uAlphaMode = 1;
@@ -123,6 +128,7 @@ float groundFogDepth(float distanceFromEye) {
 
 float sunlightVisibility(float sunFacing, float distanceFromEye) {
     if (!uShadows || sunFacing <= 0.0) return 1.0;
+#ifndef TOWN_DAYLIGHT
     // Sun casters use solid walls across doors/windows. Every point inside
     // that closed shell is shadowed, without depth bias or PCF edge leakage.
     // A millimetre covers float32 projection rounding at shared wall vertices.
@@ -145,6 +151,7 @@ float sunlightVisibility(float sunFacing, float distanceFromEye) {
             if (inside) return 0.0;
         }
     }
+#endif
     if (distanceFromEye >= uShadowDistance) return 1.0;
     vec4 lightClip = uSunMatrix * vec4(vWorldPosition, 1.0);
     vec3 coord = lightClip.xyz / lightClip.w * 0.5 + 0.5;
@@ -261,10 +268,12 @@ void main() {
     bool cavityInterior = !gl_FrontFacing && (wound & 2u) != 0u;
     if (!gl_FrontFacing && uZombieCullBackfaces && !cavityInterior) discard;
 #endif
+#ifndef OPAQUE_TERRAIN
     if (uForestVisibility.z > 0.0) {
         vec2 offset = vWorldPosition.xz - uForestVisibility.xy;
         if (dot(offset, offset) > uForestVisibility.z * uForestVisibility.z) discard;
     }
+#endif
 #ifdef PACKED_BUILDINGS
     // Packed opaque triangles use vertex alpha for sidedness in both color
     // and shadow passes. Ordinary materials retain hardware face culling.

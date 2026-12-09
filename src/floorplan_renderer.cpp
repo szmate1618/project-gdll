@@ -64,6 +64,9 @@ void Renderer::applyInteriorSunOcclusion(const Camera& camera) {
             break;
         }
     }
+    // The general camera program is prepared before the town pass. If it
+    // found a shell, keep the same contact-shadow test for town surfaces.
+    if (activeBasicProgram_ == program_) insideSunShell_ = u.w > u.z;
     glUniform4fv(interiorShellULocation_, 1, glm::value_ptr(u));
     glUniform4fv(interiorShellVLocation_, 1, glm::value_ptr(v));
     glUniform2fv(interiorShellHeightsLocation_, 1, glm::value_ptr(heights));

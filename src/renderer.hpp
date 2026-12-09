@@ -324,13 +324,16 @@ private:
         std::vector<std::array<GLint, 2>> textureFilters;
         std::vector<DrawGPU> draws;
         GLuint instanceBuffer = 0;
-        std::vector<TreeGPUInstance> visibleInstances;
-        std::vector<TreeGPUInstance> sideInstances, topInstances;
+        std::array<std::vector<TreeGPUInstance>, 3> visibleInstances;
+        std::vector<GLuint> indexedVaos;
+        std::array<std::vector<GLuint>, 3> visibleIds;
         std::optional<TreeBillboardLayout> billboard;
     };
-    struct InstanceGPU {
+    // Billboard selection needs just the asset and root. Keep the much
+    // larger matrices and canopy samples out of that traversal.
+    struct TreeDrawInfo {
         std::size_t asset;
-        TreeGPUInstance data;
+        glm::vec3 root;
     };
     struct VisibilityPassState {
         VisibilityQueryState scene;
@@ -434,6 +437,7 @@ private:
     void uploadModel(const Model& source, ModelGPU& destination,
                      const std::vector<Primitive>* geometry = nullptr);
     void uploadMeshes(const std::vector<Primitive>& source, ModelGPU& destination);
+    static void bindMeshAttributes(bool byteColors);
     void uploadBuildingBatches(const Model& source);
     void beginTownPass(glm::vec3 eye, const glm::mat4& projection, bool sunShadow = false);
     std::size_t queueBuildingDraw(const BuildingDrawRange& range);
@@ -461,6 +465,8 @@ private:
     std::size_t drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullChunks,
                                const OcclusionView* cachedVisibility = nullptr);
     std::vector<VisibilityBounds> uploadTrees(const TreeLayer& trees, const ForestLayer* forests);
+    void uploadTreeRecords();
+    void selectTreeShader();
     void drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal,
                    const OcclusionView* occlusion = nullptr, bool reuseCaptureSelection = false);
     void uploadForests(const ForestLayer& forests);
@@ -526,9 +532,16 @@ private:
     BasicShaderUniforms woundUniforms_, healthyZombieUniforms_, townUniforms_;
     GLuint daylightTownProgram_ = 0;
     BasicShaderUniforms daylightTownUniforms_;
+    GLuint daylightTerrainProgram_ = 0;
+    BasicShaderUniforms daylightTerrainUniforms_;
     bool daylightTown_ = false;
+    bool insideSunShell_ = false;
     GLuint treeProgram_ = 0;
     BasicShaderUniforms treeUniforms_;
+    GLuint indexedTreeProgram_ = 0, treeRecordBuffer_ = 0, treeRecordTexture_ = 0;
+    BasicShaderUniforms indexedTreeUniforms_;
+    GLint treeRecordsLocation_ = -1;
+    bool indexedTrees_ = false;
     std::unique_ptr<TerrainGrass> terrainGrass_;
     bool terrainGrassEnabled_ = true, terrainGrassActive_ = false;
     std::optional<PlayerAttributes> playerAttributes_;
@@ -658,7 +671,8 @@ private:
     bool sceneCulling_ = true;
     CameraOcclusion* cameraOcclusion_ = nullptr;
     std::vector<TreeBatch> treeBatches_;
-    std::vector<InstanceGPU> treeInstances_;
+    std::vector<TreeDrawInfo> treeInstances_;
+    std::vector<TreeGPUInstance> treeRecords_;
     std::vector<VisibilityBounds> treeAuthoredBounds_;
     TreeDepthOrder treeDepthOrder_;
     bool treeDepthOrdering_ = true;
