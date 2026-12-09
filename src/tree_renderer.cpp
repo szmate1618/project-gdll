@@ -100,7 +100,7 @@ std::vector<VisibilityBounds> Renderer::uploadTrees(const TreeLayer& trees, cons
     return bounds;
 }
 
-void Renderer::uploadTreeRecords() {
+void Renderer::uploadTreeRecords(const std::string& treeDefines) {
     // Five RGBA32F texels per tree, in the same source order as the BVH IDs.
     // Small texture-buffer limits are legal in GL 3.3. Keep the streamed
     // path for those devices and for moving vegetation and shadow passes.
@@ -109,7 +109,7 @@ void Renderer::uploadTreeRecords() {
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &limit);
     if (treeInstances_.size() > static_cast<std::size_t>(limit / 5)) return;
     indexedTreeProgram_ = createShaderProgram(shaderDirectory_ / "basic.vert", shaderDirectory_ / "basic.frag",
-        "#define TREE_CARDS 1\n#define ZOMBIE_WOUNDS 0\n#define INDEXED_TREES 1\n#define TOWN_DAYLIGHT 1");
+        treeDefines + "\n#define INDEXED_TREES 1\n#define TOWN_DAYLIGHT 1");
     indexedTreeUniforms_ = BasicShaderUniforms(indexedTreeProgram_);
     treeRecordsLocation_ = glGetUniformLocation(indexedTreeProgram_, "uTreeRecords");
     glGenBuffers(1, &treeRecordBuffer_);

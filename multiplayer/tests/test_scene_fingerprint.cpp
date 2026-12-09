@@ -86,10 +86,16 @@ int main(int argc, char** argv) {
             const char* args[] = {"client", "--streetlights"};
             require(!options.streetlights && multiplayer::parseOptions(2, const_cast<char**>(args), false).streetlights,
                     "Streetlights must be opt-in");
+            const char* weather[] = {"client", "--tree-wind", "--fog-patches"};
+            const auto effects = multiplayer::parseOptions(3, const_cast<char**>(weather), false);
+            require(!options.treeWind && !options.fogPatches && effects.treeWind && effects.fogPatches,
+                    "Wind and fog patches must be opt-in");
             auto lit = options;
+            lit.treeWind = true;
+            lit.fogPatches = true;
             lit.streetlights = true;
             require(multiplayer::sceneFingerprint(lit, 7, spawn, {first}) == fingerprint,
-                    "Cosmetic streetlights must not change multiplayer identity");
+                    "Local visual effects must not change multiplayer identity");
         }
         // Golden bytes from Python's struct.pack('<II6f2B',
         // 7,0,100,1.5,-2.25,0,12,1200,1,0).

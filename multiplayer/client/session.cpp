@@ -525,8 +525,9 @@ struct Graphics {
         if (!options.hidden) viewer::enableRawMouseMotion(window);
         const auto shaders = multiplayer::resourceRoot() / "shaders";
         renderer = std::make_unique<viewer::Renderer>(scene.model, shaders, scene.trees ? &*scene.trees : nullptr,
-            &scene.zombies, scene.forests ? &*scene.forests : nullptr, &scene.dogs);
+            &scene.zombies, scene.forests ? &*scene.forests : nullptr, &scene.dogs, options.treeWind);
         renderer->setSky(true);
+        if (options.fogPatches && !options.arenaMode) renderer->setFogPatches(scene.collision.get());
         if (options.streetlights && !scene.mapPath.empty())
             renderer->setStreetlights(scene.mapPath.parent_path() / "poles.instances.json");
         renderer->setFlashlightDust(true);

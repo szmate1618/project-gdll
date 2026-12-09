@@ -58,6 +58,8 @@ struct Options {
     bool audio = true;
     bool indoorWallOcclusion = true; // Local camera visibility.
     bool distantSceneCache = false; // Experimental client presentation only; outside scene identity.
+    bool treeWind = false;
+    bool fogPatches = false;
     bool streetlights = false; // Local night visuals only.
     ClientDisplay display; // Client presentation only; excluded from scene identity.
     viewer::GraphicsSettings graphics; // Local preferences, never negotiated with the host.

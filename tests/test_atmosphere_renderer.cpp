@@ -1,3 +1,4 @@
+#include "collision_world.hpp"
 #include "renderer.hpp"
 
 #include <GLFW/glfw3.h>
@@ -135,6 +136,52 @@ glm::vec3 renderCard(Layer kind, float distance, bool haze, bool groundFog = fal
     }
     viewer::Renderer::checkErrors("haze layer regression");
     return result;
+}
+
+void checkFogPatches() {
+    auto terrain = card({0, 0, 0});
+    terrain.draws.front().name = "terrain";
+    terrain.draws.front().transform = glm::scale(glm::rotate(glm::mat4(1), glm::radians(-90.f),
+        glm::vec3(1, 0, 0)), glm::vec3(400));
+    viewer::CollisionWorld world(terrain);
+    auto backdrop = card({0, 0, 0});
+    backdrop.draws.front().transform = glm::scale(glm::translate(glm::mat4(1), {0, 0, -85}), glm::vec3(350));
+    viewer::Renderer renderer(backdrop, VIEWER_SHADER_DIR);
+    renderer.resize(width, height);
+    renderer.setShadows(false);
+    renderer.setGroundFog(false);
+    renderer.setHaze(false);
+    auto view = camera();
+    GLuint query;
+    glGenQueries(1, &query);
+    const auto frame = [&](double seconds) {
+        glBeginQuery(GL_PRIMITIVES_GENERATED, query);
+        renderer.render(view, seconds);
+        glEndQuery(GL_PRIMITIVES_GENERATED);
+        GLuint primitives;
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &primitives);
+        std::vector<unsigned char> red(width * height);
+        glReadPixels(0, 0, width, height, GL_RED, GL_UNSIGNED_BYTE, red.data());
+        return std::make_pair(primitives, red);
+    };
+    const auto clear = frame(0);
+    require(frame(5) == clear, "Disabled patches changed the scene");
+    renderer.setFogPatches(&world);
+    const auto mist = frame(0);
+    require(mist.first > clear.first && mist.second != clear.second, "Missing local mist");
+    require(frame(5).second != mist.second, "Fog patches did not drift");
+    view.setPosition({-45, 1.7f, 19});
+    frame(0);
+    view = camera();
+    require(frame(0) == mist, "Fog placement changed after crossing grid boundaries");
+    renderer.setFogPatches(nullptr);
+    require(frame(5) == clear, "Disabled patches retained geometry or altered pixels");
+    viewer::CollisionWorld empty(viewer::Model{});
+    renderer.setFogPatches(&empty);
+    require(frame(0) == clear, "Fog appeared without supporting terrain");
+    renderer.setFogPatches(nullptr);
+    glDeleteQueries(1, &query);
+    viewer::Renderer::checkErrors("fog patches");
 }
 
 void checkLayers() {
@@ -402,6 +449,7 @@ int main() {
     glfwMakeContextCurrent(window);
     int result = 0;
     try {
+        checkFogPatches();
         checkLayers();
         checkLinearBlend();
         checkGroundLayers();

@@ -345,6 +345,10 @@ also checks sight lines through interior doorways. The calculation uses the
 local camera and the currently rendered floorplan. Use
 `--no-indoor-wall-occlusion` to disable it for comparison.
 
+Use `--tree-wind` for nearby tree and shrub movement and `--fog-patches`
+for [drifting ground mist](../docs/VIEWER.md#localized-fog-patches).
+Both default off and affect only this client. The enclosed arena skips mist.
+
 Use `--streetlights` to enable [decorative night lighting](../docs/VIEWER.md#optional-streetlights)
 for this client. The option defaults off and does not affect the server or
 session fingerprint. Asset packs include the optional lighting layer when

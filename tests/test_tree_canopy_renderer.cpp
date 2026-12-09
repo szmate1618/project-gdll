@@ -47,6 +47,55 @@ float brightness(const viewer::Camera& camera, glm::vec3 point) {
     return (pixel[0] + pixel[1] + pixel[2]) / 3.0f;
 }
 
+void checkWind(const viewer::TreeLayer& source, const viewer::Camera& camera) {
+    viewer::TreeLayer trees;
+    trees.assets.push_back(source.assets.front());
+    trees.instances.push_back(source.instances.front());
+    // Compare the left edge of an isolated tree at its foot and crown.
+    const auto edge = [](int y) {
+        std::array<unsigned char, width> row{};
+        glReadPixels(0, y, width, 1, GL_RED, GL_UNSIGNED_BYTE, row.data());
+        for (int x = 1; x < width; ++x)
+            if (row[x] != row.front()) return x;
+        throw std::runtime_error("Missing tree silhouette");
+    };
+    const auto row = [&](float y) {
+        auto clip = camera.projection(float(width) / height) * camera.view() * glm::vec4(0, y, -24, 1);
+        return int((clip.y / clip.w * .5f + .5f) * height);
+    };
+    for (bool wind : {false, true}) {
+        viewer::Renderer renderer({}, VIEWER_SHADER_DIR, &trees, nullptr, nullptr, nullptr, wind);
+        renderer.resize(width, height);
+        renderer.setHaze(false);
+        renderer.setGroundFog(false);
+        renderer.setTreeCanopyShading(false);
+        renderer.setFlashlight(false);
+        renderer.setShadows(true);
+        const auto silhouette = [&](double seconds) {
+            renderer.render(camera, seconds);
+            require(renderer.treeStats().drawCalls == 1, "Wind split a tree batch");
+            return glm::ivec2(edge(row(.25f)), edge(row(11.5f)));
+        };
+        for (bool night : {false, true}) {
+            renderer.setNight(night);
+            const auto first = silhouette(0);
+            const auto next = silhouette(2);
+            require(std::abs(first.x - next.x) <= 1, "Wind moved the tree root");
+            require(wind ? std::abs(first.y - next.y) >= 3 : first == next,
+                    "Unexpected tree crown motion");
+            require(silhouette(0) == first, "Wind changed at a fixed animation time");
+        }
+        auto distant = camera;
+        distant.setPosition({0, 6, 90});
+        renderer.setNight(false);
+        renderer.render(distant, 0);
+        const int still = edge(height / 2);
+        renderer.render(distant, 2);
+        require(still == edge(height / 2), "Distant trees must remain still");
+    }
+    viewer::Renderer::checkErrors("tree wind");
+}
+
 void checkRendering(const std::string& capture) {
     viewer::TreeLayer trees;
     trees.assets.push_back({"card",{},card()});
@@ -152,6 +201,8 @@ void checkRendering(const std::string& capture) {
     require(beam[0] > .03f && std::abs(beam[0] - beam[1]) < .01f,
             "Canopy shade multiplied the flashlight contribution at twilight");
     viewer::Renderer::checkErrors("tree canopy regression");
+    camera.setPosition({0,6,0});
+    checkWind(trees, camera);
 }
 } // namespace
 

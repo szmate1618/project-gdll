@@ -55,6 +55,7 @@ class FlashlightDust;
 class RainRenderer;
 class SkyRenderer;
 class StreetlightRenderer;
+class FogPatchRenderer;
 class TunnelVisionRenderer;
 class BloodMistRenderer;
 class LiquidRenderer;
@@ -102,7 +103,8 @@ class Renderer : private BasicShaderUniforms {
 public:
     Renderer(const Model& model, const std::filesystem::path& shaderDirectory,
              const TreeLayer* trees = nullptr, const ZombieLayer* zombies = nullptr,
-             const ForestLayer* forests = nullptr, const DogLayer* dogs = nullptr);
+             const ForestLayer* forests = nullptr, const DogLayer* dogs = nullptr,
+             bool treeWind = false);
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
@@ -215,6 +217,8 @@ public:
     // Overrides the fixed lighting palette until the next setNight call.
     void setDayNightLighting(const DayNightLighting& lighting) { dayNight_ = lighting; }
     void setSky(bool enabled);
+    // The static world must outlive the effect. Pass nullptr to release it.
+    void setFogPatches(const CollisionWorld* world);
     // Pass the validated pole manifest. An empty path disables night lighting.
     void setStreetlights(const std::filesystem::path& poles);
     void setRain(bool enabled, bool wetAsphalt = true, bool splashes = true);
@@ -474,7 +478,7 @@ private:
     std::size_t drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullChunks,
                                const OcclusionView* cachedVisibility = nullptr);
     std::vector<VisibilityBounds> uploadTrees(const TreeLayer& trees, const ForestLayer* forests);
-    void uploadTreeRecords();
+    void uploadTreeRecords(const std::string& treeDefines);
     void selectTreeShader();
     void drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal,
                    const OcclusionView* occlusion = nullptr, bool reuseCaptureSelection = false);
@@ -554,6 +558,8 @@ private:
     BasicShaderUniforms daylightTerrainUniforms_;
     bool daylightTown_ = false;
     bool insideSunShell_ = false;
+    static constexpr float maxTreeBend = .4f;
+    GLint treeWindLocation_ = -1, indexedTreeWindLocation_ = -1;
     GLuint treeProgram_ = 0;
     BasicShaderUniforms treeUniforms_;
     GLuint indexedTreeProgram_ = 0, treeRecordBuffer_ = 0, treeRecordTexture_ = 0;
@@ -758,6 +764,7 @@ private:
     Material fallback_;
     std::unique_ptr<SkyRenderer> sky_;
     std::unique_ptr<StreetlightRenderer> streetlights_;
+    std::unique_ptr<FogPatchRenderer> fogPatches_;
     std::unique_ptr<RainRenderer> rain_;
     bool flashlightDustEnabled_ = false;
     std::unique_ptr<FlashlightDust> flashlightDust_;

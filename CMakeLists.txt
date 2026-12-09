@@ -617,11 +617,11 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src
     src/building_renderer.cpp
     src/tree_renderer.cpp src/forest_renderer.cpp
     src/dog_renderer.cpp src/zombie_renderer.cpp src/zombie_animation_transition.cpp src/zombie_wound_renderer.cpp src/zombie_palette_cache.cpp src/shadow_map.cpp
-    src/renderer_weather.cpp src/sky_renderer.cpp src/rain_renderer.cpp src/lightning_renderer.cpp src/streetlight_renderer.cpp
+    src/renderer_weather.cpp src/fog_patch_renderer.cpp src/sky_renderer.cpp src/rain_renderer.cpp src/lightning_renderer.cpp src/streetlight_renderer.cpp
     src/flashlight_dust.cpp src/blood_mist_renderer.cpp src/fire_renderer.cpp src/shader_program.cpp)
 target_link_libraries(viewer_renderer PUBLIC
     viewer_birds viewer_doodads viewer_vehicle_lods viewer_model viewer_weapon_pose viewer_weapons viewer_building_batches viewer_visibility viewer_zombie_visibility viewer_camera viewer_trees viewer_forests viewer_zombies viewer_dogs viewer_sun_lighting viewer_grenades OpenGL::GL)
-target_link_libraries(viewer_renderer PRIVATE viewer_zombie_animation_buffer viewer_poles)
+target_link_libraries(viewer_renderer PRIVATE viewer_zombie_animation_buffer viewer_poles viewer_collision)
 target_link_libraries(viewer_renderer PRIVATE glfw)
 target_link_libraries(viewer_renderer PUBLIC viewer_settings_preferences)
 target_link_libraries(viewer_renderer PUBLIC viewer_bird_assets)

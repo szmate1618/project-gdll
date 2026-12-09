@@ -384,6 +384,20 @@ void checkTreeCaster() {
     glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWrite);
     require(depthWrite && !glIsEnabled(GL_POLYGON_OFFSET_FILL),
             "Tree shadow rendering must retain color depth writes and restore polygon offset");
+    // Only the shadow of this offscreen tree can move on the receiver.
+    viewer::Renderer windy(model, VIEWER_SHADER_DIR, &trees, nullptr, nullptr, nullptr, true);
+    windy.setLighting(lighting());
+    windy.setHaze(false);
+    windy.setGroundFog(false);
+    windy.resize(width, height);
+    const auto shadowEdge = [&](double time) {
+        windy.render(view, time);
+        require(windy.treeStats().visible == 0, "Wind brought the offscreen caster into view");
+        require(brightness(view, {1, 0, 0}) - brightness(view, {-1, 0, 0}) > 50,
+                "Wind lost the masked tree shadow");
+        return brightness(view, {0, 0, 0});
+    };
+    require(std::abs(shadowEdge(1.2) - shadowEdge(3.2)) > 10, "Tree shadow stayed still in the wind");
     viewer::Renderer::checkErrors("tree shadow regression");
 }
 

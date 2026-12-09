@@ -126,6 +126,8 @@ struct Options {
     bool rain = false;
     bool lightning = true;
     bool wetAsphalt = true, rainSplashes = true, flashlightDust = true;
+    bool treeWind = false;
+    bool fogPatches = false;
     bool streetlights = false;
     bool sky = true;
     bool noBirds = false, explicitBirds = false;
@@ -307,6 +309,8 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--guardrails") options.guardrails = value();
         else if (argument == "--no-guardrails") options.noGuardrails = true;
         else if (argument == "--no-poles") options.noPoles = true;
+        else if (argument == "--tree-wind") options.treeWind = true;
+        else if (argument == "--fog-patches") options.fogPatches = true;
         else if (argument == "--streetlights") options.streetlights = true;
         else if (argument == "--forests" || argument == "--forest")
             throw std::runtime_error("--forests was removed; choose --vegetation osm-tuned2, orthophoto, osm, sentinel-astra or none");
@@ -482,6 +486,8 @@ void printHelp() {
               << "  --no-fences         Disable fence panels, shadows and collisions\n"
               << "  --poles FILE        Load a mapped pole column JSON explicitly\n"
               << "  --no-poles          Disable pole columns, shadows and collisions\n"
+              << "  --tree-wind         Enable wind in nearby trees and shrubs\n"
+              << "  --fog-patches       Enable drifting patches of ground mist\n"
               << "  --streetlights      Enable decorative lamps on mapped poles at night\n"
               << "  --guardrails FILE   Load a mapped guardrail GLB layer explicitly\n"
               << "  --no-guardrails     Disable guardrail strips, shadows and collisions\n"
@@ -2141,7 +2147,7 @@ int run(const Options& options) {
     app.groundItems = &groundItems;
     std::optional<viewer::CameraOcclusion> cameraOcclusion;
     viewer::Renderer renderer(model, options.shaders, trees ? &*trees : nullptr,
-                              zombies ? &*zombies : nullptr, forests ? &*forests : nullptr, &dogs);
+                              zombies ? &*zombies : nullptr, forests ? &*forests : nullptr, &dogs, options.treeWind);
     app.renderer = &renderer;
     if (zombies) zombies->releaseAnimationVertices();
     dogs.releaseAnimationVertices();
@@ -2216,6 +2222,7 @@ int run(const Options& options) {
     renderer.setOldForestDistance(options.oldForestDistance);
     renderer.setNight(options.night);
     renderer.setSky(options.sky);
+    if (options.fogPatches) renderer.setFogPatches(&collision);
     if (!streetlightPoles.empty()) renderer.setStreetlights(streetlightPoles);
     renderer.setRain(options.rain, options.wetAsphalt, options.rainSplashes);
     renderer.setFlashlightDust(options.flashlightDust);

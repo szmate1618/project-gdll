@@ -683,11 +683,11 @@ parts write depth while transparent texels do not block the background.
 When the scene contains tree instances, the renderer compiles a camera shader
 for these unlit masks at load time. It omits actor animation, wounds and
 surface-normal lighting while retaining billboard rotation, canopy shading,
-local lights and fog. In full daylight without point lights or bending
-vegetation, the camera streams one 32-bit ID per visible tree. The shader
+local lights and fog. In full daylight without point lights or blast-driven
+vegetation motion, the camera streams one 32-bit ID per visible tree. The shader
 reads the transform and canopy values from a static texture buffer. If the
 layer exceeds the device's texture buffer limit, the renderer streams the
-full records as it does for twilight, night and moving foliage. Direct
+full records as it does for twilight, night and blast motion. Direct
 rendering and distant captures use the same selection. Shadow passes still
 use the authored poses and alpha masks.
 Distance haze and ground fog apply to their visible texels, so cards blend with
@@ -698,6 +698,14 @@ cover darkens lower foliage in dense stands while leaving exposed tops brighter;
 this is calculated once at load and preserves instancing. See
 [forest canopy shading](FORESTS.md) for the approximation and costs.
 `--no-tree-canopy-shading` disables this daytime effect for comparison.
+
+The viewer and multiplayer client accept `--tree-wind` to sway nearby trees
+and shrubs. The wind moves the tops in waves across the landscape while
+keeping the trunks anchored at ground level. Sway fades between 45 and 100 m.
+The camera, sun shadows and flashlight shadows use the same animation time.
+Wind preserves batching, daylight instance IDs and static trunk collision.
+It defaults off. The default tree shaders omit wind calculations and the
+renderer retains the original visibility bounds.
 
 Visible trees are ordered near-to-far in stable **8 m camera-depth bands** before
 being split into species and LoD batches. Depth is measured along the camera's
@@ -4087,6 +4095,25 @@ Disable just the mist, or both atmospheric effects, for comparisons:
 ./build/godollo_viewer output/godollo.glb --fps --no-ground-fog
 ./build/godollo_viewer output/godollo.glb --fps --no-ground-fog --no-haze
 ```
+
+## Localized fog patches
+
+Use `--fog-patches` in the viewer or multiplayer client for wisps that drift
+near the ground. The option defaults off and works independently of haze,
+rain and the analytical fog layer. To see the wisps clearly in dense fog,
+try disabling the analytical layer for comparison.
+
+```bash
+./build/godollo_viewer output/godollo.glb --fps --tree-wind --fog-patches --no-ground-fog
+```
+
+A rolling 9 × 9 grid samples the terrain and roads in 18 m cells. Crossing
+a cell boundary refreshes only newly entered cells. Patch centers avoid
+buildings. Each wisp is a translucent, depth-tested card with soft edges
+that can extend through openings and intersect slopes. The effect fades
+near the camera, beyond 48 m (fully gone at 72 m), and from high above.
+One instanced draw animates the whole group. When disabled, the renderer
+allocates no patch resources and skips terrain queries, updates and draws.
 
 ## Verification and diagnostics
 

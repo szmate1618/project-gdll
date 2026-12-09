@@ -8,6 +8,7 @@
 #include "flashlight_dust.hpp"
 #include "sky_renderer.hpp"
 #include "streetlight_renderer.hpp"
+#include "fog_patch_renderer.hpp"
 #include "blood_mist_renderer.hpp"
 #include "liquid_renderer.hpp"
 #include "binding_renderer.hpp"
@@ -70,7 +71,8 @@ float fenceAnisotropy() {
 } // namespace
 
 Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirectory,
-                   const TreeLayer* trees, const ZombieLayer* zombies, const ForestLayer* forests, const DogLayer* dogs)
+                   const TreeLayer* trees, const ZombieLayer* zombies, const ForestLayer* forests, const DogLayer* dogs,
+                   bool treeWind)
     : shaderDirectory_(shaderDirectory), sceneVisibility_(model) {
     try {
         clipControl_ = sceneClipControl();
@@ -119,17 +121,31 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
         std::vector<VisibilityBounds> treeBounds;
         if (trees) treeBounds = uploadTrees(*trees, forests);
         if (!treeInstances_.empty()) {
-            treeProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag",
-                                              "#define TREE_CARDS 1\n#define ZOMBIE_WOUNDS 0");
+            std::string defines = "#define TREE_CARDS 1\n#define ZOMBIE_WOUNDS 0";
+            if (treeWind) defines += "\n#define TREE_WIND 1";
+            treeProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag", defines);
             treeUniforms_ = BasicShaderUniforms(treeProgram_);
-            uploadTreeRecords();
+            uploadTreeRecords(defines);
+            if (treeWind) {
+                treeWindLocation_ = glGetUniformLocation(treeProgram_, "uTreeWind");
+                if (indexedTreeProgram_)
+                    indexedTreeWindLocation_ = glGetUniformLocation(indexedTreeProgram_, "uTreeWind");
+                // Include the maximum shear in both full-card and billboard visibility.
+                const glm::vec3 margin(maxTreeBend, 0, maxTreeBend);
+                for (auto* bounds : {&treeBounds, &treeAuthoredBounds_}) {
+                    for (auto& box : *bounds) {
+                        box.minimum -= margin;
+                        box.maximum += margin;
+                    }
+                }
+            }
         }
         treeCacheBounds_ = treeBounds;
         if (forests) uploadForests(*forests);
         if (trees || forests) {
             const std::vector<TreeInstance> empty;
             treeVisibility_ = ForestTreeVisibility(trees ? trees->instances : empty, forestPatches_, treeBounds);
-            treeAuthoredVisibility_ = ForestTreeVisibility(trees ? trees->instances : empty, forestPatches_);
+            treeAuthoredVisibility_ = ForestTreeVisibility(trees ? trees->instances : empty, forestPatches_, treeAuthoredBounds_);
         }
         if (zombies) uploadZombies(*zombies);
         if (dogs) uploadDogs(*dogs);
@@ -265,6 +281,7 @@ void Renderer::release() noexcept {
     flashlightDust_.reset();
     sky_.reset();
     streetlights_.reset();
+    fogPatches_.reset();
     tunnelVision_.reset();
     releaseZombies();
     releaseDogs();
@@ -479,6 +496,11 @@ void Renderer::setSky(bool enabled) {
     else if (!sky_) sky_ = std::make_unique<SkyRenderer>(shaderDirectory_);
 }
 
+void Renderer::setFogPatches(const CollisionWorld* world) {
+    if (world) fogPatches_ = std::make_unique<FogPatchRenderer>(shaderDirectory_, *world);
+    else fogPatches_.reset();
+}
+
 void Renderer::setStreetlights(const std::filesystem::path& poles) {
     if (poles.empty()) streetlights_.reset();
     else streetlights_ = std::make_unique<StreetlightRenderer>(poles);
@@ -626,6 +648,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     if (treeProgram_) {
         selectTreeShader();
         prepareCameraProgram();
+        const GLint wind = indexedTrees_ ? indexedTreeWindLocation_ : treeWindLocation_;
+        if (wind >= 0) glUniform2f(wind, float(animationSeconds), maxTreeBend);
     }
     if (playerAttributes_) {
         for (const bool wounds : {false, true}) {
@@ -868,6 +892,12 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             flashlightDust_->draw(camera, gpuProjection, flashlight, nightLighting_, lighting.nightBlend,
                                   animationSeconds, height_);
         }
+    }
+    if (fogPatches_) {
+        // Lift the mist slightly above the horizon color so it remains visible in dense haze.
+        const auto tint = glm::mix(glm::vec3(.94f, .97f, 1.f), glm::vec3(.20f, .25f, .32f), lighting.nightBlend);
+        const auto color = glm::mix(backgroundSrgb_, tint, .5f);
+        fogPatches_->draw(camera.position(), gpuProjection * view, color, animationSeconds);
     }
     if (rain_) {
         auto rainLighting = nightLighting_;

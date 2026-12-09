@@ -90,7 +90,18 @@ void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& project
     }
     flushBuildingDraws();
     if (treeShadows_) {
+        // Windy trees use the same deformation and camera-relative falloff in both passes.
+        if (treeWindLocation_ >= 0) {
+            bindBasicProgram(treeProgram_, treeUniforms_);
+            applyBasicSamplersAndVisibility();
+            glUniform1i(shadowPassLocation_, GL_TRUE);
+            glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
+            glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(projection));
+            glUniform3fv(eyeLocation_, 1, glm::value_ptr(treeViewEye_));
+            glUniform2f(treeWindLocation_, float(seconds), maxTreeBend);
+        }
         drawTrees(projectionView, true, temporal);
+        if (treeWindLocation_ >= 0) selectBasicShader(true);
         drawForests(projectionView, true, temporal.forests);
     }
     if (zombieShadows_) {

@@ -43,7 +43,11 @@ const bool uShadowPass = false;
 // uploadTrees requires unlit, alpha-masked materials for every card.
 const bool uUnlit = true;
 const int uAlphaMode = 1;
+#if defined(TREE_WIND) && !defined(INDEXED_TREES)
+uniform bool uShadowPass;
+#else
 const bool uShadowPass = false;
+#endif
 #else
 uniform bool uUnlit;
 uniform int uAlphaMode; // 0 = opaque, 1 = mask, 2 = blend, 3 = packed building solids
