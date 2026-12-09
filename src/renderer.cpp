@@ -491,9 +491,10 @@ void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const gl
     sceneStats_.visible = visibleScene_.size() + extraBatchSources;
 }
 
-void Renderer::setSky(bool enabled) {
+void Renderer::setSky(bool enabled, bool clouds) {
     if (!enabled) sky_.reset();
-    else if (!sky_) sky_ = std::make_unique<SkyRenderer>(shaderDirectory_);
+    else if (!sky_ || sky_->cloudsEnabled() != clouds)
+        sky_ = std::make_unique<SkyRenderer>(shaderDirectory_, clouds);
 }
 
 void Renderer::setFogPatches(const CollisionWorld* world) {
@@ -816,7 +817,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         glDepthFunc(GL_EQUAL);
         glDepthMask(GL_FALSE);
         glDisable(GL_CULL_FACE);
-        if (sky_) sky_->draw(view, projection, lighting, backgroundSrgb_, bool(rain_));
+        if (sky_) sky_->draw(view, projection, lighting, backgroundSrgb_, bool(rain_), animationSeconds);
         if (bolt) rain_->lightning.draw(camera, projectionView, lighting.lightning, cameraAtmosphere());
         if (cache) {
             distantCache_->composite(camera, projection);

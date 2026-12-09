@@ -3856,6 +3856,23 @@ move it relative to the horizon. All sky draws test for untouched depth and
 leave it unchanged. The optional [distant cache](DISTANT_SCENE_CACHE.md)
 composites its opaque silhouettes over the live sky before glass and rain.
 
+Use `--clouds` in the viewer or multiplayer client to add two cloud layers.
+The lower banks and higher wisps drift at different speeds, take on warm
+colors at dawn and dusk, and can hide the sun, moon and stars. Rain brings
+a denser gray sky that brightens with lightning. The viewer's `--no-sky`
+also disables clouds. To freeze the cloud pattern for a comparison, use
+`--animation-time` with the same value in each run.
+
+```bash
+./build/godollo_viewer output/godollo.glb --clouds --time-of-day 17.35 --animation-time 0
+./build/godollo_viewer output/godollo.glb --clouds --rain --night --animation-time 8
+```
+
+Clouds default off. The renderer only creates the cloud program and seamless
+512 × 512 texture when enabled. Both layers share one extra draw in the
+sky pass. They have no simulation or ground shadows. Cost grows with the
+number of exposed sky pixels.
+
 ### Local sun shadows
 
 One 1024 × 1024 depth map follows the camera. Use `--sun-shadow-resolution 2048`
@@ -4192,8 +4209,8 @@ scene-depth occlusion alongside the firearm silhouettes and GL state restoration
 `viewer_day_night` checks clock wrapping/freezing, east-to-west sun movement,
 day/night endpoints, horizon light fading, continuity across the full day and
 the lightning pulse. `viewer_sky_renderer` checks the gradient, sun and moon
-positions, stable stars, depth preservation, bolt appearance and placement,
-idle draw counts and the flat fallback.
+positions, stable stars, cloud drift and occlusion, depth preservation,
+bolt appearance and placement, idle draw counts and the flat fallback.
 `viewer_sun_lighting` checks local receiver coverage, upstream caster coverage,
 and texel stability without a GPU. `viewer_shadow_renderer` checks offscreen
 casters, tree alpha-mask holes and mirrored/sheared node composition, separate
@@ -4453,6 +4470,7 @@ src/day_night.{hpp,cpp}    Smooth day/night lighting evaluation
 src/atmosphere.hpp         Distance haze, ground fog, and matching sky color
 src/night_lighting.hpp     Night ambient, sky/fog color, and camera flashlight settings
 src/sky_renderer.{hpp,cpp}  Horizon gradient, sun, moon and stars
+src/cloud_renderer.{hpp,cpp}  Optional drifting clouds and storm cover
 src/streetlight_renderer.{hpp,cpp}  Optional night lamp halos and ground pools
 src/lightning_renderer.{hpp,cpp}  Procedural lightning channels, forks and glow
 src/rain_renderer.{hpp,cpp} Instanced rain and splashes, cached roof and ground heights

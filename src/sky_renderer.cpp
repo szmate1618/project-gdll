@@ -1,10 +1,12 @@
 #include "sky_renderer.hpp"
+#include "cloud_renderer.hpp"
 #include "shader_program.hpp"
 #include <glm/gtc/type_ptr.hpp>
 
 namespace viewer {
 
-SkyRenderer::SkyRenderer(const std::filesystem::path& shaders) {
+SkyRenderer::SkyRenderer(const std::filesystem::path& shaders, bool clouds) {
+    if (clouds) clouds_ = std::make_unique<CloudRenderer>(shaders);
     sky_ = createShaderProgram(shaders / "sky.vert", shaders / "sky.frag");
     try {
         disc_ = createShaderProgram(shaders / "sky_disc.vert", shaders / "sky_disc.frag");
@@ -37,7 +39,7 @@ SkyRenderer::~SkyRenderer() {
 }
 
 void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const DayNightLighting& lighting,
-                       glm::vec3 horizon, bool raining) const {
+                       glm::vec3 horizon, bool raining, double seconds) const {
     // All palette values below are display RGB, like the scene clear color.
     const auto sun = glm::normalize(lighting.sun.direction);
     const float twilight = (1.f - glm::smoothstep(0.f, .32f, sun.y)) * glm::smoothstep(-.105f, 0.f, sun.y);
@@ -94,6 +96,7 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
         glDrawArrays(GL_POINTS, 0, 1450);
         if (!pointSize) glDisable(GL_PROGRAM_POINT_SIZE);
     }
+    if (clouds_) clouds_->draw(rays, light * visibility, horizon, lighting.nightBlend, twilight, raining, seconds);
     glDisable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }

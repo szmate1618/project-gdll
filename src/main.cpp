@@ -130,6 +130,7 @@ struct Options {
     bool fogPatches = false;
     bool streetlights = false;
     bool sky = true;
+    bool clouds = false;
     bool noBirds = false, explicitBirds = false;
     viewer::BirdFlockSettings birds;
     viewer::AudioOptions audio{VIEWER_AUDIO_DIR};
@@ -293,6 +294,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--no-rain-splashes") options.rainSplashes = false;
         else if (argument == "--no-flashlight-dust") options.flashlightDust = false;
         else if (argument == "--no-lightning") options.lightning = false;
+        else if (argument == "--clouds") options.clouds = true;
         else if (argument == "--no-sky") options.sky = false;
         else if (argument == "--no-audio") options.audio.enabled = false;
         else if (argument == "--no-hrtf") options.audio.hrtf = false;
@@ -457,6 +459,7 @@ void printHelp() {
               << "  --no-rain-splashes  Disable ground splashes during rain\n"
               << "  --no-flashlight-dust Disable floating dust in the flashlight beam\n"
               << "  --no-lightning      Keep rain without flashes\n"
+              << "  --clouds            Enable drifting clouds in the sky\n"
               << "  --no-sky            Use the flat fog color as the background\n"
               << "  --birds             Enable bird flocks even on small test scenes\n"
               << "  --bird-flocks N     Flock count (default 6, max 64)\n"
@@ -2221,7 +2224,7 @@ int run(const Options& options) {
     renderer.setTreeBillboardDistance(options.treeBillboardDistance);
     renderer.setOldForestDistance(options.oldForestDistance);
     renderer.setNight(options.night);
-    renderer.setSky(options.sky);
+    renderer.setSky(options.sky, options.clouds);
     if (options.fogPatches) renderer.setFogPatches(&collision);
     if (!streetlightPoles.empty()) renderer.setStreetlights(streetlightPoles);
     renderer.setRain(options.rain, options.wetAsphalt, options.rainSplashes);

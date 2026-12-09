@@ -1,0 +1,113 @@
+#include "cloud_renderer.hpp"
+#include "shader_program.hpp"
+#include <cmath>
+#include <glm/gtc/noise.hpp>
+#include <glm/gtc/type_ptr.hpp>
+#include <vector>
+
+namespace viewer {
+namespace {
+constexpr int size = 512;
+
+// A seamless tile shared by both layers. Bake the density and its slopes
+// together so lighting the billows needs no neighboring samples at runtime.
+std::vector<glm::u8vec4> cloudTile() {
+    std::vector<float> density(size * size);
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            auto uv = glm::vec2(x, y) / float(size);
+            const glm::vec2 warp(glm::perlin(uv * 4.f, glm::vec2(4)),
+                                 glm::perlin(uv * 4.f + 13.f, glm::vec2(4)));
+            uv = glm::fract(uv + .042f * warp);
+            float value = 0.f, weight = .44f;
+            for (float scale = 6; scale <= 192; scale *= 2) {
+                value += weight * glm::perlin(uv * scale, glm::vec2(scale));
+                weight *= .56f;
+            }
+            density[y * size + x] = .5f + value;
+        }
+    }
+    const auto at = [&](int x, int y) { return density[((y + size) % size) * size + (x + size) % size]; };
+    std::vector<glm::u8vec4> tile(size * size);
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            const auto slope = [&](int dx, int dy) {
+                return at(x - dx, y - dy) - at(x + dx, y + dy);
+            };
+            const auto gradient = glm::vec2(slope(2, 0), slope(0, 2)) +
+                                  glm::vec2(slope(10, 0), slope(0, 10)) * .5f;
+            const float broad = .25f * (at(x - 9, y) + at(x + 9, y) + at(x, y - 9) + at(x, y + 9));
+            const auto data = glm::vec4(at(x, y), .5f + gradient, .5f + at(x, y) - broad);
+            tile[y * size + x] = glm::u8vec4(255.f * glm::clamp(data, 0.f, 1.f));
+        }
+    }
+    return tile;
+}
+
+// Unit zero can still hold a cached town material or a vegetation sampler.
+struct CloudTextureBinding {
+    GLint active, texture, sampler;
+    explicit CloudTextureBinding(GLuint tile) {
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+        glActiveTexture(GL_TEXTURE0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+        glGetIntegerv(GL_SAMPLER_BINDING, &sampler);
+        glBindSampler(0, 0);
+        glBindTexture(GL_TEXTURE_2D, tile);
+    }
+    ~CloudTextureBinding() {
+        glBindTexture(GL_TEXTURE_2D, GLuint(texture));
+        glBindSampler(0, GLuint(sampler));
+        glActiveTexture(GLenum(active));
+    }
+};
+} // namespace
+
+CloudRenderer::CloudRenderer(const std::filesystem::path& shaders) {
+    const auto tile = cloudTile();
+    program_ = createShaderProgram(shaders / "clouds.vert", shaders / "clouds.frag");
+    rays_ = glGetUniformLocation(program_, "uRays");
+    drift_ = glGetUniformLocation(program_, "uDrift");
+    light_ = glGetUniformLocation(program_, "uLight");
+    shade_ = glGetUniformLocation(program_, "uShade");
+    highlight_ = glGetUniformLocation(program_, "uHighlight");
+    raining_ = glGetUniformLocation(program_, "uRaining");
+    glGenTextures(1, &texture_);
+    CloudTextureBinding binding(texture_);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, tile.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glGenerateMipmap(GL_TEXTURE_2D);
+}
+
+CloudRenderer::~CloudRenderer() {
+    glDeleteTextures(1, &texture_);
+    glDeleteProgram(program_);
+}
+
+void CloudRenderer::draw(const glm::mat3& rays, glm::vec3 light, glm::vec3 horizon, float night,
+                         float twilight, bool raining, double seconds) const {
+    // Match the sky's display RGB palette. The rainy horizon already carries
+    // the diffuse lightning pulse, including the fade between return strokes.
+    auto shade = glm::mix(glm::vec3(.59f, .69f, .81f), glm::vec3(.012f, .021f, .043f), night);
+    auto highlight = glm::mix(glm::vec3(1.f, 1.f, .99f), glm::vec3(.105f, .15f, .23f), night);
+    shade = glm::mix(shade, glm::vec3(.36f, .29f, .40f), twilight);
+    highlight = glm::mix(highlight, glm::vec3(1.f, .64f, .40f), twilight);
+    if (raining) {
+        shade = horizon * glm::vec3(.37f, .40f, .46f);
+        highlight = horizon * glm::vec3(.94f, .95f, .98f);
+    }
+    const auto offset = [seconds](double speed) { return float(std::fmod(seconds * speed, 1.)); };
+    CloudTextureBinding binding(texture_);
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    glUseProgram(program_);
+    glUniformMatrix3fv(rays_, 1, GL_FALSE, glm::value_ptr(rays));
+    glUniform4f(drift_, offset(.0042), offset(.0013), offset(.0015), offset(-.0008));
+    glUniform3fv(light_, 1, glm::value_ptr(light));
+    glUniform3fv(shade_, 1, glm::value_ptr(shade));
+    glUniform3fv(highlight_, 1, glm::value_ptr(highlight));
+    glUniform1i(raining_, raining);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+} // namespace viewer

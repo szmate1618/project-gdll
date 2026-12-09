@@ -86,11 +86,13 @@ int main(int argc, char** argv) {
             const char* args[] = {"client", "--streetlights"};
             require(!options.streetlights && multiplayer::parseOptions(2, const_cast<char**>(args), false).streetlights,
                     "Streetlights must be opt-in");
-            const char* weather[] = {"client", "--tree-wind", "--fog-patches"};
-            const auto effects = multiplayer::parseOptions(3, const_cast<char**>(weather), false);
-            require(!options.treeWind && !options.fogPatches && effects.treeWind && effects.fogPatches,
-                    "Wind and fog patches must be opt-in");
+            const char* weather[] = {"client", "--tree-wind", "--fog-patches", "--clouds"};
+            const auto effects = multiplayer::parseOptions(4, const_cast<char**>(weather), false);
+            require(!options.treeWind && !options.fogPatches && !options.clouds &&
+                    effects.treeWind && effects.fogPatches && effects.clouds,
+                    "Wind, fog patches and clouds must be opt-in");
             auto lit = options;
+            lit.clouds = true;
             lit.treeWind = true;
             lit.fogPatches = true;
             lit.streetlights = true;

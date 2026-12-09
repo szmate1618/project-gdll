@@ -216,7 +216,7 @@ public:
     void setNight(bool enabled) { night_ = enabled; dayNight_.reset(); }
     // Overrides the fixed lighting palette until the next setNight call.
     void setDayNightLighting(const DayNightLighting& lighting) { dayNight_ = lighting; }
-    void setSky(bool enabled);
+    void setSky(bool enabled, bool clouds = false);
     // The static world must outlive the effect. Pass nullptr to release it.
     void setFogPatches(const CollisionWorld* world);
     // Pass the validated pole manifest. An empty path disables night lighting.

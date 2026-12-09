@@ -2,6 +2,7 @@
 
 #include <GLFW/glfw3.h>
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 #include <vector>
@@ -75,6 +76,54 @@ void checkBolt(viewer::Renderer& renderer, viewer::Camera camera) {
     glDeleteQueries(1, &query);
 }
 
+void checkClouds(viewer::Renderer& renderer, viewer::Camera camera, const Image& day) {
+    GLuint query;
+    glGenQueries(1, &query);
+    const auto draw = [&](double seconds) {
+        glBeginQuery(GL_PRIMITIVES_GENERATED, query);
+        renderer.render(camera, seconds);
+        glEndQuery(GL_PRIMITIVES_GENERATED);
+        GLuint count;
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &count);
+        return count;
+    };
+    const auto baseline = draw(0);
+    renderer.setSky(true, true);
+    require(draw(0) == baseline + 1, "Both cloud layers must share a single triangle");
+    const auto clouds = pixels();
+    int gaps = 0, bright = 0;
+    for (int y = height / 2; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const float change = sample(clouds, x, y).r - sample(day, x, y).r;
+            if (change > 30) ++bright;
+            if (change == 0) ++gaps;
+        }
+    }
+    require(gaps > 5000 && bright > 5000, "Daylight clouds must leave visible blue sky between banks");
+    require(std::equal(day.begin(), day.begin() + width * (height / 2) * 3, clouds.begin()),
+            "Clouds must not change the sky below the horizon");
+    // On the same stationary frame, a driver shader specialization can
+    // change the final blended color by one 8-bit rounding step.
+    const auto sameClouds = [&](const Image& image) {
+        return std::equal(clouds.begin(), clouds.end(), image.begin(),
+                          [](int a, int b) { return std::abs(a - b) <= 1; });
+    };
+    camera.setPosition({3500, 180, -2400});
+    draw(0);
+    require(sameClouds(pixels()), "Camera translation must not shift the clouds");
+    draw(12);
+    const auto moved = pixels();
+    int changed = 0;
+    for (std::size_t i = 0; i < moved.size(); i += 3)
+        if (std::abs(moved[i] - clouds[i]) > 20) ++changed;
+    require(changed > 5000, "Clouds must drift as animation time advances");
+    draw(0);
+    require(sameClouds(pixels()), "Rewinding animation time must restore the same clouds");
+    renderer.setSky(true);
+    require(draw(12) == baseline && pixels() == day, "Disabling clouds must restore the original sky and draw count");
+    glDeleteQueries(1, &query);
+}
+
 void checkSky(viewer::SceneDepthMode mode) {
     viewer::Renderer renderer(viewer::Model{}, VIEWER_SHADER_DIR);
     renderer.setSceneDepthMode(mode);
@@ -93,6 +142,8 @@ void checkSky(viewer::SceneDepthMode mode) {
             "Sky must meet the existing fog color at and below the horizon");
     require(high.b > high.r + 50 && high.r < sample(day).r - 40,
             "The daylight sky must deepen to blue above the horizon");
+
+    checkClouds(renderer, camera, day);
 
     for (const double hour : {6.7, 17.3, 0.0}) {
         const auto lighting = viewer::dayNightLighting(hour);
@@ -118,10 +169,17 @@ void checkSky(viewer::SceneDepthMode mode) {
     camera.setPosition({3500, 180, -2400});
     renderer.render(camera, 4);
     require(pixels() == night, "The sky must stay fixed when the camera moves without rotating");
+    renderer.setSky(true, true);
+    renderer.render(camera, 4);
+    const auto cloudyNight = pixels();
+    int dimmed = 0;
+    for (std::size_t i = 2; i < night.size(); i += 3)
+        if (night[i] > 75 && cloudyNight[i] + 20 < night[i]) ++dimmed;
+    require(dimmed > 5, "Clouds must obscure stars at night");
     float depth = -1;
     glReadPixels(width/2, height/2, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &depth);
     require(depth == (mode == viewer::SceneDepthMode::Reversed32 ? 0.f : 1.f),
-            "Sky and stars must leave the depth buffer clear");
+            "Sky, stars and clouds must leave the depth buffer clear");
     renderer.setRain(true);
     auto lightning = viewer::dayNightLighting(0);
     renderer.setDayNightLighting(lightning);
@@ -131,13 +189,14 @@ void checkSky(viewer::SceneDepthMode mode) {
     renderer.setDayNightLighting(lightning);
     renderer.render(camera, 8);
     require(sample(pixels()).b > sample(rainy).b + 60, "Lightning must brighten the rainy sky");
+    renderer.setSky(true);
     checkBolt(renderer, camera);
     renderer.setRain(false);
-    renderer.setSky(false);
+    renderer.setSky(false, true);
     renderer.setDayNightLighting(viewer::dayNightLighting(12));
     renderer.render(camera);
     require(pixels() == clear, "Disabling the sky must restore the flat background");
-    viewer::Renderer::checkErrors("sky, stars and lightning");
+    viewer::Renderer::checkErrors("sky, stars, clouds and lightning");
 }
 } // namespace
 
