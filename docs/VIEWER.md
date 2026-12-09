@@ -680,6 +680,11 @@ spatial index and per-instance bounds cull trees outside the camera frustum. Bou
 the complete transformed cards, so a tree can remain visible when its trunk is
 outside the view. Materials remain alpha-masked and unlit; opaque
 parts write depth while transparent texels do not block the background.
+When the scene contains tree instances, the renderer compiles a camera shader
+for these unlit masks at load time. It omits actor animation, wounds and
+surface-normal lighting while retaining billboard rotation, canopy shading,
+local lights and fog. Direct rendering and distant captures use the same
+program. Shadow passes still use the authored poses and alpha masks.
 Distance haze and ground fog apply to their visible texels, so cards blend with
 the rest of the scene. Trees also cast alpha-masked sun shadows into the local
 shadow map, using a separate query of the light volume. They retain their unlit
@@ -887,12 +892,12 @@ fences. Mapped breaks remain actual gaps in both rendering and collision.
 
 The viewer culls town draw instances outside the camera frustum by default.
 The `Town V/T` title shows visible and total source draw instances. Terrain and
-road meshes spanning more than 256 m also use the 128 m chunk index. The camera
-and sun each query the full triangle bounds against their own frustum. Direct
+road meshes spanning more than 256 m also use the 128 m chunk index. The camera,
+sun and flashlight each query full triangle bounds against their own frustum. Direct
 draws keep the original triangle order and combine adjacent visible index ranges
 into one multi-draw per mesh. This preserves road junctions and terrain overlays
 with equal depth. Use `--no-town-culling` for a same-camera comparison with full
-mesh draws. Sun shadows use the light's chunk selection in both modes.
+mesh draws. Both shadow passes keep their own chunk selection in either mode.
 
 Before the camera pass submits opaque geometry, it restores ascending source-ID
 order so coplanar surfaces keep the same depth winner. Up to 256 opaque entries

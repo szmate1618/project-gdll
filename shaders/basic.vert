@@ -28,11 +28,21 @@ uniform mat4 uModel;
 uniform mat4 uView;
 uniform mat4 uProjection;
 uniform mat3 uNormalMatrix;
+#ifdef TREE_CARDS
+const bool uShadowPass = false;
+#else
 uniform bool uShadowPass;
+#endif
 #if !TOWN_GEOMETRY
+#ifdef TREE_CARDS
+const bool uInstanced = true;
+const bool uUnlit = true;
+const bool uAnimated = false;
+#else
 uniform bool uInstanced;
 uniform bool uUnlit;
 uniform bool uAnimated;
+#endif
 uniform bool uTreeCanopyShading;
 uniform int uTreeBillboardMode; // 0 authored, 1 root-yaw side card, 2 eye-facing top card.
 uniform vec3 uTreeBillboardPivot;

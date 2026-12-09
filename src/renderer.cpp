@@ -78,6 +78,11 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
         prepareDistantScene(model);
         std::vector<VisibilityBounds> treeBounds;
         if (trees) treeBounds = uploadTrees(*trees, forests);
+        if (!treeInstances_.empty()) {
+            treeProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag",
+                                              "#define TREE_CARDS 1\n#define ZOMBIE_WOUNDS 0");
+            treeUniforms_ = BasicShaderUniforms(treeProgram_);
+        }
         treeCacheBounds_ = treeBounds;
         if (forests) uploadForests(*forests);
         if (trees || forests) {
@@ -235,8 +240,9 @@ void Renderer::release() noexcept {
     for (const auto program : eyesightActorPrograms_) glDeleteProgram(program);
     eyesightActorPrograms_ = {};
     if (townProgram_) glDeleteProgram(townProgram_);
+    if (treeProgram_) glDeleteProgram(treeProgram_);
     if (program_) glDeleteProgram(program_);
-    healthyZombieProgram_ = townProgram_ = activeBasicProgram_ = program_ = 0;
+    healthyZombieProgram_ = townProgram_ = treeProgram_ = activeBasicProgram_ = program_ = 0;
 }
 
 const Material& Renderer::material(const ModelGPU& model, int index) const {
@@ -532,39 +538,39 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     materialState_.reset();
     const SceneDepthScope depthScope(clipControl_, sceneDepthMode_ == SceneDepthMode::Reversed32);
     const auto gpuProjection = sceneProjection(camera, float(width_) / float(height_));
-    if (playerAttributes_) {
-        for (const bool wounds : {false, true}) {
-            selectBasicShader(wounds, true);
-            applyBasicSamplersAndVisibility();
-            applyLighting(camera, shadowView, lighting, flashlight, flashlightCasting);
-            glUniform3f(eyesightActorLocations_[wounds ? 1 : 0], actorEyesight_.saturation,
-                actorEyesight_.opaqueDistance, actorEyesight_.invisibleDistance);
-            glUniform1f(actorFogScaleLocation_, actorEyesight_.fogScale);
-            glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
-            glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));
-        }
-        selectBasicShader(true);
-    }
-    if (!zombieBatches_.empty() || !dogBatches_.empty()) {
-        // Each linked program owns its uniform values. Prepare the same camera
-        // lighting for healthy zombies without copying state back from OpenGL.
-        selectBasicShader(false);
+    // Each linked program owns its uniforms. The distant capture and live
+    // foreground use the same camera matrices on a refresh frame.
+    const auto prepareCameraProgram = [&] {
         applyBasicSamplersAndVisibility();
         applyLighting(camera, shadowView, lighting, flashlight, flashlightCasting);
         glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
         glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));
-        selectBasicShader(true);
+    };
+    if (treeProgram_) {
+        bindBasicProgram(treeProgram_, treeUniforms_);
+        prepareCameraProgram();
     }
+    if (playerAttributes_) {
+        for (const bool wounds : {false, true}) {
+            selectBasicShader(wounds, true);
+            prepareCameraProgram();
+            glUniform3f(eyesightActorLocations_[wounds ? 1 : 0], actorEyesight_.saturation,
+                actorEyesight_.opaqueDistance, actorEyesight_.invisibleDistance);
+            glUniform1f(actorFogScaleLocation_, actorEyesight_.fogScale);
+        }
+    }
+    if (!zombieBatches_.empty() || !dogBatches_.empty()) {
+        selectBasicShader(false);
+        prepareCameraProgram();
+    }
+    if (activeBasicProgram_ != program_) selectBasicShader(true);
     applyLighting(camera, shadowView, lighting, flashlight, flashlightCasting);
     auto atmosphere = atmosphere_;
     atmosphere.color = lighting.fogColor;
     backgroundSrgb_ = atmosphere.backgroundSrgb();
     const auto prepareTownShader = [&] {
         selectTownShader();
-        applyBasicSamplersAndVisibility();
-        applyLighting(camera, shadowView, lighting, flashlight, flashlightCasting);
-        glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
-        glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));
+        prepareCameraProgram();
     };
     const bool cacheRequested = distantEnabled_ && camera.viewMode() == Camera::ViewMode::original;
     const OcclusionView* occlusion = nullptr;

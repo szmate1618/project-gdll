@@ -11,6 +11,7 @@
 
 namespace viewer {
 void Renderer::applyInteriorSunOcclusion(const Camera& camera) {
+    if (interiorShellULocation_ < 0) return;
     glm::vec4 u(0), v(0);
     glm::vec2 heights(0);
     std::array<glm::vec2, 128> boundary;

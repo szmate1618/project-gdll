@@ -99,6 +99,19 @@ void check(const char* name, viewer::SceneDepthMode mode) {
     const auto cameraDisabled = render(chunked, camera, true);
     require(cameraDisabled.triangles == fullColor.triangles + shadows.triangles - color.triangles &&
             cameraDisabled.pixels == fullShadows.pixels, "Disabling camera culling must leave sun culling independent");
+
+    // Both camera passes now draw the whole mesh. Only the flashlight can
+    // account for a difference in the number of submitted triangles.
+    for (auto* renderer : {&direct, &chunked}) {
+        renderer->setNight(true);
+        renderer->setFlashlight(true);
+        renderer->setFlashlightShadows(true);
+    }
+    const auto fullBeam = render(direct, camera, true);
+    const auto beam = render(chunked, camera, true);
+    require(beam.triangles > fullColor.triangles && beam.triangles + 64 <= fullBeam.triangles,
+            "Flashlight must retain nearby ground and skip distant cells independently of camera culling");
+    require(beam.pixels == fullBeam.pixels, "Flashlight culling changed visible shadows");
     viewer::Renderer::checkErrors("ground chunk culling");
 }
 }

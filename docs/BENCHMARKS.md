@@ -522,11 +522,13 @@ cmake --build build --target benchmark_render_wins benchmark_zombie_render_prepa
 The map case accepts `MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1]
 [FRAMES=96] [CASE_FILTER=all]`. Camera files use the format described above;
 they must match the published map. The case adds grounded old-forest and town
-views, plus forest/town nighttime controls with the flashlight off, on, and
-suppressed while driving with flashlight shadows enabled. The optional filter
-matches a substring such as `night` or `town`. Vegetation retains its normal
-nearest filtering, card splitting and distance policy. No AI, audio, player
-updates or dynamic physics runs. Animation input follows a fixed 60 Hz timeline.
+views, plus forest/town nighttime controls with the flashlight off, on without
+shadows, on with shadows, and suppressed while driving with shadows enabled.
+The optional filter matches a substring such as `night` or `town`. Use
+`flashlight-shadows` to isolate the two views with active flashlight shadows.
+Vegetation retains its normal nearest filtering, card splitting and distance
+policy. The benchmark excludes AI, audio, player updates and dynamic physics.
+Animation input follows a fixed 60 Hz timeline.
 Warmup completion, bounded asynchronous query draining and captures are outside
 the CPU render timer. Per-view CSVs record GPU and CPU render milliseconds;
 metadata records input/shader fingerprints, cameras and draw counts.
@@ -584,6 +586,9 @@ turns, isolated camera and sun triangle counts, and the 100,000-zombie control.
 The [cross-cell building comparison](benchmarks/building-cell-multidraw-2026-11-18.md)
 measures the next change against that implementation, including completed town
 and shop frames with the distant cache off and on.
+The [tree shader and flashlight comparison](benchmarks/tree-shader-flashlight-2026-12-09.md)
+measures forest and town rendering, then isolates ground culling inside the
+flashlight shadow pass.
 
 The preparation case uses a synthetic animated four-vertex marker, with 100,000
 instances split between walking and running. Every fixed step changes only

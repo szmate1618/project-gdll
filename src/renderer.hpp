@@ -522,6 +522,8 @@ private:
     GLuint program_ = 0, framebuffer_ = 0, colorBuffer_ = 0, depthBuffer_ = 0;
     GLuint healthyZombieProgram_ = 0, townProgram_ = 0, activeBasicProgram_ = 0;
     BasicShaderUniforms woundUniforms_, healthyZombieUniforms_, townUniforms_;
+    GLuint treeProgram_ = 0;
+    BasicShaderUniforms treeUniforms_;
     std::unique_ptr<TerrainGrass> terrainGrass_;
     bool terrainGrassEnabled_ = true;
     std::optional<PlayerAttributes> playerAttributes_;

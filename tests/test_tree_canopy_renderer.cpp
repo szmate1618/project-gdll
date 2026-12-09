@@ -105,6 +105,19 @@ void checkRendering(const std::string& capture) {
     renderer.render(camera);
     require(std::abs(brightness(camera,lower) - night) < 2, "Canopy shade reduced nighttime flashlight illumination");
 
+    // A light behind the double-sided card still illuminates its front.
+    // Change the light between frames to exercise the tree program's uniforms.
+    renderer.setFlashlight(false);
+    renderer.render(camera);
+    const float ambient = brightness(camera, lower);
+    renderer.setExplosionLights({{lower + glm::vec3(0,0,-1), glm::vec3(2), 5}});
+    renderer.render(camera);
+    require(brightness(camera, lower) > ambient + 80, "Trees lost omnidirectional point lighting");
+    renderer.setExplosionLights({});
+    renderer.render(camera);
+    require(std::abs(brightness(camera, lower) - ambient) < 2, "Trees retained a removed light");
+    renderer.setFlashlight(true);
+
     // At twilight, compare flashlight increments in linear RGB, before sRGB
     // encoding. The same beam must be added to shaded and unshaded trees.
     auto twilight = viewer::dayNightLighting(12);

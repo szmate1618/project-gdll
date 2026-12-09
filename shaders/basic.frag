@@ -34,11 +34,18 @@ uniform bool uHasTexture;
 uniform bool uTerrainGrass;
 uniform sampler2D uGrassDetail;
 #endif
+#ifdef TREE_CARDS
+// uploadTrees requires unlit, alpha-masked materials for every card.
+const bool uUnlit = true;
+const int uAlphaMode = 1;
+const bool uShadowPass = false;
+#else
 uniform bool uUnlit;
 uniform int uAlphaMode; // 0 = opaque, 1 = mask, 2 = blend
+uniform bool uShadowPass;
+#endif
 uniform float uAlphaCutoff;
 uniform float uMinifiedAlphaCutoff; // Zero keeps the material's fixed cutoff.
-uniform bool uShadowPass;
 uniform bool uShadows;
 uniform sampler2DShadow uShadowMap;
 uniform mat4 uSunMatrix;

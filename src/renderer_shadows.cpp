@@ -86,7 +86,7 @@ void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& project
         const auto& mesh = model_.meshes[caster.primitive];
         // Sun uses the original shell; nearby flashlight shadows retain doorway details.
         if ((detailedBuildings || !caster.buildingDetail) && material(model_, mesh.material).alphaMode != "BLEND")
-            drawTownSource(index, projectionView, pass == ZombiePass::SunShadow);
+            drawTownSource(index, projectionView, true);
     }
     flushBuildingDraws();
     if (treeShadows_) {

@@ -113,6 +113,7 @@ std::vector<View> mapViews(const viewer::Model& scene, const viewer::CollisionWo
         const auto name = base.name == "town" ? "night-town-" : "night-forest-";
         views.push_back({std::string(name) + "off", base.camera, base.forestDistance, true, false});
         views.push_back({std::string(name) + "on", base.camera, base.forestDistance, true, true});
+        views.push_back({std::string(name) + "flashlight-shadows", base.camera, base.forestDistance, true, true, true});
         views.push_back({std::string(name) + "driving-shadows", base.camera, base.forestDistance, true, true, true, true});
     }
     return views;

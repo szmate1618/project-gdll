@@ -179,7 +179,10 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
             if (!shadowPass) ++treeStats_.fullDetail;
         }
     }
-    if (!shadowPass) treeStats_.visible = drawn;
+    if (!shadowPass) {
+        treeStats_.visible = drawn;
+        bindBasicProgram(treeProgram_, treeUniforms_);
+    }
     glUniform1i(instancedLocation_, GL_TRUE);
     glUniform1i(treeCanopyLocation_, !shadowPass && treeCanopyShading_);
     for (const auto& batch : treeBatches_) {
@@ -225,6 +228,7 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glFrontFace(GL_CCW);
     glDisable(GL_CULL_FACE);
+    if (!shadowPass) selectBasicShader(true);
 }
 
 } // namespace viewer
