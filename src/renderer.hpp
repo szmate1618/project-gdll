@@ -444,6 +444,8 @@ private:
     void drawDoodads(const glm::mat4& projectionView, bool shadowPass = false);
     void releaseDoodads() noexcept;
     void drawVehicles(const glm::mat4& projectionView, bool shadowPass = false);
+    void submitVehicleDraws(bool shadowPass);
+    void warmVehicleDraws();
     void prepareVehicleDraws(const Camera& camera, const glm::mat4& projection);
     void releaseVehicleAssets() noexcept;
     void resetVehicleVisibility();
@@ -460,7 +462,7 @@ private:
                                const OcclusionView* cachedVisibility = nullptr);
     std::vector<VisibilityBounds> uploadTrees(const TreeLayer& trees, const ForestLayer* forests);
     void drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal,
-                   const OcclusionView* occlusion = nullptr);
+                   const OcclusionView* occlusion = nullptr, bool reuseCaptureSelection = false);
     void uploadForests(const ForestLayer& forests);
     void prepareForestView(const Camera& camera);
     void drawForests(const glm::mat4& projectionView, bool shadowPass, VisibilityQueryState& temporal,
@@ -509,7 +511,7 @@ private:
     void bindBasicProgram(GLuint program, const BasicShaderUniforms& uniforms);
     void applyBasicSamplersAndVisibility();
     void applyMaterial(const ModelGPU& model, int index, bool mirrored);
-    void applyMaterial(const ModelGPU& textures, const Material& material, bool mirrored);
+    void applyMaterial(const ModelGPU& textures, const Material& material, bool mirrored, bool packedSolid = false);
     void setTerrainGrassDraw(bool terrain);
     const MeshGPU& bindSceneMesh(const DrawGPU& draw);
     void draw(const DrawGPU& draw);

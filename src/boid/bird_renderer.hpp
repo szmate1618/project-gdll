@@ -57,6 +57,7 @@ private:
     std::optional<PlayerAttributes> playerAttributes_;
     float radius_ = 0, duration_ = 0;
     std::size_t frameCount_ = 0;
+    bool firstDraw_ = true;
     std::array<std::vector<FlockBird>, 3> visible_;
 };
 

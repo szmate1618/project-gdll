@@ -44,6 +44,14 @@ for the frame. The renderer prepares lighting and camera uniforms before a
 capture refresh, including in glass-only scenes. Trees and forest volumes
 use their own program selection and camera matrices.
 
+On refresh frames the foreground reuses the capture's sorted tree list when
+both passes have the same camera frustum. Indoor and portal views with a
+restricted frustum still query trees separately. Between refreshes the
+billboard index can reject whole groups beyond the capture radius before
+sorting. This uses the current camera direction and the last capture position.
+The final near/far test still uses each tree's full three-dimensional bounds.
+Sun and flashlight shadows keep independent lists.
+
 Map-wide static meshes have a BVH over 128 m cells with conservative bounds.
 The cache can keep nearby terrain, roads, railways and fences at full rate
 while capturing distant sections of the same mesh. Triangles stay whole and

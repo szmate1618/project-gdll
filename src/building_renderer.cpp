@@ -101,7 +101,7 @@ std::size_t Renderer::queueBuildingDraw(const BuildingDrawRange& range) {
             pendingBuildingPage_ = range.page;
         }
         if (changeMaterial) {
-            applyMaterial(model_, buildingModel_.materials[range.material], false);
+            applyMaterial(model_, buildingModel_.materials[range.material], false, range.packedSolid);
             pendingBuildingMaterial_ = range.material;
         }
     }

@@ -348,7 +348,8 @@ void checkCrossCellDraws() {
     viewer::Model model;
     model.materials.resize(4);
     for (auto& material : model.materials) material.unlit = true;
-    model.materials[0].baseColor = {.5f, 0, 0, 1};
+    model.materials[0].baseColor = {.5f, 0, 0, .25f};
+    model.materials[0].doubleSided = true;
     model.materials[1].baseColor = {0, .5f, 0, 1};
     model.materials[2].baseColor = {0, 0, .5f, 1};
     model.materials[3].baseColor = {.5f, .75f, .25f, 1};
@@ -357,7 +358,7 @@ void checkCrossCellDraws() {
         model.draws.back().name = name;
     };
     // The first and third cards straddle the x=0 cell boundary. The wall
-    // between them has another base color but can share their GPU state.
+    // between them is single-sided but can still share their GPU state.
     place(-7, 0, "building_a_roof");
     place(-2, 1, "building_b_walls");
     place(3, 0, "building_c_entrances");
@@ -384,6 +385,15 @@ void checkCrossCellDraws() {
     require(renderer.sceneStats().visible == 6 && renderer.sceneStats().drawCalls == 4,
             "Three compatible cell ranges must share one call before the overlay");
     require(colorPixels() == original, "Multi-draw must preserve solid colors, the coplanar overlay and the gradient");
+    camera.setPosition({0, 3, -64});
+    camera.setOrientation(90, 0);
+    renderer.render(camera);
+    const auto back = colorPixels();
+    require(pixel(camera, {-7, 3, -32}).r > 180, "A double-sided roof must keep its opaque back face");
+    renderer.setRoofBatching(false);
+    renderer.setWallBatching(false);
+    renderer.render(camera);
+    require(colorPixels() == back, "Packed solids must still cull the back of a one-sided wall");
     viewer::Renderer::checkErrors("cross-cell building draws");
 }
 

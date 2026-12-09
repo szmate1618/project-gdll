@@ -41,7 +41,7 @@ const int uAlphaMode = 1;
 const bool uShadowPass = false;
 #else
 uniform bool uUnlit;
-uniform int uAlphaMode; // 0 = opaque, 1 = mask, 2 = blend
+uniform int uAlphaMode; // 0 = opaque, 1 = mask, 2 = blend, 3 = packed building solids
 uniform bool uShadowPass;
 #endif
 uniform float uAlphaCutoff;
@@ -265,6 +265,11 @@ void main() {
         vec2 offset = vWorldPosition.xz - uForestVisibility.xy;
         if (dot(offset, offset) > uForestVisibility.z * uForestVisibility.z) discard;
     }
+#ifdef PACKED_BUILDINGS
+    // Packed opaque triangles use vertex alpha for sidedness in both color
+    // and shadow passes. Ordinary materials retain hardware face culling.
+    if (uAlphaMode == 3 && !gl_FrontFacing && vColor.a < 0.5) discard;
+#endif
     vec4 color = uBaseColor * vColor;
     if (uHasTexture && (!uShadowPass || uAlphaMode == 1)) color *= texture(uBaseTexture, vUV);
 #if ZOMBIE_WOUNDS

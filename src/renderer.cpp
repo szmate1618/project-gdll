@@ -50,11 +50,14 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
     try {
         clipControl_ = sceneClipControl();
         if (clipControl_) sceneDepthMode_ = SceneDepthMode::Reversed32;
-        program_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag");
+        // The general program also draws building shadow casters. Dedicated
+        // actor, tree and effect programs never receive packed building data.
+        const std::string buildingDefines = "#define PACKED_BUILDINGS 1";
+        program_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag", buildingDefines);
         woundUniforms_ = BasicShaderUniforms(program_);
         static_cast<BasicShaderUniforms&>(*this) = woundUniforms_;
         // Compile during loading, keeping first-use compilation out of gameplay.
-        const std::string townDefines = "#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0";
+        const auto townDefines = buildingDefines + "\n#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0";
         townProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag", townDefines);
         townUniforms_ = BasicShaderUniforms(townProgram_);
         if (!model.draws.empty()) {
@@ -300,14 +303,14 @@ void Renderer::applyMaterial(const ModelGPU& model, int index, bool mirrored) {
     applyMaterial(model, material(model, index), mirrored);
 }
 
-void Renderer::applyMaterial(const ModelGPU& model, const Material& mat, bool mirrored) {
+void Renderer::applyMaterial(const ModelGPU& model, const Material& mat, bool mirrored, bool packedSolid) {
     const int texture = mat.baseColorTexture;
     const bool textured = texture >= 0 && static_cast<std::size_t>(texture) < model.textures.size() && model.textures[static_cast<std::size_t>(texture)] != 0;
     if (mat.doubleSided) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
     glFrontFace(mirrored ? GL_CW : GL_CCW);
     const MaterialState state{mat.baseColor,
         textured ? model.textures[static_cast<std::size_t>(texture)] : 0,
-        mat.alphaMode == "MASK" ? 1 : mat.alphaMode == "BLEND" ? 2 : 0,
+        packedSolid ? 3 : mat.alphaMode == "MASK" ? 1 : mat.alphaMode == "BLEND" ? 2 : 0,
         mat.alphaCutoff, mat.minifiedAlphaCutoff, mat.unlit};
     if (!materialState_ || state.baseColor != materialState_->baseColor)
         glUniform4fv(colorLocation_, 1, glm::value_ptr(state.baseColor));
@@ -523,7 +526,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const auto projectionView = projection * view;
     if (playerAttributes_) actorEyesight_ = eyesightRenderSettings(*playerAttributes_, projection[1][1]);
     prepareForestView(camera);
+    const bool firstVehicleUpload = vehicleAssets_.empty() && !vehicleAssetDirectory_.empty();
     prepareVehicleDraws(camera, projection);
+    if (firstVehicleUpload && !vehicleAssets_.empty()) warmVehicleDraws();
     const bool sunlight = glm::any(glm::greaterThan(lighting.sun.color, glm::vec3(0)));
     if (sunlight) shadowView = sunShadowView(camera.position(), lighting.sun.direction,shadowMap_->resolution());
     const bool castShadows = sunlight && shadows_ && shadowPassLocation_ >= 0;
@@ -605,7 +610,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             sceneStats_.fullyCovered = result->full;
         }
     }
-    const auto& nearQuery = occlusion && (occlusion->full || occlusion->portalVisibility) ? occlusion->query : projectionView;
+    const bool restrictedView = occlusion && (occlusion->full || occlusion->portalVisibility);
+    const auto& nearQuery = restrictedView ? occlusion->query : projectionView;
     if (cacheRequested) {
         gatherVisibleSceneDraws(projectionView, camera.position(), projection);
         if (!opaqueScene_.empty() || !transparentScene_.empty()) prepareTownShader();
@@ -673,7 +679,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::vegetation);
         const auto* vegetationOcclusion = treeCulling_ && occlusion && occlusion->coneCount ? occlusion : nullptr;
-        drawTrees(nearQuery, false, cameraVisibility_, vegetationOcclusion);
+        // A refresh used this same camera. Portal and indoor queries can have
+        // a different frustum and must still select their own foreground.
+        drawTrees(nearQuery, false, cameraVisibility_, vegetationOcclusion, distantStats_.refreshed && !restrictedView);
         drawForests(nearQuery, false, cameraVisibility_.forests, vegetationOcclusion);
     }
     staticPass_ = StaticPass::All;

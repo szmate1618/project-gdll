@@ -127,11 +127,11 @@ void Renderer::updateVegetationBlasts(const std::vector<GrenadeExplosion>& explo
 }
 
 void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal,
-                         const OcclusionView* occlusion) {
+                         const OcclusionView* occlusion, bool reuseCaptureSelection) {
     if (!shadowPass) {
         treeStats_.visible = 0;
         treeStats_.drawCalls = 0;
-        treeStats_.queriedForestPatches = 0;
+        if (!reuseCaptureSelection) treeStats_.queriedForestPatches = 0;
         treeStats_.fullDetail = treeStats_.sideBillboards = treeStats_.topBillboards = treeStats_.triangles = 0;
     }
     if (treeInstances_.empty()) return;
@@ -139,16 +139,28 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
     // Casters use the light volume independently of color visibility and the
     // --no-tree-culling flag. Always keep caster selection spatially bounded.
     const bool billboards = !shadowPass && treeBillboardsForFrame_;
-    const auto& visibilityIndex = billboards ? treeVisibility_ : treeAuthoredVisibility_;
-    auto& treeTemporal = billboards ? temporal.billboardTrees : temporal.authoredTrees;
     const auto* range = forestVisibilityRange();
-    const auto visibility = visibilityIndex.query(projectionView, forestDetail_,
-                                                 shadowPass || treeCulling_, selected, range, &treeTemporal);
-    // Stable depth bands survive the later species/LoD split, without changing
-    // source selection or adding draws. Shadows retain their light-query order.
-    if (!shadowPass && treeDepthOrdering_)
-        treeDepthOrder_.sort(selected, treeAuthoredBounds_, treeViewEye_, treeViewForward_);
-    if (!shadowPass) treeStats_.queriedForestPatches = visibility.queriedPatches;
+    if (!reuseCaptureSelection) {
+        const auto& visibilityIndex = billboards ? treeVisibility_ : treeAuthoredVisibility_;
+        auto& treeTemporal = billboards ? temporal.billboardTrees : temporal.authoredTrees;
+        // Between refreshes the foreground only needs trees intersecting the
+        // capture radius. The billboard BVH uses the same conservative bounds
+        // as the exact 3D split below. Authored bounds can be smaller.
+        HorizontalVisibilityRange foreground;
+        const auto* queryRange = range;
+        if (staticPass_ == StaticPass::Near && billboards && !range) {
+            const auto origin = distantCache_->origin();
+            foreground = {{origin.x, origin.z}, distantSceneDistance_};
+            queryRange = &foreground;
+        }
+        const auto visibility = visibilityIndex.query(projectionView, forestDetail_,
+                                                     shadowPass || treeCulling_, selected, queryRange, &treeTemporal);
+        // The capture leaves the complete, sorted camera list intact. Both
+        // passes filter it in the same order, including ties within a band.
+        if (!shadowPass && treeDepthOrdering_)
+            treeDepthOrder_.sort(selected, treeAuthoredBounds_, treeViewEye_, treeViewForward_);
+        if (!shadowPass) treeStats_.queriedForestPatches = visibility.queriedPatches;
+    }
     for (auto& batch : treeBatches_) {
         batch.visibleInstances.clear(); batch.sideInstances.clear(); batch.topInstances.clear();
     }

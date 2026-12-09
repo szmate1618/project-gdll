@@ -51,6 +51,20 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
     renderer.resize(960,640); renderer.setHaze(false); renderer.setGroundFog(false); renderer.setShadows(false);
     renderer.setVehicleAssets(models);
     const auto types=viewer::loadVehicleConfigs(configs);
+    {
+        viewer::Camera camera;
+        lookAt(camera,{0,3,-25},{0,1,-50});
+        renderer.render(camera);
+        const auto emptyStreet=pixels();
+        viewer::VehicleLayer behind(physics,types);
+        behind.add({0,.8f,0});
+        renderer.updateVehicles(behind);
+        renderer.render(camera);
+        const auto& stats=renderer.vehicleStats();
+        require(stats.boundsUpdated==1 && stats.drawCalls==0 && stats.triangles==0,
+                "Loading an offscreen car must only count its new bounds");
+        require(pixels()==emptyStreet,"First vehicle upload changed the street behind the camera");
+    }
     for(const auto& type:types) {
         validateAssets(models,type);
         viewer::VehicleLayer car(physics,{type}); car.add({0,.8f,0});

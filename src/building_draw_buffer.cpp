@@ -13,10 +13,10 @@ BuildingDrawBuffer packBuildingDraws(std::vector<Primitive> fixedExteriors, std:
     const auto fallbackId = result.materials.size();
     result.materials.push_back(fallback);
     const auto solidBase = result.materials.size();
-    for (bool unlit : {false, true}) for (bool doubleSided : {false, true}) {
+    for (bool unlit : {false, true}) {
         auto& solid = result.materials.emplace_back();
         solid.unlit = unlit;
-        solid.doubleSided = doubleSided;
+        solid.doubleSided = true;
     }
 
     const auto pack = [&](std::vector<Primitive>& cells, std::vector<BuildingDrawRange>& ranges) {
@@ -32,15 +32,18 @@ BuildingDrawBuffer packBuildingDraws(std::vector<Primitive> fixedExteriors, std:
             auto& page = result.pages.back();
             auto material = cell.material < 0 ? fallbackId : static_cast<std::size_t>(cell.material);
             const auto& source = cell.material < 0 ? fallback : materials.at(material);
-            // A constant solid can travel in the existing vertex color attribute.
-            // Authored gradients keep their original post-interpolation multiplier.
-            if (source.alphaMode == "OPAQUE" && source.baseColorTexture < 0 &&
+            // Opaque surfaces ignore alpha. Carry sidedness there so alternating
+            // walls and roofs can share a draw without reordering depth ties.
+            const bool packedSolid = source.alphaMode == "OPAQUE" && source.baseColorTexture < 0 &&
                 std::all_of(cell.vertices.begin(), cell.vertices.end(),
-                            [](const Vertex& v) { return v.color == glm::vec4(1); })) {
-                for (auto& vertex : cell.vertices) vertex.color = source.baseColor;
-                material = solidBase + 2 * source.unlit + source.doubleSided;
+                            [](const Vertex& v) { return v.color == glm::vec4(1); });
+            if (packedSolid) {
+                const glm::vec4 color(glm::vec3(source.baseColor), source.doubleSided ? 1.f : 0.f);
+                for (auto& vertex : cell.vertices) vertex.color = color;
+                material = solidBase + source.unlit;
             }
-            ranges.push_back({result.pages.size() - 1, material, page.indices.size(), static_cast<int>(cell.indices.size())});
+            ranges.push_back({result.pages.size() - 1, material, page.indices.size(),
+                              static_cast<int>(cell.indices.size()), packedSolid});
             const auto base = static_cast<std::uint32_t>(page.vertices.size());
             for (const auto index : cell.indices) page.indices.push_back(base + index);
             page.vertices.insert(page.vertices.end(), cell.vertices.begin(), cell.vertices.end());

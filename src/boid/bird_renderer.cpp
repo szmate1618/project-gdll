@@ -145,9 +145,19 @@ BirdDrawStats BirdRenderer::draw(const Camera& camera, float aspect, double seco
         const auto level = birdDetailLevel(distance, radius_, projection[1][1], viewport[3]);
         visible_[level].push_back(bird);
     }
+    const bool empty = visible_[0].empty() && visible_[1].empty() && visible_[2].empty();
+    if (empty && !firstDraw_) return stats;
+    firstDraw_ = false;
     const State restore;
     glUseProgram(program_);
-    const auto gpuProjectionView = sceneProjection(camera, aspect) * camera.view();
+    auto gpuProjectionView = sceneProjection(camera, aspect) * camera.view();
+    if (empty) {
+        // Warm the actual scene target and blend state before a turn reveals
+        // the first flock. Clip one low-detail bird beyond the far plane.
+        visible_.back().push_back(birds.front());
+        gpuProjectionView = glm::mat4(0);
+        gpuProjectionView[3] = {0, 0, 2, 1};
+    }
     glUniformMatrix4fv(projectionViewLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjectionView));
     // Reduce double time before conversion; all levels share the same cycle.
     const double cycles = seconds / duration_;
@@ -185,6 +195,6 @@ BirdDrawStats BirdRenderer::draw(const Camera& camera, float aspect, double seco
         glDrawElementsInstanced(GL_TRIANGLES, batch.indexCount, GL_UNSIGNED_INT, nullptr, static_cast<GLsizei>(list.size()));
         stats.instances[level] = list.size(); stats.triangles += list.size() * static_cast<std::size_t>(batch.indexCount / 3);
     }
-    return stats;
+    return empty ? BirdDrawStats{} : stats;
 }
 }

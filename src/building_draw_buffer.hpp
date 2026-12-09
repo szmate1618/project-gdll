@@ -7,6 +7,7 @@ namespace viewer {
 struct BuildingDrawRange {
     std::size_t page, material, firstIndex;
     int count;
+    bool packedSolid; // Vertex RGB holds color, alpha holds the double-sided flag.
 };
 
 // Cells remain separate visibility units. Each range addresses world-space

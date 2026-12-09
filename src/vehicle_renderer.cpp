@@ -57,6 +57,25 @@ void Renderer::loadVehicleRenderAsset(const VehicleConfig& config) {
         levels.clear(); throw;
     }
 }
+void Renderer::warmVehicleDraws() {
+    // The driver can defer work until the first indexed draw of each LoD.
+    // Exercise the real instanced and glass paths once at upload, before
+    // either the light or the camera sets its matrices and clears its target.
+    const auto stats = vehicleStats_;
+    for (auto& asset : vehicleAssets_) for (auto& lod : asset.second)
+        lod.transforms.emplace_back(1.f);
+    vehicleChassisTransforms_.clear();
+    vehicleWheelTransforms_.clear();
+    glBindFramebuffer(GL_FRAMEBUFFER,framebuffer_);
+    glViewport(0,0,1,1);
+    const glm::mat4 identity(1);
+    glUniformMatrix4fv(viewLocation_,1,GL_FALSE,glm::value_ptr(identity));
+    glUniformMatrix4fv(projectionLocation_,1,GL_FALSE,glm::value_ptr(identity));
+    submitVehicleDraws(false);
+    glBindVertexArray(0);
+    materialState_.reset();
+    vehicleStats_ = stats;
+}
 void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass) {
     if (!vehicleSource_ || vehicleModel_.meshes.empty()) return;
     const auto query = vehicleRangeLimited_ ? vehicleVisibility_.query(projectionView,vehicleRange_,visibleVehicles_) :
@@ -83,6 +102,9 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass) {
             vehicleWheelTransforms_.insert(vehicleWheelTransforms_.end(),instance.wheels.begin(),instance.wheels.end());
         }
     }
+    submitVehicleDraws(shadowPass);
+}
+void Renderer::submitVehicleDraws(bool shadowPass) {
     glUniform1i(animatedLocation_,GL_FALSE); glUniform1i(treeCanopyLocation_,GL_FALSE);
     glDisable(GL_BLEND); glDepthMask(GL_TRUE);
     const auto single = [&](const ModelGPU& model, std::size_t primitive, const glm::mat4& transform, bool transparent) {

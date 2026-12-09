@@ -92,6 +92,12 @@ void checkRendering(const std::string& capturePrefix) {
     const std::vector<viewer::FlockBird> birds{bird};
     viewer::Camera camera;
     camera.setPosition({0, 0, 5});
+    camera.setOrientation(90, 0);
+    target.clear();
+    const auto hidden = renderer.draw(camera, 1, 0, birds);
+    require(hidden.triangles == 0 && hidden.instances == viewer::BirdDrawStats{}.instances,
+            "An initially offscreen flock must not count as visible");
+    checkPixels(false);
     camera.setOrientation(-90, 0);
     target.clear();
     renderer.draw(camera, 1, 0, birds);

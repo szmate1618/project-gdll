@@ -929,8 +929,13 @@ checks individual members to find the earliest visible source ID and count the
 visible objects. Sun and flashlight shadows select batches independently.
 A selected batch addresses a range in shared building geometry. Consecutive
 compatible ranges from different cells share an OpenGL draw call in source
-order. Solid opaque surfaces can share a call across base colors by storing
-each surface's color on its vertices. Textured railings keep their mask.
+order. For untextured opaque surfaces with uniform color, vertex RGB holds
+the base color and the unused alpha channel records whether the surface is
+double-sided. Walls and roofs can then share one call. The color and shadow
+shaders discard back faces of one-sided triangles. Textured railings keep
+their mask, and authored gradients keep their original vertex colors.
+The [daytime motion comparison](benchmarks/town-motion-2026-12-09.md)
+reports draw counts and slow-frame timings during walking and turning.
 The [cross-cell benchmark](benchmarks/building-cell-multidraw-2026-11-18.md)
 measures the frame-time effect at a shop entrance and in the standard town views.
 A selected cell can submit extra geometry. The title and exit log report

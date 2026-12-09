@@ -508,6 +508,10 @@ repair and depth publication intentionally removed. Captures await user review.
 The [chunk multi-draw follow-up](benchmarks/distant-chunk-multidraw-2026-11-02.txt)
 preserves those images while reducing API submissions; it includes repeated
 before/after averages and p95 values, including cases without a timing gain.
+The [daytime town motion comparison](benchmarks/town-motion-2026-12-09.md)
+uses `4 240 town`, repeats the runs in reverse order and separates cache
+refreshes from intervening frames. Join timing and draw data by frame ID
+within each round and mode because asynchronous queries can finish out of order.
 
 ### Other isolated renderer comparisons
 

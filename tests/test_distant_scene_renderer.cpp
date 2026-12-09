@@ -140,6 +140,37 @@ void checkBatchedTown(viewer::SceneDepthMode mode) {
     }
     viewer::Renderer::checkErrors("batched town distant cache integration");
 }
+void checkMovingTrees() {
+    viewer::Model model;
+    quad(model,{0,0,-1500},{1400,0,0},{0,400,0},{0,0,1,1});
+    viewer::TreeLayer trees;
+    trees.assets.push_back({"tree",{},billboard_test::asset()});
+    // The first crown crosses the capture radius. The second enters the
+    // frustum on a turn between refreshes. The last belongs to the far image.
+    for (const auto root : {glm::vec3(0,-60,-1035), glm::vec3(600,-60,-400), glm::vec3(-300,-60,-1300)}) {
+        const auto transform = glm::scale(glm::translate(glm::mat4(1),root),glm::vec3(30));
+        trees.instances.push_back(billboard_test::instance(trees.assets[0].model,transform));
+    }
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR,&trees);
+    renderer.resize(320,180);
+    renderer.setShadows(false);
+    renderer.setDistantSceneCache(true);
+    viewer::Camera camera;
+    camera.setPosition({0,0,0});
+    camera.setOrientation(-90,0);
+    renderer.render(camera,0,{},0);
+    require(renderer.distantCacheStats().refreshed && renderer.treeStats().visible == 1,
+            "The near pass must retain the crossing crown on refresh");
+    camera.setPosition({0,0,15});
+    camera.setOrientation(-60,0);
+    renderer.render(camera,.02,{},.02);
+    require(!renderer.distantCacheStats().refreshed && renderer.treeStats().visible == 2,
+            "Moving between captures must use the current frustum and the previous capture origin");
+    renderer.render(camera,.08,{},.08);
+    require(renderer.distantCacheStats().refreshed && renderer.treeStats().visible == 1,
+            "The next refresh must update foreground membership from the new origin");
+    viewer::Renderer::checkErrors("moving tree cache");
+}
 void run(viewer::SceneDepthMode mode) {
     viewer::Model model;
     quad(model, {0,0,-1500}, {650,0,0}, {0,350,0}, {1,0,0,1});
@@ -253,6 +284,7 @@ int main() {
     glfwMakeContextCurrent(window); viewer::initializeOpenGL();
     int result = 0;
     try {
+        checkMovingTrees();
         const bool reversed = viewer::sceneClipControl() != nullptr;
         for (const auto mode : {viewer::SceneDepthMode::Conventional24, viewer::SceneDepthMode::Conventional32,
                                viewer::SceneDepthMode::Reversed32}) {
