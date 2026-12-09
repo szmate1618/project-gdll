@@ -130,17 +130,91 @@ void checkOcclusion() {
     require(pixels() == dry, "Rain must leave scene depth and subsequent draws intact");
 }
 
+void checkShelter() {
+    // Both roof instances are outside the horizontal camera's rain volume.
+    // The upper one must shelter the room even if the lower one is drawn last.
+    viewer::Model model;
+    viewer::Primitive roof;
+    for (const auto xz : {glm::vec2(-25, -25), glm::vec2(25, -25), glm::vec2(25, 25), glm::vec2(-25, 25)}) {
+        viewer::Vertex vertex;
+        vertex.position = {xz.x, 0, xz.y};
+        vertex.normal = {0, 1, 0};
+        roof.vertices.push_back(vertex);
+    }
+    roof.indices = {0, 2, 1, 0, 3, 2};
+    model.primitives.push_back(roof);
+    const glm::vec3 inside(-86, 2, 113);
+    const auto at = [&](float y) { return glm::translate(glm::mat4(1), glm::vec3(inside.x, y, inside.z)); };
+    model.draws.push_back({0, at(68), "building_high_roof"});
+    model.draws.push_back({0, at(-16), "building_low_roof"});
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.setShadows(false);
+    renderer.setRoofBatching(false);
+    renderer.resize(width, height);
+    auto view = camera();
+    view.setOrientation(-90, 0);
+    const auto frame = [&](glm::vec3 position) {
+        view.setPosition(position);
+        renderer.render(view, 0.25);
+        return pixels();
+    };
+    const auto edge = inside + glm::vec3(25, 0, 0);
+    const auto outside = inside + glm::vec3(60, 0, 0);
+    const auto above = inside + glm::vec3(0, 68, 0);
+    // Both roofs are out of frame. An unnecessary shelter pass would still
+    // submit triangles, even though the dry image would look identical.
+    const auto checkDry = [&] {
+        GLuint query, primitives;
+        glGenQueries(1, &query);
+        view.setPosition(inside);
+        glBeginQuery(GL_PRIMITIVES_GENERATED, query);
+        renderer.render(view, 0.25);
+        glEndQuery(GL_PRIMITIVES_GENERATED);
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &primitives);
+        glDeleteQueries(1, &query);
+        require(primitives == 0, "Dry frames must submit neither shelter nor rain geometry");
+    };
+    checkDry();
+    const auto dry = pixels();
+    const auto dryEdge = frame(edge), dryOutside = frame(outside), dryAbove = frame(above);
+    renderer.setRain(true);
+    require(frame(inside) == dry, "An offscreen roof must shelter every streak underneath it");
+    const auto wetEdge = frame(edge);
+    require(addedBrightness(wetEdge, dryEdge, 0, width / 2 - 20, 0, height) == 0 &&
+            addedBrightness(wetEdge, dryEdge, width / 2 + 20, width, 0, height) > 0,
+            "Looking along a roof edge must preserve rain only on the open side");
+    require(changed(frame(outside), dryOutside) > 300, "Leaving the building must clear stale shelter");
+    require(changed(frame(above), dryAbove) > 300, "Rain must remain visible above the roof");
+    require(frame(inside) == dry, "Descending under a roof must restore shelter");
+    renderer.setSceneDepthMode(viewer::SceneDepthMode::Conventional24);
+    frame(outside);
+    require(frame(inside) == dry, "Shelter must work with conventional depth and no shadow maps");
+    frame(outside);
+    renderer.setRain(false);
+    checkDry();
+    viewer::Renderer::checkErrors("rain shelter");
+}
+
 void checkState() {
     viewer::Renderer target(viewer::Model{}, VIEWER_SHADER_DIR);
     target.setShadows(false);
     target.resize(width, height);
     target.render(camera());
-    viewer::RainRenderer rain(VIEWER_SHADER_DIR);
+    int refreshes = 0;
+    viewer::RainRenderer rain(VIEWER_SHADER_DIR, [&](const viewer::VisibilityBounds&, GLint) { ++refreshes; });
     GLint program = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &program);
     GLuint vao = 0;
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glActiveTexture(GL_TEXTURE2);
+    GLint framebuffer = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
+    glViewport(1, 2, width - 3, height - 4);
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
     glEnable(GL_CULL_FACE);
@@ -148,8 +222,23 @@ void checkState() {
     glBlendFuncSeparate(GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA, GL_ONE, GL_ZERO);
     glBlendEquationSeparate(GL_FUNC_REVERSE_SUBTRACT, GL_FUNC_SUBTRACT);
     rain.draw(camera(), static_cast<float>(width) / height, 0, false, viewer::NightLighting{});
+    auto nearby = camera();
+    nearby.move(1, 0, 0, .1f, false);
+    rain.draw(nearby, static_cast<float>(width) / height, 1, false, viewer::NightLighting{});
+    require(refreshes == 1, "Nearby rain frames must reuse the shelter map");
     GLint actual = 0;
     GLboolean depthWrite = GL_FALSE;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &actual);
+    require(actual == framebuffer, "Rain must restore the scene framebuffer");
+    std::array<GLint, 4> viewport;
+    glGetIntegerv(GL_VIEWPORT, viewport.data());
+    require(viewport == std::array<GLint, 4>{1, 2, width - 3, height - 4}, "Rain must restore the viewport");
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &actual);
+    require(actual == GL_TEXTURE2, "Rain must restore the active texture unit");
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &actual);
+    require(static_cast<GLuint>(actual) == texture, "Rain must restore the scene texture");
+    glDeleteTextures(1, &texture);
     glGetIntegerv(GL_CURRENT_PROGRAM, &actual);
     require(actual == program, "Rain must restore the active shader program");
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &actual);
@@ -188,6 +277,7 @@ int main() {
     try {
         checkRain();
         checkOcclusion();
+        checkShelter();
         checkState();
         std::cout << "Rain rendering tests passed (" << glGetString(GL_RENDERER) << ")\n";
     } catch (const std::exception& error) {

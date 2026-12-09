@@ -3921,9 +3921,22 @@ remain open. Rain does not cast shadows or collide with surfaces. In night mode,
 streaks inside the flashlight cone brighten. `--animation-time` freezes rain as
 well as character animation for repeatable captures.
 
-There is no shelter detection: drops can appear under roofs and inside buildings.
-There are no splashes, wet materials, or puddles in this version. Count is set in
-`src/rain_renderer.hpp`; volume, width, length, and velocity are in `shaders/rain.vert`.
+Rain remains visible through windows and open doors. The vertex shader skips
+streaks below nearby roofs and other fixed building exteriors, including balcony
+slabs. The shelter pass uses the actual meshes, so open courtyards still get
+rain. It works with shadows and roof batching switched off. Trees, vehicles
+and moving objects do not provide overhead shelter. The rain audio is unchanged.
+
+The first rainy frame draws the highest exterior surface into a 256 × 256
+single-channel 16-bit texture covering 48 × 48 m (128 KiB). The map uses the
+existing scene spatial index and refreshes when the eye moves more than 5 m
+from its center on any axis. Sampling the four surrounding texels gives roof
+edges a small margin of about one texel (19 cm). Dry sessions skip rain shader
+compilation, map allocation, spatial queries for shelter and both rain passes.
+Turning rain off releases the rain resources.
+
+There are no splashes, wet materials, or puddles. Count is set in
+`src/rain_renderer.hpp`. Volume, width, length, and velocity are in `shaders/rain.vert`.
 
 ## Atmospheric haze
 
@@ -4089,10 +4102,11 @@ compares the combined changes with the cache both enabled and disabled.
 `viewer_building_renderer` also checks glass-only scenes while changing lighting
 and depth targets, alongside door movement, textures and opaque/glass ordering.
 
-`viewer_rain_renderer` checks visible animated streaks, repeatable frozen time,
-the enable/disable toggle, night flashlight illumination, opaque depth occlusion,
-and restoration of GL program/VAO, depth, culling, and blend state. It requires
-an accessible OpenGL display/context and skips when one is unavailable.
+`viewer_rain_renderer` checks animated streaks, repeatable frozen time, night
+flashlight illumination, opaque depth occlusion, shelter under offscreen roofs,
+rain above and beside a roof, cache reuse, dry-frame geometry submissions and
+GL state restoration. It requires an accessible OpenGL display/context and
+skips when one is unavailable.
 
 The `viewer_zombie_renderer` regression checks mixed idle/walk/run clips, clip
 wrap interpolation, camera culling and reentry, frustum-crossing animated bounds,
@@ -4302,7 +4316,7 @@ src/day_night_clock.{hpp,cpp} Simulation clock hours and absolute midnight sched
 src/day_night.{hpp,cpp}    Smooth day/night lighting evaluation
 src/atmosphere.hpp         Distance haze, ground fog, and matching sky color
 src/night_lighting.hpp     Night ambient, sky/fog color, and camera flashlight settings
-src/rain_renderer.{hpp,cpp} Instanced rain seeds, draw, and GL state ownership
+src/rain_renderer.{hpp,cpp} Instanced rain, cached shelter heights and GL state ownership
 src/shader_program.{hpp,cpp} Shared scene/rain shader compilation and linking
 src/shadow_map.{hpp,cpp}  Depth-only shadow framebuffer and texture ownership
 src/flashlight.{hpp,cpp}   Held-light pose and short-range perspective shadow volume

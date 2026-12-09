@@ -465,8 +465,13 @@ void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const gl
 }
 
 void Renderer::setRain(bool enabled) {
-    if (enabled && !rain_) rain_ = std::make_unique<RainRenderer>(shaderDirectory_);
-    rainEnabled_ = enabled;
+    if (!enabled) {
+        rain_.reset();
+    } else if (!rain_) {
+        rain_ = std::make_unique<RainRenderer>(shaderDirectory_, [this](const VisibilityBounds& area, GLint location) {
+            drawRainShelter(area, location);
+        });
+    }
 }
 
 void Renderer::setPlayerAttributes(const PlayerAttributes& attributes) {
@@ -821,7 +826,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     }
     if (grips_ && groundSource_)
         grips_->draw(camera, float(width_) / float(height_), groundSource_->gripPreviews());
-    if (rainEnabled_) {
+    if (rain_) {
         auto rainLighting = nightLighting_;
         if (!flashlightEnabled_ || vehicleDriver_) rainLighting.flashlightColor = glm::vec3(0);
         rain_->draw(camera, static_cast<float>(width_) / static_cast<float>(height_),

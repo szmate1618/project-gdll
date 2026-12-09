@@ -2,20 +2,34 @@
 #include "rain_renderer.hpp"
 #include "shader_program.hpp"
 #include "flashlight.hpp"
+#include "visibility.hpp"
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <random>
+#include <stdexcept>
+#include <utility>
 #include <glm/gtc/type_ptr.hpp>
 
 namespace viewer {
+namespace {
+constexpr int shelterResolution = 256;
+constexpr float shelterSize = 48.0f;
+constexpr float texelSize = shelterSize / shelterResolution;
+// The rain volume extends 18 m either side of the eye. Leave a margin for
+// snapping and the edge samples in rain.vert.
+constexpr float recenterDistance = 5.0f;
+}
 
-RainRenderer::RainRenderer(const std::filesystem::path& shaderDirectory) {
+RainRenderer::RainRenderer(const std::filesystem::path& shaderDirectory, DrawShelter drawShelter)
+    : drawShelter_(std::move(drawShelter)) {
     GLint previousVao = 0, previousBuffer = 0;
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &previousVao);
     glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previousBuffer);
     try {
         program_ = createShaderProgram(shaderDirectory / "rain.vert", shaderDirectory / "rain.frag");
+        createShelterMap(shaderDirectory);
         viewLocation_ = glGetUniformLocation(program_, "uView");
         projectionLocation_ = glGetUniformLocation(program_, "uProjection");
         eyeLocation_ = glGetUniformLocation(program_, "uEye");
@@ -49,7 +63,64 @@ RainRenderer::RainRenderer(const std::filesystem::path& shaderDirectory) {
 
 RainRenderer::~RainRenderer() { release(); }
 
+void RainRenderer::createShelterMap(const std::filesystem::path& directory) {
+    shelterProgram_ = createShaderProgram(directory / "rain_shelter.vert", directory / "rain_shelter.frag");
+    shelterModelLocation_ = glGetUniformLocation(shelterProgram_, "uModel");
+    shelterWriteLocation_ = glGetUniformLocation(shelterProgram_, "uShelter");
+    shelterReadLocation_ = glGetUniformLocation(program_, "uShelter");
+    shelterTextureLocation_ = glGetUniformLocation(program_, "uShelterMap");
+
+    GLint texture, framebuffer;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
+    glGenTextures(1, &shelterTexture_);
+    glBindTexture(GL_TEXTURE_2D, shelterTexture_);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R16, shelterResolution, shelterResolution, 0, GL_RED, GL_UNSIGNED_SHORT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glGenFramebuffers(1, &shelterFramebuffer_);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, shelterFramebuffer_);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, shelterTexture_, 0);
+    const auto status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    if (status != GL_FRAMEBUFFER_COMPLETE) throw std::runtime_error("Cannot create rain shelter framebuffer");
+}
+
+void RainRenderer::updateShelterMap(glm::vec3 eye) {
+    if (shelterCenter_ && glm::all(glm::lessThanEqual(glm::abs(eye - *shelterCenter_), glm::vec3(recenterDistance))))
+        return;
+    // Keep texels fixed in the world across refreshes, even at negative coordinates.
+    const auto center = glm::round(eye / texelSize) * texelSize;
+    const auto low = center - shelterSize * .5f;
+    auto high = center + shelterSize * .5f;
+    high.y = std::numeric_limits<float>::max(); // Tall roofs saturate above all visible drops.
+
+    GLint framebuffer, viewport[4];
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    const auto scissor = glIsEnabled(GL_SCISSOR_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, shelterFramebuffer_);
+    glViewport(0, 0, shelterResolution, shelterResolution);
+    const GLfloat empty[4] = {};
+    glClearBufferfv(GL_COLOR, 0, empty);
+    // Highest surface wins. A color attachment keeps this independent of
+    // conventional vs reversed scene depth, including when switching modes.
+    glBlendEquation(GL_MAX);
+    glUseProgram(shelterProgram_);
+    glUniform4f(shelterWriteLocation_, center.x, center.y, center.z, 1.0f / shelterSize);
+    drawShelter_({low, high}, shelterModelLocation_);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    if (scissor) glEnable(GL_SCISSOR_TEST);
+    shelterCenter_ = center;
+}
+
 void RainRenderer::release() noexcept {
+    glDeleteFramebuffers(1, &shelterFramebuffer_);
+    glDeleteTextures(1, &shelterTexture_);
+    if (shelterProgram_) glDeleteProgram(shelterProgram_);
     glDeleteBuffers(1, &seeds_);
     glDeleteVertexArrays(1, &vao_);
     if (program_) glDeleteProgram(program_);
@@ -73,7 +144,18 @@ void RainRenderer::draw(const Camera& camera, float aspect, double seconds, floa
     const auto blend = glIsEnabled(GL_BLEND);
     const auto cull = glIsEnabled(GL_CULL_FACE);
 
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    updateShelterMap(camera.position());
+    GLint activeTexture, texture;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+    glBindTexture(GL_TEXTURE_2D, shelterTexture_);
     glUseProgram(program_);
+    glUniform1i(shelterTextureLocation_, 0);
+    const auto center = *shelterCenter_;
+    glUniform4f(shelterReadLocation_, center.x, center.y, center.z, 1.0f / shelterSize);
     const auto view = camera.view();
     const auto projection = sceneProjection(camera, aspect);
     const auto eye = camera.position();
@@ -90,8 +172,6 @@ void RainRenderer::draw(const Camera& camera, float aspect, double seconds, floa
                 std::cos(glm::radians(lighting.innerAngle)), std::cos(glm::radians(lighting.outerAngle)));
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_BLEND);
     // Sparse reflections add light without requiring a sorted particle list.
     // Preserve framebuffer alpha and the scene depth buffer for overlays.
     glBlendEquation(GL_FUNC_ADD);
@@ -99,6 +179,8 @@ void RainRenderer::draw(const Camera& camera, float aspect, double seconds, floa
     glBindVertexArray(vao_);
     glDrawArraysInstanced(GL_TRIANGLES, 0, 6, streakCount);
 
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glActiveTexture(activeTexture);
     glBindVertexArray(static_cast<GLuint>(vao));
     glUseProgram(static_cast<GLuint>(program));
     glDepthMask(depthWrite);

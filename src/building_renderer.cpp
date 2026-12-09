@@ -24,6 +24,20 @@ void Renderer::uploadBuildingBatches(const Model& source) {
     wallBatchStates_.resize(wallRanges_.size());
 }
 
+void Renderer::drawRainShelter(const VisibilityBounds& area, GLint modelLocation) {
+    // Overhead roofs can be outside the camera frustum. Reuse the completed
+    // shadow pass's scratch space and draw only nearby fixed exterior meshes.
+    sceneVisibility_.query(area, shadowScene_);
+    for (const auto index : shadowScene_) {
+        if (fixedExteriorBatchForDraw_[index] == noBuildingBatch) continue;
+        const auto& draw = sceneDraws_[index];
+        const auto& mesh = model_.meshes[draw.primitive];
+        glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(draw.transform));
+        glBindVertexArray(mesh.vao);
+        glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
+    }
+}
+
 void Renderer::beginTownPass(glm::vec3 eye, const glm::mat4& projection, bool sunShadow) {
     buildingCounts_.clear();
     buildingOffsets_.clear();

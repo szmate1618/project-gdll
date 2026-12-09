@@ -439,6 +439,7 @@ private:
     void uploadMeshes(const std::vector<Primitive>& source, ModelGPU& destination);
     static void bindMeshAttributes(bool byteColors);
     void uploadBuildingBatches(const Model& source);
+    void drawRainShelter(const VisibilityBounds& area, GLint modelLocation);
     void beginTownPass(glm::vec3 eye, const glm::mat4& projection, bool sunShadow = false);
     std::size_t queueBuildingDraw(const BuildingDrawRange& range);
     std::size_t flushBuildingDraws();
@@ -758,7 +759,6 @@ private:
     std::map<std::string,DroppedModelGPU> groundItemModels_;
     const GroundItems* groundSource_ = nullptr;
     const DroppedWeapons* droppedSource_ = nullptr;
-    bool rainEnabled_ = false;
 };
 
 } // namespace viewer
