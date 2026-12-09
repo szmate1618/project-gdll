@@ -2,11 +2,14 @@
 #include "opengl.hpp"
 #include "player_body_pose.hpp"
 #include <array>
+#include <memory>
 #include <filesystem>
 #include <glm/glm.hpp>
 
 namespace viewer {
 class PlayerBody;
+class StreetlightRenderer;
+class StreetlightProgram;
 // World-space physical body with depth-tested arm trails. Owns GPU resources;
 // borrow the PlayerBody only while sampling/drawing. Does not clear scene depth.
 class PlayerBodyRenderer {
@@ -20,9 +23,15 @@ public:
     void capturePose(const PlayerBodyPose& pose, float seconds);
     // Delay trail samples to match an interpolated pose's simulation timestamp.
     void drawPose(const PlayerBodyPose& pose, const glm::mat4& projectionView, int width, int height,
-                  float secondsBehindNewest = 0);
+                  float secondsBehindNewest = 0, const StreetlightRenderer* lights = nullptr);
 private:
-    void drawBodyTrail(const PlayerBodyPose& pose, const glm::mat4& projectionView, float secondsBehindNewest);
+    struct Uniforms {
+        GLint transform, opacity, projectionView;
+        Uniforms() = default;
+        explicit Uniforms(GLuint program);
+    };
+    void drawBodyTrail(const PlayerBodyPose& pose, const glm::mat4& projectionView, float secondsBehindNewest,
+                       const Uniforms& uniforms);
     struct BodySample {
         std::array<glm::mat4, 6> arms{}; // Left upper/lower/fist, then right.
         glm::vec3 hip{0};
@@ -33,6 +42,8 @@ private:
     double bodyTime_ = 0;
     GLuint program_ = 0, vao_ = 0, buffer_ = 0;
     GLsizei vertexCount_ = 0;
-    GLint transform_ = -1, opacity_ = -1;
+    std::filesystem::path shaders_;
+    std::unique_ptr<StreetlightProgram> lit_;
+    Uniforms plainUniforms_, litUniforms_;
 };
 } // namespace viewer

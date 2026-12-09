@@ -1440,8 +1440,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 if (in.inSleepSession) renderer.renderBlack();
                 else renderer.render(viewCamera, snapshots.animationSeconds(), [&] {
                     graphics.players->draw(viewCamera, snapshots.players(), self, renderWidth, renderHeight,
-                                           snapshots.animationSeconds(), dayNightTint);
-                    graphics.body->drawPose(ownBody,viewCamera.projection(renderAspect)*viewCamera.view(),renderWidth,renderHeight);
+                                           snapshots.animationSeconds(), dayNightTint, renderer.streetlightFrame());
+                    graphics.body->drawPose(ownBody, viewCamera.projection(renderAspect) * viewCamera.view(),
+                                            renderWidth, renderHeight, 0, renderer.streetlightFrame());
                     const auto cameraAtmosphere = renderer.cameraAtmosphere();
                     graphics.birds->draw(viewCamera,renderAspect,snapshots.animationSeconds(),birds.sample(snapshots.animationSeconds()),
                                          dayNightTint, &cameraAtmosphere);

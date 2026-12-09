@@ -893,10 +893,24 @@ The renderer loads the layer, compiles the shaders and uploads the geometry
 on the first frame after sunset. It reuses these resources across nights.
 Daylight skips loading, visibility queries, animation and drawing. At night a
 single batched submission draws nearby visible bulbs, halos and amber pools.
-Lights fade out from 100 to 150 m. Ground patches follow terrain triangles
-and avoid building footprints. The bulb and patch share one animation clock,
-so `--animation-time` freezes both. The effect adds no shadow maps or dynamic
-lighting on characters, vehicles or walls.
+Bulbs and ground patches fade out from 100 to 150 m. Ground patches follow
+terrain triangles and avoid building footprints.
+
+Nearby zombies, dogs, cars, other players and the local physical body also
+pick up warm light. Surfaces facing the bulb brighten most. The light falls
+off toward the edge of each 6 m pool and fades with camera distance from
+40 to 50 m. The bulb, pavement and moving surfaces share one flicker
+function and animation clock, so `--animation-time` freezes all three.
+
+The renderer samples the clipped ground triangles into a 128 m square map
+at 0.5 m spacing. The map recenters in 16 m steps with overlapping margins
+to avoid repeated updates near boundaries. Its two 256 × 256 RGBA32F layers
+use 2 MiB on the GPU and another 2 MiB in CPU staging memory. Each nearby
+vertex looks up one lamp, using the strongest steady pool where two overlap.
+Lighting fades out between 3 and 4 m above the ground. This approximation
+can soften building boundaries and does not model shadows or reflections.
+It adds no object draws. Daylight and disabled streetlights use the original
+shaders and skip map updates and lookups.
 
 ## Mapped guardrails
 

@@ -221,6 +221,8 @@ public:
     void setFogPatches(const CollisionWorld* world);
     // Pass the validated pole manifest. An empty path disables night lighting.
     void setStreetlights(const std::filesystem::path& poles);
+    // Borrow only during render's drawOpaque callback, while the field is bound.
+    const StreetlightRenderer* streetlightFrame() const { return streetlightFrame_; }
     void setRain(bool enabled, bool wetAsphalt = true, bool splashes = true);
     void setFlashlightDust(bool enabled) { flashlightDustEnabled_ = enabled; }
     void setHaze(bool enabled) { haze_ = enabled; }
@@ -526,6 +528,7 @@ private:
     // Culling/winding remain explicit because individual layers override them.
     std::optional<MaterialState> materialState_;
     void selectBasicShader(bool wounds, bool actorEyesight = false);
+    void selectReceiverShader(bool wounds, bool actorEyesight);
     void selectTownShader();
     void bindBasicProgram(GLuint program, const BasicShaderUniforms& uniforms);
     void applyBasicSamplersAndVisibility();
@@ -764,6 +767,7 @@ private:
     Material fallback_;
     std::unique_ptr<SkyRenderer> sky_;
     std::unique_ptr<StreetlightRenderer> streetlights_;
+    StreetlightRenderer* streetlightFrame_ = nullptr;
     std::unique_ptr<FogPatchRenderer> fogPatches_;
     std::unique_ptr<RainRenderer> rain_;
     bool flashlightDustEnabled_ = false;

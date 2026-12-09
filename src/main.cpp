@@ -2576,7 +2576,7 @@ int run(const Options& options) {
             if (!app.driver.occupied() && !app.weaponSwitch.pending() && !app.handling() && app.weapons.slot() == viewer::punchSlot)
                 bodyRenderer.drawPose(presentedBody, viewCamera.projection(float(renderWidth) / renderHeight) *
                                        viewCamera.view(), renderWidth, renderHeight,
-                                       (1.f - presentationAlpha) * viewer::PhysicsWorld::fixedStepSeconds);
+                                       (1.f - presentationAlpha) * viewer::PhysicsWorld::fixedStepSeconds, renderer.streetlightFrame());
             if (birdRenderer) {
                 const auto cameraAtmosphere = renderer.cameraAtmosphere();
                 birdRenderer->draw(viewCamera, float(renderWidth) / renderHeight,

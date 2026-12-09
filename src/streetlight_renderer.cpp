@@ -3,12 +3,14 @@
 #include "particle_draw_state.hpp"
 #include "shader_program.hpp"
 #include <glm/gtc/type_ptr.hpp>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
 
 namespace viewer {
 namespace {
+constexpr GLint fieldUnit = 7; // Material, animation, shadow and grass samplers occupy 0–6.
 struct Vertex {
     glm::vec3 position;
     glm::vec3 local; // XY in [-1,1], Z selects the bulb instead of pavement.
@@ -17,6 +19,7 @@ struct Vertex {
 } // namespace
 
 StreetlightRenderer::~StreetlightRenderer() {
+    glDeleteTextures(1, &texture_);
     glDeleteBuffers(1, &buffer_);
     glDeleteVertexArrays(1, &vao_);
     glDeleteProgram(program_);
@@ -53,7 +56,11 @@ void StreetlightRenderer::initialize(const std::filesystem::path& shaders) {
     index_ = VisibilityIndex(bounds);
     first_.reserve(lamps.size());
     counts_.reserve(lamps.size());
-    program_ = createShaderProgram(shaders / "streetlight.vert", shaders / "streetlight.frag");
+    lamps_ = std::move(lamps);
+    std::ifstream source(shaders / "streetlight.glsl");
+    if (!source) throw std::runtime_error("Cannot open streetlight.glsl");
+    source_.assign(std::istreambuf_iterator<char>(source), {});
+    program_ = createShaderProgram(shaders / "streetlight.vert", shaders / "streetlight.frag", source_);
     view_ = glGetUniformLocation(program_, "uView");
     projection_ = glGetUniformLocation(program_, "uProjection");
     time_ = glGetUniformLocation(program_, "uTime");
@@ -74,10 +81,71 @@ void StreetlightRenderer::initialize(const std::filesystem::path& shaders) {
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, timing)));
 }
 
-void StreetlightRenderer::draw(const std::filesystem::path& shaders, const Camera& camera, const glm::mat4& view,
-                               const glm::mat4& projection, const glm::mat4& projectionView,
-                               const Atmosphere& atmosphere, float brightness, double seconds) {
+StreetlightProgram::StreetlightProgram(const StreetlightRenderer& lights, const std::filesystem::path& vertex,
+                                       const std::filesystem::path& fragment, const std::string& defines)
+    : program_(createShaderProgram(vertex, fragment, defines + "\n#define STREETLIGHT_RECEIVER 1\n" + lights.source_)),
+      field_(glGetUniformLocation(program_, "uStreetField")),
+      grid_(glGetUniformLocation(program_, "uStreetGrid")),
+      eyeTime_(glGetUniformLocation(program_, "uStreetEyeTime")) {}
+
+StreetlightProgram::~StreetlightProgram() { glDeleteProgram(program_); }
+
+void StreetlightProgram::apply(const StreetlightRenderer& lights) const {
+    glUniform1i(field_, fieldUnit);
+    glUniform4fv(grid_, 1, glm::value_ptr(lights.grid_));
+    glUniform4fv(eyeTime_, 1, glm::value_ptr(lights.eyeTime_));
+}
+
+StreetlightRenderer::Surface::Surface(const StreetlightRenderer& lights, const std::filesystem::path& shaders,
+                                      bool wounds, bool actor)
+    : program(lights, shaders / "basic.vert", shaders / "basic.frag",
+              std::string(wounds ? "" : "#define ZOMBIE_WOUNDS 0\n") + (actor ? "#define ACTOR_EYESIGHT 1" : "")),
+      uniforms(program.id()), eyesight(glGetUniformLocation(program.id(), "uActorEyesight")) {}
+
+const StreetlightRenderer::Surface& StreetlightRenderer::surface(const std::filesystem::path& shaders,
+                                                                bool wounds, bool actor) {
+    auto& shader = surfaces_[(actor ? 2 : 0) + (wounds ? 1 : 0)];
+    if (!shader) shader = std::make_unique<Surface>(*this, shaders, wounds, actor);
+    return *shader;
+}
+
+StreetlightRenderer::Binding::Binding(StreetlightRenderer& lights) {
+    glActiveTexture(GL_TEXTURE0 + fieldUnit);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &texture_);
+    glGetIntegerv(GL_SAMPLER_BINDING, &sampler_);
+    glBindSampler(fieldUnit, 0);
+    if (!lights.texture_) {
+        glGenTextures(1, &lights.texture_);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, lights.texture_);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    } else glBindTexture(GL_TEXTURE_2D_ARRAY, lights.texture_);
+    if (lights.upload_) {
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA32F, StreetlightField::size, StreetlightField::size,
+                     2, 0, GL_RGBA, GL_FLOAT, lights.field_.pixels().data());
+        lights.upload_ = false;
+    }
+    glActiveTexture(GL_TEXTURE0);
+}
+
+StreetlightRenderer::Binding::~Binding() {
+    glActiveTexture(GL_TEXTURE0 + fieldUnit);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, GLuint(texture_));
+    glBindSampler(fieldUnit, GLuint(sampler_));
+    glActiveTexture(GL_TEXTURE0);
+}
+
+bool StreetlightRenderer::prepare(const std::filesystem::path& shaders, glm::vec3 eye, float brightness, double seconds) {
     if (!pending_.empty()) initialize(shaders);
+    if (!program_) return false;
+    eyeTime_ = {eye, float(seconds)};
+    if (field_.update(eye, index_, lamps_)) upload_ = true;
+    grid_ = {field_.origin(), StreetlightField::samplesPerMeter, brightness};
+    return field_.nearby(eye, lamps_);
+}
+
+void StreetlightRenderer::draw(const Camera& camera, const glm::mat4& view, const glm::mat4& projection,
+                               const glm::mat4& projectionView, const Atmosphere& atmosphere) {
     if (!program_) return;
     const auto eye = camera.position();
     const HorizontalVisibilityRange range{{eye.x, eye.z}, 150.f};
@@ -99,8 +167,8 @@ void StreetlightRenderer::draw(const std::filesystem::path& shaders, const Camer
     glBindVertexArray(vao_);
     glUniformMatrix4fv(view_, 1, GL_FALSE, glm::value_ptr(view));
     glUniformMatrix4fv(projection_, 1, GL_FALSE, glm::value_ptr(projection));
-    glUniform1f(time_, float(seconds));
-    glUniform1f(brightness_, brightness);
+    glUniform1f(time_, eyeTime_.w);
+    glUniform1f(brightness_, grid_.w);
     glUniform2f(haze_, atmosphere.startDistance, atmosphere.density);
     const auto& fog = atmosphere.groundFog;
     glUniform4f(fog_, fog.baseHeight, 1.f / glm::max(.001f, fog.height), fog.density, fog.startDistance);

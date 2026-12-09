@@ -674,7 +674,8 @@ void Renderer::drawZombies(double seconds, ZombiePass pass) {
 
 void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
     const bool shadowPass = pass != ZombiePass::Camera;
-    selectBasicShader(wounds, !shadowPass && playerAttributes_.has_value());
+    if (shadowPass) selectBasicShader(wounds);
+    else selectReceiverShader(wounds, playerAttributes_.has_value());
     glUniform1i(zombieSaturationRampLocation_, !shadowPass);
     glUniform1i(instancedLocation_, GL_TRUE);
     glUniform1i(animatedLocation_, GL_TRUE);

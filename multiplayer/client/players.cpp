@@ -3,6 +3,7 @@
 #include "player_dimensions.hpp"
 #include "resources.hpp"
 #include "shader_program.hpp"
+#include "streetlight_renderer.hpp"
 #include "weapon_overlay.hpp"
 #include "inventory/crafted_item.hpp"
 #include <glm/gtc/matrix_transform.hpp>
@@ -13,6 +14,12 @@
 #include <stdexcept>
 
 namespace multiplayer {
+PlayerRenderer::Uniforms::Uniforms(GLuint program)
+    : lean(glGetUniformLocation(program, "uLean")), matrix(glGetUniformLocation(program, "uMatrix")),
+      color(glGetUniformLocation(program, "uColor")), textured(glGetUniformLocation(program, "uTextured")),
+      dayNightTint(glGetUniformLocation(program, "uDayNightTint")),
+      projectionView(glGetUniformLocation(program, "uStreetProjectionView")) {}
+
 PlayerRenderer::PlayerRenderer(viewer::WeaponOverlay* sharedWeapon) : weapon_(sharedWeapon) {
     struct Vertex { glm::vec3 position; glm::vec2 uv; float face; };
     struct Side { glm::vec3 origin, across, down; };
@@ -36,10 +43,7 @@ PlayerRenderer::PlayerRenderer(viewer::WeaponOverlay* sharedWeapon) : weapon_(sh
     glEnableVertexAttribArray(1); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, uv)));
     glEnableVertexAttribArray(2); glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, face)));
     glBindVertexArray(0); glBindBuffer(GL_ARRAY_BUFFER, 0);
-    matrix_ = glGetUniformLocation(program_, "uMatrix"); color_ = glGetUniformLocation(program_, "uColor");
-    lean_ = glGetUniformLocation(program_, "uLean");
-    textured_ = glGetUniformLocation(program_, "uTextured");
-    dayNightTint_ = glGetUniformLocation(program_, "uDayNightTint");
+    plainUniforms_ = Uniforms(program_);
 }
 PlayerRenderer::~PlayerRenderer() {
     for (const auto& [id, appearance] : appearances_) { (void)id; glDeleteTextures(1, &appearance.texture); }
@@ -94,30 +98,42 @@ std::vector<viewer::TorchFlame> PlayerRenderer::torchFlames(const std::vector<Pl
 }
 void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<PlayerState>& players,
                           std::uint32_t self, int width, int height, double serverSeconds,
-                          const glm::vec3& tint) {
+                          const glm::vec3& tint, const viewer::StreetlightRenderer* lights) {
     if (width <= 0 || height <= 0) return;
+    if (lights && !lit_) {
+        const auto path = resourceRoot() / "multiplayer/client";
+        lit_ = std::make_unique<viewer::StreetlightProgram>(*lights, path / "players.vert", path / "players.frag");
+        litUniforms_ = Uniforms(lit_->id());
+    }
+    const auto& uniforms = lights ? litUniforms_ : plainUniforms_;
     weapons_.receiveShots({}, players, serverSeconds);
     GLint program = 0, vao = 0, front = 0, active = 0, texture = 0, sampler = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &program); glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
     glGetIntegerv(GL_FRONT_FACE, &front); glFrontFace(GL_CCW);
     glGetIntegerv(GL_ACTIVE_TEXTURE, &active); glActiveTexture(GL_TEXTURE0);
     glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &texture); glGetIntegerv(GL_SAMPLER_BINDING, &sampler); glBindSampler(0, 0);
-    const auto vp = viewer::sceneProjection(camera, static_cast<float>(width) / height) * camera.view();
-    glUseProgram(program_); glBindVertexArray(vao_);
-    glUniform3fv(dayNightTint_, 1, glm::value_ptr(tint));
+    auto vp = viewer::sceneProjection(camera, static_cast<float>(width) / height) * camera.view();
+    glUseProgram(lights ? lit_->id() : program_);
+    glBindVertexArray(vao_);
+    if (lights) {
+        lit_->apply(*lights);
+        glUniformMatrix4fv(uniforms.projectionView, 1, GL_FALSE, glm::value_ptr(vp));
+        vp = glm::mat4(1); // Pass world matrices for both the appearance box and physical limbs.
+    }
+    glUniform3fv(uniforms.dayNightTint, 1, glm::value_ptr(tint));
     for (const auto& p : players) {
         if (p.id == self) continue;
         const auto identity = glm::mat4(1);
-        glUniformMatrix4fv(lean_, 1, GL_FALSE, glm::value_ptr(identity));
+        glUniformMatrix4fv(uniforms.lean, 1, GL_FALSE, glm::value_ptr(identity));
         const auto custom = appearances_.find(p.id);
         const bool textured = custom != appearances_.end();
-        glUniform1i(textured_, textured);
+        glUniform1i(uniforms.textured, textured);
         if (textured) glBindTexture(GL_TEXTURE_2D_ARRAY, custom->second.texture);
-        glUniform3f(color_, .15f + .12f * (p.id % 4), .65f, .95f);
+        glUniform3f(uniforms.color, .15f + .12f * (p.id % 4), .65f, .95f);
         if (p.melee.enabled && !textured && std::abs(p.movement.lean) < .001f) {
             for (const auto& part : p.melee.parts) {
                 const auto m = vp * part;
-                glUniformMatrix4fv(matrix_,1,GL_FALSE,glm::value_ptr(m));
+                glUniformMatrix4fv(uniforms.matrix,1,GL_FALSE,glm::value_ptr(m));
                 glDrawArrays(GL_TRIANGLES,0,36);
             }
             continue;
@@ -133,20 +149,20 @@ void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<Player
         const auto neutralEye = p.movement.feet + glm::vec3(0, body.eyeHeight(), 0);
         const auto lean = body.lean() == 0 ? identity : glm::inverse(model) * viewer::playerLeanTransform(neutralEye,
             body.eyeHeight(), p.movement.bodyYawDegrees, body.lean()) * model;
-        glUniformMatrix4fv(lean_, 1, GL_FALSE, glm::value_ptr(lean));
+        glUniformMatrix4fv(uniforms.lean, 1, GL_FALSE, glm::value_ptr(lean));
         const auto m = vp * model;
-        glUniformMatrix4fv(matrix_, 1, GL_FALSE, glm::value_ptr(m));
-        glUniform3f(color_, .15f + .12f * (p.id % 4), .65f, .95f);
+        glUniformMatrix4fv(uniforms.matrix, 1, GL_FALSE, glm::value_ptr(m));
+        glUniform3f(uniforms.color, .15f + .12f * (p.id % 4), .65f, .95f);
         glDrawArrays(GL_TRIANGLES, 0, 36);
-        glUniformMatrix4fv(lean_, 1, GL_FALSE, glm::value_ptr(identity));
+        glUniformMatrix4fv(uniforms.lean, 1, GL_FALSE, glm::value_ptr(identity));
         if (p.melee.enabled && textured) {
             // Keep the authored box (including face/head and lower body) while
             // physical arms/fists retain their authoritative animation.
-            glUniform1i(textured_, false);
-            glUniform3fv(color_, 1, glm::value_ptr(custom->second.base));
+            glUniform1i(uniforms.textured, false);
+            glUniform3fv(uniforms.color, 1, glm::value_ptr(custom->second.base));
             for (std::size_t part = static_cast<std::size_t>(viewer::PlayerBodyPart::leftUpperArm); part < p.melee.parts.size(); ++part) {
                 const auto arm = vp * p.melee.parts[part];
-                glUniformMatrix4fv(matrix_, 1, GL_FALSE, glm::value_ptr(arm)); glDrawArrays(GL_TRIANGLES, 0, 36);
+                glUniformMatrix4fv(uniforms.matrix, 1, GL_FALSE, glm::value_ptr(arm)); glDrawArrays(GL_TRIANGLES, 0, 36);
             }
         }
     }

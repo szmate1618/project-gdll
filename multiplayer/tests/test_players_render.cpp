@@ -2,6 +2,7 @@
 #include "day_night.hpp"
 #include "renderer.hpp"
 #include "interior_fixture.hpp"
+#include "streetlight_fixture.hpp"
 #include "player_body.hpp"
 #include "physics_world.hpp"
 #include "weapon_overlay.hpp"
@@ -115,6 +116,30 @@ void dayNightPlayers(viewer::Renderer& target, const std::filesystem::path& scre
     for (std::size_t i = 0; i < day.size(); ++i)
         if (std::abs(int(current[i]) - int(day[i])) > 1)
             throw std::runtime_error("Default remote player tint did not restore daylight after night");
+
+    streetlight_fixture::Lamp lamp;
+    viewer::Renderer scene({}, VIEWER_SHADER_DIR);
+    scene.resize(width, height);
+    scene.setShadows(false);
+    scene.setNight(true);
+    const auto underLamp = [&](double seconds) {
+        scene.render(camera, seconds, [&] {
+            renderer.draw(camera, players, 1, width, height, seconds,
+                          viewer::dayNightDisplayTint(viewer::dayNightLighting(0)), scene.streetlightFrame());
+            current = pixels(); // Exclude the decorative lamp and pavement pass.
+        });
+        return brightness();
+    };
+    const auto off = underLamp(1);
+    scene.setStreetlights(lamp.poles);
+    const auto bright = underLamp(1);
+    const auto flicker = underLamp(0);
+    for (std::size_t i = 0; i < players.size(); ++i)
+        if (!(bright[i] > off[i] * 1.25 && bright[i] > flicker[i] * 1.2))
+            throw std::runtime_error("Streetlight missed a remote player appearance or physical pose");
+    scene.setStreetlights({});
+    if (underLamp(1) != off) throw std::runtime_error("Remote player retained disabled lighting");
+
 }
 void leaningPlayers(const std::filesystem::path& screenshot) {
     multiplayer::PlayerRenderer renderer;

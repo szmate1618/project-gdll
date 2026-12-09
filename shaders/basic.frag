@@ -6,6 +6,9 @@
 #define ZOMBIE_WOUNDS 1
 #endif
 
+#ifdef STREETLIGHT_RECEIVER
+in float vStreetlight;
+#endif
 in vec3 vNormal;
 in vec2 vUV;
 in vec4 vColor;
@@ -331,6 +334,9 @@ void main() {
     for (int i = 0; i < uExplosionCount; ++i)
         light += pointLight(normal, uExplosionPositions[i], uExplosionColors[i], uExplosionRanges[i]);
     light += headlights(normal);
+#endif
+#ifdef STREETLIGHT_RECEIVER
+    light += vec3(1.15, 0.62, 0.21) * vStreetlight;
 #endif
     vec3 linearColor = max(color.rgb * light, vec3(0.0));
 #ifdef WET_ASPHALT

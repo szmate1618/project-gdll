@@ -3,6 +3,7 @@
 #include "player_body.hpp"
 #include "box_layer.hpp"
 #include "shader_program.hpp"
+#include "streetlight_renderer.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <vector>
@@ -27,7 +28,11 @@ void appendModel(const Model& model, std::vector<OverlayVertex>& vertices) {
 }
 } // namespace
 
-PlayerBodyRenderer::PlayerBodyRenderer(const std::filesystem::path& shaders) {
+PlayerBodyRenderer::Uniforms::Uniforms(GLuint program)
+    : transform(glGetUniformLocation(program, "uTransform")), opacity(glGetUniformLocation(program, "uOpacity")),
+      projectionView(glGetUniformLocation(program, "uStreetProjectionView")) {}
+
+PlayerBodyRenderer::PlayerBodyRenderer(const std::filesystem::path& shaders) : shaders_(shaders) {
     std::vector<OverlayVertex> vertices;
     auto cube = BoxLayer::unitCube();
     cube.draws.emplace_back();
@@ -35,8 +40,7 @@ PlayerBodyRenderer::PlayerBodyRenderer(const std::filesystem::path& shaders) {
     appendModel(cube, vertices);
     vertexCount_ = static_cast<GLsizei>(vertices.size());
     program_ = createShaderProgram(shaders / "player_body.vert", shaders / "player_body.frag");
-    transform_ = glGetUniformLocation(program_, "uTransform");
-    opacity_ = glGetUniformLocation(program_, "uOpacity");
+    plainUniforms_ = Uniforms(program_);
     GLint previousVao = 0, previousBuffer = 0;
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &previousVao);
     glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previousBuffer);
@@ -72,7 +76,7 @@ void PlayerBodyRenderer::capturePose(const PlayerBodyPose& body, float seconds) 
     bodyHistoryCount_ = std::min(bodyHistoryCount_ + 1, bodyHistory_.size());
 }
 void PlayerBodyRenderer::drawBodyTrail(const PlayerBodyPose& body, const glm::mat4& projectionView,
-                                     float secondsBehindNewest) {
+                                     float secondsBehindNewest, const Uniforms& uniforms) {
     if (bodyHistoryCount_ < 2) return;
     const bool left = (body.striking | body.returning) & 1;
     const bool right = (body.striking | body.returning) & 2;
@@ -104,14 +108,14 @@ void PlayerBodyRenderer::drawBodyTrail(const PlayerBodyPose& body, const glm::ma
                 const float opacity = .035f * (5 - tap) * std::clamp(travel / .04f, 0.f, 1.f);
                 if (opacity < .005f) continue;
                 const auto transform = projectionView * pose;
-                glUniform1f(opacity_, opacity);
-                glUniformMatrix4fv(transform_, 1, GL_FALSE, glm::value_ptr(transform));
+                glUniform1f(uniforms.opacity, opacity);
+                glUniformMatrix4fv(uniforms.transform, 1, GL_FALSE, glm::value_ptr(transform));
                 glDrawArrays(GL_TRIANGLES, 0, vertexCount_);
             }
             break;
         }
     }
-    glUniform1f(opacity_, 1.f);
+    glUniform1f(uniforms.opacity, 1.f);
     glDepthMask(GL_TRUE); glDisable(GL_BLEND);
     glBlendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
     glBlendEquationSeparate(equationRgb, equationAlpha);
@@ -120,9 +124,14 @@ void PlayerBodyRenderer::drawBody(const PlayerBody& body, const glm::mat4& proje
     drawPose(body.pose(), projectionView, width, height);
 }
 void PlayerBodyRenderer::drawPose(const PlayerBodyPose& body, const glm::mat4& projectionView, int width, int height,
-                                  float secondsBehindNewest) {
+                                  float secondsBehindNewest, const StreetlightRenderer* lights) {
     if (!body.enabled) { bodyHistoryCount_ = 0; bodyTime_ = 0; return; }
     if (width <= 0 || height <= 0) return;
+    if (lights && !lit_) {
+        lit_ = std::make_unique<StreetlightProgram>(*lights, shaders_ / "player_body.vert", shaders_ / "player_body.frag");
+        litUniforms_ = Uniforms(lit_->id());
+    }
+    const auto& uniforms = lights ? litUniforms_ : plainUniforms_;
     GLint previousProgram = 0, previousVao = 0, previousFront = 0, previousCullMode = 0, previousDepthFunction = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &previousProgram);
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &previousVao);
@@ -139,14 +148,21 @@ void PlayerBodyRenderer::drawPose(const PlayerBodyPose& body, const glm::mat4& p
     glEnable(GL_DEPTH_TEST); glDepthFunc(sceneReversedDepth ? GL_GREATER : GL_LESS); glDepthMask(GL_TRUE); glDepthRange(0, 1);
     glDisable(GL_BLEND); glDisable(GL_SCISSOR_TEST);
     glEnable(GL_CULL_FACE); glCullFace(GL_BACK); glFrontFace(GL_CCW);
-    glUseProgram(program_); glBindVertexArray(vao_);
-    glUniform1f(opacity_, 1.f);
+    glUseProgram(lights ? lit_->id() : program_);
+    glBindVertexArray(vao_);
+    auto vp = sceneLocalProjection(projectionView);
+    if (lights) {
+        lit_->apply(*lights);
+        glUniformMatrix4fv(uniforms.projectionView, 1, GL_FALSE, glm::value_ptr(vp));
+        vp = glm::mat4(1); // The lit shader needs world transforms for the body and trails.
+    }
+    glUniform1f(uniforms.opacity, 1.f);
     for (std::size_t part = 0; part < playerBodyPartCount; ++part) {
-        const auto transform = sceneLocalProjection(projectionView) * body.parts[part];
-        glUniformMatrix4fv(transform_, 1, GL_FALSE, glm::value_ptr(transform));
+        const auto transform = vp * body.parts[part];
+        glUniformMatrix4fv(uniforms.transform, 1, GL_FALSE, glm::value_ptr(transform));
         glDrawArrays(GL_TRIANGLES, 0, vertexCount_);
     }
-    drawBodyTrail(body, sceneLocalProjection(projectionView), secondsBehindNewest);
+    drawBodyTrail(body, vp, secondsBehindNewest, uniforms);
     glBindVertexArray(static_cast<GLuint>(previousVao)); glUseProgram(static_cast<GLuint>(previousProgram));
     if (depth) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
     if (blend) glEnable(GL_BLEND); else glDisable(GL_BLEND);

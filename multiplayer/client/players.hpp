@@ -5,8 +5,9 @@
 #include "remote_weapon_playback.hpp"
 #include "torch_item.hpp"
 #include <map>
+#include <memory>
 
-namespace viewer { class WeaponOverlay; }
+namespace viewer { class WeaponOverlay; class StreetlightRenderer; class StreetlightProgram; }
 
 namespace multiplayer {
 class PlayerRenderer {
@@ -24,12 +25,18 @@ public:
     // Display-space day/night tint applies to bodies and physical arms.
     void draw(const viewer::Camera& camera, const std::vector<PlayerState>& players,
               std::uint32_t self, int width, int height, double serverSeconds = 0,
-              const glm::vec3& tint = glm::vec3(1.0f));
+              const glm::vec3& tint = glm::vec3(1.0f), const viewer::StreetlightRenderer* lights = nullptr);
 private:
     viewer::WeaponOverlay* weapon_ = nullptr;
     RemoteWeaponPlayback weapons_;
     GLuint program_ = 0, vao_ = 0, vbo_ = 0;
-    GLint lean_ = -1, matrix_ = -1, color_ = -1, textured_ = -1, dayNightTint_ = -1;
+    struct Uniforms {
+        GLint lean, matrix, color, textured, dayNightTint, projectionView;
+        Uniforms() = default;
+        explicit Uniforms(GLuint program);
+    };
+    Uniforms plainUniforms_, litUniforms_;
+    std::unique_ptr<viewer::StreetlightProgram> lit_;
     struct AppearanceTexture { GLuint texture = 0; glm::vec3 base{1}; };
     std::map<std::uint32_t, AppearanceTexture> appearances_;
 };

@@ -350,9 +350,10 @@ for [drifting ground mist](../docs/VIEWER.md#localized-fog-patches).
 Both default off and affect only this client. The enclosed arena skips mist.
 
 Use `--streetlights` to enable [decorative night lighting](../docs/VIEWER.md#optional-streetlights)
-for this client. The option defaults off and does not affect the server or
-session fingerprint. Asset packs include the optional lighting layer when
-present beside the matching pole manifest.
+for this client. Lamps illuminate nearby cars, zombies, dogs, other players
+and your visible body, fading out from 40 to 50 m. The option defaults off
+and does not affect the server or session fingerprint. Asset packs include
+the optional lighting layer when present beside the matching pole manifest.
 
 Graphics and audio changes save automatically to `userdata/settings.toml` beside the client
 executable and load on the next launch. Explicit CLI display options override the

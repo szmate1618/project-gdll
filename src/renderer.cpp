@@ -542,6 +542,12 @@ void Renderer::selectBasicShader(bool wounds, bool actorEyesight) {
     bindBasicProgram(wounds ? program_ : healthyZombieProgram_, wounds ? woundUniforms_ : healthyZombieUniforms_);
 }
 
+void Renderer::selectReceiverShader(bool wounds, bool actorEyesight) {
+    if (!streetlightFrame_) return selectBasicShader(wounds, actorEyesight);
+    const auto& surface = streetlightFrame_->surface(shaderDirectory_, wounds, actorEyesight);
+    bindBasicProgram(surface.program.id(), surface.uniforms);
+}
+
 void Renderer::selectTownShader() {
     if (daylightTown_ && !insideSunShell_ && daylightTownProgram_) bindBasicProgram(daylightTownProgram_, daylightTownUniforms_);
     else bindBasicProgram(townProgram_, townUniforms_);
@@ -651,19 +657,36 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         const GLint wind = indexedTrees_ ? indexedTreeWindLocation_ : treeWindLocation_;
         if (wind >= 0) glUniform2f(wind, float(animationSeconds), maxTreeBend);
     }
-    if (playerAttributes_) {
-        for (const bool wounds : {false, true}) {
-            selectBasicShader(wounds, true);
-            prepareCameraProgram();
-            glUniform3f(eyesightActorLocations_[wounds ? 1 : 0], actorEyesight_.saturation,
-                actorEyesight_.opaqueDistance, actorEyesight_.invisibleDistance);
+    const bool lamps = lighting.nightBlend > 0.f && streetlights_ && lighting.sun.direction.y < 0.f;
+    std::optional<StreetlightRenderer::Binding> streetBinding;
+    streetlightFrame_ = lamps && streetlights_->prepare(shaderDirectory_, camera.position(),
+        glm::smoothstep(0.f, .08f, -lighting.sun.direction.y), animationSeconds) ? streetlights_.get() : nullptr;
+    if (streetlightFrame_) streetBinding.emplace(*streetlightFrame_);
+    const auto prepareReceiver = [&](bool wounds, bool actor) {
+        GLint eyesight = eyesightActorLocations_[wounds ? 1 : 0];
+        if (streetlightFrame_) {
+            const auto& surface = streetlightFrame_->surface(shaderDirectory_, wounds, actor);
+            bindBasicProgram(surface.program.id(), surface.uniforms);
+            surface.program.apply(*streetlightFrame_);
+            eyesight = surface.eyesight;
+        } else selectBasicShader(wounds, actor);
+        prepareCameraProgram();
+        if (actor) {
+            glUniform3f(eyesight, actorEyesight_.saturation, actorEyesight_.opaqueDistance,
+                        actorEyesight_.invisibleDistance);
             glUniform1f(actorFogScaleLocation_, actorEyesight_.fogScale);
         }
+    };
+    const bool actors = !zombieBatches_.empty() || !dogBatches_.empty();
+    if (actors && playerAttributes_) {
+        prepareReceiver(false, true);
+        if (!zombieBatches_.empty()) prepareReceiver(true, true);
     }
-    if (!zombieBatches_.empty() || !dogBatches_.empty()) {
-        selectBasicShader(false);
-        prepareCameraProgram();
-    }
+    // Vehicles share the ordinary unwounded camera program when lit.
+    if ((actors && !playerAttributes_) || (streetlightFrame_ && vehicleSource_))
+        prepareReceiver(false, false);
+    if (streetlightFrame_ && !playerAttributes_ && !zombieBatches_.empty())
+        prepareReceiver(true, false);
     if (activeBasicProgram_ != program_) selectBasicShader(true);
     applyLighting(camera, shadowView, lighting, flashlight, flashlightCasting);
     if (wetAsphalt_) {
@@ -818,7 +841,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         drawWoundContents(projectionView);
         drawGrenades(projectionView);
 
+        if (streetlightFrame_ && vehicleSource_) selectReceiverShader(false, false);
         drawVehicles(projectionView);
+        if (streetlightFrame_ && vehicleSource_) selectBasicShader(true);
     }
     if (drawOpaque) drawOpaque();
     // Actor eyesight blends over all opaque scenery using existing batches.
@@ -834,6 +859,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         selectBasicShader(true);
     }
+    streetlightFrame_ = nullptr;
+    streetBinding.reset();
     if (groundSource_ && !groundSource_->bindingLines().empty()) {
         if (!bindings_) bindings_ = std::make_unique<BindingRenderer>(shaderDirectory_);
         bindings_->draw(camera, float(width_) / float(height_), groundSource_->bindingLines());
@@ -883,10 +910,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     if (grips_ && groundSource_)
         grips_->draw(camera, float(width_) / float(height_), groundSource_->gripPreviews());
     if (lighting.nightBlend > 0.f) {
-        if (streetlights_ && lighting.sun.direction.y < 0.f)
-            streetlights_->draw(shaderDirectory_, camera, view, gpuProjection, projectionView,
-                                cameraAtmosphere(), glm::smoothstep(0.f, .08f, -lighting.sun.direction.y),
-                                animationSeconds);
+        if (lamps) streetlights_->draw(camera, view, gpuProjection, projectionView, cameraAtmosphere());
         if (flashlightDustEnabled_ && flashlightEnabled_ && !vehicleDriver_) {
             if (!flashlightDust_) flashlightDust_ = std::make_unique<FlashlightDust>(shaderDirectory_);
             flashlightDust_->draw(camera, gpuProjection, flashlight, nightLighting_, lighting.nightBlend,

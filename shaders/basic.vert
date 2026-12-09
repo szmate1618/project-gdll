@@ -64,6 +64,9 @@ uniform samplerBuffer uSkinningBones;
 uniform int uSkinningBoneCount;
 #endif
 
+#ifdef STREETLIGHT_RECEIVER
+out float vStreetlight;
+#endif
 out vec3 vNormal;
 out vec2 vUV;
 out vec4 vColor;
@@ -204,11 +207,19 @@ void main() {
     vCanopyLight = uTreeCanopyShading ? aInstanceInfo.zw : vec2(1.0);
     // Impostors are unlit. Keep the general instanced path correct for shear
     // and nonuniform scale without paying for inverses on these tree vertices.
+#ifdef STREETLIGHT_RECEIVER
+    // Even unlit vehicle materials need world-space normals for the lamp.
+    vNormal = uInstanced ? transpose(inverse(mat3(model))) * normal : uNormalMatrix * normal;
+#else
     vNormal = uShadowPass ? vec3(0.0) : uInstanced ? (uUnlit ? normal : transpose(inverse(mat3(model))) * normal)
                         : uNormalMatrix * normal;
+#endif
 #else
     vNormal = uShadowPass ? vec3(0.0) : uNormalMatrix * normal;
 #endif
     vUV = aUV;
     vColor = aColor;
+#ifdef STREETLIGHT_RECEIVER
+    vStreetlight = streetlight(worldPosition.xyz, vNormal);
+#endif
 }
