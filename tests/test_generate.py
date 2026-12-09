@@ -57,7 +57,7 @@ class GenerateTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def write_osm(self, include_railways=True, include_fences=False):
+    def write_osm(self, include_railways=True, include_fences=False, include_crosswalk=False):
         inverse = Transformer.from_crs(self.config["crs"], "EPSG:4326", always_xy=True)
         ox, oy = self.frame["origin"]
 
@@ -81,6 +81,9 @@ class GenerateTests(unittest.TestCase):
         if include_fences:
             elements.append(way(5, {"barrier": "fence", "height": "2", "material": "wood"},
                                 [(-20, 0), (20, 0)]))
+        if include_crosswalk:
+            elements.append(way(6, {"highway": "footway", "footway": "crossing"},
+                                [(-10, -35), (-10, -15)]))
         self.osm_path.write_text(json.dumps({"elements": elements}, ensure_ascii=False), encoding="utf-8")
 
     def run_generator(self):
@@ -262,6 +265,25 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(report["fences"]["fence_ways"], 0)
         self.assertEqual(report["fences"]["fence_meshes"], 0)
         self.assertEqual(summary["fence_ways"], 0)
+
+    def test_crosswalk_texture_and_clearance_survive_surface_refresh(self):
+        self.write_osm(include_crosswalk=True)
+        output = self.root / "output/godollo.glb"
+        for offset in (.25, .001):
+            self.config["roads"]["offset_m"] = offset
+            report, _ = self.run_generator()
+            self.assertEqual(report["roads"]["crosswalks"], 1)
+            scene = trimesh.load_scene(output, process=False)
+            self.assertEqual([n for n in scene.geometry if n.startswith("roads_crosswalk")], ["roads_crosswalk"])
+            paint = scene.geometry["roads_crosswalk"]
+            material = paint.visual.material
+            self.assertEqual(material.alphaMode, "MASK")
+            self.assertEqual(material.baseColorTexture.getchannel("A").getextrema(), (0, 255))
+            self.assertGreater(np.ptp(paint.visual.uv[:, 0]), 4)
+            world = trimesh.transform_points(paint.vertices, scene.graph["roads_crosswalk"][0])
+            np.testing.assert_allclose(world[:, 1], self.terrain(world[:, 0], -world[:, 2]) + offset + .001,
+                                       atol=2e-6)
+            self.config["surfaces_only"] = True
 
     def test_surfaces_only_records_refreshed_osm_provenance_without_replacing_terrain_sources(self):
         self.sources["provenance"]["osm"]["timestamp_osm_base"] = "2026-01-01T00:00:00Z"

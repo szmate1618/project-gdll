@@ -338,6 +338,7 @@ src/
   facade_surface.py       Preserve sampled facade and foundation boundaries
   building_caps.py        Refine bottom caps at door-base corners
   roads.py                Width inference, buffered terrain-following road meshes
+  crosswalks.py           Pedestrian crossing detection and terrain-fitted zebra markings
   railways.py             Terrain-following railway track-bed meshes
   terrain_surfaces.py     Shared surface subdivision and terrain clearance
   verify.py               GLB structural and geometry inspection
@@ -466,6 +467,21 @@ onto terrain with a slight clearance. Interior samples correct small ridge
 intersections. Surface tags select reusable asphalt, gravel, dirt, or paving-stone
 materials. Segments share one mesh per material to keep the scene compact.
 Road counts refer to accepted clipped centerline parts, not triangles.
+
+Full builds and `--surfaces-only` add zebra crossings where pedestrian ways
+intersect paved roads. A mapped crossing can end at the road centerline.
+Otherwise the generator looks for a footway, path or pedestrian street that
+continues across the road at an angle of at least 30°. It combines ways split
+at the same point and skips bridges, tunnels, different layers, motorways and
+explicitly unmarked crossings. Driveways and parking aisles require a mapped
+crossing. Inferred markings are approximations and may differ from real streets.
+
+Each crossing starts as a quad at least 3 m wide. The generator clips it to
+the roadway and splits it along terrain triangles to keep the paint 1 mm
+above the road. The bars run parallel to traffic, with transparent gaps
+showing the paving. All crossings share one embedded texture and one
+`roads_crosswalk` mesh. The `roads.crosswalks` field in the map report counts
+markings separately from road segments.
 
 Fences use explicit OSM `barrier=fence` ways, including closed loops; property
 and land-use outlines do not imply fences. OSM `height` accepts metres and common

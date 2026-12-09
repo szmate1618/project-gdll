@@ -17,6 +17,7 @@ import trimesh
 from trimesh.visual.material import PBRMaterial
 from trimesh.visual.texture import TextureVisuals
 
+from .crosswalks import RoadPart, add_crosswalks
 from .terrain_surfaces import geometry_parts as _parts, surface_mesh as _surface_mesh
 from .terrain import Terrain
 
@@ -148,6 +149,7 @@ def add_roads(scene: trimesh.Scene, features: list, elevation: Callable, config:
     categories = Counter()
     materials = Counter()
     source_ids = defaultdict(list)
+    streets, walks = [], []
     segment_count = 0
     skipped_count = 0
     for index, feature in enumerate(features):
@@ -173,8 +175,16 @@ def add_roads(scene: trimesh.Scene, features: list, elevation: Callable, config:
             if mesh is None:
                 continue
             groups[material_name].append(mesh)
-            source_ids[material_name].append(str(feature.get("id", index)))
-            categories[road_category(tags)] += 1
+            source_id = str(feature.get("id", index))
+            source_ids[material_name].append(source_id)
+            category = road_category(tags)
+            categories[category] += 1
+            if (category in {"major", "secondary", "residential", "service"}
+                    and material_name in {"asphalt", "paving_stones"}):
+                streets.append(RoadPart(source_id, tags, line, width, buffered))
+            elif (highway in {"footway", "pedestrian", "path"}
+                  or (highway == "cycleway" and tags.get("footway") == "crossing")):
+                walks.append(RoadPart(source_id, tags, line, width, buffered))
             materials[material_name] += 1
             segment_count += 1
             accepted = True
@@ -200,11 +210,13 @@ def add_roads(scene: trimesh.Scene, features: list, elevation: Callable, config:
         })
         scene.add_geometry(mesh, geom_name=f"roads_{material_name}", node_name=f"roads_{material_name}")
         triangle_count += len(mesh.faces)
-    LOGGER.info("Created %d road segments in %d material meshes", segment_count, len(groups))
+    crossings, paint_triangles = add_crosswalks(scene, streets, walks, elevation, spacing, offset)
+    LOGGER.info("Created %d road segments and %d crosswalks", segment_count, crossings)
     return {
         "road_segments": segment_count,
-        "road_meshes": len(groups),
-        "road_triangles": triangle_count,
+        "road_meshes": len(groups) + int(bool(crossings)),
+        "road_triangles": triangle_count + paint_triangles,
+        "crosswalks": crossings,
         "road_materials": dict(materials),
         "road_categories": dict(categories),
         "roads_skipped": skipped_count,
