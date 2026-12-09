@@ -616,7 +616,8 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src
     src/weapon_overlay.cpp src/player_body_renderer.cpp
     src/building_renderer.cpp
     src/tree_renderer.cpp src/forest_renderer.cpp
-    src/dog_renderer.cpp src/zombie_renderer.cpp src/zombie_animation_transition.cpp src/zombie_wound_renderer.cpp src/zombie_palette_cache.cpp src/shadow_map.cpp src/sky_renderer.cpp src/rain_renderer.cpp src/blood_mist_renderer.cpp src/fire_renderer.cpp src/shader_program.cpp)
+    src/dog_renderer.cpp src/zombie_renderer.cpp src/zombie_animation_transition.cpp src/zombie_wound_renderer.cpp src/zombie_palette_cache.cpp src/shadow_map.cpp
+    src/renderer_weather.cpp src/sky_renderer.cpp src/rain_renderer.cpp src/flashlight_dust.cpp src/blood_mist_renderer.cpp src/fire_renderer.cpp src/shader_program.cpp)
 target_link_libraries(viewer_renderer PUBLIC
     viewer_birds viewer_doodads viewer_vehicle_lods viewer_model viewer_weapon_pose viewer_weapons viewer_building_batches viewer_visibility viewer_zombie_visibility viewer_camera viewer_trees viewer_forests viewer_zombies viewer_dogs viewer_sun_lighting viewer_grenades OpenGL::GL)
 target_link_libraries(viewer_renderer PRIVATE viewer_zombie_animation_buffer)

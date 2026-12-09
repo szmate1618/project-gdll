@@ -24,18 +24,28 @@ void Renderer::uploadBuildingBatches(const Model& source) {
     wallBatchStates_.resize(wallRanges_.size());
 }
 
-void Renderer::drawRainShelter(const VisibilityBounds& area, GLint modelLocation) {
-    // Overhead roofs can be outside the camera frustum. Reuse the completed
-    // shadow pass's scratch space and draw only nearby fixed exterior meshes.
-    sceneVisibility_.query(area, shadowScene_);
-    for (const auto index : shadowScene_) {
-        if (fixedExteriorBatchForDraw_[index] == noBuildingBatch) continue;
-        const auto& draw = sceneDraws_[index];
-        const auto& mesh = model_.meshes[draw.primitive];
-        glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(draw.transform));
-        glBindVertexArray(mesh.vao);
-        glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
+void Renderer::drawOpaqueTown(std::size_t first, const glm::mat4& query, const OcclusionView* occlusion) {
+    auto next = opaqueScene_.begin() + first;
+    const auto drawThrough = [&](const auto end) {
+        for (; next != end; ++next)
+            sceneStats_.drawCalls += drawTownSource(*next, query, sceneCulling_, occlusion);
+        sceneStats_.drawCalls += flushBuildingDraws();
+    };
+    // Opaque draws are sorted by source ID. Split at the few asphalt meshes
+    // only in rain, keeping source order and the dry shaders unchanged.
+    if (wetAsphalt_) {
+        for (const auto index : asphaltSources_) {
+            const auto road = std::lower_bound(next, opaqueScene_.end(), index);
+            if (road == opaqueScene_.end()) break;
+            if (*road != index) continue;
+            drawThrough(road);
+            setTerrainGrassDraw(false);
+            selectWetAsphaltShader();
+            sceneStats_.drawCalls += drawTownSource(*next++, query, sceneCulling_, occlusion);
+            selectTownShader();
+        }
     }
+    drawThrough(opaqueScene_.end());
 }
 
 void Renderer::beginTownPass(glm::vec3 eye, const glm::mat4& projection, bool sunShadow) {

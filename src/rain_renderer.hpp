@@ -11,18 +11,19 @@
 namespace viewer {
 struct VisibilityBounds;
 
-// One instanced batch of camera-facing streaks. Static seeds are wrapped through
-// a world-space volume around the eyes by the vertex shader; no CPU simulation,
-// particle collisions, or scene depth writes. All distances are meters.
+// GPU-animated streaks and optional ground impacts reuse the same seeds
+// and cached top-down height map. All distances are in meters.
 class RainRenderer {
 public:
-    // Draw static shelter geometry in the supplied region using the active
-    // height program and its model-matrix uniform. Called only on cache misses.
-    using DrawShelter = std::function<void(const VisibilityBounds&, GLint)>;
-    RainRenderer(const std::filesystem::path& shaderDirectory, DrawShelter drawShelter);
+    // Called only on cache misses. The second uniform selects ground instead
+    // of shelter geometry. A negative location disables ground draws.
+    using DrawSurfaces = std::function<void(const VisibilityBounds&, GLint, GLint)>;
+    RainRenderer(const std::filesystem::path& shaderDirectory, DrawSurfaces drawSurfaces, bool splashes = true);
     ~RainRenderer();
     RainRenderer(const RainRenderer&) = delete;
     RainRenderer& operator=(const RainRenderer&) = delete;
+
+    bool splashesEnabled() const { return splashes_.program != 0; }
 
     // Draw into the caller's framebuffer using its existing depth buffer.
     // Restores framebuffer, viewport, texture, program, VAO, blend, depth and culling state.
@@ -34,14 +35,20 @@ private:
     void createShelterMap(const std::filesystem::path& shaderDirectory);
     void updateShelterMap(glm::vec3 eye);
     void release() noexcept;
-    DrawShelter drawShelter_;
+    struct Pass {
+        GLuint program = 0;
+        GLint view, projection, eye, time, shelter, map;
+        GLint nightBlend, lightPosition, direction, color, cone;
+        void init(const std::filesystem::path& directory, bool splashes);
+    };
+    Pass streaks_{}, splashes_{};
+    DrawSurfaces drawSurfaces_;
     std::optional<glm::vec3> shelterCenter_;
     GLuint shelterProgram_ = 0, shelterFramebuffer_ = 0, shelterTexture_ = 0;
-    GLint shelterModelLocation_, shelterWriteLocation_, shelterReadLocation_, shelterTextureLocation_;
+    GLint shelterModelLocation_, shelterWriteLocation_, groundLocation_ = -1;
     static constexpr GLsizei streakCount = 3000;
-    GLuint program_ = 0, vao_ = 0, seeds_ = 0;
-    GLint viewLocation_, projectionLocation_, eyeLocation_, timeLocation_;
-    GLint nightBlendLocation_, lightPositionLocation_, directionLocation_, colorLocation_, coneLocation_;
+    static constexpr GLsizei splashCount = 512;
+    GLuint vao_ = 0, seeds_ = 0;
 };
 
 } // namespace viewer

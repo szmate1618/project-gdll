@@ -12,7 +12,7 @@ void Renderer::prepareStaticChunks(std::size_t index, const Model& model) {
     const auto& mesh = model.primitives[draw.primitive];
     // Older maps can lack the terrain-overlay flag on roads and railways.
     const bool cullDirect = sceneDraws_[index].terrain || draw.fence || draw.terrainOverlay ||
-                            draw.name.rfind("roads_", 0) == 0 || draw.name.rfind("railways_", 0) == 0;
+                            sceneDraws_[index].road || draw.name.rfind("railways_", 0) == 0;
     struct Cell {
         VisibilityBounds bounds{glm::vec3(std::numeric_limits<float>::max()),
                                 glm::vec3(std::numeric_limits<float>::lowest())};

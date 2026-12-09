@@ -122,9 +122,7 @@ void Renderer::drawStaticScene(const glm::mat4& view, const glm::mat4& projectio
     const auto eye = distantCache_->origin();
     // Capture and near draws share the camera and the already gathered list.
     beginTownPass(eye, projection);
-    for (const auto index : opaqueScene_)
-        sceneStats_.drawCalls += drawTownSource(index, projectionView, sceneCulling_);
-    sceneStats_.drawCalls += flushBuildingDraws();
+    drawOpaqueTown(0, projectionView);
     selectBasicShader(true);
     glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
     glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));

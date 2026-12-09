@@ -3,6 +3,7 @@
 
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
 #include <array>
 #include <iostream>
 #include <stdexcept>
@@ -195,13 +196,154 @@ void checkShelter() {
     viewer::Renderer::checkErrors("rain shelter");
 }
 
+void addSurface(viewer::Model& model, const char* name, float x, float y, float halfWidth = 30.f) {
+    viewer::Material material;
+    material.baseColor = {.075f, .075f, .075f, 1};
+    material.doubleSided = material.unlit = true;
+    viewer::Primitive mesh;
+    mesh.material = static_cast<int>(model.materials.size());
+    for (const auto offset : {glm::vec2(-1,-1), glm::vec2(1,-1), glm::vec2(1,1), glm::vec2(-1,1)}) {
+        viewer::Vertex vertex;
+        vertex.position = {halfWidth * offset.x, 0, 30 * offset.y};
+        vertex.normal = {0, 1, 0};
+        mesh.vertices.push_back(vertex);
+    }
+    mesh.indices = {0,2,1,0,3,2};
+    model.draws.push_back({model.primitives.size(), glm::translate(glm::mat4(1), glm::vec3(x,y,0)), name});
+    model.primitives.push_back(mesh);
+    model.materials.push_back(material);
+}
+
+void checkWetAsphalt() {
+    viewer::Model model;
+    addSurface(model, "roads_asphalt", -15, 0, 15);
+    addSurface(model, "roads_gravel", 15, 0, 15);
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.resize(width, height);
+    renderer.setShadows(false);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    auto view = camera();
+    view.setOrientation(-90, -25);
+    renderer.render(view);
+    const auto dry = pixels();
+    renderer.setRain(true, false, false);
+    renderer.render(view, .5);
+    const auto plain = pixels();
+    renderer.setRain(true, true, false);
+    renderer.render(view, .5);
+    const auto wet = pixels();
+    require(addedBrightness(wet, plain, 80, 260, 20, 90) < -10,
+            "Near wet asphalt must darken");
+    require(addedBrightness(wet, plain, 80, 260, 365, 395) > 10,
+            "Wet asphalt viewed at a grazing angle must pick up the sky");
+    for (int y = 0; y < height; ++y) {
+        const auto first = (y * width + width/2) * 3;
+        require(std::equal(plain.begin()+first, plain.begin()+first+width*3/2, wet.begin()+first),
+                "A following gravel draw must stay dry");
+    }
+    renderer.setDistantSceneDistance(1.f);
+    renderer.setDistantSceneCache(true);
+    renderer.render(view, .5, {}, 0.0);
+    require(renderer.distantCacheStats().refreshed &&
+            addedBrightness(pixels(), plain, 80, 260, 20, 90) < -10,
+            "The far capture must shade asphalt with the same wet material");
+    renderer.setRain(true, false, false);
+    renderer.render(view, .5, {}, .001);
+    require(renderer.distantCacheStats().refreshed &&
+            std::abs(addedBrightness(pixels(), plain, 80, 260, 20, 90)) < 1,
+            "Toggling wet roads must discard cached asphalt immediately");
+    renderer.setDistantSceneCache(false);
+    renderer.setRain(false);
+    renderer.render(view, .5);
+    require(dry == pixels(), "Turning rain off must restore the dry asphalt shader");
+}
+
+void checkSplashes() {
+    viewer::Model model;
+    // A translated road and an offscreen roof that covers its left half.
+    // The oversized road also exercises the indexed ground capture.
+    addSurface(model, "roads_dirt", -90, 14, 180);
+    addSurface(model, "building_test_roof", -105, 30, 15);
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.resize(width, height);
+    renderer.setShadows(false);
+    renderer.setGroundFog(false);
+    auto view = camera();
+    view.setPosition({-90, 15.7f, 0});
+    view.setOrientation(-90, -25);
+    const auto frame = [&](bool splash, double time) {
+        renderer.setRain(true, false, splash);
+        renderer.render(view, time);
+        return pixels();
+    };
+    for (auto mode : {viewer::SceneDepthMode::Conventional24, viewer::SceneDepthMode::Reversed32}) {
+        if (mode == viewer::SceneDepthMode::Reversed32 && !renderer.reversedDepthSupported()) continue;
+        renderer.setSceneDepthMode(mode);
+        const auto plain = frame(false, .7);
+        const auto splash = frame(true, .7);
+        require(addedBrightness(splash, plain, 0, width/2-5, 0, height) == 0,
+                "The roof must block ground impacts even when outside the view");
+        require(changed(splash, plain) > 100 && addedBrightness(splash, plain, width/2+5, width, 0, height) > 0,
+                "Exposed ground must show splashes");
+        require(frame(true, .7) == splash, "Frozen splashes must be repeatable");
+        const auto later = frame(true, .83);
+        const auto laterPlain = frame(false, .83);
+        std::size_t moving = 0;
+        for (std::size_t i = 0; i < splash.size(); i += 3)
+            if (splash[i] - plain[i] != later[i] - laterPlain[i]) ++moving;
+        require(moving > 100, "The impacts themselves must animate independently of streaks");
+    }
+    viewer::Renderer::checkErrors("wet roads and exposed ground splashes");
+}
+
+void checkDust() {
+    viewer::Renderer renderer(viewer::Model{}, VIEWER_SHADER_DIR);
+    renderer.setShadows(false);
+    renderer.resize(width, height);
+    const auto view = camera();
+    const auto frame = [&](double time) {
+        renderer.render(view, time);
+        return pixels();
+    };
+    const auto inactive = [&] {
+        GLuint query, count;
+        glGenQueries(1, &query);
+        glBeginQuery(GL_PRIMITIVES_GENERATED, query);
+        renderer.render(view, .5);
+        glEndQuery(GL_PRIMITIVES_GENERATED);
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &count);
+        glDeleteQueries(1, &query);
+        require(count == 0, "An inactive flashlight must submit no dust geometry");
+        return pixels();
+    };
+    const auto day = frame(0);
+    renderer.setFlashlightDust(true);
+    require(inactive() == day, "Dust must not show in daylight");
+    renderer.setNight(true);
+    renderer.setFlashlight(false);
+    const auto dark = inactive();
+    renderer.setFlashlight(true);
+    const auto dust = frame(.5);
+    require(changed(dust, dark) > 30 && addedBrightness(dust, dark, 160, 480, 80, 400) > 0,
+            "The local flashlight beam must illuminate sparse airborne motes");
+    require(addedBrightness(dust, dark, 0, 45, 0, height) == 0 &&
+            addedBrightness(dust, dark, width-45, width, 0, height) == 0,
+            "Dust outside the flashlight cone must remain invisible");
+    require(changed(frame(1.5), dust) > 30 && frame(.5) == dust,
+            "Dust must drift and follow frozen animation time");
+    renderer.setFlashlightDust(false);
+    require(inactive() == dark, "Disabling dust must remove the particle draw");
+    viewer::Renderer::checkErrors("flashlight dust");
+}
+
 void checkState() {
     viewer::Renderer target(viewer::Model{}, VIEWER_SHADER_DIR);
     target.setShadows(false);
     target.resize(width, height);
     target.render(camera());
     int refreshes = 0;
-    viewer::RainRenderer rain(VIEWER_SHADER_DIR, [&](const viewer::VisibilityBounds&, GLint) { ++refreshes; });
+    viewer::RainRenderer rain(VIEWER_SHADER_DIR, [&](const viewer::VisibilityBounds&, GLint, GLint) { ++refreshes; });
     GLint program = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &program);
     GLuint vao = 0;
@@ -275,9 +417,13 @@ int main() {
     glfwMakeContextCurrent(window);
     int result = 0;
     try {
+        viewer::initializeOpenGL();
         checkRain();
         checkOcclusion();
         checkShelter();
+        checkWetAsphalt();
+        checkSplashes();
+        checkDust();
         checkState();
         std::cout << "Rain rendering tests passed (" << glGetString(GL_RENDERER) << ")\n";
     } catch (const std::exception& error) {

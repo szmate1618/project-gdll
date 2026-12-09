@@ -527,6 +527,7 @@ struct Graphics {
         renderer = std::make_unique<viewer::Renderer>(scene.model, shaders, scene.trees ? &*scene.trees : nullptr,
             &scene.zombies, scene.forests ? &*scene.forests : nullptr, &scene.dogs);
         renderer->setSky(true);
+        renderer->setFlashlightDust(true);
         if (options.indoorWallOcclusion)
             renderer->setCameraOcclusion(&cameraOcclusion.emplace(scene.model));
         if (options.arenaMode) {

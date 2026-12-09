@@ -51,6 +51,7 @@
 namespace viewer {
 class DogLayer;
 
+class FlashlightDust;
 class RainRenderer;
 class SkyRenderer;
 class TunnelVisionRenderer;
@@ -213,7 +214,8 @@ public:
     // Overrides the fixed lighting palette until the next setNight call.
     void setDayNightLighting(const DayNightLighting& lighting) { dayNight_ = lighting; }
     void setSky(bool enabled);
-    void setRain(bool enabled);
+    void setRain(bool enabled, bool wetAsphalt = true, bool splashes = true);
+    void setFlashlightDust(bool enabled) { flashlightDustEnabled_ = enabled; }
     void setHaze(bool enabled) { haze_ = enabled; }
     void setTerrainGrass(bool enabled) { terrainGrassEnabled_ = enabled; }
     void setGroundFog(bool enabled) { groundFog_ = enabled; }
@@ -310,7 +312,7 @@ private:
         glm::vec3 center;
         bool mirrored;
         bool buildingDetail = false;
-        bool terrain = false;
+        bool terrain = false, road = false;
     };
     struct ModelGPU {
         std::vector<MeshGPU> meshes;
@@ -441,7 +443,8 @@ private:
     void uploadMeshes(const std::vector<Primitive>& source, ModelGPU& destination);
     static void bindMeshAttributes(bool byteColors);
     void uploadBuildingBatches(const Model& source);
-    void drawRainShelter(const VisibilityBounds& area, GLint modelLocation);
+    void drawRainSurfaces(const VisibilityBounds& area, GLint modelLocation, GLint groundLocation);
+    void drawOpaqueTown(std::size_t first, const glm::mat4& query, const OcclusionView* occlusion = nullptr);
     void beginTownPass(glm::vec3 eye, const glm::mat4& projection, bool sunShadow = false);
     std::size_t queueBuildingDraw(const BuildingDrawRange& range);
     std::size_t flushBuildingDraws();
@@ -535,6 +538,15 @@ private:
     BasicShaderUniforms woundUniforms_, healthyZombieUniforms_, townUniforms_;
     GLuint daylightTownProgram_ = 0;
     BasicShaderUniforms daylightTownUniforms_;
+    std::vector<std::size_t> asphaltSources_;
+    struct WetAsphalt {
+        explicit WetAsphalt(const std::filesystem::path& directory);
+        ~WetAsphalt();
+        GLuint program = 0, daylight = 0;
+        BasicShaderUniforms uniforms, daylightUniforms;
+    };
+    void selectWetAsphaltShader();
+    std::unique_ptr<WetAsphalt> wetAsphalt_;
     GLuint daylightTerrainProgram_ = 0;
     BasicShaderUniforms daylightTerrainUniforms_;
     bool daylightTown_ = false;
@@ -743,6 +755,8 @@ private:
     Material fallback_;
     std::unique_ptr<SkyRenderer> sky_;
     std::unique_ptr<RainRenderer> rain_;
+    bool flashlightDustEnabled_ = false;
+    std::unique_ptr<FlashlightDust> flashlightDust_;
     std::unique_ptr<BloodMistRenderer> bloodMist_;
     std::unique_ptr<LiquidRenderer> liquids_;
     std::vector<TorchFlame> torchFlames_;

@@ -5,6 +5,7 @@
 #include "door_layer.hpp"
 #include "floorplan_layer.hpp"
 #include "rain_renderer.hpp"
+#include "flashlight_dust.hpp"
 #include "sky_renderer.hpp"
 #include "blood_mist_renderer.hpp"
 #include "liquid_renderer.hpp"
@@ -97,6 +98,9 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
                          glm::vec3(source.transform * glm::vec4(mesh.center, 1.0f)), glm::determinant(glm::mat3(source.transform)) < 0};
             draw.buildingDetail = source.detailDistance > 0.0f && !source.lowDetail;
             draw.terrain = source.name.rfind("terrain", 0) == 0;
+            draw.road = source.name.rfind("roads_", 0) == 0;
+            if (source.name == "roads_asphalt" || source.name == "roads_procedural_asphalt")
+                asphaltSources_.push_back(sceneDraws_.size());
             sceneDraws_.push_back(draw);
         }
         if (std::any_of(sceneDraws_.begin(), sceneDraws_.end(), [](const auto& draw) { return draw.terrain; })) {
@@ -257,6 +261,7 @@ void Renderer::release() noexcept {
     grips_.reset();
     fire_.reset();
     rain_.reset();
+    flashlightDust_.reset();
     sky_.reset();
     tunnelVision_.reset();
     releaseZombies();
@@ -293,6 +298,7 @@ void Renderer::release() noexcept {
     if (townProgram_) glDeleteProgram(townProgram_);
     if (daylightTownProgram_) glDeleteProgram(daylightTownProgram_);
     if (daylightTerrainProgram_) glDeleteProgram(daylightTerrainProgram_);
+    wetAsphalt_.reset();
     if (treeProgram_) glDeleteProgram(treeProgram_);
     if (program_) glDeleteProgram(program_);
     healthyZombieProgram_ = townProgram_ = daylightTownProgram_ = treeProgram_ = activeBasicProgram_ = program_ = 0;
@@ -471,15 +477,6 @@ void Renderer::setSky(bool enabled) {
     else if (!sky_) sky_ = std::make_unique<SkyRenderer>(shaderDirectory_);
 }
 
-void Renderer::setRain(bool enabled) {
-    if (!enabled) {
-        rain_.reset();
-    } else if (!rain_) {
-        rain_ = std::make_unique<RainRenderer>(shaderDirectory_, [this](const VisibilityBounds& area, GLint location) {
-            drawRainShelter(area, location);
-        });
-    }
-}
 
 void Renderer::setPlayerAttributes(const PlayerAttributes& attributes) {
     if (!playerAttributes_) {
@@ -639,6 +636,12 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     }
     if (activeBasicProgram_ != program_) selectBasicShader(true);
     applyLighting(camera, shadowView, lighting, flashlight, flashlightCasting);
+    if (wetAsphalt_) {
+        // The general lighting pass above establishes indoor sun occlusion.
+        selectWetAsphaltShader();
+        prepareCameraProgram();
+        selectBasicShader(true);
+    }
     auto atmosphere = atmosphere_;
     atmosphere.color = lighting.fogColor;
     backgroundSrgb_ = atmosphere.backgroundSrgb();
@@ -739,10 +742,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             if (occlusion && !cachedVisibility) gatherVisibleSceneDraws(projectionView, camera.position(), projection, occlusion);
             if (!opaqueScene_.empty() || !transparentScene_.empty()) selectTownShader();
         }
-        for (; first < opaqueScene_.size(); ++first) {
-            sceneStats_.drawCalls += drawTownSource(opaqueScene_[first], nearQuery, sceneCulling_, cachedVisibility);
-        }
-        sceneStats_.drawCalls += flushBuildingDraws();
+        drawOpaqueTown(first, nearQuery, cachedVisibility);
     }
     selectBasicShader(true);
     {
@@ -850,6 +850,11 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     }
     if (grips_ && groundSource_)
         grips_->draw(camera, float(width_) / float(height_), groundSource_->gripPreviews());
+    if (flashlightDustEnabled_ && flashlightEnabled_ && !vehicleDriver_ && lighting.nightBlend > 0.f) {
+        if (!flashlightDust_) flashlightDust_ = std::make_unique<FlashlightDust>(shaderDirectory_);
+        flashlightDust_->draw(camera, gpuProjection, flashlight, nightLighting_, lighting.nightBlend,
+                              animationSeconds, height_);
+    }
     if (rain_) {
         auto rainLighting = nightLighting_;
         if (!flashlightEnabled_ || vehicleDriver_) rainLighting.flashlightColor = glm::vec3(0);

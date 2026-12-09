@@ -3909,7 +3909,13 @@ disable their respective casters for both lights. The asynchronous GPU timer
 includes this extra pass. Its cost depends on nearby geometry and caster density;
 large terrain/road primitives remain whole draw calls when intersecting the cone.
 Rain streaks follow the same offset light but do not sample the shadow map.
-There is no visible volumetric beam or light scattering through fog.
+The viewer and multiplayer client show sparse dust in the local flashlight
+beam. The GPU drifts 3,072 candidate motes in a 10 m cube and fades them
+out by 5 m. The cone follows the offset light and the scene depth buffer
+hides motes behind opaque surfaces. This works independently of rain.
+Daylight, switching the beam off and driving skip the effect entirely.
+Use `--no-flashlight-dust` in the viewer to disable it. The renderer creates
+the shader on first use and does no per-particle simulation on the CPU.
 Night colors, cone angles, ranges, and shadow resolution are configured in
 `src/night_lighting.hpp`; the held-light pose is in `src/flashlight.cpp`.
 
@@ -3955,16 +3961,31 @@ rain. It works with shadows and roof batching switched off. Trees, vehicles
 and moving objects do not provide overhead shelter. The [rain sound](AUDIO.md#indoor-rain)
 becomes quieter and muffled when the camera enters a building.
 
-The first rainy frame draws the highest exterior surface into a 256 × 256
-single-channel 16-bit texture covering 48 × 48 m (128 KiB). The map uses the
-existing scene spatial index and refreshes when the eye moves more than 5 m
-from its center on any axis. Sampling the four surrounding texels gives roof
-edges a small margin of about one texel (19 cm). Dry sessions skip rain shader
-compilation, map allocation, spatial queries for shelter and both rain passes.
-Turning rain off releases the rain resources.
+Rain darkens asphalt and adds a sheen that picks up the horizon color at
+shallow angles, including during lightning. The viewer uses the existing
+road draw with a wet shader for `roads_asphalt` and `roads_procedural_asphalt`.
+This applies to the whole asphalt surface, including under cover. Other
+materials keep their usual shading. There is no reflection pass, puddle
+simulation or lingering wetness. Use `--no-wet-asphalt` to disable the effect.
 
-There are no splashes, wet materials, or puddles. Count is set in
-`src/rain_renderer.hpp`. Volume, width, length, and velocity are in `shaders/rain.vert`.
+Up to 512 small splashes animate on exposed terrain and roads within 10 m.
+They sample ground heights independently of the visible streaks. Each splash
+stays at a fixed world point for its short lifetime. Roofs suppress splashes
+beneath them. The viewer reuses the streak seed buffer and submits the
+splashes as one additional draw. Use `--no-rain-splashes` to disable them.
+
+The first rainy frame draws the highest exterior surface and ground into
+separate 16-bit channels of a 256 × 256 texture covering 48 × 48 m (256 KiB).
+With splashes off, the renderer skips ground draws and stores only shelter
+heights (128 KiB). Both channels share the scene spatial query and refresh
+when the eye moves more than 5 m from the map center on any axis. Large
+terrain and road meshes use their existing chunk indexes. Four neighboring
+samples give roof edges a safety margin of about one texel (19 cm).
+Dry sessions skip wet shader compilation, height map allocation, surface
+queries and particle draws for rain. Turning rain off releases those resources.
+
+See `src/rain_renderer.hpp` for particle counts, `shaders/rain.vert` for
+streak motion and `shaders/rain_splash.vert` for ground impact placement.
 
 ## Atmospheric haze
 
@@ -4134,8 +4155,9 @@ and depth targets, alongside door movement, textures and opaque/glass ordering.
 
 `viewer_rain_renderer` checks animated streaks, repeatable frozen time, night
 flashlight illumination, opaque depth occlusion, shelter under offscreen roofs,
-rain above and beside a roof, cache reuse, dry-frame geometry submissions and
-GL state restoration. It requires an accessible OpenGL display/context and
+rain above and beside a roof, cache reuse, dry-frame geometry submissions,
+asphalt shading, splash shelter and animation, flashlight dust and GL state
+restoration. It requires an accessible OpenGL display/context and
 skips when one is unavailable.
 
 The `viewer_zombie_renderer` regression checks mixed idle/walk/run clips, clip
@@ -4347,7 +4369,9 @@ src/day_night.{hpp,cpp}    Smooth day/night lighting evaluation
 src/atmosphere.hpp         Distance haze, ground fog, and matching sky color
 src/night_lighting.hpp     Night ambient, sky/fog color, and camera flashlight settings
 src/sky_renderer.{hpp,cpp}  Horizon gradient, sun, moon and stars
-src/rain_renderer.{hpp,cpp} Instanced rain, cached shelter heights and GL state ownership
+src/rain_renderer.{hpp,cpp} Instanced rain and splashes, cached roof and ground heights
+src/renderer_weather.cpp    Wet asphalt shaders and nearby rain surface selection
+src/flashlight_dust.{hpp,cpp} Local flashlight dust
 src/shader_program.{hpp,cpp} Shared scene/rain shader compilation and linking
 src/shadow_map.{hpp,cpp}  Depth-only shadow framebuffer and texture ownership
 src/flashlight.{hpp,cpp}   Held-light pose and short-range perspective shadow volume

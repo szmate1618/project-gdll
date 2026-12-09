@@ -1,7 +1,8 @@
 #version 330 core
 in float vHeight;
-out float height;
+uniform bool uGround;
+out vec2 heights;
 
 void main() {
-    height = vHeight;
+    heights = uGround ? vec2(0.0, vHeight) : vec2(vHeight, 0.0);
 }

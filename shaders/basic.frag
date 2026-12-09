@@ -294,7 +294,7 @@ void main() {
     float sunFacing = max(dot(normal, uSunDirection), 0.0);
     vec3 ambient = mix(uGroundAmbient, uSkyAmbient, normal.y * 0.5 + 0.5);
     float distanceFromEye = length(vWorldPosition - uEye);
-#if TOWN_GEOMETRY
+#if TOWN_GEOMETRY && !defined(WET_ASPHALT)
     if (uTerrainGrass) {
         // Classify the original, unlit terrain color. Red/brown, blue and gray
         // receive no detail; weak green dominance fades in continuously.
@@ -329,6 +329,14 @@ void main() {
     light += headlights(normal);
 #endif
     vec3 linearColor = max(color.rgb * light, vec3(0.0));
+#ifdef WET_ASPHALT
+    // A wet road looks darker head-on and picks up more of the horizon
+    // at shallow angles. Use the same linear sky color as fog and lightning.
+    vec3 toEye = (uEye - vWorldPosition) / max(distanceFromEye, 0.001);
+    float grazing = 1.0 - clamp(abs(dot(normal, toEye)), 0.0, 1.0);
+    float sheen = 0.48 * grazing * grazing * grazing;
+    linearColor = mix(linearColor * 0.54, uHazeColor, sheen);
+#endif
     // Haze affects unlit tree cards too, after alpha discard and lighting but
     // before output encoding. Keep material alpha intact for blended surfaces.
     if (uHazeDensity > 0.0 || uGroundFog.z > 0.0) {

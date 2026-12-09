@@ -1,6 +1,7 @@
 #include "scene_depth.hpp"
 #include "rain_renderer.hpp"
 #include "shader_program.hpp"
+#include "particle_draw_state.hpp"
 #include "flashlight.hpp"
 #include "visibility.hpp"
 
@@ -22,23 +23,29 @@ constexpr float texelSize = shelterSize / shelterResolution;
 constexpr float recenterDistance = 5.0f;
 }
 
-RainRenderer::RainRenderer(const std::filesystem::path& shaderDirectory, DrawShelter drawShelter)
-    : drawShelter_(std::move(drawShelter)) {
-    GLint previousVao = 0, previousBuffer = 0;
-    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &previousVao);
-    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previousBuffer);
+void RainRenderer::Pass::init(const std::filesystem::path& directory, bool splashes) {
+    program = createShaderProgram(directory / (splashes ? "rain_splash.vert" : "rain.vert"),
+                                  directory / "rain.frag", splashes ? "#define RAIN_SPLASH 1" : "");
+    view = glGetUniformLocation(program, "uView");
+    projection = glGetUniformLocation(program, "uProjection");
+    eye = glGetUniformLocation(program, "uEye");
+    time = glGetUniformLocation(program, "uTime");
+    shelter = glGetUniformLocation(program, "uShelter");
+    map = glGetUniformLocation(program, "uShelterMap");
+    nightBlend = glGetUniformLocation(program, "uNightBlend");
+    lightPosition = glGetUniformLocation(program, "uFlashlightPosition");
+    direction = glGetUniformLocation(program, "uFlashlightDirection");
+    color = glGetUniformLocation(program, "uFlashlightColor");
+    cone = glGetUniformLocation(program, "uFlashlightCone");
+}
+
+RainRenderer::RainRenderer(const std::filesystem::path& shaderDirectory, DrawSurfaces drawSurfaces, bool splashes)
+    : drawSurfaces_(std::move(drawSurfaces)) {
+    ParticleDrawState state;
     try {
-        program_ = createShaderProgram(shaderDirectory / "rain.vert", shaderDirectory / "rain.frag");
+        streaks_.init(shaderDirectory, false);
+        if (splashes) splashes_.init(shaderDirectory, true);
         createShelterMap(shaderDirectory);
-        viewLocation_ = glGetUniformLocation(program_, "uView");
-        projectionLocation_ = glGetUniformLocation(program_, "uProjection");
-        eyeLocation_ = glGetUniformLocation(program_, "uEye");
-        timeLocation_ = glGetUniformLocation(program_, "uTime");
-        nightBlendLocation_ = glGetUniformLocation(program_, "uNightBlend");
-        lightPositionLocation_ = glGetUniformLocation(program_, "uFlashlightPosition");
-        directionLocation_ = glGetUniformLocation(program_, "uFlashlightDirection");
-        colorLocation_ = glGetUniformLocation(program_, "uFlashlightColor");
-        coneLocation_ = glGetUniformLocation(program_, "uFlashlightCone");
         std::mt19937 random(0x7261696e);
         std::uniform_real_distribution<float> unit(0.0f, 1.0f);
         std::array<glm::vec4, streakCount> seeds;
@@ -52,13 +59,9 @@ RainRenderer::RainRenderer(const std::filesystem::path& shaderDirectory, DrawShe
         glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(glm::vec4), nullptr);
         glVertexAttribDivisor(0, 1);
     } catch (...) {
-        glBindVertexArray(static_cast<GLuint>(previousVao));
-        glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(previousBuffer));
         release();
         throw;
     }
-    glBindVertexArray(static_cast<GLuint>(previousVao));
-    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(previousBuffer));
 }
 
 RainRenderer::~RainRenderer() { release(); }
@@ -67,15 +70,15 @@ void RainRenderer::createShelterMap(const std::filesystem::path& directory) {
     shelterProgram_ = createShaderProgram(directory / "rain_shelter.vert", directory / "rain_shelter.frag");
     shelterModelLocation_ = glGetUniformLocation(shelterProgram_, "uModel");
     shelterWriteLocation_ = glGetUniformLocation(shelterProgram_, "uShelter");
-    shelterReadLocation_ = glGetUniformLocation(program_, "uShelter");
-    shelterTextureLocation_ = glGetUniformLocation(program_, "uShelterMap");
+    if (splashesEnabled()) groundLocation_ = glGetUniformLocation(shelterProgram_, "uGround");
 
     GLint texture, framebuffer;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
     glGenTextures(1, &shelterTexture_);
     glBindTexture(GL_TEXTURE_2D, shelterTexture_);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R16, shelterResolution, shelterResolution, 0, GL_RED, GL_UNSIGNED_SHORT, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, splashesEnabled() ? GL_RG16 : GL_R16, shelterResolution, shelterResolution,
+                 0, splashesEnabled() ? GL_RG : GL_RED, GL_UNSIGNED_SHORT, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glGenFramebuffers(1, &shelterFramebuffer_);
@@ -110,7 +113,7 @@ void RainRenderer::updateShelterMap(glm::vec3 eye) {
     glBlendEquation(GL_MAX);
     glUseProgram(shelterProgram_);
     glUniform4f(shelterWriteLocation_, center.x, center.y, center.z, 1.0f / shelterSize);
-    drawShelter_({low, high}, shelterModelLocation_);
+    drawSurfaces_({low, high}, shelterModelLocation_, groundLocation_);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
     if (scissor) glEnable(GL_SCISSOR_TEST);
@@ -123,73 +126,46 @@ void RainRenderer::release() noexcept {
     if (shelterProgram_) glDeleteProgram(shelterProgram_);
     glDeleteBuffers(1, &seeds_);
     glDeleteVertexArrays(1, &vao_);
-    if (program_) glDeleteProgram(program_);
+    glDeleteProgram(streaks_.program);
+    glDeleteProgram(splashes_.program);
 }
 
 void RainRenderer::draw(const Camera& camera, float aspect, double seconds, float nightBlend,
                         const NightLighting& lighting) {
-    GLint program = 0, vao = 0, sourceRgb = 0, destRgb = 0, sourceAlpha = 0, destAlpha = 0;
-    GLint equationRgb = 0, equationAlpha = 0;
-    GLboolean depthWrite = GL_TRUE;
-    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
-    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
-    glGetIntegerv(GL_BLEND_SRC_RGB, &sourceRgb);
-    glGetIntegerv(GL_BLEND_DST_RGB, &destRgb);
-    glGetIntegerv(GL_BLEND_SRC_ALPHA, &sourceAlpha);
-    glGetIntegerv(GL_BLEND_DST_ALPHA, &destAlpha);
-    glGetIntegerv(GL_BLEND_EQUATION_RGB, &equationRgb);
-    glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &equationAlpha);
-    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWrite);
-    const auto depthTest = glIsEnabled(GL_DEPTH_TEST);
-    const auto blend = glIsEnabled(GL_BLEND);
-    const auto cull = glIsEnabled(GL_CULL_FACE);
-
+    ParticleDrawState state;
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     updateShelterMap(camera.position());
-    GLint activeTexture, texture;
-    glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
-    glActiveTexture(GL_TEXTURE0);
-    glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
     glBindTexture(GL_TEXTURE_2D, shelterTexture_);
-    glUseProgram(program_);
-    glUniform1i(shelterTextureLocation_, 0);
     const auto center = *shelterCenter_;
-    glUniform4f(shelterReadLocation_, center.x, center.y, center.z, 1.0f / shelterSize);
     const auto view = camera.view();
     const auto projection = sceneProjection(camera, aspect);
     const auto eye = camera.position();
     const auto light = flashlightView(camera, lighting);
-    glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
-    glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(projection));
-    glUniform3fv(eyeLocation_, 1, glm::value_ptr(eye));
-    glUniform1f(timeLocation_, static_cast<float>(seconds));
-    glUniform1f(nightBlendLocation_, nightBlend);
-    glUniform3fv(lightPositionLocation_, 1, glm::value_ptr(light.position));
-    glUniform3fv(directionLocation_, 1, glm::value_ptr(light.direction));
-    glUniform3fv(colorLocation_, 1, glm::value_ptr(lighting.flashlightColor));
-    glUniform3f(coneLocation_, lighting.flashlightRange,
-                std::cos(glm::radians(lighting.innerAngle)), std::cos(glm::radians(lighting.outerAngle)));
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
-    // Sparse reflections add light without requiring a sorted particle list.
-    // Preserve framebuffer alpha and the scene depth buffer for overlays.
+    // Add light without sorting while preserving framebuffer alpha and depth.
     glBlendEquation(GL_FUNC_ADD);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
     glBindVertexArray(vao_);
-    glDrawArraysInstanced(GL_TRIANGLES, 0, 6, streakCount);
-
-    glBindTexture(GL_TEXTURE_2D, texture);
-    glActiveTexture(activeTexture);
-    glBindVertexArray(static_cast<GLuint>(vao));
-    glUseProgram(static_cast<GLuint>(program));
-    glDepthMask(depthWrite);
-    if (depthTest) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
-    if (blend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
-    if (cull) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
-    glBlendFuncSeparate(static_cast<GLenum>(sourceRgb), static_cast<GLenum>(destRgb),
-                        static_cast<GLenum>(sourceAlpha), static_cast<GLenum>(destAlpha));
-    glBlendEquationSeparate(static_cast<GLenum>(equationRgb), static_cast<GLenum>(equationAlpha));
+    const auto drawPass = [&](const Pass& pass, GLsizei count) {
+        glUseProgram(pass.program);
+        glUniform1i(pass.map, 0);
+        glUniform4f(pass.shelter, center.x, center.y, center.z, 1.0f / shelterSize);
+        glUniformMatrix4fv(pass.view, 1, GL_FALSE, glm::value_ptr(view));
+        glUniformMatrix4fv(pass.projection, 1, GL_FALSE, glm::value_ptr(projection));
+        glUniform3fv(pass.eye, 1, glm::value_ptr(eye));
+        glUniform1f(pass.time, static_cast<float>(seconds));
+        glUniform1f(pass.nightBlend, nightBlend);
+        glUniform3fv(pass.lightPosition, 1, glm::value_ptr(light.position));
+        glUniform3fv(pass.direction, 1, glm::value_ptr(light.direction));
+        glUniform3fv(pass.color, 1, glm::value_ptr(lighting.flashlightColor));
+        glUniform3f(pass.cone, lighting.flashlightRange,
+                    std::cos(glm::radians(lighting.innerAngle)), std::cos(glm::radians(lighting.outerAngle)));
+        glDrawArraysInstanced(GL_TRIANGLES, 0, 6, count);
+    };
+    drawPass(streaks_, streakCount);
+    if (splashesEnabled()) drawPass(splashes_, splashCount);
 }
 
 } // namespace viewer

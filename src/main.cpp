@@ -125,6 +125,7 @@ struct Options {
     bool explicitDayNight = false;
     bool rain = false;
     bool lightning = true;
+    bool wetAsphalt = true, rainSplashes = true, flashlightDust = true;
     bool sky = true;
     bool noBirds = false, explicitBirds = false;
     viewer::BirdFlockSettings birds;
@@ -285,6 +286,9 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
             options.explicitDayNight = true;
         }
         else if (argument == "--rain") options.rain = true;
+        else if (argument == "--no-wet-asphalt") options.wetAsphalt = false;
+        else if (argument == "--no-rain-splashes") options.rainSplashes = false;
+        else if (argument == "--no-flashlight-dust") options.flashlightDust = false;
         else if (argument == "--no-lightning") options.lightning = false;
         else if (argument == "--no-sky") options.sky = false;
         else if (argument == "--no-audio") options.audio.enabled = false;
@@ -443,6 +447,9 @@ void printHelp() {
               << "  --day-length S      Seconds per full day, default 1200; 0 freezes the hour\n"
               << "  --night             Fixed night with a camera flashlight\n"
               << "  --rain              Enable rain and occasional lightning\n"
+              << "  --no-wet-asphalt    Keep asphalt dry during rain\n"
+              << "  --no-rain-splashes  Disable ground splashes during rain\n"
+              << "  --no-flashlight-dust Disable floating dust in the flashlight beam\n"
               << "  --no-lightning      Keep rain without flashes\n"
               << "  --no-sky            Use the flat fog color as the background\n"
               << "  --birds             Enable bird flocks even on small test scenes\n"
@@ -2204,7 +2211,8 @@ int run(const Options& options) {
     renderer.setOldForestDistance(options.oldForestDistance);
     renderer.setNight(options.night);
     renderer.setSky(options.sky);
-    renderer.setRain(options.rain);
+    renderer.setRain(options.rain, options.wetAsphalt, options.rainSplashes);
+    renderer.setFlashlightDust(options.flashlightDust);
     renderer.setHaze(options.haze);
     renderer.setGroundFog(options.groundFog);
     viewer::Atmosphere atmosphere;
