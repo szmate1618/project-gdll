@@ -3925,7 +3925,8 @@ Rain remains visible through windows and open doors. The vertex shader skips
 streaks below nearby roofs and other fixed building exteriors, including balcony
 slabs. The shelter pass uses the actual meshes, so open courtyards still get
 rain. It works with shadows and roof batching switched off. Trees, vehicles
-and moving objects do not provide overhead shelter. The rain audio is unchanged.
+and moving objects do not provide overhead shelter. The [rain sound](AUDIO.md#indoor-rain)
+becomes quieter and muffled when the camera enters a building.
 
 The first rainy frame draws the highest exterior surface into a 256 × 256
 single-channel 16-bit texture covering 48 × 48 m (128 KiB). The map uses the

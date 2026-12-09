@@ -319,7 +319,7 @@ target_link_libraries(viewer_undergrowth PUBLIC viewer_trees viewer_noise viewer
 viewer_warnings(viewer_undergrowth)
 
 if(GD_VIEWER)
-add_library(viewer_audio STATIC src/audio.cpp src/audio_wave.cpp src/impact_synthesis.cpp src/impact_audio.cpp)
+add_library(viewer_audio STATIC src/audio.cpp src/audio_wave.cpp src/rain_audio.cpp src/impact_synthesis.cpp src/impact_audio.cpp)
 target_include_directories(viewer_audio PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(viewer_audio PUBLIC glm::glm viewer_acoustics PRIVATE OpenAL::OpenAL)
 viewer_warnings(viewer_audio)
@@ -887,6 +887,12 @@ if(BUILD_TESTING AND GD_VIEWER)
     set_tests_properties(viewer_audio PROPERTIES ENVIRONMENT "ALSOFT_DRIVERS=null;ALSOFT_LOGLEVEL=0" TIMEOUT 15)
     add_test(NAME viewer_audio_unavailable COMMAND test_audio "${CMAKE_CURRENT_BINARY_DIR}/audio-tests/unavailable" unavailable)
     set_tests_properties(viewer_audio_unavailable PROPERTIES ENVIRONMENT "ALSOFT_DRIVERS=gdll-unavailable;ALSOFT_LOGLEVEL=0" TIMEOUT 15)
+
+    add_executable(test_rain_audio tests/test_rain_audio.cpp)
+    target_link_libraries(test_rain_audio PRIVATE viewer_audio OpenAL::OpenAL)
+    viewer_warnings(test_rain_audio)
+    add_test(NAME viewer_rain_audio COMMAND test_rain_audio)
+    set_tests_properties(viewer_rain_audio PROPERTIES ENVIRONMENT "ALSOFT_DRIVERS=null;ALSOFT_LOGLEVEL=0" TIMEOUT 15)
 
     add_executable(test_impact_audio tests/test_impact_audio.cpp)
     target_link_libraries(test_impact_audio PRIVATE viewer_audio OpenAL::OpenAL)

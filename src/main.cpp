@@ -2073,6 +2073,13 @@ int run(const Options& options) {
     app.floorplans = &floorplans;
     auto audioOptions = options.audio;
     audioOptions.rain = options.rain;
+    if (options.rain) {
+        audioOptions.rainIndoors = [&app] {
+            // Center a small probe on the listener, also in free flight.
+            const auto eye = app.rig.camera().position();
+            return app.world.insideBuilding(eye - glm::vec3(0, .01f, 0), .01f, .02f);
+        };
+    }
     viewer::SceneAudio audio(audioOptions);
     app.audio = &audio;
     app.grenades = &grenades;

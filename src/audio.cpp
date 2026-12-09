@@ -1,6 +1,7 @@
 #include "audio.hpp"
 #include "audio_wave.hpp"
 #include "impact_audio.hpp"
+#include "rain_audio.hpp"
 
 #include <AL/al.h>
 #include <AL/alc.h>
@@ -90,6 +91,13 @@ struct AudioSystem::Impl {
             checkAudio("Stream ambience");
         }
     };
+    struct RainStream : Stream {
+        std::optional<RainAudio> shelter;
+        void update() {
+            if (shelter) shelter->update(RainAudio::Clock::now());
+            Stream::update();
+        }
+    };
 
     ALCdevice* device = nullptr;
     ALCcontext* context = nullptr;
@@ -98,13 +106,15 @@ struct AudioSystem::Impl {
     glm::vec3 listener{0};
     std::array<Sound, effectCount> sounds{};
     std::vector<Voice> effects, zombies;
-    std::vector<std::unique_ptr<Stream>> streams;
+    std::unique_ptr<Stream> wind;
+    std::unique_ptr<RainStream> rain;
     std::unique_ptr<ImpactAudio> impacts;
 
     ~Impl() {
         if (context) {
             alcMakeContextCurrent(context);
-            streams.clear();
+            wind.reset();
+            rain.reset();
             for (const auto& voice : effects) if (voice.source) alDeleteSources(1, &voice.source);
             for (const auto& voice : zombies) if (voice.source) alDeleteSources(1, &voice.source);
             for (const auto& sound : sounds) if (sound.buffer) alDeleteBuffers(1, &sound.buffer);
@@ -136,22 +146,24 @@ struct AudioSystem::Impl {
         }
     }
 
-    void addStream(const std::filesystem::path& path, float gain) {
+    template<class T, class Configure>
+    void startStream(std::unique_ptr<T>& slot, const std::filesystem::path& path, Configure configure) {
         try {
-            auto stream = std::make_unique<Stream>();
+            auto stream = std::make_unique<T>();
             stream->wave = std::make_unique<AudioWave>(path);
             alGenSources(1, &stream->source);
             checkAudio("Create ambience source");
             alSourcei(stream->source, AL_SOURCE_RELATIVE, AL_TRUE);
             alSourcef(stream->source, AL_ROLLOFF_FACTOR, 0);
-            alSourcef(stream->source, AL_GAIN, gain);
             alGenBuffers(static_cast<ALsizei>(stream->buffers.size()), stream->buffers.data());
             checkAudio("Create ambience buffers");
             for (const auto buffer : stream->buffers) stream->fill(buffer);
             alSourceQueueBuffers(stream->source, static_cast<ALsizei>(stream->buffers.size()), stream->buffers.data());
+            checkAudio("Queue ambience");
+            configure(*stream);
             alSourcePlay(stream->source);
             checkAudio("Start ambience");
-            streams.push_back(std::move(stream));
+            slot = std::move(stream);
         } catch (const std::exception& error) {
             std::cerr << "Audio ambience skipped: " << error.what() << '\n';
         }
@@ -190,8 +202,16 @@ struct AudioSystem::Impl {
             }
         }
         if (options.ambience) {
-            addStream(options.directory / "wind.wav", 0.25f);
-            if (options.rain) addStream(options.directory / "rain.wav", 0.4f);
+            startStream(wind, options.directory / "wind.wav", [](Stream& stream) {
+                alSourcef(stream.source, AL_GAIN, .25f);
+            });
+            if (options.rain) {
+                startStream(rain, options.directory / "rain.wav", [&](RainStream& stream) {
+                    alSourcef(stream.source, AL_GAIN, RainAudio::outdoorGain);
+                    if (options.rainIndoors)
+                        stream.shelter.emplace(stream.source, options.rainIndoors, RainAudio::Clock::now());
+                });
+            }
         }
         checkAudio("Initialize audio");
         ready = true;
@@ -369,14 +389,16 @@ bool AudioSystem::playZombie(std::size_t id, AudioEffect effect, int priority, f
 void AudioSystem::update() {
     if (!enabled()) return;
     impl_->impacts->service();
-    auto& streams = impl_->streams;
-    for (auto it = streams.begin(); it != streams.end();) {
-        try { (*it)->update(); ++it; }
+    const auto service = [](auto& stream) {
+        if (!stream) return;
+        try { stream->update(); }
         catch (const std::exception& error) {
             std::cerr << "Audio stream stopped: " << error.what() << '\n';
-            it = streams.erase(it);
+            stream.reset();
         }
-    }
+    };
+    service(impl_->wind);
+    service(impl_->rain);
     try { checkAudio("Update audio"); }
     catch (const std::exception& error) {
         std::cerr << "Audio disabled: " << error.what() << '\n';
@@ -399,7 +421,8 @@ AudioStats AudioSystem::stats() const {
         result.zombieEmitters.push_back(*voice.zombie);
         if (sourceState(voice.source) == AL_PLAYING) result.zombies.push_back(*voice.zombie);
     }
-    for (const auto& stream : impl_->streams) {
+    for (const auto* stream : std::array<const Impl::Stream*, 2>{impl_->wind.get(), impl_->rain.get()}) {
+        if (!stream) continue;
         ALint queued = 0;
         alGetSourcei(stream->source, AL_BUFFERS_QUEUED, &queued);
         result.streamBuffers += static_cast<std::size_t>(queued);

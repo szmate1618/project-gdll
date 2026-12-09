@@ -56,9 +56,20 @@ int main(int argc, char** argv) {
         for (const auto* material : {"metal", "wood", "glass", "rock", "soft"})
             for (const auto* surface : {"soft", "hard"})
                 writeAudioFixture(options.directory / (std::string("impact_")+material+"_"+surface+".wav"), 1, samples);
+        int indoorChecks = 0;
+        options.rainIndoors = [&] { ++indoorChecks; return true; };
+        {
+            auto dry = options;
+            dry.rain = false;
+            viewer::AudioSystem audio(dry);
+            audio.update();
+            require(audio.stats().playingStreams == 1 && indoorChecks == 0,
+                    "Dry weather must play wind without sampling rain shelter");
+        }
         {
             viewer::AudioSystem audio(options);
             require(audio.enabled(), "OpenAL null backend must initialize without hardware");
+            require(indoorChecks == 1, "Rain must sample the listener's initial shelter");
             require(!audio.hrtfEnabled(), "Ordinary stereo option disables HRTF");
             viewer::Camera camera;
             camera.setPosition({12, 3, -8});
@@ -126,6 +137,7 @@ int main(int argc, char** argv) {
             std::this_thread::sleep_for(std::chrono::milliseconds(650));
             audio.update();
             const auto after = audio.stats();
+            require(indoorChecks > 1, "Streaming rain must resample shelter during playback");
             require(after.streamBuffers == 8 && after.playingStreams == 2 &&
                     after.streamFramesRead > before.streamFramesRead,
                     "Ambience remains bounded and resumes after a stall");
@@ -153,6 +165,14 @@ int main(int argc, char** argv) {
                     "Valid effects and rain still play without wind or zombie assets");
             audio.update();
             require(alGetError() == AL_NO_ERROR, "Partial asset availability produces no AL errors");
+        }
+        std::filesystem::remove(options.directory / "rain.wav");
+        indoorChecks = 0;
+        {
+            viewer::AudioSystem audio(options);
+            audio.update();
+            require(audio.enabled() && audio.stats().playingStreams == 0 && indoorChecks == 0,
+                    "Missing rain audio must not start shelter processing");
         }
         options.enabled = false;
         viewer::AudioSystem muted(options);

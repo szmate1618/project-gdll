@@ -128,6 +128,22 @@ updates, including while minimized; a completely drained queue restarts after
 a stall. Reads run on the app thread, so use local files. Disk stalls can cause
 an audible gap. OpenAL mixes asynchronously.
 
+### Indoor rain
+
+With `--rain`, the viewer checks the camera eye against the collision world's
+building geometry when the rain stream starts and at most ten times per second
+afterward. The check works in walking and free-fly modes, including buildings
+whose interiors have not streamed in. Open courtyards and positions above
+the roof keep the outdoor mix.
+
+Crossing a doorway fades the rain over 0.3 seconds of real time. Indoors the
+rain source gain drops from 0.40 to 0.16 (about 8 dB). An OpenAL EFX low-pass
+filter further softens the high frequencies. Leaving restores the outdoor
+gain and detaches the filter without restarting the recording. Wind, other
+sounds and AI hearing are unaffected. If EFX is unavailable the gain fade
+still works. Without an active rain stream there is no shelter query, fade
+timer or filter.
+
 ## Physical impact sounds
 
 Dropped equippable items, thrown grenades, interior crates and promoted forest
@@ -386,7 +402,7 @@ attenuation; wall occlusion, room acoustics and voice chat are not implemented.
 ## Checks and code
 
 ```bash
-ctest --test-dir build -R '^viewer_(audio.*|scene_audio|weapons|player_noise|zombie_behavior)$' --output-on-failure
+ctest --test-dir build -R '^viewer_(audio.*|rain_audio|scene_audio|weapons|player_noise|zombie_behavior)$' --output-on-failure
 ctest --test-dir build -R '^multiplayer_(sounds|client_audio|game_sessions|client_weapons)$' --output-on-failure
 .venv/bin/python -m unittest discover -s tests -p 'test_audio_assets.py' -v
 ```
@@ -394,8 +410,10 @@ ctest --test-dir build -R '^multiplayer_(sounds|client_audio|game_sessions|clien
 The backend tests use OpenAL Soft's **null output**, so no audio device or display
 is required. They check camera coordinates/orientation, fixed voice limits,
 nearby priority, HRTF initialization, preload reuse, bounded streaming and restart
-after underrun. A separate process tests unavailable-device fallback. Scene tests
-check corpse removal, neighborhood changes, movement playback without zombies,
+after underrun. The rain test uses OpenAL Soft loopback to measure low and high
+tones while entering and leaving shelter. A separate process tests fallback
+when no device is available. Scene tests check corpse removal, neighborhood
+changes, movement playback without zombies,
 and independent AI hearing with audio enabled and muted. Decoder tests use small
 synthetic WAVs, including malformed and truncated files. Pure cue tests check
 reaction freshness/variation, movement footsteps, and slam hysteresis/debounce.
@@ -406,6 +424,7 @@ or asset quality.
 - `src/audio_wave.hpp/.cpp`: PCM16 parsing and incremental reading.
 - `src/audio.hpp/.cpp`: OpenAL device/context lifetime, preloaded buffers, sources,
   listener, voice priority, and streaming queues.
+- `src/rain_audio.hpp/.cpp` controls rain gain and treble during doorway transitions.
 - `src/scene_audio.hpp/.cpp`: Camera/gameplay routing and indexed zombie selection.
 - `src/zombie_audio.hpp/.cpp`: Deterministic reaction, moan, and footstep scheduling.
 - `src/door_slam.hpp/.cpp`: Shared closure thresholds and speed-scaled slam levels.

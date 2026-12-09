@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -26,6 +27,9 @@ struct AudioOptions {
     bool hrtf = true;
     float gain = 0.6f;
     std::size_t effectVoices = 24, zombieVoices = 8;
+    // Optional app-thread query, borrowed captures must outlive playback.
+    // Only the active rain stream samples it.
+    std::function<bool()> rainIndoors{};
 };
 
 struct AudioEmitter {
