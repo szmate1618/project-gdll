@@ -118,6 +118,7 @@ DayNightLighting Renderer::lightingForFrame() const {
     result.sun = lighting_;
     result.fogColor = atmosphere_.color;
     if (night_) {
+        result.sun.direction = glm::normalize(glm::vec3(0, -.85f, -.30f));
         result.sun.color = glm::vec3(0);
         result.sun.skyAmbient = nightLighting_.skyAmbient;
         result.sun.groundAmbient = nightLighting_.groundAmbient;

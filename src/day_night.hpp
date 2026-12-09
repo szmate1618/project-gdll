@@ -21,6 +21,10 @@ struct DayNightLighting {
 DayNightLighting dayNightLighting(double hour, const SunLighting& day = {},
                                  const NightLighting& night = {}, const Atmosphere& atmosphere = {});
 
+// Only called for rain. Modulates the current frame's ambient and fog colors
+// without changing direct illumination, shadow selection or the flashlight.
+void applyRainLightning(DayNightLighting& lighting, double animationSeconds);
+
 // Approximate day/night modulation for renderers that already output display
 // RGB. Encode the shared linear unlit light once on the CPU, then multiply the
 // existing shader color by this tint; white preserves the daylight appearance.

@@ -16,7 +16,10 @@ each refresh. The existing camera draw list is reused, so there is no extra
 town visibility query for the capture. Between refreshes, four vertices place
 that image on a rectangle fixed to the capture camera at the **selected distance** (1 km for the startup flag).
 The current camera projects those vertices; the fragment shader samples only
-color. The rectangle fills the screen at capture time.
+color. The rectangle fills the screen at capture time. Uncovered texels are
+transparent. After opaque foreground draws, the renderer draws the sky and
+then composites cached color over it only where scene depth is still clear.
+The sky follows the current view and lighting even between refreshes.
 
 Turning or moving can expose empty image margins. These gaps wait for the next
 scheduled refresh; there is no patching or extra geometry pass on turns. Camera

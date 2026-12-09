@@ -34,7 +34,9 @@ float depth(int x, int y) {
 void depthState(viewer::SceneDepthMode mode) {
     GLint function = 0;
     GLboolean write = GL_FALSE;
-    GLdouble clear = -1;
+    GLdouble clear = -1, range[2]{};
+    glGetDoublev(GL_DEPTH_RANGE, range);
+    require(range[0] == 0 && range[1] == 1, "The background pass must restore the scene depth range");
     glGetIntegerv(GL_DEPTH_FUNC,&function);
     glGetBooleanv(GL_DEPTH_WRITEMASK,&write);
     glGetDoublev(GL_DEPTH_CLEAR_VALUE,&clear);
@@ -207,6 +209,14 @@ void run(viewer::SceneDepthMode mode) {
             "A turn must reuse the rectangle and accept gaps until the next refresh");
     camera.setOrientation(-90,0); renderer.render(camera,.003,{},.003);
     require(!renderer.distantCacheStats().refreshed, "Returning must reuse the same captured rectangle");
+    renderer.setSky(true);
+    renderer.render(camera, .0035, {}, .0035);
+    const auto sky = pixels(320,180);
+    const auto above = static_cast<std::size_t>((170*320+160)*3);
+    require(!renderer.distantCacheStats().refreshed && sky[above] + 30 < center[above],
+            "A reused capture must leave the live sky visible above distant scenery");
+    require(sky[index+1] == 255 && sky[farIndex] == 255 && sky[farIndex+1] == 0,
+            "The live sky must stay behind both foreground and cached surfaces");
     for (const float yaw : {-90.0f,45.0f}) {
         camera.setOrientation(yaw,-5); compare(renderer,camera,.004,320,180);
     }

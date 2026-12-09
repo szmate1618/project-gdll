@@ -84,6 +84,27 @@ void checkLighting() {
             "Low sunlight must have a warmer color than daylight");
 }
 
+void checkLightning() {
+    for (double hour : {0.0, 6.0, 12.0}) {
+        const auto base = viewer::dayNightLighting(hour);
+        const auto at = [&](double seconds) {
+            auto frame = base;
+            viewer::applyRainLightning(frame, seconds);
+            require(frame.sun.direction == base.sun.direction && frame.sun.color == base.sun.color &&
+                    frame.nightBlend == base.nightBlend, "Lightning must preserve direct lights and shadow selection");
+            return frame;
+        };
+        const auto flash = at(8.0);
+        require(flash.sun.skyAmbient.b > base.sun.skyAmbient.b && flash.sun.groundAmbient.b > base.sun.groundAmbient.b &&
+                flash.unlitColor.b > base.unlitColor.b && flash.fogColor.b > base.fogColor.b,
+                "Flash must light scenery, unlit cards and the fog together");
+        require(at(7.9).fogColor == base.fogColor && at(8.6).fogColor == base.fogColor &&
+                at(8.2).fogColor.b < flash.fogColor.b && at(8.2).fogColor.b > base.fogColor.b,
+                "Lightning must fade and leave the base palette unchanged between flashes");
+        require(at(8.0).fogColor == flash.fogColor, "Seeking back to a flash must reproduce it");
+    }
+}
+
 void checkContinuity() {
     auto previous = viewer::dayNightLighting(0);
     // Sample the full day, including both sides of each fade threshold and
@@ -119,6 +140,7 @@ int main() {
     try {
         checkClock();
         checkLighting();
+        checkLightning();
         checkContinuity();
         checkDisplayTint();
         std::cout << "Day/night tests passed\n";

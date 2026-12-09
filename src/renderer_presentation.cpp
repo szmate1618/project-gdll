@@ -87,14 +87,28 @@ void Renderer::writeScreenshot(const std::filesystem::path& path) const {
     if (!output) throw std::runtime_error("Error writing screenshot: " + path.string());
     // A deterministic readback confirms a draw produced pixels beyond the sky.
     std::size_t foreground = 0;
-    const auto background = glm::clamp(backgroundSrgb_, glm::vec3(0), glm::vec3(1));
-    for (std::size_t p = 0; p < pixels.size(); p += 3)
-        if (std::abs(static_cast<int>(pixels[p]) - static_cast<int>(std::lround(background.r * 255))) > 2 ||
-            std::abs(static_cast<int>(pixels[p + 1]) - static_cast<int>(std::lround(background.g * 255))) > 2 ||
-            std::abs(static_cast<int>(pixels[p + 2]) - static_cast<int>(std::lround(background.b * 255))) > 2) ++foreground;
+    if (sky_) {
+        // A gradient, stars and discs can fill an otherwise empty frame.
+        // Read live geometry coverage only for this diagnostic, never in play.
+        std::vector<float> depth(static_cast<std::size_t>(width_) * height_);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_);
+        glReadPixels(0, 0, width_, height_, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, overlayActive_ ? overlayFramebuffer_ : framebuffer_);
+        checkErrors("screenshot depth readback");
+        const float clear = sceneDepthMode_ == SceneDepthMode::Reversed32 ? 0.f : 1.f;
+        for (const auto value : depth) if (value != clear) ++foreground;
+    } else {
+        const auto background = glm::clamp(backgroundSrgb_, glm::vec3(0), glm::vec3(1));
+        for (std::size_t p = 0; p < pixels.size(); p += 3)
+            if (std::abs(static_cast<int>(pixels[p]) - static_cast<int>(std::lround(background.r * 255))) > 2 ||
+                std::abs(static_cast<int>(pixels[p + 1]) - static_cast<int>(std::lround(background.g * 255))) > 2 ||
+                std::abs(static_cast<int>(pixels[p + 2]) - static_cast<int>(std::lround(background.b * 255))) > 2) ++foreground;
+    }
     std::cout << "Screenshot: " << path << " (" << width << 'x' << height
               << ", " << foreground << " foreground pixels)\n";
-    if (!foreground) throw std::runtime_error("Render readback contains only background; model may be out of view");
+    // A cached distant landscape contributes color but no live depth.
+    if (!foreground && !(sky_ && distantStats_.active))
+        throw std::runtime_error("Render readback contains only background; model may be out of view");
 }
 
 } // namespace viewer

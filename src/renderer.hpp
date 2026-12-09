@@ -52,6 +52,7 @@ namespace viewer {
 class DogLayer;
 
 class RainRenderer;
+class SkyRenderer;
 class TunnelVisionRenderer;
 class BloodMistRenderer;
 class LiquidRenderer;
@@ -211,6 +212,7 @@ public:
     void setNight(bool enabled) { night_ = enabled; dayNight_.reset(); }
     // Overrides the fixed lighting palette until the next setNight call.
     void setDayNightLighting(const DayNightLighting& lighting) { dayNight_ = lighting; }
+    void setSky(bool enabled);
     void setRain(bool enabled);
     void setHaze(bool enabled) { haze_ = enabled; }
     void setTerrainGrass(bool enabled) { terrainGrassEnabled_ = enabled; }
@@ -739,6 +741,7 @@ private:
     float zombieEyesightPadding_ = 0;
     std::size_t zombieCount_ = 0, zombieVisibleCount_ = 0, zombieDrawCalls_ = 0;
     Material fallback_;
+    std::unique_ptr<SkyRenderer> sky_;
     std::unique_ptr<RainRenderer> rain_;
     std::unique_ptr<BloodMistRenderer> bloodMist_;
     std::unique_ptr<LiquidRenderer> liquids_;

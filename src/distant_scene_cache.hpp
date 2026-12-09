@@ -30,7 +30,8 @@ public:
     // Keep projection conventional for rectangle/culling calculations. The draw
     // callback supplies the GPU projection matching the active scene depth.
     void update(const Camera& camera, const glm::mat4& projection, int width, int height, double seconds,
-                glm::vec3 background, const std::function<void(const glm::mat4&, const glm::mat4&)>& draw);
+                const std::function<void(const glm::mat4&, const glm::mat4&)>& draw);
+    // The background pass sets depth to the clear value and disables culling.
     void composite(const Camera& camera, const glm::mat4& projection);
     glm::vec3 origin() const { return origin_; }
     DistantCacheStats stats;

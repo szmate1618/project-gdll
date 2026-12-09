@@ -5,6 +5,7 @@
 #include "door_layer.hpp"
 #include "floorplan_layer.hpp"
 #include "rain_renderer.hpp"
+#include "sky_renderer.hpp"
 #include "blood_mist_renderer.hpp"
 #include "liquid_renderer.hpp"
 #include "binding_renderer.hpp"
@@ -256,6 +257,7 @@ void Renderer::release() noexcept {
     grips_.reset();
     fire_.reset();
     rain_.reset();
+    sky_.reset();
     tunnelVision_.reset();
     releaseZombies();
     releaseDogs();
@@ -462,6 +464,11 @@ void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const gl
         return a < b;
     });
     sceneStats_.visible = visibleScene_.size() + extraBatchSources;
+}
+
+void Renderer::setSky(bool enabled) {
+    if (!enabled) sky_.reset();
+    else if (!sky_) sky_ = std::make_unique<SkyRenderer>(shaderDirectory_);
 }
 
 void Renderer::setRain(bool enabled) {
@@ -673,7 +680,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         distantCache_->setDistance(distantSceneDistance_);
         const double cacheSeconds = presentationSeconds ? *presentationSeconds :
             std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        distantCache_->update(camera, projection, width_, height_, cacheSeconds, backgroundSrgb_,
+        distantCache_->update(camera, projection, width_, height_, cacheSeconds,
             [&](const glm::mat4& captureView, const glm::mat4& captureProjection) {
                 selectBasicShader(true);
                 materialState_.reset();
@@ -691,7 +698,6 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     glClearColor(backgroundSrgb_.r, backgroundSrgb_.g, backgroundSrgb_.b, 1.0f);
     glDepthMask(GL_TRUE);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    if (cache) distantCache_->composite(camera, projection);
     selectBasicShader(true);
     // The cache already gathered the full camera list. Filter its live draws
     // after the near/far split, preserving the original list for far captures.
@@ -748,6 +754,24 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         drawForests(nearQuery, false, cameraVisibility_.forests, vegetationOcclusion);
     }
     staticPass_ = StaticPass::All;
+    if (sky_ || cache) {
+        // Only fill untouched pixels. Pin the depth range to the exact clear
+        // value since z = w can round away from one during perspective division.
+        const double farDepth = sceneReversedDepth ? 0.0 : 1.0;
+        glDepthRange(farDepth, farDepth);
+        glDepthFunc(GL_EQUAL);
+        glDepthMask(GL_FALSE);
+        glDisable(GL_CULL_FACE);
+        if (sky_) sky_->draw(view, projection, lighting, backgroundSrgb_, bool(rain_));
+        if (cache) {
+            distantCache_->composite(camera, projection);
+            materialState_.reset(); // The rectangle bound its color texture on unit zero.
+        }
+        glDepthRange(0, 1);
+        glDepthFunc(sceneReversedDepth ? GL_GREATER : GL_LESS);
+        glDepthMask(GL_TRUE);
+        selectBasicShader(true);
+    }
     if (!playerAttributes_) {
         drawZombies(animationSeconds);
         drawDogs();

@@ -124,6 +124,8 @@ struct Options {
     viewer::DayNightCycle dayNight;
     bool explicitDayNight = false;
     bool rain = false;
+    bool lightning = true;
+    bool sky = true;
     bool noBirds = false, explicitBirds = false;
     viewer::BirdFlockSettings birds;
     viewer::AudioOptions audio{VIEWER_AUDIO_DIR};
@@ -283,6 +285,8 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
             options.explicitDayNight = true;
         }
         else if (argument == "--rain") options.rain = true;
+        else if (argument == "--no-lightning") options.lightning = false;
+        else if (argument == "--no-sky") options.sky = false;
         else if (argument == "--no-audio") options.audio.enabled = false;
         else if (argument == "--no-hrtf") options.audio.hrtf = false;
         else if (argument == "--audio-dir") options.audio.directory = value();
@@ -438,7 +442,9 @@ void printHelp() {
               << "  --time-of-day H     Starting hour in [0, 24), default 12 (noon)\n"
               << "  --day-length S      Seconds per full day, default 1200; 0 freezes the hour\n"
               << "  --night             Fixed night with a camera flashlight\n"
-              << "  --rain              Enable nearby animated rain streaks\n"
+              << "  --rain              Enable rain and occasional lightning\n"
+              << "  --no-lightning      Keep rain without flashes\n"
+              << "  --no-sky            Use the flat fog color as the background\n"
               << "  --birds             Enable bird flocks even on small test scenes\n"
               << "  --bird-flocks N     Flock count (default 6, max 64)\n"
               << "  --birds-per-flock N Birds per flock (default 192, max 4096; total max 65536)\n"
@@ -2197,6 +2203,7 @@ int run(const Options& options) {
     renderer.setTreeBillboardDistance(options.treeBillboardDistance);
     renderer.setOldForestDistance(options.oldForestDistance);
     renderer.setNight(options.night);
+    renderer.setSky(options.sky);
     renderer.setRain(options.rain);
     renderer.setHaze(options.haze);
     renderer.setGroundFog(options.groundFog);
@@ -2472,15 +2479,12 @@ int run(const Options& options) {
         }
         if (!simulated) audio.service();
         app.displayedAnimationSeconds = options.animationTime.value_or(simulationClock.seconds());
-        glm::vec3 dayNightTint;
-        if (!options.night) {
-            displayedHour = options.dayNight.hourAt(simulationClock.seconds());
-            const auto lighting = viewer::dayNightLighting(displayedHour, {}, {}, atmosphere);
-            renderer.setDayNightLighting(lighting);
-            dayNightTint = viewer::dayNightDisplayTint(lighting);
-        } else {
-            dayNightTint = viewer::dayNightDisplayTint(viewer::dayNightLighting(0));
-        }
+        displayedHour = options.night ? 0.0 : options.dayNight.hourAt(simulationClock.seconds());
+        auto lighting = viewer::dayNightLighting(displayedHour, {}, {}, atmosphere);
+        if (options.rain && options.lightning)
+            viewer::applyRainLightning(lighting, app.displayedAnimationSeconds);
+        renderer.setDayNightLighting(lighting);
+        const auto dayNightTint = viewer::dayNightDisplayTint(lighting);
         // Mouse orientation remains immediate; interpolate only solved position
         // and body snapshots so render rate never changes movement or punch work.
         const float presentationAlpha = physics->interpolationAlpha();

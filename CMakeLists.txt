@@ -616,7 +616,7 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src
     src/weapon_overlay.cpp src/player_body_renderer.cpp
     src/building_renderer.cpp
     src/tree_renderer.cpp src/forest_renderer.cpp
-    src/dog_renderer.cpp src/zombie_renderer.cpp src/zombie_animation_transition.cpp src/zombie_wound_renderer.cpp src/zombie_palette_cache.cpp src/shadow_map.cpp src/rain_renderer.cpp src/blood_mist_renderer.cpp src/fire_renderer.cpp src/shader_program.cpp)
+    src/dog_renderer.cpp src/zombie_renderer.cpp src/zombie_animation_transition.cpp src/zombie_wound_renderer.cpp src/zombie_palette_cache.cpp src/shadow_map.cpp src/sky_renderer.cpp src/rain_renderer.cpp src/blood_mist_renderer.cpp src/fire_renderer.cpp src/shader_program.cpp)
 target_link_libraries(viewer_renderer PUBLIC
     viewer_birds viewer_doodads viewer_vehicle_lods viewer_model viewer_weapon_pose viewer_weapons viewer_building_batches viewer_visibility viewer_zombie_visibility viewer_camera viewer_trees viewer_forests viewer_zombies viewer_dogs viewer_sun_lighting viewer_grenades OpenGL::GL)
 target_link_libraries(viewer_renderer PRIVATE viewer_zombie_animation_buffer)
@@ -1920,6 +1920,15 @@ if(BUILD_TESTING AND GD_VIEWER)
     viewer_warnings(test_building_renderer)
     add_test(NAME viewer_building_renderer COMMAND test_building_renderer)
     set_tests_properties(viewer_building_renderer PROPERTIES SKIP_RETURN_CODE 77)
+
+    add_executable(test_sky_renderer tests/test_sky_renderer.cpp)
+    target_link_libraries(test_sky_renderer PRIVATE viewer_renderer glfw)
+    target_compile_definitions(test_sky_renderer PRIVATE
+        GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
+        VIEWER_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+    viewer_warnings(test_sky_renderer)
+    add_test(NAME viewer_sky_renderer COMMAND test_sky_renderer)
+    set_tests_properties(viewer_sky_renderer PROPERTIES SKIP_RETURN_CODE 77)
 
     add_executable(test_rain_renderer tests/test_rain_renderer.cpp)
     target_link_libraries(test_rain_renderer PRIVATE viewer_renderer glfw)

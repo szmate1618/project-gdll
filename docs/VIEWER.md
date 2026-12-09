@@ -3782,10 +3782,25 @@ to zero at 4 degrees above the horizon; twilight ambient light remains. This
 reduces visible artifacts from long shadows without expanding the fixed caster
 volume. Very tall or distant casters can still exceed that volume. At zero
 sunlight the pass is skipped and shadow sampling is disabled, then both resume
-at dawn. There are no additional render passes or shadow maps for the cycle.
+at dawn. The cycle reuses the same shadow map.
 The simulation clock and midnight scheduling are in `src/day_night_clock.hpp/.cpp`;
 lighting evaluation remains in `src/day_night.hpp/.cpp`. The same session clock
 wakes [upstairs interior zombies](FLOORPLANS.md#interior-zombie-encounters) at midnight.
+
+### Sky
+
+The viewer and multiplayer client draw a sky that meets the fog color at the
+horizon. The sun follows the light direction, with a warmer glow near dawn
+and dusk. A full moon follows the opposite path. Stars fade in as the sun drops
+below the horizon. Fixed night uses the midnight sky. In the viewer, `--no-sky`
+restores the flat fog background while leaving the clock and lighting intact.
+
+The renderer interpolates the gradient and glow across a 96 × 54 grid. It
+draws the sun or moon on a small quad and batches the stars into one point
+draw on clear nights. Rotation and zoom affect the sky, but walking does not
+move it relative to the horizon. All sky draws test for untouched depth and
+leave it unchanged. The optional [distant cache](DISTANT_SCENE_CACHE.md)
+composites its opaque silhouettes over the live sky before glass and rain.
 
 ### Local sun shadows
 
@@ -3907,6 +3922,18 @@ night mode:
 ./build/godollo_viewer output/godollo.glb --fps --rain
 ./build/godollo_viewer output/godollo.glb --fps --night --rain
 ```
+
+Rain mutes the sky and hides the sun, moon and stars. Occasional blue-white
+lightning brightens the sky, fog, ambient light and unlit scenery together.
+Use `--rain --no-lightning` for rain without flashes. Lightning is visual only.
+Its ambient light also reaches interiors. It uses existing lighting uniforms,
+with no additional shadow map, scene draw or dry-weather timer. The viewer
+only evaluates the flash when rain and lightning are enabled.
+
+Each flash rises over 80 ms and fades over 520 ms. The first peaks at eight
+seconds, with subsequent peaks spaced irregularly around 18 seconds apart.
+For repeatable comparisons use `--night --rain --animation-time 8` and add
+`--no-lightning` for the same raindrops without the flash.
 
 One instanced draw renders 3,000 soft translucent streaks, each made of two
 triangles. A static seed buffer is uploaded once; the vertex shader makes them
@@ -4059,7 +4086,9 @@ living-zombie bodies.
 scene-depth occlusion alongside the firearm silhouettes and GL state restoration.
 
 `viewer_day_night` checks clock wrapping/freezing, east-to-west sun movement,
-day/night endpoints, horizon light fading, and continuity across the full day.
+day/night endpoints, horizon light fading, continuity across the full day and
+the lightning pulse. `viewer_sky_renderer` checks the gradient, sun and moon
+positions, stable stars, depth preservation, lightning and the flat fallback.
 `viewer_sun_lighting` checks local receiver coverage, upstream caster coverage,
 and texel stability without a GPU. `viewer_shadow_renderer` checks offscreen
 casters, tree alpha-mask holes and mirrored/sheared node composition, separate
@@ -4317,6 +4346,7 @@ src/day_night_clock.{hpp,cpp} Simulation clock hours and absolute midnight sched
 src/day_night.{hpp,cpp}    Smooth day/night lighting evaluation
 src/atmosphere.hpp         Distance haze, ground fog, and matching sky color
 src/night_lighting.hpp     Night ambient, sky/fog color, and camera flashlight settings
+src/sky_renderer.{hpp,cpp}  Horizon gradient, sun, moon and stars
 src/rain_renderer.{hpp,cpp} Instanced rain, cached shelter heights and GL state ownership
 src/shader_program.{hpp,cpp} Shared scene/rain shader compilation and linking
 src/shadow_map.{hpp,cpp}  Depth-only shadow framebuffer and texture ownership

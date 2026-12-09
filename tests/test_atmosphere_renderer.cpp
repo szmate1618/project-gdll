@@ -374,9 +374,10 @@ void checkNightCone() {
     viewer::Renderer::checkErrors("night flashlight regression");
 }
 
-void checkEmptyCapture() {
+void checkEmptyCapture(bool sky) {
     viewer::Renderer renderer(viewer::Model{}, VIEWER_SHADER_DIR);
     renderer.resize(width, height);
+    renderer.setSky(sky);
     renderer.render(camera());
     const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto path = std::filesystem::temp_directory_path() / ("viewer-haze-empty-" + std::to_string(suffix) + ".ppm");
@@ -408,7 +409,8 @@ int main() {
         checkNightLayers();
         checkCycleLayers();
         checkNightCone();
-        checkEmptyCapture();
+        checkEmptyCapture(false);
+        checkEmptyCapture(true);
         std::cout << "Atmosphere rendering tests passed (" << glGetString(GL_RENDERER) << ")\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

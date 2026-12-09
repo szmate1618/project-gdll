@@ -52,7 +52,6 @@ void DistantSceneCache::resize(int width, int height) {
 }
 
 void DistantSceneCache::update(const Camera& camera, const glm::mat4& projection, int width, int height, double seconds,
-                             glm::vec3 background,
                              const std::function<void(const glm::mat4&, const glm::mat4&)>& draw) {
     resize(width, height);
     stats = {}; stats.active = true;
@@ -73,7 +72,9 @@ void DistantSceneCache::update(const Camera& camera, const glm::mat4& projection
     glDepthMask(GL_TRUE);
     glDepthFunc(reversedDepth_ ? GL_GREATER : GL_LESS);
     glClearDepth(reversedDepth_ ? 0 : 1);
-    glClearColor(background.r, background.g, background.b, 1);
+    // Opaque and masked texels write alpha one. Leave the live sky visible
+    // between them, including along linearly filtered silhouette edges.
+    glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     draw(camera.view(), projection);
     valid_ = true; stats.refreshed = true;
@@ -84,11 +85,10 @@ void DistantSceneCache::composite(const Camera& camera, const glm::mat4& project
     glUseProgram(program_);
     glUniformMatrix4fv(transform_, 1, GL_FALSE, glm::value_ptr(transform));
     glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, color_);
-    glDisable(GL_CULL_FACE); glDisable(GL_BLEND);
-    // This is a background color rectangle. Its proxy depth must neither
-    // occlude foreground geometry nor depend on the scene's depth convention.
-    glDepthFunc(GL_ALWAYS); glDepthMask(GL_FALSE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glBindVertexArray(vao_); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-    glDepthFunc(sceneReversedDepth ? GL_GREATER : GL_LESS); glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 } // namespace viewer
