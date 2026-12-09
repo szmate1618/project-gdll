@@ -891,15 +891,20 @@ int main(int argc, char** argv) {
             require(graphics.skipHighestDetail, "LOD checkbox must enable the highest-detail restriction");
             graphics = graphicsClick(422, 579);
             require(!graphics.skipHighestDetail, "LOD checkbox must allow highest detail again");
+            graphics = graphicsClick(422, 658);
+            require(graphics.ambientOcclusion && !graphics.skipHighestDetail, "Ambient occlusion must toggle independently");
+            if (argc > 1) capture((std::string(argv[1]) + "-graphics-ao.ppm").c_str(), pixels(1280, 720), 1280, 720);
+            graphics = graphicsClick(422, 658);
+            require(!graphics.ambientOcclusion, "Ambient occlusion must switch off again");
             viewer::GraphicsSettings nondefault;
             nondefault.fullscreen = false; nondefault.resolution = 2; nondefault.distantScenery = 1;
-            nondefault.shadowCasters = viewer::ShadowCasters::Npcs; nondefault.skipHighestDetail = true;
+            nondefault.shadowCasters = viewer::ShadowCasters::Npcs; nondefault.skipHighestDetail = true; nondefault.ambientOcclusion = true;
             hud.setSettings({nondefault, {.35f, {}}});
             const auto graphicsReset = settingsClick(1130, 655);
             graphics = graphicsReset.graphics;
             require(graphicsReset.audio.volume == .35f, "Reset Graphics must preserve the audio volume");
             require(graphics.fullscreen && graphics.resolution == 1 && graphics.distantScenery == viewer::distantSceneryDisabledIndex &&
-                    graphics.shadowCasters == viewer::ShadowCasters::Objects && !graphics.skipHighestDetail,
+                    graphics.shadowCasters == viewer::ShadowCasters::Objects && !graphics.skipHighestDetail && !graphics.ambientOcclusion,
                     "Reset to defaults must restore every graphics control and publish one complete change");
             hud.pointerMove(95.f / 1280, 225.f / 720);
             hud.pointerButton(0, true); hud.pointerButton(0, false);

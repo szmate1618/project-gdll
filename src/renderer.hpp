@@ -52,6 +52,7 @@ namespace viewer {
 class DogLayer;
 
 class FlashlightDust;
+class AmbientOcclusion;
 class RainRenderer;
 class SkyRenderer;
 class StreetlightRenderer;
@@ -110,6 +111,8 @@ public:
     Renderer& operator=(const Renderer&) = delete;
     void resize(int width, int height);
     void setSceneDepthMode(SceneDepthMode mode);
+    void setAmbientOcclusion(bool enabled);
+    bool ambientOcclusionEnabled() const { return bool(ambientOcclusion_); }
     SceneDepthMode sceneDepthMode() const { return sceneDepthMode_; }
     bool reversedDepthSupported() const { return clipControl_ != nullptr; }
     // Optional external opaque draws run with depth writes enabled before glass
@@ -446,6 +449,7 @@ private:
         std::vector<bool> removedPoses;
     };
     void release() noexcept;
+    void configureSceneDepth();
     static void releaseModel(ModelGPU& model) noexcept;
     void uploadModel(const Model& source, ModelGPU& destination,
                      const std::vector<Primitive>* geometry = nullptr);
@@ -550,6 +554,7 @@ private:
     const Material& material(const ModelGPU& model, int index) const;
     std::filesystem::path shaderDirectory_;
     GLuint program_ = 0, framebuffer_ = 0, colorBuffer_ = 0, depthBuffer_ = 0;
+    std::unique_ptr<AmbientOcclusion> ambientOcclusion_;
     GLuint healthyZombieProgram_ = 0, townProgram_ = 0, activeBasicProgram_ = 0;
     BasicShaderUniforms woundUniforms_, healthyZombieUniforms_, townUniforms_;
     GLuint daylightTownProgram_ = 0;

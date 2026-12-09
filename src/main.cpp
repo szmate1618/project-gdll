@@ -2211,6 +2211,7 @@ int run(const Options& options) {
     renderer.setDistantSceneCache(app.distantSceneCache);
     renderer.setDistantSceneDistance(viewer::distantSceneryDistances[options.graphics.distantScenery]);
     renderer.setSkipHighestDetail(options.graphics.skipHighestDetail);
+    renderer.setAmbientOcclusion(options.graphics.ambientOcclusion);
     renderer.setObjectShadows(options.graphics.shadowCasters >= viewer::ShadowCasters::Objects);
     renderer.setWallBatching(options.wallBatching);
     renderer.setShadows(options.shadows);

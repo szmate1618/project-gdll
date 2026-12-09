@@ -551,6 +551,7 @@ struct Graphics {
         renderer->setDistantSceneDistance(viewer::distantSceneryDistances[options.graphics.distantScenery]);
         renderer->setShadowCasters(options.graphics.shadowCasters);
         renderer->setSkipHighestDetail(options.graphics.skipHighestDetail);
+        renderer->setAmbientOcclusion(options.graphics.ambientOcclusion);
         settings = std::make_unique<viewer::RuntimeGraphicsSettings>(window, *renderer, options.display.fullscreen,
             options.display.renderSize());
         scene.zombies.releaseAnimationVertices();

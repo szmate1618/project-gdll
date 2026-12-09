@@ -11,7 +11,8 @@ void require(bool condition, const char* message) { if (!condition) throw std::r
 bool same(const viewer::Settings& first, const viewer::Settings& second) {
     const auto& a = first.graphics; const auto& b = second.graphics;
     return a.fullscreen == b.fullscreen && a.resolution == b.resolution && a.distantScenery == b.distantScenery &&
-        a.shadowCasters == b.shadowCasters && a.skipHighestDetail == b.skipHighestDetail && first.audio.volume == second.audio.volume &&
+        a.shadowCasters == b.shadowCasters && a.skipHighestDetail == b.skipHighestDetail &&
+        a.ambientOcclusion == b.ambientOcclusion && first.audio.volume == second.audio.volume &&
         first.audio.voice == second.audio.voice;
 }
 struct Scratch {
@@ -37,6 +38,7 @@ int main() {
         viewer::Settings chosen;
         chosen.graphics.fullscreen = true; chosen.graphics.resolution = 2; chosen.graphics.distantScenery = 0;
         chosen.graphics.shadowCasters = viewer::ShadowCasters::Npcs; chosen.graphics.skipHighestDetail = true;
+        chosen.graphics.ambientOcclusion = true;
         chosen.audio.volume = .37f;
         chosen.audio.voice = {viewer::VoiceMode::Activation, .42f, 1.75f, -32, 460};
         viewer::saveSettings(path, chosen);
@@ -73,6 +75,7 @@ int main() {
         const auto malformed = scratch.path / "invalid.toml";
         std::ofstream(malformed, std::ios::binary) << valid;
         const auto oldSettings = viewer::loadSettings(malformed);
+        require(oldSettings && !oldSettings->graphics.ambientOcclusion, "Older settings must default ambient occlusion to off");
         require(oldSettings && oldSettings->audio.voice == viewer::VoiceSettings{}, "Existing settings without voice preferences must keep working");
         for (int field = 0; field < 5; ++field) {
             auto badVoice = chosen;
@@ -91,6 +94,7 @@ int main() {
                 {"fullscreen = false", "fullscreen = 1"}, {"1280x720", "800x600"},
                 {"distant_scenery_meters = 0", "distant_scenery_meters = 501"}, {"objects", "anything"},
                 {"skip_highest_detail = false", "skip_highest_detail = 'false'"},
+                {"[audio]", "ambient_occlusion = 'false'\n[audio]"},
                 {"volume = 0.6", "volume = -0.1"}, {"volume = 0.6", "volume = 1.1"},
                 {"volume = 0.6", "volume = nan"}, {"volume = 0.6", "volume = inf"},
                 {"volume = 0.6", "volume = 'loud'"}, {"[audio]", "[missing]"}}) {

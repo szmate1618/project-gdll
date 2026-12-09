@@ -14,6 +14,7 @@ RuntimeGraphicsSettings::RuntimeGraphicsSettings(GLFWwindow* window, Renderer& r
         if (renderResolutions[i] == selected) settings_.resolution = static_cast<int>(i);
     settings_.shadowCasters = renderer.shadowCasters();
     settings_.skipHighestDetail = renderer.skipHighestDetail();
+    settings_.ambientOcclusion = renderer.ambientOcclusionEnabled();
     if (renderer.distantSceneCacheEnabled())
         for (std::size_t i = 0; i < distantSceneryDistances.size(); ++i)
             if (distantSceneryDistances[i] == renderer.distantSceneDistance()) settings_.distantScenery = static_cast<int>(i);
@@ -36,6 +37,7 @@ void RuntimeGraphicsSettings::apply(const GraphicsSettings& next) {
     }
     renderer_.setShadowCasters(next.shadowCasters);
     renderer_.setSkipHighestDetail(next.skipHighestDetail);
+    renderer_.setAmbientOcclusion(next.ambientOcclusion);
     settings_ = next;
 
 }

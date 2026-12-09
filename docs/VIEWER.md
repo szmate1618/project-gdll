@@ -506,6 +506,16 @@ Never use highest detail defaults off. When enabled, NPC and car meshes with
 prepared LoDs start at LOD1 even up close, while farther levels keep their normal
 selection. Wounded/severed zombie surfaces retain their required original
 vertex topology, and assets without a prepared lower mesh retain their fallback.
+
+**Ambient occlusion** adds soft contact shading where visible surfaces meet,
+such as along walls and under furniture. It defaults off, including for older
+saves without `graphics.ambient_occlusion`. When enabled, it estimates shading from eight
+nearby samples at half width and half height, then uses scene depth to smooth
+the result while preserving edges. Shading fades from 20 to 35 m of camera depth.
+Only visible geometry contributes, so shading can change near the screen edges.
+The effect runs before glass, rain and the HUD. Switching it off releases the
+extra render targets and skips both passes.
+
 In multiplayer, the Audio tab also controls Opus voice mode, incoming voice volume,
 microphone sensitivity, activation level and pause allowance, with a microphone
 test. See [voice controls and limits](AUDIO.md#multiplayer-voice-chat).
@@ -532,9 +542,9 @@ from the menu. Missing saves use defaults; malformed or unsupported saves are re
 and left untouched until a setting is changed or defaults are reset. Writes validate
 a temporary file and replace the previous save atomically.
 
-**Reset to defaults** applies and saves Windowed, 1280x720, Disabled distant scenery,
-+Objects shadow casters, and highest detail allowed. F7 cache changes are saved too.
-Preferences are local and do not change collision, AI, networking or fingerprints.
+**Reset Graphics** applies and saves Maximized, 1280x720, Disabled distant scenery,
++Objects shadow casters, highest detail allowed and ambient occlusion off.
+F7 cache changes are saved too. Preferences are local and do not change collision, AI, networking or fingerprints.
 
 For reproducible in-game captures, use `--hud-screen inventory`,
 `--hud-screen skills`, `--hud-screen health`, `--hud-screen map` or `--hud-screen settings` with the

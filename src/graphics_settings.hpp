@@ -18,6 +18,7 @@ struct GraphicsSettings {
     int resolution = 1, distantScenery = distantSceneryDisabledIndex;
     ShadowCasters shadowCasters = ShadowCasters::Objects;
     bool skipHighestDetail = false;
+    bool ambientOcclusion = false;
 };
 
 // Application-thread display/renderer adapter. Preserves window position and

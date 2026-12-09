@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "ambient_occlusion.hpp"
 #include "camera_occlusion.hpp"
 #include "tunnel_vision.hpp"
 #include "frame_stage_profile.hpp"
@@ -153,7 +154,6 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glGenFramebuffers(1, &framebuffer_);
         glGenTextures(1, &colorBuffer_);
-        glGenRenderbuffers(1, &depthBuffer_);
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_LESS);
         glEnable(GL_CULL_FACE);
@@ -283,6 +283,7 @@ void Renderer::release() noexcept {
     streetlights_.reset();
     fogPatches_.reset();
     tunnelVision_.reset();
+    ambientOcclusion_.reset();
     releaseZombies();
     releaseDogs();
     releaseModel(model_);
@@ -344,9 +345,36 @@ void Renderer::setSceneDepthMode(SceneDepthMode mode) {
     if (mode == sceneDepthMode_) return;
     sceneDepthMode_ = mode;
     if (distantCache_) distantCache_->invalidate();
-    const int width = width_, height = height_;
-    width_ = height_ = 0;
-    resize(width, height);
+    configureSceneDepth();
+}
+
+void Renderer::setAmbientOcclusion(bool enabled) {
+    if (enabled == ambientOcclusionEnabled()) return;
+    if (enabled) ambientOcclusion_ = std::make_unique<AmbientOcclusion>(shaderDirectory_);
+    else ambientOcclusion_.reset();
+    configureSceneDepth();
+}
+
+void Renderer::configureSceneDepth() {
+    if (width_ <= 0 || height_ <= 0) return;
+    const GLenum format = sceneDepthMode_ == SceneDepthMode::Conventional24
+        ? GL_DEPTH_COMPONENT24 : GL_DEPTH_COMPONENT32F;
+    if (ambientOcclusion_) {
+        ambientOcclusion_->resize(width_, height_, format, colorBuffer_);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, ambientOcclusion_->depthTexture(), 0);
+        glDeleteRenderbuffers(1, &depthBuffer_);
+        depthBuffer_ = 0;
+    } else {
+        if (!depthBuffer_) glGenRenderbuffers(1, &depthBuffer_);
+        glBindRenderbuffer(GL_RENDERBUFFER, depthBuffer_);
+        glRenderbufferStorage(GL_RENDERBUFFER, format, width_, height_);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depthBuffer_);
+    }
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        throw std::runtime_error("Cannot create the render framebuffer at " + std::to_string(width_) + "x" + std::to_string(height_));
+    checkErrors("scene depth setup");
 }
 
 void Renderer::resize(int width, int height) {
@@ -357,15 +385,9 @@ void Renderer::resize(int width, int height) {
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glBindRenderbuffer(GL_RENDERBUFFER, depthBuffer_);
-    glRenderbufferStorage(GL_RENDERBUFFER, sceneDepthMode_ == SceneDepthMode::Conventional24
-        ? GL_DEPTH_COMPONENT24 : GL_DEPTH_COMPONENT32F, width, height);
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colorBuffer_, 0);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depthBuffer_);
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-        throw std::runtime_error("Cannot create the render framebuffer at " + std::to_string(width) + "x" + std::to_string(height));
-    checkErrors("framebuffer resize");
+    configureSceneDepth();
 }
 
 void Renderer::applyMaterial(const ModelGPU& model, int index, bool mirrored) {
@@ -862,6 +884,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     }
     streetlightFrame_ = nullptr;
     streetBinding.reset();
+    if (ambientOcclusion_) ambientOcclusion_->draw(gpuProjection, sceneReversedDepth, framebuffer_);
     if (groundSource_ && !groundSource_->bindingLines().empty()) {
         if (!bindings_) bindings_ = std::make_unique<BindingRenderer>(shaderDirectory_);
         bindings_->draw(camera, float(width_) / float(height_), groundSource_->bindingLines());

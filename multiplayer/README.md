@@ -362,6 +362,10 @@ and your visible body, fading out from 40 to 50 m. The option defaults off
 and does not affect the server or session fingerprint. Asset packs include
 the optional lighting layer when present beside the matching pole manifest.
 
+**F12 → Graphics → Ambient occlusion** adds soft shading where nearby surfaces
+meet. It defaults off and applies immediately on your client. Other players
+can choose their own setting without affecting the session fingerprint.
+
 Graphics and audio changes save automatically to `userdata/settings.toml` beside the client
 executable and load on the next launch. Explicit CLI display options override the
 save for that launch. **Reset Graphics** and **Reset Audio** apply and save defaults for their respective tabs.

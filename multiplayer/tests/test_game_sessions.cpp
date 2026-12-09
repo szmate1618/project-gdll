@@ -95,15 +95,15 @@ void parser() {
     saved.graphics.fullscreen = false;
     saved.audio.volume = .27f;
     saved.graphics.resolution = 2; saved.graphics.distantScenery = 0; saved.graphics.shadowCasters = viewer::ShadowCasters::Trees;
-    saved.graphics.skipHighestDetail = true;
+    saved.graphics.skipHighestDetail = true; saved.graphics.ambientOcclusion = true;
     const auto restored = parse({"game"}, saved).scene;
     require(!restored.display.fullscreen && restored.display.renderSize() == glm::ivec2(1920,1080) && restored.distantSceneCache &&
             restored.graphics.distantScenery == 0 && restored.graphics.shadowCasters == viewer::ShadowCasters::Trees &&
-            restored.graphics.skipHighestDetail && restored.audioSettings.volume == .27f, "Saved preferences must initialize the game options");
+            restored.graphics.skipHighestDetail && restored.graphics.ambientOcclusion && restored.audioSettings.volume == .27f, "Saved preferences must initialize the game options");
     const auto overridden = parse({"game", "--fullscreen", "--resolution", "960x540", "--distant-scene-cache"}, saved).scene;
     require(overridden.display.fullscreen && overridden.display.renderSize() == glm::ivec2(960,540) &&
             viewer::distantSceneryDistances.at(overridden.graphics.distantScenery) == 1000 &&
-            overridden.graphics.skipHighestDetail && overridden.audioSettings.volume == .27f,
+            overridden.graphics.skipHighestDetail && overridden.graphics.ambientOcclusion && overridden.audioSettings.volume == .27f,
             "Explicit CLI options must override saved values while retaining other preferences");
     saved.graphics.fullscreen = true;
     require(!parse({"game", "--windowed"}, saved).scene.display.fullscreen,

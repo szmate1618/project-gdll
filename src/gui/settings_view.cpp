@@ -25,6 +25,7 @@ void SettingsView::setSettings(const Settings& settings) {
     if (settings_.graphics.fullscreen == settings.graphics.fullscreen && settings_.graphics.resolution == settings.graphics.resolution &&
         settings_.graphics.distantScenery == settings.graphics.distantScenery && settings_.graphics.shadowCasters == settings.graphics.shadowCasters &&
         settings_.graphics.skipHighestDetail == settings.graphics.skipHighestDetail &&
+        settings_.graphics.ambientOcclusion == settings.graphics.ambientOcclusion &&
         settings_.audio.volume == settings.audio.volume && settings_.audio.voice == settings.audio.voice) return;
     settings_ = settings;
     refresh();
@@ -79,9 +80,14 @@ void SettingsView::refresh() {
     slider("graphics-shadows", shadow);
     text("graphics-shadows-value", shadows.at(shadow));
     text("graphics-shadow-groups", descriptions.at(shadow));
-    auto& checkbox = element("graphics-lod");
-    if (settings_.graphics.skipHighestDetail && !checkbox.HasAttribute("checked")) checkbox.SetAttribute("checked", "checked");
-    else if (!settings_.graphics.skipHighestDetail && checkbox.HasAttribute("checked")) checkbox.RemoveAttribute("checked");
+    const auto checkbox = [&](const char* id, bool checked) {
+        auto& control = element(id);
+        if (checked == control.HasAttribute("checked")) return;
+        if (checked) control.SetAttribute("checked", "checked");
+        else control.RemoveAttribute("checked");
+    };
+    checkbox("graphics-lod", settings_.graphics.skipHighestDetail);
+    checkbox("graphics-ao", settings_.graphics.ambientOcclusion);
     syncing_ = false;
 }
 void SettingsView::setVoiceStatus(const VoiceStatus& status) {
@@ -115,6 +121,7 @@ void SettingsView::ProcessEvent(Rml::Event& event) {
         else return;
     } else if (event.GetType() == "change") {
         if (id == "graphics-lod") settings_.graphics.skipHighestDetail = target->HasAttribute("checked");
+        else if (id == "graphics-ao") settings_.graphics.ambientOcclusion = target->HasAttribute("checked");
         else {
             const auto* input = dynamic_cast<Rml::ElementFormControlInput*>(target);
             if (!input) return;

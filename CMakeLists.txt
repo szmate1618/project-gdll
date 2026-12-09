@@ -617,7 +617,7 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src
     src/building_renderer.cpp
     src/tree_renderer.cpp src/forest_renderer.cpp
     src/dog_renderer.cpp src/zombie_renderer.cpp src/zombie_animation_transition.cpp src/zombie_wound_renderer.cpp src/zombie_palette_cache.cpp src/shadow_map.cpp
-    src/renderer_weather.cpp src/fog_patch_renderer.cpp src/sky_renderer.cpp src/cloud_renderer.cpp
+    src/ambient_occlusion.cpp src/renderer_weather.cpp src/fog_patch_renderer.cpp src/sky_renderer.cpp src/cloud_renderer.cpp
     src/rain_renderer.cpp src/lightning_renderer.cpp src/streetlight_renderer.cpp src/streetlight_field.cpp
     src/flashlight_dust.cpp src/blood_mist_renderer.cpp src/fire_renderer.cpp src/shader_program.cpp)
 target_link_libraries(viewer_renderer PUBLIC
@@ -1931,6 +1931,14 @@ if(BUILD_TESTING AND GD_VIEWER)
     viewer_warnings(test_building_renderer)
     add_test(NAME viewer_building_renderer COMMAND test_building_renderer)
     set_tests_properties(viewer_building_renderer PROPERTIES SKIP_RETURN_CODE 77)
+
+    add_executable(test_ambient_occlusion tests/test_ambient_occlusion.cpp)
+    target_link_libraries(test_ambient_occlusion PRIVATE viewer_renderer glfw)
+    target_compile_definitions(test_ambient_occlusion PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
+        VIEWER_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+    viewer_warnings(test_ambient_occlusion)
+    add_test(NAME viewer_ambient_occlusion COMMAND test_ambient_occlusion)
+    set_tests_properties(viewer_ambient_occlusion PROPERTIES SKIP_RETURN_CODE 77)
 
     add_executable(test_sky_renderer tests/test_sky_renderer.cpp)
     target_link_libraries(test_sky_renderer PRIVATE viewer_renderer glfw)
