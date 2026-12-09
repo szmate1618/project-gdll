@@ -527,6 +527,8 @@ struct Graphics {
         renderer = std::make_unique<viewer::Renderer>(scene.model, shaders, scene.trees ? &*scene.trees : nullptr,
             &scene.zombies, scene.forests ? &*scene.forests : nullptr, &scene.dogs, options.treeWind);
         renderer->setSky(true, options.clouds);
+        const bool rain = options.rain && !options.arenaMode;
+        if (rain) renderer->setRain(true);
         if (options.fogPatches && !options.arenaMode) renderer->setFogPatches(scene.collision.get());
         if (options.streetlights && !scene.mapPath.empty())
             renderer->setStreetlights(scene.mapPath.parent_path() / "poles.instances.json");
@@ -578,6 +580,13 @@ struct Graphics {
         audioOptions.directory = multiplayer::audioDirectory();
         audioOptions.enabled = options.audio;
         audioOptions.gain = options.audioSettings.volume;
+        audioOptions.rain = rain;
+        if (rain) {
+            audioOptions.rainIndoors = [&scene, &in] {
+                const auto eye = in.camera.position();
+                return scene.collision->insideBuilding(eye - glm::vec3(0, .01f, 0), .01f, .02f);
+            };
+        }
         preferences = {settings->settings(), options.audioSettings};
         audio = std::make_unique<multiplayer::ClientAudio>(audioOptions);
         voice = std::make_unique<multiplayer::ClientVoice>(audio->enabled());

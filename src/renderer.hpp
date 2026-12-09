@@ -452,6 +452,7 @@ private:
     void uploadMeshes(const std::vector<Primitive>& source, ModelGPU& destination);
     static void bindMeshAttributes(bool byteColors);
     void uploadBuildingBatches(const Model& source);
+    void drawRain(const Camera& camera, double seconds, float nightBlend, const FlashlightView& flashlight);
     void drawRainSurfaces(const VisibilityBounds& area, GLint modelLocation, GLint groundLocation);
     void drawOpaqueTown(std::size_t first, const glm::mat4& query, const OcclusionView* occlusion = nullptr);
     void beginTownPass(glm::vec3 eye, const glm::mat4& projection, bool sunShadow = false);
@@ -471,6 +472,11 @@ private:
     void syncVehicleInstances();
     void loadVehicleRenderAsset(const VehicleConfig& config);
     void initializeVehicleInstances(ModelGPU& model, GLuint& buffer);
+    struct Headlights {
+        std::array<glm::vec3, 2> positions;
+        glm::vec3 direction;
+    };
+    Headlights vehicleHeadlights(std::size_t car) const;
     void applyVehicleLights();
 
     void setupInstanceMatrices(ModelGPU& model, GLuint& buffer);

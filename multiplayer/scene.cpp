@@ -113,6 +113,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
             else throw std::runtime_error("--resolution requires 960x540, 1280x720 or 1920x1080");
         }
         else if (arg == "--no-audio" && !server) o.audio = false;
+        else if (arg == "--rain" && !server) o.rain = true;
         else if (arg == "--clouds" && !server) o.clouds = true;
         else if (arg == "--tree-wind" && !server) o.treeWind = true;
         else if (arg == "--fog-patches" && !server) o.fogPatches = true;
@@ -138,6 +139,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
                    "        --time-of-day H --day-length S (0 freezes time)\n"
                    "        --arena starts the enclosed axe-only survival arena\n";
             if (!server) std::cout << "Client: --distant-scene-cache starts the experimental cache; F7 toggles it during gameplay\n"
+                                  << "        --rain enables local rain, splashes and wet roads\n"
                                   << "        --clouds enables drifting clouds in the sky\n"
                                   << "        --tree-wind enables wind in nearby trees and shrubs\n"
                                   << "        --fog-patches enables drifting patches of ground mist\n"

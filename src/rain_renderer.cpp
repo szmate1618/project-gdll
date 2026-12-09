@@ -2,7 +2,6 @@
 #include "rain_renderer.hpp"
 #include "shader_program.hpp"
 #include "particle_draw_state.hpp"
-#include "flashlight.hpp"
 #include "visibility.hpp"
 
 #include <array>
@@ -10,6 +9,7 @@
 #include <limits>
 #include <random>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <glm/gtc/type_ptr.hpp>
 
@@ -24,8 +24,10 @@ constexpr float recenterDistance = 5.0f;
 }
 
 void RainRenderer::Pass::init(const std::filesystem::path& directory, bool splashes) {
+    std::string definitions = "#define MAX_RAIN_BEAMS " + std::to_string(RainBeams::capacity);
+    if (splashes) definitions += "\n#define RAIN_SPLASH 1";
     program = createShaderProgram(directory / (splashes ? "rain_splash.vert" : "rain.vert"),
-                                  directory / "rain.frag", splashes ? "#define RAIN_SPLASH 1" : "");
+                                  directory / "rain.frag", definitions);
     view = glGetUniformLocation(program, "uView");
     projection = glGetUniformLocation(program, "uProjection");
     eye = glGetUniformLocation(program, "uEye");
@@ -33,8 +35,9 @@ void RainRenderer::Pass::init(const std::filesystem::path& directory, bool splas
     shelter = glGetUniformLocation(program, "uShelter");
     map = glGetUniformLocation(program, "uShelterMap");
     nightBlend = glGetUniformLocation(program, "uNightBlend");
-    lightPosition = glGetUniformLocation(program, "uFlashlightPosition");
-    direction = glGetUniformLocation(program, "uFlashlightDirection");
+    beamCount = glGetUniformLocation(program, "uBeamCount");
+    positions = glGetUniformLocation(program, "uBeamPositions[0]");
+    directions = glGetUniformLocation(program, "uBeamDirections[0]");
     color = glGetUniformLocation(program, "uFlashlightColor");
     cone = glGetUniformLocation(program, "uFlashlightCone");
 }
@@ -131,7 +134,7 @@ void RainRenderer::release() noexcept {
 }
 
 void RainRenderer::draw(const Camera& camera, float aspect, double seconds, float nightBlend,
-                        const NightLighting& lighting) {
+                        const NightLighting& lighting, const RainBeams& beams) {
     ParticleDrawState state;
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
@@ -141,7 +144,6 @@ void RainRenderer::draw(const Camera& camera, float aspect, double seconds, floa
     const auto view = camera.view();
     const auto projection = sceneProjection(camera, aspect);
     const auto eye = camera.position();
-    const auto light = flashlightView(camera, lighting);
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
     // Add light without sorting while preserving framebuffer alpha and depth.
@@ -157,11 +159,16 @@ void RainRenderer::draw(const Camera& camera, float aspect, double seconds, floa
         glUniform3fv(pass.eye, 1, glm::value_ptr(eye));
         glUniform1f(pass.time, static_cast<float>(seconds));
         glUniform1f(pass.nightBlend, nightBlend);
-        glUniform3fv(pass.lightPosition, 1, glm::value_ptr(light.position));
-        glUniform3fv(pass.direction, 1, glm::value_ptr(light.direction));
-        glUniform3fv(pass.color, 1, glm::value_ptr(lighting.flashlightColor));
-        glUniform3f(pass.cone, lighting.flashlightRange,
-                    std::cos(glm::radians(lighting.innerAngle)), std::cos(glm::radians(lighting.outerAngle)));
+        if (nightBlend > 0.f) {
+            glUniform1i(pass.beamCount, beams.count);
+            if (beams.count) {
+                glUniform4fv(pass.positions, beams.count, glm::value_ptr(beams.positions[0]));
+                glUniform4fv(pass.directions, beams.count, glm::value_ptr(beams.directions[0]));
+                glUniform3fv(pass.color, 1, glm::value_ptr(lighting.flashlightColor));
+                glUniform3f(pass.cone, lighting.flashlightRange,
+                            std::cos(glm::radians(lighting.innerAngle)), std::cos(glm::radians(lighting.outerAngle)));
+            }
+        }
         glDrawArraysInstanced(GL_TRIANGLES, 0, 6, count);
     };
     drawPass(streaks_, streakCount);

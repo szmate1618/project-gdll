@@ -924,12 +924,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         const auto color = glm::mix(backgroundSrgb_, tint, .5f);
         fogPatches_->draw(camera.position(), gpuProjection * view, color, animationSeconds);
     }
-    if (rain_) {
-        auto rainLighting = nightLighting_;
-        if (!flashlightEnabled_ || vehicleDriver_) rainLighting.flashlightColor = glm::vec3(0);
-        rain_->draw(camera, static_cast<float>(width_) / static_cast<float>(height_),
-                    animationSeconds, lighting.nightBlend, rainLighting);
-    }
+    if (rain_) drawRain(camera, animationSeconds, lighting.nightBlend, flashlight);
     glBindVertexArray(0);
 }
 

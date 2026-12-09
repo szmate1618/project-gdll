@@ -58,6 +58,7 @@ struct Options {
     bool audio = true;
     bool indoorWallOcclusion = true; // Local camera visibility.
     bool distantSceneCache = false; // Experimental client presentation only; outside scene identity.
+    bool rain = false;
     bool clouds = false;
     bool treeWind = false;
     bool fogPatches = false;

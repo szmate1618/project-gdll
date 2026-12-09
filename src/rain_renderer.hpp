@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -11,6 +12,16 @@
 
 namespace viewer {
 struct VisibilityBounds;
+
+// Shared by the streak and splash passes. Each car contributes a pair of
+// beams. The local flashlight has its own slot outside the remote limit.
+struct RainBeams {
+    static constexpr int nearbyCars = 2, nearbyFlashlights = 2;
+    static constexpr int capacity = 2 * nearbyCars + nearbyFlashlights + 1;
+    std::array<glm::vec4, capacity> positions;  // xyz in world meters, w distance fade
+    std::array<glm::vec4, capacity> directions; // xyz unit direction, w 1 for headlights
+    int count = 0;
+};
 
 // GPU-animated streaks and optional ground impacts reuse the same seeds
 // and cached top-down height map. All distances are in meters.
@@ -33,7 +44,7 @@ public:
     // Restores framebuffer, viewport, texture, program, VAO, blend, depth and culling state.
     // nightBlend is in [0, 1], from full daylight to the fixed night palette.
     void draw(const Camera& camera, float aspect, double seconds, float nightBlend,
-              const NightLighting& lighting);
+              const NightLighting& lighting, const RainBeams& beams);
 
 private:
     void createShelterMap(const std::filesystem::path& shaderDirectory);
@@ -42,7 +53,7 @@ private:
     struct Pass {
         GLuint program = 0;
         GLint view, projection, eye, time, shelter, map;
-        GLint nightBlend, lightPosition, direction, color, cone;
+        GLint nightBlend, beamCount, positions, directions, color, cone;
         void init(const std::filesystem::path& directory, bool splashes);
     };
     Pass streaks_{}, splashes_{};

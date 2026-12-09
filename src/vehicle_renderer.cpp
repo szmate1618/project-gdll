@@ -172,18 +172,24 @@ void Renderer::submitVehicleDraws(bool shadowPass) {
     glUniform1i(instancedLocation_,GL_FALSE);
     glBindBuffer(GL_ARRAY_BUFFER,0); glFrontFace(GL_CCW);
 }
+
+Renderer::Headlights Renderer::vehicleHeadlights(std::size_t car) const {
+    const auto box = vehicleSource_->pose(car).chassis;
+    const auto& emitters = vehicleSource_->config(car).headlights;
+    Headlights lights;
+    lights.direction = box.rotation * glm::normalize(glm::vec3(0, -.055f, -1));
+    for (std::size_t i = 0; i < emitters.size(); ++i)
+        lights.positions[i] = box.center + box.rotation * emitters[i];
+    return lights;
+}
+
 void Renderer::applyVehicleLights() {
     glUniform1i(headlightCountLocation_, static_cast<GLint>(headlightVehicles_.size()));
     for (std::size_t i = 0; i < headlightVehicles_.size(); ++i) {
-        const auto car = headlightVehicles_[i];
-        const auto box = vehicleSource_->pose(car).chassis;
-        const auto direction = box.rotation * glm::normalize(glm::vec3(0, -.055f, -1));
-        glUniform3fv(headlightDirections_[i], 1, glm::value_ptr(direction));
-        const auto& emitters = vehicleSource_->config(car).headlights;
-        for (std::size_t lamp = 0; lamp < emitters.size(); ++lamp) {
-            const auto p = box.center + box.rotation * emitters[lamp];
-            glUniform3fv(headlightPositions_[i * 2 + lamp], 1, glm::value_ptr(p));
-        }
+        const auto lights = vehicleHeadlights(headlightVehicles_[i]);
+        glUniform3fv(headlightDirections_[i], 1, glm::value_ptr(lights.direction));
+        for (std::size_t lamp = 0; lamp < lights.positions.size(); ++lamp)
+            glUniform3fv(headlightPositions_[i * 2 + lamp], 1, glm::value_ptr(lights.positions[lamp]));
     }
 }
 } // namespace viewer

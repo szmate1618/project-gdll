@@ -1,5 +1,7 @@
 #include "renderer.hpp"
 #include "rain_renderer.hpp"
+#include "physics_world.hpp"
+#include "vehicle_layer.hpp"
 
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -97,6 +99,79 @@ void checkRain() {
         require(std::abs(static_cast<int>(dusk[i]) - nextDusk[i]) <= 2,
                 "Rain and its flashlight response must fade continuously through twilight");
     viewer::Renderer::checkErrors("rain visibility, animation, and cycle lighting");
+}
+
+void checkRainBeams() {
+    // All cars stay behind the camera. Only rain can change in this empty view.
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::VehicleLayer cars(physics);
+    cars.add({80, .8f, 4});
+    cars.add({0, .8f, 8});
+    cars.add({0, .8f, 36});
+    cars.add({-1.6f, .8f, 3}, glm::radians(180.f));
+    cars.add({1.6f, .8f, 3}, glm::radians(180.f));
+    viewer::Renderer renderer(viewer::Model{}, VIEWER_SHADER_DIR);
+    renderer.resize(width, height);
+    renderer.setShadows(false);
+    renderer.setFlashlight(false);
+    renderer.setRain(true);
+    auto view = camera();
+    view.setOrientation(-90, 0);
+    const auto frame = [&] {
+        renderer.render(view, .5);
+        return pixels();
+    };
+    renderer.updateVehicles(cars);
+    const auto daylight = frame();
+    renderer.setNight(true);
+    const auto dark = frame();
+    renderer.updateVehicles(cars, {}, {1});
+    const auto lit = frame();
+    require(changed(lit, dark) > 300 && addedBrightness(lit, dark, 240, 400, 150, 300) > .2,
+            "An on-foot observer must see rain lit by another car");
+    // Two closer cars facing away must displace the more distant pair,
+    // unless that pair belongs to the local driver.
+    renderer.updateVehicles(cars, {}, {1, 3, 4});
+    require(frame() == dark, "Select the nearest two cars by lamp position");
+    renderer.updateVehicles(cars, 1, {1, 3, 4});
+    renderer.setFlashlight(true);
+    require(frame() == lit, "Drivers must see the same headlight pair without a duplicate or a held flashlight");
+    renderer.setNight(false);
+    require(frame() == daylight, "Night beams must have no effect on daylight rain");
+    renderer.setNight(true);
+    renderer.setFlashlight(false);
+    renderer.updateVehicles(cars, {}, {2});
+    require(frame() == dark, "Distant headlights must leave the rain unlit");
+    auto pose = cars.pose(1);
+    pose.chassis.rotation = glm::angleAxis(glm::radians(180.f), glm::vec3(0, 1, 0));
+    cars.setPose(1, pose, {});
+    renderer.updateVehicles(cars, {}, {1});
+    require(frame() == dark, "Rain lighting must turn with the car");
+
+    viewer::FlashlightView light;
+    light.position = view.position();
+    light.direction = glm::normalize(glm::vec3(.45f, 0, -1));
+    renderer.setRemoteFlashlights({light});
+    const auto right = frame();
+    require(addedBrightness(right, dark, width/2, width, 0, height) > .1 &&
+            addedBrightness(right, dark, 0, width/2, 0, height) == 0,
+            "A remote flashlight must brighten rain only in its own beam");
+    auto away = light;
+    away.direction = {0, 0, 1};
+    away.position.z = 2;
+    light.position.z = 5;
+    renderer.setRemoteFlashlights({light, away, away});
+    require(frame() == dark, "Only the closest two remote flashlights may affect rain");
+    light.position = view.position();
+    renderer.setRemoteFlashlights({away, away, light});
+    require(frame() == right, "A nearby flashlight must displace a farther one regardless of player order");
+    light.position.z = 31;
+    light.direction = {0, 0, -1};
+    renderer.setRemoteFlashlights({light});
+    require(frame() == dark, "Remote flashlights beyond the rain cutoff must be skipped");
+    renderer.setRemoteFlashlights({});
+    require(frame() == dark, "Removing lights must clear previous rain illumination");
+    viewer::Renderer::checkErrors("rain headlights and remote flashlights");
 }
 
 void checkOcclusion() {
@@ -309,6 +384,16 @@ void checkSplashes() {
             if (splash[i] - plain[i] != later[i] - laterPlain[i]) ++moving;
         require(moving > 100, "The impacts themselves must animate independently of streaks");
     }
+    renderer.setNight(true);
+    renderer.setFlashlight(false);
+    const auto splashBrightness = [&] {
+        const auto plain = frame(false, .7);
+        return addedBrightness(frame(true, .7), plain, width/2, width, 0, height);
+    };
+    const auto dim = splashBrightness();
+    renderer.setRemoteFlashlights({viewer::flashlightView(view)});
+    const auto lit = splashBrightness();
+    require(lit > dim * 1.5 && lit > 0, "Remote beams must brighten exposed splashes as well as falling rain");
     viewer::Renderer::checkErrors("wet roads and exposed ground splashes");
 }
 
@@ -378,10 +463,10 @@ void checkState() {
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA, GL_ONE, GL_ZERO);
     glBlendEquationSeparate(GL_FUNC_REVERSE_SUBTRACT, GL_FUNC_SUBTRACT);
-    rain.draw(camera(), static_cast<float>(width) / height, 0, false, viewer::NightLighting{});
+    rain.draw(camera(), static_cast<float>(width) / height, 0, false, viewer::NightLighting{}, {});
     auto nearby = camera();
     nearby.move(1, 0, 0, .1f, false);
-    rain.draw(nearby, static_cast<float>(width) / height, 1, false, viewer::NightLighting{});
+    rain.draw(nearby, static_cast<float>(width) / height, 1, false, viewer::NightLighting{}, {});
     require(refreshes == 1, "Nearby rain frames must reuse the shelter map");
     GLint actual = 0;
     GLboolean depthWrite = GL_FALSE;
@@ -434,6 +519,7 @@ int main() {
     try {
         viewer::initializeOpenGL();
         checkRain();
+        checkRainBeams();
         checkOcclusion();
         checkShelter();
         checkWetAsphalt();

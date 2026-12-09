@@ -4031,9 +4031,22 @@ when looking along their falling direction.
 
 Rain draws after the scene with depth testing, additive blending, and no depth
 writes. Buildings and opaque tree texels hide rain behind them; alpha-mask holes
-remain open. Rain does not cast shadows or collide with surfaces. In night mode,
-streaks inside the flashlight cone brighten. `--animation-time` freezes rain as
-well as character animation for repeatable captures.
+remain open. Rain does not cast shadows or collide with surfaces.
+`--animation-time` freezes rain as well as character animation for repeatable captures.
+
+At dusk and night, car headlights and handheld flashlights brighten both
+falling streaks and ground splashes. The beams follow the same positions,
+directions and falloff as the scene lights. The local flashlight switches
+off in a vehicle. Rain lighting uses up to two pairs of headlights, giving
+the occupied car priority, and up to two other players' flashlights in
+[multiplayer](../multiplayer/README.md). The player's own flashlight has
+a separate slot. Nearby sources are selected by distance to the camera and
+fade out from 24 to 30 m. This cutoff only affects rain.
+
+Both particle draws reuse the same light list. Rain lighting adds no draw
+calls or shadow maps. A visible drop can still appear lit when a wall
+blocks the beam. Dry frames and full daylight skip the
+rain light selection and beam uploads.
 
 Rain remains visible through windows and open doors. The vertex shader skips
 streaks below nearby roofs and other fixed building exteriors, including balcony
@@ -4254,9 +4267,10 @@ compares the combined changes with the cache both enabled and disabled.
 `viewer_building_renderer` also checks glass-only scenes while changing lighting
 and depth targets, alongside door movement, textures and opaque/glass ordering.
 
-`viewer_rain_renderer` checks animated streaks, repeatable frozen time, night
-flashlight illumination, opaque depth occlusion, shelter under offscreen roofs,
-rain above and beside a roof, cache reuse, dry-frame geometry submissions,
+`viewer_rain_renderer` checks animated streaks, repeatable frozen time,
+headlight and flashlight illumination, nearby light limits, opaque depth
+occlusion, shelter under offscreen roofs, rain above and beside a roof,
+cache reuse, dry-frame geometry submissions,
 asphalt shading, splash shelter and animation, flashlight dust and GL state
 restoration. It requires an accessible OpenGL display/context and
 skips when one is unavailable.

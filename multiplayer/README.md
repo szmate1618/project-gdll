@@ -345,6 +345,12 @@ also checks sight lines through interior doorways. The calculation uses the
 local camera and the currently rendered floorplan. Use
 `--no-indoor-wall-occlusion` to disable it for comparison.
 
+Use `--rain` for [rain, ground splashes and wet roads](../docs/VIEWER.md#rain).
+At night your flashlight, nearby players' flashlights and car headlights
+illuminate the rain. Rain audio softens indoors. The effect defaults off,
+skips the enclosed arena and applies only to your client. The host does
+not need to enable it. The client does not trigger lightning flashes.
+
 Use `--clouds` for [drifting clouds](../docs/VIEWER.md#sky), `--tree-wind`
 for nearby tree and shrub movement and `--fog-patches` for
 [drifting ground mist](../docs/VIEWER.md#localized-fog-patches).

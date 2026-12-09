@@ -130,8 +130,8 @@ an audible gap. OpenAL mixes asynchronously.
 
 ### Indoor rain
 
-With `--rain`, the viewer checks the camera eye against the collision world's
-building geometry when the rain stream starts and at most ten times per second
+With `--rain`, the viewer or multiplayer client checks whether the camera is
+inside a building when the rain stream starts and at most ten times per second
 afterward. The check works in walking and free-fly modes, including buildings
 whose interiors have not streamed in. Open courtyards and positions above
 the roof keep the outdoor mix.
