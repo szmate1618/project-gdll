@@ -891,13 +891,21 @@ fences. Mapped breaks remain actual gaps in both rendering and collision.
 ## Town visibility
 
 The viewer culls town draw instances outside the camera frustum by default.
-The `Town V/T` title shows visible and total source draw instances. Terrain and
-road meshes spanning more than 256 m also use the 128 m chunk index. The camera,
+The `Town V/T` title shows visible and total source draw instances. Static terrain,
+fitted paths, roads, railways and fences spanning more than 256 m use the 128 m
+chunk index for opaque and alpha-masked surfaces. The camera,
 sun and flashlight each query full triangle bounds against their own frustum. Direct
 draws keep the original triangle order and combine adjacent visible index ranges
 into one multi-draw per mesh. This preserves road junctions and terrain overlays
 with equal depth. Use `--no-town-culling` for a same-camera comparison with full
 mesh draws. Both shadow passes keep their own chunk selection in either mode.
+
+In full daylight, town geometry uses a shader that skips inactive local lights.
+It retains sunlight, shadows, fog and the same grass texture. Twilight, night
+or an active point light such as a torch selects the full lighting shader for
+that frame. The renderer compiles both programs at load time and uses the same
+selection for the distant capture, foreground and glass. See the
+[daytime town measurements](benchmarks/daytime-town-2026-12-09.md).
 
 Before the camera pass submits opaque geometry, it restores ascending source-ID
 order so coplanar surfaces keep the same depth winner. Up to 256 opaque entries
@@ -3802,10 +3810,9 @@ Compare the same FPS view with shadows disabled:
 ./build/godollo_viewer output/godollo.glb --fps --no-tree-shadows
 ```
 
-The existing asynchronous GPU timing includes the shadow pass and color pass;
-presentation and VSync remain outside it. `--no-town-culling` changes color-pass
-culling only; shadow casters still use the local light volume. Large individual
-terrain/road meshes remain whole draw calls even when only part overlaps it.
+Asynchronous GPU timing includes the shadow and color passes and excludes
+presentation and VSync. `--no-town-culling` changes color-pass culling only.
+Each shadow pass still selects [town chunks](#town-visibility) within its light volume.
 
 ## Night mode and flashlight
 

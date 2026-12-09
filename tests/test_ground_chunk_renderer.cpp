@@ -45,6 +45,9 @@ viewer::Model fixture(const char* name) {
     triangle(mesh, {{{1,3,7}, {5,3,7}, {5,5,7}}}, {1,1,1});
     triangle(mesh, {{{1,3,7}, {5,5,7}, {1,5,7}}}, {1,1,1});
     model.draws.push_back({0, glm::translate(glm::mat4(1), offset), name});
+    auto& draw = model.draws.back();
+    draw.fence = draw.name == "fence_panels";
+    draw.terrainOverlay = draw.name == "fitted_path";
     return model;
 }
 
@@ -92,7 +95,7 @@ void check(const char* name, viewer::SceneDepthMode mode) {
     const auto shadows = render(chunked, camera, true);
     require(color.pixels == fullColor.pixels, "Camera culling lost crossing triangles or changed coplanar order");
     require(shadows.pixels == fullShadows.pixels, "Sun culling changed visible shadows");
-    require(color.triangles + 64 <= fullColor.triangles, "Camera should skip distant ground triangles");
+    require(color.triangles + 64 <= fullColor.triangles, "Camera should skip distant triangles");
     require(shadows.triangles - color.triangles + 64 <= fullShadows.triangles - fullColor.triangles,
             "Sun should skip triangles outside its light volume");
     chunked.setSceneCulling(false);
@@ -110,7 +113,7 @@ void check(const char* name, viewer::SceneDepthMode mode) {
     const auto fullBeam = render(direct, camera, true);
     const auto beam = render(chunked, camera, true);
     require(beam.triangles > fullColor.triangles && beam.triangles + 64 <= fullBeam.triangles,
-            "Flashlight must retain nearby ground and skip distant cells independently of camera culling");
+            "Flashlight must retain nearby geometry and skip distant cells independently of camera culling");
     require(beam.pixels == fullBeam.pixels, "Flashlight culling changed visible shadows");
     viewer::Renderer::checkErrors("ground chunk culling");
 }
@@ -128,7 +131,7 @@ int main() {
     viewer::initializeOpenGL();
     int result = 0;
     try {
-        for (const auto* name : {"terrain", "roads_asphalt"})
+        for (const auto* name : {"terrain", "roads_asphalt", "railways_ballast", "fence_panels", "fitted_path"})
             for (const auto mode : {viewer::SceneDepthMode::Conventional24, viewer::SceneDepthMode::Reversed32})
                 check(name, mode);
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }

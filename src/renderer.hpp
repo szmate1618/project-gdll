@@ -278,7 +278,7 @@ private:
         std::vector<StaticChunk> chunks;
         VisibilityIndex visibility;
         std::vector<std::size_t> visible;
-        // Consecutive index ranges in the original terrain or road primitive.
+        // Consecutive index ranges in the original map-wide primitive.
         std::vector<SourceRun> sourceRuns;
     };
     std::vector<std::unique_ptr<StaticChunks>> staticChunks_;
@@ -456,7 +456,7 @@ private:
     void drawDroppedWeapons(const glm::mat4& projectionView);
     void releaseDroppedWeapons() noexcept;
     // Counts GL submissions, including any preceding building ranges flushed in source order.
-    std::size_t drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullGround,
+    std::size_t drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullChunks,
                                const OcclusionView* cachedVisibility = nullptr);
     std::vector<VisibilityBounds> uploadTrees(const TreeLayer& trees, const ForestLayer* forests);
     void drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal,
@@ -522,10 +522,13 @@ private:
     GLuint program_ = 0, framebuffer_ = 0, colorBuffer_ = 0, depthBuffer_ = 0;
     GLuint healthyZombieProgram_ = 0, townProgram_ = 0, activeBasicProgram_ = 0;
     BasicShaderUniforms woundUniforms_, healthyZombieUniforms_, townUniforms_;
+    GLuint daylightTownProgram_ = 0;
+    BasicShaderUniforms daylightTownUniforms_;
+    bool daylightTown_ = false;
     GLuint treeProgram_ = 0;
     BasicShaderUniforms treeUniforms_;
     std::unique_ptr<TerrainGrass> terrainGrass_;
-    bool terrainGrassEnabled_ = true;
+    bool terrainGrassEnabled_ = true, terrainGrassActive_ = false;
     std::optional<PlayerAttributes> playerAttributes_;
     EyesightRenderSettings actorEyesight_;
     std::array<GLuint, 2> eyesightActorPrograms_{};

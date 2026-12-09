@@ -589,6 +589,9 @@ and shop frames with the distant cache off and on.
 The [tree shader and flashlight comparison](benchmarks/tree-shader-flashlight-2026-12-09.md)
 measures forest and town rendering, then isolates ground culling inside the
 flashlight shadow pass.
+The [daytime town comparison](benchmarks/daytime-town-2026-12-09.md) measures
+the daylight shader and culling of fences and railways at four fixed cameras,
+then checks motion with the distant cache off and on.
 
 The preparation case uses a synthetic animated four-vertex marker, with 100,000
 instances split between walking and running. Every fixed step changes only

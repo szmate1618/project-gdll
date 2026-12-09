@@ -54,9 +54,14 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
         woundUniforms_ = BasicShaderUniforms(program_);
         static_cast<BasicShaderUniforms&>(*this) = woundUniforms_;
         // Compile during loading, keeping first-use compilation out of gameplay.
-        townProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag",
-                                          "#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0");
+        const std::string townDefines = "#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0";
+        townProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag", townDefines);
         townUniforms_ = BasicShaderUniforms(townProgram_);
+        if (!model.draws.empty()) {
+            daylightTownProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag",
+                                                       townDefines + "\n#define TOWN_DAYLIGHT 1");
+            daylightTownUniforms_ = BasicShaderUniforms(daylightTownProgram_);
+        }
         fallback_.baseColor = glm::vec4(0.65f, 0.68f, 0.72f, 1.0f);
         uploadModel(model, model_);
         uploadBuildingBatches(model);
@@ -69,7 +74,7 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
             sceneDraws_.push_back(draw);
         }
         if (std::any_of(sceneDraws_.begin(), sceneDraws_.end(), [](const auto& draw) { return draw.terrain; }))
-            terrainGrass_ = std::make_unique<TerrainGrass>(townProgram_,
+            terrainGrass_ = std::make_unique<TerrainGrass>(
                 shaderDirectory.parent_path() / "assets/terrain/Grass004_1K-JPG_Color.jpg");
         visibleScene_.reserve(sceneDraws_.size());
         opaqueScene_.reserve(sceneDraws_.size());
@@ -240,9 +245,10 @@ void Renderer::release() noexcept {
     for (const auto program : eyesightActorPrograms_) glDeleteProgram(program);
     eyesightActorPrograms_ = {};
     if (townProgram_) glDeleteProgram(townProgram_);
+    if (daylightTownProgram_) glDeleteProgram(daylightTownProgram_);
     if (treeProgram_) glDeleteProgram(treeProgram_);
     if (program_) glDeleteProgram(program_);
-    healthyZombieProgram_ = townProgram_ = treeProgram_ = activeBasicProgram_ = program_ = 0;
+    healthyZombieProgram_ = townProgram_ = daylightTownProgram_ = treeProgram_ = activeBasicProgram_ = program_ = 0;
 }
 
 const Material& Renderer::material(const ModelGPU& model, int index) const {
@@ -336,8 +342,11 @@ void Renderer::draw(const DrawGPU& draw) {
 }
 
 void Renderer::setTerrainGrassDraw(bool terrain) {
-    if (terrainGrass_ && activeBasicProgram_ == townProgram_)
-        terrainGrass_->setTerrain(terrain && terrainGrassEnabled_);
+    if (terrainGrassLocation_ < 0) return;
+    const bool active = terrain && terrainGrassEnabled_;
+    if (active == terrainGrassActive_) return;
+    glUniform1i(terrainGrassLocation_, active);
+    terrainGrassActive_ = active;
 }
 
 void Renderer::sortOpaqueScene() {
@@ -452,7 +461,8 @@ void Renderer::selectBasicShader(bool wounds, bool actorEyesight) {
 }
 
 void Renderer::selectTownShader() {
-    bindBasicProgram(townProgram_, townUniforms_);
+    if (daylightTown_) bindBasicProgram(daylightTownProgram_, daylightTownUniforms_);
+    else bindBasicProgram(townProgram_, townUniforms_);
 }
 
 void Renderer::bindBasicProgram(GLuint program, const BasicShaderUniforms& uniforms) {
@@ -466,7 +476,6 @@ void Renderer::bindBasicProgram(GLuint program, const BasicShaderUniforms& unifo
 }
 
 void Renderer::applyBasicSamplersAndVisibility() {
-    if (terrainGrass_ && activeBasicProgram_ == townProgram_) terrainGrass_->bind();
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(textureLocation_, 0);
     if (forestViewRange_)
@@ -505,6 +514,10 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     applyBasicSamplersAndVisibility();
     SunShadowView shadowView;
     const auto lighting = lightingForFrame();
+    // Flashlights and headlights fade to zero in full daylight. Point lights
+    // can still illuminate the town, even at noon.
+    daylightTown_ = daylightTownProgram_ && lighting.nightBlend == 0.f &&
+                    explosionLightCount_ == 0 && muzzleFlash_.color == glm::vec3(0);
     const auto view = camera.view();
     const auto projection = camera.projection(static_cast<float>(width_) / static_cast<float>(height_));
     const auto projectionView = projection * view;
@@ -571,6 +584,12 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const auto prepareTownShader = [&] {
         selectTownShader();
         prepareCameraProgram();
+        if (terrainGrass_) {
+            terrainGrass_->bind(grassDetailLocation_);
+            // Each program retains its own enable bit between frames.
+            glUniform1i(terrainGrassLocation_, GL_FALSE);
+            terrainGrassActive_ = false;
+        }
     };
     const bool cacheRequested = distantEnabled_ && camera.viewMode() == Camera::ViewMode::original;
     const OcclusionView* occlusion = nullptr;

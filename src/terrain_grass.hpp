@@ -9,17 +9,14 @@ namespace viewer {
 // coverage from the original terrain color; this owns no geometry or collision.
 class TerrainGrass {
 public:
-    TerrainGrass(GLuint townProgram, const std::filesystem::path& image);
+    explicit TerrainGrass(const std::filesystem::path& image);
     ~TerrainGrass();
     TerrainGrass(const TerrainGrass&) = delete;
     TerrainGrass& operator=(const TerrainGrass&) = delete;
-    // Call with the town program bound. Leaves texture unit zero active.
-    void bind() const;
-    void setTerrain(bool terrain);
+    // Both town programs sample the same texture. Leaves unit zero active.
+    void bind(GLint samplerLocation) const;
 private:
     GLuint texture_ = 0;
-    GLint enabledLocation_ = -1, samplerLocation_ = -1;
-    bool active_ = false;
 };
 
 } // namespace viewer

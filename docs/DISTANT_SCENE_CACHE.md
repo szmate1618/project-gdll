@@ -39,17 +39,18 @@ The camera visibility list may represent a batch of fixed roofs, entrances,
 balcony railings or distant walls with one source ID. The complete batch bounds
 determine cache eligibility. Visible-object counters include all selected sources.
 
-Both cached and full-rate town passes use the specialized town shader. Its
-lighting and camera uniforms are prepared before a capture refresh, including
-glass-only scenes. Each pass restores the full shader and camera matrices before
-drawing instanced trees and forest volumes.
+Both cached and full-rate town passes use the same [town shader](VIEWER.md#town-visibility)
+for the frame. The renderer prepares lighting and camera uniforms before a
+capture refresh, including in glass-only scenes. Trees and forest volumes
+use their own program selection and camera matrices.
 
 Map-wide static meshes have a BVH over 128 m cells with conservative bounds.
 The cache can keep nearby terrain, roads, railways and fences at full rate
 while capturing distant sections of the same mesh. Triangles stay whole and
-share the original vertices and transforms. Direct camera rendering and sun
-shadows also query this index for terrain and roads. They select ranges from
-the original index buffer in source order. Cache passes use a separate index
+share the original vertices and transforms. The direct camera, sun and
+flashlight passes query the same index independently for these meshes and
+fitted paths. They select ranges from the original index buffer in source
+order. Cache passes use a separate index
 buffer arranged by cell. Each multi-draw counts as one GL submission.
 
 At 1280x720, one RGBA8 image plus a depth24 renderbuffer with four-byte storage

@@ -307,11 +307,13 @@ void main() {
     // add the flashlight afterwards so the beam can illuminate forest interiors.
     vec3 light = uUnlit ? uUnlitLight * mix(canopyLight, 1.0, uNightBlend)
                         : ambient + uSunColor * sunFacing * sunlightVisibility(sunFacing, distanceFromEye);
+#ifndef TOWN_DAYLIGHT
     light += flashlight(normal);
     light += pointLight(normal, uMuzzleFlashPosition, uMuzzleFlashColor, uMuzzleFlashRange);
     for (int i = 0; i < uExplosionCount; ++i)
         light += pointLight(normal, uExplosionPositions[i], uExplosionColors[i], uExplosionRanges[i]);
     light += headlights(normal);
+#endif
     vec3 linearColor = max(color.rgb * light, vec3(0.0));
     // Haze affects unlit tree cards too, after alpha discard and lighting but
     // before output encoding. Keep material alpha intact for blended surfaces.

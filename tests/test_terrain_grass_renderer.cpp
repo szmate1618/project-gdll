@@ -84,6 +84,12 @@ void check(const std::filesystem::path& output) {
     require(sparse > 0 && sparse < green * .7, "Sparse grass must fade smoothly with weaker green dominance");
     for (float x : {-2.f,2.f,6.f,10.f})
         require(difference(off,on,camera,x) == 0, "Red, neutral, blue terrain and green props must remain unchanged");
+    renderer.setExplosionLights({{{-10,1,0}, glm::vec3(1), 3}});
+    const auto lit = capture(renderer,camera,true);
+    require(difference(on,lit,camera,-10) > 1, "A daytime point light must illuminate nearby grass");
+    require(difference(on,lit,camera,-6) == 0, "Grass outside the light must keep its detail");
+    renderer.setExplosionLights({});
+    require(on == capture(renderer,camera,true), "Grass must return to daylight when the point light ends");
     require(off == capture(renderer,camera,false), "Disabling grass must restore the original terrain exactly");
     camera.setPosition({0,80,0});
     require(capture(renderer,camera,false) == capture(renderer,camera,true), "Distant terrain must retain the original color");

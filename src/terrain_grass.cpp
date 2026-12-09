@@ -11,7 +11,7 @@
 
 namespace viewer {
 
-TerrainGrass::TerrainGrass(GLuint townProgram, const std::filesystem::path& image) {
+TerrainGrass::TerrainGrass(const std::filesystem::path& image) {
     int width = 0, height = 0, channels = 0;
     if (!stbi_info(image.u8string().c_str(), &width, &height, &channels) ||
         width != 1024 || height != 1024)
@@ -41,8 +41,6 @@ TerrainGrass::TerrainGrass(GLuint townProgram, const std::filesystem::path& imag
         detail[i] = static_cast<std::uint8_t>(std::lround(127.5f *
             std::clamp(luminance[i] / mean, .5f, 1.5f)));
 
-    enabledLocation_ = glGetUniformLocation(townProgram, "uTerrainGrass");
-    samplerLocation_ = glGetUniformLocation(townProgram, "uGrassDetail");
     glGenTextures(1, &texture_);
     glBindTexture(GL_TEXTURE_2D, texture_);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED, GL_UNSIGNED_BYTE, detail.data());
@@ -55,17 +53,11 @@ TerrainGrass::TerrainGrass(GLuint townProgram, const std::filesystem::path& imag
 
 TerrainGrass::~TerrainGrass() { glDeleteTextures(1, &texture_); }
 
-void TerrainGrass::bind() const {
+void TerrainGrass::bind(GLint samplerLocation) const {
     glActiveTexture(GL_TEXTURE6);
     glBindTexture(GL_TEXTURE_2D, texture_);
-    glUniform1i(samplerLocation_, 6);
+    glUniform1i(samplerLocation, 6);
     glActiveTexture(GL_TEXTURE0);
-}
-
-void TerrainGrass::setTerrain(bool terrain) {
-    if (active_ == terrain) return;
-    glUniform1i(enabledLocation_, terrain);
-    active_ = terrain;
 }
 
 } // namespace viewer

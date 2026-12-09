@@ -10,7 +10,9 @@ namespace viewer {
 void Renderer::prepareStaticChunks(std::size_t index, const Model& model) {
     const auto& draw = model.draws[index];
     const auto& mesh = model.primitives[draw.primitive];
-    const bool ground = sceneDraws_[index].terrain || draw.name.rfind("roads_", 0) == 0;
+    // Older maps can lack the terrain-overlay flag on roads and railways.
+    const bool cullDirect = sceneDraws_[index].terrain || draw.fence || draw.terrainOverlay ||
+                            draw.name.rfind("roads_", 0) == 0 || draw.name.rfind("railways_", 0) == 0;
     struct Cell {
         VisibilityBounds bounds{glm::vec3(std::numeric_limits<float>::max()),
                                 glm::vec3(std::numeric_limits<float>::lowest())};
@@ -25,7 +27,7 @@ void Renderer::prepareStaticChunks(std::size_t index, const Model& model) {
             points[v] = glm::vec3(draw.transform * glm::vec4(mesh.vertices[mesh.indices[first + v]].position, 1));
         const auto center = (points[0] + points[1] + points[2]) / 3.0f;
         auto& cell = cells[{static_cast<int>(std::floor(center.x / 128)), static_cast<int>(std::floor(center.z / 128))}];
-        if (ground && previous != &cell) cell.runStarts.push_back(static_cast<GLsizei>(first));
+        if (cullDirect && previous != &cell) cell.runStarts.push_back(static_cast<GLsizei>(first));
         previous = &cell;
         // A triangle can cross several cells. Its full bounds decide visibility.
         for (int v = 0; v < 3; ++v) {
