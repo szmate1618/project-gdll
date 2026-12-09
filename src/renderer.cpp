@@ -754,7 +754,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         drawForests(nearQuery, false, cameraVisibility_.forests, vegetationOcclusion);
     }
     staticPass_ = StaticPass::All;
-    if (sky_ || cache) {
+    const bool bolt = rain_ && lighting.lightning.brightness > 0.f;
+    if (sky_ || cache || bolt) {
         // Only fill untouched pixels. Pin the depth range to the exact clear
         // value since z = w can round away from one during perspective division.
         const double farDepth = sceneReversedDepth ? 0.0 : 1.0;
@@ -763,6 +764,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         glDepthMask(GL_FALSE);
         glDisable(GL_CULL_FACE);
         if (sky_) sky_->draw(view, projection, lighting, backgroundSrgb_, bool(rain_));
+        if (bolt) rain_->lightning.draw(camera, projectionView, lighting.lightning, cameraAtmosphere());
         if (cache) {
             distantCache_->composite(camera, projection);
             materialState_.reset(); // The rectangle bound its color texture on unit zero.

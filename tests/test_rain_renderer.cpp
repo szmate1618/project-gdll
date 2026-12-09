@@ -126,6 +126,16 @@ void checkOcclusion() {
     renderer.setRain(true);
     renderer.render(camera(), 0.25);
     require(pixels() == dry, "Opaque scene depth must block rain behind it");
+    auto flash = viewer::dayNightLighting(0);
+    viewer::applyRainLightning(flash, 8);
+    renderer.setDayNightLighting(flash);
+    renderer.render(camera(), 8);
+    const auto litWall = pixels();
+    flash.lightning = {};
+    renderer.setDayNightLighting(flash);
+    renderer.render(camera(), 8);
+    require(pixels() == litWall, "The bolt must stay behind opaque walls during a flash");
+    renderer.setNight(false);
     renderer.setRain(false);
     renderer.render(camera());
     require(pixels() == dry, "Rain must leave scene depth and subsequent draws intact");
@@ -175,6 +185,11 @@ void checkShelter() {
         glDeleteQueries(1, &query);
         require(primitives == 0, "Dry frames must submit neither shelter nor rain geometry");
     };
+    auto flash = viewer::dayNightLighting(0);
+    viewer::applyRainLightning(flash, 8);
+    renderer.setDayNightLighting(flash);
+    checkDry();
+    renderer.setNight(false);
     checkDry();
     const auto dry = pixels();
     const auto dryEdge = frame(edge), dryOutside = frame(outside), dryAbove = frame(above);

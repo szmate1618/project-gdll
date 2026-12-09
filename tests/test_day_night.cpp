@@ -102,6 +102,13 @@ void checkLightning() {
                 at(8.2).fogColor.b < flash.fogColor.b && at(8.2).fogColor.b > base.fogColor.b,
                 "Lightning must fade and leave the base palette unchanged between flashes");
         require(at(8.0).fogColor == flash.fogColor, "Seeking back to a flash must reproduce it");
+        const auto repeat = at(8.2).lightning;
+        require(flash.lightning.brightness > repeat.brightness && repeat.brightness > 0 &&
+                repeat.seed == flash.lightning.seed, "A dimmer return stroke must reuse the bolt");
+        for (double t : {7.9, 8.16, 8.4, 17.0})
+            require(at(t).lightning.brightness == 0, "Bolt must disappear between strokes and strikes");
+        const auto next = at(29.04).lightning;
+        require(next.brightness > 0 && next.seed != repeat.seed, "Successive strikes must vary the path");
     }
 }
 

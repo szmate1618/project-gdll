@@ -1,6 +1,7 @@
 #include "renderer.hpp"
 
 #include <GLFW/glfw3.h>
+#include <algorithm>
 #include <iostream>
 #include <stdexcept>
 #include <vector>
@@ -22,6 +23,56 @@ Image pixels() {
 glm::vec3 sample(const Image& image, int x = width/2, int y = height/2) {
     const auto i = static_cast<std::size_t>((y * width + x) * 3);
     return {image[i], image[i+1], image[i+2]};
+}
+
+void checkBolt(viewer::Renderer& renderer, viewer::Camera camera) {
+    camera.setOrientation(-90, 12);
+    auto flash = viewer::dayNightLighting(0);
+    viewer::applyRainLightning(flash, 8);
+    auto diffuse = flash;
+    diffuse.lightning = {};
+    GLuint query;
+    glGenQueries(1, &query);
+    const auto draw = [&](const viewer::DayNightLighting& lighting) {
+        renderer.setDayNightLighting(lighting);
+        glBeginQuery(GL_PRIMITIVES_GENERATED, query);
+        renderer.render(camera, 8);
+        glEndQuery(GL_PRIMITIVES_GENERATED);
+        GLuint count;
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &count);
+        return count;
+    };
+    // Hold sky lighting and moving streaks constant to isolate the bolt.
+    const auto baseline = draw(diffuse);
+    const auto sky = pixels();
+    require(draw(flash) > baseline, "An active bolt must submit geometry");
+    const auto bolt = pixels();
+    int white = 0, blue = 0, forks = 0;
+    for (int y = 0; y < height; ++y) {
+        int left = width, right = 0;
+        for (int x = 0; x < width; ++x) {
+            const auto color = sample(bolt, x, y);
+            const auto difference = color - sample(sky, x, y);
+            if (difference.b < 12) continue;
+            if (color.r > 210 && color.b > 230) ++white;
+            if (difference.b > difference.r + 10) ++blue;
+            left = std::min(left, x);
+            right = x;
+        }
+        if (right - left > 12) ++forks;
+    }
+    require(white > 40 && blue > 80 && forks > 20,
+            "The stroke must have a white core, blue glow and separate branches");
+    require(draw(diffuse) == baseline && pixels() == sky, "No residual bolt draw between strokes");
+    camera.setOrientation(90, 12);
+    draw(flash);
+    const auto behind = pixels();
+    draw(diffuse);
+    require(pixels() == behind, "A strike must stay in the world when the camera turns away");
+    camera.setOrientation(-90, 12);
+    draw(flash);
+    require(pixels() == bolt, "The same strike must keep its original path");
+    glDeleteQueries(1, &query);
 }
 
 void checkSky(viewer::SceneDepthMode mode) {
@@ -80,6 +131,7 @@ void checkSky(viewer::SceneDepthMode mode) {
     renderer.setDayNightLighting(lightning);
     renderer.render(camera, 8);
     require(sample(pixels()).b > sample(rainy).b + 60, "Lightning must brighten the rainy sky");
+    checkBolt(renderer, camera);
     renderer.setRain(false);
     renderer.setSky(false);
     renderer.setDayNightLighting(viewer::dayNightLighting(12));

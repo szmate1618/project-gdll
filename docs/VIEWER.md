@@ -3929,17 +3929,27 @@ night mode:
 ./build/godollo_viewer output/godollo.glb --fps --night --rain
 ```
 
-Rain mutes the sky and hides the sun, moon and stars. Occasional blue-white
-lightning brightens the sky, fog, ambient light and unlit scenery together.
-Use `--rain --no-lightning` for rain without flashes. Lightning is visual only.
-Its ambient light also reaches interiors. It uses existing lighting uniforms,
-with no additional shadow map, scene draw or dry-weather timer. The viewer
-only evaluates the flash when rain and lightning are enabled.
+Rain mutes the sky and hides the sun, moon and stars. Occasional lightning
+brightens the sky, fog, ambient light and unlit scenery together. Use
+`--rain --no-lightning` to disable both the flashes and the visible bolts.
+Lightning is visual only. Its ambient light also reaches interiors.
+
+Each strike picks a bearing near the camera's initial heading and draws a
+jagged white channel with a blue halo and tapering forks. A dimmer return
+stroke retraces the same path 200 ms later, even if the camera turns.
+The bolt fades into the haze and ground fog. Terrain, buildings and trees
+hide it wherever they cover the sky. There is no physical impact point.
+
+Rain owns the bolt shader and buffer. The viewer generates and uploads the
+path once per strike and issues one instanced draw per visible stroke frame.
+There is no bolt draw between strokes, no extra shadow map and no lightning
+timer or geometry generation in dry weather.
 
 Each flash rises over 80 ms and fades over 520 ms. The first peaks at eight
 seconds, with subsequent peaks spaced irregularly around 18 seconds apart.
-For repeatable comparisons use `--night --rain --animation-time 8` and add
-`--no-lightning` for the same raindrops without the flash.
+For repeatable comparisons use `--night --rain --animation-time 8` for the
+peak or `--animation-time 8.2` for the return stroke. Add `--no-lightning`
+for the same raindrops without the flash or bolt.
 
 One instanced draw renders 3,000 soft translucent streaks, each made of two
 triangles. A static seed buffer is uploaded once; the vertex shader makes them
@@ -4109,7 +4119,8 @@ scene-depth occlusion alongside the firearm silhouettes and GL state restoration
 `viewer_day_night` checks clock wrapping/freezing, east-to-west sun movement,
 day/night endpoints, horizon light fading, continuity across the full day and
 the lightning pulse. `viewer_sky_renderer` checks the gradient, sun and moon
-positions, stable stars, depth preservation, lightning and the flat fallback.
+positions, stable stars, depth preservation, bolt appearance and placement,
+idle draw counts and the flat fallback.
 `viewer_sun_lighting` checks local receiver coverage, upstream caster coverage,
 and texel stability without a GPU. `viewer_shadow_renderer` checks offscreen
 casters, tree alpha-mask holes and mirrored/sheared node composition, separate
@@ -4369,6 +4380,7 @@ src/day_night.{hpp,cpp}    Smooth day/night lighting evaluation
 src/atmosphere.hpp         Distance haze, ground fog, and matching sky color
 src/night_lighting.hpp     Night ambient, sky/fog color, and camera flashlight settings
 src/sky_renderer.{hpp,cpp}  Horizon gradient, sun, moon and stars
+src/lightning_renderer.{hpp,cpp}  Procedural lightning channels, forks and glow
 src/rain_renderer.{hpp,cpp} Instanced rain and splashes, cached roof and ground heights
 src/renderer_weather.cpp    Wet asphalt shaders and nearby rain surface selection
 src/flashlight_dust.{hpp,cpp} Local flashlight dust

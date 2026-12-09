@@ -45,12 +45,19 @@ DayNightLighting dayNightLighting(double hour, const SunLighting& day,
 }
 
 void applyRainLightning(DayNightLighting& lighting, double animationSeconds) {
-    // One isolated pulse per interval. Derive the offset from the interval
+    // One isolated strike per interval. Derive the offset from the interval
     // itself so frozen captures and time jumps never need a running timer.
     const double interval = std::floor(animationSeconds / 18.0);
     const double peak = interval * 18.0 + 8.0 + 4.5 * std::sin(interval * 2.4);
     const float t = static_cast<float>(animationSeconds - peak);
-    if (t <= -.08f || t >= .52f) return;
+    if (!(t > -.08f && t < .52f)) return;
+    // A short return stroke retraces the same channel while the diffuse
+    // light fades smoothly. Keep both strokes on the same animation clock.
+    const float primary = glm::smoothstep(-.05f, 0.f, t) * (1.f - glm::smoothstep(.035f, .15f, t));
+    const float secondary = glm::smoothstep(.17f, .20f, t) * (1.f - glm::smoothstep(.20f, .32f, t));
+    // Wrap even very large animation-time jumps into the 32-bit seed range.
+    lighting.lightning.seed = static_cast<std::uint32_t>(std::fmod(std::abs(interval), 0x1p32));
+    lighting.lightning.brightness = primary + .78f * secondary;
     const float strength = glm::smoothstep(-.08f, 0.f, t) * (1.f - glm::smoothstep(0.f, .52f, t));
     const auto flash = glm::vec3(.56f, .71f, 1.f) * strength;
     lighting.fogColor += flash * .42f;

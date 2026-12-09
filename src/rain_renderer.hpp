@@ -6,6 +6,7 @@
 #include "opengl.hpp"
 
 #include "camera.hpp"
+#include "lightning_renderer.hpp"
 #include "night_lighting.hpp"
 
 namespace viewer {
@@ -24,6 +25,9 @@ public:
     RainRenderer& operator=(const RainRenderer&) = delete;
 
     bool splashesEnabled() const { return splashes_.program != 0; }
+
+    // Bolts draw behind the town in the sky pass, before foreground rain.
+    LightningRenderer lightning;
 
     // Draw into the caller's framebuffer using its existing depth buffer.
     // Restores framebuffer, viewport, texture, program, VAO, blend, depth and culling state.

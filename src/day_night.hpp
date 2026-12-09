@@ -4,8 +4,14 @@
 #include "atmosphere.hpp"
 #include "night_lighting.hpp"
 #include "sun_lighting.hpp"
+#include <cstdint>
 
 namespace viewer {
+
+struct LightningStrike {
+    std::uint32_t seed = 0;
+    float brightness = 0.f;
+};
 
 // Linear RGB colors in the runtime frame (X east, Y up, Z south).
 struct DayNightLighting {
@@ -13,6 +19,7 @@ struct DayNightLighting {
     glm::vec3 fogColor{Atmosphere{}.color};
     glm::vec3 unlitColor{1.0f};
     float nightBlend = 0.0f; // Also fades the camera flashlight and rain lighting.
+    LightningStrike lightning;
 };
 
 // Stylized east-to-west sun path: sunrise at 06:00, sunset at 18:00.

@@ -40,7 +40,7 @@ void RainRenderer::Pass::init(const std::filesystem::path& directory, bool splas
 }
 
 RainRenderer::RainRenderer(const std::filesystem::path& shaderDirectory, DrawSurfaces drawSurfaces, bool splashes)
-    : drawSurfaces_(std::move(drawSurfaces)) {
+    : lightning(shaderDirectory), drawSurfaces_(std::move(drawSurfaces)) {
     ParticleDrawState state;
     try {
         streaks_.init(shaderDirectory, false);
