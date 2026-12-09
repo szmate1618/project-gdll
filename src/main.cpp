@@ -126,6 +126,7 @@ struct Options {
     bool rain = false;
     bool lightning = true;
     bool wetAsphalt = true, rainSplashes = true, flashlightDust = true;
+    bool streetlights = false;
     bool sky = true;
     bool noBirds = false, explicitBirds = false;
     viewer::BirdFlockSettings birds;
@@ -306,6 +307,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--guardrails") options.guardrails = value();
         else if (argument == "--no-guardrails") options.noGuardrails = true;
         else if (argument == "--no-poles") options.noPoles = true;
+        else if (argument == "--streetlights") options.streetlights = true;
         else if (argument == "--forests" || argument == "--forest")
             throw std::runtime_error("--forests was removed; choose --vegetation osm-tuned2, orthophoto, osm, sentinel-astra or none");
         else if (argument == "--vegetation") options.vegetation.select(value());
@@ -480,6 +482,7 @@ void printHelp() {
               << "  --no-fences         Disable fence panels, shadows and collisions\n"
               << "  --poles FILE        Load a mapped pole column JSON explicitly\n"
               << "  --no-poles          Disable pole columns, shadows and collisions\n"
+              << "  --streetlights      Enable decorative lamps on mapped poles at night\n"
               << "  --guardrails FILE   Load a mapped guardrail GLB layer explicitly\n"
               << "  --no-guardrails     Disable guardrail strips, shadows and collisions\n"
               << "  --no-roof-batching  Draw fixed roofs, entrances and balcony railings individually\n"
@@ -1793,6 +1796,7 @@ void initializeGraphics(bool allowSoftware) {
 int run(const Options& options) {
     std::cout << "Loading: " << options.model << '\n';
     auto model = viewer::loadModel(options.model);
+    std::filesystem::path streetlightPoles;
     if (!options.noPoles) {
         const bool explicitPoles = !options.poles.empty();
         const auto path = explicitPoles ? options.poles : options.model.parent_path() / "poles.instances.json";
@@ -1802,6 +1806,7 @@ int run(const Options& options) {
                 std::cout << "Poles: " << poles.columns.size() << " columns in "
                           << poles.batches.draws.size() << " spatial batches\n";
                 viewer::appendPoleLayer(model, std::move(poles));
+                if (options.streetlights) streetlightPoles = path;
             } catch (const std::exception& error) {
                 if (explicitPoles) throw;
                 std::cerr << "Adjacent pole layer skipped: " << error.what()
@@ -2211,6 +2216,7 @@ int run(const Options& options) {
     renderer.setOldForestDistance(options.oldForestDistance);
     renderer.setNight(options.night);
     renderer.setSky(options.sky);
+    if (!streetlightPoles.empty()) renderer.setStreetlights(streetlightPoles);
     renderer.setRain(options.rain, options.wetAsphalt, options.rainSplashes);
     renderer.setFlashlightDust(options.flashlightDust);
     renderer.setHaze(options.haze);

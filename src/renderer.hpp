@@ -54,6 +54,7 @@ class DogLayer;
 class FlashlightDust;
 class RainRenderer;
 class SkyRenderer;
+class StreetlightRenderer;
 class TunnelVisionRenderer;
 class BloodMistRenderer;
 class LiquidRenderer;
@@ -214,6 +215,8 @@ public:
     // Overrides the fixed lighting palette until the next setNight call.
     void setDayNightLighting(const DayNightLighting& lighting) { dayNight_ = lighting; }
     void setSky(bool enabled);
+    // Pass the validated pole manifest. An empty path disables night lighting.
+    void setStreetlights(const std::filesystem::path& poles);
     void setRain(bool enabled, bool wetAsphalt = true, bool splashes = true);
     void setFlashlightDust(bool enabled) { flashlightDustEnabled_ = enabled; }
     void setHaze(bool enabled) { haze_ = enabled; }
@@ -754,6 +757,7 @@ private:
     std::size_t zombieCount_ = 0, zombieVisibleCount_ = 0, zombieDrawCalls_ = 0;
     Material fallback_;
     std::unique_ptr<SkyRenderer> sky_;
+    std::unique_ptr<StreetlightRenderer> streetlights_;
     std::unique_ptr<RainRenderer> rain_;
     bool flashlightDustEnabled_ = false;
     std::unique_ptr<FlashlightDust> flashlightDust_;

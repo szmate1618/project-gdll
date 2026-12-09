@@ -114,6 +114,11 @@ def collect_level_assets(assets, map_path, *, trees, forests, vegetation, write_
             raise ValueError(f"Stale map fingerprint in {path}")
         for record in document.get("assets", {}).values():
             assets.model(assets.reference(path.parent, record["path"]), record["sha256"])
+    lights = adjacent / "streetlights.instances.json"
+    if lights.exists():
+        poles_hash = assets.files.get((adjacent / "poles.instances.json").resolve())
+        if not poles_hash or assets.document(lights)["poles_sha256"] != poles_hash:
+            raise ValueError(f"Stale pole fingerprint in {lights}")
     path = adjacent / "guardrails.glb"
     if path.exists():
         document = assets.model(path)

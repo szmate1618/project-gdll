@@ -250,7 +250,7 @@ target_link_libraries(viewer_trees PUBLIC viewer_model viewer_visibility viewer_
 target_include_directories(viewer_trees SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_trees)
 
-add_library(viewer_poles STATIC src/pole_layer.cpp)
+add_library(viewer_poles STATIC src/pole_layer.cpp src/streetlight_layer.cpp)
 target_link_libraries(viewer_poles PUBLIC viewer_model PRIVATE viewer_fingerprints)
 target_include_directories(viewer_poles SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_poles)
@@ -617,11 +617,11 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src
     src/building_renderer.cpp
     src/tree_renderer.cpp src/forest_renderer.cpp
     src/dog_renderer.cpp src/zombie_renderer.cpp src/zombie_animation_transition.cpp src/zombie_wound_renderer.cpp src/zombie_palette_cache.cpp src/shadow_map.cpp
-    src/renderer_weather.cpp src/sky_renderer.cpp src/rain_renderer.cpp src/lightning_renderer.cpp
+    src/renderer_weather.cpp src/sky_renderer.cpp src/rain_renderer.cpp src/lightning_renderer.cpp src/streetlight_renderer.cpp
     src/flashlight_dust.cpp src/blood_mist_renderer.cpp src/fire_renderer.cpp src/shader_program.cpp)
 target_link_libraries(viewer_renderer PUBLIC
     viewer_birds viewer_doodads viewer_vehicle_lods viewer_model viewer_weapon_pose viewer_weapons viewer_building_batches viewer_visibility viewer_zombie_visibility viewer_camera viewer_trees viewer_forests viewer_zombies viewer_dogs viewer_sun_lighting viewer_grenades OpenGL::GL)
-target_link_libraries(viewer_renderer PRIVATE viewer_zombie_animation_buffer)
+target_link_libraries(viewer_renderer PRIVATE viewer_zombie_animation_buffer viewer_poles)
 target_link_libraries(viewer_renderer PRIVATE glfw)
 target_link_libraries(viewer_renderer PUBLIC viewer_settings_preferences)
 target_link_libraries(viewer_renderer PUBLIC viewer_bird_assets)
@@ -1537,6 +1537,14 @@ if(BUILD_TESTING AND GD_VIEWER)
     viewer_warnings(test_pole_renderer)
     add_test(NAME viewer_pole_renderer COMMAND test_pole_renderer)
     set_tests_properties(viewer_pole_renderer PROPERTIES SKIP_RETURN_CODE 77)
+
+    add_executable(test_streetlight_renderer tests/test_streetlight_renderer.cpp)
+    target_link_libraries(test_streetlight_renderer PRIVATE viewer_renderer viewer_poles glfw)
+    target_compile_definitions(test_streetlight_renderer PRIVATE
+        GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES VIEWER_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+    viewer_warnings(test_streetlight_renderer)
+    add_test(NAME viewer_streetlight_renderer COMMAND test_streetlight_renderer)
+    set_tests_properties(viewer_streetlight_renderer PROPERTIES SKIP_RETURN_CODE 77)
 
     add_executable(test_roof_batch tests/test_roof_batch.cpp)
     target_link_libraries(test_roof_batch PRIVATE viewer_building_batches)

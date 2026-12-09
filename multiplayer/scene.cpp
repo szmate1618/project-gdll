@@ -113,6 +113,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
             else throw std::runtime_error("--resolution requires 960x540, 1280x720 or 1920x1080");
         }
         else if (arg == "--no-audio" && !server) o.audio = false;
+        else if (arg == "--streetlights" && !server) o.streetlights = true;
         else if (arg == "--distant-scene-cache" && !server) { o.distantSceneCache = true; o.graphics.distantScenery = viewer::distantSceneryShortcutIndex; }
         else if (arg == "--no-indoor-wall-occlusion" && !server) o.indoorWallOcclusion = false;
         else if (arg == "--hidden" && !server) o.hidden = true;
@@ -134,6 +135,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
                    "        --time-of-day H --day-length S (0 freezes time)\n"
                    "        --arena starts the enclosed axe-only survival arena\n";
             if (!server) std::cout << "Client: --distant-scene-cache starts the experimental cache; F7 toggles it during gameplay\n"
+                                  << "        --streetlights enables decorative lamps on mapped poles at night\n"
                                   << "        --no-indoor-wall-occlusion disables indoor camera culling for comparison\n";
             std::exit(0);
         } else if (!arg.empty() && arg[0] != '-' && !map) { o.map = arg; map = true; }

@@ -858,6 +858,38 @@ materials and one mesh/draw per occupied cell and material. Existing
 town BVH culling, sun shadows, walking collision and sight obstruction use these
 batches. Pole tops are excluded from terrain-only ground queries.
 
+### Optional streetlights
+
+Streetlights are off by default. After preparing poles, bake the lighting
+layer once from the published terrain, pole manifest and cached OSM extract.
+The tool works offline and leaves the map and its poles unchanged.
+
+```bash
+.venv/bin/python tools/prepare_streetlights.py
+./build/godollo_viewer output/godollo.glb --fps --night --streetlights
+```
+
+The tool writes `streetlights.instances.json` beside `poles.instances.json`.
+Use `--map`, `--config` and `--poles` for custom inputs. Rerun it after
+changing the map or pole placements. The viewer checks the pole file's SHA-256
+before drawing lights and skips missing or stale lighting data with a warning.
+`--no-poles` also disables streetlights.
+
+Mapped lamps qualify regardless of location. Power and utility poles qualify
+within 5 m of a drivable road surface, including service roads. The measurement
+uses the same widths and flat ends as the road generator. Tracks, paths,
+transmission towers and railway masts are excluded. Stable pole IDs select
+roughly 35% steady lamps and 5% flickering lamps. The remaining 60% stay dark.
+
+The renderer loads the layer, compiles the shaders and uploads the geometry
+on the first frame after sunset. It reuses these resources across nights.
+Daylight skips loading, visibility queries, animation and drawing. At night a
+single batched submission draws nearby visible bulbs, halos and amber pools.
+Lights fade out from 100 to 150 m. Ground patches follow terrain triangles
+and avoid building footprints. The bulb and patch share one animation clock,
+so `--animation-time` freezes both. The effect adds no shadow maps or dynamic
+lighting on characters, vehicles or walls.
+
 ## Mapped guardrails
 
 Add only explicitly mapped OSM `barrier=guard_rail` ways without rebuilding the
@@ -4380,6 +4412,7 @@ src/day_night.{hpp,cpp}    Smooth day/night lighting evaluation
 src/atmosphere.hpp         Distance haze, ground fog, and matching sky color
 src/night_lighting.hpp     Night ambient, sky/fog color, and camera flashlight settings
 src/sky_renderer.{hpp,cpp}  Horizon gradient, sun, moon and stars
+src/streetlight_renderer.{hpp,cpp}  Optional night lamp halos and ground pools
 src/lightning_renderer.{hpp,cpp}  Procedural lightning channels, forks and glow
 src/rain_renderer.{hpp,cpp} Instanced rain and splashes, cached roof and ground heights
 src/renderer_weather.cpp    Wet asphalt shaders and nearby rain surface selection

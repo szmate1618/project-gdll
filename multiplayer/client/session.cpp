@@ -527,6 +527,8 @@ struct Graphics {
         renderer = std::make_unique<viewer::Renderer>(scene.model, shaders, scene.trees ? &*scene.trees : nullptr,
             &scene.zombies, scene.forests ? &*scene.forests : nullptr, &scene.dogs);
         renderer->setSky(true);
+        if (options.streetlights && !scene.mapPath.empty())
+            renderer->setStreetlights(scene.mapPath.parent_path() / "poles.instances.json");
         renderer->setFlashlightDust(true);
         if (options.indoorWallOcclusion)
             renderer->setCameraOcclusion(&cameraOcclusion.emplace(scene.model));

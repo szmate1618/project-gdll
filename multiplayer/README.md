@@ -344,6 +344,12 @@ The client culls distant scenery behind indoor walls. In small buildings it
 also checks sight lines through interior doorways. The calculation uses the
 local camera and the currently rendered floorplan. Use
 `--no-indoor-wall-occlusion` to disable it for comparison.
+
+Use `--streetlights` to enable [decorative night lighting](../docs/VIEWER.md#optional-streetlights)
+for this client. The option defaults off and does not affect the server or
+session fingerprint. Asset packs include the optional lighting layer when
+present beside the matching pole manifest.
+
 Graphics and audio changes save automatically to `userdata/settings.toml` beside the client
 executable and load on the next launch. Explicit CLI display options override the
 save for that launch. **Reset Graphics** and **Reset Audio** apply and save defaults for their respective tabs.

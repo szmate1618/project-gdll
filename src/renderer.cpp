@@ -7,6 +7,7 @@
 #include "rain_renderer.hpp"
 #include "flashlight_dust.hpp"
 #include "sky_renderer.hpp"
+#include "streetlight_renderer.hpp"
 #include "blood_mist_renderer.hpp"
 #include "liquid_renderer.hpp"
 #include "binding_renderer.hpp"
@@ -263,6 +264,7 @@ void Renderer::release() noexcept {
     rain_.reset();
     flashlightDust_.reset();
     sky_.reset();
+    streetlights_.reset();
     tunnelVision_.reset();
     releaseZombies();
     releaseDogs();
@@ -477,6 +479,10 @@ void Renderer::setSky(bool enabled) {
     else if (!sky_) sky_ = std::make_unique<SkyRenderer>(shaderDirectory_);
 }
 
+void Renderer::setStreetlights(const std::filesystem::path& poles) {
+    if (poles.empty()) streetlights_.reset();
+    else streetlights_ = std::make_unique<StreetlightRenderer>(poles);
+}
 
 void Renderer::setPlayerAttributes(const PlayerAttributes& attributes) {
     if (!playerAttributes_) {
@@ -852,10 +858,16 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     }
     if (grips_ && groundSource_)
         grips_->draw(camera, float(width_) / float(height_), groundSource_->gripPreviews());
-    if (flashlightDustEnabled_ && flashlightEnabled_ && !vehicleDriver_ && lighting.nightBlend > 0.f) {
-        if (!flashlightDust_) flashlightDust_ = std::make_unique<FlashlightDust>(shaderDirectory_);
-        flashlightDust_->draw(camera, gpuProjection, flashlight, nightLighting_, lighting.nightBlend,
-                              animationSeconds, height_);
+    if (lighting.nightBlend > 0.f) {
+        if (streetlights_ && lighting.sun.direction.y < 0.f)
+            streetlights_->draw(shaderDirectory_, camera, view, gpuProjection, projectionView,
+                                cameraAtmosphere(), glm::smoothstep(0.f, .08f, -lighting.sun.direction.y),
+                                animationSeconds);
+        if (flashlightDustEnabled_ && flashlightEnabled_ && !vehicleDriver_) {
+            if (!flashlightDust_) flashlightDust_ = std::make_unique<FlashlightDust>(shaderDirectory_);
+            flashlightDust_->draw(camera, gpuProjection, flashlight, nightLighting_, lighting.nightBlend,
+                                  animationSeconds, height_);
+        }
     }
     if (rain_) {
         auto rainLighting = nightLighting_;

@@ -82,6 +82,15 @@ int main(int argc, char** argv) {
         options.forests = false;
         const glm::vec3 spawn{1.5f, -2.25f, 0};
         const auto fingerprint = multiplayer::sceneFingerprint(options, 7, spawn, {first});
+        {
+            const char* args[] = {"client", "--streetlights"};
+            require(!options.streetlights && multiplayer::parseOptions(2, const_cast<char**>(args), false).streetlights,
+                    "Streetlights must be opt-in");
+            auto lit = options;
+            lit.streetlights = true;
+            require(multiplayer::sceneFingerprint(lit, 7, spawn, {first}) == fingerprint,
+                    "Cosmetic streetlights must not change multiplayer identity");
+        }
         // Golden bytes from Python's struct.pack('<II6f2B',
         // 7,0,100,1.5,-2.25,0,12,1200,1,0).
         // The protocol and native furniture catalog precede these settings.

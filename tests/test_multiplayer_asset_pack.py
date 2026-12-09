@@ -311,6 +311,16 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             self.package()
         self.assertEqual(self.output.read_bytes(),previous)
 
+    def test_optional_streetlights_match_the_packaged_poles(self):
+        poles = self.root / "output/poles.instances.json"
+        lights = self.json("output/streetlights.instances.json", {"poles_sha256": self.digest(poles)})
+        self.package()
+        with zipfile.ZipFile(self.output) as archive:
+            self.assertEqual(archive.read("output/streetlights.instances.json"), lights.read_bytes())
+        poles.write_bytes(poles.read_bytes() + b"\n")
+        with self.assertRaisesRegex(ValueError, "pole fingerprint"):
+            self.package()
+
     def test_relocated_pack_keeps_referenced_bytes_and_only_runtime_files(self):
         count, size = self.package()
         destination = self.root / "extracted"
