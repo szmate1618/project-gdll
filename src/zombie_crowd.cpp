@@ -90,6 +90,26 @@ void ZombieCrowd::update(std::size_t id, glm::vec3 feet) {
     body.feet = feet;
 }
 
+bool ZombieCrowd::isolated(const Body& body, Cell low, Cell high) const {
+    if (*body.sectorPopulation != 1) return false;
+    if (low.x >= body.sector.x * sectorCells && high.x < (body.sector.x + 1) * sectorCells &&
+        low.z >= body.sector.z * sectorCells && high.z < (body.sector.z + 1) * sectorCells)
+        return true;
+
+    // A short sweep or steering query touches at most four sectors, even
+    // across a corner. Longer sweeps still use the full fine-grid search.
+    const Cell first{std::floor(low.x / sectorCells), std::floor(low.z / sectorCells)};
+    const Cell last{std::floor(high.x / sectorCells), std::floor(high.z / sectorCells)};
+    if (last.x - first.x > 1 || last.z - first.z > 1) return false;
+    for (int x = 0; x <= last.x - first.x; ++x) {
+        for (int z = 0; z <= last.z - first.z; ++z) {
+            const Cell sector{first.x + x, first.z + z};
+            if (!(sector == body.sector) && sectors_.find(sector) != sectors_.end()) return false;
+        }
+    }
+    return true;
+}
+
 glm::vec3 ZombieCrowd::constrain(std::size_t id, glm::vec3 desired) {
     if (id >= bodies_.size() || !bodies_[id].present || !finite(desired)) return desired;
     std::size_t checks = 0;
@@ -115,10 +135,7 @@ glm::vec3 ZombieCrowd::constrainFrom(std::size_t id, glm::vec3 start, glm::vec3 
                        std::floor((std::min(position.y, end.y) - diameter - skin) / cellSize)};
         const Cell high{std::floor((std::max(position.x, end.x) + diameter + skin) / cellSize),
                         std::floor((std::max(position.y, end.y) + diameter + skin) / cellSize)};
-        const auto& body = bodies_[id];
-        if (*body.sectorPopulation == 1 &&
-            low.x >= body.sector.x*sectorCells && high.x < (body.sector.x+1)*sectorCells &&
-            low.z >= body.sector.z*sectorCells && high.z < (body.sector.z+1)*sectorCells) {
+        if (isolated(bodies_[id], low, high)) {
             ++stats_.emptySectorSkips;
             return {float(end.x),desired.y,float(end.y)};
         }

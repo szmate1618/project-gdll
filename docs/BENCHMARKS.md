@@ -779,6 +779,8 @@ perception and attack transitions still run. The setup is outside timing and is
 repeated after every population reload. Omit it for ordinary scenario activation.
 The [pursuit collision-cache comparison](benchmarks/zombie-chase-cache-2026-11-03.txt)
 records a controlled 450-actor investigation workload and movement equivalence.
+The [walker update comparison](benchmarks/zombie-walker-updates-2026-12-09.md)
+measures typical and slow ticks for the horde and mixed investigation workloads.
 The benchmark uses the shared scene loader with vegetation, static geometry,
 doors and live-prop collision queries. It alternates three detailed and three
 control runs, reloading the seeded population each time. Each run warms up for

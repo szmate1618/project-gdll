@@ -21,10 +21,7 @@ glm::vec2 ZombieCrowd::chaseDirection(std::size_t id, glm::vec2 targetOffset) {
                    std::floor((double(feet.z) - range) / cellSize)};
     const Cell high{std::floor((double(feet.x) + range) / cellSize),
                     std::floor((double(feet.z) + range) / cellSize)};
-    if (*body.sectorPopulation == 1 &&
-        low.x >= body.sector.x * sectorCells && high.x < (body.sector.x + 1) * sectorCells &&
-        low.z >= body.sector.z * sectorCells && high.z < (body.sector.z + 1) * sectorCells)
-        return forward;
+    if (isolated(body, low, high)) return forward;
 
     const glm::vec2 right(forward.y, -forward.x);
     const float passingSide = id % 2 == 0 ? -1.f : 1.f;

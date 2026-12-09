@@ -480,6 +480,7 @@ void autonomousMovementAndStop() {
     const auto route = layer.navigation()->pathFor(0);
     require(route != 0, "Scripted movement was not preplanned");
     const auto revision = layer.renderUpdates().since(0).revision;
+    layer.renderUpdates().acknowledge(revision);
     layer.updateBehavior(.1f, viewer::ZombiePlayer{{10000,5,10000}}, world);
     require(layer.instances[0].restRoot[3].x > -40 && layer.behaviors.entries().empty(),
             "A distant scenario zombie was suspended by player perception");
@@ -496,7 +497,9 @@ void autonomousMovementAndStop() {
     layer.updateBehavior(.1f, viewer::ZombiePlayer{beforeExpiration - glm::vec3(layer.instances[0].restRoot[2]) * 10.f}, world);
     require(layer.navigation()->pathFor(0) == route && layer.instances[0].restRoot[3].x > beforeExpiration.x,
             "Expiring an idle behavior stopped initial scenario travel");
-    require(layer.renderUpdates().since(revision).revision > revision, "Scenario movement did not publish render changes");
+    const auto changes = layer.renderUpdates().since(revision);
+    require(!changes.full && changes.ids && *changes.ids == std::vector<std::size_t>{0} && layer.renderUpdates().boundsChanged(0),
+            "Scenario movement did not publish the changed render bounds");
     for (int step = 0; step < 1000 && !layer.scenarioFinished(0); ++step)
         layer.updateBehaviorForPlayers(.1f, {}, world, 0);
     const auto final = glm::vec3(layer.instances[0].restRoot[3]);
@@ -509,6 +512,11 @@ void autonomousMovementAndStop() {
     require(ids == std::vector<std::size_t>{0}, "Scenario locomotion did not update the spatial index");
     layer.queryLivingNear({-40,5,-20}, .1f, ids);
     require(ids.empty(), "Scenario movement left stale spatial membership");
+    const auto collect = [&](std::size_t id) { ids.push_back(id); return true; };
+    layer.visitReplicationNear({-40,5,-20}, .1f, collect);
+    require(ids.empty(), "Scenario movement left stale replication membership");
+    layer.visitReplicationNear(final, .1f, collect);
+    require(ids == std::vector<std::size_t>{0}, "Replication lost a walker after crossing cells");
     layer.setPerceptionStaggering(false);
     layer.updateBehavior(.1f, viewer::ZombiePlayer{{50,5,-20}}, world);
     require(layer.instances[0].restRoot[3].x > final.x && layer.behaviors.find(0) &&

@@ -68,6 +68,7 @@ private:
         std::size_t slot = 0;
         bool present = false;
     };
+    bool isolated(const Body& body, Cell low, Cell high) const;
     std::unordered_map<Cell, std::vector<std::size_t>, Hash> cells_;
     std::vector<Body> bodies_;
     // Coarse counts certify empty fine-grid neighborhoods. Nodes stay valid

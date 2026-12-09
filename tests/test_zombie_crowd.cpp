@@ -51,7 +51,7 @@ void emptySectorInvalidation() {
     crowd.reset(2);
     crowd.update(0,{3,0,3});crowd.update(1,{20,0,20});
     require(crowd.constrain(0,{3.1f,0,3})==glm::vec3(3.1f,0,3) && crowd.stats().emptySectorSkips==1,
-            "A sole body may bypass fine queries only inside its sector");
+            "A sole body should bypass fine queries inside its sector");
     auto copied=crowd;
     viewer::ZombieCrowd assigned;assigned=copied;
     auto moved=std::move(assigned);
@@ -73,6 +73,23 @@ void emptySectorInvalidation() {
     crowd.update(0,{4,0,4});crowd.update(0,{5,0,4});crowd.beginStep();
     require(crowd.constrain(0,{5.1f,0,4})==glm::vec3(5.1f,0,4) && crowd.stats().emptySectorSkips==1,
             "Fine-cell relocation must retain its live sector node");
+
+    crowd.update(0, {-.3f, 0, -.3f});
+    crowd.beginStep();
+    const glm::vec3 goal{-.16f, 0, -.16f};
+    require(crowd.constrain(0, goal) == goal && crowd.stats().emptySectorSkips == 1,
+            "An isolated walker should skip fine cells across an empty sector corner");
+    for (const auto blocker : {glm::vec3(.18f, 0, .18f), glm::vec3(-.2f, 0, .42f), glm::vec3(.42f, 0, -.2f)}) {
+        crowd.update(1, blocker);
+        crowd.beginStep();
+        require(distance(crowd.constrain(0, goal), blocker) >= .6f && crowd.stats().emptySectorSkips == 0,
+                "A walker missed an occupied sector across a corner");
+        crowd.chaseDirection(0, {2, 2});
+        require(crowd.stats().steeringChecks == 1, "Steering missed a neighbor across a sector boundary");
+    }
+    crowd.update(0, {3, 0, 3});
+    crowd.update(1, {10, 0, 3});
+    require(crowd.constrain(0, {20, 0, 3}).x < 9.5f, "A long sweep missed an occupied middle sector");
 }
 
 void opposingMoversAndDenseBudget() {

@@ -31,6 +31,13 @@ bool modelFile(const std::filesystem::path& path) {
 bool finite(glm::vec3 value) {
     return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
+
+template<class Routes>
+auto findRoute(Routes& routes, std::size_t id) {
+    const auto it = std::lower_bound(routes.begin(), routes.end(), id,
+        [](const auto& entry, std::size_t key) { return entry.first < key; });
+    return it != routes.end() && it->first == id ? it : routes.end();
+}
 }
 
 ZombieLayer::ZombieLayer() = default;
@@ -68,7 +75,9 @@ void ZombieLayer::setScenarioRoutes(const std::vector<std::optional<glm::vec3>>&
             std::any_of(destinations.begin(), destinations.end(), [](const auto& goal) { return goal.has_value(); })))
         throw std::invalid_argument("Scenario routes require one optional destination per zombie and navigation for travel");
     ensureSpatialIndex();
-    std::map<std::size_t, ScenarioRoute> routes;
+    decltype(scenarioRoutes_) routes;
+    routes.reserve(std::count_if(destinations.begin(), destinations.end(),
+        [](const auto& goal) { return goal.has_value(); }));
     for (std::size_t id = 0; id < destinations.size(); ++id) {
         if (!destinations[id]) continue;
         auto& instance = instances[id];
@@ -81,7 +90,7 @@ void ZombieLayer::setScenarioRoutes(const std::vector<std::optional<glm::vec3>>&
             navigation_->reset(id);
             throw std::runtime_error("Cannot preplan scenario route for zombie " + std::to_string(id));
         }
-        routes.emplace(id, ScenarioRoute{*destinations[id], false, false, {}, {}, {}});
+        routes.emplace_back(id, ScenarioRoute{*destinations[id], false, false, {}, {}, {}});
     }
     for (std::size_t id = 0; id < instances.size(); ++id) {
         if (!destinations[id]) {
@@ -106,14 +115,22 @@ void ZombieLayer::setDistantScenarioTravelEnabled(bool enabled) {
 
 const glm::vec3* ZombieLayer::scenarioDestination(std::size_t id) const {
     if (scenarioPopulation_ != instances.size()) return nullptr;
-    const auto found = scenarioRoutes_.find(id);
+    const auto found = findRoute(scenarioRoutes_, id);
     return found != scenarioRoutes_.end() && !found->second.overridden ? &found->second.destination : nullptr;
 }
 
 bool ZombieLayer::scenarioFinished(std::size_t id) const {
-    const auto found = scenarioRoutes_.find(id);
+    const auto found = findRoute(scenarioRoutes_, id);
     return scenarioPopulation_ == instances.size() && found != scenarioRoutes_.end() &&
         !found->second.overridden && found->second.finished;
+}
+
+void ZombieLayer::abandonScenarioRoute(std::size_t id) {
+    const auto found = findRoute(scenarioRoutes_, id);
+    if (found == scenarioRoutes_.end() || found->second.overridden) return;
+    found->second.overridden = true;
+    found->second.travel = {};
+    if (navigation_) navigation_->reset(id);
 }
 
 void ZombieLayer::queryLivingNear(glm::vec3 center, float radius, std::vector<std::size_t>& ids) {
@@ -133,7 +150,7 @@ void ZombieLayer::queryScenarioTravelersNear(glm::vec3 center, float radius, std
     if (scenarioPopulation_ != instances.size() || scenarioRoutes_.empty()) return;
     queryLivingNear(center, radius, ids);
     ids.erase(std::remove_if(ids.begin(), ids.end(), [&](std::size_t id) {
-        return scenarioRoutes_.find(id) == scenarioRoutes_.end();
+        return findRoute(scenarioRoutes_, id) == scenarioRoutes_.end();
     }), ids.end());
 }
 
@@ -146,6 +163,17 @@ void ZombieLayer::queryMeleeNear(glm::vec3 center, float radius, std::vector<std
     springRagdollIndex_.query(center, radius, corpses);
     ids.insert(ids.end(), corpses.begin(), corpses.end());
     std::sort(ids.begin(), ids.end());
+}
+
+void ZombieLayer::publishMovement(std::size_t id, bool moved, bool rootChanged, bool animationChanged) {
+    const auto& instance = instances[id];
+    // Spatial membership already refreshes replication bounds for a moved body.
+    if (moved || rootChanged || instance.removed || instance.ragdoll || instance.asset >= assets.size())
+        updateSpatialMembership(id);
+    if (moved || animationChanged) {
+        zombie_profile::Timer timer(zombie_profile::Stage::renderNotifications);
+        renderUpdates_.mark(id, moved);
+    }
 }
 
 void ZombieLayer::markRenderChanged(std::size_t id, bool bounds) {

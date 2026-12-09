@@ -29,13 +29,6 @@ bool followScenarioRoute(ZombieInstance& instance, glm::vec3 destination, float 
 }
 } // namespace
 
-void ZombieLayer::abandonScenarioRoute(std::size_t id) {
-    const auto found = scenarioRoutes_.find(id);
-    if (found == scenarioRoutes_.end() || found->second.overridden) return;
-    found->second.overridden = true;
-    found->second.travel = {};
-    if (navigation_) navigation_->reset(id);
-}
 void ZombieLayer::setSleepTravel(bool enabled, const CollisionWorld& world) {
     if (sleepTravel_ == enabled) return;
     sleepTravel_ = enabled; sleepTravelSeconds_ = 0; sleepTravelThreat_ = false;
@@ -48,7 +41,7 @@ void ZombieLayer::setSleepTravel(bool enabled, const CollisionWorld& world) {
                 std::numeric_limits<float>::max(), true)) {
             feet.y = ground->height;
             applyZombieLocomotion(instance, {}, {feet}, 1.2f, 0);
-            markRenderChanged(id, true); updateSpatialMembership(id);
+            publishMovement(id, true);
         }
     }
 }
@@ -82,7 +75,7 @@ void ZombieLayer::updateScenarioRoutes(float seconds, const CollisionWorld& worl
             applyZombieLocomotion(instance, (step.position - glm::vec2(start.x,start.z)) / elapsed,
                 {feet,step.travel}, walkSpeed, elapsed);
             if (step.arrived) { route.finished = true; navigation_->reset(id); stopZombieLocomotion(instance); }
-            markRenderChanged(id, true); updateSpatialMembership(id);
+            publishMovement(id, true);
         }
         return;
     }
@@ -123,11 +116,8 @@ void ZombieLayer::updateScenarioRoutes(float seconds, const CollisionWorld& worl
                 stopZombieLocomotion(instance);
             }
         }
-        const bool moved = beforeTransform != instance.transform;
-        if (moved || wasWalking != instance.walking || wasRunning != instance.running || beforeSeconds != instance.walkSeconds)
-            markRenderChanged(id, moved);
-        if(moved || beforeRoot!=instance.restRoot || instance.removed || instance.ragdoll || instance.asset>=assets.size())
-            updateSpatialMembership(id);
+        publishMovement(id, beforeTransform != instance.transform, beforeRoot != instance.restRoot,
+            wasWalking != instance.walking || wasRunning != instance.running || beforeSeconds != instance.walkSeconds);
     }
 }
 

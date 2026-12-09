@@ -388,8 +388,10 @@ arena and an index from stable NPC IDs to path state. The layer enables it only
 after its population is loaded. Each NPC keeps its own route progress and actual
 accepted velocity. Navigation and Detour buffers are allocated during setup.
 
-The waypoint follower validates corner shortcuts against the mesh. Nearby trunk
-circles come from the collision world's existing BVH into a preallocated
+The waypoint follower validates corner shortcuts against the mesh. If a goal
+is within the 15 cm arrival radius but a bend still blocks the direct approach,
+the walker follows the remaining waypoints instead of abandoning the route.
+The collision world's BVH supplies nearby trunk circles through a preallocated
 256-entry buffer. Detour uses those stationary circles and the NPC's previous
 accepted velocity to select a local velocity. The selected step must remain in
 the navmesh. Nearby actors use the existing full scene/terrain/door/crowd guard;
@@ -397,6 +399,8 @@ distant scenario travelers use the swept approximation described below. Accepted
 movement feeds the next steering update.
 
 `setScenarioRoutes()` performs cold path requests only for IDs with destinations.
+It stores the travelers and their movement caches in a contiguous array in ID
+order. A tick walks that array in order, and individual lookups use binary search.
 The existing all-traveller `setScenarioDestinations()` interface delegates to it.
 `ZombieNavigation::follow()` follows the stored goal and path; it cannot start a
 search. Stalls and tree/crowd obstruction retain that path without replanning.
@@ -431,8 +435,9 @@ The existing exact-match step cache still avoids duplicate physical validation;
 accepting movement clears that one-step result, while certified regions remain
 valid until exit or route invalidation. Reset/replan/release clear the region.
 
-Behavior and scenario loops update gameplay spatial membership and shooting
-bounds when the root or rendered transform changes, including turns in place.
+Behavior and scenario loops update gameplay spatial membership, replication
+bounds and shooting bounds together when the root or rendered transform changes,
+including turns in place. The render notification reuses that bounds update.
 Unchanged living actors retain their existing membership. Death/removal/invalid
 asset handling and explicit population/rig rebuilds retain their existing
 invalidation paths. Stationary locomotion skips unused facing trigonometry;
@@ -444,12 +449,13 @@ world changes or patch exit refresh it, and dense overflow uses the full BVH.
 The path follower rejects obviously distant arrival tests before `hypot`, with
 the original calculation retained around arrival/reached boundaries.
 
-The shared crowd keeps exact current occupancy counts in 8 m sectors. A sweep
-whose entire expanded fine-grid query lies inside a sector containing only
-itself can return the unobstructed endpoint directly. Other sweeps retain the
-fine-grid solver, ID ties and budget. Counts change on commit/removal; this is
-an immediate occupancy proof, not a timed cache of neighbors. See the [route,
-crowd and pose experiments](benchmarks/zombie-route-efficiency-2026-10-24.txt).
+The shared crowd keeps exact current occupancy counts in 8 m sectors. When the
+walker is alone in its sector, sweeps and steering queries spanning up to two
+sectors on each axis check every other touched sector, including the diagonal.
+If all are empty, the walker skips the fine grid. Wider queries and occupied
+neighborhoods retain the fine-grid solver, ID ties and budget. Counts change
+immediately on movement or removal. See the
+[route, crowd and pose experiments](benchmarks/zombie-route-efficiency-2026-10-24.txt).
 
 Each scenario route owns a bounded walking-ground cache for a 1 m square patch.
 It keeps up to 16 static support candidates across all heights, re-evaluating

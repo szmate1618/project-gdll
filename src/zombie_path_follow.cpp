@@ -69,7 +69,11 @@ glm::vec2 followPath(const navmesh_path::Point* points, std::size_t count,
     }
     if (!finite(current) || !finite(points[count - 1]) || !std::isfinite(speed) ||
         !std::isfinite(dt) || speed <= 0 || dt <= 0) return glm::vec2(0);
-    if (withinRadius(current,points[count-1],arrivalRadius)) {
+    // A close goal can still be on the far side of the last corner. Treat
+    // early arrival as a shortcut and keep following the bend if it is blocked.
+    const bool cornerAhead = count > 2 && state.segment < count - 2;
+    if (withinRadius(current,points[count-1],arrivalRadius) &&
+        (!cornerAhead || !mesh || mesh->segmentClear(current, points[count-1]))) {
         state.segment = count - 1;
         state.arrived = true;
         return glm::vec2(0);

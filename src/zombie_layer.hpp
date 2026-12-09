@@ -21,10 +21,10 @@
 
 #include <memory>
 #include <deque>
-#include <map>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace viewer {
 
@@ -334,7 +334,9 @@ private:
         ContactCandidates contactCache;
         TravelerPlan travel;
     };
-    std::map<std::size_t, ScenarioRoute> scenarioRoutes_; // Travel members only, in stable ID order.
+    // Installed in ID order as a batch. Keep the per-tick scan contiguous and
+    // allocate movement caches only for travelers, including in sparse scenarios.
+    std::vector<std::pair<std::size_t, ScenarioRoute>> scenarioRoutes_;
     std::size_t scenarioPopulation_ = 0;
     bool distantScenarioTravel_ = true;
     bool sleepTravel_ = false, sleepTravelThreat_ = false;
@@ -352,6 +354,7 @@ private:
     void prepareHitGeometry() const;
     void ensureHitGeometry() const;
     void updateSpatialMembership(std::size_t id);
+    void publishMovement(std::size_t id, bool moved, bool rootChanged = false, bool animationChanged = false);
     void updateReplicationMembership(std::size_t id);
     std::optional<ZombieShotHit> findShotTarget(glm::vec3 origin, glm::vec3 direction, double animationSeconds,
                                               std::vector<glm::mat4>& selectedPose);

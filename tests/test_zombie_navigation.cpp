@@ -84,6 +84,25 @@ void routeAroundWall(bool mapCoordinates=false) {
     require(navigation.capacity()==3 && navigation.pathUsedBytes()==0,"population replacement retained stale paths");
 }
 
+void goalAroundCloseCorner() {
+    viewer::ZombieNavigation navigation(grid({"...", ".#.", "..."}), 1);
+    const viewer::CollisionWorld world(viewer::Model{});
+    glm::vec3 position{.98f, 0, 1.07f};
+    const glm::vec3 goal{1.07f, 0, .98f};
+    require(!navigation.segmentClear(position, goal), "Fixture must require a turn within the arrival radius");
+    require(navigation.plan(0, position, goal), "Could not plan the short corner route");
+    constexpr float dt = 1.f / 60;
+    for (int frame = 0; frame < 20 && glm::length(position - goal) > 1e-4f; ++frame) {
+        const auto velocity = navigation.follow(0, position, 1.2f, dt, world);
+        const auto next = position + glm::vec3(velocity.x, 0, velocity.y) * dt;
+        require(navigation.segmentClear(position, next), "Walker cut through the last corner");
+        navigation.recordMovement(0, position, next, dt);
+        position = next;
+    }
+    require(glm::length(position - goal) <= 1e-4f, "Walker abandoned the route just before the last corner");
+    require(navigation.stats().requests == 1, "Short corner triggered another path search");
+}
+
 void followNeverSearches() {
     viewer::ZombieNavigation navigation(grid(std::vector<std::string>(10,"..........")),2);
     const viewer::CollisionWorld world(viewer::Model{});
@@ -223,7 +242,7 @@ void treeBypass() {
 }
 
 int main() {
-    try {routeAroundWall();routeAroundWall(true);followNeverSearches();movementValidationReuse();coverageRegionReuse();disconnectedAndOverflow();coldCornerReplacement();treeBypass();
+    try {routeAroundWall();routeAroundWall(true);goalAroundCloseCorner();followNeverSearches();movementValidationReuse();coverageRegionReuse();disconnectedAndOverflow();coldCornerReplacement();treeBypass();
         std::cout<<"scenario route/no-runtime-search/disconnection/overflow/trunk tests passed\n";return 0;
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }
