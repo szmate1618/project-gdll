@@ -73,7 +73,9 @@ public:
     void unregisterStepCallbacks(const void* owner);
     // Called synchronously when a hand acquires a prop, before the next solve.
     // Embeddings release here so even a grab-and-throw in one frame works.
-    void registerGrabCallback(const void* owner, std::function<void(b3BodyId)> callback);
+    // A crafting grab may reselect a parked placement without detaching it.
+    using GrabCallback = std::function<void(b3BodyId, bool crafting)>;
+    void registerGrabCallback(const void* owner, GrabCallback callback);
     void unregisterGrabCallback(const void* owner);
     bool isGrabbed(b3BodyId body) const;
     // Crafting poses are kinematic and excluded from contact response. A parked
@@ -86,7 +88,7 @@ public:
 private:
     friend class PhysicsGrab;
     friend class PhysicsAttachment;
-    void beginGrab(b3BodyId body);
+    void beginGrab(b3BodyId body, bool crafting = false);
     void endGrab(b3BodyId body);
     b3WorldId world_{};
     std::unique_ptr<PhysicsImpacts> impacts_;
@@ -96,7 +98,7 @@ private:
     std::unordered_map<std::uint64_t, std::uint64_t*> motionOwners_;
     struct StepCallbacks { std::function<void()> prepare, finish; };
     std::unordered_map<const void*, StepCallbacks> stepCallbacks_;
-    std::unordered_map<const void*, std::function<void(b3BodyId)>> grabCallbacks_;
+    std::unordered_map<const void*, GrabCallback> grabCallbacks_;
     std::unordered_map<std::uint64_t, unsigned> grabCounts_; // Both hands may hold one body.
     struct CraftingHold { unsigned count; b3BodyType type; float gravity; };
     std::unordered_map<std::uint64_t, CraftingHold> craftingHolds_;

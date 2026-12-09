@@ -90,7 +90,7 @@ void HandInventory::update(double dt, const Camera& camera, PlayerInteraction& i
         ground.erase(*groundId_); groundId_.reset();
         release(interaction, ground, weapons);
     } else if (finishWhenRetrieved_) {
-        interaction.endCraftingDrag();
+        interaction.endCraftingDrag(camera);
         finishCraftingPlacement(interaction, ground, weapons);
     }
     if (restoreMode) interaction.setCraftingMode(false);

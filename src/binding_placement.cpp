@@ -88,7 +88,7 @@ struct BindingPlacement::Impl {
         : items(ground),world(std::move(simulation)) {
         if (!world) throw std::invalid_argument("Binding requires a physics world");
         world->registerStepCallbacks(this,[this] { prepare(); },[this] { redraw(); });
-        try { world->registerGrabCallback(this,[this](b3BodyId body) { resumeBundle(body); }); }
+        try { world->registerGrabCallback(this,[this](b3BodyId body, bool) { resumeBundle(body); }); }
         catch (...) { world->unregisterStepCallbacks(this); throw; }
     }
     ~Impl() {

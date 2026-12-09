@@ -123,12 +123,12 @@ void PhysicsWorld::parkCraftingProp(b3BodyId body) {
 void PhysicsWorld::resumeCraftingProp(b3BodyId body) {
     if (parkedProps_.erase(b3StoreBodyId(body))) endCraftingHold(body);
 }
-void PhysicsWorld::beginGrab(b3BodyId body) {
-    for (const auto& callback : grabCallbacks_) callback.second(body);
+void PhysicsWorld::beginGrab(b3BodyId body, bool crafting) {
+    for (const auto& callback : grabCallbacks_) callback.second(body,crafting);
     ++grabCounts_[b3StoreBodyId(body)];
     corpseSettling_->invalidate(body);
 }
-void PhysicsWorld::registerGrabCallback(const void* owner, std::function<void(b3BodyId)> callback) {
+void PhysicsWorld::registerGrabCallback(const void* owner, GrabCallback callback) {
     if (!owner || !callback || !grabCallbacks_.emplace(owner, std::move(callback)).second)
         throw std::logic_error("Invalid or duplicate grab callback");
 }

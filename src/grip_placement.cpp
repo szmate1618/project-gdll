@@ -58,6 +58,8 @@ std::vector<b3BodyId> assembly(b3BodyId root,const PhysicsWorld& world) {
             const auto joint=joints[static_cast<std::size_t>(i)];
             const auto type=b3Joint_GetType(joint);
             if (type!=b3_revoluteJoint && type!=b3_distanceJoint && type!=b3_weldJoint) continue;
+            // Binding previews are spring pulls. Only a committed tie has a rope limit.
+            if (type==b3_distanceJoint && !b3DistanceJoint_IsLimitEnabled(joint)) continue;
             const auto a=b3Joint_GetBodyA(joint),b=b3Joint_GetBodyB(joint);
             const auto other=B3_ID_EQUALS(a,body) ? b : a;
             if (propBody(other) && bodies.emplace(b3StoreBodyId(other),other).second) pending.push_back(other);

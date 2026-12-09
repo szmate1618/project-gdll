@@ -30,8 +30,6 @@ public:
     void detach(const PhysicsProp& nail) override;
     std::size_t jointCount(const PhysicsProp& nail) const;
 
-    // The authored 10 cm nail points along model-local -Y.
-    static glm::vec3 localTip() { return {0, -.05f, 0}; }
     static constexpr float driveDistance = .099f;
 private:
     struct Impl;

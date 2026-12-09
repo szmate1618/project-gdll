@@ -149,7 +149,8 @@ void applyInventoryActions(ServerPlayer& player, Scene& scene, const Command& co
             break;
         case viewer::InventoryDragActionKind::HandEndDrag:
             if (crafting) {
-                player.interaction.endCraftingDrag();
+                if (!command.interactionDirection && player.interaction.settingGrip()) player.interaction.cancel();
+                else player.interaction.endCraftingDrag(camera);
                 (void)player.interaction.takeNailDriven();
                 player.handInventory.finishCraftingPlacement(player.interaction,*scene.groundItems,player.weapons);
             }

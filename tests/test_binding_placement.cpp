@@ -123,7 +123,7 @@ void parkedTargetsAndSharedHand() {
     require(!f.items.bindingLines().empty() && !f.world->isCraftingHeld(bodyA) &&
             std::abs(f.boxes.pose(a).center.y-1)<.005f,
         "Suspended targets must regain collision response during tightening without falling");
-    hand.endCraftingDrag();
+    hand.endCraftingDrag(f.camera);
     require(f.items.bindings().jointCount()==5 && f.world->isCraftingHeld(bodyA) && f.world->isCraftingHeld(bodyB),
         "A shared hand release must commit the tie and preserve existing suspended placement");
     hand.cancel();

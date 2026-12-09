@@ -283,6 +283,36 @@ void finishedAssemblyPreservesEveryPart() {
             "Regripping a parked completed assembly must preserve component masses instead of recomputing them from volume");
 }
 
+void onlyCompletedBindingsJoinSavedParts() {
+    for (bool completed : {false,true}) {
+        Fixture fixture;
+        const auto first=fixture.boxes.add({-.09f,1,0},glm::vec3(.1f));
+        const auto second=fixture.boxes.add({.09f,1,0},glm::vec3(.1f));
+        const auto camera=cameraAt({-.09f,1,.7f},{-.09f,1,0});
+        const auto grip=fixture.grips.begin(camera);
+        fixture.grips.move(grip,camera);
+        fixture.grips.release(grip);
+
+        // A second player starts tightening both boxes while the grip is parked.
+        const auto tool=fixture.items.add(viewer::loadItem(root/"storage/items","duct_tape"),1000,{}, {0,1,0});
+        const auto tape=*fixture.items.prop(tool);
+        auto& bindings=fixture.items.bindings();
+        bindings.update(tape,camera);
+        require(b3World_GetCounters(fixture.world->id()).jointCount>0 && bindings.jointCount()==0,
+            "The binding preview must pull both boxes before any tie is completed");
+        if (completed) require(bindings.finish(tape),"Could not commit the binding");
+        fixture.grips.finish(grip);
+        if (!completed) bindings.cancel(tape);
+        fixture.items.erase(tool);
+        fixture.step();
+        require(!fixture.boxes.active(first) && fixture.boxes.active(second)==!completed,
+            "Grip saving may consume the second box only after the binding is committed");
+        require(fixture.items.count()==1 && fixture.savedCount()==1 &&
+                fixture.items.poses().front().entry.item.inventory().model.parts.size()==(completed ? 4u : 1u),
+            "Only committed ties may add the second box and both markers to the saved model");
+    }
+}
+
 void ragBindingPreservesItsSoakedPartInSavedAssembly() {
     Fixture fixture;
     const auto parent=fixture.broom();
@@ -459,6 +489,7 @@ int main() {
     try {
         palmAttachmentRotationAndRelease(); forearmFollowsSurfaceNormal(); finishedAssemblyPreservesEveryPart(); mixedVisualAssemblyPreservesBothSources();
         savedBroomSwingFollowsHand();
+        onlyCompletedBindingsJoinSavedParts();
         ragBindingPreservesItsSoakedPartInSavedAssembly();
         genericBoxAndCancellation(); unsupportedJoinedOwnerDoesNotDuplicate();
         std::cout<<"Grip placement and assembly persistence checks passed\n";

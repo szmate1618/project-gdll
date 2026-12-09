@@ -222,7 +222,7 @@ void joinedMovementAndRotation() {
         "Releasing an assembly must remove every hand constraint while retaining its nails");
 }
 
-void playerInteractionGestures() {
+void playerInteractionGestures(bool reopen) {
     Fixture fixture;
     fixture.board({0, 1, 0}, viewer::propMaterialId("wood"));
     const auto nail = fixture.nail({0, 1, .4f});
@@ -261,14 +261,26 @@ void playerInteractionGestures() {
     require(glm::distance(nails.tip(nail), pivot) < 1e-6f,
         "Shared right-drag rotation must leave the snapped nail point fixed");
     const auto q = fixture.items.poses().front().body.rotation;
+    if (reopen) {
+        hand.setCraftingMode(false);
+        fixture.step();
+        hand.setCraftingMode(true, &fixture.items);
+        require(nails.pinned(nail) && !hand.grabbing(), "A pinned preview must survive closing Crafting");
+    }
     require(hand.press(viewer::Hand::Left, camera, doors, fixture.boxes, collision, 4),
         "A rotated preview must still accept its drive click");
+    hand.update(camera, 1.f / 60, doors, fixture.boxes, collision, 4.01);
+    require(std::abs(glm::dot(q,fixture.items.poses().front().body.rotation))>.99999f &&
+            glm::distance(nails.tip(nail),pivot)<1e-5f,
+        "Reselecting a pinned nail must preserve its angle and tip");
     hand.release(viewer::Hand::Left, camera, doors, fixture.boxes, collision, 4.1);
     require(hand.takeNailDriven() && !hand.takeNailDriven() && !hand.grabbing() && nails.jointCount(nail) == 1,
         "A stationary left click must drive once, consume its event, and release the active hand grip");
     require(glm::distance(nails.tip(nail), pivot + q * glm::vec3(0, -.099f, 0)) < 1e-5f,
         "Shared drive gesture must respect the nail's rotated inward direction");
+}
 
+void cancelledPreview() {
     Fixture cancelled;
     cancelled.board({0, 1, 0}, viewer::propMaterialId("wood"));
     const auto cancelledNail = cancelled.nail({0, 1, .4f});
@@ -289,6 +301,10 @@ void playerInteractionGestures() {
             cancelled.world->isCraftingHeld(bodyOf(cancelled.world, cancelledNail)) &&
             glm::distance(cancelledNails.tip(cancelledNail), parked) < 1e-6f,
         "Cancelling the hand must preserve the world-owned, nonpushing nail preview");
+    cancelledHand.setCraftingMode(false);
+    require(cancelledHand.press(viewer::Hand::Left, cancelledCamera, noDoors, cancelled.boxes, empty, 2) &&
+            !cancelledNails.pinned(cancelledNail),
+        "An ordinary grab must still detach the parked preview");
 }
 }
 
@@ -299,7 +315,9 @@ int main() {
         immediateDriveAndJointLifetime();
         removedBodiesDoNotLeaveStaleAttachments();
         joinedMovementAndRotation();
-        playerInteractionGestures();
+        playerInteractionGestures(false);
+        playerInteractionGestures(true);
+        cancelledPreview();
         std::cout << "Nail placement checks passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

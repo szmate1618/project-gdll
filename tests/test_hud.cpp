@@ -1975,10 +1975,12 @@ int main(int argc, char** argv) {
             actions=hud.takeInventoryActions();
             require(actions.size()==1 && actions.front().kind==viewer::InventoryDragActionKind::SetGripBegin &&
                 actions.front().item.empty(),"The grip tool must start an independent editor without retrieving inventory");
-            move(width*.5f,height*.5f); hud.pointerButton(0,false); draw();
+            move(width*.5f,height*.5f); hud.pointerButton(0,false);
+            move(width*.6f,height*.4f); draw();
             actions=hud.takeInventoryActions();
-            require(actions.size()==1 && actions.front().kind==viewer::InventoryDragActionKind::HandEndDrag,
-                "Releasing Set grip onto the world must retain its surface placement");
+            require(actions.size()==1 && actions.front().kind==viewer::InventoryDragActionKind::HandEndDrag &&
+                    actions.front().releasePointer==glm::vec2(.5f,.5f),
+                "Set grip must use the release position even if the pointer moves again before drawing");
             moveTo(*materials->GetChild(0)); hud.pointerButton(0,true);
             leaveDrawer(*materialDrawer,true);
             moveToHeader(*materialDrawer); hud.pointerButton(0,false); draw();

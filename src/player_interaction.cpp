@@ -12,7 +12,7 @@ void PlayerInteraction::cancel() { chargeStarted_.reset(); objects_.cancel(); do
 void PlayerInteraction::release(Hand hand, const Camera& camera, DoorLayer& doors, BoxLayer& boxes,
                                 const CollisionWorld& world, double seconds) {
     if (hand == Hand::Left) {
-        if (craftingMode()) objects_.endCraftingDrag();
+        if (craftingMode()) objects_.endCraftingDrag(&camera);
         else objects_.cancel();
         doors_.release();
         return;

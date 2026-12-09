@@ -25,6 +25,11 @@ float ObjectInteraction::rayReach(glm::vec3 direction) {
     return std::min(1.5f/std::max(glm::length(glm::vec2(direction.x,direction.z)),1e-6f),
                     2.0f/std::max(std::abs(direction.y),1e-6f));
 }
+void ObjectInteraction::setCraftingPoint(glm::vec3 localPoint) {
+    grab_->localPoint = localPoint;
+    grab_->joint->setGripPoint(localPoint);
+    grab_->target = grab_->prop.pointState(localPoint).point;
+}
 bool ObjectInteraction::press(const Camera& camera, BoxLayer& boxes, const CollisionWorld& world) {
     if (settingGrip()) { dragging_=true; gripRotation_.reset(); grips_->move(gripEditor_,camera); return true; }
     if (!crafting_) grab_.reset();
@@ -32,36 +37,25 @@ bool ObjectInteraction::press(const Camera& camera, BoxLayer& boxes, const Colli
     if (!hit || !world.lineOfSight(camera.position(), hit->point)) return false;
     selected_ = hit->prop;
     rotationOnly_ = false;
-    if (crafting_ && heldProp() == std::optional<PhysicsProp>(hit->prop)) {
-        if (nails_ && nails_->pinned(hit->prop)) {
-            pendingDrive_ = true;
-            dragging_ = false;
-            grab_->rayOrigin = camera.position();
-            grab_->rayDirection = camera.direction();
-            grab_->eyeOffset = nails_->tip(hit->prop) - camera.position();
-            return true;
-        }
-        dragging_ = true;
-        grab_->eyeOffset = hit->point - camera.position();
-        grab_->drag = {};
-        return true;
+    if (!(heldProp() == hit->prop)) {
+        if (hit->prop.grabbed()) return false;
+        if (crafting_ && grab_) endCraftingDrag();
+        grab_.reset();
+        const float yaw = glm::radians(camera.yawDegrees());
+        const auto right = glm::vec3(-std::sin(yaw), 0, std::cos(yaw));
+        // Keep the combined lift/drag budget below a heavy prop's weight.
+        const float gripForce = std::max(maxLiftForce, std::min(maxLiftForce+extraDragForce,
+                                                             hit->prop.mass()*9.8f*.9f));
+        grab_ = Grab{&boxes, hit->prop, std::make_unique<PhysicsGrab>(hit->prop,hit->localPoint,gripForce,crafting_),
+                     hit->localPoint, hit->point - camera.position(), right, {}, {}};
     }
-    if (hit->prop.grabbed()) return false;
-    if (crafting_ && grab_) endCraftingDrag();
-    grab_.reset(); pendingDrive_ = false;
-    const float yaw = glm::radians(camera.yawDegrees());
-    const glm::vec3 forward(std::cos(yaw), 0, std::sin(yaw));
-    const auto right = glm::cross(forward, glm::vec3(0, 1, 0));
-    // Keep the combined lift/drag budget below a heavy prop's weight.
-    const float gripForce = std::max(maxLiftForce, std::min(maxLiftForce+extraDragForce,
-                                                         hit->prop.mass()*9.8f*.9f));
-    grab_ = Grab{&boxes, hit->prop, std::make_unique<PhysicsGrab>(hit->prop,hit->localPoint,gripForce),
-                 hit->localPoint, hit->point - camera.position(), right, {}, {}};
     grab_->rayOrigin = camera.position(); grab_->rayDirection = camera.direction();
     if (crafting_) {
-        grab_->joint->setCraftingMode(true);
-        grab_->target = hit->point;
-        dragging_ = true;
+        pendingDrive_ = nails_ && nails_->pinned(hit->prop);
+        dragging_ = !pendingDrive_;
+        setCraftingPoint(pendingDrive_ ? NailInteraction::localTip() : hit->localPoint);
+        grab_->eyeOffset = grab_->target - camera.position();
+        grab_->drag = {};
     }
     return true;
 }
@@ -73,12 +67,11 @@ bool ObjectInteraction::grip(const Camera& camera, BoxLayer& boxes, const Physic
     if (crafting_ && grab_) endCraftingDrag();
     const float yaw = glm::radians(camera.yawDegrees());
     const auto right = glm::vec3(-std::sin(yaw), 0, std::cos(yaw));
-    grab_ = Grab{&boxes, prop, std::make_unique<PhysicsGrab>(prop, glm::vec3(0), maxLiftForce),
+    grab_ = Grab{&boxes, prop, std::make_unique<PhysicsGrab>(prop, glm::vec3(0), maxLiftForce,crafting_),
         glm::vec3(0), prop.center() - camera.position(), right, {}, {}};
     grab_->rayOrigin = camera.position(); grab_->rayDirection = camera.direction();
     if (crafting_) {
-        grab_->joint->setCraftingMode(true);
-        grab_->target = prop.center();
+        setCraftingPoint(nails_ && nails_->pinned(prop) ? NailInteraction::localTip() : glm::vec3(0));
         dragging_ = true;
     }
     return true;
@@ -115,8 +108,14 @@ void ObjectInteraction::setCraftingMode(bool enabled, NailInteraction* nails, Bi
         grab_->target = grab_->prop.pointState(grab_->localPoint).point;
     }
 }
-void ObjectInteraction::endCraftingDrag() {
-    if (settingGrip()) { dragging_=false; grips_->release(gripEditor_); return; }
+void ObjectInteraction::endCraftingDrag(const Camera* releaseCamera) {
+    if (settingGrip()) {
+        // Press and release can arrive together, before the next simulation update.
+        if (releaseCamera && dragging_ && !gripRotation_) grips_->move(gripEditor_,*releaseCamera);
+        dragging_=false;
+        grips_->release(gripEditor_);
+        return;
+    }
     if (!crafting_ || !grab_) return;
     if (pendingDrive_ && nails_) {
         const auto prop = grab_->prop;
@@ -247,11 +246,8 @@ void ObjectInteraction::update(const Camera& camera, float dt) {
         if (dragging_ && !grab_->rotation) {
             if (rayMoved && nails_ && nails_->pinned(grab_->prop)) nails_->detach(grab_->prop);
             if (nails_ && nails_->isNail(grab_->prop) && nails_->snap(grab_->prop, camera)) {
-                // The nail's authored local tip is five centimetres below its centre.
-                grab_->localPoint = {0, -.05f, 0};
-                grab_->joint->setGripPoint(grab_->localPoint);
+                setCraftingPoint(NailInteraction::localTip());
                 grab_->joint->setRotationTarget(grab_->joint->rotation());
-                grab_->target = nails_->tip(grab_->prop);
             } else {
                 if (nails_ && nails_->pinned(grab_->prop)) nails_->detach(grab_->prop);
                 grab_->target = camera.position() + camera.direction() * glm::length(grab_->eyeOffset);

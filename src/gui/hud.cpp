@@ -150,6 +150,7 @@ struct Hud::Impl {
     Rml::PropertyId backdropColorProperty = Rml::PropertyId::Invalid;
     std::unique_ptr<LoadoutNavigation> navigation;
     std::vector<HudPointerEvent> pointerEvents;
+    glm::vec2 craftingPointer{.5f};
     std::vector<InventoryDragAction> craftingActions;
     std::vector<InventoryDragAction> menuInventoryActions; // Preserve gesture order across storage and shortcut controllers.
     bool hasSatelliteImage = false;
@@ -482,7 +483,13 @@ struct Hud::Impl {
                 // Both drawers can emit actions. Preserve physical gesture order
                 // when several clicks/moves arrive in the same render frame.
                 route({});
-                for (const auto& event:voiceEvents) route({event});
+                for (const auto& event:voiceEvents) {
+                    if (event.action==HudPointerAction::Move) craftingPointer={event.x,event.y};
+                    const auto previous=craftingActions.size();
+                    route({event});
+                    if (craftingActions.size()>previous && craftingActions.back().kind==InventoryDragActionKind::HandEndDrag)
+                        craftingActions.back().releasePointer=craftingPointer;
+                }
             } else {
                 const auto sleepEvents=sleepDrawer->process(state,pointerEvents,width,height,presentation);
                 const auto events=voiceView->process(sleepEvents,state.mouseCaptured,width,height,presentation);

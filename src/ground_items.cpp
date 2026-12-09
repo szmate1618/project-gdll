@@ -78,7 +78,7 @@ GroundItems::GroundItems(std::shared_ptr<PhysicsWorld> world, bool replica)
     if (!replica_) {
         bodies_.physicsWorld()->registerStepCallbacks(this,[this] { prepareLiquids(); },[] {});
         try {
-            bodies_.physicsWorld()->registerGrabCallback(this, [this](b3BodyId body) { releaseMount(body); });
+            bodies_.physicsWorld()->registerGrabCallback(this, [this](b3BodyId body, bool) { releaseMount(body); });
         } catch (...) {
             bodies_.physicsWorld()->unregisterStepCallbacks(this);
             throw;

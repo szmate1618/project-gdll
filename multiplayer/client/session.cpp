@@ -615,7 +615,7 @@ struct Graphics {
 };
 multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double seconds, float swayScale = 1, const viewer::Camera* firingCamera = nullptr) {
     multiplayer::Command c;
-    c.inventoryActions.swap(in.inventoryActions);
+    const auto releasePointer = multiplayer::takeInventoryActions(c,in.inventoryActions);
     c.preserveEquippedSlot = in.groundSlotRequest.has_value() || std::any_of(c.inventoryActions.begin(), c.inventoryActions.end(),
         [](const auto& action) { return action.kind == viewer::InventoryDragActionKind::PickUpBackpack ||
             action.kind == viewer::InventoryDragActionKind::EquipGround ||
@@ -625,14 +625,20 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
     const auto aim = in.weaponMotion.aimCamera(firingCamera ? *firingCamera : in.camera, in.equippedSlot, seconds, !in.driver.occupied() && !in.handling(), swayScale);
     c.movement.yawDegrees = aim.yawDegrees(); c.pitch = aim.pitchDegrees(); c.slot = in.slot;
     c.objectHandling = in.temporaryHandling();
-    c.crafting = in.crafting() || std::exchange(in.craftingExitPending,false);
+    c.crafting = in.crafting() || in.craftingExitPending;
+    if (in.inventoryActions.empty()) in.craftingExitPending = false;
 #ifdef MP_GRAPHICS
     if (in.handling() && window && (c.crafting || c.objectHandling || c.slot == viewer::handlingSlot) &&
         (c.crafting || in.equipmentCursor || in.freehandCursor())) {
         int width = 0, height = 0; glfwGetFramebufferSize(window,&width,&height);
-        c.interactionDirection = in.capture && !in.freehandCursor() ? std::optional<glm::vec3>(in.camera.direction()) :
+        // The HUD may have processed mouse-up a frame before this command is sent.
+        if (releasePointer)
+            c.interactionDirection = viewer::cursorInteractionDirection(in.camera,*releasePointer,in.renderSize,{width,height});
+        else c.interactionDirection = in.capture && !in.freehandCursor() ? std::optional<glm::vec3>(in.camera.direction()) :
             viewer::cursorInteractionDirection(in.camera,in.cursorFraction,in.renderSize,{width,height});
     }
+#else
+    (void)releasePointer;
 #endif
     c.flashlight = in.flashlight;
     if (in.inSleepSession) { c.cancelInteraction = true; return c; }

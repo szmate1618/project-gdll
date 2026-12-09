@@ -1,4 +1,5 @@
 #include "server/world.hpp"
+#include "inventory_state.hpp"
 #include "inventory/crafted_item.hpp"
 #include "grip_placement.hpp"
 #include "simulation_clock.hpp"
@@ -60,6 +61,21 @@ Command craft(std::vector<viewer::InventoryDragAction> actions={},bool left=fals
     Command command; command.crafting=command.objectHandling=true;
     command.left=left; command.right=right; command.drag=drag; command.inventoryActions=std::move(actions);
     return command;
+}
+void separateReleaseRays() {
+    std::vector<viewer::InventoryDragAction> actions{
+        {Action::SetGripBegin,"",""},{Action::HandEndDrag,"",""},
+        {Action::HandGrabWorld,"",""},{Action::HandEndDrag,"",""}};
+    const glm::vec2 first(.4f,.5f), second(.6f,.5f);
+    actions[1].releasePointer=first;
+    actions[3].releasePointer=second;
+    Command a,b;
+    require(takeInventoryActions(a,actions)==first && a.inventoryActions.size()==2 &&
+            a.inventoryActions.front().kind==Action::SetGripBegin && actions.size()==2,
+            "The first release in a frame must get its own command ray");
+    require(takeInventoryActions(b,actions)==second && b.inventoryActions.size()==2 &&
+            b.inventoryActions.front().kind==Action::HandGrabWorld && actions.empty(),
+            "The second gesture must keep its own release position and action order");
 }
 void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::path& directory) {
     Options options; options.map=map; options.zombieCount=0;
@@ -206,6 +222,21 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
             scene.groundItems->count()==1 && craftedGround(*scene.groundItems).entry.id==beforeReturn.entry.id &&
             craftedGround(*scene.groundItems).entry.item.grips()[0].position==beforeReturn.entry.item.grips()[0].position,
             "Returning a dragged grip ghost to the drawer must cancel it without replacing or saving the target");
+
+    cursor=beforeReturn.body.center;
+    const auto neighbor=scene.groundItems->add(broom,0,{},cursor+glm::vec3(.45f,0,0));
+    scene.physics->parkCraftingProp(bodyOf(scene.physics,*scene.groundItems->prop(neighbor)));
+    send(craft({{Action::SetGripBegin,"",""}}));
+    cursor.x+=.45f;
+    send(craft({{Action::HandEndDrag,"",""}}));
+    send();
+    require(scene.groundItems->prop(beforeReturn.entry.id) && !scene.groundItems->prop(neighbor),
+            "The release command's ray must select the final target even without a separate movement tick");
+    cursor=beforeReturn.body.center;
+    send(craft({{Action::SetGripBegin,"",""},{Action::HandEndDrag,"",""}}));
+    send();
+    require(!scene.groundItems->prop(beforeReturn.entry.id) && scene.groundItems->count()==2,
+            "Starting and releasing Set grip in one command must still save the pointed-at object");
 }
 void authoritativeDragControls(const std::filesystem::path& map) {
     Options options; options.map=map; options.zombieCount=0;
@@ -255,6 +286,7 @@ int main(int argc,char** argv) {
     try {
         require(argc==2,"Expected the synthetic test map");
         Scratch scratch;
+        separateReleaseRays();
         authoritativeGrip(argv[1],scratch.directory/"crafted_items");
         authoritativeDragControls(argv[1]);
         std::cout<<"Authoritative crafting grip, pickup, swing and retrieval cancellation checks passed\n";

@@ -2,6 +2,8 @@
 
 #include <string>
 #include <cstdint>
+#include <glm/vec2.hpp>
+#include <optional>
 
 namespace viewer {
 // User inventory and shortcut operations replayed on the authoritative server.
@@ -14,5 +16,7 @@ struct InventoryDragAction {
     int x = 0, y = 0, turns = 0;
     std::uint64_t ground = 0;
     std::uint64_t injury = 0; // Stable wound ID for ApplyBandage.
+    // Local HUD input in window fractions. Multiplayer sends the resulting command ray.
+    std::optional<glm::vec2> releasePointer{};
 };
 } // namespace viewer

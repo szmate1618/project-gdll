@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <set>
+#include <utility>
 
 namespace multiplayer {
 namespace {
@@ -40,6 +41,23 @@ viewer::Item restore(const viewer::PlayerInventory& catalog,const std::string& i
     if (!definition) throw std::runtime_error("Unknown item prototype");
     return definition->renamed(id);
 }
+}
+std::optional<glm::vec2> takeInventoryActions(Command& command, std::vector<viewer::InventoryDragAction>& queued) {
+    auto& actions=command.inventoryActions;
+    actions=std::exchange(queued,{});
+    const auto release=std::find_if(actions.begin(),actions.end(),[](const auto& action) {
+        return action.releasePointer.has_value();
+    });
+    if (release==actions.end()) return {};
+    const auto pointer=release->releasePointer;
+    const auto next=std::find_if(release+1,actions.end(),[](const auto& action) {
+        using Kind=viewer::InventoryDragActionKind;
+        return action.kind==Kind::SetGripBegin || action.kind==Kind::HandGrabWorld ||
+               action.kind==Kind::HandPickUp || action.releasePointer.has_value();
+    });
+    queued.assign(next,actions.end());
+    actions.erase(next,actions.end());
+    return pointer;
 }
 InventoryState captureInventory(const viewer::PlayerInventory& inventory) {
     InventoryState state;

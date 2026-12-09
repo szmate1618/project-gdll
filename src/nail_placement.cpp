@@ -98,7 +98,13 @@ struct NailPlacement::Impl {
     Impl(GroundItems& ground, std::shared_ptr<PhysicsWorld> simulation) : items(ground), world(std::move(simulation)) {
         if (!world) throw std::invalid_argument("Nail placement requires a physics world");
         world->registerStepCallbacks(this, [this] { update(); }, [this] { update(); });
-        try { world->registerGrabCallback(this, [this](b3BodyId body) { detach(body); }); }
+        try {
+            world->registerGrabCallback(this, [this](b3BodyId body, bool crafting) {
+                const auto it=entries.find(b3StoreBodyId(body));
+                if (it==entries.end() || (crafting && !it->second.driven && pinned(it->second))) return;
+                detach(body);
+            });
+        }
         catch (...) { world->unregisterStepCallbacks(this); throw; }
     }
     ~Impl() {

@@ -24,7 +24,7 @@ public:
     void cancel();
     void setCraftingMode(bool enabled, GroundItems* ground = nullptr);
     bool craftingMode() const { return objects_.craftingMode(); }
-    void endCraftingDrag() { objects_.endCraftingDrag(); doors_.release(); }
+    void endCraftingDrag(const Camera& camera) { objects_.endCraftingDrag(&camera); doors_.release(); }
     bool takeNailDriven() { return objects_.takeNailDriven(); }
     bool beginSetGrip(const Camera& camera) { chargeStarted_.reset(); doors_.release(); return objects_.beginSetGrip(camera); }
     void finishSetGrip() { objects_.finishSetGrip(); }

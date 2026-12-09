@@ -17,7 +17,7 @@ class PhysicsProp;
 // Destroying the grabbed body invalidates the joint; releasing removes the anchor.
 class PhysicsGrab {
 public:
-    PhysicsGrab(const PhysicsProp& prop, glm::vec3 localPoint, float maxForce);
+    PhysicsGrab(const PhysicsProp& prop, glm::vec3 localPoint, float maxForce, bool crafting = false);
     ~PhysicsGrab();
     PhysicsGrab(const PhysicsGrab&) = delete;
     PhysicsGrab& operator=(const PhysicsGrab&) = delete;

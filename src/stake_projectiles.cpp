@@ -92,7 +92,7 @@ struct StakeProjectiles::Impl {
         : items(items), world(std::move(world)), collision(collision), zombies(zombies) {
         this->world->registerStepCallbacks(this,[this] { prepare(); },[this] { finish(); });
         try {
-            this->world->registerGrabCallback(this,[this](b3BodyId body) {
+            this->world->registerGrabCallback(this,[this](b3BodyId body, bool) {
                 for (auto& [id,e] : entries) {
                     (void)id;
                     if (e->prop.valid() && B3_ID_EQUALS(e->prop.body(),body)) e->release();

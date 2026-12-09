@@ -26,7 +26,8 @@ public:
     void finishSetGrip();
     bool settingGrip() const;
     bool craftingMode() const { return crafting_; }
-    void endCraftingDrag();
+    // Explicit mouse releases carry the final ray. Switching tools parks the current pose.
+    void endCraftingDrag(const Camera* releaseCamera = nullptr);
     bool takeNailDriven();
     bool grabbing() const { return settingGrip() || heldProp().has_value(); }
     std::optional<std::size_t> heldBox() const;
@@ -42,6 +43,7 @@ public:
     void update(const Camera& camera, float dt);
     static float rayReach(glm::vec3 direction); // Normalized ray: 1.5 m horizontal, 2 m vertical.
 private:
+    void setCraftingPoint(glm::vec3 localPoint);
     struct Rotation {
         glm::quat initial;
         glm::vec3 right;

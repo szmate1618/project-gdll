@@ -624,10 +624,10 @@ struct AppState {
     bool freehandCursor() const {
         return capture && hudScreen == viewer::HudScreen::Gameplay && handling() && !driver.occupied();
     }
-    std::optional<glm::vec3> craftingDirection() const {
+    std::optional<glm::vec3> craftingDirection(std::optional<glm::vec2> releasePointer = {}) const {
         if ((hudScreen != viewer::HudScreen::Crafting && !(equipmentCursor && handling()) && !freehandCursor()) || driver.occupied()) return {};
-        if (capture && !freehandCursor()) return rig.camera().direction();
-        return viewer::cursorInteractionDirection(rig.camera(),cursorFraction,renderSize,{width,height});
+        if (!releasePointer && capture && !freehandCursor()) return rig.camera().direction();
+        return viewer::cursorInteractionDirection(rig.camera(),releasePointer.value_or(cursorFraction),renderSize,{width,height});
     }
     viewer::Camera firingCamera() const {
         float distance = 2048;
@@ -913,7 +913,7 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
     }
     if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE && app.handInventory.active() && app.groundItems) {
         if (app.hudScreen == viewer::HudScreen::Crafting) {
-            app.interaction.endCraftingDrag();
+            app.interaction.endCraftingDrag(app.handlingCamera());
             (void)app.interaction.takeNailDriven();
             app.handInventory.finishCraftingPlacement(app.interaction,*app.groundItems,app.weapons);
             return;
@@ -927,7 +927,7 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
         if (app.handling() && !app.weaponSwitch.pending() && app.capture &&
             app.doors && app.boxes) {
             if (button == GLFW_MOUSE_BUTTON_LEFT && app.hudScreen == viewer::HudScreen::Crafting) {
-                app.interaction.endCraftingDrag();
+                app.interaction.endCraftingDrag(app.handlingCamera());
                 (void)app.interaction.takeNailDriven();
                 if (app.groundItems) app.handInventory.finishCraftingPlacement(app.interaction,*app.groundItems,app.weapons);
             } else app.interaction.release(button == GLFW_MOUSE_BUTTON_LEFT ? viewer::Hand::Left : viewer::Hand::Right,
@@ -2718,7 +2718,9 @@ int run(const Options& options) {
                 break;
             case viewer::InventoryDragActionKind::HandEndDrag:
                 if (app.hudScreen == viewer::HudScreen::Crafting) {
-                    app.interaction.endCraftingDrag();
+                    const auto direction=app.craftingDirection(action.releasePointer);
+                    if (!direction && app.interaction.settingGrip()) app.interaction.cancel();
+                    else app.interaction.endCraftingDrag(viewer::interactionCamera(app.rig.camera(),direction));
                     (void)app.interaction.takeNailDriven();
                     app.handInventory.finishCraftingPlacement(app.interaction,groundItems,app.weapons);
                 }

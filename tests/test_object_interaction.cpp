@@ -403,6 +403,21 @@ void craftingSuspension() {
     require(f.boxes.pose(0).center.y < parked.y-.4f,
             "An ordinary regrab and release must restore gravity");
 }
+void reselectParkedProp() {
+    Fixture f;
+    const glm::vec3 center(0,1,0);
+    f.boxes.add(center,glm::vec3(.4f));
+    f.input.setCraftingMode(true);
+    f.camera.setPosition({0,1,.9f});
+    for (float x : {-.15f,.15f}) {
+        f.camera=f.camera.aimed(glm::normalize(glm::vec3(x,0,-.7f)));
+        require(f.input.press(f.camera,f.boxes,f.world),"Could not select the same box at a new contact");
+        f.advance(1);
+        require(glm::distance(f.boxes.pose(0).center,center)<.001f,
+            "Pressing a different point on a parked box must not move it under a stationary cursor");
+        f.input.endCraftingDrag();
+    }
+}
 void dragDistance() {
     for (const bool crafting : {false,true}) {
         Fixture f;
@@ -461,6 +476,7 @@ void rotationSelection() {
 } // namespace
 int main() {
     try {
+        reselectParkedProp();
         picking(); throws(); automaticThrows(); heldGripAndLook(); freehandTranslation(); heldRotation(); pushReachAndOcclusion(); heldMovementAndDrop(); liftingDraggingAndCollisions(); routingAndCancellation(); craftingSuspension(); dragDistance(); rotationSelection();
         std::cout << "Object picking, hands, throw directions, strength, movement and collision tests passed\n";
         return 0;

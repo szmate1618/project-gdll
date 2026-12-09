@@ -8,7 +8,7 @@
 #include <unordered_set>
 
 namespace viewer {
-PhysicsGrab::PhysicsGrab(const PhysicsProp& prop, glm::vec3 localPoint, float maxForce)
+PhysicsGrab::PhysicsGrab(const PhysicsProp& prop, glm::vec3 localPoint, float maxForce, bool crafting)
     : world_(prop.world_), prop_(prop.body()), maxTorque_(maxForce * .2f), localPoint_(localPoint) {
     world_->resumeCraftingProp(prop_);
     const auto initialRotation = b3Body_GetRotation(prop_);
@@ -29,7 +29,7 @@ PhysicsGrab::PhysicsGrab(const PhysicsProp& prop, glm::vec3 localPoint, float ma
         joint.maxVelocityTorque = maxForce*.02f; // Bounded hand friction; no orientation spring.
         joint_ = b3CreateMotorJoint(world_->id(),&joint);
         if (!b3Joint_IsValid(joint_)) throw std::runtime_error("Cannot create grab joint");
-        world_->beginGrab(prop_);
+        world_->beginGrab(prop_,crafting);
         float loadMass = 0;
         for (const auto body : connectedBodies()) {
             world_->resumeCraftingProp(body);
@@ -43,6 +43,7 @@ PhysicsGrab::PhysicsGrab(const PhysicsProp& prop, glm::vec3 localPoint, float ma
             b3MotorJoint_SetLinearDampingRatio(joint_, scale);
         }
         b3Joint_WakeBodies(joint_);
+        setCraftingMode(crafting);
     } catch (...) {
         if (b3Body_IsValid(anchor_)) b3DestroyBody(anchor_);
         throw;
