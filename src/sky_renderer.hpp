@@ -8,8 +8,9 @@
 namespace viewer {
 
 class CloudRenderer;
+struct WeatherState;
 
-// Shared by the gradient, sun/moon, stars and cloud programs.
+// Shared by all sky layers.
 struct SkyFog {
     glm::vec3 horizon;
     glm::vec3 ground;
@@ -34,15 +35,16 @@ public:
 
     bool cloudsEnabled() const { return bool(clouds_); }
     void draw(const glm::mat4& view, const glm::mat4& projection, const DayNightLighting& lighting,
-              const SkyFog& fog, float overcast, double seconds = 0.0, float cloudOpacity = 1.f) const;
+              const SkyFog& fog, const WeatherState& weather, double seconds) const;
 
 private:
     std::unique_ptr<CloudRenderer> clouds_;
-    GLuint sky_ = 0, disc_ = 0, stars_ = 0, vao_ = 0;
-    SkyFogUniforms skyFog_, discFog_, starFog_;
+    GLuint sky_ = 0, disc_ = 0, stars_ = 0, rainbow_ = 0, vao_ = 0;
+    SkyFogUniforms skyFog_, discFog_, starFog_, rainbowFog_;
     GLint rays_, zenith_, light_, glow_, gridStep_;
     GLint discProjection_, discLight_, discColor_;
     GLint starProjection_, starMoon_, starBrightness_;
+    GLint rainbowProjection_, rainbowSun_;
 };
 
 } // namespace viewer

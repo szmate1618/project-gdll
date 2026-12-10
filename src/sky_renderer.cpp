@@ -1,6 +1,7 @@
 #include "sky_renderer.hpp"
 #include "cloud_renderer.hpp"
 #include "shader_program.hpp"
+#include "weather.hpp"
 #include <fstream>
 #include <glm/gtc/type_ptr.hpp>
 #include <iterator>
@@ -37,7 +38,9 @@ SkyRenderer::SkyRenderer(const std::filesystem::path& shaders, bool clouds) {
     try {
         disc_ = createShaderProgram(shaders / "sky_disc.vert", shaders / "sky_disc.frag", fog);
         stars_ = createShaderProgram(shaders / "stars.vert", shaders / "stars.frag", fog);
+        rainbow_ = createShaderProgram(shaders / "rainbow.vert", shaders / "rainbow.frag", fog);
     } catch (...) {
+        glDeleteProgram(stars_);
         glDeleteProgram(disc_);
         glDeleteProgram(sky_);
         throw;
@@ -45,6 +48,7 @@ SkyRenderer::SkyRenderer(const std::filesystem::path& shaders, bool clouds) {
     skyFog_.locate(sky_);
     discFog_.locate(disc_);
     starFog_.locate(stars_);
+    rainbowFog_.locate(rainbow_);
     rays_ = glGetUniformLocation(sky_, "uRays");
     zenith_ = glGetUniformLocation(sky_, "uZenith");
     light_ = glGetUniformLocation(sky_, "uLight");
@@ -56,6 +60,8 @@ SkyRenderer::SkyRenderer(const std::filesystem::path& shaders, bool clouds) {
     starProjection_ = glGetUniformLocation(stars_, "uProjectionView");
     starMoon_ = glGetUniformLocation(stars_, "uMoon");
     starBrightness_ = glGetUniformLocation(stars_, "uBrightness");
+    rainbowProjection_ = glGetUniformLocation(rainbow_, "uProjectionView");
+    rainbowSun_ = glGetUniformLocation(rainbow_, "uSun");
     glGenVertexArrays(1, &vao_);
 }
 
@@ -63,13 +69,15 @@ SkyRenderer::~SkyRenderer() {
     glDeleteVertexArrays(1, &vao_);
     glDeleteProgram(disc_);
     glDeleteProgram(stars_);
+    glDeleteProgram(rainbow_);
     glDeleteProgram(sky_);
 }
 
 void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const DayNightLighting& lighting,
-                       const SkyFog& fog, float overcast, double seconds, float cloudOpacity) const {
+                       const SkyFog& fog, const WeatherState& weather, double seconds) const {
     // All palette values below are display RGB, like the scene clear color.
     const auto horizon = fog.horizon;
+    const float overcast = weather.overcast;
     const auto sun = glm::normalize(lighting.sun.direction);
     const float twilight = (1.f - glm::smoothstep(0.f, .32f, sun.y)) * glm::smoothstep(-.105f, 0.f, sun.y);
     const bool moon = sun.y < -.06f;
@@ -125,8 +133,22 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
         glDrawArrays(GL_POINTS, 0, 1450);
         if (!pointSize) glDisable(GL_PROGRAM_POINT_SIZE);
     }
-    if (clouds_ && cloudOpacity > 0)
-        clouds_->draw(rays, light * visibility, fog, lighting.nightBlend, twilight, overcast, cloudOpacity, seconds);
+    if (clouds_ && weather.clouds > 0)
+        clouds_->draw(rays, light * visibility, fog, lighting.nightBlend, twilight, overcast, weather.clouds, seconds);
+    // Sunlit drops sit in front of the clouds. Above 43 degrees of solar
+    // elevation even the outer edge of the bow is below the horizon.
+    if (weather.rain > 0.f && overcast < 1.f && sun.y > .035f && sun.y < .682f) {
+        const float strength = .19f * glm::smoothstep(0.f, .14f, weather.rain)
+                                    * glm::smoothstep(0.f, .22f, 1.f - overcast)
+                                    * glm::smoothstep(.035f, .14f, sun.y);
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
+        glUseProgram(rainbow_);
+        rainbowFog_.set(fog);
+        glUniformMatrix4fv(rainbowProjection_, 1, GL_FALSE, glm::value_ptr(rotation));
+        glUniform4f(rainbowSun_, sun.x, sun.y, sun.z, strength);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 2 * (128 + 1));
+    }
     glDisable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }

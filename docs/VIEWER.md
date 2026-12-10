@@ -3967,6 +3967,20 @@ above the layer clears the sky of ground fog. Distance haze can still soften
 it, especially during rain and mist. Use `--no-ground-fog --no-haze` to see
 the unobscured sky with the same cloud cover.
 
+During a sunshower, look opposite the low sun for a rainbow. The arc
+softens in the horizon haze and disappears as the rain stops or the sky
+becomes fully overcast. Buildings, trees and terrain hide it. The sky pass
+adds one narrow triangle strip only while rain and sunlight overlap and
+the bow can rise above the horizon.
+
+To see the first storm clearing, face east from an open spot in this
+frozen late-afternoon view. The constant `--rain` override keeps the sky
+fully overcast, so leave it off.
+
+```bash
+./build/godollo_viewer output/godollo.glb --fps --time-of-day 17 --day-length 0 --animation-time 158
+```
+
 The renderer interpolates the gradient and glow across a 96 × 54 grid. It
 draws the sun or moon on a small quad and batches the stars into one point
 draw on clear nights. Rotation and zoom affect the sky, but walking does not
@@ -4420,8 +4434,9 @@ scene-depth occlusion alongside the firearm silhouettes and GL state restoration
 `viewer_day_night` checks clock wrapping/freezing, east-to-west sun movement,
 day/night endpoints, horizon light fading, continuity across the full day and
 the lightning pulse. `viewer_sky_renderer` checks the gradient, sun and moon
-positions, stable stars, cloud drift and occlusion, depth preservation,
-bolt appearance and placement, idle draw counts and the flat fallback.
+positions, stable stars, cloud drift and occlusion, rainbow placement and
+color order, depth preservation, bolt appearance and placement, idle draw
+counts and the flat fallback.
 `viewer_sun_lighting` checks local receiver coverage, upstream caster coverage,
 and texel stability without a GPU. `viewer_shadow_renderer` checks offscreen
 casters, tree alpha-mask holes and mirrored/sheared node composition, separate
@@ -4681,7 +4696,7 @@ src/day_night_clock.{hpp,cpp} Simulation clock hours and absolute midnight sched
 src/day_night.{hpp,cpp}    Smooth day/night lighting evaluation
 src/atmosphere.hpp         Distance haze, ground fog, and matching sky color
 src/night_lighting.hpp     Night ambient, sky/fog color, and camera flashlight settings
-src/sky_renderer.{hpp,cpp}  Horizon gradient, sun, moon and stars
+src/sky_renderer.{hpp,cpp}  Horizon gradient, sun, moon, stars and rainbows
 src/cloud_renderer.{hpp,cpp}  Optional drifting clouds and storm cover
 src/streetlight_renderer.{hpp,cpp}  Optional night lamp halos and ground pools
 src/lightning_renderer.{hpp,cpp}  Procedural lightning channels, forks and glow

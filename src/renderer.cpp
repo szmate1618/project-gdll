@@ -960,7 +960,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         glDepthMask(GL_FALSE);
         glDisable(GL_CULL_FACE);
         if (sky_) sky_->draw(view, projection, lighting, {backgroundSrgb_, atmosphere, camera.position().y},
-                             weather_.overcast, animationSeconds, weather_.clouds);
+                             weather_, animationSeconds);
         if (bolt) rain_->lightning.draw(camera, projectionView, lighting.lightning, atmosphere);
         if (cache) {
             distantCache_->composite(camera, projection);

@@ -124,6 +124,64 @@ void checkClouds(viewer::Renderer& renderer, viewer::Camera camera, const Image&
     glDeleteQueries(1, &query);
 }
 
+void checkRainbow(viewer::Renderer& renderer, viewer::Camera camera) {
+    // Sample the real clearing front, with foreground rain particles disabled
+    // so only changes to the sky can contribute to the comparison.
+    constexpr double seconds = 158;
+    const auto shower = viewer::WeatherOptions{}.at(seconds);
+    auto dry = shower;
+    dry.rain = 0;
+    auto evening = viewer::dayNightLighting(17);
+    shower.applyLighting(evening, seconds, true);
+    const auto sun = evening.sun.direction;
+    camera = camera.aimed({-sun.x, 0, -sun.z});
+    camera.setOrientation(camera.yawDegrees(), 12);
+    renderer.setSky(true, true);
+    renderer.setDayNightLighting(evening);
+    GLuint query;
+    glGenQueries(1, &query);
+    const auto draw = [&](const viewer::WeatherState& weather) {
+        renderer.setWeather(weather);
+        glBeginQuery(GL_PRIMITIVES_GENERATED, query);
+        renderer.render(camera, seconds);
+        glEndQuery(GL_PRIMITIVES_GENERATED);
+        GLuint count;
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &count);
+        return count;
+    };
+    const auto baseline = draw(dry);
+    const auto background = pixels();
+    require(draw(shower) > baseline, "Low sun and clearing rain must draw a rainbow");
+    const auto bow = pixels();
+    int blue = -1, green = -1, red = -1;
+    for (int y = 0; y < height; ++y) {
+        const auto change = sample(bow, width / 2, y) - sample(background, width / 2, y);
+        if (change.b > 12 && change.b > change.g && change.b > change.r) blue = y;
+        if (change.g > 12 && change.g > change.b && change.g > change.r) green = y;
+        if (change.r > 12 && change.r > change.g && change.r > change.b) red = y;
+    }
+    require(blue > height / 2 && blue < green && green < red,
+            "The arch must have a blue inner edge and a red outer edge opposite the sun");
+    camera = camera.aimed(sun);
+    draw(dry);
+    const auto sunny = pixels();
+    draw(shower);
+    require(pixels() == sunny, "Looking toward the sun must hide the rainbow");
+    for (const double hour : {0., 12.}) {
+        renderer.setDayNightLighting(viewer::dayNightLighting(hour));
+        require(draw(shower) == draw(dry), "Night and overhead sun must skip rainbow geometry");
+    }
+    renderer.setDayNightLighting(evening);
+    auto overcast = shower;
+    overcast.overcast = 1;
+    const auto storm = draw(overcast);
+    overcast.rain = 0;
+    require(draw(overcast) == storm, "Full overcast must skip rainbow geometry");
+    glDeleteQueries(1, &query);
+    renderer.setWeather({});
+    renderer.setSky(true);
+}
+
 void checkSkyFog(viewer::Renderer& renderer, viewer::Camera camera, const Image& day) {
     const auto draw = [&] {
         renderer.render(camera);
@@ -199,6 +257,7 @@ void checkSky(viewer::SceneDepthMode mode) {
 
     checkClouds(renderer, camera, day);
     checkSkyFog(renderer, camera, day);
+    checkRainbow(renderer, camera);
 
     for (const double hour : {6.7, 17.3, 0.0}) {
         const auto lighting = viewer::dayNightLighting(hour);
@@ -251,7 +310,7 @@ void checkSky(viewer::SceneDepthMode mode) {
     renderer.setDayNightLighting(viewer::dayNightLighting(12));
     renderer.render(camera);
     require(pixels() == clear, "Disabling the sky must restore the flat background");
-    viewer::Renderer::checkErrors("sky, stars, clouds and lightning");
+    viewer::Renderer::checkErrors("sky, stars, clouds, rainbows and lightning");
 }
 } // namespace
 
