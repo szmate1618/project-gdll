@@ -34,12 +34,17 @@ BuildingDrawBuffer packBuildingDraws(std::vector<Primitive> fixedExteriors, std:
             const auto& source = cell.material < 0 ? fallback : materials.at(material);
             // Opaque surfaces ignore alpha. Carry sidedness there so alternating
             // walls and roofs can share a draw without reordering depth ties.
+            // A white material already carries the complete per-building
+            // palette in RGB. Preserve it when combining roofs and walls.
+            const bool vertexPalette = source.baseColor == glm::vec4(1);
             const bool packedSolid = source.alphaMode == "OPAQUE" && source.baseColorTexture < 0 &&
-                std::all_of(cell.vertices.begin(), cell.vertices.end(),
-                            [](const Vertex& v) { return v.color == glm::vec4(1); });
+                (vertexPalette || std::all_of(cell.vertices.begin(), cell.vertices.end(),
+                            [](const Vertex& v) { return v.color == glm::vec4(1); }));
             if (packedSolid) {
-                const glm::vec4 color(glm::vec3(source.baseColor), source.doubleSided ? 1.f : 0.f);
-                for (auto& vertex : cell.vertices) vertex.color = color;
+                for (auto& vertex : cell.vertices) {
+                    if (!vertexPalette) vertex.color = source.baseColor;
+                    vertex.color.a = source.doubleSided ? 1.f : 0.f;
+                }
                 material = solidBase + source.unlit;
             }
             ranges.push_back({result.pages.size() - 1, material, page.indices.size(),

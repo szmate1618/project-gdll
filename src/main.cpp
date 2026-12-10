@@ -3,6 +3,7 @@
 #include "torch_item.hpp"
 #include "zombie_update_profile.hpp"
 #include "renderer.hpp"
+#include "building_appearance.hpp"
 #include "weather.hpp"
 #include "camera_occlusion.hpp"
 #include "terrain_horizon.hpp"
@@ -2215,6 +2216,7 @@ int run(const Options& options) {
     std::optional<viewer::CameraOcclusion> cameraOcclusion;
     std::optional<viewer::TerrainHorizon> terrainHorizon;
     std::optional<viewer::SceneryOcclusion> sceneryOcclusion;
+    viewer::prepareBuildingAppearance(model);
     viewer::Renderer renderer(model, options.shaders, trees ? &*trees : nullptr,
                               zombies ? &*zombies : nullptr, forests ? &*forests : nullptr, &dogs,
                               options.weather.treeWind || options.weather.changing);

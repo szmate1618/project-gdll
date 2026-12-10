@@ -1,4 +1,5 @@
 #include "session.hpp"
+#include "building_appearance.hpp"
 #include "connection.hpp"
 #include "combat_camera_feedback.hpp"
 #include <utility>
@@ -533,6 +534,7 @@ struct Graphics {
         weather = options.weather;
         if (options.arenaMode)
             weather.changing = weather.rain = weather.fogPatches = weather.windDebris = false;
+        viewer::prepareBuildingAppearance(scene.model);
         renderer = std::make_unique<viewer::Renderer>(scene.model, shaders, scene.trees ? &*scene.trees : nullptr,
             &scene.zombies, scene.forests ? &*scene.forests : nullptr, &scene.dogs, weather.changing || weather.treeWind);
         renderer->configureWeather(weather, *scene.collision, true, options.rainEffects);

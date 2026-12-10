@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "building_appearance.hpp"
 #include "door_layer.hpp"
 #include "physics_world.hpp"
 
@@ -6,6 +7,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <array>
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -380,6 +382,88 @@ std::vector<unsigned char> colorPixels() {
     return result;
 }
 
+void checkBuildingAppearance() {
+    viewer::Model model;
+    model.materials.resize(3);
+    model.materials[1].alphaMode = "BLEND";
+    model.materials[1].baseColor = {.34f, .61f, .82f, .4f};
+    model.materials[2].baseColor = {0, 1, 0, 1};
+    const auto building = [&](const std::string& id, float offset) {
+        const auto first = model.draws.size();
+        card(model, {0, 2, -6}, {6, 4}, 0, 10);
+        model.draws.back().name = id + "_walls";
+        model.draws.back().lowDetail = true;
+        model.draws.back().buildingFloor = .35f;
+        card(model, {-1.5f, 2, -6}, {3, 4}, 0, 10);
+        model.draws.back().name = id + "_detailed_walls";
+        card(model, {1, 2, -6}, {1.2f, 1.2f}, 1, 10);
+        model.draws.back().name = id + "_windows";
+        card(model, {0, 4.1f, -6}, {6, .2f}, 0);
+        model.draws.back().name = id + "_roof";
+        for (auto i = first; i < model.draws.size(); ++i) {
+            auto& draw = model.draws[i];
+            draw.transform = glm::translate(glm::mat4(1), {offset, 0, 0});
+            if (draw.detailDistance) draw.detailGroup = id;
+        }
+    };
+    building("building_a", 0);
+    building("building_b", 30);
+    building("building_custom", 60);
+    model.authoredFloorplans.emplace("building_custom", nullptr);
+    card(model, {1, 2, -7}, {3, 3}, 2); // Visible through the clear part of the window.
+    auto other = model;
+    std::reverse(other.draws.begin(), other.draws.end());
+    viewer::prepareBuildingAppearance(model);
+    viewer::prepareBuildingAppearance(other);
+    const auto color = [&](int index) { return model.primitives[index].vertices[0].color; };
+    require(color(0) == color(1) && color(0) != color(4) && color(0) != glm::vec4(1),
+            "Near and far walls must share the same per-building palette");
+    require(color(8) == glm::vec4(1) && model.primitives[10].material == 1,
+            "Authored buildings must retain their original materials");
+    for (std::size_t i = 0; i < model.primitives.size(); ++i) {
+        const auto& a = model.primitives[i];
+        const auto& b = other.primitives[i];
+        require(a.material == b.material && a.indices == b.indices, "Finishes must be independent of draw order");
+        for (std::size_t j = 0; j < a.vertices.size(); ++j)
+            require(a.vertices[j].uv == b.vertices[j].uv && a.vertices[j].color == b.vertices[j].color,
+                    "Reordering buildings changed their paint or window mapping");
+    }
+    const auto textures = model.textures.size();
+    viewer::prepareBuildingAppearance(model);
+    require(textures <= 3 && model.textures.size() == textures, "Facade textures must be shared and reusable");
+
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.setShadows(false);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    viewer::SunLighting lighting;
+    lighting.color = glm::vec3(0);
+    lighting.skyAmbient = lighting.groundAmbient = glm::vec3(1);
+    renderer.setLighting(lighting);
+    renderer.resize(width, height);
+    viewer::Camera camera;
+    camera.setPosition({0, 2, 0});
+    camera.setOrientation(-90, 0);
+    renderer.render(camera);
+    const auto wall = pixel(camera, {-1, 2, -6});
+    require(pixel(camera, {-1, .6f, -6}).r < wall.r - 40 && pixel(camera, {-1, 3.9f, -6}).r < wall.r - 25,
+            "The main floor must anchor the foundation band and the roof must shade the upper wall");
+    const auto pane = pixel(camera, {.7f, 2, -6});
+    const auto bar = pixel(camera, {1, 2, -6});
+    require(pane.g > pane.r + 100 && std::abs(bar.g - bar.r) < 30,
+            "Window panes must reveal the background while the center bar remains opaque");
+    camera.setPosition({0, 2, 6});
+    renderer.render(camera);
+    require(glm::length(pixel(camera, {1, 2, -6}) - wall) < 3,
+            "The distant shell must replace glass with matching plaster");
+    const auto packed = colorPixels();
+    renderer.setRoofBatching(false);
+    renderer.setWallBatching(false);
+    renderer.render(camera);
+    require(colorPixels() == packed, "Packing must preserve the painted wall and roof colors");
+    viewer::Renderer::checkErrors("building finishes");
+}
+
 void checkCrossCellDraws() {
     viewer::Model model;
     model.materials.resize(4);
@@ -540,6 +624,7 @@ int main(int argc, char** argv) {
         checkGlassOnlyLighting();
         checkBatchSourceOrdering();
         checkCrossCellDraws();
+        checkBuildingAppearance();
         checkSceneOrdering();
         checkHingedDoor(argc == 3 ? std::filesystem::path(std::string(argv[2]) + ".hinge.ppm") : std::filesystem::path{});
         for (const bool culling : {true, false}) {

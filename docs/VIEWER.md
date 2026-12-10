@@ -1000,6 +1000,19 @@ records sorting cost, full-render timings and matching captures.
 ./build/godollo_viewer output/godollo.glb --fps --no-town-culling
 ```
 
+The viewer and multiplayer client pick plaster and roof colors from each
+generated building's stable ID at load time. Pitched roofs use a mix of clay
+and slate colors, while flat roofs use muted grays. Both wall detail levels
+carry the same plaster color. Authored landmarks retain their original finishes.
+
+Within the existing facade detail range (normally 120 m, extended by zoom),
+the walls gain a darker foundation band, soft shading under the roofline and
+subtle corner shading. The band follows the main floor on sloped sites.
+Window frames, crossbars, sills and inset shading share the glass panels.
+The pane centers retain 40% opacity. These finishes use up to three shared
+128 × 128 textures, with no additional geometry, draw calls or shadow passes.
+They leave the map files, collision and visibility through openings unchanged.
+
 At load time the renderer merges fixed roofs, entrance ramps and landings, and
 balcony railings by material and 128 m world X/Z cell. Roofs and entrances use
 opaque materials. Railings can also use cutout materials, with the same texture,
@@ -1011,8 +1024,8 @@ checks individual members to find the earliest visible source ID and count the
 visible objects. Sun and flashlight shadows select batches independently.
 A selected batch addresses a range in shared building geometry. Consecutive
 compatible ranges from different cells share an OpenGL draw call in source
-order. For untextured opaque surfaces with uniform color, vertex RGB holds
-the base color and the unused alpha channel records whether the surface is
+order. For untextured opaque surfaces with uniform or per-building color,
+vertex RGB holds the color and the unused alpha channel records whether the surface is
 double-sided. Walls and roofs can then share one call. The color and shadow
 shaders discard back faces of one-sided triangles. Textured railings keep
 their mask, and authored gradients keep their original vertex colors.
