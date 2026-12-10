@@ -20,7 +20,7 @@
 
 namespace viewer {
 
-enum class ZombieState { idle, looking, investigating, chasing, attacking, hiding, midnight, houseInvestigating };
+enum class ZombieState { idle, looking, investigating, chasing, attacking, hiding, midnight, houseInvestigating, searching };
 struct ZombieReactionEvent {
     std::size_t zombie = 0;
     glm::vec3 position{0};

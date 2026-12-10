@@ -37,6 +37,7 @@ public:
     const std::vector<Node>& nodes() const { return nodes_; }
     const std::vector<std::vector<Edge>>& edges() const { return edges_; }
     std::optional<std::size_t> roomAt(glm::vec3 point) const;
+    std::size_t roomCenterNode(std::size_t room) const { return rooms_.at(room).center; }
     HouseNavigationPath route(glm::vec3 from, glm::vec3 sound) const;
     // Empty when a direct approach is clear or no supported detour exists.
     HouseNavigationPath pursuit(glm::vec3 from, glm::vec3 observed, glm::vec2 velocity) const;

@@ -53,7 +53,7 @@ struct Profile {
     // Inclusive phase totals split gameplay pursuit from scenario travel. These
     // overlap the exclusive stages below and must not be added to them.
     double behaviorSeconds = 0, scenarioSeconds = 0;
-    std::array<std::uint64_t, 8> behaviorStates{}; // ZombieState order, after each processed behavior.
+    std::array<std::uint64_t, 9> behaviorStates{}; // ZombieState order, after each processed behavior.
     std::uint64_t chaseStarts = 0;
 
     void print(std::ostream& out) const {
@@ -70,6 +70,7 @@ struct Profile {
             << "; hiding " << double(behaviorStates[5])/steps
             << "; midnight " << double(behaviorStates[6])/steps
             << "; house investigating " << double(behaviorStates[7])/steps
+            << "; searching " << double(behaviorStates[8])/steps
             << "; chase starts " << double(chaseStarts)/steps << '\n';
         double measured = 0;
         for (std::size_t i = 0; i < stages.size(); ++i) {

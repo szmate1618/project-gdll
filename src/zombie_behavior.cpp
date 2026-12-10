@@ -153,6 +153,10 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
     }
     const bool visible = !behavior.perceptionSuspended && behavior.sight != ZombieSight::none;
     if (observed && visible && (behavior.state != ZombieState::hiding || behavior.sight == ZombieSight::full)) {
+        if (behavior.state == ZombieState::searching) {
+            houses.erase(behavior.zombie);
+            changeState(behavior, ZombieState::investigating, now);
+        }
         behavior.target = player.feet;
         behavior.targetVelocity = {player.velocity.x, player.velocity.z};
         behavior.targetObservedSeconds = now;
@@ -244,19 +248,24 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
         return true;
     }
 
-    const float speed = behavior.state == ZombieState::chasing ? runSpeed : walkSpeed;
-    const bool houseRoute = houses.prepare(behavior, feet);
-    if (houseRoute) behavior.flanking.cancel();
-    const auto flank = houseRoute ? std::nullopt : zombieFlankDestination(behavior, instance, world, seconds, now);
-    const auto destination = flank.value_or(approachDestination(behavior, feet, now));
+    const bool searching = behavior.state == ZombieState::searching;
+    const bool houseRoute = searching || houses.prepare(behavior, feet);
+    std::optional<glm::vec3> flank;
     std::optional<glm::vec3> doorContact;
-    const bool arrived = houseRoute ? houses.move(behavior, instance, seconds, world, crowd, &doorContact) :
-        moveZombieToward(instance, asset, destination, speed, seconds, world, animationSeconds, &crowd, behavior.zombie,
-                         &behavior.groundCache, &behavior.contactCache, &doorContact);
+    bool arrived;
+    if (houseRoute) {
+        behavior.flanking.cancel();
+        arrived = searching ? houses.stepSearch(behavior, instance, seconds, now, world, crowd, doorContact) :
+                              houses.move(behavior, instance, seconds, world, crowd, &doorContact);
+    } else {
+        const float speed = behavior.state == ZombieState::chasing ? runSpeed : walkSpeed;
+        flank = zombieFlankDestination(behavior, instance, world, seconds, now);
+        const auto destination = flank.value_or(approachDestination(behavior, feet, now));
+        arrived = moveZombieToward(instance, asset, destination, speed, seconds, world, animationSeconds, &crowd,
+                                  behavior.zombie, &behavior.groundCache, &behavior.contactCache, &doorContact);
+    }
     feet = glm::vec3(instance.restRoot[3]);
-    const bool movingToTarget = behavior.state == ZombieState::chasing || behavior.state == ZombieState::investigating ||
-                               behavior.state == ZombieState::houseInvestigating;
-    if (movingToTarget && doorContact && beginZombieDoorAttack(behavior.lunge, instance, asset, *doorContact, now)) {
+    if (doorContact && beginZombieDoorAttack(behavior.lunge, instance, asset, *doorContact, now)) {
         behavior.flanking.cancel();
         // Retain the movement state and house route. After recovery/cooldown,
         // another ordinary move either encounters the panel again or passes it.
@@ -266,11 +275,11 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
         if (beginCloseAttack(eligibleAfterMove) || holdAttackPosition(eligibleAfterMove))
             stopZombieLocomotion(instance);
         else if (!flank && arrived && !movingTarget() && (houseRoute || behavior.sight != ZombieSight::none ||
-                 glm::length(glm::vec2(behavior.target.x - feet.x, behavior.target.z - feet.z)) <= 1e-4f))
-            changeState(behavior, ZombieState::idle, now);
-    }
-    if (behavior.state == ZombieState::idle || behavior.state == ZombieState::attacking) {
-        stopZombieLocomotion(instance);
+                 glm::length(glm::vec2(behavior.target.x - feet.x, behavior.target.z - feet.z)) <= 1e-4f)) {
+            if (searching || !houses.beginSearch(behavior, instance, now))
+                changeState(behavior, ZombieState::idle, now);
+            stopZombieLocomotion(instance);
+        }
     }
     return true;
 }
@@ -425,12 +434,18 @@ void ZombieLayer::makeNoise(glm::vec3 position, float decibels) {
         auto* behavior = behaviors.find(id);
         if (!behavior || id >= instances.size()) continue;
         const bool hiding = behavior->state == ZombieState::hiding;
-        if (behavior->state != ZombieState::idle && !hiding) continue;
+        const bool following = (behavior->state == ZombieState::houseInvestigating ||
+                                behavior->state == ZombieState::searching) && behavior->sight == ZombieSight::none;
+        if (behavior->state != ZombieState::idle && !hiding && !following) continue;
         if (hiding && glm::dot(behavior->lookDirection, behavior->lookDirection) > 0) continue;
         auto& instance = instances[id];
         if (instance.removed || instance.ragdoll || instance.asset >= assets.size()) continue;
         const auto feet = glm::vec3(instance.restRoot[3]);
         if (noiseLevelAt({position, decibels}, feet) < zombieHearingThresholdDecibels) continue;
+        if (following) {
+            houseInvestigations_.followNoise(*behavior, feet, position, now);
+            continue; // Updating a trail does not replay the initial hearing reaction.
+        }
         const glm::vec2 offset(position.x - feet.x, position.z - feet.z);
         const float distance = glm::length(offset);
         const bool investigate = !hiding && investigateNoise(id, sequence);
@@ -614,7 +629,8 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
             interiorBehaviors_.erase(id); // A discovered ambusher becomes an ordinary pursuer permanently.
             recordReaction(id, now, true);
         }
-        if (behavior.state != ZombieState::houseInvestigating && behavior.state != ZombieState::chasing)
+        if (behavior.state != ZombieState::houseInvestigating && behavior.state != ZombieState::chasing &&
+            behavior.state != ZombieState::searching)
             houseInvestigations_.erase(id);
         if (zombie_profile::activeProfile)
             ++zombie_profile::activeProfile->behaviorStates[std::size_t(behavior.state)];

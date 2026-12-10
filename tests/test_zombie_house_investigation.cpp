@@ -60,14 +60,170 @@ struct Scene {
             doors.setAngle(id, doors.panel(id).inward ? -1.5707963f : 1.5707963f);
     }
 };
-viewer::ZombieLayer investigator(Scene& scene, glm::vec3 from, glm::vec3 sound) {
+viewer::ZombieLayer investigator(Scene& scene, glm::vec3 from, glm::vec3 sound, std::size_t id = 0) {
     viewer::ZombieLayer layer;
-    layer.assets.emplace_back(); layer.instances.resize(1); layer.instances[0].removed = true;
-    layer.rebuildSpatialIndex(); layer.activateInteriorZombie(0, glm::translate(glm::mat4(1), from));
+    layer.assets.emplace_back(); layer.instances.resize(id + 1);
+    for (auto& instance : layer.instances) instance.removed = true;
+    layer.rebuildSpatialIndex(); layer.activateInteriorZombie(id, glm::translate(glm::mat4(1), from));
     layer.setHouseNavigation(&scene.floors);
-    auto* behavior = layer.behaviors.find(0);
+    auto* behavior = layer.behaviors.find(id);
     behavior->state = viewer::ZombieState::investigating; behavior->target = sound;
     return layer;
+}
+
+void searchPersistenceAndDirection() {
+    Scene scene;
+    const auto* graph = scene.floors.navigationGraph(scene.floors.resident().begin()->first);
+    // The last observed motion points back toward the main room, away
+    // from the actor's initial +Z facing and the side room.
+    const auto hall = graph->roomAt({0, 0, 5});
+    const auto ahead = graph->roomAt({-2, 0, 0});
+    const auto farHall = graph->roomAt({0, 0, -5});
+    require(hall && ahead && farHall && hall != ahead && ahead != farHall, "Expected three separate rooms");
+    const auto start = graph->nodes()[graph->roomCenterNode(*hall)].point;
+    auto& clock = viewer::SimulationClock::instance();
+    const auto run = [&](std::size_t id, float playerX) {
+        clock.reset();
+        auto layer = investigator(scene, start, start, id);
+        auto* behavior = layer.behaviors.find(id);
+        behavior->state = viewer::ZombieState::chasing;
+        behavior->targetVelocity = {0, -3};
+        const viewer::ZombiePlayer hidden{{playerX, 0, 0}}; // Behind a solid side wall.
+        constexpr float dt = 1.f / 60;
+        bool left = false, right = false;
+        std::vector<std::size_t> visited{*hall};
+        for (int tick = 0; tick < 32 * 60; ++tick) {
+            clock.advance(dt);
+            layer.updateBehavior(dt, hidden, scene.world);
+            const auto& instance = layer.instances[id];
+            const auto feet = glm::vec3(instance.restRoot[3]);
+            if (behavior->state == viewer::ZombieState::idle) {
+                require(left && right && !instance.walking, "Search must turn both ways and finish stationary");
+                require(behavior->idleSinceSeconds == clock.seconds(), "Search must start a fresh idle timeout");
+                return std::make_pair(tick, visited);
+            }
+            require(behavior->state == viewer::ZombieState::searching && behavior->target == start &&
+                    behavior->targetVelocity == glm::vec2(0, -3), "Search replaced a remembered sighting with a guessed position");
+            if (tick < 120)
+                require(!instance.walking && glm::distance(feet, start) < .01f, "Scan must turn in place");
+            if (glm::distance(feet, start) < .01f) {
+                left |= instance.restRoot[2].x < -.5f;
+                right |= instance.restRoot[2].x > .5f;
+            }
+            if (const auto room = graph->roomAt(feet); room && *room != visited.back()) visited.push_back(*room);
+        }
+        throw std::runtime_error("Indoor search exceeded its time budget");
+    };
+    const auto brief = run(0, 40), normal = run(1, 40), persistent = run(4, 40), relentless = run(7, 40);
+    require(brief.first < normal.first && normal.first >= 240 && normal.first <= 480 &&
+            brief.second.size() == 1 && normal.second.size() == 1, "Short and normal searches must stay in the room");
+    require(persistent.second == std::vector<std::size_t>{*hall, *ahead},
+            "Persistent search must follow the remembered direction into one neighboring room");
+    require(relentless.second == std::vector<std::size_t>{*hall, *ahead, *farHall} && relentless.first <= 1801,
+            "Longest search must check two rooms without doubling back or exceeding 30 seconds");
+    require(run(7, -40) == relentless, "A hidden player's live position must not steer the search");
+
+    // With no playable door animation, a blocked search can only time out.
+    for (std::size_t id = 0; id < scene.doors.count(); ++id)
+        if (scene.doors.present(id)) scene.doors.setAngle(id, 0);
+    const auto blocked = run(7, 40);
+    require(blocked.first >= 1799 && blocked.first <= 1801 && blocked.second.size() == 1,
+            "A closed door must block a search without extending the 30-second limit");
+}
+
+void searchingAfterSightLoss() {
+    Scene scene;
+    const glm::vec3 start(-2, .014f, 0), seen = start + glm::vec3(0, 0, 2);
+    auto layer = investigator(scene, start, {});
+    auto* behavior = layer.behaviors.find(0);
+    behavior->state = viewer::ZombieState::idle;
+    auto& clock = viewer::SimulationClock::instance();
+    clock.reset();
+    constexpr float dt = 1.f / 60;
+    std::vector<viewer::ZombiePlayer> players{{seen}};
+    players.front().id = 12;
+    layer.updateBehaviorForPlayers(dt, players, scene.world, clock.seconds());
+    require(behavior->state == viewer::ZombieState::chasing && behavior->target == seen,
+            "The player must first be seen inside the room");
+    players.front().feet = {40, 0, 0};
+    for (int tick = 0; tick < 90 && behavior->state == viewer::ZombieState::chasing; ++tick) {
+        clock.advance(dt);
+        layer.updateBehaviorForPlayers(dt, players, scene.world, clock.seconds());
+    }
+    require(behavior->state == viewer::ZombieState::searching && behavior->target == seen &&
+            glm::distance(glm::vec3(layer.instances[0].restRoot[3]), seen) < .02f,
+            "After losing sight, a direct indoor chase must reach the observation before scanning");
+}
+
+void searchInterruptions() {
+    Scene scene;
+    const auto& house = scene.floors.resident().begin()->first;
+    const auto* graph = scene.floors.navigationGraph(house);
+    const auto start = graph->nodes()[graph->roomCenterNode(graph->roomAt({0, 0, -5}).value())].point;
+    auto& clock = viewer::SimulationClock::instance();
+    clock.reset();
+    constexpr float dt = 1.f / 60;
+    viewer::ZombiePlayer hidden{{40, 0, 0}};
+    hidden.house = house;
+    auto layer = investigator(scene, start, start);
+    const auto step = [&](const viewer::ZombiePlayer& player) {
+        clock.advance(dt);
+        layer.updateBehavior(dt, player, scene.world);
+    };
+    step(hidden);
+    auto* behavior = layer.behaviors.find(0);
+    require(behavior->state == viewer::ZombieState::searching, "Reaching a sound's room must start a search");
+    const glm::vec3 farther(0, 0, 5), nearer(-2, 0, 0);
+    layer.makeNoise(farther, 21);
+    layer.makeNoise({50, 0, 0}, 100);
+    require(behavior->state == viewer::ZombieState::searching && behavior->target == start,
+            "Inaudible and outside sounds must leave the indoor search alone");
+    layer.makeNoise(farther, 50);
+    require(behavior->state == viewer::ZombieState::houseInvestigating && behavior->target == farther,
+            "A new audible footstep must interrupt the scan");
+    for (int i = 0; i < 30; ++i) step(hidden);
+    require(layer.instances[0].walking, "The redirected investigator must approach the new room");
+    layer.makeNoise(nearer, 40);
+    require(behavior->target == nearer && layer.instances[0].walking && !layer.instances[0].heardNoiseRevision,
+            "Following a new room must not stop motion or replay an initial hearing reaction");
+    for (int i = 0; i < 600 && behavior->state != viewer::ZombieState::searching; ++i) {
+        if (i % 20 == 0) layer.makeNoise(nearer + glm::vec3(.1f, 0, 0), 40);
+        step(hidden);
+    }
+    const auto feet = glm::vec3(layer.instances[0].restRoot[3]);
+    require(behavior->state == viewer::ZombieState::searching && graph->roomAt(feet) == graph->roomAt(nearer),
+            "Repeated same-room footsteps must preserve progress to the latest room");
+    layer.setPerceptionStaggering(false);
+    const auto forward = glm::vec3(layer.instances[0].restRoot[2]);
+    const viewer::ZombiePlayer visible{feet + forward * 1.8f};
+    step(visible);
+    require(behavior->state == viewer::ZombieState::chasing && behavior->target == visible.feet,
+            "A fresh sighting must interrupt the search immediately");
+    layer.makeNoise(farther, 60);
+    require(behavior->target == visible.feet, "A sound must not override visible pursuit");
+
+    auto scanning = investigator(scene, start, start);
+    scanning.updateBehavior(dt, hidden, scene.world);
+    const auto local = start + glm::vec3(1, 0, 0);
+    for (int tick = 0; tick < 160; ++tick) {
+        clock.advance(dt);
+        if (tick % 20 == 0) scanning.makeNoise(local, 40);
+        scanning.updateBehavior(dt, hidden, scene.world);
+        if (scanning.behaviors.find(0)->state == viewer::ZombieState::idle) break;
+        require(scanning.behaviors.find(0)->state == viewer::ZombieState::searching &&
+                scanning.behaviors.find(0)->target == local && !scanning.instances[0].walking,
+                "Local footsteps must update the scan without starting another walk");
+    }
+    require(scanning.behaviors.find(0)->state == viewer::ZombieState::idle,
+            "Repeated footsteps in the current room must not restart the search clock");
+
+    auto evicted = investigator(scene, start, start);
+    evicted.updateBehavior(dt, hidden, scene.world);
+    require(evicted.behaviors.find(0)->state == viewer::ZombieState::searching, "Expected active search before eviction");
+    scene.floors.update({});
+    hidden.house.reset();
+    evicted.updateBehavior(dt, hidden, scene.world);
+    require(evicted.behaviors.find(0)->state == viewer::ZombieState::idle, "Eviction must cancel a speculative search");
 }
 
 void walkingRoute(bool upstairs) {
@@ -240,6 +396,7 @@ void hearingEntersHouseRoute() {
 int main() {
     try {
         noiseChance(); rememberedDoor(); stairPursuit(); eligibilityAndEviction(); hearingEntersHouseRoute(); walkingRoute(false); walkingRoute(true);
+        searchPersistenceAndDirection(); searchingAfterSightLoss(); searchInterruptions();
         std::cout << "Noise and graph-based house investigation tests passed\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

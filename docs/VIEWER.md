@@ -1614,8 +1614,8 @@ and authoritative multiplayer zombies use it, including attack eligibility.
 Bushes remain passable and do not stop bullets, melee contacts or blasts;
 these retain the solid-only collision queries.
 One or two clear rays store the current player feet
-and change idle or looking to **investigating**. Three clear rays store the same target and
-change idle, looking, or investigating to **chasing**. Partial sight refreshes a chasing
+and change idle, looking or searching to **investigating**. Three clear rays store the same target and
+change idle, looking, searching or investigating to **chasing**. Partial sight refreshes a chasing
 zombie's target without downgrading its state.
 
 Sight observations run at **10 Hz within 10 m**, **5 Hz over 10 m through 30 m**,
@@ -1703,7 +1703,12 @@ their current state when hit; lethal hits still enter ragdoll physics.
 
 When a cached inside player and the zombie share a house with a loaded interior
 graph, investigation enters **house investigating** and follows doors and ramps
-to the sound's room. A full sighting switches it to ordinary chasing. See
+to the sound's room. While the player is out of sight, a new audible sound in
+that building can redirect an investigator or searcher to another reachable
+room. Footsteps in the destination room update the remembered position without
+restarting the walk. During a scan, sounds in that room turn the sweep toward
+the source without resetting the timer. A full sighting switches the zombie
+to ordinary chasing. See
 [interior navigation and membership](FLOORPLANS.md#interior-navigation-and-player-house-membership).
 
 Grounded player movement emits **1.5 walking footsteps/s** or **3 running
@@ -1716,9 +1721,24 @@ not emit landing noise. The same actions also drive footsteps/landing playback
 through the separate [audio layer](AUDIO.md); muting or unavailable audio never
 changes these perception events.
 
-Investigating zombies walk at **1.2 m/s**; chasing zombies run at **3 m/s** with
-faster strides. When sight is lost, they continue to the last seen position and
-return to idle on arrival. Every return to idle starts a fresh **10-second**
+Investigating zombies walk at **1.2 m/s** and chasing zombies run at **3 m/s**
+with faster strides. When sight is lost, they continue to the last seen position.
+In a loaded interior, reaching that position or finishing a room investigation
+without sight starts **searching**. The zombie looks left and right, then faces
+ahead. Its stable ID determines how long it searches and how many neighboring
+rooms it can visit.
+
+| Approximate share | Scan per room | Extra rooms | Total search limit including walking |
+| --- | --- | --- | --- |
+| 25% | 2.5 s | 0 | 2.5 s |
+| 50% | 5 s | 0 | 5 s |
+| 20% | 5 s | 1 | 18 s |
+| 5% | 6 s | 2 | 30 s |
+
+Searchers favor doorways along the last observed direction of travel and avoid
+immediately doubling back. They give up early if there is no suitable exit.
+Outside a loaded interior, or with perception suspended, arrival still returns
+the zombie to idle. Every return to idle starts a fresh **10-second**
 countdown, including initial creation. Within 150 m, remaining idle for that
 interval removes the behavior object; beyond 150 m, idle eviction is immediate.
 Leaving idle cancels the countdown. A nearby zombie can receive a new idle

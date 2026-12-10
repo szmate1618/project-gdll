@@ -683,6 +683,15 @@ direction. This also applies to a moving partial sighting. Each actor keeps
 the original observation. The route has no access to the hidden player's
 position. New observations and rebuilt graphs refresh the route.
 
+On arrival without sight, an active indoor zombie can [search the room and
+its neighbors](VIEWER.md#zombie-crowd). Search uses the existing room-center
+connections through doors and open passages on the same level. Each choice
+uses the last observed movement direction or the zombie's arrival heading.
+The search keeps its own waypoints, leaving the last observation intact.
+New audible evidence can redirect it through the ordinary investigation
+graph, including to a different storey. Losing or rebuilding the resident
+graph cancels the search and discards its room references.
+
 Both directions of a stair flight share one reservation per population.
 Followers wait up to a metre back. The leader runs at 2 m/s on the flight
 and releases it on exit or interruption. A waiting actor can take over

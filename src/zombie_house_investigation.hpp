@@ -23,9 +23,20 @@ public:
     bool move(ZombieBehavior& behavior, ZombieInstance& instance, float seconds,
               const CollisionWorld& world, ZombieCrowd& crowd,
               std::optional<glm::vec3>* doorContact = nullptr);
+    bool beginSearch(ZombieBehavior& behavior, const ZombieInstance& instance, double now);
+    // Returns true when the search is over, including loss of the resident graph.
+    bool stepSearch(ZombieBehavior& behavior, ZombieInstance& instance, float seconds, double now,
+                    const CollisionWorld& world, ZombieCrowd& crowd, std::optional<glm::vec3>& doorContact);
+    void followNoise(ZombieBehavior& behavior, glm::vec3 feet, glm::vec3 sound, double now);
     void erase(std::size_t id) { routes_.erase(id); }
     void clear() { routes_.clear(); flights_.clear(); }
 private:
+    struct Search {
+        double deadline = 0, scanStart = 0;
+        glm::vec2 forward{0, 1};
+        std::optional<std::size_t> previousCenter;
+        unsigned roomsLeft = 0;
+    };
     struct Route {
         std::string house;
         std::uint64_t generation;
@@ -33,6 +44,7 @@ private:
         HouseNavigationPath path;
         std::size_t next = 0;
         bool pursuit = false;
+        Search search{};
     };
     struct Flight {
         std::size_t owner;

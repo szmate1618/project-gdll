@@ -114,7 +114,7 @@ int main(int argc, char** argv) {
             std::cout<<"Run "<<run<<" ("<<(detailed?"detailed":"control")<<")\n"<<std::flush;
             std::ofstream rows(output/("run-"+std::to_string(run)+".csv"));
             if (!rows) throw std::runtime_error("Cannot open profile CSV");
-            rows<<std::setprecision(12)<<"frame,detailed,cpu_update_ms,gameplay_behavior_ms,scenario_travel_ms,idle,looking,investigating,chasing,attacking,hiding,midnight,house_investigating,chase_starts";
+            rows<<std::setprecision(12)<<"frame,detailed,cpu_update_ms,gameplay_behavior_ms,scenario_travel_ms,idle,looking,investigating,chasing,attacking,hiding,midnight,house_investigating,searching,chase_starts";
             for (const auto name:viewer::zombie_profile::names) rows<<','<<name<<"_ms,"<<name<<"_calls,"<<name<<"_dropped";
             rows<<",other_ms,perception_checks,sight_rays,path_requests,validation_reuses,coverage_region_reuses,coverage_region_builds,door_candidates,door_overlaps,crowd_moves,crowd_neighbor_checks,crowd_budget_stops,crowd_empty_sector_skips,walking_region_reuses,simple_traveler_clears,traveler_plans,traveler_fallbacks,traveler_interpolations,traveler_full_ms,traveler_full_coverage_ms,navigation_steering_calls,navigation_mesh_rejections";
             for (const auto name:viewer::zombie_profile::travelerSolverNames) rows<<",traveler_full_"<<name;
