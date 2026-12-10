@@ -17,6 +17,7 @@ Renderer::WetAsphalt::Surface::Surface(const std::filesystem::path& directory, b
     shelterMap = glGetUniformLocation(program, "uShelterMap");
     shelter = glGetUniformLocation(program, "uShelter");
     time = glGetUniformLocation(program, "uRainTime");
+    wetness = glGetUniformLocation(program, "uWetness");
 }
 
 Renderer::WetAsphalt::Surface::~Surface() { glDeleteProgram(program); }
@@ -30,7 +31,24 @@ const Renderer::WetAsphalt::Surface& Renderer::selectWetAsphaltShader() {
     return road;
 }
 
+void Renderer::configureWeather(const WeatherOptions& options, const CollisionWorld& world, bool sky, RainEffects rain) {
+    // Preload the changing forecast's shaders and noise textures so a front
+    // never compiles a shader or bakes a new cloud tile mid-frame.
+    setSky(sky, options.changing || options.clouds);
+    setFogPatches(options.changing || options.fogPatches ? &world : nullptr);
+    setWindDebris(options.changing || options.windDebris ? &world : nullptr);
+    setRain(options.changing || options.rain, rain);
+    setWeather(options.at(0));
+}
+
+void Renderer::setWeather(const WeatherState& state) {
+    if (distantCache_ && wetAsphalt_ && (state.rain > 0) != (weather_.rain > 0))
+        distantCache_->invalidate();
+    weather_ = state;
+}
+
 void Renderer::setRain(bool enabled, RainEffects effects) {
+    weather_.rain = weather_.overcast = enabled ? 1.f : 0.f;
     if (!enabled) rain_.reset();
     else if (!rain_ || rain_->splashesEnabled() != effects.splashes || rain_->tireSprayEnabled() != effects.tireSpray) {
         rain_ = std::make_unique<RainRenderer>(shaderDirectory_,
@@ -118,7 +136,7 @@ void Renderer::drawRain(const Camera& camera, double seconds, float nightBlend, 
             const auto& wheels = vehicleInstances_[id].wheels;
             const float radius = vehicleSource_->config(id).tireRadius;
             const float fade = 1.f - glm::smoothstep(12.f, cutoff, entry.distance);
-            spray.motion[spray.count] = glm::vec4(entry.source.velocity, fade);
+            spray.motion[spray.count] = glm::vec4(entry.source.velocity, fade * weather_.rain);
             for (std::size_t i = 0; i < wheels.size(); ++i) {
                 const auto bottom = glm::vec3(wheels[i][3]) - glm::vec3(0, radius, 0);
                 spray.wheels[4 * spray.count + i] = glm::vec4(bottom, float(id * 4 + i));
@@ -126,7 +144,7 @@ void Renderer::drawRain(const Camera& camera, double seconds, float nightBlend, 
             ++spray.count;
         }
     }
-    rain_->draw(camera, float(width_) / float(height_), seconds, nightBlend, nightLighting_, beams, spray);
+    rain_->draw(camera, float(width_) / float(height_), seconds, nightBlend, nightLighting_, beams, spray, weather_.rain);
 }
 
 void Renderer::drawRainSurfaces(const VisibilityBounds& area, GLint modelLocation, GLint groundLocation) {

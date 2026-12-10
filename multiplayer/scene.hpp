@@ -22,6 +22,7 @@
 #include "vehicle_placement.hpp"
 #include "day_night.hpp"
 #include "rain_effects.hpp"
+#include "weather.hpp"
 #include "client/display.hpp"
 #include "settings.hpp"
 #include <filesystem>
@@ -61,12 +62,9 @@ struct Options {
     bool sceneryOcclusion = false, scalarScenery = false;
     bool terrainHorizon = true, sunReceiverCulling = true; // Local outdoor rendering.
     bool distantSceneCache = false; // Experimental client presentation only; outside scene identity.
-    bool rain = false;
+    viewer::WeatherOptions weather;
     viewer::RainEffects rainEffects;
-    bool clouds = false;
-    bool treeWind = false;
-    bool windDebris = false;
-    bool fogPatches = false;
+    bool lightning = true; // Storms in changing weather only.
     bool streetlights = false; // Local night visuals only.
     ClientDisplay display; // Client presentation only; excluded from scene identity.
     viewer::GraphicsSettings graphics; // Local preferences, never negotiated with the host.

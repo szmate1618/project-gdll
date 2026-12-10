@@ -2,6 +2,7 @@
 #include "audio_wave.hpp"
 #include "impact_audio.hpp"
 #include "rain_audio.hpp"
+#include "weather.hpp"
 
 #include <AL/al.h>
 #include <AL/alc.h>
@@ -108,6 +109,9 @@ struct AudioSystem::Impl {
     std::vector<Voice> effects, zombies;
     std::unique_ptr<Stream> wind;
     std::unique_ptr<RainStream> rain;
+    std::filesystem::path rainPath;
+    std::function<bool()> rainIndoors;
+    float rainIntensity = 0, windStrength = -1;
     std::unique_ptr<ImpactAudio> impacts;
 
     ~Impl() {
@@ -169,6 +173,29 @@ struct AudioSystem::Impl {
         }
     }
 
+    void setRain(float intensity) {
+        if (rainPath.empty() || intensity == rainIntensity) return;
+        // Only try opening the file on the dry-to-wet edge. Missing assets
+        // or a failed stream must not trigger a retry on every frame.
+        const bool start = rainIntensity == 0;
+        rainIntensity = intensity;
+        if (intensity == 0) {
+            rain.reset();
+            return;
+        }
+        const auto adjust = [&](RainStream& stream) {
+            if (stream.shelter) stream.shelter->setIntensity(intensity);
+            else alSourcef(stream.source, AL_GAIN, RainAudio::outdoorGain * intensity);
+        };
+        if (start) {
+            startStream(rain, rainPath, [&](RainStream& stream) {
+                if (rainIndoors)
+                    stream.shelter.emplace(stream.source, rainIndoors, RainAudio::Clock::now());
+                adjust(stream);
+            });
+        } else if (rain) adjust(*rain);
+    }
+
     void initialize(const AudioOptions& options) {
         previousContext = alcGetCurrentContext();
         device = alcOpenDevice(nullptr);
@@ -205,13 +232,9 @@ struct AudioSystem::Impl {
             startStream(wind, options.directory / "wind.wav", [](Stream& stream) {
                 alSourcef(stream.source, AL_GAIN, .25f);
             });
-            if (options.rain) {
-                startStream(rain, options.directory / "rain.wav", [&](RainStream& stream) {
-                    alSourcef(stream.source, AL_GAIN, RainAudio::outdoorGain);
-                    if (options.rainIndoors)
-                        stream.shelter.emplace(stream.source, options.rainIndoors, RainAudio::Clock::now());
-                });
-            }
+            rainPath = options.directory / "rain.wav";
+            rainIndoors = options.rainIndoors;
+            if (options.rain) setRain(1.f);
         }
         checkAudio("Initialize audio");
         ready = true;
@@ -294,6 +317,15 @@ AudioSystem::AudioSystem(const AudioOptions& options) : impl_(std::make_unique<I
 AudioSystem::~AudioSystem() = default;
 bool AudioSystem::enabled() const { return impl_ && impl_->ready; }
 bool AudioSystem::hrtfEnabled() const { return enabled() && impl_->hrtf; }
+
+void AudioSystem::setWeather(const WeatherState& weather) {
+    if (!enabled()) return;
+    if (impl_->wind && impl_->windStrength != weather.wind) {
+        impl_->windStrength = weather.wind;
+        alSourcef(impl_->wind->source, AL_GAIN, .12f + .24f * weather.wind);
+    }
+    impl_->setRain(weather.rain);
+}
 
 void AudioSystem::setGain(float gain) {
     if (!std::isfinite(gain) || gain < 0 || gain > 1)

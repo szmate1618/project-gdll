@@ -104,7 +104,7 @@ void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& project
             glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
             glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(projection));
             glUniform3fv(eyeLocation_, 1, glm::value_ptr(treeViewEye_));
-            glUniform2f(treeWindLocation_, float(seconds), maxTreeBend);
+            glUniform3f(treeWindLocation_, float(seconds), maxTreeBend, weather_.wind);
         }
         drawTrees(projectionView, true, temporal);
         if (pass == ZombiePass::SunShadow) sceneStats_.sunTrees = shadowTrees_.size();

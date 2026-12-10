@@ -66,7 +66,8 @@ public:
     // Restores framebuffer, viewport, texture, program, VAO, blend, depth and culling state.
     // nightBlend is in [0, 1], from full daylight to the fixed night palette.
     void draw(const Camera& camera, float aspect, double seconds, float nightBlend,
-              const NightLighting& lighting, const RainBeams& beams, const TireSpray& spray = {});
+              const NightLighting& lighting, const RainBeams& beams, const TireSpray& spray = {},
+              float intensity = 1.f);
 
 private:
     void createShelterMap(const std::filesystem::path& shaderDirectory);

@@ -17,7 +17,7 @@ public:
     WindDebrisRenderer(const WindDebrisRenderer&) = delete;
     WindDebrisRenderer& operator=(const WindDebrisRenderer&) = delete;
 
-    void draw(glm::vec3 eye, const glm::mat4& projectionView, glm::vec3 tint, double seconds);
+    void draw(glm::vec3 eye, const glm::mat4& projectionView, glm::vec3 tint, double seconds, float opacity = 1.f);
 
 private:
     struct Path {

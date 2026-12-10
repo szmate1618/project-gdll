@@ -713,13 +713,14 @@ this is calculated once at load and preserves instancing. See
 [forest canopy shading](FORESTS.md) for the approximation and costs.
 `--no-tree-canopy-shading` disables this daytime effect for comparison.
 
-The viewer and multiplayer client accept `--tree-wind` to sway nearby trees
-and shrubs. The wind moves the tops in waves across the landscape while
+[Changing weather](#changing-weather) drives nearby trees and shrubs by
+default. Use `--tree-wind` to keep wind at full strength. The wind moves
+the tops in waves across the landscape while
 keeping the trunks anchored at ground level. Sway fades between 45 and 100 m.
 The camera, sun shadows and flashlight shadows use the same animation time.
 Wind preserves batching, daylight instance IDs and static trunk collision.
-It defaults off. The default tree shaders omit wind calculations and the
-renderer retains the original visibility bounds.
+With `--no-weather` and no explicit `--tree-wind`, the tree shaders omit
+wind calculations and the renderer retains the original visibility bounds.
 
 Visible trees are ordered near-to-far in stable **8 m camera-depth bands** before
 being split into species and LoD batches. Depth is measured along the camera's
@@ -3934,7 +3935,7 @@ move it relative to the horizon. All sky draws test for untouched depth and
 leave it unchanged. The optional [distant cache](DISTANT_SCENE_CACHE.md)
 composites its opaque silhouettes over the live sky before glass and rain.
 
-Use `--clouds` in the viewer or multiplayer client to add two cloud layers.
+The forecast brings in two cloud layers. Use `--clouds` to keep them visible.
 The lower banks and higher wisps drift at different speeds, take on warm
 colors at dawn and dusk, and can hide the sun, moon and stars. Rain brings
 a denser gray sky that brightens with lightning. The viewer's `--no-sky`
@@ -3946,9 +3947,9 @@ also disables clouds. To freeze the cloud pattern for a comparison, use
 ./build/godollo_viewer output/godollo.glb --clouds --rain --night --animation-time 8
 ```
 
-Clouds default off. The renderer only creates the cloud program and seamless
-512 × 512 texture when enabled. Both layers share one extra draw in the
-sky pass. They have no simulation or ground shadows. Cost grows with the
+With `--no-weather` and no explicit `--clouds`, the renderer skips the cloud
+program and seamless 512 × 512 texture. Both layers share one extra draw
+in the sky pass when visible. They have no simulation or ground shadows. Cost grows with the
 number of exposed sky pixels.
 
 ### Local sun shadows
@@ -4068,10 +4069,44 @@ the shader on first use and does no per-particle simulation on the CPU.
 Night colors, cone angles, ranges, and shadow resolution are configured in
 `src/night_lighting.hpp`; the held-light pose is in `src/flashlight.cpp`.
 
+## Changing weather
+
+Changing weather is on by default in the viewer and multiplayer client
+outside the enclosed arena. Use `--no-weather` to disable the forecast.
+`--weather` explicitly enables it. The opening front starts clear, builds
+wind and clouds, turns into a thunderstorm, then leaves low mist. Later
+fronts vary in length and can bring light showers, storms, a dry breeze,
+overcast skies or still mist. Add `--no-lightning` to suppress flashes and bolts.
+
+```bash
+./build/godollo_viewer output/godollo.glb --fps
+./build/godollo_viewer output/godollo.glb --fps --no-lightning --animation-time 115
+./build/godollo_viewer output/godollo.glb --fps --no-weather
+```
+
+The forecast uses four-minute intervals of elapsed simulation time, independent
+of day length and starting hour. Sleep advances the forecast. In the viewer,
+`--animation-time` freezes it alongside the other effects. Try 0, 60, 115,
+180 and 230 seconds to compare clear sky, gathering clouds, heavy rain, mist
+and clearing. The clock still controls daylight.
+
+As wind rises, trees bend and loose leaves and paper tumble. Heavy cloud
+dims sunlight. Rain changes the number of drops and splashes, the sheen
+of wet roads, puddles, tire spray and [rain volume](AUDIO.md#indoor-rain).
+The fog keeps the map's original height. These effects have no gameplay or
+network state. Clients sample the same forecast at the same session time.
+
+Use `--rain`, `--clouds`, `--tree-wind`, `--wind-debris` or `--fog-patches`
+to keep individual effects on. These overrides also work with `--no-weather`.
+Existing opt-outs such as `--no-puddles` and `--no-tire-spray` still apply.
+The renderer prepares the optional shaders and textures at load time. During
+dry spells it skips rain surface queries, wet road shading and rain draws,
+and releases the rain audio stream.
+
 ## Rain
 
-Rain is disabled by default. Enable it with `--rain`, optionally together with
-night mode:
+Rain comes and goes with the forecast. Use `--rain` for constant rain.
+Add `--no-weather` to disable the rest of the forecast.
 
 ```bash
 ./build/godollo_viewer output/godollo.glb --fps --rain
@@ -4167,8 +4202,8 @@ stores only shelter heights (128 KiB). Both channels share one spatial query
 and refresh when the eye moves over 5 m from the map center on any axis. Large
 terrain and road meshes use their existing chunk indexes. Four neighboring
 samples give roof edges a safety margin of about one texel (19 cm).
-Dry sessions skip wet shader compilation, height map allocation, surface
-queries and particle draws for rain. Turning rain off releases those resources.
+With `--no-weather` and no explicit `--rain`, the renderer skips wet shader
+compilation, height map allocation, surface queries and rain draws.
 
 See `src/rain_renderer.hpp` for particle counts, `shaders/rain.vert` for
 streak motion, `shaders/rain_splash.vert` for ground impact placement,
@@ -4178,9 +4213,11 @@ streak motion, `shaders/rain_splash.vert` for ground impact placement,
 
 Subtle exponential distance haze is enabled by default. The nearest 30 meters
 remain clear; beyond that, distant terrain, buildings, trees, and zombies blend
-gradually toward a pale blue-gray sky. Default density is 0.0008 per meter,
+gradually toward a pale blue-gray sky. Clear-weather density is 0.0008 per meter,
 giving roughly 31% haze at 500 meters and 54% at 1 kilometer. The background
-matches the distant haze color to keep the horizon continuous.
+matches the distant haze color to keep the horizon continuous. Rain and
+mist increase the density. The sky uses the fog color at the horizon, but
+its gradient and cloud layers do not sample the fog density.
 
 Haze runs in the existing color shader after material lighting and before sRGB
 encoding. It preserves alpha masks, blended-material alpha, and depth writes;
@@ -4205,8 +4242,10 @@ once to the player's feet at the first entry into walking mode. The anchor uses
 the runtime Y-up meter frame and does not follow later movement, hills, or jumps.
 Before entering walking mode, the base is world Y=0, the map's recorded datum.
 
-Density is 0.048 per meter at and below the base, then decreases linearly to zero
-over 18 meters of height. Mist starts at the eyes by default; `startDistance`
+With `--no-weather`, density is 0.048 per meter at and below the base.
+The forecast scales that density to 16% in clear weather and raises it
+during rain and mist. Density decreases linearly to zero over 18 meters
+of height. Mist starts at the eyes by default. `startDistance`
 in `src/atmosphere.hpp` can reserve a clear foreground in meters.
 The color shader integrates this profile along the eye-to-surface ray beyond
 that clear foreground. It handles horizontal rays without division by a tiny
@@ -4237,8 +4276,9 @@ Disable just the mist, or both atmospheric effects, for comparisons:
 
 Use `--wind-debris` in the viewer or multiplayer client to send dry leaves and
 scraps of paper tumbling across nearby roads and terrain. They follow the
-same gusts as the trees. The effect defaults off and works independently of
-`--tree-wind` and rain.
+same gusts as the trees. The forecast raises debris in windy spells and
+reduces it as rain builds. The explicit switch keeps debris on independently
+of `--tree-wind` and rain.
 
 ```bash
 ./build/godollo_viewer output/godollo.glb --fps --tree-wind --wind-debris
@@ -4257,8 +4297,8 @@ buffers or grid, and skips placement, animation and drawing.
 ## Localized fog patches
 
 Use `--fog-patches` in the viewer or multiplayer client for wisps that drift
-near the ground. The option defaults off and works independently of haze,
-rain and the analytical fog layer. To see the wisps clearly in dense fog,
+near the ground. The forecast brings them in during misty spells. The switch
+keeps them on independently of haze, rain and the analytical fog layer. To see the wisps clearly in dense fog,
 try disabling the analytical layer for comparison.
 
 ```bash
@@ -4602,7 +4642,8 @@ src/cloud_renderer.{hpp,cpp}  Optional drifting clouds and storm cover
 src/streetlight_renderer.{hpp,cpp}  Optional night lamp halos and ground pools
 src/lightning_renderer.{hpp,cpp}  Procedural lightning channels, forks and glow
 src/rain_renderer.{hpp,cpp} Instanced rain and splashes, cached roof and ground heights
-src/renderer_weather.cpp    Wet asphalt shaders and nearby rain surface selection
+src/weather.{hpp,cpp}       Time-based forecast, sunlight and fog changes
+src/renderer_weather.cpp    Weather passes, wet asphalt and nearby rain surfaces
 src/flashlight_dust.{hpp,cpp} Local flashlight dust
 src/shader_program.{hpp,cpp} Shared scene/rain shader compilation and linking
 src/shadow_map.{hpp,cpp}  Depth-only shadow framebuffer and texture ownership

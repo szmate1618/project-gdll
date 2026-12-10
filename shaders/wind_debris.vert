@@ -4,7 +4,7 @@ layout(location = 1) in vec4 aHeights;
 layout(location = 2) in vec4 aSlope; // Crosswind gradients and path displacement.
 uniform mat4 uProjectionView;
 uniform vec4 uEyeTime;
-uniform vec3 uTint;
+uniform vec4 uTint;
 
 out vec2 vLocal;
 flat out vec4 vColor;
@@ -22,7 +22,7 @@ void main() {
     float gust = sin(1.48 * t - dot(aCenter.xy, vec2(0.155, 0.071)));
     float cycle = t * (0.18 + 0.09 * random.y) + 0.055 * gust + seed;
     float age = fract(cycle) * 1.28;
-    float fade = smoothstep(0.0, 0.14, age) * (1.0 - smoothstep(0.80, 1.0, age));
+    float fade = uTint.a * smoothstep(0.0, 0.14, age) * (1.0 - smoothstep(0.80, 1.0, age));
     if (fade <= 0.0) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
@@ -73,7 +73,7 @@ void main() {
         vec3 leaf = mix(vec3(0.48, 0.20, 0.075), vec3(0.90, 0.65, 0.20), random.x);
         if (random.z < 0.26) leaf = vec3(0.49, 0.51, 0.19);
         vec3 color = paper ? mix(vec3(0.69, 0.62, 0.50), vec3(0.93, 0.91, 0.83), random.x) : leaf;
-        vColor = vec4(color * uTint * (0.76 + 0.24 * abs(cos(roll))), fade);
+        vColor = vec4(color * uTint.rgb * (0.76 + 0.24 * abs(cos(roll))), fade);
         vKind = paper ? 2 : 1;
     }
     gl_Position = uProjectionView * vec4(center, 1.0);

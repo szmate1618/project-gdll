@@ -269,6 +269,16 @@ void checkShelter() {
     const auto dry = pixels();
     const auto dryEdge = frame(edge), dryOutside = frame(outside), dryAbove = frame(above);
     renderer.setRain(true);
+    renderer.setWeather({});
+    checkDry();
+    viewer::WeatherState shower;
+    shower.rain = .25f;
+    renderer.setWeather(shower);
+    const auto drizzle = changed(frame(outside), dryOutside);
+    shower.rain = 1.f;
+    renderer.setWeather(shower);
+    require(drizzle > 0 && changed(frame(outside), dryOutside) > drizzle * 2,
+            "Showers must draw fewer drops than a storm");
     require(frame(inside) == dry, "An offscreen roof must shelter every streak underneath it");
     const auto wetEdge = frame(edge);
     require(addedBrightness(wetEdge, dryEdge, 0, width / 2 - 20, 0, height) == 0 &&
@@ -338,6 +348,16 @@ void checkWetAsphalt() {
     require(renderer.distantCacheStats().refreshed &&
             addedBrightness(pixels(), plain, 80, 260, 20, 90) < -10,
             "The far capture must shade asphalt with the same wet material");
+    renderer.setWeather({});
+    renderer.render(view, .5, {}, .0002);
+    require(renderer.distantCacheStats().refreshed && pixels() == dry,
+            "Clearing weather must restore dry asphalt while rain resources stay loaded");
+    viewer::WeatherState storm;
+    storm.rain = 1;
+    renderer.setWeather(storm);
+    renderer.render(view, .5, {}, .0005);
+    require(renderer.distantCacheStats().refreshed && addedBrightness(pixels(), plain, 80, 260, 20, 90) < -10,
+            "Another storm must restore wet roads");
     renderer.setRain(true, {false, false});
     renderer.render(view, .5, {}, .001);
     require(renderer.distantCacheStats().refreshed &&

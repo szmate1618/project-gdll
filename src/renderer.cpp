@@ -85,6 +85,7 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
                    bool treeWind)
     : shaderDirectory_(shaderDirectory), sceneVisibility_(model) {
     try {
+        weather_.wind = treeWind ? 1.f : 0.f;
         clipControl_ = sceneClipControl();
         if (clipControl_) sceneDepthMode_ = SceneDepthMode::Reversed32;
         // The general program also draws building shadow casters. Dedicated
@@ -528,12 +529,14 @@ void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const gl
 }
 
 void Renderer::setSky(bool enabled, bool clouds) {
+    weather_.clouds = clouds ? 1.f : 0.f;
     if (!enabled) sky_.reset();
     else if (!sky_ || sky_->cloudsEnabled() != clouds)
         sky_ = std::make_unique<SkyRenderer>(shaderDirectory_, clouds);
 }
 
 void Renderer::setFogPatches(const CollisionWorld* world) {
+    weather_.mist = world ? 1.f : 0.f;
     if (world) {
         auto fog = std::make_unique<FogPatchRenderer>(shaderDirectory_, *world);
         if (!groundEffects_) groundEffects_ = std::make_unique<GroundEffects>();
@@ -545,6 +548,7 @@ void Renderer::setFogPatches(const CollisionWorld* world) {
 }
 
 void Renderer::setWindDebris(const CollisionWorld* world) {
+    weather_.debris = world ? 1.f : 0.f;
     if (world) {
         auto debris = std::make_unique<WindDebrisRenderer>(shaderDirectory_, *world);
         if (!groundEffects_) groundEffects_ = std::make_unique<GroundEffects>();
@@ -725,7 +729,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         selectTreeShader();
         prepareCameraProgram();
         const GLint wind = indexedTrees_ ? indexedTreeWindLocation_ : treeWindLocation_;
-        if (wind >= 0) glUniform2f(wind, float(animationSeconds), maxTreeBend);
+        if (wind >= 0) glUniform3f(wind, float(animationSeconds), maxTreeBend, weather_.wind);
     }
     const bool lamps = lighting.nightBlend > 0.f && streetlights_ && lighting.sun.direction.y < 0.f;
     std::optional<StreetlightRenderer::Binding> streetBinding;
@@ -760,10 +764,11 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     if (activeBasicProgram_ != program_) selectBasicShader(true);
     applyLighting(camera, shadowView, lighting, flashlight, flashlightCasting);
     std::optional<RainRenderer::PuddleBinding> puddleMap;
-    if (wetAsphalt_) {
+    if (wetAsphalt_ && weather_.rain > 0) {
         // The general lighting pass above establishes indoor sun occlusion.
         const auto& road = selectWetAsphaltShader();
         prepareCameraProgram();
+        glUniform1f(road.wetness, weather_.rain);
         if (wetAsphalt_->puddles)
             puddleMap.emplace(*rain_, camera.position(), road.shelterMap, road.shelter, road.time, animationSeconds);
         selectBasicShader(true);
@@ -946,7 +951,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         drawForests(nearQuery, false, cameraVisibility_.forests, vegetationOcclusion);
     }
     staticPass_ = StaticPass::All;
-    const bool bolt = rain_ && lighting.lightning.brightness > 0.f;
+    const bool bolt = rain_ && weather_.rain > 0 && lighting.lightning.brightness > 0.f;
     if (sky_ || cache || bolt) {
         // Only fill untouched pixels. Pin the depth range to the exact clear
         // value since z = w can round away from one during perspective division.
@@ -955,7 +960,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         glDepthFunc(GL_EQUAL);
         glDepthMask(GL_FALSE);
         glDisable(GL_CULL_FACE);
-        if (sky_) sky_->draw(view, projection, lighting, backgroundSrgb_, bool(rain_), animationSeconds);
+        if (sky_) sky_->draw(view, projection, lighting, backgroundSrgb_, weather_.overcast, animationSeconds, weather_.clouds);
         if (bolt) rain_->lightning.draw(camera, projectionView, lighting.lightning, cameraAtmosphere());
         if (cache) {
             distantCache_->composite(camera, projection);
@@ -1059,15 +1064,17 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     }
     if (groundEffects_) {
         const auto matrix = gpuProjection * view;
-        if (groundEffects_->debris)
-            groundEffects_->debris->draw(camera.position(), matrix, dayNightDisplayTint(lighting), animationSeconds);
-        if (groundEffects_->fog) {
+        if (groundEffects_->debris && weather_.debris > 0)
+            groundEffects_->debris->draw(camera.position(), matrix, dayNightDisplayTint(lighting),
+                                          animationSeconds, weather_.debris);
+        if (groundEffects_->fog && weather_.mist > 0) {
             // Lift the mist slightly above the horizon color so it remains visible in dense haze.
             const auto tint = glm::mix(glm::vec3(.94f, .97f, 1.f), glm::vec3(.20f, .25f, .32f), lighting.nightBlend);
-            groundEffects_->fog->draw(camera.position(), matrix, glm::mix(backgroundSrgb_, tint, .5f), animationSeconds);
+            groundEffects_->fog->draw(camera.position(), matrix, glm::mix(backgroundSrgb_, tint, .5f),
+                                      animationSeconds, weather_.mist);
         }
     }
-    if (rain_) drawRain(camera, animationSeconds, lighting.nightBlend, flashlight);
+    if (rain_ && weather_.rain > 0) drawRain(camera, animationSeconds, lighting.nightBlend, flashlight);
     glBindVertexArray(0);
 }
 

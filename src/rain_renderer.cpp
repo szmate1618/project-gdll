@@ -171,7 +171,10 @@ void RainRenderer::release() noexcept {
 }
 
 void RainRenderer::draw(const Camera& camera, float aspect, double seconds, float nightBlend,
-                        const NightLighting& lighting, const RainBeams& beams, const TireSpray& spray) {
+                        const NightLighting& lighting, const RainBeams& beams, const TireSpray& spray,
+                        float intensity) {
+    if (!(intensity > 0)) return;
+    intensity = glm::min(intensity, 1.f);
     ParticleDrawState state;
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
@@ -208,10 +211,10 @@ void RainRenderer::draw(const Camera& camera, float aspect, double seconds, floa
         }
     };
     prepare(streaks_);
-    glDrawArraysInstanced(GL_TRIANGLES, 0, 6, streakCount);
+    glDrawArraysInstanced(GL_TRIANGLES, 0, 6, GLsizei(streakCount * intensity));
     if (splashesEnabled()) {
         prepare(splashes_);
-        glDrawArraysInstanced(GL_TRIANGLES, 0, 6, splashCount);
+        glDrawArraysInstanced(GL_TRIANGLES, 0, 6, GLsizei(splashCount * intensity));
     }
     if (tireSprayEnabled() && spray.count) {
         prepare(spray_);

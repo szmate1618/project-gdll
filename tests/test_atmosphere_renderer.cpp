@@ -234,6 +234,20 @@ void checkGroundEffects() {
     renderer.setWindDebris(&enclosed);
     require(frame(0) == clear, "Outdoor debris must skip paths inside buildings");
     renderer.setWindDebris(nullptr);
+    viewer::WeatherOptions forecast;
+    renderer.configureWeather(forecast, world, false, {});
+    require(frame(0) == clear, "Prepared weather must skip all inactive effects");
+    renderer.setWeather(forecast.at(60));
+    require(frame(0).first == debris.first, "Approaching wind must kick up debris before the rain");
+    renderer.setWeather(forecast.at(115));
+    const auto storm = frame(0);
+    require(storm.first > debris.first, "Peak rain must draw streaks and ground impacts");
+    renderer.setWeather(forecast.at(180));
+    require(frame(0).first == mist.first, "Retreating rain must leave mist");
+    renderer.setWeather(forecast.at(230));
+    require(frame(0) == clear, "Clearing must skip all weather draws");
+    renderer.setWeather(forecast.at(115));
+    require(frame(0) == storm, "Revisiting a storm must reproduce the same image");
     glDeleteQueries(1, &query);
     viewer::Renderer::checkErrors("local ground effects");
 }

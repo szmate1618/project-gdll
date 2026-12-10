@@ -3,6 +3,7 @@
 #include "opengl.hpp"
 #include "graphics_settings.hpp"
 #include "rain_effects.hpp"
+#include "weather.hpp"
 #include "scene_depth.hpp"
 #include "building_visibility.hpp"
 #include "basic_shader_uniforms.hpp"
@@ -231,6 +232,9 @@ public:
     void setNight(bool enabled) { night_ = enabled; dayNight_.reset(); }
     // Overrides the fixed lighting palette until the next setNight call.
     void setDayNightLighting(const DayNightLighting& lighting) { dayNight_ = lighting; }
+    // Prepare optional passes once at load. Only enabled effects need resources.
+    void configureWeather(const WeatherOptions& options, const CollisionWorld& world, bool sky, RainEffects rain);
+    void setWeather(const WeatherState& state);
     void setSky(bool enabled, bool clouds = false);
     // The static world must outlive the effect. Pass nullptr to release it.
     void setFogPatches(const CollisionWorld* world);
@@ -597,7 +601,7 @@ private:
             ~Surface();
             GLuint program;
             BasicShaderUniforms uniforms;
-            GLint shelterMap, shelter, time;
+            GLint shelterMap, shelter, time, wetness;
         };
         WetAsphalt(const std::filesystem::path& directory, bool puddles);
         bool puddles;
@@ -821,6 +825,7 @@ private:
     StreetlightRenderer* streetlightFrame_ = nullptr;
     struct GroundEffects;
     std::unique_ptr<GroundEffects> groundEffects_;
+    WeatherState weather_;
     std::unique_ptr<RainRenderer> rain_;
     bool flashlightDustEnabled_ = false;
     std::unique_ptr<FlashlightDust> flashlightDust_;

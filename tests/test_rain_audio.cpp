@@ -61,6 +61,12 @@ void checkRain(ALCdevice* device) {
                   << 20 * std::log10(low) << " dB, " << 20 * std::log10(high) << " dB\n";
         require(low > .25 && low < .6 && high < low * .3, "Indoor rain should be quieter and lose treble");
         require(entering[0] < original[0] && entering[0] > covered[0], "Entering must fade the rain");
+        rain.setIntensity(.5f);
+        const auto drizzle = levels(device);
+        for (int i = 0; i < 2; ++i)
+            require(std::abs(drizzle[i] / covered[i] - .5) < .02,
+                    "Rain intensity must scale the indoor mix without removing muffling");
+        rain.setIntensity(1.f);
         inside = false;
         rain.update(start + 550ms);
         const auto leaving = levels(device);

@@ -15,11 +15,11 @@ public:
     CloudRenderer& operator=(const CloudRenderer&) = delete;
 
     void draw(const glm::mat3& rays, glm::vec3 light, glm::vec3 horizon, float night,
-              float twilight, bool raining, double seconds) const;
+              float twilight, float overcast, float opacity, double seconds) const;
 
 private:
     GLuint program_ = 0, texture_ = 0;
-    GLint rays_, drift_, light_, shade_, highlight_, raining_;
+    GLint rays_, drift_, light_, shade_, highlight_, cover_;
 };
 
 } // namespace viewer

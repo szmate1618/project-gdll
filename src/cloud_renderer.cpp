@@ -71,7 +71,7 @@ CloudRenderer::CloudRenderer(const std::filesystem::path& shaders) {
     light_ = glGetUniformLocation(program_, "uLight");
     shade_ = glGetUniformLocation(program_, "uShade");
     highlight_ = glGetUniformLocation(program_, "uHighlight");
-    raining_ = glGetUniformLocation(program_, "uRaining");
+    cover_ = glGetUniformLocation(program_, "uCover");
     glGenTextures(1, &texture_);
     CloudTextureBinding binding(texture_);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, tile.data());
@@ -86,17 +86,15 @@ CloudRenderer::~CloudRenderer() {
 }
 
 void CloudRenderer::draw(const glm::mat3& rays, glm::vec3 light, glm::vec3 horizon, float night,
-                         float twilight, bool raining, double seconds) const {
+                         float twilight, float overcast, float opacity, double seconds) const {
     // Match the sky's display RGB palette. The rainy horizon already carries
     // the diffuse lightning pulse, including the fade between return strokes.
     auto shade = glm::mix(glm::vec3(.59f, .69f, .81f), glm::vec3(.012f, .021f, .043f), night);
     auto highlight = glm::mix(glm::vec3(1.f, 1.f, .99f), glm::vec3(.105f, .15f, .23f), night);
     shade = glm::mix(shade, glm::vec3(.36f, .29f, .40f), twilight);
     highlight = glm::mix(highlight, glm::vec3(1.f, .64f, .40f), twilight);
-    if (raining) {
-        shade = horizon * glm::vec3(.37f, .40f, .46f);
-        highlight = horizon * glm::vec3(.94f, .95f, .98f);
-    }
+    shade = glm::mix(shade, horizon * glm::vec3(.37f, .40f, .46f), overcast);
+    highlight = glm::mix(highlight, horizon * glm::vec3(.94f, .95f, .98f), overcast);
     const auto offset = [seconds](double speed) { return float(std::fmod(seconds * speed, 1.)); };
     CloudTextureBinding binding(texture_);
     glEnable(GL_BLEND);
@@ -107,7 +105,7 @@ void CloudRenderer::draw(const glm::mat3& rays, glm::vec3 light, glm::vec3 horiz
     glUniform3fv(light_, 1, glm::value_ptr(light));
     glUniform3fv(shade_, 1, glm::value_ptr(shade));
     glUniform3fv(highlight_, 1, glm::value_ptr(highlight));
-    glUniform1i(raining_, raining);
+    glUniform4f(cover_, glm::mix(.48f, .14f, overcast), glm::mix(.66f, .48f, overcast), overcast, opacity);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 } // namespace viewer

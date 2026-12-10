@@ -20,7 +20,7 @@ public:
 
     bool cloudsEnabled() const { return bool(clouds_); }
     void draw(const glm::mat4& view, const glm::mat4& projection, const DayNightLighting& lighting,
-              glm::vec3 horizon, bool raining, double seconds = 0.0) const;
+              glm::vec3 horizon, float overcast, double seconds = 0.0, float cloudOpacity = 1.f) const;
 
 private:
     std::unique_ptr<CloudRenderer> clouds_;

@@ -34,7 +34,7 @@ uniform mat4 uView;
 uniform mat4 uProjection;
 uniform mat3 uNormalMatrix;
 #ifdef TREE_WIND
-uniform vec2 uTreeWind; // Seconds and maximum horizontal displacement in meters.
+uniform vec3 uTreeWind; // Seconds, maximum displacement in meters, wind strength.
 #endif
 #if defined(TREE_CARDS) && (!defined(TREE_WIND) || defined(INDEXED_TREES))
 const bool uShadowPass = false;
@@ -199,7 +199,7 @@ void main() {
         float gust = sin(1.48 * uTreeWind.x - dot(rootXZ, vec2(0.155, 0.071)));
         float flutter = sin(2.93 * uTreeWind.x + dot(rootXZ, vec2(1.27, -0.83)));
         vec2 sway = vec2(0.74, 0.34) * gust + vec2(0.25, -0.29) * flutter;
-        worldPosition.xz += sway * bend * (1.0 - smoothstep(2025.0, 10000.0, distance2));
+        worldPosition.xz += sway * bend * uTreeWind.z * (1.0 - smoothstep(2025.0, 10000.0, distance2));
     }
 #endif
     gl_Position = uProjection * uView * worldPosition;

@@ -265,6 +265,9 @@ float alphaMaskCutoff() {
     return mix(uAlphaCutoff, min(uAlphaCutoff, uMinifiedAlphaCutoff), smoothstep(1.0, 4.0, lod));
 }
 
+#ifdef WET_ASPHALT
+uniform float uWetness;
+#endif
 #ifdef RAIN_PUDDLES
 uniform sampler2D uShelterMap;
 uniform vec4 uShelter;
@@ -476,10 +479,11 @@ void main() {
     vec3 toEye = (uEye - vWorldPosition) / max(distanceFromEye, 0.001);
     float grazing = 1.0 - clamp(abs(dot(normal, toEye)), 0.0, 1.0);
     float sheen = 0.48 * grazing * grazing * grazing;
-    linearColor = mix(linearColor * 0.54, uHazeColor, sheen);
+    vec3 wetColor = mix(linearColor * 0.54, uHazeColor, sheen);
 #ifdef RAIN_PUDDLES
-    linearColor = puddles(linearColor, distanceFromEye, grazing, abs(normal.y));
+    wetColor = puddles(wetColor, distanceFromEye, grazing, abs(normal.y));
 #endif
+    linearColor = mix(linearColor, wetColor, uWetness);
 #endif
     // Haze affects unlit tree cards too, after alpha discard and lighting but
     // before output encoding. Keep material alpha intact for blended surfaces.

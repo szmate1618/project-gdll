@@ -23,6 +23,7 @@ public:
     void emptyClick() { audio_.playLocal(AudioEffect::emptyClick, 1.0f); }
     void grabDoor(const DoorLayer& doors, std::size_t id);
     void setGain(float gain) { audio_.setGain(gain); }
+    void setWeather(const WeatherState& weather) { audio_.setWeather(weather); }
     void service() { audio_.update(); }
     AudioStats stats() const { return audio_.stats(); }
 

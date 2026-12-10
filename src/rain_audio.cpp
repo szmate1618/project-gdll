@@ -45,10 +45,15 @@ void RainAudio::update(Clock::time_point now) {
     apply();
 }
 
+void RainAudio::setIntensity(float intensity) {
+    intensity_ = intensity;
+    alSourcef(source_, AL_GAIN, outdoorGain * intensity_ * std::pow(.4f, mix_));
+}
+
 void RainAudio::apply() {
     // Interpolate in decibels. Indoors the source is about 8 dB quieter
     // and the EFX high-frequency gain reaches 0.1.
-    alSourcef(source_, AL_GAIN, outdoorGain * std::pow(.4f, mix_));
+    setIntensity(intensity_);
     if (!filter_) return;
     if (mix_ > 0) alFilterf(filter_, AL_LOWPASS_GAINHF, std::pow(.1f, mix_));
     // EFX copies the filter parameters on attachment. Detach when outdoors.

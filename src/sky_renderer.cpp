@@ -39,7 +39,7 @@ SkyRenderer::~SkyRenderer() {
 }
 
 void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const DayNightLighting& lighting,
-                       glm::vec3 horizon, bool raining, double seconds) const {
+                       glm::vec3 horizon, float overcast, double seconds, float cloudOpacity) const {
     // All palette values below are display RGB, like the scene clear color.
     const auto sun = glm::normalize(lighting.sun.direction);
     const float twilight = (1.f - glm::smoothstep(0.f, .32f, sun.y)) * glm::smoothstep(-.105f, 0.f, sun.y);
@@ -50,10 +50,8 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
     auto zenith = horizon * glm::mix(glm::vec3(.30f, .60f, .91f), glm::vec3(.25f, .37f, .65f), lighting.nightBlend);
     auto glow = moon ? glm::vec3(.13f, .19f, .29f) * visibility
                      : glm::mix(glm::vec3(.46f, .40f, .29f), glm::vec3(.83f, .38f, .085f), twilight) * visibility;
-    if (raining) {
-        zenith = horizon * glm::vec3(.58f, .66f, .76f);
-        glow *= .18f;
-    }
+    zenith = glm::mix(zenith, horizon * glm::vec3(.58f, .66f, .76f), overcast);
+    glow *= glm::mix(1.f, .18f, overcast);
     // Rotate a ray through each corner of the current lens. The same rotation
     // projects stars, so neither the sky nor stars have any translation parallax.
     glm::mat3 rays = glm::transpose(glm::mat3(view));
@@ -73,7 +71,7 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
     glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 2 * (columns + 1), rows);
 
     const auto rotation = projection * glm::mat4(glm::mat3(view));
-    if (!raining && visibility > 0.f) {
+    if (overcast < 1.f && visibility > 0.f) {
         const auto color = moon ? glm::vec3(.86f, .91f, 1.f)
                                 : glm::mix(glm::vec3(1, .99f, .87f), glm::vec3(1, .91f, .56f), twilight);
         glEnable(GL_BLEND);
@@ -81,10 +79,10 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
         glUseProgram(disc_);
         glUniformMatrix4fv(discProjection_, 1, GL_FALSE, glm::value_ptr(rotation));
         glUniform4f(discLight_, light.x, light.y, light.z, moon ? .016f : .012f);
-        glUniform4f(discColor_, color.r, color.g, color.b, visibility);
+        glUniform4f(discColor_, color.r, color.g, color.b, visibility * (1.f - overcast));
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
-    if (!raining && sun.y < 0.f) {
+    if (overcast < 1.f && sun.y < 0.f) {
         const auto pointSize = glIsEnabled(GL_PROGRAM_POINT_SIZE);
         glEnable(GL_PROGRAM_POINT_SIZE);
         glEnable(GL_BLEND);
@@ -92,11 +90,12 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
         glUseProgram(stars_);
         glUniformMatrix4fv(starProjection_, 1, GL_FALSE, glm::value_ptr(rotation));
         glUniform3f(starMoon_, -sun.x, -sun.y, -sun.z);
-        glUniform1f(starBrightness_, glm::smoothstep(0.f, .16f, -sun.y));
+        glUniform1f(starBrightness_, glm::smoothstep(0.f, .16f, -sun.y) * (1.f - overcast));
         glDrawArrays(GL_POINTS, 0, 1450);
         if (!pointSize) glDisable(GL_PROGRAM_POINT_SIZE);
     }
-    if (clouds_) clouds_->draw(rays, light * visibility, horizon, lighting.nightBlend, twilight, raining, seconds);
+    if (clouds_ && cloudOpacity > 0)
+        clouds_->draw(rays, light * visibility, horizon, lighting.nightBlend, twilight, overcast, cloudOpacity, seconds);
     glDisable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }

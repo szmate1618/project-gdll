@@ -3,6 +3,7 @@
 #include "torch_item.hpp"
 #include "zombie_update_profile.hpp"
 #include "renderer.hpp"
+#include "weather.hpp"
 #include "camera_occlusion.hpp"
 #include "terrain_horizon.hpp"
 #include "scenery_occlusion.hpp"
@@ -126,16 +127,12 @@ struct Options {
     bool night = false;
     viewer::DayNightCycle dayNight;
     bool explicitDayNight = false;
-    bool rain = false;
+    viewer::WeatherOptions weather;
     bool lightning = true;
     viewer::RainEffects rainEffects;
     bool flashlightDust = true;
-    bool treeWind = false;
-    bool windDebris = false;
-    bool fogPatches = false;
     bool streetlights = false;
     bool sky = true;
-    bool clouds = false;
     bool noBirds = false, explicitBirds = false;
     viewer::BirdFlockSettings birds;
     viewer::AudioOptions audio{VIEWER_AUDIO_DIR};
@@ -299,14 +296,16 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
             else options.dayNight.dayLengthSeconds = number;
             options.explicitDayNight = true;
         }
-        else if (argument == "--rain") options.rain = true;
+        else if (argument == "--weather") options.weather.changing = true;
+        else if (argument == "--no-weather") options.weather.changing = false;
+        else if (argument == "--rain") options.weather.rain = true;
         else if (argument == "--no-wet-asphalt") options.rainEffects.wetAsphalt = false;
         else if (argument == "--no-rain-splashes") options.rainEffects.splashes = false;
         else if (argument == "--no-puddles") options.rainEffects.puddles = false;
         else if (argument == "--no-tire-spray") options.rainEffects.tireSpray = false;
         else if (argument == "--no-flashlight-dust") options.flashlightDust = false;
         else if (argument == "--no-lightning") options.lightning = false;
-        else if (argument == "--clouds") options.clouds = true;
+        else if (argument == "--clouds") options.weather.clouds = true;
         else if (argument == "--no-sky") options.sky = false;
         else if (argument == "--no-audio") options.audio.enabled = false;
         else if (argument == "--no-hrtf") options.audio.hrtf = false;
@@ -323,9 +322,9 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--guardrails") options.guardrails = value();
         else if (argument == "--no-guardrails") options.noGuardrails = true;
         else if (argument == "--no-poles") options.noPoles = true;
-        else if (argument == "--tree-wind") options.treeWind = true;
-        else if (argument == "--wind-debris") options.windDebris = true;
-        else if (argument == "--fog-patches") options.fogPatches = true;
+        else if (argument == "--tree-wind") options.weather.treeWind = true;
+        else if (argument == "--wind-debris") options.weather.windDebris = true;
+        else if (argument == "--fog-patches") options.weather.fogPatches = true;
         else if (argument == "--streetlights") options.streetlights = true;
         else if (argument == "--forests" || argument == "--forest")
             throw std::runtime_error("--forests was removed; choose --vegetation osm-tuned2, orthophoto, osm, sentinel-astra or none");
@@ -505,7 +504,9 @@ void printHelp() {
               << "  --time-of-day H     Starting hour in [0, 24), default 12 (noon)\n"
               << "  --day-length S      Seconds per full day, default 1200; 0 freezes the hour\n"
               << "  --night             Fixed night with a camera flashlight\n"
-              << "  --rain              Enable rain and occasional lightning\n"
+              << "  --weather           Change weather over time (default)\n"
+              << "  --no-weather        Disable the forecast and keep explicit effects\n"
+              << "  --rain              Keep rain on with occasional lightning\n"
               << "  --no-wet-asphalt    Keep asphalt dry during rain\n"
               << "  --no-puddles        Keep wet asphalt without puddles or ripples\n"
               << "  --no-tire-spray     Disable spray behind moving cars\n"
@@ -2162,8 +2163,8 @@ int run(const Options& options) {
     physicsScene.prewarmGround(app.rig.camera().position());
     app.floorplans = &floorplans;
     auto audioOptions = options.audio;
-    audioOptions.rain = options.rain;
-    if (options.rain) {
+    audioOptions.rain = options.weather.rain;
+    if (options.weather.rain || options.weather.changing) {
         audioOptions.rainIndoors = [&app] {
             // Center a small probe on the listener, also in free flight.
             const auto eye = app.rig.camera().position();
@@ -2215,7 +2216,8 @@ int run(const Options& options) {
     std::optional<viewer::TerrainHorizon> terrainHorizon;
     std::optional<viewer::SceneryOcclusion> sceneryOcclusion;
     viewer::Renderer renderer(model, options.shaders, trees ? &*trees : nullptr,
-                              zombies ? &*zombies : nullptr, forests ? &*forests : nullptr, &dogs, options.treeWind);
+                              zombies ? &*zombies : nullptr, forests ? &*forests : nullptr, &dogs,
+                              options.weather.treeWind || options.weather.changing);
     app.renderer = &renderer;
     if (zombies) zombies->releaseAnimationVertices();
     dogs.releaseAnimationVertices();
@@ -2308,11 +2310,8 @@ int run(const Options& options) {
     renderer.setTreeBillboardDistance(options.treeBillboardDistance);
     renderer.setOldForestDistance(options.oldForestDistance);
     renderer.setNight(options.night);
-    renderer.setSky(options.sky, options.clouds);
-    if (options.fogPatches) renderer.setFogPatches(&collision);
-    if (options.windDebris) renderer.setWindDebris(&collision);
+    renderer.configureWeather(options.weather, collision, options.sky, options.rainEffects);
     if (!streetlightPoles.empty()) renderer.setStreetlights(streetlightPoles);
-    renderer.setRain(options.rain, options.rainEffects);
     renderer.setFlashlightDust(options.flashlightDust);
     renderer.setHaze(options.haze);
     renderer.setGroundFog(options.groundFog);
@@ -2606,7 +2605,13 @@ int run(const Options& options) {
         app.displayedAnimationSeconds = options.animationTime.value_or(simulationClock.seconds());
         displayedHour = options.night ? 0.0 : options.dayNight.hourAt(simulationClock.seconds());
         auto lighting = viewer::dayNightLighting(displayedHour, {}, {}, atmosphere);
-        if (options.rain && options.lightning)
+        if (options.weather.changing) {
+            const auto weather = options.weather.at(app.displayedAnimationSeconds);
+            weather.applyLighting(lighting, app.displayedAnimationSeconds, options.lightning);
+            renderer.setWeather(weather);
+            renderer.setAtmosphere(weather.atmosphere(atmosphere));
+            audio.setWeather(weather);
+        } else if (options.weather.rain && options.lightning)
             viewer::applyRainLightning(lighting, app.displayedAnimationSeconds);
         renderer.setDayNightLighting(lighting);
         const auto dayNightTint = viewer::dayNightDisplayTint(lighting);

@@ -354,21 +354,25 @@ skips background geometry hidden by nearby walls, roofs and terrain.
 Use `--scalar-scenery-occlusion` to force the portable CPU path.
 The sun test requires sunlight shadows. Neither affects the server or map fingerprint.
 
-Use `--rain` for [rain, ground splashes and wet roads](../docs/VIEWER.md#rain).
+[Changing weather](../docs/VIEWER.md#changing-weather) is on by default
+outside the enclosed arena. Clients follow the session clock, including
+after a late join. Use `--no-weather` to turn off the local forecast or
+`--no-lightning` to disable storm flashes. Neither requires a host setting.
+
+Use `--rain` for [constant rain, ground splashes and wet roads](../docs/VIEWER.md#rain).
 Exposed asphalt shows puddles with expanding ripples. Nearby moving cars
 throw spray behind their wheels. Disable either effect locally with
 `--no-puddles` or `--no-tire-spray`. At night your flashlight, nearby players'
 flashlights and car headlights illuminate the rain and spray. Rain audio
-softens indoors. The effect defaults off,
-skips the enclosed arena and applies only to your client. The host does
-not need to enable it. The client does not trigger lightning flashes.
+softens indoors. Rain skips the enclosed arena. Use `--no-weather --rain`
+for fixed rain without storm flashes.
 
 Use `--clouds` for [drifting clouds](../docs/VIEWER.md#sky), `--tree-wind`
 for nearby tree and shrub movement, `--wind-debris` for
 [wind-blown leaves and paper](../docs/VIEWER.md#wind-blown-leaves-and-debris)
 and `--fog-patches` for [drifting ground mist](../docs/VIEWER.md#localized-fog-patches).
-All four default off and affect only this client. The enclosed arena skips
-mist and debris.
+These switches keep individual effects on even with `--no-weather` and
+affect only this client. The enclosed arena skips mist and debris.
 
 Use `--streetlights` to enable [decorative night lighting](../docs/VIEWER.md#optional-streetlights)
 for this client. Lamps illuminate nearby cars, zombies, dogs, other players

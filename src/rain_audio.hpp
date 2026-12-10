@@ -17,6 +17,7 @@ public:
     RainAudio(const RainAudio&) = delete;
     RainAudio& operator=(const RainAudio&) = delete;
     void update(Clock::time_point now);
+    void setIntensity(float intensity);
 
 private:
     void apply();
@@ -24,7 +25,7 @@ private:
     std::function<bool()> indoors_;
     Clock::time_point lastUpdate_, nextCheck_;
     bool inside_;
-    float mix_;
+    float mix_, intensity_ = 1.f;
 };
 
 } // namespace viewer

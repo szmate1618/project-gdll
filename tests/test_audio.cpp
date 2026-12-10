@@ -1,4 +1,5 @@
 #include "audio.hpp"
+#include "weather.hpp"
 #include "camera.hpp"
 #include "audio_fixture.hpp"
 
@@ -65,6 +66,21 @@ int main(int argc, char** argv) {
             audio.update();
             require(audio.stats().playingStreams == 1 && indoorChecks == 0,
                     "Dry weather must play wind without sampling rain shelter");
+            viewer::WeatherState weather;
+            weather.rain = .3f;
+            audio.setWeather(weather);
+            require(audio.stats().playingStreams == 2 && indoorChecks == 1, "A shower must start sheltered rain");
+            weather.rain = 1;
+            audio.setWeather(weather);
+            require(indoorChecks == 1 && audio.stats().streamBuffers == 8,
+                    "Changing intensity must reuse the stream and indoor filter");
+            audio.setWeather({});
+            audio.update();
+            require(audio.stats().playingStreams == 1 && audio.stats().streamBuffers == 4 && indoorChecks == 1,
+                    "Clearing weather must release rain buffers and stop shelter work");
+            audio.setWeather(weather);
+            require(audio.stats().playingStreams == 2 && indoorChecks == 2, "Rain must resume after a dry spell");
+            indoorChecks = 0;
         }
         {
             viewer::AudioSystem audio(options);

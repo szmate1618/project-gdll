@@ -77,7 +77,7 @@ void WindDebrisRenderer::updateCells(glm::ivec2 center) {
     glBufferData(GL_ARRAY_BUFFER, count_ * sizeof(Path), paths.data(), GL_DYNAMIC_DRAW);
 }
 
-void WindDebrisRenderer::draw(glm::vec3 eye, const glm::mat4& projectionView, glm::vec3 tint, double seconds) {
+void WindDebrisRenderer::draw(glm::vec3 eye, const glm::mat4& projectionView, glm::vec3 tint, double seconds, float opacity) {
     const glm::ivec2 cell(glm::floor(glm::vec2(eye.x, eye.z) / spacing));
     const bool moved = !grid_.centeredAt(cell);
     if (!moved && !count_) return;
@@ -87,7 +87,7 @@ void WindDebrisRenderer::draw(glm::vec3 eye, const glm::mat4& projectionView, gl
     glUseProgram(program_);
     glUniformMatrix4fv(projectionView_, 1, GL_FALSE, glm::value_ptr(projectionView));
     glUniform4f(eyeTime_, eye.x, eye.y, eye.z, float(seconds));
-    glUniform3fv(tint_, 1, glm::value_ptr(tint));
+    glUniform4f(tint_, tint.r, tint.g, tint.b, opacity);
     glBindVertexArray(vao_);
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);

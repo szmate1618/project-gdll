@@ -108,7 +108,7 @@ Use `--audio-dir DIR` to replace the sound directory. Supply these names:
 | `rustle.wav`, `rustle2.wav`, `rustle3.wav` | Movement through leafy shrubs |
 | `dry_rustle.wav`, `dry_rustle2.wav`, `twig_snap.wav` | Dry shrub movement and occasional running cracks |
 | `wind.wav` | Continuous background ambience |
-| `rain.wav` | Additional continuous ambience with `--rain` |
+| `rain.wav` | Continuous ambience with `--rain` or during showers and storms with `--weather` |
 
 There are no pain, injury, damage, or death audio cues. Reload playback begins
 when a reload starts; gameplay timing follows weapon handling and storage access.
@@ -130,7 +130,12 @@ an audible gap. OpenAL mixes asynchronously.
 
 ### Indoor rain
 
-With `--rain`, the viewer or multiplayer client checks whether the camera is
+By default, wind volume follows gust strength and rain volume follows
+precipitation. Each wet spell opens one rain stream. Dry spells release its
+source, buffers and indoor filter. Use `--no-weather` to disable the forecast.
+Fixed `--rain` keeps the stream at full rain intensity.
+
+The viewer or multiplayer client checks whether the camera is
 inside a building when the rain stream starts and at most ten times per second
 afterward. The check works in walking and free-fly modes, including buildings
 whose interiors have not streamed in. Open courtyards and positions above

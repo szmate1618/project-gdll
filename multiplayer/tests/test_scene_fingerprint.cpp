@@ -103,28 +103,37 @@ int main(int argc, char** argv) {
             const char* args[] = {"client", "--streetlights"};
             require(!options.streetlights && multiplayer::parseOptions(2, const_cast<char**>(args), false).streetlights,
                     "Streetlights must be opt-in");
+            const char* changing[] = {"client", "--no-weather", "--weather", "--no-lightning"};
+            const auto normal = multiplayer::parseOptions(1, const_cast<char**>(changing), false);
+            const auto fixed = multiplayer::parseOptions(2, const_cast<char**>(changing), false);
+            const auto automatic = multiplayer::parseOptions(4, const_cast<char**>(changing), false);
+            require(normal.weather.changing && !fixed.weather.changing && automatic.weather.changing &&
+                    !automatic.lightning && !automatic.weather.rain,
+                    "Weather must default on and accept independent forecast and lightning controls");
             const char* weather[] = {"client", "--tree-wind", "--fog-patches", "--clouds", "--rain"};
             const auto effects = multiplayer::parseOptions(5, const_cast<char**>(weather), false);
-            require(!options.treeWind && !options.fogPatches && !options.clouds && !options.rain &&
-                    effects.treeWind && effects.fogPatches && effects.clouds && effects.rain,
-                    "Wind, fog patches, clouds and rain must be opt-in");
+            require(!options.weather.treeWind && !options.weather.fogPatches && !options.weather.clouds && !options.weather.rain &&
+                    effects.weather.treeWind && effects.weather.fogPatches && effects.weather.clouds && effects.weather.rain,
+                    "Explicit weather overrides must default off");
             const char* debris[] = {"client", "--wind-debris"};
             const auto windy = multiplayer::parseOptions(2, const_cast<char**>(debris), false);
-            require(windy.windDebris && !windy.treeWind && !windy.rain && !windy.fogPatches &&
-                    !effects.windDebris && !options.windDebris,
-                    "Wind debris must be opt-in and independent of tree wind, fog and rain");
+            require(windy.weather.windDebris && !windy.weather.treeWind && !windy.weather.rain && !windy.weather.fogPatches &&
+                    !effects.weather.windDebris && !options.weather.windDebris,
+                    "Forcing wind debris must leave the other weather overrides alone");
             const char* reduced[] = {"client", "--rain", "--no-puddles", "--no-tire-spray"};
             const auto limited = multiplayer::parseOptions(4, const_cast<char**>(reduced), false);
-            require(effects.rainEffects.puddles && effects.rainEffects.tireSpray && limited.rain &&
+            require(effects.rainEffects.puddles && effects.rainEffects.tireSpray && limited.weather.rain &&
                     !limited.rainEffects.puddles && !limited.rainEffects.tireSpray,
                     "Puddles and tire spray must follow rain unless opted out");
             auto lit = options;
-            lit.rain = true;
+            lit.weather.changing = false;
+            lit.lightning = false;
+            lit.weather.rain = true;
             lit.rainEffects = limited.rainEffects;
-            lit.clouds = true;
-            lit.treeWind = true;
-            lit.windDebris = true;
-            lit.fogPatches = true;
+            lit.weather.clouds = true;
+            lit.weather.treeWind = true;
+            lit.weather.windDebris = true;
+            lit.weather.fogPatches = true;
             lit.streetlights = true;
             require(multiplayer::sceneFingerprint(lit, 7, spawn, {first}) == fingerprint,
                     "Local visual effects must not change multiplayer identity");

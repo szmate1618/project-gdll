@@ -73,7 +73,7 @@ void FogPatchRenderer::updateCells(glm::ivec2 center) {
     glBufferData(GL_ARRAY_BUFFER, count_ * sizeof(glm::vec4), patches.data(), GL_DYNAMIC_DRAW);
 }
 
-void FogPatchRenderer::draw(glm::vec3 eye, const glm::mat4& projectionView, glm::vec3 color, double seconds) {
+void FogPatchRenderer::draw(glm::vec3 eye, const glm::mat4& projectionView, glm::vec3 color, double seconds, float opacity) {
     const glm::ivec2 cell(glm::floor(glm::vec2(eye.x, eye.z) / spacing));
     const bool moved = !grid_.centeredAt(cell);
     if (!moved && !count_) return;
@@ -83,7 +83,7 @@ void FogPatchRenderer::draw(glm::vec3 eye, const glm::mat4& projectionView, glm:
     glUseProgram(program_);
     glUniformMatrix4fv(projectionView_, 1, GL_FALSE, glm::value_ptr(projectionView));
     glUniform4f(eyeTime_, eye.x, eye.y, eye.z, float(seconds));
-    glUniform3fv(color_, 1, glm::value_ptr(color));
+    glUniform4f(color_, color.r, color.g, color.b, opacity);
     glBindTexture(GL_TEXTURE_2D, noise_);
     glBindVertexArray(vao_);
     glEnable(GL_DEPTH_TEST);

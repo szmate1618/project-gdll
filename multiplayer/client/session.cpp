@@ -472,6 +472,8 @@ struct Graphics {
     GLFWwindow* window = nullptr;
     bool ownsWindow = false;
 #ifdef MP_GRAPHICS
+    viewer::WeatherOptions weather;
+    viewer::Atmosphere atmosphere;
     std::optional<viewer::CameraOcclusion> cameraOcclusion;
     std::optional<viewer::TerrainHorizon> terrainHorizon;
     std::optional<viewer::SceneryOcclusion> sceneryOcclusion;
@@ -528,13 +530,12 @@ struct Graphics {
         bindInput(in);
         if (!options.hidden) viewer::enableRawMouseMotion(window);
         const auto shaders = multiplayer::resourceRoot() / "shaders";
+        weather = options.weather;
+        if (options.arenaMode)
+            weather.changing = weather.rain = weather.fogPatches = weather.windDebris = false;
         renderer = std::make_unique<viewer::Renderer>(scene.model, shaders, scene.trees ? &*scene.trees : nullptr,
-            &scene.zombies, scene.forests ? &*scene.forests : nullptr, &scene.dogs, options.treeWind);
-        renderer->setSky(true, options.clouds);
-        const bool rain = options.rain && !options.arenaMode;
-        if (rain) renderer->setRain(true, options.rainEffects);
-        if (options.fogPatches && !options.arenaMode) renderer->setFogPatches(scene.collision.get());
-        if (options.windDebris && !options.arenaMode) renderer->setWindDebris(scene.collision.get());
+            &scene.zombies, scene.forests ? &*scene.forests : nullptr, &scene.dogs, weather.changing || weather.treeWind);
+        renderer->configureWeather(weather, *scene.collision, true, options.rainEffects);
         if (options.streetlights && !scene.mapPath.empty())
             renderer->setStreetlights(scene.mapPath.parent_path() / "poles.instances.json");
         renderer->setFlashlightDust(true);
@@ -549,16 +550,13 @@ struct Graphics {
         renderer->setAdaptiveScenery(true);
         renderer->setEarlyCrowd(true);
         if (options.arenaMode) {
-            viewer::Atmosphere atmosphere;
-            atmosphere.density=atmosphere.groundFog.density=0;
-            renderer->setAtmosphere(atmosphere);
+            atmosphere.density = atmosphere.groundFog.density = 0;
         } else if (options.proceduralRace) {
-            viewer::Atmosphere atmosphere;
             // Generated terrain has its own local height datum. Keep a fixed
             // valley fog layer whose top reaches the starting grid's eye level.
             atmosphere.groundFog.baseHeight = scene.spawnEye.y - atmosphere.groundFog.height;
-            renderer->setAtmosphere(atmosphere);
         }
+        renderer->setAtmosphere(atmosphere);
         in.distantSceneCache = options.distantSceneCache;
         renderer->setDistantSceneCache(in.distantSceneCache);
         renderer->setDistantSceneDistance(viewer::distantSceneryDistances[options.graphics.distantScenery]);
@@ -595,8 +593,8 @@ struct Graphics {
         audioOptions.directory = multiplayer::audioDirectory();
         audioOptions.enabled = options.audio;
         audioOptions.gain = options.audioSettings.volume;
-        audioOptions.rain = rain;
-        if (rain) {
+        audioOptions.rain = weather.rain;
+        if (weather.rain || weather.changing) {
             audioOptions.rainIndoors = [&scene, &in] {
                 const auto eye = in.camera.position();
                 return scene.collision->insideBuilding(eye - glm::vec3(0, .01f, 0), .01f, .02f);
@@ -1403,6 +1401,15 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         if (options.bot) in.camera.setOrientation(0, 0);
 #ifdef MP_GRAPHICS
         if (graphics.window && (!feedback || prediction.ready())) {
+            const double seconds = snapshots.animationSeconds();
+            auto lighting = viewer::dayNightLighting(scene.dayNight.hourAt(seconds));
+            if (graphics.weather.changing) {
+                const auto weather = graphics.weather.at(seconds);
+                weather.applyLighting(lighting, seconds, options.lightning);
+                graphics.renderer->setWeather(weather);
+                graphics.renderer->setAtmosphere(weather.atmosphere(graphics.atmosphere));
+                graphics.audio->setWeather(weather);
+            }
             graphics.audio->update(in.camera, scene, snapshots, self, static_cast<float>(dt), now);
             int width = 0, height = 0; glfwGetFramebufferSize(graphics.window, &width, &height);
             if (width > 0 && height > 0) {
@@ -1448,7 +1455,6 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 renderer.resize(renderWidth, renderHeight); renderer.updateDoors(*scene.doors); renderer.updateBoxes(*scene.boxes);
                 renderer.updateVehicles(*scene.vehicles, in.driver.car(),
                     multiplayer::remoteHeadlightVehicles(snapshots.players(), self));
-                const auto lighting = viewer::dayNightLighting(scene.dayNight.hourAt(snapshots.animationSeconds()));
                 const auto dayNightTint = viewer::dayNightDisplayTint(lighting);
                 renderer.setDayNightLighting(lighting);
                 if (!in.inSleepSession) renderer.updateZombies(scene.zombies);

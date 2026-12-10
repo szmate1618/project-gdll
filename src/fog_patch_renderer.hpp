@@ -16,7 +16,7 @@ public:
     FogPatchRenderer(const FogPatchRenderer&) = delete;
     FogPatchRenderer& operator=(const FogPatchRenderer&) = delete;
 
-    void draw(glm::vec3 eye, const glm::mat4& projectionView, glm::vec3 color, double seconds);
+    void draw(glm::vec3 eye, const glm::mat4& projectionView, glm::vec3 color, double seconds, float opacity = 1.f);
 
 private:
     const CollisionWorld& world_;
