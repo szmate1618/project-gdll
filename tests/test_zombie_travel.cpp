@@ -442,6 +442,34 @@ void fallbackDoorPoses() {
     require(layer.scenarioFinished(0) && std::abs(layer.instances[0].restRoot[3].z+2)<.0001f,
             "Reopened doorway failed to release cached fallback movement");
 }
+void terrainSeam() {
+    // Two walkable slopes meet at a diagonal. The trailing triangle catches
+    // the rounded foot as the actor starts down the steeper face.
+    viewer::Model model;
+    quad(model,"terrain",{0,0,0},{0,4.48404f,14.99976f},{14.99994f,.231796f,14.99976f},
+         {14.99994f,-4.87811f,0});
+    const viewer::CollisionWorld world(model);
+    const glm::vec3 start{7.397766f,.020263f,7.12158f};
+    auto goal=start+glm::vec3(3.6f,0,-.647f);
+    goal.y=world.walkingGroundAt(goal.x,goal.z,-5,5).value().height;
+    for (bool distant : {false,true}) {
+        auto layer=traveler(start,goal);
+        layer.setPerceptionEnabled(false);
+        layer.setDistantScenarioTravelEnabled(distant);
+        auto before=start;
+        for (int i=0;i<480 && !layer.scenarioFinished(0);++i) {
+            advance(layer,world);
+            const auto feet=glm::vec3(layer.instances[0].restRoot[3]);
+            const auto ground=world.walkingGroundAt(feet.x,feet.z,-5,5);
+            require(ground && std::abs(feet.y-ground->height)<.05f &&
+                    glm::length(glm::vec2(feet.x-before.x,feet.z-before.z))<=1.2f*dt+.0001f,
+                    "Terrain recovery lost support or skipped a step");
+            before=feet;
+        }
+        require(glm::distance(before,goal)<.001f && layer.navigation()->stats().requests==1,
+                "A terrain seam stopped the traveler on its original route");
+    }
+}
 void distantCrowdQueue() {
     viewer::CollisionWorld world(terrain());
     viewer::ZombieNavigation navigation(openMesh(),1);
@@ -563,7 +591,8 @@ void crowdSlideAtNavmeshEdge() {
     viewer::TravelerPlan plan;
     viewer::zombie_profile::Profile profile;
     viewer::zombie_profile::Capture capture(&profile);
-    for (int i=0;i<12;++i) {
+    // Stay blocked beyond the passing delay, with the preferred side off-mesh.
+    for (int i=0;i<180;++i) {
         const auto before=feet;
         crowd.beginStep(dt);
         feet=viewer::moveScenarioTraveler(0,feet,dt,world,navigation,crowd,ground,contacts,plan,true).movement.feet;
@@ -580,7 +609,7 @@ int main() {
         viewer::SimulationClock::instance().reset();
         sleepApproximation(); sleepHordeMembership();
         modesAndGround();profileSeparatesTravelAndPursuit();allPlayersAndTransitions();arrivalAndReplacement();representableCorners();pinnedTrunk();raisedRailing();obstacleFallback();conservativeSlopeFallback();fallbackNavigationInvalidation();fallbackDoorPoses();
-        distantCrowdQueue();crowdSlideAndLiveObstacle();crowdSlideAtNavmeshEdge();
+        terrainSeam();distantCrowdQueue();crowdSlideAndLiveObstacle();crowdSlideAtNavmeshEdge();
         std::cout<<"Scenario traveler tests passed\n";return 0;
     } catch(const std::exception& e) { std::cerr<<e.what()<<'\n';return 1; }
 }

@@ -405,7 +405,9 @@ The existing all-traveller `setScenarioDestinations()` interface delegates to it
 `ZombieNavigation::follow()` follows the stored goal and path; it cannot start a
 search. Stalls and tree/crowd obstruction retain that path without replanning.
 If a double-precision portal corner cannot be reached faithfully by float body
-positions, the follower first tries a 5 × 5 grid of neighboring floats. Near
+positions, the follower first tries a 5 × 5 grid of neighboring floats.
+This includes steps that round to a nonzero displacement of 10 micrometres
+or less, too small for the physical movement solver to accept. Near
 a tangent edge it can also try eight offsets at each of 2, 10 and 40 mm per
 axis. Each candidate needs covered incoming and outgoing connections and a
 covered speed-limited first step. Corner recovery owns the 15 cm arrival
@@ -541,15 +543,23 @@ expire within 100 ms and cannot catch up distance lost to collisions. A close
 representable corner or goal can finish only within the current step's speed
 budget. A frame crossing command boundaries retains the complete chord guard.
 
-When a scenario traveler moves at most 20 cm/s for 0.75 s, it checks for a
-short static obstruction at the upper end of its capsule or a nearby trunk
-blocking its route. It can sidestep up to 1.6 m past a railing or hold a
-side around a tree for up to 3.2 s. A blocked tangent can switch sides once
-after 0.35 s. The retry and the railing sidestep each expire after 1.6 s.
+When a scenario traveler slows to 20 cm/s or less, it starts tracking
+horizontal displacement. Moving more than 7.5 cm from that spot clears the
+timer. If still slow after 0.75 s (1.5 s during a cached crowd wait), the
+traveler checks for a body ahead or a sloping contact at foot height. Brief
+shuffles inside that radius no longer restart the wait.
+
+Opposing walkers try the same side relative to their own heading. A traveler
+can step 1.35 m aside to pass, or 0.8 m to clear a low edge. It checks mesh
+coverage, other bodies, scene collisions and ground support before choosing
+a destination. If neither side works it can try backing out diagonally.
+It can also sidestep up to 1.6 m past a railing or hold a side around a tree
+for up to 3.2 s. A blocked tangent can switch sides once after 0.35 s. The
+retry and other sidesteps each expire after 1.6 s.
 If a trunk covers a planned turn, steering can aim outside the bend when
 both connecting segments have full mesh coverage. The full body, crowd,
 ground and mesh guards run on every step. A changed world, path, movement
-mode or position cancels the maneuver. A normal crowd wait does not initiate it. The [route recovery
+mode or position cancels the maneuver. The [route recovery
 report](benchmarks/zombie-route-recovery-2026-12-10.md) records the cases
 and the measurement limits.
 

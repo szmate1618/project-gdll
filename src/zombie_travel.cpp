@@ -285,6 +285,46 @@ TravelerMovement followSegment(std::size_t id,glm::vec3 start,float seconds,
     return result;
 }
 
+// A persistent standstill can be a pair meeting head-on, or a foot
+// sliding along a low edge outside the covered side of a turn. Probe only
+// after the short wait has elapsed. The stored leg supplies the heading
+// even when avoidance has reduced or reversed the current velocity.
+std::optional<glm::vec2> localBypass(std::size_t id,glm::vec3 feet,const CollisionWorld& world,
+                                     const ZombieNavigation& navigation,ZombieCrowd& crowd) {
+    const auto offset=navigation.waypointOffset(id,feet);
+    const float gap=glm::length(offset);
+    if (gap<.15f) return {};
+    const auto forward=glm::vec3(offset.x,0,offset.y)/gap;
+    const auto lateral=glm::vec3(forward.z,0,-forward.x);
+    std::size_t checks=0;
+    const auto ahead=feet+forward*.3f;
+    const bool crowded=crowd.constrainFrom(id,feet,ahead,checks)!=ahead;
+    if (!crowded) {
+        struct LowEdge { float top; bool found=false; } edge{feet.y+.3f};
+        world.visitContacts(feet,radius,height,.04f,zombieWallClearanceMeters,{&edge,[](void* context,const Contact& c) {
+            auto& edge=*static_cast<LowEdge*>(context);
+            edge.found=c.normal.y>.1f && c.normal.y<.85f && c.point.y<=edge.top;
+            return !edge.found;
+        }});
+        if (!edge.found) return {};
+    }
+
+    // Opposing walkers both keep to the same side relative to their heading.
+    // Back out at an angle if another body or a trunk blocks both sides.
+    for (const float along : {0.f,-.6f}) for (const float side : {1.f,-1.f}) {
+        if (checks>=ZombieCrowd::neighborBudget) return {};
+        const auto dir=glm::normalize(lateral*side+forward*along);
+        const auto target=feet+dir*(crowded ? 1.35f : .8f);
+        if (!navigation.segmentClear(feet,target) || crowd.constrainFrom(id,feet,target,checks)!=target) continue;
+        const auto probe=moveZombieBody(feet,target,world);
+        if (distance(probe.feet,target)>.1f) continue;
+        const auto ground=world.walkingGroundAt(target.x,target.z,probe.feet.y-.3f,probe.feet.y+.01f);
+        if (!ground || ground->normal.y<minNormalY) continue;
+        return glm::vec2(target.x,target.z);
+    }
+    return {};
+}
+
 // The navmesh can pass below the side rail of a raised landing. Look for
 // the end of a short static obstruction at the upper capsule center. Rays
 // only suggest a direction. The ordinary solver still owns every step.
@@ -315,7 +355,7 @@ TravelerMovement moveScenarioTraveler(std::size_t id,glm::vec3 start,float secon
     if (seconds<=0 || !std::isfinite(seconds)) return {{start},glm::vec2(0)};
     const bool reduced=distant && seconds<=.05f;
     if (plan.sidestepSeconds>0) {
-        const auto delta=plan.sidestepTarget-glm::vec2(start.x,start.z);
+        const auto delta=plan.recoveryPoint-glm::vec2(start.x,start.z);
         const float gap=glm::length(delta);
         if (gap>.01f && plan.distant==reduced && plan.worldId==world.identity() && plan.lastFeet==start &&
             plan.commandPath==navigation.pathFor(id)) {
@@ -328,32 +368,40 @@ TravelerMovement moveScenarioTraveler(std::size_t id,glm::vec3 start,float secon
                 plan.blockedSeconds=move.travel<.1f*seconds ? plan.blockedSeconds+seconds : 0;
                 if (plan.blockedSeconds>=.35f) {
                     int other=-plan.trunkSide;
-                    if (navigation.trunkBypass(id,move.feet,world,other,plan.sidestepTarget))
+                    if (navigation.trunkBypass(id,move.feet,world,other,plan.recoveryPoint))
                         plan.sidestepSeconds=1.6f;
                     else plan.sidestepSeconds=0;
                     plan.trunkSide=0;
                     plan.blockedSeconds=0;
                 }
             }
-            if (plan.trunkSide && glm::distance(plan.sidestepTarget,glm::vec2(move.feet.x,move.feet.z))<=.01f) {
+            if (plan.trunkSide && glm::distance(plan.recoveryPoint,glm::vec2(move.feet.x,move.feet.z))<=.01f) {
                 int side=plan.trunkSide;
-                if (!navigation.trunkBypass(id,move.feet,world,side,plan.sidestepTarget)) plan={};
+                if (!navigation.trunkBypass(id,move.feet,world,side,plan.recoveryPoint)) plan={};
             }
-            plan.lastFeet=move.feet;
+            if (plan.sidestepSeconds<=0) plan={};
+            else plan.lastFeet=move.feet;
             return {move,v};
         }
         plan={};
     }
     const auto step=followSegment(id,start,seconds,world,navigation,crowd,ground,contacts,plan,reduced);
-    // Detour can return a very slow or reversed velocity when pinned
-    // against a trunk. Measure actual progress, excluding normal queues.
-    if (step.movement.travel>.2f*seconds || plan.crowdMotion==CrowdMotion::waiting) {
+    // A brief shuffle can reach walking speed while making no net progress.
+    // Once slowed, measure displacement from the start of the wait.
+    const bool slow=step.movement.travel<=.2f*seconds;
+    if (plan.blockedSeconds==0) {
+        if (!slow) return step;
+        plan.recoveryPoint={start.x,start.z};
+    }
+    const bool waiting=plan.crowdMotion==CrowdMotion::waiting;
+    const auto feet=step.movement.feet;
+    if (glm::distance(plan.recoveryPoint,glm::vec2(feet.x,feet.z))>.075f) {
         plan.blockedSeconds=0;
-    } else if ((plan.blockedSeconds+=seconds)>=.75f) {
+    } else if ((plan.blockedSeconds+=seconds)>=(waiting ? 1.5f : .75f) && slow) {
         plan.blockedSeconds=0;
-        const auto feet=step.movement.feet;
-        auto target=glm::dot(step.velocity,step.velocity)>=.25f ?
-            sidestep(feet,step.velocity,world,navigation) : std::nullopt;
+        auto target=localBypass(id,feet,world,navigation,crowd);
+        if (!target && !waiting && glm::dot(step.velocity,step.velocity)>=.25f)
+            target=sidestep(feet,step.velocity,world,navigation);
         int side=0;
         glm::vec2 tangent;
         if (!target && navigation.trunkBypass(id,feet,world,side,tangent)) target=tangent;
@@ -361,7 +409,7 @@ TravelerMovement moveScenarioTraveler(std::size_t id,glm::vec3 start,float secon
             plan={};
             plan.distant=reduced;
             plan.trunkSide=static_cast<std::int8_t>(side);
-            plan.sidestepTarget=*target;
+            plan.recoveryPoint=*target;
             plan.sidestepSeconds=side ? 3.2f : 1.6f;
             plan.lastFeet=feet;
             plan.worldId=world.identity();

@@ -607,13 +607,31 @@ void teleportDeathAndCrowd() {
     layer.updateBehaviorForPlayers(1, {}, world, 0);
     require(layer.scenarioFinished(0) && glm::vec3(instance.restRoot[3]) == deadPosition && !layer.navigation()->pathFor(0),
             "Scenario movement continued after ragdoll/death");
-    auto crowd = scripted({{-4,5,0},{4,5,0}}, {{4,5,0},{-4,5,0}});
-    for (int step = 0; step < 120; ++step) {
-        crowd.updateBehaviorForPlayers(.1f, {}, world, 0);
-        require(glm::length(glm::vec3(crowd.instances[0].restRoot[3] - crowd.instances[1].restRoot[3])) >= .5999f,
-                "Scripted zombies bypassed crowd collision");
+    // The full solver at 10 Hz and cached distant travel at 60 Hz must
+    // both let a head-on pair pass without losing their original routes.
+    for (int hz : {10, 60}) {
+        const float dt = 1.f / hz;
+        const std::vector<glm::vec3> goals{{4,5,0},{-4,5,0}};
+        auto crowd = scripted({goals[1], goals[0]}, goals);
+        const auto feet = [&](int id) { return glm::vec3(crowd.instances[id].restRoot[3]); };
+        bool checkedNeighbor = false;
+        for (int step = 0; step < 12 * hz; ++step) {
+            const glm::vec3 before[]{feet(0), feet(1)};
+            crowd.updateBehaviorForPlayers(dt, {}, world, 0);
+            // The counters reset each frame and the pair finishes far apart.
+            checkedNeighbor |= crowd.crowdStats().neighborChecks > 0;
+            require(glm::distance(feet(0), feet(1)) >= .5999f,
+                    "Scripted zombies bypassed crowd collision");
+            for (int id = 0; id < 2; ++id)
+                require(glm::distance(before[id], feet(id)) <= 1.2f * dt + .0001f,
+                        "Passing another traveler exceeded walking speed");
+        }
+        require(checkedNeighbor, "Scripted movement did not consult the existing crowd guard");
+        for (int id = 0; id < 2; ++id)
+            require(crowd.scenarioFinished(id) && glm::distance(feet(id), goals[id]) <= 1e-4f,
+                    "Head-on travelers failed to pass and reach their goals");
+        require(crowd.navigation()->stats().requests == 2, "Passing another traveler triggered a new path search");
     }
-    require(crowd.crowdStats().neighborChecks > 0, "Scripted movement did not consult the existing crowd guard");
 }
 }
 

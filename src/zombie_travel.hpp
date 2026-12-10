@@ -21,9 +21,9 @@ struct TravelerPlan {
     float fallbackNavigationSeconds = 0;
     // Route that supplied the command retained after a crowd or scene contact.
     std::uint64_t commandPath = 0;
-    // A short static obstruction can protrude into a valid baked path.
+    // Start of a slow interval, then the active sidestep destination.
     // These timers apply only to scenario travel, never ordinary pursuit.
-    glm::vec2 sidestepTarget{0};
+    glm::vec2 recoveryPoint{0};
     float blockedSeconds = 0, sidestepSeconds = 0;
     std::int8_t trunkSide = 0; // Committed tangent, cleared after the one retry.
     bool distant = false, phased = false, fallbackFrameSized = false;

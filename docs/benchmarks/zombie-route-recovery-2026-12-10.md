@@ -1,8 +1,8 @@
 # Zombie route recovery on the published town
 
-The [tree avoidance follow-up](#tree-avoidance-follow-up) reduced the
-120-second count from 10 to **one**. The initial comparison below records
-the earlier work on precision and railing contacts.
+The [crowd and terrain follow-up](#crowd-and-terrain-follow-up) recorded
+**zero stalls** at 60, 120, 180 and 240 seconds. The earlier comparisons
+below show the effects of corner, railing and tree avoidance changes.
 
 The 60-second comparison went from **13 stalled travelers to zero**.
 At 120 seconds the count fell from **34 to 10**, with no new stalled IDs.
@@ -121,6 +121,49 @@ another, and two isolated travelers, 907 and 1199. The groups had about
 two isolated stops. All 1,600 feet were on the mesh with zero blocking
 contacts at all three endpoints. No runtime path searches occurred.
 The two 60-second rounds produced identical final poses.
+
+## Crowd and terrain follow-up
+
+The control for this comparison was `c9bb4ce`. I used the same five-second
+windows and added a four-minute run with 14,100 warm-up steps and 300
+measured steps. At 240 seconds all eight previous stalls persisted in the
+control, joined by 21, 100, 837 and 1383.
+
+| Window | Eligible travelers | Control stalls | Revised stalls | Smallest revised displacement |
+| --- | ---: | ---: | ---: | ---: |
+| 55–60 s | 1,584 | 0 | 0 | 3.64 m |
+| 115–120 s | 1,576 | 1 | 0 | 3.32 m |
+| 175–180 s | 1,571 | 8 | 0 | 3.62 m |
+| 235–240 s | 1,568 | 12 | 0 | 2.20 m |
+
+Between 180 and 240 seconds the eight original travelers each got
+**67.2–71.8 m closer to their goals**. All twelve who stalled in the
+four-minute control gained 4.59–5.98 m toward their goals in the final
+five seconds of the revised run.
+
+The route tables were byte-identical across runs. Active and finished
+flags matched the control at each endpoint. All 1,600 travelers were on
+the mesh at every checkpoint, with zero blocking contacts and at most
+4.8 cm of ground height difference. No runtime path searches occurred.
+The two 60-second rounds had identical final poses. These checks cover
+four windows on one seed. They cannot rule out stops between samples.
+
+The 180-second replay exposed four different problems.
+
+- **240, 268 and 582** gathered at a gap narrower than a body between two
+  trunks. Brief changes of direction kept resetting the old slow timer.
+  Recovery now measures displacement from the start of the slowdown and
+  checks that the traveler is still slow before turning.
+- **730 and 1425** met head-on. A sustained blockage now triggers a check
+  for room to pass. Both try the same side relative to their own heading.
+  Short queues still wait for the other body to move.
+- **754** hit a raised edge. The physical slide would have left the mesh.
+  **1199** stopped where two terrain triangles meet. Both can now probe
+  for a supported sideways step while keeping the original route.
+- **907** stopped at a corner where the requested step rounded to zero on
+  X and 7.6 micrometres on Z. The body ignored that tiny step. Navigation
+  now tries another covered connection when rounding leaves a step at or
+  below the movement cutoff.
 
 ## What happened to October's 23 IDs
 

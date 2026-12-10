@@ -44,6 +44,8 @@ public:
     // Invalidated routes and overflowing local trunk queries stop safely.
     glm::vec2 follow(std::size_t id, glm::vec3 feet,
                      float speed, float seconds, const CollisionWorld& world);
+    // X/Z offset to the next stored corner before avoidance, or zero without a leg.
+    glm::vec2 waypointOffset(std::size_t id,glm::vec3 feet) const;
     // A local tangent around a trunk beside the stored leg. A nonzero
     // requested side retries only that side. Zero means choose either.
     bool trunkBypass(std::size_t id,glm::vec3 feet,const CollisionWorld& world,

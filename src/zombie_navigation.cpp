@@ -304,7 +304,10 @@ glm::vec2 ZombieNavigation::follow(std::size_t id,glm::vec3 feet,
         }
         desired=(goal-position)*(std::min(speed,remaining/dt)/remaining);
     }
-    if(position+desired*dt==position) desired=reconnect();
+    // Rounding can leave only one float increment on the shorter axis.
+    // The body solver ignores sub-10-micrometre motion, even when nonzero.
+    const auto roundedStep=(position+desired*dt)-position;
+    if (glm::dot(roundedStep,roundedStep)<=1e-10f) desired=reconnect();
     if (!finite(desired) || glm::dot(desired,desired)<1e-12f) return {0,0};
     bool overflow=false;
     const float range=std::max(speed,glm::length(s.velocity))*p.controller.config().horizon+
@@ -354,17 +357,23 @@ glm::vec2 ZombieNavigation::follow(std::size_t id,glm::vec3 feet,
     return velocity;
 }
 
-bool ZombieNavigation::trunkBypass(std::size_t id,glm::vec3 feet,const CollisionWorld& world,
-                                   int& side,glm::vec2& target) {
-    auto& p=*impl_;
-    if (id>=p.states.size() || !p.states[id].hasPlan || !finite(feet)) return false;
-    auto& state=p.states[id];
+glm::vec2 ZombieNavigation::waypointOffset(std::size_t id,glm::vec3 feet) const {
+    const auto& p=*impl_;
+    if (id>=p.states.size() || !p.states[id].hasPlan || !finite(feet)) return {0,0};
+    const auto& state=p.states[id];
     const auto path=p.paths.view(state.path);
     const auto next=state.follow.segment+1;
-    if (next>=path.size) return false;
-    const auto start=horizontal(feet);
-    const glm::vec2 forward{float(path[next].x-start.x),float(path[next].z-start.y)};
+    if (next>=path.size) return {0,0};
+    return {float(path[next].x-feet.x),float(path[next].z-feet.z)};
+}
+
+bool ZombieNavigation::trunkBypass(std::size_t id,glm::vec3 feet,const CollisionWorld& world,
+                                   int& side,glm::vec2& target) {
+    const auto forward=waypointOffset(id,feet);
     if (glm::length(forward)<1e-5f) return false;
+    auto& p=*impl_;
+    auto& state=p.states[id];
+    const auto start=horizontal(feet);
     const auto& config=p.controller.config();
     bool overflow=false;
     const float range=1.2f*config.horizon+config.radius+config.skin;

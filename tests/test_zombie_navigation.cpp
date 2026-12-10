@@ -84,13 +84,11 @@ void routeAroundWall(bool mapCoordinates=false) {
     require(navigation.capacity()==3 && navigation.pathUsedBytes()==0,"population replacement retained stale paths");
 }
 
-void tangentCornerAtMapScale() {
-    // At this angle the float grid near X=1783 is much coarser than near
-    // Z=32. The two nearest floats on each side cannot bridge the turn.
+void tangentCornerAtMapScale(double originX,double originZ,double angle) {
     auto mesh=test_navmesh::convexSquares(3,2,{{1,0}});
-    const auto transform=[](double x,double z) -> viewer::navmesh_path::Point {
-        return {1782.771+std::cos(.031)*x-std::sin(.031)*z,
-                30.87+std::sin(.031)*x+std::cos(.031)*z};
+    const auto transform=[=](double x,double z) -> viewer::navmesh_path::Point {
+        return {originX+std::cos(angle)*x-std::sin(angle)*z,
+                originZ+std::sin(angle)*x+std::cos(angle)*z};
     };
     auto vertices=mesh.vertices();
     for (auto& p : vertices) p=transform(p.x,p.z);
@@ -105,6 +103,7 @@ void tangentCornerAtMapScale() {
         const auto velocity=navigation.follow(0,position,speed,dt,world);
         require(glm::length(velocity)<=speed+.0001f,"Corner recovery exceeded walking speed");
         const auto next=position+glm::vec3(velocity.x,0,velocity.y)*dt;
+        require(glm::distance(position,next)>1e-5f,"Rounded corner step is too small for body movement");
         require(navigation.segmentClear(position,next),"Tangent recovery cut through the wall");
         navigation.recordMovement(0,position,next,dt);
         position=next;
@@ -311,7 +310,12 @@ void treeBypass() {
 }
 
 int main() {
-    try {routeAroundWall();routeAroundWall(true);goalAroundCloseCorner();tangentCornerAtMapScale();displacedBesideWall();followNeverSearches();movementValidationReuse();coverageRegionReuse();disconnectedAndOverflow();coldCornerReplacement();treeOnTurn();treeBypass();
+    try {routeAroundWall();routeAroundWall(true);goalAroundCloseCorner();
+        // Unequal float spacing can require a wider search or leave only a
+        // single 7.6 micrometre increment on Z, below the body movement cutoff.
+        tangentCornerAtMapScale(1782.771,30.87,.031);
+        tangentCornerAtMapScale(865.741,103.87,2.766);
+        displacedBesideWall();followNeverSearches();movementValidationReuse();coverageRegionReuse();disconnectedAndOverflow();coldCornerReplacement();treeOnTurn();treeBypass();
         std::cout<<"scenario route/no-runtime-search/disconnection/overflow/trunk tests passed\n";return 0;
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }
