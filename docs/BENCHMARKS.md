@@ -815,6 +815,27 @@ timed rows `145 + 120*b` through `240 + 120*b`, inclusive. Sort by frame
 number because GPU results can arrive out of order. See the
 [crowded street measurements](benchmarks/crowded-street-2026-12-10.md).
 
+### Occlusion of the cached background
+
+Use the crowded street recipe above with a new output directory and replace
+`--benchmark-street-order` with `--benchmark-occlusion-order`. The current
+gameplay defaults stay enabled. Six orders rotate the unmodified cache
+(`off`) and five cumulative stages (`walls`, `merged`, `surfaces`, `bvh`,
+`adaptive`). Each switch takes effect at the next refresh during warm-up.
+`WALK_OCCLUSION` records block number and totals for covered tiles, pruned
+BVH nodes, rejected draw ranges and adaptive bypasses. A missing line
+means all four counts were zero. Nodes and surviving leaf ranges measure
+different levels of work. Compare `WALK_CACHE` for actual draw calls.
+Use `--scenery-occlusion` or `--scalar-scenery-occlusion` without rotation
+for continuous full-algorithm walks.
+
+For fixed map cameras, run `benchmark_render_wins` with
+`--compare-scenery-occlusion SETTINGS --throughput`, optionally with
+`--turn`. Supply a settings file with a graphics section and a nonzero
+cache distance. This compares the same adaptive cache with and without
+foreground occlusion and verifies both color and depth on capture and reuse.
+See the [measured street and control runs](benchmarks/scenery-occlusion-2026-12-10.md).
+
 ## Camera occlusion in town and inside buildings
 
 `benchmark_camera_occlusion` compares ordinary rendering, nearby opaque map

@@ -37,6 +37,7 @@
 #include "renderer.hpp"
 #include "camera_occlusion.hpp"
 #include "terrain_horizon.hpp"
+#include "scenery_occlusion.hpp"
 #include "gpu_timer.hpp"
 #include "boid/bird_renderer.hpp"
 #include "reticle_overlay.hpp"
@@ -473,6 +474,7 @@ struct Graphics {
 #ifdef MP_GRAPHICS
     std::optional<viewer::CameraOcclusion> cameraOcclusion;
     std::optional<viewer::TerrainHorizon> terrainHorizon;
+    std::optional<viewer::SceneryOcclusion> sceneryOcclusion;
     std::unique_ptr<viewer::Renderer> renderer;
     std::unique_ptr<viewer::RuntimeGraphicsSettings> settings;
     viewer::Settings preferences;
@@ -540,6 +542,9 @@ struct Graphics {
             renderer->setCameraOcclusion(&cameraOcclusion.emplace(scene.model));
         if (options.terrainHorizon)
             renderer->setTerrainHorizon(&terrainHorizon.emplace(scene.model));
+        if (options.sceneryOcclusion)
+            renderer->setSceneryOcclusion(&sceneryOcclusion.emplace(scene.model,options.scalarScenery),
+                                           viewer::SceneryStage::Adaptive);
         renderer->setSunReceiverCulling(options.sunReceiverCulling);
         renderer->setAdaptiveScenery(true);
         renderer->setEarlyCrowd(true);

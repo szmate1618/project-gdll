@@ -349,6 +349,9 @@ and limits sunlight shadow work to the visible receiver area. Both default
 on. Use `--no-terrain-horizon` or `--no-sun-receiver-culling` for local
 comparisons. The terrain test also works with the
 [distant scenery cache](../docs/DISTANT_SCENE_CACHE.md#terrain-horizon).
+With that cache and terrain test enabled, `--scenery-occlusion` also
+skips background geometry hidden by nearby walls, roofs and terrain.
+Use `--scalar-scenery-occlusion` to force the portable CPU path.
 The sun test requires sunlight shadows. Neither affects the server or map fingerprint.
 
 Use `--rain` for [rain, ground splashes and wet roads](../docs/VIEWER.md#rain).

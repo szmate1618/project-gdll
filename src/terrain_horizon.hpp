@@ -17,6 +17,8 @@ public:
     // horizontal terrain chunk diagonal. The foreground is absent there.
     bool prepare(glm::vec3 eye, glm::vec3 forward, double farStart = 0);
     bool hides(const VisibilityBounds& box) const;
+    // Inclusive vertex bounds of a local patch in the validated source grid.
+    bool patch(glm::vec3 eye, float radius, glm::ivec2& lo, glm::ivec2& hi, int& stride) const;
 private:
     static constexpr int bins = 96;
     static constexpr std::array<double, 9> direct{40,65,100,150,200,300,450,650,900};

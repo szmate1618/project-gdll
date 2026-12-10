@@ -68,6 +68,7 @@ class GpuTimer;
 class DoorLayer;
 class FloorplanLayer;
 class CameraOcclusion;
+enum class SceneryStage;
 class BoxLayer;
 class VehicleLayer;
 class DoodadLayer;
@@ -178,6 +179,7 @@ public:
     void setSunReceiverCulling(bool enabled) { sunReceiverCulling_ = enabled; }
     void setDeferredTerrain(bool enabled) { deferredTerrain_ = enabled; }
     void setAdaptiveScenery(bool enabled);
+    void setSceneryOcclusion(SceneryOcclusion* occlusion, SceneryStage stage);
     void setEarlyCrowd(bool enabled) { earlyCrowd_ = enabled; }
     void setCachedTerrainShader(bool enabled) { cachedTerrainShader_ = enabled; }
     void setRoofBatching(bool enabled) { fixedExteriorBatching_ = enabled; }
@@ -287,6 +289,10 @@ private:
     void releaseDistantScene() noexcept;
     bool keepStaticBounds(const VisibilityBounds& bounds) const;
     bool keepStaticDraw(std::size_t index) const;
+    bool hiddenScenery(const VisibilityBounds& bounds) const;
+    SceneryOcclusion* sceneryOcclusion_ = nullptr;
+    SceneryStage sceneryStage_{};
+    bool sparseCapture_ = false;
     const VisibilityBounds& cacheBoundsForDraw(std::size_t index, glm::vec3 eye, const glm::mat4& projection) const;
     bool hasDistantStatic(const Camera& camera, const glm::mat4& projection);
     void prepareStaticChunks(std::size_t index, const Model& model);
@@ -573,7 +579,8 @@ private:
     void gatherVisibleSceneDraws(const glm::mat4& projectionView, const glm::vec3& eye,
                                  const glm::mat4& projection, const OcclusionView* occlusion = nullptr,
                                  const TerrainHorizon* horizon = nullptr,
-                                 const HorizontalVisibilityRange* liveBatches = nullptr);
+                                 const HorizontalVisibilityRange* liveBatches = nullptr,
+                                 SceneryOcclusion* scenery = nullptr);
     void sortOpaqueScene();
     const Material& material(const ModelGPU& model, int index) const;
     std::filesystem::path shaderDirectory_;

@@ -1,5 +1,6 @@
 #include "renderer.hpp"
 #include "terrain_horizon.hpp"
+#include "scenery_occlusion.hpp"
 #include "tree_billboard_fixture.hpp"
 #include <GLFW/glfw3.h>
 #include <cmath>
@@ -143,7 +144,7 @@ void checkBatchedTown(viewer::SceneDepthMode mode) {
     }
     viewer::Renderer::checkErrors("batched town distant cache integration");
 }
-void checkCachedRidge(viewer::SceneDepthMode mode) {
+viewer::Model ridgeModel() {
     viewer::Model model;
     auto& terrain = model.primitives.emplace_back();
     model.draws.push_back({0,glm::mat4(1),"terrain"});
@@ -158,6 +159,53 @@ void checkCachedRidge(viewer::SceneDepthMode mode) {
         if (half==0) terrain.indices.insert(terrain.indices.end(),{i,i+cols,i+cols+1});
         else terrain.indices.insert(terrain.indices.end(),{i,i+cols+1,i+1});
     }
+    return model;
+}
+void checkSparseCapture(viewer::SceneDepthMode mode) {
+    auto model=ridgeModel();
+    // A window leaves the green far surface visible. The red one is wholly
+    // behind masonry and belongs to a different batch.
+    quad(model,{-8,5,-12},{6,0,0},{0,10,0},{.4f,.4f,.4f,1});
+    model.draws.back().name="building_left_detailed_walls";
+    quad(model,{8,5,-12},{6,0,0},{0,10,0},{.4f,.4f,.4f,1});
+    model.draws.back().name="building_right_detailed_walls";
+    quad(model,{-140,5,-320},{10,0,0},{0,10,0},{1,0,0,1});
+    model.draws.back().name="building_red_roof";
+    quad(model,{0,5,-320},{10,0,0},{0,10,0},{0,1,0,1});
+    model.draws.back().name="building_green_roof";
+    viewer::TerrainHorizon ridge(model);
+    viewer::SceneryOcclusion mask(model);
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+    renderer.setTerrainHorizon(&ridge);
+    renderer.setDistantSceneDistance(250);
+    renderer.setSceneDepthMode(mode);
+    renderer.resize(320,180);
+    renderer.setShadows(false);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    viewer::Camera camera;
+    std::array<std::vector<unsigned char>,2> reference;
+    for (bool enabled:{false,true}) {
+        renderer.setDistantSceneCache(true);
+        if (enabled) renderer.setSceneryOcclusion(&mask,viewer::SceneryStage::Merged);
+        for (int i=0; i<3; ++i) {
+            camera.setPosition({.18f*i,5,0});
+            camera.setOrientation(-90.f+i,0);
+            renderer.render(camera,i/60.,{},i/60.);
+            const auto stats=renderer.distantCacheStats();
+            require(stats.refreshed==(i==0 || (enabled && i==2)),"Sparse cache reused outside the certified box");
+            if (i==0 && enabled) require(stats.hiddenRanges>0 && stats.covered>0,"No distant wall coverage");
+            if (i<2) {
+                if (!enabled) reference[i]=pixels(320,180);
+                else require(reference[i]==pixels(320,180),"Culling changed visible pixels on capture or reuse");
+            }
+            require(pixel(camera,{0,5,-320}).g>240,"The distant view through the window was lost");
+        }
+    }
+    viewer::Renderer::checkErrors("sparse scenery capture");
+}
+void checkCachedRidge(viewer::SceneDepthMode mode) {
+    auto model=ridgeModel();
     quad(model,{0,40,-1100},{40,0,0},{0,30,0},{1,0,0,1});
     model.draws.back().name = "building_hidden_roof";
     quad(model,{130,135,-1100},{40,0,0},{0,120,0},{0,1,0,1});
@@ -372,6 +420,7 @@ int main() {
             run(mode);
             checkBatchedTown(mode);
             checkCachedRidge(mode);
+            checkSparseCapture(mode);
         }
         std::cout << "Distant cache rendering passed (" << glGetString(GL_RENDERER) << ")\n";
     }

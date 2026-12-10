@@ -12,6 +12,8 @@ namespace viewer {
 struct DistantCacheStats {
     bool active = false, refreshed = false;
     std::size_t drawCalls = 0;
+    unsigned covered = 0, hiddenNodes = 0, hiddenRanges = 0;
+    bool bypass = false;
 };
 
 // One color capture on a rectangle at the selected proxy depth.

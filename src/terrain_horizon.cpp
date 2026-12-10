@@ -44,6 +44,16 @@ TerrainHorizon::TerrainHorizon(const Model& model) {
     rows_ = int(height);
 }
 
+bool TerrainHorizon::patch(glm::vec3 eye, float radius, glm::ivec2& lo, glm::ivec2& hi, int& stride) const {
+    if (!supported()) return false;
+    const auto offset=glm::dvec2(eye.x,eye.z)-origin_;
+    const glm::dvec2 last(columns_-1,rows_-1);
+    lo=glm::ivec2(glm::clamp(glm::floor((offset-double(radius))/step_),glm::dvec2(0),last));
+    hi=glm::ivec2(glm::clamp(glm::ceil((offset+double(radius))/step_),glm::dvec2(0),last));
+    stride=columns_;
+    return lo.x<hi.x && lo.y<hi.y;
+}
+
 bool TerrainHorizon::prepare(glm::vec3 eye, glm::vec3 forward, double farStart) {
     ready_ = false;
     const glm::dvec2 direction(forward.x,forward.z);

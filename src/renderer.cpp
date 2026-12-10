@@ -2,6 +2,7 @@
 #include "ambient_occlusion.hpp"
 #include "camera_occlusion.hpp"
 #include "terrain_horizon.hpp"
+#include "scenery_occlusion.hpp"
 #include "tunnel_vision.hpp"
 #include "frame_stage_profile.hpp"
 #include "door_layer.hpp"
@@ -483,11 +484,13 @@ void Renderer::sortOpaqueScene() {
 
 void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const glm::vec3& eye,
                                       const glm::mat4& projection, const OcclusionView* occlusion,
-                                      const TerrainHorizon* horizon, const HorizontalVisibilityRange* liveBatches) {
+                                      const TerrainHorizon* horizon, const HorizontalVisibilityRange* liveBatches,
+                                      SceneryOcclusion* scenery) {
     std::size_t extraBatchSources = 0;
     if ((fixedExteriorBatching_ || wallBatching_) && !buildingVisibility_.empty()) {
         const BuildingVisibilityView view{projectionView, projection, eye, forestVisibilityRange(),
-                                           sceneCulling_, fixedExteriorBatching_, wallBatching_, occlusion, horizon, liveBatches};
+                                           sceneCulling_, fixedExteriorBatching_, wallBatching_, occlusion, horizon, liveBatches,
+                                           scenery, distantSceneDistance_};
         const auto stats = buildingVisibility_.query(view, visibleScene_, buildingCameraVisibility_);
         extraBatchSources = stats.extraSources;
         sceneStats_.horizonBatches = stats.hiddenBatches;
@@ -795,8 +798,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         sceneCulling_ && !occlusion && !forestViewRange_ && !buildingVisibility_.empty() &&
         !staticChunks_.empty() && staticChunks_[0] &&
         hasDistantChunks(*staticChunks_[0], projectionView, camera.position());
-    const auto gatherCachedTown = [&](const TerrainHorizon* ridge, const HorizontalVisibilityRange* live) {
-        gatherVisibleSceneDraws(projectionView, camera.position(), projection, nullptr, ridge, live);
+    const auto gatherCachedTown = [&](const TerrainHorizon* ridge, const HorizontalVisibilityRange* live,
+                                      SceneryOcclusion* scenery = nullptr) {
+        gatherVisibleSceneDraws(projectionView, camera.position(), projection, nullptr, ridge, live, scenery);
         if (cachedTerrainShader_ && canSpecializeTerrain()) prepareTownShader(true);
         if (!opaqueScene_.empty() || !transparentScene_.empty()) prepareTownShader();
         selectBasicShader(true);
@@ -809,20 +813,36 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         distantCache_->setDistance(distantSceneDistance_);
         const double cacheSeconds = presentationSeconds ? *presentationSeconds :
             std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        // An incomplete background is safe only while the same foreground
+        // proof applies. This also handles entering a portal or a restricted view.
+        if (sparseCapture_ && (!terrainCache || !sceneryOcclusion_->reusable(camera.position(),projection)))
+            distantCache_->invalidate();
         distantCache_->update(camera, projection, width_, height_, cacheSeconds,
             [&](const glm::mat4& captureView, const glm::mat4& captureProjection) {
+                sparseCapture_=false;
                 if (terrainCache) {
+                    if (sceneryOcclusion_ && sceneryStage_!=SceneryStage::Off) {
+                        sparseCapture_=sceneryOcclusion_->prepare(sceneVisibility_,*terrainHorizon_,camera.position(),
+                            captureView,captureProjection,distantSceneDistance_,width_,height_,sceneryStage_);
+                        distantCache_->stats.bypass=sceneryOcclusion_->stats.bypass;
+                    }
                     // A crossing beyond the split plus one chunk diagonal
                     // is guaranteed to belong to the capture, never the foreground.
                     const double start = distantSceneDistance_ + staticChunks_[0]->maxHorizontalSpan + .1;
                     const bool ridge = terrainHorizon_->prepare(camera.position(), camera.direction(), start);
-                    gatherCachedTown(ridge ? terrainHorizon_ : nullptr, nullptr);
+                    gatherCachedTown(ridge ? terrainHorizon_ : nullptr, nullptr, sparseCapture_ ? sceneryOcclusion_ : nullptr);
                 }
                 selectBasicShader(true);
                 materialState_.reset();
                 staticPass_ = StaticPass::Far;
                 sceneStats_.drawCalls = 0;
                 drawStaticScene(captureView, captureProjection, gpuProjection);
+                if (sparseCapture_) {
+                    const auto& stats=sceneryOcclusion_->stats;
+                    distantCache_->stats.covered=stats.covered;
+                    distantCache_->stats.hiddenNodes=stats.nodes;
+                    distantCache_->stats.hiddenRanges=stats.ranges;
+                }
                 distantCache_->stats.drawCalls += sceneStats_.drawCalls + treeStats_.drawCalls + forestStats_.drawCalls;
             });
         distantStats_ = distantCache_->stats;

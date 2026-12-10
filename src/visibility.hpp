@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -78,6 +79,11 @@ public:
                           const HorizontalVisibilityRange* range = nullptr,
                           bool frustumCulling = true,
                           VisibilityQueryState* temporal = nullptr) const;
+    // Camera queries that can reject entire subtrees. The callback sees
+    // all original item IDs so a mixed node can protect non-static items.
+    using Prune = std::function<bool(const VisibilityBounds&, const std::size_t*, std::size_t)>;
+    VisibilityStats queryPruned(const glm::mat4& projectionView, std::vector<std::size_t>& visible,
+                                const Prune& prune) const;
     // Refit a moved bound without changing IDs/topology. Returns false for an
     // unchanged bound. Reconstruct the index when its population changes.
     bool update(std::size_t instance, const VisibilityBounds& bounds);
@@ -101,10 +107,11 @@ private:
         std::size_t first = 0, count = 0, left = 0, right = 0, parent = 0;
     };
     std::size_t build(std::size_t first, std::size_t count);
-    template<bool PlaneHints>
+    template<bool PlaneHints, bool Pruning = false>
     void visit(std::size_t index, const Frustum* frustum, const HorizontalVisibilityRange* range,
                std::vector<std::size_t>& visible, VisibilityStats& stats,
-               VisibilityQueryState* temporal, const VisibilityBounds* region = nullptr) const;
+               VisibilityQueryState* temporal, const VisibilityBounds* region = nullptr,
+               const Prune* prune = nullptr) const;
     void visit(std::size_t index, const VisibilityBounds& region,
                std::vector<std::size_t>& visible, VisibilityStats& stats) const;
     std::vector<VisibilityBounds> bounds_;

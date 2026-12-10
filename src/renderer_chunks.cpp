@@ -101,7 +101,7 @@ bool Renderer::drawStaticChunks(std::size_t index, const glm::mat4& projectionVi
     } else {
         for (const auto id : chunks.visible) {
             const auto& chunk = chunks.chunks[id];
-            if (!keepStaticBounds(chunk.bounds)) continue;
+            if (!keepStaticBounds(chunk.bounds) || hiddenScenery(chunk.bounds)) continue;
             staticChunkCounts_.push_back(chunk.count);
             staticChunkOffsets_.push_back(reinterpret_cast<const void*>(chunk.offset));
         }

@@ -1,5 +1,6 @@
 #include "building_visibility.hpp"
 #include "terrain_horizon.hpp"
+#include "scenery_occlusion.hpp"
 
 #include <algorithm>
 #include <array>
@@ -86,6 +87,10 @@ BuildingVisibility::BuildingVisibility(const Model& model, const ModelVisibility
         if (owner[draw] == noBuildingBatch) {
             bounds.push_back(source.drawBounds(draw));
             items_.push_back(draw);
+            const auto& instance=model.draws[draw];
+            const auto material=model.primitives[instance.primitive].material;
+            staticItems_.push_back(instance.horizontalMotionRadius==0 &&
+                (material<0 || model.materials[material].alphaMode!="BLEND"));
         } else {
             auto& batch = batches_[owner[draw]];
             members_[batch.first + offsets[owner[draw]]++] = {source.drawBounds(draw), draw, simple[draw]};
@@ -104,8 +109,31 @@ BuildingVisibilityStats BuildingVisibility::query(const BuildingVisibilityView& 
                                                   std::vector<std::size_t>& visible,
                                                   BuildingVisibilityState& state) const {
     BuildingVisibilityStats stats;
-    stats.coarse = index_.query(view.occlusion ? view.occlusion->query : view.projectionView, state.coarse, view.range,
-                                view.frustumCulling, &state.temporal);
+    if (view.scenery && view.scenery->prune() && view.frustumCulling && !view.range && !view.occlusion &&
+        view.fixedExteriors && view.walls && view.cacheDistance>0) {
+        stats.coarse=index_.queryPruned(view.projectionView,state.coarse,
+            [&](const VisibilityBounds& box, const std::size_t* ids, std::size_t count) {
+                const auto d=view.eye-glm::clamp(view.eye,box.minimum,box.maximum);
+                if (glm::dot(d,d)<view.cacheDistance*view.cacheDistance || !view.scenery->hides(box)) return false;
+                // The camera list also feeds the live pass. Never suppress
+                // moving/transparent sources or a batch expanding to details.
+                for (std::size_t i=0; i<count; ++i) {
+                    const auto item=items_[ids[i]];
+                    if (item<sourceCount_) {
+                        if (!staticItems_[ids[i]]) return false;
+                    } else {
+                        const auto& batch=batches_[item-sourceCount_];
+                        if (!batch.fixedExterior && buildingDetailsNear(batch.detail.bounds,batch.detail.distance,
+                                                                       view.eye,view.projection)) return false;
+                    }
+                }
+                ++view.scenery->stats.nodes;
+                return true;
+            });
+    } else {
+        stats.coarse = index_.query(view.occlusion ? view.occlusion->query : view.projectionView, state.coarse,
+                                    view.range, view.frustumCulling, &state.temporal);
+    }
     const auto frustum = view.frustumCulling ? std::optional<Frustum>(view.projectionView) : std::nullopt;
     visible.clear();
     for (const auto itemIndex : state.coarse) {

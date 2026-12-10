@@ -74,6 +74,45 @@ occluder. Indoor occlusion, clipped forest views and unsupported grids keep
 the existing selection path. Use `--no-terrain-horizon` to disable both
 parts of this optimization.
 
+## Foreground occlusion on refresh
+
+The viewer and multiplayer client accept `--scenery-occlusion` with an enabled
+distant scenery cache. This opt-in path uses the same outdoor eligibility
+checks as the cached terrain horizon. Scopes, indoor occlusion, restricted
+forest views and unsupported terrain grids retain the original renderer.
+The switch does not enable the cache or change saved preferences.
+
+The renderer queries its existing spatial index for nearby opaque building
+geometry within 96 m and updates the neighborhood after 8 m of travel.
+It pairs actual triangles across a shared diagonal and combines coplanar
+rectangles only along complete shared sides. Movable, masked, translucent,
+one-sided building faces and walls near a detail transition cannot become
+blockers. Roof triangles and the validated terrain grid use their real
+transformed vertices. Ground triangles must face the entire eye region.
+
+A refresh builds a 240 × 135 tile mask on the fixed background rectangle.
+Each face must cover an entire tile from every eye position in a box
+extending 25 cm from the capture position on each world axis. For each
+inward edge, the renderer finds the most restrictive projected slope over
+the eight corners of that box. It combines separate faces only after each
+one has passed this test. Camera rotation reprojects the same background
+plane. Leaving the box, changing projection or losing the outdoor proof
+forces a fresh capture before any missing color could be displayed.
+
+A summed-area table counts open tiles inside the projected bounds of each
+candidate, expanded by two scene pixels. The camera BVH can reject a whole
+distant node only when all its contents are eligible for the background.
+Individual building ranges and terrain, road and other static chunks use
+the same coverage test. Actors, vegetation and shadow passes retain their
+existing visibility paths. There is no depth readback. The adaptive stage
+skips empty neighborhoods and stops retrying weak building coverage until
+the view turns or the neighborhood changes.
+
+On x86 GCC and Clang builds, a runtime AVX2 check selects the eight-corner
+vector projection. The scalar implementation is always available, including
+on other architectures. Use `--scalar-scenery-occlusion` to enable the same
+algorithm with scalar projection. See the [gameplay comparisons](benchmarks/scenery-occlusion-2026-12-10.md).
+
 ## Rendering and timing
 
 Both cached and full-rate town passes use the same [town shader](VIEWER.md#town-visibility)

@@ -5,6 +5,7 @@
 #include "renderer.hpp"
 #include "camera_occlusion.hpp"
 #include "terrain_horizon.hpp"
+#include "scenery_occlusion.hpp"
 #include "settings_file.hpp"
 #include "window_mode.hpp"
 #include "boid/bird_flock.hpp"
@@ -169,7 +170,8 @@ struct Options {
     std::optional<double> animationTime;
     std::optional<float> benchmarkWalkYaw;
     std::optional<viewer::GameplayWalk::Trial> streetTrial;
-    std::optional<int> streetOrder;
+    std::optional<int> streetOrder, occlusionOrder;
+    bool sceneryOcclusion=false, scalarScenery=false;
     std::optional<glm::vec2> spawn;
 };
 
@@ -349,6 +351,8 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--indoor-occlusion") options.cameraOcclusion = viewer::CameraOcclusionMode::Indoor;
         else if (argument == "--indoor-wall-occlusion") options.cameraOcclusion = viewer::CameraOcclusionMode::IndoorFullView;
         else if (argument == "--no-indoor-wall-occlusion") options.cameraOcclusion.reset();
+        else if (argument == "--scenery-occlusion") options.sceneryOcclusion=true;
+        else if (argument == "--scalar-scenery-occlusion") options.sceneryOcclusion=options.scalarScenery=true;
         else if (argument == "--terrain-horizon") options.terrainHorizon = true;
         else if (argument == "--no-terrain-horizon") options.terrainHorizon = false;
         else if (argument == "--sun-receiver-culling") options.sunReceiverCulling = true;
@@ -408,11 +412,11 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
             if (found == trials.end()) throw std::runtime_error("Unknown street trial: " + name);
             options.streetTrial = viewer::GameplayWalk::Trial(found - trials.begin());
         }
-        else if (argument == "--benchmark-street-order") {
+        else if (argument == "--benchmark-street-order" || argument == "--benchmark-occlusion-order") {
             const auto order = value();
             if (order.size() != 1 || order.front() < '0' || order.front() > '5')
-                throw std::runtime_error("--benchmark-street-order requires 0 through 5");
-            options.streetOrder = order.front() - '0';
+                throw std::runtime_error(argument + " requires 0 through 5");
+            (argument=="--benchmark-street-order" ? options.streetOrder : options.occlusionOrder)=order.front()-'0';
         }
         else if (argument == "--benchmark-walk") {
             const auto text = value();
@@ -450,6 +454,8 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (hasModel) throw std::runtime_error("Only one model filepath may be supplied");
         else { options.model = argument; hasModel = true; }
     }
+    if (options.occlusionOrder && (!options.benchmarkWalkYaw || options.streetOrder || options.streetTrial))
+        throw std::runtime_error("--benchmark-occlusion-order requires --benchmark-walk and selects its own trials");
     if (options.streetOrder && (!options.benchmarkWalkYaw || options.streetTrial))
         throw std::runtime_error("--benchmark-street-order requires --benchmark-walk and selects its own trials");
     if (options.benchmarkWalkYaw) {
@@ -563,6 +569,8 @@ void printHelp() {
               << "  --no-zombie-staggering Check zombie sight every simulation step\n"
               << "  --no-zombie-perception Skip activation scans, behaviors, sight and hearing\n"
               << "  --no-town-culling   Render all town draw instances for comparison\n"
+              << "  --scenery-occlusion Cull hidden distant cache ranges (or --scalar-scenery-occlusion)\n"
+              << "  --benchmark-occlusion-order 0..5 Rotate cache culling stages during --benchmark-walk\n"
               << "  --no-terrain-horizon Disable default terrain ridge culling of buildings\n"
               << "  --no-sun-receiver-culling Disable default sunlight receiver culling\n"
               << "  --deferred-terrain  Shade direct daylight terrain after opaque town surfaces\n"
@@ -2205,6 +2213,7 @@ int run(const Options& options) {
     app.groundItems = &groundItems;
     std::optional<viewer::CameraOcclusion> cameraOcclusion;
     std::optional<viewer::TerrainHorizon> terrainHorizon;
+    std::optional<viewer::SceneryOcclusion> sceneryOcclusion;
     viewer::Renderer renderer(model, options.shaders, trees ? &*trees : nullptr,
                               zombies ? &*zombies : nullptr, forests ? &*forests : nullptr, &dogs, options.treeWind);
     app.renderer = &renderer;
@@ -2273,6 +2282,11 @@ int run(const Options& options) {
     if (options.cameraOcclusion)
         renderer.setCameraOcclusion(&cameraOcclusion.emplace(model, *options.cameraOcclusion));
     if (options.terrainHorizon) renderer.setTerrainHorizon(&terrainHorizon.emplace(model));
+    if (options.sceneryOcclusion || options.occlusionOrder) {
+        auto& culling=sceneryOcclusion.emplace(model,options.scalarScenery);
+        renderer.setSceneryOcclusion(&culling,viewer::SceneryStage::Adaptive);
+        std::cout << "Scenery occlusion: " << (culling.avx2() ? "AVX2" : "scalar") << '\n';
+    }
     renderer.setSunReceiverCulling(options.sunReceiverCulling);
     renderer.setDeferredTerrain(options.deferredTerrain);
     renderer.setRoofBatching(options.roofBatching);
@@ -2364,6 +2378,12 @@ int run(const Options& options) {
             const auto trial = walk->trialAt(block, *options.streetOrder);
             setStreetTrial(trial);
             std::cout << "WALK_TRIAL " << block << ' ' << walk->trials[std::size_t(trial)] << '\n';
+        }
+        if (options.occlusionOrder && frameCount>=walk->settle && (frameCount-walk->settle)%walk->period==0) {
+            const int block=(frameCount-walk->settle)/walk->period;
+            const auto stage=walk->sceneryAt(block,*options.occlusionOrder);
+            renderer.setSceneryOcclusion(&*sceneryOcclusion,stage);
+            std::cout << "WALK_TRIAL " << block << ' ' << walk->sceneryNames[std::size_t(stage)] << '\n';
         }
         if (walk) walk->begin(frameCount);
         // Commit last frame's UI edits before newer keyboard shortcuts.

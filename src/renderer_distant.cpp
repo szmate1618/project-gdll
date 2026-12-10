@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "scenery_occlusion.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -6,6 +7,22 @@
 #include <glm/gtc/type_ptr.hpp>
 
 namespace viewer {
+void Renderer::setSceneryOcclusion(SceneryOcclusion* occlusion, SceneryStage stage) {
+    if (occlusion!=sceneryOcclusion_) {
+        if (sparseCapture_ && distantCache_) distantCache_->invalidate();
+        sparseCapture_=false;
+        sceneryOcclusion_=occlusion;
+    }
+    // Like a normal frame, a trial switch takes effect on the next refresh.
+    sceneryStage_=stage;
+}
+
+bool Renderer::hiddenScenery(const VisibilityBounds& bounds) const {
+    if (!sparseCapture_ || staticPass_!=StaticPass::Far || !sceneryOcclusion_->hides(bounds)) return false;
+    ++sceneryOcclusion_->stats.ranges;
+    return true;
+}
+
 void Renderer::setAdaptiveScenery(bool enabled) {
     adaptiveScenery_ = enabled;
     if (distantCache_) distantCache_->setAdaptive(enabled);
@@ -105,7 +122,8 @@ bool Renderer::hasDistantStatic(const Camera& camera, const glm::mat4& projectio
 bool Renderer::keepStaticDraw(std::size_t index) const {
     if (staticPass_ == StaticPass::All) return true;
     if (!staticCacheable_[index]) return staticPass_ == StaticPass::Near;
-    return keepStaticBounds(cacheBoundsForDraw(index, wallBatchEye_, wallBatchProjection_));
+    const auto& bounds=cacheBoundsForDraw(index, wallBatchEye_, wallBatchProjection_);
+    return keepStaticBounds(bounds) && !hiddenScenery(bounds);
 }
 
 const VisibilityBounds& Renderer::cacheBoundsForDraw(std::size_t index, glm::vec3 eye,

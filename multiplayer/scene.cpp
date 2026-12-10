@@ -123,6 +123,8 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
         else if (arg == "--streetlights" && !server) o.streetlights = true;
         else if (arg == "--distant-scene-cache" && !server) { o.distantSceneCache = true; o.graphics.distantScenery = viewer::distantSceneryShortcutIndex; }
         else if (arg == "--no-indoor-wall-occlusion" && !server) o.indoorWallOcclusion = false;
+        else if (arg == "--scenery-occlusion" && !server) o.sceneryOcclusion = true;
+        else if (arg == "--scalar-scenery-occlusion" && !server) o.sceneryOcclusion = o.scalarScenery = true;
         else if (arg == "--no-terrain-horizon" && !server) o.terrainHorizon = false;
         else if (arg == "--no-sun-receiver-culling" && !server) o.sunReceiverCulling = false;
         else if (arg == "--hidden" && !server) o.hidden = true;
@@ -152,6 +154,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
                                   << "        --fog-patches enables drifting patches of ground mist\n"
                                   << "        --streetlights enables decorative lamps on mapped poles at night\n"
                                   << "        --no-indoor-wall-occlusion disables indoor camera culling for comparison\n"
+                                  << "        --scenery-occlusion or --scalar-scenery-occlusion culls hidden distant cache ranges\n"
                                   << "        --no-terrain-horizon disables terrain ridge culling of buildings\n"
                                   << "        --no-sun-receiver-culling disables sunlight receiver culling\n";
             std::exit(0);

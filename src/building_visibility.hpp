@@ -6,6 +6,7 @@
 namespace viewer {
 
 class TerrainHorizon;
+class SceneryOcclusion;
 struct BuildingVisibilityView {
     glm::mat4 projectionView{1}, projection{1};
     glm::vec3 eye{0};
@@ -15,6 +16,8 @@ struct BuildingVisibilityView {
     const TerrainHorizon* horizon = nullptr;
     // On rectangle reuse only grouped, static batches can be skipped here.
     const HorizontalVisibilityRange* liveBatches = nullptr;
+    SceneryOcclusion* scenery = nullptr;
+    float cacheDistance = 0;
 };
 
 // Caller-owned scratch and temporal hints; use separate state for each camera.
@@ -57,6 +60,7 @@ private:
     VisibilityIndex index_;
     std::vector<std::size_t> items_; // Source ID, or sourceCount_ + batch ID.
     std::vector<Batch> batches_;
+    std::vector<bool> staticItems_;
     std::vector<Member> members_; // Contiguous per batch, ascending source IDs.
     std::size_t sourceCount_ = 0;
 };

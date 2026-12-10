@@ -74,6 +74,13 @@ int main(int argc, char** argv) {
                     "Outdoor culling must default on and accept independent client opt-outs");
         }
         {
+            const char* args[] = {"client", "--scenery-occlusion", "--scalar-scenery-occlusion"};
+            const auto normal=multiplayer::parseOptions(2,const_cast<char**>(args),false);
+            const auto fallback=multiplayer::parseOptions(3,const_cast<char**>(args),false);
+            require(!options.sceneryOcclusion && normal.sceneryOcclusion && !normal.scalarScenery &&
+                    fallback.sceneryOcclusion && fallback.scalarScenery,"Scenery CPU selection flags");
+        }
+        {
             const char* args[] = {"client", "--no-indoor-wall-occlusion"};
             require(multiplayer::parseOptions(1, const_cast<char**>(args), false).indoorWallOcclusion &&
                     !multiplayer::parseOptions(2, const_cast<char**>(args), false).indoorWallOcclusion,
@@ -146,6 +153,7 @@ int main(int argc, char** argv) {
         auto changed = options;
         changed.indoorWallOcclusion = false;
         changed.terrainHorizon = false;
+        changed.sceneryOcclusion = changed.scalarScenery = true;
         changed.sunReceiverCulling = false;
         changed.display.fullscreen = false;
         changed.display.resolution = glm::ivec2(960, 540);

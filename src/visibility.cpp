@@ -138,10 +138,19 @@ std::size_t VisibilityIndex::build(std::size_t first, std::size_t count) {
     return index;
 }
 
-template<bool PlaneHints>
+VisibilityStats VisibilityIndex::queryPruned(const glm::mat4& projectionView,
+        std::vector<std::size_t>& visible, const Prune& prune) const {
+    visible.clear();
+    VisibilityStats stats;
+    const Frustum frustum(projectionView);
+    if (!nodes_.empty()) visit<false,true>(0,&frustum,nullptr,visible,stats,nullptr,nullptr,&prune);
+    return stats;
+}
+
+template<bool PlaneHints, bool Pruning>
 void VisibilityIndex::visit(std::size_t index, const Frustum* frustum, const HorizontalVisibilityRange* range,
                             std::vector<std::size_t>& visible, VisibilityStats& stats,
-                            VisibilityQueryState* temporal, const VisibilityBounds* region) const {
+                            VisibilityQueryState* temporal, const VisibilityBounds* region, const Prune* prune) const {
     const auto& node = nodes_[index];
     ++stats.testedNodes;
     const auto overlaps = [&](const VisibilityBounds& bounds) {
@@ -157,11 +166,16 @@ void VisibilityIndex::visit(std::size_t index, const Frustum* frustum, const Hor
     const auto relation = frustum ? frustum->classify<PlaneHints>(node.bounds.minimum, node.bounds.maximum,
         nodePlane, stats.testedPlanes, stats.temporalRejects) : Frustum::Relation::Inside;
     if (relation == Frustum::Relation::Outside) return;
-    if (relation == Frustum::Relation::Inside && contained && (!range || range->contains(node.bounds))) {
+    if constexpr (Pruning) {
+        if ((*prune)(node.bounds,order_.data()+node.first,node.count)) return;
+        // An inside node can still contain several separately hidden streets.
+        if (relation==Frustum::Relation::Inside) frustum=nullptr;
+    }
+    if ((!Pruning || !node.left) && relation == Frustum::Relation::Inside && contained && (!range || range->contains(node.bounds))) {
         visible.insert(visible.end(), order_.begin() + node.first, order_.begin() + node.first + node.count);
     } else if (node.left != 0) {
-        visit<PlaneHints>(node.left, frustum, range, visible, stats, temporal, region);
-        visit<PlaneHints>(node.right, frustum, range, visible, stats, temporal, region);
+        visit<PlaneHints, Pruning>(node.left, frustum, range, visible, stats, temporal, region, prune);
+        visit<PlaneHints, Pruning>(node.right, frustum, range, visible, stats, temporal, region, prune);
     } else for (std::size_t offset = node.first; offset < node.first + node.count; ++offset) {
         const auto instance = order_[offset];
         ++stats.testedInstances;

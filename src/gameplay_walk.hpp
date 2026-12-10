@@ -2,6 +2,7 @@
 
 #include "file_fingerprint.hpp"
 #include "renderer.hpp"
+#include "scenery_occlusion.hpp"
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <array>
@@ -22,6 +23,10 @@ public:
         "control", "clip-overlay", "adaptive-scenery", "early-crowd", "cached-terrain", "cache-hud"};
     // Each launch sees all treatments. Across six launches each treatment
     // visits every simulation block once, with balanced preceding treatments.
+    static constexpr std::array<const char*, 6> sceneryNames{"off","walls","merged","surfaces","bvh","adaptive"};
+    static SceneryStage sceneryAt(int block, int order) {
+        return SceneryStage(trialAt(block,order));
+    }
     static Trial trialAt(int block, int order) {
         constexpr int sequence[] = {0, 1, 5, 2, 4, 3};
         return Trial((sequence[block % trials.size()] + order) % trials.size());
@@ -32,6 +37,7 @@ public:
         if (frame < settle || (frame-settle)%period != warmup) return;
         town_ = hidden_ = sun_ = zombies_ = 0;
         cached_ = refreshes_ = captureDraws_ = 0;
+        coverage_ = nodes_ = ranges_ = bypasses_ = 0;
         distance_ = 0;
         glFinish();
         start_ = glfwGetTime();
@@ -71,6 +77,10 @@ public:
         cached_ += cache.active;
         refreshes_ += cache.refreshed;
         captureDraws_ += cache.drawCalls;
+        coverage_ += cache.covered;
+        nodes_ += cache.hiddenNodes;
+        ranges_ += cache.hiddenRanges;
+        bypasses_ += cache.bypass;
         if ((frame-settle)%period != period-1) return;
         glFinish();
         constexpr double count = period-warmup;
@@ -80,6 +90,9 @@ public:
              << ' ' << eye.x << ' ' << eye.y << ' ' << eye.z << ' ' << distance_
              << ' ' << town_/count << ' ' << hidden_/count << ' ' << sun_/count << ' ' << zombies_/count;
         std::cout << line.str() << '\n';
+        if (coverage_ || bypasses_)
+            std::cout << "WALK_OCCLUSION " << (frame-settle)/period << ' ' << coverage_ << ' ' << nodes_
+                 << ' ' << ranges_ << ' ' << bypasses_ << '\n';
         if (cached_)
             std::cout << "WALK_CACHE " << (frame-settle)/period << ' ' << renderer.distantSceneDistance()
                       << ' ' << cached_ << ' ' << refreshes_ << ' ' << captureDraws_ << '\n';
@@ -90,6 +103,7 @@ private:
     glm::vec2 last_{};
     double start_ = 0, distance_ = 0;
     std::size_t town_ = 0, hidden_ = 0, sun_ = 0, zombies_ = 0;
+    std::size_t coverage_ = 0, nodes_ = 0, ranges_ = 0, bypasses_ = 0;
     std::size_t cached_ = 0, refreshes_ = 0, captureDraws_ = 0;
 };
 
