@@ -347,8 +347,9 @@ local camera and the currently rendered floorplan. Use
 Outdoors, the client also culls building batches hidden by terrain ridges
 and limits sunlight shadow work to the visible receiver area. Both default
 on. Use `--no-terrain-horizon` or `--no-sun-receiver-culling` for local
-comparisons. The terrain test requires direct rendering and the sun test
-requires sunlight shadows. Neither affects the server or map fingerprint.
+comparisons. The terrain test also works with the
+[distant scenery cache](../docs/DISTANT_SCENE_CACHE.md#terrain-horizon).
+The sun test requires sunlight shadows. Neither affects the server or map fingerprint.
 
 Use `--rain` for [rain, ground splashes and wet roads](../docs/VIEWER.md#rain).
 Exposed asphalt shows puddles with expanding ripples. Nearby moving cars

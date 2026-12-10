@@ -2631,7 +2631,7 @@ int run(const Options& options) {
                     app.displayedAnimationSeconds, birds->birds(), dayNightTint, &cameraAtmosphere);
             }
         }, simulationClock.seconds());
-        if (walk) walk->sample(frameCount,renderWidth,renderHeight);
+        if (walk) walk->sample(frameCount,renderWidth,renderHeight,renderer.distantCacheStats().active);
         if (app.collisionDebug && !sleepPlan.state().asleep(1))
             debug->draw(viewCamera, overlay, renderWidth, renderHeight);
         const auto& heldWeapon = app.weapons.equipped();

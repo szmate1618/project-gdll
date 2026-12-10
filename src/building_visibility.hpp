@@ -13,6 +13,8 @@ struct BuildingVisibilityView {
     bool frustumCulling = true, fixedExteriors = true, walls = true;
     const OcclusionView* occlusion = nullptr;
     const TerrainHorizon* horizon = nullptr;
+    // On rectangle reuse only grouped, static batches can be skipped here.
+    const HorizontalVisibilityRange* liveBatches = nullptr;
 };
 
 // Caller-owned scratch and temporal hints; use separate state for each camera.

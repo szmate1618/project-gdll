@@ -123,6 +123,7 @@ BuildingVisibilityStats BuildingVisibility::query(const BuildingVisibilityView& 
         const auto& batch = batches_[item - sourceCount_];
         const bool grouped = batch.fixedExterior ? view.fixedExteriors :
             view.walls && !buildingDetailsNear(batch.detail.bounds, batch.detail.distance, view.eye, view.projection);
+        if (grouped && view.liveBatches && !view.liveBatches->intersects(batch.bounds)) continue;
         if (grouped && view.horizon && view.horizon->hides(batch.bounds)) {
             ++stats.hiddenBatches;
             continue;

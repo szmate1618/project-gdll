@@ -21,6 +21,7 @@ public:
     void begin(int frame) {
         if (frame < settle || (frame-settle)%period != warmup) return;
         town_ = hidden_ = sun_ = zombies_ = 0;
+        cached_ = refreshes_ = captureDraws_ = 0;
         distance_ = 0;
         glFinish();
         start_ = glfwGetTime();
@@ -34,10 +35,11 @@ public:
         backward = frame >= settle && !forward;
     }
 
-    void sample(int frame, int width, int height) {
-        // One scene sample before the HUD, followed by warmup. No readback
-        // or hashing in the measured interval.
-        if (frame < settle || (frame-settle)%period != 0) return;
+    void sample(int frame, int width, int height, bool cacheActive) {
+        // Check a refresh and the last reuse before the next 15 Hz capture.
+        // All readbacks precede the timed interval and the HUD.
+        const int phase = (frame-settle)%period;
+        if (frame < settle || (phase != 0 && !(cacheActive && phase == 3))) return;
         std::string pixels(std::size_t(width)*height*4, '\0');
         glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
         const auto color = dataSha256(pixels);
@@ -55,6 +57,10 @@ public:
         hidden_ += renderer.sceneStats().horizonBatches;
         sun_ += renderer.sceneStats().sunTrees;
         zombies_ += renderer.zombieVisibleCount();
+        const auto& cache = renderer.distantCacheStats();
+        cached_ += cache.active;
+        refreshes_ += cache.refreshed;
+        captureDraws_ += cache.drawCalls;
         if ((frame-settle)%period != period-1) return;
         glFinish();
         constexpr double count = period-warmup;
@@ -64,6 +70,9 @@ public:
              << ' ' << eye.x << ' ' << eye.y << ' ' << eye.z << ' ' << distance_
              << ' ' << town_/count << ' ' << hidden_/count << ' ' << sun_/count << ' ' << zombies_/count;
         std::cout << line.str() << '\n';
+        if (cached_)
+            std::cout << "WALK_CACHE " << (frame-settle)/period << ' ' << renderer.distantSceneDistance()
+                      << ' ' << cached_ << ' ' << refreshes_ << ' ' << captureDraws_ << '\n';
     }
 
 private:
@@ -71,6 +80,7 @@ private:
     glm::vec2 last_{};
     double start_ = 0, distance_ = 0;
     std::size_t town_ = 0, hidden_ = 0, sun_ = 0, zombies_ = 0;
+    std::size_t cached_ = 0, refreshes_ = 0, captureDraws_ = 0;
 };
 
 } // namespace viewer

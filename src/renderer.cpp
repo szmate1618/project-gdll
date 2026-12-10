@@ -483,11 +483,11 @@ void Renderer::sortOpaqueScene() {
 
 void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const glm::vec3& eye,
                                       const glm::mat4& projection, const OcclusionView* occlusion,
-                                      const TerrainHorizon* horizon) {
+                                      const TerrainHorizon* horizon, const HorizontalVisibilityRange* liveBatches) {
     std::size_t extraBatchSources = 0;
     if ((fixedExteriorBatching_ || wallBatching_) && !buildingVisibility_.empty()) {
         const BuildingVisibilityView view{projectionView, projection, eye, forestVisibilityRange(),
-                                           sceneCulling_, fixedExteriorBatching_, wallBatching_, occlusion, horizon};
+                                           sceneCulling_, fixedExteriorBatching_, wallBatching_, occlusion, horizon, liveBatches};
         const auto stats = buildingVisibility_.query(view, visibleScene_, buildingCameraVisibility_);
         extraBatchSources = stats.extraSources;
         sceneStats_.horizonBatches = stats.hiddenBatches;
@@ -780,12 +780,19 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     }
     const bool restrictedView = occlusion && (occlusion->full || occlusion->portalVisibility);
     const auto& nearQuery = restrictedView ? occlusion->query : projectionView;
-    if (cacheRequested) {
-        gatherVisibleSceneDraws(projectionView, camera.position(), projection);
+    // A visible distant terrain chunk guarantees the cache will be used.
+    // Defer building selection until update tells us which pass needs it.
+    const bool terrainCache = cacheRequested && terrainHorizon_ && terrainHorizon_->supported() &&
+        sceneCulling_ && !occlusion && !forestViewRange_ && !buildingVisibility_.empty() &&
+        !staticChunks_.empty() && staticChunks_[0] &&
+        hasDistantChunks(*staticChunks_[0], projectionView, camera.position());
+    const auto gatherCachedTown = [&](const TerrainHorizon* ridge, const HorizontalVisibilityRange* live) {
+        gatherVisibleSceneDraws(projectionView, camera.position(), projection, nullptr, ridge, live);
         if (!opaqueScene_.empty() || !transparentScene_.empty()) prepareTownShader();
         selectBasicShader(true);
-    }
-    const bool cache = cacheRequested && hasDistantStatic(camera, projection);
+    };
+    if (cacheRequested && !terrainCache) gatherCachedTown(nullptr, nullptr);
+    const bool cache = cacheRequested && (terrainCache || hasDistantStatic(camera, projection));
     if (cache) {
         if (!distantCache_) distantCache_ = std::make_unique<DistantSceneCache>(shaderDirectory_);
         distantCache_->setDistance(distantSceneDistance_);
@@ -793,6 +800,13 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         distantCache_->update(camera, projection, width_, height_, cacheSeconds,
             [&](const glm::mat4& captureView, const glm::mat4& captureProjection) {
+                if (terrainCache) {
+                    // A crossing beyond the split plus one chunk diagonal
+                    // is guaranteed to belong to the capture, never the foreground.
+                    const double start = distantSceneDistance_ + staticChunks_[0]->maxHorizontalSpan + .1;
+                    const bool ridge = terrainHorizon_->prepare(camera.position(), camera.direction(), start);
+                    gatherCachedTown(ridge ? terrainHorizon_ : nullptr, nullptr);
+                }
                 selectBasicShader(true);
                 materialState_.reset();
                 staticPass_ = StaticPass::Far;
@@ -801,6 +815,12 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                 distantCache_->stats.drawCalls += sceneStats_.drawCalls + treeStats_.drawCalls + forestStats_.drawCalls;
             });
         distantStats_ = distantCache_->stats;
+        if (terrainCache && !distantStats_.refreshed) {
+            // The split is anchored at the capture, even as the camera moves.
+            const auto eye = distantCache_->origin();
+            const HorizontalVisibilityRange live{{eye.x,eye.z}, distantSceneDistance_};
+            gatherCachedTown(nullptr, &live);
+        }
         sceneStats_.drawCalls = 0;
         forestStats_.volumes = forestStats_.drawCalls = 0;
     } else if (distantCache_) distantCache_->invalidate();
@@ -810,8 +830,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     glDepthMask(GL_TRUE);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     selectBasicShader(true);
-    // The cache already gathered the full camera list. Filter its live draws
-    // after the near/far split, preserving the original list for far captures.
+    // Filter indoor occlusion after the near/far split to preserve far captures.
     const auto* cachedVisibility=cache && occlusion && (occlusion->hiddenItems || occlusion->portalVisibility)
         ? occlusion : nullptr;
     if (cache) {

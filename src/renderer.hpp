@@ -300,6 +300,7 @@ private:
     struct SourceRun { GLsizei firstIndex; std::uint32_t chunk; };
     struct StaticChunks {
         GLuint buffer = 0;
+        double maxHorizontalSpan = 0;
         std::vector<StaticChunk> chunks;
         VisibilityIndex visibility;
         std::vector<std::size_t> visible;
@@ -307,6 +308,7 @@ private:
         std::vector<SourceRun> sourceRuns;
     };
     std::vector<std::unique_ptr<StaticChunks>> staticChunks_;
+    bool hasDistantChunks(StaticChunks& chunks, const glm::mat4& projectionView, glm::vec3 eye) const;
     void selectSourceRanges(const StaticChunks& chunks, GLsizei endIndex);
     // Shared CPU argument scratch; glMultiDrawElements consumes it immediately.
     std::vector<GLsizei> staticChunkCounts_;
@@ -564,7 +566,8 @@ private:
     void drawGrenades(const glm::mat4& projectionView);
     void gatherVisibleSceneDraws(const glm::mat4& projectionView, const glm::vec3& eye,
                                  const glm::mat4& projection, const OcclusionView* occlusion = nullptr,
-                                 const TerrainHorizon* horizon = nullptr);
+                                 const TerrainHorizon* horizon = nullptr,
+                                 const HorizontalVisibilityRange* liveBatches = nullptr);
     void sortOpaqueScene();
     const Material& material(const ModelGPU& model, int index) const;
     std::filesystem::path shaderDirectory_;

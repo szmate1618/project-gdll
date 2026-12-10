@@ -1,5 +1,6 @@
 #include "renderer.hpp"
 #include "outdoor_trials.hpp"
+#include "settings_file.hpp"
 #include "frame_profile.hpp"
 #include "frame_stage_profile.hpp"
 #include "file_fingerprint.hpp"
@@ -168,12 +169,14 @@ int positive(const char* text) {
 
 int main(int argc, char** argv) {
     bool outdoor = false, turn = false;
+    std::optional<std::filesystem::path> cacheProfile;
     bool compareDepth = false, throughput = false, distantCache = false;
     std::vector<char*> positional{argv[0]};
     for (int i=1;i<argc;++i) {
         const std::string arg(argv[i]);
         if (arg == "--compare-depth") compareDepth = true;
         else if (arg == "--compare-outdoor") outdoor = true;
+        else if (arg == "--compare-cached-horizon" && i+1 < argc) cacheProfile = argv[++i];
         else if (arg == "--turn") turn = true;
         else if (arg == "--throughput") throughput = true;
         else if (arg == "--distant-cache") distantCache = true;
@@ -182,12 +185,25 @@ int main(int argc, char** argv) {
     }
     argc = int(positional.size()); argv = positional.data();
     if (argc < 7 || argc > 11) {
-        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-depth | --compare-outdoor [--turn]] [--1080p] [--throughput] [--distant-cache]\n";
+        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-depth | --compare-outdoor | --compare-cached-horizon SETTINGS] [--turn] [--1080p] [--throughput] [--distant-cache]\n";
         return 1;
     }
     try {
-        if ((outdoor && compareDepth) || (turn && (!outdoor || !throughput)))
-            throw std::runtime_error("Use --turn with --compare-outdoor --throughput, separate from --compare-depth");
+        if ((outdoor && compareDepth) || (turn && (!(outdoor || cacheProfile) || !throughput)))
+            throw std::runtime_error("Turning requires an outdoor or cached horizon throughput comparison");
+        viewer::GraphicsSettings graphics;
+        if (cacheProfile) {
+            if (outdoor || compareDepth || !throughput || width == 1920)
+                throw std::runtime_error("Use --compare-cached-horizon SETTINGS with --throughput and no resolution override");
+            const auto saved = viewer::readSettings(*cacheProfile);
+            if (!saved || saved->graphics.distantScenery == viewer::distantSceneryDisabledIndex)
+                throw std::runtime_error("Expected saved graphics settings with distant scenery enabled");
+            graphics = saved->graphics;
+            const auto size = viewer::renderResolutions[graphics.resolution];
+            width = size.x;
+            height = size.y;
+            distantCache = true;
+        }
         const bool profileStages = argc == 11;
         if (profileStages && std::string(argv[10]) != "--profile")
             throw std::runtime_error("The final optional argument must be --profile");
@@ -211,10 +227,17 @@ int main(int argc, char** argv) {
         auto physics = std::make_shared<viewer::PhysicsWorld>();
         viewer::VehicleLayer emptyCars(physics);
         std::optional<viewer::TerrainHorizon> ridge;
-        if (outdoor) ridge.emplace(scene);
+        if (outdoor || cacheProfile) ridge.emplace(scene);
         viewer::Renderer renderer(scene, shaders, &trees, nullptr, &forest);
         renderer.resize(width, height);
         renderer.setDistantSceneCache(distantCache);
+        if (cacheProfile) {
+            renderer.setDistantSceneDistance(viewer::distantSceneryDistances[graphics.distantScenery]);
+            renderer.setShadowCasters(graphics.shadowCasters);
+            renderer.setSkipHighestDetail(graphics.skipHighestDetail);
+            renderer.setAmbientOcclusion(graphics.ambientOcclusion);
+            renderer.setSunReceiverCulling(true);
+        }
         if (compareDepth && !renderer.reversedDepthSupported())
             throw std::runtime_error("Depth comparison requires ARB_clip_control");
         const std::array<viewer::SceneDepthMode,3> depthModes{viewer::SceneDepthMode::Conventional24,
@@ -230,6 +253,11 @@ int main(int argc, char** argv) {
                  << "\nworkload=map with fixed position; no AI/audio/player updates/dynamic physics/presentation"
                  << "\nclock=deterministic 60 Hz animation and scenery cache; no simulation steps"
                  << "\ndistant_cache=" << distantCache
+                 << "\ncompare_cached_horizon=" << bool(cacheProfile)
+                 << "\ncache_distance=" << renderer.distantSceneDistance()
+                 << "\nshadow_casters=" << int(renderer.shadowCasters())
+                 << "\nskip_highest_detail=" << renderer.skipHighestDetail()
+                 << "\nambient_occlusion=" << renderer.ambientOcclusionEnabled()
                  << "\ntiming=" << (throughput ? "completed block wall time including final GPU fence" :
                                     "asynchronous GPU timestamps; max four frames in flight; waits outside CPU timers")
                  << "\ndriving=prototype vehicle below camera; occupancy suppresses held flashlight; headlights retained"
@@ -276,7 +304,8 @@ int main(int argc, char** argv) {
                 if (turn) camera.setOrientation(camera.yawDegrees()+float(90*seconds),camera.pitchDegrees());
                 return camera;
             };
-            const int modes = outdoor ? 6 : compareDepth ? 3 : 1;
+            std::array<Capture,2> cacheReference;
+            const int modes = cacheProfile ? 4 : outdoor ? 6 : compareDepth ? 3 : 1;
             for (int round = 0; round < rounds; ++round) for (int variant=0;variant<modes;++variant) {
                 const int mode=(round+variant)%3;
                 if (compareDepth) renderer.setSceneDepthMode(depthModes[std::size_t(mode)]);
@@ -286,13 +315,30 @@ int main(int argc, char** argv) {
                     trial.apply(renderer,*ridge);
                     caseName += std::string("-")+trial.name;
                 }
-                for (int frame = 0; frame < warmup; ++frame) { renderer.render(pose(frame / 60.0), frame / 60.0, {}, frame / 60.0); glfwPollEvents(); }
+                // At a fixed 60 Hz each 15 Hz refresh has three reuse frames.
+                // Isolate both phases without introducing test switches in the renderer.
+                constexpr int order[]{0,1,3,2};
+                constexpr const char* names[]{"off","capture","reuse","both"};
+                const int phases = cacheProfile ? (round+order[variant])%4 : 0;
+                if (cacheProfile) {
+                    caseName += std::string("-")+names[phases];
+                    renderer.setDistantSceneCache(true);
+                }
+                const auto renderFrame = [&](int frame) {
+                    const bool capture = frame%4 == 0;
+                    if (cacheProfile) renderer.setTerrainHorizon((phases & (capture ? 1 : 2)) ? &*ridge : nullptr);
+                    const double seconds = frame/60.;
+                    renderer.render(pose(seconds),seconds,{},seconds);
+                    if (cacheProfile && (!renderer.distantCacheStats().active ||
+                                         renderer.distantCacheStats().refreshed != capture))
+                        throw std::runtime_error("Cached horizon comparison needs uninterrupted 15 Hz captures");
+                };
+                for (int frame = 0; frame < warmup; ++frame) { renderFrame(frame); glfwPollEvents(); }
                 waitForGpu(); // Untimed warmup must not spill into measured submission.
                 if (throughput) {
                     const auto start = Clock::now();
                     for (int frame = 0; frame < frames; ++frame) {
-                        const double seconds = (frame + warmup) / 60.0;
-                        renderer.render(pose(seconds), seconds, {}, seconds);
+                        renderFrame(frame + warmup);
                         glFlush();
                     }
                     waitForGpu();
@@ -302,8 +348,22 @@ int main(int argc, char** argv) {
                     profileRound(renderer, view.camera, output, caseName, round, frames, profileStages, stageOutput);
                 }
                 if (round == 0) {
-                    renderer.render(view.camera, 0, {}, 0);
+                    renderFrame(0);
                     renderer.writeScreenshot(output / (caseName + ".ppm"));
+                    if (cacheProfile) {
+                        for (int i=0; i<2; ++i) {
+                            if (i) renderFrame(3);
+                            auto& reference = cacheReference[i];
+                            if (phases == 0) reference.read();
+                            else {
+                                Capture current;
+                                current.read();
+                                if (current.rgb != reference.rgb || current.depth != reference.depth)
+                                    throw std::runtime_error("Cached color/depth mismatch in " + caseName +
+                                                             (i ? " on reuse" : " on refresh"));
+                            }
+                        }
+                    }
                 }
                 const auto stats = renderer.treeStats();
                 counters << caseName << ',' << round << ',' << stats.visible << ',' << stats.drawCalls << ',' << stats.triangles << ','

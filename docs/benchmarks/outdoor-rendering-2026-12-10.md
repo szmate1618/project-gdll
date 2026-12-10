@@ -67,7 +67,8 @@ the extra pass. Pitch alone would miss the level industrial view.
   below a nearer ridge across its full width. This leaves trees, individual
   near walls and shadow queries alone. The code skips unsupported meshes,
   unsafe eye positions, clipped forest views, active camera occlusion,
-  zoom and distant-cache rendering.
+  zoom and, in this original experiment, distant-cache rendering.
+  See the [subsequent cache results](cached-horizon-2026-12-10.md).
 - `--sun-receiver-culling` bounds the part of the view within the 120 m
   shadow range in light-space X and Y. It expands the rectangle by three
   texels for filtering and rounding, restricts caster queries, and scissors

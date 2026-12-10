@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "terrain_horizon.hpp"
 #include "tree_billboard_fixture.hpp"
 #include <GLFW/glfw3.h>
 #include <cmath>
@@ -141,6 +142,60 @@ void checkBatchedTown(viewer::SceneDepthMode mode) {
         ++frame;
     }
     viewer::Renderer::checkErrors("batched town distant cache integration");
+}
+void checkCachedRidge(viewer::SceneDepthMode mode) {
+    viewer::Model model;
+    auto& terrain = model.primitives.emplace_back();
+    model.draws.push_back({0,glm::mat4(1),"terrain"});
+    constexpr unsigned cols = 81, rows = 151;
+    for (unsigned z=0; z<rows; ++z) for (unsigned x=0; x<cols; ++x) {
+        const float depth = 1400.f-10.f*z;
+        const float h = depth >= 590 && depth <= 750 ? 85.f : 0.f;
+        terrain.vertices.push_back({{10.f*x-400,h,-depth},{0,1,0}});
+    }
+    for (int half=0; half<2; ++half) for (unsigned z=0; z+1<rows; ++z) for (unsigned x=0; x+1<cols; ++x) {
+        const auto i = z*cols+x;
+        if (half==0) terrain.indices.insert(terrain.indices.end(),{i,i+cols,i+cols+1});
+        else terrain.indices.insert(terrain.indices.end(),{i,i+cols+1,i+1});
+    }
+    quad(model,{0,40,-1100},{40,0,0},{0,30,0},{1,0,0,1});
+    model.draws.back().name = "building_hidden_roof";
+    quad(model,{130,135,-1100},{40,0,0},{0,120,0},{0,1,0,1});
+    model.draws.back().name = "building_visible_walls";
+    // Inside the first split, but outside it from the next camera position.
+    // It must stay live until the capture origin actually moves.
+    quad(model,{-40,18,-247},{10,0,0},{0,10,0},{0,0,1,1});
+    model.draws.back().name = "building_edge_roof";
+    viewer::TerrainHorizon ridge(model);
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+    renderer.setSceneDepthMode(mode);
+    renderer.resize(320,180);
+    renderer.setShadows(false);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    viewer::Camera camera;
+    std::vector<std::vector<unsigned char>> reference;
+    for (bool enabled : {false,true}) {
+        renderer.setTerrainHorizon(enabled ? &ridge : nullptr);
+        renderer.setDistantSceneCache(true);
+        renderer.setDistantSceneDistance(250);
+        for (int frame=0; frame<6; ++frame) {
+            if (frame==5) renderer.setDistantSceneDistance(1000);
+            camera.setPosition({float(frame),5,4.f*frame});
+            camera.setOrientation(-90.f+frame,0);
+            renderer.render(camera,frame/60.,{},frame/60.);
+            const auto stats = renderer.distantCacheStats();
+            require(stats.active && stats.refreshed == (frame==0 || frame>=4),
+                    "Ridge test changed cache refresh cadence");
+            require(renderer.sceneStats().horizonBatches == (enabled && (frame==0 || frame==4) ? 1u : 0u),
+                    "Only a ridge drawn into this capture may hide a cached building");
+            if (frame<4) require(pixel(camera,{-40,18,-247}).b > 240,
+                                 "Movement lost a live building at the cache boundary");
+            if (!enabled) reference.push_back(pixels(320,180));
+            else require(reference[frame]==pixels(320,180), "Ridge culling changed a fresh or reused rectangle");
+        }
+    }
+    viewer::Renderer::checkErrors("cached terrain horizon");
 }
 void checkMovingTrees() {
     viewer::Model model;
@@ -301,6 +356,7 @@ int main() {
             if (mode == viewer::SceneDepthMode::Reversed32 && !reversed) continue;
             run(mode);
             checkBatchedTown(mode);
+            checkCachedRidge(mode);
         }
         std::cout << "Distant cache rendering passed (" << glGetString(GL_RENDERER) << ")\n";
     }

@@ -71,6 +71,12 @@ void terrainRidge() {
     const viewer::VisibilityBounds hidden{{-5,0,-220},{5,10,-200}};
     viewer::TerrainHorizon ridge(model);
     require(ridge.prepare(eye,forward) && ridge.hides(hidden), "Ridge failed to hide a distant batch");
+    const viewer::VisibilityBounds raised{{-5,4,-285},{5,10,-265}};
+    require(ridge.prepare(eye,forward,145) && !ridge.hides(raised),
+            "A ridge preceding the distant samples must not hide a cached building");
+    require(ridge.prepare(eye,forward,100) && !ridge.hides(raised),
+            "A ray starting below distant terrain must not use a foreground crossing");
+    require(ridge.prepare(eye,forward), "Direct rendering failed after a cached test");
     require(!ridge.hides({hidden.minimum,{5,40,-200}}), "Visible rooftop behind ridge was rejected");
     require(!ridge.hides({hidden.minimum,{5,10,-60}}), "A batch crossing the ridge was rejected");
     require(!ridge.prepare({0,-1,0},forward) && !ridge.hides(hidden), "Underground eye reused a ridge");
@@ -78,6 +84,17 @@ void terrainRidge() {
     require(ridge.prepare({145,2,0},forward), "Eye in the last terrain cell lost its horizon");
     require(!ridge.prepare({150,2,0},forward), "Near plane may cross the map boundary");
     require(!ridge.prepare(eye,{0,1,0}), "Vertical camera has no horizontal heading");
+    for (unsigned z=8;z<=15;++z) for (unsigned x=0;x<cols;++x)
+        mesh.vertices[z*cols+x].position.y=30;
+    viewer::TerrainHorizon farther(model);
+    require(farther.prepare(eye,forward,100) && !farther.hides(raised),
+            "Two high samples must not imply a front-facing terrain crossing");
+    require(farther.prepare(eye,forward,60) && farther.hides(raised),
+            "A complete crossing beyond the cache boundary failed to hide a building");
+    require(!farther.hides({{-5,-15,-285},raised.maximum}),
+            "The valley must lie below every sightline through the building");
+    for (unsigned z=8;z<=15;++z) for (unsigned x=0;x<cols;++x)
+        mesh.vertices[z*cols+x].position.y=0;
     for (unsigned z=18;z<=22;++z) mesh.vertices[z*cols+15].position.y=0;
     viewer::TerrainHorizon gap(model);
     require(gap.prepare(eye,forward) && !gap.hides(hidden), "Horizon filled a narrow valley");

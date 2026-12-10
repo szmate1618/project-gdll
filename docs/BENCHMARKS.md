@@ -665,6 +665,41 @@ timeline. A 240-frame block covers one rotation. The separate image check
 compares 12 headings per view. Use matching rounds and views for paired
 timing differences. See the [Radeon 660M results](benchmarks/outdoor-rendering-2026-12-10.md).
 
+## Cached terrain horizon
+
+Use `--compare-cached-horizon SETTINGS --throughput` to test a saved
+graphics profile with distant scenery enabled. Pass the application's
+`settings.toml` path. As in the viewer, a missing file falls back to
+`graphics.toml` in the same directory. The harness reads the scene
+resolution, cache distance, shadow casters, detail and ambient occlusion
+preferences. It does not update the profile.
+
+At 60 simulated frames per second, the cache refreshes every fourth frame.
+The benchmark checks this cadence and compares four modes in balanced order.
+`off` uses the original cache, `capture` tests ridges only on refreshes,
+`reuse` skips distant building batches only on intervening frames and
+`both` enables both changes. Use multiples of four rounds and four frames.
+The first round also compares color and depth on a fresh and a reused frame.
+Use views with distant scenery throughout the measurement.
+See the [250 m and 500 m gameplay and rendering results](benchmarks/cached-horizon-2026-12-10.md).
+
+```bash
+cmake --build build --target benchmark_render_wins -j4
+mkdir -p build/benchmarks
+trial=$(mktemp -d build/benchmarks/cache-horizon-XXXXXXXX)
+sed -n '1p;4p;9p' tests/outdoor_views.txt > "$trial/routes.txt"
+for app in viewer multiplayer; do
+  profile=build/userdata/settings.toml
+  if [ "$app" = multiplayer ]; then profile=build/multiplayer/userdata/settings.toml; fi
+  ./build/benchmark_render_wins output/godollo.glb output/trees.instances.json \
+    output/osm/forest_patches.json "$trial/routes.txt" shaders "$trial/$app" 8 120 trial- \
+    --compare-cached-horizon "$profile" --throughput
+  ./build/benchmark_render_wins output/godollo.glb output/trees.instances.json \
+    output/osm/forest_patches.json "$trial/routes.txt" shaders "$trial/$app-turn" 4 240 trial-street \
+    --compare-cached-horizon "$profile" --throughput --turn
+done
+```
+
 ## First-person gameplay walk
 
 The standalone viewer can replay movement through the normal player
@@ -676,9 +711,11 @@ and repeats, looking 24 degrees to either side. Objects and actors can
 block movement. Check the recorded distance before interpreting a route.
 
 The example copies the built executable into a fresh directory so the
-viewer uses built-in graphics defaults. A saved distant scenery distance
-can bypass the horizon test and a saved shadow setting of `none` eliminates
-sun shadow work. Use separate doodad saves for independent runs.
+viewer uses built-in graphics defaults. To test a saved graphics profile,
+copy its settings file into a `userdata` subdirectory next to the executable
+and omit `--windowed --resolution 1280x720`. Compare the normal run to
+`--no-terrain-horizon` alone to keep shadows identical. Use separate
+doodad saves for independent runs.
 
 ```bash
 cmake --build build --target godollo_viewer -j4
@@ -701,7 +738,8 @@ done
 ```
 
 Each block starts with an untimed check of scene color and depth before
-overlays. `WALK_SAMPLE` reports the zero-based frame number and the two
+overlays. When caching is active, a second check follows three frames later
+to sample reuse. `WALK_SAMPLE` reports the zero-based frame number and the two
 SHA-256 hashes. After 24 warmup frames the viewer waits for the GPU,
 times 96 complete game frames and drains the GPU again. The timed interval
 includes simulation, preparation, rendering, overlays and HUD. Hidden
@@ -712,7 +750,10 @@ frame, final camera X/Y/Z, horizontal metres traveled in the timed frames,
 then per-frame means for town draws, building batches rejected by terrain,
 trees selected for sun shadows and visible zombies. Pair the same block
 and run number with the switches off and on. Check positions, actor counts
-and hashes before interpreting differences. See the [gameplay results](benchmarks/outdoor-gameplay-2026-12-10.md).
+and hashes before interpreting differences. `WALK_CACHE` reports the block
+number, cache distance in metres, frames with an active cache, refresh count
+and total capture draw calls for that timed interval. Divide the last value
+by the refresh count for calls per capture. See the [direct gameplay results](benchmarks/outdoor-gameplay-2026-12-10.md).
 
 ## Camera occlusion in town and inside buildings
 

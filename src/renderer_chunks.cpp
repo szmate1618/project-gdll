@@ -44,6 +44,8 @@ void Renderer::prepareStaticChunks(std::size_t index, const Model& model) {
     std::vector<VisibilityBounds> bounds;
     for (const auto& entry : cells) {
         const auto& cell = entry.second;
+        const auto extent = cell.bounds.maximum - cell.bounds.minimum;
+        chunks.maxHorizontalSpan = std::max(chunks.maxHorizontalSpan, glm::length(glm::dvec2(extent.x,extent.z)));
         const auto id = static_cast<std::uint32_t>(chunks.chunks.size());
         for (const auto first : cell.runStarts) chunks.sourceRuns.push_back({first, id});
         chunks.chunks.push_back({cell.bounds, static_cast<GLsizei>(cell.indices.size()), indices.size() * sizeof(std::uint32_t)});

@@ -40,7 +40,35 @@ vehicles, props, effects, shadows and the HUD retain their normal cadence.
 Views without distant static candidates bypass capture allocation and drawing.
 The camera visibility list may represent a batch of fixed roofs, entrances,
 balcony railings or distant walls with one source ID. The complete batch bounds
-determine cache eligibility. Visible-object counters include all selected sources.
+determine cache eligibility. Visible-object counters include the sources
+selected for the current frame. During reuse this can exclude distant batches.
+
+## Terrain horizon
+
+On generated heightfields, a visible distant terrain chunk lets the renderer
+decide which building batches to select before sorting the town. A refresh
+uses the capture camera. It ignores ridges in the live foreground because
+the camera can move between captures and expose the landscape behind them.
+Sampling starts one maximum horizontal terrain chunk diagonal beyond the
+selected distance. Even a chunk extending back toward the camera at that
+point is part of the distant pass.
+
+The test needs two samples in each angular interval across the whole batch.
+The first puts even the lowest sightline above the highest possible terrain.
+The second puts even the highest sightline below the lowest possible terrain,
+before reaching the nearest part of the batch. Together they prove a
+crossing of the continuous terrain inside the captured image. This also
+handles rays that enter the distant region already below the terrain.
+
+Between refreshes the renderer skips grouped static buildings wholly outside
+the horizontal cache radius around the **last capture position**. Batches
+crossing the boundary still go through the ordinary three-dimensional check.
+The camera can move and turn without reusing any prior horizon as a live
+occluder. Indoor occlusion, clipped forest views and unsupported grids keep
+the existing selection path. Use `--no-terrain-horizon` to disable both
+parts of this optimization.
+
+## Rendering and timing
 
 Both cached and full-rate town passes use the same [town shader](VIEWER.md#town-visibility)
 for the frame. The renderer prepares lighting and camera uniforms before a

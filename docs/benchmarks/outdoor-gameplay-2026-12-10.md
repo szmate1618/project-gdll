@@ -73,13 +73,15 @@ launch orders. Blocks within a launch share the same world history.
 These measurements used the built-in graphics defaults in an isolated
 executable directory. Saved settings were left intact. Both local profiles
 had distant scenery caching enabled and shadow casters set to None.
-The cache reuses other camera views, so the terrain test is bypassed.
+The version measured here bypassed the terrain test during cache use.
+The [cached gameplay follow-up](cached-horizon-2026-12-10.md) tests
+the subsequent cache implementation at both saved distances.
 Disabling shadows removes the sun pass. A separate street check using
 the saved viewer preset at 1280×720 reported zero terrain rejections and
 zero sun trees in both modes, with matching sampled color and depth.
 The table above does not predict gains for that preset.
 
-To exercise both optimizations, open **F12 → Graphics**, set **Distant
+To reproduce the direct path, open **F12 → Graphics**, set **Distant
 scenery** to **Disabled** and choose **+Trees** or higher for **Shadow
 casters**. The measured runs used **+Objects** and allowed highest detail.
 Enabling additional graphics features changes the total work per frame.

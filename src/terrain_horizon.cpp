@@ -44,7 +44,7 @@ TerrainHorizon::TerrainHorizon(const Model& model) {
     rows_ = int(height);
 }
 
-bool TerrainHorizon::prepare(glm::vec3 eye, glm::vec3 forward) {
+bool TerrainHorizon::prepare(glm::vec3 eye, glm::vec3 forward, double farStart) {
     ready_ = false;
     const glm::dvec2 direction(forward.x,forward.z);
     if (heights_.empty() || !(glm::length(direction) > 1e-6)) return false;
@@ -71,8 +71,11 @@ bool TerrainHorizon::prepare(glm::vec3 eye, glm::vec3 forward) {
     eye_ = eye;
     forward_ = glm::normalize(direction);
     right_ = {-forward_.y,forward_.x};
-    for (std::size_t p=0; p<distances.size(); ++p) {
-        const double depth = distances[p];
+    capture_ = farStart > 0;
+    distances_ = capture_ ? distant : direct;
+    if (capture_) for (auto& d : distances_) d += farStart;
+    for (std::size_t p=0; p<distances_.size(); ++p) {
+        const double depth = distances_[p];
         for (int b=0; b<bins; ++b) {
             // At this forward depth, enclose the entire angular interval.
             // Every point on a triangle is at least as high as its lowest vertex.
@@ -80,12 +83,18 @@ bool TerrainHorizon::prepare(glm::vec3 eye, glm::vec3 forward) {
             const auto c = (offset + depth*(forward_ + right_*(4.*(b+1)/bins-2.))) / step_;
             const glm::ivec2 lo(glm::floor(glm::min(a,c)-.001)), hi(glm::ceil(glm::max(a,c)+.001));
             auto& slope = slopes_[p][b];
-            slope = p ? slopes_[p-1][b] : -std::numeric_limits<float>::infinity();
+            slope = !capture_ && p ? slopes_[p-1][b] : -std::numeric_limits<float>::infinity();
+            if (capture_) upper_[p][b] = std::numeric_limits<float>::infinity();
             if (lo.x<0 || lo.y<0 || hi.x>=columns_ || hi.y>=rows_) continue;
             float lower = std::numeric_limits<float>::max();
-            for (int j=lo.y; j<=hi.y; ++j) for (int i=lo.x; i<=hi.x; ++i)
-                lower = std::min(lower,at(i,j));
+            float upper = std::numeric_limits<float>::lowest();
+            for (int j=lo.y; j<=hi.y; ++j) for (int i=lo.x; i<=hi.x; ++i) {
+                const auto h = at(i,j);
+                lower = std::min(lower,h);
+                upper = std::max(upper,h);
+            }
             slope = std::max(slope,float((lower-eye.y-.2)/depth));
+            if (capture_) upper_[p][b] = float((upper-eye.y+.2)/depth);
         }
     }
     ready_ = true;
@@ -99,7 +108,7 @@ bool TerrainHorizon::hides(const VisibilityBounds& box) const {
         const glm::dvec2 delta((i&1 ? box.maximum.x : box.minimum.x)-eye_.x,
                                (i&2 ? box.maximum.z : box.minimum.z)-eye_.z);
         const double d = glm::dot(delta,forward_);
-        if (d <= distances.front()+.1) return false;
+        if (d <= distances_.front()+.1) return false;
         const double x = glm::dot(delta,right_)/d;
         if (std::abs(x) >= 2.) return false;
         left=std::min(left,x); right=std::max(right,x);
@@ -108,11 +117,26 @@ bool TerrainHorizon::hides(const VisibilityBounds& box) const {
     const int first = int(std::floor((left+2-.002)*bins/4));
     const int last = int(std::floor((right+2+.002)*bins/4));
     if (first < 0 || last >= bins) return false;
-    auto p = distances.size()-1;
-    while (p && distances[p] >= nearest-.1) --p;
+    auto p = distances_.size()-1;
+    while (p && distances_[p] >= nearest-.1) --p;
     const double top = box.maximum.y-eye_.y+.1;
     const double highest = top/(top>0 ? nearest : farthest);
-    for (int b=first; b<=last; ++b) if (slopes_[p][b] <= highest) return false;
+    if (!capture_) {
+        for (int b=first; b<=last; ++b) if (slopes_[p][b] <= highest) return false;
+        return true;
+    }
+    // A ridge alone is insufficient. Rays may already be underground
+    // when the cached terrain begins. Prove a front-facing crossing inside
+    // the capture for every ray, from above a valley to below a later ridge.
+    const double bottom = box.minimum.y-eye_.y-.1;
+    const double lowest = bottom/(bottom<0 ? nearest : farthest);
+    for (int b=first; b<=last; ++b) {
+        auto i = p;
+        while (i && slopes_[i][b] <= highest) --i;
+        if (!i) return false;
+        while (i && upper_[i-1][b] >= lowest) --i;
+        if (!i) return false;
+    }
     return true;
 }
 } // namespace viewer

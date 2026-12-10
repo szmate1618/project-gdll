@@ -60,6 +60,13 @@ bool Renderer::keepStaticBounds(const VisibilityBounds& bounds) const {
     return far == (staticPass_ == StaticPass::Far);
 }
 
+bool Renderer::hasDistantChunks(StaticChunks& chunks, const glm::mat4& projectionView, glm::vec3 eye) const {
+    chunks.visibility.query(projectionView, chunks.visible, forestVisibilityRange());
+    for (const auto id : chunks.visible)
+        if (DistantSceneCache::distant(chunks.chunks[id].bounds, eye, distantSceneDistance_)) return true;
+    return false;
+}
+
 bool Renderer::hasDistantStatic(const Camera& camera, const glm::mat4& projection) {
     const auto eye = camera.position();
     const auto projectionView = projection * camera.view();
@@ -72,9 +79,7 @@ bool Renderer::hasDistantStatic(const Camera& camera, const glm::mat4& projectio
             if (DistantSceneCache::distant(cacheBoundsForDraw(index, eye, projection), eye, distantSceneDistance_)) return true;
             continue;
         }
-        chunks->visibility.query(projectionView, chunks->visible, forestVisibilityRange());
-        for (const auto id : chunks->visible)
-            if (DistantSceneCache::distant(chunks->chunks[id].bounds, eye, distantSceneDistance_)) return true;
+        if (hasDistantChunks(*chunks, projectionView, eye)) return true;
     }
     // Only query foliage if town geometry supplied no cache candidates. Retain
     // spatial acceleration instead of scanning the full tree population.
