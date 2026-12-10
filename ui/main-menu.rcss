@@ -21,9 +21,6 @@ input { tab-index: auto; }
 #continue-run-name, #continue-run-detail { display: block; word-break: break-word; }
 #continue-run-name { max-height: 22dp; overflow: hidden; font-size: 14dp; line-height: 20dp; }
 #continue-run-detail { margin-top: 4dp; font-size: 10dp; line-height: 14dp; }
-.modern #continue-run { background-color: #383a3c; border: 1dp #f5f6f24d; color: #f5f6f2; }
-.modern #continue-run:hover, .modern #continue-run.selected { background-color: #4b4d4f; border-color: #ec6962; }
-.modern #continue-run-detail { color: #bfc2bd; }
 .classic #continue-run { background-color: #0f1f26; border: 1dp #338c73; color: #d9e6f0; }
 .classic #continue-run:hover, .classic #continue-run.selected { background-color: #1f4d42; }
 .classic #continue-run-detail { color: #99b0bf; }

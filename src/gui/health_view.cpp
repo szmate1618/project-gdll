@@ -1,5 +1,6 @@
 #include "health_view.hpp"
 #include "hud.hpp"
+#include "item_previews.hpp"
 #include "inventory/player_inventory.hpp"
 
 #include <RmlUi/Core.h>
@@ -14,44 +15,44 @@
 
 namespace viewer {
 namespace {
-struct BodyRectangle {
+struct BodyRegion {
     InjuryBodyPart part;
     const char* name;
-    const char* label;
     int x, y, width, height;
     bool noteOnLeft;
 };
-// Front view in design dp. The player's right is on the viewer's left.
-constexpr std::array<BodyRectangle, 29> body{{
-    {InjuryBodyPart::Head, "Head", "HEAD", 258, 0, 74, 40, true},
-    {InjuryBodyPart::Neck, "Neck", "NECK", 272, 46, 46, 18, false},
-    {InjuryBodyPart::RightShoulder, "Right shoulder", "SHLDR", 207, 70, 35, 23, true},
-    {InjuryBodyPart::LeftShoulder, "Left shoulder", "SHLDR", 348, 70, 35, 23, false},
-    {InjuryBodyPart::UpperTorso, "Upper torso", "UPPER TORSO", 248, 70, 94, 65, false},
-    {InjuryBodyPart::RightUpperArm, "Right upper arm", "UPPER\nARM", 207, 99, 35, 49, true},
-    {InjuryBodyPart::LeftUpperArm, "Left upper arm", "UPPER\nARM", 348, 99, 35, 49, false},
-    {InjuryBodyPart::LowerTorso, "Lower torso", "LOWER TORSO", 256, 141, 78, 53, true},
-    {InjuryBodyPart::RightElbow, "Right elbow", "ELBOW", 207, 154, 35, 18, true},
-    {InjuryBodyPart::LeftElbow, "Left elbow", "ELBOW", 348, 154, 35, 18, false},
-    {InjuryBodyPart::RightForearm, "Right forearm", "FORE\nARM", 207, 178, 35, 49, true},
-    {InjuryBodyPart::LeftForearm, "Left forearm", "FORE\nARM", 348, 178, 35, 49, false},
-    {InjuryBodyPart::Pelvis, "Pelvis", "PELVIS", 248, 200, 94, 30, false},
-    {InjuryBodyPart::RightWrist, "Right wrist", "WRIST", 207, 233, 35, 16, true},
-    {InjuryBodyPart::LeftWrist, "Left wrist", "WRIST", 348, 233, 35, 16, false},
-    {InjuryBodyPart::RightHip, "Right hip", "HIP", 248, 236, 40, 18, true},
-    {InjuryBodyPart::LeftHip, "Left hip", "HIP", 302, 236, 40, 18, false},
-    {InjuryBodyPart::RightHand, "Right hand", "HAND", 207, 255, 35, 28, true},
-    {InjuryBodyPart::LeftHand, "Left hand", "HAND", 348, 255, 35, 28, false},
-    {InjuryBodyPart::RightUpperLeg, "Right upper leg", "UPPER\nLEG", 248, 260, 40, 59, true},
-    {InjuryBodyPart::LeftUpperLeg, "Left upper leg", "UPPER\nLEG", 302, 260, 40, 59, false},
-    {InjuryBodyPart::RightKnee, "Right knee", "KNEE", 248, 325, 40, 18, true},
-    {InjuryBodyPart::LeftKnee, "Left knee", "KNEE", 302, 325, 40, 18, false},
-    {InjuryBodyPart::RightLowerLeg, "Right lower leg", "LOWER\nLEG", 248, 349, 40, 62, true},
-    {InjuryBodyPart::LeftLowerLeg, "Left lower leg", "LOWER\nLEG", 302, 349, 40, 62, false},
-    {InjuryBodyPart::RightAnkle, "Right ankle", "ANKLE", 248, 417, 40, 16, true},
-    {InjuryBodyPart::LeftAnkle, "Left ankle", "ANKLE", 302, 417, 40, 16, false},
-    {InjuryBodyPart::RightFoot, "Right foot", "FOOT", 240, 439, 48, 23, true},
-    {InjuryBodyPart::LeftFoot, "Left foot", "FOOT", 302, 439, 48, 23, false}
+// Front view in design dp, in the same row order as gui/health-body.svg.
+// The player's right appears on the viewer's left.
+constexpr std::array<BodyRegion, 29> body{{
+    {InjuryBodyPart::Head, "Head", 268, 0, 44, 54, true},
+    {InjuryBodyPart::Neck, "Neck", 270, 49, 40, 21, false},
+    {InjuryBodyPart::RightShoulder, "Right shoulder", 233, 68, 29, 34, true},
+    {InjuryBodyPart::LeftShoulder, "Left shoulder", 318, 68, 29, 34, false},
+    {InjuryBodyPart::UpperTorso, "Upper torso", 250, 66, 80, 67, false},
+    {InjuryBodyPart::RightUpperArm, "Right upper arm", 226, 99, 26, 45, true},
+    {InjuryBodyPart::LeftUpperArm, "Left upper arm", 328, 99, 26, 45, false},
+    {InjuryBodyPart::LowerTorso, "Lower torso", 258, 129, 64, 51, true},
+    {InjuryBodyPart::RightElbow, "Right elbow", 224, 141, 19, 17, true},
+    {InjuryBodyPart::LeftElbow, "Left elbow", 337, 141, 19, 17, false},
+    {InjuryBodyPart::RightForearm, "Right forearm", 216, 154, 26, 49, true},
+    {InjuryBodyPart::LeftForearm, "Left forearm", 338, 154, 26, 49, false},
+    {InjuryBodyPart::Pelvis, "Pelvis", 256, 176, 68, 42, false},
+    {InjuryBodyPart::RightWrist, "Right wrist", 213, 200, 15, 14, true},
+    {InjuryBodyPart::LeftWrist, "Left wrist", 352, 200, 15, 14, false},
+    {InjuryBodyPart::RightHip, "Right hip", 248, 182, 30, 40, true},
+    {InjuryBodyPart::LeftHip, "Left hip", 302, 182, 30, 40, false},
+    {InjuryBodyPart::RightHand, "Right hand", 202, 211, 25, 34, true},
+    {InjuryBodyPart::LeftHand, "Left hand", 353, 211, 25, 34, false},
+    {InjuryBodyPart::RightUpperLeg, "Right upper leg", 248, 217, 39, 82, true},
+    {InjuryBodyPart::LeftUpperLeg, "Left upper leg", 293, 217, 39, 82, false},
+    {InjuryBodyPart::RightKnee, "Right knee", 257, 300, 23, 22, true},
+    {InjuryBodyPart::LeftKnee, "Left knee", 300, 300, 23, 22, false},
+    {InjuryBodyPart::RightLowerLeg, "Right lower leg", 256, 321, 27, 76, true},
+    {InjuryBodyPart::LeftLowerLeg, "Left lower leg", 297, 321, 27, 76, false},
+    {InjuryBodyPart::RightAnkle, "Right ankle", 261, 398, 17, 15, true},
+    {InjuryBodyPart::LeftAnkle, "Left ankle", 302, 398, 17, 15, false},
+    {InjuryBodyPart::RightFoot, "Right foot", 248, 412, 31, 22, true},
+    {InjuryBodyPart::LeftFoot, "Left foot", 301, 412, 31, 22, false}
 }};
 static_assert(body.size() == static_cast<std::size_t>(InjuryBodyPart::None));
 constexpr std::array<const char*, static_cast<std::size_t>(InjuryType::Count)> injuryNames{
@@ -109,9 +110,10 @@ std::string stat(const char* label, std::optional<float> value, const char* colo
         (known ? std::to_string(std::clamp(*value, 0.f, 1.f) * 100) : "0") + "%'></div></div></div>";
 }
 std::string bodyMarkup(const std::optional<PlayerHealth>& medical, bool canBandage) {
-    std::string rectangles, notes, links;
+    std::string regions, notes, links;
     std::array<int, 2> nextNoteY{};
-    for (const auto& part : body) {
+    for (std::size_t i = 0; i < body.size(); ++i) {
+        const auto& part = body[i];
         std::vector<const PlayerInjury*> injuries;
         float score = 0;
         if (medical) for (const auto& injury : medical->injuries()) {
@@ -120,12 +122,12 @@ std::string bodyMarkup(const std::optional<PlayerHealth>& medical, bool canBanda
             score = std::max(score, severity(injury));
         }
         const auto color = medical ? injuryColor(score) : "#f5f6f24d";
-        std::string label = part.label;
-        const auto newline = label.find('\n');
-        if (newline != std::string::npos) label.replace(newline, 1, "<br />");
-        rectangles += "<div class='health-part' id='health-part-" + std::to_string(static_cast<int>(part.part)) +
-            "' title='" + part.name + "' style='" + rect(part.x, part.y, part.width, part.height) +
-            "border-color:" + color + "'><div class='health-part-label'>" + label + "</div></div>";
+        // A single 3x atlas keeps curved outlines smooth without a live SVG renderer.
+        const auto crop = std::to_string(i % 5 * 360) + " " + std::to_string(i / 5 * 300) + " " +
+            std::to_string(part.width * 3) + " " + std::to_string(part.height * 3);
+        regions += "<img class='health-part' id='health-part-" + std::to_string(static_cast<int>(part.part)) +
+            "' src='health-body.png' rect='" + crop + "' data-region='" + part.name + "' style='" +
+            rect(part.x, part.y, part.width, part.height) + "image-color:" + color + "' />";
         if (injuries.empty()) continue;
         std::string entries;
         int noteHeight = 28;
@@ -141,7 +143,7 @@ std::string bodyMarkup(const std::optional<PlayerHealth>& medical, bool canBanda
             noteHeight += 52 + (flags.empty() ? 0 : 14) + (canBandage && injury->modifiers().bleeding ? 28 : 0);
         }
         auto& next = nextNoteY[part.noteOnLeft ? 0 : 1];
-        const int top = std::max(part.y, next);
+        const int top = std::max(next, std::min(part.y, 454 - noteHeight));
         const int edge = part.noteOnLeft ? 192 : 394;
         const int anchor = part.y + part.height / 2;
         // Route a short elbow from each note back to its anatomical location.
@@ -160,8 +162,8 @@ std::string bodyMarkup(const std::optional<PlayerHealth>& medical, bool canBanda
     if (medical) for (const auto& injury : medical->injuries()) if (injury.bodyPart() == InjuryBodyPart::None)
         systemic += "<div class='health-systemic'>" + std::string(injuryNames.at(static_cast<std::size_t>(injury.type()))) +
             " · " + percent(injury.damage()) + " damage</div>";
-    return "<div style='height:" + std::to_string(std::max({464, nextNoteY[0], nextNoteY[1]})) +
-        "dp'>" + links + rectangles + notes + "</div>" + systemic;
+    return "<div style='height:" + std::to_string(std::max({454, nextNoteY[0], nextNoteY[1]})) +
+        "dp'>" + links + regions + notes + "</div>" + systemic;
 }
 std::string medicalItems(const PlayerInventory& inventory, std::size_t& count) {
     std::string result;
@@ -187,7 +189,7 @@ std::string medicalItems(const PlayerInventory& inventory, std::size_t& count) {
                         storage = backpack->name + " / " + slot.name;
             }
         }
-        result += "<div class='health-medical-item'><div class='health-medical-square'></div>"
+        result += "<div class='health-medical-item'>" + itemPreviewMarkup(item.id()) +
             "<div class='health-medical-name'>" + encode(item.inventory().name) + " × " + std::to_string(quantity) +
             "</div><div class='health-medical-location'>" + encode(storage) + "</div></div>";
     }
@@ -196,10 +198,17 @@ std::string medicalItems(const PlayerInventory& inventory, std::size_t& count) {
 } // namespace
 
 HealthView::HealthView(Rml::ElementDocument& document) : document_(document) {
-    document_.AddEventListener("click", this);
+    for (const auto* event : {"click", "mouseover", "mouseout"}) document_.AddEventListener(event, this);
 }
-HealthView::~HealthView() { document_.RemoveEventListener("click", this); }
+HealthView::~HealthView() {
+    for (const auto* event : {"click", "mouseover", "mouseout"}) document_.RemoveEventListener(event, this);
+}
 void HealthView::ProcessEvent(Rml::Event& event) {
+    if (event.GetId() != Rml::EventId::Click) {
+        const auto region = event.GetTargetElement()->GetAttribute<Rml::String>("data-region", "");
+        if (!region.empty()) markup("health-region", event.GetId() == Rml::EventId::Mouseover ? region : "Front view");
+        return;
+    }
     if (bandageItem_.empty()) return;
     for (auto* target = event.GetTargetElement(); target && target != &document_; target = target->GetParentNode()) {
         const auto id = target->GetAttribute<Rml::String>("data-injury", "");

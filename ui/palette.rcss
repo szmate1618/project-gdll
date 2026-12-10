@@ -11,7 +11,7 @@ body.gameplay { hud-backdrop-color: #2b2d2f; }
 div, span, button { border-color: #f5f6f24d; }
 .compass-rule, .compass-tick { background-color: #f5f6f2b0; }
 .compass-center,
-.loadout .pistol, #switch-fill,
+#switch-fill,
 .placement-fill { background-color: #f5f6f2; }
 #minimap { background-color: #3a5144; border-color: #f5f6f299; }
 .vital-track { border-color: #f5f6f2cc; }
@@ -61,8 +61,6 @@ body.loadout { background-color: #2b2d2fed; }
 .storage-cell, .action-slot { background-color: #2b2d2f66; }
 .storage-item-label { color: #f5f6f2; }
 .detail-field { border-color: #f5f6f226; }
-.loadout .punch { background-color: #b29a85; }
-.loadout .grenade { background-color: #b3ae72; }
 .signal-marker { background-color: #2b2d2fed; }
 /* Each sector gets its own adaptive charcoal backing; selection adds a highlight. */
 .command-choice { sector-outline: #f5f6f24d; }
@@ -89,8 +87,6 @@ body.loadout { background-color: #2b2d2fed; }
 .placement-track { background-color: #2b2d2f; }
 .placement-label { color: #f5f6f2; }
 
-.loadout .handling { background-color: #a6b9a1; }
-
 /* Shared Plex roles; Classic menu headings retain the original pixel font. */
 .page-tab, .panel-heading, .skills-group-heading, .sleep-heading, .command-title,
 .equipment-title, #equipment-tab, #sleep-tab, .sleep-notice-title, .sleep-blackout-title {
@@ -111,10 +107,13 @@ body.loadout { background-color: #2b2d2fed; }
 }
 .modern #join-address, .modern #setup-port { font-family: plex-mono; }
 
-.loadout .molotov { background-color: #e3a36b; }
-
-.loadout .sword { background-color: #b9c8d5; }
-
-.loadout .axe { background-color: #b9c8d5; }
-
-.loadout .stake { background-color: #bd9c73; }
+/* Ease visual feedback only. Hit rectangles, drag destinations and warnings
+   must update immediately, even when the pointer crosses several controls. */
+.modern button, .modern input, .modern select, .loadout button, .page-tab,
+.crafting-screen button, .crafting-item,
+.skill-entry, .action-slot, .equipment-row, .sleep-button, #sleep-tab,
+#equipment-tab, #voice-mute, #voice-deafen, .settings sliderbar {
+    transition: background-color color 0.10s quadratic-out;
+}
+.action-slot:hover { background-color: #f5f6f21a; border-color: #f5f6f2b0; }
+.storage-item:hover { background-color: #f5f6f242; border-color: #ff938c; }

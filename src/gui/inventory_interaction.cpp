@@ -91,6 +91,14 @@ void InventoryInteraction::refreshGround() {
     }
 }
 void InventoryInteraction::details() {
+    if (drag_.held()) {
+        populateInventoryDetails(document_, inventory_, drag_.held()->item, nullptr, weapons_);
+        return;
+    }
+    if (groundHeld_) {
+        populateInventoryDetails(document_, inventory_, "", &*groundHeld_, weapons_, groundRotation_);
+        return;
+    }
     const auto hovered = hit();
     const auto found = std::find_if(nearby_.begin(), nearby_.end(), [&](const auto& entry) { return entry.id == hovered.ground; });
     populateInventoryDetails(document_, inventory_, hovered.item, found == nearby_.end() ? nullptr : &*found, weapons_);
@@ -126,7 +134,15 @@ void InventoryInteraction::rotate(int turns) {
 }
 void InventoryInteraction::ghost() {
     progress_->SetProperty("display", "none");
-    if (!drag_.held() && !groundHeld_) { ghost_->SetProperty("display", "none"); return; }
+    const auto hint = [&](const char* text) {
+        auto* help = document_.GetElementById("inventory-help");
+        if (help->GetInnerRML() != text) help->SetInnerRML(text);
+    };
+    if (!drag_.held() && !groundHeld_) {
+        ghost_->SetProperty("display", "none");
+        hint("Click to move · Scroll to rotate · Right-click to cancel");
+        return;
+    }
     const auto hovered = hit();
     InventoryDropCheck check;
     float left = x_ - anchorX_ * cellWidth_, top = y_ - anchorY_ * cellHeight_;
@@ -149,6 +165,15 @@ void InventoryInteraction::ghost() {
         else if (hovered.storage == "ground") check.result = ground_ ? InventoryDrop::Free : InventoryDrop::Rejected;
         else check = drag_.preview(hovered.storage, hovered.x - anchorX_, hovered.y - anchorY_);
     }
+    // Mirror the same drop check in text so color is never the only cue.
+    if (drag_.pending()) hint("Placing item · Right-click to cancel");
+    else if (hovered.shortcut >= 0 && check.result == InventoryDrop::Free) hint("Assign to shortcut");
+    else if (hovered.storage.empty()) hint("Choose a destination · Right-click to cancel");
+    else if (check.result == InventoryDrop::Rejected) hint("Cannot place here · Scroll to rotate");
+    else if (check.result == InventoryDrop::Swap) hint("Click to swap items");
+    else if (check.result == InventoryDrop::Merge) hint("Click to merge stacks");
+    else if (hovered.storage == "ground") hint(groundHeld_ ? "Click to leave on ground" : "Click to drop on ground");
+    else hint("Click to place · Scroll to rotate");
     const auto held = groundHeld_ ? HeldInventoryItem{groundHeld_->item.id(), groundRotation_} : *drag_.held();
     const auto& item = groundHeld_ ? groundHeld_->item : inventory_.items().at(held.item);
     const auto rectangle = inventoryRectangle(item, {"", 0, 0, held.rotation});

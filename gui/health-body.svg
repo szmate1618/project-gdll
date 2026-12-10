@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1800" height="1800" viewBox="0 0 600 600">
+  <!-- Five columns of 120 x 100 design units in HealthView display order.
+       The white masks receive the live severity tint in RmlUi.
+       gdk-pixbuf-thumbnailer -s 1800 gui/health-body.svg ui/health-body.png -->
+  <defs>
+    <linearGradient id="tissue">
+      <stop stop-color="#fff" stop-opacity=".68"/>
+      <stop offset=".48" stop-color="#fff" stop-opacity=".39"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".62"/>
+    </linearGradient>
+  </defs>
+  <g stroke="white" fill="url(#tissue)" stroke-width="1.25" stroke-linejoin="round">
+    <g id="head">
+      <path d="M22 1 C6 1 4 12 5 24 Q0 21 3 31 L7 36 Q9 46 18 51 Q22 53 26 51 Q35 46 37 36 L41 31 Q44 21 39 24 C40 12 38 1 22 1Z"/>
+      <path fill="none" opacity=".55" d="M9 29 Q13 42 17 44 M35 29 Q31 42 27 44"/>
+    </g>
+    <path id="neck" transform="translate(120)" d="M10 1 Q20 9 30 1 L31 10 L39 15 Q20 25 1 15 L9 10Z"/>
+    <path id="shoulder" transform="translate(240)" d="M1 30 Q1 9 12 5 L26 1 L28 14 Q18 18 17 33Z"/>
+    <use xlink:href="#shoulder" transform="translate(629) scale(-1 1)"/>
+    <g id="chest" transform="translate(480)">
+      <path d="M1 7 L19 1 Q40 12 61 1 L79 7 Q73 30 75 42 L69 66 Q40 59 11 66 L5 42 Q7 30 1 7Z"/>
+      <path fill="none" opacity=".63" d="M9 15 Q25 13 40 20 Q55 13 71 15 M40 24 V43 M7 39 Q24 49 37 43 M73 39 Q56 49 43 43"/>
+    </g>
+
+    <path id="arm" transform="translate(0 100)" d="M8 3 L24 6 Q25 27 16 44 L2 41 Q0 22 8 3Z"/>
+    <use xlink:href="#arm" transform="translate(146) scale(-1 1)"/>
+    <g id="abdomen" transform="translate(240 100)">
+      <path d="M3 5 Q32 -2 61 5 Q55 32 63 50 Q32 42 1 50 Q9 32 3 5Z"/>
+      <path fill="none" opacity=".5" d="M32 6 V41 M13 9 Q18 26 13 43 M51 9 Q46 26 51 43 M16 17 Q32 13 48 17 M16 30 Q32 26 48 30"/>
+    </g>
+    <path id="elbow" transform="translate(360 100)" d="M4 1 L18 4 L17 16 L1 12Z"/>
+    <use xlink:href="#elbow" transform="translate(859) scale(-1 1)"/>
+
+    <path id="forearm" transform="translate(0 200)" d="M9 1 L25 5 Q24 24 11 48 L1 45 Q4 12 9 1Z"/>
+    <use xlink:href="#forearm" transform="translate(146) scale(-1 1)"/>
+    <path id="pelvis" transform="translate(240 200)" d="M2 5 Q34 -3 66 5 L58 26 L39 41 H29 L10 26Z"/>
+    <path id="wrist" transform="translate(360 200)" d="M4 1 L14 4 L11 13 L1 10Z"/>
+    <use xlink:href="#wrist" transform="translate(855) scale(-1 1)"/>
+
+    <path id="hip" transform="translate(0 300)" d="M7 1 L15 22 L29 34 Q12 33 1 39 Q2 16 7 1Z"/>
+    <use xlink:href="#hip" transform="translate(150) scale(-1 1)"/>
+    <path id="hand" transform="translate(240 300)" d="M12 1 L22 4 L24 19 Q23 23 20 19 L17 13 L12 30 Q10 35 8 31 L10 21 L6 31 Q3 33 4 28 L7 19 L3 26 Q0 27 2 22 L5 14Z"/>
+    <use xlink:href="#hand" transform="translate(625) scale(-1 1)"/>
+    <path id="thigh" transform="translate(480 300)" d="M1 7 Q14 1 36 2 Q40 37 31 81 L10 81 Q1 33 1 7Z"/>
+
+    <use xlink:href="#thigh" transform="translate(519 100) scale(-1 1)"/>
+    <path id="knee" transform="translate(120 400)" d="M1 1 H22 L21 19 Q12 23 3 19Z"/>
+    <use xlink:href="#knee" transform="translate(383) scale(-1 1)"/>
+    <g id="calf" transform="translate(360 400)">
+      <path d="M4 1 Q13 5 22 1 C30 35 18 49 19 75 H6 C6 52 -4 31 4 1Z"/>
+      <path fill="none" opacity=".58" d="M10 8 Q7 25 12 65"/>
+    </g>
+    <use xlink:href="#calf" transform="translate(867) scale(-1 1)"/>
+
+    <path id="ankle" transform="translate(0 500)" d="M2 1 H15 L16 14 L1 13Z"/>
+    <use xlink:href="#ankle" transform="translate(137) scale(-1 1)"/>
+    <path id="foot" transform="translate(240 500)" d="M14 1 L29 2 L30 16 Q29 21 23 21 H4 Q-2 18 5 13Z"/>
+    <use xlink:href="#foot" transform="translate(631) scale(-1 1)"/>
+  </g>
+</svg>

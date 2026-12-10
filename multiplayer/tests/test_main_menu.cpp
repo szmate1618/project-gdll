@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
 
 namespace {
 void require(bool condition, const char* message) {
@@ -78,9 +79,19 @@ int main(int argc, char** argv) {
         draw();
         require(!Rml::GetContext("main-menu")->GetDocument(0)->GetElementById("continue-run")->IsVisible(true),
                 "Continue must stay hidden until an incomplete run has actually been played");
-        require(near(color(5, 5), {43, 45, 47}), "Modern must be the initial theme");
+        auto* menuDocument = Rml::GetContext("main-menu")->GetDocument(0);
+        const auto streetVisible = [&] {
+            return menuDocument->GetElementById("menu-scene")->IsVisible(true) &&
+                !near(color(5,5), {43,45,47}) && color(650,120)[2] > color(650,120)[0] + 15;
+        };
+        require(streetVisible() && !menuDocument->GetElementById("connection-panel")->IsVisible(true),
+                "Modern must show the evening scene with the address tucked away");
+        menu.pointer(110.f/960, 278.f/600); draw();
+        require(menuDocument->GetElementById("connection-panel")->IsVisible(true),
+                "Hovering Join must reveal the address without connecting");
+        menu.pointer(110.f/960, 160.f/600); draw();
         key(GLFW_KEY_F6); draw();
-        require(near(color(5, 5), {43, 45, 47}), "F6 must leave the theme unchanged");
+        require(streetVisible(), "F6 must leave the theme unchanged");
         theme(false); draw();
         require(near(color(5, 5), {6, 10, 14}), "Clicking Classic must select the classic theme");
         // Original G at four pixels per cell. Validate the rendered font against
@@ -240,6 +251,9 @@ int main(int argc, char** argv) {
         key(GLFW_KEY_TAB); key(GLFW_KEY_A, GLFW_MOD_CONTROL); key(GLFW_KEY_V, GLFW_MOD_CONTROL);
         draw();
         require(menu.address() == "127.0.0.1:12345", "Join address must paste from the system clipboard");
+        menu.pointer(110.f/960, 160.f/600); draw();
+        require(menuDocument->GetElementById("connection-panel")->IsVisible(true),
+                "Moving over another mode must leave an active address edit visible");
         key(GLFW_KEY_A, GLFW_MOD_CONTROL); key(GLFW_KEY_C, GLFW_MOD_CONTROL); draw();
         require(std::string(glfwGetClipboardString(window)) == "127.0.0.1:12345", "Join address must copy to the system clipboard");
         key(GLFW_KEY_ENTER); key(GLFW_KEY_3); draw();
@@ -264,7 +278,7 @@ int main(int argc, char** argv) {
         key(GLFW_KEY_ESCAPE); draw(multiplayer::MenuScreen::HostingOnly);
         require(menu.takeCommand() == multiplayer::MenuCommand::Cancel, "The host must be able to explicitly end hosting");
         draw();
-        require(near(color(5, 5), {43, 45, 47}), "Returning from gameplay must retain the modern theme");
+        require(streetVisible(), "Returning from gameplay must retain the modern theme");
         require(menu.address() == "127.0.0.1:12345", "HUD teardown must preserve menu fields");
         menu.pointer(100.f / 960, 160.f / 600); menu.button(0, true, 0); menu.button(0, false, 0); draw();
         require(menu.takeCommand() == multiplayer::MenuCommand::SinglePlayer, "RmlUi buttons must handle pointer clicks");
@@ -291,7 +305,7 @@ int main(int argc, char** argv) {
                 glDisable(GL_SCISSOR_TEST); glDepthMask(GL_TRUE);
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
                 const char* message = screen == multiplayer::MenuScreen::HostingOnly ?
-                    "Your reconnect window expired. The server is still running." : "Status <&> stays literal";
+                    "Your reconnect window expired. The server is still running." : screen == multiplayer::MenuScreen::Choose ? "" : "Status <&> stays literal";
                 menu.draw(screen, message, "TEST FACE", captureWidth, captureHeight);
                 std::vector<unsigned char> image(captureWidth * captureHeight * 3);
                 glPixelStorei(GL_PACK_ALIGNMENT, 1);
@@ -309,8 +323,11 @@ int main(int argc, char** argv) {
                 "Retire without a saved selection must stay disabled and must not open a dialog");
         const auto idleNew = color(80,170);
         menu.pointer(145.f/960,177.f/600); draw(multiplayer::MenuScreen::Character);
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        draw(multiplayer::MenuScreen::Character);
         require(color(80,170)[0] > idleNew[0], "Character action buttons must brighten on hover");
         menu.pointer(950.f/960,590.f/600); draw(multiplayer::MenuScreen::Character);
+        capture("-title-modern", multiplayer::MenuScreen::Choose);
         capture("-empty-modern"); theme(false); draw(multiplayer::MenuScreen::Character);
         click(145,480);
         require(!creation->hasCharacter() && near(color(450,410), {11,17,22}),

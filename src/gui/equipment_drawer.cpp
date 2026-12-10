@@ -1,4 +1,5 @@
 #include "equipment_drawer.hpp"
+#include "inventory_view.hpp"
 #include "item_previews.hpp"
 #include "hud.hpp"
 #include "inventory/player_inventory.hpp"
@@ -10,19 +11,6 @@
 #include <utility>
 
 namespace viewer {
-namespace {
-std::string storageName(const StorageLoadout& storage, const std::string& reference) {
-    for (const auto& equipment : storage.equipment)
-        for (const auto& slot : equipment.slots)
-            if (bodyStorageReference(equipment.id, slot.id) == reference) return slot.name;
-    if (storage.backpack) {
-        if (backpackStorageReference(storage.backpack->id) == reference) return storage.backpack->name;
-        for (const auto& slot : storage.backpack->slots)
-            if (backpackStorageReference(storage.backpack->id, slot.id) == reference) return slot.name;
-    }
-    return {};
-}
-}
 EquipmentDrawer::EquipmentDrawer(Rml::ElementDocument& document, PlayerInventory& inventory)
     : document_(document), inventory_(inventory), drawer_(document.GetElementById("equipment-drawer")),
       list_(document.GetElementById("equipment-list")), status_(document.GetElementById("equipment-status")),

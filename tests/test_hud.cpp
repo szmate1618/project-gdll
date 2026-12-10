@@ -664,6 +664,9 @@ int main(int argc, char** argv) {
                     "Map right click did not undo the last segment");
             click(750,520); click(750,520); // Last-point click finishes.
             move(1000,300); draw();
+            // Compare whole frames after the toolbar hover has eased out.
+            const auto settle = [&] { std::this_thread::sleep_for(std::chrono::milliseconds(150)); draw(); };
+            settle();
             const auto finished = pixels(1280,720);
             if (argc > 1) capture((std::string(argv[1])+"-map-measure.ppm").c_str(),finished,1280,720);
             hud.pointerButton(1,true); draw();
@@ -681,11 +684,13 @@ int main(int argc, char** argv) {
             click(100,253); // Clear (third toolbar button).
             move(640,400); hud.mouseWheel(-32); draw();
             click(1000,300); // Release toolbar focus before comparing with the idle map.
+            settle();
             require(emptyMap==pixels(1280,720),"Clear/zoom-out did not restore the initial map");
             click(100,169); click(450,260); click(750,260);
             mapState.screen = viewer::HudScreen::Gameplay; draw();
             mapState.screen = viewer::HudScreen::Map; draw();
             move(1000,300); draw();
+            settle();
             require(emptyMap==pixels(1280,720),"Unfinished map measurement survived closing the screen");
             // A different presentation aspect ratio must use the same fitted
             // scene transform for map clicks as for the inventory.
@@ -745,6 +750,7 @@ int main(int argc, char** argv) {
             draw();
             const auto idle = pixels(width, height);
             move(300, 53); draw();
+            std::this_thread::sleep_for(std::chrono::milliseconds(150)); draw();
             require(pixels(width, height) != idle, "Hovering an inactive page tab must brighten it");
             click(245, 51); apply(viewer::HudScreen::Skills); // Click the nested F2 label.
             click(475, 53); apply(viewer::HudScreen::Health);
@@ -757,7 +763,7 @@ int main(int argc, char** argv) {
             require(!hud.takeScreenRequest(), "Releasing on a different tab must not navigate");
             move(300, 53); hud.pointerButton(0, true); hud.cancelPointerInteraction(); hud.pointerButton(0, false); draw();
             require(!hud.takeScreenRequest(), "Focus cancellation must cancel a pressed tab");
-            move(65, 402); hud.pointerButton(0, true); move(610, 197); hud.pointerButton(0, false); hud.pointerButton(0, true); hud.pointerButton(0, false); draw();
+            move(65, 402); hud.pointerButton(0, true); move(610, 173); hud.pointerButton(0, false); hud.pointerButton(0, true); hud.pointerButton(0, false); draw();
             require(inventory.held() && inventory.held()->item == "pistol", "Navigation fixture must have a pending inventory placement");
             (void)hud.takeInventoryActions();
             page.seconds += 30; click(300, 53);
@@ -814,7 +820,7 @@ int main(int argc, char** argv) {
             const auto inventory = pixels(1280, 720);
             // Sample item edges away from text and empty grid lines: labels
             // now share the same white as occupied item outlines.
-            for (const auto& point : {std::array<int, 2>{55, 402}, {102, 402}, {593, 260}, {704, 260}, {593, 310}})
+            for (const auto& point : {std::array<int, 2>{55, 402}, {102, 402}, {561, 220}, {728, 220}, {561, 270}})
                 require(isColor(colorAt(inventory, 1280, 720, point[0], point[1]), {245,246,242}),
                         "Inventory did not render occupied item rectangles in body storage and backpack");
             if (argc > 1) capture((std::string(argv[1]) + "-inventory.ppm").c_str(), inventory, 1280, 720);
@@ -981,6 +987,25 @@ int main(int argc, char** argv) {
                     "Health diagram must include every medical body location");
             for (int i = 0; i < static_cast<int>(viewer::InjuryBodyPart::None); ++i)
                 require(healthPage->GetElementById("health-part-" + std::to_string(i)), "Missing body location");
+            for (auto* part : parts) {
+                const auto pos = part->GetAbsoluteOffset(Rml::BoxArea::Content);
+                const auto size = part->GetBox().GetSize(Rml::BoxArea::Content);
+                // Some region centers (e.g. the triangular hips) are transparent.
+                int tint = 0;
+                for (int y = int(pos.y); y < int(pos.y + size.y); ++y)
+                    for (int x = int(pos.x); x < int(pos.x + size.x); ++x) {
+                        const auto pixel = colorAt(health, 1280, 720, x, y);
+                        tint += pixel[1] > pixel[0] + 20;
+                    }
+                require(tint > size.x * size.y * .2f, "Every healthy body region must render a tinted silhouette");
+            }
+            hud.pointerMove(560.f / 1280, 474.f / 720);
+            clear(); hud.draw(state, 1280, 720);
+            require(healthElement("health-region")->GetInnerRML() == "Right knee",
+                    "Hover must identify the player's anatomical right on the left of the silhouette");
+            hud.pointerMove(0, 0);
+            clear(); hud.draw(state, 1280, 720);
+            require(healthElement("health-region")->GetInnerRML() == "Front view", "Moving off the body must clear the label");
             const auto stats = healthElement("health-stats")->GetInnerRML();
             for (const char* text : {"73%", "60%", "150%", "25%", "40%"})
                 require(stats.find(text) != std::string::npos, "Health screen must show all five live stats");
@@ -988,10 +1013,10 @@ int main(int argc, char** argv) {
                     "Untagged inventory must not appear as medical supplies");
             const auto partColor = [&](viewer::InjuryBodyPart part) {
                 return healthPage->GetElementById("health-part-" + std::to_string(static_cast<int>(part)))->
-                    GetProperty<Rml::Colourb>("border-top-color");
+                    GetProperty<Rml::Colourb>("image-color");
             };
             require(partColor(viewer::InjuryBodyPart::Head) == Rml::Colourb(89,196,156),
-                    "Uninjured body parts must have green borders");
+                    "Uninjured body regions must have green masks");
             state.medical->addInjury({viewer::InjuryBodyPart::Head, viewer::InjuryType::Cut, .01f, .5f, .2f, {true, false, false}});
             state.medical->addInjury({viewer::InjuryBodyPart::LeftKnee, viewer::InjuryType::Fracture, .01f, 1, .8f, {false, true, false}});
             state.medical->addInjury({viewer::InjuryBodyPart::LeftKnee, viewer::InjuryType::Abrasion, .01f, .1f, 0, {false, false, true}});
@@ -1004,6 +1029,7 @@ int main(int argc, char** argv) {
             for (const char* text : {"Cut", "Fracture", "Abrasion", "Bleeding", "Swelling", "Infected", "Weakness 80%"})
                 require(notes.find(text) != std::string::npos, "Every injury and condition must remain visible in the body notes");
 
+            if (argc > 1) capture((std::string(argv[1]) + "-health-injured.ppm").c_str(), pixels(1280,720), 1280,720);
             // Synthetic tag fixtures exercise filtering without changing the player's item definitions.
             auto medicalContents = inventory_fixture::contents(std::filesystem::path(VIEWER_HUD_DIR).parent_path());
             for (auto& [id, item] : medicalContents.owned) {
@@ -1017,7 +1043,9 @@ int main(int argc, char** argv) {
             require(healthElement("health-medical-count")->GetInnerRML() == "11 ITEMS" &&
                     healthElement("health-medical-items")->GetInnerRML().find("Submachine gun") == std::string::npos,
                     "Medical list must include only tagged owned items");
-            if (argc > 1) capture((std::string(argv[1]) + "-health-injured.ppm").c_str(), pixels(1280,720), 1280,720);
+            Rml::ElementList supplies;
+            healthElement("health-medical-items")->GetElementsByClassName(supplies, "item-preview");
+            require(supplies.size() == 11, "Every medical supply row must show an item preview");
             auto* medicalScroll = healthElement("health-medical-scroll");
             require(medicalScroll->GetScrollHeight() > medicalScroll->GetClientHeight(),
                     "Medical supplies must overflow into a scrollable list");
@@ -1052,6 +1080,9 @@ int main(int argc, char** argv) {
             if (argc > 1) capture((std::string(argv[1]) + "-health-crowded.ppm").c_str(), pixels(1280,720), 1280,720);
             clear(); hud.draw(state, 640, 360); checkState();
             if (argc > 1) capture((std::string(argv[1]) + "-health-small.ppm").c_str(), pixels(640,360), 640,360);
+            require(hudInventory.synchronizeContents(inventory_fixture::contents(std::filesystem::path(VIEWER_HUD_DIR).parent_path())),
+                    "Restore the original item tags before testing treatment");
+            hud.pointerMove(0, 0);
             const auto bandage = viewer::loadItem(std::filesystem::path(VIEWER_HUD_DIR).parent_path() / "storage/medical", "bandage");
             require(hudInventory.insert(bandage.renamed("bandages"), 4, {"backpack/tactical_backpack/main", 4, 5}),
                     "Bandage fixture must fit in the backpack");
@@ -1089,6 +1120,7 @@ int main(int argc, char** argv) {
                     "Treated wounds must lose their button and consume exactly one dressing");
             if (argc > 1) capture((std::string(argv[1]) + "-health-treated.ppm").c_str(), pixels(1280,720), 1280,720);
             state.health.reset(); state.stamina.reset(); state.strain.reset(); state.medical.reset();
+            hud.pointerMove(0, 0); // Keep the treatment cursor off the map toolbar during frame comparisons.
             state.screen = viewer::HudScreen::Map;
             clear(); hud.draw(state, 1280, 720); checkState();
             const auto noMap = pixels(1280, 720);
@@ -1170,7 +1202,7 @@ int main(int argc, char** argv) {
                 return false;
             };
             draw();
-            move(610, 197);
+            move(610, 173);
             const auto selected = draw();
             require(hud.takeInventoryActions().empty() && !hud.inventoryDragging(),
                     "Hovering a stack must not send a pickup action");
@@ -1178,11 +1210,11 @@ int main(int argc, char** argv) {
             const auto empty = draw();
             require(inventory.locationOf("hud_rounds")->placement && inventory.quantity("hud_rounds") == 0,
                     "Depleted stacks must keep their storage footprint");
-            require(changedRegion(selected, empty, 602, 188, 24, 24), "Stack quantity did not refresh in its grid cell");
+            require(changedRegion(selected, empty, 602, 161, 24, 24), "Stack quantity did not refresh in its grid cell");
             require(changedRegion(selected, empty, 910, 170, 314, 110), "Selected stack quantity did not refresh in item details");
             require(empty == draw(), "Unchanged empty stacks must render consistently");
             if (argc > 1) capture((std::string(argv[1]) + "-ammo-empty.ppm").c_str(), empty, 1280, 720);
-            move(610, 197); hud.pointerButton(0, true); move(700, 250);
+            move(610, 173); hud.pointerButton(0, true); move(700, 250);
             draw();
             require(inventory.held() && inventory.held()->item == "hud_rounds", "Empty ammo stacks must remain draggable");
             auto actions = hud.takeInventoryActions();
@@ -1199,7 +1231,7 @@ int main(int argc, char** argv) {
             require(actions.size() == 1 && actions[0].kind == viewer::InventoryDragActionKind::Cancel && !hud.inventoryDragging(),
                     "Cancelling must expose one authoritative action and drain the idle queue");
             // An immediate return is idle locally, but its actions still need delivery.
-            move(638, 197); hud.pointerButton(0, true); move(700, 250); move(638, 197); hud.pointerButton(0, false); hud.pointerButton(0, true); hud.pointerButton(0, false);
+            move(638, 173); hud.pointerButton(0, true); move(700, 250); move(638, 173); hud.pointerButton(0, false); hud.pointerButton(0, true); hud.pointerButton(0, false);
             draw();
             require(!inventory.held() && hud.inventoryDragging(), "Completed unsent operations must block reconciliation");
             actions = hud.takeInventoryActions();
@@ -1209,7 +1241,7 @@ int main(int argc, char** argv) {
                     "Immediate return must preserve the pickup/drop order and destination cells");
             hud.refreshInventoryLayout();
             // Counts may change while a placement is waiting for storage access.
-            move(638, 197); hud.pointerButton(0, true); move(600, 261); hud.pointerButton(0, false); hud.pointerButton(0, true); hud.pointerButton(0, false);
+            move(638, 173); hud.pointerButton(0, true); move(573, 225); hud.pointerButton(0, false); hud.pointerButton(0, true); hud.pointerButton(0, false);
             draw();
             require(inventory.held() && inventory.held()->item == "hud_rounds_2", "Ammo placement must wait for storage access");
             require(inventory.consume("hud_rounds_2", 1), "Could not consume a pending graphical stack");
@@ -1246,19 +1278,19 @@ int main(int argc, char** argv) {
             };
             heldClick("pistol", 65, 402);
             heldClick("he_grenade", 304, 333);
-            heldClick("sniper", 600, 293);
+            heldClick("sniper", 573, 273);
             click(65,402); move(200,420); click(65,402);
             require(!hudInventory.held(), "A second click in the original cells must finish immediately");
-            click(600,293); move(800,450); click(600,293);
+            click(573,273); move(800,450); click(573,273);
             require(!hudInventory.held(), "Returning a backpack item with a second click must finish immediately");
             // Round-trip through the short top pocket, including pickup from
             // its occupied grid rather than only dropping into an empty grid.
             move(65, 402); hud.pointerButton(0, true);
-            move(610, 197); hud.pointerButton(0, false); hud.pointerButton(0, true); hud.pointerButton(0, false); draw(); draw(2);
+            move(610, 173); hud.pointerButton(0, false); hud.pointerButton(0, true); hud.pointerButton(0, false); draw(); draw(2);
             require(hudInventory.locationOf("pistol")->placement &&
                 hudInventory.locationOf("pistol")->placement->storage == "backpack/tactical_backpack/top_quick_access",
                 "Pistol must fit in the backpack top pocket");
-            move(610, 197); hud.pointerButton(0, true); draw();
+            move(610, 173); hud.pointerButton(0, true); draw();
             move(610, 220); draw();
             require(hudInventory.held() && hudInventory.held()->item == "pistol",
                 "A pistol stored in the top pocket must be draggable out again");
@@ -1268,17 +1300,18 @@ int main(int argc, char** argv) {
                 "Pistol must return to its holster after leaving the top pocket");
             // Exchange SMG for shotgun, then shotgun for sniper. Cancel must
             // restore all three footprints, rather than only the last item.
-            move(600, 261); hud.pointerButton(0, true);
-            move(650, 261); hud.pointerButton(0, false); hud.pointerButton(0, true); hud.pointerButton(0, false); draw(); draw(6);
-            move(600, 293); hud.pointerButton(0, true); hud.pointerButton(0, false); draw(); draw(4);
+            move(573, 225); hud.pointerButton(0, true);
+            move(645, 225); hud.pointerButton(0, false); hud.pointerButton(0, true); hud.pointerButton(0, false); draw(); draw(6);
+            move(573, 273); hud.pointerButton(0, true); hud.pointerButton(0, false); draw(); draw(4);
             hud.pointerButton(1, true);
+            move(900, 500);
             const auto cancelled = draw();
             for (int y = 150; y < 540; ++y) for (int x = 34; x < 872; ++x)
                 require(colorAt(initial, 1280, 720, x, y) == colorAt(cancelled, 1280, 720, x, y), "Right-click failed to restore all swapped item footprints");
             // Sniper starts at backpack row 2. Pick up its first cell, rotate,
             // and align the rotated grab cell with the sling's second column.
-            move(600, 293); hud.pointerButton(0, true); hud.mouseWheel(1);
-            move(69, 195);
+            move(573, 273); hud.pointerButton(0, true); hud.mouseWheel(1);
+            move(82, 170);
             const auto held = draw();
             require(held != initial, "Inventory input did not show a held item");
             if (argc > 1) capture((std::string(argv[1]) + "-drag-preview.ppm").c_str(), held, 1280, 720);
@@ -1288,10 +1321,10 @@ int main(int argc, char** argv) {
                 "Item must remain held until placement access time completes");
             const auto halfway = draw(2.01);
             require(pending != halfway, "Pending placement did not animate its progress bar");
-            require(isColor(colorAt(halfway, 1280, 720, 65, 245), {245,246,242}),
+            require(isColor(colorAt(halfway, 1280, 720, 65, 259), {245,246,242}),
                 "Placement progress bar must appear near the destination item");
             clear(); hud.draw(state, 640, 360); checkState();
-            require(isColor(colorAt(pixels(640, 360), 640, 360, 33, 123), {245,246,242}),
+            require(isColor(colorAt(pixels(640, 360), 640, 360, 33, 130), {245,246,242}),
                 "Pending placement progress must follow viewport scaling");
             move(900, 500);
             const auto movedPending = draw();
@@ -1308,17 +1341,19 @@ int main(int argc, char** argv) {
             if (argc > 1) capture((std::string(argv[1]) + "-drag-placed.ppm").c_str(), placed, 1280, 720);
             // Same window fractions work after a 2x render-resolution change.
             clear(); hud.draw(state, 640, 360); checkState();
-            move(69, 195); hud.pointerButton(0, true); hud.mouseWheel(-1);
+            move(82, 170); hud.pointerButton(0, true); hud.mouseWheel(-1);
             clear(); hud.draw(state, 640, 360); checkState();
             hud.pointerButton(1, true);
             clear(); hud.draw(state, 640, 360); checkState();
+            move(900, 500);
             const auto restored = draw();
             for (int y = 150; y < 540; ++y) for (int x = 34; x < 872; ++x)
                 require(colorAt(restored,1280,720,x,y) == colorAt(placed,1280,720,x,y), "Right-click failed to restore the previous completed placement");
-            move(69, 195); hud.pointerButton(0, true); move(80, 205); draw();
+            move(82, 170); hud.pointerButton(0, true); move(80, 205); draw();
             require(hudInventory.held().has_value(), "Dragging beyond the movement threshold must pick up the item");
             state.screen = viewer::HudScreen::Skills; draw();
             state.screen = viewer::HudScreen::Inventory;
+            move(900, 500);
             const auto reopened = draw();
             for (int y = 150; y < 540; ++y) for (int x = 34; x < 872; ++x)
                 require(colorAt(reopened,1280,720,x,y) == colorAt(placed,1280,720,x,y), "Leaving Inventory failed to cancel a held item");
@@ -1350,6 +1385,11 @@ int main(int argc, char** argv) {
             for (int i = 0; i < context->GetNumDocuments(); ++i)
                 if (auto* page = context->GetDocument(i); page->GetElementById("body-storage-slots")) inventoryPage = page;
             require(inventoryPage, "Inventory document must be loaded");
+            require(inventoryPage->GetElementById("inventory-current-location")->GetInnerRML() == "CHEST POUCH",
+                    "Item details must show the compartment name instead of a storage reference");
+            Rml::ElementList icons;
+            inventoryPage->GetElementById("hotbar-slots")->GetElementsByClassName(icons, "selection-icon");
+            require(!icons.empty(), "Assigned shortcuts must use the gameplay HUD icons");
             const auto grenadeCountIs = [&](const char* expected) {
                 return inventoryPage->GetElementById("quantity-he_grenade")->GetInnerRML() == expected &&
                     inventoryPage->GetElementById("inventory-quantity")->GetInnerRML() == expected;
@@ -1371,6 +1411,9 @@ int main(int argc, char** argv) {
             require(weapons.equip(0), "Could not restore HUD pistol fixture");
             click(65,402); move(940,400); draw();
             require(inventory.held() && ground.count() == 0, "Moving a clicked item must not drop it before the next click");
+            require(inventoryPage->GetElementById("inventory-current-location")->GetInnerRML() == "IN HAND" &&
+                    inventoryPage->GetElementById("inventory-help")->GetInnerRML() == "Click to drop on ground",
+                    "Keep held item details visible and describe the destination before confirming");
             const auto dropped = click(940,400);
             require(!inventory.owns("pistol") && !weapons.state(0).owned && ground.count() == 1,
                 "Clicking ground must create a physical item and remove player ownership");
@@ -1418,7 +1461,7 @@ int main(int argc, char** argv) {
                 const auto draw = [&] { clear(); hud.draw(state, width, height); checkState(); };
                 draw();
                 for (float x : {605.f, 610.f, 620.f, 630.f, 640.f, 648.f}) {
-                    for (float y : {191.f, 197.f, 205.f, 211.f}) {
+                    for (float y : {163.f, 169.f, 177.f, 183.f}) {
                         move(x, y); hud.pointerButton(0, true); draw();
                         move(x, y + 30); draw();
                         if (!inventory.held()) throw std::runtime_error("Top-pocket pickup failed at " +
@@ -1450,7 +1493,7 @@ int main(int argc, char** argv) {
                     clear(); hud.draw(state, 1280, 720, fit[0], fit[1]); checkState(); return pixels(1280, 720);
                 };
                 draw();
-                move(610, topPocket ? 197 : 449); hud.pointerButton(0, true); draw();
+                move(610, topPocket ? 173 : 468); hud.pointerButton(0, true); draw();
                 move(900, 340); draw();
                 require(inventory.held() && inventory.held()->item == "pistol",
                     "Presented high/low pocket must be clickable at its visible position");
@@ -1464,7 +1507,7 @@ int main(int argc, char** argv) {
                 }
                 hud.pointerButton(0, false); hud.pointerButton(1, true); draw();
                 // A pointer in a black bar must remain outside the scene.
-                hud.pointerMove(0, 0); hud.pointerButton(0, true); move(610, topPocket ? 197 : 449); draw();
+                hud.pointerMove(0, 0); hud.pointerButton(0, true); move(610, topPocket ? 173 : 468); draw();
                 require(!inventory.held(), "Clicking presentation padding must not pick up an inventory item");
                 hud.pointerButton(0, false); draw();
             }

@@ -15,13 +15,17 @@ Windows rendering still needs validation on Windows hardware.
 
 The client main menu uses one RmlUi document with **Classic** and **Modern**
 styles. Classic retains the original blue/green colors, layout and 5×7 pixel
-lettering. Modern is the default and uses the inventory/map menus' charcoal
-surfaces and off-white text, with a thin coral selection accent. Click either
+lettering. Modern is the default. Its title and loading screens show an
+[illustrated evening street](../gui/README.md#modern-menu-artwork) with
+animated rain and changing sky light. Controls share the in-game charcoal
+surfaces, off-white text and coral selection accent. Click either
 style at the top right, including in the character preview and loading screen.
 The choice and connection fields survive menu/gameplay transitions during this
 launch; the style is not saved between launches.
 
-Use **1–5** or **Up/Down + Enter** to choose a mode. **Tab** edits the join
+Use **1–5** or **Up/Down + Enter** to choose a mode. In Modern, hover over
+**Join Game** or highlight it with the arrow keys to reveal the address.
+**Tab** opens and edits the join
 address, then returns to mode selection; **Shift+Tab** reverses that order.
 **Enter/Escape** ends field editing. Loading supports **Escape**
 or its Cancel button. The character preview retains its paint/orbit controls.

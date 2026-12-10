@@ -1,4 +1,5 @@
 #include "menu_view.hpp"
+#include "menu_rain.hpp"
 #include "character_editor.hpp"
 #include "character_preview.hpp"
 #include "host_setup_view.hpp"
@@ -76,6 +77,7 @@ struct MenuView::Impl final : Rml::EventListener {
         if (!context) throw std::runtime_error("Cannot create main menu context");
         try {
             registerCharacterPreview();
+            registerMenuRain();
             document = context->LoadDocument((directory / "main-menu.rml").generic_string());
             if (!document) throw std::runtime_error("Cannot load main menu layout");
             port = dynamic_cast<Rml::ElementFormControlInput*>(&element("setup-port"));
@@ -101,6 +103,7 @@ struct MenuView::Impl final : Rml::EventListener {
     }
     void select(int row, bool focus = false) {
         selected = row;
+        document->SetClass("joining", row >= 0 && commands[row] == MenuCommand::Join);
         element("continue-run").SetClass("selected", row == -1);
         for (int i = 0; i < int(actionIds.size()); ++i) element(actionIds[i]).SetClass("selected", i == row);
         if (focus) element(row == -1 ? "continue-run" : actionIds[row]).Focus();
@@ -153,6 +156,7 @@ struct MenuView::Impl final : Rml::EventListener {
                 }
             }
             if (screen != MenuScreen::Choose) continue;
+            if (event.GetId() == Rml::EventId::Mouseover && editing()) return;
             if (id == "continue-run" && host && host->latestCampaignRun()) {
                 select(-1);
                 if (event.GetId() == Rml::EventId::Click) continueCampaign();
@@ -268,7 +272,15 @@ struct MenuView::Impl final : Rml::EventListener {
             const int previous = found == fields.end() ? int(fields.size()) : int(found - fields.begin());
             const int count = int(fields.size()) + 1;
             const int next = (previous + ((input.mods & GLFW_MOD_SHIFT) ? count - 1 : 1)) % count;
-            if (next == int(fields.size())) blur(); else focusField(*fields[next]);
+            if (next == int(fields.size())) blur();
+            else {
+                if (fields[next] == address && document->IsClassSet("modern")) {
+                    select(2);
+                    // Tab and a paste may be queued in the same frame.
+                    document->UpdateDocument();
+                }
+                focusField(*fields[next]);
+            }
             return;
         }
         if (editing()) {
@@ -349,6 +361,7 @@ void MenuView::draw(MenuScreen screen, const std::string& message, const std::st
     if ((enteringSetup || enteringChoose) && self.host) self.host->refreshCampaignProgress();
     if (enteringChoose) self.refreshContinue();
     if (self.screen != screen) { self.blur(); self.screen = screen; }
+    self.document->SetClass("choosing", screen == MenuScreen::Choose);
     self.document->SetClass("creating", screen == MenuScreen::Character);
     const bool hostingOnly = screen == MenuScreen::HostingOnly;
     self.document->SetClass("loading", screen == MenuScreen::Loading || hostingOnly);

@@ -25,18 +25,30 @@ body.loadout { pointer-events: auto; }
 .storage-area { position: absolute; left: 20dp; top: 62dp; height: 344dp; }
 #body-storage-slots { width: 348dp; }
 #backpack-storage { width: 388dp; }
-.storage-slot { position: absolute; width: 108dp; }
-.storage-label { height: 28dp; font-size: 10dp; line-height: 12dp; overflow: hidden; }
+.storage-slot { position: absolute; }
+.storage-label { height: 28dp; font-family: plex-heading; font-size: 12dp; line-height: 13dp; overflow: hidden; }
 .storage-row { display: flex; }
 .storage-grid { position: relative; }
 .storage-item { position: absolute; box-sizing: border-box; border-width: 1dp; overflow: hidden; }
 .item-preview-frame { position: absolute; left: 1dp; top: 1dp; right: 1dp; bottom: 1dp; pointer-events: none; }
 .item-preview { position: absolute; width: 0dp; height: 0dp; pointer-events: none; transform-origin: 50% 50%; }
 .storage-item-label { padding: 2dp; }
-.storage-item-quantity { position: absolute; right: 1dp; bottom: 0dp; font-size: 10dp; line-height: 12dp; }
-.storage-occupants { height: 14dp; padding-top: 3dp; font-size: 9dp; white-space: nowrap; overflow: hidden; }
-.storage-cell { flex: 1; min-width: 0dp; box-sizing: border-box; border-width: 1dp; }
+.storage-item-quantity { position: absolute; right: 0dp; bottom: 0dp; font-size: 11dp; line-height: 12dp; background-color: #161a1ce6; }
+.storage-occupants { height: 14dp; padding-top: 3dp; font-size: 10dp; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.storage-cell { flex: 1; min-width: 0dp; box-sizing: border-box; border-top-width: 1dp; border-left-width: 1dp; }
+.storage-cell:last-child { border-right-width: 1dp; }
+.storage-row.last .storage-cell { border-bottom-width: 1dp; }
 .storage-time { padding-top: 7dp; font-size: 10dp; }
+/* Narrow vertical equipment and edge pockets keep their labels off the cells. */
+.tall-slot .storage-label, .tall-slot .storage-time, .tall-slot .storage-occupants,
+.pocket-end .storage-label, .pocket-end .storage-time, .pocket-end .storage-occupants { position: absolute; left: 44dp; right: 0dp; }
+.tall-slot .storage-label { top: 0dp; height: 42dp; }
+.tall-slot .storage-time { top: 43dp; white-space: normal; font-size: 10dp; }
+.tall-slot .storage-occupants { left: 0dp; top: 90dp; }
+.pocket-end .storage-grid { position: absolute; left: 76dp; top: 0dp; }
+.pocket-end .storage-label, .pocket-end .storage-time, .pocket-end .storage-occupants { left: 161dp; }
+.pocket-end .storage-time { top: 9dp; }
+.pocket-end .storage-occupants { top: 27dp; }
 .main-storage { position: absolute; }
 .storage-empty { position: absolute; top: 300dp; width: 100%; text-align: center; font-size: 10dp; }
 .backpack-access { position: absolute; bottom: 28dp; width: 428dp; text-align: center; font-size: 10dp; }
@@ -55,8 +67,8 @@ body.loadout { pointer-events: auto; }
 .action-slot.last { margin-right: 0dp; }
 .action-number { position: absolute; left: 8dp; top: 6dp; font-size: 11dp; }
 .assignment-type { position: absolute; right: 8dp; top: 8dp; font-size: 8dp; letter-spacing: 1dp; }
-.assignment-square { position: absolute; left: 8dp; top: 33dp; width: 14dp; height: 14dp; }
-.assignment-name { position: absolute; left: 29dp; right: 5dp; top: 30dp; font-size: 11dp; line-height: 13dp; }
+.action-slot .selection-icon { position: absolute; left: 6dp; top: 28dp; width: 24dp; height: 24dp; pointer-events: none; }
+.assignment-name { position: absolute; left: 35dp; right: 3dp; top: 26dp; height: 30dp; font-family: plex-heading; font-size: 12dp; line-height: 14dp; overflow: hidden; word-break: break-word; }
 .empty .assignment-name { left: 8dp; font-size: 10dp; }
 .health #action-hotbar, .map #action-hotbar { display: none; }
 .full-panel { left: 0dp; width: 1210dp; height: 590dp; }
@@ -83,13 +95,18 @@ body.loadout { pointer-events: auto; }
 
 /* Equal halves of the right column, separated by a narrow gutter. */
 .inventory .details-panel { height: 220dp; overflow: hidden; }
-.inventory .detail-square { left: 16dp; top: 43dp; width: 64dp; height: 52dp; }
-.inventory .detail-name { left: 90dp; right: 12dp; top: 44dp; font-size: 16dp; white-space: nowrap; overflow: hidden; }
-.inventory .detail-subtitle { left: 90dp; right: 12dp; top: 72dp; font-size: 9dp; }
-.inventory .detail-fields { left: 16dp; top: 103dp; width: 322dp; display: flex; flex-wrap: wrap; }
+.inventory .detail-square { display: none; left: 16dp; top: 43dp; width: 64dp; height: 52dp; }
+.inventory .detail-name { text-overflow: ellipsis; left: 16dp; right: 12dp; top: 54dp; font-family: plex-heading; font-size: 18dp; white-space: nowrap; overflow: hidden; }
+.inventory .has-item .detail-name { left: 90dp; top: 39dp; }
+.inventory .detail-subtitle { display: none; left: 90dp; right: 12dp; top: 66dp; font-size: 11dp; line-height: 14dp; }
+.inventory .has-item .detail-subtitle, .inventory .has-item .detail-square { display: block; }
+#inventory-tips { position: absolute; left: 16dp; top: 94dp; font-size: 13dp; line-height: 30dp; color: #c9cfce; }
+.has-item #inventory-tips { display: none; }
+.inventory .has-item .detail-fields { display: flex; }
+.inventory .detail-fields { left: 16dp; top: 103dp; width: 322dp; display: none; flex-wrap: wrap; }
 .inventory .detail-field { box-sizing: border-box; width: 50%; height: 36dp; padding-top: 0dp; overflow: hidden; }
-.inventory .field-label { margin-top: 3dp; font-size: 8dp; }
-.inventory .field-value { margin-top: 2dp; font-size: 10dp; white-space: nowrap; }
+.inventory .field-label { margin-top: 2dp; font-size: 10dp; color: #b7bfbe; }
+.inventory .field-value { margin-top: 1dp; padding-right: 5dp; font-size: 12dp; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #ground-panel { left: 856dp; top: 298dp; width: 354dp; height: 220dp; }
 #ground-scroll { position: absolute; left: 16dp; right: 12dp; top: 48dp; bottom: 12dp; overflow-y: auto; overflow-x: hidden; }
 #ground-storage { width: 288dp; }

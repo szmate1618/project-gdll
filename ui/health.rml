@@ -8,7 +8,7 @@
     </div>
     <div id="health-panel" class="panel main-panel">
         <div class="panel-heading">BODY CONDITION</div><div id="health-injury-count" class="panel-meta"></div>
-        <div class="health-orientation">YOUR RIGHT <span>FRONT VIEW</span> YOUR LEFT</div>
+        <div class="health-orientation">YOUR RIGHT <span id="health-region">Front view</span> YOUR LEFT</div>
         <div id="health-body-scroll" class="health-scroll"><div id="health-body"></div></div>
         <div class="health-legend"><span class="legend-green"></span> CLEAR <span class="legend-yellow"></span> MODERATE <span class="legend-red"></span> SEVERE</div>
         <div id="health-record-status" class="health-record-status"></div>

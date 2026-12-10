@@ -3,6 +3,7 @@
     <link type="text/rcss" href="hud.rcss" />
     <link type="text/rcss" href="loadout.rcss" />
     <link type="text/rcss" href="palette.rcss" />
+    <link type="text/rcss" href="hud-icons.rcss" />
 </head>
 <body>
     <div id="loadout-frame">

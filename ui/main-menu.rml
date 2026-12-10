@@ -9,7 +9,13 @@
     <link type="text/rcss" href="host-game.rcss" />
 </head>
 <body class="main-menu modern">
+    <div id="menu-scene">
+        <div id="menu-sky"></div>
+        <menu-rain></menu-rain>
+        <div id="menu-shade"></div>
+    </div>
     <div id="menu-frame">
+        <div id="town-name">GÖDÖLLŐ</div>
         <div id="menu-title">GODOLLO</div>
         <div id="menu-subtitle">CHOOSE YOUR NEXT SESSION</div>
         <div id="theme-picker">

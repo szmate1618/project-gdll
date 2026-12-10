@@ -146,9 +146,8 @@ The gameplay weapon selector reuses those weapon icons. The game application's
 [team command wheel](../multiplayer/README.md#team-command-wheel) shares this HUD
 and the loadout palette; hold middle mouse on foot to select a signal, or move
 into its outer ring and release to open Inventory, Skills, Health, Map, or Settings.
-Inventory and skill-menu
-artwork remains represented by squares. Health, stamina
-and strain have tinted tracks at 60% opacity with white outlines at 80%.
+Inventory and Skills share shortcut icons with the gameplay HUD. Health,
+stamina and strain have tinted tracks at 60% opacity with white outlines at 80%.
 Health shows the player's current percentage (100% at full health) and filled amount;
 new direct attack damage briefly pulses the screen edges red. Accumulating
 blood loss does not trigger the hit pulse or interrupt sleep. Stamina shows its remaining
@@ -181,7 +180,9 @@ the main in-game UI color, with grey menu surfaces and coral red as the menu acc
 Opacity variants provide hierarchy in menus. Gameplay vitals use green health,
 blue stamina, red strain and reserved yellow weariness. Equipment keeps its
 original tints (tan fists/shotgun, blue SMG, sage sniper, olive grenade).
-The loadout's skill and grenade placeholders repeat their HUD equipment tints.
+The loadout reuses the same tints for equipped shortcuts. The Modern menu
+and in-game controls ease hover colors over 100 ms. Placement feedback and
+selection outlines update immediately.
 Satellite imagery and terrain/road colors retain their map meaning.
 The small GL backend supports flat geometry, text, cached premultiplied PNG textures and
 rectangular clipping, plus a custom minimap element sampling the borrowed scene
@@ -313,7 +314,8 @@ Storage placements determine weapon-switch access times; ammo remains separate.
 
 Inventory releases the cursor. Click an item once to pick it up; it follows the
 pointer after releasing the mouse button. Click again to place it. Details follow
-the item under the pointer, without requiring a click.
+the hovered item until pickup, then stay on the held item. A text hint describes
+the current placement, swap, merge or rejection alongside the colored preview.
 Each mouse-wheel notch rotates the held item 90°;
 the opposite direction reverses rotation. Green previews indicate free space,
 yellow indicates a swap, and red indicates a rejected placement. A drop must fit
@@ -387,8 +389,11 @@ its held item. Assignments are shared between both pages and last for the sessio
 In gameplay, number keys and the mouse wheel preview shortcuts; left click
 confirms and starts the normal timed equipment change. Combo execution remains
 unimplemented.
-Inventory cells, ground items, drag previews, item details and inventory drawers
-show cached item photographs; hotbar icons stay unchanged. Authored items ship
+Inventory cells, ground items, drag previews, item details, medical supplies
+and inventory drawers show cached item images. The tactical backpack uses
+24 dp cells, with pocket names and access times beside the upper and lower grids.
+Hover over an item to see its compartment name and exact quantity. A compact
+unit badge marks litres or metres in narrow cells. Authored items ship
 with [prepared images](../storage/previews/README.md). Generated items receive a
 local preview when first stored, or when within ground-inventory reach while
 Inventory is open. Changes to crafted geometry create a new preview. Images use
@@ -405,8 +410,8 @@ After building `test_hud`, capture the screens without loading town data:
 
 [health.rml](../ui/health.rml) shows health, stamina, strain, weariness and pain
 tolerance alongside a front-facing diagram of all 29 medical body locations.
-Each location is a labelled rectangle; the player's right appears on the left.
-Borders interpolate from green through yellow to red using the highest raw pain
+Hover over a region of the silhouette to see its name. The player's right
+appears on the left. Each region is tinted green through yellow to red using the highest raw pain
 or weakness on that part. Recorded injuries have a minimum display score of 15%;
 bleeding or swelling raises that minimum to 50%, and infection to 75%. These
 presentation scores introduce no medical effects. Injury notes beside the

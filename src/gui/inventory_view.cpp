@@ -8,6 +8,7 @@
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/StringUtilities.h>
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <iomanip>
 #include <RmlUi/Core.h>
@@ -30,8 +31,9 @@ std::string position(double x, double y) {
     return "left:" + number(x) + "dp;top:" + number(y) + "dp;";
 }
 std::string quantityBadge(const ItemInventoryConfig& item, int quantity) {
-    // One-cell grids cannot fit fractional lengths. Mark the unit here and
-    // keep exact metre quantities in the details panel and item drawers.
+    // A unit marker stays legible even in a single cell. Exact amounts are
+    // shown in the details panel.
+    if (item.liquidContainer) return "L";
     return item.quantityUnit == "m" ? "m" : formatItemQuantity(item, quantity);
 }
 std::string grenadeQuantity(const Item& item, const Weapons* weapons, const GroundItem* ground = nullptr) {
@@ -47,7 +49,7 @@ std::string gridMarkup(const InventoryContainer& container, double cell, const s
     const auto& grid = container.grid;
     std::string result = "<div class='storage-grid' data-storage=\"" + Rml::StringUtilities::EncodeRml(reference) + "\" style='width:" + number(grid.width * cell) + "dp'>";
     for (int row = 0; row < grid.height; ++row) {
-        result += "<div class='storage-row' style='height:" + number(cell) + "dp'>";
+        result += std::string("<div class='storage-row") + (row + 1 == grid.height ? " last" : "") + "' style='height:" + number(cell) + "dp'>";
         for (int column = 0; column < grid.width; ++column) result += "<div class='storage-cell'></div>";
         result += "</div>";
     }
@@ -61,8 +63,7 @@ std::string gridMarkup(const InventoryContainer& container, double cell, const s
         result += itemPreviewMarkup(ground ? rectangle.item : item.id(),rotation,ground);
         if (item.inventory().stackable || item.inventory().liquidContainer || item.gameplay().grenade)
             result += "<span class='storage-item-quantity' id='quantity-" + Rml::StringUtilities::EncodeRml(ground ? "ground-" + rectangle.item : item.id()) + "'>" +
-                (item.inventory().liquidContainer ? number(item.liquidFillLitres())+" L" :
-                    item.gameplay().grenade && !ground ? "—" : quantityBadge(item.inventory(), quantity(rectangle.item))) + "</span>";
+                (item.gameplay().grenade && !ground ? "—" : quantityBadge(item.inventory(), quantity(rectangle.item))) + "</span>";
         result += "</div>";
     }
     return result + "</div>";
@@ -74,18 +75,24 @@ std::string gridMarkup(const InventoryContainer& container, double cell, const P
 // Coordinates refer to the whole inner panel, including space around the main
 // grid. Clamp the complete card at edges so its label and timing stay readable.
 std::string slotMarkup(const StorageSlot& slot, const InventoryContainer& container, const PlayerInventory& inventory,
-                       double panelWidth, double panelHeight, const std::string& reference, double maxGridHeight = 64) {
-    constexpr double width = 108;
-    const double cell = std::min({24.0, width / slot.grid.width, maxGridHeight / slot.grid.height});
-    const double height = 28 + slot.grid.height * cell + 22 + 14;
+                       double panelWidth, double panelHeight, const std::string& reference, bool backpack) {
+    // Top and bottom pockets put their labels beside the grid. Side pockets
+    // use the narrow gutters to either side of the main compartment.
+    const bool endPocket = backpack && std::abs(slot.y) == 1;
+    const bool tall = !backpack && slot.grid.height > 2;
+    const double width = endPocket ? 260 : backpack ? 90 : 108;
+    const double gridWidth = endPocket ? 80 : tall ? 38 : width;
+    const double cell = std::min({24.0, gridWidth / slot.grid.width, (tall ? 90.0 : 48.0) / slot.grid.height});
+    const double height = endPocket ? 48 : tall ? 104 : 64 + slot.grid.height * cell;
     const double left = std::clamp((slot.x + 1) * panelWidth / 2 - width / 2, 0.0, panelWidth - width);
     const double top = std::clamp((slot.y + 1) * panelHeight / 2 - height / 2, 0.0, panelHeight - height);
     std::string names;
-    for (const auto& placed : container.items) {
-        if (!names.empty()) names += " / ";
-        names += Rml::StringUtilities::EncodeRml(inventory.items().at(placed.item).inventory().name);
-    }
-    return "<div class='storage-slot' style='" + position(left, top) + "'>"
+    if (container.items.size() == 1)
+        names = Rml::StringUtilities::EncodeRml(inventory.items().at(container.items.front().item).inventory().name);
+    else if (!container.items.empty())
+        names = std::to_string(container.items.size()) + " items";
+    const std::string style = endPocket ? " pocket-end" : tall ? " tall-slot" : "";
+    return "<div class='storage-slot" + style + "' style='" + position(left, top) + "width:" + number(width) + "dp'>"
         "<div class='storage-label'>" + Rml::StringUtilities::EncodeRml(slot.name) + "</div>" +
         gridMarkup(container, cell, inventory, reference) +
         "<div class='storage-occupants'>" + names + "</div>" +
@@ -99,6 +106,18 @@ void set(Rml::ElementDocument& document, const char* id, const std::string& mark
 }
 } // namespace
 
+std::string storageName(const StorageLoadout& storage, const std::string& reference) {
+    for (const auto& equipment : storage.equipment)
+        for (const auto& slot : equipment.slots)
+            if (bodyStorageReference(equipment.id, slot.id) == reference) return slot.name;
+    if (storage.backpack) {
+        if (backpackStorageReference(storage.backpack->id) == reference) return storage.backpack->name;
+        for (const auto& slot : storage.backpack->slots)
+            if (backpackStorageReference(storage.backpack->id, slot.id) == reference) return slot.name;
+    }
+    return {};
+}
+
 void populateInventory(Rml::ElementDocument& document, const PlayerInventory& inventory) {
     const auto& loadout = inventory.storage();
     const auto& layout = inventory.layout();
@@ -106,7 +125,7 @@ void populateInventory(Rml::ElementDocument& document, const PlayerInventory& in
     // Compact tall body grids leave room for two pouch rows below the slings.
     for (const auto& equipment : loadout.equipment)
         for (const auto& slot : equipment.slots)
-            body += slotMarkup(slot, layout.at(bodyStorageReference(equipment.id, slot.id)), inventory, 348, 344, bodyStorageReference(equipment.id, slot.id), 48);
+            body += slotMarkup(slot, layout.at(bodyStorageReference(equipment.id, slot.id)), inventory, 348, 344, bodyStorageReference(equipment.id, slot.id), false);
     if (body.empty()) body = "<div class='storage-empty'>NO BODY STORAGE EQUIPPED</div>";
     set(document, "body-storage-slots", body);
     set(document, "body-storage-count", std::to_string(loadout.equipment.size()) + " EQUIPPED");
@@ -121,15 +140,13 @@ void populateInventory(Rml::ElementDocument& document, const PlayerInventory& in
     }
     const auto& backpack = *loadout.backpack;
     const auto& grid = backpack.grid;
-    const double cell = std::min({36.0, 148.0 / grid.width, 160.0 / grid.height});
+    const double cell = std::min({36.0, 192.0 / grid.width, 240.0 / grid.height});
     const double top = (344 - grid.height * cell) / 2;
     std::string contents = "<div class='main-storage' style='" +
         position((388 - grid.width * cell) / 2, top) + "'>" +
         gridMarkup(layout.at(backpackStorageReference(backpack.id)), cell, inventory, backpackStorageReference(backpack.id)) + "</div>";
-    // Shorter external grids leave room for top/bottom compartments around the
-    // central grid, while retaining the same panel-relative coordinate frame.
     for (const auto& slot : backpack.slots)
-        contents += slotMarkup(slot, layout.at(backpackStorageReference(backpack.id, slot.id)), inventory, 388, 344, backpackStorageReference(backpack.id, slot.id), 26);
+        contents += slotMarkup(slot, layout.at(backpackStorageReference(backpack.id, slot.id)), inventory, 388, 344, backpackStorageReference(backpack.id, slot.id), true);
     set(document, "backpack-storage", contents);
     set(document, "backpack-name", Rml::StringUtilities::EncodeRml(backpack.name));
     set(document, "backpack-size", size(grid));
@@ -144,13 +161,13 @@ void refreshInventoryQuantities(Rml::ElementDocument& document, const PlayerInve
         if (!item.inventory().stackable && !item.inventory().liquidContainer && !item.gameplay().grenade) continue;
         auto* element = document.GetElementById("quantity-" + id);
         if (!element) continue; // The held stack is drawn by the drag ghost.
-        const auto quantity = item.inventory().liquidContainer ? number(item.liquidFillLitres())+" L" :
-            item.gameplay().grenade ? grenadeQuantity(item, weapons) : quantityBadge(item.inventory(), inventory.quantity(id));
+        const auto quantity = item.gameplay().grenade ? grenadeQuantity(item, weapons) : quantityBadge(item.inventory(), inventory.quantity(id));
         if (element->GetInnerRML() != quantity) element->SetInnerRML(quantity);
     }
 }
 
-void populateInventoryDetails(Rml::ElementDocument& document, const PlayerInventory& inventory, const std::string& selected, const GroundItem* ground, const Weapons* weapons) {
+void populateInventoryDetails(Rml::ElementDocument& document, const PlayerInventory& inventory, const std::string& selected,
+                              const GroundItem* ground, const Weapons* weapons, int groundRotation) {
     auto* preview = document.GetElementById("inventory-item-preview");
     const auto markup = ground ? itemPreviewMarkup(std::to_string(ground->id),0,true) :
         inventory.find(selected) ? itemPreviewMarkup(selected) : "";
@@ -159,7 +176,7 @@ void populateInventoryDetails(Rml::ElementDocument& document, const PlayerInvent
         preview->SetAttribute("data-preview-selection",selection);
         preview->SetInnerRML(markup);
     }
-    preview->SetClass("unselected",markup.empty());
+    document.GetElementById("item-details")->SetClass("has-item", !markup.empty());
     const auto set = [&](const char* id, const std::string& value) {
         auto* element = document.GetElementById(id);
         const auto encoded = Rml::StringUtilities::EncodeRml(value);
@@ -182,10 +199,10 @@ void populateInventoryDetails(Rml::ElementDocument& document, const PlayerInvent
     for (const auto& tag : item.tags()) { if (!tags.empty()) tags += ", "; tags += tag; }
     set("inventory-tags", tags);
     const bool held = !ground && inventory.held() && inventory.held()->item == selected;
-    const auto placement = ground ? ItemPlacement{"ground", 0, 0, 0} : held ? ItemPlacement{"", 0, 0, inventory.held()->rotation} : inventory.placements().at(selected);
+    const auto placement = ground ? ItemPlacement{"ground", 0, 0, groundRotation} : held ? ItemPlacement{"", 0, 0, inventory.held()->rotation} : inventory.placements().at(selected);
     const auto rectangle = inventoryRectangle(item, placement);
     set("inventory-size", std::to_string(rectangle.width) + " × " + std::to_string(rectangle.height) + " / " + std::to_string(placement.rotation) + "°");
-    set("inventory-current-location", ground ? "GROUND / WITHIN 2 METRES" : held ? "IN HAND" : placement.storage);
+    set("inventory-current-location", ground ? "GROUND / WITHIN 2 METRES" : held ? "IN HAND" : storageName(inventory.storage(), placement.storage));
     std::ostringstream access;
     if (held || ground) access << "—";
     else {
