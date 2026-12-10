@@ -1,6 +1,7 @@
 #include "reticle_overlay.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <fstream>
 #include <sstream>
@@ -126,7 +127,25 @@ void ReticleOverlay::draw(Camera::ViewMode mode, int width, int height, float in
     glUniform1f(aspectLocation_, static_cast<float>(width) / static_cast<float>(height));
     glUniform1f(inaccuracyLocation_, std::max(0.f, inaccuracyRadius));
     glBindVertexArray(vao_);
+    // Clip only the compact overlay. Leave the original viewport and shader
+    // coordinates untouched, including when the game image is letterboxed.
+    const bool clip = clip_ && mode == Camera::ViewMode::original && inaccuracyRadius < 1.f &&
+                      !glIsEnabled(GL_SCISSOR_TEST);
+    GLint saved[4];
+    if (clip) {
+        GLint viewport[4];
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        glGetIntegerv(GL_SCISSOR_BOX, saved);
+        // The shader's outer edge is radius + .036 in vertical NDC.
+        const int half = int(std::ceil((std::max(0.f, inaccuracyRadius) + .04f) * height * .5f)) + 2;
+        glScissor(viewport[0] + width / 2 - half, viewport[1] + height / 2 - half, 2 * half, 2 * half);
+        glEnable(GL_SCISSOR_TEST);
+    }
     glDrawArrays(GL_TRIANGLES, 0, 3);
+    if (clip) {
+        glDisable(GL_SCISSOR_TEST);
+        glScissor(saved[0], saved[1], saved[2], saved[3]);
+    }
 
     glBindVertexArray(static_cast<GLuint>(previousVao));
     glUseProgram(static_cast<GLuint>(previousProgram));

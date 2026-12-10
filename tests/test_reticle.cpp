@@ -59,6 +59,15 @@ int main(int argc, char** argv) {
             for (const float sigma : {0.f, .5f, 1.f, 2.f}) {
                 const float radius = viewer::inaccuracyCrosshairRadius(sigma, 1.7320508f);
                 const auto pixels = render(reticle, viewer::Camera::ViewMode::original, size.x, size.y, radius);
+                reticle.setClipping(true);
+                glScissor(7, 11, 37, 45);
+                require(render(reticle, viewer::Camera::ViewMode::original, size.x, size.y, radius) == pixels,
+                        "Clipping changed the normal overlay");
+                GLint box[4];
+                glGetIntegerv(GL_SCISSOR_BOX, box);
+                require(!glIsEnabled(GL_SCISSOR_TEST) && box[0]==7 && box[1]==11 && box[2]==37 && box[3]==45,
+                        "Overlay clipping leaked scissor state");
+                reticle.setClipping(false);
                 const int horizontal = gap(pixels, size.x, size.y, true), vertical = gap(pixels, size.x, size.y, false);
                 require(horizontal > previous && std::abs(horizontal - vertical) <= 2,
                         "Crosshair gap must expand monotonically and equally on both axes at different aspects");
@@ -66,10 +75,32 @@ int main(int argc, char** argv) {
                 save(std::filesystem::path(argv[1]) / (std::to_string(size.x) + "-sigma-" + std::to_string(sigma) + ".ppm"),
                      pixels, size.x, size.y);
             }
-            for (const auto mode : {viewer::Camera::ViewMode::zoom10, viewer::Camera::ViewMode::zoom1})
-                require(render(reticle, mode, size.x, size.y, 0) == render(reticle, mode, size.x, size.y, .3f),
+            for (const auto mode : {viewer::Camera::ViewMode::zoom10, viewer::Camera::ViewMode::zoom1}) {
+                const auto full = render(reticle, mode, size.x, size.y, 0);
+                reticle.setClipping(true);
+                require(full == render(reticle, mode, size.x, size.y, .3f),
                         "Hip-fire expansion must not change the scoped reticle");
+                reticle.setClipping(false);
+            }
         }
+        const auto offsetOverlay = [&](bool clip, bool nested) {
+            glDisable(GL_SCISSOR_TEST);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glViewport(117, 41, 785, 453);
+            glScissor(509, 120, 45, 230);
+            if (nested) glEnable(GL_SCISSOR_TEST);
+            reticle.setClipping(clip);
+            reticle.draw(viewer::Camera::ViewMode::original, 785, 453, .03f);
+            require(bool(glIsEnabled(GL_SCISSOR_TEST)) == nested, "Changed caller scissor enable");
+            std::vector<unsigned char> data(785 * 453 * 4);
+            glReadPixels(117, 41, 785, 453, GL_RGBA, GL_UNSIGNED_BYTE, data.data());
+            return data;
+        };
+        for (bool nested : {false,true})
+            require(offsetOverlay(false,nested) == offsetOverlay(true,nested),
+                    "Clipping moved an offset overlay or ignored an existing scissor");
+        glDisable(GL_SCISSOR_TEST);
+        require(glGetError() == GL_NO_ERROR, "Clipping produced a GL error");
         std::cout << "Crosshair expansion, aspect ratios, scopes and GL state passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
     glfwDestroyWindow(window); glfwTerminate();

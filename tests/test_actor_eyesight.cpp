@@ -10,6 +10,7 @@
 #include <memory>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace {
 constexpr int width = 256, height = 192;
@@ -177,6 +178,19 @@ void checkRangeAndColor(bool canine, viewer::SceneDepthMode mode, float eyesight
     GLboolean writes = GL_FALSE;
     glGetBooleanv(GL_DEPTH_WRITEMASK,&writes);
     require(writes && !glIsEnabled(GL_BLEND), "Actor eyesight must restore camera blend state");
+    if (!canine) {
+        const auto reference = pixel();
+        const auto count = fixture.visible();
+        fixture.renderer->setEarlyCrowd(true);
+        Pixel beforeFade{};
+        fixture.renderer->render(fixture.camera,.5,[&] { beforeFade = pixel(); });
+        require(pixel() == reference && fixture.visible() == count && fixture.renderer->zombieDrawCalls() == count,
+                "Splitting actor passes changed the final color or counted an actor twice");
+        if (distance + .02f < settings.opaqueDistance)
+            require(beforeFade == reference, "Nearby opaque actor missed the early pass");
+        if (opacity < 1.f)
+            require(beforeFade == background, "A faded actor was drawn before its background");
+    }
 }
 
 void checkScopeAndRoot(bool canine, viewer::SceneDepthMode mode) {
@@ -209,6 +223,48 @@ void checkScopeAndRoot(bool canine, viewer::SceneDepthMode mode) {
     boundary.renderer->render(boundary.camera,.5);
     require(boundary.visible() == 1,
         "Conservative query bounds must retain a visible root with farther geometry");
+}
+
+void checkMixedCrowd(viewer::SceneDepthMode mode) {
+    viewer::ZombieLayer zombies;
+    zombies.assets.push_back(actorAsset(0,{.8f,.2f,.1f,1}));
+    for (const auto offset : {glm::vec3(-8,0,-20), glm::vec3(48,0,-150)}) {
+        auto& instance = zombies.instances.emplace_back();
+        instance.transform = instance.restTransform = instance.restRoot = glm::translate(glm::mat4(1),offset);
+    }
+    zombies.rebuildSpatialIndex();
+    viewer::Renderer renderer(backgroundModel(),VIEWER_SHADER_DIR,nullptr,&zombies);
+    renderer.setSceneDepthMode(mode);
+    renderer.resize(width,height);
+    renderer.setShadows(false);
+    renderer.setZombieDistanceDetail(false);
+    renderer.setPlayerAttributes(viewer::PlayerAttributes{});
+    viewer::Camera camera;
+    camera.setPosition({0,0,0}); camera.setOrientation(-90,0);
+    const auto capture = [&](double seconds = .5) {
+        renderer.render(camera,.5,{},seconds);
+        std::vector<Pixel> image(width*height);
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,image.data());
+        return image;
+    };
+    const auto reference = capture();
+    const auto triangles = renderer.zombieRenderStats().cameraTriangles;
+    require(renderer.zombieVisibleCount()==2 && renderer.zombieDrawCalls()==1,
+            "Expected one mixed-opacity instance batch");
+    renderer.setEarlyCrowd(true);
+    require(capture()==reference && renderer.zombieVisibleCount()==2 && renderer.zombieDrawCalls()==2 &&
+            renderer.zombieRenderStats().cameraTriangles==triangles, "Split crowd lost or duplicated geometry");
+    renderer.setEarlyCrowd(false);
+    require(capture()==reference && renderer.zombieDrawCalls()==1, "Early instance list survived disabling the trial");
+    renderer.setDistantSceneCache(true);
+    const auto cached = capture();
+    require(renderer.distantCacheStats().refreshed, "Expected a cached background behind the actors");
+    renderer.setAdaptiveScenery(true);
+    renderer.setEarlyCrowd(true);
+    require(capture()==cached && renderer.distantCacheStats().refreshed,
+            "Early crowd changed the mixed-opacity scene on a cache refresh");
+    require(capture(.6)==cached && !renderer.distantCacheStats().refreshed && renderer.zombieDrawCalls()==2,
+            "Adaptive reuse changed the foreground crowd or skipped an actor pass");
 }
 
 void checkOpaqueOcclusion(bool canine, viewer::SceneDepthMode mode) {
@@ -315,6 +371,7 @@ int main() {
         const bool reversedSupported = viewer::sceneClipControl() != nullptr;
         for (const auto mode : {viewer::SceneDepthMode::Conventional24,viewer::SceneDepthMode::Reversed32}) {
             if (mode == viewer::SceneDepthMode::Reversed32 && !reversedSupported) continue;
+            checkMixedCrowd(mode);
             for (const bool canine : {false,true}) {
                 for (const auto& setting : {std::pair<float,float>{1,100}, {1,150}, {1,200},
                                            {.5f,50}, {.5f,75}, {.25f,20}, {.25f,50},

@@ -74,6 +74,7 @@ public:
     ~Hud();
     Hud(const Hud&) = delete;
     Hud& operator=(const Hud&) = delete;
+    void setGameplayCaching(bool enabled);
     // Presentation size is the destination framebuffer size; omit it when the
     // scene fills that framebuffer. Input uses the same fitted image as present().
     void draw(const HudState& state, int width, int height, int presentationWidth = 0, int presentationHeight = 0);

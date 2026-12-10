@@ -541,6 +541,8 @@ struct Graphics {
         if (options.terrainHorizon)
             renderer->setTerrainHorizon(&terrainHorizon.emplace(scene.model));
         renderer->setSunReceiverCulling(options.sunReceiverCulling);
+        renderer->setAdaptiveScenery(true);
+        renderer->setEarlyCrowd(true);
         if (options.arenaMode) {
             viewer::Atmosphere atmosphere;
             atmosphere.density=atmosphere.groundFog.density=0;
@@ -567,6 +569,7 @@ struct Graphics {
         gpuTimer = std::make_unique<viewer::GpuTimer>();
         renderer->setVehicleAssets(multiplayer::resourceRoot() / "assets/vehicles/models");
         reticle = std::make_unique<viewer::ReticleOverlay>(shaders);
+        reticle->setClipping(true);
         hud = std::make_unique<viewer::Hud>(multiplayer::resourceRoot() / "ui", inventory, multiplayer::weaponModelDirectory());
         in.hud = hud.get();
         briefing=std::make_unique<multiplayer::BriefingView>(multiplayer::resourceRoot()/"ui");

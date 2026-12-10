@@ -175,7 +175,9 @@ void checkCachedRidge(viewer::SceneDepthMode mode) {
     renderer.setGroundFog(false);
     viewer::Camera camera;
     std::vector<std::vector<unsigned char>> reference;
-    for (bool enabled : {false,true}) {
+    for (int pass = 0; pass < 3; ++pass) {
+        const bool enabled = pass != 0;
+        renderer.setCachedTerrainShader(pass == 2);
         renderer.setTerrainHorizon(enabled ? &ridge : nullptr);
         renderer.setDistantSceneCache(true);
         renderer.setDistantSceneDistance(250);
@@ -287,6 +289,19 @@ void run(viewer::SceneDepthMode mode) {
     require(renderer.distantCacheStats().refreshed, "A reset presentation clock must invalidate cache");
     camera.setPosition({100,0,0}); renderer.render(camera,.501,{},.501);
     require(renderer.distantCacheStats().refreshed, "Teleport must invalidate cache immediately");
+    renderer.setAdaptiveScenery(true);
+    renderer.render(camera,1,{},1);
+    require(renderer.distantCacheStats().refreshed, "Changing refresh policy must start a fresh capture");
+    camera.setPosition({100.1f,0,0});
+    renderer.render(camera,1.1,{},1.1);
+    require(!renderer.distantCacheStats().refreshed, "Subpixel motion should extend the capture interval");
+    renderer.render(camera,1.2,{},1.2);
+    require(renderer.distantCacheStats().refreshed, "Adaptive capture must cap image age at 200 ms");
+    camera.setOrientation(-63,0);
+    renderer.render(camera,1.21,{},1.21);
+    require(renderer.distantCacheStats().refreshed, "A sharp turn should immediately replace the old view");
+    camera.setOrientation(-90,0);
+    renderer.setAdaptiveScenery(false);
     renderer.resize(400,240); compare(renderer,camera,.51,400,240);
     for (int scope = 0; scope < 2; ++scope) {
         camera.cycleViewMode(); renderer.render(camera,.52 + scope*.001,{},.52 + scope*.001);

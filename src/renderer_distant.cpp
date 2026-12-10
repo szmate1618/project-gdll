@@ -6,6 +6,11 @@
 #include <glm/gtc/type_ptr.hpp>
 
 namespace viewer {
+void Renderer::setAdaptiveScenery(bool enabled) {
+    adaptiveScenery_ = enabled;
+    if (distantCache_) distantCache_->setAdaptive(enabled);
+}
+
 void Renderer::setDistantSceneDistance(float meters) {
     if (meters == 0) return; // Disabled preserves the last useful capture distance.
     if (!std::isfinite(meters) || meters < 0) throw std::invalid_argument("Invalid distant scenery distance");
@@ -127,7 +132,13 @@ void Renderer::drawStaticScene(const glm::mat4& view, const glm::mat4& projectio
     const auto eye = distantCache_->origin();
     // Capture and near draws share the camera and the already gathered list.
     beginTownPass(eye, projection);
-    drawOpaqueTown(0, projectionView);
+    const bool terrain = cachedTerrainShader_ && canSpecializeTerrain();
+    if (terrain) {
+        bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
+        sceneStats_.drawCalls += drawTownSource(opaqueScene_.front(), projectionView, sceneCulling_);
+        selectTownShader();
+    }
+    drawOpaqueTown(terrain ? 1 : 0, projectionView);
     selectBasicShader(true);
     glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
     glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));

@@ -153,11 +153,13 @@ void HudRenderInterface::setMinimap(const MinimapSource& source, GLuint texture)
 void HudRenderInterface::setMinimapRoads(const Model& model) {
     GlState restore;
     roads_ = std::make_unique<MinimapRoadRenderer>(model);
+    roadSize_ = {};
 }
 void HudRenderInterface::clearMinimap() {
     minimap_ = {};
     minimapTexture_ = 0;
     roads_.reset();
+    roadSize_ = {};
 }
 
 void HudRenderInterface::drawSatelliteImage(Rml::Vector2f offset, Rml::Vector2f size, glm::vec2 origin,
@@ -186,7 +188,7 @@ void HudRenderInterface::drawSatelliteMap(Rml::Vector2f offset, Rml::Vector2f si
     drawSatelliteImage(offset, size, origin, {extent.x, 0}, {0, extent.y}, 1.f);
 }
 
-void HudRenderInterface::drawMinimap(Rml::Vector2f offset, Rml::Vector2f size) {
+void HudRenderInterface::drawMinimap(Rml::Vector2f offset, Rml::Vector2f size, bool cacheRoads) {
     if (!minimapTexture_ || size.x <= 0 || size.y <= 0) return;
     // Top of the control is north (-Z). World coverage is independent of HUD
     // resolution; only uniforms change as the player moves.
@@ -196,21 +198,38 @@ void HudRenderInterface::drawMinimap(Rml::Vector2f offset, Rml::Vector2f size) {
     const auto center = glm::vec2(minimap_.uvFromWorld * glm::dvec3(minimapPosition_, 1));
     drawSatelliteImage(offset, size, center - (x + y) * .5f, x, y, 1.15f);
     if (roads_) {
-        const glm::ivec2 targetSize{int(std::ceil(size.x)), int(std::ceil(size.y))};
-        glUniform1i(roadsLocation_, 1);
-        glUniform2f(centerLocation_, minimapPosition_.x, minimapPosition_.y);
-        glUniform1f(spanLocation_, float(spanMeters));
-        glUniform2f(viewportLocation_, float(targetSize.x), float(targetSize.y));
-        glUniform2f(minimapSizeLocation_, float(targetSize.x), float(targetSize.y));
-        glUniform2f(translationLocation_, 0, 0);
-        const auto overlay = roads_->render(minimapPosition_, float(spanMeters), targetSize);
-        glUniform1i(roadsLocation_, 0);
-        glUniform2f(viewportLocation_, float(width_), float(height_));
-        glUniform2f(minimapSizeLocation_, size.x, size.y);
-        if (overlay) {
+        // Keep a margin around the north-up road image. Satellite imagery
+        // and markers still use the exact current position on every frame.
+        const float scale = cacheRoads ? 1.25f : 1.f;
+        const glm::ivec2 targetSize{int(std::ceil(size.x * scale)), int(std::ceil(size.y * scale))};
+        const auto delta = glm::abs(minimapPosition_ - roadCenter_);
+        if (!cacheRoads || targetSize != roadSize_ || std::max(delta.x,delta.y) > spanMeters * .1f) {
+            roadCenter_ = minimapPosition_;
+            roadSize_ = cacheRoads ? targetSize : glm::ivec2(0);
+            glUniform1i(roadsLocation_, 1);
+            glUniform2f(centerLocation_, roadCenter_.x, roadCenter_.y);
+            glUniform1f(spanLocation_, float(spanMeters) * scale);
+            glUniform2f(viewportLocation_, float(targetSize.x), float(targetSize.y));
+            glUniform2f(minimapSizeLocation_, float(targetSize.x), float(targetSize.y));
+            glUniform2f(translationLocation_, 0, 0);
+            roadOverlay_ = roads_->render(roadCenter_, float(spanMeters) * scale, targetSize);
+            if (roadOverlay_) {
+                glBindTexture(GL_TEXTURE_2D, roadOverlay_);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, cacheRoads ? GL_LINEAR : GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, cacheRoads ? GL_LINEAR : GL_NEAREST);
+            }
+            glUniform1i(roadsLocation_, 0);
+            glUniform2f(viewportLocation_, float(width_), float(height_));
+            glUniform2f(minimapSizeLocation_, size.x, size.y);
+        }
+        if (roadOverlay_) {
+            const auto origin = (minimapPosition_ - roadCenter_) / (float(spanMeters) * scale) + .5f * (1.f - 1.f/scale);
+            glUniform2f(minimapOriginLocation_, origin.x, origin.y);
+            glUniform2f(minimapXLocation_, 1.f/scale, 0);
+            glUniform2f(minimapYLocation_, 0, 1.f/scale);
             glUniform1i(minimapLocation_, 1);
             glUniform1i(roadOverlayLocation_, 1);
-            RenderGeometry(minimapQuad_, offset, overlay);
+            RenderGeometry(minimapQuad_, offset, roadOverlay_);
             glUniform1i(roadOverlayLocation_, 0);
             glUniform1i(minimapLocation_, 0);
         }

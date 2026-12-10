@@ -51,12 +51,30 @@ void DistantSceneCache::resize(int width, int height) {
     invalidate();
 }
 
+bool DistantSceneCache::reuse(const Camera& camera, const glm::mat4& projection, double seconds) const {
+    const double age = seconds - refreshedAt_;
+    if (!valid_ || age < 0 || glm::distance(camera.position(), origin_) > 20) return false;
+    const bool due = age >= 1.0 / 15.0 - 1e-9;
+    if (!adaptive_) return !due;
+    if (age >= .2 - 1e-9) return false; // Bound stale lighting and foliage even at rest.
+    // Measure displacement of the actual proxy, including parallax. Extend
+    // slow views past 15 Hz deadlines, but refresh large turns immediately.
+    const auto transform = projection * camera.view() * worldQuad_;
+    const float limit = due ? 14.f : 64.f;
+    for (float x : {-1.f, 1.f}) for (float y : {-1.f, 1.f}) {
+        const auto corner = transform * glm::vec4(x, y, -1, 1);
+        if (corner.w <= 0) return false;
+        const auto shift = (glm::vec2(corner) / corner.w - glm::vec2(x, y)) * glm::vec2(width_, height_) * .5f;
+        if (glm::dot(shift, shift) > limit * limit) return false;
+    }
+    return true;
+}
+
 void DistantSceneCache::update(const Camera& camera, const glm::mat4& projection, int width, int height, double seconds,
                              const std::function<void(const glm::mat4&, const glm::mat4&)>& draw) {
     resize(width, height);
     stats = {}; stats.active = true;
-    if (valid_ && seconds >= refreshedAt_ && seconds - refreshedAt_ < 1.0 / 15.0 - 1e-9 &&
-        glm::distance(camera.position(), origin_) <= 20) return;
+    if (reuse(camera, projection, seconds)) return;
     origin_ = camera.position(); refreshedAt_ = seconds;
     // A rectangle matches this camera's image at capture time. Thereafter its
     // four corners follow the current view, accepting gaps outside the image.

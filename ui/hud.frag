@@ -13,7 +13,8 @@ in vec2 vUv;
 out vec4 fragColor;
 void main() {
     if (uMinimapRoadOverlay) {
-        fragColor = texture(uTexture, vec2(vUv.x, 1.0 - vUv.y));
+        vec2 uv = uMinimapOrigin + vUv.x * uMinimapX + vUv.y * uMinimapY;
+        fragColor = texture(uTexture, vec2(uv.x, 1.0 - uv.y));
         return;
     }
     if (uMinimapRoads) {

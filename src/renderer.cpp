@@ -599,6 +599,15 @@ void Renderer::selectReceiverShader(bool wounds, bool actorEyesight) {
     bindBasicProgram(surface.program.id(), surface.uniforms);
 }
 
+bool Renderer::canSpecializeTerrain() const {
+    if (!daylightTown_ || insideSunShell_ || forestViewRange_ || opaqueScene_.empty() || !daylightTerrainProgram_)
+        return false;
+    const auto index = opaqueScene_.front();
+    const auto& draw = sceneDraws_[index];
+    const auto& surface = material(model_, model_.meshes[draw.primitive].material);
+    return draw.terrain && !surface.unlit && surface.alphaMode == "OPAQUE" && staticChunks_[index];
+}
+
 void Renderer::selectTownShader() {
     if (daylightTown_ && !insideSunShell_ && daylightTownProgram_) bindBasicProgram(daylightTownProgram_, daylightTownUniforms_);
     else bindBasicProgram(townProgram_, townUniforms_);
@@ -788,6 +797,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         hasDistantChunks(*staticChunks_[0], projectionView, camera.position());
     const auto gatherCachedTown = [&](const TerrainHorizon* ridge, const HorizontalVisibilityRange* live) {
         gatherVisibleSceneDraws(projectionView, camera.position(), projection, nullptr, ridge, live);
+        if (cachedTerrainShader_ && canSpecializeTerrain()) prepareTownShader(true);
         if (!opaqueScene_.empty() || !transparentScene_.empty()) prepareTownShader();
         selectBasicShader(true);
     };
@@ -795,6 +805,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const bool cache = cacheRequested && (terrainCache || hasDistantStatic(camera, projection));
     if (cache) {
         if (!distantCache_) distantCache_ = std::make_unique<DistantSceneCache>(shaderDirectory_);
+        distantCache_->setAdaptive(adaptiveScenery_);
         distantCache_->setDistance(distantSceneDistance_);
         const double cacheSeconds = presentationSeconds ? *presentationSeconds :
             std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -844,6 +855,10 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     glDisable(GL_BLEND);
     glUniform1i(instancedLocation_, GL_FALSE);
     glUniform1i(animatedLocation_, GL_FALSE);
+    if (hasEarlyCrowd_) {
+        drawZombies(animationSeconds, ZombiePass::EarlyCamera);
+        selectBasicShader(true);
+    }
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::town);
         beginTownPass(camera.position(), projection);
@@ -856,32 +871,28 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                 terrainHorizon_->prepare(camera.position(), camera.direction());
             gatherVisibleSceneDraws(projectionView, camera.position(), projection, occlusion,
                                     ridge ? terrainHorizon_ : nullptr);
-            // Generated maps start with the terrain. Only specialize this
-            // leading draw so source order and building batches stay intact.
-            if (daylightTown_ && !insideSunShell_ && !forestViewRange_ && !opaqueScene_.empty()) {
-                const auto index = opaqueScene_.front();
-                const auto& draw = sceneDraws_[index];
-                const auto& surface = material(model_, model_.meshes[draw.primitive].material);
-                if (draw.terrain && !surface.unlit && surface.alphaMode == "OPAQUE" && staticChunks_[index]) {
-                    prepareTownShader(true);
-                    // This program never discards or writes depth. Masking color
-                    // lets the driver skip fragment work and keeps the identical
-                    // vertex executable in both passes for exact depth equality.
-                    if (deferredTerrain_ && index == 0) {
-                        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-                        sceneStats_.deferredTerrain = true;
-                    }
-                    sceneStats_.drawCalls += drawTownSource(index, nearQuery, sceneCulling_);
-                    if (sceneStats_.deferredTerrain) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-                    ++first;
-                }
-            }
-            if (first < opaqueScene_.size() || !transparentScene_.empty()) prepareTownShader();
-        } else {
+        } else if (occlusion && !cachedVisibility) {
             // Far captures are reused after camera turns. Only the live
             // foreground can use this frame's opaque coverage.
-            if (occlusion && !cachedVisibility) gatherVisibleSceneDraws(projectionView, camera.position(), projection, occlusion);
-            if (!opaqueScene_.empty() || !transparentScene_.empty()) selectTownShader();
+            gatherVisibleSceneDraws(projectionView, camera.position(), projection, occlusion);
+        }
+        // Only specialize the leading draw to preserve source order and batching.
+        if ((!cacheRequested || cachedTerrainShader_) && canSpecializeTerrain()) {
+            const auto index = opaqueScene_.front();
+            if (cacheRequested && !occlusion) bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
+            else prepareTownShader(true);
+            // Use the identical vertex executable on both draws for exact depth equality.
+            if (!cacheRequested && deferredTerrain_ && index == 0) {
+                glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+                sceneStats_.deferredTerrain = true;
+            }
+            sceneStats_.drawCalls += drawTownSource(index, nearQuery, sceneCulling_, cachedVisibility);
+            if (sceneStats_.deferredTerrain) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            ++first;
+        }
+        if (first < opaqueScene_.size() || !transparentScene_.empty()) {
+            if (cacheRequested) selectTownShader();
+            else prepareTownShader();
         }
         drawOpaqueTown(first, nearQuery, cachedVisibility);
         if (sceneStats_.deferredTerrain) {

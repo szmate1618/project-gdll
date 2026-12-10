@@ -168,6 +168,8 @@ struct Options {
     float zombieRadius = 100.0f;
     std::optional<double> animationTime;
     std::optional<float> benchmarkWalkYaw;
+    std::optional<viewer::GameplayWalk::Trial> streetTrial;
+    std::optional<int> streetOrder;
     std::optional<glm::vec2> spawn;
 };
 
@@ -399,6 +401,19 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
                 options.explicitZombieRadius = true;
             }
         }
+        else if (argument == "--street-trial") {
+            const auto name = value();
+            const auto& trials = viewer::GameplayWalk::trials;
+            const auto found = std::find(trials.begin(), trials.end(), name);
+            if (found == trials.end()) throw std::runtime_error("Unknown street trial: " + name);
+            options.streetTrial = viewer::GameplayWalk::Trial(found - trials.begin());
+        }
+        else if (argument == "--benchmark-street-order") {
+            const auto order = value();
+            if (order.size() != 1 || order.front() < '0' || order.front() > '5')
+                throw std::runtime_error("--benchmark-street-order requires 0 through 5");
+            options.streetOrder = order.front() - '0';
+        }
         else if (argument == "--benchmark-walk") {
             const auto text = value();
             std::size_t used = 0;
@@ -435,6 +450,8 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (hasModel) throw std::runtime_error("Only one model filepath may be supplied");
         else { options.model = argument; hasModel = true; }
     }
+    if (options.streetOrder && (!options.benchmarkWalkYaw || options.streetTrial))
+        throw std::runtime_error("--benchmark-street-order requires --benchmark-walk and selects its own trials");
     if (options.benchmarkWalkYaw) {
         using Walk = viewer::GameplayWalk;
         if (!options.spawn || !options.fixedStep || !options.hidden ||
@@ -501,7 +518,7 @@ void printHelp() {
               << "  --no-shadows        Disable sun and flashlight shadows for comparison\n"
               << "  --sun-shadow-resolution N Sunlight shadow-map width/height (1024; 256..8192)\n"
               << "  --no-tree-shadows   Disable tree casting for both lights\n"
-              << "  --distant-scene-cache Cache static scenery beyond 1 km at 15 Hz; F7 toggles at runtime\n"
+              << "  --distant-scene-cache Cache static scenery beyond 1 km with adaptive refresh. F7 toggles at runtime\n"
               << "  --no-tree-canopy-shading Disable approximate daytime canopy shade\n"
               << "  --no-tree-depth-ordering Keep tree visibility-query order for comparison\n"
               << "  --tree-billboard-distance M Single-card tree LoD beyond M meters (100; 0 disables)\n"
@@ -549,6 +566,9 @@ void printHelp() {
               << "  --no-terrain-horizon Disable default terrain ridge culling of buildings\n"
               << "  --no-sun-receiver-culling Disable default sunlight receiver culling\n"
               << "  --deferred-terrain  Shade direct daylight terrain after opaque town surfaces\n"
+              << "  --street-trial NAME  Override combined defaults with control or one isolated trial:\n"
+              << "                       clip-overlay, adaptive-scenery, early-crowd, cached-terrain or cache-hud\n"
+              << "  --benchmark-street-order 0..5  Rotate street trials by gameplay walk block\n"
               << "  --general-occlusion Test nearby opaque map surfaces for camera culling\n"
               << "  --indoor-occlusion  Test streamed interior surfaces and the occupied building shell\n"
               << "  --indoor-wall-occlusion Use whole-wall indoor culling only (default also follows interior doorways)\n"
@@ -2201,6 +2221,16 @@ int run(const Options& options) {
     renderer.setVehicleInstancing(options.vehicleInstancing);
     viewer::ReticleOverlay reticle(options.shaders);
     viewer::Hud hud(VIEWER_HUD_DIR, app.inventory, VIEWER_WEAPON_ASSETS);
+    const auto setStreetTrial = [&](std::optional<viewer::GameplayWalk::Trial> trial) {
+        using Trial = viewer::GameplayWalk::Trial;
+        reticle.setClipping(!trial || trial == Trial::ClipOverlay);
+        renderer.setAdaptiveScenery(!trial || trial == Trial::AdaptiveScenery);
+        renderer.setEarlyCrowd(!trial || trial == Trial::EarlyCrowd);
+        renderer.setCachedTerrainShader(trial == Trial::CachedTerrain);
+        hud.setGameplayCaching(trial == Trial::CacheHud);
+    };
+    if (options.streetOrder) setStreetTrial(viewer::GameplayWalk::Trial::Control);
+    else setStreetTrial(options.streetTrial);
     viewer::SleepPlan sleepPlan;
     sleepPlan.join(1);
     app.sleepPlan = &sleepPlan;
@@ -2329,6 +2359,12 @@ int run(const Options& options) {
     std::optional<viewer::GameplayWalk> walk;
     if (options.benchmarkWalkYaw) walk.emplace(*options.benchmarkWalkYaw);
     while (!glfwWindowShouldClose(window.get())) {
+        if (options.streetOrder && frameCount >= walk->settle && (frameCount-walk->settle)%walk->period == 0) {
+            const int block = (frameCount-walk->settle)/walk->period;
+            const auto trial = walk->trialAt(block, *options.streetOrder);
+            setStreetTrial(trial);
+            std::cout << "WALK_TRIAL " << block << ' ' << walk->trials[std::size_t(trial)] << '\n';
+        }
         if (walk) walk->begin(frameCount);
         // Commit last frame's UI edits before newer keyboard shortcuts.
         bool settingsChanged = false;

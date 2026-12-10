@@ -13,6 +13,7 @@ class ItemPreviewsUi {
 public:
     ItemPreviewsUi(std::filesystem::path weapons, std::filesystem::path prepared, std::filesystem::path cache);
     void discover(const PlayerInventory& inventory, const std::vector<GroundItem>& ground);
+    void advance() { cache_.advance(); }
     void bind(Rml::ElementDocument& document);
     const ImageData* image(const std::string& key) const { return cache_.image(key); }
 private:

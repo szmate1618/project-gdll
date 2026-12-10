@@ -87,13 +87,13 @@ public:
     std::vector<MapMark> marks;
     std::vector<glm::dvec2> checkpoints;
     glm::dvec2 center{0};
-    bool available = false;
+    bool available = false, cacheRoads = false;
     HudRenderInterface* renderer = nullptr; // Shared UI runtime; outlives this element.
 protected:
     void OnRender() override {
         if (!renderer) return;
         const auto offset = GetAbsoluteOffset(Rml::BoxArea::Content), size = GetBox().GetSize(Rml::BoxArea::Content);
-        renderer->drawMinimap(offset, size);
+        renderer->drawMinimap(offset, size, cacheRoads);
         if (!available) return;
         const double density = GetContext()->GetDensityIndependentPixelRatio();
         Rml::Mesh mesh;
@@ -133,6 +133,8 @@ struct Hud::Impl {
     std::unique_ptr<HealthView> healthView;
     PlayerInventory& inventory;
     std::unique_ptr<ItemPreviewsUi> itemPreviews;
+    bool cacheGameplay = false, previewsStarted = false;
+    float healthWidth = -1, staminaWidth = -1, strainWidth = -1, damageOpacity = -1;
     GroundItems* ground = nullptr;
     Weapons* weapons = nullptr;
     const CollisionWorld* collision = nullptr;
@@ -332,7 +334,14 @@ struct Hud::Impl {
         }
         const bool asleep = state.sleepPlan.asleep(state.localPlayer);
         showScreen(state.screen == HudScreen::MissionMenu ? state.screen : asleep ? HudScreen::Gameplay : state.screen);
-        itemPreviews->discover(inventory,screen == HudScreen::Inventory && ground ? ground->nearby(state.feet) : std::vector<GroundItem>{});
+        // The ordinary closed gameplay HUD has no item images. Keep draining
+        // the initial preview queue and rediscover on every visible drawer frame.
+        const bool skipPreviews = cacheGameplay && screen == HudScreen::Gameplay && !state.objectHandling;
+        if (skipPreviews && previewsStarted) itemPreviews->advance();
+        else {
+            itemPreviews->discover(inventory,screen == HudScreen::Inventory && ground ? ground->nearby(state.feet) : std::vector<GroundItem>{});
+            previewsStarted = true;
+        }
         const auto presentation = presentationViewport(width, height,
             presentationWidth > 0 ? presentationWidth : width, presentationHeight > 0 ? presentationHeight : height);
         voiceView->update(state.voiceChat, state.voice, state.voiceSpeakers);
@@ -393,26 +402,32 @@ struct Hud::Impl {
             health = std::max(*state.health, 0.f);
             setText("health-value", percentage(100.0 * health / PlayerAttributes::defaults.health));
         } else setText("health-value", "--");
-        elements.at("health-fill")->SetProperty(Rml::PropertyId::Width,
-            Rml::Property(220.f * std::min(health / PlayerAttributes::defaults.health, 1.f), Rml::Unit::DP));
+        const auto updateWidth = [&](const char* id, float value, float& previous) {
+            if (!cacheGameplay || previous != value)
+                elements.at(id)->SetProperty(Rml::PropertyId::Width, Rml::Property(value, Rml::Unit::DP));
+            previous = value;
+        };
+        updateWidth("health-fill", 220.f * std::min(health / PlayerAttributes::defaults.health, 1.f), healthWidth);
         const bool staminaKnown = state.stamina && std::isfinite(*state.stamina);
         document->SetClass("stamina-known", staminaKnown);
         const float stamina = staminaKnown ? std::max(*state.stamina, 0.f) : 0;
         setText("stamina-value", staminaKnown ? percentage(100.0 * stamina) : "--");
-        elements.at("stamina-fill")->SetProperty(Rml::PropertyId::Width, Rml::Property(220 * std::min(stamina, 1.f), Rml::Unit::DP));
+        updateWidth("stamina-fill", 220 * std::min(stamina, 1.f), staminaWidth);
         const bool strainKnown = state.strain && std::isfinite(*state.strain);
         document->SetClass("strain-known", strainKnown);
         const float strain = strainKnown ? std::max(0.f, *state.strain) : 0;
         setText("strain-value", strainKnown ? percentage(100.0 * strain) : "--");
-        elements.at("strain-fill")->SetProperty(Rml::PropertyId::Width,
-            Rml::Property(220 * strain, Rml::Unit::DP));
+        updateWidth("strain-fill", 220 * strain, strainWidth);
         constexpr double damagePulseSeconds = .3;
         const double damageAge = state.seconds - state.lastDamageSeconds;
         const float damagePulse = state.lastDamageSeconds >= 0 && std::isfinite(damageAge) && damageAge >= 0 ?
             static_cast<float>(std::clamp(1 - damageAge / damagePulseSeconds, 0.0, 1.0)) : 0.f;
         document->SetClass("damaged", damagePulse > 0);
-        elements.at("damage-feedback")->SetProperty(Rml::PropertyId::Opacity,
-            Rml::Property(damagePulse * .45f, Rml::Unit::NUMBER));
+        if (!cacheGameplay || damageOpacity != damagePulse * .45f) {
+            damageOpacity = damagePulse * .45f;
+            elements.at("damage-feedback")->SetProperty(Rml::PropertyId::Opacity,
+                Rml::Property(damageOpacity, Rml::Unit::NUMBER));
+        }
         document->SetClass("selecting", state.selectionSlot >= 0 && state.selectionSlot < 10);
         if (state.selectionSlot != selectionSlot) {
             selectionSlot = state.selectionSlot;
@@ -434,6 +449,7 @@ struct Hud::Impl {
         renderer.setMinimapPosition({state.position.x, state.position.z});
         auto& minimap = *static_cast<SatelliteMapElement*>(document->GetElementById("minimap"));
         minimap.available = hasSatelliteImage;
+        minimap.cacheRoads = cacheGameplay;
         minimap.center = {state.position.x, state.position.z};
         minimap.players = state.mapPlayers; minimap.marks = state.mapMarks;
         minimap.checkpoints = state.raceCheckpoints;
@@ -495,7 +511,7 @@ struct Hud::Impl {
                 const auto events=voiceView->process(sleepEvents,state.mouseCaptured,width,height,presentation);
                 equipmentDrawer->process(state,events,width,height,presentation);
             }
-            itemPreviews->bind(*document);
+            if (!skipPreviews) itemPreviews->bind(*document);
         }, [&] {
             if (!backdrop) renderer.renderExternal([&] { backdrop = std::make_unique<HudBackdrop>(sourceDirectory); });
             HudBackdrop::Bounds bounds{};
@@ -515,6 +531,7 @@ struct Hud::Impl {
 Hud::Hud(const std::filesystem::path& directory, PlayerInventory& inventory, const std::filesystem::path& weaponModels)
     : impl_(std::make_unique<Impl>(directory, inventory, weaponModels)) {}
 Hud::~Hud() = default;
+void Hud::setGameplayCaching(bool enabled) { impl_->cacheGameplay = enabled; }
 void Hud::draw(const HudState& state, int width, int height, int presentationWidth, int presentationHeight) {
     impl_->draw(state, width, height, presentationWidth, presentationHeight);
 }

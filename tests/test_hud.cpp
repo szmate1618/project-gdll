@@ -542,6 +542,22 @@ int main(int argc, char** argv) {
             clear(); hud.draw(state, 1280, 720); checkState();
             require(isColor(colorAt(pixels(1280, 720), 1280, 720, 1224, 50), {18,26,20}),
                     "A panned minimap retained stale nearby road geometry");
+            hud.setGameplayCaching(true);
+            state.position.x = 0;
+            clear(); hud.draw(state, 1280, 720); checkState();
+            require(isColor(colorAt(pixels(1280,720),1280,720,1232,50), {230,219,184}),
+                    "Padded road map lost the road at its original location");
+            state.position.x = 24;
+            clear(); hud.draw(state, 1280, 720); checkState();
+            const auto reused = pixels(1280,720);
+            require(isColor(colorAt(reused,1280,720,1224,50), {230,219,184}) &&
+                    isColor(colorAt(reused,1280,720,1232,50), {4,222,15}),
+                    "Cached road coverage did not scroll with the satellite image");
+            state.position.x = 1000;
+            clear(); hud.draw(state, 1280, 720); checkState();
+            require(isColor(colorAt(pixels(1280,720),1280,720,1224,50), {18,26,20}),
+                    "Leaving the cached region retained the old roads");
+            hud.setGameplayCaching(false);
             state.position.x = 0;
             // A road just under one output pixel wide, limited to the north
             // half of the map, must retain partial coverage while scrolling.

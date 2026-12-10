@@ -21,9 +21,9 @@ ground colour, so imagery can hide vegetation or mistake a green surface for
 grass. Tufts are decorative and cast no shadows. These effects leave collision,
 the minimap, saves and network state unchanged.
 
-`--distant-scene-cache` enables the experimental 1 km / 15 Hz static scenery
-cache, displayed on one background rectangle with gaps accepted during turns. It
-defaults off; **F7** toggles it at runtime in both viewer and client. Scopes use
+`--distant-scene-cache` enables the experimental 1 km static scenery cache.
+The viewer and client refresh its background rectangle based on camera motion.
+Gaps can appear during turns. The cache defaults off. **F7** toggles it at runtime. Scopes use
 normal rendering. See
 [implementation, tradeoffs and benchmarks](DISTANT_SCENE_CACHE.md).
 
@@ -496,8 +496,9 @@ world and held weapon; menus, HUD and pointer coordinates retain native window
 resolution. Windowed size and position are restored when leaving fullscreen.
 
 Distant scenery offers 250 m, 500 m, 750 m, 1000 m and Disabled. The selected distance
-controls both cache eligibility and rectangle proxy depth; eligible static
-scenery refreshes at 15 Hz. Disabled renders it normally. F7 remains an on/off
+controls both cache eligibility and rectangle proxy depth. The usual 15 Hz
+refresh can slow to 5 Hz in steady views or speed up during sharp turns.
+Disabled renders scenery normally. F7 remains an on/off
 shortcut, enabling the 1000 m option.
 
 Shadow casters uses cumulative stops: None, Buildings, +Trees, +NPCs, +Objects.
@@ -1095,6 +1096,13 @@ The standalone viewer and multiplayer client enable terrain horizon culling
 and sunlight receiver culling by default. Both are local rendering choices.
 Use `--no-terrain-horizon --no-sun-receiver-culling` to compare with both off.
 Neither switch changes saved graphics preferences.
+
+Both apps also clip the compact center overlay to its screen area, draw
+nearby fully opaque zombies before the town, and adapt the refresh rate
+of enabled distant scenery. Fading and wounded actors keep their later
+pass. In the viewer, `--street-trial control` disables these three changes
+without changing the horizon or sunlight settings. See the
+[crowded street comparisons](BENCHMARKS.md#crowded-street-rendering-trials).
 
 - Terrain horizon culling tests complete fixed exterior and distant wall batches
   against ridges on the generated terrain grid. It needs ordinary camera

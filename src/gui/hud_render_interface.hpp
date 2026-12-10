@@ -31,7 +31,7 @@ public:
     void setMinimapRoads(const Model& model);
     void clearMinimap(); // Release scene data before the borrowed terrain texture is destroyed.
     void setMinimapPosition(glm::vec2 position) { minimapPosition_ = position; }
-    void drawMinimap(Rml::Vector2f offset, Rml::Vector2f size);
+    void drawMinimap(Rml::Vector2f offset, Rml::Vector2f size, bool cacheRoads = false);
     void drawSatelliteMap(Rml::Vector2f offset, Rml::Vector2f size, glm::vec2 uvOrigin, glm::vec2 uvExtent);
     Rml::CompiledGeometryHandle CompileGeometry(Rml::Span<const Rml::Vertex> vertices,
                                                Rml::Span<const int> indices) override;
@@ -61,6 +61,9 @@ private:
     GLint roadOverlayLocation_ = -1;
     GLint mapContrastLocation_ = -1;
     std::unique_ptr<MinimapRoadRenderer> roads_;
+    glm::ivec2 roadSize_{0};
+    glm::vec2 roadCenter_{0};
+    GLuint roadOverlay_ = 0;
 };
 
 } // namespace viewer

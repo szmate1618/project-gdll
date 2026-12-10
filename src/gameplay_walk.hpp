@@ -4,6 +4,7 @@
 #include "renderer.hpp"
 #include <GLFW/glfw3.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iomanip>
 #include <iostream>
@@ -16,6 +17,15 @@ namespace viewer {
 class GameplayWalk {
 public:
     static constexpr int settle = 120, period = 120, warmup = 24;
+    enum class Trial { Control, ClipOverlay, AdaptiveScenery, EarlyCrowd, CachedTerrain, CacheHud };
+    static constexpr std::array<const char*, 6> trials{
+        "control", "clip-overlay", "adaptive-scenery", "early-crowd", "cached-terrain", "cache-hud"};
+    // Each launch sees all treatments. Across six launches each treatment
+    // visits every simulation block once, with balanced preceding treatments.
+    static Trial trialAt(int block, int order) {
+        constexpr int sequence[] = {0, 1, 5, 2, 4, 3};
+        return Trial((sequence[block % trials.size()] + order) % trials.size());
+    }
     explicit GameplayWalk(float yaw) : yaw_(yaw) {}
 
     void begin(int frame) {
@@ -36,7 +46,7 @@ public:
     }
 
     void sample(int frame, int width, int height, bool cacheActive) {
-        // Check a refresh and the last reuse before the next 15 Hz capture.
+        // The fixed 15 Hz control refreshes at phase 0 and reuses at phase 3.
         // All readbacks precede the timed interval and the HUD.
         const int phase = (frame-settle)%period;
         if (frame < settle || (phase != 0 && !(cacheActive && phase == 3))) return;

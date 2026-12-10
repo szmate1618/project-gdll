@@ -177,10 +177,13 @@ public:
     void setTerrainHorizon(TerrainHorizon* horizon) { terrainHorizon_ = horizon; }
     void setSunReceiverCulling(bool enabled) { sunReceiverCulling_ = enabled; }
     void setDeferredTerrain(bool enabled) { deferredTerrain_ = enabled; }
+    void setAdaptiveScenery(bool enabled);
+    void setEarlyCrowd(bool enabled) { earlyCrowd_ = enabled; }
+    void setCachedTerrainShader(bool enabled) { cachedTerrainShader_ = enabled; }
     void setRoofBatching(bool enabled) { fixedExteriorBatching_ = enabled; }
     void setWallBatching(bool enabled) { wallBatching_ = enabled; }
-    // Experimental static scenery cache: whole conservative bounds beyond 1 km,
-    // 15 Hz color capture on a background rectangle. Scope views bypass it.
+    // Cache static scenery beyond the selected distance on a background
+    // rectangle. Gameplay adapts the refresh interval. Scope views bypass it.
     void setDistantSceneCache(bool enabled);
     bool distantSceneCacheEnabled() const { return distantEnabled_; }
     void setDistantSceneDistance(float meters);
@@ -295,6 +298,8 @@ private:
     float distantSceneDistance_ = 1000;
     bool objectShadows_ = true, skipHighestDetail_ = false;
     std::unique_ptr<DistantSceneCache> distantCache_;
+    bool adaptiveScenery_ = false, cachedTerrainShader_ = false;
+    bool canSpecializeTerrain() const;
     DistantCacheStats distantStats_;
     struct StaticChunk { VisibilityBounds bounds; GLsizei count; std::size_t offset; };
     struct SourceRun { GLsizei firstIndex; std::uint32_t chunk; };
@@ -427,7 +432,7 @@ private:
         float duration = 0;
         // Camera exteriors are partitioned while selecting visible instances.
         // Shadow lists retain their independent geometry and masking policy.
-        std::vector<ZombieGPUInstance> cameraInstances, woundedCameraInstances;
+        std::vector<ZombieGPUInstance> cameraInstances, woundedCameraInstances, earlyCameraInstances;
         std::vector<ZombieGPUInstance> shadowInstances, flashlightInstances;
     };
     struct ZombieBatch : ZombieGeometry {
@@ -525,7 +530,8 @@ private:
     void uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry& geometry, std::size_t capacity, GLint maximumTexels, bool severed = false);
     void prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* lightFrustum,
                             const Camera& camera, const glm::mat4& projection, double seconds, const Frustum* flashlightFrustum);
-    enum class ZombiePass { Camera, SunShadow, FlashlightShadow };
+    bool earlyCrowd_ = false, hasEarlyCrowd_ = false;
+    enum class ZombiePass { Camera, EarlyCamera, SunShadow, FlashlightShadow };
     void drawZombies(double seconds, ZombiePass pass = ZombiePass::Camera);
     void uploadDogs(const DogLayer& dogs);
     void prepareDogDraws(const Frustum& camera, const Frustum* sun, const Frustum* flashlight,

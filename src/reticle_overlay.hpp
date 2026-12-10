@@ -16,6 +16,7 @@ public:
     ~ReticleOverlay();
     ReticleOverlay(const ReticleOverlay&) = delete;
     ReticleOverlay& operator=(const ReticleOverlay&) = delete;
+    void setClipping(bool enabled) { clip_ = enabled; }
 
     // Expansion radius uses vertical NDC units, projected from angular spread.
     void draw(Camera::ViewMode mode, int width, int height, float inaccuracyRadius = 0);
@@ -25,6 +26,7 @@ private:
 
     GLuint program_ = 0;
     GLuint vao_ = 0;
+    bool clip_ = false;
     GLint modeLocation_ = -1;
     GLint aspectLocation_ = -1;
     GLint inaccuracyLocation_ = -1;

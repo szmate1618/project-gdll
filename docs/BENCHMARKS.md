@@ -674,7 +674,8 @@ graphics profile with distant scenery enabled. Pass the application's
 resolution, cache distance, shadow casters, detail and ambient occlusion
 preferences. It does not update the profile.
 
-At 60 simulated frames per second, the cache refreshes every fourth frame.
+This harness uses fixed 15 Hz refresh. At 60 simulated frames per second,
+the cache refreshes every fourth frame.
 The benchmark checks this cadence and compares four modes in balanced order.
 `off` uses the original cache, `capture` tests ridges only on refreshes,
 `reuse` skips distant building batches only on intervening frames and
@@ -738,8 +739,9 @@ done
 ```
 
 Each block starts with an untimed check of scene color and depth before
-overlays. When caching is active, a second check follows three frames later
-to sample reuse. `WALK_SAMPLE` reports the zero-based frame number and the two
+overlays. When caching is active, a second check follows three frames later.
+With adaptive refresh, either sample can use an earlier capture.
+`WALK_SAMPLE` reports the zero-based frame number and the two
 SHA-256 hashes. After 24 warmup frames the viewer waits for the GPU,
 times 96 complete game frames and drains the GPU again. The timed interval
 includes simulation, preparation, rendering, overlays and HUD. Hidden
@@ -754,6 +756,64 @@ and hashes before interpreting differences. `WALK_CACHE` reports the block
 number, cache distance in metres, frames with an active cache, refresh count
 and total capture draw calls for that timed interval. Divide the last value
 by the refresh count for calls per capture. See the [direct gameplay results](benchmarks/outdoor-gameplay-2026-12-10.md).
+
+### Crowded street rendering trials
+
+The viewer and multiplayer client enable center overlay clipping, adaptive
+scenery refresh and early opaque crowd drawing together by default. Adaptive
+refresh only applies when the scenery cache is active. The standalone
+viewer accepts one `--street-trial NAME` override at a time. Use
+`--street-trial control` to disable all five trials. Any other name runs
+only that trial. No switch is written to graphics preferences.
+
+| Name | Change |
+| --- | --- |
+| `clip-overlay` | Scissor the small center overlay in normal view, leaving the full viewport and zoom draws intact. |
+| `adaptive-scenery` | Use projected motion of the cached rectangle's corners to decide when to refresh. |
+| `early-crowd` | Draw fully opaque, unwounded zombies before live terrain. Fading actors and wound geometry keep the late pass. |
+| `cached-terrain` | Use the direct daylight terrain shader for eligible terrain in the distant capture and live foreground. |
+| `cache-hud` | Reuse a padded road image on the minimap, skip unchanged bar properties and defer repeated item discovery and binding while the gameplay drawers are hidden. |
+
+To compare the combined defaults against control, use the walk below
+without `--benchmark-street-order`. Run each profile four times, adding
+`--street-trial control` to the first and fourth launches. Give each
+launch its own output prefix and doodad save.
+
+For individual comparisons, use `--benchmark-street-order` with the gameplay
+walk. Each run selects a single trial per block before warmup and logs
+`WALK_TRIAL block name`. The first order visits indices 0, 1, 5, 2, 4, 3,
+with control at 0 and the other trials in table order. Each subsequent
+order adds its offset modulo six. Use all six orders so every trial sees
+every simulation interval once. A multiple of six blocks per launch also
+balances changes in load between launches.
+
+```bash
+cmake --build build --target godollo_viewer -j4
+mkdir -p build/benchmarks
+suite=$(mktemp -d build/benchmarks/street-XXXXXXXX)
+for app in viewer multiplayer; do
+  mkdir -p "$suite/$app/userdata"
+  cp build/godollo_viewer "$suite/$app/"
+done
+cp build/userdata/graphics.toml "$suite/viewer/userdata/"
+cp build/multiplayer/userdata/settings.toml "$suite/multiplayer/userdata/"
+for order in 0 3 1 4 2 5; do
+  for app in multiplayer viewer; do
+    run="$suite/$app/r$order"
+    "$suite/$app/godollo_viewer" output/godollo.glb --hidden --fixed-step --frames 3000 \
+      --time-of-day 12 --day-length 0 --no-audio --spawn -526.465 296.095 \
+      --benchmark-walk -90 --zombie-count 100 --zombie-radius 150 \
+      --benchmark-street-order "$order" --frame-profile "$run.csv" \
+      --doodad-save "$run-doodads.json" --screenshot "$run.ppm" > "$run.log" 2>&1 || exit 1
+  done
+done
+```
+
+Group the logs by profile and block, then compare each trial with the
+control for that block. For the one-based frame CSV, block `b` includes
+timed rows `145 + 120*b` through `240 + 120*b`, inclusive. Sort by frame
+number because GPU results can arrive out of order. See the
+[crowded street measurements](benchmarks/crowded-street-2026-12-10.md).
 
 ## Camera occlusion in town and inside buildings
 

@@ -14,7 +14,7 @@ struct DistantCacheStats {
     std::size_t drawCalls = 0;
 };
 
-// One 15 Hz color capture, displayed on a rectangle at a 1 km proxy depth.
+// One color capture on a rectangle at the selected proxy depth.
 // New screen coverage waits for the next refresh. The rectangle is a background:
 // depth is used only while capturing, never sampled or published to the scene.
 // Capture depth follows the active scene convention.
@@ -26,6 +26,7 @@ public:
     DistantSceneCache(const DistantSceneCache&) = delete;
     DistantSceneCache& operator=(const DistantSceneCache&) = delete;
     void invalidate() { valid_ = false; }
+    void setAdaptive(bool enabled) { if (adaptive_ != enabled) { adaptive_ = enabled; invalidate(); } }
     void setDistance(float meters) { if (meters != proxyDistance_) { proxyDistance_ = meters; invalidate(); } }
     // Keep projection conventional for rectangle/culling calculations. The draw
     // callback supplies the GPU projection matching the active scene depth.
@@ -40,10 +41,11 @@ public:
 private:
     void release() noexcept;
     void resize(int width, int height);
+    bool reuse(const Camera& camera, const glm::mat4& projection, double seconds) const;
     GLuint framebuffer_ = 0, color_ = 0, depth_ = 0, program_ = 0, vao_ = 0;
     GLint transform_ = -1;
     int width_ = 0, height_ = 0;
-    bool valid_ = false, reversedDepth_ = false;
+    bool valid_ = false, reversedDepth_ = false, adaptive_ = false;
     float proxyDistance_ = 1000;
     double refreshedAt_ = 0;
     glm::vec3 origin_{0};

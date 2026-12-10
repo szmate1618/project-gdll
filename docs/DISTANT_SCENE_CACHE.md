@@ -10,8 +10,8 @@ including while driving. Each press prints the new state to the console. The
 choice lasts for the current viewer/session; the startup flag sets its initial
 state. Enabling captures a fresh image on the next render with distant scenery.
 
-This version replaces the tiled cubemap with one screen-sized RGBA8 texture,
-updated at **15 Hz**. Distant scenery is drawn once from the current camera on
+The viewer and multiplayer client use one screen-sized RGBA8 texture with
+**adaptive refresh**. Distant scenery is drawn once from the current camera on
 each refresh. The existing camera draw list is reused, so there is no extra
 town visibility query for the capture. Between refreshes, four vertices place
 that image on a rectangle fixed to the capture camera at the **selected distance** (1 km for the startup flag).
@@ -21,8 +21,14 @@ transparent. After opaque foreground draws, the renderer draws the sky and
 then composites cached color over it only where scene depth is still clear.
 The sky follows the current view and lighting even between refreshes.
 
-Turning or moving can expose empty image margins. These gaps wait for the next
-scheduled refresh; there is no patching or extra geometry pass on turns. Camera
+The renderer projects the four corners of the captured rectangle into the
+current view. At the usual 15 Hz deadline, it can reuse the image if each
+corner has moved at most 14 scene pixels. A shift over 64 pixels or a corner
+behind the camera triggers an immediate refresh even before the deadline.
+The maximum reuse interval is 200 ms. The viewer's `--street-trial control`
+restores the original fixed cadence and disables the other street optimizations.
+
+Turning or moving can expose empty image margins until the next refresh. Camera
 movement uses the rectangle's single proxy distance, so parallax is approximate.
 The capture has its own depth renderbuffer for correct surface ordering within
 the image. It uses reversed FP32 depth when the camera pass does, retaining the
@@ -104,7 +110,8 @@ depth and restores the active camera comparison before foreground drawing.
 Refresh uses an explicit presentation clock when supplied, otherwise monotonic
 wall time. The viewer supplies simulation time independently of frozen animation
 poses. Teleports over 20 m, resizing, clock resets and toggling force a refresh.
-Other image changes can lag by about 67 ms. Refresh work can still cause spikes.
+In a steady view, distant lighting and foliage can lag by up to 200 ms.
+Refresh work can still cause spikes.
 
 The earlier tiled implementation is preserved in commit `a3eb387` on
 `experiment/distant-scene-cache`; its [benchmark report](benchmarks/distant-scene-cache-2026-11-02.txt)
