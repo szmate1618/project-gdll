@@ -191,17 +191,27 @@ small walkable patches. Disconnected/invalid candidates fail safely. Publish
 the hunt only after a path succeeds, preserving the prior trip and any carried
 limb if all candidates fail. A successful hunt releases any limb being fetched.
 
-Dogs follow the stored navmesh path at 1.2 m/s, with dog collision, spacing and
-mesh coverage checks. On arrival they search using 3–7 five-meter legs, each
-directly covered by the outdoor mesh. A failed leg, exhausted search or three
-seconds without movement starts a navmesh return to the original spawn. Failure
-to plan or complete that return ends safely in idle. Hearing or sight immediately
-cancels the hunt/return route and resumes ordinary player reactions.
+While traveling or searching, dogs sample the trail from their current cell
+every four simulation seconds. They also check on arrival, at the end of each
+search leg and after three seconds without progress. A new endpoint can redirect
+the dog before it reaches the old one. An unchanged endpoint, the same reachable
+fallback or an unsuccessful replacement leaves the current route intact. Dogs
+follow the shared scent field even without a nearby player. Overlapping trails
+can lead to a different player.
 
-Initial checks are staggered by dog ID, failed hunts retry after five seconds,
-and at most four dogs attempt hunt entry per step (up to three destination paths
-each). Completion pauses scent attempts for ten seconds. Hunting continues
-without a nearby player and does not continuously track a moving source.
+Dogs run at 3 m/s toward a scent destination when the last check measured at
+least 0.1 units at their feet. They walk at 1.2 m/s on weaker scent, during
+local searches and on the way home. Both speeds use collision, spacing and
+mesh coverage checks. If no new destination emerges on arrival, the dog tries
+3–7 five-meter search legs directly covered by the outdoor mesh. A failed leg,
+exhausted search or stall without a new route starts a return to the original
+spawn. A failed return ends in idle. Sight or hearing can interrupt any phase.
+
+Dog ID staggers initial checks and the first refresh. Each simulation step
+allows up to four hunt entries and eight refreshes, with a shared limit of
+twelve destination probes or path attempts including local legs and returns.
+Deferred dogs keep moving or wait at their destination until checked. Failed
+entries retry after five seconds. Completion pauses scent attempts for ten seconds.
 
 `dog_hunting.cpp` owns hunt transitions, target selection and navigation setup.
 It uses a dog-owned route/search controller and the existing published `.navmesh`

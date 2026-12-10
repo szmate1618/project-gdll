@@ -58,7 +58,9 @@ void DogLayer::updateBehavior(float dt, const std::vector<ZombiePlayer>& players
     for (const auto& p : players) if (!finite(p.feet) || !finite(p.velocity)) return;
     if (behaviors.size() != instances.size()) rebuildSpatialIndex();
     doorways_.beginStep(dt);
-    huntAttemptsRemaining_ = 4; // At most twelve scent-destination path attempts per step.
+    huntStartsRemaining_ = 4;
+    huntRefreshesRemaining_ = 8;
+    huntPlansRemaining_ = 12; // Shared by scent destinations, local searches and returns.
     selectWanderers(now);
     for (std::size_t id = 0; id < instances.size(); ++id) {
         auto& dog = instances[id]; auto& behavior = behaviors[id];
@@ -152,7 +154,8 @@ void DogLayer::updateBehavior(float dt, const std::vector<ZombiePlayer>& players
         const auto destination = passage.value_or(goal);
         const auto horizontal = glm::vec2(destination.x-feet.x,destination.z-feet.z);
         const float distance = glm::length(horizontal);
-        const float speed = behavior.state == DogState::chasing ? 3.f : 1.2f;
+        const bool strongTrail = hunting && behavior.hunt->phase == DogHunting::Phase::travel && behavior.hunt->strongScent;
+        const float speed = behavior.state == DogState::chasing || strongTrail ? 3.f : 1.2f;
         float travel = std::min(speed*dt,distance);
         glm::vec2 routeVelocity(0);
         if (hunting) {

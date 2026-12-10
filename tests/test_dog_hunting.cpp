@@ -1,6 +1,7 @@
 #include "dog_layer.hpp"
 #include "navmesh_fixture.hpp"
 #include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -10,7 +11,7 @@ using viewer::DogState;
 using Phase = viewer::DogHunting::Phase;
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 std::shared_ptr<const viewer::navmesh_path::Mesh> mesh(const std::set<std::pair<unsigned,unsigned>>& holes = {}) {
-    auto source = test_navmesh::convexSquares(6,4,holes);
+    auto source = test_navmesh::convexSquares(6,6,holes);
     auto vertices = source.vertices(); for (auto& p : vertices) { p.x *= 20; p.z *= 20; }
     return std::make_shared<const viewer::navmesh_path::Mesh>(std::move(vertices),source.polygons(),source.edges());
 }
@@ -81,6 +82,104 @@ void interruptions() {
     auto dead = dog(mesh()); scent(dead); dead.updateBehavior(.1f,{},world,90); dead.damage(0,100);
     require(!dead.behaviors[0].hunt && dead.huntingNavigation()->pathFor(0) == 0,"Death must free a hunting route");
 }
+void movingTrail() {
+    const viewer::CollisionWorld world(ground());
+    auto dogs = dog(mesh());
+    scent(dogs);
+    // Isolate scent from perception. After a long stop the player walks 60 m
+    // perpendicular to the original approach, then stays there bleeding.
+    bool redirected = false, ran = false, found = false;
+    for (int step = 0; step < 1000; ++step) {
+        const double now = 90 + step*.1;
+        const glm::vec3 source(90,0,30 + .3f*std::min(step,200));
+        dogs.updateScent(now,{{source,true,true}});
+        const auto before = glm::vec3(dogs.instances[0].root[3]);
+        dogs.updateBehavior(.1f,{},world,now);
+        const auto& behavior = dogs.behaviors[0];
+        require(behavior.hunt && behavior.hunt->phase != Phase::returning,
+                "A continuous trail must not be abandoned on the way to its source");
+        const auto feet = glm::vec3(dogs.instances[0].root[3]);
+        if (behavior.hunt->phase == Phase::search) {
+            found = glm::distance(feet,source) < .3f;
+            break;
+        }
+        if (step < 40) require(behavior.target.z == 30,"Do not replan on each fresh deposit");
+        if (step == 40) redirected = behavior.target.z == 50 && feet.x < 30;
+        if (dogs.instances[0].running && glm::distance(before,feet) > .29f) ran = true;
+    }
+    require(redirected && ran && found,
+            "Recheck in transit, run on the strong trail and search at the moved source");
+    require(dogs.huntingNavigation()->stats().requests == 5,
+            "Only the original destination, three cell changes and the first search leg need paths");
+}
+void checkBeforeLeaving() {
+    const viewer::CollisionWorld world(ground());
+    auto dogs = dog(mesh(),{30,0,30});
+    scent(dogs,{30,0,30});
+    dogs.updateBehavior(.1f,{},world,90);
+    auto& behavior = dogs.behaviors[0];
+    require(behavior.hunt && behavior.hunt->phase == Phase::search,"Expected local search at the peak");
+    behavior.hunt->searchLegs = 1;
+    dogs.instances[0].root[3] = glm::vec4(behavior.target,1);
+    dogs.rebuildSpatialIndex();
+    dogs.updateScent(91,{{{50,0,30},true,true}});
+    dogs.updateBehavior(.1f,{},world,91);
+    require(behavior.hunt && behavior.hunt->phase == Phase::travel && behavior.target.x == 50,
+            "Check fresh scent before returning, even between scheduled checks");
+}
+void unchangedDestination() {
+    const viewer::CollisionWorld world(ground());
+    auto dogs = dog(mesh({{5,1}}));
+    scent(dogs);
+    dogs.updateBehavior(.1f,{},world,90);
+    const auto path = dogs.huntingNavigation()->pathFor(0);
+    dogs.updateScent(94,{{{90,0,30},true,true}});
+    dogs.updateBehavior(.1f,{},world,94);
+    dogs.updateScent(98,{{{110,0,30},true,true}});
+    dogs.updateBehavior(.1f,{},world,98);
+    require(path && dogs.huntingNavigation()->pathFor(0) == path && dogs.huntingNavigation()->stats().requests == 1 &&
+            dogs.behaviors[0].target.x == 90 && dogs.instances[0].walking,
+            "Stable peaks and new peaks with the same reachable fallback must preserve route progress");
+}
+void paceOnFadingTrail() {
+    const viewer::CollisionWorld world(ground());
+    auto dogs = dog(mesh());
+    dogs.updateScent(0,{});
+    dogs.updateScent(2,{{{30,0,30},true,true}});
+    dogs.updateBehavior(.1f,{},world,2);
+    require(dogs.instances[0].walking && !dogs.instances[0].running,
+            "A faint scent should start a walking hunt");
+    dogs.updateScent(6,{{{30,0,30},true,true}});
+    dogs.updateBehavior(.1f,{},world,6);
+    require(dogs.instances[0].running,"Stronger scent must change pace on an unchanged route");
+    dogs.updateScent(46,{});
+    dogs.updateBehavior(.1f,{},world,46);
+    require(dogs.instances[0].walking && !dogs.instances[0].running && dogs.huntingNavigation()->stats().requests == 1,
+            "A fading trail must slow the dog without replacing the path");
+}
+void packBudget() {
+    const viewer::CollisionWorld world(ground());
+    auto dogs = dog(mesh());
+    dogs.instances.resize(24);
+    for (int i = 0; i < 24; ++i)
+        dogs.instances[i].root = glm::translate(glm::mat4(1),{float(4+2*(i%6)),0,float(26+2*(i/6))});
+    dogs.rebuildSpatialIndex();
+    scent(dogs);
+    for (int step = 0; step < 6; ++step) {
+        dogs.updateBehavior(1.f/60,{},world,90+step/60.);
+        require(dogs.huntingNavigation()->stats().requests == 4u*(step+1),"Limit hunt entries per step");
+    }
+    dogs.updateScent(91,{{{110,0,30},true,true}});
+    dogs.updateBehavior(1.f/60,{},world,91);
+    const auto first = dogs.huntingNavigation()->stats().requests;
+    require(first > 24 && first < 32,"Stagger the first refresh across the pack");
+    for (int step = 0; step < 3; ++step) {
+        const auto before = dogs.huntingNavigation()->stats().requests;
+        dogs.updateBehavior(1.f/60,{},world,95+step/60.);
+        require(dogs.huntingNavigation()->stats().requests-before <= 8,"Bound simultaneous scent refreshes");
+    }
+    require(dogs.huntingNavigation()->stats().requests == 48,"Deferred dogs must get their new route");
+}
 void routeAndTerritorialHome() {
     const auto navigation = mesh({{2,0},{2,1}});
     // The real bake expands obstacles for body clearance. Keep that same
@@ -100,11 +199,13 @@ void routeAndTerritorialHome() {
         const auto oldTarget = dogs.behaviors[0].target;
         dogs.updateBehavior(.1f,{},world,90+step*.1);
         const auto feet = glm::vec3(dogs.instances[0].root[3]);
-        require(glm::distance(feet,before) <= .1203f,"Hunting and return must use investigation walking speed");
+        const auto& behavior = dogs.behaviors[0];
+        const bool travelling = behavior.hunt && behavior.hunt->phase == Phase::travel;
+        require(glm::distance(feet,before) <= (travelling ? .3003f : .1203f),
+                "Only travel on a scent route may exceed investigation walking speed");
         require(navigation->segmentClear({before.x,before.z},{feet.x,feet.z}),"Dog path movement must remain on its navmesh");
         for (const auto& contact : world.contacts(feet,viewer::dogRadius,viewer::dogHeight))
             require(contact.terrainSupport || contact.depth < .001f || contact.normal.y > .7f,"Hunting must not cross physical walls");
-        const auto& behavior = dogs.behaviors[0];
         if (behavior.hunt) {
             entered = true;
             maximumZ = std::max(maximumZ,feet.z);
@@ -159,6 +260,10 @@ void failedLocalSearchAndReturn() {
 }
 }
 int main() {
-    try { fallbacks(); interruptions(); routeAndTerritorialHome(); failedLocalSearchAndReturn(); std::cout << "Dog scent hunting, fallback and territorial returns passed\n"; }
+    try {
+        fallbacks(); interruptions(); movingTrail(); checkBeforeLeaving(); unchangedDestination(); paceOnFadingTrail(); packBudget();
+        routeAndTerritorialHome(); failedLocalSearchAndReturn();
+        std::cout << "Dog scent hunting, fallback and territorial returns passed\n";
+    }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

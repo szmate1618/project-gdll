@@ -13,6 +13,9 @@ namespace viewer {
 namespace {
 float gap(glm::vec3 a, glm::vec3 b) { return glm::length(glm::vec2(a.x-b.x,a.z-b.z)); }
 constexpr float arrivalDistance = .15f;
+constexpr float strongScent = .1f; // One tenth of a fresh outdoor deposit at the dog's feet.
+constexpr double checkInterval = 4;
+constexpr unsigned scentCandidates = 3;
 }
 void configureDogHunting(DogLayer& dogs, const std::filesystem::path& map,
                          const BuildingFootprints& footprints,
@@ -84,22 +87,42 @@ void DogLayer::finishHunt(std::size_t id, double now) {
 }
 bool DogLayer::tryStartHunt(std::size_t id, const CollisionWorld& world, double now) {
     auto& behavior = behaviors[id]; auto& dog = instances[id];
-    if (!huntingNavigation_ || !huntAttemptsRemaining_ || now < dog.nextHuntSeconds ||
+    if (!huntingNavigation_ || !huntStartsRemaining_ || huntPlansRemaining_ < scentCandidates || now < dog.nextHuntSeconds ||
         (behavior.state != DogState::idle && behavior.state != DogState::wandering && behavior.state != DogState::fetching)) return false;
     if (scent_.at(glm::vec3(dog.root[3])) < ScentGrid::minimumScent) {
         dog.nextHuntSeconds = now+1; return false;
     }
-    --huntAttemptsRemaining_;
+    --huntStartsRemaining_;
     dog.nextHuntSeconds = now+5;
-    const auto feet = glm::vec3(dog.root[3]);
+    return tryScentRoute(id,world,now);
+}
+bool DogLayer::tryScentRoute(std::size_t id, const CollisionWorld& world, double now) {
+    auto& behavior = behaviors[id];
+    const auto feet = glm::vec3(instances[id].root[3]);
+    const bool strong = scent_.at(feet) >= strongScent;
+    if (behavior.hunt) {
+        behavior.hunt->strongScent = strong;
+        behavior.hunt->nextCheck = now + checkInterval;
+    }
     const auto ascent = scent_.ascent(feet);
-    for (std::size_t back = 0; back < std::min<std::size_t>(3,ascent.size()); ++back) {
-        const auto target = huntingCellTarget(ascent[ascent.size()-1-back],feet,world);
-        if (!target || !huntingNavigation_->plan(id,feet,*target)) continue;
-        // Publish only after success: failed searches preserve all prior trip
-        // state and any carried limb/joint.
+    if (ascent.empty() || (behavior.hunt && behavior.hunt->peak == ascent.back())) return false;
+    for (std::size_t back = 0; back < std::min<std::size_t>(scentCandidates,ascent.size()); ++back) {
+        const auto cell = ascent[ascent.size()-1-back];
+        if (behavior.hunt && behavior.hunt->destination == cell) {
+            behavior.hunt->peak = ascent.back();
+            return false;
+        }
+        --huntPlansRemaining_;
+        const auto target = huntingCellTarget(cell,feet,world);
+        if (!target || !huntingNavigation_->tryPlan(id,feet,*target)) continue;
+        // Spread the first refresh across four seconds even when a pack starts
+        // together. Later checks keep their cadence through route replacements.
+        const double nextCheck = behavior.hunt ? behavior.hunt->nextCheck :
+            now + checkInterval * (1.0 - double((id*97)%240)/240);
         behavior.wander = {}; behavior.fetch.reset();
-        behavior.hunt.emplace();
+        auto& hunt = behavior.hunt.emplace();
+        hunt.peak = ascent.back(); hunt.destination = cell;
+        hunt.strongScent = strong; hunt.nextCheck = nextCheck;
         behavior.state = DogState::hunting; behavior.active = true;
         behavior.target = *target; behavior.sight = 0;
         doorways_.erase(id);
@@ -108,6 +131,8 @@ bool DogLayer::tryStartHunt(std::size_t id, const CollisionWorld& world, double 
     return false;
 }
 bool DogLayer::beginHuntReturn(std::size_t id, const CollisionWorld& world, double now) {
+    if (!huntPlansRemaining_) return false; // A returning wanderer retries next step.
+    --huntPlansRemaining_;
     auto& behavior = behaviors[id];
     const auto feet = glm::vec3(instances[id].root[3]);
     const auto home = instances[id].home;
@@ -125,8 +150,19 @@ bool DogLayer::prepareHuntStep(std::size_t id, const CollisionWorld& world, doub
     auto& hunt = *behavior.hunt;
     const auto feet = glm::vec3(instances[id].root[3]);
     const bool arrived = gap(feet,behavior.target) <= arrivalDistance;
-    if (!arrived && hunt.stalledSeconds < 3) return true;
-    if (hunt.phase == DogHunting::Phase::returning) { finishHunt(id,now); return false; }
+    const bool transition = arrived || hunt.stalledSeconds >= 3;
+    if (hunt.phase == DogHunting::Phase::returning) {
+        if (!transition) return true;
+        finishHunt(id,now);
+        return false;
+    }
+    if (!transition && now < hunt.nextCheck) return true;
+    // At a leg boundary allow for a failed local leg and a home route too.
+    // A deferred dog keeps moving, or waits at its destination until checked.
+    if (!huntRefreshesRemaining_ || huntPlansRemaining_ < scentCandidates + (transition ? 2 : 0))
+        return !transition;
+    --huntRefreshesRemaining_;
+    if (tryScentRoute(id,world,now) || !transition) return true;
     if (!arrived) return beginHuntReturn(id,world,now);
     if (hunt.phase == DogHunting::Phase::travel) {
         hunt.phase = DogHunting::Phase::search;
@@ -138,6 +174,7 @@ bool DogLayer::prepareHuntStep(std::size_t id, const CollisionWorld& world, doub
     // sniffing search into another long journey.
     const float angle = std::uniform_real_distribution<float>(0,6.28318530718f)(wanderRandom_);
     const glm::vec2 direction(std::sin(angle),std::cos(angle));
+    --huntPlansRemaining_;
     const auto target = dogWanderTarget(feet,direction,5,world);
     if (!target || !validHuntingTarget(*target,world) || !huntingNavigation_->segmentClear(feet,*target) ||
         !huntingNavigation_->plan(id,feet,*target)) return beginHuntReturn(id,world,now);

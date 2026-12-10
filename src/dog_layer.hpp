@@ -8,7 +8,6 @@
 #include "dog_fetch.hpp"
 #include "doorway_guidance.hpp"
 #include "dog_hunting.hpp"
-#include "scent_grid.hpp"
 #include "zombie_navigation.hpp"
 #include "dog_ragdoll.hpp"
 #include <filesystem>
@@ -101,8 +100,9 @@ private:
     ScentGrid scent_;
     std::unique_ptr<ZombieNavigation> huntingNavigation_; // Dog-only IDs, paths, search and progress.
     const BuildingFootprints* huntingFootprints_ = nullptr; // Borrows the session's immutable metadata.
-    unsigned huntAttemptsRemaining_ = 0;
+    unsigned huntStartsRemaining_ = 0, huntRefreshesRemaining_ = 0, huntPlansRemaining_ = 0;
     bool tryStartHunt(std::size_t id, const CollisionWorld& world, double now);
+    bool tryScentRoute(std::size_t id, const CollisionWorld& world, double now);
     bool prepareHuntStep(std::size_t id, const CollisionWorld& world, double now);
     bool beginHuntReturn(std::size_t id, const CollisionWorld& world, double now);
     void cancelHunt(std::size_t id);
