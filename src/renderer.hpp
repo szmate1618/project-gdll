@@ -71,7 +71,8 @@ class CameraOcclusion;
 class BoxLayer;
 class VehicleLayer;
 class DoodadLayer;
-class TerrainGrass;
+struct GroundDetail;
+enum class GroundSurface;
 
 struct TreeRenderStats {
     std::size_t total = 0, visible = 0, drawCalls = 0;
@@ -230,7 +231,8 @@ public:
     void setRain(bool enabled, RainEffects effects = {});
     void setFlashlightDust(bool enabled) { flashlightDustEnabled_ = enabled; }
     void setHaze(bool enabled) { haze_ = enabled; }
-    void setTerrainGrass(bool enabled) { terrainGrassEnabled_ = enabled; }
+    // The existing grass comparison switch covers all decorative ground detail.
+    void setTerrainGrass(bool enabled);
     void setGroundFog(bool enabled) { groundFog_ = enabled; }
     void setAtmosphere(const Atmosphere& atmosphere) { atmosphere_ = atmosphere; }
     // Effective camera fog, including day/night color and enabled layers, for
@@ -325,7 +327,8 @@ private:
         glm::vec3 center;
         bool mirrored;
         bool buildingDetail = false;
-        bool terrain = false, road = false;
+        bool terrain = false, road = false, railway = false;
+        GroundSurface surface{};
     };
     struct ModelGPU {
         std::vector<MeshGPU> meshes;
@@ -351,6 +354,7 @@ private:
     struct TreeDrawInfo {
         std::size_t asset;
         glm::vec3 root;
+        float soilRadius;
     };
     struct VisibilityPassState {
         VisibilityQueryState scene;
@@ -546,7 +550,9 @@ private:
     void applyBasicSamplersAndVisibility();
     void applyMaterial(const ModelGPU& model, int index, bool mirrored);
     void applyMaterial(const ModelGPU& textures, const Material& material, bool mirrored, bool packedSolid = false);
-    void setTerrainGrassDraw(bool terrain);
+    void setGroundSurface(GroundSurface surface);
+    void updateGroundField(glm::vec3 eye);
+    void drawSurfaceRegion(std::size_t index, const VisibilityBounds& area, GLint modelLocation);
     const MeshGPU& bindSceneMesh(const DrawGPU& draw);
     void draw(const DrawGPU& draw);
     void drawGrenades(const glm::mat4& projectionView);
@@ -588,8 +594,9 @@ private:
     BasicShaderUniforms indexedTreeUniforms_;
     GLint treeRecordsLocation_ = -1;
     bool indexedTrees_ = false;
-    std::unique_ptr<TerrainGrass> terrainGrass_;
-    bool terrainGrassEnabled_ = true, terrainGrassActive_ = false;
+    std::unique_ptr<GroundDetail> groundDetail_;
+    bool groundDetailEnabled_ = true;
+    GLint activeGroundSurface_ = -1;
     std::optional<PlayerAttributes> playerAttributes_;
     EyesightRenderSettings actorEyesight_;
     std::array<GLuint, 2> eyesightActorPrograms_{};

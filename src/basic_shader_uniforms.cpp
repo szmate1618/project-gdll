@@ -33,8 +33,10 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     zombieCullBackfacesLocation_ = glGetUniformLocation(program, "uZombieCullBackfaces");
     zombieSaturationRampLocation_ = glGetUniformLocation(program, "uZombieSaturationRamp");
     actorFogScaleLocation_ = glGetUniformLocation(program, "uActorFogScale");
-    terrainGrassLocation_ = glGetUniformLocation(program, "uTerrainGrass");
-    grassDetailLocation_ = glGetUniformLocation(program, "uGrassDetail");
+    groundSurfaceLocation_ = glGetUniformLocation(program, "uGroundSurface");
+    groundTextureLocation_ = glGetUniformLocation(program, "uGroundTexture");
+    groundFieldLocation_ = glGetUniformLocation(program, "uGroundField");
+    groundCenterLocation_ = glGetUniformLocation(program, "uGroundCenter");
     shadowPassLocation_ = glGetUniformLocation(program, "uShadowPass");
     shadowsLocation_ = glGetUniformLocation(program, "uShadows");
     shadowMapLocation_ = glGetUniformLocation(program, "uShadowMap");

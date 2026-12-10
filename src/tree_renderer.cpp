@@ -30,7 +30,8 @@ std::vector<VisibilityBounds> Renderer::uploadTrees(const TreeLayer& trees, cons
     for (std::size_t i = 0; i < trees.instances.size(); ++i) {
         const auto& instance = trees.instances[i];
         if (instance.asset >= trees.assets.size()) throw std::runtime_error("Tree instance references an unknown asset");
-        treeInstances_.push_back({instance.asset, glm::vec3(instance.transform[3])});
+        const float soilRadius = instance.collidable ? glm::clamp(instance.dimensions.y * .105f, .55f, 1.65f) : 0.f;
+        treeInstances_.push_back({instance.asset, glm::vec3(instance.transform[3]), soilRadius});
         treeRecords_.push_back({instance.transform, canopy[i]});
         treeAuthoredBounds_.push_back(vegetationBlastBounds(instance));
         ++counts[instance.asset];

@@ -1,4 +1,4 @@
-# Terrain grass detail
+# Ground detail
 
 `Grass004_1K-JPG_Color.jpg` is the unmodified 1024×1024 color map from
 [Grass 004 by Lennart Demes / ambientCG](https://ambientcg.com/view?id=Grass004).
@@ -11,15 +11,39 @@ including commercial use, modification and redistribution without attribution.
 See [ambientCG's license statement](https://docs.ambientcg.com/license/) and
 [the shipped notice](../../credits/assets/TERRAIN_GRASS.txt).
 
-At loading, `src/terrain_grass.cpp` converts the color map into a shared linear
-R8 luminance texture normalized around one. The shader uses that fine detail
-to modulate the existing satellite color, preserving its tint. Contrast is
-limited to approximately ±28%, with one filtered detail lookup per nearby
-grass fragment, mipmaps, and a smooth fade between 25 and 65 metres.
+## Surface textures
 
-Only terrain draws (names beginning with `terrain`, matching the terrain
-collision convention) receive detail. Coverage comes from green dominance in
-the original linear terrain color; red/brown, neutral and blue areas receive
-none. This is a visual color heuristic, not a vegetation map. Geometry,
-collision, source imagery and the minimap remain unchanged. No normal,
-displacement, grass cards, additional draw calls or per-frame uploads are used.
+At load time, [ground_textures.cpp](../../src/ground_textures.cpp) normalizes
+the grass image in linear light. It also generates seamless 512×512 textures
+for the road types present in the scene. The asphalt pattern combines grain
+and sparse, tapering cracks. Dirt uses several sizes of noise. Gravel uses
+the distance to jittered aggregate centres. These patterns need no downloads
+or map regeneration.
+
+Each mipmapped RGBA8 tile stores a brightness multiplier, two horizontal
+normal offsets and a broad noise pattern. [The town shader](../../shaders/basic.frag)
+uses world X/Z metres so the detail crosses mesh boundaries. The grass tile
+repeats every 1.4 m, asphalt every 4.7 m, and dirt and gravel every 2.15 m.
+Grass also samples the noise pattern across 28 m for irregular dry patches.
+The original terrain colour controls grass coverage. The asphalt treatment
+also runs before wet sheen and puddles during rain.
+
+## Shoulders, soil and grass blades
+
+[GroundDetail](../../src/ground_detail.cpp) captures a 64 m square around the
+camera into a 512×512 RGBA16 texture. It reuses the scene, ground chunk and tree
+indexes. The capture snaps to whole metres and refreshes when the eye moves
+more than 7 m on any axis. Its channels store relative terrain height, green
+brightness or a roof/railway exclusion, road coverage and soft trunk footprints.
+Overlapping roads combine into one mask so junctions have no internal dusty
+seams. Shrubs leave no trunk marks. The two coarser mip levels filter the
+mask for shoulders and soil. With all four surfaces loaded, the tiles and
+local map use about 12 MiB of GPU memory including mipmaps.
+
+[Grass tufts](../../shaders/grass_tuft.vert) use one instanced draw with five
+opaque triangles per tuft. World cells give stable root positions at exact
+terrain sample centres. The vertex shader skips covered, bare and distant
+samples and shrinks blades near the cutoff. The local mask resolves 12.5 cm
+per sample, so fine boundaries and narrow overhangs are approximate. There is
+no GPU readback, physics, replication or shadow casting for these blades.
+See the [comparison benchmark](../../docs/BENCHMARKS.md#ground-detail-cost).

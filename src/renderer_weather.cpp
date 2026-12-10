@@ -147,20 +147,25 @@ void Renderer::drawRainSurfaces(const VisibilityBounds& area, GLint modelLocatio
     for (const auto index : shadowScene_) {
         const auto& draw = sceneDraws_[index];
         if (!draw.terrain && !draw.road) continue;
-        const auto& mesh = model_.meshes[draw.primitive];
-        glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(draw.transform));
-        glBindVertexArray(mesh.vao);
-        // Town-sized terrain and road meshes already have a spatial index.
-        if (const auto& chunks = staticChunks_[index]) {
-            chunks->visibility.query(area, chunks->visible);
-            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, chunks->buffer);
-            for (const auto id : chunks->visible) {
-                const auto& chunk = chunks->chunks[id];
-                glDrawElements(GL_TRIANGLES, chunk.count, GL_UNSIGNED_INT, reinterpret_cast<const void*>(chunk.offset));
-            }
-            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
-        } else glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
+        drawSurfaceRegion(index, area, modelLocation);
     }
+}
+
+void Renderer::drawSurfaceRegion(std::size_t index, const VisibilityBounds& area, GLint modelLocation) {
+    const auto& draw = sceneDraws_[index];
+    const auto& mesh = model_.meshes[draw.primitive];
+    glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(draw.transform));
+    glBindVertexArray(mesh.vao);
+    // Town-sized terrain and road meshes already have a spatial index.
+    if (const auto& chunks = staticChunks_[index]) {
+        chunks->visibility.query(area, chunks->visible);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, chunks->buffer);
+        for (const auto id : chunks->visible) {
+            const auto& chunk = chunks->chunks[id];
+            glDrawElements(GL_TRIANGLES, chunk.count, GL_UNSIGNED_INT, reinterpret_cast<const void*>(chunk.offset));
+        }
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
+    } else glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
 }
 
 } // namespace viewer

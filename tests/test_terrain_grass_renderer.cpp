@@ -69,6 +69,81 @@ double difference(const std::vector<unsigned char>& a, const std::vector<unsigne
     return sum / (32*32*3);
 }
 
+std::vector<float> depth() {
+    std::vector<float> values(width*height);
+    glReadPixels(0,0,width,height,GL_DEPTH_COMPONENT,GL_FLOAT,values.data());
+    return values;
+}
+
+void checkGround(const std::filesystem::path& output) {
+    viewer::Model model;
+    viewer::Material lawn, road;
+    lawn.baseColor = {.08f,.18f,.05f,1};
+    road.baseColor = {.18f,.18f,.18f,1};
+    model.materials = {lawn,road};
+    // Adjacent strips share their base colour to isolate material detail.
+    model.primitives = {plane(-10,10,0), plane(-1,1,1)};
+    model.draws = {{0,glm::mat4(1),"terrain"},
+                   {1,glm::translate(glm::mat4(1),{-2,.01f,0}),"roads_asphalt"},
+                   {1,glm::translate(glm::mat4(1),{0,.01f,0}),"roads_dirt"},
+                   {1,glm::translate(glm::mat4(1),{2,.01f,0}),"roads_gravel"}};
+    viewer::TreeLayer trees;
+    // Empty cards isolate the soil under a trunk and a nonblocking shrub.
+    trees.assets.push_back({"test",{},{}});
+    for (float x : {-5.f,5.f}) {
+        auto& instance = trees.instances.emplace_back();
+        instance.transform = glm::translate(glm::mat4(1),{x,0,0});
+        instance.dimensions = {5,12,5};
+        instance.boundsMin = {x-2,0,-2};
+        instance.boundsMax = {x+2,12,2};
+        instance.collidable = x < 0;
+    }
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR,&trees);
+    renderer.resize(width,height);
+    renderer.setShadows(false); renderer.setGroundFog(false); renderer.setHaze(false);
+    viewer::Camera camera;
+    camera.setPosition({0,7,0}); camera.setOrientation(-90,-89);
+    const auto off = capture(renderer,camera,false);
+    const auto flat = depth();
+    if (!output.empty()) renderer.writeScreenshot(output / "materials-off.ppm");
+    const auto on = capture(renderer,camera,true);
+    const auto raised = depth();
+    if (!output.empty()) renderer.writeScreenshot(output / "materials-on.ppm");
+    for (float x : {-2.f,0.f,2.f})
+        require(difference(off,on,camera,x) > 1., "Road surface lacks visible detail");
+    const auto column = [&](float x) {
+        return int(glm::project(glm::vec3(x,0,0),camera.view(),camera.projection(float(width)/height),
+                                glm::vec4(0,0,width,height)).x);
+    };
+    const auto mean = [&](float x, int channel) {
+        double sum = 0;
+        for (int y=height/2-24; y<height/2+24; ++y)
+            for (int i=column(x)-4; i<column(x)+4; ++i) sum += on[3*(y*width+i)+channel];
+        return sum/(48*8);
+    };
+    require(mean(-5,1) < mean(5,1)*.86, "Trunk soil must darken more than a shrub footprint");
+    require(mean(-2.94f,0)-mean(-2.94f,2) > mean(-1.f,0)-mean(-1.f,2)+5,
+            "Dust should follow the outside shoulder, not the joint between road meshes");
+    std::size_t blades = 0;
+    for (int y=100; y<height-100; ++y) for (int x=0; x<width; ++x) {
+        if (flat[y*width+x] == raised[y*width+x]) continue;
+        require(x < column(-2.8f) || x > column(2.8f), "Grass geometry crossed onto a road");
+        ++blades;
+    }
+    require(blades > 100, "Missing three-dimensional grass blades");
+    camera.setPosition({-46,7,38});
+    renderer.render(camera);
+    camera.setPosition({0,7,0});
+    require(on == capture(renderer,camera,true), "Ground changed after leaving and revisiting a tile");
+    viewer::SunLighting sun;
+    sun.direction = {1,1,0}; renderer.setLighting(sun);
+    const auto east = capture(renderer,camera,true);
+    sun.direction.x = -1; renderer.setLighting(sun);
+    const auto west = capture(renderer,camera,true);
+    require(difference(east,west,camera,2) > .3, "Ground relief did not respond to directional light");
+    viewer::Renderer::checkErrors("road surfaces, soil and grass blades");
+}
+
 void check(const std::filesystem::path& output) {
     viewer::Renderer renderer(scene(),VIEWER_SHADER_DIR);
     renderer.resize(width,height);
@@ -114,6 +189,7 @@ int main(int argc, char** argv) {
         const std::filesystem::path output = argc > 1 ? argv[1] : "";
         if (!output.empty()) std::filesystem::create_directories(output);
         check(output);
+        checkGround(output);
         std::cout << "Terrain grass tests passed (" << glGetString(GL_RENDERER) << ")\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
     glfwDestroyWindow(window); glfwTerminate();

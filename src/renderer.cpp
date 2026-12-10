@@ -17,7 +17,7 @@
 #include "grip_renderer.hpp"
 #include "fire_renderer.hpp"
 #include "shader_program.hpp"
-#include "terrain_grass.hpp"
+#include "ground_detail.hpp"
 
 #include <algorithm>
 #include <array>
@@ -110,13 +110,22 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
             draw.buildingDetail = source.detailDistance > 0.0f && !source.lowDetail;
             draw.terrain = source.name.rfind("terrain", 0) == 0;
             draw.road = source.name.rfind("roads_", 0) == 0;
-            if (source.name == "roads_asphalt" || source.name == "roads_procedural_asphalt")
+            draw.railway = source.name.rfind("railways_", 0) == 0;
+            if (draw.terrain) draw.surface = GroundSurface::Grass;
+            else if (source.name == "roads_asphalt" || source.name == "roads_procedural_asphalt") {
+                draw.surface = GroundSurface::Asphalt;
                 asphaltSources_.push_back(sceneDraws_.size());
+            } else if (source.name == "roads_dirt") draw.surface = GroundSurface::Dirt;
+            else if (source.name == "roads_gravel") draw.surface = GroundSurface::Gravel;
+            if (draw.surface != GroundSurface::None) {
+                if (!groundDetail_) groundDetail_ = std::make_unique<GroundDetail>();
+                if (!groundDetail_->textures[static_cast<int>(draw.surface)])
+                    groundDetail_->uploadTexture(draw.surface, shaderDirectory);
+            }
             sceneDraws_.push_back(draw);
         }
-        if (std::any_of(sceneDraws_.begin(), sceneDraws_.end(), [](const auto& draw) { return draw.terrain; })) {
-            terrainGrass_ = std::make_unique<TerrainGrass>(
-                shaderDirectory.parent_path() / "assets/terrain/Grass004_1K-JPG_Color.jpg");
+        if (groundDetail_) groundDetail_->init(shaderDirectory);
+        if (groundDetail_ && groundDetail_->textures[static_cast<int>(GroundSurface::Grass)]) {
             daylightTerrainProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag",
                 townDefines + "\n#define TOWN_DAYLIGHT 1\n#define OPAQUE_TERRAIN 1");
             daylightTerrainUniforms_ = BasicShaderUniforms(daylightTerrainProgram_);
@@ -275,7 +284,7 @@ void Renderer::releaseModel(ModelGPU& model) noexcept {
 }
 
 void Renderer::release() noexcept {
-    terrainGrass_.reset();
+    groundDetail_.reset();
     releaseDistantScene();
     releaseDoodads();
     releaseDroppedWeapons();
@@ -428,7 +437,7 @@ void Renderer::applyMaterial(const ModelGPU& model, const Material& mat, bool mi
 }
 
 const Renderer::MeshGPU& Renderer::bindSceneMesh(const DrawGPU& draw) {
-    setTerrainGrassDraw(draw.terrain);
+    setGroundSurface(draw.surface);
     const auto& mesh = model_.meshes[draw.primitive];
     applyMaterial(model_, mesh.material, draw.mirrored);
     glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(draw.transform));
@@ -440,14 +449,6 @@ const Renderer::MeshGPU& Renderer::bindSceneMesh(const DrawGPU& draw) {
 void Renderer::draw(const DrawGPU& draw) {
     const auto& mesh = bindSceneMesh(draw);
     glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
-}
-
-void Renderer::setTerrainGrassDraw(bool terrain) {
-    if (terrainGrassLocation_ < 0) return;
-    const bool active = terrain && terrainGrassEnabled_;
-    if (active == terrainGrassActive_) return;
-    glUniform1i(terrainGrassLocation_, active);
-    terrainGrassActive_ = active;
 }
 
 void Renderer::sortOpaqueScene() {
@@ -604,6 +605,7 @@ void Renderer::bindBasicProgram(GLuint program, const BasicShaderUniforms& unifo
     if (program != activeBasicProgram_) {
         static_cast<BasicShaderUniforms&>(*this) = uniforms;
         activeBasicProgram_ = program;
+        activeGroundSurface_ = -1;
         materialState_.reset(); // Cached values belong to the previous program.
     }
     // Other renderers can bind their own programs between basic draws.
@@ -660,6 +662,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const auto projectionView = projection * view;
     if (playerAttributes_) actorEyesight_ = eyesightRenderSettings(*playerAttributes_, projection[1][1]);
     prepareForestView(camera);
+    if (groundDetail_ && groundDetailEnabled_) updateGroundField(camera.position());
     const bool firstVehicleUpload = vehicleAssets_.empty() && !vehicleAssetDirectory_.empty();
     prepareVehicleDraws(camera, projection);
     if (firstVehicleUpload && !vehicleAssets_.empty()) warmVehicleDraws();
@@ -694,6 +697,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     // foreground use the same camera matrices on a refresh frame.
     const auto prepareCameraProgram = [&] {
         applyBasicSamplersAndVisibility();
+        if (groundDetail_ && groundDetailEnabled_ && groundFieldLocation_ >= 0)
+            groundDetail_->bindField(*this);
         applyLighting(camera, shadowView, lighting, flashlight, flashlightCasting);
         glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
         glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));
@@ -752,12 +757,6 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         if (opaqueTerrain) bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
         else selectTownShader();
         prepareCameraProgram();
-        if (terrainGrass_) {
-            terrainGrass_->bind(grassDetailLocation_);
-            // Each program retains its own enable bit between frames.
-            glUniform1i(terrainGrassLocation_, GL_FALSE);
-            terrainGrassActive_ = false;
-        }
     };
     const bool cacheRequested = distantEnabled_ && camera.viewMode() == Camera::ViewMode::original;
     const OcclusionView* occlusion = nullptr;
@@ -847,6 +846,14 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         }
         drawOpaqueTown(first, nearQuery, cachedVisibility);
         puddleMap.reset();
+        if (groundDetail_ && groundDetailEnabled_ && groundDetail_->nearbyTerrain) {
+            bindBasicProgram(groundDetail_->tufts, groundDetail_->tuftUniforms);
+            prepareCameraProgram();
+            glDisable(GL_CULL_FACE);
+            glBindVertexArray(groundDetail_->tuftVao);
+            glDrawArraysInstanced(GL_TRIANGLES, 0, 15, 40*40);
+            ++sceneStats_.drawCalls;
+        }
     }
     selectBasicShader(true);
     {

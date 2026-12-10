@@ -1,5 +1,6 @@
 #include "renderer.hpp"
 #include "building_batch.hpp"
+#include "ground_detail.hpp"
 
 #include <utility>
 #include <algorithm>
@@ -39,7 +40,6 @@ void Renderer::drawOpaqueTown(std::size_t first, const glm::mat4& query, const O
             if (road == opaqueScene_.end()) break;
             if (*road != index) continue;
             drawThrough(road);
-            setTerrainGrassDraw(false);
             selectWetAsphaltShader();
             sceneStats_.drawCalls += drawTownSource(*next++, query, sceneCulling_, occlusion);
             selectTownShader();
@@ -114,7 +114,7 @@ std::size_t Renderer::queueBuildingDraw(const BuildingDrawRange& range) {
     if (changePage || changeMaterial) {
         calls = flushBuildingDraws();
         if (first) {
-            setTerrainGrassDraw(false);
+            setGroundSurface(GroundSurface::None);
             const glm::mat4 identity(1);
             const glm::mat3 normalIdentity(1);
             glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(identity));

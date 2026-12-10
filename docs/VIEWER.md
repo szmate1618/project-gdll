@@ -9,14 +9,17 @@ the scene with a perspective free-fly or first-person walking camera and directi
 prints the OpenGL version, renderer, vendor, and GLSL version. The Python scene
 generator remains a separate program.
 
-Terrain uses [ambientCG Grass 004](../assets/terrain/README.md) for subtle
-nearby grass detail. The existing ground color controls coverage: green areas
-receive detail, weak greens fade out, and red/brown, neutral and blue areas keep
-their original appearance. The texture preserves the ground tint and fades
-between 25 and 65 metres. It adds one mipmapped detail sample on nearby grass,
-with no extra geometry, draw calls or shadow work. Buildings, roads and props
-do not receive it. Color classification is approximate; it does not identify
-vegetation hidden in the source imagery.
+The viewer and multiplayer client add [nearby ground detail](../assets/terrain/README.md)
+to existing maps. Green terrain gains fine grass, dry patches and sparse
+three-dimensional tufts. Asphalt gets grain and hairline cracks, while dirt
+and gravel paths have separate textures. Subtle normal maps respond to lighting.
+Road shoulders collect dust, and soil darkens around tree trunks.
+
+Surface textures fade from 25 to 65 metres, soil and dust from 16 to 24 metres,
+and tufts from 10 to 18 metres. Grass coverage is estimated from the original
+ground colour, so imagery can hide vegetation or mistake a green surface for
+grass. Tufts are decorative and cast no shadows. These effects leave collision,
+the minimap, saves and network state unchanged.
 
 `--distant-scene-cache` enables the experimental 1 km / 15 Hz static scenery
 cache, displayed on one background rectangle with gaps accepted during turns. It
@@ -972,7 +975,7 @@ mesh draws. Both shadow passes keep their own chunk selection in either mode.
 In full daylight outdoors, town geometry skips inactive local lights and
 interior shadow checks. With the cache off, the first opaque terrain draw
 also skips alpha and forest clipping tests when neither can discard a pixel.
-It retains sunlight, shadows, fog and the same grass texture. A camera inside
+It retains sunlight, shadows, fog and the same ground detail. A camera inside
 a resident building shell, twilight, night or an active point light such as
 a torch selects the full lighting shader. The renderer compiles these programs
 at load time. See the

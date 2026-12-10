@@ -34,9 +34,11 @@ uniform bool uZombieCullBackfaces;
 uniform vec4 uBaseColor;
 uniform sampler2D uBaseTexture;
 uniform bool uHasTexture;
-#if TOWN_GEOMETRY
-uniform bool uTerrainGrass;
-uniform sampler2D uGrassDetail;
+#if TOWN_GEOMETRY && !defined(GRASS_TUFTS)
+uniform int uGroundSurface; // 0 off, 1 grass, 2 asphalt, 3 dirt, 4 gravel
+uniform sampler2D uGroundTexture;
+uniform sampler2D uGroundField;
+uniform vec4 uGroundCenter;
 #endif
 #ifdef OPAQUE_TERRAIN
 // The direct daylight terrain draw has no masks or per-pixel clipping.
@@ -332,6 +334,55 @@ float stainNoise(vec2 p) {
 }
 #endif
 
+#if TOWN_GEOMETRY && !defined(GRASS_TUFTS)
+void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye) {
+    vec2 p = vWorldPosition.xz;
+    // Keep derivatives defined across distance and green-coverage boundaries.
+    vec2 dx = dFdx(p), dy = dFdy(p);
+    if (distanceFromEye >= 65.0) return;
+    bool grass = uGroundSurface == 1;
+    vec2 mask = vec2(0.0);
+    if (distanceFromEye < 24.0) {
+        vec2 uv = (p - uGroundCenter.xz)*uGroundCenter.w + .5;
+        mask = textureLod(uGroundField, uv, 2.0).ba;
+    }
+    float fade = 1.0 - smoothstep(25.0, 65.0, distanceFromEye);
+    float strength = fade;
+    if (grass) {
+        float green = (color.g - max(color.r,color.b)) / max(color.g,.0001);
+        strength *= smoothstep(.02,.22,green);
+        // The town draws terrain before its fitted overlays. Skip the
+        // expensive detail lookups beneath continuous road coverage.
+        if (mask.x == 1.0 || (strength == 0.0 && mask == vec2(0.0))) return;
+    }
+    float scale = grass ? 1.4 : (uGroundSurface == 2 ? 4.7 : 2.15);
+    vec4 fine = textureGrad(uGroundTexture, p/scale, dx/scale, dy/scale);
+    // Broad variation is band-limited at bake time. Roads can reuse the
+    // sub-metre pattern already packed with their grit.
+    float patchiness = grass ? textureLod(uGroundTexture, p/28.0, 2.0).a : fine.a;
+    if (grass) {
+        float dry = smoothstep(.52,.75,patchiness + .10*(fine.r-.5));
+        color = mix(color, vec3(color.g*1.12, color.g*.88, color.b*.8 + color.g*.11), .6*dry*strength);
+    }
+    color *= 1.0 + strength * ((fine.r*2.0-1.0)*(grass ? .55 : .91) + .21*(patchiness-.5));
+    // The stored slopes are in world X/Z. Preserve the underlying terrain
+    // gradient and let the normal mips converge to a flat surface.
+    normal = normalize(normal + vec3(fine.g-.5, 0.0, fine.b-.5)*(.53*strength));
+    if (distanceFromEye < 24.0) {
+        float local = 1.0 - smoothstep(16.0,24.0,distanceFromEye);
+        if (grass) {
+            float soil = local * smoothstep(.04,.94,mask.y + .18*(fine.r-.5)*mask.y);
+            color = mix(color, vec3(.66,.44,.28)*color.g, .8*soil);
+        }
+        // Filtered union coverage finds the outer shoulder, including where
+        // strips overlap at intersections. Break it up with grain and dust.
+        float edge = grass ? mask.x : 1.0-mask.x;
+        float dust = local * smoothstep(.015,.39,edge) * clamp(1.65*fine.a + fine.r - .55,0.0,1.0);
+        color = mix(color, vec3(.29,.194,.103) * (.52+fine.r), .68*dust);
+    }
+}
+#endif
+
 void main() {
 #ifdef ACTOR_EYESIGHT
     // Zero-alpha actors must not write depth and hide scenery/other actors.
@@ -356,8 +407,12 @@ void main() {
     // and shadow passes. Ordinary materials retain hardware face culling.
     if (uAlphaMode == 3 && !gl_FrontFacing && vColor.a < 0.5) discard;
 #endif
+#ifdef GRASS_TUFTS
+    vec4 color = vColor;
+#else
     vec4 color = uBaseColor * vColor;
     if (uHasTexture && (!uShadowPass || uAlphaMode == 1)) color *= texture(uBaseTexture, vUV);
+#endif
 #if ZOMBIE_WOUNDS
     if (cavityInterior) color = vec4(0.231, 0.00792, 0.0132, 1.0);
 #endif
@@ -367,7 +422,9 @@ void main() {
         return;
     }
     vec3 normal = normalize(vNormal);
+#ifndef GRASS_TUFTS
     if (!gl_FrontFacing) normal = -normal;
+#endif
     float distanceFromEye = length(vWorldPosition - uEye);
 #if !TOWN_GEOMETRY && !defined(TREE_CARDS)
     if (vBodyStain.w > .001 && distanceFromEye < 50.0) {
@@ -388,26 +445,11 @@ void main() {
         color.rgb = mix(color.rgb, soaked, coverage * (1.0-smoothstep(35.0,50.0,distanceFromEye)));
     }
 #endif
+#if TOWN_GEOMETRY && !defined(GRASS_TUFTS)
+    if (uGroundSurface != 0) groundDetail(color.rgb, normal, distanceFromEye);
+#endif
     float sunFacing = max(dot(normal, uSunDirection), 0.0);
     vec3 ambient = mix(uGroundAmbient, uSkyAmbient, normal.y * 0.5 + 0.5);
-#if TOWN_GEOMETRY && !defined(WET_ASPHALT)
-    if (uTerrainGrass) {
-        // Classify the original, unlit terrain color. Red/brown, blue and gray
-        // receive no detail; weak green dominance fades in continuously.
-        float peak = max(max(color.r, color.g), color.b);
-        float green = (color.g - max(color.r, color.b)) / max(peak, 0.0001);
-        float coverage = smoothstep(0.02, 0.22, green);
-        float strength = 0.55 * coverage * (1.0 - smoothstep(25.0, 65.0, distanceFromEye));
-        // Derivatives precede the per-pixel branch so mip selection remains
-        // defined across grass/bare-ground boundaries. X/Z are world metres.
-        vec2 detailUV = vWorldPosition.xz / 1.4;
-        vec2 dx = dFdx(detailUV), dy = dFdy(detailUV);
-        if (strength > 0.0) {
-            float detail = textureGrad(uGrassDetail, detailUV, dx, dy).r * 2.0;
-            color.rgb *= mix(1.0, detail, strength);
-        }
-    }
-#endif
 #if !TOWN_GEOMETRY
     float canopyLight = mix(vCanopyLight.x, vCanopyLight.y, smoothstep(0.20, 0.95, vCanopyHeight));
 #else

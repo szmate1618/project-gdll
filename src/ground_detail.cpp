@@ -1,0 +1,164 @@
+#include "ground_detail.hpp"
+#include "particle_draw_state.hpp"
+#include "renderer.hpp"
+#include "shader_program.hpp"
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+#include <limits>
+#include <stdexcept>
+
+namespace viewer {
+
+void GroundDetail::init(const std::filesystem::path& directory) {
+    capture = createShaderProgram(directory/"ground_field.vert", directory/"ground_field.frag");
+    captureCenter = glGetUniformLocation(capture, "uGroundCenter");
+    captureModel = glGetUniformLocation(capture, "uModel");
+    captureKind = glGetUniformLocation(capture, "uKind");
+    captureTint = glGetUniformLocation(capture, "uBaseColor");
+    captureTextured = glGetUniformLocation(capture, "uHasTexture");
+    if (textures[static_cast<int>(GroundSurface::Grass)]) {
+        tufts = createShaderProgram(directory/"grass_tuft.vert", directory/"basic.frag",
+            "#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0\n#define GRASS_TUFTS 1");
+        tuftUniforms = BasicShaderUniforms(tufts);
+        glGenVertexArrays(1, &tuftVao);
+    }
+    glGenVertexArrays(1, &rootsVao);
+    glGenBuffers(1, &rootsBuffer);
+    glBindVertexArray(rootsVao);
+    glBindBuffer(GL_ARRAY_BUFFER, rootsBuffer);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec3), nullptr);
+    glVertexAttribDivisor(0, 1);
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    glGenTextures(1, &field);
+    glBindTexture(GL_TEXTURE_2D, field);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16, resolution, resolution, 0, GL_RGBA, GL_UNSIGNED_SHORT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 2);
+    GLint previous;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previous);
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, field, 0);
+    const auto status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous);
+    if (status != GL_FRAMEBUFFER_COMPLETE) throw std::runtime_error("Cannot create ground detail framebuffer");
+}
+
+GroundDetail::~GroundDetail() {
+    glDeleteTextures(GLsizei(textures.size()), textures.data());
+    glDeleteTextures(1, &field);
+    glDeleteFramebuffers(1, &framebuffer);
+    glDeleteVertexArrays(1, &rootsVao);
+    glDeleteVertexArrays(1, &tuftVao);
+    glDeleteBuffers(1, &rootsBuffer);
+    if (capture) glDeleteProgram(capture);
+    if (tufts) glDeleteProgram(tufts);
+}
+
+void GroundDetail::bindField(const BasicShaderUniforms& uniforms) const {
+    glUniform4f(uniforms.groundCenterLocation_, center->x, center->y, center->z, 1.f/side);
+    glUniform1i(uniforms.groundFieldLocation_, fieldUnit);
+    glUniform1i(uniforms.groundTextureLocation_, 6);
+    glActiveTexture(GL_TEXTURE0 + fieldUnit);
+    glBindTexture(GL_TEXTURE_2D, field);
+    glActiveTexture(GL_TEXTURE0);
+}
+
+void Renderer::setTerrainGrass(bool enabled) {
+    if (groundDetailEnabled_ == enabled) return;
+    groundDetailEnabled_ = enabled;
+    if (distantCache_) distantCache_->invalidate();
+}
+
+void Renderer::setGroundSurface(GroundSurface surface) {
+    if (groundSurfaceLocation_ < 0) return;
+    const auto value = groundDetailEnabled_ ? static_cast<GLint>(surface) : 0;
+    if (value == activeGroundSurface_) return;
+    glUniform1i(groundSurfaceLocation_, value);
+    if (value) {
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D, groundDetail_->textures[value]);
+        glActiveTexture(GL_TEXTURE0);
+    }
+    activeGroundSurface_ = value;
+}
+
+void Renderer::updateGroundField(glm::vec3 eye) {
+    auto& map = *groundDetail_;
+    if (map.center && glm::all(glm::lessThanEqual(glm::abs(eye - *map.center), glm::vec3(7.f)))) return;
+    // Snap to whole metres, an exact multiple of every mip's texel spacing.
+    const auto center = glm::round(eye);
+    VisibilityBounds area{center - map.side*.5f, center + map.side*.5f};
+    // Even a roof above the height window must exclude its footprint.
+    auto buildings = area;
+    buildings.maximum.y = std::numeric_limits<float>::max();
+    ParticleDrawState state;
+    GLint framebuffer, viewport[4];
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    const auto scissor = glIsEnabled(GL_SCISSOR_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_MAX);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, map.framebuffer);
+    glViewport(0, 0, map.resolution, map.resolution);
+    const GLfloat empty[4] = {};
+    glClearBufferfv(GL_COLOR, 0, empty);
+    glUseProgram(map.capture);
+    glUniform4f(map.captureCenter, center.x, center.y, center.z, 1.f/map.side);
+    map.nearbyTerrain = false;
+    sceneVisibility_.query(buildings, shadowScene_);
+    for (const auto index : shadowScene_) {
+        const auto& draw = sceneDraws_[index];
+        if (draw.terrain || draw.road || draw.railway) {
+            if (sceneVisibility_.drawBounds(index).minimum.y > area.maximum.y) continue;
+        }
+        if (draw.terrain) {
+            map.nearbyTerrain = true;
+            const auto& mat = material(model_, model_.meshes[draw.primitive].material);
+            const auto texture = static_cast<std::size_t>(mat.baseColorTexture);
+            const auto image = texture < model_.textures.size() ? model_.textures[texture] : 0;
+            glUniform1i(map.captureKind, 0);
+            glUniform4fv(map.captureTint, 1, glm::value_ptr(mat.baseColor));
+            glUniform1i(map.captureTextured, image != 0);
+            glBindTexture(GL_TEXTURE_2D, image);
+        } else if (draw.road) glUniform1i(map.captureKind, 1);
+        else if (draw.railway || fixedExteriorBatchForDraw_[index] != noBuildingBatch)
+            glUniform1i(map.captureKind, 2);
+        else continue;
+        drawSurfaceRegion(index, area, map.captureModel);
+    }
+
+    if (map.nearbyTerrain && !treeInstances_.empty()) {
+        // Query the full neighbourhood independently of camera yaw. A shrub
+        // has no trunk and must not leave a soil mark.
+        constexpr float radius = GroundDetail::side*.5f + 2.f;
+        const auto bounds = glm::ortho(-radius,radius,-radius,radius,-radius,radius) *
+                            glm::translate(glm::mat4(1), -center);
+        treeAuthoredVisibility_.query(bounds, forestDetail_, true, shadowTrees_);
+        map.roots.clear();
+        for (const auto id : shadowTrees_) {
+            const auto& tree = treeInstances_[id];
+            if (tree.soilRadius > 0) map.roots.emplace_back(tree.root.x, tree.root.z, tree.soilRadius);
+        }
+        if (!map.roots.empty()) {
+            glUniform1i(map.captureKind, 3);
+            glBindVertexArray(map.rootsVao);
+            glBindBuffer(GL_ARRAY_BUFFER, map.rootsBuffer);
+            glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(map.roots.size()*sizeof(glm::vec3)), map.roots.data(), GL_STREAM_DRAW);
+            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, GLsizei(map.roots.size()));
+        }
+    }
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    if (scissor) glEnable(GL_SCISSOR_TEST);
+    glBindTexture(GL_TEXTURE_2D, map.field);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    map.center = center;
+}
+} // namespace viewer
