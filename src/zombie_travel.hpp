@@ -25,6 +25,7 @@ struct TravelerPlan {
     // These timers apply only to scenario travel, never ordinary pursuit.
     glm::vec2 sidestepTarget{0};
     float blockedSeconds = 0, sidestepSeconds = 0;
+    std::int8_t trunkSide = 0; // Committed tangent, cleared after the one retry.
     bool distant = false, phased = false, fallbackFrameSized = false;
     // A crowd correction invalidates the swept corridor, but the original
     // navigation command still has the same absolute expiry and speed bound.

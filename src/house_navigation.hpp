@@ -10,7 +10,12 @@ struct DoorPanel;
 class DoorLayer;
 class CollisionWorld;
 
-struct HouseNavigationWaypoint { glm::vec3 point; std::optional<std::size_t> door; };
+struct HouseNavigationWaypoint {
+    glm::vec3 point;
+    std::optional<std::size_t> door;
+    // The leg ending here uses this flight, in either direction.
+    std::optional<std::size_t> stair{};
+};
 struct HouseNavigationPath {
     std::optional<std::size_t> room;
     std::vector<HouseNavigationWaypoint> points;
@@ -33,6 +38,8 @@ public:
     const std::vector<std::vector<Edge>>& edges() const { return edges_; }
     std::optional<std::size_t> roomAt(glm::vec3 point) const;
     HouseNavigationPath route(glm::vec3 from, glm::vec3 sound) const;
+    // Empty when a direct approach is clear or no supported detour exists.
+    HouseNavigationPath pursuit(glm::vec3 from, glm::vec3 observed, glm::vec2 velocity) const;
     // Every requested exterior door needs an approach, and every room must be
     // reachable from an exterior entrance through supported graph edges.
     bool reachesAllRooms(const std::vector<std::size_t>& exteriorDoors) const;

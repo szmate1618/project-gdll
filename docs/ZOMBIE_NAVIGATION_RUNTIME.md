@@ -541,12 +541,15 @@ expire within 100 ms and cannot catch up distance lost to collisions. A close
 representable corner or goal can finish only within the current step's speed
 budget. A frame crossing command boundaries retains the complete chord guard.
 
-When a scenario traveler keeps trying to walk but makes less than 5 cm/s
-of progress for 0.75 s, it checks for a short static obstruction at the
-upper end of its capsule. A clear side and forward probe can suggest a 1.6 m
-sidestep lasting at most 1.6 s. The full body, crowd, ground and mesh guards
-run on every step. A changed world, path, movement mode or position cancels
-the maneuver. A normal crowd wait does not initiate it. The [route recovery
+When a scenario traveler moves at most 20 cm/s for 0.75 s, it checks for a
+short static obstruction at the upper end of its capsule or a nearby trunk
+blocking its route. It can sidestep up to 1.6 m past a railing or hold a
+side around a tree for up to 3.2 s. A blocked tangent can switch sides once
+after 0.35 s. The retry and the railing sidestep each expire after 1.6 s.
+If a trunk covers a planned turn, steering can aim outside the bend when
+both connecting segments have full mesh coverage. The full body, crowd,
+ground and mesh guards run on every step. A changed world, path, movement
+mode or position cancels the maneuver. A normal crowd wait does not initiate it. The [route recovery
 report](benchmarks/zombie-route-recovery-2026-12-10.md) records the cases
 and the measurement limits.
 

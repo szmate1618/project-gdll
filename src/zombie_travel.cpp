@@ -324,24 +324,45 @@ TravelerMovement moveScenarioTraveler(std::size_t id,glm::vec3 start,float secon
             auto move=moveZombieBody(start,target,world,&crowd,id,&ground,&contacts);
             if (!navigation.movementClear(id,start,move.feet)) move={start};
             plan.sidestepSeconds-=seconds;
+            if (plan.trunkSide) {
+                plan.blockedSeconds=move.travel<.1f*seconds ? plan.blockedSeconds+seconds : 0;
+                if (plan.blockedSeconds>=.35f) {
+                    int other=-plan.trunkSide;
+                    if (navigation.trunkBypass(id,move.feet,world,other,plan.sidestepTarget))
+                        plan.sidestepSeconds=1.6f;
+                    else plan.sidestepSeconds=0;
+                    plan.trunkSide=0;
+                    plan.blockedSeconds=0;
+                }
+            }
+            if (plan.trunkSide && glm::distance(plan.sidestepTarget,glm::vec2(move.feet.x,move.feet.z))<=.01f) {
+                int side=plan.trunkSide;
+                if (!navigation.trunkBypass(id,move.feet,world,side,plan.sidestepTarget)) plan={};
+            }
             plan.lastFeet=move.feet;
             return {move,v};
         }
         plan={};
     }
     const auto step=followSegment(id,start,seconds,world,navigation,crowd,ground,contacts,plan,reduced);
-    // Ignore slow turns, arrivals and normal waits in a moving queue.
-    if (glm::dot(step.velocity,step.velocity)<.25f || step.movement.travel>.05f*seconds ||
-        plan.crowdMotion==CrowdMotion::waiting) {
+    // Detour can return a very slow or reversed velocity when pinned
+    // against a trunk. Measure actual progress, excluding normal queues.
+    if (step.movement.travel>.2f*seconds || plan.crowdMotion==CrowdMotion::waiting) {
         plan.blockedSeconds=0;
     } else if ((plan.blockedSeconds+=seconds)>=.75f) {
         plan.blockedSeconds=0;
         const auto feet=step.movement.feet;
-        if (const auto target=sidestep(feet,step.velocity,world,navigation)) {
+        auto target=glm::dot(step.velocity,step.velocity)>=.25f ?
+            sidestep(feet,step.velocity,world,navigation) : std::nullopt;
+        int side=0;
+        glm::vec2 tangent;
+        if (!target && navigation.trunkBypass(id,feet,world,side,tangent)) target=tangent;
+        if (target) {
             plan={};
             plan.distant=reduced;
+            plan.trunkSide=static_cast<std::int8_t>(side);
             plan.sidestepTarget=*target;
-            plan.sidestepSeconds=1.6f;
+            plan.sidestepSeconds=side ? 3.2f : 1.6f;
             plan.lastFeet=feet;
             plan.worldId=world.identity();
             plan.commandPath=navigation.pathFor(id);

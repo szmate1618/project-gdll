@@ -26,10 +26,13 @@ and [original publication audit](../docs/benchmarks/prefab-interiors-2026-11-16.
   retain the 98 previously fully connected blocks and do not force unsafe
   rooms or door approaches merely to increase coverage.
 
-- [ ] **Follow up on the observed movement failures.** Start with the shared
-  wall behind door 169, then the missing street approach to the side ramp at
-  door 163, the crowded first flight at door 701 and loss of pursuit between
-  storeys. Use the [recorded cases and controls](../docs/benchmarks/prefab-walk-2026-12-10.md#reproduced-failures-in-priority-order).
+- [x] **Follow up on the observed movement failures.** The
+  [pursuit replay](../docs/benchmarks/prefab-walk-2026-12-10.md#pursuit-follow-up)
+  covers side-ramp entry at door 163, the crowded first flight at 701,
+  last-seen door and stair targets, and street access checks at 169 and 684.
+- [ ] **Resolve the shared wall at block 183630404.** Both ground entrances
+  fail the street access check. Verify the neighboring shell and intended
+  access before changing geometry.
   Keep the five excessive basement steps excluded until there is supported
   geometry for those approaches.
 

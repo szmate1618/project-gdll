@@ -669,17 +669,28 @@ floor spaces while retaining logical room identities and real door nodes.
 Graphs are released with their
 interiors and acquire a fresh generation when rebuilt.
 
-An ordinary zombie entering investigation checks the player's cached house and
-its own footprint membership. If they share a house, its target belongs there,
-and the graph is resident, it enters `houseInvestigating`. A shortest graph route
-leads to the room containing the heard sound or partial sighting. It reaches
-that room's center rather than pursuing an unseen player's live position.
-Existing scene/crowd collisions still constrain every step, and doorway passage
-coordination applies while crossing panels. Closed doors remain barriers;
-zombies do not operate them. Unreachable graph paths wait rather than cutting
-through walls. Missing/evicted graphs fall back to ordinary investigation;
-changed target rooms or rebuilt graphs refresh the route. These checks add no
-visibility rays or per-frame full-building scans.
+A zombie investigating a sound checks the player's cached house and its own
+footprint membership. If they share a house, its target belongs there and the
+graph is resident, it enters `houseInvestigating`. A shortest graph route
+leads to the center of the room containing the sound. An unreachable room
+leaves the investigator waiting. Missing or evicted graphs restore ordinary
+investigation.
+
+A pursuer inside the same resident building as its last sighting can use the
+graph to go around stair openings or change floors. An observed crossing
+can carry it to the far door anchor or the next stair landing in the observed
+direction. This also applies to a moving partial sighting. Each actor keeps
+the original observation. The route has no access to the hidden player's
+position. New observations and rebuilt graphs refresh the route.
+
+Both directions of a stair flight share one reservation per population.
+Followers wait up to a metre back. The leader runs at 2 m/s on the flight
+and releases it on exit or interruption. A waiting actor can take over
+after two seconds without progress. The normal scene and body collision
+checks still apply. Open doors use passage queues. At raised street doors,
+a supported side ramp can guide the approach around the front edge. The
+[apartment replay](benchmarks/prefab-walk-2026-12-10.md#pursuit-follow-up)
+includes examples of the ramps, blocked entrances and stair turns.
 
 ## Interior zombie encounters
 

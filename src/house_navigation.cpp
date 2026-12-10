@@ -285,10 +285,101 @@ HouseNavigationPath HouseNavigationGraph::route(glm::vec3 from, glm::vec3 sound)
         } else result.points.push_back({point, door});
     };
     for (const auto point : starts.at(sequence.front())) add(point);
+    // A route may start partway up a flight. Its two directions share the
+    // bottom node as the reservation key.
+    for (const auto& ramp : ramps_)
+        if (sequence.front() == ramp.bottom || sequence.front() == ramp.top)
+            result.points.back().stair = ramp.bottom;
     for (std::size_t i = 1; i < sequence.size(); ++i) {
         const auto& edge = edges_[sequence[i - 1]][previousEdge[sequence[i]]];
         for (std::size_t p = 0; p < edge.points.size(); ++p)
             add(edge.points[p], p + 1 == edge.points.size() ? nodes_[sequence[i]].door : std::nullopt);
+        const auto a = sequence[i - 1], b = sequence[i];
+        // A flat landing can also connect the top of one flight to the
+        // bottom of another. Only reserve an actual centerline traversal.
+        if (nodes_[a].kind == Kind::RampBottom || nodes_[a].kind == Kind::RampTop) {
+            for (const auto& ramp : ramps_)
+                if ((a == ramp.bottom && b == ramp.top) || (a == ramp.top && b == ramp.bottom))
+                    result.points.back().stair = ramp.bottom;
+        }
+    }
+    return result;
+}
+
+HouseNavigationPath HouseNavigationGraph::pursuit(glm::vec3 from, glm::vec3 observed, glm::vec2 velocity) const {
+    const auto sighting = observed;
+    // A position in the stair opening would otherwise select the room below.
+    // Follow the observed travel direction at most as far as the next landing.
+    for (const auto& ramp : ramps_) {
+        if (!house_polygon::contains(ramp.polygon, xz(observed))) continue;
+        const auto bottom = nodes_[ramp.bottom].point, top = nodes_[ramp.top].point;
+        const auto axis = xz(top - bottom);
+        const float t = glm::clamp(glm::dot(xz(observed - bottom), axis) / glm::dot(axis, axis), 0.f, 1.f);
+        if (std::abs(glm::mix(bottom.y, top.y, t) - observed.y) > .4f) continue;
+        const auto direction = glm::normalize(axis);
+        const float along = glm::dot(velocity, direction);
+        const bool ascending = std::abs(along) > .1f ? along > 0 : from.y <= observed.y;
+        const auto offset = glm::vec3(direction.x, 0, direction.y) * .45f;
+        observed = ascending ? top + offset : bottom - offset;
+        break;
+    }
+    auto goal = roomAt(observed);
+    // Finish an observed door crossing even if the last sighting was on
+    // the near side of the panel. Either room can own the boundary point.
+    if (observed == sighting && glm::dot(velocity, velocity) > .01f &&
+        (!goal || !rooms_[*goal].geometry.walkable(xz(observed)))) {
+        for (const auto& room : rooms_) for (const auto& member : room.members) {
+            const auto& node = nodes_[member.node];
+            if (node.kind == Kind::Door && glm::distance(node.point, sighting) < .6f &&
+                glm::dot(xz(member.anchor - node.point), velocity) > .05f) {
+                observed = member.anchor;
+                goal = roomAt(observed);
+            }
+        }
+    }
+    if (!goal) return {};
+    const auto& geometry = rooms_[*goal].geometry;
+    if (std::abs(geometry.floor - observed.y) > .4f) return {};
+    if (std::abs(from.y - geometry.floor) < .25f && geometry.walkable(xz(from))) {
+        if (observed == sighting && geometry.clearSegment(xz(from), xz(observed))) return {};
+        const auto local = geometry.path(xz(from), xz(observed));
+        if (!local.empty()) {
+            HouseNavigationPath result{goal, {}};
+            for (const auto point : local) result.points.push_back({point, {}});
+            return result;
+        }
+    }
+    // A clear sight line through an open panel already has local doorway
+    // guidance. Routing via remote room centers can send the actor away.
+    if (observed == sighting && std::abs(from.y - observed.y) < .25f) return {};
+    auto result = route(from, observed);
+    auto& points = result.points;
+    if (points.empty()) return {};
+    // The graph uses room centers as hubs. Connect the actual positions
+    // directly to the nearest door or stair anchors where clearance permits.
+    const auto crossing = [](const auto& p) { return p.door || p.stair; };
+    const auto first = std::find_if(points.begin(), points.end(), crossing);
+    if (first != points.end()) {
+        const auto anchors = first->stair ? 2 : 1;
+        const auto room = roomAt(from);
+        if (room && first - points.begin() >= anchors) {
+            const auto entry = first - anchors;
+            const auto lead = rooms_[*room].geometry.path(xz(from), xz(entry->point));
+            if (!lead.empty() && std::abs(lead.front().y - from.y) < .25f) {
+                points.erase(points.begin(), entry);
+                points.insert(points.begin(), lead.size() - 1, HouseNavigationWaypoint{});
+                for (std::size_t i = 0; i + 1 < lead.size(); ++i) points[i].point = lead[i];
+            }
+        }
+    }
+    const auto last = std::find_if(points.rbegin(), points.rend(), crossing);
+    const auto exit = last.base();
+    if (exit != points.end()) {
+        const auto tail = geometry.path(xz(exit->point), xz(observed));
+        if (!tail.empty()) {
+            points.erase(exit + 1, points.end());
+            for (std::size_t i = 1; i < tail.size(); ++i) points.push_back({tail[i], {}});
+        }
     }
     return result;
 }

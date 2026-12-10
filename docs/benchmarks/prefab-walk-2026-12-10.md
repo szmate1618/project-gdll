@@ -4,7 +4,8 @@ The published town still generates 118 apartment layouts and 3,658 flats.
 **113 blocks now connect every requested entrance and room**, up from 98.
 The five remaining warnings are lower doors with excessive rises. The graph
 test only covers supported routes inside the shell. The walk below also found
-a shared exterior wall, a raised landing and a stair crowd that need separate work.
+a shared exterior wall, a raised landing and a stair crowd. The
+[pursuit follow-up](#pursuit-follow-up) records the subsequent fixes and replays.
 
 ## Publication and audit
 
@@ -140,6 +141,34 @@ movement evidence and the object counts.
    changing target memory. The run does not establish a permanent stall or
    a furniture obstruction in these flats.
 
+## Pursuit follow-up
+
+I repeated the same server walks after adding entrance checks, side-ramp
+guidance, stair reservations and pursuit based on the last observed crossing.
+The three pursuers entered in all eight supported walks. The player reached
+each furnished flat on foot and the isolated investigator entered every target
+room. The count on the target floor is from natural pursuit, measured through
+two seconds after player arrival. A zombie can lose the trail along the way.
+
+| Building | Street door | Floor | Player waypoints | Pursuers on target floor | Isolated distance |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 183872195 | 208 | 1 | 14/14 | 2 | 1.596 m |
+| 183872195 | 208 | 2 | 23/23 | 1 | 1.565 m |
+| 183630400 | 163 | 1 | 19/19 | 1 | 1.588 m |
+| 183630400 | 163 | 2 | 25/25 | 1 | 1.578 m |
+| 258508948 | 678 | 1 | 14/14 | 1 | 1.552 m |
+| 258508948 | 678 | 2 | 22/22 | 0 | 1.581 m |
+| 258508958 | 701 | 2 | 24/24 | 1 | 1.597 m |
+| 258508950 | 683 | 2 | 25/25 | 1 | 1.559 m |
+
+Door 163 went from zero entrants to three via the side ramp. At door 701
+the player previously stopped at waypoint 7 with pursuers present. The same
+run now completes with a pursuer upstairs. In 258508950 the entrance check
+rejected the drop at 684 and chose 683. In **183630404** it rejected both the
+wall at 169 and the drop at 171. The walk reports no supported street entrance
+before placing any players there. Access to that block still requires a
+geometry change. The map, colliders and basement threshold rules are unchanged.
+
 ## Reproduction
 
 Run from the repository root with the published map and multiplayer tests enabled.
@@ -151,11 +180,13 @@ for id in 183872195 183630400 258508948; do
   ./build/multiplayer/walk_prefab_interiors output/godollo.glb "building_way_${id}_0" --floor 1
   ./build/multiplayer/walk_prefab_interiors output/godollo.glb "building_way_${id}_0" --floor 2
 done
-# Expected incomplete walks, followed by the stair control
-for id in 183630404 258508950 258508958; do
+# Additional supported walks and stair control
+for id in 258508950 258508958; do
   ./build/multiplayer/walk_prefab_interiors output/godollo.glb "building_way_${id}_0"
 done
 ./build/multiplayer/walk_prefab_interiors output/godollo.glb building_way_258508958_0 --no-pursuit
+# Expected rejection of both street entrances
+./build/multiplayer/walk_prefab_interiors output/godollo.glb building_way_183630404_0
 # Requires a display and OpenGL
 ./build/test_apartment_renderer build/compact output/godollo.glb building_way_183872195_0 building_way_183872195_0/floor-2/flat-6
 ./build/test_apartment_renderer build/slab output/godollo.glb building_way_183630400_0 building_way_183630400_0/floor-2/flat-19

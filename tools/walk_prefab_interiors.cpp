@@ -2,6 +2,7 @@
 // after placing the two players on opposite sides of the selected entrance.
 #include "server/world.hpp"
 #include "house_navigation.hpp"
+#include "doorway_guidance.hpp"
 #include "house_polygon.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -46,6 +47,14 @@ void exercise(Scene& scene, const std::string& building, std::size_t level, bool
         const auto g=scene.collision->walkingGroundAt(p.x,p.z,plan.floor-6,plan.floor+.3f);
         std::cout << "Exterior " << building << " id=" << id << " rise=" << (g ? plan.floor-g->height : -1) << " distance=" << glm::distance(d.center,stair) << '\n';
     }
+    entries.erase(std::remove_if(entries.begin(),entries.end(),[&](auto id) {
+        const auto& d=doors.panel(id);
+        const auto access=viewer::streetDoorwayApproach(*scene.collision,d.center,d.outward,d.center.y-d.halfExtents.y);
+        if (access!=viewer::DoorwayApproach::blocked) return false;
+        std::cout << "  excluded street entrance=" << id << '\n';
+        return true;
+    }),entries.end());
+    if (entries.empty()) throw std::runtime_error("No supported street entrance for "+building);
     const auto entrance=*std::min_element(entries.begin(),entries.end(),[&](auto a,auto b) {
         return glm::distance(doors.panel(a).center,stair)<glm::distance(doors.panel(b).center,stair);
     });

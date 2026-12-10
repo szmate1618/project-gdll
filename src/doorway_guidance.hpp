@@ -9,6 +9,12 @@
 namespace viewer {
 class CollisionWorld;
 
+// Static exterior geometry only. Live panel angles and bodies still gate
+// actual movement. The side is relative to the aperture's right vector.
+enum class DoorwayApproach { blocked, direct, leftRamp, rightRamp };
+DoorwayApproach streetDoorwayApproach(const CollisionWorld& world,glm::vec3 center,
+                                      glm::vec3 outward,float bottom);
+
 // Simulation-thread local passage coordination, owned by one actor population.
 // It neither changes behavior targets nor opens doors. Only direct movers
 // request passage; stale requests expire, including actors entering attacks.
@@ -36,6 +42,8 @@ private:
         std::uint64_t step;
         double yieldUntil = 0;
         std::size_t slot;
+        DoorwayApproach approach = DoorwayApproach::direct;
+        unsigned rampPoint = 0;
     };
     struct Passage {
         DoorwayAperture opening;

@@ -38,6 +38,42 @@ struct Scene {
     glm::vec3 point(glm::vec3 local) const { return glm::vec3(rotation * glm::vec4(local, 1)); }
 };
 
+void streetAccess() {
+    using viewer::DoorwayApproach;
+    auto model = viewer::test::doorway();
+    const glm::vec3 center(0, 1, 0), outward(0, 0, 1);
+    for (auto& vertex : model.primitives.front().vertices) vertex.position.y = -.6f;
+    viewer::test::quad(model, "landing", {-.75f,0,0}, {-.75f,0,1.2f}, {.75f,0,1.2f}, {.75f,0,0});
+    const viewer::CollisionWorld drop(model);
+    require(viewer::streetDoorwayApproach(drop, center, outward, 0) == DoorwayApproach::blocked,
+            "An unsupported drop must not be used as a street approach");
+    viewer::test::quad(model, "ramp", {-.75f,0,0}, {-2.75f,-.6f,0}, {-2.75f,-.6f,1.2f}, {-.75f,0,1.2f});
+    viewer::DoorLayer doors(viewer::prepareDoorPanels(model), std::make_shared<viewer::PhysicsWorld>());
+    doors.setAngle(0, glm::radians(90.f));
+    const viewer::CollisionWorld world(model, {}, &doors);
+    require(viewer::streetDoorwayApproach(world, center, outward, .09f) == DoorwayApproach::leftRamp,
+            "Use the supported ramp even when the panel ends above the landing");
+    viewer::ZombieDoorwayGuidance guidance;
+    const glm::vec3 target(0,0,-4);
+    glm::vec3 feet(0,-.6f,2);
+    for (int stage=0; stage<4; ++stage) {
+        guidance.beginStep(.1f);
+        const auto waypoint = guidance.destination(0, feet, target, world);
+        require(waypoint.has_value(), "Lost the ramp reservation while turning onto the landing");
+        if (stage == 0) require(waypoint->x < -2.75f && waypoint->z > 1.5f, "Approach must avoid the front edge");
+        if (stage == 1) require(waypoint->x < -2.75f && waypoint->z < 1.f, "Turn at the foot of the ramp");
+        if (stage == 2) require(std::abs(waypoint->x) < .01f && waypoint->z > 0, "Cross the landing before entering");
+        if (stage == 3) require(waypoint->z < 0, "Finish crossing the panel");
+        feet = *waypoint;
+        if (stage == 2) feet.y = 0;
+    }
+    viewer::test::quad(model, "building_neighbor_walls", {-2,0,.03f}, {2,0,.03f}, {2,3,.03f}, {-2,3,.03f});
+    const viewer::CollisionWorld shared(model, {}, &doors);
+    require(viewer::streetDoorwayApproach(shared, center, outward, 0) == DoorwayApproach::blocked &&
+            !guidance.destination(1, {0,0,1}, target, shared),
+            "An open panel against another building's wall must not grant passage");
+}
+
 void eligibilityAndLifecycle() {
     Scene scene;
     viewer::ZombieDoorwayGuidance guidance;
@@ -200,6 +236,7 @@ void gridRelocationAndRemoval() {
 
 int main() {
     try {
+        streetAccess();
         eligibilityAndLifecycle();
         arrivalUsesOriginalTarget();
         gridRelocationAndRemoval();

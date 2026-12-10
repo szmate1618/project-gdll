@@ -314,6 +314,28 @@ glm::vec2 ZombieNavigation::follow(std::size_t id,glm::vec3 feet,
     for (std::size_t i=0;i<count;++i) {
         const auto& trunk=p.trunks[i].collider;
         p.obstacles[i]={{trunk.base.x,trunk.base.z},trunk.radius};
+        if (corner+1>=path.size) continue;
+        const glm::vec2 turn{float(path[corner].x),float(path[corner].z)};
+        const auto offset=turn-horizontal(trunk.base);
+        const float radius=trunk.radius+p.controller.config().radius;
+        if (glm::dot(offset,offset)>=radius*radius) continue;
+        // A baked turn inside a tree is physically unreachable. Steer to
+        // the outside of the bend until the full following leg is visible.
+        const auto before=path[corner-1],after=path[corner+1];
+        const glm::vec2 incoming{float(path[corner].x-before.x),float(path[corner].z-before.z)};
+        const glm::vec2 outgoing{float(after.x-path[corner].x),float(after.z-path[corner].z)};
+        if (glm::length(incoming)<1e-5f || glm::length(outgoing)<1e-5f) continue;
+        const auto outside=glm::normalize(incoming)-glm::normalize(outgoing);
+        if (glm::length(outside)<1e-5f) continue;
+        const auto bypass=horizontal(trunk.base)+glm::normalize(outside)*(radius+.55f);
+        const auto delta=bypass-position;
+        if (glm::length(delta)<.15f && p.mesh.segmentClear(point(position),after)) {
+            ++s.follow.segment;
+            return {0,0};
+        }
+        if (glm::length(delta)>.001f && p.mesh.segmentClear(point(position),point(bypass)) &&
+            p.mesh.segmentClear(point(bypass),after))
+            desired=delta*std::min(speed/glm::length(delta),1.f/dt);
     }
     steering::Stats sample{};
     auto velocity=p.controller.steer(position,s.velocity,desired,p.obstacles.data(),count,&sample);
@@ -330,6 +352,70 @@ glm::vec2 ZombieNavigation::follow(std::size_t id,glm::vec3 feet,
     s.checkedEnd=position+velocity*dt;
     s.checkedMovement=true;
     return velocity;
+}
+
+bool ZombieNavigation::trunkBypass(std::size_t id,glm::vec3 feet,const CollisionWorld& world,
+                                   int& side,glm::vec2& target) {
+    auto& p=*impl_;
+    if (id>=p.states.size() || !p.states[id].hasPlan || !finite(feet)) return false;
+    auto& state=p.states[id];
+    const auto path=p.paths.view(state.path);
+    const auto next=state.follow.segment+1;
+    if (next>=path.size) return false;
+    const auto start=horizontal(feet);
+    const glm::vec2 forward{float(path[next].x-start.x),float(path[next].z-start.y)};
+    if (glm::length(forward)<1e-5f) return false;
+    const auto& config=p.controller.config();
+    bool overflow=false;
+    const float range=1.2f*config.horizon+config.radius+config.skin;
+    const auto count=world.nearbyTrunks(feet,1.8f,range,p.trunks.data(),p.trunks.size(),overflow,&state.trunkCandidates);
+    if (overflow) { ++p.stats.trunkOverflows; return false; }
+    const TrunkCollider* obstacle=nullptr;
+    float nearest=config.radius+(side ? .55f : .18f);
+    for (std::size_t i=0;i<count;++i) {
+        const auto& trunk=p.trunks[i].collider;
+        const auto offset=horizontal(trunk.base)-start;
+        const float gap=glm::length(offset)-trunk.radius;
+        if (gap>=nearest || glm::dot(offset,forward)<=0) continue;
+        if (side) {
+            const float t=std::min(1.f,glm::dot(offset,forward)/glm::dot(forward,forward));
+            if (glm::length(offset-forward*t)>trunk.radius+config.radius+.1f) continue;
+        }
+        obstacle=&trunk;
+        nearest=gap;
+    }
+    if (!obstacle) return false;
+    const auto away=glm::normalize(start-horizontal(obstacle->base));
+    const glm::vec2 tangent(-away.y,away.x);
+    const int preferred=side ? side : (glm::dot(tangent,forward)>=0 ? 1 : -1);
+    for (int sign:{preferred,-preferred}) {
+        if (side && side!=sign) break;
+        // Near a wall the only clear tangent can initially lead backwards.
+        // Follow short chords around that side until the stored leg clears.
+        const auto along=tangent*float(sign);
+        const float radius=obstacle->radius+config.radius;
+        const auto end=side || glm::dot(along,forward)<0 ?
+            horizontal(obstacle->base)+(away+along*.75f)*(radius+.04f) :
+            start+along*std::min(1.5f,obstacle->radius+.8f)+away*.08f;
+        const auto step=end-start;
+        if (!p.mesh.segmentClear(point(start),point(end))) continue;
+        const auto chest=feet+glm::vec3(0,.9f,0);
+        if (world.staticSurface(chest,chest+glm::vec3(step.x,0,step.y))) continue;
+        bool clear=true;
+        for (std::size_t i=0;i<count;++i) {
+            const auto& trunk=p.trunks[i].collider;
+            const auto offset=horizontal(trunk.base)-start;
+            const float t=std::clamp(glm::dot(offset,step)/glm::dot(step,step),0.f,1.f);
+            if (t>0 && glm::length(offset-step*t)<trunk.radius+config.radius+config.skin) {
+                clear=false; break;
+            }
+        }
+        if (!clear) continue;
+        target=end;
+        side=sign;
+        return true;
+    }
+    return false;
 }
 
 void ZombieNavigation::recordMovement(std::size_t id,glm::vec3 before,glm::vec3 after,float dt) {

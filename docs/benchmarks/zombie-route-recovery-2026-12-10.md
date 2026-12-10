@@ -1,5 +1,9 @@
 # Zombie route recovery on the published town
 
+The [tree avoidance follow-up](#tree-avoidance-follow-up) reduced the
+120-second count from 10 to **one**. The initial comparison below records
+the earlier work on precision and railing contacts.
+
 The 60-second comparison went from **13 stalled travelers to zero**.
 At 120 seconds the count fell from **34 to 10**, with no new stalled IDs.
 The 13 affected actors moved 3.64–6.01 m in the final five seconds of the
@@ -86,6 +90,37 @@ waypoint for all 10. The remaining cases fall into three groups.
 - **754** had no trunk nearby. Its steep contact had a vertical normal
   component of 0.586 and its feet were 18.2 cm above the sampled ground.
   Check the supported step and slope at (81.038, −11.448, 1048.552).
+
+## Tree avoidance follow-up
+
+I replayed the same 1,600 routes after adding local trunk recovery. The
+five-second displacement rule above, scenario seed and map were unchanged.
+Every run used a byte-identical route table. For the 180-second control I
+linked the navigation and travel implementations from `3e29215` into the
+same benchmark. Use 10,500 warm-up steps and one 300-step round to repeat
+that window.
+
+| Window | Previous stalls | New stalls | Newly stalled IDs |
+| --- | ---: | ---: | ---: |
+| 55–60 s | 0 | 0 | 0 |
+| 115–120 s | 10 | 1 | 0 |
+| 175–180 s | 19 | 8 | 0 |
+
+All nine previously stalled travelers near trees moved **3.41–6.00 m**
+in the 115–120 s window. ID 949 had a turn inside a trunk. The new
+approach steers outside the bend when both legs are covered. IDs 702 and
+1317 initially needed to move away from the waypoint to get around a
+trunk beside a boundary. A single sideways step returned them to the
+same spot. Holding the turn around the tree let them advance another
+72 and 67 m respectively between 120 and 180 s.
+
+ID 754 remained at the steep contact described above. At 180 s the
+additional stops were 240, 268 and 582 in one group, 730 and 1425 in
+another, and two isolated travelers, 907 and 1199. The groups had about
+60 cm of center spacing. These samples do not establish the causes of the
+two isolated stops. All 1,600 feet were on the mesh with zero blocking
+contacts at all three endpoints. No runtime path searches occurred.
+The two 60-second rounds produced identical final poses.
 
 ## What happened to October's 23 IDs
 

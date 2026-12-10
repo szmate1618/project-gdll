@@ -44,6 +44,10 @@ public:
     // Invalidated routes and overflowing local trunk queries stop safely.
     glm::vec2 follow(std::size_t id, glm::vec3 feet,
                      float speed, float seconds, const CollisionWorld& world);
+    // A local tangent around a trunk beside the stored leg. A nonzero
+    // requested side retries only that side. Zero means choose either.
+    bool trunkBypass(std::size_t id,glm::vec3 feet,const CollisionWorld& world,
+                     int& side,glm::vec2& target);
     // Supply actual guarded motion, including crowd/terrain constraints.
     void recordMovement(std::size_t id, glm::vec3 before, glm::vec3 after, float seconds);
     steering::ApproximatePathStep advanceSleep(std::size_t id, glm::vec3 feet, float seconds,

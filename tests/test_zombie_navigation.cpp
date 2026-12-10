@@ -268,6 +268,26 @@ void coldCornerReplacement() {
     require(navigation.stats().requests==4,"Corner following requested additional runtime paths");
 }
 
+void treeOnTurn() {
+    // The first required bend around this wall lies inside a tree.
+    viewer::ZombieNavigation navigation(grid({"....#.....","....#.....","....#.....","....#.....",
+                                            "....#.....","....#.....","..........",".........."}),1);
+    const viewer::CollisionWorld world(viewer::Model{},{{{4,0,6},.33f,5}});
+    glm::vec3 feet{1.5f,0,1.5f};
+    const glm::vec3 goal{8.5f,0,1.5f};
+    require(navigation.plan(0,feet,goal),"Could not plan a turn around a tree");
+    for (int i=0;i<600 && glm::distance(feet,goal)>.001f;++i) {
+        const auto v=navigation.follow(0,feet,1.2f,.05f,world);
+        const auto next=viewer::moveZombieBody(feet,feet+glm::vec3(v.x,0,v.y)*.05f,world).feet;
+        require(navigation.segmentClear(feet,next) && glm::distance(next,glm::vec3(4,0,6))>=.629f,
+                "A displaced corner cut through a building or tree");
+        navigation.recordMovement(0,feet,next,.05f);
+        feet=next;
+    }
+    require(glm::distance(feet,goal)<.001f && navigation.stats().requests==1,
+            "A corner inside a trunk must not trap a traveler on its original route");
+}
+
 void treeBypass() {
     const glm::vec2 center{9,5};
     const viewer::CollisionWorld world(viewer::Model{},{{{center.x,0,center.y},.6f,5}});
@@ -291,7 +311,7 @@ void treeBypass() {
 }
 
 int main() {
-    try {routeAroundWall();routeAroundWall(true);goalAroundCloseCorner();tangentCornerAtMapScale();displacedBesideWall();followNeverSearches();movementValidationReuse();coverageRegionReuse();disconnectedAndOverflow();coldCornerReplacement();treeBypass();
+    try {routeAroundWall();routeAroundWall(true);goalAroundCloseCorner();tangentCornerAtMapScale();displacedBesideWall();followNeverSearches();movementValidationReuse();coverageRegionReuse();disconnectedAndOverflow();coldCornerReplacement();treeOnTurn();treeBypass();
         std::cout<<"scenario route/no-runtime-search/disconnection/overflow/trunk tests passed\n";return 0;
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }

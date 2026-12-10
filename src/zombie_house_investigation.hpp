@@ -2,6 +2,7 @@
 
 #include "house_navigation.hpp"
 #include "zombie_behavior.hpp"
+#include <map>
 #include <optional>
 #include <unordered_map>
 
@@ -23,7 +24,7 @@ public:
               const CollisionWorld& world, ZombieCrowd& crowd,
               std::optional<glm::vec3>* doorContact = nullptr);
     void erase(std::size_t id) { routes_.erase(id); }
-    void clear() { routes_.clear(); }
+    void clear() { routes_.clear(); flights_.clear(); }
 private:
     struct Route {
         std::string house;
@@ -31,7 +32,17 @@ private:
         glm::vec3 target;
         HouseNavigationPath path;
         std::size_t next = 0;
+        bool pursuit = false;
     };
+    struct Flight {
+        std::size_t owner;
+        std::uint64_t step;
+        float remaining, stalled = 0;
+    };
+    bool preparePursuit(const ZombieBehavior& behavior, glm::vec3 feet);
+    bool waitForStair(const Route& route, std::size_t id, glm::vec3 feet, float seconds);
+    std::uint64_t step_ = 0;
+    std::map<std::pair<std::uint64_t, std::size_t>, Flight> flights_;
     const FloorplanLayer* floorplans_ = nullptr;
     std::vector<std::string> playerHouses_;
     std::unordered_map<std::size_t, Route> routes_;

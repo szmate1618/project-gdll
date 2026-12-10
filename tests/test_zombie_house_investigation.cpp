@@ -113,6 +113,83 @@ void walkingRoute(bool upstairs) {
     require(entered && finished && glm::distance(feet, goal) < .3f,
             "House investigation must reach the sound's room through its doors and ramps");
 }
+void rememberedDoor() {
+    Scene scene;
+    const auto& plan = scene.floors.resident().begin()->second;
+    const auto* graph = scene.floors.navigationGraph(plan.name);
+    const auto& door = plan.doors.at(0);
+    const auto direction = door.panel.outward;
+    auto threshold = door.panel.center;
+    threshold.y = plan.floorHeight(door.storey) + .004f;
+    const auto path = graph->pursuit(threshold - direction * .45f, threshold - direction * .1f,
+                                     {direction.x, direction.z});
+    require(!path.points.empty() && glm::distance(path.points.back().point, threshold + direction * .45f) < .02f,
+            "An observed crossing must lead to the far door anchor after losing sight");
+}
+
+void stairPursuit() {
+    Scene scene;
+    const auto& plan = scene.floors.resident().begin()->second;
+    const auto& stair = plan.stairs.at(0);
+    const auto delta = stair.top - stair.bottom;
+    const auto axis = glm::normalize(glm::vec3(delta.x, 0, delta.z));
+    const auto start = stair.bottom - axis * .45f + glm::vec3(0, .004f, 0);
+    const auto landing = stair.top + axis * .45f;
+    const auto sighting = glm::mix(stair.bottom, stair.top, .55f);
+    const glm::vec2 velocity(axis.x, axis.z);
+    const auto* graph = scene.floors.navigationGraph(plan.name);
+    const auto up = graph->pursuit(start, sighting, velocity);
+    const auto down = graph->pursuit(landing, sighting, -velocity);
+    const auto flight = [](const auto& path) {
+        for (const auto& p : path.points) if (p.stair) return p.stair;
+        return std::optional<std::size_t>{};
+    };
+    require(flight(up) && flight(up)==flight(down) &&
+            glm::distance(up.points.back().point, landing) < .02f &&
+            glm::distance(down.points.back().point, start) < .02f,
+            "The same stair must lead to the next landing in the last observed direction");
+    viewer::ZombieHouseInvestigation routes;
+    routes.setFloorplans(&scene.floors);
+    viewer::ZombieCrowd crowd;
+    crowd.reset(2);
+    viewer::ZombieInstance actors[2];
+    viewer::ZombieBehavior behaviors[2];
+    for (std::size_t id=0; id<2; ++id) {
+        const auto feet = start + glm::vec3(axis.z, 0, -axis.x) * (.75f * float(id));
+        actors[id].restRoot = glm::translate(glm::mat4(1), feet);
+        behaviors[id].zombie = id;
+        behaviors[id].state = viewer::ZombieState::chasing;
+        behaviors[id].target = sighting;
+        behaviors[id].targetVelocity = velocity;
+        crowd.update(id, feet);
+    }
+    const auto position = [&](int id) { return glm::vec3(actors[id].restRoot[3]); };
+    constexpr float dt = 1.f / 60;
+    bool waited = false, firstDone = false, secondDone = false;
+    for (int step=0; step<900 && !secondDone; ++step) {
+        routes.updatePlayers(viewer::ZombiePlayer{{300, 0, 300}}, nullptr);
+        crowd.beginStep(dt);
+        for (int id=firstDone ? 1 : 0; id<2; ++id) {
+            auto& behavior = behaviors[id];
+            const auto before = position(id);
+            require(routes.prepare(behavior, before), "Lost the remembered flight without a live player in the house");
+            const bool arrived = routes.move(behavior, actors[id], dt, scene.world, crowd);
+            crowd.update(id, position(id));
+            require(behavior.target == sighting && behavior.state == viewer::ZombieState::chasing,
+                    "Landing guidance changed the last sighting or restarted pursuit");
+            if (id == 1 && position(0).y > stair.bottom.y + .3f && position(0).y < stair.top.y - .3f) {
+                require(position(1).y < stair.bottom.y + .1f, "Follower crowded an occupied flight");
+                waited |= position(1) == before;
+            }
+            if (arrived) {
+                require(glm::distance(position(id), landing) < .1f, "Pursuer stopped on the wrong storey");
+                if (!id) { firstDone = true; routes.erase(id); crowd.erase(id); }
+                else secondDone = true;
+            }
+        }
+    }
+    require(waited && firstDone && secondDone, "The stair queue must release the follower after the leader clears");
+}
 void eligibilityAndEviction() {
     Scene scene;
     const auto& plan = scene.floors.resident().begin()->second;
@@ -162,7 +239,7 @@ void hearingEntersHouseRoute() {
 }
 int main() {
     try {
-        noiseChance(); eligibilityAndEviction(); hearingEntersHouseRoute(); walkingRoute(false); walkingRoute(true);
+        noiseChance(); rememberedDoor(); stairPursuit(); eligibilityAndEviction(); hearingEntersHouseRoute(); walkingRoute(false); walkingRoute(true);
         std::cout << "Noise and graph-based house investigation tests passed\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

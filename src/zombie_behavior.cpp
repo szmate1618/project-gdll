@@ -614,7 +614,8 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
             interiorBehaviors_.erase(id); // A discovered ambusher becomes an ordinary pursuer permanently.
             recordReaction(id, now, true);
         }
-        if (behavior.state != ZombieState::houseInvestigating) houseInvestigations_.erase(id);
+        if (behavior.state != ZombieState::houseInvestigating && behavior.state != ZombieState::chasing)
+            houseInvestigations_.erase(id);
         if (zombie_profile::activeProfile)
             ++zombie_profile::activeProfile->behaviorStates[std::size_t(behavior.state)];
         if (claimed && scenarioDestination(id)) abandonScenarioRoute(id);

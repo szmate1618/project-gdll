@@ -244,6 +244,55 @@ void representableCorners() {
         require(navigation.stats().requests==1,"Corner recovery searched for another path");
     }
 }
+void pinnedTrunk() {
+    const glm::vec3 start{-.56f,0,0}, goal{6,0,0};
+    const viewer::CollisionWorld world(terrain(),{{{0,0,0},.25f,4}});
+    viewer::ZombieNavigation navigation(openMesh(),1);
+    require(navigation.plan(0,start,goal),"Could not plan tree bypass fixture");
+    int side=0;
+    glm::vec2 first,second;
+    require(navigation.trunkBypass(0,start,world,side,first) && side && std::abs(first.y)>.8f,
+            "A pinned body needs a committed tangent past the trunk");
+    side=-side;
+    require(navigation.trunkBypass(0,start,world,side,second) && first.y*second.y<0,
+            "A blocked tangent must be able to retry the opposite side");
+    const viewer::CollisionWorld grove(terrain(),{{{0,0,0},.25f,4},{{start.x,0,second.y},.25f,4}});
+    require(!navigation.trunkBypass(0,start,grove,side,second),
+            "A retry must reject a second trunk on the chosen side");
+    // When the forward tangent runs into masonry the first clear step
+    // leads away from the destination. Keep turning around the same side.
+    auto model=terrain();
+    quad(model,"building_test_walls",{-.6f,0,.3f},{-.6f,0,3},{-.6f,3,3},{-.6f,3,.3f});
+    const viewer::CollisionWorld wall(model,{{{0,0,0},.25f,4}});
+    glm::vec3 feet{0,0,.56f};
+    require(navigation.plan(0,feet,{-4,0,-1}),"Could not plan tree and wall fixture");
+    side=0;
+    for (int i=0;i<8;++i) {
+        glm::vec2 target;
+        if (!navigation.trunkBypass(0,feet,wall,side,target)) break;
+        if (!i) require(target.x>0,"A blocked forward tangent requires backing out");
+        const auto a=glm::vec2(feet.x,feet.z), delta=target-a;
+        const float t=std::clamp(-glm::dot(a,delta)/glm::dot(delta,delta),0.f,1.f);
+        require(glm::length(a+delta*t)>=.55f,"A bypass chord cut through a trunk");
+        feet={target.x,0,target.y};
+    }
+    require(feet.z<-.55f,"Turning back prematurely left the tree between the actor and its route");
+    for (bool distant : {false,true}) {
+        auto layer=traveler(start,goal);
+        layer.setPerceptionEnabled(false);
+        layer.setDistantScenarioTravelEnabled(distant);
+        auto before=start;
+        for (int i=0;i<600 && !layer.scenarioFinished(0);++i) {
+            advance(layer,world);
+            const auto feet=glm::vec3(layer.instances[0].restRoot[3]);
+            require(glm::distance(before,feet)<=1.2f*dt+.0001f && glm::length(glm::vec2(feet.x,feet.z))>=.55f,
+                    "Trunk recovery skipped a step or penetrated the tree");
+            before=feet;
+        }
+        require(glm::distance(before,goal)<.001f && layer.navigation()->stats().requests==1,
+                "Trunk recovery must resume the original route without another search");
+    }
+}
 void raisedRailing() {
     auto model=terrain();
     quad(model,"building_test_walls",{-10,0,0},{10,0,0},{10,3,0},{-10,3,0});
@@ -530,7 +579,7 @@ int main() {
     try {
         viewer::SimulationClock::instance().reset();
         sleepApproximation(); sleepHordeMembership();
-        modesAndGround();profileSeparatesTravelAndPursuit();allPlayersAndTransitions();arrivalAndReplacement();representableCorners();raisedRailing();obstacleFallback();conservativeSlopeFallback();fallbackNavigationInvalidation();fallbackDoorPoses();
+        modesAndGround();profileSeparatesTravelAndPursuit();allPlayersAndTransitions();arrivalAndReplacement();representableCorners();pinnedTrunk();raisedRailing();obstacleFallback();conservativeSlopeFallback();fallbackNavigationInvalidation();fallbackDoorPoses();
         distantCrowdQueue();crowdSlideAndLiveObstacle();crowdSlideAtNavmeshEdge();
         std::cout<<"Scenario traveler tests passed\n";return 0;
     } catch(const std::exception& e) { std::cerr<<e.what()<<'\n';return 1; }

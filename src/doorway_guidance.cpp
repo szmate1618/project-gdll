@@ -1,6 +1,7 @@
 #include "doorway_guidance.hpp"
 
 #include "collision_world.hpp"
+#include "character_step.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -11,6 +12,16 @@
 namespace viewer {
 namespace {
 constexpr float queryRange = 4.f;
+// Generated landings extend 1.2 m forwards, with a 2 m ramp on either
+// side of a 1.5 m platform. Keep the approach clear of the front skirt.
+constexpr float rampOutside=1.95f, rampCenter=.65f, rampEnd=2.95f;
+bool clearOpening(const CollisionWorld& world,glm::vec3 center,glm::vec3 outward,float bottom) {
+    for (float height : {.35f,1.45f}) {
+        center.y=bottom+height;
+        if (world.staticSurface(center-outward*.32f,center+outward*.32f)) return false;
+    }
+    return true;
+}
 constexpr float clearedDistance = .8f, stallSeconds = 2.f;
 constexpr std::size_t participantLimit = 64;
 
@@ -24,6 +35,43 @@ float entryDistance(glm::vec3 feet, const DoorwayAperture& door, float side) {
 float progress(glm::vec3 feet, const DoorwayAperture& door, float side) {
     return entryDistance(feet, door, side) + std::abs(glm::dot(feet - door.center, door.right));
 }
+}
+
+DoorwayApproach streetDoorwayApproach(const CollisionWorld& world,glm::vec3 center,
+                                      glm::vec3 outward,float bottom) {
+    if (!clearOpening(world,center,outward,bottom)) return DoorwayApproach::blocked;
+    const auto right=glm::cross(glm::vec3(0,1,0),outward);
+    const auto ground=[&](float out,float along) {
+        const auto p=center+outward*out+right*along;
+        return world.walkingGroundAt(p.x,p.z,bottom-2.f,bottom+.3f);
+    };
+    const auto front=ground(rampOutside,0);
+    const auto landing=ground(rampCenter,0);
+    const CharacterStepConfig step;
+    // The bottom of a raised door leaf can be above the walking surface.
+    if (!front || !landing || std::abs(landing->height-bottom)>step.maxRise+step.skin)
+        return DoorwayApproach::blocked;
+    if (std::abs(landing->height-front->height)<=step.maxRise+step.skin)
+        return DoorwayApproach::direct;
+    // A guarded balcony also has a flat landing. Only accept a continuous,
+    // supported way up from street level. Never infer a ramp from rise alone.
+    for (float side : {1.f,-1.f}) {
+        auto previous=ground(rampOutside,side*rampEnd);
+        if (!previous) continue;
+        bool clear=true;
+        for (int i=1;i<=21;++i) {
+            const float out=i<=6 ? glm::mix(rampOutside,rampCenter,float(i)/6) : rampCenter;
+            const float along=side*rampEnd*(i<=6 ? 1.f : float(21-i)/15);
+            const auto hit=ground(out,along);
+            if (!hit || hit->normal.y<step.minNormalY || std::abs(hit->height-previous->height)>step.maxRise+step.skin) {
+                clear=false; break;
+            }
+            previous=hit;
+        }
+        if (clear)
+            return side>0 ? DoorwayApproach::rightRamp : DoorwayApproach::leftRamp;
+    }
+    return DoorwayApproach::blocked;
 }
 
 std::size_t DoorwayGuidance::Hash::operator()(const Key& key) const {
@@ -74,11 +122,12 @@ std::optional<glm::vec3> DoorwayGuidance::destination(
     if (!finite(feet) || !finite(target)) { erase(id); return std::nullopt; }
     const auto doors = world.nearbyDoorways(feet, queryRange);
     std::optional<DoorwayAperture> selected;
+    auto approach=DoorwayApproach::direct;
     float side = 0, best = std::numeric_limits<float>::max();
     const auto previous = requests_.find(id);
     for (const auto& door : doors) {
         if (door.width < bodyRadius_ * 2 + .12f ||
-            feet.y < door.bottom - .3f || feet.y + bodyHeight_ > door.top + .02f) continue;
+            feet.y < door.bottom - 1.2f || feet.y + bodyHeight_ > door.top + .02f) continue;
         const float from = glm::dot(feet - door.center, door.outward);
         const float to = glm::dot(target - door.center, door.outward);
         const Key key{door.source, door.door};
@@ -93,12 +142,21 @@ std::optional<glm::vec3> DoorwayGuidance::destination(
         // approach, not a search for entrances around the rest of a building.
         const float fraction = std::abs(from - to) > 1e-5f ? from / (from - to) : 0;
         const auto crossing = feet + (target - feet) * fraction;
-        if (std::abs(glm::dot(crossing - door.center, door.right)) > door.width * .5f + 1.f ||
-            across > door.width * .5f + 1.5f || horizontalSquared(feet - door.center) > queryRange * queryRange) continue;
+        const bool onRamp=retained && previous->second.approach!=DoorwayApproach::direct;
+        if (!onRamp && (std::abs(glm::dot(crossing - door.center, door.right)) > door.width * .5f + 1.f ||
+            across > door.width * .5f + 1.5f)) continue;
         const float score = horizontalSquared(feet - door.center);
+        if (score>queryRange*queryRange) continue;
+        auto access=DoorwayApproach::direct;
+        if (onRamp) access=previous->second.approach;
+        else if (feet.y<door.bottom-.3f) {
+            if (approachSide<0) continue;
+            access=streetDoorwayApproach(world,door.center,door.outward,door.bottom);
+            if (access==DoorwayApproach::blocked) continue;
+        } else if (!retained && !clearOpening(world,door.center,door.outward,door.bottom)) continue;
         if (retained || score < best || (score == best && selected &&
                 std::make_pair(door.source, door.door) < std::make_pair(selected->source, selected->door))) {
-            selected = door; side = approachSide; best = score;
+            selected = door; side = approachSide; best = score; approach=access;
             if (retained) break;
         }
     }
@@ -120,20 +178,28 @@ std::optional<glm::vec3> DoorwayGuidance::destination(
         if (passage.members.size() == participantLimit) return std::nullopt;
         const float across = glm::dot(feet - selected->center, selected->right);
         const float yieldSide = std::abs(across) > .05f ? (across > 0 ? 1.f : -1.f) : (id % 2 ? 1.f : -1.f);
-        requestIt = requests_.emplace(id, Request{key, feet, side, yieldSide, step_, 0, passage.members.size()}).first;
+        requestIt = requests_.emplace(id, Request{key, feet, side, yieldSide, step_, 0, passage.members.size(), approach}).first;
         passage.members.push_back(id);
     }
     auto& request = requestIt->second;
-    request.feet = feet; request.step = step_;
+    request.feet = feet; request.step = step_; request.approach=approach;
     if (!selected->open) passage.owner.reset();
 
+    const bool ramp=request.approach!=DoorwayApproach::direct;
+    const auto rampTarget=[&] {
+        const float across=request.approach==DoorwayApproach::rightRamp ? rampEnd : -rampEnd;
+        return selected->center+selected->right*(request.rampPoint<2 ? across : 0.f)+
+            selected->outward*(request.rampPoint==0 ? rampOutside : rampCenter);
+    };
     if (passage.owner == id) {
-        const float current = progress(feet, *selected, side);
+        const float current = ramp && request.rampPoint<3 ?
+            std::sqrt(horizontalSquared(feet-rampTarget())) : progress(feet, *selected, side);
         if (current < passage.bestProgress - .02f) {
             passage.bestProgress = current;
             passage.progressSeconds = seconds_;
         } else if (seconds_ - passage.progressSeconds >= stallSeconds) {
             request.yieldUntil = seconds_ + 1.;
+            request.rampPoint=0;
             passage.owner.reset();
         }
     }
@@ -156,6 +222,16 @@ std::optional<glm::vec3> DoorwayGuidance::destination(
     const float exitDistance = approachDistance;
     glm::vec3 destination;
     if (passage.owner == id) {
+        if (ramp) {
+            passage.committed=true;
+            while (request.rampPoint<3) {
+                auto p=rampTarget();
+                if (horizontalSquared(feet-p)>.01f) { p.y=feet.y; return p; }
+                ++request.rampPoint;
+                passage.bestProgress=std::numeric_limits<float>::max();
+                passage.progressSeconds=seconds_;
+            }
+        }
         const float along = entryDistance(feet, *selected, side);
         const float across = std::abs(glm::dot(feet - selected->center, selected->right));
         const float laneHalfWidth = std::max(.02f, selected->width * .5f - bodyRadius_ - .06f);
@@ -179,6 +255,7 @@ std::optional<glm::vec3> DoorwayGuidance::destination(
         }
         const float back = std::min(3.5f, approachDistance + .7f + float(rank) * .7f);
         const float lateral = selected->width * .5f + bodyRadius_ + .15f;
+        if (ramp) request.yieldSide=request.approach==DoorwayApproach::rightRamp ? -1.f : 1.f;
         destination = selected->center + selected->outward * side * back + selected->right * request.yieldSide * lateral;
     }
     destination.y = feet.y;
