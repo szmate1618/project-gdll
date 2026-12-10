@@ -1,6 +1,7 @@
 #include "renderer.hpp"
 #include "ambient_occlusion.hpp"
 #include "camera_occlusion.hpp"
+#include "terrain_horizon.hpp"
 #include "tunnel_vision.hpp"
 #include "frame_stage_profile.hpp"
 #include "door_layer.hpp"
@@ -481,13 +482,15 @@ void Renderer::sortOpaqueScene() {
 }
 
 void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const glm::vec3& eye,
-                                      const glm::mat4& projection, const OcclusionView* occlusion) {
+                                      const glm::mat4& projection, const OcclusionView* occlusion,
+                                      const TerrainHorizon* horizon) {
     std::size_t extraBatchSources = 0;
     if ((fixedExteriorBatching_ || wallBatching_) && !buildingVisibility_.empty()) {
         const BuildingVisibilityView view{projectionView, projection, eye, forestVisibilityRange(),
-                                           sceneCulling_, fixedExteriorBatching_, wallBatching_, occlusion};
+                                           sceneCulling_, fixedExteriorBatching_, wallBatching_, occlusion, horizon};
         const auto stats = buildingVisibility_.query(view, visibleScene_, buildingCameraVisibility_);
         extraBatchSources = stats.extraSources;
+        sceneStats_.horizonBatches = stats.hiddenBatches;
     } else if (sceneCulling_ || forestViewRange_)
         sceneVisibility_.query(occlusion && occlusion->full ? occlusion->query : projectionView,
                                visibleScene_, forestVisibilityRange(), sceneCulling_,
@@ -673,7 +676,10 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const bool flashlightCasting = flashlightEnabled_ && !vehicleDriver_ && lighting.nightBlend > 0 && shadows_ && flashlightShadows_ &&
         shadowPassLocation_ >= 0 && flashlightShadowsLocation_ >= 0;
     const Frustum flashlightFrustum(flashlight.projectionView());
-    const Frustum lightFrustum(shadowView.projectionView());
+    std::optional<SunReceiverRegion> receivers;
+    if (castShadows && sunReceiverCulling_)
+        receivers = sunReceiverRegion(shadowView,shadowMap_->resolution(),camera.position(),view,projection);
+    const Frustum lightFrustum(receivers ? receivers->query : shadowView.projectionView());
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::zombiePreparation);
         prepareZombieDraws(Frustum(projectionView), castShadows ? &lightFrustum : nullptr, camera, projection, animationSeconds, flashlightCasting ? &flashlightFrustum : nullptr);
@@ -682,7 +688,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         flashlightCasting && zombieShadows_ ? &flashlightFrustum : nullptr, camera, animationSeconds);
     if (castShadows) {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::shadows);
-        drawSunShadows(shadowView, animationSeconds);
+        drawSunShadows(shadowView, animationSeconds, receivers ? &*receivers : nullptr);
     }
     if (flashlightCasting) {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::shadows);
@@ -824,7 +830,13 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         beginTownPass(camera.position(), projection);
         std::size_t first = 0;
         if (!cacheRequested) {
-            gatherVisibleSceneDraws(projectionView, camera.position(), projection, occlusion);
+            // The horizon eye guard covers the normal 10 cm near plane
+            // through 3:1 aspect. Other projections keep ordinary visibility.
+            const bool ridge = terrainHorizon_ && sceneCulling_ && !occlusion && !forestViewRange_ &&
+                camera.viewMode() == Camera::ViewMode::original && float(width_)/height_ <= 3.f &&
+                terrainHorizon_->prepare(camera.position(), camera.direction());
+            gatherVisibleSceneDraws(projectionView, camera.position(), projection, occlusion,
+                                    ridge ? terrainHorizon_ : nullptr);
             // Generated maps start with the terrain. Only specialize this
             // leading draw so source order and building batches stay intact.
             if (daylightTown_ && !insideSunShell_ && !forestViewRange_ && !opaqueScene_.empty()) {
@@ -833,7 +845,15 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                 const auto& surface = material(model_, model_.meshes[draw.primitive].material);
                 if (draw.terrain && !surface.unlit && surface.alphaMode == "OPAQUE" && staticChunks_[index]) {
                     prepareTownShader(true);
+                    // This program never discards or writes depth. Masking color
+                    // lets the driver skip fragment work and keeps the identical
+                    // vertex executable in both passes for exact depth equality.
+                    if (deferredTerrain_ && index == 0) {
+                        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+                        sceneStats_.deferredTerrain = true;
+                    }
                     sceneStats_.drawCalls += drawTownSource(index, nearQuery, sceneCulling_);
+                    if (sceneStats_.deferredTerrain) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
                     ++first;
                 }
             }
@@ -845,6 +865,17 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             if (!opaqueScene_.empty() || !transparentScene_.empty()) selectTownShader();
         }
         drawOpaqueTown(first, nearQuery, cachedVisibility);
+        if (sceneStats_.deferredTerrain) {
+            // The first pass owned exact depth ties. Roads and opaque town
+            // surfaces have since replaced strictly closer samples only.
+            bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
+            glDepthFunc(GL_EQUAL);
+            glDepthMask(GL_FALSE);
+            sceneStats_.drawCalls += drawTownSource(0, nearQuery, sceneCulling_);
+            glDepthMask(GL_TRUE);
+            glDepthFunc(sceneReversedDepth ? GL_GREATER : GL_LESS);
+            selectTownShader();
+        }
         puddleMap.reset();
         if (groundDetail_ && groundDetailEnabled_ && groundDetail_->nearbyTerrain) {
             bindBasicProgram(groundDetail_->tufts, groundDetail_->tuftUniforms);

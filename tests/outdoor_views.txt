@@ -1,0 +1,9 @@
+0 trial-osm:4:2:0 eye 2354.35 30.0287 -1250.22 yaw 180 pitch 0
+1 trial-osm:-6:-5:0 eye -2715.12 79.0499 2366.71 yaw -105 pitch 0
+2 trial-aerial eye 2249.35 241.585 -1250.22 yaw 0 pitch -89
+3 trial-open-clearing eye 2991.82 39.254 -507.753 yaw -135 pitch 1.11082
+4 trial-day-shop eye -777.2 -2.67591 758.2 yaw -135 pitch 0
+5 trial-day-facade eye -656.325 3.13896 229.86 yaw -90 pitch 0
+6 trial-day-industrial eye -1967.99 18.1946 -1585.78 yaw -90 pitch 0
+7 trial-road eye -725 4.3 255.2 yaw -20 pitch -34
+8 trial-street eye -526.465 0.127522 296.095 yaw -90 pitch 0

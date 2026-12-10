@@ -623,6 +623,97 @@ cost and preparation stages, not gameplay FPS.
 Recorded comparison: [three isolated render changes on Radeon 660M,
 2026-10-26](benchmarks/render-wins-2026-10-26.txt).
 
+## Outdoor rendering experiments
+
+Use `--compare-outdoor` for six modes in the same process. Each block runs
+the original renderer (`off`), terrain horizon (`horizon`), restricted sun
+receivers (`sun`), late terrain shading (`deferred`), horizon and sun together
+(`both`), or all three (`all`). Six rounds balance order and preceding mode.
+The map harness records the raw scene color and depth differences plus
+candidate batch rejections, selected sun trees and late shading activation
+in `outdoor.csv`. Any difference fails the run. Timed blocks exclude readback.
+The crowd case checks the normal population and saves each mode's capture.
+
+```bash
+cmake --build build --target benchmark_render_wins benchmark_zombie_crowd -j4
+mkdir -p build/benchmarks
+trial=$(mktemp -d build/benchmarks/outdoor-XXXXXXXX)
+map=output/godollo.glb
+trees=output/trees.instances.json
+forest=output/osm/forest_patches.json
+views=tests/outdoor_views.txt
+./build/benchmark_zombie_crowd assets/zombies/models "$trial/crowd" --compare-outdoor
+tail -5 "$views" > "$trial/town.txt"
+head -4 "$views" > "$trial/forest.txt"
+for group in town forest; do
+  ./build/benchmark_render_wins "$map" "$trees" "$forest" "$trial/$group.txt" shaders \
+    "$trial/$group" 6 96 trial- --compare-outdoor --throughput
+done
+./build/benchmark_render_wins "$map" "$trees" "$forest" "$views" shaders \
+  "$trial/turn" 6 240 trial-street --compare-outdoor --throughput --turn
+./build/benchmark_render_wins "$map" "$trees" "$forest" "$views" shaders \
+  "$trial/old" 6 96 old-forest-100m --compare-outdoor --throughput
+./build/benchmark_render_wins "$map" "$trees" "$forest" "$views" shaders \
+  "$trial/check" 1 4 all --compare-outdoor --throughput
+./build/benchmark_render_wins "$map" "$trees" "$forest" "$views" shaders \
+  "$trial/cache" 1 4 trial-street --compare-outdoor --throughput --distant-cache
+```
+
+With `--turn` the camera turns 90 degrees per second at fixed position and
+pitch. The 60 warmup frames precede the timed frames on the same 60 Hz
+timeline. A 240-frame block covers one rotation. The separate image check
+compares 12 headings per view. Use matching rounds and views for paired
+timing differences. See the [Radeon 660M results](benchmarks/outdoor-rendering-2026-12-10.md).
+
+## First-person gameplay walk
+
+The standalone viewer can replay movement through the normal player
+controller and collision system. `--benchmark-walk YAW` takes the central
+heading in degrees. It requires `--spawn X Z --hidden --fixed-step` and
+`--frames` equal to 120 settling frames plus one or more 120-frame blocks.
+The player holds forward for four seconds, then backward for four seconds
+and repeats, looking 24 degrees to either side. Objects and actors can
+block movement. Check the recorded distance before interpreting a route.
+
+The example copies the built executable into a fresh directory so the
+viewer uses built-in graphics defaults. A saved distant scenery distance
+can bypass the horizon test and a saved shadow setting of `none` eliminates
+sun shadow work. Use separate doodad saves for independent runs.
+
+```bash
+cmake --build build --target godollo_viewer -j4
+mkdir -p build/benchmarks
+game=$(mktemp -d build/benchmarks/outdoor-game-XXXXXXXX)
+cp build/godollo_viewer "$game/"
+walk() {
+  name=$1
+  shift
+  "$game/godollo_viewer" output/godollo.glb --hidden --fixed-step --frames 1080 \
+    --windowed --resolution 1280x720 --time-of-day 12 --day-length 0 --no-audio \
+    --doodad-save "$game/$name-doodads.json" --screenshot "$game/$name.ppm" \
+    "$@" > "$game/$name.log" 2>&1
+}
+for run in off-1 on-1 on-2 off-2; do
+  set -- --spawn -526.465 296.095 --benchmark-walk -90 --zombie-count 100 --zombie-radius 150
+  case "$run" in off-*) set -- "$@" --no-terrain-horizon --no-sun-receiver-culling ;; esac
+  walk "street-$run" "$@" || break
+done
+```
+
+Each block starts with an untimed check of scene color and depth before
+overlays. `WALK_SAMPLE` reports the zero-based frame number and the two
+SHA-256 hashes. After 24 warmup frames the viewer waits for the GPU,
+times 96 complete game frames and drains the GPU again. The timed interval
+includes simulation, preparation, rendering, overlays and HUD. Hidden
+windows skip display swap. The readback and logging happen outside it.
+
+`WALK_BLOCK` gives the zero-based block number, completed milliseconds per
+frame, final camera X/Y/Z, horizontal metres traveled in the timed frames,
+then per-frame means for town draws, building batches rejected by terrain,
+trees selected for sun shadows and visible zombies. Pair the same block
+and run number with the switches off and on. Check positions, actor counts
+and hashes before interpreting differences. See the [gameplay results](benchmarks/outdoor-gameplay-2026-12-10.md).
+
 ## Camera occlusion in town and inside buildings
 
 `benchmark_camera_occlusion` compares ordinary rendering, nearby opaque map

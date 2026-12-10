@@ -22,6 +22,15 @@ struct SunShadowView {
     glm::mat4 projectionView() const { return projection * view; }
 };
 
+// Only the caster query and raster scissor are cropped. The texture and
+// light transform used for sampling remain fixed and texel-snapped.
+struct SunReceiverRegion {
+    glm::mat4 query{1};
+    glm::ivec4 scissor{}; // bottom-left X/Y, width, height in shadow texels
+};
+SunReceiverRegion sunReceiverRegion(const SunShadowView& light, int resolution, glm::vec3 eye,
+                                    const glm::mat4& view, const glm::mat4& projection);
+
 // Fixed-size coverage independent of camera yaw/FOV. Snap the light's X/Y
 // origin to texels to avoid shadow swimming while walking. Include upstream
 // casters beyond the receiver sphere, even when outside the camera frustum.

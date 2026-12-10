@@ -35,7 +35,7 @@ void Renderer::setSunShadowResolution(int resolution) {
     shadowMap_=std::make_unique<ShadowMap>(resolution);
 }
 
-void Renderer::drawSunShadows(const SunShadowView& shadowView, double seconds) {
+void Renderer::drawSunShadows(const SunShadowView& shadowView, double seconds, const SunReceiverRegion* region) {
     const auto started=sunShadowTimer_ ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     if (sunShadowTimer_) sunShadowTimer_->begin();
     // Unbind before attaching for drawing: the depth target is only sampled
@@ -46,7 +46,14 @@ void Renderer::drawSunShadows(const SunShadowView& shadowView, double seconds) {
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE0);
     shadowMap_->begin();
-    drawShadowCasters(shadowView.view, shadowView.projection, seconds, ZombiePass::SunShadow, {});
+    if (region) {
+        const auto& r = region->scissor;
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(r.x,r.y,r.z,r.w);
+    }
+    drawShadowCasters(shadowView.view, shadowView.projection, seconds, ZombiePass::SunShadow, {},
+                      region ? region->query : shadowView.projectionView());
+    if (region) glDisable(GL_SCISSOR_TEST);
     if (sunShadowTimer_) {
         sunShadowTimer_->end();
         sunShadowCpuMs_=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
@@ -60,11 +67,11 @@ void Renderer::drawFlashlightShadows(const FlashlightView& view, double seconds)
     if (!flashlightShadowMap_)
         flashlightShadowMap_ = std::make_unique<ShadowMap>(NightLighting::flashlightShadowResolution);
     flashlightShadowMap_->begin();
-    drawShadowCasters(view.view, view.projection, seconds, ZombiePass::FlashlightShadow, view.position);
+    drawShadowCasters(view.view, view.projection, seconds, ZombiePass::FlashlightShadow, view.position, view.projection * view.view);
 }
 
 void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& projection, double seconds,
-                                ZombiePass pass, glm::vec3 detailEye) {
+                                ZombiePass pass, glm::vec3 detailEye, const glm::mat4& projectionView) {
     const bool detailedBuildings = pass == ZombiePass::FlashlightShadow;
     glDisable(GL_BLEND);
     glEnable(GL_POLYGON_OFFSET_FILL);
@@ -76,7 +83,6 @@ void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& project
     glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(projection));
     // Query the light volume independently of camera visibility. The existing
     // BVH conservatively includes full transformed geometry bounds.
-    const auto projectionView = projection * view;
     auto& temporal = pass == ZombiePass::SunShadow ? sunShadowVisibility_ : flashlightVisibility_;
     sceneVisibility_.query(projectionView, shadowScene_, forestVisibilityRange(), true, &temporal.scene);
     if (detailedBuildings) sceneVisibility_.filterDetails(detailEye, projection, shadowScene_);
@@ -101,6 +107,7 @@ void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& project
             glUniform2f(treeWindLocation_, float(seconds), maxTreeBend);
         }
         drawTrees(projectionView, true, temporal);
+        if (pass == ZombiePass::SunShadow) sceneStats_.sunTrees = shadowTrees_.size();
         if (treeWindLocation_ >= 0) selectBasicShader(true);
         drawForests(projectionView, true, temporal.forests);
     }

@@ -1,4 +1,5 @@
 #include "building_visibility.hpp"
+#include "terrain_horizon.hpp"
 
 #include <algorithm>
 #include <array>
@@ -122,6 +123,10 @@ BuildingVisibilityStats BuildingVisibility::query(const BuildingVisibilityView& 
         const auto& batch = batches_[item - sourceCount_];
         const bool grouped = batch.fixedExterior ? view.fixedExteriors :
             view.walls && !buildingDetailsNear(batch.detail.bounds, batch.detail.distance, view.eye, view.projection);
+        if (grouped && view.horizon && view.horizon->hides(batch.bounds)) {
+            ++stats.hiddenBatches;
+            continue;
+        }
         const bool contained = batch.count == 1 ||
             ((!frustum || frustum->classify(batch.bounds.minimum, batch.bounds.maximum) == Frustum::Relation::Inside) &&
              (!view.range || view.range->contains(batch.bounds)));

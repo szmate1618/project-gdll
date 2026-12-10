@@ -1,4 +1,5 @@
 #include "building_visibility.hpp"
+#include "terrain_horizon.hpp"
 #include "building_batch.hpp"
 
 #include <algorithm>
@@ -52,6 +53,39 @@ void compare(const viewer::ModelVisibility& original, const viewer::BuildingVisi
     require(actual == expected, "Direct roof query changed selected representatives/non-roof IDs");
     require(actual.size()+stats.extraSources == sources.size(), "Roof visibility changed exact source counts");
 }
+void terrainRidge() {
+    viewer::Model model;
+    auto& mesh = model.primitives.emplace_back();
+    model.draws.push_back({0,glm::mat4(1),"terrain"});
+    constexpr unsigned cols=31, rows=41;
+    for (unsigned z=0;z<rows;++z) for (unsigned x=0;x<cols;++x) {
+        const float h = z>=18 && z<=22 ? 15.f : 0.f;
+        mesh.vertices.push_back({{10.f*x-150,h,10.f*z-300}});
+    }
+    for (int half=0;half<2;++half) for (unsigned z=0;z+1<rows;++z) for (unsigned x=0;x+1<cols;++x) {
+        const auto i = z*cols+x;
+        if (half==0) mesh.indices.insert(mesh.indices.end(),{i,i+cols,i+cols+1});
+        else mesh.indices.insert(mesh.indices.end(),{i,i+cols+1,i+1});
+    }
+    const glm::vec3 eye(0,2,0), forward(0,0,-1);
+    const viewer::VisibilityBounds hidden{{-5,0,-220},{5,10,-200}};
+    viewer::TerrainHorizon ridge(model);
+    require(ridge.prepare(eye,forward) && ridge.hides(hidden), "Ridge failed to hide a distant batch");
+    require(!ridge.hides({hidden.minimum,{5,40,-200}}), "Visible rooftop behind ridge was rejected");
+    require(!ridge.hides({hidden.minimum,{5,10,-60}}), "A batch crossing the ridge was rejected");
+    require(!ridge.prepare({0,-1,0},forward) && !ridge.hides(hidden), "Underground eye reused a ridge");
+    require(ridge.prepare(eye,-forward) && !ridge.hides(hidden), "Turn reused the previous horizon");
+    require(ridge.prepare({145,2,0},forward), "Eye in the last terrain cell lost its horizon");
+    require(!ridge.prepare({150,2,0},forward), "Near plane may cross the map boundary");
+    require(!ridge.prepare(eye,{0,1,0}), "Vertical camera has no horizontal heading");
+    for (unsigned z=18;z<=22;++z) mesh.vertices[z*cols+15].position.y=0;
+    viewer::TerrainHorizon gap(model);
+    require(gap.prepare(eye,forward) && !gap.hides(hidden), "Horizon filled a narrow valley");
+    mesh.indices[2]=mesh.indices[1];
+    viewer::TerrainHorizon broken(model);
+    require(!broken.prepare(eye,forward), "Incomplete terrain must not supply a horizon");
+}
+
 void orderingAndRange() {
     auto model = fixture({100,7,2,2});
     model.draws[2].name = "ordinary_surface";
@@ -220,7 +254,7 @@ void distantWallsSkipDetails() {
 }
 }
 int main() {
-    try { orderingAndRange(); emptySpaceBetweenMembers(); containedBatchSkipsMembers();
+    try { terrainRidge(); orderingAndRange(); emptySpaceBetweenMembers(); containedBatchSkipsMembers();
           wallAlternatives(); distantWallsSkipDetails(); }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
     std::cout << "Building visibility preserves roof order, ranges, wall alternatives and scoped near fallback\n";

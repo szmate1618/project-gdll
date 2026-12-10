@@ -58,6 +58,7 @@ struct Options {
     bool collideTerrainOverlays = false; // Headless experiment control; fitted overlays normally use terrain.
     bool audio = true;
     bool indoorWallOcclusion = true; // Local camera visibility.
+    bool terrainHorizon = true, sunReceiverCulling = true; // Local outdoor rendering.
     bool distantSceneCache = false; // Experimental client presentation only; outside scene identity.
     bool rain = false;
     viewer::RainEffects rainEffects;

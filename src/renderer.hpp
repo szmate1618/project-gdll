@@ -95,6 +95,8 @@ struct SceneRenderStats {
     std::size_t total = 0, visible = 0, drawCalls = 0;
     int occludedTiles = 0;
     bool fullyCovered = false, portalVisibility = false;
+    std::size_t horizonBatches = 0, sunTrees = 0;
+    bool deferredTerrain = false;
 };
 
 struct ForestRenderStats { std::size_t patches = 0, volumes = 0, detailedPatches = 0, drawCalls = 0; };
@@ -171,6 +173,10 @@ public:
     void setSceneCulling(bool enabled) { sceneCulling_ = enabled; }
     // Borrows the trial until it is replaced or cleared with nullptr.
     void setCameraOcclusion(CameraOcclusion* trial) { cameraOcclusion_ = trial; }
+    // Optional outdoor experiments. The horizon is borrowed from this scene.
+    void setTerrainHorizon(TerrainHorizon* horizon) { terrainHorizon_ = horizon; }
+    void setSunReceiverCulling(bool enabled) { sunReceiverCulling_ = enabled; }
+    void setDeferredTerrain(bool enabled) { deferredTerrain_ = enabled; }
     void setRoofBatching(bool enabled) { fixedExteriorBatching_ = enabled; }
     void setWallBatching(bool enabled) { wallBatching_ = enabled; }
     // Experimental static scenery cache: whole conservative bounds beyond 1 km,
@@ -525,10 +531,10 @@ private:
     void drawDogs(ZombiePass pass = ZombiePass::Camera);
     void releaseDogs() noexcept;
     void drawZombieGroup(double seconds, ZombiePass pass, bool wounds);
-    void drawSunShadows(const SunShadowView& shadowView, double seconds);
+    void drawSunShadows(const SunShadowView& shadowView, double seconds, const SunReceiverRegion* region);
     void drawFlashlightShadows(const FlashlightView& view, double seconds);
     void drawShadowCasters(const glm::mat4& view, const glm::mat4& projection, double seconds,
-                           ZombiePass pass, glm::vec3 detailEye);
+                           ZombiePass pass, glm::vec3 detailEye, const glm::mat4& query);
     DayNightLighting lightingForFrame() const;
     void applyLighting(const Camera& camera, const SunShadowView& shadowView,
                        const DayNightLighting& lighting, const FlashlightView& flashlight, bool flashlightCasting);
@@ -557,7 +563,8 @@ private:
     void draw(const DrawGPU& draw);
     void drawGrenades(const glm::mat4& projectionView);
     void gatherVisibleSceneDraws(const glm::mat4& projectionView, const glm::vec3& eye,
-                                 const glm::mat4& projection, const OcclusionView* occlusion = nullptr);
+                                 const glm::mat4& projection, const OcclusionView* occlusion = nullptr,
+                                 const TerrainHorizon* horizon = nullptr);
     void sortOpaqueScene();
     const Material& material(const ModelGPU& model, int index) const;
     std::filesystem::path shaderDirectory_;
@@ -582,6 +589,8 @@ private:
     };
     const WetAsphalt::Surface& selectWetAsphaltShader();
     std::unique_ptr<WetAsphalt> wetAsphalt_;
+    TerrainHorizon* terrainHorizon_ = nullptr;
+    bool sunReceiverCulling_ = false, deferredTerrain_ = false;
     GLuint daylightTerrainProgram_ = 0;
     BasicShaderUniforms daylightTerrainUniforms_;
     bool daylightTown_ = false;

@@ -36,6 +36,7 @@
 #include "flashlights.hpp"
 #include "renderer.hpp"
 #include "camera_occlusion.hpp"
+#include "terrain_horizon.hpp"
 #include "gpu_timer.hpp"
 #include "boid/bird_renderer.hpp"
 #include "reticle_overlay.hpp"
@@ -471,6 +472,7 @@ struct Graphics {
     bool ownsWindow = false;
 #ifdef MP_GRAPHICS
     std::optional<viewer::CameraOcclusion> cameraOcclusion;
+    std::optional<viewer::TerrainHorizon> terrainHorizon;
     std::unique_ptr<viewer::Renderer> renderer;
     std::unique_ptr<viewer::RuntimeGraphicsSettings> settings;
     viewer::Settings preferences;
@@ -536,6 +538,9 @@ struct Graphics {
         renderer->setFlashlightDust(true);
         if (options.indoorWallOcclusion)
             renderer->setCameraOcclusion(&cameraOcclusion.emplace(scene.model));
+        if (options.terrainHorizon)
+            renderer->setTerrainHorizon(&terrainHorizon.emplace(scene.model));
+        renderer->setSunReceiverCulling(options.sunReceiverCulling);
         if (options.arenaMode) {
             viewer::Atmosphere atmosphere;
             atmosphere.density=atmosphere.groundFog.density=0;

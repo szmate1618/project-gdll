@@ -64,6 +64,16 @@ int main(int argc, char** argv) {
         }
         multiplayer::Options options;
         {
+            const char* args[] = {"client", "--no-terrain-horizon", "--no-sun-receiver-culling"};
+            const auto defaults = multiplayer::parseOptions(1, const_cast<char**>(args), false);
+            const auto sunOnly = multiplayer::parseOptions(2, const_cast<char**>(args), false);
+            const auto disabled = multiplayer::parseOptions(3, const_cast<char**>(args), false);
+            require(defaults.terrainHorizon && defaults.sunReceiverCulling &&
+                    !sunOnly.terrainHorizon && sunOnly.sunReceiverCulling &&
+                    !disabled.terrainHorizon && !disabled.sunReceiverCulling,
+                    "Outdoor culling must default on and accept independent client opt-outs");
+        }
+        {
             const char* args[] = {"client", "--no-indoor-wall-occlusion"};
             require(multiplayer::parseOptions(1, const_cast<char**>(args), false).indoorWallOcclusion &&
                     !multiplayer::parseOptions(2, const_cast<char**>(args), false).indoorWallOcclusion,
@@ -135,6 +145,8 @@ int main(int argc, char** argv) {
                 "Signed zero changed the scene fingerprint");
         auto changed = options;
         changed.indoorWallOcclusion = false;
+        changed.terrainHorizon = false;
+        changed.sunReceiverCulling = false;
         changed.display.fullscreen = false;
         changed.display.resolution = glm::ivec2(960, 540);
         changed.graphics.shadowCasters = viewer::ShadowCasters::Trees;

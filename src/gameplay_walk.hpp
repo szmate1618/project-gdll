@@ -1,0 +1,76 @@
+#pragma once
+
+#include "file_fingerprint.hpp"
+#include "renderer.hpp"
+#include <GLFW/glfw3.h>
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+
+namespace viewer {
+
+// Replay input through the ordinary walking controller. The first two seconds
+// settle the world. Each subsequent two-second block has its own GPU boundaries.
+class GameplayWalk {
+public:
+    static constexpr int settle = 120, period = 120, warmup = 24;
+    explicit GameplayWalk(float yaw) : yaw_(yaw) {}
+
+    void begin(int frame) {
+        if (frame < settle || (frame-settle)%period != warmup) return;
+        town_ = hidden_ = sun_ = zombies_ = 0;
+        distance_ = 0;
+        glFinish();
+        start_ = glfwGetTime();
+    }
+
+    void input(int frame, Camera& camera, bool& forward, bool& backward) {
+        const int elapsed = std::max(0,frame-settle);
+        const float phase = elapsed * (6.2831853f / (2*period));
+        camera.setOrientation(yaw_ + 24.f*std::sin(phase), -4.f + 3.f*std::sin(2*phase));
+        forward = frame >= settle && elapsed/(2*period)%2 == 0;
+        backward = frame >= settle && !forward;
+    }
+
+    void sample(int frame, int width, int height) {
+        // One scene sample before the HUD, followed by warmup. No readback
+        // or hashing in the measured interval.
+        if (frame < settle || (frame-settle)%period != 0) return;
+        std::string pixels(std::size_t(width)*height*4, '\0');
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+        const auto color = dataSha256(pixels);
+        glReadPixels(0,0,width,height,GL_DEPTH_COMPONENT,GL_FLOAT,pixels.data());
+        std::cout << "WALK_SAMPLE " << frame << ' ' << color << ' ' << dataSha256(pixels) << '\n';
+    }
+
+    void finish(int frame, const Renderer& renderer, glm::vec3 eye) {
+        const auto position = glm::vec2(eye.x,eye.z);
+        const auto traveled = glm::distance(last_,position);
+        last_ = position;
+        if (frame < settle || (frame-settle)%period < warmup) return;
+        distance_ += traveled;
+        town_ += renderer.sceneStats().drawCalls;
+        hidden_ += renderer.sceneStats().horizonBatches;
+        sun_ += renderer.sceneStats().sunTrees;
+        zombies_ += renderer.zombieVisibleCount();
+        if ((frame-settle)%period != period-1) return;
+        glFinish();
+        constexpr double count = period-warmup;
+        const double ms = (glfwGetTime()-start_)*1000/count;
+        std::ostringstream line;
+        line << std::setprecision(9) << "WALK_BLOCK " << (frame-settle)/period << ' ' << ms
+             << ' ' << eye.x << ' ' << eye.y << ' ' << eye.z << ' ' << distance_
+             << ' ' << town_/count << ' ' << hidden_/count << ' ' << sun_/count << ' ' << zombies_/count;
+        std::cout << line.str() << '\n';
+    }
+
+private:
+    float yaw_;
+    glm::vec2 last_{};
+    double start_ = 0, distance_ = 0;
+    std::size_t town_ = 0, hidden_ = 0, sun_ = 0, zombies_ = 0;
+};
+
+} // namespace viewer

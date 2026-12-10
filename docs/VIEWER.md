@@ -1089,6 +1089,33 @@ the whole-wall test alone. Two experimental switches are available there.
 `--general-occlusion` tests nearby opaque building walls and roofs outdoors.
 See the [whole-wall and outdoor measurements](benchmarks/camera-occlusion-2026-11-18.md).
 
+### Outdoor rendering experiments
+
+The standalone viewer and multiplayer client enable terrain horizon culling
+and sunlight receiver culling by default. Both are local rendering choices.
+Use `--no-terrain-horizon --no-sun-receiver-culling` to compare with both off.
+Neither switch changes saved graphics preferences.
+
+- Terrain horizon culling tests complete fixed exterior and distant wall batches
+  against ridges on the generated terrain grid. It needs direct rendering,
+  ordinary camera projection and town culling. It skips clipped forest views,
+  active indoor or general occlusion results, unsupported grids and cameras
+  too close to or below the ground. Trees and shadow casters keep their own queries.
+  The distant scenery cache bypasses this test because it reuses earlier views.
+- With sun shadows enabled, receiver culling restricts the caster query and raster area
+  to shadow texels that could affect visible surfaces within 120 m. It retains
+  the light's full upstream range, texel snapping and filtering margin.
+  Flashlight shadows use their normal volume.
+- The standalone experiment `--deferred-terrain` remains off by default.
+  It draws depth for the leading opaque terrain mesh, draws
+  the opaque town with the usual depth test, then shades terrain wherever its
+  depth still matches. This experiment runs on the direct outdoor daylight
+  terrain path. The full lighting shader and cached scenery bypass it.
+
+The [outdoor benchmark](BENCHMARKS.md#outdoor-rendering-experiments) compares
+the three individually and in combination. The [gameplay walk](BENCHMARKS.md#first-person-gameplay-walk)
+measures the complete game loop with the normal walking controller.
+
 ## Forest ground doodads
 
 The experimental single-player layer streams branches, stones and occasional

@@ -144,6 +144,34 @@ void checkGround(const std::filesystem::path& output) {
     viewer::Renderer::checkErrors("road surfaces, soil and grass blades");
 }
 
+void checkDeferredTerrain() {
+    auto model = scene();
+    model.primitives.push_back(plane(-2,2,1));
+    model.draws.push_back({2,glm::translate(glm::mat4(1),{-4,.001f,0}),"roads_asphalt"});
+    model.draws.push_back({2,glm::mat4(1),"coplanar"});
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+    renderer.resize(width,height);
+    viewer::Camera camera;
+    camera.setPosition({0,11,0});
+    camera.setOrientation(-90,-80);
+    for (auto mode : {viewer::SceneDepthMode::Conventional24, viewer::SceneDepthMode::Conventional32,
+                      viewer::SceneDepthMode::Reversed32}) {
+        if (mode == viewer::SceneDepthMode::Reversed32 && !renderer.reversedDepthSupported()) continue;
+        renderer.setSceneDepthMode(mode);
+        renderer.setDeferredTerrain(false);
+        const auto reference = capture(renderer,camera,true);
+        const auto originalDepth = depth();
+        renderer.setDeferredTerrain(true);
+        require(capture(renderer,camera,true)==reference && depth()==originalDepth,
+                "Late terrain shading changed road coverage or depth ties");
+        require(renderer.sceneStats().deferredTerrain, "Terrain depth pass was bypassed");
+    }
+    renderer.setNight(true);
+    renderer.render(camera);
+    require(!renderer.sceneStats().deferredTerrain, "Deferred terrain bypassed night lighting");
+    viewer::Renderer::checkErrors("deferred terrain");
+}
+
 void check(const std::filesystem::path& output) {
     viewer::Renderer renderer(scene(),VIEWER_SHADER_DIR);
     renderer.resize(width,height);
@@ -190,6 +218,7 @@ int main(int argc, char** argv) {
         if (!output.empty()) std::filesystem::create_directories(output);
         check(output);
         checkGround(output);
+        checkDeferredTerrain();
         std::cout << "Terrain grass tests passed (" << glGetString(GL_RENDERER) << ")\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
     glfwDestroyWindow(window); glfwTerminate();

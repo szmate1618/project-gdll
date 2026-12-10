@@ -1,4 +1,5 @@
 #include "sun_lighting.hpp"
+#include "camera.hpp"
 #include "visibility.hpp"
 
 #include <cmath>
@@ -8,6 +9,42 @@
 namespace {
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
+}
+
+void checkReceivers() {
+    viewer::Camera camera;
+    camera.setPosition({1234,75,-2345});
+    for (const auto sun : {glm::vec3(0,1,0), glm::vec3(1,.08f,-.2f)}) {
+        for (const int resolution : {256,1024,4096}) {
+            const auto light = viewer::sunShadowView(camera.position(),sun,resolution);
+            for (float pitch : {-75.f,0.f,50.f}) {
+                camera.setOrientation(32,pitch);
+                camera.setRollDegrees(17);
+                const auto projection = camera.projection(16.f/9);
+                const auto view = camera.view();
+                const auto region = viewer::sunReceiverRegion(light,resolution,camera.position(),view,projection);
+                const auto r = region.scissor;
+                require(r.z*r.w < resolution*resolution, "Receiver scissor covered the whole map");
+                const viewer::Frustum query(region.query);
+                // Rays through corners and edges, including the filter footprint
+                // and casters well outside the camera, towards the sun.
+                for (int y=-6;y<=6;++y) for (int x=-10;x<=10;++x) {
+                    const auto ray = glm::transpose(glm::mat3(view))*glm::normalize(
+                        glm::vec3(x/10.f/projection[0][0],y/6.f/projection[1][1],-1));
+                    for (float distance : {1.f,60.f,119.99f}) {
+                        const auto point = camera.position()+ray*distance;
+                        const auto uv = glm::vec2(light.projectionView()*glm::vec4(point,1));
+                        const auto pixel = (uv+1.f)*(.5f*resolution);
+                        require(pixel.x>=r.x+1 && pixel.x<=r.x+r.z-1 &&
+                                pixel.y>=r.y+1 && pixel.y<=r.y+r.w-1, "Shadow filtering crosses scissor");
+                        const auto caster = point+glm::normalize(sun)*100.f;
+                        require(query.intersects(caster-glm::vec3(.01f),caster+glm::vec3(.01f)),
+                                "Cropped query omitted an upstream caster");
+                    }
+                }
+            }
+        }
+    }
 }
 
 void checkCoverage(glm::vec3 eye, glm::vec3 sun,int resolution) {
@@ -36,6 +73,7 @@ void checkCoverage(glm::vec3 eye, glm::vec3 sun,int resolution) {
 
 int main() {
     try {
+        checkReceivers();
         for(const auto resolution:{1024,2048}) {
             checkCoverage({0, 1.7f, 0}, {-0.4f, 0.85f, 0.3f},resolution);
             checkCoverage({1234, 75, -2345}, {-0.4f, 0.85f, 0.3f},resolution);

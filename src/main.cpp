@@ -4,11 +4,13 @@
 #include "zombie_update_profile.hpp"
 #include "renderer.hpp"
 #include "camera_occlusion.hpp"
+#include "terrain_horizon.hpp"
 #include "settings_file.hpp"
 #include "window_mode.hpp"
 #include "boid/bird_flock.hpp"
 #include "boid/bird_renderer.hpp"
 #include "frame_profile.hpp"
+#include "gameplay_walk.hpp"
 #include "frame_stage_profile.hpp"
 #include "door_layer.hpp"
 #include "player_interaction.hpp"
@@ -142,6 +144,7 @@ struct Options {
     bool noFences = false;
     bool noPoles = false;
     bool noGuardrails = false;
+    bool terrainHorizon = true, sunReceiverCulling = true, deferredTerrain = false;
     bool roofBatching = true;
     bool wallBatching = true;
     bool distantSceneCache = false;
@@ -164,6 +167,7 @@ struct Options {
     bool explicitZombieCount = false, explicitZombieRadius = false;
     float zombieRadius = 100.0f;
     std::optional<double> animationTime;
+    std::optional<float> benchmarkWalkYaw;
     std::optional<glm::vec2> spawn;
 };
 
@@ -343,6 +347,11 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--indoor-occlusion") options.cameraOcclusion = viewer::CameraOcclusionMode::Indoor;
         else if (argument == "--indoor-wall-occlusion") options.cameraOcclusion = viewer::CameraOcclusionMode::IndoorFullView;
         else if (argument == "--no-indoor-wall-occlusion") options.cameraOcclusion.reset();
+        else if (argument == "--terrain-horizon") options.terrainHorizon = true;
+        else if (argument == "--no-terrain-horizon") options.terrainHorizon = false;
+        else if (argument == "--sun-receiver-culling") options.sunReceiverCulling = true;
+        else if (argument == "--no-sun-receiver-culling") options.sunReceiverCulling = false;
+        else if (argument == "--deferred-terrain") options.deferredTerrain = true;
         else if (argument == "--general-occlusion") options.cameraOcclusion = viewer::CameraOcclusionMode::General;
         else if (argument == "--no-tree-collisions") options.treeCollisions = false;
         else if (argument == "--zombies") { options.zombies = value(); options.explicitZombies = true; }
@@ -390,6 +399,14 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
                 options.explicitZombieRadius = true;
             }
         }
+        else if (argument == "--benchmark-walk") {
+            const auto text = value();
+            std::size_t used = 0;
+            const float yaw = std::stof(text, &used);
+            if (used != text.size() || !std::isfinite(yaw) || std::abs(yaw) > 180)
+                throw std::runtime_error("--benchmark-walk requires a yaw in [-180, 180]");
+            options.benchmarkWalkYaw = yaw;
+        }
         else if (argument == "--spawn") {
             auto coordinate = [&]() {
                 const auto text = value();
@@ -417,6 +434,12 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         } else if (!argument.empty() && argument[0] == '-') throw std::runtime_error("Unknown option: " + argument);
         else if (hasModel) throw std::runtime_error("Only one model filepath may be supplied");
         else { options.model = argument; hasModel = true; }
+    }
+    if (options.benchmarkWalkYaw) {
+        using Walk = viewer::GameplayWalk;
+        if (!options.spawn || !options.fixedStep || !options.hidden ||
+            options.frames <= Walk::settle || (options.frames-Walk::settle)%Walk::period != 0)
+            throw std::runtime_error("--benchmark-walk requires --spawn X Z --hidden --fixed-step and --frames 240, 360, 480, ...");
     }
     if ((options.hidden || options.selfTest || options.selfTestFPS || !options.screenshot.empty()) && options.frames == 0) options.frames = 3;
     if (options.noTrees && !options.trees.empty())
@@ -523,6 +546,9 @@ void printHelp() {
               << "  --no-zombie-staggering Check zombie sight every simulation step\n"
               << "  --no-zombie-perception Skip activation scans, behaviors, sight and hearing\n"
               << "  --no-town-culling   Render all town draw instances for comparison\n"
+              << "  --no-terrain-horizon Disable default terrain ridge culling of buildings\n"
+              << "  --no-sun-receiver-culling Disable default sunlight receiver culling\n"
+              << "  --deferred-terrain  Shade direct daylight terrain after opaque town surfaces\n"
               << "  --general-occlusion Test nearby opaque map surfaces for camera culling\n"
               << "  --indoor-occlusion  Test streamed interior surfaces and the occupied building shell\n"
               << "  --indoor-wall-occlusion Use whole-wall indoor culling only (default also follows interior doorways)\n"
@@ -533,6 +559,7 @@ void printHelp() {
               << "  --no-dogs           Disable dogs\n"
               << "  --zombies PATH      Load individual animated GLB/glTF files from PATH\n"
               << "  --fixed-step        Advance simulation by 1/60 s per frame (benchmark)\n"
+              << "  --benchmark-walk YAW Replay walking and looking around with --spawn, --hidden, --fixed-step and --frames 1080\n"
               << "  --full-scenario-movement  Disable distant traveler approximations\n"
               << "  --scenario FILE     Load zombie groups and density-placed dog packs from TOML\n"
               << "  --zombie-count N    Number of zombies (default 300 in palace gardens, otherwise 1000)\n"
@@ -2157,6 +2184,7 @@ int run(const Options& options) {
     viewer::StakeProjectiles stakes(groundItems,physics,collision,zombies ? &*zombies : nullptr);
     app.groundItems = &groundItems;
     std::optional<viewer::CameraOcclusion> cameraOcclusion;
+    std::optional<viewer::TerrainHorizon> terrainHorizon;
     viewer::Renderer renderer(model, options.shaders, trees ? &*trees : nullptr,
                               zombies ? &*zombies : nullptr, forests ? &*forests : nullptr, &dogs, options.treeWind);
     app.renderer = &renderer;
@@ -2214,6 +2242,9 @@ int run(const Options& options) {
     renderer.setSceneCulling(options.sceneCulling);
     if (options.cameraOcclusion)
         renderer.setCameraOcclusion(&cameraOcclusion.emplace(model, *options.cameraOcclusion));
+    if (options.terrainHorizon) renderer.setTerrainHorizon(&terrainHorizon.emplace(model));
+    renderer.setSunReceiverCulling(options.sunReceiverCulling);
+    renderer.setDeferredTerrain(options.deferredTerrain);
     renderer.setRoofBatching(options.roofBatching);
     app.distantSceneCache = options.distantSceneCache;
     renderer.setDistantSceneCache(app.distantSceneCache);
@@ -2295,7 +2326,10 @@ int run(const Options& options) {
     viewer::PlayerPresentation playerPresentation;
     playerPresentation.reset(app.rig.camera().position(), playerBody.pose());
     double nextDoodadSave = glfwGetTime()+5;
+    std::optional<viewer::GameplayWalk> walk;
+    if (options.benchmarkWalkYaw) walk.emplace(*options.benchmarkWalkYaw);
     while (!glfwWindowShouldClose(window.get())) {
+        if (walk) walk->begin(frameCount);
         // Commit last frame's UI edits before newer keyboard shortcuts.
         bool settingsChanged = false;
         if (const auto settings = hud.takeSettingsRequest()) {
@@ -2310,6 +2344,7 @@ int run(const Options& options) {
         if (!app.hidden) viewer::syncGameplayCursor(window.get(),
             app.capture && viewer::hudShowsGameplay(app.hudScreen), app.freehandCursor(), app.firstMouse);
         glfwPollEvents();
+        if (walk) walk->input(frameCount,app.rig.camera(),app.keys[GLFW_KEY_W],app.keys[GLFW_KEY_S]);
         const auto previousDistance = graphics.settings().distantScenery;
         graphics.syncDistantScenery(app.distantSceneCache);
         preferences.graphics = graphics.settings();
@@ -2596,6 +2631,7 @@ int run(const Options& options) {
                     app.displayedAnimationSeconds, birds->birds(), dayNightTint, &cameraAtmosphere);
             }
         }, simulationClock.seconds());
+        if (walk) walk->sample(frameCount,renderWidth,renderHeight);
         if (app.collisionDebug && !sleepPlan.state().asleep(1))
             debug->draw(viewCamera, overlay, renderWidth, renderHeight);
         const auto& heldWeapon = app.weapons.equipped();
@@ -2750,6 +2786,7 @@ int run(const Options& options) {
 #ifndef NDEBUG
         viewer::Renderer::checkErrors("render loop");
 #endif
+        if (walk) walk->finish(frameCount,renderer,app.rig.camera().position());
         ++frameCount;
         ++intervalFrames;
         const double completed = glfwGetTime();

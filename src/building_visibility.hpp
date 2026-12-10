@@ -5,12 +5,14 @@
 
 namespace viewer {
 
+class TerrainHorizon;
 struct BuildingVisibilityView {
     glm::mat4 projectionView{1}, projection{1};
     glm::vec3 eye{0};
     const HorizontalVisibilityRange* range = nullptr;
     bool frustumCulling = true, fixedExteriors = true, walls = true;
     const OcclusionView* occlusion = nullptr;
+    const TerrainHorizon* horizon = nullptr;
 };
 
 // Caller-owned scratch and temporal hints; use separate state for each camera.
@@ -24,6 +26,7 @@ struct BuildingVisibilityStats {
     std::size_t selectedBatches = 0, testedMembers = 0, skippedDetails = 0;
     // Selected sources omitted from the representative-only result.
     std::size_t extraSources = 0;
+    std::size_t hiddenBatches = 0;
 };
 
 // Camera BVH over fixed exterior and wall batches and remaining individual scene sources.

@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "outdoor_trials.hpp"
 #include "frame_profile.hpp"
 #include "frame_stage_profile.hpp"
 #include "file_fingerprint.hpp"
@@ -146,6 +147,18 @@ void profileRound(viewer::Renderer& renderer, const viewer::Camera& camera, cons
     }
 }
 
+struct Capture {
+    std::vector<unsigned char> rgb;
+    std::vector<float> depth;
+    void read() {
+        rgb.resize(width*height*3);
+        depth.resize(width*height);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glReadPixels(0,0,width,height,GL_RGB,GL_UNSIGNED_BYTE,rgb.data());
+        glReadPixels(0,0,width,height,GL_DEPTH_COMPONENT,GL_FLOAT,depth.data());
+    }
+};
+
 int positive(const char* text) {
     const auto result = std::stoi(text);
     if (result < 1) throw std::runtime_error("Rounds and frames must be positive");
@@ -154,11 +167,14 @@ int positive(const char* text) {
 } // namespace
 
 int main(int argc, char** argv) {
+    bool outdoor = false, turn = false;
     bool compareDepth = false, throughput = false, distantCache = false;
     std::vector<char*> positional{argv[0]};
     for (int i=1;i<argc;++i) {
         const std::string arg(argv[i]);
         if (arg == "--compare-depth") compareDepth = true;
+        else if (arg == "--compare-outdoor") outdoor = true;
+        else if (arg == "--turn") turn = true;
         else if (arg == "--throughput") throughput = true;
         else if (arg == "--distant-cache") distantCache = true;
         else if (arg == "--1080p") { width = 1920; height = 1080; }
@@ -166,10 +182,12 @@ int main(int argc, char** argv) {
     }
     argc = int(positional.size()); argv = positional.data();
     if (argc < 7 || argc > 11) {
-        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-depth] [--1080p] [--throughput] [--distant-cache]\n";
+        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-depth | --compare-outdoor [--turn]] [--1080p] [--throughput] [--distant-cache]\n";
         return 1;
     }
     try {
+        if ((outdoor && compareDepth) || (turn && (!outdoor || !throughput)))
+            throw std::runtime_error("Use --turn with --compare-outdoor --throughput, separate from --compare-depth");
         const bool profileStages = argc == 11;
         if (profileStages && std::string(argv[10]) != "--profile")
             throw std::runtime_error("The final optional argument must be --profile");
@@ -192,6 +210,8 @@ int main(int argc, char** argv) {
         std::cout << "GPU " << glGetString(GL_RENDERER) << " | GL " << glGetString(GL_VERSION) << '\n' << std::flush;
         auto physics = std::make_shared<viewer::PhysicsWorld>();
         viewer::VehicleLayer emptyCars(physics);
+        std::optional<viewer::TerrainHorizon> ridge;
+        if (outdoor) ridge.emplace(scene);
         viewer::Renderer renderer(scene, shaders, &trees, nullptr, &forest);
         renderer.resize(width, height);
         renderer.setDistantSceneCache(distantCache);
@@ -203,10 +223,11 @@ int main(int argc, char** argv) {
         std::ofstream settings(output / "metadata.txt");
         settings << "scenario=render-wins-map-v1\nGPU=" << glGetString(GL_RENDERER) << "\nGL=" << glGetString(GL_VERSION)
                  << "\nresolution=" << width << 'x' << height << "\nrounds=" << rounds << "\nframes=" << frames
+                 << "\ncompare_outdoor=" << outdoor << "\nturn=" << turn
                  << "\ncompare_depth=" << compareDepth << "\nwarmup=" << warmup << "\nprofile_stages=" << profileStages
                  << "\nshader_directory=" << shaders.generic_string()
                  << "\nfiltering=nearest texels and nearest mip levels\ncard_splitting=enabled\nsun_resolution=" << renderer.sunShadowResolution()
-                 << "\nworkload=static map/camera; no AI/audio/player updates/dynamic physics/presentation"
+                 << "\nworkload=map with fixed position; no AI/audio/player updates/dynamic physics/presentation"
                  << "\nclock=deterministic 60 Hz animation and scenery cache; no simulation steps"
                  << "\ndistant_cache=" << distantCache
                  << "\ntiming=" << (throughput ? "completed block wall time including final GPU fence" :
@@ -221,6 +242,13 @@ int main(int argc, char** argv) {
             completed.open(output / "throughput.csv");
             if (!completed) throw std::runtime_error("Cannot write completed-frame timings");
             completed << "view,round,completed_ms_per_frame\n" << std::setprecision(9);
+        }
+        std::ofstream comparisons;
+        bool mismatch = false;
+        if (outdoor) {
+            comparisons.open(output/"outdoor.csv");
+            if (!comparisons) throw std::runtime_error("Cannot write outdoor comparisons");
+            comparisons << "view,mode,pose,hidden_batches,sun_trees,deferred,color_differences,depth_differences\n";
         }
         std::ofstream counters(output / "geometry.csv");
         counters << "view,round,trees,tree_calls,tree_triangles,town_visible,town_calls,forest_calls,vehicle_calls,cache_capture_calls\n";
@@ -243,22 +271,33 @@ int main(int argc, char** argv) {
             metadata << view.name << ',' << p.x << ',' << p.y << ',' << p.z << ',' << view.camera.yawDegrees() << ','
                      << view.camera.pitchDegrees() << ',' << view.forestDistance << ',' << view.night << ',' << view.flashlight
                      << ',' << view.flashlightShadows << ',' << view.driving << '\n' << std::flush;
-            for (int round = 0; round < rounds; ++round) for (int variant=0;variant<(compareDepth?3:1);++variant) {
+            const auto pose = [&](double seconds) {
+                auto camera = view.camera;
+                if (turn) camera.setOrientation(camera.yawDegrees()+float(90*seconds),camera.pitchDegrees());
+                return camera;
+            };
+            const int modes = outdoor ? 6 : compareDepth ? 3 : 1;
+            for (int round = 0; round < rounds; ++round) for (int variant=0;variant<modes;++variant) {
                 const int mode=(round+variant)%3;
                 if (compareDepth) renderer.setSceneDepthMode(depthModes[std::size_t(mode)]);
-                const auto caseName = view.name + (compareDepth ? std::string("-")+depthNames[std::size_t(mode)] : "");
-                for (int frame = 0; frame < warmup; ++frame) { renderer.render(view.camera, frame / 60.0, {}, frame / 60.0); glfwPollEvents(); }
+                auto caseName = view.name + (compareDepth ? std::string("-")+depthNames[std::size_t(mode)] : "");
+                if (outdoor) {
+                    const auto& trial = viewer::trial::outdoorMode(round,variant);
+                    trial.apply(renderer,*ridge);
+                    caseName += std::string("-")+trial.name;
+                }
+                for (int frame = 0; frame < warmup; ++frame) { renderer.render(pose(frame / 60.0), frame / 60.0, {}, frame / 60.0); glfwPollEvents(); }
                 waitForGpu(); // Untimed warmup must not spill into measured submission.
                 if (throughput) {
                     const auto start = Clock::now();
                     for (int frame = 0; frame < frames; ++frame) {
                         const double seconds = (frame + warmup) / 60.0;
-                        renderer.render(view.camera, seconds, {}, seconds);
+                        renderer.render(pose(seconds), seconds, {}, seconds);
                         glFlush();
                     }
                     waitForGpu();
                     const double ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
-                    completed << caseName << ',' << round << ',' << ms / frames << '\n';
+                    completed << caseName << ',' << round << ',' << ms / frames << '\n' << std::flush;
                 } else {
                     profileRound(renderer, view.camera, output, caseName, round, frames, profileStages, stageOutput);
                 }
@@ -274,10 +313,35 @@ int main(int argc, char** argv) {
                 std::cout << "view=" << caseName << " round=" << round << " trees=" << stats.visible
                           << " town_draws=" << renderer.sceneStats().drawCalls << '\n' << std::flush;
             }
-            renderer.render(view.camera, 0, {}, 0);
-            renderer.writeScreenshot(output / (view.name + ".ppm"));
+            if (outdoor) {
+                Capture baseline, current;
+                for (int i=0; i<(turn ? 12 : 1); ++i) {
+                    auto camera = pose(i/3.);
+                    for (const auto& trial : viewer::trial::outdoorModes) {
+                        trial.apply(renderer,*ridge);
+                        if (distantCache) renderer.setDistantSceneCache(true); // Fresh capture for this pose.
+                        renderer.render(camera,0,{},0);
+                        current.read();
+                        if (&trial == viewer::trial::outdoorModes) baseline = current;
+                        std::size_t rgb = 0, depth = 0;
+                        for (std::size_t j=0; j<current.rgb.size(); ++j) rgb += current.rgb[j]!=baseline.rgb[j];
+                        for (std::size_t j=0; j<current.depth.size(); ++j) depth += current.depth[j]!=baseline.depth[j];
+                        const auto& stats = renderer.sceneStats();
+                        comparisons << view.name << ',' << trial.name << ',' << i << ',' << stats.horizonBatches
+                            << ',' << stats.sunTrees << ',' << stats.deferredTerrain << ',' << rgb << ',' << depth << '\n';
+                        mismatch |= rgb || depth;
+                    }
+                }
+                comparisons.flush();
+                if (!comparisons) throw std::runtime_error("Cannot save outdoor comparisons");
+                viewer::Renderer::checkErrors("Outdoor comparisons");
+            } else {
+                renderer.render(view.camera, 0, {}, 0);
+                renderer.writeScreenshot(output / (view.name + ".ppm"));
+            }
             // Clear the borrowed pointer before destroying this view's car.
             renderer.updateVehicles(emptyCars);
         }
+        if (mismatch) throw std::runtime_error("Outdoor color/depth differences, see outdoor.csv");
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

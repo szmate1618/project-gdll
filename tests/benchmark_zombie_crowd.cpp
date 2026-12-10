@@ -1,5 +1,6 @@
 #include "renderer.hpp"
 #include "camera_occlusion.hpp"
+#include "outdoor_trials.hpp"
 #include "visibility_graph_trial.hpp"
 #include "frame_profile.hpp"
 #include "file_fingerprint.hpp"
@@ -146,11 +147,12 @@ void metadata(const std::filesystem::path& output, const std::filesystem::path& 
 } // namespace
 
 int main(int argc, char** argv) {
-    bool compareDepth=false, compareOcclusion=false, fullViewOnly=false, connected=false;
+    bool outdoor=false, compareDepth=false, compareOcclusion=false, fullViewOnly=false, connected=false;
     std::vector<char*> positional{argv[0]};
     std::filesystem::path graphBake;
     for (int i=1;i<argc;++i) {
         if (std::string_view(argv[i])=="--visibility-graphs" && i+1<argc) { graphBake=argv[++i]; compareOcclusion=true; }
+        else if (std::string_view(argv[i])=="--compare-outdoor") outdoor=true;
         else if (std::string_view(argv[i])=="--compare-depth") compareDepth=true;
         else if (std::string_view(argv[i])=="--connected-portals") { connected=true; compareOcclusion=true; }
         else if (std::string_view(argv[i])=="--compare-occlusion") compareOcclusion=true;
@@ -160,7 +162,7 @@ int main(int argc, char** argv) {
     argc=int(positional.size()); argv=positional.data();
     constexpr auto usage = "Usage: benchmark_zombie_crowd ZOMBIE_MODEL_DIRECTORY OUTPUT_DIRECTORY"
                            " [--wounded N] [--shadow-resolution N] [--distant-cache 0|1] [--depth-mode 0|1|2]"
-                           " [--compare-depth | --compare-occlusion [--full-view-only] | --visibility-graphs BAKE | --connected-portals]\n";
+                           " [--compare-outdoor | --compare-depth | --compare-occlusion [--full-view-only] | --visibility-graphs BAKE | --connected-portals]\n";
     if (argc<3 || (fullViewOnly && !compareOcclusion)) {
         std::cerr << usage;
         return 1;
@@ -212,6 +214,8 @@ int main(int argc, char** argv) {
                                                             : viewer::CameraOcclusionMode::Indoor);
         std::array<viewer::CameraOcclusion*,3> policies{nullptr, &general, &indoor};
         std::array<const char*,3> policyNames{"off", "general", "indoor"};
+        std::optional<viewer::TerrainHorizon> ridge;
+        if (outdoor) ridge.emplace(scene);
         viewer::Renderer renderer(scene,"shaders",nullptr,&zombies);
         renderer.setDistantSceneCache(distantCache);
         if (depthMode) renderer.setSceneDepthMode(*depthMode);
@@ -232,13 +236,13 @@ int main(int argc, char** argv) {
         if (shadowResolution) renderer.setSunShadowResolution(*shadowResolution);
         renderer.setHaze(false); renderer.setGroundFog(false);
         renderer.render(camera,.5,{},.5); checkPopulation(renderer,wounded);
-        const int trialCount = compareDepth || compareOcclusion ? 3 : 1;
+        const int trialCount = outdoor ? 6 : compareDepth || compareOcclusion ? 3 : 1;
         metadata(output,assets,zombies,camera,renderer,wounded,variants * trialCount);
         {
             std::ofstream extra(output / "metadata.txt", std::ios::app);
             extra << "distant_cache=" << distantCache << "\ndistant_cache_active=" << renderer.distantCacheStats().active << '\n';
             std::ofstream settings(output/"metadata.txt",std::ios::app);
-            settings << "\ncompare_depth=" << compareDepth << "\ncompare_occlusion=" << compareOcclusion
+            settings << "\ncompare_outdoor=" << outdoor << "\ncompare_depth=" << compareDepth << "\ncompare_occlusion=" << compareOcclusion
                      << "\nvisibility_graphs=" << !graphBake.empty()
                      << "\nindoor_full_view_only=" << (fullViewOnly || !graphBake.empty())
                      << "\nwarmup_completion=untimed GPU fence"
@@ -247,7 +251,7 @@ int main(int argc, char** argv) {
         }
         if (compareDepth && (!renderer.reversedDepthSupported() || variants!=1 || depthMode))
             throw std::runtime_error("Depth comparison requires clip control and no explicit depth/Hi-Z variant");
-        if (compareOcclusion && (compareDepth || variants!=1))
+        if (int(outdoor) + int(compareOcclusion) + int(compareDepth) + int(variants!=1) > 1)
             throw std::runtime_error("Run one renderer comparison at a time");
         std::ofstream throughput(output/"throughput.csv");
         throughput << "round,variant,completed_ms_per_frame\n";
@@ -260,6 +264,12 @@ int main(int argc, char** argv) {
             selectVariant(renderer,enabled);
             renderer.render(camera,.5,{},.5); checkPopulation(renderer,wounded);
             renderer.writeScreenshot(output / (enabled ? "tree-hiz.ppm" : "baseline.ppm"));
+        }
+        if (outdoor) for (const auto& trial : viewer::trial::outdoorModes) {
+            trial.apply(renderer,*ridge);
+            renderer.render(camera,.5,{},.5);
+            checkPopulation(renderer,wounded);
+            renderer.writeScreenshot(output / (std::string(trial.name)+".ppm"));
         }
         if (compareOcclusion) for (std::size_t i=0; i<policies.size(); ++i) {
             renderer.setCameraOcclusion(policies[i]);
@@ -279,9 +289,11 @@ int main(int argc, char** argv) {
         for (int trial=0;trial<trialCount;++trial) {
             const bool enabled = variants>1 && (round+variant)%2 != 0;
             const int mode=compareOcclusion ? order[round%6][trial] : (round+trial)%3;
-            const std::string name = compareOcclusion ? policyNames[mode] : compareDepth ? depthNames[mode] : enabled ? "tree-hiz" : "baseline";
+            const std::string name = outdoor ? viewer::trial::outdoorMode(round,trial).name :
+                compareOcclusion ? policyNames[mode] : compareDepth ? depthNames[mode] : enabled ? "tree-hiz" : "baseline";
             if (compareDepth) renderer.setSceneDepthMode(depthModes[std::size_t(mode)]);
             if (compareOcclusion) renderer.setCameraOcclusion(policies[mode]);
+            if (outdoor) viewer::trial::outdoorMode(round,trial).apply(renderer,*ridge);
             selectVariant(renderer,enabled);
             clock.reset();
             for (int i=0;i<32;++i) { update(); renderer.updateZombies(zombies); renderer.render(camera,clock.seconds(),{},clock.seconds()); }

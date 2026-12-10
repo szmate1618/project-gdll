@@ -123,6 +123,8 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
         else if (arg == "--streetlights" && !server) o.streetlights = true;
         else if (arg == "--distant-scene-cache" && !server) { o.distantSceneCache = true; o.graphics.distantScenery = viewer::distantSceneryShortcutIndex; }
         else if (arg == "--no-indoor-wall-occlusion" && !server) o.indoorWallOcclusion = false;
+        else if (arg == "--no-terrain-horizon" && !server) o.terrainHorizon = false;
+        else if (arg == "--no-sun-receiver-culling" && !server) o.sunReceiverCulling = false;
         else if (arg == "--hidden" && !server) o.hidden = true;
         else if (arg == "--look" && !server) {
             const auto yaw = number(i), pitch = number(i);
@@ -149,7 +151,9 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
                                   << "        --wind-debris enables wind-blown leaves and scraps of paper\n"
                                   << "        --fog-patches enables drifting patches of ground mist\n"
                                   << "        --streetlights enables decorative lamps on mapped poles at night\n"
-                                  << "        --no-indoor-wall-occlusion disables indoor camera culling for comparison\n";
+                                  << "        --no-indoor-wall-occlusion disables indoor camera culling for comparison\n"
+                                  << "        --no-terrain-horizon disables terrain ridge culling of buildings\n"
+                                  << "        --no-sun-receiver-culling disables sunlight receiver culling\n";
             std::exit(0);
         } else if (!arg.empty() && arg[0] != '-' && !map) { o.map = arg; map = true; }
         else throw std::runtime_error("Unknown option: " + arg);

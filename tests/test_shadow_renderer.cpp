@@ -198,6 +198,11 @@ void checkScene(bool masked, bool unlit, bool blended = false) {
     renderer.render(camera);
     const float shadow = brightness(camera, {1, 0, 0});
     const float left = brightness(camera, {-1, 0, 0});
+    renderer.setSunReceiverCulling(true);
+    renderer.render(camera);
+    require(brightness(camera,{1,0,0}) == shadow && brightness(camera,{-1,0,0}) == left,
+            "Receiver culling lost the shadow of an offscreen caster");
+    require(!glIsEnabled(GL_SCISSOR_TEST), "Sun scissor leaked into the camera pass");
     if (unlit || blended) require(std::abs(baseline - shadow) < 2,
         "Unlit receivers and blended casters must not add ground shadows");
     else {
