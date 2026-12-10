@@ -151,7 +151,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
             if (!server) std::cout << "Client: --distant-scene-cache starts the experimental cache; F7 toggles it during gameplay\n"
                                   << "        --weather changes weather over time (default outside the arena)\n"
                                   << "        --no-weather disables the forecast and keeps explicit effects\n"
-                                  << "        --no-lightning disables storm flashes and bolts\n"
+                                  << "        --no-lightning disables storm flashes, bolts and thunder\n"
                                   << "        --rain keeps local rain, splashes, wet roads, puddles and tire spray on\n"
                                   << "        --no-puddles and --no-tire-spray disable those effects independently\n"
                                   << "        --clouds enables drifting clouds in the sky\n"

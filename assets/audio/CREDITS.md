@@ -1,10 +1,10 @@
 # Sound effect credits and licenses
 
-These 37 edited recordings are repository inputs. Keep this file with the sounds
+These 41 edited recordings are repository inputs. Keep this file with the sounds
 when distributing them. The weapon shots require attribution under CC-BY 3.0;
 the other selected recordings are CC0. Original source licenses were checked on
-2026-10-15; the shrub and twig recordings were checked on 2026-10-19, and impact
-recordings on 2026-11-05.
+2026-10-15. The shrub and twig recordings were checked on 2026-10-19, impact
+recordings on 2026-11-05 and thunder on 2026-12-10.
 Source URLs, download URLs, original SHA-256 hashes, crop parameters,
 and final WAV hashes are recorded in [sources.json](sources.json).
 
@@ -43,6 +43,10 @@ Credits are retained for provenance even where attribution is not required.
 | `empty_click.wav` | **Gun reload, lock or click sound — pauliuw** | [OpenGameArt](https://opengameart.org/content/gun-reload-lock-or-click-sound) |
 | `rustle.wav`, `rustle2.wav`, `rustle3.wav`, `dry_rustle.wav`, `dry_rustle2.wav` | **Rustling leaves — Kinoton**, reed-mat foliage foley | [Freesound 347557](https://freesound.org/people/Kinoton/sounds/347557/) |
 | `twig_snap.wav` | **Twig Snap — Allan Legemaate (alegemaate)** | [Freesound 364699](https://freesound.org/people/alegemaate/sounds/364699/) |
+| `thunder_close.wav` | **Thunder, Close — Fission9** | [Freesound 505113](https://freesound.org/people/Fission9/sounds/505113/) |
+| `thunder_close2.wav` | **Thunderclap — Fission9** | [Freesound 534023](https://freesound.org/people/Fission9/sounds/534023/) |
+| `thunder_distant.wav` | **Distant Thunder 1 — Fission9** | [Freesound 581122](https://freesound.org/people/Fission9/sounds/581122/) |
+| `thunder_distant2.wav` | **Distant Thunder isolated.wav — dr19** | [Freesound 414064](https://freesound.org/people/dr19/sounds/414064/) |
 
 The Freesound inputs are the public **high-quality MP3 previews**, not the
 login-only original WAV downloads. Their pages explicitly label the sounds

@@ -6,18 +6,18 @@
 
 namespace viewer {
 
-// App-thread control of a single streaming OpenAL source. Wall time keeps
+// App-thread control of one rain or thunder source. Wall time keeps
 // doorway fades independent of simulation speed and the PCM refill interval.
-class RainAudio {
+class WeatherShelter {
 public:
     using Clock = std::chrono::steady_clock;
-    static constexpr float outdoorGain = .4f;
-    RainAudio(std::uint32_t source, const std::function<bool()>& indoors, Clock::time_point now);
-    ~RainAudio();
-    RainAudio(const RainAudio&) = delete;
-    RainAudio& operator=(const RainAudio&) = delete;
+    WeatherShelter(std::uint32_t source, float outdoorGain, const std::function<bool()>& indoors,
+                   Clock::time_point now);
+    ~WeatherShelter();
+    WeatherShelter(const WeatherShelter&) = delete;
+    WeatherShelter& operator=(const WeatherShelter&) = delete;
     void update(Clock::time_point now);
-    void setIntensity(float intensity);
+    void setOutdoorGain(float gain);
 
 private:
     void apply();
@@ -25,7 +25,7 @@ private:
     std::function<bool()> indoors_;
     Clock::time_point lastUpdate_, nextCheck_;
     bool inside_;
-    float mix_, intensity_ = 1.f;
+    float mix_, outdoorGain_;
 };
 
 } // namespace viewer

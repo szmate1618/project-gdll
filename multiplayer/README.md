@@ -357,7 +357,9 @@ The sun test requires sunlight shadows. Neither affects the server or map finger
 [Changing weather](../docs/VIEWER.md#changing-weather) is on by default
 outside the enclosed arena. Clients follow the session clock, including
 after a late join. Use `--no-weather` to turn off the local forecast or
-`--no-lightning` to disable storm flashes. Neither requires a host setting.
+`--no-lightning` to disable storm flashes, bolts and thunder. Neither requires
+a host setting. [Thunder](../docs/AUDIO.md#thunder) follows each strike after
+1–6 seconds and softens indoors. Each client handles playback locally.
 
 Use `--rain` for [constant rain, ground splashes and wet roads](../docs/VIEWER.md#rain).
 Exposed asphalt shows puddles with expanding ripples. Nearby moving cars

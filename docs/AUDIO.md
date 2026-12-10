@@ -77,7 +77,7 @@ jitter), `multiplayer/client/voice.*` (capture/playback),
 
 ## Sounds and replacement files
 
-The build copies 27 curated recordings from `assets/audio/` into `build/audio/`.
+The build copies 41 curated recordings from `assets/audio/` into `build/audio/`.
 Their [credits and licenses](../assets/audio/CREDITS.md) and
 [provenance manifest](../assets/audio/sources.json) record every download,
 creator, source license, input/output hash, and edit. Most recordings are CC0;
@@ -109,6 +109,8 @@ Use `--audio-dir DIR` to replace the sound directory. Supply these names:
 | `dry_rustle.wav`, `dry_rustle2.wav`, `twig_snap.wav` | Dry shrub movement and occasional running cracks |
 | `wind.wav` | Continuous background ambience |
 | `rain.wav` | Continuous ambience with `--rain` or during showers and storms with `--weather` |
+| `thunder_close.wav`, `thunder_close2.wav` | Sharp claps after nearby lightning |
+| `thunder_distant.wav`, `thunder_distant2.wav` | Quieter rolling thunder after distant lightning |
 
 There are no pain, injury, damage, or death audio cues. Reload playback begins
 when a reload starts; gameplay timing follows weapon handling and storage access.
@@ -144,10 +146,26 @@ the roof keep the outdoor mix.
 Crossing a doorway fades the rain over 0.3 seconds of real time. Indoors the
 rain source gain drops from 0.40 to 0.16 (about 8 dB). An OpenAL EFX low-pass
 filter further softens the high frequencies. Leaving restores the outdoor
-gain and detaches the filter without restarting the recording. Wind, other
-sounds and AI hearing are unaffected. If EFX is unavailable the gain fade
-still works. Without an active rain stream there is no shelter query, fade
-timer or filter.
+gain and detaches the filter without restarting the recording. Thunder uses
+the same doorway fade and filter. If EFX is unavailable the gain fade still
+works. Wind and AI hearing are unaffected.
+
+### Thunder
+
+The viewer and multiplayer client use the same strike distance for the bolt
+and its sound. Thunder arrives after 1–6 seconds of real time at 343 m/s.
+Strikes closer than three seconds use a sharp clap. More distant strikes use
+a softer roll. The strike seed selects the take and varies its pitch slightly.
+The return stroke and repeated frames of a frozen flash do not retrigger it.
+`--no-lightning` suppresses both lightning and thunder.
+
+Only a flash queues thunder. At arrival the client loads one short mono WAV
+and samples the listener's current shelter, even if the rain has stopped.
+The recording follows the listener indoors and outdoors until it finishes.
+Playback releases its source, buffer and filter at the end. At most one
+arrival waits while one tail plays, so accelerated sleep cannot queue a
+backlog. With no pending or playing thunder there are no thunder clock reads,
+audio calls, file reads or indoor checks.
 
 ## Physical impact sounds
 
@@ -416,7 +434,8 @@ The backend tests use OpenAL Soft's **null output**, so no audio device or displ
 is required. They check camera coordinates/orientation, fixed voice limits,
 nearby priority, HRTF initialization, preload reuse, bounded streaming and restart
 after underrun. The rain test uses OpenAL Soft loopback to measure low and high
-tones while entering and leaving shelter. A separate process tests fallback
+tones while entering and leaving shelter. It also checks the four thunder
+recordings, arrival timing, shelter gain and cleanup. A separate process tests fallback
 when no device is available. Scene tests check corpse removal, neighborhood
 changes, movement playback without zombies,
 and independent AI hearing with audio enabled and muted. Decoder tests use small
@@ -429,7 +448,8 @@ or asset quality.
 - `src/audio_wave.hpp/.cpp`: PCM16 parsing and incremental reading.
 - `src/audio.hpp/.cpp`: OpenAL device/context lifetime, preloaded buffers, sources,
   listener, voice priority, and streaming queues.
-- `src/rain_audio.hpp/.cpp` controls rain gain and treble during doorway transitions.
+- `src/weather_shelter.hpp/.cpp` controls rain and thunder gain and treble at doorways.
+- `src/thunder_audio.hpp/.cpp` schedules and plays thunder from local lightning.
 - `src/scene_audio.hpp/.cpp`: Camera/gameplay routing and indexed zombie selection.
 - `src/zombie_audio.hpp/.cpp`: Deterministic reaction, moan, and footstep scheduling.
 - `src/door_slam.hpp/.cpp`: Shared closure thresholds and speed-scaled slam levels.

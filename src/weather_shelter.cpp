@@ -1,4 +1,4 @@
-#include "rain_audio.hpp"
+#include "weather_shelter.hpp"
 
 #define AL_ALEXT_PROTOTYPES
 #include <AL/al.h>
@@ -13,9 +13,10 @@ constexpr auto checkInterval = std::chrono::milliseconds(100);
 constexpr float fadeSeconds = .3f;
 }
 
-RainAudio::RainAudio(std::uint32_t source, const std::function<bool()>& indoors, Clock::time_point now)
+WeatherShelter::WeatherShelter(std::uint32_t source, float outdoorGain, const std::function<bool()>& indoors,
+                               Clock::time_point now)
     : source_(source), indoors_(indoors), lastUpdate_(now), nextCheck_(now + checkInterval),
-      inside_(indoors_()), mix_(inside_ ? 1.f : 0.f) {
+      inside_(indoors_()), mix_(inside_ ? 1.f : 0.f), outdoorGain_(outdoorGain) {
     // Keep the gain fade even on a backend without EFX.
     if (alcIsExtensionPresent(alcGetContextsDevice(alcGetCurrentContext()), ALC_EXT_EFX_NAME)) {
         alGenFilters(1, &filter_);
@@ -26,13 +27,14 @@ RainAudio::RainAudio(std::uint32_t source, const std::function<bool()>& indoors,
         }
     }
     if (inside_) apply();
+    else alSourcef(source_, AL_GAIN, outdoorGain_);
 }
 
-RainAudio::~RainAudio() {
+WeatherShelter::~WeatherShelter() {
     if (filter_) alDeleteFilters(1, &filter_);
 }
 
-void RainAudio::update(Clock::time_point now) {
+void WeatherShelter::update(Clock::time_point now) {
     if (now >= nextCheck_) {
         inside_ = indoors_();
         nextCheck_ = now + checkInterval;
@@ -45,15 +47,15 @@ void RainAudio::update(Clock::time_point now) {
     apply();
 }
 
-void RainAudio::setIntensity(float intensity) {
-    intensity_ = intensity;
-    alSourcef(source_, AL_GAIN, outdoorGain * intensity_ * std::pow(.4f, mix_));
+void WeatherShelter::setOutdoorGain(float gain) {
+    outdoorGain_ = gain;
+    alSourcef(source_, AL_GAIN, outdoorGain_ * std::pow(.4f, mix_));
 }
 
-void RainAudio::apply() {
+void WeatherShelter::apply() {
     // Interpolate in decibels. Indoors the source is about 8 dB quieter
     // and the EFX high-frequency gain reaches 0.1.
-    setIntensity(intensity_);
+    setOutdoorGain(outdoorGain_);
     if (!filter_) return;
     if (mix_ > 0) alFilterf(filter_, AL_LOWPASS_GAINHF, std::pow(.1f, mix_));
     // EFX copies the filter parameters on attachment. Detach when outdoors.

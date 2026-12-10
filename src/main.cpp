@@ -513,7 +513,7 @@ void printHelp() {
               << "  --no-tire-spray     Disable spray behind moving cars\n"
               << "  --no-rain-splashes  Disable ground splashes during rain\n"
               << "  --no-flashlight-dust Disable floating dust in the flashlight beam\n"
-              << "  --no-lightning      Keep rain without flashes\n"
+              << "  --no-lightning      Keep rain without lightning or thunder\n"
               << "  --clouds            Enable drifting clouds in the sky\n"
               << "  --no-sky            Use the flat fog color as the background\n"
               << "  --birds             Enable bird flocks even on small test scenes\n"
@@ -2615,6 +2615,7 @@ int run(const Options& options) {
             audio.setWeather(weather);
         } else if (options.weather.rain && options.lightning)
             viewer::applyRainLightning(lighting, app.displayedAnimationSeconds);
+        if (lighting.lightning.brightness > 0) audio.lightning(lighting.lightning);
         renderer.setDayNightLighting(lighting);
         const auto dayNightTint = viewer::dayNightDisplayTint(lighting);
         // Mouse orientation remains immediate; interpolate only solved position

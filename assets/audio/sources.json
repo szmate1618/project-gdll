@@ -356,6 +356,78 @@
         "label": "CC0",
         "delivery": "Original mono PCM16 WAV"
       }
+    },
+    "thunder_close": {
+      "title": "Thunder, Close",
+      "author": "Fission9",
+      "page": "https://freesound.org/people/Fission9/sounds/505113/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-10",
+      "cache_file": "505113.mp3",
+      "download_url": "https://cdn.freesound.org/previews/505/505113_9395330-hq.mp3",
+      "sha256": "1a0c4e1c05b5a87146ef06fb9cde0f66724c04bac267cf7a071dac8acd5e7a4f",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "505113-page.html",
+        "sha256": "571b69a9fb0a3517f8adf7c8347b785dddb74c3de4d62e622f6914f0f4db63ab",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview; original WAV download requires a Freesound login."
+      }
+    },
+    "thunder_close2": {
+      "title": "Thunderclap",
+      "author": "Fission9",
+      "page": "https://freesound.org/people/Fission9/sounds/534023/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-10",
+      "cache_file": "534023.mp3",
+      "download_url": "https://cdn.freesound.org/previews/534/534023_9395330-hq.mp3",
+      "sha256": "09c8a88b55593476c5ffeb84df0810b5cfc2f6eafe14166c388801aef208cf3f",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "534023-page.html",
+        "sha256": "1fde8c8ecaa286713bd9442fb4e6a8780996f2b9662a27d0b3d4c55b19f9b8d3",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview; original WAV download requires a Freesound login."
+      }
+    },
+    "thunder_distant": {
+      "title": "Distant Thunder 1",
+      "author": "Fission9",
+      "page": "https://freesound.org/people/Fission9/sounds/581122/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-10",
+      "cache_file": "581122.mp3",
+      "download_url": "https://cdn.freesound.org/previews/581/581122_9395330-hq.mp3",
+      "sha256": "d4877d9628f2b990bf9f7f2417a3eb4b79ee8e9864ac0ff6f31c92efbd0feafd",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "581122-page.html",
+        "sha256": "a1ccf00f99132f6fd6e5c38c176e50bd282c29d051b836f565b4b60a8e87b4ff",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview; original WAV download requires a Freesound login."
+      }
+    },
+    "thunder_distant2": {
+      "title": "Distant Thunder isolated.wav",
+      "author": "dr19",
+      "page": "https://freesound.org/people/dr19/sounds/414064/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-10",
+      "cache_file": "414064.mp3",
+      "download_url": "https://cdn.freesound.org/previews/414/414064_5984825-hq.mp3",
+      "sha256": "9b6bf858b8c8af66de15891e343d4ae003f2e3595d13d3c8574b4b13ed4fe594",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "414064-page.html",
+        "sha256": "e08ea65322a353f98ce24bae0f038bdad2f5702ee7df2c7b2854046c93e22602",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview; original WAV download requires a Freesound login."
+      }
     }
   },
   "assets": [
@@ -776,6 +848,42 @@
       "selection": "Selected impact onset from the described object/surface recording.",
       "frames": 38400,
       "sha256": "f2a0e47a702e236f6d22e1393d1163b3768d9059b26b63cfe4678b37299eb93b"
+    },
+    {
+      "file": "thunder_close.wav",
+      "source": "thunder_close",
+      "start": 0.65,
+      "duration": 5.7,
+      "peak": 0.95,
+      "frames": 273600,
+      "sha256": "7babea894183bf445e780a610664ee03dfcb54546b6a06a23ab82fbcdb19fd4e"
+    },
+    {
+      "file": "thunder_close2.wav",
+      "source": "thunder_close2",
+      "start": 0.77,
+      "duration": 6.6,
+      "peak": 0.95,
+      "frames": 316800,
+      "sha256": "3c2d3cb68750dc0c76638ab00b7c25f8f9049a9dfa1da4194f8d425973d94a82"
+    },
+    {
+      "file": "thunder_distant.wav",
+      "source": "thunder_distant",
+      "start": 3.35,
+      "duration": 6.25,
+      "peak": 0.78,
+      "frames": 300000,
+      "sha256": "b1acf9f8693a2aa14a9ae925182cd3e696250bd66dc656398f8470fbd8e57d49"
+    },
+    {
+      "file": "thunder_distant2.wav",
+      "source": "thunder_distant2",
+      "start": 0.43,
+      "duration": 7.9,
+      "peak": 0.56,
+      "frames": 379200,
+      "sha256": "85588ede6515614442c74d049c443d0c5835d4798b05c61ff61a9778882e9d52"
     }
   ]
 }

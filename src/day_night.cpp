@@ -55,8 +55,13 @@ void applyRainLightning(DayNightLighting& lighting, double animationSeconds) {
     // light fades smoothly. Keep both strokes on the same animation clock.
     const float primary = glm::smoothstep(-.05f, 0.f, t) * (1.f - glm::smoothstep(.035f, .15f, t));
     const float secondary = glm::smoothstep(.17f, .20f, t) * (1.f - glm::smoothstep(.20f, .32f, t));
-    // Wrap even very large animation-time jumps into the 32-bit seed range.
-    lighting.lightning.seed = static_cast<std::uint32_t>(std::fmod(std::abs(interval), 0x1p32));
+    // Mix the interval once for the bolt shape, distance and thunder variation.
+    auto seed = static_cast<std::uint32_t>(std::fmod(std::abs(interval), 0x1p32));
+    seed ^= seed >> 16;
+    seed *= 0x7feb352du;
+    seed ^= seed >> 15;
+    seed *= 0x846ca68bu;
+    lighting.lightning.seed = seed ^ (seed >> 16);
     lighting.lightning.brightness = primary + .78f * secondary;
     const float strength = glm::smoothstep(-.08f, 0.f, t) * (1.f - glm::smoothstep(0.f, .52f, t));
     const auto flash = glm::vec3(.56f, .71f, 1.f) * strength;

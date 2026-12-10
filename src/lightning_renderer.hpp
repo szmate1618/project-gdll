@@ -20,7 +20,7 @@ public:
               LightningStrike strike, const Atmosphere& atmosphere);
 
 private:
-    void prepare(const Camera& camera, std::uint32_t seed);
+    void prepare(const Camera& camera, LightningStrike strike);
 
     GLuint program_ = 0, vao_ = 0, buffer_ = 0;
     GLint transform_, intensity_, fog_;

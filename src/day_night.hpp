@@ -11,6 +11,9 @@ namespace viewer {
 struct LightningStrike {
     std::uint32_t seed = 0;
     float brightness = 0.f;
+
+    // Both strokes share a plane one to six seconds of sound travel away.
+    float distanceMeters() const { return 343.f * (1.f + 5.f * float(seed >> 16) / 65535.f); }
 };
 
 // Linear RGB colors in the runtime frame (X east, Y up, Z south).

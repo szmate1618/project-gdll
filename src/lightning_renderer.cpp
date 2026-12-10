@@ -83,12 +83,12 @@ LightningRenderer::~LightningRenderer() {
     glDeleteProgram(program_);
 }
 
-void LightningRenderer::prepare(const Camera& camera, std::uint32_t seed) {
-    Bolt bolt(seed);
+void LightningRenderer::prepare(const Camera& camera, LightningStrike strike) {
+    Bolt bolt(strike.seed);
     // Pick a bearing once, then leave the plane fixed in the world even
     // if the camera turns between the primary and return strokes.
     const float yaw = glm::radians(camera.yawDegrees() + bolt.range(-26.f, 26.f));
-    const auto offset = glm::vec3(std::cos(yaw), 0, std::sin(yaw)) * bolt.range(400.f, 850.f);
+    const auto offset = glm::vec3(std::cos(yaw), 0, std::sin(yaw)) * strike.distanceMeters();
     plane_[0] = glm::vec4(-offset.z, 0, offset.x, 0);
     plane_[1] = glm::vec4(0, glm::length(offset), 0, 0);
     plane_[3] = glm::vec4(camera.position() + offset, 1);
@@ -107,13 +107,13 @@ void LightningRenderer::prepare(const Camera& camera, std::uint32_t seed) {
     }
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     segments_ = static_cast<GLsizei>(bolt.segments.size());
-    seed_ = seed;
+    seed_ = strike.seed;
 }
 
 void LightningRenderer::draw(const Camera& camera, const glm::mat4& projectionView,
                              LightningStrike strike, const Atmosphere& atmosphere) {
     glBindVertexArray(vao_);
-    if (!segments_ || strike.seed != seed_) prepare(camera, strike.seed);
+    if (!segments_ || strike.seed != seed_) prepare(camera, strike);
     glUseProgram(program_);
     const auto transform = projectionView * plane_;
     glUniformMatrix4fv(transform_, 1, GL_FALSE, glm::value_ptr(transform));

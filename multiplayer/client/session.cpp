@@ -1412,6 +1412,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 graphics.renderer->setAtmosphere(weather.atmosphere(graphics.atmosphere));
                 graphics.audio->setWeather(weather);
             }
+            if (lighting.lightning.brightness > 0) graphics.audio->lightning(lighting.lightning);
             graphics.audio->update(in.camera, scene, snapshots, self, static_cast<float>(dt), now);
             int width = 0, height = 0; glfwGetFramebufferSize(graphics.window, &width, &height);
             if (width > 0 && height > 0) {

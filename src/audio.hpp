@@ -12,6 +12,7 @@
 
 namespace viewer {
 struct WeatherState;
+struct LightningStrike;
 
 enum class AudioEffect {
     footstep, landing, pistol, smg, sniper, shotgun, reload, zombie,
@@ -24,12 +25,12 @@ struct AudioOptions {
     std::filesystem::path directory;
     bool enabled = true;
     bool rain = false;
-    bool ambience = true; // Wind and optional rain streams; independent of world effects.
+    bool ambience = true; // Wind, rain and thunder, independent of world effects.
     bool hrtf = true;
     float gain = 0.6f;
     std::size_t effectVoices = 24, zombieVoices = 8;
     // Optional app-thread query, borrowed captures must outlive playback.
-    // Only the active rain stream samples it.
+    // Sampled only while rain or thunder is playing.
     std::function<bool()> rainIndoors{};
 };
 
@@ -63,6 +64,7 @@ public:
     bool hrtfEnabled() const;
     void setGain(float gain); // Master gain in [0, 1]; applies to all current and future playback.
     void setWeather(const WeatherState& weather);
+    void lightning(const LightningStrike& strike);
     void setListener(glm::vec3 eye, glm::vec3 forward, glm::vec3 up = {0, 1, 0});
     void play(AudioEffect effect, glm::vec3 position, float gain = 1, float pitch = 1);
     void impact(const ImpactSound& sound);

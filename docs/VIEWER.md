@@ -4115,7 +4115,7 @@ outside the enclosed arena. Use `--no-weather` to disable the forecast.
 `--weather` explicitly enables it. The opening front starts clear, builds
 wind and clouds, turns into a thunderstorm, then leaves low mist. Later
 fronts vary in length and can bring light showers, storms, a dry breeze,
-overcast skies or still mist. Add `--no-lightning` to suppress flashes and bolts.
+overcast skies or still mist. Add `--no-lightning` to suppress flashes, bolts and thunder.
 
 ```bash
 ./build/godollo_viewer output/godollo.glb --fps
@@ -4154,8 +4154,10 @@ Add `--no-weather` to disable the rest of the forecast.
 
 Rain mutes the sky and hides the sun, moon and stars. Occasional lightning
 brightens the sky, fog, ambient light and unlit scenery together. Use
-`--rain --no-lightning` to disable both the flashes and the visible bolts.
-Lightning is visual only. Its ambient light also reaches interiors.
+`--rain --no-lightning` for constant rain without lightning or thunder.
+The ambient flash also reaches interiors. [Thunder](AUDIO.md#thunder) follows
+each strike after 1–6 seconds. Nearby strikes crack sharply and distant ones
+rumble more quietly. Buildings muffle the sound.
 
 Each strike picks a bearing near the camera's initial heading and draws a
 jagged white channel with a blue halo and tapering forks. A dimmer return
@@ -4172,7 +4174,7 @@ Each flash rises over 80 ms and fades over 520 ms. The first peaks at eight
 seconds, with subsequent peaks spaced irregularly around 18 seconds apart.
 For repeatable comparisons use `--night --rain --animation-time 8` for the
 peak or `--animation-time 8.2` for the return stroke. Add `--no-lightning`
-for the same raindrops without the flash or bolt.
+for the same raindrops without the flash, bolt or thunder.
 
 One instanced draw renders 3,000 soft translucent streaks, each made of two
 triangles. A static seed buffer is uploaded once; the vertex shader makes them

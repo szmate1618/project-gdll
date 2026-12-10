@@ -1,4 +1,6 @@
-#include "rain_audio.hpp"
+#include "weather_shelter.hpp"
+#include "thunder_audio.hpp"
+#include "day_night.hpp"
 
 #define AL_ALEXT_PROTOTYPES
 #include <AL/al.h>
@@ -44,13 +46,13 @@ void checkRain(ALCdevice* device) {
     alGenSources(1, &source);
     alSourcei(source, AL_BUFFER, buffer);
     alSourcei(source, AL_LOOPING, AL_TRUE);
-    alSourcef(source, AL_GAIN, viewer::RainAudio::outdoorGain);
+    alSourcef(source, AL_GAIN, .4f);
     alSourcePlay(source);
     const auto original = levels(device);
     bool inside = false;
     {
-        const viewer::RainAudio::Clock::time_point start{};
-        viewer::RainAudio rain(source, [&] { return inside; }, start);
+        const viewer::WeatherShelter::Clock::time_point start{};
+        viewer::WeatherShelter rain(source, .4f, [&] { return inside; }, start);
         inside = true;
         rain.update(start + 150ms);
         const auto entering = levels(device);
@@ -61,12 +63,12 @@ void checkRain(ALCdevice* device) {
                   << 20 * std::log10(low) << " dB, " << 20 * std::log10(high) << " dB\n";
         require(low > .25 && low < .6 && high < low * .3, "Indoor rain should be quieter and lose treble");
         require(entering[0] < original[0] && entering[0] > covered[0], "Entering must fade the rain");
-        rain.setIntensity(.5f);
+        rain.setOutdoorGain(.2f);
         const auto drizzle = levels(device);
         for (int i = 0; i < 2; ++i)
             require(std::abs(drizzle[i] / covered[i] - .5) < .02,
                     "Rain intensity must scale the indoor mix without removing muffling");
-        rain.setIntensity(1.f);
+        rain.setOutdoorGain(.4f);
         inside = false;
         rain.update(start + 550ms);
         const auto leaving = levels(device);
@@ -80,9 +82,43 @@ void checkRain(ALCdevice* device) {
     alDeleteBuffers(1, &buffer);
     require(alGetError() == AL_NO_ERROR && alcGetError(device) == ALC_NO_ERROR, "Rain audio backend error");
 }
+
+double checkThunder(ALCdevice* device, const std::filesystem::path& directory,
+                    std::uint32_t seed, std::chrono::seconds delay, bool inside) {
+    using Clock = viewer::ThunderAudio::Clock;
+    const Clock::time_point start{};
+    int checks = 0;
+    bool sheltered = false;
+    viewer::ThunderAudio thunder(directory, [&] { ++checks; return sheltered; });
+    require(!thunder.active(), "Dry weather must have no thunder work");
+    thunder.strike({seed, 1.f}, start);
+    thunder.strike({seed, .78f}, start + 200ms);
+    thunder.update(start + delay - 1ms);
+    require(thunder.active() && !checks && levels(device)[0] < .0001,
+            "Thunder must wait without playing or checking shelter");
+
+    // The listener may have gone inside since the flash.
+    sheltered = inside;
+    thunder.update(start + delay);
+    require(checks == 1, "The return stroke must not postpone thunder");
+    double energy = 0;
+    for (int i = 1; i <= 100; ++i) {
+        const auto level = levels(device)[0];
+        energy += level * level;
+        thunder.update(start + delay + i * 100ms);
+    }
+    require(energy > .001 && checks > 1, "The recording must play and follow shelter during the tail");
+    require(!thunder.active(), "A finished recording must release its voice");
+    const int finished = checks;
+    thunder.strike({seed, 1.f}, start + 20s);
+    thunder.update(start + 27s);
+    require(!thunder.active() && checks == finished, "A frozen flash must stay silent after playback");
+    require(alGetError() == AL_NO_ERROR && alcGetError(device) == ALC_NO_ERROR, "Thunder audio backend error");
+    return std::sqrt(energy);
+}
 }
 
-int main() {
+int main(int argc, char** argv) {
     auto* device = alcLoopbackOpenDeviceSOFT(nullptr);
     if (!device) return 1;
     const ALCint attributes[]{ALC_FORMAT_CHANNELS_SOFT, ALC_STEREO_SOFT, ALC_FORMAT_TYPE_SOFT, ALC_FLOAT_SOFT,
@@ -91,7 +127,15 @@ int main() {
     int result = 0;
     try {
         require(context && alcMakeContextCurrent(context), "Cannot create OpenAL loopback context");
+        require(argc == 2, "Expected audio assets directory");
         checkRain(device);
+        const double near = checkThunder(device, argv[1], 0u, 1s, false);
+        const double covered = checkThunder(device, argv[1], 0u, 1s, true);
+        const double far = checkThunder(device, argv[1], 0xffff0000u, 6s, false);
+        require(covered < near * .5 && far < near * .6, "Shelter and distance must soften thunder");
+        require(checkThunder(device, argv[1], 1u, 1s, false) >
+                checkThunder(device, argv[1], 0xffff0001u, 6s, false),
+                "Alternate close and distant recordings must respect distance");
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         result = 1;

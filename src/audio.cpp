@@ -1,7 +1,8 @@
 #include "audio.hpp"
 #include "audio_wave.hpp"
 #include "impact_audio.hpp"
-#include "rain_audio.hpp"
+#include "thunder_audio.hpp"
+#include "weather_shelter.hpp"
 #include "weather.hpp"
 
 #include <AL/al.h>
@@ -93,9 +94,9 @@ struct AudioSystem::Impl {
         }
     };
     struct RainStream : Stream {
-        std::optional<RainAudio> shelter;
+        std::optional<WeatherShelter> shelter;
         void update() {
-            if (shelter) shelter->update(RainAudio::Clock::now());
+            if (shelter) shelter->update(WeatherShelter::Clock::now());
             Stream::update();
         }
     };
@@ -109,6 +110,7 @@ struct AudioSystem::Impl {
     std::vector<Voice> effects, zombies;
     std::unique_ptr<Stream> wind;
     std::unique_ptr<RainStream> rain;
+    std::optional<ThunderAudio> thunder;
     std::filesystem::path rainPath;
     std::function<bool()> rainIndoors;
     float rainIntensity = 0, windStrength = -1;
@@ -119,6 +121,7 @@ struct AudioSystem::Impl {
             alcMakeContextCurrent(context);
             wind.reset();
             rain.reset();
+            thunder.reset();
             for (const auto& voice : effects) if (voice.source) alDeleteSources(1, &voice.source);
             for (const auto& voice : zombies) if (voice.source) alDeleteSources(1, &voice.source);
             for (const auto& sound : sounds) if (sound.buffer) alDeleteBuffers(1, &sound.buffer);
@@ -183,17 +186,17 @@ struct AudioSystem::Impl {
             rain.reset();
             return;
         }
-        const auto adjust = [&](RainStream& stream) {
-            if (stream.shelter) stream.shelter->setIntensity(intensity);
-            else alSourcef(stream.source, AL_GAIN, RainAudio::outdoorGain * intensity);
-        };
+        const float gain = .4f * intensity;
         if (start) {
             startStream(rain, rainPath, [&](RainStream& stream) {
                 if (rainIndoors)
-                    stream.shelter.emplace(stream.source, rainIndoors, RainAudio::Clock::now());
-                adjust(stream);
+                    stream.shelter.emplace(stream.source, gain, rainIndoors, WeatherShelter::Clock::now());
+                else alSourcef(stream.source, AL_GAIN, gain);
             });
-        } else if (rain) adjust(*rain);
+        } else if (rain) {
+            if (rain->shelter) rain->shelter->setOutdoorGain(gain);
+            else alSourcef(rain->source, AL_GAIN, gain);
+        }
     }
 
     void initialize(const AudioOptions& options) {
@@ -327,6 +330,12 @@ void AudioSystem::setWeather(const WeatherState& weather) {
     impl_->setRain(weather.rain);
 }
 
+void AudioSystem::lightning(const LightningStrike& strike) {
+    if (!enabled() || impl_->rainPath.empty()) return;
+    if (!impl_->thunder) impl_->thunder.emplace(impl_->rainPath.parent_path(), impl_->rainIndoors);
+    impl_->thunder->strike(strike, ThunderAudio::Clock::now());
+}
+
 void AudioSystem::setGain(float gain) {
     if (!std::isfinite(gain) || gain < 0 || gain > 1)
         throw std::invalid_argument("Audio gain must be between 0 and 1");
@@ -431,6 +440,8 @@ void AudioSystem::update() {
     };
     service(impl_->wind);
     service(impl_->rain);
+    if (impl_->thunder && impl_->thunder->active())
+        impl_->thunder->update(ThunderAudio::Clock::now());
     try { checkAudio("Update audio"); }
     catch (const std::exception& error) {
         std::cerr << "Audio disabled: " << error.what() << '\n';
