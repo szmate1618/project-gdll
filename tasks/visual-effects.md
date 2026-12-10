@@ -12,4 +12,6 @@ effects, skip inactive work and check the result on the game map.
 - [ ] **Sunlight shafts** — Show soft beams through sun-facing windows, clipped to nearby interiors.
 - [ ] **Brake and reversing lights** — Brighten rear lights under braking and show white lights in reverse.
 - [ ] **Shooting stars** — Add rare, short streaks across clear night skies.
-- [ ] **Roof runoff** — Let water drip from nearby roof edges during rain.
+- [x] **[Roof runoff](../docs/VIEWER.md#rain)** — Let water drip from nearby roof edges during rain.
+- [x] **[Lingering wet roads](../docs/VIEWER.md#rain)** — Shrink puddles and fade the wet sheen after showers.
+- [x] **[Moon phases](../docs/VIEWER.md#sky)** — Cycle from full to new and back over eight game nights.

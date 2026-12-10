@@ -3962,8 +3962,10 @@ wakes [upstairs interior zombies](FLOORPLANS.md#interior-zombie-encounters) at m
 
 The viewer and multiplayer client draw a sky that meets the fog color at the
 horizon. The sun follows the light direction, with a warmer glow near dawn
-and dusk. A full moon follows the opposite path. Stars fade in as the sun drops
-below the horizon. Fixed night uses the midnight sky. In the viewer, `--no-sky`
+and dusk. The moon follows the opposite path. It wanes from full to new and
+waxes back to full over eight game nights. The phase advances at noon, keeping
+the same shape and glow across midnight. Fixed night keeps a full moon.
+Stars fade in as the sun drops below the horizon. In the viewer, `--no-sky`
 restores the flat fog background while leaving the clock and lighting intact.
 
 Ground fog softens the sky, clouds, sun, moon and stars. Looking toward the
@@ -4157,9 +4159,11 @@ network state. Clients sample the same forecast at the same session time.
 Use `--rain`, `--clouds`, `--tree-wind`, `--wind-debris` or `--fog-patches`
 to keep individual effects on. These overrides also work with `--no-weather`.
 Existing opt-outs such as `--no-puddles` and `--no-tire-spray` still apply.
-The renderer prepares the optional shaders and textures at load time. During
-dry spells it skips rain surface queries, wet road shading and rain draws,
-and releases the rain audio stream.
+The renderer prepares the optional shaders and textures at load time. When
+rain stops, it skips rain particles and releases the rain audio stream.
+Wet road shading continues as the roads dry. Puddles can still refresh the
+roof map when the camera moves. Once dry, roads use their original shaders
+and rain surface queries stop.
 
 ## Rain
 
@@ -4208,7 +4212,7 @@ remain open. Rain does not cast shadows or collide with surfaces.
 `--animation-time` freezes rain as well as character animation for repeatable captures.
 
 At dusk and night, car headlights and handheld flashlights brighten falling
-streaks, ground splashes and tire spray. The beams follow the same positions,
+streaks, roof drips, ground splashes and tire spray. The beams follow the same positions,
 directions and falloff as the scene lights. The local flashlight switches
 off in a vehicle. Rain lighting uses up to two pairs of headlights, giving
 the occupied car priority, and up to two other players' flashlights in
@@ -4236,9 +4240,11 @@ keep their usual shading. Use `--no-wet-asphalt` to disable wet roads and puddle
 
 On exposed, nearly level asphalt, irregular puddles reflect the sky color.
 Expanding rings appear at staggered intervals and fade as they spread.
-The outlines stay fixed in world space. Puddles fade from 12 to 18 m and use
-the existing road draw and roof map. They approximate sky reflections only,
-with no scene reflection pass, water simulation or lingering wetness.
+When rain stops, the rings stop and the puddles shrink in place while the
+sheen fades. Drying takes about 47 seconds of simulation time after the
+opening storm and varies with the length of later showers. Puddles fade
+from 12 to 18 m and use the existing road draw and roof map. They approximate
+sky reflections without a scene reflection pass or water simulation.
 Use `--no-puddles` to keep just the underlying wet sheen.
 
 Tires throw mist and droplets opposite the direction of travel, including
@@ -4255,9 +4261,15 @@ stays at a fixed world point for its short lifetime. Roofs suppress splashes
 beneath them. The viewer reuses the streak seed buffer and submits the
 splashes as one additional draw. Use `--no-rain-splashes` to disable them.
 
-The first rainy frame draws the highest exterior surface and ground into
+During rain, water drips from nearby roof edges. One instanced draw samples
+the existing height map for drops of at least 1.5 m, then places falling
+streaks just outside the edge. Runoff fades from 8 to 11 m and stops with
+the rain. The renderer skips this draw when the map has no building candidates.
+Use `--no-roof-runoff` to disable it independently.
+
+The first rainy or puddled frame draws the highest exterior surface and ground into
 separate 16-bit channels of a 256 × 256 texture covering 48 × 48 m (256 KiB).
-With both splashes and tire spray off, the renderer skips ground draws and
+With splashes, tire spray and runoff off, the renderer skips ground draws and
 stores only shelter heights (128 KiB). Both channels share one spatial query
 and refresh when the eye moves over 5 m from the map center on any axis. Large
 terrain and road meshes use their existing chunk indexes. Four neighboring
@@ -4266,7 +4278,7 @@ With `--no-weather` and no explicit `--rain`, the renderer skips wet shader
 compilation, height map allocation, surface queries and rain draws.
 
 See `src/rain_renderer.hpp` for particle counts, `shaders/rain.vert` for
-streak motion, `shaders/rain_splash.vert` for ground impact placement,
+streak motion, `shaders/roof_runoff.vert` for eaves, `shaders/rain_splash.vert` for ground impacts,
 `shaders/tire_spray.vert` for wheel spray and `shaders/basic.frag` for puddles.
 
 ## Atmospheric haze
@@ -4439,7 +4451,7 @@ scene-depth occlusion alongside the firearm silhouettes and GL state restoration
 `viewer_day_night` checks clock wrapping/freezing, east-to-west sun movement,
 day/night endpoints, horizon light fading, continuity across the full day and
 the lightning pulse. `viewer_sky_renderer` checks the gradient, sun and moon
-positions, stable stars, cloud drift and occlusion, rainbow placement and
+positions, all eight moon phases, stable stars, cloud drift and occlusion, rainbow placement and
 color order, depth preservation, bolt appearance and placement, idle draw
 counts and the flat fallback.
 `viewer_sun_lighting` checks local receiver coverage, upstream caster coverage,
@@ -4488,8 +4500,8 @@ and depth targets, alongside door movement, textures and opaque/glass ordering.
 `viewer_rain_renderer` checks animated streaks, repeatable frozen time,
 headlight and flashlight illumination, nearby light limits, opaque depth
 occlusion, shelter under offscreen roofs, rain above and beside a roof,
-cache reuse, dry-frame geometry submissions,
-asphalt shading, splash shelter and animation, flashlight dust and GL state
+cache reuse, dry-frame geometry submissions, roof runoff, drying asphalt,
+shrinking puddles, splash shelter and animation, flashlight dust and GL state
 restoration. It requires an accessible OpenGL display/context and
 skips when one is unavailable.
 

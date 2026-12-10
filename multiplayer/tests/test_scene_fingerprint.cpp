@@ -120,11 +120,11 @@ int main(int argc, char** argv) {
             require(windy.weather.windDebris && !windy.weather.treeWind && !windy.weather.rain && !windy.weather.fogPatches &&
                     !effects.weather.windDebris && !options.weather.windDebris,
                     "Forcing wind debris must leave the other weather overrides alone");
-            const char* reduced[] = {"client", "--rain", "--no-puddles", "--no-tire-spray"};
-            const auto limited = multiplayer::parseOptions(4, const_cast<char**>(reduced), false);
-            require(effects.rainEffects.puddles && effects.rainEffects.tireSpray && limited.weather.rain &&
-                    !limited.rainEffects.puddles && !limited.rainEffects.tireSpray,
-                    "Puddles and tire spray must follow rain unless opted out");
+            const char* reduced[] = {"client", "--rain", "--no-puddles", "--no-tire-spray", "--no-roof-runoff"};
+            const auto limited = multiplayer::parseOptions(5, const_cast<char**>(reduced), false);
+            require(effects.rainEffects.puddles && effects.rainEffects.tireSpray && effects.rainEffects.roofRunoff &&
+                    limited.weather.rain && !limited.rainEffects.puddles && !limited.rainEffects.tireSpray &&
+                    !limited.rainEffects.roofRunoff, "Puddles, spray and runoff must follow rain unless opted out");
             auto lit = options;
             lit.weather.changing = false;
             lit.lightning = false;

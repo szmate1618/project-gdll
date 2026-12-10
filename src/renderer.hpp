@@ -486,7 +486,7 @@ private:
     static void bindMeshAttributes(bool byteColors);
     void uploadBuildingBatches(const Model& source);
     void drawRain(const Camera& camera, double seconds, float nightBlend, const FlashlightView& flashlight);
-    void drawRainSurfaces(const VisibilityBounds& area, GLint modelLocation, GLint groundLocation);
+    bool drawRainSurfaces(const VisibilityBounds& area, GLint modelLocation, GLint groundLocation);
     void drawOpaqueTown(std::size_t first, const glm::mat4& query, const OcclusionView* occlusion = nullptr);
     void beginTownPass(glm::vec3 eye, const glm::mat4& projection, bool sunShadow = false);
     std::size_t queueBuildingDraw(const BuildingDrawRange& range);

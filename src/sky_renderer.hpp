@@ -42,7 +42,7 @@ private:
     GLuint sky_ = 0, disc_ = 0, stars_ = 0, rainbow_ = 0, vao_ = 0;
     SkyFogUniforms skyFog_, discFog_, starFog_, rainbowFog_;
     GLint rays_, zenith_, light_, glow_, gridStep_;
-    GLint discProjection_, discLight_, discColor_;
+    GLint discProjection_, discLight_, discColor_, discPhase_;
     GLint starProjection_, starMoon_, starBrightness_;
     GLint rainbowProjection_, rainbowSun_;
 };

@@ -46,6 +46,10 @@ RainRenderer::RainRenderer(const std::filesystem::path& shaderDirectory, DrawSur
     ParticleDrawState state;
     try {
         streaks_.init(shaderDirectory, "rain.vert");
+        if (effects.roofRunoff) {
+            runoff_.init(shaderDirectory, "roof_runoff.vert", "#define RUNOFF_SIDE " + std::to_string(runoffSide));
+            runoffIntensity_ = glGetUniformLocation(runoff_.program, "uIntensity");
+        }
         if (effects.splashes) splashes_.init(shaderDirectory, "rain_splash.vert", "#define RAIN_SPLASH 1");
         if (effects.tireSpray) {
             static_assert(TireSpray::maxCars * 4 * TireSpray::particlesPerWheel <= streakCount);
@@ -79,7 +83,7 @@ void RainRenderer::createShelterMap(const std::filesystem::path& directory) {
     shelterProgram_ = createShaderProgram(directory / "rain_shelter.vert", directory / "rain_shelter.frag");
     shelterModelLocation_ = glGetUniformLocation(shelterProgram_, "uModel");
     shelterWriteLocation_ = glGetUniformLocation(shelterProgram_, "uShelter");
-    const bool ground = splashesEnabled() || tireSprayEnabled();
+    const bool ground = splashesEnabled() || tireSprayEnabled() || roofRunoffEnabled();
     if (ground) groundLocation_ = glGetUniformLocation(shelterProgram_, "uGround");
 
     GLint texture, framebuffer;
@@ -152,7 +156,7 @@ void RainRenderer::updateShelterMap(glm::vec3 eye) {
     glBlendEquation(GL_MAX);
     glUseProgram(shelterProgram_);
     glUniform4f(shelterWriteLocation_, center.x, center.y, center.z, 1.0f / shelterSize);
-    drawSurfaces_({low, high}, shelterModelLocation_, groundLocation_);
+    hasShelter_ = drawSurfaces_({low, high}, shelterModelLocation_, groundLocation_);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
     if (scissor) glEnable(GL_SCISSOR_TEST);
@@ -166,6 +170,7 @@ void RainRenderer::release() noexcept {
     glDeleteBuffers(1, &seeds_);
     glDeleteVertexArrays(1, &vao_);
     glDeleteProgram(streaks_.program);
+    glDeleteProgram(runoff_.program);
     glDeleteProgram(splashes_.program);
     glDeleteProgram(spray_.program);
 }
@@ -212,6 +217,11 @@ void RainRenderer::draw(const Camera& camera, float aspect, double seconds, floa
     };
     prepare(streaks_);
     glDrawArraysInstanced(GL_TRIANGLES, 0, 6, GLsizei(streakCount * intensity));
+    if (roofRunoffEnabled() && hasShelter_) {
+        prepare(runoff_);
+        glUniform1f(runoffIntensity_, intensity);
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 2 * runoffSide * runoffSide);
+    }
     if (splashesEnabled()) {
         prepare(splashes_);
         glDrawArraysInstanced(GL_TRIANGLES, 0, 6, GLsizei(splashCount * intensity));

@@ -33,8 +33,8 @@ void Renderer::drawOpaqueTown(std::size_t first, const glm::mat4& query, const O
         sceneStats_.drawCalls += flushBuildingDraws();
     };
     // Opaque draws are sorted by source ID. Split at the few asphalt meshes
-    // only in rain, keeping source order and the dry shaders unchanged.
-    if (wetAsphalt_ && weather_.rain > 0) {
+    // only while wet, keeping source order and the dry shaders unchanged.
+    if (wetAsphalt_ && weather_.roadWetness > 0) {
         for (const auto index : asphaltSources_) {
             const auto road = std::lower_bound(next, opaqueScene_.end(), index);
             if (road == opaqueScene_.end()) break;

@@ -42,18 +42,21 @@ void Renderer::configureWeather(const WeatherOptions& options, const CollisionWo
 }
 
 void Renderer::setWeather(const WeatherState& state) {
-    if (distantCache_ && wetAsphalt_ && (state.rain > 0) != (weather_.rain > 0))
+    const float wetness = glm::max(state.rain, state.roadWetness);
+    if (distantCache_ && wetAsphalt_ && (wetness > 0) != (weather_.roadWetness > 0))
         distantCache_->invalidate();
     weather_ = state;
+    weather_.roadWetness = wetness;
 }
 
 void Renderer::setRain(bool enabled, RainEffects effects) {
-    weather_.rain = weather_.overcast = enabled ? 1.f : 0.f;
+    weather_.rain = weather_.roadWetness = weather_.overcast = enabled ? 1.f : 0.f;
     if (!enabled) rain_.reset();
-    else if (!rain_ || rain_->splashesEnabled() != effects.splashes || rain_->tireSprayEnabled() != effects.tireSpray) {
+    else if (!rain_ || rain_->splashesEnabled() != effects.splashes || rain_->tireSprayEnabled() != effects.tireSpray ||
+             rain_->roofRunoffEnabled() != effects.roofRunoff) {
         rain_ = std::make_unique<RainRenderer>(shaderDirectory_,
             [this](const VisibilityBounds& area, GLint model, GLint ground) {
-                drawRainSurfaces(area, model, ground);
+                return drawRainSurfaces(area, model, ground);
             }, effects);
     }
     const bool wet = enabled && effects.wetAsphalt && !asphaltSources_.empty();
@@ -147,26 +150,29 @@ void Renderer::drawRain(const Camera& camera, double seconds, float nightBlend, 
     rain_->draw(camera, float(width_) / float(height_), seconds, nightBlend, nightLighting_, beams, spray, weather_.rain);
 }
 
-void Renderer::drawRainSurfaces(const VisibilityBounds& area, GLint modelLocation, GLint groundLocation) {
+bool Renderer::drawRainSurfaces(const VisibilityBounds& area, GLint modelLocation, GLint groundLocation) {
     // Roofs and splash surfaces share one spatial query, independent of the
     // camera frustum. Their heights accumulate in separate texture channels.
     sceneVisibility_.query(area, shadowScene_);
+    bool hasShelter = false;
     glUniform1i(groundLocation, GL_FALSE);
     for (const auto index : shadowScene_) {
         if (fixedExteriorBatchForDraw_[index] == noBuildingBatch) continue;
+        hasShelter = true;
         const auto& draw = sceneDraws_[index];
         const auto& mesh = model_.meshes[draw.primitive];
         glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(draw.transform));
         glBindVertexArray(mesh.vao);
         glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
     }
-    if (groundLocation < 0) return;
+    if (groundLocation < 0) return hasShelter;
     glUniform1i(groundLocation, GL_TRUE);
     for (const auto index : shadowScene_) {
         const auto& draw = sceneDraws_[index];
         if (!draw.terrain && !draw.road) continue;
         drawSurfaceRegion(index, area, modelLocation);
     }
+    return hasShelter;
 }
 
 void Renderer::drawSurfaceRegion(std::size_t index, const VisibilityBounds& area, GLint modelLocation) {

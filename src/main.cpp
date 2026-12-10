@@ -302,6 +302,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--rain") options.weather.rain = true;
         else if (argument == "--no-wet-asphalt") options.rainEffects.wetAsphalt = false;
         else if (argument == "--no-rain-splashes") options.rainEffects.splashes = false;
+        else if (argument == "--no-roof-runoff") options.rainEffects.roofRunoff = false;
         else if (argument == "--no-puddles") options.rainEffects.puddles = false;
         else if (argument == "--no-tire-spray") options.rainEffects.tireSpray = false;
         else if (argument == "--no-flashlight-dust") options.flashlightDust = false;
@@ -512,6 +513,7 @@ void printHelp() {
               << "  --no-puddles        Keep wet asphalt without puddles or ripples\n"
               << "  --no-tire-spray     Disable spray behind moving cars\n"
               << "  --no-rain-splashes  Disable ground splashes during rain\n"
+              << "  --no-roof-runoff    Disable drips from nearby roof edges\n"
               << "  --no-flashlight-dust Disable floating dust in the flashlight beam\n"
               << "  --no-lightning      Keep rain without lightning or thunder\n"
               << "  --clouds            Enable drifting clouds in the sky\n"
@@ -2607,6 +2609,8 @@ int run(const Options& options) {
         app.displayedAnimationSeconds = options.animationTime.value_or(simulationClock.seconds());
         displayedHour = options.night ? 0.0 : options.dayNight.hourAt(simulationClock.seconds());
         auto lighting = viewer::dayNightLighting(displayedHour, {}, {}, atmosphere);
+        if (!options.night && lighting.sun.direction.y < 0)
+            lighting.moonPhase = options.dayNight.moonPhaseAt(simulationClock.seconds());
         if (options.weather.changing) {
             const auto weather = options.weather.at(app.displayedAnimationSeconds);
             weather.applyLighting(lighting, app.displayedAnimationSeconds, options.lightning);

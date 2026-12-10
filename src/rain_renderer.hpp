@@ -39,7 +39,8 @@ class RainRenderer {
 public:
     // Called only on cache misses. The second uniform selects ground instead
     // of shelter geometry. A negative location disables ground draws.
-    using DrawSurfaces = std::function<void(const VisibilityBounds&, GLint, GLint)>;
+    // Returns whether any roof candidates were submitted.
+    using DrawSurfaces = std::function<bool(const VisibilityBounds&, GLint, GLint)>;
     RainRenderer(const std::filesystem::path& shaderDirectory, DrawSurfaces drawSurfaces, RainEffects effects = {});
     ~RainRenderer();
     RainRenderer(const RainRenderer&) = delete;
@@ -47,6 +48,7 @@ public:
 
     bool splashesEnabled() const { return splashes_.program != 0; }
     bool tireSprayEnabled() const { return spray_.program != 0; }
+    bool roofRunoffEnabled() const { return runoff_.program != 0; }
 
     // Let wet asphalt sample the same roof map before the particle pass.
     class PuddleBinding {
@@ -79,7 +81,9 @@ private:
         GLint nightBlend, beamCount, positions, directions, color, cone;
         void init(const std::filesystem::path& directory, const char* vertex, std::string definitions = {});
     };
-    Pass streaks_{}, splashes_{}, spray_{};
+    Pass streaks_{}, splashes_{}, spray_{}, runoff_{};
+    GLint runoffIntensity_ = -1;
+    bool hasShelter_ = false;
     GLint wheels_ = -1, motion_ = -1;
     DrawSurfaces drawSurfaces_;
     std::optional<glm::vec3> shelterCenter_;
@@ -87,6 +91,7 @@ private:
     GLint shelterModelLocation_, shelterWriteLocation_, groundLocation_ = -1;
     static constexpr GLsizei streakCount = 3000;
     static constexpr GLsizei splashCount = 512;
+    static constexpr GLsizei runoffSide = 32; // 24 m square with probes every four shelter texels.
     GLuint vao_ = 0, seeds_ = 0;
 };
 

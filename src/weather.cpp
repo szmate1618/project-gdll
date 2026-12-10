@@ -40,7 +40,11 @@ WeatherState forecast(double seconds) {
     state.wind = band(.04f, .31f, .56f, .85f) * (storm ? 1.f : shower ? .62f : .85f);
     state.debris = state.wind * (wet ? 1.f - glm::smoothstep(.3f, .43f, t) : 1.f);
     if (wet) {
-        state.rain = band(.32f, .46f, .59f, .75f) * (storm ? 1.f : .43f);
+        const float peak = storm ? 1.f : .43f;
+        state.rain = band(.32f, .46f, .59f, .75f) * peak;
+        // Same onset as the rain, then drain into the clear part of this
+        // front. Absolute time keeps late joins and sleep jumps consistent.
+        state.roadWetness = band(.32f, .46f, .69f, .97f) * peak;
         state.mist = band(.62f, .79f, .83f, 1) * (storm ? .86f : .53f);
     }
     return state;
@@ -51,7 +55,7 @@ WeatherState WeatherOptions::at(double seconds) const {
     WeatherState state;
     if (changing && seconds > 0 && std::isfinite(seconds)) state = forecast(seconds);
     // Explicit effect switches keep their effect on throughout the forecast.
-    if (rain) state.rain = state.overcast = 1.f;
+    if (rain) state.rain = state.roadWetness = state.overcast = 1.f;
     if (clouds) state.clouds = 1.f;
     if (treeWind) state.wind = 1.f;
     if (fogPatches) state.mist = 1.f;

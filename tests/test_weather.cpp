@@ -10,8 +10,8 @@ void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
 
-std::array<float, 6> strengths(viewer::WeatherState s) {
-    return {s.clouds, s.overcast, s.rain, s.wind, s.mist, s.debris};
+std::array<float, 7> strengths(viewer::WeatherState s) {
+    return {s.clouds, s.overcast, s.rain, s.wind, s.mist, s.debris, s.roadWetness};
 }
 
 void checkForecast() {
@@ -28,8 +28,12 @@ void checkForecast() {
             peak.debris == 0 && options.at(180).mist > 0 && strengths(options.at(230)) == clear,
             "The opening storm must build, rain, lift into mist and clear");
     const auto before = options.at(60);
-    require(before.rain == 0 && before.clouds > .8f && before.debris > .5f,
+    require(before.rain == 0 && before.roadWetness == 0 && before.clouds > .8f && before.debris > .5f,
             "Wind and clouds must arrive before precipitation");
+    const auto clearing = options.at(170);
+    require(clearing.rain == 0 && clearing.roadWetness > .75f &&
+            options.at(190).roadWetness < clearing.roadWetness && options.at(190).roadWetness > 0 &&
+            options.at(215).roadWetness == 0, "Roads must gradually dry after the last rainfall");
 
     bool shower = false, dryWind = false, fog = false;
     auto previous = clear;
@@ -40,6 +44,7 @@ void checkForecast() {
             require(current[i] >= 0 && current[i] <= 1, "Weather intensity outside [0,1]");
             require(std::abs(current[i] - previous[i]) < .02f, "Weather jumped at a transition");
         }
+        require(state.roadWetness >= state.rain, "Roads dried during rain");
         if (state.rain > 0) require(state.clouds == 1 && state.overcast > .6f, "Rain under clear skies");
         shower |= state.rain > .3f && state.rain < .6f && state.wind < .7f && state.mist == 0;
         dryWind |= state.wind > .75f && state.overcast < .2f;
@@ -48,6 +53,7 @@ void checkForecast() {
     }
     require(shower && dryWind && fog, "Later fronts must vary in character");
     require(strengths(options.at(115)) == strengths(peak) &&
+            strengths(options.at(170)) == strengths(clearing) &&
             strengths(options.at(350)) == strengths(viewer::WeatherOptions{}.at(350)),
             "Seeking or joining late must reproduce the same weather");
     options.rain = options.clouds = options.fogPatches = options.treeWind = options.windDebris = true;

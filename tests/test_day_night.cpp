@@ -30,7 +30,13 @@ void checkClock() {
     require(clock.hourAt(600) == 11.0, "Half a cycle must advance twelve hours");
     require(clock.hourAt(1200) == 23.0 && clock.hourAt(1200000100) == 1.0,
             "Whole days must wrap without losing the start hour");
+    require(clock.moonPhaseAt(0) == 0 && clock.moonPhaseAt(100) == 0 &&
+            clock.moonPhaseAt(649) == 0 && clock.moonPhaseAt(650) == 1,
+            "The moon must keep its phase across midnight and advance at noon");
+    for (unsigned night = 0; night <= 8; ++night)
+        require(clock.moonPhaseAt(1200. * night) == night % 8, "Moon must cycle over eight nights");
     clock.dayLengthSeconds = 0;
+    require(clock.moonPhaseAt(1000000) == 0, "Frozen night must keep the full moon");
     require(std::isinf(clock.nextMidnightAtOrAfter(1000000)),
             "A clock frozen away from midnight cannot schedule a midnight wake");
     require(viewer::DayNightCycle{0, 0}.nextMidnightAtOrAfter(37) == 37,

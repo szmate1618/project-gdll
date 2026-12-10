@@ -182,6 +182,35 @@ void checkRainbow(viewer::Renderer& renderer, viewer::Camera camera) {
     renderer.setSky(true);
 }
 
+void checkMoonPhases(viewer::Renderer& renderer, viewer::Camera camera) {
+    auto night = viewer::dayNightLighting(0);
+    camera = camera.aimed(-night.sun.direction);
+    camera.cycleViewMode(); // Resolve the curve of the crescent at ten degrees.
+    int area[8]{};
+    for (unsigned phase = 0; phase < 8; ++phase) {
+        night.moonPhase = phase;
+        renderer.setDayNightLighting(night);
+        renderer.render(camera);
+        const auto image = pixels();
+        int left = 0, right = 0;
+        for (int y = height/2 - 36; y < height/2 + 36; ++y) {
+            for (int x = width/2 - 36; x < width/2 + 36; ++x) {
+                if (sample(image, x, y).r <= 180) continue;
+                if (x < width/2) ++left;
+                else ++right;
+            }
+        }
+        area[phase] = left + right;
+        if (phase == 2) require(left > 1200 && right < 30, "Waning half moon must be lit on the left");
+        if (phase == 6) require(right > 1200 && left < 30, "Waxing half moon must be lit on the right");
+    }
+    require(area[0] > 2800 && area[4] < 30, "Full and new moon must show a complete and absent disc");
+    for (int i = 0; i < 8; ++i) {
+        const int change = area[(i+1) % 8] - area[i];
+        require(i < 4 ? change < -250 : change > 250, "The moon must wane and wax through distinct phases");
+    }
+}
+
 void checkSkyFog(viewer::Renderer& renderer, viewer::Camera camera, const Image& day) {
     const auto draw = [&] {
         renderer.render(camera);
@@ -258,6 +287,7 @@ void checkSky(viewer::SceneDepthMode mode) {
     checkClouds(renderer, camera, day);
     checkSkyFog(renderer, camera, day);
     checkRainbow(renderer, camera);
+    checkMoonPhases(renderer, camera);
 
     for (const double hour : {6.7, 17.3, 0.0}) {
         const auto lighting = viewer::dayNightLighting(hour);

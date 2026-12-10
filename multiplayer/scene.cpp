@@ -118,6 +118,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
         else if (arg == "--no-lightning" && !server) o.lightning = false;
         else if (arg == "--rain" && !server) o.weather.rain = true;
         else if (arg == "--no-puddles" && !server) o.rainEffects.puddles = false;
+        else if (arg == "--no-roof-runoff" && !server) o.rainEffects.roofRunoff = false;
         else if (arg == "--no-tire-spray" && !server) o.rainEffects.tireSpray = false;
         else if (arg == "--clouds" && !server) o.weather.clouds = true;
         else if (arg == "--tree-wind" && !server) o.weather.treeWind = true;
@@ -152,8 +153,8 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
                                   << "        --weather changes weather over time (default outside the arena)\n"
                                   << "        --no-weather disables the forecast and keeps explicit effects\n"
                                   << "        --no-lightning disables storm flashes, bolts and thunder\n"
-                                  << "        --rain keeps local rain, splashes, wet roads, puddles and tire spray on\n"
-                                  << "        --no-puddles and --no-tire-spray disable those effects independently\n"
+                                  << "        --rain keeps local rain, splashes, roof runoff, wet roads, puddles and tire spray on\n"
+                                  << "        --no-puddles, --no-tire-spray and --no-roof-runoff disable those effects independently\n"
                                   << "        --clouds enables drifting clouds in the sky\n"
                                   << "        --tree-wind enables wind in nearby trees and shrubs\n"
                                   << "        --wind-debris enables wind-blown leaves and scraps of paper\n"

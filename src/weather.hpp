@@ -8,6 +8,7 @@ struct Atmosphere;
 // independent so scattered clouds can gather before the sun fades.
 struct WeatherState {
     float clouds = 0, overcast = 0, rain = 0, wind = 0, mist = 0, debris = 0;
+    float roadWetness = 0; // May outlast precipitation, never drives falling rain.
 
     Atmosphere atmosphere(Atmosphere base) const;
     void applyLighting(DayNightLighting& lighting, double seconds, bool lightning) const;

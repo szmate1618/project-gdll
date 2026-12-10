@@ -402,10 +402,58 @@ void checkPuddles() {
     }
     require(moving > 100 && steady > moving, "Ripples must animate within stable puddle outlines");
     require(frame(false, .7) == wet, "Switching off puddles must keep the original wet asphalt");
+    const auto drying = [&](float wetness, bool puddles, double time) {
+        renderer.setRain(true, {true, false, puddles, false});
+        viewer::WeatherState weather;
+        weather.roadWetness = wetness;
+        renderer.setWeather(weather);
+        renderer.render(view, time);
+        return pixels();
+    };
+    const auto full = drying(1, true, .7);
+    require(full == drying(1, true, 1.4), "Drops and ripples must stop while roads are still wet");
+    const auto pools = changed(full, drying(1, false, .7));
+    const auto damp = drying(.55f, false, .7);
+    const auto remaining = changed(damp, drying(.55f, true, .7));
+    require(remaining > 0 && remaining < pools && changed(damp, drying(0, false, .7)) > 2000,
+            "Puddles must shrink while exposed asphalt retains a damp sheen");
     renderer.setNight(true);
     const auto dark = frame(false, .5);
     require(changed(frame(true, .5), dark) > 100, "The night road pass must also show puddles");
     viewer::Renderer::checkErrors("puddles");
+}
+
+void checkRoofRunoff() {
+    viewer::Model model;
+    addSurface(model, "roads_asphalt", 0, 0);
+    addSurface(model, "building_test_roof", -15, 4, 15);
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.resize(width, height);
+    renderer.setShadows(false);
+    auto view = camera();
+    view.setPosition({5, 1.7f, 0});
+    view.setOrientation(180, 3);
+    const auto frame = [&](bool runoff, double time) {
+        renderer.setRain(true, {false, false, false, false, runoff});
+        renderer.render(view, time);
+        return pixels();
+    };
+    const auto rain = frame(false, .7);
+    const auto drips = frame(true, .7);
+    require(changed(rain, drips) > 30 && drips == frame(true, .7),
+            "Exposed eaves must shed repeatable drops even with splashes and spray disabled");
+    const auto later = frame(true, .82);
+    const auto laterRain = frame(false, .82);
+    int moved = 0;
+    for (std::size_t i = 0; i < rain.size(); i += 3)
+        if (drips[i] - rain[i] > 5 && later[i] == laterRain[i]) ++moved;
+    require(moved > 10, "Runoff must fall independently of ordinary rain");
+    view.setPosition({11.6f, 1.7f, 0});
+    require(frame(true, .7) == frame(false, .7), "Distant eaves must stop emitting visible runoff");
+    view.setOrientation(0, 0);
+    view.setPosition({-15, 1.7f, 0});
+    require(frame(true, .7) == frame(false, .7), "A continuous roof must not drip inside");
+    viewer::Renderer::checkErrors("roof runoff");
 }
 
 void checkTireSpray() {
@@ -571,7 +619,10 @@ void checkState() {
     target.resize(width, height);
     target.render(camera());
     int refreshes = 0;
-    viewer::RainRenderer rain(VIEWER_SHADER_DIR, [&](const viewer::VisibilityBounds&, GLint, GLint) { ++refreshes; });
+    viewer::RainRenderer rain(VIEWER_SHADER_DIR, [&](const viewer::VisibilityBounds&, GLint, GLint) {
+        ++refreshes;
+        return false;
+    });
     GLint program = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &program);
     GLuint vao = 0;
@@ -652,6 +703,7 @@ int main() {
         checkShelter();
         checkWetAsphalt();
         checkPuddles();
+        checkRoofRunoff();
         checkTireSpray();
         checkSplashes();
         checkDust();

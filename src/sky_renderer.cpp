@@ -57,6 +57,7 @@ SkyRenderer::SkyRenderer(const std::filesystem::path& shaders, bool clouds) {
     discProjection_ = glGetUniformLocation(disc_, "uProjectionView");
     discLight_ = glGetUniformLocation(disc_, "uLight");
     discColor_ = glGetUniformLocation(disc_, "uColor");
+    discPhase_ = glGetUniformLocation(disc_, "uPhase");
     starProjection_ = glGetUniformLocation(stars_, "uProjectionView");
     starMoon_ = glGetUniformLocation(stars_, "uMoon");
     starBrightness_ = glGetUniformLocation(stars_, "uBrightness");
@@ -81,6 +82,9 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
     const auto sun = glm::normalize(lighting.sun.direction);
     const float twilight = (1.f - glm::smoothstep(0.f, .32f, sun.y)) * glm::smoothstep(-.105f, 0.f, sun.y);
     const bool moon = sun.y < -.06f;
+    // The projected terminator sweeps across the disc, then reverses sides.
+    const float phase = moon ? glm::cos(glm::radians(45.f * lighting.moonPhase)) : 1.f;
+    const float litFraction = .5f * (1.f + phase);
     const auto light = moon ? -sun : sun;
     const float visibility = moon ? glm::smoothstep(.06f, .18f, light.y)
                                   : glm::smoothstep(-.06f, .01f, sun.y);
@@ -88,7 +92,7 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
     auto glow = moon ? glm::vec3(.13f, .19f, .29f) * visibility
                      : glm::mix(glm::vec3(.46f, .40f, .29f), glm::vec3(.83f, .38f, .085f), twilight) * visibility;
     zenith = glm::mix(zenith, horizon * glm::vec3(.58f, .66f, .76f), overcast);
-    glow *= glm::mix(1.f, .18f, overcast);
+    glow *= glm::mix(1.f, .18f, overcast) * litFraction;
     // Rotate a ray through each corner of the current lens. The same rotation
     // projects stars, so neither the sky nor stars have any translation parallax.
     glm::mat3 rays = glm::transpose(glm::mat3(view));
@@ -108,7 +112,7 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
     glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 2 * (columns + 1), rows);
 
     const auto rotation = projection * glm::mat4(glm::mat3(view));
-    if (overcast < 1.f && visibility > 0.f) {
+    if (overcast < 1.f && visibility > 0.f && litFraction > 0.f) {
         const auto color = moon ? glm::vec3(.86f, .91f, 1.f)
                                 : glm::mix(glm::vec3(1, .99f, .87f), glm::vec3(1, .91f, .56f), twilight);
         glEnable(GL_BLEND);
@@ -118,6 +122,7 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
         glUniformMatrix4fv(discProjection_, 1, GL_FALSE, glm::value_ptr(rotation));
         glUniform4f(discLight_, light.x, light.y, light.z, moon ? .016f : .012f);
         glUniform4f(discColor_, color.r, color.g, color.b, visibility * (1.f - overcast));
+        glUniform2f(discPhase_, phase, lighting.moonPhase < 4 ? 1.f : -1.f);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
     if (overcast < 1.f && sun.y < 0.f) {
@@ -128,13 +133,13 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
         glUseProgram(stars_);
         starFog_.set(fog);
         glUniformMatrix4fv(starProjection_, 1, GL_FALSE, glm::value_ptr(rotation));
-        glUniform3f(starMoon_, -sun.x, -sun.y, -sun.z);
+        glUniform4f(starMoon_, -sun.x, -sun.y, -sun.z, litFraction);
         glUniform1f(starBrightness_, glm::smoothstep(0.f, .16f, -sun.y) * (1.f - overcast));
         glDrawArrays(GL_POINTS, 0, 1450);
         if (!pointSize) glDisable(GL_PROGRAM_POINT_SIZE);
     }
     if (clouds_ && weather.clouds > 0)
-        clouds_->draw(rays, light * visibility, fog, lighting.nightBlend, twilight, overcast, weather.clouds, seconds);
+        clouds_->draw(rays, light * (visibility * litFraction), fog, lighting.nightBlend, twilight, overcast, weather.clouds, seconds);
     // Sunlit drops sit in front of the clouds. Above 43 degrees of solar
     // elevation even the outer edge of the bow is below the horizon.
     if (weather.rain > 0.f && overcast < 1.f && sun.y > .035f && sun.y < .682f) {

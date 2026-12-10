@@ -266,7 +266,7 @@ float alphaMaskCutoff() {
 }
 
 #ifdef WET_ASPHALT
-uniform float uWetness;
+uniform vec2 uWetness; // Road water and current rainfall.
 #endif
 #ifdef RAIN_PUDDLES
 uniform sampler2D uShelterMap;
@@ -312,10 +312,11 @@ vec3 puddles(vec3 road, float distanceFromEye, float grazing, float slope) {
     vec2 axis = mat2(0.8, 0.6, -0.6, 0.8) * p;
     float pools = 0.62 * roadNoise(axis * vec2(0.65, 0.88))
                 + 0.27 * roadNoise(p * 2.1) + 0.11 * roadNoise(axis * 6.2);
-    float coverage = smoothstep(0.59, 0.64, pools) * smoothstep(0.97, 0.995, slope)
+    // As water recedes, the deepest parts of each pool dry last.
+    float coverage = smoothstep(0.59, 0.64, pools - 0.26 * (1.0 - uWetness.x)) * smoothstep(0.97, 0.995, slope)
                    * (1.0 - smoothstep(12.0, 18.0, distanceFromEye));
     if (coverage <= 0.0) return road;
-    float wave = ripple(p * 1.38, footprint * 1.38);
+    float wave = uWetness.y > 0.0 ? uWetness.y * ripple(p * 1.38, footprint * 1.38) : 0.0;
     // Approximate the reflected overcast sky with the live horizon color.
     float reflection = 0.14 + 0.60 * grazing * grazing + 0.24 * wave;
     return mix(road, mix(road * 0.65, uHazeColor, clamp(reflection, 0.0, 1.0)), coverage);
@@ -483,7 +484,7 @@ void main() {
 #ifdef RAIN_PUDDLES
     wetColor = puddles(wetColor, distanceFromEye, grazing, abs(normal.y));
 #endif
-    linearColor = mix(linearColor, wetColor, uWetness);
+    linearColor = mix(linearColor, wetColor, uWetness.x);
 #endif
     // Haze affects unlit tree cards too, after alpha discard and lighting but
     // before output encoding. Keep material alpha intact for blended surfaces.

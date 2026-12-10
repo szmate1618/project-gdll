@@ -360,15 +360,16 @@ The sun test requires sunlight shadows. Neither affects the server or map finger
 
 [Changing weather](../docs/VIEWER.md#changing-weather) is on by default
 outside the enclosed arena. Clients follow the session clock, including
-after a late join. Use `--no-weather` to turn off the local forecast or
+after a late join. The same clock drives the [eight-night moon cycle](../docs/VIEWER.md#sky)
+and road drying after showers. Use `--no-weather` to turn off the local forecast or
 `--no-lightning` to disable storm flashes, bolts and thunder. Neither requires
 a host setting. [Thunder](../docs/AUDIO.md#thunder) follows each strike after
 1–6 seconds and softens indoors. Each client handles playback locally.
 
 Use `--rain` for [constant rain, ground splashes and wet roads](../docs/VIEWER.md#rain).
-Exposed asphalt shows puddles with expanding ripples. Nearby moving cars
-throw spray behind their wheels. Disable either effect locally with
-`--no-puddles` or `--no-tire-spray`. At night your flashlight, nearby players'
+Exposed asphalt shows puddles with expanding ripples. Nearby roofs drip
+and moving cars throw spray behind their wheels. Disable these effects locally
+with `--no-puddles`, `--no-roof-runoff` or `--no-tire-spray`. At night your flashlight, nearby players'
 flashlights and car headlights illuminate the rain and spray. Rain audio
 softens indoors. Rain skips the enclosed arena. Use `--no-weather --rain`
 for fixed rain without storm flashes.

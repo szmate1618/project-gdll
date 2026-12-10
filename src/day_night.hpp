@@ -23,6 +23,7 @@ struct DayNightLighting {
     glm::vec3 unlitColor{1.0f};
     float nightBlend = 0.0f; // Also fades the camera flashlight and rain lighting.
     LightningStrike lightning;
+    unsigned moonPhase = 0; // DayNightCycle phase, full for fixed night scenes.
 };
 
 // Stylized east-to-west sun path: sunrise at 06:00, sunset at 18:00.

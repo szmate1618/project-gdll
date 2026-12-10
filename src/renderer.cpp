@@ -764,11 +764,11 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     if (activeBasicProgram_ != program_) selectBasicShader(true);
     applyLighting(camera, shadowView, lighting, flashlight, flashlightCasting);
     std::optional<RainRenderer::PuddleBinding> puddleMap;
-    if (wetAsphalt_ && weather_.rain > 0) {
+    if (wetAsphalt_ && weather_.roadWetness > 0) {
         // The general lighting pass above establishes indoor sun occlusion.
         const auto& road = selectWetAsphaltShader();
         prepareCameraProgram();
-        glUniform1f(road.wetness, weather_.rain);
+        glUniform2f(road.wetness, weather_.roadWetness, weather_.rain);
         if (wetAsphalt_->puddles)
             puddleMap.emplace(*rain_, camera.position(), road.shelterMap, road.shelter, road.time, animationSeconds);
         selectBasicShader(true);

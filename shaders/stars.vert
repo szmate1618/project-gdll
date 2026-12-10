@@ -1,7 +1,7 @@
 #version 330 core
 uniform mat4 uProjectionView;
 uniform float uBrightness;
-uniform vec3 uMoon;
+uniform vec4 uMoon; // Direction and illuminated fraction.
 out vec3 vColor;
 
 // A fixed catalogue generated from vertex IDs, uniform in azimuth and height.
@@ -23,7 +23,7 @@ void main() {
     float brightness = random(seed + 2u);
     brightness *= brightness * brightness;
     vec3 color = mix(vec3(0.68, 0.80, 1.0), vec3(1.0, 0.88, 0.71), random(seed + 3u));
-    float visible = smoothstep(0.04, 0.35, y) * (1.0 - smoothstep(0.995, 0.9998, dot(direction, uMoon)));
+    float visible = smoothstep(0.04, 0.35, y) * (1.0 - uMoon.w * smoothstep(0.995, 0.9998, dot(direction, uMoon.xyz)));
     vColor = color * (0.25 + 0.75 * brightness) * visible * uBrightness * skyTransmission(y);
     gl_Position = uProjectionView * vec4(direction, 0.0);
     gl_Position.z = 0.0;

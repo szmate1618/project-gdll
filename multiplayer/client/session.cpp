@@ -1405,6 +1405,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         if (graphics.window && (!feedback || prediction.ready())) {
             const double seconds = snapshots.animationSeconds();
             auto lighting = viewer::dayNightLighting(scene.dayNight.hourAt(seconds));
+            if (lighting.sun.direction.y < 0) lighting.moonPhase = scene.dayNight.moonPhaseAt(seconds);
             if (graphics.weather.changing) {
                 const auto weather = graphics.weather.at(seconds);
                 weather.applyLighting(lighting, seconds, options.lightning);
