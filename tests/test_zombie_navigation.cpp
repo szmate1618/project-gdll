@@ -177,6 +177,22 @@ void followNeverSearches() {
             "A teleport triggered a runtime search instead of invalidating the route");
 }
 
+void optionalRouteReplacement() {
+    viewer::ZombieNavigation navigation(grid({"....#..","....#.."}),1);
+    const viewer::CollisionWorld world(viewer::Model{});
+    const glm::vec3 feet{1.5f,0,.5f};
+    require(navigation.plan(0,feet,{3.5f,0,.5f}),"Could not start the original route");
+    const auto original=navigation.pathFor(0);
+    require(!navigation.tryPlan(0,feet,{5.5f,0,.5f}) && !navigation.tryPlan(0,feet,{-1,0,0}) &&
+            navigation.pathFor(0)==original && navigation.follow(0,feet,1,.1f,world).x>0,
+            "A rejected destination must leave the previous route usable");
+    require(navigation.tryPlan(0,feet,{.5f,0,.5f}) && navigation.pathFor(0)!=original &&
+            navigation.follow(0,feet,1,.1f,world).x<0,
+            "A reachable destination must replace the original route");
+    require(!navigation.plan(0,feet,{-1,0,0}) && !navigation.pathFor(0),
+            "Failed mandatory planning must still release the previous route");
+}
+
 void movementValidationReuse() {
     viewer::ZombieNavigation navigation(grid({"....", ".##.", "...."}),2);
     const viewer::CollisionWorld world(viewer::Model{});
@@ -315,7 +331,7 @@ int main() {
         // single 7.6 micrometre increment on Z, below the body movement cutoff.
         tangentCornerAtMapScale(1782.771,30.87,.031);
         tangentCornerAtMapScale(865.741,103.87,2.766);
-        displacedBesideWall();followNeverSearches();movementValidationReuse();coverageRegionReuse();disconnectedAndOverflow();coldCornerReplacement();treeOnTurn();treeBypass();
+        displacedBesideWall();followNeverSearches();optionalRouteReplacement();movementValidationReuse();coverageRegionReuse();disconnectedAndOverflow();coldCornerReplacement();treeOnTurn();treeBypass();
         std::cout<<"scenario route/no-runtime-search/disconnection/overflow/trunk tests passed\n";return 0;
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }

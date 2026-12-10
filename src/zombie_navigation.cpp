@@ -191,39 +191,45 @@ ZombieNavigation::ZombieNavigation(const std::filesystem::path& path,std::size_t
 ZombieNavigation::~ZombieNavigation()=default;
 
 bool ZombieNavigation::plan(std::size_t id,glm::vec3 feet,glm::vec3 target) {
+    if (tryPlan(id,feet,target)) return true;
+    impl_->release(id);
+    return false;
+}
+
+bool ZombieNavigation::tryPlan(std::size_t id,glm::vec3 feet,glm::vec3 target) {
     auto& p=*impl_;
     if (id>=p.states.size()) throw std::out_of_range("Invalid zombie navigation ID");
+    if (!finite(feet) || !finite(target)) {
+        p.status=navmesh_path::Status::blockedEndpoint;
+        return false;
+    }
+    const auto position=horizontal(feet),goal=horizontal(target);
+    const auto startPolygon=p.mesh.locate(point(position)),goalPolygon=p.mesh.locate(point(goal));
+    if (startPolygon==navmesh_path::noPolygon || goalPolygon==navmesh_path::noPolygon) {
+        p.status=navmesh_path::Status::blockedEndpoint;
+        return false;
+    }
+    if (p.mesh.component(startPolygon)!=p.mesh.component(goalPolygon)) {
+        p.status=navmesh_path::Status::noPath;
+        return false;
+    }
+    ++p.stats.requests;
+    const auto path=p.paths.request(id,point(position),point(goal));
+    p.status=p.paths.lastStatus();
+    if (path==navmesh_path::invalidPath) { ++p.stats.failedPaths;return false; }
+
+    // The path manager replaces an existing path only on success. Keep the
+    // follower and its cached movement checks in sync with that same decision.
     auto& s=p.states[id];
     s.follow={};
     p.recovery[id].valid=false;
     s.checkedMovement=false;
     s.coverage.valid=false;
-    if (!finite(feet) || !finite(target)) {
-        p.release(id);
-        p.status=navmesh_path::Status::blockedEndpoint;
-        return false;
-    }
-    const auto position=horizontal(feet),goal=horizontal(target);
     s.plannedGoal=goal;s.lastPosition=position;s.recorded=true;
-    const auto startPolygon=p.mesh.locate(point(position)),goalPolygon=p.mesh.locate(point(goal));
-    if (startPolygon==navmesh_path::noPolygon || goalPolygon==navmesh_path::noPolygon) {
-        p.release(id);
-        p.status=navmesh_path::Status::blockedEndpoint;
-        return false;
-    }
-    if (p.mesh.component(startPolygon)!=p.mesh.component(goalPolygon)) {
-        p.release(id);
-        p.status=navmesh_path::Status::noPath;
-        return false;
-    }
     s.goalPolygon=goalPolygon;s.currentPolygon=startPolygon;
-    ++p.stats.requests;
-    s.path=p.paths.request(id,point(position),point(goal));
-    s.hasPlan=s.path!=navmesh_path::invalidPath;
-    p.status=p.paths.lastStatus();
-    if (s.hasPlan) ++p.stats.foundPaths;
-    else { ++p.stats.failedPaths;p.release(id); }
-    return s.hasPlan;
+    s.path=path;s.hasPlan=true;
+    ++p.stats.foundPaths;
+    return true;
 }
 
 glm::vec2 ZombieNavigation::follow(std::size_t id,glm::vec3 feet,

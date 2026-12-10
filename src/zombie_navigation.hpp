@@ -38,8 +38,10 @@ public:
 
     // Explicit bounded planning: calculate and retain a route now. Following
     // never starts searches; runtime callers own scheduling/retry budgets.
-    // Returns false for invalid endpoints or a failed search.
+    // Returns false and releases the previous route on failure.
     bool plan(std::size_t id, glm::vec3 feet, glm::vec3 goal);
+    // A speculative change of destination preserves the active route on failure.
+    bool tryPlan(std::size_t id, glm::vec3 feet, glm::vec3 goal);
     // Follow only the stored route and goal; never start or retry a search.
     // Invalidated routes and overflowing local trunk queries stop safely.
     glm::vec2 follow(std::size_t id, glm::vec3 feet,
