@@ -27,10 +27,17 @@ public:
     // First call establishes the clock. Whole subsequent simulation seconds
     // diffuse/decay synchronously, then deposit one unit per eligible emitter.
     void update(double seconds, const std::vector<ScentEmitter>& emitters);
-    std::vector<Cell> ascent(glm::vec3 feet) const; // Start through peak, strictly uphill.
+    // Follow concentration to a trail, then favor newer direct deposits.
+    std::vector<Cell> ascent(glm::vec3 feet) const;
     std::size_t activeCells() const { return cells_.size(); }
 private:
-    std::map<Cell, float> cells_;
+    static constexpr std::uint8_t expired = 120; // Seconds without a direct deposit.
+    struct Sample {
+        float concentration = 0;
+        std::uint8_t age = expired;
+    };
+    Sample sample(Cell cell) const;
+    std::map<Cell, Sample> cells_;
     std::optional<double> tick_;
 };
 } // namespace viewer

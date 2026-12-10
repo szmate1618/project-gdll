@@ -176,10 +176,15 @@ weighting approximates circular diffusion; ascent compares scent rise divided by
 20 m or 20√2 m. Values below 0.000001 are removed. One continuously bleeding
 stationary player settles at approximately 400 m of detectable scent measured
 between cell centers. Older peaks remain when the player moves or stops bleeding.
+Each cell also remembers the age of its last direct blood deposit for 120
+simulation seconds. Age stays in that cell as the concentration spreads. Dogs
+prefer a younger neighboring deposit, even across a drop in concentration.
+At equal age, including where all deposits have expired, they follow the
+steepest positive concentration slope. Both rules prevent loops within a scan.
 
 Idle, wandering and fetching dogs may start **hunting** from a scented cell.
 Player-directed looking, investigation, pursuit and attacks take priority.
-Ascent records a strictly uphill chain through the scent grid. Try its peak,
+Ascent records a chain through the scent grid. Try its endpoint,
 then up to two preceding cells. Each candidate must provide a supported outdoor
 navmesh point inside that cell; a bounded center-first probe set may miss very
 small walkable patches. Disconnected/invalid candidates fail safely. Publish

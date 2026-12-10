@@ -50,8 +50,32 @@ void gradientsAndHistory() {
     grid.update(2000,{});
     require(grid.activeCells() == 0,"Abandoned scent must eventually decay below the sparse cutoff");
 }
+void movingTrail() {
+    ScentGrid grid;
+    grid.update(0,{});
+    grid.update(90,{{{10,0,10},true,true}});
+    grid.update(91,{{{30,0,10},true,true}});
+    grid.update(92,{{{50,0,10},true,true}});
+    require(grid.at(ScentGrid::Cell{0,0}) > grid.at(ScentGrid::Cell{2,0}),
+            "The old resting spot should still be stronger than the new trail");
+    const auto leadsTo = [&](float x, int cell) {
+        const auto path = grid.ascent({x,0,10});
+        return !path.empty() && path.back() == ScentGrid::Cell{cell,0};
+    };
+    require(leadsTo(-50,2),
+            "A dog approaching from outside the trail must follow newer deposits beyond an old peak");
+    grid.update(93,{{{70,0,10},true,false},{{30,0,10},false,true}});
+    require(leadsTo(10,2),
+            "Indoor movement, bandaging and diffusion must not refresh the trail");
+    grid.update(94,{{{30,0,10},true,true}});
+    require(leadsTo(50,1),
+            "Retracing a route must reverse the trail toward the latest deposit");
+    grid.update(214,{});
+    require(leadsTo(50,0),
+            "Expired trail direction must give way to the remaining concentration gradient");
+}
 }
 int main() {
-    try { clockAndEmission(); gradientsAndHistory(); std::cout << "Scent grid diffusion and gradients passed\n"; }
+    try { clockAndEmission(); gradientsAndHistory(); movingTrail(); std::cout << "Scent grid diffusion and gradients passed\n"; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }
