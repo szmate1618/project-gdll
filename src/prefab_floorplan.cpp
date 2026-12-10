@@ -3,6 +3,7 @@
 #include "apartment_rooms.hpp"
 #include "apartment_common.hpp"
 #include "house_polygon.hpp"
+#include "house_navigation_space.hpp"
 #include "house_basement.hpp"
 #include "building_use.hpp"
 
@@ -82,6 +83,9 @@ std::optional<HouseFloorplan> generatePrefabFloorplan(const Model& model, const 
     if (!apartment_layout::subdivideRooms(*layout,windows)) return std::nullopt;
     addHouseBasement(result, *layout, source, entrances, shell);
     house_layout::buildGeometry(result, source, *layout, shell.origin, shell.u, shell.v, {shell.low, shell.high}, shell.outline);
+    // The apartment tiler leaves all lobby, corridor and stair seams open.
+    // Narrow subdivisions need clearance from the real walls of the union.
+    result.passages = commonRoomPassages(result);
     appendApartmentCommonGeometry(result, entrances);
     if (result.doors.size() > prefabDoorCapacity(block, source.doors.size())) throw std::logic_error("Prefab door reservation was exceeded");
     result.minimum = glm::vec3(std::numeric_limits<float>::max()); result.maximum = -result.minimum;

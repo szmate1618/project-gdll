@@ -27,20 +27,31 @@ std::uint32_t slots(std::size_t population) {
 // Choose a representable point around a portal corner whose complete incoming
 // and outgoing connections are covered. Never widen mesh boundary tolerances.
 glm::vec2 roundedConnection(const navmesh_path::Mesh& mesh,navmesh_path::Point anchor,
-                            navmesh_path::Point following,glm::vec2 position,float speed,float dt) {
+                            navmesh_path::Point following,glm::vec2 position,float speed,float dt,float reach) {
     const glm::vec2 target{float(anchor.x),float(anchor.z)};
     const float precision=4*std::numeric_limits<float>::epsilon()*std::max({1.f,std::abs(position.x),std::abs(position.y)});
-    if(glm::length(target-position)>std::max(.15f,speed*dt+precision)) return {0,0};
+    if(glm::length(target-position)>std::max(reach,speed*dt+precision)) return {0,0};
     std::array<float,5> xs{},zs{};xs[2]=target.x;zs[2]=target.y;
     for(int i=1;i>=0;--i) {xs[i]=std::nextafter(xs[i+1],-std::numeric_limits<float>::infinity());zs[i]=std::nextafter(zs[i+1],-std::numeric_limits<float>::infinity());}
     for(int i=3;i<5;++i) {xs[i]=std::nextafter(xs[i-1],std::numeric_limits<float>::infinity());zs[i]=std::nextafter(zs[i-1],std::numeric_limits<float>::infinity());}
     float best=std::numeric_limits<float>::max();glm::vec2 velocity{0};
-    for(float x:xs) for(float z:zs) {
-        const glm::vec2 candidate{x,z},offset=candidate-position;const float gap=glm::length(offset);
-        if(gap<=1e-5f || gap>=best || !mesh.segmentClear(point(position),point(candidate)) || !mesh.segmentClear(point(candidate),following)) continue;
+    const auto consider = [&](glm::vec2 candidate) {
+        const auto offset = candidate-position;
+        const float gap = glm::length(offset);
+        if (gap<=1e-5f || gap>=best || !mesh.segmentClear(point(position),point(candidate)) ||
+            !mesh.segmentClear(point(candidate),following)) return;
         const auto approach=offset*(std::min(speed,gap/dt)/gap);
-        if(!mesh.segmentClear(point(position),point(position+approach*dt))) continue;
-        best=gap;velocity=approach;
+        if (!mesh.segmentClear(point(position),point(position+approach*dt))) return;
+        best=gap;
+        velocity=approach;
+    };
+    for (float x : xs) for (float z : zs) consider({x,z});
+    // A tangent exit can require a larger offset on one axis than two
+    // adjacent floats allow. Try nearby connections before declaring a stall.
+    for (const float radius : {.002f, .01f, .04f}) {
+        if (best < std::numeric_limits<float>::max()) break;
+        for (int x=-1; x<=1; ++x) for (int z=-1; z<=1; ++z)
+            if (x || z) consider(target + glm::vec2(x,z)*radius);
     }
     return velocity;
 }
@@ -50,7 +61,7 @@ glm::vec2 recoverPathVelocity(const navmesh_path::Mesh& mesh,navmesh_path::PathV
     const auto corner=segment+1;
     if(corner>=path.size) return {0,0};
     if(corner+1<path.size) {
-        const auto v=roundedConnection(mesh,path[corner],path[corner+1],position,speed,dt);
+        const auto v=roundedConnection(mesh,path[corner],path[corner+1],position,speed,dt,.15f);
         if(glm::dot(v,v)>0) return v;
     }
     // Avoidance or float interpolation may leave the previously visible path
@@ -69,7 +80,10 @@ glm::vec2 recoverPathVelocity(const navmesh_path::Mesh& mesh,navmesh_path::PathV
     // neighboring float alone can walk backward along a boundary indefinitely.
     const double ahead=std::sqrt(std::max(0.,step*step-lateralSquared));
     const double forward=std::min(1.,t+ahead/std::sqrt(length));
-    return roundedConnection(mesh,{a.x+dx*forward,a.z+dz*forward},b,position,speed,dt);
+    // A body pushed sideways can lose sight of the next corner by more
+    // than the waypoint arrival radius. Stay within the local movement
+    // allowance and walk back to the stored leg at ordinary speed.
+    return roundedConnection(mesh,{a.x+dx*forward,a.z+dz*forward},b,position,speed,dt,.5f);
 }
 
 void validateMesh(const navmesh_path::Mesh& mesh) {

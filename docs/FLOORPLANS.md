@@ -435,8 +435,12 @@ its static collision, while flat contents use the separate physical-item path.
 Rooms tile the actual footprint, including modest recesses or skewed facades.
 Clipping keeps small facade fragments until adjacent tiles are joined; common
 areas wrapping around the stair core are represented by simple adjoining
-polygons, without inserting extra walls. Disconnected areas, unusable door
-approaches or an unfittable core reject that candidate layout.
+polygons, without inserting extra walls. Common boundaries at least 75 cm
+wide become open passages. Navigation measures clearance against the walls
+of the connected area, retaining real partitions and stair openings. Fixed
+lobby and stair details reserve the paths computed by the same graph.
+Disconnected areas, unusable door approaches or an unfittable core reject
+that candidate layout.
 
 To audit an existing publication without changing it:
 
@@ -452,10 +456,12 @@ counts generated flats and checks exclusive room ownership, essential room
 purposes and navigation from exterior entrances to every room.
 `--check-common` additionally samples a standing-player capsule every 8 cm along
 graph edges against the new fixed details, independently of graph connectivity.
-The [published-map validation report](benchmarks/prefab-interiors-2026-11-16.md)
-records coverage, tested blocks and the remaining source-layout limitations.
-Track the next walkthrough, navigation, persistence/performance and household
-variation passes in [the prefab TODOs](../tasks/prefab-interiors.md).
+The audit lists missing doors with threshold heights, isolated doors and
+landings, and counts of unreachable rooms by kind. The [December walk and
+warning audit](benchmarks/prefab-walk-2026-12-10.md) includes the command
+for the optional multiplayer `walk_prefab_interiors` target, the results for
+each [November warning](benchmarks/prefab-interiors-2026-11-16.md), screenshots
+and the remaining [playability tasks](../tasks/prefab-interiors.md).
 
 ## Ground-storey rooms
 

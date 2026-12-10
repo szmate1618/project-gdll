@@ -1,10 +1,10 @@
 # TODO: Validate prefab playability and add household variety
 
-**Status:** TODO. Build on the [prefab interiors](../docs/FLOORPLANS.md#prefab-apartment-blocks)
-and [published-map validation](../docs/benchmarks/prefab-interiors-2026-11-16.md).
-These follow-ups concern apartment blocks; family-house work remains separate.
+The [December walkthrough and warning audit](../docs/benchmarks/prefab-walk-2026-12-10.md)
+covers the first two tasks. See the [prefab design](../docs/FLOORPLANS.md#prefab-apartment-blocks)
+and [original publication audit](../docs/benchmarks/prefab-interiors-2026-11-16.md).
 
-- [ ] **1. Walk through representative blocks in the actual map.**
+- [x] **1. Walk through representative blocks in the actual map.**
   Choose a compact block, a long slab and a tall tower from the existing
   publication. Exercise street → entrance → stairs → furnished flats with
   actual player movement, a small pursuing zombie group and two multiplayer
@@ -15,7 +15,7 @@ These follow-ups concern apartment blocks; family-house work remains separate.
   **Acceptance:** a repeatable walkthrough report identifies concrete movement,
   door or furnishing problems and prioritizes fixes using actual gameplay.
 
-- [ ] **2. Investigate the remaining entrance and common-navigation warnings.**
+- [x] **2. Investigate the remaining entrance and common-navigation warnings.**
   Classify the 20 emitted layouts with existing warnings: mapped entrances,
   basement elevations, landing connections or other supported-path failures.
   Fix reproducible blockers on playable routes and add focused regressions.
@@ -25,6 +25,13 @@ These follow-ups concern apartment blocks; family-house work remains separate.
   **Acceptance:** each warning has a recorded cause and disposition; fixes
   retain the 98 previously fully connected blocks and do not force unsafe
   rooms or door approaches merely to increase coverage.
+
+- [ ] **Follow up on the observed movement failures.** Start with the shared
+  wall behind door 169, then the missing street approach to the side ramp at
+  door 163, the crowded first flight at door 701 and loss of pursuit between
+  storeys. Use the [recorded cases and controls](../docs/benchmarks/prefab-walk-2026-12-10.md#reproduced-failures-in-priority-order).
+  Keep the five excessive basement steps excluded until there is supported
+  geometry for those approaches.
 
 - [ ] **3. Check persistence and cost during prolonged exploration.**
   Visit and furnish several floors and blocks, move and collect objects, leave

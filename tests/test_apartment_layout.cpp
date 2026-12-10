@@ -39,6 +39,10 @@ void circulation(const viewer::HouseFloorplan& plan) {
     using Purpose = viewer::HouseRoom::Purpose;
     require(!plan.apartments.empty(), "A prefab floorplan must expose individual flat identities");
     std::set<std::string> identities;
+    require(!plan.passages.empty(),"Generated apartment circulation must expose its open common seams");
+    for (const auto& seam : plan.passages)
+        require(!plan.rooms.at(seam.firstRoom).apartment && !plan.rooms.at(seam.secondRoom).apartment,
+                "Open common seams cannot bypass apartment doors");
     std::vector<bool> owned(plan.rooms.size());
     for (std::size_t apartment=0;apartment<plan.apartments.size();++apartment) {
         const auto& unit=plan.apartments[apartment];

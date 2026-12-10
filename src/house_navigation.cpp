@@ -25,9 +25,6 @@ std::size_t storeyAt(const HouseFloorplan& plan, float height) {
     }
     return selected;
 }
-bool common(HouseRoom::Kind kind) {
-    return kind == HouseRoom::Kind::Corridor || kind == HouseRoom::Kind::Lobby || kind == HouseRoom::Kind::StairArea;
-}
 void append(std::vector<glm::vec3>& points, glm::vec3 point) {
     if (points.empty() || glm::distance(points.back(), point) > .0001f) points.push_back(point);
 }
@@ -52,6 +49,16 @@ void HouseNavigationGraph::connect(std::size_t from, std::size_t to, std::vector
 
 HouseNavigationGraph::HouseNavigationGraph(const HouseFloorplan& plan, const DoorLayer& doors,
         const CollisionWorld& world, std::uint64_t generation) : generation_(generation) {
+    build(plan, world, [&](std::size_t id) { return doors.present(id) ? &doors.panel(id) : nullptr; });
+}
+
+HouseNavigationGraph::HouseNavigationGraph(const HouseFloorplan& plan, const std::vector<DoorPanel>& exterior,
+        const CollisionWorld& support) : generation_(0) {
+    build(plan, support, [&](std::size_t id) { return id < exterior.size() ? &exterior[id] : nullptr; });
+}
+
+template<class Exterior>
+void HouseNavigationGraph::build(const HouseFloorplan& plan, const CollisionWorld& world, Exterior exterior) {
     rooms_.resize(plan.rooms.size());
     const auto spaces=prepareHouseNavigationSpaces(plan);
     for (std::size_t room = 0; room < rooms_.size(); ++room) {
@@ -93,7 +100,7 @@ HouseNavigationGraph::HouseNavigationGraph(const HouseFloorplan& plan, const Doo
     };
     for (const auto& door : plan.doors) addDoor(door.id, door.panel, door.storey,floorAt(plan,door.storey));
     for (const auto& room : plan.rooms)
-        for (const auto id : room.entrances) if (doors.present(id)) addDoor(id, doors.panel(id), room.storey,plan.roomFloor(room));
+        for (const auto id : room.entrances) if (const auto* panel = exterior(id)) addDoor(id, *panel, room.storey, plan.roomFloor(room));
     for (const auto& stair : plan.stairs) {
         const auto bottom = addNode({Kind::RampBottom, stair.bottom, storeyAt(plan, stair.bottom.y), std::nullopt});
         const auto top = addNode({Kind::RampTop, stair.top, storeyAt(plan, stair.top.y), std::nullopt});
@@ -121,26 +128,12 @@ HouseNavigationGraph::HouseNavigationGraph(const HouseFloorplan& plan, const Doo
         }
     };
     for (const auto& seam:plan.passages) passage(seam.firstRoom,seam.secondRoom,seam.a,seam.b);
-    // Apartment common-space polygons meet without physical doors. Represent
-    // each walkable shared opening as a door node with no panel ID.
-    if (plan.kind == HouseFloorplan::Kind::BasicBuilding || plan.kind == HouseFloorplan::Kind::PrefabApartmentBlock || plan.kind == HouseFloorplan::Kind::AuthoredPalace ||
+    // Layouts without explicit common passages still use a panel-free
+    // door node for each walkable opening.
+    if (plan.kind == HouseFloorplan::Kind::BasicBuilding || plan.kind == HouseFloorplan::Kind::AuthoredPalace ||
         plan.kind == HouseFloorplan::Kind::AuthoredBuilding || plan.kind == HouseFloorplan::Kind::LowRiseBuilding) {
-        for (std::size_t first = 0; first < rooms_.size(); ++first) for (std::size_t second = first + 1; second < rooms_.size(); ++second) {
-            if (!common(plan.rooms[first].kind) || !common(plan.rooms[second].kind) ||
-                plan.rooms[first].storey != plan.rooms[second].storey) continue;
-            const auto& a = rooms_[first].geometry.polygon; const auto& b = rooms_[second].geometry.polygon;
-            for (std::size_t i = 0; i < a.size(); ++i) for (std::size_t j = 0; j < b.size(); ++j) {
-                const auto start = a[i], edge = a[(i + 1) % a.size()] - start;
-                const float length = glm::length(edge); if (length < .75f) continue;
-                const auto axis = edge / length; const glm::vec2 normal(-axis.y, axis.x);
-                const auto c = b[j] - start, d = b[(j + 1) % b.size()] - start;
-                if (std::abs(glm::dot(c, normal)) > .005f || std::abs(glm::dot(d, normal)) > .005f) continue;
-                const float low = std::max(0.f, std::min(glm::dot(c, axis), glm::dot(d, axis)));
-                const float high = std::min(length, std::max(glm::dot(c, axis), glm::dot(d, axis)));
-                if (high - low < .75f) continue;
-                passage(first,second,start+axis*low,start+axis*high);
-            }
-        }
+        for (const auto& seam : commonRoomPassages(plan))
+            passage(seam.firstRoom, seam.secondRoom, seam.a, seam.b);
     }
     std::vector<std::vector<std::size_t>> sharedGroups;
     for (std::size_t room = 0; room < rooms_.size(); ++room) {

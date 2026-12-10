@@ -21,7 +21,7 @@ namespace {
 void require(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
 using interior_preview::buildingModel;
 using interior_preview::floorCutaway;
-void capture(const std::filesystem::path& prefix, viewer::Model model) {
+void capture(const std::filesystem::path& prefix, viewer::Model model, const std::string& flat) {
     auto physics = std::make_shared<viewer::PhysicsWorld>();
     viewer::DoorLayer doors(viewer::prepareDoorPanels(model),physics);
     viewer::BoxLayer boxes(physics); viewer::GroundItems items(physics);
@@ -33,8 +33,12 @@ void capture(const std::filesystem::path& prefix, viewer::Model model) {
     const auto& plan = floors.resident().begin()->second;
     require(!plan.apartments.empty(), "Apartment capture needs subdivided flats");
     viewer::PhysicsScene scene(physics,collision,model.boundsMin,model.boundsMax);
-    viewer::InteriorObjects interiors(model,doors,67);
-    const std::size_t level = 1;
+    const auto selected = std::find_if(plan.apartments.rbegin(),plan.apartments.rend(),[&](const auto& unit) {
+        return flat.empty() ? unit.storey == 1 : unit.id == flat;
+    });
+    require(selected != plan.apartments.rend(), "Requested apartment does not exist in this building");
+    viewer::InteriorObjects interiors(model,doors,flat.empty() ? 67 : 1);
+    const std::size_t level = selected->storey;
     glm::vec3 observer{};
     std::size_t units = 0;
     for (const auto& unit : plan.apartments) if (unit.storey == level) {
@@ -57,7 +61,7 @@ void capture(const std::filesystem::path& prefix, viewer::Model model) {
     renderer.resize(1100,850); renderer.setHaze(false); renderer.setGroundFog(false); renderer.setShadows(false);
     renderer.updateDoors(doors); renderer.updateFloorplans(floors); renderer.setGroundItems(items,weapons);
     viewer::Camera camera; camera.setPosition(observer);
-    const auto& last = *std::find_if(plan.apartments.rbegin(),plan.apartments.rend(),[&](const auto& unit) { return unit.storey == level; });
+    const auto& last = *selected;
     glm::vec2 center(0); for (const auto p : last.polygon) center += p/float(last.polygon.size());
     const auto living = std::find_if(last.rooms.begin(),last.rooms.end(),[&](const auto index) {
         return plan.rooms[index].purpose == viewer::HouseRoom::Purpose::Living;
@@ -132,7 +136,7 @@ int main(int argc, char** argv) {
         viewer::initializeOpenGL();
         const std::filesystem::path prefix = argc > 1 ? argv[1] : "";
         if (!prefix.empty() && !prefix.parent_path().empty()) std::filesystem::create_directories(prefix.parent_path());
-        capture(prefix,argc > 3 ? buildingModel(argv[2],argv[3]) : apartment_fixture::block());
+        capture(prefix,argc > 3 ? buildingModel(argv[2],argv[3]) : apartment_fixture::block(),argc > 4 ? argv[4] : "");
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
     glfwDestroyWindow(window); glfwTerminate(); return result;
 }

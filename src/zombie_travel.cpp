@@ -157,7 +157,12 @@ TravelerMovement cachedFallbackStep(std::size_t id,glm::vec3 start,float seconds
             accepted=true;
             break;
         }
-        if (!accepted) break;
+        if (!accepted) {
+            // Like fullStep, retain the intended direction when the physical
+            // slide leaves the mesh and the entire frame has to be rejected.
+            if (left==seconds) result.velocity=plan.fallbackVelocity;
+            break;
+        }
     }
     return result;
 }
@@ -180,14 +185,12 @@ TravelerMovement fullStep(std::size_t id,glm::vec3 start,float seconds,const Col
     if (profile) profile->travelerFullCoverageSeconds+=profile->stages[std::size_t(zombie_profile::Stage::coverage)].seconds-coverageBefore;
     return result;
 }
-}
 
-TravelerMovement moveScenarioTraveler(std::size_t id,glm::vec3 start,float seconds,
+TravelerMovement followSegment(std::size_t id,glm::vec3 start,float seconds,
     const CollisionWorld& world,ZombieNavigation& navigation,ZombieCrowd& crowd,
     WalkingGroundCache& ground,ContactCandidates& contacts,TravelerPlan& plan,
     bool distant) {
-    const bool reduced=distant && seconds<=.05f;
-    if (!reduced) {
+    if (!distant) {
         if (plan.distant) plan={};
         return fullStep(id,start,seconds,world,navigation,crowd,ground,contacts,zombie_profile::TravelerSolver::direct);
     }
@@ -280,5 +283,70 @@ TravelerMovement moveScenarioTraveler(std::size_t id,glm::vec3 start,float secon
     }
     plan.lastFeet=result.movement.feet;
     return result;
+}
+
+// The navmesh can pass below the side rail of a raised landing. Look for
+// the end of a short static obstruction at the upper capsule center. Rays
+// only suggest a direction. The ordinary solver still owns every step.
+std::optional<glm::vec2> sidestep(glm::vec3 feet,glm::vec2 velocity,const CollisionWorld& world,
+                                  const ZombieNavigation& navigation) {
+    const auto head=feet+glm::vec3(0,height-radius,0);
+    const auto ahead=glm::normalize(glm::vec3(velocity.x,0,velocity.y));
+    const auto hit=world.staticSurface(head,head+ahead*.5f);
+    if (!hit || hit->terrain || glm::dot(hit->normal,ahead)>-.95f) return {};
+    const auto along=glm::normalize(glm::cross(hit->normal,glm::vec3(0,1,0)));
+    for (float side : {1.f,-1.f}) {
+        // Leave body clearance past the end before turning back onto the leg.
+        const auto turn=head+along*(side*1.6f);
+        const auto inner=turn-along*(side*(radius+zombieWallClearanceMeters));
+        if (world.staticSurface(head,turn) || world.staticSurface(inner,inner+ahead) ||
+            world.staticSurface(turn,turn+ahead)) continue;
+        if (navigation.segmentClear(head,turn) && navigation.segmentClear(turn,turn+ahead))
+            return glm::vec2(turn.x,turn.z);
+    }
+    return {};
+}
+} // namespace
+
+TravelerMovement moveScenarioTraveler(std::size_t id,glm::vec3 start,float seconds,
+    const CollisionWorld& world,ZombieNavigation& navigation,ZombieCrowd& crowd,
+    WalkingGroundCache& ground,ContactCandidates& contacts,TravelerPlan& plan,
+    bool distant) {
+    if (seconds<=0 || !std::isfinite(seconds)) return {{start},glm::vec2(0)};
+    const bool reduced=distant && seconds<=.05f;
+    if (plan.sidestepSeconds>0) {
+        const auto delta=plan.sidestepTarget-glm::vec2(start.x,start.z);
+        const float gap=glm::length(delta);
+        if (gap>.01f && plan.distant==reduced && plan.worldId==world.identity() && plan.lastFeet==start &&
+            plan.commandPath==navigation.pathFor(id)) {
+            const auto v=delta*(std::min(speed,gap/seconds)/gap);
+            const auto target=start+glm::vec3(v.x,0,v.y)*seconds;
+            auto move=moveZombieBody(start,target,world,&crowd,id,&ground,&contacts);
+            if (!navigation.movementClear(id,start,move.feet)) move={start};
+            plan.sidestepSeconds-=seconds;
+            plan.lastFeet=move.feet;
+            return {move,v};
+        }
+        plan={};
+    }
+    const auto step=followSegment(id,start,seconds,world,navigation,crowd,ground,contacts,plan,reduced);
+    // Ignore slow turns, arrivals and normal waits in a moving queue.
+    if (glm::dot(step.velocity,step.velocity)<.25f || step.movement.travel>.05f*seconds ||
+        plan.crowdMotion==CrowdMotion::waiting) {
+        plan.blockedSeconds=0;
+    } else if ((plan.blockedSeconds+=seconds)>=.75f) {
+        plan.blockedSeconds=0;
+        const auto feet=step.movement.feet;
+        if (const auto target=sidestep(feet,step.velocity,world,navigation)) {
+            plan={};
+            plan.distant=reduced;
+            plan.sidestepTarget=*target;
+            plan.sidestepSeconds=1.6f;
+            plan.lastFeet=feet;
+            plan.worldId=world.identity();
+            plan.commandPath=navigation.pathFor(id);
+        }
+    }
+    return step;
 }
 } // namespace viewer

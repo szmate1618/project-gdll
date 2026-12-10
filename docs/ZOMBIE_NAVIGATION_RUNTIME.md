@@ -405,12 +405,14 @@ The existing all-traveller `setScenarioDestinations()` interface delegates to it
 `ZombieNavigation::follow()` follows the stored goal and path; it cannot start a
 search. Stalls and tree/crowd obstruction retain that path without replanning.
 If a double-precision portal corner cannot be reached faithfully by float body
-positions, the follower tries nearby representable points with covered incoming
-and outgoing connections. Away from corners, it can reconnect forward onto the
-same stored path segment after local avoidance. This is bounded movement on the
-existing path, not a new search, teleport or looser mesh tolerance. An exact-key
-memo avoids repeating that immutable-mesh calculation at an unchanged position;
-position, segment, speed or timestep changes recompute it, and cold path
+positions, the follower first tries a 5 × 5 grid of neighboring floats. Near
+a tangent edge it can also try eight offsets at each of 2, 10 and 40 mm per
+axis. Each candidate needs covered incoming and outgoing connections and a
+covered speed-limited first step. Corner recovery owns the 15 cm arrival
+neighborhood. Farther away, an actor displaced by avoidance can rejoin the
+same stored segment from up to 50 cm away at ordinary speed. An exact-key
+memo avoids repeating the mesh calculation at an unchanged position.
+Position, segment, speed or timestep changes recompute it, and cold path
 replacement/reset/release invalidate it.
 
 A full local trunk buffer stops the NPC and increments an overflow counter.
@@ -538,6 +540,16 @@ Navigation reset/replacement also invalidates crowd-adjusted and fallback comman
 expire within 100 ms and cannot catch up distance lost to collisions. A close
 representable corner or goal can finish only within the current step's speed
 budget. A frame crossing command boundaries retains the complete chord guard.
+
+When a scenario traveler keeps trying to walk but makes less than 5 cm/s
+of progress for 0.75 s, it checks for a short static obstruction at the
+upper end of its capsule. A clear side and forward probe can suggest a 1.6 m
+sidestep lasting at most 1.6 s. The full body, crowd, ground and mesh guards
+run on every step. A changed world, path, movement mode or position cancels
+the maneuver. A normal crowd wait does not initiate it. The [route recovery
+report](benchmarks/zombie-route-recovery-2026-12-10.md) records the cases
+and the measurement limits.
+
 The [fallback cadence benchmark](benchmarks/traveler-nav-cadence-2026-11-04.txt)
 records the aged CPU gain, route progress and remaining collision differences.
 Route completions, stalled travelers and whole-game frame times with a visible

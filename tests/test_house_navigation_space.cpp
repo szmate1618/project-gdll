@@ -51,6 +51,23 @@ void check(const glm::mat4& transform) {
         const auto goal=glm::vec3(transform*glm::vec4(4,1,3,1));
         require(!graph.route({entry.x,plan.floor+.02f,entry.z},goal).points.empty(),
             "An investigation starting in a fringe doorway must find the shared component's inward door anchor");
+        // The door anchor lies just 10 cm from the open edge of this lobby.
+        // Treating the edge as a wall would isolate both door and room center.
+        auto lobby=plan;
+        lobby.kind=viewer::HouseFloorplan::Kind::PrefabApartmentBlock;
+        lobby.rooms={room(rectangle(0,0,.55f,6)),room(rectangle(.55f,0,6,6))};
+        lobby.rooms[0].kind=viewer::HouseRoom::Kind::Lobby;
+        lobby.rooms[0].entrances={0};
+        require(viewer::commonRoomPassages(lobby).empty(),"A private room must retain its partition");
+        lobby.rooms[1].kind=viewer::HouseRoom::Kind::Corridor;
+        lobby.passages=viewer::commonRoomPassages(lobby);
+        require(lobby.passages.size()==1,"A lobby must open into its adjacent corridor");
+        const viewer::HouseNavigationGraph common(lobby,doors,support,0);
+        const viewer::HouseNavigationGraph fixtures(lobby,viewer::prepareDoorPanels(floor),support);
+        require(common.reachesAllRooms({0}) && fixtures.reachesAllRooms({0}),
+            "Fixtures and live actors must both preserve a shallow lobby entrance");
+        require(!common.route({entry.x,lobby.floor+.02f,entry.z},goal).points.empty(),
+            "A shallow lobby must admit a supported route through the open seam");
         plan.rooms={room(rectangle(0,0,2,6)),room(rectangle(2,0,6,6))};plan.passages={{0,1,point(2,0),point(2,6)}};
         spaces=viewer::prepareHouseNavigationSpaces(plan);fringe.polygon=plan.rooms[0].polygon;fringe.space=spaces[0];
         viewer::Model missing;missing.materials.resize(1);
@@ -101,6 +118,13 @@ void check(const glm::mat4& transform) {
         viewer::DoorLayer doors(panels,physics);viewer::CollisionWorld support(model);
         viewer::HouseNavigationGraph reachable(lower,doors,support,0);
         require(reachable.reachesAllRooms({0}),"A lower doorway at its actual floor must remain reachable");
+        panels.push_back(panels[0]);
+        panels[1].center.y+=.333f;
+        lower.rooms[0].entrances={0,1};
+        viewer::HouseNavigationGraph mixed(lower,panels,support);
+        require(mixed.reachesAllRooms({0}) && !mixed.reachesAllRooms({0,1}),
+            "A safe lower entrance must stay usable without accepting a second excessive rise");
+        lower.rooms[0].entrances={0};
         panels[0].center.y+=.8f;viewer::DoorLayer elevated(panels,physics);
         viewer::HouseNavigationGraph unreachable(lower,elevated,support,0);
         require(!unreachable.reachesAllRooms({0}),"Projecting a lower door onto the floor must not conceal a threshold beyond character step reach");

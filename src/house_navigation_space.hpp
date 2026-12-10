@@ -6,6 +6,9 @@
 
 namespace viewer {
 struct HouseFloorplan;
+struct HousePassage;
+// Overlapping boundaries between common rooms with no partition wall.
+std::vector<HousePassage> commonRoomPassages(const HouseFloorplan& plan);
 // Union of rooms joined by explicit wall-free section seams on one floor.
 // Boundary segments retain real walls and courtyard edges; no convex hull or
 // bounding rectangle is used. Logical room identities remain unchanged.

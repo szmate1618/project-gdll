@@ -84,6 +84,55 @@ void routeAroundWall(bool mapCoordinates=false) {
     require(navigation.capacity()==3 && navigation.pathUsedBytes()==0,"population replacement retained stale paths");
 }
 
+void tangentCornerAtMapScale() {
+    // At this angle the float grid near X=1783 is much coarser than near
+    // Z=32. The two nearest floats on each side cannot bridge the turn.
+    auto mesh=test_navmesh::convexSquares(3,2,{{1,0}});
+    const auto transform=[](double x,double z) -> viewer::navmesh_path::Point {
+        return {1782.771+std::cos(.031)*x-std::sin(.031)*z,
+                30.87+std::sin(.031)*x+std::cos(.031)*z};
+    };
+    auto vertices=mesh.vertices();
+    for (auto& p : vertices) p=transform(p.x,p.z);
+    viewer::ZombieNavigation navigation(viewer::navmesh_path::Mesh(std::move(vertices),mesh.polygons(),mesh.edges()),1);
+    const viewer::CollisionWorld world(viewer::Model{});
+    const auto start=transform(.3,.5),end=transform(2.5,.4);
+    glm::vec3 position{float(start.x),0,float(start.z)};
+    const glm::vec3 goal{float(end.x),0,float(end.z)};
+    require(navigation.plan(0,position,goal),"Could not plan a tangent turn");
+    constexpr float speed=1.2f,dt=1.f/60;
+    for (int frame=0;frame<200 && glm::distance(position,goal)>1e-4f;++frame) {
+        const auto velocity=navigation.follow(0,position,speed,dt,world);
+        require(glm::length(velocity)<=speed+.0001f,"Corner recovery exceeded walking speed");
+        const auto next=position+glm::vec3(velocity.x,0,velocity.y)*dt;
+        require(navigation.segmentClear(position,next),"Tangent recovery cut through the wall");
+        navigation.recordMovement(0,position,next,dt);
+        position=next;
+    }
+    require(glm::distance(position,goal)<=1e-4f,"Walker stalled at a tangent portal");
+    require(navigation.stats().requests==1,"Tangent recovery performed a new search");
+}
+
+void displacedBesideWall() {
+    viewer::ZombieNavigation navigation(grid({"....", ".##.", "...."}),1);
+    const viewer::CollisionWorld world(viewer::Model{});
+    const glm::vec3 start{.999f,0,.8f},goal{3.5f,0,.8f};
+    require(navigation.plan(0,start,goal),"Could not plan along the wall");
+    glm::vec3 position{.999f,0,1.15f};
+    require(!navigation.segmentClear(position,goal),"Displacement must obstruct the stored leg");
+    navigation.recordMovement(0,start,position,.1f);
+    for (int i=0;i<60 && glm::distance(position,goal)>1e-4f;++i) {
+        const auto v=navigation.follow(0,position,1,.1f,world);
+        const auto next=position+glm::vec3(v.x,0,v.y)*.1f;
+        require(glm::length(v)<1.001f && navigation.segmentClear(position,next),
+            "Rejoining a displaced route must preserve speed and wall clearance");
+        navigation.recordMovement(0,position,next,.1f);
+        position=next;
+    }
+    require(glm::distance(position,goal)<=1e-4f && navigation.stats().requests==1,
+        "A short lateral displacement must recover the existing leg without replanning");
+}
+
 void goalAroundCloseCorner() {
     viewer::ZombieNavigation navigation(grid({"...", ".#.", "..."}), 1);
     const viewer::CollisionWorld world(viewer::Model{});
@@ -242,7 +291,7 @@ void treeBypass() {
 }
 
 int main() {
-    try {routeAroundWall();routeAroundWall(true);goalAroundCloseCorner();followNeverSearches();movementValidationReuse();coverageRegionReuse();disconnectedAndOverflow();coldCornerReplacement();treeBypass();
+    try {routeAroundWall();routeAroundWall(true);goalAroundCloseCorner();tangentCornerAtMapScale();displacedBesideWall();followNeverSearches();movementValidationReuse();coverageRegionReuse();disconnectedAndOverflow();coldCornerReplacement();treeBypass();
         std::cout<<"scenario route/no-runtime-search/disconnection/overflow/trunk tests passed\n";return 0;
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }

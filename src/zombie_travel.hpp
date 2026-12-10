@@ -21,6 +21,10 @@ struct TravelerPlan {
     float fallbackNavigationSeconds = 0;
     // Route that supplied the command retained after a crowd or scene contact.
     std::uint64_t commandPath = 0;
+    // A short static obstruction can protrude into a valid baked path.
+    // These timers apply only to scenario travel, never ordinary pursuit.
+    glm::vec2 sidestepTarget{0};
+    float blockedSeconds = 0, sidestepSeconds = 0;
     bool distant = false, phased = false, fallbackFrameSized = false;
     // A crowd correction invalidates the swept corridor, but the original
     // navigation command still has the same absolute expiry and speed bound.

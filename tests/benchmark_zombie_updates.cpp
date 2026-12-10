@@ -224,7 +224,7 @@ int main(int argc, char** argv) {
         // Untimed final quality checks. Keep these after all six timing runs so
         // their additional queries do not warm the measured movement workload.
         std::ofstream quality(output/"quality.csv");
-        quality<<"id,x,y,z,ground_error,blocking_contacts,navmesh_inside,scenario_active,scenario_finished,walk_seconds\n";
+        quality<<std::setprecision(12)<<"id,x,y,z,ground_error,blocking_contacts,navmesh_inside,scenario_active,scenario_finished,walk_seconds\n";
         for (std::size_t id=0;id<scene.zombies.instances.size();++id) {
             if (scene.zombies.instances[id].removed) continue;
             const auto feet=glm::vec3(scene.zombies.instances[id].restRoot[3]);

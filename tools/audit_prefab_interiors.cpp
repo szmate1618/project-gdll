@@ -18,6 +18,47 @@ std::string building(const std::string& name, const std::string& suffix) {
         name.compare(name.size()-suffix.size(), suffix.size(), suffix)) return {};
     return name.substr(0, name.size()-suffix.size());
 }
+void reportWarnings(const viewer::HouseFloorplan& plan, const viewer::HouseNavigationGraph& graph,
+                    const viewer::HouseSource& source, const viewer::DoorLayer& doors) {
+    using Kind = viewer::HouseNavigationGraph::Kind;
+    std::vector<bool> reached(graph.nodes().size());
+    std::vector<std::size_t> pending;
+    std::cout << plan.name << " warnings:";
+    for (const auto id : source.doors) {
+        const auto& panel = doors.panel(id);
+        const auto node = std::find_if(graph.nodes().begin(), graph.nodes().end(),
+            [id](const auto& n) { return n.door == id; });
+        if (node == graph.nodes().end()) {
+            const float threshold=panel.center.y-panel.halfExtents.y-.01f;
+            std::cout << " missing-door=" << id << " threshold=" << threshold;
+            for (const auto& room : plan.rooms)
+                if (std::find(room.entrances.begin(),room.entrances.end(),id)!=room.entrances.end())
+                    std::cout << " floor=" << plan.roomFloor(room) << " rise=" << threshold-plan.roomFloor(room);
+            continue;
+        }
+        const auto index = std::size_t(node-graph.nodes().begin());
+        if (graph.edges()[index].empty()) std::cout << " isolated-door=" << id;
+        reached[index] = true;
+        pending.push_back(index);
+    }
+    for (std::size_t i=0; i<pending.size(); ++i)
+        for (const auto& edge : graph.edges()[pending[i]]) if (!reached[edge.to]) {
+            reached[edge.to] = true;
+            pending.push_back(edge.to);
+        }
+    std::map<std::string,int> missing;
+    std::size_t room=0;
+    for (std::size_t i=0; i<graph.nodes().size(); ++i) {
+        const auto& node=graph.nodes()[i];
+        if (node.kind==Kind::RoomCenter) {
+            const auto& r=plan.rooms.at(room++);
+            if (!reached[i]) ++missing[r.name()];
+        } else if (node.kind!=Kind::Door && graph.edges()[i].size()==1)
+            std::cout << " isolated-landing=" << node.storey;
+    }
+    for (const auto& [kind, count] : missing) std::cout << " unreachable-" << kind << '=' << count;
+    std::cout << '\n';
+}
 std::size_t checkCommonPaths(const viewer::HouseFloorplan& plan, const viewer::HouseNavigationGraph& graph) {
     auto details = plan.structure;
     details.draws.erase(std::remove_if(details.draws.begin(),details.draws.end(),[](const auto& draw) {
@@ -108,10 +149,11 @@ int main(int argc, char** argv) {
             const viewer::HouseNavigationGraph graph(*plan, doors, support, 0);
             const bool connected = graph.reachesAllRooms(source.doors);
             accessible += connected;
+            if (!connected) reportWarnings(*plan,graph,source,doors);
             if (checkCommon) commonSamples += checkCommonPaths(*plan,graph);
             std::cout << name << ',' << block->storeys << " floors," << plan->apartments.size()
                       << " flats," << plan->rooms.size() << " rooms," << plan->doors.size()
-                      << " doors," << (connected ? "connected" : "unreachable rooms") << '\n';
+                      << " doors," << (connected ? "connected" : "navigation warning") << '\n';
         }
         std::cout << "Prefab audit: " << candidates << " candidates, " << generated << " layouts, "
                   << apartments << " flats, " << accessible << " fully connected layouts\n";

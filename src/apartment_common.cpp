@@ -3,7 +3,7 @@
 #include "collision_box.hpp"
 #include "collision_world.hpp"
 #include "house_floorplan.hpp"
-#include "house_navigation_geometry.hpp"
+#include "house_navigation.hpp"
 #include "house_polygon.hpp"
 #include "model_merge.hpp"
 
@@ -24,11 +24,6 @@ constexpr std::array<const char*,GroupCount> names{{"apartment_common_stair_rail
 const glm::vec3 steel{.29f,.34f,.33f}, paint{.49f,.54f,.51f}, ivory{.84f,.80f,.66f};
 bool common(const HouseRoom& room) {
     return room.kind==HouseRoom::Kind::Lobby || room.kind==HouseRoom::Kind::Corridor || room.kind==HouseRoom::Kind::StairArea;
-}
-bool circulation(const HouseRoom& room) {
-    // Basements can retain a single unowned Living room rather than the
-    // named common-space kinds used by the repeated apartment storeys.
-    return common(room) || (room.storey==HouseFloorplan::basementStorey && !room.apartment);
 }
 float winding(const std::vector<glm::vec2>& polygon) {
     double sum = 0;
@@ -155,98 +150,15 @@ private:
         return true;
     }
     void reserveCommonRoutes(const std::vector<DoorPanel>& exterior) {
-        // Reserve the same static common-space paths used by house navigation.
-        // This needs floor geometry and immutable descriptors, not a temporary
-        // physics world or live DoorLayer inside the floorplan generator.
-        struct Member { glm::vec3 node,anchor; bool door; };
-        const auto spaces=prepareHouseNavigationSpaces(plan_);
-        std::vector<HouseNavigationRoom> geometry(plan_.rooms.size());
-        std::vector<std::vector<Member>> members(plan_.rooms.size());
-        for (std::size_t i=0;i<plan_.rooms.size();++i) if (circulation(plan_.rooms[i])) {
-            auto& room=geometry[i]; room.polygon=plan_.rooms[i].polygon;
-            room.floor=plan_.roomFloor(plan_.rooms[i]); room.space=spaces[i];
-            if (!room.space) for (const auto& stair:plan_.stairs) {
-                if (std::abs(stair.bottom.y-room.floor)<.08f) room.blocked.push_back(stair.ramp);
-                if (std::abs(stair.top.y-room.floor)<.08f) room.blocked.push_back(stair.opening);
-            }
-        }
-        std::set<std::size_t> addedDoors;
-        const auto attachDoor=[&](std::size_t id,const DoorPanel& door,std::size_t storey,float floor) {
-            if (!addedDoors.insert(id).second) return;
-            auto node=door.center; node.y=floor+.004f;
-            for (std::size_t i=0;i<geometry.size();++i) {
-                if (!circulation(plan_.rooms[i]) || plan_.rooms[i].storey!=storey || std::abs(geometry[i].floor-floor)>.08f) continue;
-                std::optional<glm::vec3> anchor;
-                for (const float sign:{-1.f,1.f}) {
-                    auto p=node+door.outward*(sign*.45f); p.y=geometry[i].floor+.004f;
-                    if (house_polygon::contains(geometry[i].polygon,horizontal(p))) anchor=p;
-                }
-                if (anchor) members[i].push_back({node,*anchor,true});
-            }
-        };
-        for (const auto& door:plan_.doors) attachDoor(door.id,door.panel,door.storey,plan_.floorHeight(door.storey));
-        for (const auto& room:plan_.rooms) for (const auto id:room.entrances)
-            if (id<exterior.size()) attachDoor(id,exterior[id],room.storey,plan_.roomFloor(room));
-        for (const auto& stair:plan_.stairs) {
-            const auto along=glm::normalize(glm::vec3(stair.top.x-stair.bottom.x,0,stair.top.z-stair.bottom.z));
-            for (const bool upper:{false,true}) {
-                const auto node=upper ? stair.top : stair.bottom;
-                auto anchor=node+along*(upper ? .45f : -.45f);
-                for (std::size_t i=0;i<geometry.size();++i) {
-                    if (!circulation(plan_.rooms[i]) || std::abs(geometry[i].floor-node.y)>.08f ||
-                        !house_polygon::contains(geometry[i].polygon,horizontal(anchor))) continue;
-                    anchor.y=geometry[i].floor+.004f; members[i].push_back({node,anchor,false});
-                }
-            }
-        }
-        const auto seam=[&](std::size_t first,std::size_t second,glm::vec2 a,glm::vec2 b) {
-            if (!circulation(plan_.rooms[first]) || !circulation(plan_.rooms[second]) ||
-                plan_.rooms[first].storey!=plan_.rooms[second].storey ||
-                (geometry[first].space && geometry[first].space==geometry[second].space)) return;
-            const auto edge=b-a; if (glm::length(edge)<.75f) return;
-            const auto along=glm::normalize(edge); const glm::vec2 normal(-along.y,along.x);
-            for (const float t:{.5f,.4f,.6f,.3f,.7f,.2f,.8f,.1f,.9f}) {
-                const auto middle=a+edge*t;
-                auto left=middle-normal*.45f,right=middle+normal*.45f;
-                if (!geometry[first].walkable(left) || !geometry[second].walkable(right)) std::swap(left,right);
-                if (!geometry[first].walkable(left) || !geometry[second].walkable(right)) continue;
-                const float floor=geometry[first].floor+.004f;
-                const glm::vec3 node(middle.x,floor,middle.y);
-                members[first].push_back({node,{left.x,floor,left.y},true});
-                members[second].push_back({node,{right.x,floor,right.y},true}); break;
-            }
-        };
-        for (const auto& opening:plan_.passages)
-            if (opening.firstRoom<geometry.size() && opening.secondRoom<geometry.size()) seam(opening.firstRoom,opening.secondRoom,opening.a,opening.b);
-        for (std::size_t first=0;first<geometry.size();++first) for (std::size_t second=first+1;second<geometry.size();++second) {
-            if (!circulation(plan_.rooms[first]) || !circulation(plan_.rooms[second]) || plan_.rooms[first].storey!=plan_.rooms[second].storey) continue;
-            const auto& a=geometry[first].polygon; const auto& b=geometry[second].polygon;
-            for (std::size_t i=0;i<a.size();++i) for (std::size_t j=0;j<b.size();++j) {
-                const auto edge=a[(i+1)%a.size()]-a[i]; const float length=glm::length(edge);
-                if (length<.75f) continue;
-                const auto along=edge/length; const glm::vec2 normal(-along.y,along.x);
-                const auto c=b[j]-a[i],d=b[(j+1)%b.size()]-a[i];
-                if (std::abs(glm::dot(c,normal))>.005f || std::abs(glm::dot(d,normal))>.005f) continue;
-                const float low=std::max(0.f,std::min(glm::dot(c,along),glm::dot(d,along)));
-                const float high=std::min(length,std::max(glm::dot(c,along),glm::dot(d,along)));
-                if (high-low>=.75f) seam(first,second,a[i]+along*low,a[i]+along*high);
-            }
-        }
-        CollisionWorld support(plan_.structure);
-        for (std::size_t room=0;room<geometry.size();++room) if (circulation(plan_.rooms[room])) {
-            std::vector<glm::vec2> anchors;
-            for (const auto& member:members[room]) anchors.push_back(horizontal(member.anchor));
-            const auto center=geometry[room].center(anchors,support);
-            if (!center) continue;
-            members[room].push_back({*center,*center,false});
-            for (std::size_t a=0;a<members[room].size();++a) for (std::size_t b=a+1;b<members[room].size();++b) {
-                const auto& first=members[room][a]; const auto& second=members[room][b];
-                if (first.door && second.door) continue;
-                const auto path=geometry[room].path(horizontal(first.anchor),horizontal(second.anchor));
-                if (path.empty()) continue;
-                reserveSegment(first.node,path.front());
-                for (std::size_t i=1;i<path.size();++i) reserveSegment(path[i-1],path[i]);
-                reserveSegment(path.back(),second.node);
+        // A shared lobby can route across several logical rooms. Reserve the
+        // actual graph edges before placing fixtures, including basement paths.
+        const CollisionWorld support(plan_.structure);
+        const HouseNavigationGraph graph(plan_, exterior, support);
+        for (std::size_t from=0; from<graph.edges().size(); ++from) {
+            for (const auto& edge : graph.edges()[from]) {
+                if (edge.to <= from) continue;
+                for (std::size_t i=1; i<edge.points.size(); ++i)
+                    reserveSegment(edge.points[i-1], edge.points[i]);
             }
         }
     }

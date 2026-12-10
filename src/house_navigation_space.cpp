@@ -6,6 +6,33 @@
 #include <numeric>
 
 namespace viewer {
+namespace {
+bool common(HouseRoom::Kind kind) {
+    return kind == HouseRoom::Kind::Corridor || kind == HouseRoom::Kind::Lobby || kind == HouseRoom::Kind::StairArea;
+}
+}
+
+std::vector<HousePassage> commonRoomPassages(const HouseFloorplan& plan) {
+    std::vector<HousePassage> result;
+    for (std::size_t first = 0; first < plan.rooms.size(); ++first) for (std::size_t second = first + 1; second < plan.rooms.size(); ++second) {
+        if (!common(plan.rooms[first].kind) || !common(plan.rooms[second].kind) ||
+            plan.rooms[first].storey != plan.rooms[second].storey) continue;
+        const auto& a = plan.rooms[first].polygon; const auto& b = plan.rooms[second].polygon;
+        for (std::size_t i = 0; i < a.size(); ++i) for (std::size_t j = 0; j < b.size(); ++j) {
+            const auto start = a[i], edge = a[(i + 1) % a.size()] - start;
+            const float length = glm::length(edge); if (length < .75f) continue;
+            const auto axis = edge / length; const glm::vec2 normal(-axis.y, axis.x);
+            const auto c = b[j] - start, d = b[(j + 1) % b.size()] - start;
+            if (std::abs(glm::dot(c, normal)) > .005f || std::abs(glm::dot(d, normal)) > .005f) continue;
+            const float low = std::max(0.f, std::min(glm::dot(c, axis), glm::dot(d, axis)));
+            const float high = std::min(length, std::max(glm::dot(c, axis), glm::dot(d, axis)));
+            if (high - low < .75f) continue;
+            result.push_back({first,second,start+axis*low,start+axis*high});
+        }
+    }
+    return result;
+}
+
 std::vector<std::shared_ptr<const HouseNavigationSpace>> prepareHouseNavigationSpaces(const HouseFloorplan& plan) {
     std::vector<std::shared_ptr<const HouseNavigationSpace>> result(plan.rooms.size());
     if (plan.passages.empty()) return result;

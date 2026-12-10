@@ -244,6 +244,50 @@ void representableCorners() {
         require(navigation.stats().requests==1,"Corner recovery searched for another path");
     }
 }
+void raisedRailing() {
+    auto model=terrain();
+    quad(model,"building_test_walls",{-10,0,0},{10,0,0},{10,3,0},{-10,3,0});
+    quad(model,"building_test_balcony_railings",{0,1.35f,0},{0,1.35f,1.2f},{0,2.35f,1.2f},{0,2.35f,0});
+    const viewer::CollisionWorld world(model);
+    for (bool distant : {false,true}) {
+        const glm::vec3 start{-1,0,.37f},goal{5,0,.37f};
+        auto layer=traveler(start,goal);
+        layer.setPerceptionEnabled(false);
+        layer.setDistantScenarioTravelEnabled(distant);
+        auto before=start;
+        for (int i=0;i<600 && glm::distance(before,goal)>.001f;++i) {
+            advance(layer,world);
+            const auto feet=glm::vec3(layer.instances[0].restRoot[3]);
+            require(glm::distance(before,feet)<=1.2f*dt+.0001f,"Railing recovery skipped a step");
+            require(feet.z>=.349f && (std::abs(feet.x)>.01f || feet.z>=1.49f),
+                "Railing recovery crossed a wall or the raised obstruction");
+            before=feet;
+        }
+        require(glm::distance(before,goal)<.001f && layer.navigation()->stats().requests==1,
+            "A short raised railing must be bypassed along the existing route");
+    }
+
+    // Replace a route while the actor is still walking around the obstacle.
+    // The next command must obey the new path immediately.
+    viewer::ZombieNavigation navigation(openMesh(),1);
+    glm::vec3 feet{-1,0,.37f};
+    require(navigation.plan(0,feet,{5,0,.37f}),"Could not plan the railing fixture");
+    viewer::ZombieCrowd crowd;crowd.reset(1);crowd.update(0,feet);
+    viewer::WalkingGroundCache ground;viewer::ContactCandidates contacts;viewer::TravelerPlan plan;
+    const auto step=[&] {
+        const auto before=feet;
+        crowd.beginStep(dt);
+        feet=viewer::moveScenarioTraveler(0,feet,dt,world,navigation,crowd,ground,contacts,plan,true).movement.feet;
+        navigation.recordMovement(0,before,feet,dt);
+        crowd.update(0,feet);
+    };
+    for (int i=0;i<150 && feet.z<.6f;++i) step();
+    require(feet.z>=.6f && feet.z<.7f,"Fixture never began a sidestep");
+    require(navigation.plan(0,feet,feet-glm::vec3(3,0,0)),"Could not replace the railing route");
+    const auto turn=feet;
+    step();
+    require(feet.x<turn.x && std::abs(feet.z-turn.z)<.001f,"A replacement route retained stale lateral motion");
+}
 void obstacleFallback() {
     auto model=terrain();
     quad(model,"building_test_walls",{0,0,-20},{0,0,20},{0,3,20},{0,3,-20});
@@ -257,6 +301,8 @@ void obstacleFallback() {
     for(int i=0;i<120;++i) {
         { viewer::zombie_profile::Capture capture(&profile);advance(layer,world); }
         require(layer.instances[0].restRoot[3].x<=-.349f,"Distant traveler crossed a physical wall");
+        require(std::abs(layer.instances[0].restRoot[3].z)<.001f,
+                "An unbroken wall must not trigger a speculative sidestep");
     }
     using Failure=viewer::zombie_profile::TravelerFailure;
     using Solver=viewer::zombie_profile::TravelerSolver;
@@ -484,7 +530,7 @@ int main() {
     try {
         viewer::SimulationClock::instance().reset();
         sleepApproximation(); sleepHordeMembership();
-        modesAndGround();profileSeparatesTravelAndPursuit();allPlayersAndTransitions();arrivalAndReplacement();representableCorners();obstacleFallback();conservativeSlopeFallback();fallbackNavigationInvalidation();fallbackDoorPoses();
+        modesAndGround();profileSeparatesTravelAndPursuit();allPlayersAndTransitions();arrivalAndReplacement();representableCorners();raisedRailing();obstacleFallback();conservativeSlopeFallback();fallbackNavigationInvalidation();fallbackDoorPoses();
         distantCrowdQueue();crowdSlideAndLiveObstacle();crowdSlideAtNavmeshEdge();
         std::cout<<"Scenario traveler tests passed\n";return 0;
     } catch(const std::exception& e) { std::cerr<<e.what()<<'\n';return 1; }
