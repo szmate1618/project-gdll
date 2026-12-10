@@ -8,5 +8,6 @@ void main() {
     float radius = length(vOffset);
     float edge = max(0.5 * fwidth(radius), 1e-5);
     float coverage = 1.0 - smoothstep(1.0 - edge, 1.0 + edge, radius);
-    fragColor = vec4(uColor.rgb, uColor.a * coverage * smoothstep(0.0, 0.006, vHeight));
+    vec3 disc = mix(uHorizon, uColor.rgb, skyTransmission(vHeight));
+    fragColor = vec4(disc, uColor.a * coverage * smoothstep(0.0, 0.006, vHeight));
 }

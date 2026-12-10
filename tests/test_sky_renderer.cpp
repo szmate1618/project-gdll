@@ -124,10 +124,64 @@ void checkClouds(viewer::Renderer& renderer, viewer::Camera camera, const Image&
     glDeleteQueries(1, &query);
 }
 
+void checkSkyFog(viewer::Renderer& renderer, viewer::Camera camera, const Image& day) {
+    const auto draw = [&] {
+        renderer.render(camera);
+        return pixels();
+    };
+    const auto horizon = sample(day, 0, 0);
+    const auto contrast = [&](const Image& image, int y) {
+        return glm::length(sample(image, width / 2, y) - horizon);
+    };
+    renderer.setGroundFog(true);
+    const auto mist = draw();
+    const float low = contrast(mist, 235) / contrast(day, 235);
+    const float high = contrast(mist, 345) / contrast(day, 345);
+    require(low < high && high < .8f && high > .3f,
+            "Ground fog must fade shallow sky rays more than steep rays");
+    const auto eye = camera.position();
+    camera.setPosition(eye + glm::vec3(0, 30, 0));
+    require(draw() == day, "Looking up above the fog layer must restore clear sky");
+    renderer.setHaze(true);
+    require(contrast(draw(), 235) < .9f * contrast(day, 235),
+            "Distance haze must still reach the sky above ground fog");
+    renderer.setHaze(false);
+    camera.setPosition(eye);
+    viewer::Atmosphere atmosphere;
+    atmosphere.groundFog.startDistance = 60;
+    renderer.setAtmosphere(atmosphere);
+    const auto gap = draw();
+    require(sample(gap, width / 2, 345) == sample(day, width / 2, 345) &&
+            contrast(gap, 220) < contrast(day, 220),
+            "Only rays leaving the layer within the clear foreground should escape the mist");
+
+    // At very high density every sky layer should converge on the background,
+    // including the additive stars and the opaque centers of the discs.
+    atmosphere.groundFog.startDistance = 0;
+    atmosphere.groundFog.density = 2;
+    renderer.setAtmosphere(atmosphere);
+    for (double hour : {6.7, 0.0, 12.0}) {
+        const auto lighting = viewer::dayNightLighting(hour);
+        renderer.setDayNightLighting(lighting);
+        renderer.setSky(true, hour == 12);
+        camera = camera.aimed(hour == 0 ? -lighting.sun.direction : lighting.sun.direction);
+        const auto image = draw();
+        const auto fog = renderer.cameraAtmosphere().backgroundSrgb() * 255.f;
+        for (std::size_t i = 0; i < image.size(); ++i)
+            require(std::abs(image[i] - fog[i % 3]) < 2, "Dense fog must obscure the entire sky");
+    }
+    renderer.setSky(true);
+    renderer.setAtmosphere({});
+    renderer.setGroundFog(false);
+}
+
 void checkSky(viewer::SceneDepthMode mode) {
     viewer::Renderer renderer(viewer::Model{}, VIEWER_SHADER_DIR);
     renderer.setSceneDepthMode(mode);
     renderer.setShadows(false);
+    // Isolate the clear sky and its translation invariance from height-dependent fog.
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
     renderer.resize(width, height);
     viewer::Camera camera;
     camera.setOrientation(-90, 0);
@@ -144,6 +198,7 @@ void checkSky(viewer::SceneDepthMode mode) {
             "The daylight sky must deepen to blue above the horizon");
 
     checkClouds(renderer, camera, day);
+    checkSkyFog(renderer, camera, day);
 
     for (const double hour : {6.7, 17.3, 0.0}) {
         const auto lighting = viewer::dayNightLighting(hour);

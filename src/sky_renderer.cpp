@@ -1,23 +1,51 @@
 #include "sky_renderer.hpp"
 #include "cloud_renderer.hpp"
 #include "shader_program.hpp"
+#include <fstream>
 #include <glm/gtc/type_ptr.hpp>
+#include <iterator>
+#include <stdexcept>
 
 namespace viewer {
 
+SkyFog::SkyFog(glm::vec3 color, const Atmosphere& atmosphere, float eyeY)
+    : horizon(color), haze(atmosphere.startDistance, glm::max(0.f, atmosphere.density)) {
+    const auto& layer = atmosphere.groundFog;
+    const float height = glm::max(layer.height, .001f);
+    ground = {1.f - (eyeY - layer.baseHeight) / height, layer.startDistance / height,
+              height * glm::max(0.f, layer.density)};
+}
+
+void SkyFogUniforms::locate(GLuint program) {
+    horizon = glGetUniformLocation(program, "uHorizon");
+    ground = glGetUniformLocation(program, "uSkyGround");
+    haze = glGetUniformLocation(program, "uSkyHaze");
+}
+
+void SkyFogUniforms::set(const SkyFog& fog) const {
+    glUniform3fv(horizon, 1, glm::value_ptr(fog.horizon));
+    glUniform3fv(ground, 1, glm::value_ptr(fog.ground));
+    glUniform2fv(haze, 1, glm::value_ptr(fog.haze));
+}
+
 SkyRenderer::SkyRenderer(const std::filesystem::path& shaders, bool clouds) {
-    if (clouds) clouds_ = std::make_unique<CloudRenderer>(shaders);
-    sky_ = createShaderProgram(shaders / "sky.vert", shaders / "sky.frag");
+    std::ifstream source(shaders / "sky_fog.glsl");
+    if (!source) throw std::runtime_error("Cannot open sky_fog.glsl");
+    const std::string fog(std::istreambuf_iterator<char>(source), {});
+    if (clouds) clouds_ = std::make_unique<CloudRenderer>(shaders, fog);
+    sky_ = createShaderProgram(shaders / "sky.vert", shaders / "sky.frag", fog);
     try {
-        disc_ = createShaderProgram(shaders / "sky_disc.vert", shaders / "sky_disc.frag");
-        stars_ = createShaderProgram(shaders / "stars.vert", shaders / "stars.frag");
+        disc_ = createShaderProgram(shaders / "sky_disc.vert", shaders / "sky_disc.frag", fog);
+        stars_ = createShaderProgram(shaders / "stars.vert", shaders / "stars.frag", fog);
     } catch (...) {
         glDeleteProgram(disc_);
         glDeleteProgram(sky_);
         throw;
     }
+    skyFog_.locate(sky_);
+    discFog_.locate(disc_);
+    starFog_.locate(stars_);
     rays_ = glGetUniformLocation(sky_, "uRays");
-    horizon_ = glGetUniformLocation(sky_, "uHorizon");
     zenith_ = glGetUniformLocation(sky_, "uZenith");
     light_ = glGetUniformLocation(sky_, "uLight");
     glow_ = glGetUniformLocation(sky_, "uGlow");
@@ -39,8 +67,9 @@ SkyRenderer::~SkyRenderer() {
 }
 
 void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const DayNightLighting& lighting,
-                       glm::vec3 horizon, float overcast, double seconds, float cloudOpacity) const {
+                       const SkyFog& fog, float overcast, double seconds, float cloudOpacity) const {
     // All palette values below are display RGB, like the scene clear color.
+    const auto horizon = fog.horizon;
     const auto sun = glm::normalize(lighting.sun.direction);
     const float twilight = (1.f - glm::smoothstep(0.f, .32f, sun.y)) * glm::smoothstep(-.105f, 0.f, sun.y);
     const bool moon = sun.y < -.06f;
@@ -62,7 +91,7 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
     glBindVertexArray(vao_);
     glUseProgram(sky_);
     glUniformMatrix3fv(rays_, 1, GL_FALSE, glm::value_ptr(rays));
-    glUniform3fv(horizon_, 1, glm::value_ptr(horizon));
+    skyFog_.set(fog);
     glUniform3fv(zenith_, 1, glm::value_ptr(zenith));
     glUniform3fv(light_, 1, glm::value_ptr(light));
     glUniform3fv(glow_, 1, glm::value_ptr(glow));
@@ -77,6 +106,7 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
         glEnable(GL_BLEND);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
         glUseProgram(disc_);
+        discFog_.set(fog);
         glUniformMatrix4fv(discProjection_, 1, GL_FALSE, glm::value_ptr(rotation));
         glUniform4f(discLight_, light.x, light.y, light.z, moon ? .016f : .012f);
         glUniform4f(discColor_, color.r, color.g, color.b, visibility * (1.f - overcast));
@@ -88,6 +118,7 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE);
         glUseProgram(stars_);
+        starFog_.set(fog);
         glUniformMatrix4fv(starProjection_, 1, GL_FALSE, glm::value_ptr(rotation));
         glUniform3f(starMoon_, -sun.x, -sun.y, -sun.z);
         glUniform1f(starBrightness_, glm::smoothstep(0.f, .16f, -sun.y) * (1.f - overcast));
@@ -95,7 +126,7 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
         if (!pointSize) glDisable(GL_PROGRAM_POINT_SIZE);
     }
     if (clouds_ && cloudOpacity > 0)
-        clouds_->draw(rays, light * visibility, horizon, lighting.nightBlend, twilight, overcast, cloudOpacity, seconds);
+        clouds_->draw(rays, light * visibility, fog, lighting.nightBlend, twilight, overcast, cloudOpacity, seconds);
     glDisable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }

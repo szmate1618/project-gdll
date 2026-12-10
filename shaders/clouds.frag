@@ -25,5 +25,6 @@ void main() {
     float relief = dot(low - 0.5, vec4(-1.0, 1.35 * uLight.xzy));
     float lit = clamp(0.68 + relief + 0.35 * facing * facing, 0.0, 1.0);
     vec3 tint = mix(uShade, uHighlight, mix(0.80, lit, cover));
-    color = vec4(tint, uCover.w * opacity * smoothstep(0.012, 0.19, height));
+    color = vec4(mix(uHorizon, tint, skyTransmission(height)),
+                 uCover.w * opacity * smoothstep(0.012, 0.19, height));
 }

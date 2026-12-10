@@ -3928,6 +3928,12 @@ and dusk. A full moon follows the opposite path. Stars fade in as the sun drops
 below the horizon. Fixed night uses the midnight sky. In the viewer, `--no-sky`
 restores the flat fog background while leaving the clock and lighting intact.
 
+Ground fog softens the sky, clouds, sun, moon and stars. Looking toward the
+horizon sends the view through more mist than looking straight up. Climbing
+above the layer clears the sky of ground fog. Distance haze can still soften
+it, especially during rain and mist. Use `--no-ground-fog --no-haze` to see
+the unobscured sky with the same cloud cover.
+
 The renderer interpolates the gradient and glow across a 96 × 54 grid. It
 draws the sun or moon on a small quad and batches the stars into one point
 draw on clear nights. Rotation and zoom affect the sky, but walking does not
@@ -4216,8 +4222,11 @@ remain clear; beyond that, distant terrain, buildings, trees, and zombies blend
 gradually toward a pale blue-gray sky. Clear-weather density is 0.0008 per meter,
 giving roughly 31% haze at 500 meters and 54% at 1 kilometer. The background
 matches the distant haze color to keep the horizon continuous. Rain and
-mist increase the density. The sky uses the fog color at the horizon, but
-its gradient and cloud layers do not sample the fog density.
+mist increase the density. For sky rays, the renderer approximates distance
+haze with a 60 m vertical column and caps the slanted path at 1 km. This
+keeps the overhead sky visible even though the sky has no finite distance.
+The existing sky shaders combine that haze with the ground fog between the
+camera and the top of the layer, with no extra draw or texture lookup.
 
 Haze runs in the existing color shader after material lighting and before sRGB
 encoding. It preserves alpha masks, blended-material alpha, and depth writes;

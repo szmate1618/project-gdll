@@ -63,9 +63,10 @@ struct CloudTextureBinding {
 };
 } // namespace
 
-CloudRenderer::CloudRenderer(const std::filesystem::path& shaders) {
+CloudRenderer::CloudRenderer(const std::filesystem::path& shaders, std::string_view fogSource) {
     const auto tile = cloudTile();
-    program_ = createShaderProgram(shaders / "clouds.vert", shaders / "clouds.frag");
+    program_ = createShaderProgram(shaders / "clouds.vert", shaders / "clouds.frag", fogSource);
+    fog_.locate(program_);
     rays_ = glGetUniformLocation(program_, "uRays");
     drift_ = glGetUniformLocation(program_, "uDrift");
     light_ = glGetUniformLocation(program_, "uLight");
@@ -85,7 +86,7 @@ CloudRenderer::~CloudRenderer() {
     glDeleteProgram(program_);
 }
 
-void CloudRenderer::draw(const glm::mat3& rays, glm::vec3 light, glm::vec3 horizon, float night,
+void CloudRenderer::draw(const glm::mat3& rays, glm::vec3 light, const SkyFog& fog, float night,
                          float twilight, float overcast, float opacity, double seconds) const {
     // Match the sky's display RGB palette. The rainy horizon already carries
     // the diffuse lightning pulse, including the fade between return strokes.
@@ -93,13 +94,14 @@ void CloudRenderer::draw(const glm::mat3& rays, glm::vec3 light, glm::vec3 horiz
     auto highlight = glm::mix(glm::vec3(1.f, 1.f, .99f), glm::vec3(.105f, .15f, .23f), night);
     shade = glm::mix(shade, glm::vec3(.36f, .29f, .40f), twilight);
     highlight = glm::mix(highlight, glm::vec3(1.f, .64f, .40f), twilight);
-    shade = glm::mix(shade, horizon * glm::vec3(.37f, .40f, .46f), overcast);
-    highlight = glm::mix(highlight, horizon * glm::vec3(.94f, .95f, .98f), overcast);
+    shade = glm::mix(shade, fog.horizon * glm::vec3(.37f, .40f, .46f), overcast);
+    highlight = glm::mix(highlight, fog.horizon * glm::vec3(.94f, .95f, .98f), overcast);
     const auto offset = [seconds](double speed) { return float(std::fmod(seconds * speed, 1.)); };
     CloudTextureBinding binding(texture_);
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
     glUseProgram(program_);
+    fog_.set(fog);
     glUniformMatrix3fv(rays_, 1, GL_FALSE, glm::value_ptr(rays));
     glUniform4f(drift_, offset(.0042), offset(.0013), offset(.0015), offset(-.0008));
     glUniform3fv(light_, 1, glm::value_ptr(light));

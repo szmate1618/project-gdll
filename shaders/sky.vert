@@ -1,6 +1,6 @@
 #version 330 core
 uniform mat3 uRays;
-uniform vec3 uHorizon, uZenith, uGlow;
+uniform vec3 uZenith, uGlow;
 uniform vec3 uLight;
 uniform vec2 uGridStep;
 out vec3 vColor;
@@ -15,6 +15,7 @@ void main() {
     vec3 delta = ray - uLight;
     float d2 = dot(delta, delta);
     float halo = 0.60 / (1.0 + 185.0 * d2) + 0.40 / (1.0 + 5.0 * d2);
-    vColor = mix(uHorizon, uZenith, h * (2.0 - h)) + uGlow * halo * smoothstep(0.0, 0.085, h);
+    vec3 sky = mix(uHorizon, uZenith, h * (2.0 - h)) + uGlow * halo * smoothstep(0.0, 0.085, h);
+    vColor = mix(uHorizon, sky, skyTransmission(h));
     gl_Position = vec4(corner, 0.0, 1.0);
 }

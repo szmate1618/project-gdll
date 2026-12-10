@@ -24,7 +24,7 @@ void main() {
     brightness *= brightness * brightness;
     vec3 color = mix(vec3(0.68, 0.80, 1.0), vec3(1.0, 0.88, 0.71), random(seed + 3u));
     float visible = smoothstep(0.04, 0.35, y) * (1.0 - smoothstep(0.995, 0.9998, dot(direction, uMoon)));
-    vColor = color * (0.25 + 0.75 * brightness) * visible * uBrightness;
+    vColor = color * (0.25 + 0.75 * brightness) * visible * uBrightness * skyTransmission(y);
     gl_Position = uProjectionView * vec4(direction, 0.0);
     gl_Position.z = 0.0;
     gl_PointSize = 1.6 + 1.25 * brightness;

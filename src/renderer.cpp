@@ -773,8 +773,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             puddleMap.emplace(*rain_, camera.position(), road.shelterMap, road.shelter, road.time, animationSeconds);
         selectBasicShader(true);
     }
-    auto atmosphere = atmosphere_;
-    atmosphere.color = lighting.fogColor;
+    const auto atmosphere = cameraAtmosphere();
     backgroundSrgb_ = atmosphere.backgroundSrgb();
     const auto prepareTownShader = [&](bool opaqueTerrain = false) {
         if (opaqueTerrain) bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
@@ -960,8 +959,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         glDepthFunc(GL_EQUAL);
         glDepthMask(GL_FALSE);
         glDisable(GL_CULL_FACE);
-        if (sky_) sky_->draw(view, projection, lighting, backgroundSrgb_, weather_.overcast, animationSeconds, weather_.clouds);
-        if (bolt) rain_->lightning.draw(camera, projectionView, lighting.lightning, cameraAtmosphere());
+        if (sky_) sky_->draw(view, projection, lighting, {backgroundSrgb_, atmosphere, camera.position().y},
+                             weather_.overcast, animationSeconds, weather_.clouds);
+        if (bolt) rain_->lightning.draw(camera, projectionView, lighting.lightning, atmosphere);
         if (cache) {
             distantCache_->composite(camera, projection);
             materialState_.reset(); // The rectangle bound its color texture on unit zero.
@@ -1055,7 +1055,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     if (grips_ && groundSource_)
         grips_->draw(camera, float(width_) / float(height_), groundSource_->gripPreviews());
     if (lighting.nightBlend > 0.f) {
-        if (lamps) streetlights_->draw(camera, view, gpuProjection, projectionView, cameraAtmosphere());
+        if (lamps) streetlights_->draw(camera, view, gpuProjection, projectionView, atmosphere);
         if (flashlightDustEnabled_ && flashlightEnabled_ && !vehicleDriver_) {
             if (!flashlightDust_) flashlightDust_ = std::make_unique<FlashlightDust>(shaderDirectory_);
             flashlightDust_->draw(camera, gpuProjection, flashlight, nightLighting_, lighting.nightBlend,
