@@ -1,18 +1,38 @@
-"""Rectangular concrete decks underneath mapped road, path and rail crossings."""
+"""Concrete backing for mapped road, path and rail surfaces across carved ground."""
 
 from collections import defaultdict
 
 import numpy as np
+import shapely
 import trimesh
 from shapely import STRtree
 from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
+from .crossing_pavement import PAVEMENT_CLEARANCE, collect_ends, missing_joints, widened_path_bridges
 from .osm import RAILWAY_TYPES
-from .roads import ROAD_WIDTHS, parse_width, road_width
+from .roads import PATHS, PATH_BRIDGE_WIDTH_M, ROAD_WIDTHS, parse_width, road_footprint, road_surface, road_width
 from .terrain_surfaces import geometry_parts, surface_mesh
 
-PATHS = {"footway", "path", "pedestrian", "cycleway", "bridleway", "steps"}
+
+def _dimensions(tags, config):
+    highway = tags.get("highway")
+    rail = tags.get("railway") in RAILWAY_TYPES
+    if not rail and highway not in ROAD_WIDTHS:
+        return None
+    settings = config.get("railways" if rail else "roads", {})
+    if rail:
+        width = parse_width(tags.get("width")) or settings.get("width_m", 4.0)
+    else:
+        width = road_width(tags, settings.get("lane_width_m", 3.0))
+    motor_access = tags.get("motorcar", tags.get("motor_vehicle", tags.get("vehicle")))
+    heavy = rail or (highway not in PATHS and motor_access != "no")
+    thickness, extra = (0.60, 0.30) if heavy else (0.30, 0.15)
+    return width, thickness, extra, float(settings.get("offset_m", 0.001)) - PAVEMENT_CLEARANCE
+
+
+def _can_span(tags):
+    return tags.get("tunnel", "no") == "no" and tags.get("ford", "no") == "no"
 
 
 def _direction(line, at):
@@ -47,23 +67,11 @@ def crossing_decks(routes, waters, config, clip):
     tree = STRtree([w.wet if w.axis is None else w.axis for w in waters])
     result, known = [], set()
     for route in routes:
-        tags, line = route["tags"], route["geometry"]
-        highway = tags.get("highway")
-        rail = tags.get("railway") in RAILWAY_TYPES
-        if (
-            (not rail and highway not in ROAD_WIDTHS)
-            or tags.get("tunnel", "no") != "no"
-            or tags.get("ford", "no") != "no"
-        ):
+        line = route["geometry"]
+        dimensions = _dimensions(route["tags"], config)
+        if dimensions is None or not _can_span(route["tags"]):
             continue
-        if rail:
-            width = parse_width(tags.get("width")) or config.get("railways", {}).get("width_m", 4.0)
-        else:
-            width = road_width(tags, config.get("roads", {}).get("lane_width_m", 3.0))
-        heavy = rail or highway not in PATHS
-        thickness, extra = (0.60, 0.30) if heavy else (0.30, 0.15)
-        settings = config.get("railways" if rail else "roads", {})
-        top_offset = float(settings.get("offset_m", 0.001)) - 0.008
+        width, thickness, extra, top_offset = dimensions
         for i in sorted(tree.query(line, predicate="intersects")):
             water = waters[i]
             if water.axis is None:
@@ -114,8 +122,7 @@ def crossing_decks(routes, waters, config, clip):
 
 
 def _solid(top, thickness):
-    # Keep the plan rectangular. Split at the road's existing terrain planes
-    # to meet the road continuously, even where an embankment crests mid-span.
+    # Extrude vertically so deck and soffit follow the original road grade.
     top.merge_vertices(digits_vertex=6)
     faces, xyz = top.faces, top.vertices
     edges = np.vstack((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
@@ -130,13 +137,64 @@ def _solid(top, thickness):
     )
 
 
-def deck_meshes(decks, terrain):
+def crossing_footprints(decks, routes, terrain, patch, config, clip, *, published_path_bridge_width=PATH_BRIDGE_WIDTH_M):
+    if not decks and published_path_bridge_width == PATH_BRIDGE_WIDTH_M:
+        return {}, []
+    pavements = []
+    for route in routes:
+        dimensions = _dimensions(route["tags"], config)
+        if dimensions is not None:
+            pavements.append((route, dimensions, road_footprint(route["geometry"], dimensions[0])))
+    patches = widened_path_bridges(pavements, config.get("roads", {}), published_path_bridge_width, clip)
+    if not decks:
+        return {}, patches
+    # Follow the full disturbed footprint up to stable ground. A crossing way
+    # often ends mid-bank, changes width, bends, or meets a separately mapped path.
+    zones = [rect for rect, _ in decks]
+    if patch is not None:
+        xy = patch.vertices[:, :2]
+        lowered = terrain(*xy.T) - patch.vertices[:, 2] > 0.001
+        faces = patch.faces[np.any(lowered[patch.faces], axis=1)]
+        if len(faces):
+            cut = shapely.union_all(shapely.polygons(xy[faces]))
+            zones.append(cut.buffer(1.0, join_style="bevel"))
+    zone = unary_union(zones).intersection(clip)
+    nearby = STRtree(list(geometry_parts(zone, "Polygon")))
     groups = defaultdict(list)
-    for footprint, metadata in decks:
-        groups[metadata["thickness_m"], metadata["top_offset_m"]].append(footprint)
+    ends, pavement_surfaces = defaultdict(list), []
+    for route, dimensions, pavement in pavements:
+        width, thickness, extra, offset = dimensions
+        if not len(nearby.query(pavement, predicate="dwithin", distance=extra)):
+            continue
+        pavement_surfaces.append(pavement)
+        if not _can_span(route["tags"]):
+            continue
+        if route["tags"].get("highway") in ROAD_WIDTHS:
+            finish = road_surface(route["tags"]), thickness, extra, offset
+            collect_ends(ends, route["geometry"], width, finish)
+        groups[thickness, extra, offset].append(pavement)
+
+    joints = []
+    for gap, (surface, thickness, extra, offset) in missing_joints(ends, pavement_surfaces):
+        for part in geometry_parts(gap.intersection(zone), "Polygon"):
+            joints.append((part, surface, offset + PAVEMENT_CLEARANCE))
+            groups[thickness, extra, offset].append(part)
+
+    # Offset the finished pavement edge once. Buffering each seam separately
+    # would leave protruding corners on the outside of a turn.
+    areas = {(depth, offset): unary_union(parts).buffer(extra, quad_segs=3).intersection(zone)
+             for (depth, extra, offset), parts in groups.items()}
+    centers = STRtree([Point(metadata["center"]) for _, metadata in decks])
+    # Keep only strips connected to an actual crossing over the cut.
+    spans = unary_union([part for part in geometry_parts(unary_union(list(areas.values())), "Polygon")
+                         if len(centers.query(part, predicate="intersects"))])
+    patches.extend((part, surface, offset) for part, surface, offset in joints if spans.covers(part.representative_point()))
+    return {key: area.intersection(spans) for key, area in areas.items()}, patches
+
+
+def deck_meshes(areas, terrain):
     occupied = unary_union([])
-    for (depth, offset), footprints in sorted(groups.items(), reverse=True):
-        area = unary_union(footprints)
+    for (depth, offset), area in sorted(areas.items(), reverse=True):
         for part in geometry_parts(area.difference(occupied), "Polygon"):
             top = surface_mesh(part, terrain, 8.0, offset)
             if top is not None:

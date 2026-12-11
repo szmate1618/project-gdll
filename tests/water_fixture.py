@@ -29,16 +29,22 @@ def make_fixture(directory):
     roads = [
         {
             "id": "way/1",
-            "tags": {"highway": "residential", "width": "6"},
-            "geometry": LineString([(-32, 0), (32, 0)]),
+            "tags": {"highway": "residential", "lanes": "2"},
+            "geometry": LineString([(-32, 0), (1, 0)]),
         },
         {
             "id": "way/2",
             "tags": {"highway": "footway", "width": "2"},
             "geometry": LineString([(-32, 22), (32, 22)]),
         },
+        {"id": "way/11", "tags": {"highway": "residential", "width": "8"},
+         "geometry": LineString([(1, 0), (32, 0)])},
+        {"id": "way/12", "tags": {"highway": "cycleway", "width": "2"},
+         "geometry": LineString([(-18, -28), (1, -28)])},
+        {"id": "way/13", "tags": {"highway": "footway", "width": "2.4", "surface": "gravel"},
+         "geometry": LineString([(1, -28), (4, -23), (16, -23)])},
     ]
-    add_roads(scene, roads, terrain, config)
+    road_stats = add_roads(scene, roads, terrain, config)
     add_fences(scene, [
         {"id": "way/5", "tags": {"barrier": "fence"}, "geometry": LineString([(-16, 36), (16, 36)])},
         {"id": "way/6", "tags": {"barrier": "fence"}, "geometry": LineString([(-16, 40), (16, 40)]),
@@ -55,6 +61,7 @@ def make_fixture(directory):
         origin_projected_m=list(frame["origin"]),
         origin_elevation_m=0,
         terrain={"grid_vertices": [13, 17]},
+        roads=road_stats,
         gltf_axes={"X": "projected east", "Y": "up", "Z": "projected south"},
     )
     directory.mkdir(exist_ok=True, parents=True)
@@ -93,7 +100,8 @@ def make_fixture(directory):
             {"type": "way", "id": 4, "tags": {"waterway": "ditch"}, "geometry": channel(23, (-20, 15))},
         ]
     }
-    return prepare_water(town, config, data, roads, [], {"fixture": True})
+    # The published pavement stays authoritative after a config edit.
+    return prepare_water(town, {**config, "roads": {"offset_m": .1, "lane_width_m": 2}}, data, roads, [], {"fixture": True})
 
 
 if __name__ == "__main__":

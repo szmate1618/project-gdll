@@ -25,6 +25,50 @@ glm::vec3 walk(glm::vec3 start, glm::vec2 destination, const viewer::CollisionWo
     return moved.feet;
 }
 
+viewer::CollisionWorld publishedRoads(const viewer::Model& town) {
+    viewer::Model roads;
+    for (auto draw : town.draws) {
+        if (draw.name.rfind("roads_", 0) != 0) continue;
+        roads.primitives.push_back(town.primitives.at(draw.primitive));
+        draw.primitive = roads.primitives.size() - 1;
+        roads.draws.push_back(draw);
+    }
+    return viewer::CollisionWorld(roads, {}, nullptr, true);
+}
+
+void checkApproaches(const viewer::Model& model, const viewer::CollisionWorld& roads, const viewer::CollisionWorld& world) {
+    const auto supported = [&](glm::vec2 p, float thickness) {
+        const auto skin = roads.groundAt(p.x, p.y, -1, 1);
+        const auto deck = world.walkingGroundAt(p.x, p.y, -.1f, .1f);
+        require(skin && deck && std::abs(skin->height - deck->height - .008f) < .001f,
+                "Original road or path has no backing at its published height");
+        const auto underside = world.staticSurface({p.x, -1, p.y}, {p.x, .1f, p.y});
+        require(underside && std::abs(deck->height - underside->point.y - thickness) < .001f,
+                "Wrong concrete thickness at a crossing approach");
+    };
+    // The car road widens from 6 to 8 m on an independently mapped way.
+    for (float z : {-3.95f, 0.f, 3.95f}) supported({2, z}, .60f);
+    // A cycleway turns onto a wider gravel footway halfway up the east bank.
+    const glm::vec2 side = glm::normalize(glm::vec2(5, 3));
+    for (float width : {-1.18f, 0.f, 1.18f}) supported(glm::vec2(2.5f, 25.5f) + width * side, .30f);
+    supported({0, 28}, .30f);
+    // Outside the two angled end caps, the exposed wedge now has the finish
+    // of the wider gravel path. Physics still comes from the slab beneath it.
+    const glm::vec2 seam(1.2f, 28.35f);
+    require(!roads.groundAt(seam.x, seam.y, -1, 1), "Fixture must have a gap between the original way ends");
+    const auto finish = publishedRoads(model).groundAt(seam.x, seam.y, -1, 1);
+    const auto backing = world.walkingGroundAt(seam.x, seam.y, -.1f, .1f);
+    require(finish && backing && std::abs(finish->height - backing->height - .008f) < .001f,
+            "The path joint lacks its pavement or its concrete backing");
+    std::vector<int> gravel;
+    for (const auto& draw : model.draws)
+        if (draw.name == "roads_gravel") gravel.push_back(model.primitives.at(draw.primitive).material);
+    require(gravel.size() == 2 && gravel[0] == gravel[1], "Path joint did not reuse the original gravel material");
+    const auto bend = walk({-14, 0, 28}, {1, 28}, world);
+    const auto exit = walk(bend, {4, 23}, world);
+    require(std::abs(bend.y) < .02f && std::abs(exit.y) < .02f, "Walking across the path dropped into the channel");
+}
+
 void checkBankEdge() {
     auto ground = [](glm::vec3 a, glm::vec3 b, glm::vec3 c) {
         viewer::Model model;
@@ -89,6 +133,7 @@ int main(int argc, char** argv) try {
     checkBankEdge();
     const auto town = std::filesystem::path(argv[1]) / "town.glb";
     auto model = viewer::loadModel(town);
+    const auto roads = publishedRoads(model);
     const auto water = town.parent_path() / "water.glb";
     bool staleRejected = false;
     try { viewer::applyWaterLayer(model, water, water); }
@@ -112,6 +157,7 @@ int main(int argc, char** argv) try {
     require(tree.transform[3].y < -2.9f && std::abs(tree.boundsMax.y - tree.transform[3].y - 5) < .001f,
             "Tree roots or their visibility bounds floated above the creek");
     viewer::CollisionWorld world(model);
+    checkApproaches(model, roads, world);
     checkBarriers(model, world);
     struct Deck { float z, thickness, halfWidth; };
     for (const auto& [z, thickness, halfWidth] : {Deck{0, .60f, 3.30f}, Deck{-22, .30f, 1.15f}}) {

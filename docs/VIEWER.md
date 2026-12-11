@@ -950,12 +950,20 @@ grade (about 30°) for walking in and out. Narrow ditches receive finer terrain
 triangles. Long buried conduits, intermittent waterways and infiltration
 basins without mapped standing water are omitted.
 
-At crossings, concrete spans the channel and extends into both banks. Vehicle
-roads and railways use 60 cm slabs with 30 cm of overhang per side. Footways,
-cycleways and other paths use 30 cm slabs with 15 cm of overhang per side.
-Players and vehicles use the deck above, while characters can follow the bed
-below where there is headroom. The shared collision world uses the carved
-terrain and solid decks. Water draws in the existing opaque town pass with two
+At crossings, the original road, path or track surface stays at its published
+height. Concrete underneath follows bends, width changes and adjoining ways
+across the cut until the banks support the surface again. At angled road or
+path joints, exposed wedges take the pavement material of the wider way.
+Vehicle roads and railways use 60 cm slabs with 30 cm of overhang per side.
+Footways, cycleways, other paths and roads explicitly closed to motorcars use
+30 cm slabs with 15 cm of overhang. A path tagged as a bridge defaults to a
+5.5 m surface on a 5.8 m slab when OSM provides neither a usable width nor
+a lane count. Preparing water for an older town adds the extra pavement
+beside its original path. Players and vehicles use the deck above,
+while characters can follow the bed below where there is headroom. The shared
+collision world uses the carved terrain and solid decks.
+
+Water draws in the existing opaque town pass with two
 animated ripple waves and a sky tint at grazing angles.
 
 ## Mapped guardrails

@@ -12,13 +12,14 @@ from shapely.ops import unary_union
 from trimesh.visual.material import PBRMaterial
 from trimesh.visual.texture import TextureVisuals
 
+from .crossing_pavement import add_crossing_pavement
 from .glb import pack_glb, read_glb
 from .osm_water import parse_water
 from .terrain_surfaces import geometry_parts, surface_mesh
 from .tree_map import load_tree_map
-from .water_crossings import crossing_decks, deck_meshes
+from .water_crossings import crossing_decks, crossing_footprints, deck_meshes
 from .water_features import water_profiles
-from .water_terrain import carve_terrain, published_triangles
+from .water_terrain import carve_terrain, published_terrain
 
 
 def _surfaces(waters, terrain, clip):
@@ -87,27 +88,37 @@ def prepare_water(map_path, config, payload, roads, rails, provenance, output=No
     terrain, frame, info = load_tree_map(map_path, config)
     waters = water_profiles(parse_water(payload, frame), terrain, frame["clip"])
     scene = trimesh.Scene(base_frame="local_meters")
-    xyz, faces = published_triangles(map_path)
+    xyz, faces, published = published_terrain(map_path)
     removed, patch = carve_terrain(terrain, xyz, faces, waters)
     if patch is not None:
         scene.add_geometry(patch, geom_name="water_terrain_patch", node_name="water_terrain_patch")
-    decks = crossing_decks([*roads, *rails], waters, config, frame["clip"])
+    routes = [*roads, *rails]
+    # Existing towns can have a different published overlay offset from the
+    # current generator settings, including a translated road mesh.
+    route_settings = {layer: {**config.get(layer, {}), **published.get(layer, {})} for layer in ("roads", "railways")}
+    decks = crossing_decks(routes, waters, route_settings, frame["clip"])
     surface, batches = _batches(
         scene, _surfaces(waters, terrain, frame["clip"]), "water_surface", [20, 53, 46, 255]
     )
-    concrete, _ = _batches(scene, deck_meshes(decks, terrain), "bridge_slab", [154, 150, 139, 255])
+    supports, paving = crossing_footprints(
+        decks, routes, terrain, patch, route_settings, frame["clip"],
+        published_path_bridge_width=published.get("roads", {}).get("path_bridge_width_m"),
+    )
+    concrete, _ = _batches(scene, deck_meshes(supports, terrain), "bridge_slab", [154, 150, 139, 255])
+    pavement = add_crossing_pavement(scene, paving, terrain)
     stats = {
         "water_features": len(waters),
         "crossings": len(decks),
         "surface_triangles": surface,
         "surface_batches": batches,
         "concrete_triangles": concrete,
+        "pavement_triangles": pavement,
         "replaced_triangles": len(removed),
         "bed_triangles": len(patch.faces) if patch is not None else 0,
     }
     metadata = {
         "schema": "godollo.water",
-        "version": 1,
+        "version": 2 if pavement else 1,
         "map_sha256": info["map_sha256"],
         "source": provenance,
         "terrain_face_count": len(faces),

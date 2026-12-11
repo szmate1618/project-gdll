@@ -1530,7 +1530,7 @@ if(BUILD_TESTING AND GD_VIEWER)
             "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/water_fixture.py" "${WATER_FIXTURE}"
         DEPENDS tests/water_fixture.py src/water_scene.py src/water_terrain.py src/water_features.py
             src/water_crossings.py src/osm_water.py src/terrain.py src/tree_map.py src/terrain_surfaces.py src/roads.py
-            src/fences.py src/guardrails.py src/terrain_profile.py assets/guardrails/guardrail.png
+            src/fences.py src/guardrails.py src/terrain_profile.py src/crossing_pavement.py assets/guardrails/guardrail.png
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     add_custom_target(water_fixture DEPENDS "${WATER_FIXTURE}/town.glb" "${WATER_FIXTURE}/water.glb" "${WATER_FIXTURE}/guardrails.glb")
     add_executable(test_water_layer tests/test_water_layer.cpp)

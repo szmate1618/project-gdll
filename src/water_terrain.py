@@ -18,13 +18,14 @@ from .tree_map import _accessor, _document, _terrain_primitive
 from .water_features import BANK_GRADE
 
 
-def published_triangles(map_path):
+def published_terrain(map_path):
     with map_path.open("rb") as stream:
         doc, binary = _document(stream)
-        prim = _terrain_primitive(doc, doc["scenes"][doc.get("scene", 0)])
+        scene = doc["scenes"][doc.get("scene", 0)]
+        prim = _terrain_primitive(doc, scene)
         xyz = _accessor(stream, doc, binary, prim["attributes"]["POSITION"], positions=True)
         faces = _accessor(stream, doc, binary, prim["indices"]).reshape(-1, 3)
-    return xyz, faces
+    return xyz, faces, scene["extras"]
 
 
 def _edges(a, b):

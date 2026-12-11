@@ -27,6 +27,21 @@ class RoadTests(unittest.TestCase):
         self.assertEqual(road_surface({"surface": "sett"}), "paving_stones")
         self.assertEqual(road_surface({"highway": "track"}), "dirt")
 
+    def test_tagged_path_bridges_use_the_wider_fallback(self):
+        tags = {"highway": "path", "bridge": "yes"}
+        self.assertEqual(road_width(tags), 5.5)
+        self.assertEqual(road_width({**tags, "bridge": "no"}), 1.5)
+        self.assertEqual(road_width({**tags, "width": "2.2 m", "lanes": "2"}), 2.2)
+        self.assertEqual(road_width({**tags, "width": "unknown", "lanes": "1"}, 3.2), 3.2)
+        self.assertEqual(road_width({"highway": "cycleway", "bridge": "boardwalk"}), 5.5)
+        self.assertEqual(road_width({"highway": "service", "bridge": "yes"}), 3.5)
+
+        scene = trimesh.Scene()
+        bridge = {"tags": tags, "geometry": LineString([(-5, 0), (5, 0)])}
+        stats = add_roads(scene, [bridge], lambda x, y: 0, {})
+        np.testing.assert_allclose(scene.geometry["roads_dirt"].bounds[:, 1], [-2.75, 2.75])
+        self.assertEqual(stats["path_bridge_width_m"], 5.5)
+
     def test_long_road_follows_slope_without_long_triangles(self):
         scene = trimesh.Scene()
         elevation = lambda x, y: 0.02 * x + 0.08 * y + 3

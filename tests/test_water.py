@@ -3,11 +3,13 @@
 import unittest
 
 import numpy as np
+import trimesh
 from shapely.geometry import LineString, Point, Polygon, box
+from shapely.ops import unary_union
 
 from src.osm_water import parse_water
 from src.terrain import Terrain
-from src.water_crossings import crossing_decks, deck_meshes
+from src.water_crossings import crossing_decks, crossing_footprints, deck_meshes
 from src.water_features import water_profiles
 
 
@@ -89,7 +91,8 @@ class WaterTests(unittest.TestCase):
             width = 6.60 if metadata["route"] == "way/1" else 1.80
             self.assertAlmostEqual(sizes.min(), width, places=5)
             self.assertGreater(sizes.max(), 16)
-        solids = list(deck_meshes(decks, self.terrain))
+        supports, _ = crossing_footprints(decks, [route, same, *filtered], self.terrain, None, {}, self.clip)
+        solids = list(deck_meshes(supports, self.terrain))
         self.assertEqual(len(solids), 1)
         self.assertTrue(solids[0].is_watertight)
         self.assertAlmostEqual(solids[0].extents[2], 0.60)
@@ -106,3 +109,66 @@ class WaterTests(unittest.TestCase):
             for name, points in [("pier", [(-20, 0), (0, 0)]), ("bridge", [(-20, 3), (20, 3)])]
         ]
         self.assertEqual([d["route"] for _, d in crossing_decks(routes, waters, {}, self.clip)], ["bridge"])
+
+    def test_only_connected_approaches_receive_backing(self):
+        stream = {"id": "water", "tags": {"waterway": "stream"}, "geometry": LineString([(0, -30), (0, 30)])}
+        waters = water_profiles([stream], self.terrain, self.clip)
+        routes = [
+            {"id": "bridge", "tags": {"highway": "cycleway", "width": "2"},
+             "geometry": LineString([(-20, 0), (1, 0)])},
+            {"id": "bend", "tags": {"highway": "service", "motor_vehicle": "no", "width": "3"},
+             "geometry": LineString([(1, 0), (4, 6), (20, 6)])},
+            {"id": "separate", "tags": {"highway": "footway"}, "geometry": LineString([(3, 10), (3, 19)])},
+            {"id": "ford", "tags": {"highway": "track", "ford": "yes"}, "geometry": LineString([(4, 6), (4, 20)])},
+        ]
+        cut = trimesh.Trimesh(vertices=[[-3, -20, -1], [6, -20, -1], [6, 20, -1], [-3, 20, -1]],
+                              faces=[[0, 1, 2], [0, 2, 3]], process=False)
+        decks = crossing_decks(routes, waters, {}, self.clip)
+        self.assertEqual([d["route"] for _, d in decks], ["bridge"])
+        areas, joints = crossing_footprints(decks, routes, self.terrain, cut, {}, self.clip)
+        self.assertEqual(len(areas), 1)
+        (thickness, _), footprint = next(iter(areas.items()))
+        self.assertEqual(thickness, .30)
+        self.assertTrue(footprint.covers(Point(5.5, 7.64)))
+        self.assertFalse(footprint.covers(Point(5.5, 7.66)))
+        self.assertFalse(footprint.covers(Point(3, 14)))
+        self.assertFalse(footprint.covers(Point(4, 14)))
+        self.assertTrue(joints)
+
+    def test_wide_path_bridge_on_new_and_older_towns(self):
+        stream = {"id": "water", "tags": {"waterway": "stream"}, "geometry": LineString([(0, -20), (0, 20)])}
+        waters = water_profiles([stream], self.terrain, self.clip)
+        bridge = {"id": "bridge", "tags": {"highway": "path", "bridge": "yes"},
+                  "geometry": LineString([(-8, 0), (8, 0)])}
+        crossing_path = {"id": "walk", "tags": {"highway": "footway", "width": "2", "surface": "gravel"},
+                         "geometry": LineString([(5, -12), (5, 12)])}
+        routes = [bridge, crossing_path]
+        decks = crossing_decks(routes, waters, {}, self.clip)
+        self.assertEqual(len(decks), 1)
+        self.assertEqual(decks[0][1]["road_width_m"], 5.5)
+        areas, patches = crossing_footprints(decks, routes, self.terrain, None, {}, self.clip)
+        self.assertFalse(patches)
+        section = LineString([(0, -8), (0, 8)])
+        self.assertAlmostEqual(unary_union(list(areas.values())).intersection(section).length, 5.8)
+        self.assertTrue(all(thickness == .30 for thickness, _ in areas))
+        _, patches = crossing_footprints(decks, routes, self.terrain, None, {}, self.clip,
+                                         published_path_bridge_width=None)
+        added = unary_union([part for part, _, _ in patches])
+        original = box(-8, -.75, 8, .75).union(box(4, -12, 6, 12))
+        self.assertTrue(added.equals(box(-8, -2.75, 8, 2.75).difference(original)))
+        self.assertTrue(all(material == "dirt" for _, material, _ in patches))
+
+    def test_existing_bridge_pavement_meeting_a_railway(self):
+        routes = [
+            {"id": "bridge", "tags": {"highway": "footway", "bridge": "yes"},
+             "geometry": LineString([(-7, 0), (7, 0)])},
+            {"id": "track", "tags": {"railway": "rail"}, "geometry": LineString([(0, -6), (0, 6)])},
+        ]
+        for track_offset, filled in [(.001, False), (.25, True)]:
+            with self.subTest(track_offset=track_offset):
+                _, patches = crossing_footprints([], routes, self.terrain, None,
+                                                 {"railways": {"offset_m": track_offset}}, self.clip,
+                                                 published_path_bridge_width=None)
+                added = unary_union([part for part, _, _ in patches])
+                self.assertEqual(added.covers(Point(0, 2)), filled)
+                self.assertTrue(added.covers(Point(5, 2)))

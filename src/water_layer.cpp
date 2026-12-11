@@ -14,6 +14,11 @@ namespace viewer {
 namespace {
 using Json = nlohmann::json;
 
+bool crossingPavement(const DrawInstance& draw) {
+    return draw.terrainOverlay && (draw.name == "roads_asphalt" || draw.name == "roads_dirt" ||
+                                   draw.name == "roads_gravel" || draw.name == "roads_paving_stones");
+}
+
 void fitBankTrees(const CollisionWorld& banks, TreeLayer& trees) {
     for (auto& tree : trees.instances) {
         auto& root = tree.transform[3];
@@ -89,8 +94,9 @@ void applyWaterLayer(Model& town, const std::filesystem::path& path, const std::
                      TreeLayer* trees) {
     const auto document = readGlbDocument(path);
     const auto& metadata = document.at("scenes").at(document.value("scene", 0)).at("extras");
-    if (metadata.at("schema") != "godollo.water" || !metadata.at("version").is_number_integer() ||
-        metadata.at("version") != 1 || metadata.at("map_sha256") != fileSha256(map))
+    const auto& version = metadata.at("version");
+    if (metadata.at("schema") != "godollo.water" || !version.is_number_integer() ||
+        (version != 1 && version != 2) || metadata.at("map_sha256") != fileSha256(map))
         throw std::runtime_error("Water companion does not match the map or schema: " + path.string());
     if (!document.value("skins", Json::array()).empty() || !document.value("animations", Json::array()).empty())
         throw std::runtime_error("Water companion must be static");
@@ -108,7 +114,8 @@ void applyWaterLayer(Model& town, const std::filesystem::path& path, const std::
     auto patch = layer.draws.end();
     for (auto it = layer.draws.begin(); it != layer.draws.end(); ++it) {
         if (it->name == "water_terrain_patch" && patch == layer.draws.end()) patch = it;
-        else if (it->name.rfind("water_surface_", 0) != 0 && it->name.rfind("bridge_slab_", 0) != 0)
+        else if (it->name.rfind("water_surface_", 0) != 0 && it->name.rfind("bridge_slab_", 0) != 0 &&
+                 !(version == 2 && crossingPavement(*it)))
             throw std::runtime_error("Unexpected water companion geometry");
     }
     if ((patch == layer.draws.end()) != removed.empty())
@@ -119,6 +126,18 @@ void applyWaterLayer(Model& town, const std::filesystem::path& path, const std::
             }) != 1) throw std::runtime_error("Water terrain patch must have a unique primitive");
         replaceTerrain(town, layer, patch, removed, metadata.at("terrain_face_count"), trees);
     }
+    const auto originalDraws = town.draws.size();
     appendStaticModel(town, std::move(layer));
+    if (version == 2) {
+        const auto firstPatch = town.draws.begin() + originalDraws;
+        for (auto it = firstPatch; it != town.draws.end(); ++it) {
+            if (!crossingPavement(*it)) continue;
+            const auto road = std::find_if(town.draws.begin(), firstPatch, [&](const auto& draw) {
+                return draw.name == it->name;
+            });
+            if (road != firstPatch)
+                town.primitives.at(it->primitive).material = town.primitives.at(road->primitive).material;
+        }
+    }
 }
 } // namespace viewer

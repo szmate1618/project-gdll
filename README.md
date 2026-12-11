@@ -465,12 +465,14 @@ previous maps continue to load with their original appearance. Regenerating a
 map changes its fingerprint, so rebuild any tree placements as described in
 [the tree preparation guide](docs/TREES.md).
 
-Road width precedence is `width`, then `lanes` times lane width, then highway
-class. Major, secondary, residential, service, track, and footway categories are
-included. Buffered centerlines are subdivided into small cells and projected
-onto terrain with a slight clearance. Interior samples correct small ridge
-intersections. Surface tags select reusable asphalt, gravel, dirt, or paving-stone
-materials. Segments share one mesh per material to keep the scene compact.
+Roads use the mapped `width` or, when available, `lanes` times lane width.
+Paths tagged as bridges default to 5.5 m, including footways and cycleways.
+Other ways use their highway class default. Major, secondary, residential,
+service, track, and footway categories are included. Buffered centerlines are
+subdivided into small cells and projected onto terrain with a slight clearance.
+Interior samples correct small ridge intersections. Surface tags select reusable
+asphalt, gravel, dirt, or paving-stone materials. Segments share one mesh per
+material to keep the scene compact.
 Road counts refer to accepted clipped centerline parts, not triangles.
 
 Full builds and `--surfaces-only` add zebra crossings where pedestrian ways

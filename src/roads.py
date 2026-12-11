@@ -24,6 +24,9 @@ from .terrain import Terrain
 
 LOGGER = logging.getLogger(__name__)
 
+PATHS = frozenset({"footway", "path", "pedestrian", "cycleway", "bridleway", "steps"})
+PATH_BRIDGE_WIDTH_M = 5.5
+
 ROAD_WIDTHS = {
     "motorway": 12.0,
     "motorway_link": 5.0,
@@ -77,8 +80,13 @@ def parse_width(value: object) -> float | None:
     return None
 
 
-def road_width(tags: dict, lane_width_m: float = 3.0) -> float:
-    """Resolve width using explicit width, lanes, then highway class."""
+def road_width(
+    tags: dict, lane_width_m: float = 3.0, *, path_bridge_width_m: float | None = PATH_BRIDGE_WIDTH_M
+) -> float:
+    """Prefer a mapped width or lane count, then the bridge or highway default.
+
+    Older town meshes used the highway class default on bridges (`path_bridge_width_m=None`).
+    """
     explicit = parse_width(tags.get("width"))
     if explicit is not None:
         return explicit
@@ -88,7 +96,17 @@ def road_width(tags: dict, lane_width_m: float = 3.0) -> float:
         lanes = 0.0
     if math.isfinite(lanes) and lanes > 0:
         return lanes * lane_width_m
-    return ROAD_WIDTHS.get(tags.get("highway"), 4.0)
+    highway = tags.get("highway")
+    if path_bridge_width_m is not None and highway in PATHS:
+        bridge = str(tags.get("bridge") or "").strip().lower()
+        if bridge not in {"", "no", "false", "0"}:
+            return path_bridge_width_m
+    return ROAD_WIDTHS.get(highway, 4.0)
+
+
+def road_footprint(line, width):
+    # Flat ends meet the neighboring OSM way without round end-cap bumps.
+    return line.buffer(width / 2, cap_style="flat", quad_segs=3)
 
 
 def road_category(tags: dict) -> str:
@@ -123,6 +141,11 @@ def road_surface(tags: dict) -> str:
     if tags.get("highway") in {"pedestrian", "steps"}:
         return "paving_stones"
     return "asphalt"
+
+
+def road_material(surface):
+    return PBRMaterial(name=f"road_{surface}", baseColorFactor=SURFACE_COLORS[surface],
+                       metallicFactor=0.0, roughnessFactor=0.95, doubleSided=True)
 
 
 def add_roads(scene: trimesh.Scene, features: list, elevation: Callable, config: dict) -> dict:
@@ -165,8 +188,7 @@ def add_roads(scene: trimesh.Scene, features: list, elevation: Callable, config:
         for line in _parts(geometry, "LineString"):
             if line.length < 0.01:
                 continue
-            # Flat ends avoid round bumps at adjacent OSM way endpoints.
-            buffered = line.buffer(width / 2, cap_style=2, join_style=1, quad_segs=3)
+            buffered = road_footprint(line, width)
             if clipping is not None:
                 buffered = buffered.intersection(clipping)
             if buffered.is_empty:
@@ -194,13 +216,7 @@ def add_roads(scene: trimesh.Scene, features: list, elevation: Callable, config:
     triangle_count = 0
     for material_name, meshes in sorted(groups.items()):
         mesh = trimesh.util.concatenate(meshes)
-        mesh.visual = TextureVisuals(material=PBRMaterial(
-            name=f"road_{material_name}",
-            baseColorFactor=SURFACE_COLORS[material_name],
-            metallicFactor=0.0,
-            roughnessFactor=0.95,
-            doubleSided=True,
-        ))
+        mesh.visual = TextureVisuals(material=road_material(material_name))
         mesh.metadata.update({
             "kind": "road",
             "surface": material_name,
@@ -220,5 +236,7 @@ def add_roads(scene: trimesh.Scene, features: list, elevation: Callable, config:
         "road_materials": dict(materials),
         "road_categories": dict(categories),
         "roads_skipped": skipped_count,
+        "lane_width_m": lane_width,
+        "path_bridge_width_m": PATH_BRIDGE_WIDTH_M,
         "offset_m": offset,
     }

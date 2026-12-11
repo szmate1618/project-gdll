@@ -103,6 +103,7 @@ def add_railways(scene: trimesh.Scene, features: list, elevation: Callable, conf
     LOG.info("Created %d railway segments in %d ballast meshes", segment_count, int(bool(meshes)))
     return {
         "railway_segments": segment_count,
+        **({"width_m": width, "offset_m": offset} if meshes else {}),
         "railway_meshes": int(bool(meshes)),
         "railway_triangles": triangle_count,
         "railway_categories": dict(categories),
