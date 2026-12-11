@@ -665,6 +665,33 @@ timeline. A 240-frame block covers one rotation. The separate image check
 compares 12 headings per view. Use matching rounds and views for paired
 timing differences. See the [Radeon 660M results](benchmarks/outdoor-rendering-2026-12-10.md).
 
+## Mapped water and terrain shading
+
+`benchmark_water_terrain` compares the same material with late terrain shading
+forced off, forced on and selected automatically. It uses five fixed cameras
+on the published Gödöllő map. A final shader directory adds a previous-material
+control with direct terrain. Keep the terrain textures available in `assets`
+beside each shader directory.
+
+```bash
+cmake --build build --target benchmark_water_terrain godollo_viewer -j4
+mkdir -p build/benchmarks
+trial=$(mktemp -d build/benchmarks/water-terrain-XXXXXXXX)
+mkdir "$trial/reference"
+git archive 2a68c73 shaders | tar -x -C "$trial/reference"
+ln -s "$PWD/assets" "$trial/reference/assets"
+./build/benchmark_water_terrain output/godollo.glb output/water.glb shaders \
+  "$trial/fixed" "$trial/reference/shaders"
+```
+
+`samples.csv` records GPU time, town draw count and the active terrain mode for
+each frame. `captures.csv` records color and depth hashes at the same animation
+time. The benchmark checks the three current modes for exact image agreement.
+For coverage measurements, pass a diagnostic shader directory and
+`--captures-only` in place of the reference. The recorded comparison includes
+the camera coordinates, water companion fingerprint, and walking results.
+[Radeon 660M water benchmarks](benchmarks/water-terrain-2026-12-11.md).
+
 ## Cached terrain horizon
 
 Use `--compare-cached-horizon SETTINGS --throughput` to test a saved
@@ -756,6 +783,13 @@ and hashes before interpreting differences. `WALK_CACHE` reports the block
 number, cache distance in metres, frames with an active cache, refresh count
 and total capture draw calls for that timed interval. Divide the last value
 by the refresh count for calls per capture. See the [direct gameplay results](benchmarks/outdoor-gameplay-2026-12-10.md).
+
+`WALK_TERRAIN` gives the block number, frames using late terrain shading and
+timed frame count. To measure small GPU differences during the same walk, add
+`--frame-profile FILE` and replay both `--benchmark-terrain-order 0` and
+`--benchmark-terrain-order 1`. Terrain alternates every 12 frames. Order 0
+starts with it off and order 1 starts with it on. The frame profile numbers
+frames from one, while the walk numbers them from zero.
 
 ### Crowded street rendering trials
 

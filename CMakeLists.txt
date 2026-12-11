@@ -1896,6 +1896,11 @@ if(BUILD_TESTING AND GD_VIEWER)
         VIEWER_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders")
     viewer_warnings(benchmark_terrain_grass)
 
+    add_executable(benchmark_water_terrain EXCLUDE_FROM_ALL tests/benchmark_water_terrain.cpp)
+    target_link_libraries(benchmark_water_terrain PRIVATE viewer_renderer viewer_water glfw)
+    target_compile_definitions(benchmark_water_terrain PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES)
+    viewer_warnings(benchmark_water_terrain)
+
     add_executable(test_terrain_grass_renderer tests/test_terrain_grass_renderer.cpp)
     target_link_libraries(test_terrain_grass_renderer PRIVATE viewer_renderer glfw)
     target_compile_definitions(test_terrain_grass_renderer PRIVATE

@@ -18,6 +18,8 @@ namespace viewer {
 class GameplayWalk {
 public:
     static constexpr int settle = 120, period = 120, warmup = 24;
+    // Both orders visit the same frames. Each timed block has eight groups.
+    static constexpr int terrainGroup = 12;
     enum class Trial { Control, ClipOverlay, AdaptiveScenery, EarlyCrowd, CachedTerrain, CacheHud };
     static constexpr std::array<const char*, 6> trials{
         "control", "clip-overlay", "adaptive-scenery", "early-crowd", "cached-terrain", "cache-hud"};
@@ -35,7 +37,7 @@ public:
 
     void begin(int frame) {
         if (frame < settle || (frame-settle)%period != warmup) return;
-        town_ = hidden_ = sun_ = zombies_ = 0;
+        town_ = hidden_ = sun_ = zombies_ = deferred_ = 0;
         cached_ = refreshes_ = captureDraws_ = 0;
         coverage_ = nodes_ = ranges_ = bypasses_ = 0;
         distance_ = 0;
@@ -70,6 +72,7 @@ public:
         if (frame < settle || (frame-settle)%period < warmup) return;
         distance_ += traveled;
         town_ += renderer.sceneStats().drawCalls;
+        deferred_ += renderer.sceneStats().deferredTerrain;
         hidden_ += renderer.sceneStats().horizonBatches;
         sun_ += renderer.sceneStats().sunTrees;
         zombies_ += renderer.zombieVisibleCount();
@@ -90,6 +93,7 @@ public:
              << ' ' << eye.x << ' ' << eye.y << ' ' << eye.z << ' ' << distance_
              << ' ' << town_/count << ' ' << hidden_/count << ' ' << sun_/count << ' ' << zombies_/count;
         std::cout << line.str() << '\n';
+        std::cout << "WALK_TERRAIN " << (frame-settle)/period << ' ' << deferred_ << ' ' << period-warmup << '\n';
         if (coverage_ || bypasses_)
             std::cout << "WALK_OCCLUSION " << (frame-settle)/period << ' ' << coverage_ << ' ' << nodes_
                  << ' ' << ranges_ << ' ' << bypasses_ << '\n';
@@ -102,7 +106,7 @@ private:
     float yaw_;
     glm::vec2 last_{};
     double start_ = 0, distance_ = 0;
-    std::size_t town_ = 0, hidden_ = 0, sun_ = 0, zombies_ = 0;
+    std::size_t town_ = 0, hidden_ = 0, sun_ = 0, zombies_ = 0, deferred_ = 0;
     std::size_t coverage_ = 0, nodes_ = 0, ranges_ = 0, bypasses_ = 0;
     std::size_t cached_ = 0, refreshes_ = 0, captureDraws_ = 0;
 };

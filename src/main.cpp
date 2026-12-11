@@ -170,7 +170,7 @@ struct Options {
     std::optional<double> animationTime;
     std::optional<float> benchmarkWalkYaw;
     std::optional<viewer::GameplayWalk::Trial> streetTrial;
-    std::optional<int> streetOrder, occlusionOrder;
+    std::optional<int> streetOrder, occlusionOrder, terrainOrder;
     bool sceneryOcclusion=false, scalarScenery=false;
     std::optional<glm::vec2> spawn;
 };
@@ -423,6 +423,11 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
                 throw std::runtime_error(argument + " requires 0 through 5");
             (argument=="--benchmark-street-order" ? options.streetOrder : options.occlusionOrder)=order.front()-'0';
         }
+        else if (argument == "--benchmark-terrain-order") {
+            const auto order = value();
+            if (order != "0" && order != "1") throw std::runtime_error(argument + " requires 0 or 1");
+            options.terrainOrder = order.front() - '0';
+        }
         else if (argument == "--benchmark-walk") {
             const auto text = value();
             std::size_t used = 0;
@@ -459,6 +464,8 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (hasModel) throw std::runtime_error("Only one model filepath may be supplied");
         else { options.model = argument; hasModel = true; }
     }
+    if (options.terrainOrder && (!options.benchmarkWalkYaw || options.deferredTerrain.has_value()))
+        throw std::runtime_error("--benchmark-terrain-order requires --benchmark-walk and selects its own terrain mode");
     if (options.occlusionOrder && (!options.benchmarkWalkYaw || options.streetOrder || options.streetTrial))
         throw std::runtime_error("--benchmark-occlusion-order requires --benchmark-walk and selects its own trials");
     if (options.streetOrder && (!options.benchmarkWalkYaw || options.streetTrial))
@@ -582,6 +589,7 @@ void printHelp() {
               << "  --no-terrain-horizon Disable default terrain ridge culling of buildings\n"
               << "  --no-sun-receiver-culling Disable default sunlight receiver culling\n"
               << "  --deferred-terrain / --no-deferred-terrain  Force late terrain shading on or off (default: automatic)\n"
+              << "  --benchmark-terrain-order 0|1  Alternate terrain modes every 12 walk frames, starting off or on\n"
               << "  --street-trial NAME  Override combined defaults with control or one isolated trial:\n"
               << "                       clip-overlay, adaptive-scenery, early-crowd, cached-terrain or cache-hud\n"
               << "  --benchmark-street-order 0..5  Rotate street trials by gameplay walk block\n"
@@ -2389,6 +2397,10 @@ int run(const Options& options) {
     std::optional<viewer::GameplayWalk> walk;
     if (options.benchmarkWalkYaw) walk.emplace(*options.benchmarkWalkYaw);
     while (!glfwWindowShouldClose(window.get())) {
+        if (options.terrainOrder && frameCount % walk->terrainGroup == 0) {
+            const auto group = frameCount / walk->terrainGroup;
+            renderer.setDeferredTerrain((group + *options.terrainOrder) % 2 != 0);
+        }
         if (options.streetOrder && frameCount >= walk->settle && (frameCount-walk->settle)%walk->period == 0) {
             const int block = (frameCount-walk->settle)/walk->period;
             const auto trial = walk->trialAt(block, *options.streetOrder);
