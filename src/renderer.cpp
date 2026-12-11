@@ -106,6 +106,7 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
         fallback_.baseColor = glm::vec4(0.65f, 0.68f, 0.72f, 1.0f);
         uploadModel(model, model_);
         uploadBuildingBatches(model);
+        std::vector<VisibilityBounds> waterBounds;
         for (const auto& source : model.draws) {
             const auto& mesh = model_.meshes.at(source.primitive);
             DrawGPU draw{source.primitive, source.transform, glm::inverseTranspose(glm::mat3(source.transform)),
@@ -122,7 +123,7 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
             else if (source.name == "roads_gravel") draw.surface = GroundSurface::Gravel;
             else if (source.name.rfind("water_surface_", 0) == 0) {
                 draw.surface = GroundSurface::Water;
-                recordWaterFace(sceneDraws_.size(), model.primitives.at(source.primitive), draw);
+                recordWaterFaces(sceneDraws_.size(), model.primitives.at(source.primitive), draw, waterBounds);
             }
             if (draw.surface != GroundSurface::None && draw.surface != GroundSurface::Water) {
                 if (!groundDetail_) groundDetail_ = std::make_unique<GroundDetail>();
@@ -131,6 +132,7 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
             }
             sceneDraws_.push_back(draw);
         }
+        waterIndex_ = VisibilityIndex(waterBounds);
         if (groundDetail_) groundDetail_->init(shaderDirectory);
         if (groundDetail_ && groundDetail_->textures[static_cast<int>(GroundSurface::Grass)]) {
             daylightTerrainProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag",
@@ -677,7 +679,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     if (forestViewRange_) forestViewRange_->radius = oldForestDistance_;
     applyBasicSamplersAndVisibility();
     SunShadowView shadowView;
+    updateWaterImmersion(camera.position());
     const auto lighting = lightingForFrame();
+    const auto atmosphere = cameraAtmosphere();
     // Flashlights and headlights fade to zero in full daylight. Point lights
     // can still illuminate the town, even at noon.
     daylightTown_ = lighting.nightBlend == 0.f &&
@@ -732,7 +736,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             glUniform1f(waterTimeLocation_, static_cast<float>(std::fmod(animationSeconds, 62.83185307179586)));
         if (groundDetail_ && groundDetailEnabled_ && groundFieldLocation_ >= 0)
             groundDetail_->bindField(*this);
-        applyLighting(camera, shadowView, lighting, flashlight, flashlightCasting);
+        applyLighting(camera, shadowView, lighting, atmosphere, flashlight, flashlightCasting);
         glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
         glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));
     };
@@ -775,7 +779,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     if (streetlightFrame_ && !playerAttributes_ && !zombieBatches_.empty())
         prepareReceiver(true, false);
     if (activeBasicProgram_ != program_) selectBasicShader(true);
-    applyLighting(camera, shadowView, lighting, flashlight, flashlightCasting);
+    applyLighting(camera, shadowView, lighting, atmosphere, flashlight, flashlightCasting);
     std::optional<RainRenderer::PuddleBinding> puddleMap;
     if (wetAsphalt_ && weather_.roadWetness > 0) {
         // The general lighting pass above establishes indoor sun occlusion.
@@ -786,7 +790,6 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             puddleMap.emplace(*rain_, camera.position(), road.shelterMap, road.shelter, road.time, animationSeconds);
         selectBasicShader(true);
     }
-    const auto atmosphere = cameraAtmosphere();
     backgroundSrgb_ = atmosphere.backgroundSrgb();
     const auto prepareTownShader = [&](bool opaqueTerrain = false) {
         if (opaqueTerrain) bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
@@ -1049,7 +1052,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         if (!liquids_) liquids_ = std::make_unique<LiquidRenderer>(shaderDirectory_);
         bindBasicProgram(liquids_->program(),liquids_->uniforms());
         applyBasicSamplersAndVisibility();
-        applyLighting(camera,shadowView,lighting,flashlight,flashlightCasting);
+        applyLighting(camera,shadowView,lighting,atmosphere,flashlight,flashlightCasting);
         liquids_->draw(camera,float(width_)/float(height_),groundSource_->poses(),
                        groundSource_->liquidDrops(),groundSource_->liquidStains());
         selectBasicShader(true);

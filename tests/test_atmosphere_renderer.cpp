@@ -300,6 +300,66 @@ void checkLinearBlend() {
     viewer::Renderer::checkErrors("linear haze regression");
 }
 
+void checkUnderwaterFog() {
+    auto model = card({1, 1, 1});
+    model.draws.front().transform = glm::scale(glm::translate(glm::mat4(1), {6, 3, -18}), {30, 30, 1});
+    // Two disjoint water faces share a mirrored batch. The larger one slopes.
+    viewer::Primitive water;
+    water.material = 0;
+    water.vertices = {{{0,0,0}}, {{0,0,4}}, {{4,2,0}}, {{9,0,0}}, {{9,0,2}}, {{11,0,0}}};
+    water.indices = {0,1,2, 3,4,5};
+    model.primitives.push_back(water);
+    model.draws.push_back({1, glm::scale(glm::translate(glm::mat4(1), {10,3,-4}), {-1,1,1}), "water_surface_creek"});
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.resize(width, height);
+    renderer.setShadows(false);
+    viewer::Atmosphere air;
+    air.groundFog.startDistance = 30.f;
+    renderer.setAtmosphere(air);
+    renderer.setDayNightLighting(viewer::dayNightLighting(16.0, {}, {}, air));
+    auto eye = camera();
+    eye.setOrientation(-90, 0);
+    auto fogAt = [&](glm::vec3 position) {
+        eye.setPosition(position);
+        renderer.render(eye, 0);
+        return renderer.cameraAtmosphere();
+    };
+    const glm::vec3 silt(.055f, .065f, .031f);
+    require(fogAt({9,3.5f,-3}).density == air.density, "Eye on the sloped surface must stay in air");
+    const auto dryPixel = pixel(width/2, height/2);
+    require(dryPixel.r > 250, "Dry fog fixture must see the white card");
+    const auto halfway = fogAt({9,3.425f,-3});
+    require(std::abs(halfway.startDistance - air.startDistance * .5f) < .001f &&
+            glm::length(halfway.color - (air.color + silt) * .5f) < .001f,
+            "The first 15 cm of immersion must blend the air and water fog");
+    const auto submerged = fogAt({9,3.2f,-3});
+    require(submerged.density == .58f && submerged.startDistance == 0 && submerged.groundFog.density == 0 &&
+            glm::length(submerged.color - silt) < .0001f, "Missing submerged haze");
+    require(glm::length(pixel(width/2, height/2) - submerged.backgroundSrgb() * 255.f) < 3,
+            "A distant underwater surface must acquire the silt color");
+    require(fogAt({9.8f,3.2f,-3}).density == air.density, "Water height must follow the creek slope");
+    require(fogAt({.5f,2.7f,-3.5f}).density == submerged.density, "Missed a smaller face in the same water batch");
+    require(fogAt({6.5f,2.f,-.5f}).density == air.density, "Water triangle bounds covered a dry bank");
+    const auto shore = fogAt({4,2.f,-3});
+    require(shore.color == air.color && shore.groundFog.density == air.groundFog.density,
+            "Leaving the water footprint must restore the outdoor atmosphere");
+
+    renderer.setDistantSceneDistance(5.f);
+    renderer.setDistantSceneCache(true);
+    fogAt({9,3.6f,-3});
+    require(renderer.distantCacheStats().active, "Distant card must enter the scenery cache");
+    fogAt({9,3.2f,-3});
+    require(glm::length(pixel(width/2, height/2) - submerged.backgroundSrgb() * 255.f) < 3,
+            "Submersion reused a dry scenery capture");
+    fogAt({9,3.6f,-3});
+    require(pixel(width/2, height/2) == dryPixel, "Surfacing reused a submerged scenery capture");
+    const auto night = viewer::dayNightLighting(0);
+    renderer.setDayNightLighting(night);
+    const auto dark = fogAt({9,3.2f,-3});
+    require(dark.color == night.fogColor && dark.density == submerged.density, "Night water picked up daylight fog");
+    viewer::Renderer::checkErrors("underwater fog");
+}
+
 void checkGroundLayers() {
     for (const auto kind : {Layer::Scene, Layer::Trees, Layer::Zombies}) {
         const auto near = renderCard(kind, 10, false, true);
@@ -521,6 +581,7 @@ int main() {
         checkGroundEffects();
         checkLayers();
         checkLinearBlend();
+        checkUnderwaterFog();
         checkGroundLayers();
         checkGroundIntegral();
         checkNightLayers();

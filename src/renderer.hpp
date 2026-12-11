@@ -251,8 +251,8 @@ public:
     void setTerrainGrass(bool enabled);
     void setGroundFog(bool enabled) { groundFog_ = enabled; }
     void setAtmosphere(const Atmosphere& atmosphere) { atmosphere_ = atmosphere; }
-    // Effective camera fog, including day/night color and enabled layers, for
-    // renderers drawn by the scene callback. Does not apply player eyesight.
+    // Effective fog for the current render camera, including submersion,
+    // day/night color and enabled atmospheric layers. Used by scene callbacks.
     Atmosphere cameraAtmosphere() const;
     const VisibilityIndex& cameraBuildingIndex() const { return buildingVisibility_.cameraIndex(); }
     const SceneRenderStats& sceneStats() const { return sceneStats_; }
@@ -558,7 +558,8 @@ private:
                            ZombiePass pass, glm::vec3 detailEye, const glm::mat4& query);
     DayNightLighting lightingForFrame() const;
     void applyLighting(const Camera& camera, const SunShadowView& shadowView,
-                       const DayNightLighting& lighting, const FlashlightView& flashlight, bool flashlightCasting);
+                       const DayNightLighting& lighting, const Atmosphere& atmosphere,
+                       const FlashlightView& flashlight, bool flashlightCasting);
     void releaseZombies() noexcept;
     struct MaterialState {
         glm::vec4 baseColor;
@@ -616,11 +617,17 @@ private:
     bool sunReceiverCulling_ = false;
     std::optional<bool> deferredTerrainOverride_;
     struct WaterFace {
-        std::array<glm::vec3, 3> points;
+        std::size_t triangle;
         bool doubleSided;
     };
     std::map<std::size_t, WaterFace> waterFaces_;
-    void recordWaterFace(std::size_t source, const Primitive& mesh, const DrawGPU& draw);
+    std::vector<std::array<glm::vec3, 3>> waterTriangles_;
+    VisibilityIndex waterIndex_;
+    std::vector<std::size_t> waterCandidates_;
+    float waterImmersion_ = 0.f;
+    void recordWaterFaces(std::size_t source, const Primitive& mesh, const DrawGPU& draw,
+                          std::vector<VisibilityBounds>& bounds);
+    void updateWaterImmersion(glm::vec3 eye);
     bool shouldDeferTerrain(const glm::mat4& view, const glm::mat4& projection, const OcclusionView* occlusion) const;
     GLuint daylightTerrainProgram_ = 0;
     BasicShaderUniforms daylightTerrainUniforms_;

@@ -973,6 +973,13 @@ material uses the existing water draws and shadow samples. Older water
 companions receive the lake reflections immediately. Re-run water preparation
 to add their shoreline tints and downstream flow.
 
+When the camera goes below a mapped water surface, olive-brown distance fog
+fades in over the first 15 cm. Once submerged, nearby bed detail loses half
+its contrast in about 1.2 m and 90% in 4 m. The viewer samples the water
+triangle at the eye's horizontal position, so the transition follows sloping
+creeks and the edges of lakes and islands. Surfacing restores the current
+weather and time-of-day haze.
+
 In direct daylight views of open water, the viewer can draw terrain depth
 first and shade the visible banks after the water. A nearby opaque water
 triangle must cover the middle half of the screen in both dimensions.

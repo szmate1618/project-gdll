@@ -1,5 +1,6 @@
 #include "zombie_update_profile.hpp"
 #include "collision_world.hpp"
+#include "triangle_height.hpp"
 #include "shrub_cover.hpp"
 #include "collision_box.hpp"
 #include "door_collision.hpp"
@@ -91,25 +92,6 @@ bool segmentTriangle(glm::vec3 origin, glm::vec3 target, const Triangle& triangl
     if (hit) *hit = fraction;
     return u >= -1e-8 && v >= -1e-8 && u + v <= 1.00000001 &&
            fraction >= 0 && fraction <= 1;
-}
-
-// The barycentric test is evaluated in double precision to keep projection
-// tests reliable for the small roof triangles in a kilometer-scale scene.
-bool verticalIntersection(const Triangle& t, float x, float z, float& y) {
-    const double ax = t.a.x, az = t.a.z;
-    const double bx = static_cast<double>(t.b.x) - ax;
-    const double bz = static_cast<double>(t.b.z) - az;
-    const double cx = static_cast<double>(t.c.x) - ax;
-    const double cz = static_cast<double>(t.c.z) - az;
-    const double px = static_cast<double>(x) - ax;
-    const double pz = static_cast<double>(z) - az;
-    const double determinant = bx * cz - bz * cx;
-    if (std::abs(determinant) < 1e-12) return false;
-    const double u = (px * cz - pz * cx) / determinant;
-    const double v = (bx * pz - bz * px) / determinant;
-    if (u < -1e-6 || v < -1e-6 || u + v > 1.000001) return false;
-    y = static_cast<float>(t.a.y + u * (t.b.y - t.a.y) + v * (t.c.y - t.a.y));
-    return true;
 }
 
 // Upper height bound of the triangle portion inside an X/Z rectangle. Cold
@@ -1002,7 +984,7 @@ std::optional<GroundHit> CollisionWorld::queryGround(float x, float z, float min
         if ((t.terrain || (foundationCaps && t.foundation)) && normal.y < 0) normal = -normal;
         if (normal.y <= 1e-4f) return;
         float y;
-        if (!verticalIntersection(t, x, z, y) || y < minY - epsilon || y > maxY + epsilon) return;
+        if (!triangleHeightAtXZ(t.a, t.b, t.c, x, z, y) || y < minY - epsilon || y > maxY + epsilon) return;
         if (!result || y > result->height) result = GroundHit{y, normal, t.terrain};
     };
     if (cache) {
@@ -1063,7 +1045,7 @@ bool CollisionWorld::insideBuilding(glm::vec3 feet, float radius, float height) 
         const auto& group = impl_->groups[static_cast<std::size_t>(t.group)];
         if (feet.y >= group.bounds.high.y - epsilon || feet.y + height <= group.bounds.low.y + epsilon) return;
         float y;
-        if (!verticalIntersection(t, feet.x, feet.z, y)) return;
+        if (!triangleHeightAtXZ(t.a, t.b, t.c, feet.x, feet.z, y)) return;
         // Generated roofs triangulate the actual footprint, including holes;
         // their projection therefore preserves concavities and courtyards.
         if (group.namedBuilding && t.roof && feet.y + radius < y - epsilon &&

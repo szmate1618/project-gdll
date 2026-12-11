@@ -1,32 +1,52 @@
 #include "renderer.hpp"
 #include "occlusion_tiles.hpp"
+#include "triangle_height.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace viewer {
 
-void Renderer::recordWaterFace(std::size_t source, const Primitive& mesh, const DrawGPU& draw) {
+void Renderer::recordWaterFaces(std::size_t source, const Primitive& mesh, const DrawGPU& draw,
+                                std::vector<VisibilityBounds>& bounds) {
     const auto& surface = material(model_, mesh.material);
-    if (surface.alphaMode != "OPAQUE") return;
-    // One real triangle per batch keeps the visibility check cheap. Its bounds
-    // alone could span dry land, an island or a long, narrow creek.
     float largest = 0.f;
-    WaterFace face{{}, surface.doubleSided};
+    std::size_t representative = 0;
     for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
         std::array<glm::vec3, 3> points;
         for (std::size_t j = 0; j < points.size(); ++j)
             points[j] = draw.transform * glm::vec4(mesh.vertices[mesh.indices[i + j]].position, 1.f);
         const float area = std::abs(glm::cross(points[1] - points[0], points[2] - points[0]).y);
+        if (area == 0.f) continue;
         if (area > largest) {
             largest = area;
-            face.points = points;
+            representative = waterTriangles_.size();
         }
+        if (draw.mirrored) std::swap(points[1], points[2]);
+        waterTriangles_.push_back(points);
+        bounds.push_back({glm::min(points[0], glm::min(points[1], points[2])),
+                          glm::max(points[0], glm::max(points[1], points[2]))});
     }
-    if (largest > 0.f) {
-        if (draw.mirrored) std::swap(face.points[1], face.points[2]);
-        waterFaces_.emplace(source, face);
+    // Late terrain shading needs just one representative opaque face per batch.
+    if (largest > 0.f && surface.alphaMode == "OPAQUE")
+        waterFaces_.emplace(source, WaterFace{representative, surface.doubleSided});
+}
+
+void Renderer::updateWaterImmersion(glm::vec3 eye) {
+    if (waterTriangles_.empty()) return;
+    // Query upward from the actual eye, even when the surface is behind the camera.
+    waterIndex_.query({eye, {eye.x, std::numeric_limits<float>::max(), eye.z}}, waterCandidates_);
+    float depth = 0.f;
+    for (const auto i : waterCandidates_) {
+        const auto& t = waterTriangles_[i];
+        float height;
+        if (triangleHeightAtXZ(t[0], t[1], t[2], eye.x, eye.z, height))
+            depth = std::max(depth, height - eye.y);
     }
+    const float immersion = glm::smoothstep(0.f, .15f, depth);
+    if (distantCache_ && immersion != waterImmersion_) distantCache_->invalidate();
+    waterImmersion_ = immersion;
 }
 
 bool Renderer::shouldDeferTerrain(const glm::mat4& view, const glm::mat4& projection,
@@ -47,7 +67,7 @@ bool Renderer::shouldDeferTerrain(const glm::mat4& view, const glm::mat4& projec
         const auto water = waterFaces_.find(*draw);
         if (water == waterFaces_.end()) continue;
         const auto& face = water->second;
-        coverage.add(face.points.data(), 3, face.doubleSided, view);
+        coverage.add(waterTriangles_[face.triangle].data(), 3, face.doubleSided, view);
         if (coverage.fullViewCovered()) return true;
     }
     return false;

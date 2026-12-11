@@ -151,14 +151,23 @@ DayNightLighting Renderer::lightingForFrame() const {
 
 Atmosphere Renderer::cameraAtmosphere() const {
     auto result = atmosphere_;
-    result.color = lightingForFrame().fogColor;
+    const auto lighting = lightingForFrame();
+    result.color = lighting.fogColor;
     if (!haze_) result.density = 0.f;
     if (!groundFog_) result.groundFog.density = 0.f;
+    if (waterImmersion_ > 0.f) {
+        const auto silt = glm::vec3(.055f, .065f, .031f) * lighting.unlitColor;
+        result.color = glm::mix(result.color, silt, waterImmersion_ * (1.f - lighting.nightBlend));
+        result.density = glm::mix(result.density, .58f, waterImmersion_);
+        result.startDistance *= 1.f - waterImmersion_;
+        result.groundFog.density *= 1.f - waterImmersion_;
+    }
     return result;
 }
 
 void Renderer::applyLighting(const Camera& camera, const SunShadowView& shadowView,
-                             const DayNightLighting& lighting, const FlashlightView& flashlight, bool flashlightCasting) {
+                             const DayNightLighting& lighting, const Atmosphere& atmosphere,
+                             const FlashlightView& flashlight, bool flashlightCasting) {
     glUniform1i(shadowPassLocation_, GL_FALSE);
     const bool sunlight = glm::any(glm::greaterThan(lighting.sun.color, glm::vec3(0)));
     glUniform1i(shadowsLocation_, shadows_ && sunlight && shadowPassLocation_ >= 0);
@@ -207,12 +216,12 @@ void Renderer::applyLighting(const Camera& camera, const SunShadowView& shadowVi
                 std::cos(glm::radians(nightLighting_.outerAngle)));
     glUniform1f(shadowDistanceLocation_, SunLighting::shadowDistance);
     glUniform1f(shadowFadeLocation_, SunLighting::shadowFadeStart);
-    glUniform3fv(hazeColorLocation_, 1, glm::value_ptr(lighting.fogColor));
-    glUniform1f(hazeDensityLocation_, haze_ ? atmosphere_.density : 0.0f);
-    glUniform1f(hazeStartLocation_, atmosphere_.startDistance);
-    const auto& fog = atmosphere_.groundFog;
+    glUniform3fv(hazeColorLocation_, 1, glm::value_ptr(atmosphere.color));
+    glUniform1f(hazeDensityLocation_, atmosphere.density);
+    glUniform1f(hazeStartLocation_, atmosphere.startDistance);
+    const auto& fog = atmosphere.groundFog;
     glUniform4f(groundFogLocation_, fog.baseHeight, 1.0f / glm::max(fog.height, 0.001f),
-                groundFog_ ? fog.density : 0.0f, fog.startDistance);
+                fog.density, fog.startDistance);
     shadowMap_->bind(GL_TEXTURE3);
     // Keep all active shadow samplers bound to complete comparison textures,
     // even before the lazy flashlight target has been needed for the first time.
