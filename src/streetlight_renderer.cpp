@@ -25,14 +25,13 @@ StreetlightRenderer::~StreetlightRenderer() {
     glDeleteProgram(program_);
 }
 
-void StreetlightRenderer::initialize(const std::filesystem::path& shaders) {
+StreetlightRenderer::StreetlightRenderer(const std::filesystem::path& poles, const std::filesystem::path& shaders) {
     std::vector<Streetlight> lamps;
     try {
-        lamps = loadStreetlights(pending_);
+        lamps = loadStreetlights(poles);
     } catch (const std::runtime_error& error) {
         std::cerr << "Streetlights skipped: " << error.what() << "\nRun tools/prepare_streetlights.py for this map.\n";
     }
-    pending_.clear();
     if (lamps.empty()) return;
     std::vector<Vertex> vertices;
     std::vector<VisibilityBounds> bounds;
@@ -135,8 +134,7 @@ StreetlightRenderer::Binding::~Binding() {
     glActiveTexture(GL_TEXTURE0);
 }
 
-bool StreetlightRenderer::prepare(const std::filesystem::path& shaders, glm::vec3 eye, float brightness, double seconds) {
-    if (!pending_.empty()) initialize(shaders);
+bool StreetlightRenderer::prepare(glm::vec3 eye, float brightness, double seconds) {
     if (!program_) return false;
     eyeTime_ = {eye, float(seconds)};
     if (field_.update(eye, index_, lamps_)) upload_ = true;

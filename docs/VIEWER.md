@@ -888,13 +888,14 @@ batches. Pole tops are excluded from terrain-only ground queries.
 
 ### Optional streetlights
 
-Streetlights are off by default. After preparing poles, bake the lighting
-layer once from the published terrain, pole manifest and cached OSM extract.
-The tool works offline and leaves the map and its poles unchanged.
+Mapped streetlights turn on after sunset by default. Use `--no-streetlights`
+to disable them. To add lighting to a map, first prepare its poles, then bake
+the lighting layer once from the published terrain, pole manifest and cached
+OSM extract. The tool works offline and leaves the map and its poles unchanged.
 
 ```bash
 .venv/bin/python tools/prepare_streetlights.py
-./build/godollo_viewer output/godollo.glb --fps --night --streetlights
+./build/godollo_viewer output/godollo.glb --fps --night
 ```
 
 The tool writes `streetlights.instances.json` beside `poles.instances.json`.

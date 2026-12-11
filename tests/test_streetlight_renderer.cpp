@@ -156,7 +156,7 @@ void check(const std::filesystem::path& directory, viewer::SceneDepthMode mode) 
     };
     const auto dark = frame(0, 1);
     const auto day = frame(12, 1);
-    require(dark.count == 0, "Streetlights must default off");
+    require(dark.count == 0, "A scene without a pole manifest must skip the lamp pass");
     renderer.setStreetlights(poles);
     const auto enabledDay = frame(12, 1);
     require(enabledDay.count == 0 && enabledDay.image == day.image && frame(17.9, 1).count == 0,

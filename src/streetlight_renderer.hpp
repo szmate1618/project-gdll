@@ -32,7 +32,7 @@ private:
 // Deferred until dusk. The bulb, ground patch and moving objects use one clock.
 class StreetlightRenderer {
 public:
-    explicit StreetlightRenderer(const std::filesystem::path& poles) : pending_(poles) {}
+    StreetlightRenderer(const std::filesystem::path& poles, const std::filesystem::path& shaders);
     ~StreetlightRenderer();
     StreetlightRenderer(const StreetlightRenderer&) = delete;
     StreetlightRenderer& operator=(const StreetlightRenderer&) = delete;
@@ -46,7 +46,7 @@ public:
     private:
         GLint texture_, sampler_;
     };
-    bool prepare(const std::filesystem::path& shaders, glm::vec3 eye, float brightness, double seconds);
+    bool prepare(glm::vec3 eye, float brightness, double seconds);
     void draw(const Camera& camera, const glm::mat4& view, const glm::mat4& projection,
               const glm::mat4& projectionView, const Atmosphere& atmosphere);
     struct Surface {
@@ -59,8 +59,6 @@ public:
 
 private:
     friend class StreetlightProgram;
-    void initialize(const std::filesystem::path& shaders);
-    std::filesystem::path pending_;
     struct Range { GLint first; GLsizei count; };
     VisibilityIndex index_;
     std::vector<Range> ranges_;

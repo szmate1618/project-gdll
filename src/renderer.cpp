@@ -564,8 +564,8 @@ void Renderer::setWindDebris(const CollisionWorld* world) {
 }
 
 void Renderer::setStreetlights(const std::filesystem::path& poles) {
-    if (poles.empty()) streetlights_.reset();
-    else streetlights_ = std::make_unique<StreetlightRenderer>(poles);
+    streetlightPoles_ = poles;
+    streetlights_.reset();
 }
 
 void Renderer::setPlayerAttributes(const PlayerAttributes& attributes) {
@@ -739,9 +739,11 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         const GLint wind = indexedTrees_ ? indexedTreeWindLocation_ : treeWindLocation_;
         if (wind >= 0) glUniform3f(wind, float(animationSeconds), maxTreeBend, weather_.wind);
     }
-    const bool lamps = lighting.nightBlend > 0.f && streetlights_ && lighting.sun.direction.y < 0.f;
+    const bool lamps = lighting.nightBlend > 0.f && lighting.sun.direction.y < 0.f && !streetlightPoles_.empty();
+    if (lamps && !streetlights_)
+        streetlights_ = std::make_unique<StreetlightRenderer>(streetlightPoles_, shaderDirectory_);
     std::optional<StreetlightRenderer::Binding> streetBinding;
-    streetlightFrame_ = lamps && streetlights_->prepare(shaderDirectory_, camera.position(),
+    streetlightFrame_ = lamps && streetlights_->prepare(camera.position(),
         glm::smoothstep(0.f, .08f, -lighting.sun.direction.y), animationSeconds) ? streetlights_.get() : nullptr;
     if (streetlightFrame_) streetBinding.emplace(*streetlightFrame_);
     const auto prepareReceiver = [&](bool wounds, bool actor) {

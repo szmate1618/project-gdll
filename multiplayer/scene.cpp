@@ -126,6 +126,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
         else if (arg == "--wind-debris" && !server) o.weather.windDebris = true;
         else if (arg == "--fog-patches" && !server) o.weather.fogPatches = true;
         else if (arg == "--streetlights" && !server) o.streetlights = true;
+        else if (arg == "--no-streetlights" && !server) o.streetlights = false;
         else if (arg == "--distant-scene-cache" && !server) { o.distantSceneCache = true; o.graphics.distantScenery = viewer::distantSceneryShortcutIndex; }
         else if (arg == "--no-indoor-wall-occlusion" && !server) o.indoorWallOcclusion = false;
         else if (arg == "--scenery-occlusion" && !server) o.sceneryOcclusion = true;
@@ -160,7 +161,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
                                   << "        --tree-wind enables wind in nearby trees and shrubs\n"
                                   << "        --wind-debris enables wind-blown leaves and scraps of paper\n"
                                   << "        --fog-patches enables drifting patches of ground mist\n"
-                                  << "        --streetlights enables decorative lamps on mapped poles at night\n"
+                                  << "        --no-streetlights disables mapped night lamps (on by default)\n"
                                   << "        --no-indoor-wall-occlusion disables indoor camera culling for comparison\n"
                                   << "        --scenery-occlusion or --scalar-scenery-occlusion culls hidden distant cache ranges\n"
                                   << "        --no-terrain-horizon disables terrain ridge culling of buildings\n"

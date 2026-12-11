@@ -100,9 +100,11 @@ int main(int argc, char** argv) {
         const glm::vec3 spawn{1.5f, -2.25f, 0};
         const auto fingerprint = multiplayer::sceneFingerprint(options, 7, spawn, {first});
         {
-            const char* args[] = {"client", "--streetlights"};
-            require(!options.streetlights && multiplayer::parseOptions(2, const_cast<char**>(args), false).streetlights,
-                    "Streetlights must be opt-in");
+            const char* args[] = {"client", "--no-streetlights", "--streetlights"};
+            require(multiplayer::parseOptions(1, const_cast<char**>(args), false).streetlights &&
+                    !multiplayer::parseOptions(2, const_cast<char**>(args), false).streetlights &&
+                    multiplayer::parseOptions(3, const_cast<char**>(args), false).streetlights,
+                    "Mapped night lamps must default on and accept explicit off and on switches");
             const char* changing[] = {"client", "--no-weather", "--weather", "--no-lightning"};
             const auto normal = multiplayer::parseOptions(1, const_cast<char**>(changing), false);
             const auto fixed = multiplayer::parseOptions(2, const_cast<char**>(changing), false);
@@ -134,7 +136,7 @@ int main(int argc, char** argv) {
             lit.weather.treeWind = true;
             lit.weather.windDebris = true;
             lit.weather.fogPatches = true;
-            lit.streetlights = true;
+            lit.streetlights = false;
             require(multiplayer::sceneFingerprint(lit, 7, spawn, {first}) == fingerprint,
                     "Local visual effects must not change multiplayer identity");
         }

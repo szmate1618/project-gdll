@@ -133,7 +133,7 @@ struct Options {
     bool lightning = true;
     viewer::RainEffects rainEffects;
     bool flashlightDust = true;
-    bool streetlights = false;
+    bool streetlights = true;
     bool sky = true;
     bool noBirds = false, explicitBirds = false;
     viewer::BirdFlockSettings birds;
@@ -329,6 +329,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--wind-debris") options.weather.windDebris = true;
         else if (argument == "--fog-patches") options.weather.fogPatches = true;
         else if (argument == "--streetlights") options.streetlights = true;
+        else if (argument == "--no-streetlights") options.streetlights = false;
         else if (argument == "--forests" || argument == "--forest")
             throw std::runtime_error("--forests was removed; choose --vegetation osm-tuned2, orthophoto, osm, sentinel-astra or none");
         else if (argument == "--vegetation") options.vegetation.select(value());
@@ -550,7 +551,7 @@ void printHelp() {
               << "  --tree-wind         Enable wind in nearby trees and shrubs\n"
               << "  --wind-debris       Blow leaves and scraps of paper across the ground\n"
               << "  --fog-patches       Enable drifting patches of ground mist\n"
-              << "  --streetlights      Enable decorative lamps on mapped poles at night\n"
+              << "  --no-streetlights   Disable mapped night lamps (on by default)\n"
               << "  --guardrails FILE   Load a mapped guardrail GLB layer explicitly\n"
               << "  --no-guardrails     Disable guardrail strips, shadows and collisions\n"
               << "  --no-roof-batching  Draw fixed roofs, entrances and balcony railings individually\n"

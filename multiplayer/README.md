@@ -381,11 +381,12 @@ and `--fog-patches` for [drifting ground mist](../docs/VIEWER.md#localized-fog-p
 These switches keep individual effects on even with `--no-weather` and
 affect only this client. The enclosed arena skips mist and debris.
 
-Use `--streetlights` to enable [decorative night lighting](../docs/VIEWER.md#optional-streetlights)
-for this client. Lamps illuminate nearby cars, zombies, dogs, other players
-and your visible body, fading out from 40 to 50 m. The option defaults off
-and does not affect the server or session fingerprint. Asset packs include
-the optional lighting layer when present beside the matching pole manifest.
+Mapped streetlights turn on after sunset by default. Use `--no-streetlights`
+to disable them for your client. Lamps illuminate nearby cars, zombies, dogs,
+other players and your visible body, fading out from 40 to 50 m. The session
+fingerprint excludes this local setting. Asset packs include the optional
+lighting layer when present beside the matching pole manifest. See the
+[streetlight guide](../docs/VIEWER.md#optional-streetlights).
 
 **F12 → Graphics → Ambient occlusion** adds soft shading where nearby surfaces
 meet. It defaults off and applies immediately on your client. Other players

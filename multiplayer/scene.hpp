@@ -65,7 +65,7 @@ struct Options {
     viewer::WeatherOptions weather;
     viewer::RainEffects rainEffects;
     bool lightning = true; // Storms in changing weather only.
-    bool streetlights = false; // Local night visuals only.
+    bool streetlights = true; // Local night visuals only.
     ClientDisplay display; // Client presentation only; excluded from scene identity.
     viewer::GraphicsSettings graphics; // Local preferences, never negotiated with the host.
     viewer::AudioSettings audioSettings;

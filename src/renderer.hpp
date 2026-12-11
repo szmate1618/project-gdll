@@ -823,6 +823,7 @@ private:
     std::size_t zombieCount_ = 0, zombieVisibleCount_ = 0, zombieDrawCalls_ = 0;
     Material fallback_;
     std::unique_ptr<SkyRenderer> sky_;
+    std::filesystem::path streetlightPoles_;
     std::unique_ptr<StreetlightRenderer> streetlights_;
     StreetlightRenderer* streetlightFrame_ = nullptr;
     struct GroundEffects;
