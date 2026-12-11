@@ -63,6 +63,7 @@
 #include "tree_layer.hpp"
 #include "pole_layer.hpp"
 #include "guardrail_layer.hpp"
+#include "water_layer.hpp"
 #include "model_merge.hpp"
 #include "forest_layer.hpp"
 #include "vegetation_selection.hpp"
@@ -1908,15 +1909,6 @@ int run(const Options& options) {
     }
     if (options.noFences)
         std::cout << "Fences disabled: " << viewer::removeFenceDraws(model) << " draw instances removed\n";
-    auto physics = std::make_shared<viewer::PhysicsWorld>(std::filesystem::path(VIEWER_WEAPON_CONFIGS).parent_path());
-    viewer::DoorLayer doors(viewer::prepareDoorPanels(model), physics, viewer::loadDoorConfig(VIEWER_DOOR_CONFIG));
-    viewer::ZombieDoorCollision zombieDoorCollision(physics);
-    std::cout << "Doors: " << doors.count() << " hinged panels; nearby physics activation\n";
-    std::size_t triangles = 0;
-    for (const auto& draw : model.draws) triangles += model.primitives.at(draw.primitive).indices.size() / 3;
-    std::cout << "Loaded " << model.primitives.size() << " primitives, " << model.draws.size()
-              << " draw instances, " << triangles << " triangles, " << model.images.size() << " images\n";
-    for (const auto& warning : model.warnings) std::cerr << "Model warning: " << warning << '\n';
     std::optional<viewer::TreeLayer> trees;
     const auto vegetation = viewer::vegetationPaths(options.vegetation, options.model,
         VIEWER_FOREST_CONFIG, options.trees);
@@ -1939,6 +1931,24 @@ int run(const Options& options) {
             }
         }
     }
+    const auto water = options.model.parent_path() / "water.glb";
+    if (std::filesystem::exists(water)) {
+        try {
+            viewer::applyWaterLayer(model, water, options.model, trees ? &*trees : nullptr);
+        } catch (const std::exception& error) {
+            std::cerr << "Adjacent water layer skipped: " << error.what()
+                      << "\nRun tools/prepare_water.py for this map.\n";
+        }
+    }
+    auto physics = std::make_shared<viewer::PhysicsWorld>(std::filesystem::path(VIEWER_WEAPON_CONFIGS).parent_path());
+    viewer::DoorLayer doors(viewer::prepareDoorPanels(model), physics, viewer::loadDoorConfig(VIEWER_DOOR_CONFIG));
+    viewer::ZombieDoorCollision zombieDoorCollision(physics);
+    std::cout << "Doors: " << doors.count() << " hinged panels; nearby physics activation\n";
+    std::size_t triangles = 0;
+    for (const auto& draw : model.draws) triangles += model.primitives.at(draw.primitive).indices.size() / 3;
+    std::cout << "Loaded " << model.primitives.size() << " primitives, " << model.draws.size()
+              << " draw instances, " << triangles << " triangles, " << model.images.size() << " images\n";
+    for (const auto& warning : model.warnings) std::cerr << "Model warning: " << warning << '\n';
     std::optional<viewer::ForestLayer> forests;
     if (!options.noTrees && !options.noForests && !vegetation.forests.empty()) {
         const bool explicitForests = vegetation.requireForests;

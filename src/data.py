@@ -24,6 +24,7 @@ from rasterio.windows import Window, from_bounds
 import requests
 from shapely.geometry import box, shape
 
+from .osm_water import water_query
 
 LOG = logging.getLogger(__name__)
 EARTH_SEARCH = "https://earth-search.aws.element84.com/v1/search"
@@ -380,10 +381,14 @@ def download_osm(config: dict, root: Path) -> tuple[Path, dict]:
         return _download_osm(config, directory, session)
 
 
+def download_water(config: dict, directory: Path, session: requests.Session) -> tuple[Path, dict]:
+    return _download_osm_query(config, directory, session, water_query(config["bbox"]), "surface water", "water")
+
+
 def download_sources(config: dict, root: Path) -> dict:
     """Download/cache OSM JSON, DEM AOI tiles, and a georeferenced RGB AOI.
 
-    Returns ``osm: Path``, ``dem: list[Path]``, ``sentinel: Path``, and JSON-safe
+    Returns ``osm: Path``, ``water: Path``, ``dem: list[Path]``, ``sentinel: Path``, and JSON-safe
     ``provenance``. ``offline`` forbids network access; ``refresh`` replaces the
     selected caches. An explicit refresh and offline mode cannot be combined.
     """
@@ -409,9 +414,11 @@ def download_sources(config: dict, root: Path) -> dict:
     with requests.Session() as session:
         session.headers["User-Agent"] = "godollo-scene-prototype/1.0 (public geospatial research)"
         osm_path, osm_metadata = _download_osm(config, directories["osm"], session)
+        water_path, water_metadata = download_water(config, directories["osm"], session)
         dem_paths, dem_metadata = _download_dem(config, directories["copernicus_dem"], raster_bounds)
         rgb_path, rgb_metadata = _download_sentinel(config, directories["sentinel"], raster_bounds, session)
     return {
-        "osm": osm_path, "dem": dem_paths, "sentinel": rgb_path,
-        "provenance": {"osm": osm_metadata, "copernicus_dem": dem_metadata, "sentinel": rgb_metadata},
+        "osm": osm_path, "water": water_path, "dem": dem_paths, "sentinel": rgb_path,
+        "provenance": {"osm": osm_metadata, "water": water_metadata,
+                       "copernicus_dem": dem_metadata, "sentinel": rgb_metadata},
     }

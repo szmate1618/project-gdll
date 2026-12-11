@@ -34,6 +34,7 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     zombieSaturationRampLocation_ = glGetUniformLocation(program, "uZombieSaturationRamp");
     actorFogScaleLocation_ = glGetUniformLocation(program, "uActorFogScale");
     groundSurfaceLocation_ = glGetUniformLocation(program, "uGroundSurface");
+    waterTimeLocation_ = glGetUniformLocation(program, "uWaterTime");
     groundTextureLocation_ = glGetUniformLocation(program, "uGroundTexture");
     groundFieldLocation_ = glGetUniformLocation(program, "uGroundField");
     groundCenterLocation_ = glGetUniformLocation(program, "uGroundCenter");

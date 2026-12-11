@@ -162,7 +162,7 @@ if(BUILD_TESTING)
     add_test(NAME viewer_settings_file COMMAND test_settings_file)
 endif()
 
-add_library(viewer_model STATIC src/model.cpp src/model_merge.cpp src/authored_floorplan_io.cpp)
+add_library(viewer_model STATIC src/model.cpp src/model_merge.cpp src/glb_document.cpp src/authored_floorplan_io.cpp)
 target_include_directories(viewer_model PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(viewer_model SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 target_link_libraries(viewer_model PUBLIC glm::glm)
@@ -260,6 +260,11 @@ add_library(viewer_guardrails STATIC src/guardrail_layer.cpp)
 target_link_libraries(viewer_guardrails PUBLIC viewer_model PRIVATE viewer_fingerprints)
 target_include_directories(viewer_guardrails SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_guardrails)
+
+add_library(viewer_water STATIC src/water_layer.cpp)
+target_link_libraries(viewer_water PUBLIC viewer_model PRIVATE viewer_collision viewer_fingerprints)
+target_include_directories(viewer_water SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
+viewer_warnings(viewer_water)
 
 add_library(viewer_camera STATIC src/camera.cpp src/combat_camera_feedback.cpp)
 target_include_directories(viewer_camera PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -651,7 +656,7 @@ viewer_warnings(viewer_scene_audio)
 add_executable(godollo_viewer src/main.cpp src/collision_debug.cpp src/frame_profile.cpp
     src/reticle_overlay.cpp)
 target_link_libraries(godollo_viewer PRIVATE viewer_sword_combat viewer_vegetation
-    viewer_renderer viewer_hud viewer_fps viewer_interaction viewer_objects viewer_stakes viewer_vehicles viewer_poles viewer_guardrails viewer_weapons viewer_scene_audio glfw
+    viewer_renderer viewer_hud viewer_fps viewer_interaction viewer_objects viewer_stakes viewer_vehicles viewer_poles viewer_guardrails viewer_water viewer_weapons viewer_scene_audio glfw
 )
 target_compile_definitions(godollo_viewer PRIVATE
     GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
@@ -1518,6 +1523,20 @@ if(BUILD_TESTING AND GD_VIEWER)
     add_dependencies(test_guardrail_layer viewer_test_asset)
     viewer_warnings(test_guardrail_layer)
     add_test(NAME viewer_guardrail_layer COMMAND test_guardrail_layer)
+
+    set(WATER_FIXTURE "${CMAKE_CURRENT_BINARY_DIR}/water-fixture")
+    add_custom_command(OUTPUT "${WATER_FIXTURE}/town.glb" "${WATER_FIXTURE}/water.glb"
+        COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}"
+            "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/water_fixture.py" "${WATER_FIXTURE}"
+        DEPENDS tests/water_fixture.py src/water_scene.py src/water_terrain.py src/water_features.py
+            src/water_crossings.py src/osm_water.py src/terrain.py src/tree_map.py src/terrain_surfaces.py src/roads.py
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_custom_target(water_fixture DEPENDS "${WATER_FIXTURE}/town.glb" "${WATER_FIXTURE}/water.glb")
+    add_executable(test_water_layer tests/test_water_layer.cpp)
+    target_link_libraries(test_water_layer PRIVATE viewer_water viewer_zombies viewer_fps)
+    add_dependencies(test_water_layer water_fixture)
+    viewer_warnings(test_water_layer)
+    add_test(NAME viewer_water_layer COMMAND test_water_layer "${WATER_FIXTURE}")
 
     add_executable(test_guardrail_renderer tests/test_guardrail_renderer.cpp)
     target_link_libraries(test_guardrail_renderer PRIVATE viewer_guardrails viewer_renderer viewer_collision glfw)

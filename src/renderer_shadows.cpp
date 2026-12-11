@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "ground_detail.hpp"
 #include "gpu_timer.hpp"
 
 #include <algorithm>
@@ -89,6 +90,7 @@ void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& project
     beginTownPass(detailEye, projection, !detailedBuildings);
     for (const auto index : shadowScene_) {
         const auto& caster = sceneDraws_[index];
+        if (caster.surface == GroundSurface::Water) continue;
         const auto& mesh = model_.meshes[caster.primitive];
         // Sun uses the original shell; nearby flashlight shadows retain doorway details.
         if ((detailedBuildings || !caster.buildingDetail) && material(model_, mesh.material).alphaMode != "BLEND")

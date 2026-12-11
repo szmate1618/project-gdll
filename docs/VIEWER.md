@@ -932,6 +932,31 @@ can soften building boundaries and does not model shadows or reflections.
 It adds no object draws. Daylight and disabled streetlights use the original
 shaders and skip map updates and lookups.
 
+## Mapped water and crossings
+
+The full generator publishes `water.glb` beside the town. For an existing
+map, run `.venv/bin/python tools/prepare_water.py` from the repository root.
+Use `--offline` to reuse the cached OSM water extract. For another playable
+area, pass its `--map`, `--config` and source `--workspace`. Re-run preparation
+after a separate tool changes the base GLB. The companion records its map
+fingerprint and OSM provenance and is included in multiplayer asset packs.
+
+OSM shorelines, islands and waterway centre lines determine where the water
+goes. Lake surfaces sit level and streams follow the terrain. Missing depths
+and widths use gameplay dimensions. Rákos-patak defaults to a 4 m wetted
+channel, a 3 m bank-to-bed drop and 35 cm of water. The banks target a 57%
+grade (about 30°) for walking in and out. Narrow ditches receive finer terrain
+triangles. Long buried conduits, intermittent waterways and infiltration
+basins without mapped standing water are omitted.
+
+At crossings, concrete spans the channel and extends into both banks. Vehicle
+roads and railways use 60 cm slabs with 30 cm of overhang per side. Footways,
+cycleways and other paths use 30 cm slabs with 15 cm of overhang per side.
+Players and vehicles use the deck above, while characters can follow the bed
+below where there is headroom. The shared collision world uses the carved
+terrain and solid decks. Water draws in the existing opaque town pass with two
+animated ripple waves and a sky tint at grazing angles.
+
 ## Mapped guardrails
 
 Add only explicitly mapped OSM `barrier=guard_rail` ways without rebuilding the

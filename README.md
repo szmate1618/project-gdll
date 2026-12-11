@@ -96,6 +96,11 @@ the matching `output/guardrails.glb`: spatially batched, double-sided strips
 with the rail and posts painted into one alpha texture. See
 [guardrail preparation and controls](docs/VIEWER.md#mapped-guardrails).
 
+The map generator also prepares mapped water, walkable streambeds and concrete
+crossings. To add them to an existing town, run `.venv/bin/python tools/prepare_water.py`.
+The viewer and multiplayer load the resulting `water.glb` beside the map.
+See [water geometry and preparation](docs/VIEWER.md#mapped-water-and-crossings).
+
 The sections below document the Python scene generator.
 
 ## Setup and run on Linux

@@ -1,0 +1,113 @@
+#include "water_layer.hpp"
+#include "collision_world.hpp"
+#include "file_fingerprint.hpp"
+#include "glb_document.hpp"
+#include "model_merge.hpp"
+#include "tree_layer.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <stdexcept>
+
+namespace viewer {
+namespace {
+using Json = nlohmann::json;
+
+void fitBankTrees(Primitive patch, const glm::mat4& frame, TreeLayer& trees) {
+    Model ground;
+    ground.primitives.push_back(std::move(patch));
+    ground.draws.push_back({0, frame, "terrain"});
+    const CollisionWorld banks(ground);
+    for (auto& tree : trees.instances) {
+        auto& root = tree.transform[3];
+        const auto bed = banks.groundAt(root.x, root.z, std::numeric_limits<float>::lowest(), root.y);
+        if (!bed) continue;
+        const float delta = bed->height - root.y;
+        root.y = bed->height;
+        tree.boundsMin.y += delta;
+        tree.boundsMax.y += delta;
+    }
+}
+
+void replaceTerrain(Model& town, Model& layer, std::vector<DrawInstance>::iterator patch,
+                    const Json& removed, const Json& faceCount, TreeLayer* trees) {
+    auto base = std::find_if(town.draws.begin(), town.draws.end(), [](const auto& draw) {
+        return draw.name == "terrain";
+    });
+    if (base == town.draws.end() || base->transform != patch->transform)
+        throw std::runtime_error("Water terrain frame mismatch");
+
+    auto& original = town.primitives.at(base->primitive);
+    const auto patchId = patch->primitive;
+    const auto& replacement = layer.primitives.at(patchId);
+    const auto count = original.indices.size() / 3;
+    if (!faceCount.is_number_unsigned() || faceCount != count || removed.size() > count ||
+        original.vertices.size() + replacement.vertices.size() > std::numeric_limits<std::uint32_t>::max())
+        throw std::runtime_error("Water terrain topology mismatch");
+
+    // Validate all removals before modifying the town. Retain the original
+    // material, UV frame and draw identity for terrain rendering and physics.
+    std::vector<std::uint32_t> indices;
+    indices.reserve((count - removed.size()) * 3 + replacement.indices.size());
+    std::size_t next = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        if (next < removed.size() && removed[next].is_number_unsigned() && removed[next] == i) {
+            ++next;
+            continue;
+        }
+        const auto first = original.indices.begin() + 3 * i;
+        indices.insert(indices.end(), first, first + 3);
+    }
+    if (next != removed.size()) throw std::runtime_error("Invalid water terrain face order or index");
+    const auto offset = static_cast<std::uint32_t>(original.vertices.size());
+    for (const auto index : replacement.indices) indices.push_back(offset + index);
+    original.vertices.insert(original.vertices.end(), replacement.vertices.begin(), replacement.vertices.end());
+    original.indices.swap(indices);
+    town.boundsMin = glm::min(town.boundsMin, layer.boundsMin);
+    town.boundsMax = glm::max(town.boundsMax, layer.boundsMax);
+
+    if (trees && !trees->instances.empty())
+        fitBankTrees(std::move(layer.primitives[patchId]), patch->transform, *trees);
+    layer.draws.erase(patch);
+    layer.primitives.erase(layer.primitives.begin() + patchId);
+    for (auto& draw : layer.draws) if (draw.primitive > patchId) --draw.primitive;
+}
+}
+
+void applyWaterLayer(Model& town, const std::filesystem::path& path, const std::filesystem::path& map,
+                     TreeLayer* trees) {
+    const auto document = readGlbDocument(path);
+    const auto& metadata = document.at("scenes").at(document.value("scene", 0)).at("extras");
+    if (metadata.at("schema") != "godollo.water" || !metadata.at("version").is_number_integer() ||
+        metadata.at("version") != 1 || metadata.at("map_sha256") != fileSha256(map))
+        throw std::runtime_error("Water companion does not match the map or schema: " + path.string());
+    if (!document.value("skins", Json::array()).empty() || !document.value("animations", Json::array()).empty())
+        throw std::runtime_error("Water companion must be static");
+    for (const char* key : {"buffers", "images"})
+        for (const auto& entry : document.value(key, Json::array()))
+            if (entry.contains("uri")) throw std::runtime_error("Water companion must be self-contained");
+
+    const auto& removed = metadata.at("remove_faces");
+    if (!removed.is_array()) throw std::runtime_error("Invalid water terrain removals");
+    if (document.at("meshes").empty()) {
+        if (!removed.empty()) throw std::runtime_error("Missing water terrain replacement");
+        return;
+    }
+    Model layer = loadModel(path);
+    auto patch = layer.draws.end();
+    for (auto it = layer.draws.begin(); it != layer.draws.end(); ++it) {
+        if (it->name == "water_terrain_patch" && patch == layer.draws.end()) patch = it;
+        else if (it->name.rfind("water_surface_", 0) != 0 && it->name.rfind("bridge_slab_", 0) != 0)
+            throw std::runtime_error("Unexpected water companion geometry");
+    }
+    if ((patch == layer.draws.end()) != removed.empty())
+        throw std::runtime_error("Water terrain cut and replacement disagree");
+    if (patch != layer.draws.end()) {
+        if (std::count_if(layer.draws.begin(), layer.draws.end(), [&](const auto& draw) {
+                return draw.primitive == patch->primitive;
+            }) != 1) throw std::runtime_error("Water terrain patch must have a unique primitive");
+        replaceTerrain(town, layer, patch, removed, metadata.at("terrain_face_count"), trees);
+    }
+    appendStaticModel(town, std::move(layer));
+}
+} // namespace viewer

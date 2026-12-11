@@ -75,10 +75,11 @@ void Renderer::setTerrainGrass(bool enabled) {
 
 void Renderer::setGroundSurface(GroundSurface surface) {
     if (groundSurfaceLocation_ < 0) return;
-    const auto value = groundDetailEnabled_ ? static_cast<GLint>(surface) : 0;
+    const bool water = surface == GroundSurface::Water;
+    const auto value = (groundDetailEnabled_ || water) ? static_cast<GLint>(surface) : 0;
     if (value == activeGroundSurface_) return;
     glUniform1i(groundSurfaceLocation_, value);
-    if (value) {
+    if (value && !water) {
         glActiveTexture(GL_TEXTURE6);
         glBindTexture(GL_TEXTURE_2D, groundDetail_->textures[value]);
         glActiveTexture(GL_TEXTURE0);
@@ -128,7 +129,7 @@ void Renderer::updateGroundField(glm::vec3 eye) {
             glUniform1i(map.captureTextured, image != 0);
             glBindTexture(GL_TEXTURE_2D, image);
         } else if (draw.road) glUniform1i(map.captureKind, 1);
-        else if (draw.railway || fixedExteriorBatchForDraw_[index] != noBuildingBatch)
+        else if (draw.railway || draw.surface == GroundSurface::Water || fixedExteriorBatchForDraw_[index] != noBuildingBatch)
             glUniform1i(map.captureKind, 2);
         else continue;
         drawSurfaceRegion(index, area, map.captureModel);

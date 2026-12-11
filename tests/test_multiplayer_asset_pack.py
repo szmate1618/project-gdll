@@ -57,6 +57,7 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             "tree": {"path": "../assets/tree.glb", "sha256": self.digest(self.tree)}}, "instances": [], "source": {"default_preparation": "osm-tuned2"}})
         self.json("output/poles.instances.json", {"map": {"map_sha256": self.digest(self.map)}})
         self.write("output/guardrails.glb", glb({"scenes": [{"extras": {"map_sha256": self.digest(self.map)}}]}))
+        self.write("output/water.glb", glb({"scenes": [{"extras": {"map_sha256": self.digest(self.map)}}]}))
         self.json("forest_patches.json", {"source": {"map_sha256": self.digest(self.map)}, "runtime": {
             "tree_asset": "assets/tree.glb", "side_texture": "assets/side.png", "top_texture": "assets/top.png"}})
         self.json("output/osm/forest_patches.json", {"source": {"map_sha256": self.digest(self.map)}, "runtime": {
@@ -332,7 +333,7 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         self.assertEqual(manifest["map"], "output/town.glb")
         self.assertEqual(manifest["vegetation"], "osm-tuned2")
         expected = {"output/town.glb", "output/ATTRIBUTION.md", "output/trees.instances.json", "output/poles.instances.json", "output/guardrails.glb",
-                    "assets/tree.glb", "assets/dry_tree_impostor.glb", "output/osm/forest_patches.json", "assets/side.png", "assets/top.png", "assets/shrub.png", "inventory.toml",
+                    "output/water.glb", "assets/tree.glb", "assets/dry_tree_impostor.glb", "output/osm/forest_patches.json", "assets/side.png", "assets/top.png", "assets/shrub.png", "inventory.toml",
                     "assets/zombies/models/Zombie.glb", "assets/zombies/models/lods.json"}
         expected.update({"vehicles/car.toml", "assets/pigeon/flock.json",
                          "assets/pigeon/README.md", "assets/pigeon/sources.json"})

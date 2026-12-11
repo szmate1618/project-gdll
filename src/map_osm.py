@@ -6,11 +6,12 @@ from pathlib import Path
 from .tree_map import _document
 
 
-def load_map_osm(map_path, root):
+def load_map_osm(map_path, root, *, layer="osm"):
     """Reuse the town's recorded OSM extract, including after moving a checkout."""
     with Path(map_path).open("rb") as stream:
         document, _ = _document(stream)
-    source = document["scenes"][document.get("scene", 0)].get("extras", {}).get("sources", {}).get("osm")
+    sources = document["scenes"][document.get("scene", 0)].get("extras", {}).get("sources", {})
+    source = sources.get(layer) or sources.get("osm")
     if not source:
         return {"elements": []}, {}  # Terrain-only map.
     recorded = Path(source["path"])

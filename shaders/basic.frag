@@ -35,7 +35,8 @@ uniform vec4 uBaseColor;
 uniform sampler2D uBaseTexture;
 uniform bool uHasTexture;
 #if TOWN_GEOMETRY && !defined(GRASS_TUFTS)
-uniform int uGroundSurface; // 0 off, 1 grass, 2 asphalt, 3 dirt, 4 gravel
+uniform int uGroundSurface; // 0 off, 1 grass, 2 asphalt, 3 dirt, 4 gravel, 5 water
+uniform float uWaterTime;
 uniform sampler2D uGroundTexture;
 uniform sampler2D uGroundField;
 uniform vec4 uGroundCenter;
@@ -450,7 +451,7 @@ void main() {
     }
 #endif
 #if TOWN_GEOMETRY && !defined(GRASS_TUFTS)
-    if (uGroundSurface != 0) groundDetail(color.rgb, normal, distanceFromEye);
+    if (uGroundSurface > 0 && uGroundSurface < 5) groundDetail(color.rgb, normal, distanceFromEye);
 #endif
     float sunFacing = max(dot(normal, uSunDirection), 0.0);
     vec3 ambient = mix(uGroundAmbient, uSkyAmbient, normal.y * 0.5 + 0.5);
@@ -485,6 +486,18 @@ void main() {
     wetColor = puddles(wetColor, distanceFromEye, grazing, abs(normal.y));
 #endif
     linearColor = mix(linearColor, wetColor, uWetness.x);
+#endif
+#if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(OPAQUE_TERRAIN)
+    if (uGroundSurface == 5) {
+        vec2 p = vWorldPosition.xz;
+        float crossWave = sin(dot(p, vec2(-3.3, 1.7)) - uWaterTime * 1.1);
+        float ripple = crossWave + sin(dot(p, vec2(2.4, 4.1)) + uWaterTime * 1.7 + .7 * crossWave);
+        ripple *= 1.0 - smoothstep(25.0, 100.0, distanceFromEye);
+        vec3 viewDir = (uEye - vWorldPosition) / max(distanceFromEye, .001);
+        float grazing = clamp(1.0 - abs(viewDir.y + .065 * ripple), 0.0, 1.0);
+        float sheen = .025 + .26 * grazing * grazing * grazing + .055 * smoothstep(1.0, 1.8, ripple);
+        linearColor = mix(linearColor * (1.0 + .065 * ripple), uSkyAmbient, sheen);
+    }
 #endif
     // Haze affects unlit tree cards too, after alpha discard and lighting but
     // before output encoding. Keep material alpha intact for blended surfaces.

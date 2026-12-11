@@ -10,7 +10,7 @@
 namespace viewer {
 
 // Values shared with basic.frag. Only the four named surfaces receive detail.
-enum class GroundSurface { None, Grass, Asphalt, Dirt, Gravel };
+enum class GroundSurface { None, Grass, Asphalt, Dirt, Gravel, Water };
 
 // GPU resources for nearby ground. The camera-local field is refreshed only
 // after travelling several metres. No readback or per-patch scene objects.

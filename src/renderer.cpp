@@ -120,7 +120,8 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
                 asphaltSources_.push_back(sceneDraws_.size());
             } else if (source.name == "roads_dirt") draw.surface = GroundSurface::Dirt;
             else if (source.name == "roads_gravel") draw.surface = GroundSurface::Gravel;
-            if (draw.surface != GroundSurface::None) {
+            else if (source.name.rfind("water_surface_", 0) == 0) draw.surface = GroundSurface::Water;
+            if (draw.surface != GroundSurface::None && draw.surface != GroundSurface::Water) {
                 if (!groundDetail_) groundDetail_ = std::make_unique<GroundDetail>();
                 if (!groundDetail_->textures[static_cast<int>(draw.surface)])
                     groundDetail_->uploadTexture(draw.surface, shaderDirectory);
@@ -723,6 +724,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     // foreground use the same camera matrices on a refresh frame.
     const auto prepareCameraProgram = [&] {
         applyBasicSamplersAndVisibility();
+        // Both ripple phases repeat after 20 pi seconds.
+        if (waterTimeLocation_ >= 0)
+            glUniform1f(waterTimeLocation_, static_cast<float>(std::fmod(animationSeconds, 62.83185307179586)));
         if (groundDetail_ && groundDetailEnabled_ && groundFieldLocation_ >= 0)
             groundDetail_->bindField(*this);
         applyLighting(camera, shadowView, lighting, flashlight, flashlightCasting);

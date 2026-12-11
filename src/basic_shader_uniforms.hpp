@@ -17,6 +17,7 @@ struct BasicShaderUniforms {
     GLint alphaLocation_ = -1, cutoffLocation_ = -1, instancedLocation_ = -1;
     GLint minifiedCutoffLocation_ = -1;
     GLint groundSurfaceLocation_ = -1, groundTextureLocation_ = -1;
+    GLint waterTimeLocation_ = -1;
     GLint groundFieldLocation_ = -1, groundCenterLocation_ = -1;
     GLint treeCanopyLocation_ = -1, treeBillboardModeLocation_ = -1, treeBillboardPivotLocation_ = -1;
     GLint animatedLocation_ = -1, animationLocation_ = -1, animationFrameLocation_ = -1;

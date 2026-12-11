@@ -46,7 +46,8 @@ class GenerateTests(unittest.TestCase):
         stats = {"dimensions_m": [xmax - xmin, ymax - ymin], "grid_vertices": [3, 3]}
         self.osm_path = self.root / "osm.json"
         self.write_osm()
-        self.sources = {"osm": self.osm_path, "provenance": {"osm": {"fixture": True}}}
+        self.sources = {"osm": self.osm_path, "water": self.osm_path,
+                        "provenance": {"osm": {"fixture": True}, "water": {"fixture": True}}}
         for patcher in (
             patch.object(generate, "ROOT", self.root),
             patch.object(generate, "download_sources", return_value=self.sources),
@@ -96,7 +97,7 @@ class GenerateTests(unittest.TestCase):
         output = self.root / "output"
         return {name: (output / name).read_bytes() for name in (
             "godollo.glb", "report.json", "godollo.navmesh", "godollo.navmesh.json",
-            "godollo.navigation.json")}
+            "godollo.navigation.json", "water.glb")}
 
     def test_full_generation_publishes_matching_convex_navmesh(self):
         report, summary = self.run_generator()
@@ -109,6 +110,25 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(files["godollo.navmesh"][96:128].hex(), navigation["source_sha256"])
         self.assertEqual(summary["navmesh"], str(self.root / "output/godollo.navmesh"))
         self.assertEqual(json.loads(files["report.json"])["navigation"], navigation)
+
+    def test_water_uses_its_own_extract_and_the_published_roads(self):
+        ox, oy = self.frame["origin"]
+        inverse = Transformer.from_crs(self.config["crs"], "EPSG:4326", always_xy=True)
+        geometry = []
+        for north in (-37, -17):
+            lon, lat = inverse.transform(ox, oy + north)
+            geometry.append({"lon": lon, "lat": lat})
+        water = self.root / "water.json"
+        water.write_text(json.dumps({"elements": [{"type": "way", "id": 8, "tags": {"waterway": "stream"},
+                                                  "geometry": geometry}]}))
+        self.sources["water"] = water
+        report, _ = self.run_generator()
+        files = self.published_navigation()
+        document, _ = read_glb(files["water.glb"])
+        metadata = document["scenes"][document.get("scene", 0)]["extras"]
+        self.assertEqual(metadata["map_sha256"], hashlib.sha256(files["godollo.glb"]).hexdigest())
+        self.assertEqual(metadata["stats"], report["water"])
+        self.assertEqual([(c["route"], c["water"]) for c in metadata["crossings"]], [("way/2", "way/8")])
 
     def test_separate_workspace_and_named_map_preserve_default_outputs(self):
         self.run_generator()

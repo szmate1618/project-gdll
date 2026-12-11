@@ -37,6 +37,7 @@ from .terrain import build_terrain
 from .terrain_surface_update import update_terrain_surfaces
 from .tree_preparation import prepare_trees
 from .verify import inspect_glb
+from .water_scene import prepare_water
 
 LOG = logging.getLogger("godollo")
 
@@ -138,12 +139,15 @@ def run(config: dict, *, root: Path | None = None, output_path: Path | None = No
         pending = staging / out.name
         pending.write_bytes(scene.export(file_type="glb", tree_postprocessor=configure_track_sampler))
         verification = inspect_glb(pending)
+        LOG.info("Carving water beds and fitting concrete crossings to the verified map")
+        with sources["water"].open(encoding="utf-8") as stream:
+            water = prepare_water(pending, config, json.load(stream), roads, railways, provenance["water"])
         LOG.info("Baking tree-free zombie navigation from the verified map")
         navigation = prepare_navmesh(pending, staging / out.with_suffix(".navmesh").name)
         report = {**metadata, "created_utc": datetime.now(timezone.utc).isoformat(),
                   "output": str(out.relative_to(root)) if out.is_relative_to(root) else str(out),
                   "elapsed_seconds": round(time.monotonic() - started, 2),
-                  "verification": verification, "navigation": navigation}
+                  "verification": verification, "navigation": navigation, "water": water}
         (staging / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         (staging / "ATTRIBUTION.md").write_text(attribution, encoding="utf-8")
         publish_files({out.parent / path.name: path for path in staging.iterdir()})

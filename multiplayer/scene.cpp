@@ -12,6 +12,7 @@
 #include "inventory/inventory_config.hpp"
 #include "skills/skills_config.hpp"
 #include "guardrail_layer.hpp"
+#include "water_layer.hpp"
 #include "model_merge.hpp"
 #include "pole_layer.hpp"
 #include "zombie_navigation.hpp"
@@ -320,6 +321,10 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
             (vegetation.requireTrees || std::filesystem::exists(vegetation.trees))) {
         trees = viewer::loadTreeLayer(vegetation.trees, o.map);
         content.push_back(vegetation.trees);
+    }
+    if (!o.proceduralRace && !arenaMode && std::filesystem::exists(adjacent("water.glb"))) {
+        viewer::applyWaterLayer(model, adjacent("water.glb"), o.map, trees ? &*trees : nullptr);
+        content.push_back(adjacent("water.glb"));
     }
     const auto& forestConfig = vegetation.forests;
     if (o.trees && o.forests && !forestConfig.empty() &&

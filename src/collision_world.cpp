@@ -363,7 +363,9 @@ struct CollisionWorld::Impl {
         triangle.normal = glm::vec3(cross / length) * winding;
         triangle.bounds.include(triangle.a); triangle.bounds.include(triangle.b); triangle.bounds.include(triangle.c);
         triangle.group = group;
-        triangle.terrain = terrain;
+        // The upper face of a bridge is road ground for spawns and streamed
+        // vehicle support. Its side walls and underside stay solid obstacles.
+        triangle.terrain = terrain || (road && triangle.normal.y > .001f);
         triangle.hardSurface = hardSurface;
         triangle.road = road;
         triangle.roof = roof;
@@ -372,7 +374,7 @@ struct CollisionWorld::Impl {
         bounds.include(triangle.bounds);
         if (group >= 0) groups[static_cast<std::size_t>(group)].bounds.include(triangle.bounds);
         triangles.push_back(triangle);
-        stats.terrainTriangles += terrain;
+        stats.terrainTriangles += triangle.terrain;
         stats.buildingTriangles += group >= 0 && groups[static_cast<std::size_t>(group)].namedBuilding;
     }
 
@@ -528,6 +530,7 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
     std::unordered_map<std::string, int> buildingGroups;
     for (std::size_t drawIndex = 0; drawIndex < model.draws.size(); ++drawIndex) {
         const auto& draw = model.draws[drawIndex];
+        if (draw.name.rfind("water_surface_", 0) == 0) continue;
         if (draw.terrainOverlay && !collideTerrainOverlays) continue;
         if (draw.detailDistance > 0.0f && !draw.lowDetail) continue;
         if (draw.primitive >= model.primitives.size()) continue;
@@ -537,8 +540,9 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
         const float winding = glm::determinant(glm::mat3(draw.transform)) < 0 ? -1.0f : 1.0f;
         const auto namedBuilding = buildingName(draw.name);
         const bool road = draw.name.rfind("road", 0) == 0;
+        const bool bridge = draw.name.rfind("bridge_slab_", 0) == 0;
         const bool terrain = draw.name.rfind("terrain", 0) == 0 || road;
-        const bool hardSurface = !terrain && (!namedBuilding.empty() ||
+        const bool hardSurface = !terrain && (!namedBuilding.empty() || bridge ||
             draw.name.find("wall") != std::string::npos || draw.name.find("floor") != std::string::npos ||
             draw.name.find("ceiling") != std::string::npos || draw.name.find("roof") != std::string::npos);
         const bool roof = !namedBuilding.empty() && draw.name.find("_roof") != std::string::npos;
@@ -561,7 +565,7 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
             const CollisionFace original{{glm::vec3(draw.transform * glm::vec4(primitive.vertices[ia].position, 1)),
                                           glm::vec3(draw.transform * glm::vec4(primitive.vertices[ib].position, 1)),
                                           glm::vec3(draw.transform * glm::vec4(primitive.vertices[ic].position, 1))}};
-            if (openings[drawIndex].empty()) data.addTriangle(original, winding, group, terrain, roof, wallBase, road, hardSurface);
+            if (openings[drawIndex].empty()) data.addTriangle(original, winding, group, terrain, roof, wallBase, road || bridge, hardSurface);
             else for (const auto& face : cutCollisionDoorways(original, openings[drawIndex]))
                 data.addTriangle(face, winding, group, terrain, roof, wallBase, road, hardSurface);
         }
