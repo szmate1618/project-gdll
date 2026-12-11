@@ -58,6 +58,40 @@ void rectangles() {
     }),"Only entire shared coplanar sides can merge");
 }
 
+void tileSpans() {
+    SceneryCoverage mask;
+    constexpr int width = SceneryCoverage::columns, height = SceneryCoverage::rows;
+    std::array<unsigned char, width * height> reference{};
+    mask.clear();
+    const auto span = [&](int y, int left, int right) {
+        mask.cover(y, left, right);
+        std::fill(reference.begin() + y * width + left, reference.begin() + y * width + right, 1);
+    };
+    for (int y = 0; y < height; ++y) {
+        span(y, 0, 64);
+        span(y, 63, 193);
+        span(y, 195, width);
+        if (y != 67) span(y, 192, 196);
+    }
+    require(mask.finish() == width * height - 2, "Overlapping spans filled an opening or lost a tile");
+    for (const int left : {0, 7, 63, 64, 128, 191, 192, 193, 194, 195, 239})
+        for (const int right : {8, 64, 65, 128, 192, 193, 194, 195, width}) {
+            if (left >= right) continue;
+            for (const int bottom : {0, 66, 67, 68})
+                for (const int top : {67, 68, 69, height}) {
+                    if (bottom >= top) continue;
+                    bool solid = true;
+                    for (int y = bottom; y < top; ++y)
+                        for (int x = left; x < right; ++x) solid = solid && reference[y * width + x];
+                    require(mask.contains(left, bottom, right, top) == solid, "Incorrect coverage at a span boundary");
+                }
+        }
+    mask.clear();
+    span(height - 1, width - 1, width);
+    require(mask.finish() == 1 && mask.contains(width-1, height-1, width, height) &&
+            !mask.contains(0, 0, 1, 1), "Coverage survived a new capture");
+}
+
 void visibility() {
     auto model=field();
     // Deliberately cover all four screen boundaries and leave an open slot.
@@ -149,7 +183,7 @@ void prune() {
 } // namespace
 
 int main() {
-    try { rectangles(); visibility(); surfaces(); excluded(); prune(); }
+    try { rectangles(); tileSpans(); visibility(); surfaces(); excluded(); prune(); }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
     std::cout << "Scenery occlusion tests passed\n";
 }

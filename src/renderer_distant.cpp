@@ -8,17 +8,17 @@
 
 namespace viewer {
 void Renderer::setSceneryOcclusion(SceneryOcclusion* occlusion, SceneryStage stage) {
+    if (stage == SceneryStage::Off) occlusion = nullptr;
     if (occlusion!=sceneryOcclusion_) {
         if (sparseCapture_ && distantCache_) distantCache_->invalidate();
         sparseCapture_=false;
         sceneryOcclusion_=occlusion;
     }
-    // Like a normal frame, a trial switch takes effect on the next refresh.
-    sceneryStage_=stage;
+    sceneryStage_ = occlusion ? stage : SceneryStage::Off;
 }
 
 bool Renderer::hiddenScenery(const VisibilityBounds& bounds) const {
-    if (!sparseCapture_ || staticPass_!=StaticPass::Far || !sceneryOcclusion_->hides(bounds)) return false;
+    if (!sceneryOcclusion_->hides(bounds)) return false;
     ++sceneryOcclusion_->stats.ranges;
     return true;
 }
@@ -83,9 +83,21 @@ bool Renderer::keepStaticBounds(const VisibilityBounds& bounds) const {
 }
 
 bool Renderer::hasDistantChunks(StaticChunks& chunks, const glm::mat4& projectionView, glm::vec3 eye) const {
-    chunks.visibility.query(projectionView, chunks.visible, forestVisibilityRange());
-    for (const auto id : chunks.visible)
-        if (DistantSceneCache::distant(chunks.chunks[id].bounds, eye, distantSceneDistance_)) return true;
+    const auto* range = forestVisibilityRange();
+    if (sceneryOcclusion_ && chunks.lastDistant) {
+        const auto& bounds = chunks.chunks[*chunks.lastDistant].bounds;
+        if (DistantSceneCache::distant(bounds, eye, distantSceneDistance_) &&
+            (!range || range->intersects(bounds)) && Frustum(projectionView).intersects(bounds.minimum, bounds.maximum))
+            return true;
+        chunks.lastDistant.reset();
+    }
+    chunks.visibility.query(projectionView, chunks.visible, range);
+    for (const auto id : chunks.visible) {
+        if (DistantSceneCache::distant(chunks.chunks[id].bounds, eye, distantSceneDistance_)) {
+            if (sceneryOcclusion_) chunks.lastDistant = id;
+            return true;
+        }
+    }
     return false;
 }
 
@@ -120,10 +132,32 @@ bool Renderer::hasDistantStatic(const Camera& camera, const glm::mat4& projectio
 }
 
 bool Renderer::keepStaticDraw(std::size_t index) const {
-    if (staticPass_ == StaticPass::All) return true;
+    if (staticPass_ == StaticPass::All || partitionedScenery_) return true;
     if (!staticCacheable_[index]) return staticPass_ == StaticPass::Near;
     const auto& bounds=cacheBoundsForDraw(index, wallBatchEye_, wallBatchProjection_);
-    return keepStaticBounds(bounds) && !hiddenScenery(bounds);
+    return keepStaticBounds(bounds);
+}
+
+// On an occluded refresh both passes have the same camera. Classify each
+// opaque source once, before sorting. Map-wide meshes split by chunk at draw.
+void Renderer::partitionSceneryDraws(glm::vec3 eye, const glm::mat4& projection) {
+    nearOpaqueScene_.clear();
+    auto far = opaqueScene_.begin();
+    for (const auto index : opaqueScene_) {
+        if (staticChunks_[index]) {
+            nearOpaqueScene_.push_back(index);
+            *far++ = index;
+        } else if (!staticCacheable_[index]) {
+            nearOpaqueScene_.push_back(index);
+        } else {
+            const auto& bounds = cacheBoundsForDraw(index, eye, projection);
+            if (!DistantSceneCache::distant(bounds, eye, distantSceneDistance_))
+                nearOpaqueScene_.push_back(index);
+            else if (!hiddenScenery(bounds))
+                *far++ = index;
+        }
+    }
+    opaqueScene_.erase(far, opaqueScene_.end());
 }
 
 const VisibilityBounds& Renderer::cacheBoundsForDraw(std::size_t index, glm::vec3 eye,

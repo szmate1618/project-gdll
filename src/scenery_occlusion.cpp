@@ -51,7 +51,7 @@ struct Coverage {
     Point eye, origin, dx, dy;
     glm::dmat3 clip;
     double distance;
-    unsigned char* tiles;
+    SceneryCoverage& tiles;
 
     Edge edge(Point normal, double offset) const {
         const double a=glm::dot(normal,dx), b=glm::dot(normal,dy);
@@ -119,7 +119,7 @@ struct Coverage {
                 if (left>=right) break;
             }
             if (left>=right) continue;
-            std::fill(tiles+y*width+left,tiles+y*width+right,1);
+            tiles.cover(y,left,right);
             covered=true;
         }
         return covered;
@@ -208,10 +208,13 @@ bool SceneryOcclusion::prepare(const ModelVisibility& visibility, const TerrainH
     const auto clip=glm::dmat3(glm::dvec3(projection[0][0],0,0),glm::dvec3(0,projection[1][1],0),
                               glm::dvec3(0,0,-1))*glm::dmat3(view);
     const auto rays=glm::inverse(clip)*double(distance);
-    std::array<unsigned char,columns*rows> tiles{};
+    coverage_.clear();
     const Coverage coverage{columns,rows,eye,rays*Point(-1,-1,1),rays[0]*(2./columns),
-                            rays[1]*(2./rows),clip,distance,tiles.data()};
+                            rays[1]*(2./rows),clip,distance,coverage_};
+    const Frustum frustum(matrix_);
     for (const auto& entry:nearby_->sources) {
+        const auto& bounds=visibility.drawBounds(entry.first);
+        if (!frustum.intersects(bounds.minimum,bounds.maximum)) continue;
         const auto& source=entry.second;
         for (auto w:stage==SceneryStage::Walls ? source.walls : source.merged) {
             const std::array<glm::vec3,4> quad{{{w.a.x,w.bottom,w.a.y},{w.b.x,w.bottom,w.b.y},
@@ -229,14 +232,7 @@ bool SceneryOcclusion::prepare(const ModelVisibility& visibility, const TerrainH
     if (stage>=SceneryStage::Surfaces)
         for (const auto& triangle:nearby_->ground) stats.terrain+=coverage.add(triangle,false);
     if (!stats.walls && !stats.roofs && !stats.terrain) return false;
-    for (int y=0; y<rows; ++y) {
-        int sum=0;
-        for (int x=0; x<columns; ++x) {
-            sum+=!tiles[y*columns+x];
-            open_[(y+1)*(columns+1)+x+1]=open_[y*(columns+1)+x+1]+sum;
-        }
-    }
-    stats.covered=columns*rows-open_.back();
+    stats.covered=coverage_.finish();
     stage_=stage;
     return true;
 }

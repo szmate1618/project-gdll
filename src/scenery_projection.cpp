@@ -63,11 +63,16 @@ bool SceneryOcclusion::hides(const VisibilityBounds& b) const {
     glm::vec4 r;
     if (stage_==SceneryStage::Off || !project_(b,matrix_,r) || !(r.x<1 && r.y<1 && r.z>-1 && r.w>-1)) return false;
     // Expand by two scene pixels for filtering and projection arithmetic.
-    const int x0=int(std::floor(std::max(0.f,(r.x+1)*(.5f*columns)-pad_.x)));
-    const int y0=int(std::floor(std::max(0.f,(r.y+1)*(.5f*rows)-pad_.y)));
-    const int x1=int(std::ceil(std::min(float(columns),(r.z+1)*(.5f*columns)+pad_.x)));
-    const int y1=int(std::ceil(std::min(float(rows),(r.w+1)*(.5f*rows)+pad_.y)));
-    constexpr int stride=columns+1;
-    return open_[y1*stride+x1]-open_[y1*stride+x0]==open_[y0*stride+x1]-open_[y0*stride+x0];
+    // Clipped viewport coordinates are nonnegative, so truncation gives the
+    // lower tile and one comparison rounds a fractional upper edge outward.
+    const auto upperTile=[](float value) {
+        const int whole=static_cast<int>(value);
+        return whole+(value>whole);
+    };
+    const int x0=int(std::max(0.f,(r.x+1)*(.5f*columns)-pad_.x));
+    const int y0=int(std::max(0.f,(r.y+1)*(.5f*rows)-pad_.y));
+    const int x1=upperTile(std::min(float(columns),(r.z+1)*(.5f*columns)+pad_.x));
+    const int y1=upperTile(std::min(float(rows),(r.w+1)*(.5f*rows)+pad_.y));
+    return coverage_.contains(x0,y0,x1,y1);
 }
 } // namespace viewer

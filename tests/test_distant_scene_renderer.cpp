@@ -195,6 +195,7 @@ void checkSparseCapture(viewer::SceneDepthMode mode) {
             const auto stats=renderer.distantCacheStats();
             require(stats.refreshed==(i==0 || (enabled && i==2)),"Sparse cache reused outside the certified box");
             if (i==0 && enabled) require(stats.hiddenRanges>0 && stats.covered>0,"No distant wall coverage");
+            if (!enabled) require(stats.hiddenRanges==0 && stats.covered==0,"Default rendering activated foreground occlusion");
             if (i<2) {
                 if (!enabled) reference[i]=pixels(320,180);
                 else require(reference[i]==pixels(320,180),"Culling changed visible pixels on capture or reuse");
@@ -202,6 +203,28 @@ void checkSparseCapture(viewer::SceneDepthMode mode) {
             require(pixel(camera,{0,5,-320}).g>240,"The distant view through the window was lost");
         }
     }
+    renderer.setSceneryOcclusion(&mask,viewer::SceneryStage::Off);
+    renderer.render(camera,.04,{},.04);
+    const auto off=renderer.distantCacheStats();
+    require(off.refreshed && off.covered==0 && off.hiddenRanges==0,
+            "Turning occlusion off must replace the sparse capture with a full background");
+    renderer.setSceneryOcclusion(&mask,viewer::SceneryStage::Merged);
+    // Every chunk is ahead from this edge of the map. A previously eligible
+    // chunk must pass both the current frustum and the current cache split.
+    camera.setPosition({0,5,140});
+    camera.setOrientation(-90,0);
+    renderer.render(camera,1,{},1);
+    require(renderer.distantCacheStats().active, "Expected visible distant terrain");
+    camera.setOrientation(90,0);
+    renderer.render(camera,1.01,{},1.01);
+    require(!renderer.distantCacheStats().active, "An offscreen chunk kept the cache active");
+    camera.setOrientation(-90,0);
+    renderer.setDistantSceneDistance(3000);
+    renderer.render(camera,1.02,{},1.02);
+    require(!renderer.distantCacheStats().active, "A nearby chunk kept the cache active after a distance change");
+    renderer.setDistantSceneDistance(250);
+    renderer.render(camera,1.03,{},1.03);
+    require(renderer.distantCacheStats().refreshed, "Returning to the street did not find distant terrain");
     viewer::Renderer::checkErrors("sparse scenery capture");
 }
 void checkCachedRidge(viewer::SceneDepthMode mode) {

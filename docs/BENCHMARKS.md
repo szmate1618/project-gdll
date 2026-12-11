@@ -822,6 +822,7 @@ Use the crowded street recipe above with a new output directory and replace
 gameplay defaults stay enabled. Six orders rotate the unmodified cache
 (`off`) and five cumulative stages (`walls`, `merged`, `surfaces`, `bvh`,
 `adaptive`). Each switch takes effect at the next refresh during warm-up.
+Switching off invalidates a background captured with a foreground mask.
 `WALK_OCCLUSION` records block number and totals for covered tiles, pruned
 BVH nodes, rejected draw ranges and adaptive bypasses. A missing line
 means all four counts were zero. Nodes and surviving leaf ranges measure
@@ -835,6 +836,8 @@ For fixed map cameras, run `benchmark_render_wins` with
 cache distance. This compares the same adaptive cache with and without
 foreground occlusion and verifies both color and depth on capture and reuse.
 See the [measured street and control runs](benchmarks/scenery-occlusion-2026-12-10.md).
+The [CPU cost follow-up](benchmarks/scenery-occlusion-cost-2026-12-11.md)
+compares both renderer revisions and a traversal-only control at 250 m and 500 m.
 
 ## Camera occlusion in town and inside buildings
 

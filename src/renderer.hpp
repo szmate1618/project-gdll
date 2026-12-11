@@ -294,9 +294,10 @@ private:
     bool keepStaticBounds(const VisibilityBounds& bounds) const;
     bool keepStaticDraw(std::size_t index) const;
     bool hiddenScenery(const VisibilityBounds& bounds) const;
+    void partitionSceneryDraws(glm::vec3 eye, const glm::mat4& projection);
     SceneryOcclusion* sceneryOcclusion_ = nullptr;
     SceneryStage sceneryStage_{};
-    bool sparseCapture_ = false;
+    bool sparseCapture_ = false, partitionedScenery_ = false;
     const VisibilityBounds& cacheBoundsForDraw(std::size_t index, glm::vec3 eye, const glm::mat4& projection) const;
     bool hasDistantStatic(const Camera& camera, const glm::mat4& projection);
     void prepareStaticChunks(std::size_t index, const Model& model);
@@ -316,9 +317,10 @@ private:
     struct StaticChunks {
         GLuint buffer = 0;
         double maxHorizontalSpan = 0;
+        std::optional<std::size_t> lastDistant;
         std::vector<StaticChunk> chunks;
         VisibilityIndex visibility;
-        std::vector<std::size_t> visible;
+        std::vector<std::size_t> visible, nearVisible;
         // Consecutive index ranges in the original map-wide primitive.
         std::vector<SourceRun> sourceRuns;
     };
@@ -585,7 +587,7 @@ private:
                                  const TerrainHorizon* horizon = nullptr,
                                  const HorizontalVisibilityRange* liveBatches = nullptr,
                                  SceneryOcclusion* scenery = nullptr);
-    void sortOpaqueScene();
+    void sortOpaqueScene(std::vector<std::size_t>& sources);
     const Material& material(const ModelGPU& model, int index) const;
     std::filesystem::path shaderDirectory_;
     GLuint program_ = 0, framebuffer_ = 0, colorBuffer_ = 0, depthBuffer_ = 0;
@@ -741,7 +743,7 @@ private:
     glm::vec3 wallBatchEye_{0};
     glm::mat4 wallBatchProjection_{1};
     std::vector<DrawGPU> sceneDraws_;
-    std::vector<std::size_t> visibleScene_, opaqueScene_, transparentScene_;
+    std::vector<std::size_t> visibleScene_, opaqueScene_, transparentScene_, nearOpaqueScene_;
     // Render-thread scratch owned for the fixed scene's lifetime, reused when
     // radix-ordering the opaque source IDs.
     std::vector<std::size_t> opaqueSortScratch_;

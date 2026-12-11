@@ -1,6 +1,7 @@
 #pragma once
 
 #include "model_visibility.hpp"
+#include "scenery_coverage.hpp"
 #include <array>
 #include <memory>
 
@@ -33,11 +34,11 @@ public:
 private:
     struct Neighborhood;
     std::unique_ptr<Neighborhood> nearby_;
-    static constexpr int columns = 240, rows = 135;
+    static constexpr int columns = SceneryCoverage::columns, rows = SceneryCoverage::rows;
     using Project = bool (*)(const VisibilityBounds&, const glm::mat4&, glm::vec4&);
     static Project selectProjection(bool scalar);
     Project project_;
-    std::array<int, (columns+1)*(rows+1)> open_{};
+    SceneryCoverage coverage_;
     glm::mat4 matrix_{1}, projection_{1};
     glm::vec3 eye_{};
     glm::vec2 pad_{};

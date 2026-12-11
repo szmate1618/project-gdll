@@ -86,8 +86,22 @@ void Renderer::selectSourceRanges(const StaticChunks& chunks, GLsizei endIndex) 
 
 bool Renderer::drawStaticChunks(std::size_t index, const glm::mat4& projectionView) {
     auto& chunks = *staticChunks_[index];
-    chunks.visibility.query(projectionView, chunks.visible, forestVisibilityRange());
-    if (chunks.visible.empty()) return false;
+    const bool collectNear = partitionedScenery_ && staticPass_ == StaticPass::Far;
+    const bool reuseNear = partitionedScenery_ && staticPass_ == StaticPass::Near;
+    if (collectNear) chunks.nearVisible.clear();
+    if (!reuseNear) {
+        if (staticPass_ == StaticPass::Near && sceneryOcclusion_ && !forestVisibilityRange()) {
+            // Every live chunk intersects this cube. The per-chunk test below
+            // still uses the spherical split around the captured rectangle.
+            const auto eye = distantCache_->origin();
+            const glm::vec3 radius(distantSceneDistance_);
+            chunks.visibility.query(projectionView, {eye - radius, eye + radius}, chunks.visible);
+        } else {
+            chunks.visibility.query(projectionView, chunks.visible, forestVisibilityRange());
+        }
+    }
+    const auto& visible = reuseNear ? chunks.nearVisible : chunks.visible;
+    if (visible.empty()) return false;
     const auto& source = sceneDraws_[index];
     const bool originalOrder = staticPass_ == StaticPass::All;
     if (originalOrder && chunks.visible.size() == chunks.chunks.size()) {
@@ -99,9 +113,13 @@ bool Renderer::drawStaticChunks(std::size_t index, const glm::mat4& projectionVi
     if (originalOrder) {
         selectSourceRanges(chunks, model_.meshes[source.primitive].count);
     } else {
-        for (const auto id : chunks.visible) {
+        for (const auto id : visible) {
             const auto& chunk = chunks.chunks[id];
-            if (!keepStaticBounds(chunk.bounds) || hiddenScenery(chunk.bounds)) continue;
+            if (!reuseNear && !keepStaticBounds(chunk.bounds)) {
+                if (collectNear) chunks.nearVisible.push_back(id);
+                continue;
+            }
+            if (collectNear && hiddenScenery(chunk.bounds)) continue;
             staticChunkCounts_.push_back(chunk.count);
             staticChunkOffsets_.push_back(reinterpret_cast<const void*>(chunk.offset));
         }

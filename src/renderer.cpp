@@ -454,16 +454,16 @@ void Renderer::draw(const DrawGPU& draw) {
     glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
 }
 
-void Renderer::sortOpaqueScene() {
+void Renderer::sortOpaqueScene(std::vector<std::size_t>& sources) {
     // Small visible lists avoid scratch setup and counting 256 buckets per
     // digit. Larger lists preserve source order with linear radix passes.
     constexpr std::size_t comparisonSortLimit = 256;
-    if (opaqueScene_.size() <= comparisonSortLimit) {
-        std::sort(opaqueScene_.begin(), opaqueScene_.end());
+    if (sources.size() <= comparisonSortLimit) {
+        std::sort(sources.begin(), sources.end());
         return;
     }
-    opaqueSortScratch_.resize(opaqueScene_.size());
-    auto* input = &opaqueScene_;
+    opaqueSortScratch_.resize(sources.size());
+    auto* input = &sources;
     auto* output = &opaqueSortScratch_;
     // Source IDs index sceneDraws_; process only significant population bytes
     // while retaining the full size_t key.
@@ -480,7 +480,7 @@ void Renderer::sortOpaqueScene() {
         for (const auto id : *input) (*output)[offsets[(id >> shift) & 0xffu]++] = id;
         std::swap(input, output);
     }
-    if (input != &opaqueScene_) opaqueScene_.swap(opaqueSortScratch_);
+    if (input != &sources) sources.swap(opaqueSortScratch_);
 }
 
 void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const glm::vec3& eye,
@@ -512,10 +512,13 @@ void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const gl
         const auto& mesh = model_.meshes[draw.primitive];
         (material(model_, mesh.material).alphaMode == "BLEND" ? transparentScene_ : opaqueScene_).push_back(index);
     }
+    partitionedScenery_ = scenery != nullptr;
+    if (partitionedScenery_) partitionSceneryDraws(eye, projection);
     // Preserve source order for opaque surfaces, including coplanar geometry.
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::townSort);
-        sortOpaqueScene();
+        sortOpaqueScene(opaqueScene_);
+        if (partitionedScenery_) sortOpaqueScene(nearOpaqueScene_);
     }
     std::sort(transparentScene_.begin(), transparentScene_.end(), [this, &eye](const auto a, const auto b) {
         const auto da = sceneDraws_[a].center - eye;
@@ -654,6 +657,7 @@ void Renderer::applyBasicSamplersAndVisibility() {
 void Renderer::render(const Camera& camera, double animationSeconds, const std::function<void()>& drawOpaque,
                       std::optional<double> presentationSeconds) {
     staticPass_ = StaticPass::All;
+    partitionedScenery_ = false;
     distantStats_ = {};
     overlayActive_ = false;
     sunShadowCpuMs_ = 0;
@@ -806,7 +810,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                                       SceneryOcclusion* scenery = nullptr) {
         gatherVisibleSceneDraws(projectionView, camera.position(), projection, nullptr, ridge, live, scenery);
         if (cachedTerrainShader_ && canSpecializeTerrain()) prepareTownShader(true);
-        if (!opaqueScene_.empty() || !transparentScene_.empty()) prepareTownShader();
+        if (!opaqueScene_.empty() || !transparentScene_.empty() || (partitionedScenery_ && !nearOpaqueScene_.empty()))
+            prepareTownShader();
         selectBasicShader(true);
     };
     if (cacheRequested && !terrainCache) gatherCachedTown(nullptr, nullptr);
@@ -825,7 +830,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             [&](const glm::mat4& captureView, const glm::mat4& captureProjection) {
                 sparseCapture_=false;
                 if (terrainCache) {
-                    if (sceneryOcclusion_ && sceneryStage_!=SceneryStage::Off) {
+                    if (sceneryOcclusion_) {
                         sparseCapture_=sceneryOcclusion_->prepare(sceneVisibility_,*terrainHorizon_,camera.position(),
                             captureView,captureProjection,distantSceneDistance_,width_,height_,sceneryStage_);
                         distantCache_->stats.bypass=sceneryOcclusion_->stats.bypass;
@@ -841,6 +846,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                 staticPass_ = StaticPass::Far;
                 sceneStats_.drawCalls = 0;
                 drawStaticScene(captureView, captureProjection, gpuProjection);
+                if (partitionedScenery_) opaqueScene_.swap(nearOpaqueScene_);
                 if (sparseCapture_) {
                     const auto& stats=sceneryOcclusion_->stats;
                     distantCache_->stats.covered=stats.covered;

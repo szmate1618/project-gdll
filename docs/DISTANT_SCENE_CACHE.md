@@ -76,10 +76,12 @@ parts of this optimization.
 
 ## Foreground occlusion on refresh
 
-The viewer and multiplayer client accept `--scenery-occlusion` with an enabled
-distant scenery cache. This opt-in path uses the same outdoor eligibility
-checks as the cached terrain horizon. Scopes, indoor occlusion, restricted
-forest views and unsupported terrain grids retain the original renderer.
+Foreground occlusion is off by default at every cache distance in the viewer
+and multiplayer client. With the distant scenery cache enabled, pass
+`--scenery-occlusion` to enable the mask and its chunk-search shortcuts.
+The mask uses the same outdoor eligibility checks as the cached terrain
+horizon. Scopes, indoor occlusion, restricted forest views and unsupported
+terrain grids retain the original renderer.
 The switch does not enable the cache or change saved preferences.
 
 The renderer queries its existing spatial index for nearby opaque building
@@ -100,7 +102,11 @@ plane. Leaving the box, changing projection or losing the outdoor proof
 forces a fresh capture before any missing color could be displayed.
 
 A summed-area table counts open tiles inside the projected bounds of each
-candidate, expanded by two scene pixels. The camera BVH can reject a whole
+candidate, expanded by two scene pixels. The renderer skips offscreen
+building bounds before projecting their faces. It writes covered scanline
+spans into 64-bit words. A lookup gives the eight horizontal prefix counts
+for one byte, so the renderer can build eight table entries together. All
+32,400 tiles fit in a 16-bit count. The camera BVH can reject a whole
 distant node only when all its contents are eligible for the background.
 Individual building ranges and terrain, road and other static chunks use
 the same coverage test. Actors, vegetation and shadow passes retain their
@@ -108,10 +114,20 @@ existing visibility paths. There is no depth readback. The adaptive stage
 skips empty neighborhoods and stops retrying weak building coverage until
 the view turns or the neighborhood changes.
 
+On a refresh with foreground coverage, both town passes use the capture
+camera. The renderer splits opaque sources before sorting, using the full
+bounds of any batch they submit. It queries each map-wide mesh once and
+keeps the near chunks for the foreground draw in that frame. On subsequent
+frames the foreground queries the current frustum within a cube around the
+capture origin, then tests the exact spherical cutoff. To decide whether
+the cache has distant work, the renderer first checks the last qualifying
+chunk against the current frustum, distance and any forest range.
+
 On x86 GCC and Clang builds, a runtime AVX2 check selects the eight-corner
 vector projection. The scalar implementation is always available, including
 on other architectures. Use `--scalar-scenery-occlusion` to enable the same
-algorithm with scalar projection. See the [gameplay comparisons](benchmarks/scenery-occlusion-2026-12-10.md).
+algorithm with scalar projection. See the [initial gameplay comparisons](benchmarks/scenery-occlusion-2026-12-10.md)
+and the [mask and chunk traversal timings](benchmarks/scenery-occlusion-cost-2026-12-11.md).
 
 ## Rendering and timing
 
