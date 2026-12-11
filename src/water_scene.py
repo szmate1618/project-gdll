@@ -7,47 +7,17 @@ from pathlib import Path
 
 import numpy as np
 import trimesh
-from shapely import STRtree
-from shapely.ops import unary_union
 from trimesh.visual.material import PBRMaterial
 from trimesh.visual.texture import TextureVisuals
 
 from .crossing_pavement import add_crossing_pavement
 from .glb import pack_glb, read_glb
 from .osm_water import parse_water
-from .terrain_surfaces import geometry_parts, surface_mesh
 from .tree_map import load_tree_map
 from .water_crossings import crossing_decks, crossing_footprints, deck_meshes
 from .water_features import water_profiles
+from .water_surface import surface_meshes
 from .water_terrain import carve_terrain, published_terrain
-
-
-def _surfaces(waters, terrain, clip):
-    # Give standing water precedence at inlets. Paint each square metre once.
-    ordered = sorted(waters, key=lambda w: (w.axis is not None, -w.radius, w.source))
-    # Let the opaque sheet terminate inside the sloped bank, including the
-    # small submerged edge used when sampling the bed on the terrain lattice.
-    margins = [w.wet.buffer(0.65, join_style="mitre") for w in ordered]
-    tree = STRtree(margins)
-    for i, water in enumerate(ordered):
-        area = margins[i].intersection(clip)
-        overlaps = [margins[j] for j in tree.query(area, predicate="intersects") if j < i]
-        if overlaps:
-            area = area.difference(unary_union(overlaps))
-        for part in geometry_parts(area, "Polygon"):
-            if part.area < 0.001:
-                continue
-            if water.axis is None:
-                xy, faces = trimesh.creation.triangulate_polygon(part, engine="earcut")
-                mesh = trimesh.Trimesh(
-                    vertices=np.column_stack((xy, np.full(len(xy), water.level))), faces=faces, process=False
-                )
-                down = mesh.face_normals[:, 2] < 0
-                mesh.faces[down] = mesh.faces[down, ::-1]
-            else:
-                mesh = surface_mesh(part, terrain, 8.0, water.depth - water.incision)
-            if mesh is not None:
-                yield mesh
 
 
 def _batches(scene, meshes, name, color):
@@ -60,8 +30,7 @@ def _batches(scene, meshes, name, color):
         xy = mesh.triangles_center[:, :2]
         cells, group = np.unique(np.floor(xy / 512).astype(int), axis=0, return_inverse=True)
         for index, cell in enumerate(cells):
-            part = mesh.submesh([np.flatnonzero(group == index)], append=True, repair=False)
-            groups[tuple(cell)].append(part)
+            groups[tuple(cell)].append((mesh, mesh.faces[group == index]))
     material = PBRMaterial(
         name=name,
         baseColorFactor=color,
@@ -72,8 +41,19 @@ def _batches(scene, meshes, name, color):
     )
     triangles = 0
     for (x, y), parts in sorted(groups.items()):
-        mesh = trimesh.util.concatenate(parts)
-        mesh.visual = TextureVisuals(material=material)
+        positions, indices, uvs, colors = [], [], [], []
+        for source, selected in parts:
+            used, local = np.unique(selected.ravel(), return_inverse=True)
+            positions.append(source.vertices[used])
+            indices.append(local.reshape(-1, 3))
+            if name == "water_surface":
+                uvs.append(source.visual.uv[used])
+                colors.append(source.visual.vertex_attributes["color"][used])
+        vertices, faces = trimesh.util.append_faces(positions, indices)
+        visual = TextureVisuals(material=material, uv=np.vstack(uvs) if uvs else None)
+        if colors:
+            visual.vertex_attributes["color"] = np.vstack(colors)
+        mesh = trimesh.Trimesh(vertices=vertices, faces=faces, visual=visual, process=False)
         key = f"{name}_{x}_{y}"
         scene.add_geometry(mesh, geom_name=key, node_name=key)
         triangles += len(mesh.faces)
@@ -98,7 +78,7 @@ def prepare_water(map_path, config, payload, roads, rails, provenance, output=No
     route_settings = {layer: {**config.get(layer, {}), **published.get(layer, {})} for layer in ("roads", "railways")}
     decks = crossing_decks(routes, waters, route_settings, frame["clip"])
     surface, batches = _batches(
-        scene, _surfaces(waters, terrain, frame["clip"]), "water_surface", [20, 53, 46, 255]
+        scene, surface_meshes(waters, terrain, frame["clip"]), "water_surface", [20, 53, 46, 255]
     )
     supports, paving = crossing_footprints(
         decks, routes, terrain, patch, route_settings, frame["clip"],

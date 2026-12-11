@@ -29,7 +29,7 @@ def geometry_parts(geometry: BaseGeometry, geom_type: str):
             yield from geometry_parts(part, geom_type)
 
 
-def _surface_cells(polygon: BaseGeometry, spacing: float):
+def surface_cells(polygon: BaseGeometry, spacing: float):
     """Clip a surface to a metric grid before triangulation.
 
     Triangulating a kilometre-long strip and then uniformly subdividing creates
@@ -90,7 +90,7 @@ def surface_mesh(polygon: BaseGeometry, elevation: Callable, spacing: float, off
     faces_parts = []
     vertex_count = 0
     for component in geometry_parts(polygon, "Polygon"):
-        cells = _terrain_cells(component, elevation) if isinstance(elevation, Terrain) else _surface_cells(component, spacing)
+        cells = _terrain_cells(component, elevation) if isinstance(elevation, Terrain) else surface_cells(component, spacing)
         for cell in cells:
             xy, faces = trimesh.creation.triangulate_polygon(cell, engine="earcut")
             if not len(faces):

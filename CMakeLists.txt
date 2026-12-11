@@ -1528,7 +1528,7 @@ if(BUILD_TESTING AND GD_VIEWER)
     add_custom_command(OUTPUT "${WATER_FIXTURE}/town.glb" "${WATER_FIXTURE}/water.glb" "${WATER_FIXTURE}/guardrails.glb"
         COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}"
             "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/water_fixture.py" "${WATER_FIXTURE}"
-        DEPENDS tests/water_fixture.py src/water_scene.py src/water_terrain.py src/water_features.py
+        DEPENDS tests/water_fixture.py src/water_scene.py src/water_surface.py src/water_terrain.py src/water_features.py
             src/water_crossings.py src/osm_water.py src/terrain.py src/tree_map.py src/terrain_surfaces.py src/roads.py
             src/fences.py src/guardrails.py src/terrain_profile.py src/crossing_pavement.py assets/guardrails/guardrail.png
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

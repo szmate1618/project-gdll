@@ -71,6 +71,12 @@ out vec3 vNormal;
 out vec2 vUV;
 out vec4 vColor;
 out vec3 vWorldPosition;
+#if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(OPAQUE_TERRAIN)
+uniform int uGroundSurface;
+uniform float uWaterTime;
+out vec3 vWaterPhase;
+out vec4 vWaterAxes;
+#endif
 #ifdef ACTOR_EYESIGHT
 uniform vec3 uActorEyesight; // Saturation, fully opaque distance, invisible distance (metres).
 uniform bool uZombieSaturationRamp;
@@ -229,6 +235,27 @@ void main() {
 #endif
     vUV = aUV;
     vColor = aColor;
+#if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(OPAQUE_TERRAIN)
+    if (uGroundSurface == 5) {
+        // These phases are linear over each triangle, including the baked
+        // downstream coordinate. Only the curved ripple shapes need pixels.
+        vec2 p = worldPosition.xz;
+        if (aUV.x > 0.0) {
+            // A broad crest every 1.8 m of channel, advancing downstream.
+            float travel = (6.2831853 / 1.8) * (aUV.x - 1.0) - 1.6 * uWaterTime;
+            vWaterPhase.xy = vec2(travel, 4.0 * travel) + vec2(dot(p, vec2(.45, .29)), dot(p, vec2(-1.72, .93)));
+            // Decoding at vertices keeps the direction continuous across the angle wrap.
+            float heading = aColor.a * 6.2831853;
+            vec2 flow = vec2(cos(heading), sin(heading));
+            vWaterAxes = vec4(flow, .82 * flow + .57 * vec2(-flow.y, flow.x));
+        } else {
+            vWaterPhase.xy = vec2(dot(p, vec2(2.28, 1.83)), dot(p, vec2(-8.1, 12.0)))
+                           - uWaterTime * vec2(.8, 2.7);
+            vWaterAxes = vec4(.78, .63, -.56, .83);
+        }
+        vWaterPhase.z = dot(p, vec2(.91, -.69)) + .2 * uWaterTime;
+    }
+#endif
 #ifdef STREETLIGHT_RECEIVER
     vStreetlight = streetlight(worldPosition.xyz, vNormal);
 #endif

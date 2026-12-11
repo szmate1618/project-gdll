@@ -963,8 +963,15 @@ beside its original path. Players and vehicles use the deck above,
 while characters can follow the bed below where there is headroom. The shared
 collision world uses the carved terrain and solid decks.
 
-Water draws in the existing opaque town pass with two
-animated ripple waves and a sky tint at grazing angles.
+Water draws in the opaque town pass. Looking across it picks up the sky
+color and a streak of sunlight broken by ripples. The glints receive the
+town's sun shadows, and fine ripples fade as they approach pixel size.
+The map generator bakes a silty olive tint along banks and islands, and a
+downstream coordinate along connected waterway centre lines. This lets
+ripples follow creek bends while lakes carry gentler wind ripples. The
+material uses the existing water draws and shadow samples. Older water
+companions receive the lake reflections immediately. Re-run water preparation
+to add their shoreline tints and downstream flow.
 
 ## Mapped guardrails
 

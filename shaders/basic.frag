@@ -36,7 +36,10 @@ uniform sampler2D uBaseTexture;
 uniform bool uHasTexture;
 #if TOWN_GEOMETRY && !defined(GRASS_TUFTS)
 uniform int uGroundSurface; // 0 off, 1 grass, 2 asphalt, 3 dirt, 4 gravel, 5 water
-uniform float uWaterTime;
+#ifndef OPAQUE_TERRAIN
+in vec3 vWaterPhase;
+in vec4 vWaterAxes;
+#endif
 uniform sampler2D uGroundTexture;
 uniform sampler2D uGroundField;
 uniform vec4 uGroundCenter;
@@ -388,6 +391,32 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye) {
 }
 #endif
 
+#if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(OPAQUE_TERRAIN)
+vec3 waterReflection(vec3 body, vec3 normal, float distanceFromEye, float sunVisibility) {
+    // Radians per pixel. Damp each wave before its crests can alias at grazing angles.
+    float bend = sin(vWaterPhase.z);
+    vec2 phase = vWaterPhase.xy + vec2(1.8, -2.3) * bend;
+    float broad = sin(phase.x);
+    phase.y += 1.6 * broad;
+    vec2 resolved = 1.0 - smoothstep(vec2(.35), vec2(2.5), fwidth(phase));
+    float fine = sin(phase.y);
+    vec2 tilt = .042 * resolved.x * broad * vWaterAxes.xy + .065 * resolved.y * fine * vWaterAxes.zw;
+    vec3 waveNormal = normalize(normal + vec3(tilt.x, 0.0, tilt.y) * sign(normal.y));
+    body *= mix(vec3(1.0), vec3(2.85, 1.08, .58), clamp(vUV.y, 0.0, 1.0));
+    body *= 1.0 + .50 * sunVisibility * dot(waveNormal - normal, uSunDirection);
+
+    vec3 toEye = (uEye - vWorldPosition) / max(distanceFromEye, .001);
+    vec3 reflected = reflect(-toEye, waveNormal);
+    float height = clamp(reflected.y, 0.0, 1.0);
+    vec3 sky = mix(uHazeColor, uSkyAmbient * vec3(.40, .65, 1.0), height * (2.0 - height));
+    float grazing = 1.0 - clamp(abs(dot(waveNormal, toEye)), 0.0, 1.0);
+    float squared = grazing * grazing;
+    float fresnel = .035 + .92 * squared * squared * grazing;
+    float glint = clamp((dot(reflected, uSunDirection) - .994) / .006, 0.0, 1.0);
+    return mix(body, sky * (.70 + .30 * sunVisibility), fresnel) + uSunColor * (sunVisibility * glint * glint * .72);
+}
+#endif
+
 void main() {
 #ifdef ACTOR_EYESIGHT
     // Zero-alpha actors must not write depth and hide scenery/other actors.
@@ -462,8 +491,9 @@ void main() {
 #endif
     // Static canopy cover affects daylight only. Keep the night palette and
     // add the flashlight afterwards so the beam can illuminate forest interiors.
+    float sunVisibility = uUnlit ? 1.0 : sunlightVisibility(sunFacing, distanceFromEye);
     vec3 light = uUnlit ? uUnlitLight * mix(canopyLight, 1.0, uNightBlend)
-                        : ambient + uSunColor * sunFacing * sunlightVisibility(sunFacing, distanceFromEye);
+                        : ambient + uSunColor * sunFacing * sunVisibility;
 #ifndef TOWN_DAYLIGHT
     light += flashlight(normal);
     light += pointLight(normal, uMuzzleFlashPosition, uMuzzleFlashColor, uMuzzleFlashRange);
@@ -488,16 +518,8 @@ void main() {
     linearColor = mix(linearColor, wetColor, uWetness.x);
 #endif
 #if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(OPAQUE_TERRAIN)
-    if (uGroundSurface == 5) {
-        vec2 p = vWorldPosition.xz;
-        float crossWave = sin(dot(p, vec2(-3.3, 1.7)) - uWaterTime * 1.1);
-        float ripple = crossWave + sin(dot(p, vec2(2.4, 4.1)) + uWaterTime * 1.7 + .7 * crossWave);
-        ripple *= 1.0 - smoothstep(25.0, 100.0, distanceFromEye);
-        vec3 viewDir = (uEye - vWorldPosition) / max(distanceFromEye, .001);
-        float grazing = clamp(1.0 - abs(viewDir.y + .065 * ripple), 0.0, 1.0);
-        float sheen = .025 + .26 * grazing * grazing * grazing + .055 * smoothstep(1.0, 1.8, ripple);
-        linearColor = mix(linearColor * (1.0 + .065 * ripple), uSkyAmbient, sheen);
-    }
+    if (uGroundSurface == 5)
+        linearColor = waterReflection(linearColor, normal, distanceFromEye, sunVisibility);
 #endif
     // Haze affects unlit tree cards too, after alpha discard and lighting but
     // before output encoding. Keep material alpha intact for blended surfaces.
