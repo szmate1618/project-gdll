@@ -1,5 +1,6 @@
 """A small generated town with a road and a footpath crossing Rákos-patak."""
 
+import hashlib
 import sys
 from pathlib import Path
 
@@ -7,9 +8,11 @@ import numpy as np
 import trimesh
 from PIL import Image
 from pyproj.enums import TransformDirection
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point
 
 from src.config import coordinate_frame
+from src.fences import add_fences
+from src.guardrails import add_guardrails
 from src.roads import add_roads
 from src.terrain import Terrain
 from src.water_scene import prepare_water
@@ -36,11 +39,13 @@ def make_fixture(directory):
         },
     ]
     add_roads(scene, roads, terrain, config)
-    scene.graph.update(
-        frame_from="world",
-        frame_to="local_meters",
-        matrix=np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]]),
-    )
+    add_fences(scene, [
+        {"id": "way/5", "tags": {"barrier": "fence"}, "geometry": LineString([(-16, 36), (16, 36)])},
+        {"id": "way/6", "tags": {"barrier": "fence"}, "geometry": LineString([(-16, 40), (16, 40)]),
+         "openings": [{"id": "node/7", "tags": {"barrier": "gate", "width": "2"}, "geometry": Point(-4, 40)}]},
+    ], terrain, config)
+    y_up = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]])
+    scene.graph.update(frame_from="world", frame_to="local_meters", matrix=y_up)
     scene.graph.base_frame = "world"
     scene.metadata.update(
         bbox_wgs84=config["bbox"],
@@ -55,6 +60,17 @@ def make_fixture(directory):
     directory.mkdir(exist_ok=True, parents=True)
     town = directory / "town.glb"
     town.write_bytes(scene.export(file_type="glb"))
+    rails = trimesh.Scene(base_frame="local_meters")
+    stats = add_guardrails(rails, [
+        {"id": "way/8", "tags": {}, "geometry": LineString([(-12, 44), (12, 44)])},
+        {"id": "way/9", "tags": {}, "geometry": LineString([(-12, 22.9), (12, 22.9)])},
+        {"id": "way/10", "tags": {}, "geometry": LineString([(1, 18), (1, 26)])},
+    ], terrain)
+    rails.graph.update(frame_from="world", frame_to="local_meters", matrix=y_up)
+    rails.graph.base_frame = "world"
+    rails.metadata.update(schema="godollo.guardrails", version=1, map_sha256=hashlib.sha256(town.read_bytes()).hexdigest(),
+                          guardrails=stats)
+    (directory / "guardrails.glb").write_bytes(rails.export(file_type="glb"))
     ox, oy = frame["origin"]
 
     def channel(east, ends):

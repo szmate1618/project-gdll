@@ -1,9 +1,13 @@
 #include "collision_world.hpp"
 #include "fps_controller.hpp"
+#include "guardrail_layer.hpp"
+#include "model_merge.hpp"
 #include "tree_layer.hpp"
+#include "water_bank_profile.hpp"
 #include "water_layer.hpp"
 #include "zombie_movement.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
@@ -20,10 +24,69 @@ glm::vec3 walk(glm::vec3 start, glm::vec2 destination, const viewer::CollisionWo
             "Zombie stopped before reaching the destination");
     return moved.feet;
 }
+
+void checkBankEdge() {
+    auto ground = [](glm::vec3 a, glm::vec3 b, glm::vec3 c) {
+        viewer::Model model;
+        model.primitives.push_back({{{a}, {b}, {c}}, {0, 1, 2}});
+        model.draws.push_back({0, glm::mat4(1), "terrain"});
+        return viewer::CollisionWorld(model);
+    };
+    const auto old = ground({5, 0, 5}, {5, 0, 0}, {0, 0, 5});
+    const auto bank = ground({0, -2, 0}, {5, 0, 0}, {0, 0, 5});
+    // At (4,1) the two triangles meet along their diagonal. Rounding the 4/5
+    // barycentric weight must not extend the bank plane onto the dry side.
+    const glm::vec2 edge(4, 1), dry(4, 4);
+    require(viewer::waterBankProfile(edge, dry, old, bank).empty() &&
+            viewer::waterBankProfile(dry, edge, old, bank).empty(), "Bank plane extended past its triangle");
+}
+
+void checkBarriers(const viewer::Model& model, const viewer::CollisionWorld& world) {
+    // Both endpoints of the long fence are on dry land. Its middle must reach
+    // the streambed, including changes in slope between the original posts.
+    struct Barrier { float z, height; };
+    for (const auto& [z, height] : {Barrier{-36, 1.5f}, Barrier{-44, .75f}, Barrier{-22.9f, .75f}}) {
+        for (float x = -11.88f; x < 12; x += .23f) {
+            const auto floor = world.walkingGroundAt(x, z, -10, 1);
+            require(floor.has_value(), "Missing support below barrier");
+            auto blocked = [&](float offset) {
+                const float y = floor->height + offset;
+                return !world.lineOfSight({x, y, z - .04f}, {x, y, z + .04f});
+            };
+            require(blocked(.015f) && blocked(height - .015f), "Barrier does not reach from support to its full height");
+            require(!blocked(height + .015f), "Barrier floats above its support");
+        }
+    }
+    for (float x : {-5.1f, -4.f, -2.9f}) {
+        const auto floor = world.walkingGroundAt(x, -40, -10, 1);
+        require(floor.has_value(), "Missing bank at gate");
+        const float y = floor->height + .6f;
+        require(world.lineOfSight({x, y, -40.05f}, {x, y, -39.95f}) == (x == -4),
+                "Fitting the fence changed the mapped gate opening");
+    }
+    // This rail runs off the side of a slab. Probe across it on each side of
+    // the edge, including the air above the bed and below the slab.
+    auto clear = [&](float z, float y) { return world.lineOfSight({.9f, y, z}, {1.1f, y, z}); };
+    require(clear(-21, -2.6f) && !clear(-21, .4f), "Guardrail on the deck blocks the underpass");
+    require(clear(-20.8f, -1.15f) && !clear(-20.8f, -2.6f), "Guardrail leaving the deck spans the air beside it");
+
+    std::size_t fittedVertices = 0;
+    for (const auto& draw : model.draws) {
+        if (!draw.fence) continue;
+        for (const auto& v : model.primitives.at(draw.primitive).vertices) {
+            const auto p = draw.transform * glm::vec4(v.position, 1);
+            if (std::abs(p.z + 36) > .001f) continue;
+            require(std::abs(v.uv.x - (p.x + 16) / 2.5f) < .001f, "Fence texture or post spacing changed");
+            ++fittedVertices;
+        }
+    }
+    require(fittedVertices > 4, "Long fence panel missed the new bank profile");
+}
 }
 
 int main(int argc, char** argv) try {
     if (argc != 2) throw std::runtime_error("Expected the water fixture directory");
+    checkBankEdge();
     const auto town = std::filesystem::path(argv[1]) / "town.glb";
     auto model = viewer::loadModel(town);
     const auto water = town.parent_path() / "water.glb";
@@ -31,14 +94,25 @@ int main(int argc, char** argv) try {
     try { viewer::applyWaterLayer(model, water, water); }
     catch (const std::runtime_error&) { staleRejected = true; }
     require(staleRejected, "Accepted a companion for a different map");
+    auto rails = viewer::loadGuardrailLayer(town.parent_path() / "guardrails.glb", town);
+    viewer::appendStaticModel(model, std::move(rails.model));
+    const auto fence = std::find_if(model.draws.begin(), model.draws.end(), [](const auto& d) { return d.fence; });
+    require(fence != model.draws.end(), "Missing fixture fence");
+    auto dryFence = *fence;
+    dryFence.transform[3].z += 100;
+    const auto dryIndices = model.primitives.at(dryFence.primitive).indices;
+    model.draws.push_back(dryFence);
     viewer::TreeLayer trees;
     auto& tree = trees.instances.emplace_back();
     tree.transform[3] = {0, 0, 10, 1};
     tree.boundsMax.y = 5;
     viewer::applyWaterLayer(model, water, town, &trees);
+    require(model.primitives.at(dryFence.primitive).indices == dryIndices,
+            "Fitting a creek fence also changed its shared dry-land instance");
     require(tree.transform[3].y < -2.9f && std::abs(tree.boundsMax.y - tree.transform[3].y - 5) < .001f,
             "Tree roots or their visibility bounds floated above the creek");
     viewer::CollisionWorld world(model);
+    checkBarriers(model, world);
     struct Deck { float z, thickness, halfWidth; };
     for (const auto& [z, thickness, halfWidth] : {Deck{0, .60f, 3.30f}, Deck{-22, .30f, 1.15f}}) {
         const auto bed = world.walkingGroundAt(0, z, -10, -1);

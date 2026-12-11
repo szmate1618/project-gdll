@@ -981,8 +981,11 @@ exported float32 geometry before atomic publication.
 Geometry is a vertical double-sided strip, using two triangles per straight
 section. Additional sections retain bends, terrain slope changes and 128 m
 batch boundaries. Both fences and guardrails use `src/terrain_profile.py` to
-follow the published terrain triangles. All geometry is exported once from
-local east/north/up to runtime X east / Y up / Z south meters.
+follow the published terrain triangles. When the game loads mapped water, it
+splits crossing panels at bank creases and fits them to the new ground or the
+top of a bridge slab. Panel height, post spacing and gate openings are preserved.
+Rendering and collision use the same fitted mesh in standalone and multiplayer.
+Geometry is exported in runtime X east / Y up / Z south meters.
 
 The rail and posts are painted into the shared
 [source alpha texture](../assets/guardrails/README.md); posts have no additional

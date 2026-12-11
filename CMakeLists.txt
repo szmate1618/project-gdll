@@ -261,7 +261,7 @@ target_link_libraries(viewer_guardrails PUBLIC viewer_model PRIVATE viewer_finge
 target_include_directories(viewer_guardrails SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_guardrails)
 
-add_library(viewer_water STATIC src/water_layer.cpp)
+add_library(viewer_water STATIC src/water_layer.cpp src/water_barriers.cpp src/water_bank_profile.cpp)
 target_link_libraries(viewer_water PUBLIC viewer_model PRIVATE viewer_collision viewer_fingerprints)
 target_include_directories(viewer_water SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_water)
@@ -1525,15 +1525,16 @@ if(BUILD_TESTING AND GD_VIEWER)
     add_test(NAME viewer_guardrail_layer COMMAND test_guardrail_layer)
 
     set(WATER_FIXTURE "${CMAKE_CURRENT_BINARY_DIR}/water-fixture")
-    add_custom_command(OUTPUT "${WATER_FIXTURE}/town.glb" "${WATER_FIXTURE}/water.glb"
+    add_custom_command(OUTPUT "${WATER_FIXTURE}/town.glb" "${WATER_FIXTURE}/water.glb" "${WATER_FIXTURE}/guardrails.glb"
         COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}"
             "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/water_fixture.py" "${WATER_FIXTURE}"
         DEPENDS tests/water_fixture.py src/water_scene.py src/water_terrain.py src/water_features.py
             src/water_crossings.py src/osm_water.py src/terrain.py src/tree_map.py src/terrain_surfaces.py src/roads.py
+            src/fences.py src/guardrails.py src/terrain_profile.py assets/guardrails/guardrail.png
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-    add_custom_target(water_fixture DEPENDS "${WATER_FIXTURE}/town.glb" "${WATER_FIXTURE}/water.glb")
+    add_custom_target(water_fixture DEPENDS "${WATER_FIXTURE}/town.glb" "${WATER_FIXTURE}/water.glb" "${WATER_FIXTURE}/guardrails.glb")
     add_executable(test_water_layer tests/test_water_layer.cpp)
-    target_link_libraries(test_water_layer PRIVATE viewer_water viewer_zombies viewer_fps)
+    target_link_libraries(test_water_layer PRIVATE viewer_water viewer_guardrails viewer_zombies viewer_fps)
     add_dependencies(test_water_layer water_fixture)
     viewer_warnings(test_water_layer)
     add_test(NAME viewer_water_layer COMMAND test_water_layer "${WATER_FIXTURE}")

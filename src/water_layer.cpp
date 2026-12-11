@@ -4,6 +4,7 @@
 #include "glb_document.hpp"
 #include "model_merge.hpp"
 #include "tree_layer.hpp"
+#include "water_barriers.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -13,11 +14,7 @@ namespace viewer {
 namespace {
 using Json = nlohmann::json;
 
-void fitBankTrees(Primitive patch, const glm::mat4& frame, TreeLayer& trees) {
-    Model ground;
-    ground.primitives.push_back(std::move(patch));
-    ground.draws.push_back({0, frame, "terrain"});
-    const CollisionWorld banks(ground);
+void fitBankTrees(const CollisionWorld& banks, TreeLayer& trees) {
     for (auto& tree : trees.instances) {
         auto& root = tree.transform[3];
         const auto bed = banks.groundAt(root.x, root.z, std::numeric_limits<float>::lowest(), root.y);
@@ -49,13 +46,21 @@ void replaceTerrain(Model& town, Model& layer, std::vector<DrawInstance>::iterat
     // material, UV frame and draw identity for terrain rendering and physics.
     std::vector<std::uint32_t> indices;
     indices.reserve((count - removed.size()) * 3 + replacement.indices.size());
+    const bool barriers = std::any_of(town.draws.begin(), town.draws.end(), isMappedBarrier);
+    Primitive removedGround;
     std::size_t next = 0;
     for (std::size_t i = 0; i < count; ++i) {
+        const auto first = original.indices.begin() + 3 * i;
         if (next < removed.size() && removed[next].is_number_unsigned() && removed[next] == i) {
+            if (barriers) {
+                for (auto it = first; it != first + 3; ++it) {
+                    removedGround.indices.push_back(static_cast<std::uint32_t>(removedGround.vertices.size()));
+                    removedGround.vertices.push_back(original.vertices.at(*it));
+                }
+            }
             ++next;
             continue;
         }
-        const auto first = original.indices.begin() + 3 * i;
         indices.insert(indices.end(), first, first + 3);
     }
     if (next != removed.size()) throw std::runtime_error("Invalid water terrain face order or index");
@@ -66,8 +71,14 @@ void replaceTerrain(Model& town, Model& layer, std::vector<DrawInstance>::iterat
     town.boundsMin = glm::min(town.boundsMin, layer.boundsMin);
     town.boundsMax = glm::max(town.boundsMax, layer.boundsMax);
 
-    if (trees && !trees->instances.empty())
-        fitBankTrees(std::move(layer.primitives[patchId]), patch->transform, *trees);
+    if (barriers || (trees && !trees->instances.empty())) {
+        Model ground;
+        ground.primitives.push_back(std::move(layer.primitives[patchId]));
+        ground.draws.push_back({0, patch->transform, "terrain"});
+        const CollisionWorld banks(ground);
+        if (trees) fitBankTrees(banks, *trees);
+        if (barriers) fitWaterBarriers(town, banks, layer, std::move(removedGround), base->transform);
+    }
     layer.draws.erase(patch);
     layer.primitives.erase(layer.primitives.begin() + patchId);
     for (auto& draw : layer.draws) if (draw.primitive > patchId) --draw.primitive;
