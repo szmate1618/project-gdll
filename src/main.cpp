@@ -144,7 +144,8 @@ struct Options {
     bool noFences = false;
     bool noPoles = false;
     bool noGuardrails = false;
-    bool terrainHorizon = true, sunReceiverCulling = true, deferredTerrain = false;
+    bool terrainHorizon = true, sunReceiverCulling = true;
+    std::optional<bool> deferredTerrain;
     bool roofBatching = true;
     bool wallBatching = true;
     bool distantSceneCache = false;
@@ -361,6 +362,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--sun-receiver-culling") options.sunReceiverCulling = true;
         else if (argument == "--no-sun-receiver-culling") options.sunReceiverCulling = false;
         else if (argument == "--deferred-terrain") options.deferredTerrain = true;
+        else if (argument == "--no-deferred-terrain") options.deferredTerrain = false;
         else if (argument == "--general-occlusion") options.cameraOcclusion = viewer::CameraOcclusionMode::General;
         else if (argument == "--no-tree-collisions") options.treeCollisions = false;
         else if (argument == "--zombies") { options.zombies = value(); options.explicitZombies = true; }
@@ -579,7 +581,7 @@ void printHelp() {
               << "  --benchmark-occlusion-order 0..5 Rotate cache culling stages during --benchmark-walk\n"
               << "  --no-terrain-horizon Disable default terrain ridge culling of buildings\n"
               << "  --no-sun-receiver-culling Disable default sunlight receiver culling\n"
-              << "  --deferred-terrain  Shade direct daylight terrain after opaque town surfaces\n"
+              << "  --deferred-terrain / --no-deferred-terrain  Force late terrain shading on or off (default: automatic)\n"
               << "  --street-trial NAME  Override combined defaults with control or one isolated trial:\n"
               << "                       clip-overlay, adaptive-scenery, early-crowd, cached-terrain or cache-hud\n"
               << "  --benchmark-street-order 0..5  Rotate street trials by gameplay walk block\n"

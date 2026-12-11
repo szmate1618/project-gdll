@@ -172,6 +172,32 @@ void checkDeferredTerrain() {
     viewer::Renderer::checkErrors("deferred terrain");
 }
 
+void checkLakeTerrain() {
+    auto model = scene();
+    viewer::Primitive water;
+    water.material = 1;
+    water.vertices = {{{-40,0,-30},{0,1,0}}, {{0,0,50},{0,1,0}}, {{40,0,-30},{0,1,0}}};
+    water.indices = {0,1,2};
+    model.primitives.push_back(water);
+    model.draws.push_back({2,glm::translate(glm::mat4(1),{0,1,0}),"water_surface_lake"});
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.resize(width, height);
+    viewer::Camera camera;
+    camera.setOrientation(-90,-80);
+    // Inside the batch bounds, but on land beside the narrow end of the triangle.
+    camera.setPosition({7,5,48});
+    renderer.render(camera);
+    require(!renderer.sceneStats().deferredTerrain, "Dry corner of the lake bounds triggered late terrain");
+    camera.setPosition({0,6,0});
+    const auto lake = capture(renderer,camera,true);
+    const auto lakeDepth = depth();
+    require(renderer.sceneStats().deferredTerrain, "Open lake did not defer the submerged terrain");
+    renderer.setDeferredTerrain(false);
+    require(capture(renderer,camera,true) == lake && depth() == lakeDepth && !renderer.sceneStats().deferredTerrain,
+            "Automatic lake pass changed water color or depth");
+    viewer::Renderer::checkErrors("open lake terrain");
+}
+
 void check(const std::filesystem::path& output) {
     viewer::Renderer renderer(scene(),VIEWER_SHADER_DIR);
     renderer.resize(width,height);
@@ -219,6 +245,7 @@ int main(int argc, char** argv) {
         check(output);
         checkGround(output);
         checkDeferredTerrain();
+        checkLakeTerrain();
         std::cout << "Terrain grass tests passed (" << glGetString(GL_RENDERER) << ")\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
     glfwDestroyWindow(window); glfwTerminate();

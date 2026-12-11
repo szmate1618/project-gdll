@@ -973,6 +973,11 @@ material uses the existing water draws and shadow samples. Older water
 companions receive the lake reflections immediately. Re-run water preparation
 to add their shoreline tints and downstream flow.
 
+In direct daylight views of open water, the viewer can draw terrain depth
+first and shade the visible banks after the water. A nearby opaque water
+triangle must cover the middle half of the screen in both dimensions.
+This saves shading the bed beneath the lake and adds one terrain draw.
+
 ## Mapped guardrails
 
 Add only explicitly mapped OSM `barrier=guard_rail` ways without rebuilding the
@@ -1179,11 +1184,11 @@ without changing the horizon or sunlight settings. See the
   to shadow texels that could affect visible surfaces within 120 m. It retains
   the light's full upstream range, texel snapping and filtering margin.
   Flashlight shadows use their normal volume.
-- The standalone experiment `--deferred-terrain` remains off by default.
-  It draws depth for the leading opaque terrain mesh, draws
-  the opaque town with the usual depth test, then shades terrain wherever its
-  depth still matches. This experiment runs on the direct outdoor daylight
-  terrain path. The full lighting shader and cached scenery bypass it.
+- Large foreground water surfaces can select late terrain shading on the
+  direct outdoor daylight path. The standalone switches `--deferred-terrain`
+  and `--no-deferred-terrain` force it on or off for comparisons. The
+  renderer draws terrain depth, draws the opaque town, then shades the
+  terrain pixels whose depth still matches.
 
 The [outdoor benchmark](BENCHMARKS.md#outdoor-rendering-experiments) compares
 the three individually and in combination. The [gameplay walk](BENCHMARKS.md#first-person-gameplay-walk)

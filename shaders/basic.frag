@@ -167,8 +167,8 @@ float sunlightVisibility(float sunFacing, float distanceFromEye) {
     }
 #endif
     if (distanceFromEye >= uShadowDistance) return 1.0;
-    vec4 lightClip = uSunMatrix * vec4(vWorldPosition, 1.0);
-    vec3 coord = lightClip.xyz / lightClip.w * 0.5 + 0.5;
+    // The directional sun uses an orthographic projection with w = 1.
+    vec3 coord = (uSunMatrix * vec4(vWorldPosition, 1.0)).xyz * 0.5 + 0.5;
     if (any(lessThan(coord, vec3(0.0))) || any(greaterThan(coord, vec3(1.0)))) return 1.0;
     // Slope-aware receiver bias complements polygon offset on the caster pass.
     float bias = max(0.00006, 0.0003 * (1.0 - sunFacing));
@@ -179,6 +179,7 @@ float sunlightVisibility(float sunFacing, float distanceFromEye) {
         for (int x = 0; x < 2; ++x)
             visibility += texture(uShadowMap, vec3(coord.xy + (vec2(x, y) - 0.5) * texel,
                                                     coord.z - bias));
+    if (distanceFromEye <= uShadowFadeStart) return visibility * 0.25;
     float fade = smoothstep(uShadowFadeStart, uShadowDistance, distanceFromEye);
     return mix(visibility * 0.25, 1.0, fade);
 }
@@ -398,7 +399,10 @@ vec3 waterReflection(vec3 body, vec3 normal, float distanceFromEye, float sunVis
     vec2 phase = vWaterPhase.xy + vec2(1.8, -2.3) * bend;
     float broad = sin(phase.x);
     phase.y += 1.6 * broad;
-    vec2 resolved = 1.0 - smoothstep(vec2(.35), vec2(2.5), fwidth(phase));
+    vec2 footprint = fwidth(phase);
+    vec2 resolved = vec2(1.0);
+    if (any(greaterThan(footprint, vec2(.35))))
+        resolved -= smoothstep(vec2(.35), vec2(2.5), footprint);
     float fine = sin(phase.y);
     vec2 tilt = .042 * resolved.x * broad * vWaterAxes.xy + .065 * resolved.y * fine * vWaterAxes.zw;
     vec3 waveNormal = normalize(normal + vec3(tilt.x, 0.0, tilt.y) * sign(normal.y));
@@ -524,9 +528,13 @@ void main() {
     // Haze affects unlit tree cards too, after alpha discard and lighting but
     // before output encoding. Keep material alpha intact for blended surfaces.
     if (uHazeDensity > 0.0 || uGroundFog.z > 0.0) {
-        float opticalDepth = max(uHazeDensity, 0.0) * max(distanceFromEye - uHazeStart, 0.0)
-                           + groundFogDepth(distanceFromEye);
-        float transmission = exp(-opticalDepth);
+        float transmission = 1.0;
+        if ((uHazeDensity > 0.0 && distanceFromEye > uHazeStart) ||
+            (uGroundFog.z > 0.0 && distanceFromEye > uGroundFog.w)) {
+            float opticalDepth = max(uHazeDensity, 0.0) * max(distanceFromEye - uHazeStart, 0.0)
+                               + groundFogDepth(distanceFromEye);
+            transmission = exp(-opticalDepth);
+        }
 #ifdef ACTOR_EYESIGHT
         // Eyesight attenuates the fog contribution, retaining the scene's
         // density and height profile for every other surface.

@@ -120,7 +120,10 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
                 asphaltSources_.push_back(sceneDraws_.size());
             } else if (source.name == "roads_dirt") draw.surface = GroundSurface::Dirt;
             else if (source.name == "roads_gravel") draw.surface = GroundSurface::Gravel;
-            else if (source.name.rfind("water_surface_", 0) == 0) draw.surface = GroundSurface::Water;
+            else if (source.name.rfind("water_surface_", 0) == 0) {
+                draw.surface = GroundSurface::Water;
+                recordWaterFace(sceneDraws_.size(), model.primitives.at(source.primitive), draw);
+            }
             if (draw.surface != GroundSurface::None && draw.surface != GroundSurface::Water) {
                 if (!groundDetail_) groundDetail_ = std::make_unique<GroundDetail>();
                 if (!groundDetail_->textures[static_cast<int>(draw.surface)])
@@ -918,7 +921,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             if (cacheRequested && !occlusion) bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
             else prepareTownShader(true);
             // Use the identical vertex executable on both draws for exact depth equality.
-            if (!cacheRequested && deferredTerrain_ && index == 0) {
+            if (!cacheRequested && index == 0 && shouldDeferTerrain(view, projection, occlusion)) {
                 glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
                 sceneStats_.deferredTerrain = true;
             }

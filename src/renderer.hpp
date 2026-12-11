@@ -178,7 +178,8 @@ public:
     // Optional outdoor experiments. The horizon is borrowed from this scene.
     void setTerrainHorizon(TerrainHorizon* horizon) { terrainHorizon_ = horizon; }
     void setSunReceiverCulling(bool enabled) { sunReceiverCulling_ = enabled; }
-    void setDeferredTerrain(bool enabled) { deferredTerrain_ = enabled; }
+    // An empty override restores the automatic open-water decision.
+    void setDeferredTerrain(std::optional<bool> enabled) { deferredTerrainOverride_ = enabled; }
     void setAdaptiveScenery(bool enabled);
     void setSceneryOcclusion(SceneryOcclusion* occlusion, SceneryStage stage);
     void setEarlyCrowd(bool enabled) { earlyCrowd_ = enabled; }
@@ -612,7 +613,15 @@ private:
     const WetAsphalt::Surface& selectWetAsphaltShader();
     std::unique_ptr<WetAsphalt> wetAsphalt_;
     TerrainHorizon* terrainHorizon_ = nullptr;
-    bool sunReceiverCulling_ = false, deferredTerrain_ = false;
+    bool sunReceiverCulling_ = false;
+    std::optional<bool> deferredTerrainOverride_;
+    struct WaterFace {
+        std::array<glm::vec3, 3> points;
+        bool doubleSided;
+    };
+    std::map<std::size_t, WaterFace> waterFaces_;
+    void recordWaterFace(std::size_t source, const Primitive& mesh, const DrawGPU& draw);
+    bool shouldDeferTerrain(const glm::mat4& view, const glm::mat4& projection, const OcclusionView* occlusion) const;
     GLuint daylightTerrainProgram_ = 0;
     BasicShaderUniforms daylightTerrainUniforms_;
     bool daylightTown_ = false;
