@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "scenery_atlas.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -86,11 +87,19 @@ void Renderer::selectSourceRanges(const StaticChunks& chunks, GLsizei endIndex) 
 
 bool Renderer::drawStaticChunks(std::size_t index, const glm::mat4& projectionView) {
     auto& chunks = *staticChunks_[index];
-    const bool collectNear = partitionedScenery_ && staticPass_ == StaticPass::Far;
-    const bool reuseNear = partitionedScenery_ && staticPass_ == StaticPass::Near;
+    const bool collectNear = shareChunkSelection_ && staticPass_ == StaticPass::Far;
+    const bool reuseNear = shareChunkSelection_ && staticPass_ == StaticPass::Near;
     if (collectNear) chunks.nearVisible.clear();
     if (!reuseNear) {
-        if (staticPass_ == StaticPass::Near && sceneryOcclusion_ && !forestVisibilityRange()) {
+        if (const auto* live = atlasActive_ ? atlas_->chunks(index) : nullptr) {
+            live->query(projectionView, chunks.visible);
+        } else if (staticPass_ == StaticPass::Near && !sceneryOcclusion_ && !forestVisibilityRange()) {
+            // The live sphere lies inside this cylinder. Anchor it to the
+            // capture as the camera moves. keepStaticBounds does the 3D test.
+            const auto eye = distantCache_->origin();
+            const HorizontalVisibilityRange live{{eye.x, eye.z}, distantSceneDistance_};
+            chunks.visibility.query(projectionView, chunks.visible, &live);
+        } else if (staticPass_ == StaticPass::Near && sceneryOcclusion_ && !forestVisibilityRange()) {
             // Every live chunk intersects this cube. The per-chunk test below
             // still uses the spherical split around the captured rectangle.
             const auto eye = distantCache_->origin();
@@ -103,7 +112,7 @@ bool Renderer::drawStaticChunks(std::size_t index, const glm::mat4& projectionVi
     const auto& visible = reuseNear ? chunks.nearVisible : chunks.visible;
     if (visible.empty()) return false;
     const auto& source = sceneDraws_[index];
-    const bool originalOrder = staticPass_ == StaticPass::All;
+    const bool originalOrder = staticPass_ == StaticPass::All && !atlasActive_;
     if (originalOrder && chunks.visible.size() == chunks.chunks.size()) {
         draw(source);
         return true;
@@ -119,7 +128,7 @@ bool Renderer::drawStaticChunks(std::size_t index, const glm::mat4& projectionVi
                 if (collectNear) chunks.nearVisible.push_back(id);
                 continue;
             }
-            if (collectNear && hiddenScenery(chunk.bounds)) continue;
+            if (collectNear && partitionedScenery_ && hiddenScenery(chunk.bounds)) continue;
             staticChunkCounts_.push_back(chunk.count);
             staticChunkOffsets_.push_back(reinterpret_cast<const void*>(chunk.offset));
         }

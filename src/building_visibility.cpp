@@ -105,11 +105,21 @@ BuildingVisibility::BuildingVisibility(const Model& model, const ModelVisibility
     index_ = VisibilityIndex(bounds);
 }
 
+std::vector<int> BuildingVisibility::cameraOwners(const std::vector<int>& drawOwners) const {
+    std::vector<int> owners;
+    owners.reserve(items_.size());
+    for (const auto item : items_)
+        owners.push_back(drawOwners.at(item < sourceCount_ ? item : batches_[item - sourceCount_].firstSimple));
+    return owners;
+}
+
 BuildingVisibilityStats BuildingVisibility::query(const BuildingVisibilityView& view,
                                                   std::vector<std::size_t>& visible,
                                                   BuildingVisibilityState& state) const {
     BuildingVisibilityStats stats;
-    if (view.scenery && view.scenery->prune() && view.frustumCulling && !view.range && !view.occlusion &&
+    if (view.liveSubset) {
+        stats.coarse = view.liveSubset->query(view.projectionView, state.coarse);
+    } else if (view.scenery && view.scenery->prune() && view.frustumCulling && !view.range && !view.occlusion &&
         view.fixedExteriors && view.walls && view.cacheDistance>0) {
         stats.coarse=index_.queryPruned(view.projectionView,state.coarse,
             [&](const VisibilityBounds& box, const std::size_t* ids, std::size_t count) {

@@ -3,6 +3,7 @@
 #include "camera_occlusion.hpp"
 #include "terrain_horizon.hpp"
 #include "scenery_occlusion.hpp"
+#include "scenery_atlas.hpp"
 #include "tunnel_vision.hpp"
 #include "frame_stage_profile.hpp"
 #include "door_layer.hpp"
@@ -375,6 +376,7 @@ void Renderer::setSceneDepthMode(SceneDepthMode mode) {
     if (mode == sceneDepthMode_) return;
     sceneDepthMode_ = mode;
     if (distantCache_) distantCache_->invalidate();
+    if (atlas_) atlas_->invalidate();
     configureSceneDepth();
 }
 
@@ -411,6 +413,7 @@ void Renderer::resize(int width, int height) {
     if (width <= 0 || height <= 0 || (width == width_ && height == height_)) return;
     width_ = width;
     height_ = height;
+    if (atlas_) atlas_->invalidate();
     glBindTexture(GL_TEXTURE_2D, colorBuffer_);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -507,11 +510,13 @@ void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const gl
     if ((fixedExteriorBatching_ || wallBatching_) && !buildingVisibility_.empty()) {
         const BuildingVisibilityView view{projectionView, projection, eye, forestVisibilityRange(),
                                            sceneCulling_, fixedExteriorBatching_, wallBatching_, occlusion, horizon, liveBatches,
-                                           scenery, distantSceneDistance_};
+                                           scenery, distantSceneDistance_, atlasActive_ ? &atlas_->town() : nullptr};
         const auto stats = buildingVisibility_.query(view, visibleScene_, buildingCameraVisibility_);
         extraBatchSources = stats.extraSources;
         sceneStats_.horizonBatches = stats.hiddenBatches;
-    } else if (sceneCulling_ || forestViewRange_)
+    } else if (atlasActive_)
+        atlas_->town().query(projectionView, visibleScene_);
+    else if (sceneCulling_ || forestViewRange_)
         sceneVisibility_.query(occlusion && occlusion->full ? occlusion->query : projectionView,
                                visibleScene_, forestVisibilityRange(), sceneCulling_,
                                &cameraVisibility_.scene);
@@ -673,7 +678,9 @@ void Renderer::applyBasicSamplersAndVisibility() {
 void Renderer::render(const Camera& camera, double animationSeconds, const std::function<void()>& drawOpaque,
                       std::optional<double> presentationSeconds) {
     staticPass_ = StaticPass::All;
+    atlasActive_ = false;
     partitionedScenery_ = false;
+    shareChunkSelection_ = false;
     distantStats_ = {};
     overlayActive_ = false;
     sunShadowCpuMs_ = 0;
@@ -806,7 +813,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         else selectTownShader();
         prepareCameraProgram();
     };
-    const bool cacheRequested = distantEnabled_ && camera.viewMode() == Camera::ViewMode::original;
+    const bool cacheEnabled = distantEnabled_ && camera.viewMode() == Camera::ViewMode::original;
+    const bool cacheRequested = cacheEnabled && !useAtlas_;
     const OcclusionView* occlusion = nullptr;
     if (cameraOcclusion_ && sceneCulling_ && !forestViewRange_ && camera.viewMode()==Camera::ViewMode::original) {
         const auto* floors = floorplanSource_ && floorplanSource_->revision() == floorplanRevision_
@@ -868,6 +876,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                 materialState_.reset();
                 staticPass_ = StaticPass::Far;
                 sceneStats_.drawCalls = 0;
+                // A deferred town query has a single unrestricted camera list.
+                // Keep its foreground chunks only for this frame's second pass.
+                shareChunkSelection_ = partitionedScenery_ || (deferTown && !sceneryOcclusion_);
                 drawStaticScene(captureView, captureProjection, gpuProjection);
                 if (partitionedScenery_) opaqueScene_.swap(nearOpaqueScene_);
                 if (sparseCapture_) {
@@ -908,6 +919,16 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     glDisable(GL_BLEND);
     glUniform1i(instancedLocation_, GL_FALSE);
     glUniform1i(animatedLocation_, GL_FALSE);
+    // Only the ordinary camera pass may omit complete groups represented
+    // by atlas tiles. Restricted views and debug overrides draw live.
+    if (cacheEnabled && useAtlas_ && !occlusion && !forestViewRange_ && sceneCulling_ && treeCulling_ &&
+        fixedExteriorBatching_ && wallBatching_ && waterImmersion_ == 0 && lighting.lightning.brightness == 0) {
+        if (!atlas_) atlas_ = std::make_unique<SceneryAtlas>(*this);
+        atlasActive_ = atlas_->render(*this, camera.position(), view, projection, gpuProjection, lighting,
+                                      atmosphere, [&] { prepareTownShader(); });
+    } else if (atlas_) {
+        atlas_->invalidate();
+    }
     if (hasEarlyCrowd_) {
         drawZombies(animationSeconds, ZombiePass::EarlyCamera);
         selectBasicShader(true);
@@ -975,10 +996,11 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         const auto* vegetationOcclusion = treeCulling_ && occlusion && occlusion->coneCount ? occlusion : nullptr;
         // A refresh used this same camera. Portal and indoor queries can have
         // a different frustum and must still select their own foreground.
-        drawTrees(nearQuery, false, cameraVisibility_, vegetationOcclusion, distantStats_.refreshed && !restrictedView);
+        drawTrees(nearQuery, false, cameraVisibility_, vegetationOcclusion, cache && distantStats_.refreshed && !restrictedView);
         drawForests(nearQuery, false, cameraVisibility_.forests, vegetationOcclusion);
     }
     staticPass_ = StaticPass::All;
+    atlasActive_ = false;
     const bool bolt = rain_ && weather_.rain > 0 && lighting.lightning.brightness > 0.f;
     if (sky_ || cache || bolt) {
         // Only fill untouched pixels. Pin the depth range to the exact clear

@@ -1,14 +1,17 @@
-# Experimental distant scenery rectangle
+# Distant scenery cache
 
-Enable with `--distant-scene-cache` on `godollo_viewer` or the multiplayer game
-client. It defaults off. The in-game **F12 Graphics** page selects 250 m, 500 m, 750 m,
-1000 m or Disabled. Scopes bypass it. No generation, collision, simulation,
-network protocol or resource fingerprint changes are involved.
+New profiles and **Reset Graphics** use a single image at **1000 m**.
+In the viewer and multiplayer client, open **F12 → Graphics → Distant scenery**
+to select 250 m, 500 m, 750 m, 1000 m or Disabled. **Use texture atlas** switches
+to [independent group images](#texture-atlas) at the same distance. Changes
+apply immediately and persist in `userdata/settings.toml`. Older files without
+`scenery_atlas` keep their saved distance, including Disabled, and use the single
+image. No map generation or shared simulation changes are needed.
 
-Press **F7** during gameplay in either app to enable or disable it immediately,
-including while driving. Each press prints the new state to the console. The
-choice lasts for the current viewer/session; the startup flag sets its initial
-state. Enabling captures a fresh image on the next render with distant scenery.
+**F7** switches caching off or back on at 1000 m. It preserves the mode.
+`--distant-scene-cache` selects 1000 m at startup. Both scopes render live.
+
+## Single image
 
 The viewer and multiplayer client use one screen-sized RGBA8 texture with
 **adaptive refresh**. Distant scenery is drawn once from the current camera on
@@ -36,7 +39,7 @@ precision needed by 1 mm terrain overlays; conventional modes use depth24.
 Its depth is never sampled or written into the main scene.
 Normally rendered actors and other foreground geometry always draw over it,
 even when they would physically be behind distant cached scenery. These are
-intentional approximation limits. Visual review is left to the user.
+intentional approximation limits.
 
 Static opaque/masked town geometry, trees and forest volumes whose complete
 conservative bounds lie at least **the selected distance** from the refresh position enter the
@@ -48,6 +51,14 @@ The camera visibility list may represent a batch of fixed roofs, entrances,
 balcony railings or distant walls with one source ID. The complete batch bounds
 determine cache eligibility. Visible-object counters include the sources
 selected for the current frame. During reuse this can exclude distant batches.
+
+To check for distant work, the camera first retests the last qualifying chunk
+against its current frustum, distance and any forest cutoff. A miss falls back
+to the full search. When both passes share a selection, the refresh collects
+nearby chunks for immediate reuse. Between captures, the foreground searches
+within a horizontal radius of the capture origin and checks each candidate
+in 3D. A moving player can therefore cross the distance threshold without a
+chunk disappearing between captures. See the [visibility study](benchmarks/cached-visibility-2026-12-12.md).
 
 ## Terrain horizon
 
@@ -85,11 +96,15 @@ Indoor occlusion and clipped forest views keep their ordinary selection
 path. Use `--no-terrain-horizon` to disable both the ridge and distance
 shortcuts for comparison. The [layering study](benchmarks/scenery-layers-2026-12-12.md)
 compares building selection, wider captures and two distance bands.
+The [runtime impostor study](benchmarks/runtime-impostors-2026-12-12.md)
+tests storing one image per building or scenery group and refreshing it
+when movement reveals a different view. Both studies used experimental
+renderers outside the game.
 
 ## Foreground occlusion on refresh
 
 Foreground occlusion is off by default at every cache distance in the viewer
-and multiplayer client. With the distant scenery cache enabled, pass
+and multiplayer client. With the single-image cache enabled, pass
 `--scenery-occlusion` to enable the mask and its chunk-search shortcuts.
 The mask requires a complete terrain grid. It stays off on water-patched
 maps, in scopes, during indoor occlusion and in restricted forest views.
@@ -140,7 +155,7 @@ on other architectures. Use `--scalar-scenery-occlusion` to enable the same
 algorithm with scalar projection. See the [initial gameplay comparisons](benchmarks/scenery-occlusion-2026-12-10.md)
 and the [mask and chunk traversal timings](benchmarks/scenery-occlusion-cost-2026-12-11.md).
 
-## Rendering and timing
+## Single-image rendering and timing
 
 Both cached and full-rate town passes use the same [town shader](VIEWER.md#town-visibility)
 for the frame. The renderer prepares lighting and camera uniforms before a
@@ -183,3 +198,54 @@ The earlier tiled implementation is preserved in commit `a3eb387` on
 `experiment/distant-scene-cache`; its [benchmark report](benchmarks/distant-scene-cache-2026-11-02.txt)
 remains available. See [benchmark instructions](BENCHMARKS.md#experimental-distant-scenery-cache)
 for the current capture harness.
+
+## Texture atlas
+
+Enable **Use texture atlas** to reuse a separate image for each distant
+group. The renderer assigns whole building batches, mesh chunks and ordinary
+trees to 512 m cells by their centers. It tests the combined bounds, including
+parts beyond cell edges. A group touching the live radius or requiring facade
+detail stays live. Each forest volume has its own image. Individual trees in
+detailed forest patches always use the live path. Shadows are independent.
+
+Each visible group gets a cropped view, aligned to the screen grid when
+possible. Slots range from 8 to 256 texels per axis. The first capture
+allocates a 2048 × 2048 RGBA8 texture (16 MiB) and a 1024 × 512 color and
+FP32 depth workspace (4 MiB). Each occupied pixel stores RGB and one of 255
+inverse-depth codes over the group's own depth interval. Zero alpha denotes
+empty space. The composite shader takes a second sample to correct for
+parallax and publishes approximate scene depth. Both samples stay inside the
+tile, including at the edges.
+
+The renderer requests a refresh at about 6 pixels of estimated parallax,
+8 degrees of viewpoint change around a group, or a projected scale outside
+0.67–1.30 times the capture scale. Turning in place can expose uncached
+groups without invalidating the rest. The renderer prioritizes missing images,
+then expensive or visibly displaced groups. Each frame can capture at most
+eight groups and 131,072 allocated texels. An image beyond 2.5 times the
+motion threshold or 1.6 times the capture scale loses eligibility. Groups
+without a usable image draw live, even when the update budget is exhausted.
+The allocator reclaims only pages whose occupants are outside the current
+working set.
+
+Resizing, changing the depth convention or cutoff, and substantial lighting
+or fog changes invalidate retained images. Scopes, indoor occlusion, restricted
+forest views, submersion and lightning use live geometry. The optional
+foreground mask applies only to the single image. A stationary atlas can hold
+one wind pose for a long time. Thin details can soften or shift, and movement
+can reveal surfaces that were hidden when a tile was captured. A single
+stored depth cannot reconstruct those surfaces. See the [motion comparisons](benchmarks/atlas-hierarchy-2026-12-12.md#movement-and-image-quality).
+
+## Shared visibility and SIMD
+
+The atlas associates each group with bits in the leaves of the existing
+camera visibility indexes. Switching a group between cached and live updates
+those leaves and their ancestor counts. An entirely cached subtree needs no
+individual checks. Other cameras and shadow queries retain the original tree.
+
+On x86 GCC and Clang builds, a runtime check for AVX2 and POPCNT selects
+eight-box frustum and optional horizontal-range tests. These operate on
+current bounds, including refits. They preserve the original order of visible
+IDs and use scalar tests for short tails, region queries and unsupported CPUs.
+This applies with either cache and with caching disabled. The separate
+`--scalar-scenery-occlusion` flag controls only foreground mask projection.

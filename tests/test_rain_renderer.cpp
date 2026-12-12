@@ -367,6 +367,27 @@ void checkWetAsphalt() {
     renderer.setRain(false);
     renderer.render(view, .5);
     require(dry == pixels(), "Turning rain off must restore the dry asphalt shader");
+
+    // Put both surfaces wholly in front of the camera so the atlas can
+    // capture the complete bounds. Isolate wet shading from falling drops.
+    view.setPosition({0, 1.7f, 40});
+    view.setOrientation(-90, -5);
+    renderer.setSceneryAtlas(true);
+    renderer.setDistantSceneCache(true);
+    renderer.setRain(true, {true, false, false});
+    renderer.setWeather({});
+    renderer.render(view, .5);
+    const auto dryTiles = pixels();
+    viewer::WeatherState drying;
+    drying.roadWetness = 1;
+    renderer.setWeather(drying);
+    renderer.render(view, .5);
+    require(renderer.distantCacheStats().atlasUpdates == 2 && pixels() != dryTiles,
+            "The atlas must refresh the asphalt shader after rain");
+    renderer.setWeather({});
+    renderer.render(view, .5);
+    require(renderer.distantCacheStats().refreshed && pixels() == dryTiles,
+            "Drying must replace the wet asphalt tile");
 }
 
 void checkPuddles() {

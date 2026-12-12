@@ -89,7 +89,7 @@ int main(int argc, char** argv) {
         {
             const char* args[] = {"client", "--distant-scene-cache"};
             require(multiplayer::parseOptions(2, const_cast<char**>(args), false).distantSceneCache,
-                    "Client ignored the experimental distant cache flag");
+                    "Client ignored the distant cache flag");
         }
         for (const bool server : {false, true}) {
             const char* args[] = {"game", "--no-cars"};
@@ -152,7 +152,8 @@ int main(int argc, char** argv) {
         require(multiplayer::sceneFingerprint(options, 7, spawn, {second}) == fingerprint,
                 "Resource paths changed the fingerprint");
         auto cachedOptions = options;
-        cachedOptions.distantSceneCache = true;
+        cachedOptions.distantSceneCache = !options.distantSceneCache;
+        cachedOptions.graphics.sceneryAtlas = true;
         require(multiplayer::sceneFingerprint(cachedOptions, 7, spawn, {first}) == fingerprint,
                 "Client scenery cache must not change shared world identity");
         const auto previous = std::locale::global(std::locale(std::locale::classic(), new GroupedNumbers));

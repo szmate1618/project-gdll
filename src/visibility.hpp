@@ -62,6 +62,8 @@ private:
     bool initialized_ = false;
 };
 
+class VisibilitySubset;
+
 // Median-split BVH with optional leaf refits. Query clears visible and returns
 // original bounds indices, retaining intersecting bounds conservatively.
 class VisibilityIndex {
@@ -102,22 +104,48 @@ public:
                                 VisibilityQueryState* temporal = nullptr) const;
 
 private:
+    friend class VisibilitySubset;
+    static constexpr std::size_t leafCapacity = 32;
+    static_assert(leafCapacity <= 32, "VisibilitySubset stores one 32-bit mask per leaf");
+    // Returns the number of input IDs consumed. Scalar code handles the rest.
+    std::size_t testPackets(const Frustum& frustum, const HorizontalVisibilityRange* range,
+                            const std::size_t* ids, std::size_t count, std::uint8_t* hints,
+                            std::vector<std::size_t>& visible, VisibilityStats& stats) const;
     struct Node {
         VisibilityBounds bounds;
         std::size_t first = 0, count = 0, left = 0, right = 0, parent = 0;
     };
     std::size_t build(std::size_t first, std::size_t count);
-    template<bool PlaneHints, bool Pruning = false>
+    template<bool PlaneHints, bool Pruning = false, bool Filtered = false>
     void visit(std::size_t index, const Frustum* frustum, const HorizontalVisibilityRange* range,
                std::vector<std::size_t>& visible, VisibilityStats& stats,
                VisibilityQueryState* temporal, const VisibilityBounds* region = nullptr,
-               const Prune* prune = nullptr) const;
+               const Prune* prune = nullptr, const VisibilitySubset* subset = nullptr) const;
     void visit(std::size_t index, const VisibilityBounds& region,
                std::vector<std::size_t>& visible, VisibilityStats& stats) const;
     std::vector<VisibilityBounds> bounds_;
     std::vector<std::size_t> order_;
     std::vector<Node> nodes_;
     std::vector<std::size_t> leafForInstance_;
+};
+
+// A camera-only subset of an immutable visibility tree. The index must outlive
+// the subset. Nonnegative owners start disabled, negative owners are always
+// included. Switching a group updates only the leaves it touches and their
+// ancestors. Other views, including shadows, continue to use the full tree.
+class VisibilitySubset {
+public:
+    VisibilitySubset(const VisibilityIndex& index, const std::vector<int>& owners);
+    void setEnabled(int owner, bool enabled);
+    VisibilityStats query(const glm::mat4& projectionView, std::vector<std::size_t>& visible) const;
+private:
+    friend class VisibilityIndex;
+    struct Row { std::size_t count = 0; std::uint32_t mask = 0; };
+    struct Slot { std::size_t leaf; std::uint32_t mask; unsigned count; };
+    void adjust(std::size_t node, std::size_t amount, bool add);
+    const VisibilityIndex* index_;
+    std::vector<Row> rows_;
+    std::vector<std::vector<Slot>> groups_;
 };
 
 } // namespace viewer

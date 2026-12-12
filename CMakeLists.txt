@@ -173,7 +173,7 @@ target_include_directories(viewer_scenario_config PUBLIC "${CMAKE_CURRENT_SOURCE
 target_link_libraries(viewer_scenario_config PUBLIC glm::glm PRIVATE tomlplusplus::tomlplusplus)
 viewer_warnings(viewer_scenario_config)
 
-add_library(viewer_visibility STATIC src/visibility.cpp src/model_visibility.cpp src/occlusion_tiles.cpp
+add_library(viewer_visibility STATIC src/visibility.cpp src/visibility_simd.cpp src/model_visibility.cpp src/occlusion_tiles.cpp
     src/indoor_portal_grid.cpp src/indoor_portal_builder.cpp)
 target_link_libraries(viewer_visibility PUBLIC viewer_model)
 viewer_warnings(viewer_visibility)
@@ -608,7 +608,8 @@ viewer_warnings(viewer_grenades)
 
 if(GD_VIEWER)
 add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src/binding_renderer.cpp src/grip_renderer.cpp src/basic_shader_uniforms.cpp src/graphics_settings.cpp
-    src/distant_scene_cache.cpp src/renderer_distant.cpp src/renderer_chunks.cpp src/renderer_water.cpp src/camera_occlusion.cpp
+    src/distant_scene_cache.cpp src/renderer_distant.cpp src/scenery_atlas.cpp src/renderer_atlas.cpp
+    src/renderer_chunks.cpp src/renderer_water.cpp src/camera_occlusion.cpp
     src/ground_textures.cpp src/ground_detail.cpp
     src/renderer_presentation.cpp src/window_mode.cpp
     src/tunnel_vision.cpp

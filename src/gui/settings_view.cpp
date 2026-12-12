@@ -26,6 +26,7 @@ void SettingsView::setSettings(const Settings& settings) {
         settings_.graphics.distantScenery == settings.graphics.distantScenery && settings_.graphics.shadowCasters == settings.graphics.shadowCasters &&
         settings_.graphics.skipHighestDetail == settings.graphics.skipHighestDetail &&
         settings_.graphics.ambientOcclusion == settings.graphics.ambientOcclusion &&
+        settings_.graphics.sceneryAtlas == settings.graphics.sceneryAtlas &&
         settings_.audio.volume == settings.audio.volume && settings_.audio.voice == settings.audio.voice) return;
     settings_ = settings;
     refresh();
@@ -88,6 +89,11 @@ void SettingsView::refresh() {
     };
     checkbox("graphics-lod", settings_.graphics.skipHighestDetail);
     checkbox("graphics-ao", settings_.graphics.ambientOcclusion);
+    checkbox("graphics-atlas", settings_.graphics.sceneryAtlas);
+    text("graphics-distant-help", settings_.graphics.distantScenery == distantSceneryDisabledIndex ?
+        "Choose a distance to enable scenery caching." : settings_.graphics.sceneryAtlas ?
+        "Distant groups update separately as you move. Some edges may shift or appear softer." :
+        "Reuse one image of distant scenery. Nearby scenery stays at full frame rate.");
     syncing_ = false;
 }
 void SettingsView::setVoiceStatus(const VoiceStatus& status) {
@@ -121,6 +127,7 @@ void SettingsView::ProcessEvent(Rml::Event& event) {
         else return;
     } else if (event.GetType() == "change") {
         if (id == "graphics-lod") settings_.graphics.skipHighestDetail = target->HasAttribute("checked");
+        else if (id == "graphics-atlas") settings_.graphics.sceneryAtlas = target->HasAttribute("checked");
         else if (id == "graphics-ao") settings_.graphics.ambientOcclusion = target->HasAttribute("checked");
         else {
             const auto* input = dynamic_cast<Rml::ElementFormControlInput*>(target);

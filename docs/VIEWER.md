@@ -1,7 +1,7 @@
 # Linux GLB viewer
 
 Windows multiplayer client builds are described in
-[the multiplayer documentation](../multiplayer/README.md#windows-client).
+[the multiplayer documentation](../multiplayer/README.md#windows-game).
 
 `godollo_viewer` is a small C++17 desktop viewer for glTF 2.0 scenes. It opens a
 maximized GLFW window with its title bar visible by default, requests an OpenGL 3.3 Core context, and draws
@@ -21,11 +21,10 @@ ground colour, so imagery can hide vegetation or mistake a green surface for
 grass. Tufts are decorative and cast no shadows. These effects leave collision,
 the minimap, saves and network state unchanged.
 
-`--distant-scene-cache` enables the experimental 1 km static scenery cache.
-The viewer and client refresh its background rectangle based on camera motion.
-Gaps can appear during turns. The cache defaults off. **F7** toggles it at runtime. Scopes use
-normal rendering. See
-[implementation, tradeoffs and benchmarks](DISTANT_SCENE_CACHE.md).
+New profiles use a single cached image for scenery beyond 1 km in both the
+viewer and client. **F7** toggles caching. **F12 → Graphics → Distant scenery**
+sets the distance and offers a texture atlas. Both modes bypass caching in
+scopes. See [implementation, tradeoffs and benchmarks](DISTANT_SCENE_CACHE.md).
 
 The default maximized mode keeps the title bar and window controls visible on Linux and Windows.
 Use `--windowed` for a smaller resizable window, `--fullscreen` to maximize despite a saved
@@ -500,11 +499,14 @@ OpenGL context. Render resolution selects 960x540, 1280x720 or 1920x1080 for the
 world and held weapon; menus, HUD and pointer coordinates retain native window
 resolution. Windowed size and position are restored when leaving fullscreen.
 
-Distant scenery offers 250 m, 500 m, 750 m, 1000 m and Disabled. The selected distance
-controls both cache eligibility and rectangle proxy depth. The usual 15 Hz
-refresh can slow to 5 Hz in steady views or speed up during sharp turns.
-Disabled renders scenery normally. F7 remains an on/off
-shortcut, enabling the 1000 m option.
+**Distant scenery** offers 250 m, 500 m, 750 m, 1000 m and Disabled. The
+default uses one image at 1000 m. It usually refreshes at 15 Hz, slowing to
+5 Hz in steady views and speeding up during sharp turns. Turns can briefly
+expose gaps at the edges. **Use texture atlas** updates distant groups
+independently as you move. Edges can shift or soften. Changing the checkbox
+preserves the distance. Disabled renders everything live in either mode.
+F7 toggles caching and re-enables it at 1000 m with the selected mode.
+`--distant-scene-cache` overrides the saved distance with 1000 m on startup.
 
 Shadow casters uses cumulative stops: None, Buildings, +Trees, +NPCs, +Objects.
 Trees includes vegetation; NPCs includes zombies and dogs; Objects includes cars,
@@ -551,7 +553,7 @@ from the menu. Missing saves use defaults; malformed or unsupported saves are re
 and left untouched until a setting is changed or defaults are reset. Writes validate
 a temporary file and replace the previous save atomically.
 
-**Reset Graphics** applies and saves Maximized, 1280x720, Disabled distant scenery,
+**Reset Graphics** applies and saves Maximized, 1280x720, single-image caching at 1000 m,
 +Objects shadow casters, highest detail allowed and ambient occlusion off.
 F7 cache changes are saved too. Preferences are local and do not change collision, AI, networking or fingerprints.
 
@@ -4900,7 +4902,7 @@ clip/depth state is restored before menus and standalone overlays. Systems
 without clip control use conventional 32-bit float depth, with less protection
 against distant overlay z-fighting.
 
-The optional distant scenery cache follows the same depth convention during
-capture, while its CPU visibility calculations keep conventional matrices.
-Its background rectangle writes no scene depth and restores foreground depth
-testing before actors and effects are drawn. See [cache behavior](DISTANT_SCENE_CACHE.md).
+The distant scenery cache follows the same depth convention during capture.
+Its background rectangle writes no scene depth. The optional atlas reconstructs
+approximate depth per pixel so overlapping groups and live geometry can occlude
+each other. See [cache behavior](DISTANT_SCENE_CACHE.md).

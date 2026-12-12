@@ -148,7 +148,7 @@ struct Options {
     std::optional<bool> deferredTerrain;
     bool roofBatching = true;
     bool wallBatching = true;
-    bool distantSceneCache = false;
+    bool distantSceneCache = true;
     bool haze = true;
     bool groundFog = true;
     bool noTrees = false, treeCulling = true, treeCollisions = true, sceneCulling = true;
@@ -539,7 +539,7 @@ void printHelp() {
               << "  --no-shadows        Disable sun and flashlight shadows for comparison\n"
               << "  --sun-shadow-resolution N Sunlight shadow-map width/height (1024; 256..8192)\n"
               << "  --no-tree-shadows   Disable tree casting for both lights\n"
-              << "  --distant-scene-cache Cache static scenery beyond 1 km with adaptive refresh. F7 toggles at runtime\n"
+              << "  --distant-scene-cache Set the scenery cache to 1 km (default). F7 toggles it, F12 selects the mode\n"
               << "  --no-tree-canopy-shading Disable approximate daytime canopy shade\n"
               << "  --no-tree-depth-ordering Keep tree visibility-query order for comparison\n"
               << "  --tree-billboard-distance M Single-card tree LoD beyond M meters (100; 0 disables)\n"
@@ -2318,6 +2318,7 @@ int run(const Options& options) {
     renderer.setDeferredTerrain(options.deferredTerrain);
     renderer.setRoofBatching(options.roofBatching);
     app.distantSceneCache = options.distantSceneCache;
+    renderer.setSceneryAtlas(options.graphics.sceneryAtlas);
     renderer.setDistantSceneCache(app.distantSceneCache);
     renderer.setDistantSceneDistance(viewer::distantSceneryDistances[options.graphics.distantScenery]);
     renderer.setSkipHighestDetail(options.graphics.skipHighestDetail);

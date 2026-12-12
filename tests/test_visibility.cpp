@@ -414,10 +414,47 @@ void testHorizontalRangeAndFrustumBypass() {
             "Disabled culling corrupted discontinuity fallback history");
 }
 
+void testGroupedAndPacketQueries() {
+    const auto bounds = scene();
+    const viewer::VisibilityIndex index(bounds);
+    std::vector<int> owners;
+    for (std::size_t i = 0; i < bounds.size(); ++i) owners.push_back(int(i % 14) - 1);
+    viewer::VisibilitySubset live(index, owners);
+    viewer::VisibilityQueryState temporal;
+    const viewer::VisibilityBounds region{glm::vec3(-10000), glm::vec3(10000)};
+    std::vector<std::size_t> expected, actual;
+    for (int frame = 0; frame < 60; ++frame) {
+        const glm::vec3 eye(2.f * frame - 50, 5, 65);
+        const auto matrix = perspective() * glm::lookAt(eye, glm::vec3(0), {0,1,0});
+        // A region query uses scalar bounds tests even on AVX2 machines.
+        index.query(matrix, region, expected);
+        index.query(matrix, actual);
+        require(expected == actual, "Packet tests changed the order or set of visible IDs");
+        const auto enabled = [frame](int owner) {
+            return owner < 0 || frame == 1 || (frame > 1 && (frame + owner) % 3 == 0);
+        };
+        for (int owner = 0; owner < 13; ++owner) live.setEnabled(owner, enabled(owner));
+        live.query(matrix, actual);
+        auto filtered = expected;
+        filtered.erase(std::remove_if(filtered.begin(), filtered.end(),
+            [&](auto id) { return !enabled(owners[id]); }), filtered.end());
+        require(filtered == actual, "Changing group masks must preserve scalar visibility and order");
+        const viewer::HorizontalVisibilityRange range{{eye.x, eye.z}, 72.f};
+        expected.erase(std::remove_if(expected.begin(), expected.end(),
+            [&](auto id) { return !range.intersects(bounds[id]); }), expected.end());
+        index.query(matrix, actual, &range, true, &temporal);
+        require(expected == actual, "Packet range tests and plane hints must preserve scalar visibility");
+    }
+    viewer::VisibilitySubset empty(index, std::vector<int>(bounds.size(), 0));
+    const auto stats = empty.query(perspective(), actual);
+    require(actual.empty() && !stats.testedInstances, "Fully cached subtrees must skip all instance tests");
+}
+
 } // namespace
 
 int main() {
     try {
+        testGroupedAndPacketQueries();
         testMotionAndProjectionChanges();
         testRejectingNodeAndInstancePlanes();
         testStateLifetimeAndIndependentStreams();

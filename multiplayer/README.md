@@ -344,6 +344,9 @@ shadow-caster, LoD and master game-volume controls. An explicit resolution also 
 a resizable window. These are local settings and do not need to match the server.
 `--hidden --fullscreen` uses a hidden desktop-sized window without occupying the
 monitor, for captures and checks.
+New profiles cache distant scenery at 1000 m in a single image. Choose
+**Use texture atlas** under **F12 → Graphics → Distant scenery** to refresh
+groups independently. F7 keeps that choice when toggling the cache.
 The client culls distant scenery behind indoor walls. In small buildings it
 also checks sight lines through interior doorways. The calculation uses the
 local camera and the currently rendered floorplan. Use
@@ -353,7 +356,7 @@ and limits sunlight shadow work to the visible receiver area. Both default
 on. Use `--no-terrain-horizon` or `--no-sun-receiver-culling` for local
 comparisons. The terrain test also works with the
 [distant scenery cache](../docs/DISTANT_SCENE_CACHE.md#terrain-horizon).
-With that cache and terrain test enabled, `--scenery-occlusion` also
+With the single-image cache and terrain test enabled, `--scenery-occlusion` also
 skips background geometry hidden by nearby walls, roofs and terrain.
 Use `--scalar-scenery-occlusion` to force the portable CPU path.
 The sun test requires sunlight shadows. Neither affects the server or map fingerprint.

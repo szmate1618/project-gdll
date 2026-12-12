@@ -560,6 +560,7 @@ struct Graphics {
         }
         renderer->setAtmosphere(atmosphere);
         in.distantSceneCache = options.distantSceneCache;
+        renderer->setSceneryAtlas(options.graphics.sceneryAtlas);
         renderer->setDistantSceneCache(in.distantSceneCache);
         renderer->setDistantSceneDistance(viewer::distantSceneryDistances[options.graphics.distantScenery]);
         renderer->setShadowCasters(options.graphics.shadowCasters);

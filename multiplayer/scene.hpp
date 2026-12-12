@@ -61,7 +61,7 @@ struct Options {
     bool indoorWallOcclusion = true; // Local camera visibility.
     bool sceneryOcclusion = false, scalarScenery = false;
     bool terrainHorizon = true, sunReceiverCulling = true; // Local outdoor rendering.
-    bool distantSceneCache = false; // Experimental client presentation only; outside scene identity.
+    bool distantSceneCache = false; // Set from client graphics preferences. Outside scene identity.
     viewer::WeatherOptions weather;
     viewer::RainEffects rainEffects;
     bool lightning = true; // Storms in changing weather only.

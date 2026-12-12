@@ -142,6 +142,23 @@ void checkBatchedTown(viewer::SceneDepthMode mode) {
         }
         ++frame;
     }
+    renderer.setDistantSceneCache(true);
+    renderer.setSceneryAtlas(true);
+    for (const float ambient : {1.f, .25f}) {
+        viewer::SunLighting lighting;
+        lighting.color = glm::vec3(0);
+        lighting.skyAmbient = lighting.groundAmbient = glm::vec3(ambient);
+        renderer.setLighting(lighting);
+        renderer.render(camera, 1, {}, 1);
+        require(renderer.distantCacheStats().atlasUpdates > 0 && renderer.treeStats().visible == 1,
+                "Atlas must recapture lighting changes and leave the nearby tree live");
+        const float encoded = ambient == 1.f ? 137.f : 71.f;
+        require(glm::length(pixel(camera,{100,0,-1500})-glm::vec3(encoded)) < 3 &&
+                glm::length(pixel(camera,{390,0,-1540})-glm::vec3(encoded)) < 3 &&
+                glm::length(pixel(camera,{-440,0,-1400})-glm::vec3(255,0,0)) < 3 &&
+                glm::length(pixel(camera,{130,-10,-450})-glm::vec3(255,0,0)) < 3,
+                "Atlas must retain batched walls, roofs and both near and far foliage");
+    }
     viewer::Renderer::checkErrors("batched town distant cache integration");
 }
 viewer::Model ridgeModel() {
@@ -225,6 +242,16 @@ void checkSparseCapture(viewer::SceneDepthMode mode) {
     renderer.setDistantSceneDistance(250);
     renderer.render(camera,1.03,{},1.03);
     require(renderer.distantCacheStats().refreshed, "Returning to the street did not find distant terrain");
+    renderer.setSceneryOcclusion(nullptr,viewer::SceneryStage::Off);
+    renderer.render(camera,2,{},2);
+    require(renderer.distantCacheStats().active, "Unmasked view lost distant terrain");
+    camera.setOrientation(90,0);
+    renderer.render(camera,2.01,{},2.01);
+    require(!renderer.distantCacheStats().active, "Unmasked view retained an offscreen chunk");
+    camera.setOrientation(-90,0);
+    renderer.setDistantSceneDistance(3000);
+    renderer.render(camera,2.02,{},2.02);
+    require(!renderer.distantCacheStats().active, "Unmasked view retained a now-near chunk");
     viewer::Renderer::checkErrors("sparse scenery capture");
 }
 enum class Ground { Grid, Water, Unknown };
@@ -252,6 +279,17 @@ void checkCachedRidge(viewer::SceneDepthMode mode, Ground ground) {
     // It must stay live until the capture origin actually moves.
     quad(model,{-40,18,-247},{10,0,0},{0,10,0},{0,0,1,1});
     model.draws.back().name = "building_edge_roof";
+    // A second island in the same primitive makes this a chunked draw.
+    // The magenta island starts inside the 250 m split and crosses it
+    // relative to the moving camera before the next capture.
+    quad(model,{24,18,-247},{10,0,0},{0,10,0},{1,0,1,1});
+    auto& edge = model.primitives.back();
+    for (int i=0; i<4; ++i) {
+        auto vertex = edge.vertices[i];
+        vertex.position += glm::vec3(500,0,-500);
+        edge.vertices.push_back(vertex);
+    }
+    edge.indices.insert(edge.indices.end(), {4,5,6,4,6,7});
     viewer::TerrainHorizon ridge(model);
     const bool canCullRidge = ground != Ground::Unknown;
     require(ridge.supported() == canCullRidge && ridge.completeGrid() == (ground == Ground::Grid),
@@ -287,6 +325,11 @@ void checkCachedRidge(viewer::SceneDepthMode mode, Ground ground) {
                     "Patched terrain must not enable foreground occlusion");
             if (frame<4) require(pixel(camera,{-40,18,-247}).b > 240,
                                  "Movement lost a live building at the cache boundary");
+            if (frame<4) {
+                const auto color = pixel(camera,{24,18,-247});
+                require(color.r > 240 && color.b > 240 && color.g < 10,
+                        "A chunk must stay live relative to the capture origin");
+            }
             const auto visible = renderer.sceneStats().visible;
             if (!enabled) {
                 reference.push_back(pixels(320,180));
@@ -333,6 +376,97 @@ void checkMovingTrees() {
             "The next refresh must update foreground membership from the new origin");
     viewer::Renderer::checkErrors("moving tree cache");
 }
+void checkAtlas(viewer::SceneDepthMode mode) {
+    viewer::Model model;
+    for (int i = -6; i <= 6; ++i)
+        quad(model, {512.f*i,0,-3500}, {125,0,0}, {0,130,0}, {1,0,0,1});
+    quad(model, {0,0,-150}, {8,0,0}, {0,8,0}, {0,1,0,1});
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.setSceneDepthMode(mode);
+    renderer.resize(320,180);
+    renderer.setShadows(false);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    renderer.setDistantSceneDistance(250);
+    renderer.setDistantSceneCache(true);
+    renderer.setSceneryAtlas(true);
+    viewer::Camera camera;
+    camera.setPosition({0,0,0});
+    camera.setOrientation(-90,0);
+    const auto frame = [&] {
+        renderer.render(camera, 0, [&] { depthState(mode); }, 0);
+        return renderer.distantCacheStats();
+    };
+    const auto first = frame();
+    require(first.atlasUpdates == 8 && first.atlasFallbacks == 5 && renderer.sceneStats().visible == 6,
+            "Missing tiles beyond the refresh budget must stay live");
+    for (int i = -6; i <= 6; ++i)
+        require(pixel(camera, {512.f*i,0,-3500}) == (i ? glm::vec3(255,0,0) : glm::vec3(0,255,0)),
+                "Cold-start fallback and cached geometry must be visible behind the near layer");
+    require(frame().atlasUpdates == 5 && renderer.sceneStats().visible == 1,
+            "Remaining groups must be cached on the next frame");
+    require(frame().atlasUpdates == 0 && renderer.distantCacheStats().atlasGroups == 13,
+            "A stationary camera must reuse all tiles");
+    require(depth(183,90) != (mode == viewer::SceneDepthMode::Reversed32 ? 0 : 1),
+            "An atlas tile must publish depth for later geometry");
+    camera.setOrientation(-88,0);
+    require(!frame().refreshed && pixel(camera, {512,0,-3500}).r == 255, "Turning in place must reuse visible tiles");
+    camera.setPosition({700,0,0});
+    require(frame().refreshed, "Large sideways movement must refresh the visible tiles");
+    camera.cycleViewMode();
+    require(!frame().active, "Scoped views must bypass the atlas");
+    camera.cycleViewMode();
+    camera.cycleViewMode();
+    require(frame().refreshed, "Returning from a scope must repopulate the atlas");
+    renderer.resize(400,220);
+    require(frame().refreshed, "Resolution changes must refresh atlas sampling");
+    renderer.setSceneryAtlas(false);
+    const auto single = frame();
+    require(single.active && single.refreshed && !single.atlasGroups, "Switching back must rebuild the rectangle");
+    renderer.setSceneryAtlas(true);
+    require(frame().atlasUpdates > 0, "Switching to the atlas must discard old captures");
+    renderer.setDistantSceneCache(false);
+    require(!frame().active && renderer.sceneStats().visible > 8, "Disabling must restore direct rendering");
+    viewer::Renderer::checkErrors("scenery atlas");
+}
+
+void checkAtlasOverlap(viewer::SceneDepthMode mode) {
+    // The farther group and a movable source overlap a cached red surface.
+    // Moving forward turns the red surface into live geometry.
+    viewer::Model model;
+    quad(model, {0,0,-800}, {110,0,0}, {0,100,0}, {1,0,0,1});
+    quad(model, {0,0,-1600}, {400,0,0}, {0,300,0}, {0,0,1,1});
+    quad(model, {0,0,-1000}, {55,0,0}, {0,60,0}, {0,1,0,1});
+    model.draws.back().horizontalMotionRadius = 1;
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.setSceneDepthMode(mode);
+    renderer.resize(320,180);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    renderer.setShadows(false);
+    renderer.setDistantSceneDistance(750);
+    renderer.setDistantSceneCache(true);
+    renderer.setSceneryAtlas(true);
+    viewer::Camera camera;
+    camera.setOrientation(-90,0);
+    for (const float z : {0.f, -2.f, -60.f, -65.f}) {
+        camera.setPosition({0,0,z});
+        renderer.render(camera, 0, {}, 0);
+        const auto stats = renderer.distantCacheStats();
+        // The large blue source remains in the broad query even when all
+        // its chunks are cached. Count live GL submissions after filtering.
+        require(stats.atlasGroups == (z > -50 ? 2 : 1) && renderer.sceneStats().drawCalls == 3 - stats.atlasGroups,
+                "The full group must return to the live query when it crosses the cache radius");
+        require(pixel(camera, {0,0,-800}) == glm::vec3(255,0,0) &&
+                pixel(camera, {360,0,-1600}) == glm::vec3(0,0,255),
+                "Packed depth must order overlapping groups against each other and live geometry");
+    }
+    renderer.setHaze(true);
+    renderer.render(camera, 0, {}, 0);
+    require(renderer.distantCacheStats().refreshed, "Atmosphere changes must invalidate retained tiles");
+    viewer::Renderer::checkErrors("atlas overlap");
+}
+
 void run(viewer::SceneDepthMode mode) {
     viewer::Model model;
     quad(model, {0,0,-1500}, {650,0,0}, {0,350,0}, {1,0,0,1});
@@ -474,6 +608,8 @@ int main() {
             if (mode == viewer::SceneDepthMode::Reversed32 && !reversed) continue;
             run(mode);
             checkBatchedTown(mode);
+            checkAtlas(mode);
+            checkAtlasOverlap(mode);
             for (const auto ground : {Ground::Grid, Ground::Water, Ground::Unknown})
                 checkCachedRidge(mode,ground);
             checkSparseCapture(mode);

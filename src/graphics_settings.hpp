@@ -15,10 +15,11 @@ inline constexpr int distantSceneryDisabledIndex = static_cast<int>(distantScene
 inline constexpr int distantSceneryShortcutIndex = distantSceneryDisabledIndex - 1; // 1000 m.
 struct GraphicsSettings {
     bool fullscreen = true; // Maximized window with its title bar visible.
-    int resolution = 1, distantScenery = distantSceneryDisabledIndex;
+    int resolution = 1, distantScenery = distantSceneryShortcutIndex;
     ShadowCasters shadowCasters = ShadowCasters::Objects;
     bool skipHighestDetail = false;
     bool ambientOcclusion = false;
+    bool sceneryAtlas = false;
 };
 
 // Application-thread display/renderer adapter. Preserves window position and

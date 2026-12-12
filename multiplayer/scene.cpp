@@ -36,6 +36,7 @@ void applySettingsDefaults(Options& options, const viewer::Settings& settings) {
 }
 Options parseOptions(int argc, char** argv, bool server, const std::optional<viewer::Settings>& settingsDefaults) {
     Options o;
+    if (!server) o.distantSceneCache = o.graphics.distantScenery != viewer::distantSceneryDisabledIndex;
     if (!server && settingsDefaults) applySettingsDefaults(o, *settingsDefaults);
     auto next = [&](int& i) -> std::string {
         if (++i >= argc) throw std::runtime_error("Missing option value");
@@ -151,7 +152,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
                    "        --birds enables server-owned deterministic flocks; --no-birds disables them\n"
                    "        --time-of-day H --day-length S (0 freezes time)\n"
                    "        --arena starts the enclosed axe-only survival arena\n";
-            if (!server) std::cout << "Client: --distant-scene-cache starts the experimental cache; F7 toggles it during gameplay\n"
+            if (!server) std::cout << "Client: --distant-scene-cache sets the 1 km default. F7 toggles it, F12 selects the mode\n"
                                   << "        --weather changes weather over time (default outside the arena)\n"
                                   << "        --no-weather disables the forecast and keeps explicit effects\n"
                                   << "        --no-lightning disables storm flashes, bolts and thunder\n"

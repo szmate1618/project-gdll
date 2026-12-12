@@ -907,6 +907,10 @@ int main(int argc, char** argv) {
             graphics = graphicsClick(420, 375);
             require(viewer::distantSceneryDistances.at(graphics.distantScenery) == 250,
                     "Distant scenery slider must select 250 m");
+            graphics = graphicsClick(162, 393);
+            require(graphics.sceneryAtlas && graphics.distantScenery == 0, "Atlas must preserve the distance");
+            graphics = graphicsClick(162, 393);
+            require(!graphics.sceneryAtlas, "Return to single-image caching");
             graphics = graphicsClick(420, 483);
             require(graphics.shadowCasters == viewer::ShadowCasters::None, "Shadow slider must disable shadows at its left end");
             graphics = graphicsClick(422, 579);
@@ -920,12 +924,13 @@ int main(int argc, char** argv) {
             require(!graphics.ambientOcclusion, "Ambient occlusion must switch off again");
             viewer::GraphicsSettings nondefault;
             nondefault.fullscreen = false; nondefault.resolution = 2; nondefault.distantScenery = 1;
-            nondefault.shadowCasters = viewer::ShadowCasters::Npcs; nondefault.skipHighestDetail = true; nondefault.ambientOcclusion = true;
+            nondefault.shadowCasters = viewer::ShadowCasters::Npcs; nondefault.skipHighestDetail = true;
+            nondefault.ambientOcclusion = true; nondefault.sceneryAtlas = true;
             hud.setSettings({nondefault, {.35f, {}}});
             const auto graphicsReset = settingsClick(1130, 655);
             graphics = graphicsReset.graphics;
             require(graphicsReset.audio.volume == .35f, "Reset Graphics must preserve the audio volume");
-            require(graphics.fullscreen && graphics.resolution == 1 && graphics.distantScenery == viewer::distantSceneryDisabledIndex &&
+            require(graphics.fullscreen && graphics.resolution == 1 && graphics.distantScenery == viewer::distantSceneryShortcutIndex && !graphics.sceneryAtlas &&
                     graphics.shadowCasters == viewer::ShadowCasters::Objects && !graphics.skipHighestDetail && !graphics.ambientOcclusion,
                     "Reset to defaults must restore every graphics control and publish one complete change");
             hud.pointerMove(95.f / 1280, 225.f / 720);

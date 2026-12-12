@@ -266,9 +266,18 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     require(graphics.settings().fullscreen && !glfwGetWindowMonitor(window), "Hidden fullscreen must not occupy a monitor");
     settings.fullscreen = false; graphics.apply(settings);
     require(glfwGetCurrentContext() == window, "Changing display settings must preserve the GL context");
+    settings.sceneryAtlas = true;
+    settings.distantScenery = 0;
+    graphics.apply(settings);
+    require(renderer.sceneryAtlasEnabled() && renderer.distantSceneDistance() == 250, "Atlas selection must apply live");
+    graphics.syncDistantScenery(false);
+    require(!renderer.distantSceneCacheEnabled() && renderer.sceneryAtlasEnabled(), "F7 must preserve the cache type");
+    graphics.syncDistantScenery(true);
+    require(renderer.distantSceneCacheEnabled() && renderer.sceneryAtlasEnabled(), "F7 must restore the selected cache");
     graphics.apply(viewer::GraphicsSettings{});
     const auto restored = graphics.settings();
-    require(restored.fullscreen && restored.resolution == 1 && restored.distantScenery == viewer::distantSceneryDisabledIndex &&
+    require(restored.fullscreen && restored.resolution == 1 && restored.distantScenery == viewer::distantSceneryShortcutIndex &&
+            renderer.distantSceneCacheEnabled() && !renderer.sceneryAtlasEnabled() &&
             restored.shadowCasters == viewer::ShadowCasters::Objects && !restored.skipHighestDetail,
             "Reset must apply every graphics default");
     if (switchDisplay) {

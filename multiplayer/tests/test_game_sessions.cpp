@@ -77,6 +77,9 @@ void parser() {
         return multiplayer::parseGameOptions(static_cast<int>(pointers.size()), pointers.data(), saved);
     };
     using multiplayer::GameMode;
+    const auto defaults = parse({"game"}).scene;
+    require(defaults.distantSceneCache && defaults.graphics.distantScenery == viewer::distantSceneryShortcutIndex &&
+            !defaults.graphics.sceneryAtlas, "New clients must start with the single image at 1 km");
     require(parse({"game"}).mode == GameMode::Menu, "Default must open menu");
     require(parse({"game"}).scene.display.fullscreen && parse({"game"}).scene.graphics.fullscreen,
             "Default startup must use fullscreen");
@@ -95,10 +98,10 @@ void parser() {
     saved.graphics.fullscreen = false;
     saved.audio.volume = .27f;
     saved.graphics.resolution = 2; saved.graphics.distantScenery = 0; saved.graphics.shadowCasters = viewer::ShadowCasters::Trees;
-    saved.graphics.skipHighestDetail = true; saved.graphics.ambientOcclusion = true;
+    saved.graphics.skipHighestDetail = true; saved.graphics.ambientOcclusion = true; saved.graphics.sceneryAtlas = true;
     const auto restored = parse({"game"}, saved).scene;
     require(!restored.display.fullscreen && restored.display.renderSize() == glm::ivec2(1920,1080) && restored.distantSceneCache &&
-            restored.graphics.distantScenery == 0 && restored.graphics.shadowCasters == viewer::ShadowCasters::Trees &&
+            restored.graphics.distantScenery == 0 && restored.graphics.sceneryAtlas && restored.graphics.shadowCasters == viewer::ShadowCasters::Trees &&
             restored.graphics.skipHighestDetail && restored.graphics.ambientOcclusion && restored.audioSettings.volume == .27f, "Saved preferences must initialize the game options");
     const auto overridden = parse({"game", "--fullscreen", "--resolution", "960x540", "--distant-scene-cache"}, saved).scene;
     require(overridden.display.fullscreen && overridden.display.renderSize() == glm::ivec2(960,540) &&

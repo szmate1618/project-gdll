@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "scenery_atlas.hpp"
 #include "scenery_occlusion.hpp"
 #include <algorithm>
 #include <cmath>
@@ -33,6 +34,7 @@ void Renderer::setDistantSceneDistance(float meters) {
     if (!std::isfinite(meters) || meters < 0) throw std::invalid_argument("Invalid distant scenery distance");
     if (meters == distantSceneDistance_) return;
     distantSceneDistance_ = meters;
+    if (atlas_) atlas_->invalidate();
     if (distantCache_) distantCache_->invalidate();
 }
 namespace {
@@ -45,7 +47,16 @@ void include(VisibilityBounds& target, const VisibilityBounds& bounds) {
 }
 }
 
+void Renderer::setSceneryAtlas(bool enabled) {
+    if (useAtlas_ == enabled) return;
+    useAtlas_ = enabled;
+    atlas_.reset();
+    distantCache_.reset();
+    sparseCapture_ = false;
+}
+
 void Renderer::setDistantSceneCache(bool enabled) {
+    if (atlas_) atlas_->invalidate();
     distantEnabled_ = enabled;
     if (distantCache_) distantCache_->invalidate();
 }
@@ -71,6 +82,7 @@ void Renderer::prepareDistantScene(const Model& source) {
 }
 
 void Renderer::releaseDistantScene() noexcept {
+    atlas_.reset();
     distantCache_.reset();
     for (const auto& chunks : staticChunks_)
         if (chunks) glDeleteBuffers(1, &chunks->buffer);
@@ -84,7 +96,9 @@ bool Renderer::keepStaticBounds(const VisibilityBounds& bounds) const {
 
 bool Renderer::hasDistantChunks(StaticChunks& chunks, const glm::mat4& projectionView, glm::vec3 eye) const {
     const auto* range = forestVisibilityRange();
-    if (sceneryOcclusion_ && chunks.lastDistant) {
+    // A previous hit can prove that a capture is needed only if it still
+    // passes the current distance, forest range and camera tests.
+    if (chunks.lastDistant) {
         const auto& bounds = chunks.chunks[*chunks.lastDistant].bounds;
         if (DistantSceneCache::distant(bounds, eye, distantSceneDistance_) &&
             (!range || range->intersects(bounds)) && Frustum(projectionView).intersects(bounds.minimum, bounds.maximum))
@@ -94,7 +108,7 @@ bool Renderer::hasDistantChunks(StaticChunks& chunks, const glm::mat4& projectio
     chunks.visibility.query(projectionView, chunks.visible, range);
     for (const auto id : chunks.visible) {
         if (DistantSceneCache::distant(chunks.chunks[id].bounds, eye, distantSceneDistance_)) {
-            if (sceneryOcclusion_) chunks.lastDistant = id;
+            chunks.lastDistant = id;
             return true;
         }
     }

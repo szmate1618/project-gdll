@@ -26,6 +26,8 @@ public:
     // perspective magnification. Also used when frustum culling is disabled.
     void filterDetails(const glm::vec3& eye, const glm::mat4& projection,
                        std::vector<std::size_t>& visible) const;
+    const VisibilityIndex& index() const { return index_; }
+    float detailDistance(std::size_t draw) const { return detailDistances_.at(draw); }
     const VisibilityBounds& detailBounds(std::size_t draw) const { return detailBounds_.at(draw); }
     const VisibilityBounds& drawBounds(std::size_t draw) const { return drawBounds_.at(draw); }
     void query(const VisibilityBounds& region, std::vector<std::size_t>& visible) const { index_.query(region, visible); }

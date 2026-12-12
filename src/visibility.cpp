@@ -115,7 +115,7 @@ std::size_t VisibilityIndex::build(std::size_t first, std::size_t count) {
     }
     const auto index = nodes_.size();
     nodes_.push_back({bounds, first, count, 0, 0});
-    if (count <= 32) {
+    if (count <= leafCapacity) {
         for (std::size_t offset = first; offset < first + count; ++offset) leafForInstance_[order_[offset]] = index;
         return index;
     }
@@ -147,10 +147,14 @@ VisibilityStats VisibilityIndex::queryPruned(const glm::mat4& projectionView,
     return stats;
 }
 
-template<bool PlaneHints, bool Pruning>
+template<bool PlaneHints, bool Pruning, bool Filtered>
 void VisibilityIndex::visit(std::size_t index, const Frustum* frustum, const HorizontalVisibilityRange* range,
                             std::vector<std::size_t>& visible, VisibilityStats& stats,
-                            VisibilityQueryState* temporal, const VisibilityBounds* region, const Prune* prune) const {
+                            VisibilityQueryState* temporal, const VisibilityBounds* region, const Prune* prune,
+                            const VisibilitySubset* subset) const {
+    if constexpr (Filtered) {
+        if (!subset->rows_[index].count) return;
+    }
     const auto& node = nodes_[index];
     ++stats.testedNodes;
     const auto overlaps = [&](const VisibilityBounds& bounds) {
@@ -171,20 +175,41 @@ void VisibilityIndex::visit(std::size_t index, const Frustum* frustum, const Hor
         // An inside node can still contain several separately hidden streets.
         if (relation==Frustum::Relation::Inside) frustum=nullptr;
     }
-    if ((!Pruning || !node.left) && relation == Frustum::Relation::Inside && contained && (!range || range->contains(node.bounds))) {
+    const bool complete = !Filtered || subset->rows_[index].count == node.count;
+    if (complete && (!Pruning || !node.left) && relation == Frustum::Relation::Inside &&
+        contained && (!range || range->contains(node.bounds))) {
         visible.insert(visible.end(), order_.begin() + node.first, order_.begin() + node.first + node.count);
     } else if (node.left != 0) {
-        visit<PlaneHints, Pruning>(node.left, frustum, range, visible, stats, temporal, region, prune);
-        visit<PlaneHints, Pruning>(node.right, frustum, range, visible, stats, temporal, region, prune);
-    } else for (std::size_t offset = node.first; offset < node.first + node.count; ++offset) {
-        const auto instance = order_[offset];
-        ++stats.testedInstances;
-        if (!overlaps(bounds_[instance]) || (range && !range->intersects(bounds_[instance]))) continue;
-        std::uint8_t* instancePlane = nullptr;
-        if constexpr (PlaneHints) instancePlane = &temporal->instancePlanes_[instance];
-        if (!frustum || frustum->classify<PlaneHints>(bounds_[instance].minimum, bounds_[instance].maximum,
-                instancePlane, stats.testedPlanes, stats.temporalRejects) != Frustum::Relation::Outside)
-            visible.push_back(instance);
+        if constexpr (Filtered) {
+            if (relation == Frustum::Relation::Inside) frustum = nullptr;
+        }
+        visit<PlaneHints, Pruning, Filtered>(node.left, frustum, range, visible, stats, temporal, region, prune, subset);
+        visit<PlaneHints, Pruning, Filtered>(node.right, frustum, range, visible, stats, temporal, region, prune, subset);
+    } else {
+        const auto* ids = order_.data() + node.first;
+        std::size_t count = node.count;
+        std::size_t selected[leafCapacity];
+        if constexpr (Filtered) {
+            if (!complete) {
+                count = 0;
+                const auto mask = subset->rows_[index].mask;
+                for (std::size_t i = 0; i < node.count; ++i)
+                    if (mask & (std::uint32_t{1} << i)) selected[count++] = ids[i];
+                ids = selected;
+            }
+        }
+        auto* hints = PlaneHints ? temporal->instancePlanes_.data() : nullptr;
+        stats.testedInstances += count;
+        const auto first = frustum && !region && count >= 8
+            ? testPackets(*frustum, range, ids, count, hints, visible, stats) : 0;
+        for (std::size_t i = first; i < count; ++i) {
+            const auto instance = ids[i];
+            const auto& box = bounds_[instance];
+            if (!overlaps(box) || (range && !range->intersects(box))) continue;
+            if (!frustum || frustum->classify<PlaneHints>(box.minimum, box.maximum,
+                    hints ? hints + instance : nullptr, stats.testedPlanes, stats.temporalRejects) != Frustum::Relation::Outside)
+                visible.push_back(instance);
+        }
     }
 }
 
@@ -303,4 +328,53 @@ VisibilityStats VisibilityIndex::appendQuery(const glm::mat4& projectionView,
     return stats;
 }
 
+VisibilitySubset::VisibilitySubset(const VisibilityIndex& index, const std::vector<int>& owners)
+    : index_(&index), rows_(index.nodes_.size()) {
+    if (owners.size() != index.size()) throw std::invalid_argument("Visibility owner count mismatch");
+    for (std::size_t n = 0; n < rows_.size(); ++n) {
+        const auto& node = index.nodes_[n];
+        if (node.left) continue;
+        for (std::size_t i = 0; i < node.count; ++i) {
+            const auto bit = std::uint32_t{1} << i;
+            const auto owner = owners[index.order_[node.first + i]];
+            if (owner < 0) {
+                rows_[n].mask |= bit;
+                adjust(n, 1, true);
+            } else {
+                if (std::size_t(owner) >= groups_.size()) groups_.resize(std::size_t(owner) + 1);
+                auto& slots = groups_[owner];
+                if (slots.empty() || slots.back().leaf != n) slots.push_back({n, 0, 0});
+                slots.back().mask |= bit;
+                ++slots.back().count;
+            }
+        }
+    }
+}
+
+void VisibilitySubset::adjust(std::size_t n, std::size_t amount, bool add) {
+    for (;;) {
+        if (add) rows_[n].count += amount;
+        else rows_[n].count -= amount;
+        if (n == 0) return;
+        n = index_->nodes_[n].parent;
+    }
+}
+
+void VisibilitySubset::setEnabled(int owner, bool enabled) {
+    if (owner < 0 || std::size_t(owner) >= groups_.size()) return;
+    for (const auto& slot : groups_[owner]) {
+        auto& mask = rows_[slot.leaf].mask;
+        if (bool(mask & slot.mask) == enabled) continue;
+        mask ^= slot.mask;
+        adjust(slot.leaf, slot.count, enabled);
+    }
+}
+
+VisibilityStats VisibilitySubset::query(const glm::mat4& projectionView, std::vector<std::size_t>& visible) const {
+    visible.clear();
+    VisibilityStats stats;
+    const Frustum frustum(projectionView);
+    if (!rows_.empty()) index_->visit<false, false, true>(0, &frustum, nullptr, visible, stats, nullptr, nullptr, nullptr, this);
+    return stats;
+}
 } // namespace viewer

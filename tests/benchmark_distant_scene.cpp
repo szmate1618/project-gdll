@@ -79,14 +79,17 @@ viewer::Camera pose(const View& view, int motion, int frame) {
 }
 }
 int main(int argc, char** argv) {
-    if (argc < 7 || argc > 10) {
-        std::cerr << "Usage: benchmark_distant_scene MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=3] [FRAMES=128] [FILTER=all]\n";
+    if (argc < 7 || argc > 11) {
+        std::cerr << "Usage: benchmark_distant_scene MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=3] [FRAMES=128] [FILTER=all] [rectangle|atlas]\n";
         return 1;
     }
     try {
         const int rounds = argc>7 ? std::stoi(argv[7]) : 3, frames = argc>8 ? std::stoi(argv[8]) : 128;
         if (rounds<1 || frames<4) throw std::runtime_error("Need positive rounds and at least four frames");
         const std::string filter = argc>9 ? argv[9] : "all";
+        const std::string cache = argc>10 ? argv[10] : "rectangle";
+        if (cache != "rectangle" && cache != "atlas") throw std::runtime_error("Expected rectangle or atlas");
+        const bool atlas = cache == "atlas";
         const std::filesystem::path shaders(argv[5]), output(argv[6]); std::filesystem::create_directories(output);
         const auto scene = viewer::loadModel(argv[1]);
         auto trees = viewer::loadTreeLayer(argv[2],argv[1]);
@@ -94,22 +97,37 @@ int main(int argc, char** argv) {
         const auto forest = viewer::loadForestLayer(argv[3],argv[1],scene,world,trees);
         const auto cameras = views(argv[4],scene,world,forest);
         Window window; viewer::Renderer renderer(scene,shaders,&trees,nullptr,&forest); renderer.resize(width,height);
+        renderer.setSceneryAtlas(atlas);
         std::ofstream metadata(output/"metadata.txt");
-        metadata << "scenario=distant-rectangle-v1\nGPU=" << glGetString(GL_RENDERER) << "\nGL=" << glGetString(GL_VERSION)
-                 << "\nresolution=1280x720\ncutoff_m=1000\nrefresh_hz=15\ncache=single color rectangle; no depth publication or gap repair\nrounds=" << rounds
+        metadata << "scenario=distant-" << cache << "-v1\nGPU=" << glGetString(GL_RENDERER) << "\nGL=" << glGetString(GL_VERSION)
+                 << "\nresolution=1280x720\ncutoff_m=1000"
+                 << (atlas ? "\ncache=512 m groups with packed depth; up to 8 tile updates per frame"
+                           : "\nrefresh_hz=15\ncache=single color rectangle; no depth publication or gap repair")
+                 << "\nrounds=" << rounds
                  << "\nframes=" << frames << "\nwarmup=" << warmup
                  << "\nclock=fixed 1/60 second per frame, including motion and refresh; no wall-clock simulation"
                  << "\nmotions=static; walk-turn 1.5m/s and 40deg/s; fast-turn 180deg/s"
                  << "\nworkload=map/vegetation and sunlight shadows; no AI, audio, physics steps, HUD or presentation"
                  << "\ntiming=asynchronous GPU timestamps; max four frames in flight; waits/readbacks outside timers"
-                 << "\nfiltering=nearest vegetation; linear cached color; normal LoD; shadows enabled\n";
+                 << "\nfiltering=nearest vegetation; " << (atlas ? "nearest" : "linear")
+                 << " cached color; normal LoD; shadows enabled\n";
         for (int i=1;i<=4;++i) metadata << "sha256 " << argv[i] << ' ' << viewer::fileSha256(argv[i]) << '\n';
-        for (const auto* name : {"basic.vert","basic.frag","distant_cache.vert","distant_cache.frag"})
+        const auto shaderHash = [&](const char* name) {
             metadata << "shader_sha256 " << name << ' ' << viewer::fileSha256(shaders/name) << '\n';
+        };
+        shaderHash("basic.vert");
+        shaderHash("basic.frag");
+        if (atlas) {
+            for (const auto* name : {"scenery_atlas.vert","scenery_atlas.frag","scenery_pack.vert","scenery_pack.frag"})
+                shaderHash(name);
+        } else {
+            shaderHash("distant_cache.vert");
+            shaderHash("distant_cache.frag");
+        }
         std::filesystem::copy_file(argv[4],output/"input-cameras.txt",std::filesystem::copy_options::overwrite_existing);
         std::ofstream settings(output/"views.csv"), counters(output/"cache-frames.csv");
         settings << "view,x,y,z,yaw,pitch,forest_distance,clear_atmosphere\n";
-        counters << "view,motion,round,mode,frame,active,refresh,cache_draws,near_town_draws,near_tree_draws,near_forest_draws\n";
+        counters << "view,motion,round,mode,frame,active,refresh,cache_draws,near_town_draws,near_tree_draws,near_forest_draws,atlas_groups,atlas_updates,atlas_fallbacks\n";
         bool selected = false;
         for (const auto& view : cameras) {
             if (filter!="all" && view.name.find(filter)==std::string::npos) continue;
@@ -123,7 +141,7 @@ int main(int argc, char** argv) {
                 const std::string motionName = motion==0 ? "static" : motion==1 ? "walk-turn" : "fast-turn";
                 for (int round=0;round<rounds;++round) for (int variant=0;variant<2;++variant) {
                     const bool cached = (round+variant)%2 != 0;
-                    const std::string mode = cached ? "rectangle" : "baseline";
+                    const std::string mode = cached ? cache : "baseline";
                     const auto label = view.name+"-"+motionName+"-"+mode;
                     renderer.setDistantSceneCache(cached);
                     for (int frame=-warmup;frame<0;++frame)
@@ -148,7 +166,8 @@ int main(int argc, char** argv) {
                             counters << view.name << ',' << motionName << ',' << round << ',' << mode << ',' << frame << ','
                                      << s.active << ',' << s.refreshed << ',' << s.drawCalls << ','
                                      << renderer.sceneStats().drawCalls << ',' << renderer.treeStats().drawCalls << ','
-                                     << renderer.forestStats().drawCalls << '\n';
+                                     << renderer.forestStats().drawCalls << ',' << s.atlasGroups << ','
+                                     << s.atlasUpdates << ',' << s.atlasFallbacks << '\n';
                         }
                         drain(profile);
                     }

@@ -50,7 +50,7 @@ ForestTreeVisibility::ForestTreeVisibility(const std::vector<TreeInstance>& tree
 ForestTreeVisibilityStats ForestTreeVisibility::query(const glm::mat4& projectionView,
     const std::vector<bool>& detailedPatches, bool culling,
     std::vector<std::size_t>& visible, const HorizontalVisibilityRange* range,
-    ForestTreeVisibilityQueryState* temporal) const {
+    ForestTreeVisibilityQueryState* temporal, const VisibilitySubset* ordinary) const {
     visible.clear();
     ForestTreeVisibilityStats stats;
     if (groups_.empty()) return stats;
@@ -70,8 +70,9 @@ ForestTreeVisibilityStats ForestTreeVisibility::query(const glm::mat4& projectio
             continue;
         }
         const auto first = visible.size();
-        const auto tested = group.index.appendQuery(projectionView, visible, range, culling,
-            culling && temporal ? &temporal->groups[i] : nullptr);
+        const auto tested = !i && ordinary ? ordinary->query(projectionView, visible)
+            : group.index.appendQuery(projectionView, visible, range, culling,
+                                      culling && temporal ? &temporal->groups[i] : nullptr);
         stats.testedNodes += tested.testedNodes;
         stats.testedInstances += tested.testedInstances;
         stats.testedPlanes += tested.testedPlanes;

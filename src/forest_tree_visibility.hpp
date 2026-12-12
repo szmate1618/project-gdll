@@ -22,12 +22,16 @@ public:
     ForestTreeVisibility(const std::vector<TreeInstance>& trees,
                          const std::vector<ForestPatch>& patches,
                          const std::vector<VisibilityBounds>& renderingBounds = {});
+    // Only trees outside patches have a persistent representation in the atlas.
+    const std::vector<std::size_t>& ordinaryTrees() const { return groups_.at(0).trees; }
+    const VisibilityIndex& ordinaryIndex() const { return groups_.at(0).index; }
     // Returns original TreeLayer indices. Volume-only patches never enter a
     // tree index. A shadow caller supplies its own light projection/view.
     ForestTreeVisibilityStats query(const glm::mat4& projectionView,
         const std::vector<bool>& detailedPatches, bool culling,
         std::vector<std::size_t>& visible, const HorizontalVisibilityRange* range = nullptr,
-        ForestTreeVisibilityQueryState* temporal = nullptr) const;
+        ForestTreeVisibilityQueryState* temporal = nullptr,
+        const VisibilitySubset* ordinary = nullptr) const;
 
 private:
     struct Group {

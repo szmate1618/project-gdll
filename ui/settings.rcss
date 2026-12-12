@@ -6,6 +6,7 @@
 #graphics-display-row { top: 0dp; }
 #graphics-resolution-row { top: 66dp; }
 #graphics-distant-row { top: 174dp; }
+#graphics-atlas-label { position: absolute; left: 0dp; top: 50dp; width: 220dp; }
 #graphics-shadow-row { top: 282dp; }
 #graphics-lod-row { top: 400dp; padding-top: 10dp; }
 #graphics-lod-row .settings-label { top: 13dp; }

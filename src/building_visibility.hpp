@@ -18,6 +18,7 @@ struct BuildingVisibilityView {
     const HorizontalVisibilityRange* liveBatches = nullptr;
     SceneryOcclusion* scenery = nullptr;
     float cacheDistance = 0;
+    const VisibilitySubset* liveSubset = nullptr;
 };
 
 // Caller-owned scratch and temporal hints; use separate state for each camera.
@@ -44,6 +45,8 @@ public:
     BuildingVisibility(const Model& model, const ModelVisibility& source,
                        const BuildingBatches& fixedExteriors, const BuildingBatches& walls);
     const VisibilityIndex& cameraIndex() const { return index_; }
+    // Each batch must belong to one owner, including its facade alternatives.
+    std::vector<int> cameraOwners(const std::vector<int>& drawOwners) const;
     bool empty() const { return batches_.empty(); }
     BuildingVisibilityStats query(const BuildingVisibilityView& view,
                                   std::vector<std::size_t>& visible,

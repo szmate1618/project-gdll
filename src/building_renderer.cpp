@@ -61,7 +61,7 @@ void Renderer::beginTownPass(glm::vec3 eye, const glm::mat4& projection, bool su
 std::size_t Renderer::drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullChunks,
                                      const OcclusionView* cachedVisibility) {
     const auto& chunks = staticChunks_[index];
-    if (chunks && (staticPass_ != StaticPass::All || (cullChunks && !chunks->sourceRuns.empty()))) {
+    if (chunks && (atlasActive_ || staticPass_ != StaticPass::All || (cullChunks && !chunks->sourceRuns.empty()))) {
         const auto pending = flushBuildingDraws();
         return pending + drawStaticChunks(index, projectionView);
     }

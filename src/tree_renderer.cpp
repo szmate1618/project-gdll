@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "scenery_atlas.hpp"
 #include "tree_color.hpp"
 #include "tree_card_split.hpp"
 #include "shader_program.hpp"
@@ -146,6 +147,7 @@ void Renderer::selectTreeShader() {
 
 void Renderer::setTreeBillboardDistance(float meters) {
     if (!std::isfinite(meters) || meters < 0) throw std::invalid_argument("Tree billboard distance must be finite and nonnegative");
+    if (meters != treeBillboardDistance_) atlas_.reset();
     treeBillboardDistance_ = meters;
 }
 
@@ -201,7 +203,8 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
             queryRange = &foreground;
         }
         const auto visibility = visibilityIndex.query(projectionView, forestDetail_,
-                                                     shadowPass || treeCulling_, selected, queryRange, &treeTemporal);
+            shadowPass || treeCulling_, selected, queryRange, &treeTemporal,
+            !shadowPass && atlasActive_ ? atlas_->trees() : nullptr);
         // The capture leaves the complete, sorted camera list intact. Both
         // passes filter it in the same order, including ties within a band.
         if (!shadowPass && treeDepthOrdering_)

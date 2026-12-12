@@ -69,6 +69,7 @@ class GpuTimer;
 class DoorLayer;
 class FloorplanLayer;
 class CameraOcclusion;
+class SceneryAtlas;
 enum class SceneryStage;
 class BoxLayer;
 class VehicleLayer;
@@ -186,9 +187,11 @@ public:
     void setCachedTerrainShader(bool enabled) { cachedTerrainShader_ = enabled; }
     void setRoofBatching(bool enabled) { fixedExteriorBatching_ = enabled; }
     void setWallBatching(bool enabled) { wallBatching_ = enabled; }
-    // Cache static scenery beyond the selected distance on a background
-    // rectangle. Gameplay adapts the refresh interval. Scope views bypass it.
+    // Cache distant static scenery as one background image or per-group
+    // tiles. Switching representations preserves the distance and F7 state.
     void setDistantSceneCache(bool enabled);
+    void setSceneryAtlas(bool enabled);
+    bool sceneryAtlasEnabled() const { return useAtlas_; }
     bool distantSceneCacheEnabled() const { return distantEnabled_; }
     void setDistantSceneDistance(float meters);
     float distantSceneDistance() const { return distantSceneDistance_; }
@@ -299,6 +302,7 @@ private:
     SceneryOcclusion* sceneryOcclusion_ = nullptr;
     SceneryStage sceneryStage_{};
     bool sparseCapture_ = false, partitionedScenery_ = false;
+    bool shareChunkSelection_ = false;
     const VisibilityBounds& cacheBoundsForDraw(std::size_t index, glm::vec3 eye, const glm::mat4& projection) const;
     bool hasDistantStatic(const Camera& camera, const glm::mat4& projection);
     void prepareStaticChunks(std::size_t index, const Model& model);
@@ -309,6 +313,9 @@ private:
     bool distantEnabled_ = false;
     float distantSceneDistance_ = 1000;
     bool objectShadows_ = true, skipHighestDetail_ = false;
+    friend class SceneryAtlas;
+    bool useAtlas_ = false, atlasActive_ = false;
+    std::unique_ptr<SceneryAtlas> atlas_;
     std::unique_ptr<DistantSceneCache> distantCache_;
     bool adaptiveScenery_ = false, cachedTerrainShader_ = false;
     bool canSpecializeTerrain() const;

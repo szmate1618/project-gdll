@@ -496,9 +496,13 @@ cmake --build build --target benchmark_distant_scene benchmark_zombie_crowd -j4
 ./build/benchmark_zombie_crowd assets/zombies/models build/benchmarks/distant-crowd-on --distant-cache 1
 ```
 
-The final three map arguments are optional rounds, frames per round and view
-substring filter. `cache-frames.csv` records whether the cache is active, its refreshes, and
-capture/near draw counts for every measured frame. Inspect
+After the output directory, optional arguments specify rounds, frames per
+round, view substring filter and cache mode. The default `rectangle` keeps
+the historical fixed cadence. Append `atlas` after the view filter to compare
+the live renderer to independently refreshed groups. Use separate output
+directories for the two modes. `cache-frames.csv` includes active and refresh
+flags, capture and live draw counts, and the number of atlas groups displayed,
+updated and drawn live due to missing or stale tiles. Inspect
 refresh and reuse frames separately as well as average cost and p95. Matching
 first-round captures show the same final simulated pose, after the same number
 of frames; image readbacks and query-drain waits are outside timing. AI, physics,
@@ -522,6 +526,18 @@ compares the same walk with completed frames at four fixed town cameras.
 The [scenery layering study](benchmarks/scenery-layers-2026-12-12.md)
 compares adaptive refresh, wider captures and independent distance bands,
 including the effect of water terrain patches on gameplay visibility.
+The [runtime impostor study](benchmarks/runtime-impostors-2026-12-12.md)
+compares on-demand images of individual buildings and groups of scenery
+with the current and wider captures. It includes a movement threshold
+sweep, image comparisons and matched gameplay walks.
+The [hierarchy and SIMD follow-up](benchmarks/atlas-hierarchy-2026-12-12.md)
+measures variable group sizes and isolates CPU visibility costs with the
+cache disabled, the single image and the prototype atlas.
+The [cached visibility experiment](benchmarks/cached-visibility-2026-12-12.md)
+tests how much work remains when the camera searches only for live
+geometry, including a version for the existing single-image cache.
+The [integrated renderer check](benchmarks/cached-visibility-2026-12-12.md#integrated-renderer-check)
+covers both modes in the viewer and the 1 km atlas overview.
 
 ### Other isolated renderer comparisons
 
