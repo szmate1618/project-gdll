@@ -71,6 +71,12 @@ out vec3 vNormal;
 out vec2 vUV;
 out vec4 vColor;
 out vec3 vWorldPosition;
+#if TOWN_GEOMETRY && defined(PACKED_BUILDINGS) && !defined(OPAQUE_TERRAIN)
+#define WALL_FINISHES
+uniform int uWallFinish;
+uniform float uWallFloor;
+out vec4 vWallPattern;
+#endif
 #if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(OPAQUE_TERRAIN)
 uniform int uGroundSurface;
 uniform float uWaterTime;
@@ -235,6 +241,19 @@ void main() {
 #endif
     vUV = aUV;
     vColor = aColor;
+#ifdef WALL_FINISHES
+    if (uWallFinish != 0) {
+        // Generated wall normals are flat. Project along the wall in metres,
+        // keeping the same orientation inside and out. Offset parallel faces
+        // independently and keep the first course of blocks on the floor.
+        vec2 n = normalize(vNormal).xz;
+        vec2 p = vec2(dot(worldPosition.xz, vec2(n.y, -n.x)), worldPosition.y - uWallFloor);
+        vec2 phase = aColor.a * vec2(3.73, 11.87) + dot(worldPosition.xz, n) / 5.31;
+        vec2 scale = uWallFinish == 1 ? vec2(2.24, 1.60) : vec2(3.2);
+        vec2 offset = uWallFinish == 4 ? vec2(phase.x, 0.0) : phase;
+        vWallPattern = vec4(p / scale + offset, p / 11.7 - phase.yx);
+    }
+#endif
 #if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(OPAQUE_TERRAIN)
     if (uGroundSurface == 5) {
         // These phases are linear over each triangle, including the baked

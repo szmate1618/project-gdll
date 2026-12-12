@@ -410,7 +410,13 @@ void checkBuildingAppearance() {
     building("building_b", 30);
     building("building_custom", 60);
     model.authoredFloorplans.emplace("building_custom", nullptr);
+    const auto panels = model.draws.size();
+    building("building_panels", 90);
+    model.buildingUses["building_panels"].type = "apartments";
+    for (auto i = panels; i < model.draws.size(); ++i)
+        model.draws[i].transform = glm::scale(model.draws[i].transform, {2.2f, 1, 1});
     card(model, {1, 2, -7}, {3, 3}, 2); // Visible through the clear part of the window.
+    const auto glass = model.primitives[2];
     auto other = model;
     std::reverse(other.draws.begin(), other.draws.end());
     viewer::prepareBuildingAppearance(model);
@@ -420,6 +426,11 @@ void checkBuildingAppearance() {
             "Near and far walls must share the same per-building palette");
     require(color(8) == glm::vec4(1) && model.primitives[10].material == 1,
             "Authored buildings must retain their original materials");
+    const auto& paneMesh = model.primitives[2];
+    require(paneMesh.vertices.size() == glass.vertices.size() && paneMesh.indices == glass.indices,
+            "Wall preparation must preserve the window mesh");
+    for (std::size_t i = 0; i < glass.vertices.size(); ++i)
+        require(paneMesh.vertices[i].position == glass.vertices[i].position, "Glass must stay in the wall plane");
     for (std::size_t i = 0; i < model.primitives.size(); ++i) {
         const auto& a = model.primitives[i];
         const auto& b = other.primitives[i];
@@ -446,6 +457,17 @@ void checkBuildingAppearance() {
     camera.setOrientation(-90, 0);
     renderer.render(camera);
     const auto wall = pixel(camera, {-1, 2, -6});
+    const auto nearPixels = colorPixels();
+    // Sample the plain middle of the front-facing plaster, away from trim,
+    // openings and shadows. It should have visible but subtle grain.
+    int lo = 255, hi = 0;
+    for (int y = height/2 - 25; y < height/2 + 25; ++y)
+        for (int x = width/2 - 150; x < width/2 - 30; ++x) {
+            const int red = nearPixels[(y * width + x) * 3];
+            lo = std::min(lo, red);
+            hi = std::max(hi, red);
+        }
+    require(hi - lo >= 5 && hi - lo < 60, "Flat plaster should show fine surface variation");
     require(pixel(camera, {-1, .6f, -6}).r < wall.r - 40 && pixel(camera, {-1, 3.9f, -6}).r < wall.r - 25,
             "The main floor must anchor the foundation band and the roof must shade the upper wall");
     const auto pane = pixel(camera, {.7f, 2, -6});
@@ -461,6 +483,15 @@ void checkBuildingAppearance() {
     renderer.setWallBatching(false);
     renderer.render(camera);
     require(colorPixels() == packed, "Packing must preserve the painted wall and roof colors");
+    // The 6.6 m detailed wall fits two equal panels, independent of world origin.
+    camera.setPosition({86.7f, 2, 0});
+    renderer.render(camera);
+    const auto joint = pixel(camera, {86.7f, 2, -6});
+    require(joint.r + 12 < std::min(pixel(camera, {86.4f, 2, -6}).r, pixel(camera, {87, 2, -6}).r),
+            "The joint must fall between window columns on a scaled facade");
+    camera.setPosition({0, 2, 0});
+    renderer.render(camera);
+    require(colorPixels() == nearPixels, "Returning from concrete panels changed the plaster or glass");
     viewer::Renderer::checkErrors("building finishes");
 }
 

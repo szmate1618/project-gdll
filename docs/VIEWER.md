@@ -1061,18 +1061,26 @@ records sorting cost, full-render timings and matching captures.
 ./build/godollo_viewer output/godollo.glb --fps --no-town-culling
 ```
 
-The viewer and multiplayer client pick plaster and roof colors from each
-generated building's stable ID at load time. Pitched roofs use a mix of clay
-and slate colors, while flat roofs use muted grays. Both wall detail levels
-carry the same plaster color. Authored landmarks retain their original finishes.
+The viewer and multiplayer client choose wall finishes at load time using
+the map's OSM building type. Apartments and dormitories get precast concrete
+panels, industrial buildings and warehouses get ribbed metal cladding, and
+garages get concrete blocks. Houses and buildings of unknown type get plaster.
+Each generated building's stable ID determines its paint and degree of wear.
+Both wall detail levels share the same base color. Pitched roofs use clay
+and slate colors, while flat roofs use muted grays. Authored landmarks
+retain their original finishes.
 
-Within the existing facade detail range (normally 120 m, extended by zoom),
-the walls gain a darker foundation band, soft shading under the roofline and
-subtle corner shading. The band follows the main floor on sloped sites.
-Window frames, crossbars, sills and inset shading share the glass panels.
-The pane centers retain 40% opacity. These finishes use up to three shared
-128 × 128 textures, with no additional geometry, draw calls or shadow passes.
-They leave the map files, collision and visibility through openings unchanged.
+Detailed walls have fine grain, uneven paint, rain streaks and damp patches
+near the ground. On older-looking plaster, chips can expose the brick beneath.
+Panel joints follow the spacing of the generated window columns. These
+patterns fade between 48 and 100 m. Foundation, corner and roofline shading
+remain through the facade detail range (normally 120 m, extended by zoom).
+The foundation band follows the main floor on sloped sites.
+
+All finishes use one repeating 512 × 512 texture for surface detail. Frames,
+crossbars, sills and inset shading still use the two shared 128 × 128 window
+textures, with 40% opacity at pane centers. The finishes add no geometry,
+draw calls or shadow passes. Map files, collision and openings stay unchanged.
 
 At load time the renderer merges fixed roofs, entrance ramps and landings, and
 balcony railings by material and 128 m world X/Z cell. Roofs and entrances use

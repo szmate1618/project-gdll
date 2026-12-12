@@ -112,6 +112,7 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
             DrawGPU draw{source.primitive, source.transform, glm::inverseTranspose(glm::mat3(source.transform)),
                          glm::vec3(source.transform * glm::vec4(mesh.center, 1.0f)), glm::determinant(glm::mat3(source.transform)) < 0};
             draw.buildingDetail = source.detailDistance > 0.0f && !source.lowDetail;
+            draw.wallFloor = source.buildingFloor.value_or(0.f);
             draw.terrain = source.name.rfind("terrain", 0) == 0;
             draw.road = source.name.rfind("roads_", 0) == 0;
             draw.railway = source.name.rfind("railways_", 0) == 0;
@@ -199,10 +200,13 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination, const std:
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     destination.textures.resize(model.textures.size());
     std::vector<bool> fenceTextures(model.textures.size(), false);
+    std::vector<bool> wallPatterns(model.textures.size(), false);
     for (auto& material : destination.materials) {
-        if (material.minifiedAlphaCutoff <= 0 || material.baseColorTexture < 0 ||
+        if (material.baseColorTexture < 0 ||
             static_cast<std::size_t>(material.baseColorTexture) >= fenceTextures.size()) continue;
         const auto textureIndex = static_cast<std::size_t>(material.baseColorTexture);
+        if (material.wallFinish != WallFinish::None) wallPatterns[textureIndex] = true;
+        if (material.minifiedAlphaCutoff <= 0) continue;
         fenceTextures[textureIndex] = true;
         const int imageIndex = model.textures[textureIndex].image;
         if (imageIndex < 0 || static_cast<std::size_t>(imageIndex) >= model.images.size()) continue;
@@ -227,7 +231,8 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination, const std:
             throw std::runtime_error("Model texture exceeds this GPU's maximum texture size");
         glGenTextures(1, &destination.textures[i]);
         glBindTexture(GL_TEXTURE_2D, destination.textures[i]);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, image.width, image.height,
+        // The procedural wall channels store linear masks, not sRGB paint.
+        glTexImage2D(GL_TEXTURE_2D, 0, wallPatterns[i] ? GL_RGBA8 : GL_SRGB8_ALPHA8, image.width, image.height,
                      0, GL_RGBA, GL_UNSIGNED_BYTE, image.rgba.data());
         // glTF UVs have their origin at the image's first row. Do not flip.
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, texture.minFilter);
@@ -427,13 +432,15 @@ void Renderer::applyMaterial(const ModelGPU& model, const Material& mat, bool mi
     const MaterialState state{mat.baseColor,
         textured ? model.textures[static_cast<std::size_t>(texture)] : 0,
         packedSolid ? 3 : mat.alphaMode == "MASK" ? 1 : mat.alphaMode == "BLEND" ? 2 : 0,
-        mat.alphaCutoff, mat.minifiedAlphaCutoff, mat.unlit};
+        mat.alphaCutoff, mat.minifiedAlphaCutoff, mat.unlit, mat.wallFinish};
     if (!materialState_ || state.baseColor != materialState_->baseColor)
         glUniform4fv(colorLocation_, 1, glm::value_ptr(state.baseColor));
     if (!materialState_ || textured != (materialState_->texture != 0))
         glUniform1i(hasTextureLocation_, textured);
     if (!materialState_ || state.unlit != materialState_->unlit)
         glUniform1i(unlitLocation_, state.unlit);
+    if (wallFinishLocation_ >= 0 && (!materialState_ || state.wallFinish != materialState_->wallFinish))
+        glUniform1i(wallFinishLocation_, static_cast<int>(state.wallFinish));
     if (!materialState_ || state.alphaMode != materialState_->alphaMode)
         glUniform1i(alphaLocation_, state.alphaMode);
     if (!materialState_ || state.alphaCutoff != materialState_->alphaCutoff)
@@ -448,7 +455,10 @@ void Renderer::applyMaterial(const ModelGPU& model, const Material& mat, bool mi
 const Renderer::MeshGPU& Renderer::bindSceneMesh(const DrawGPU& draw) {
     setGroundSurface(draw.surface);
     const auto& mesh = model_.meshes[draw.primitive];
-    applyMaterial(model_, mesh.material, draw.mirrored);
+    const auto& surface = material(model_, mesh.material);
+    applyMaterial(model_, surface, draw.mirrored);
+    if (surface.wallFinish != WallFinish::None && wallFloorLocation_ >= 0)
+        glUniform1f(wallFloorLocation_, draw.wallFloor);
     glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(draw.transform));
     glUniformMatrix3fv(normalLocation_, 1, GL_FALSE, glm::value_ptr(draw.normalMatrix));
     glBindVertexArray(mesh.vao);

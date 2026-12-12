@@ -36,6 +36,10 @@ struct Texture {
     int wrapT = 10497;
 };
 
+// Runtime only. Detailed generated walls sample a shared pattern texture
+// instead of a glTF base color. Values are shared with basic.frag.
+enum class WallFinish : std::uint8_t { None, Plaster, Panels, Cladding, Blocks };
+
 struct Material {
     glm::vec4 baseColor{1.0f};
     int baseColorTexture = -1;
@@ -47,6 +51,7 @@ struct Material {
     // at every texture footprint; a positive value requests a distant floor.
     // Upload raises that floor if needed to stay above the image's mean opacity.
     float minifiedAlphaCutoff = 0.0f;
+    WallFinish wallFinish = WallFinish::None;
 };
 
 struct Primitive {

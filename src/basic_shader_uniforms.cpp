@@ -16,6 +16,8 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     alphaLocation_ = glGetUniformLocation(program, "uAlphaMode");
     cutoffLocation_ = glGetUniformLocation(program, "uAlphaCutoff");
     minifiedCutoffLocation_ = glGetUniformLocation(program, "uMinifiedAlphaCutoff");
+    wallFinishLocation_ = glGetUniformLocation(program, "uWallFinish");
+    wallFloorLocation_ = glGetUniformLocation(program, "uWallFloor");
     instancedLocation_ = glGetUniformLocation(program, "uInstanced");
     treeCanopyLocation_ = glGetUniformLocation(program, "uTreeCanopyShading");
     treeBillboardModeLocation_ = glGetUniformLocation(program, "uTreeBillboardMode");

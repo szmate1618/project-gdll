@@ -34,6 +34,15 @@ uniform bool uZombieCullBackfaces;
 uniform vec4 uBaseColor;
 uniform sampler2D uBaseTexture;
 uniform bool uHasTexture;
+#if TOWN_GEOMETRY && defined(PACKED_BUILDINGS) && !defined(OPAQUE_TERRAIN)
+#define WALL_FINISHES
+// WallFinish in model.hpp: ordinary material, plaster, panels, metal, blocks.
+uniform int uWallFinish;
+in vec4 vWallPattern;
+uniform float uWallFloor;
+#else
+const int uWallFinish = 0;
+#endif
 #if TOWN_GEOMETRY && !defined(GRASS_TUFTS)
 uniform int uGroundSurface; // 0 off, 1 grass, 2 asphalt, 3 dirt, 4 gravel, 5 water
 #ifndef OPAQUE_TERRAIN
@@ -343,6 +352,80 @@ float stainNoise(vec2 p) {
 }
 #endif
 
+#ifdef WALL_FINISHES
+// vUV holds the facade bay coordinate and metres below the local roofline.
+vec3 wallColor(vec3 paint, vec3 outward, float distanceFromEye) {
+    // Grain, mottling, bonded masonry and runoff share a mipmapped tile.
+    // Sample before the distance cutoff so implicit derivatives are valid.
+    vec4 fine = texture(uBaseTexture, vWallPattern.xy);
+    vec4 broad = texture(uBaseTexture, vWallPattern.zw);
+    float height = vWorldPosition.y - uWallFloor;
+    float eave = 1.0 - smoothstep(.035, .36, vUV.y);
+    float shade = 1.0 - .38 * eave;
+    float facing = 1.0;
+    if (height < .55) {
+        float footing = .53 + .13 * smoothstep(0.0, .38, height);
+        facing = smoothstep(.42, .445, height);
+        shade *= mix(footing, 1.0, facing) * mix(.81, 1.0, smoothstep(.45, .55, height));
+    }
+    // Approximate the original sRGB foundation and eave profile in linear light.
+    paint *= shade * shade * (.72 + .28 * shade);
+
+    // A unit across vUV.x spans one window column. Compare its screen
+    // derivative with metres along the wall to recover the actual width.
+    float x = dot(vWorldPosition.xz, vec2(outward.z, -outward.x));
+    float footprint = fwidth(x);
+    float bayWidth = footprint / max(fwidth(vUV.x), .00001);
+    float vertical = fwidth(height);
+    float fromCenter = abs(fract(vUV.x) - .5) * bayWidth;
+    if (distanceFromEye >= 100.0 || abs(outward.y) > .5) return paint;
+    float fade = 1.0 - smoothstep(48.0, 100.0, distanceFromEye);
+    float wear = vColor.a;
+    float grain = fine.r - .5;
+    float patches = .64 * broad.g + .36 * fine.g;
+    float exposure = clamp((patches - .40) * 4.0, 0.0, 1.0);
+    float runs = smoothstep(.53, .88, .68 * broad.a + .32 * fine.a);
+    float dirt = wear * (.08 + .32 * exposure + .25 * eave);
+    vec3 surface = paint * (1.0 + .26 * grain + (.22 + .62 * wear) * (patches - .5)) * (1.0 - dirt * runs);
+    float wet = 0.0;
+    if (height < 1.4) {
+        // Runoff at the lower corners of the generated 1.2 m openings.
+        float below = .90 - height;
+        float drip = clamp(1.0 - 6.0 * abs(fromCenter - .60), 0.0, 1.0)
+                   * clamp(min(below * 16.0, 1.0 - 1.2 * below), 0.0, 1.0);
+        wet = 1.0 - smoothstep(.20, .87, height + .74 * (.5 - patches) - .18 * runs);
+        surface *= 1.0 - wear * (wet * (vec3(.34, .22, .39) + .24 * runs) + drip * (.09 + .24 * runs));
+    }
+    if (uWallFinish == 1) {
+        // Worn paint exposes the gray undercoat and then red brick.
+        float erosion = patches + .095 * grain + .06 * runs
+                      + .09 * wet + .07 * eave + .30 * wear;
+        if (erosion > .974) {
+            float chipped = smoothstep(.974, 1.003, erosion) * facing;
+            float exposed = smoothstep(1.016, 1.042, erosion);
+            vec3 brick = mix(vec3(.48, .43, .35), vec3(.53, .22, .105), smoothstep(.31, .45, fine.b));
+            vec3 substrate = mix(vec3(.56, .51, .43), brick * (.32 + 1.25 * fine.b), exposed);
+            surface = mix(surface, substrate * (1.0 + .36 * grain) * shade * shade, chipped);
+        }
+    } else if (uWallFinish == 2) {
+        // Precast concrete. Soften narrow joints to their pixel footprint.
+        float joint = min(.5 * bayWidth - fromCenter, abs(mod(height + 1.5, 3.0) - 1.5));
+        float pixel = max(footprint, vertical);
+        float seam = clamp((.021 + pixel - joint) / (.015 + pixel), 0.0, 1.0);
+        surface *= 1.0 - facing * (.48 * seam / (1.0 + 26.0 * pixel) + .09 * runs);
+    } else if (uWallFinish == 3) {
+        // Folded sheet metal, with a bright and dark bevel on each rib.
+        float t = fract(x / .19);
+        float rib = max(0.0, 1.0 - 11.0 * abs(t - .13)) - max(0.0, 1.0 - 11.0 * abs(t - .39));
+        float resolved = 1.0 - smoothstep(.009, .050, footprint);
+        surface *= 1.0 + facing * resolved * (.30 * rib - .09 * (1.0 - smoothstep(.1, .2, abs(t - .26))));
+    } else if (uWallFinish == 4) {
+        surface *= 1.0 + facing * 1.18 * (fine.b - .5);
+    }
+    return mix(paint, surface, fade);
+}
+#endif
+
 #if TOWN_GEOMETRY && !defined(GRASS_TUFTS)
 void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye) {
     vec2 p = vWorldPosition.xz;
@@ -449,7 +532,7 @@ void main() {
     vec4 color = vColor;
 #else
     vec4 color = uBaseColor * vColor;
-    if (uHasTexture && (!uShadowPass || uAlphaMode == 1)) color *= texture(uBaseTexture, vUV);
+    if (uHasTexture && uWallFinish == 0 && (!uShadowPass || uAlphaMode == 1)) color *= texture(uBaseTexture, vUV);
 #endif
 #if ZOMBIE_WOUNDS
     if (cavityInterior) color = vec4(0.231, 0.00792, 0.0132, 1.0);
@@ -459,11 +542,14 @@ void main() {
         fragColor = vec4(0.0);
         return;
     }
+    float distanceFromEye = length(vWorldPosition - uEye);
     vec3 normal = normalize(vNormal);
+#ifdef WALL_FINISHES
+    if (uWallFinish != 0) color.rgb = wallColor(color.rgb, normal, distanceFromEye);
+#endif
 #ifndef GRASS_TUFTS
     if (!gl_FrontFacing) normal = -normal;
 #endif
-    float distanceFromEye = length(vWorldPosition - uEye);
 #if !TOWN_GEOMETRY && !defined(TREE_CARDS)
     if (vBodyStain.w > .001 && distanceFromEye < 50.0) {
         float coverage = .54 * vBodyStain.w;

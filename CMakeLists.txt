@@ -186,7 +186,8 @@ add_library(viewer_zombie_animation_buffer STATIC src/zombie_animation_buffer.cp
 target_link_libraries(viewer_zombie_animation_buffer PUBLIC viewer_model)
 viewer_warnings(viewer_zombie_animation_buffer)
 
-add_library(viewer_building_batches STATIC src/building_appearance.cpp src/building_batch.cpp src/building_draw_buffer.cpp src/building_visibility.cpp src/terrain_horizon.cpp
+add_library(viewer_building_batches STATIC src/building_appearance.cpp src/wall_finish.cpp
+    src/building_batch.cpp src/building_draw_buffer.cpp src/building_visibility.cpp src/terrain_horizon.cpp
     src/scenery_occlusion.cpp src/scenery_panels.cpp src/scenery_projection.cpp)
 target_link_libraries(viewer_building_batches PUBLIC viewer_visibility)
 viewer_warnings(viewer_building_batches)
@@ -1570,6 +1571,11 @@ if(BUILD_TESTING AND GD_VIEWER)
     viewer_warnings(test_streetlight_renderer)
     add_test(NAME viewer_streetlight_renderer COMMAND test_streetlight_renderer)
     set_tests_properties(viewer_streetlight_renderer PROPERTIES SKIP_RETURN_CODE 77)
+
+    add_executable(test_building_appearance tests/test_building_appearance.cpp)
+    target_link_libraries(test_building_appearance PRIVATE viewer_building_batches)
+    viewer_warnings(test_building_appearance)
+    add_test(NAME viewer_building_appearance COMMAND test_building_appearance)
 
     add_executable(test_roof_batch tests/test_roof_batch.cpp)
     target_link_libraries(test_roof_batch PRIVATE viewer_building_batches)

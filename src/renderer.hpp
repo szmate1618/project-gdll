@@ -355,6 +355,7 @@ private:
         bool buildingDetail = false;
         bool terrain = false, road = false, railway = false;
         GroundSurface surface{};
+        float wallFloor = 0.f;
     };
     struct ModelGPU {
         std::vector<MeshGPU> meshes;
@@ -567,6 +568,7 @@ private:
         int alphaMode;
         float alphaCutoff, minifiedAlphaCutoff;
         bool unlit;
+        WallFinish wallFinish;
     };
     // Material uniforms belong to the active program; texture is the unit-0 2D binding.
     // Culling/winding remain explicit because individual layers override them.

@@ -1,5 +1,5 @@
 #include "ground_detail.hpp"
-#include "ground_effect_grid.hpp"
+#include "surface_noise.hpp"
 
 #include <stb_image.h>
 #include <algorithm>
@@ -42,20 +42,8 @@ std::vector<float> grass(const std::filesystem::path& image) {
     return luminance;
 }
 
-// Periodic value noise. All grid sizes divide the tile, including the
-// derivative taps that wrap across the seam.
-float randomAt(int x, int y, int cells) {
-    const auto h = groundCellSeed({x & (cells-1), y & (cells-1)});
-    return float(h >> 8) / 16777216.f;
-}
-
-float noise(int x, int y, int size, int cells) {
-    const int step = size / cells, i = x / step, j = y / step;
-    const float u = glm::smoothstep(0.f, float(step), float(x % step));
-    const float v = glm::smoothstep(0.f, float(step), float(y % step));
-    return glm::mix(glm::mix(randomAt(i,j,cells), randomAt(i+1,j,cells), u),
-                    glm::mix(randomAt(i,j+1,cells), randomAt(i+1,j+1,cells), u), v);
-}
+using surface::noise;
+using surface::randomAt;
 
 std::vector<float> road(GroundSurface surface, int size) {
     std::vector<float> values(size*size);
