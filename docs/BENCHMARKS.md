@@ -519,6 +519,9 @@ refreshes from intervening frames. Join timing and draw data by frame ID
 within each round and mode because asynchronous queries can finish out of order.
 The [uncached daytime follow-up](benchmarks/town-typical-2026-12-09.md)
 compares the same walk with completed frames at four fixed town cameras.
+The [scenery layering study](benchmarks/scenery-layers-2026-12-12.md)
+compares adaptive refresh, wider captures and independent distance bands,
+including the effect of water terrain patches on gameplay visibility.
 
 ### Other isolated renderer comparisons
 
@@ -709,6 +712,11 @@ The benchmark checks this cadence and compares four modes in balanced order.
 `both` enables both changes. Use multiples of four rounds and four frames.
 The first round also compares color and depth on a fresh and a reused frame.
 Use views with distant scenery throughout the measurement.
+The harness loads the base map. For a water-patched map, use the
+[gameplay walk](#first-person-gameplay-walk) with the adjacent `water.glb`
+and compare against `--no-terrain-horizon`. The [water and building
+checks](benchmarks/scenery-layers-2026-12-12.md#water-and-building-checks)
+report capture draw counts and image comparisons.
 See the [250 m and 500 m gameplay and rendering results](benchmarks/cached-horizon-2026-12-10.md).
 
 ```bash

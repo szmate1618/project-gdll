@@ -227,8 +227,23 @@ void checkSparseCapture(viewer::SceneDepthMode mode) {
     require(renderer.distantCacheStats().refreshed, "Returning to the street did not find distant terrain");
     viewer::Renderer::checkErrors("sparse scenery capture");
 }
-void checkCachedRidge(viewer::SceneDepthMode mode) {
+enum class Ground { Grid, Water, Unknown };
+void checkCachedRidge(viewer::SceneDepthMode mode, Ground ground) {
     auto model=ridgeModel();
+    if (ground != Ground::Grid) {
+        // Keep all original grid samples, but cut a depression into one
+        // triangle with a new vertex, as a water terrain patch can do.
+        auto& terrain = model.primitives.front();
+        auto& indices = terrain.indices;
+        const auto a = indices[0], b = indices[1], c = indices[2];
+        auto& vertices = terrain.vertices;
+        const auto center = (vertices[a].position + vertices[b].position + vertices[c].position) / 3.f;
+        const auto bed = static_cast<std::uint32_t>(vertices.size());
+        if (ground == Ground::Water) model.terrainPatch = viewer::Model::TerrainPatch{0,bed,b};
+        vertices.push_back({center - glm::vec3(0,3,0), {0,1,0}});
+        indices.erase(indices.begin(),indices.begin()+3);
+        indices.insert(indices.end(), {a,b,bed, b,c,bed, c,a,bed});
+    }
     quad(model,{0,40,-1100},{40,0,0},{0,30,0},{1,0,0,1});
     model.draws.back().name = "building_hidden_roof";
     quad(model,{130,135,-1100},{40,0,0},{0,120,0},{0,1,0,1});
@@ -238,6 +253,10 @@ void checkCachedRidge(viewer::SceneDepthMode mode) {
     quad(model,{-40,18,-247},{10,0,0},{0,10,0},{0,0,1,1});
     model.draws.back().name = "building_edge_roof";
     viewer::TerrainHorizon ridge(model);
+    const bool canCullRidge = ground != Ground::Unknown;
+    require(ridge.supported() == canCullRidge && ridge.completeGrid() == (ground == Ground::Grid),
+            "Unexpected terrain grid eligibility");
+    viewer::SceneryOcclusion mask(model);
     viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
     renderer.setSceneDepthMode(mode);
     renderer.resize(320,180);
@@ -246,9 +265,11 @@ void checkCachedRidge(viewer::SceneDepthMode mode) {
     renderer.setGroundFog(false);
     viewer::Camera camera;
     std::vector<std::vector<unsigned char>> reference;
+    std::vector<std::size_t> selected;
     for (int pass = 0; pass < 3; ++pass) {
         const bool enabled = pass != 0;
         renderer.setCachedTerrainShader(pass == 2);
+        if (ground != Ground::Grid && pass == 2) renderer.setSceneryOcclusion(&mask,viewer::SceneryStage::Merged);
         renderer.setTerrainHorizon(enabled ? &ridge : nullptr);
         renderer.setDistantSceneCache(true);
         renderer.setDistantSceneDistance(250);
@@ -260,12 +281,23 @@ void checkCachedRidge(viewer::SceneDepthMode mode) {
             const auto stats = renderer.distantCacheStats();
             require(stats.active && stats.refreshed == (frame==0 || frame>=4),
                     "Ridge test changed cache refresh cadence");
-            require(renderer.sceneStats().horizonBatches == (enabled && (frame==0 || frame==4) ? 1u : 0u),
+            require(renderer.sceneStats().horizonBatches == (enabled && canCullRidge && (frame==0 || frame==4) ? 1u : 0u),
                     "Only a ridge drawn into this capture may hide a cached building");
+            require(!stats.covered && !stats.hiddenNodes && !stats.hiddenRanges,
+                    "Patched terrain must not enable foreground occlusion");
             if (frame<4) require(pixel(camera,{-40,18,-247}).b > 240,
                                  "Movement lost a live building at the cache boundary");
-            if (!enabled) reference.push_back(pixels(320,180));
-            else require(reference[frame]==pixels(320,180), "Ridge culling changed a fresh or reused rectangle");
+            const auto visible = renderer.sceneStats().visible;
+            if (!enabled) {
+                reference.push_back(pixels(320,180));
+                selected.push_back(visible);
+            } else {
+                require(reference[frame]==pixels(320,180), "Building culling changed a fresh or reused rectangle");
+                if (!stats.refreshed)
+                    require(visible < selected[frame], "Reuse still selected distant building batches");
+                else if (!canCullRidge)
+                    require(visible == selected[frame], "Unverified terrain lost buildings during capture");
+            }
         }
     }
     viewer::Renderer::checkErrors("cached terrain horizon");
@@ -442,7 +474,8 @@ int main() {
             if (mode == viewer::SceneDepthMode::Reversed32 && !reversed) continue;
             run(mode);
             checkBatchedTown(mode);
-            checkCachedRidge(mode);
+            for (const auto ground : {Ground::Grid, Ground::Water, Ground::Unknown})
+                checkCachedRidge(mode,ground);
             checkSparseCapture(mode);
         }
         std::cout << "Distant cache rendering passed (" << glGetString(GL_RENDERER) << ")\n";

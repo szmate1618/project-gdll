@@ -822,12 +822,13 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     }
     const bool restrictedView = occlusion && (occlusion->full || occlusion->portalVisibility);
     const auto& nearQuery = restrictedView ? occlusion->query : projectionView;
-    // A visible distant terrain chunk guarantees the cache will be used.
-    // Defer building selection until update tells us which pass needs it.
-    const bool terrainCache = cacheRequested && terrainHorizon_ && terrainHorizon_->supported() &&
-        sceneCulling_ && !occlusion && !forestViewRange_ && !buildingVisibility_.empty() &&
-        !staticChunks_.empty() && staticChunks_[0] &&
+    // A distant terrain chunk guarantees a cache pass even after water
+    // patches change the grid. Only capture occlusion needs a valid grid.
+    const bool deferTown = cacheRequested && terrainHorizon_ && sceneCulling_ &&
+        !occlusion && !forestViewRange_ && !buildingVisibility_.empty() &&
+        !staticChunks_.empty() && sceneDraws_.front().terrain && staticChunks_[0] &&
         hasDistantChunks(*staticChunks_[0], projectionView, camera.position());
+    const bool canMask = deferTown && sceneryOcclusion_ && terrainHorizon_->completeGrid();
     const auto gatherCachedTown = [&](const TerrainHorizon* ridge, const HorizontalVisibilityRange* live,
                                       SceneryOcclusion* scenery = nullptr) {
         gatherVisibleSceneDraws(projectionView, camera.position(), projection, nullptr, ridge, live, scenery);
@@ -836,8 +837,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             prepareTownShader();
         selectBasicShader(true);
     };
-    if (cacheRequested && !terrainCache) gatherCachedTown(nullptr, nullptr);
-    const bool cache = cacheRequested && (terrainCache || hasDistantStatic(camera, projection));
+    if (cacheRequested && !deferTown) gatherCachedTown(nullptr, nullptr);
+    const bool cache = cacheRequested && (deferTown || hasDistantStatic(camera, projection));
     if (cache) {
         if (!distantCache_) distantCache_ = std::make_unique<DistantSceneCache>(shaderDirectory_);
         distantCache_->setAdaptive(adaptiveScenery_);
@@ -846,13 +847,13 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         // An incomplete background is safe only while the same foreground
         // proof applies. This also handles entering a portal or a restricted view.
-        if (sparseCapture_ && (!terrainCache || !sceneryOcclusion_->reusable(camera.position(),projection)))
+        if (sparseCapture_ && (!canMask || !sceneryOcclusion_->reusable(camera.position(),projection)))
             distantCache_->invalidate();
         distantCache_->update(camera, projection, width_, height_, cacheSeconds,
             [&](const glm::mat4& captureView, const glm::mat4& captureProjection) {
                 sparseCapture_=false;
-                if (terrainCache) {
-                    if (sceneryOcclusion_) {
+                if (deferTown) {
+                    if (canMask) {
                         sparseCapture_=sceneryOcclusion_->prepare(sceneVisibility_,*terrainHorizon_,camera.position(),
                             captureView,captureProjection,distantSceneDistance_,width_,height_,sceneryStage_);
                         distantCache_->stats.bypass=sceneryOcclusion_->stats.bypass;
@@ -878,7 +879,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                 distantCache_->stats.drawCalls += sceneStats_.drawCalls + treeStats_.drawCalls + forestStats_.drawCalls;
             });
         distantStats_ = distantCache_->stats;
-        if (terrainCache && !distantStats_.refreshed) {
+        if (deferTown && !distantStats_.refreshed) {
             // The split is anchored at the capture, even as the camera moves.
             const auto eye = distantCache_->origin();
             const HorizontalVisibilityRange live{{eye.x,eye.z}, distantSceneDistance_};

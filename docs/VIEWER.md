@@ -1190,11 +1190,14 @@ without changing the horizon or sunlight settings. See the
 - Terrain horizon culling tests complete fixed exterior and distant wall batches
   against ridges on the generated terrain grid. It needs ordinary camera
   projection and town culling. It skips clipped forest views,
-  active indoor or general occlusion results, unsupported grids and cameras
-  too close to or below the ground. Trees and shadow casters keep their own queries.
+  active indoor or general occlusion results and unsupported meshes. Water
+  patches interrupt the horizon only where original terrain triangles are
+  missing. Direct rendering also requires intact ground around the eye and
+  enough clearance above it. Trees and shadow casters keep their own queries.
   The [distant scenery cache](DISTANT_SCENE_CACHE.md#terrain-horizon) uses
   only ridges within the captured scenery. Between refreshes it skips
-  distant static batches already handled by that image.
+  distant static batches already handled by that image, even on terrain
+  without a usable horizon. `--no-terrain-horizon` disables both checks.
 - With sun shadows enabled, receiver culling restricts the caster query and raster area
   to shadow texels that could affect visible surfaces within 120 m. It retains
   the light's full upstream range, texel snapping and filtering margin.

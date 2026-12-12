@@ -70,6 +70,9 @@ void replaceTerrain(Model& town, Model& layer, std::vector<DrawInstance>::iterat
     }
     if (next != removed.size()) throw std::runtime_error("Invalid water terrain face order or index");
     const auto offset = static_cast<std::uint32_t>(original.vertices.size());
+    // The second index of a generated NW-SW-SE triangle is the row stride.
+    // Save it before a cut can remove that very first triangle.
+    town.terrainPatch = Model::TerrainPatch{base->primitive, offset, original.indices[1]};
     for (const auto index : replacement.indices) indices.push_back(offset + index);
     original.vertices.insert(original.vertices.end(), replacement.vertices.begin(), replacement.vertices.end());
     original.indices.swap(indices);

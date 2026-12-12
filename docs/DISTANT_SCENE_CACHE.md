@@ -51,9 +51,14 @@ selected for the current frame. During reuse this can exclude distant batches.
 
 ## Terrain horizon
 
-On generated heightfields, a visible distant terrain chunk lets the renderer
-decide which building batches to select before sorting the town. A refresh
-uses the capture camera. It ignores ridges in the live foreground because
+When a visible distant terrain chunk guarantees a cache pass, the renderer
+waits to see whether it needs a new capture before selecting buildings.
+On reuse it skips groups of static buildings wholly outside the horizontal
+cache radius around the **last capture position**. Batches crossing the
+boundary still go through the ordinary three-dimensional check. This
+distance test works even when the terrain cannot supply a horizon.
+
+A refresh uses the capture camera. It ignores ridges in the live foreground because
 the camera can move between captures and expose the landscape behind them.
 Sampling starts one maximum horizontal terrain chunk diagonal beyond the
 selected distance. Even a chunk extending back toward the camera at that
@@ -66,22 +71,28 @@ before reaching the nearest part of the batch. Together they prove a
 crossing of the continuous terrain inside the captured image. This also
 handles rays that enter the distant region already below the terrain.
 
-Between refreshes the renderer skips grouped static buildings wholly outside
-the horizontal cache radius around the **last capture position**. Batches
-crossing the boundary still go through the ordinary three-dimensional check.
-The camera can move and turn without reusing any prior horizon as a live
-occluder. Indoor occlusion, clipped forest views and unsupported grids keep
-the existing selection path. Use `--no-terrain-horizon` to disable both
-parts of this optimization.
+Water changes the surface between the original height samples. A creek
+can run below all four corners of a cell. The loader preserves the original
+grid dimensions and the renderer checks which pairs of triangles remain.
+It counts cells missing either triangle in a summed-area table, so checking
+a rectangle takes four lookups. Each angular interval must have intact
+ground across both samples **and the whole strip between them**. A cut
+breaks the proof. A later valley and ridge can establish a new crossing
+on the far bank, even when the camera is beside the water. The renderer
+uses no assumed creek depth or water level.
+
+Indoor occlusion and clipped forest views keep their ordinary selection
+path. Use `--no-terrain-horizon` to disable both the ridge and distance
+shortcuts for comparison. The [layering study](benchmarks/scenery-layers-2026-12-12.md)
+compares building selection, wider captures and two distance bands.
 
 ## Foreground occlusion on refresh
 
 Foreground occlusion is off by default at every cache distance in the viewer
 and multiplayer client. With the distant scenery cache enabled, pass
 `--scenery-occlusion` to enable the mask and its chunk-search shortcuts.
-The mask uses the same outdoor eligibility checks as the cached terrain
-horizon. Scopes, indoor occlusion, restricted forest views and unsupported
-terrain grids retain the original renderer.
+The mask requires a complete terrain grid. It stays off on water-patched
+maps, in scopes, during indoor occlusion and in restricted forest views.
 The switch does not enable the cache or change saved preferences.
 
 The renderer queries its existing spatial index for nearby opaque building

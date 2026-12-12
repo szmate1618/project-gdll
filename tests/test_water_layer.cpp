@@ -151,7 +151,17 @@ int main(int argc, char** argv) try {
     auto& tree = trees.instances.emplace_back();
     tree.transform[3] = {0, 0, 10, 1};
     tree.boundsMax.y = 5;
+    const auto ground = std::find_if(model.draws.begin(), model.draws.end(),
+        [](const auto& draw) { return draw.name == "terrain"; });
+    require(ground != model.draws.end(), "Missing fixture terrain");
+    const auto terrain = ground->primitive;
+    const auto originalVertices = model.primitives.at(terrain).vertices.size();
+    const auto stride = model.primitives.at(terrain).indices.at(1);
     viewer::applyWaterLayer(model, water, town, &trees);
+    require(model.terrainPatch && model.terrainPatch->primitive == terrain &&
+            model.terrainPatch->originalVertices == originalVertices && model.terrainPatch->gridStride == stride &&
+            originalVertices < model.primitives.at(terrain).vertices.size(),
+            "Water patch lost the layout of the original terrain vertices");
     require(model.primitives.at(dryFence.primitive).indices == dryIndices,
             "Fitting a creek fence also changed its shared dry-land instance");
     require(tree.transform[3].y < -2.9f && std::abs(tree.boundsMax.y - tree.transform[3].y - 5) < .001f,

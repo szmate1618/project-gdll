@@ -98,6 +98,12 @@ struct Model {
         glm::dvec2 origin;
     };
     std::optional<GeographicFrame> geographicFrame;
+    // Water keeps the original vertices first. These are layout hints only.
+    // A consumer must check which original triangles actually survived.
+    struct TerrainPatch {
+        std::size_t primitive, originalVertices, gridStride;
+    };
+    std::optional<TerrainPatch> terrainPatch;
 };
 
 // Throws std::runtime_error including the input path on invalid/unsupported data.

@@ -11,14 +11,15 @@ TerrainHorizon::TerrainHorizon(const Model& model) {
         glm::determinant(glm::mat3(draw.transform)) <= 0) return;
     const auto& mesh = model.primitives.at(draw.primitive);
     if (mesh.material >= 0 && model.materials.at(mesh.material).alphaMode != "OPAQUE") return;
-    const auto size = mesh.vertices.size();
-    if (size < 4 || size > std::size_t(std::numeric_limits<int>::max()) || mesh.indices.size() < 6) return;
-    // terrain.py emits two runs, NW-SW-SE then NW-SE-NE. Check every
-    // triangle so holes, cuts and unrelated terrain meshes fail open.
-    const std::size_t width = mesh.indices[1];
+    const auto* patch = model.terrainPatch && model.terrainPatch->primitive == draw.primitive
+        ? &*model.terrainPatch : nullptr;
+    const auto size = patch ? patch->originalVertices : mesh.vertices.size();
+    if (size < 4 || size > mesh.vertices.size() || size > std::size_t(std::numeric_limits<int>::max()) ||
+        mesh.indices.size() < 6) return;
+    const std::size_t width = patch ? patch->gridStride : mesh.indices[1];
     if (width < 2 || width >= size || size % width) return;
     const auto height = size / width, cells = (width-1)*(height-1);
-    if (mesh.indices.size() != cells*6) return;
+    if (!patch && mesh.indices.size() != cells*6) return;
     const auto point = [&](std::size_t i) {
         return glm::dvec3(draw.transform * glm::vec4(mesh.vertices[i].position, 1));
     };
@@ -33,15 +34,45 @@ TerrainHorizon::TerrainHorizon(const Model& model) {
         const auto offset = (glm::dvec2(p.x,p.z)-origin_)/step_ - glm::dvec2(x,z);
         if (!std::isfinite(p.y) || !(glm::length(offset) < .0005)) return;
         heights[i] = float(p.y);
-        if (x+1 == width || z+1 == height) continue;
-        const auto* a = mesh.indices.data() + 3*(z*(width-1)+x);
-        const auto* b = a + 3*cells;
-        if (a[0]!=i || a[1]!=i+width || a[2]!=i+width+1 ||
-            b[0]!=i || b[1]!=i+width+1 || b[2]!=i+1) return;
+    }
+    // terrain.py emits NW-SW-SE then NW-SE-NE. Water preserves the order
+    // of the surviving triangles and appends its own vertices and faces.
+    // Credit only pairs still present in the actual index buffer.
+    if (patch) cuts_.resize(size);
+    std::size_t next = 0;
+    for (int half=0; half<2; ++half) {
+        for (std::size_t z=0; z+1<height; ++z) for (std::size_t x=0; x+1<width; ++x) {
+            const auto i = z*width+x;
+            if (next+2 < mesh.indices.size() && mesh.indices[next] == i &&
+                mesh.indices[next+1] == (half ? i+width+1 : i+width) &&
+                mesh.indices[next+2] == (half ? i+1 : i+width+1)) {
+                next += 3;
+            } else if (patch) {
+                cuts_[i+width+1] = 1;
+            } else return;
+        }
+    }
+    if (patch) {
+        for (std::size_t z=1; z<height; ++z) {
+            int row = 0;
+            for (std::size_t x=1; x<width; ++x) {
+                const auto i = z*width+x;
+                row += cuts_[i];
+                cuts_[i] = row + cuts_[i-width];
+            }
+        }
+        if (std::size_t(cuts_.back()) == cells) return;
     }
     heights_ = std::move(heights);
     columns_ = int(width);
     rows_ = int(height);
+}
+
+bool TerrainHorizon::intact(glm::ivec2 lo, glm::ivec2 hi) const {
+    if (cuts_.empty()) return true;
+    const auto* top = cuts_.data() + lo.y*columns_;
+    const auto* bottom = cuts_.data() + hi.y*columns_;
+    return bottom[hi.x]-top[hi.x] == bottom[lo.x]-top[lo.x];
 }
 
 bool TerrainHorizon::patch(glm::vec3 eye, float radius, glm::ivec2& lo, glm::ivec2& hi, int& stride) const {
@@ -51,7 +82,7 @@ bool TerrainHorizon::patch(glm::vec3 eye, float radius, glm::ivec2& lo, glm::ive
     lo=glm::ivec2(glm::clamp(glm::floor((offset-double(radius))/step_),glm::dvec2(0),last));
     hi=glm::ivec2(glm::clamp(glm::ceil((offset+double(radius))/step_),glm::dvec2(0),last));
     stride=columns_;
-    return lo.x<hi.x && lo.y<hi.y;
+    return lo.x<hi.x && lo.y<hi.y && intact(lo,hi);
 }
 
 bool TerrainHorizon::prepare(glm::vec3 eye, glm::vec3 forward, double farStart) {
@@ -64,38 +95,55 @@ bool TerrainHorizon::prepare(glm::vec3 eye, glm::vec3 forward, double farStart) 
     const auto margin = .5 / step_ + .001;
     if (grid.x < margin.x || grid.y < margin.y ||
         grid.x >= columns_-1-margin.x || grid.y >= rows_-1-margin.y) return false;
-    // The line of sight must start above the terrain, including the near
-    // clip plane. Bound the slope in the eye cell and its neighbours.
     const int x = int(grid.x), z = int(grid.y);
     const auto at = [&](int i, int j) { return heights_[j*columns_+i]; };
-    const auto u = grid.x-x, v = grid.y-z;
-    const double ground = at(x,z)*(1-std::max(u,v)) + at(x+1,z+1)*std::min(u,v)
-                        + (u>v ? at(x+1,z) : at(x,z+1))*std::abs(u-v);
-    double gradient = 0;
+    const int xmin = std::max(0,x-1), zmin = std::max(0,z-1);
     const int xmax = std::min(x+2,columns_-1), zmax = std::min(z+2,rows_-1);
-    for (int j=std::max(0,z-1); j<=zmax; ++j) for (int i=std::max(0,x-1); i<=xmax; ++i) {
-        if (i<xmax) gradient = std::max(gradient, std::abs(at(i+1,j)-at(i,j))/step_.x);
-        if (j<zmax) gradient = std::max(gradient, std::abs(at(i,j+1)-at(i,j))/step_.y);
+    if (intact({xmin,zmin}, {xmax,zmax})) {
+        // Bound the slope around the eye, including the near clip plane.
+        const auto u = grid.x-x, v = grid.y-z;
+        const double ground = at(x,z)*(1-std::max(u,v)) + at(x+1,z+1)*std::min(u,v)
+                            + (u>v ? at(x+1,z) : at(x,z+1))*std::abs(u-v);
+        double gradient = 0;
+        for (int j=zmin; j<=zmax; ++j) for (int i=xmin; i<=xmax; ++i) {
+            if (i<xmax) gradient = std::max(gradient, std::abs(at(i+1,j)-at(i,j))/step_.x);
+            if (j<zmax) gradient = std::max(gradient, std::abs(at(i,j+1)-at(i,j))/step_.y);
+        }
+        if (eye.y <= ground + .5 + gradient*(1 + .001*(step_.x+step_.y))) return false;
+    } else if (farStart <= 0) {
+        // Direct culling needs a verified starting height. A capture proves
+        // both ends of the crossing beyond the split, independent of the eye.
+        return false;
     }
-    if (eye.y <= ground + .5 + gradient*(1 + .001*(step_.x+step_.y))) return false;
     eye_ = eye;
     forward_ = glm::normalize(direction);
     right_ = {-forward_.y,forward_.x};
     capture_ = farStart > 0;
     distances_ = capture_ ? distant : direct;
     if (capture_) for (auto& d : distances_) d += farStart;
-    for (std::size_t p=0; p<distances_.size(); ++p) {
-        const double depth = distances_[p];
-        for (int b=0; b<bins; ++b) {
+    const float infinity = std::numeric_limits<float>::infinity();
+    for (int b=0; b<bins; ++b) {
+        glm::ivec2 previousLo(x,z), previousHi(x+1,z+1);
+        float valley = capture_ ? infinity : -infinity;
+        for (std::size_t p=0; p<distances_.size(); ++p) {
+            const double depth = distances_[p];
             // At this forward depth, enclose the entire angular interval.
             // Every point on a triangle is at least as high as its lowest vertex.
             const auto a = (offset + depth*(forward_ + right_*(4.*b/bins-2.))) / step_;
             const auto c = (offset + depth*(forward_ + right_*(4.*(b+1)/bins-2.))) / step_;
             const glm::ivec2 lo(glm::floor(glm::min(a,c)-.001)), hi(glm::ceil(glm::max(a,c)+.001));
             auto& slope = slopes_[p][b];
-            slope = !capture_ && p ? slopes_[p-1][b] : -std::numeric_limits<float>::infinity();
-            if (capture_) upper_[p][b] = std::numeric_limits<float>::infinity();
+            slope = !capture_ && cuts_.empty() && p ? slopes_[p-1][b] : -infinity;
+            priorUpper_[p][b] = infinity;
             if (lo.x<0 || lo.y<0 || hi.x>=columns_ || hi.y>=rows_) continue;
+            if (!cuts_.empty()) {
+                // Enclose the entire strip between samples. A cut anywhere
+                // in it breaks the crossing proof, even with two dry ends.
+                if (!intact(glm::min(previousLo,lo),glm::max(previousHi,hi))) valley = infinity;
+                previousLo = lo;
+                previousHi = hi;
+                if (!intact(lo,hi)) continue;
+            }
             float lower = std::numeric_limits<float>::max();
             float upper = std::numeric_limits<float>::lowest();
             for (int j=lo.y; j<=hi.y; ++j) for (int i=lo.x; i<=hi.x; ++i) {
@@ -103,8 +151,11 @@ bool TerrainHorizon::prepare(glm::vec3 eye, glm::vec3 forward, double farStart) 
                 lower = std::min(lower,h);
                 upper = std::max(upper,h);
             }
+            // After a cut, start a new proof with a valley on the far bank.
+            // Never pair a ridge with a valley from a disconnected strip.
+            priorUpper_[p][b] = valley;
             slope = std::max(slope,float((lower-eye.y-.2)/depth));
-            if (capture_) upper_[p][b] = float((upper-eye.y+.2)/depth);
+            valley = std::min(valley,float((upper-eye.y+.2)/depth));
         }
     }
     ready_ = true;
@@ -131,21 +182,20 @@ bool TerrainHorizon::hides(const VisibilityBounds& box) const {
     while (p && distances_[p] >= nearest-.1) --p;
     const double top = box.maximum.y-eye_.y+.1;
     const double highest = top/(top>0 ? nearest : farthest);
-    if (!capture_) {
+    if (!capture_ && cuts_.empty()) {
         for (int b=first; b<=last; ++b) if (slopes_[p][b] <= highest) return false;
         return true;
     }
-    // A ridge alone is insufficient. Rays may already be underground
-    // when the cached terrain begins. Prove a front-facing crossing inside
-    // the capture for every ray, from above a valley to below a later ridge.
+    // Rays can already be underground at the start of the capture or
+    // after a cut. Prove a crossing within one continuous strip per bin.
     const double bottom = box.minimum.y-eye_.y-.1;
     const double lowest = bottom/(bottom<0 ? nearest : farthest);
     for (int b=first; b<=last; ++b) {
         auto i = p;
-        while (i && slopes_[i][b] <= highest) --i;
-        if (!i) return false;
-        while (i && upper_[i-1][b] >= lowest) --i;
-        if (!i) return false;
+        while (slopes_[i][b] <= highest || priorUpper_[i][b] >= lowest) {
+            if (!i) return false;
+            --i;
+        }
     }
     return true;
 }

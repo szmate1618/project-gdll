@@ -84,6 +84,40 @@ void terrainRidge() {
     require(ridge.prepare({145,2,0},forward), "Eye in the last terrain cell lost its horizon");
     require(!ridge.prepare({150,2,0},forward), "Near plane may cross the map boundary");
     require(!ridge.prepare(eye,{0,1,0}), "Vertical camera has no horizontal heading");
+
+    // A water patch leaves all old heights in memory. Treat even a single
+    // missing triangle as a break, regardless of the replacement's shape.
+    const auto original = mesh.indices;
+    model.terrainPatch = viewer::Model::TerrainPatch{0, mesh.vertices.size(), cols};
+    const auto cut = [&](int x, int z, int half) {
+        mesh.indices = original;
+        const auto first = mesh.indices.begin() + 3*((half*(rows-1)+z)*(cols-1)+x);
+        mesh.indices.erase(first,first+3);
+        return viewer::TerrainHorizon(model);
+    };
+    auto dry = cut(0,0,0);
+    require(dry.supported() && !dry.completeGrid() && dry.prepare(eye,forward) && dry.hides(hidden) &&
+            dry.prepare(eye,forward,10) && dry.hides(hidden), "Remote terrain cut disabled an intact ridge");
+    for (int half : {0,1}) {
+        auto channel = cut(15,22,half); // Between the 65 m and 100 m samples.
+        require(channel.prepare(eye,forward) && !channel.hides(hidden) &&
+                channel.prepare(eye,forward,10) && !channel.hides(hidden),
+                "A crossing proof spanned a missing terrain face");
+        glm::ivec2 lo,hi;
+        int stride;
+        require(!channel.patch({5,5,-75},3,lo,hi,stride) && channel.patch(eye,3,lo,hi,stride),
+                "Ground coverage must use intact triangles only");
+    }
+    auto beforeValley = cut(15,27,0);
+    require(beforeValley.prepare(eye,forward) && beforeValley.hides(hidden),
+            "A new crossing on the far bank should still hide a building");
+    auto underEye = cut(15,30,1);
+    require(!underEye.prepare(eye,forward), "A removed eye cell supplied a ground height");
+    require(underEye.prepare(eye,forward,10) && underEye.hides(hidden),
+            "A cut at the eye disabled a complete crossing in the distant capture");
+    mesh.indices = original;
+    model.terrainPatch.reset();
+
     for (unsigned z=8;z<=15;++z) for (unsigned x=0;x<cols;++x)
         mesh.vertices[z*cols+x].position.y=30;
     viewer::TerrainHorizon farther(model);
