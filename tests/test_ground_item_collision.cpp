@@ -3,6 +3,7 @@
 #include "collision_world.hpp"
 #include "physics_world.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -73,6 +74,80 @@ void compoundItems() {
             "Aliasing the borrowed box sources must not duplicate contacts");
 }
 
+void capsuleContactOrder() {
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::BoxLayer props(physics), items(physics);
+    viewer::CollisionWorld world(viewer::Model{});
+    world.setBoxes(&props);
+    world.setItemBoxes(&items);
+    props.addCompound({0, .9f, 0}, {
+        {viewer::PropColliderShape::Box, {.45f, 0, 0}, {.2f, .8f, .25f}},
+        {viewer::PropColliderShape::Sphere, {-.4f, 0, 0}, glm::vec3(.2f)}});
+    items.add({0, .9f, .42f}, {.6f, 1.6f, .4f});
+
+    // Both clipped points on the first face precede the sphere, then the item.
+    // Stop at each possible prefix, including midway through the first face.
+    struct Probe {
+        std::size_t limit;
+        std::vector<viewer::Contact> hits;
+        bool reachedCharacters = false;
+    };
+    Probe probe{};
+    world.setCharacterContacts({&probe, [](void* context, glm::vec3, float, float, float,
+                                           viewer::ContactPolicy, viewer::ContactVisitor) {
+        static_cast<Probe*>(context)->reachedCharacters = true;
+    }});
+    const std::vector<glm::vec3> normals{{-1,0,0}, {-1,0,0}, {1,0,0}, {0,0,-1}, {0,0,-1}};
+    for (std::size_t limit = 1; limit <= normals.size() + 1; ++limit) {
+        probe = {limit, {}};
+        world.visitContacts({}, .3f, 1.8f, 0, 0, {&probe, [](void* context, const viewer::Contact& contact) {
+            auto& probe = *static_cast<Probe*>(context);
+            probe.hits.push_back(contact);
+            return probe.hits.size() < probe.limit;
+        }}, nullptr, viewer::ContactPolicy::player);
+        const auto& hits = probe.hits;
+        require(hits.size() == std::min(limit, normals.size()) && probe.reachedCharacters == (limit > normals.size()),
+                "A declined contact must stop the current part and every later source");
+        for (std::size_t i = 0; i < hits.size(); ++i)
+            require(glm::dot(hits[i].normal, normals[i]) > .99f, "Live contacts changed part or layer order");
+        if (hits.size() >= 2) require(hits[0].point.y < hits[1].point.y, "Box face contact order changed");
+    }
+}
+
+void rotatedCapsuleQueries() {
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::BoxLayer props(physics);
+    const std::vector<viewer::PropCollider> parts{
+        {viewer::PropColliderShape::Box, {-.8f, 0, 0}, {.07f, .8f, .12f}},
+        {viewer::PropColliderShape::Box, {.4f, .2f, 0}, {.6f, .08f, .22f}, 0,
+         glm::angleAxis(.6f, glm::vec3(0, 0, 1))}};
+    const auto id = props.addCompound({0, .9f, 0}, parts);
+    props.setPose(id, {2048, .9f, -3000}, glm::angleAxis(.8f, glm::normalize(glm::vec3(1, 2, 3))));
+    const auto body = props.pose(id);
+    // Compare the filtered path against exhaustive Box3D contacts for each
+    // part. Include a point axis, walking padding and wide passing clearance.
+    for (float height : {.6f, 1.8f}) for (float skin : {0.f, .002f, 3.f}) {
+        std::size_t overlaps = 0;
+        for (int i = -90; i <= 90; ++i) {
+            const auto feet = body.center + glm::vec3(.05f * i, -.5f * height, .1f);
+            std::vector<viewer::Contact> expected, actual;
+            for (const auto& part : parts) {
+                const viewer::BoxPose pose{id, body.center + body.rotation * part.center, part.halfExtents,
+                                           body.rotation * part.rotation};
+                const auto hits = viewer::boxContacts(pose, feet, .3f, height, skin);
+                expected.insert(expected.end(), hits.begin(), hits.end());
+            }
+            props.appendContacts(feet, .3f, height, skin, actual);
+            require(actual.size() == expected.size(), "Capsule filtering changed the rotated compound contact count");
+            for (std::size_t j = 0; j < actual.size(); ++j)
+                require(actual[j].normal == expected[j].normal && actual[j].point == expected[j].point &&
+                        actual[j].depth == expected[j].depth, "Capsule filtering changed a rotated contact");
+            if (!expected.empty()) ++overlaps;
+        }
+        require(overlaps > 0 && overlaps < 181, "The reference sweep must include both overlaps and misses");
+    }
+}
+
 void pushes() {
     for (const bool oriented : {false, true}) {
         auto physics = std::make_shared<viewer::PhysicsWorld>();
@@ -92,6 +167,8 @@ void pushes() {
 int main() {
     try {
         compoundItems();
+        capsuleContactOrder();
+        rotatedCapsuleQueries();
         pushes();
         std::cout << "Ground item collision tests passed\n";
         return 0;

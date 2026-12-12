@@ -13,6 +13,7 @@
 namespace viewer {
 class PhysicsWorld;
 struct Contact;
+struct ContactVisitor;
 struct CollisionBox;
 struct GroundHit;
 struct BoxPose {
@@ -91,6 +92,9 @@ public:
     void dampOnGroundContact(float linearDamping, float angularDamping);
     std::optional<BoxRayHit> raycast(glm::vec3 origin, glm::vec3 direction, float reach) const;
     std::vector<BoxPose> query(glm::vec3 minimum, glm::vec3 maximum) const;
+    // Visit live parts in body query order, then authored part order. Returns
+    // false if the visitor stopped the query. The visitor must not modify the layer.
+    bool visitContacts(glm::vec3 feet, float radius, float height, float skin, ContactVisitor visitor) const;
     void appendContacts(glm::vec3 feet, float radius, float height, float skin,
                         std::vector<Contact>& contacts) const;
     void appendContacts(const CollisionBox& box, float skin, std::vector<Contact>& contacts) const;
@@ -107,6 +111,8 @@ private:
         PropColliderShape shape;
         std::uint64_t materialId;
     };
+    template<class Visit>
+    bool visitColliders(glm::vec3 minimum, glm::vec3 maximum, bool physicalOnly, const Visit& visit) const;
     std::vector<ColliderPose> queryColliders(glm::vec3 minimum, glm::vec3 maximum, bool physicalOnly) const;
     struct Impl;
     std::unique_ptr<Impl> impl_;

@@ -939,19 +939,23 @@ void CollisionWorld::visitContacts(glm::vec3 feet,float radius,float height,floa
             }}, nullptr, policy);
         if (forward.stopped) return;
     }
-    // Dynamic manifold generation retains its existing API and live poses.
-    // No static contacts are stored, and this list is never globally sorted.
+    // Keep dynamic source order. A blocker can stop the query before we
+    // expand the next compound prop or query the next layer.
     std::vector<Contact> dynamic;
     if (impl_->doors && (!cache || !cache->doorFree_)) {
         zombie_profile::Timer doorTimer(zombie_profile::Stage::contactDoors);
         appendDoorContacts(*impl_->doors,feet,radius,height,skin,dynamic);
+        for (const auto& contact:dynamic) if (!visitor(contact)) return;
+        dynamic.clear();
     }
     for (const auto* boxes : impl_->boxLayers()) if (boxes) {
         zombie_profile::Timer propTimer(zombie_profile::Stage::contactProps);
-        boxes->appendContacts(feet,radius,height,skin,dynamic);
+        if (!boxes->visitContacts(feet,radius,height,skin,visitor)) return;
     }
-    if (impl_->vehicles && policy != ContactPolicy::seatedLean) impl_->vehicles->appendContacts(feet,radius,height,skin,dynamic);
-    for (const auto& contact:dynamic) if (!visitor(contact)) return;
+    if (impl_->vehicles && policy != ContactPolicy::seatedLean) {
+        impl_->vehicles->appendContacts(feet,radius,height,skin,dynamic);
+        for (const auto& contact:dynamic) if (!visitor(contact)) return;
+    }
     if ((policy == ContactPolicy::player || policy == ContactPolicy::zombie) && impl_->characters.capsule)
         impl_->characters.capsule(impl_->characters.context, feet, radius, height, skin, policy, visitor);
 }

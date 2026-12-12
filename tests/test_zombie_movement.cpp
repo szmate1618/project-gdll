@@ -436,6 +436,31 @@ void boundedExternalMovement() {
     require(invalid.feet == glm::vec3(0) && invalid.travel == 0, "Invalid destinations must not corrupt placement");
 }
 
+void passingClearanceWithProps() {
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::BoxLayer props(physics), items(physics);
+    viewer::CollisionWorld world(viewer::Model{});
+    world.setBoxes(&props);
+    world.setItemBoxes(&items);
+    // The overhead sphere is harmless. The upright side is outside the walking
+    // capsule but inside the wider passing query and should stop it immediately.
+    props.addCompound({1.5f, .9f, 0}, {
+        {viewer::PropColliderShape::Sphere, {-1.5f, 1.5f, 0}, glm::vec3(.2f)},
+        {viewer::PropColliderShape::Box, {1.5f, 0, 0}, {.1f, .8f, .3f}}});
+    require(world.contacts({}, .3f, 1.8f, .002f).empty(), "The walking capsule must clear both parts");
+    viewer::zombie_profile::Profile profile;
+    {
+        viewer::zombie_profile::Capture capture(&profile);
+        require(!viewer::zombieHasPassingClearance({}, world), "Passing must check later parts after a harmless hit");
+    }
+    require(profile.stages[std::size_t(viewer::zombie_profile::Stage::contactProps)].calls == 1,
+            "A blocking prop must skip the remaining item layer");
+    props.setPose(0, {8, .9f, 0}, {1, 0, 0, 0});
+    require(viewer::zombieHasPassingClearance({}, world), "Moving the blocker away must restore clearance");
+    items.add({-3, .9f, 0}, {.2f, 1.6f, .6f});
+    require(!viewer::zombieHasPassingClearance({}, world), "A clear first layer must still check live items");
+}
+
 void steeredPursuitAgainstWall() {
     auto model = floor();
     quad(model, "building_test_roof", {-10, 2.5f, -10}, {10, 2.5f, -10},
@@ -542,6 +567,7 @@ int main() {
         cachedPursuitWithLiveGeometry();
         blockedBehaviorAndAnimation();
         boundedExternalMovement();
+        passingClearanceWithProps();
         steeredPursuitAgainstWall();
         crowdAgainstWallAndDeterminism();
         std::cout << "Zombie world movement tests passed\n";

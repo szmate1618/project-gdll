@@ -37,7 +37,7 @@ can replay movement too; an application frame is not a universal query epoch.
 | Door activation near moving objects | `DoorLayer::activateNear`; each fixed step around player/camera, each box, each ragdoll, and each active grenade during preparation | Immutable hinge-cell index and idempotent activation of previously activated doors | Gather hinge-cell candidates once per distinct covered region; retain every original exact sphere test, including differing radii. A cell ID alone does not prove the whole cell is within an activation sphere. |
 | Zombies near active door sweeps | `ZombieDoorCollision::prepare`; once per fixed step, one query per active door | Zombie 20 m grid; exact horizontal/vertical filtering; selected stable IDs sorted and deduplicated | Nearby doors may share conservative bucket/candidate gathering. Re-evaluate against the correct zombie-state phase and each door's own sweep. |
 | Static scene faces for rigid-body collision meshes | `PhysicsScene::prepare` for each box; `Grenades::prepare` for each active grenade | `PhysicsScene::ensureNear` checks 16 m cells and imports each cell/triangle only once | Already persistent region reuse. Repeated preparation often checks cell membership without traversing scene geometry again; measure these separately. |
-| Box candidates for contacts, support, pushing and sight | `BoxLayer::query`, reached through player/zombie contacts and ground/sight queries; player pushing is an explicit action | Box3D `OverlapAABB`, filtered to interior boxes owned by the layer | Candidate IDs may be shared for a covered volume at the same physics state; exact tests need current box poses. Cached results must include newly spawned or explicitly moved boxes. |
+| Box candidates for contacts, support, pushing and sight | `BoxLayer::query` selects live bodies for movement, support and sight. Player pushing is an explicit action. | Box3D `OverlapAABB` filters by category and layer owner. [Capsule contacts](#capsule-contacts-with-movable-props) visit parts on demand. | Candidate IDs may be shared for a covered volume at the same physics state. Exact tests need current box poses. Cached results must include newly spawned or explicitly moved boxes. |
 | Rigid-body contacts and continuous collision | `PhysicsWorld::step`; fixed 60 Hz steps, potentially several steps per application frame, with Box3D substeps | Box3D's own broad phase/contact machinery | This is a separate engine-owned system; do not duplicate it with an application-wide all-body neighbor cache. |
 | Detached limbs for wandering dogs | `DogLayer::findFetchPart`; every 5 simulation seconds per wandering dog, at most 10 visibility rays within 100 m | Box3D `OverlapAABB` filtered to detached limbs, exact 3D distance and nearest-ten selection; generation-bearing body IDs and metadata lookup | No separate spatial index. Refresh category proxies on severing, remove metadata before body destruction, exclude claimed limbs, and recheck target availability before pickup. |
 | Dog spacing and passing | `DogLayer::steeringDirection`; direct movement without a doorway hint | Existing dog-only grid, exact 1.5 m and dog-height filtering; at most 64 contributing neighbors, direct fallback on overflow; padded dog-height contact clearance before spreading | Keep live dog positions, original targets and actual collision constraints; never add humanoid IDs or visibility rays. |
@@ -67,6 +67,48 @@ Implementation entry points:
   [zombie_door_collision.cpp](../src/zombie_door_collision.cpp),
   [undergrowth.cpp](../src/undergrowth.cpp),
   [scene_audio.cpp](../src/scene_audio.cpp).
+
+### Capsule contacts with movable props
+
+`CollisionWorld::visitContacts` delivers dynamic contacts in order through
+doors, ordinary props, ground items, vehicles and eligible characters. A
+clearance check can stop at the first **blocking** contact. A harmless floor
+or overhead contact still lets the caller inspect the next part. Callers
+that select the deepest penetration continue through all contacts.
+
+`BoxLayer::query` collects each candidate body once. A single overlapping
+shape can admit an entire piece of furniture, so `BoxLayer::visitContacts`
+transforms its parts one at a time in authored order. For a box, the distance
+from the bounds of the capsule axis to the box in local space is a lower
+bound on the distance from the axis itself. Only a gap exceeding the radius,
+skin and Box3D speculative margin skips the exact test. This also applies to
+capsule pushes, which still select the deepest contact per body. Ray queries
+and oriented-box tests keep their own intersection rules.
+
+#### Crowded street check, 2026-12-12
+
+The [fixed-step walk](BENCHMARKS.md#first-person-gameplay-walk) compared
+release builds before (`e206245`) and after the change on a Radeon 660M.
+Both used the standalone viewer at frozen noon with audio off, 100 zombies
+within 150 m, `--spawn -526.465 296.095 --benchmark-walk -90` and the
+single-image cache. The 720p run used defaults. The 540p run used 250 m,
+no shadows, no ambient occlusion and skipped the highest detail level.
+
+| Profile | Frames per launch | CPU simulation, ms | Completed frame, ms | Time saved | Faster blocks |
+|---|---:|---:|---:|---:|---:|
+| 720p, original first | 2,040 | 2.461 → 1.892 | 4.026 → 3.411 | 15.3% | 15/16 |
+| 540p, optimized first | 3,000 | 2.309 → 1.758 | 3.484 → 2.945 | 15.5% | 24/24 |
+
+In a separate 720p pair with `--profile`, the zombie `contact props` stage
+fell from 0.723 to 0.213 ms per simulation step. Both runs averaged 398.24
+layer queries per step over all 2,040 steps. The new stage includes the
+visitor's work as each contact arrives.
+
+Each block timed 96 frames after warmup. All 80 paired scene color and
+depth samples matched, as did block-end positions and visible actor counts.
+The crowd limited travel to 6.1 and 7.3 m respectively. Each frame included
+one simulation step. Quieter streets, GPU-bound scenes and network clients
+can see smaller gains.
 
 ## Queries triggered by events
 

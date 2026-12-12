@@ -5,6 +5,7 @@
 #include "physics_impacts.hpp"
 
 #include <box3d/box3d.h>
+#include <box3d/constants.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <array>
@@ -109,16 +110,52 @@ b3CastOutput rayCollider(const BoxPose& pose, PropColliderShape shape, glm::vec3
     const auto hull=b3MakeBoxHull(h.x,h.y,h.z);
     return b3RayCastHull(&hull.base,&ray);
 }
-std::vector<Contact> capsuleContacts(const BoxPose& pose, PropColliderShape shape,
-    glm::vec3 feet,float radius,float height,float skin) {
-    if (shape==PropColliderShape::Box) return boxContacts(pose,feet,radius,height,skin);
+b3Capsule localCapsule(const BoxPose& box, glm::vec3 feet, float radius, float height, float skin) {
+    const auto inverse = glm::conjugate(box.rotation);
+    return {vector(inverse * (feet + glm::vec3(0, radius, 0) - box.center)),
+            vector(inverse * (feet + glm::vec3(0, height - radius, 0) - box.center)), radius + skin};
+}
+
+template<class Visit>
+bool visitBoxContacts(const BoxPose& box, const b3Capsule& capsule, const Visit& visit) {
+    const auto h = box.halfExtents;
+    const auto hull = b3MakeBoxHull(h.x, h.y, h.z);
+    std::array<b3LocalManifoldPoint, 8> points{};
+    b3LocalManifold manifold{};
+    manifold.points = points.data();
+    b3SimplexCache cache{};
+    b3CollideHullAndCapsule(&manifold, static_cast<int>(points.size()), &hull.base, &capsule, b3Transform_identity, &cache);
+    for (int i = 0; i < manifold.pointCount; ++i) {
+        if (points[i].separation < 0 &&
+            !visit(Contact{box.rotation * vector(manifold.normal),
+                           box.center + box.rotation * vector(points[i].point), -points[i].separation}))
+            return false;
+    }
+    return true;
+}
+
+template<class Visit>
+bool visitCapsuleContacts(const BoxPose& pose, PropColliderShape shape,
+    glm::vec3 feet, float radius, float height, float skin, const Visit& visit) {
+    if (shape == PropColliderShape::Box) {
+        const auto capsule = localCapsule(pose, feet, radius, height, skin);
+        // A hit on one part admits the whole compound body. In another part's
+        // local space the capsule axis lies inside the bounds of its endpoints.
+        // The gap between those bounds and the box can only underestimate the
+        // true distance. Leave Box3D its full speculative margin at the boundary.
+        const auto a = vector(capsule.center1), b = vector(capsule.center2);
+        const auto gap = glm::max(glm::max(glm::min(a, b), -glm::max(a, b)) - pose.halfExtents, glm::vec3(0));
+        const float reach = capsule.radius + B3_SPECULATIVE_DISTANCE;
+        if (glm::dot(gap, gap) > reach * reach) return true;
+        return visitBoxContacts(pose, capsule, visit);
+    }
     const float a=feet.y+radius,b=feet.y+height-radius;
     const glm::vec3 closest(feet.x,std::clamp(pose.center.y,std::min(a,b),std::max(a,b)),feet.z);
     const auto delta=closest-pose.center;
     const float distance=glm::length(delta), depth=radius+skin+pose.halfExtents.x-distance;
-    if (depth<=0) return {};
+    if (depth<=0) return true;
     const auto normal=distance>1e-6f ? delta/distance : glm::vec3(1,0,0);
-    return {{normal,pose.center+normal*pose.halfExtents.x,depth}};
+    return visit(Contact{normal,pose.center+normal*pose.halfExtents.x,depth});
 }
 std::optional<Contact> orientedBoxContact(const CollisionBox& box,const BoxPose& pose,PropColliderShape shape,float skin) {
     if (shape==PropColliderShape::Box) return collisionBoxContact(box,{pose.center,pose.halfExtents,pose.rotation},skin);
@@ -149,21 +186,11 @@ void pushContact(b3BodyId body,const Contact& contact,glm::vec3 velocity,float d
 } // namespace
 
 std::vector<Contact> boxContacts(const BoxPose& box, glm::vec3 feet, float radius, float height, float skin) {
-    const auto inverse = glm::conjugate(box.rotation);
-    const b3Capsule capsule{vector(inverse * (feet + glm::vec3(0, radius, 0) - box.center)),
-                            vector(inverse * (feet + glm::vec3(0, height - radius, 0) - box.center)), radius + skin};
-    const auto h = box.halfExtents;
-    const auto hull = b3MakeBoxHull(h.x, h.y, h.z);
-    std::array<b3LocalManifoldPoint, 8> points{};
-    b3LocalManifold manifold{};
-    manifold.points = points.data();
-    b3SimplexCache cache{};
-    b3CollideHullAndCapsule(&manifold, static_cast<int>(points.size()), &hull.base, &capsule, b3Transform_identity, &cache);
     std::vector<Contact> contacts;
-    for (int i = 0; i < manifold.pointCount; ++i)
-        if (points[i].separation < 0)
-            contacts.push_back({box.rotation * vector(manifold.normal),
-                                box.center + box.rotation * vector(points[i].point), -points[i].separation});
+    visitBoxContacts(box, localCapsule(box, feet, radius, height, skin), [&](const Contact& contact) {
+        contacts.push_back(contact);
+        return true;
+    });
     return contacts;
 }
 
@@ -384,7 +411,7 @@ std::optional<BoxRayHit> BoxLayer::raycast(glm::vec3 origin,glm::vec3 direction,
 }
 std::vector<BoxPose> BoxLayer::query(glm::vec3 minimum,glm::vec3 maximum) const {
     std::vector<BoxPose> result;
-    if (!finite(minimum) || !finite(maximum) || glm::any(glm::greaterThan(minimum,maximum))) return result;
+    if (impl_->entries.empty() || !finite(minimum) || !finite(maximum) || glm::any(glm::greaterThan(minimum,maximum))) return result;
     struct Query { const BoxLayer* layer; std::vector<BoxPose>* result; std::set<std::size_t> seen; } query{this,&result,{}};
     auto filter=b3DefaultQueryFilter(); filter.maskBits=impl_->categories;
     b3World_OverlapAABB(impl_->world->id(),{{minimum.x,minimum.y,minimum.z},{maximum.x,maximum.y,maximum.z}},filter,
@@ -397,8 +424,8 @@ std::vector<BoxPose> BoxLayer::query(glm::vec3 minimum,glm::vec3 maximum) const 
         },&query);
     return result;
 }
-std::vector<BoxLayer::ColliderPose> BoxLayer::queryColliders(glm::vec3 minimum,glm::vec3 maximum,bool physicalOnly) const {
-    std::vector<ColliderPose> result;
+template<class Visit>
+bool BoxLayer::visitColliders(glm::vec3 minimum, glm::vec3 maximum, bool physicalOnly, const Visit& visit) const {
     for (const auto& body:query(minimum,maximum)) {
         const auto& entry=*impl_->entries[body.index];
         if (physicalOnly && impl_->world->isCraftingHeld(entry.body)) continue;
@@ -407,17 +434,31 @@ std::vector<BoxLayer::ColliderPose> BoxLayer::queryColliders(glm::vec3 minimum,g
             // Box3D already selected conservative broadphase candidates. Let
             // each part's narrow query decide contact: a second exact AABB
             // test can round a reach-boundary ray endpoint outside its face.
-            result.push_back({box,part.shape,part.materialId});
+            if (!visit(ColliderPose{box,part.shape,part.materialId})) return false;
         }
     }
+    return true;
+}
+std::vector<BoxLayer::ColliderPose> BoxLayer::queryColliders(glm::vec3 minimum,glm::vec3 maximum,bool physicalOnly) const {
+    std::vector<ColliderPose> result;
+    visitColliders(minimum, maximum, physicalOnly, [&](const ColliderPose& collider) {
+        result.push_back(collider);
+        return true;
+    });
     return result;
 }
+bool BoxLayer::visitContacts(glm::vec3 feet, float radius, float height, float skin, ContactVisitor visitor) const {
+    const float reach = radius + skin;
+    return visitColliders(feet - glm::vec3(reach, skin, reach), feet + glm::vec3(reach, height + skin, reach), true,
+        [&](const ColliderPose& collider) {
+            return visitCapsuleContacts(collider.pose, collider.shape, feet, radius, height, skin, visitor);
+        });
+}
 void BoxLayer::appendContacts(glm::vec3 feet,float radius,float height,float skin,std::vector<Contact>& contacts) const {
-    const float reach=radius+skin;
-    for (const auto& collider:queryColliders(feet-glm::vec3(reach,skin,reach),feet+glm::vec3(reach,height+skin,reach),true)) {
-        const auto found=capsuleContacts(collider.pose,collider.shape,feet,radius,height,skin);
-        contacts.insert(contacts.end(),found.begin(),found.end());
-    }
+    visitContacts(feet, radius, height, skin, {&contacts, [](void* context, const Contact& contact) {
+        static_cast<std::vector<Contact>*>(context)->push_back(contact);
+        return true;
+    }});
 }
 void BoxLayer::appendContacts(const CollisionBox& box,float skin,std::vector<Contact>& contacts) const {
     if (!validCollisionBox(box) || !std::isfinite(skin) || skin<0) return;
@@ -457,11 +498,13 @@ void BoxLayer::push(glm::vec3 feet,float radius,float height,glm::vec3 velocity,
     if (!finite(feet) || !finite(velocity) || !std::isfinite(dt) || dt<=0) return;
     const float reach=radius+.003f;
     std::map<std::size_t,Contact> deepest;
-    for (const auto& collider:queryColliders(feet-glm::vec3(reach,0,reach),feet+glm::vec3(reach,height,reach),true))
-        for (const auto& contact:capsuleContacts(collider.pose,collider.shape,feet,radius,height,.003f)) {
+    for (const auto& collider:queryColliders(feet-glm::vec3(reach,0,reach),feet+glm::vec3(reach,height,reach),true)) {
+        visitCapsuleContacts(collider.pose,collider.shape,feet,radius,height,.003f,[&](const Contact& contact) {
             const auto found=deepest.find(collider.pose.index);
             if (found==deepest.end() || found->second.depth<contact.depth) deepest.insert_or_assign(collider.pose.index,contact);
-        }
+            return true;
+        });
+    }
     for (const auto& [index,contact]:deepest) pushContact(impl_->entries[index]->body,contact,velocity,dt);
 }
 void BoxLayer::push(const CollisionBox& box,glm::vec3 velocity,float dt) {
