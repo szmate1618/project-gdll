@@ -136,6 +136,11 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
         }
         waterIndex_ = VisibilityIndex(waterBounds);
         if (groundDetail_) groundDetail_->init(shaderDirectory);
+        if (groundDetail_ && !buildingVisibility_.empty()) {
+            daylightBuildingProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag",
+                townDefines + "\n#define TOWN_DAYLIGHT 1\n#define TOWN_BUILDINGS 1");
+            daylightBuildingUniforms_ = BasicShaderUniforms(daylightBuildingProgram_);
+        }
         if (groundDetail_ && groundDetail_->textures[static_cast<int>(GroundSurface::Grass)]) {
             daylightTerrainProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag",
                 townDefines + "\n#define TOWN_DAYLIGHT 1\n#define OPAQUE_TERRAIN 1");
@@ -348,6 +353,7 @@ void Renderer::release() noexcept {
     eyesightActorPrograms_ = {};
     if (townProgram_) glDeleteProgram(townProgram_);
     if (daylightTownProgram_) glDeleteProgram(daylightTownProgram_);
+    if (daylightBuildingProgram_) glDeleteProgram(daylightBuildingProgram_);
     if (daylightTerrainProgram_) glDeleteProgram(daylightTerrainProgram_);
     wetAsphalt_.reset();
     if (treeProgram_) glDeleteProgram(treeProgram_);
@@ -636,7 +642,8 @@ bool Renderer::canSpecializeTerrain() const {
     const auto index = opaqueScene_.front();
     const auto& draw = sceneDraws_[index];
     const auto& surface = material(model_, model_.meshes[draw.primitive].material);
-    return draw.terrain && !surface.unlit && surface.alphaMode == "OPAQUE" && staticChunks_[index];
+    return draw.terrain && !surface.unlit && surface.alphaMode == "OPAQUE" &&
+           surface.wallFinish == WallFinish::None && staticChunks_[index];
 }
 
 void Renderer::selectTownShader() {
@@ -950,19 +957,27 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             // foreground can use this frame's opaque coverage.
             gatherVisibleSceneDraws(projectionView, camera.position(), projection, occlusion);
         }
-        // Only specialize the leading draw to preserve source order and batching.
+        // Preserve source order across terrain, buildings and the remaining town draws.
         if ((!cacheRequested || cachedTerrainShader_) && canSpecializeTerrain()) {
             const auto index = opaqueScene_.front();
             if (cacheRequested && !occlusion) bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
             else prepareTownShader(true);
-            // Use the identical vertex executable on both draws for exact depth equality.
-            if (!cacheRequested && index == 0 && shouldDeferTerrain(view, projection, occlusion)) {
+            // Keep the index ranges and vertex executable identical on both terrain draws.
+            selectStaticChunks(index, nearQuery, sceneCulling_);
+            if (index == 0 && !staticChunks_[index]->counts.empty() &&
+                shouldDeferTerrain(view, projection, occlusion, cacheRequested)) {
                 glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
                 sceneStats_.deferredTerrain = true;
             }
-            sceneStats_.drawCalls += drawTownSource(index, nearQuery, sceneCulling_, cachedVisibility);
+            sceneStats_.drawCalls += drawSelectedChunks(index);
             if (sceneStats_.deferredTerrain) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
             ++first;
+        }
+        if (daylightBuildingProgram_ && daylightTown_ && !insideSunShell_ && first < opaqueScene_.size() &&
+            sceneDraws_[opaqueScene_[first]].surface == GroundSurface::None) {
+            bindBasicProgram(daylightBuildingProgram_, daylightBuildingUniforms_);
+            prepareCameraProgram();
+            first = drawBuildingPrefix(first, nearQuery, cachedVisibility);
         }
         if (first < opaqueScene_.size() || !transparentScene_.empty()) {
             if (cacheRequested) selectTownShader();
@@ -975,7 +990,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
             glDepthFunc(GL_EQUAL);
             glDepthMask(GL_FALSE);
-            sceneStats_.drawCalls += drawTownSource(0, nearQuery, sceneCulling_);
+            sceneStats_.drawCalls += drawSelectedChunks(0);
             glDepthMask(GL_TRUE);
             glDepthFunc(sceneReversedDepth ? GL_GREATER : GL_LESS);
             selectTownShader();

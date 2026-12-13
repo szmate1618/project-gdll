@@ -50,9 +50,16 @@ void Renderer::updateWaterImmersion(glm::vec3 eye) {
 }
 
 bool Renderer::shouldDeferTerrain(const glm::mat4& view, const glm::mat4& projection,
-                                  const OcclusionView* occlusion) const {
+                                  const OcclusionView* occlusion, bool cacheRequested) const {
     if (deferredTerrainOverride_) return *deferredTerrainOverride_;
-    if (occlusion || !groundDetailEnabled_ || waterFaces_.empty()) return false;
+    if (occlusion || !groundDetailEnabled_) return false;
+    // With a single-image cache the live draw is bounded even when looking
+    // down a road and no chunk is far enough to require a capture. Let walls
+    // and pavement reject the ground they cover before shading it.
+    // Early actors have already rejected covered ground. Keep their depth
+    // ties and avoid a second submission in crowded views.
+    if (cacheRequested) return sceneCulling_ && !hasEarlyCrowd_ && opaqueScene_.size() > 1;
+    if (waterFaces_.empty()) return false;
     auto draw = std::lower_bound(opaqueScene_.begin(), opaqueScene_.end(), waterFaces_.begin()->first);
     const auto last = waterFaces_.rbegin()->first;
     if (draw == opaqueScene_.end() || *draw > last) return false;

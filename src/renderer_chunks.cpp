@@ -64,7 +64,12 @@ void Renderer::prepareStaticChunks(std::size_t index, const Model& model) {
                  indices.data(), GL_STATIC_DRAW);
 }
 
-void Renderer::selectSourceRanges(const StaticChunks& chunks, GLsizei endIndex) {
+void Renderer::StaticChunks::addRange(GLsizei count, std::size_t byteOffset) {
+    counts.push_back(count);
+    offsets.push_back(reinterpret_cast<const void*>(byteOffset));
+}
+
+void Renderer::selectSourceRanges(StaticChunks& chunks, GLsizei endIndex) {
     selectedChunks_.assign(chunks.chunks.size(), 0);
     for (const auto id : chunks.visible) selectedChunks_[id] = 1;
     // Keep overlapping, coplanar road triangles in their authored depth-tie
@@ -74,19 +79,23 @@ void Renderer::selectSourceRanges(const StaticChunks& chunks, GLsizei endIndex) 
         if (selectedChunks_[run.chunk]) {
             if (first < 0) first = run.firstIndex;
         } else if (first >= 0) {
-            staticChunkCounts_.push_back(run.firstIndex - first);
-            staticChunkOffsets_.push_back(reinterpret_cast<const void*>(std::size_t(first) * sizeof(std::uint32_t)));
+            chunks.addRange(run.firstIndex - first, std::size_t(first) * sizeof(std::uint32_t));
             first = -1;
         }
     }
-    if (first >= 0) {
-        staticChunkCounts_.push_back(endIndex - first);
-        staticChunkOffsets_.push_back(reinterpret_cast<const void*>(std::size_t(first) * sizeof(std::uint32_t)));
-    }
+    if (first >= 0) chunks.addRange(endIndex - first, std::size_t(first) * sizeof(std::uint32_t));
 }
 
-bool Renderer::drawStaticChunks(std::size_t index, const glm::mat4& projectionView) {
+void Renderer::selectStaticChunks(std::size_t index, const glm::mat4& projectionView, bool cull) {
     auto& chunks = *staticChunks_[index];
+    chunks.counts.clear();
+    chunks.offsets.clear();
+    chunks.originalOrder = staticPass_ == StaticPass::All && !atlasActive_;
+    const auto count = model_.meshes[sceneDraws_[index].primitive].count;
+    if (chunks.originalOrder && !cull) {
+        chunks.addRange(count, 0);
+        return;
+    }
     const bool collectNear = shareChunkSelection_ && staticPass_ == StaticPass::Far;
     const bool reuseNear = shareChunkSelection_ && staticPass_ == StaticPass::Near;
     if (collectNear) chunks.nearVisible.clear();
@@ -110,17 +119,10 @@ bool Renderer::drawStaticChunks(std::size_t index, const glm::mat4& projectionVi
         }
     }
     const auto& visible = reuseNear ? chunks.nearVisible : chunks.visible;
-    if (visible.empty()) return false;
-    const auto& source = sceneDraws_[index];
-    const bool originalOrder = staticPass_ == StaticPass::All && !atlasActive_;
-    if (originalOrder && chunks.visible.size() == chunks.chunks.size()) {
-        draw(source);
-        return true;
-    }
-    staticChunkCounts_.clear();
-    staticChunkOffsets_.clear();
-    if (originalOrder) {
-        selectSourceRanges(chunks, model_.meshes[source.primitive].count);
+    if (visible.empty()) return;
+    if (chunks.originalOrder) {
+        if (visible.size() == chunks.chunks.size()) chunks.addRange(count, 0);
+        else selectSourceRanges(chunks, count);
     } else {
         for (const auto id : visible) {
             const auto& chunk = chunks.chunks[id];
@@ -129,16 +131,22 @@ bool Renderer::drawStaticChunks(std::size_t index, const glm::mat4& projectionVi
                 continue;
             }
             if (collectNear && partitionedScenery_ && hiddenScenery(chunk.bounds)) continue;
-            staticChunkCounts_.push_back(chunk.count);
-            staticChunkOffsets_.push_back(reinterpret_cast<const void*>(chunk.offset));
+            chunks.addRange(chunk.count, chunk.offset);
         }
     }
-    if (staticChunkCounts_.empty()) return false;
-    const auto& mesh = bindSceneMesh(source);
-    if (!originalOrder) glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, chunks.buffer);
-    glMultiDrawElements(GL_TRIANGLES, staticChunkCounts_.data(), GL_UNSIGNED_INT,
-                        staticChunkOffsets_.data(), static_cast<GLsizei>(staticChunkCounts_.size()));
-    if (!originalOrder) glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
+}
+
+bool Renderer::drawSelectedChunks(std::size_t index) {
+    const auto& chunks = *staticChunks_[index];
+    if (chunks.counts.empty()) return false;
+    const auto& mesh = bindSceneMesh(sceneDraws_[index]);
+    if (!chunks.originalOrder) glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, chunks.buffer);
+    if (chunks.counts.size() == 1)
+        glDrawElements(GL_TRIANGLES, chunks.counts.front(), GL_UNSIGNED_INT, chunks.offsets.front());
+    else
+        glMultiDrawElements(GL_TRIANGLES, chunks.counts.data(), GL_UNSIGNED_INT,
+                            chunks.offsets.data(), static_cast<GLsizei>(chunks.counts.size()));
+    if (!chunks.originalOrder) glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
     return true;
 }
 

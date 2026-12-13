@@ -60,6 +60,33 @@ within a horizontal radius of the capture origin and checks each candidate
 in 3D. A moving player can therefore cross the distance threshold without a
 chunk disappearing between captures. See the [visibility study](benchmarks/cached-visibility-2026-12-12.md).
 
+## Live terrain and buildings
+
+The viewer and multiplayer client use the opaque daylight terrain shader
+for both the single-image capture and the live foreground. The first
+opaque draw must be chunked, lit terrain without wall finishes or masks.
+Forest clipping, interior sun occlusion and local lighting keep the
+general path.
+
+The foreground can write terrain depth first, draw the opaque town, then
+shade only terrain samples whose depth still matches. Both draws use
+the same program, index buffer and selected ranges. The second draw
+skips the visibility search. This preserves the first draw's priority at
+equal depth, including where pavement touches the ground.
+
+This order is automatic with ground detail, scene culling and other
+opaque draws when the single-image cache bounds the live terrain. It
+also applies when all visible chunks are already close enough to skip
+the capture. A restricted view or an early opaque crowd keeps a single
+terrain draw. With the cache disabled or the atlas selected, the existing
+large-water test still decides whether the extra draw is worthwhile.
+
+Generated maps group most buildings before the roads. The live daylight
+pass shades this run without ground detail or water calculations. The
+run stops at the first ground or water material, so interleaved meshes
+retain their original order. Wall finishes, alpha masks, sidedness and
+lighting still apply. The capture schedule and live distance are unchanged.
+
 ## Terrain horizon
 
 When a visible distant terrain chunk guarantees a cache pass, the renderer
@@ -157,10 +184,11 @@ and the [mask and chunk traversal timings](benchmarks/scenery-occlusion-cost-202
 
 ## Single-image rendering and timing
 
-Both cached and full-rate town passes use the same [town shader](VIEWER.md#town-visibility)
-for the frame. The renderer prepares lighting and camera uniforms before a
-capture refresh, including in glass-only scenes. Trees and forest volumes
-use their own program selection and camera matrices.
+Both passes share the frame's lighting and camera matrices. The renderer
+prepares the [town shaders](VIEWER.md#town-visibility) before a capture
+refresh, including in glass-only scenes. The separate daylight building
+shader runs only in the live pass. Trees and forest volumes use their own
+program selection and camera matrices.
 
 On refresh frames the foreground reuses the capture's sorted tree list when
 both passes have the same camera frustum. Indoor and portal views with a

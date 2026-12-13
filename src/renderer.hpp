@@ -179,7 +179,7 @@ public:
     // Optional outdoor experiments. The horizon is borrowed from this scene.
     void setTerrainHorizon(TerrainHorizon* horizon) { terrainHorizon_ = horizon; }
     void setSunReceiverCulling(bool enabled) { sunReceiverCulling_ = enabled; }
-    // An empty override restores the automatic open-water decision.
+    // An empty override restores automatic selection for live terrain and open water.
     void setDeferredTerrain(std::optional<bool> enabled) { deferredTerrainOverride_ = enabled; }
     void setAdaptiveScenery(bool enabled);
     void setSceneryOcclusion(SceneryOcclusion* occlusion, SceneryStage stage);
@@ -306,7 +306,8 @@ private:
     const VisibilityBounds& cacheBoundsForDraw(std::size_t index, glm::vec3 eye, const glm::mat4& projection) const;
     bool hasDistantStatic(const Camera& camera, const glm::mat4& projection);
     void prepareStaticChunks(std::size_t index, const Model& model);
-    bool drawStaticChunks(std::size_t index, const glm::mat4& projectionView);
+    void selectStaticChunks(std::size_t index, const glm::mat4& projectionView, bool cull);
+    bool drawSelectedChunks(std::size_t index);
     void drawStaticScene(const glm::mat4& view, const glm::mat4& projection, const glm::mat4& gpuProjection);
     enum class StaticPass { All, Near, Far };
     StaticPass staticPass_ = StaticPass::All;
@@ -317,7 +318,7 @@ private:
     bool useAtlas_ = false, atlasActive_ = false;
     std::unique_ptr<SceneryAtlas> atlas_;
     std::unique_ptr<DistantSceneCache> distantCache_;
-    bool adaptiveScenery_ = false, cachedTerrainShader_ = false;
+    bool adaptiveScenery_ = false, cachedTerrainShader_ = true;
     bool canSpecializeTerrain() const;
     DistantCacheStats distantStats_;
     struct StaticChunk { VisibilityBounds bounds; GLsizei count; std::size_t offset; };
@@ -331,13 +332,15 @@ private:
         std::vector<std::size_t> visible, nearVisible;
         // Consecutive index ranges in the original map-wide primitive.
         std::vector<SourceRun> sourceRuns;
+        // The terrain color pass replays its depth draw after other meshes.
+        bool originalOrder = false;
+        std::vector<GLsizei> counts;
+        std::vector<const void*> offsets;
+        void addRange(GLsizei count, std::size_t byteOffset);
     };
     std::vector<std::unique_ptr<StaticChunks>> staticChunks_;
     bool hasDistantChunks(StaticChunks& chunks, const glm::mat4& projectionView, glm::vec3 eye) const;
-    void selectSourceRanges(const StaticChunks& chunks, GLsizei endIndex);
-    // Shared CPU argument scratch; glMultiDrawElements consumes it immediately.
-    std::vector<GLsizei> staticChunkCounts_;
-    std::vector<const void*> staticChunkOffsets_;
+    void selectSourceRanges(StaticChunks& chunks, GLsizei endIndex);
     std::vector<unsigned char> selectedChunks_;
     std::vector<bool> staticCacheable_;
     std::vector<VisibilityBounds> fixedExteriorCacheBounds_, wallCacheBounds_, treeCacheBounds_;
@@ -499,6 +502,7 @@ private:
     void drawRain(const Camera& camera, double seconds, float nightBlend, const FlashlightView& flashlight);
     bool drawRainSurfaces(const VisibilityBounds& area, GLint modelLocation, GLint groundLocation);
     void drawOpaqueTown(std::size_t first, const glm::mat4& query, const OcclusionView* occlusion = nullptr);
+    std::size_t drawBuildingPrefix(std::size_t first, const glm::mat4& query, const OcclusionView* occlusion);
     void beginTownPass(glm::vec3 eye, const glm::mat4& projection, bool sunShadow = false);
     std::size_t queueBuildingDraw(const BuildingDrawRange& range);
     std::size_t flushBuildingDraws();
@@ -607,6 +611,8 @@ private:
     BasicShaderUniforms woundUniforms_, healthyZombieUniforms_, townUniforms_;
     GLuint daylightTownProgram_ = 0;
     BasicShaderUniforms daylightTownUniforms_;
+    GLuint daylightBuildingProgram_ = 0;
+    BasicShaderUniforms daylightBuildingUniforms_;
     std::vector<std::size_t> asphaltSources_;
     struct WetAsphalt {
         struct Surface {
@@ -637,7 +643,8 @@ private:
     void recordWaterFaces(std::size_t source, const Primitive& mesh, const DrawGPU& draw,
                           std::vector<VisibilityBounds>& bounds);
     void updateWaterImmersion(glm::vec3 eye);
-    bool shouldDeferTerrain(const glm::mat4& view, const glm::mat4& projection, const OcclusionView* occlusion) const;
+    bool shouldDeferTerrain(const glm::mat4& view, const glm::mat4& projection,
+                            const OcclusionView* occlusion, bool cacheRequested) const;
     GLuint daylightTerrainProgram_ = 0;
     BasicShaderUniforms daylightTerrainUniforms_;
     bool daylightTown_ = false;

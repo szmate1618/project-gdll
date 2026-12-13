@@ -25,6 +25,17 @@ void Renderer::uploadBuildingBatches(const Model& source) {
     wallBatchStates_.resize(wallRanges_.size());
 }
 
+std::size_t Renderer::drawBuildingPrefix(std::size_t first, const glm::mat4& query, const OcclusionView* occlusion) {
+    // Generated maps group buildings before roads. Stop at the first ground
+    // or water draw even on interleaved maps, preserving every depth tie.
+    while (first < opaqueScene_.size() && sceneDraws_[opaqueScene_[first]].surface == GroundSurface::None) {
+        sceneStats_.drawCalls += drawTownSource(opaqueScene_[first], query, sceneCulling_, occlusion);
+        ++first;
+    }
+    sceneStats_.drawCalls += flushBuildingDraws();
+    return first;
+}
+
 void Renderer::drawOpaqueTown(std::size_t first, const glm::mat4& query, const OcclusionView* occlusion) {
     auto next = opaqueScene_.begin() + first;
     const auto drawThrough = [&](const auto end) {
@@ -63,7 +74,8 @@ std::size_t Renderer::drawTownSource(std::size_t index, const glm::mat4& project
     const auto& chunks = staticChunks_[index];
     if (chunks && (atlasActive_ || staticPass_ != StaticPass::All || (cullChunks && !chunks->sourceRuns.empty()))) {
         const auto pending = flushBuildingDraws();
-        return pending + drawStaticChunks(index, projectionView);
+        selectStaticChunks(index, projectionView, cullChunks);
+        return pending + drawSelectedChunks(index);
     }
     if (!keepStaticDraw(index)) return 0;
     if (cachedVisibility) {

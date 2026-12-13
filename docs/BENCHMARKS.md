@@ -566,7 +566,9 @@ metadata records input/shader fingerprints, cameras and draw counts.
 Use `--throughput` for elapsed milliseconds per completed render frame. Each
 round waits for warmup to finish, times a block of renders including the final
 GPU fence, and writes the result to `throughput.csv`. Add `--distant-cache`
-to enable the 1 km scenery cache on the same fixed 60 Hz timeline.
+to enable the 1 km scenery cache on the same fixed 60 Hz timeline. The
+[live terrain and building comparison](benchmarks/live-town-2026-12-12.md)
+uses `tests/outdoor_views.txt` to include five daytime street-level cameras.
 
 For a separate opaque-ordering diagnostic, supply all three optional positional
 values and append `--profile`. This also writes `opaque-sort-stages.csv` with
@@ -818,8 +820,8 @@ frames from one, while the walk numbers them from zero.
 ### Crowded street rendering trials
 
 The viewer and multiplayer client enable center overlay clipping, adaptive
-scenery refresh and early opaque crowd drawing together by default. Adaptive
-refresh only applies when the scenery cache is active. The standalone
+scenery refresh, early opaque crowd drawing and cached terrain shading by
+default. Adaptive refresh only applies when the scenery cache is active. The standalone
 viewer accepts one `--street-trial NAME` override at a time. Use
 `--street-trial control` to disable all five trials. Any other name runs
 only that trial. No switch is written to graphics preferences.
@@ -829,7 +831,7 @@ only that trial. No switch is written to graphics preferences.
 | `clip-overlay` | Scissor the small center overlay in normal view, leaving the full viewport and zoom draws intact. |
 | `adaptive-scenery` | Use projected motion of the cached rectangle's corners to decide when to refresh. |
 | `early-crowd` | Draw fully opaque, unwounded zombies before live terrain. Fading actors and wound geometry keep the late pass. |
-| `cached-terrain` | Use the direct daylight terrain shader for eligible terrain in the distant capture and live foreground. |
+| `cached-terrain` | Use the daylight terrain shader for eligible terrain in the distant capture and live foreground, including automatic late shading of covered ground. |
 | `cache-hud` | Reuse a padded road image on the minimap, skip unchanged bar properties and defer repeated item discovery and binding while the gameplay drawers are hidden. |
 
 To compare the combined defaults against control, use the walk below

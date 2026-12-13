@@ -165,7 +165,15 @@ void checkDeferredTerrain() {
         require(capture(renderer,camera,true)==reference && depth()==originalDepth,
                 "Late terrain shading changed road coverage or depth ties");
         require(renderer.sceneStats().deferredTerrain, "Terrain depth pass was bypassed");
+        renderer.setDistantSceneCache(true);
+        renderer.setDeferredTerrain(std::nullopt);
+        require(capture(renderer,camera,true)==reference && depth()==originalDepth,
+                "Looking down a road changed color or depth without a distant capture");
+        require(!renderer.distantCacheStats().active && renderer.sceneStats().deferredTerrain,
+                "Nearby road coverage should still reject hidden terrain when the cache is bypassed");
+        renderer.setDistantSceneCache(false);
     }
+    renderer.setDeferredTerrain(true);
     renderer.setNight(true);
     renderer.render(camera);
     require(!renderer.sceneStats().deferredTerrain, "Deferred terrain bypassed night lighting");

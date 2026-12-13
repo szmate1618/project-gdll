@@ -6,6 +6,7 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <utility>
 
 namespace {
 void require(bool condition, const char* message) {
@@ -177,6 +178,52 @@ viewer::Model ridgeModel() {
         else terrain.indices.insert(terrain.indices.end(),{i,i+cols+1,i+1});
     }
     return model;
+}
+void checkLiveTown(viewer::SceneDepthMode mode) {
+    auto model = ridgeModel();
+    quad(model, {-4,2,-14}, {2,0,0}, {0,2,0}, {.8f,.3f,.1f,1});
+    model.draws.back().name = "building_test_walls";
+    // The first strip must cover the ground. The second ties it exactly.
+    for (float height : {.01f, 0.f}) {
+        quad(model, {height > 0 ? 0.f : 5.f,height,-12}, {2,0,0}, {0,0,-6}, {.2f,.2f,.2f,1});
+        model.draws.back().name = "roads_asphalt";
+    }
+    viewer::TerrainHorizon ridge(model);
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.setTerrainHorizon(&ridge);
+    renderer.setDistantSceneDistance(250);
+    renderer.setSceneDepthMode(mode);
+    renderer.resize(320,180);
+    viewer::Camera camera;
+    camera.setOrientation(-90,-13);
+    std::array<std::vector<unsigned char>,2> color;
+    std::array<std::vector<float>,2> depth;
+    // Compare the default to both single-pass terrain and the general town shader.
+    for (int pass = 0; pass < 3; ++pass) {
+        renderer.setDistantSceneCache(true);
+        if (pass == 1) renderer.setDeferredTerrain(false);
+        if (pass == 2) {
+            renderer.setDeferredTerrain(std::nullopt);
+            renderer.setCachedTerrainShader(false);
+        }
+        for (int frame = 0; frame < 2; ++frame) {
+            camera.setPosition({.1f*frame,4,0});
+            renderer.render(camera, frame/60., [&] { depthState(mode); }, frame/60.);
+            require(renderer.distantCacheStats().active && renderer.distantCacheStats().refreshed == (frame == 0),
+                    "Live town must exercise both capture and reuse");
+            require(renderer.sceneStats().deferredTerrain == (pass == 0), "Unexpected live terrain shading order");
+            std::vector<float> z(320*180);
+            glReadPixels(0,0,320,180,GL_DEPTH_COMPONENT,GL_FLOAT,z.data());
+            if (pass == 0) {
+                color[frame] = pixels(320,180);
+                depth[frame] = std::move(z);
+            } else {
+                require(color[frame] == pixels(320,180) && depth[frame] == z,
+                        "Live terrain or building shading changed color or depth");
+            }
+        }
+    }
+    viewer::Renderer::checkErrors("live town");
 }
 void checkSparseCapture(viewer::SceneDepthMode mode) {
     auto model=ridgeModel();
@@ -608,6 +655,7 @@ int main() {
             if (mode == viewer::SceneDepthMode::Reversed32 && !reversed) continue;
             run(mode);
             checkBatchedTown(mode);
+            checkLiveTown(mode);
             checkAtlas(mode);
             checkAtlasOverlap(mode);
             for (const auto ground : {Ground::Grid, Ground::Water, Ground::Unknown})

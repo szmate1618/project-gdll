@@ -2262,7 +2262,7 @@ int run(const Options& options) {
         reticle.setClipping(!trial || trial == Trial::ClipOverlay);
         renderer.setAdaptiveScenery(!trial || trial == Trial::AdaptiveScenery);
         renderer.setEarlyCrowd(!trial || trial == Trial::EarlyCrowd);
-        renderer.setCachedTerrainShader(trial == Trial::CachedTerrain);
+        renderer.setCachedTerrainShader(!trial || trial == Trial::CachedTerrain);
         hud.setGameplayCaching(trial == Trial::CacheHud);
     };
     if (options.streetOrder) setStreetTrial(viewer::GameplayWalk::Trial::Control);

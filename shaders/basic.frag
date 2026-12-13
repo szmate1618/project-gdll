@@ -43,9 +43,11 @@ uniform float uWallFloor;
 #else
 const int uWallFinish = 0;
 #endif
-#if TOWN_GEOMETRY && !defined(GRASS_TUFTS)
+#if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(TOWN_BUILDINGS)
+#define GROUND_SURFACES
 uniform int uGroundSurface; // 0 off, 1 grass, 2 asphalt, 3 dirt, 4 gravel, 5 water
 #ifndef OPAQUE_TERRAIN
+#define WATER_SURFACE
 in vec3 vWaterPhase;
 in vec4 vWaterAxes;
 #endif
@@ -54,7 +56,7 @@ uniform sampler2D uGroundField;
 uniform vec4 uGroundCenter;
 #endif
 #ifdef OPAQUE_TERRAIN
-// The direct daylight terrain draw has no masks or per-pixel clipping.
+// The daylight terrain draw has no masks or per-pixel clipping.
 const bool uUnlit = false;
 const int uAlphaMode = 0;
 const bool uShadowPass = false;
@@ -426,7 +428,7 @@ vec3 wallColor(vec3 paint, vec3 outward, float distanceFromEye) {
 }
 #endif
 
-#if TOWN_GEOMETRY && !defined(GRASS_TUFTS)
+#ifdef GROUND_SURFACES
 void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye) {
     vec2 p = vWorldPosition.xz;
     // Keep derivatives defined across distance and green-coverage boundaries.
@@ -475,7 +477,7 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye) {
 }
 #endif
 
-#if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(OPAQUE_TERRAIN)
+#ifdef WATER_SURFACE
 vec3 waterReflection(vec3 body, vec3 normal, float distanceFromEye, float sunVisibility) {
     // Radians per pixel. Damp each wave before its crests can alias at grazing angles.
     float bend = sin(vWaterPhase.z);
@@ -569,7 +571,7 @@ void main() {
         color.rgb = mix(color.rgb, soaked, coverage * (1.0-smoothstep(35.0,50.0,distanceFromEye)));
     }
 #endif
-#if TOWN_GEOMETRY && !defined(GRASS_TUFTS)
+#ifdef GROUND_SURFACES
     if (uGroundSurface > 0 && uGroundSurface < 5) groundDetail(color.rgb, normal, distanceFromEye);
 #endif
     float sunFacing = max(dot(normal, uSunDirection), 0.0);
@@ -607,7 +609,7 @@ void main() {
 #endif
     linearColor = mix(linearColor, wetColor, uWetness.x);
 #endif
-#if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(OPAQUE_TERRAIN)
+#ifdef WATER_SURFACE
     if (uGroundSurface == 5)
         linearColor = waterReflection(linearColor, normal, distanceFromEye, sunVisibility);
 #endif

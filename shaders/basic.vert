@@ -77,7 +77,8 @@ uniform int uWallFinish;
 uniform float uWallFloor;
 out vec4 vWallPattern;
 #endif
-#if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(OPAQUE_TERRAIN)
+#if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(OPAQUE_TERRAIN) && !defined(TOWN_BUILDINGS)
+#define WATER_SURFACE
 uniform int uGroundSurface;
 uniform float uWaterTime;
 out vec3 vWaterPhase;
@@ -254,7 +255,7 @@ void main() {
         vWallPattern = vec4(p / scale + offset, p / 11.7 - phase.yx);
     }
 #endif
-#if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(OPAQUE_TERRAIN)
+#ifdef WATER_SURFACE
     if (uGroundSurface == 5) {
         // These phases are linear over each triangle, including the baked
         // downstream coordinate. Only the curved ripple shapes need pixels.

@@ -1204,11 +1204,13 @@ without changing the horizon or sunlight settings. See the
   to shadow texels that could affect visible surfaces within 120 m. It retains
   the light's full upstream range, texel snapping and filtering margin.
   Flashlight shadows use their normal volume.
-- Large foreground water surfaces can select late terrain shading on the
-  direct outdoor daylight path. The standalone switches `--deferred-terrain`
-  and `--no-deferred-terrain` force it on or off for comparisons. The
-  renderer draws terrain depth, draws the opaque town, then shades the
-  terrain pixels whose depth still matches.
+- In daylight the [single-image cache](DISTANT_SCENE_CACHE.md#live-terrain-and-buildings)
+  can draw nearby terrain depth first, then shade only pixels still visible
+  after buildings, roads and water. Direct and atlas views use this order
+  over large foreground water surfaces. The standalone switches
+  `--deferred-terrain` and `--no-deferred-terrain` force the order on or
+  off for eligible terrain. A separate daylight building shader keeps wall
+  finishes and cutouts while omitting ground textures and water effects.
 
 The [outdoor benchmark](BENCHMARKS.md#outdoor-rendering-experiments) compares
 the three individually and in combination. The [gameplay walk](BENCHMARKS.md#first-person-gameplay-walk)
@@ -4552,16 +4554,17 @@ their expected colors.
 including oblique views, with fog disabled. It checks the magnified mask, gate
 gaps, depth writes, and sparse distant coverage, and skips without a display.
 
-Town camera draws, including glass and moving door panels, use a third variant
-of `basic.vert`/`basic.frag`, compiled during renderer construction with
-`TOWN_GEOMETRY=1` and `ZOMBIE_WOUNDS=0`. It omits animation, skinning, wounds,
+Town camera draws, including glass and moving door panels, use variants
+of `basic.vert`/`basic.frag` compiled during renderer construction with
+`TOWN_GEOMETRY=1` and `ZOMBIE_WOUNDS=0`. They omit animation, skinning, wounds,
 instancing, billboards and canopy varyings. Materials, lighting, fog, forest-range
 clipping and depth conventions remain shared. Each program owns its uniform
-locations and values; switches invalidate the material cache. Vegetation,
+locations and values. Switching programs invalidates the material cache. Vegetation,
 animated actors, props and shadow casters retain their existing programs.
-The distant scenery cache uses the town variant for its capture and restores
-the full variant before vegetation, with both programs receiving current-frame
-lighting and camera state. The [master integration report](benchmarks/town-batch-master-port-2026-11-02.txt)
+The distant scenery cache uses the town and eligible terrain variants for
+its capture and restores the full variant before vegetation. The live pass
+can also use a [daylight building shader](DISTANT_SCENE_CACHE.md#live-terrain-and-buildings).
+The [master integration report](benchmarks/town-batch-master-port-2026-11-02.txt)
 compares the combined changes with the cache both enabled and disabled.
 `viewer_building_renderer` also checks glass-only scenes while changing lighting
 and depth targets, alongside door movement, textures and opaque/glass ordering.
