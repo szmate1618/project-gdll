@@ -1,5 +1,7 @@
 #include "course.hpp"
 
+#include <algorithm>
+
 namespace locomotion {
 namespace {
 using glm::vec3;
@@ -81,6 +83,21 @@ viewer::FPSInput directionReplay(float time) {
     if (time < 10.5f) input.yawDegrees += 155.f * glm::smoothstep(8.42f, 8.68f, time);
     return input;
 }
+
+viewer::FPSInput curveReplay(float time) {
+    // Two loops in opposite directions, then move across the view and back.
+    viewer::FPSInput input;
+    if (time < .3f) return input;
+    input.yawDegrees += 120.f * (std::clamp(time - 1.25f, 0.f, 3.f) - std::clamp(time - 4.55f, 0.f, 3.f));
+    if (time < 7.9f) {
+        input.forward = 1;
+        input.run = time >= 4.25f;
+    } else if (time < 9.1f) input.forward = input.right = .65f;
+    else if (time < 10.1f) input.right = -1;
+    else if (time < 11.35f) input.forward = -.8f;
+    return input;
+}
+
 viewer::FPSInput stopReplay(float time) {
     // A tap, a slow step, walking and running stops, a reversal, then
     // hold forward against the wall. Only ordinary controller inputs.

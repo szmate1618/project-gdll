@@ -1,0 +1,75 @@
+#pragma once
+
+#include <array>
+#include <vector>
+#include <glm/gtc/quaternion.hpp>
+
+namespace viewer {
+class PlayerGaits;
+struct PlayerGaitPose;
+struct PlayerLocomotionPose;
+
+// The live step planner and the in-place reference cycles use the same
+// contact durations. Times are seconds, lengths are metres.
+struct PlayerStride {
+    static constexpr float halfStance = .115f;
+    float interval, contact, widen, shuffle;
+    PlayerStride(float speed, float lateralSpeed, float crouch);
+};
+
+// Features use the current facing frame (forward, right, up). Positions
+// are relative to the root, velocities include root travel in m/s.
+struct PlayerMotionFeatures {
+    glm::vec3 hipVelocity{};
+    struct Foot {
+        glm::vec3 position{}, velocity{};
+        bool planted = false;
+    };
+    std::array<Foot, 2> feet{};
+};
+
+struct PlayerMotionQuery {
+    PlayerMotionFeatures pose;
+    glm::vec2 velocity{};
+    float acceleration = 0, turnRate = 0; // m/s² along travel, radians/s to the right.
+    float phase = 0;
+};
+
+struct PlayerMotionMatch {
+    glm::vec2 velocity{};
+    float turnRate = 0, phaseOffset = 0;
+    bool sameTrack(const PlayerMotionMatch& other) const {
+        return velocity == other.velocity && turnRate == other.turnRate;
+    }
+};
+
+class PlayerMotionIndex {
+public:
+    PlayerMotionMatch search(const PlayerMotionQuery& query, const PlayerMotionMatch& current) const;
+private:
+    friend class PlayerGaits;
+    void build(const PlayerGaits& clips);
+    static constexpr int samples = 24;
+    struct Track {
+        glm::vec2 velocity;
+        float turnRate;
+        std::array<glm::vec4, 2> trajectory;
+        std::array<PlayerMotionFeatures, samples> frames;
+    };
+    std::vector<Track> tracks_;
+};
+
+// Per-actor history. Search on the playback clock, then advance both
+// sides of a transition with the actual step planner's phase.
+class PlayerMotionMatcher {
+public:
+    void apply(PlayerGaitPose& gait, const PlayerGaits& clips, const PlayerLocomotionPose& previous,
+               glm::vec3 root, glm::vec3 velocity, float yaw, float phase, float dt);
+private:
+    PlayerMotionMatch from_, to_;
+    glm::vec3 root_{}, pelvis_{};
+    std::array<glm::vec3, 2> soles_{};
+    std::array<glm::quat, 2> arms_{}, forearms_{};
+    float lastDt_ = 0, elapsed_ = 0, acceleration_ = 0, turnRate_ = 0, lastYaw_ = 0;
+};
+} // namespace viewer

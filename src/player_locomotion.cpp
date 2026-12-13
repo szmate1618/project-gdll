@@ -9,7 +9,7 @@
 namespace viewer {
 namespace {
 constexpr glm::vec3 up{0, 1, 0};
-constexpr float halfStance = .115f;
+constexpr float halfStance = PlayerStride::halfStance;
 constexpr float stepSpeed = .08f;
 
 glm::vec3 forward(float degrees) {
@@ -110,6 +110,7 @@ void PlayerLocomotion::reset(const FPSState& player, const CollisionWorld& world
 
 void PlayerLocomotion::placeFeet(float yaw, const CollisionWorld& world) {
     swings_ = {};
+    matcher_ = {};
     previousVelocity_ = {};
     approachVelocity_ = {};
     pivotAge_ = -1;
@@ -242,7 +243,7 @@ void PlayerLocomotion::weightTransfer(PlayerGaitPose& gait, float dt) const {
     }
 }
 
-void PlayerLocomotion::sampleGait(float dt, float interval) {
+void PlayerLocomotion::sampleGait(float dt, float interval, glm::vec3 velocity) {
     const bool starting = gaitSpeed_ < .25f;
     gaitSpeed_ = glm::mix(gaitSpeed_, pose_.speed, 1.f - std::exp(-13.f * dt));
     if (pose_.speed > stepSpeed) {
@@ -269,6 +270,9 @@ void PlayerLocomotion::sampleGait(float dt, float interval) {
         phase = glm::fract(starting ? target : phase + std::clamp(correction, -maxCorrection, maxCorrection));
     }
     auto gait = gaits_.sample(gaitSpeed_, pose_.stridePhase, elapsed_, direction_);
+    if (selection_ == Selection::matched && pose_.posture == 0 && landingStrength_ == 0 && gaitSpeed_ > stepSpeed)
+        matcher_.apply(gait, gaits_, result_, root_, velocity, pose_.torsoYaw, pose_.stridePhase, dt);
+    else matcher_ = {};
     weightTransfer(gait, dt);
     if (pivotAge_ >= 0 && gaits_.applyPivot(gait, pivotAge_, pivotRight_)) {
         // Let the arms follow through as travel reverses, then catch
@@ -389,16 +393,10 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, c
     const auto right = side(stanceYaw_);
     const float across = moving ? glm::dot(velocity, right) : 0.f;
     const float lateral = std::abs(across);
-    const float shuffle = glm::smoothstep(.1f, .9f, lateral / std::max(.1f, pose_.speed));
-    const float cadence = glm::smoothstep(0.f, 5.f, pose_.speed);
     const float crouch = std::min(pose_.posture, 1.f);
-    const float interval = glm::mix(glm::mix(.42f, .22f, cadence), glm::mix(.28f, .165f, cadence), shuffle)
-                           * (1.f - .24f * crouch);
-    const float contact = std::min({1.12f * interval, .66f / std::max(.1f, pose_.speed),
-                                    .30f / std::max(.1f, lateral)});
+    const auto [interval, contact, widen, shuffle] = PlayerStride(pose_.speed, lateral, crouch);
     // Open with the leading foot, close with the other. Widen the landing
     // stance by part of the sideways travel during support.
-    const float widen = .4f * lateral * contact;
     const float inside = halfStance + widen - .5f * lateral * contact;
     float duration = 2.f * interval - contact;
     // A long walking swing would miss the next beat while accelerating
@@ -454,7 +452,7 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, c
         break;
     }
 
-    sampleGait(dt, interval);
+    sampleGait(dt, interval, velocity);
     const auto wall = pose_.posture == 0 && gaitSpeed_ > stepSpeed ?
                       wallAhead(world, root_, facing) : std::nullopt;
     for (int i = 0; i < 2; ++i) {

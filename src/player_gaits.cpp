@@ -102,6 +102,7 @@ PlayerGaits::PlayerGaits(const std::filesystem::path& path) {
         takeoff_ = read("takeoff", false);
         air_ = read("air", false);
         landing_ = read("landing", false);
+        motions_.build(*this);
     } catch (const std::exception& e) {
         throw std::runtime_error(path.string() + ": " + e.what());
     }

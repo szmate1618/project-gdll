@@ -2,7 +2,7 @@
 
 **Players only.** Every phase applies exclusively to local and remote player
 characters, up to [eight per session](../multiplayer/protocol.hpp). This
-includes movement, animation, IK, traversal and any future motion matching.
+includes movement, animation, IK, traversal and motion matching.
 Keep zombie, dog and other NPC movement, navigation and animation unchanged.
 
 ## Run the prototype
@@ -34,6 +34,7 @@ converted models out of Git and public archives.
 
 ```bash
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx"
+python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --curves --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --stops --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --stances --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --vault --no-contacts
@@ -52,6 +53,7 @@ python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" 
 | F | Toggle knee and contact markers. Teal marks planted feet. Orange marks landing targets or wrist targets. |
 | P | Start or stop the stairs and jump replay |
 | T | Start or stop the directional replay |
+| Y | Start or stop the figure-eight replay |
 | M | Start or stop the acceleration and braking replay |
 | V | Start or stop the stance and upper-body replay |
 | B | Start or stop the low vault replay |
@@ -64,11 +66,14 @@ Pass `--replay` to see a short tap, two turns, a slow stair climb, a jog,
 a sprint, a stop and a jump in a 12-second loop. Pass `--directions` to see
 slow side steps, a fast shuffle with a reversal, a backward diagonal,
 backpedaling, a forward sprint, a 155° running turn and a turn in place.
+Pass `--curves` for two loops in opposite directions, a diagonal step,
+a sidestep and a retreat. Add `--blend-only` to any demo run to disable
+motion matching and compare the same inputs with the original clip blend.
 Pass `--stops` to see a 100 ms tap, a slow walk, walking and sprint stops,
 a reversal and a stop while holding forward against a wall.
 Pass `--stances` to see a crouch walk, two-handed reach, prone transition,
 crawl, turn, lean and recovery to standing.
-Those four loops last 12 seconds. Pass `--vault` for a 5.5-second run over
+Those five loops last 12 seconds. Pass `--vault` for a 5.5-second run over
 the 76 cm and 90 cm barriers in the outer lane, 12 m to the right of spawn.
 Pass `--traversal` for a six-second run over an 86 cm barrier followed by
 a climb onto a 1.45 m platform, 12 m to the left of spawn. The script sends
@@ -140,10 +145,35 @@ A running client must still have access to the decrypted geometry.
 
 ## Current approach
 
-The demo uses an [ALS-style approach](https://github.com/Sixze/ALS-Refactored)
-with synchronized clips. [Epic's Game Animation Sample (GASP)](https://dev.epicgames.com/documentation/unreal-engine/game-animation-sample-project-in-unreal-engine)
-uses motion matching, which needs a collection of recorded movements to search.
-Keep that option open by separating pose selection from foot placement.
+The demo and remote players combine synchronized clips with a small
+[motion matcher](../src/player_motion_matching.cpp) for upright travel.
+The matcher selects poses and the step planner owns ground contacts.
+The first-person camera, controller and network protocol are independent
+of pose selection.
+
+### Motion matching
+
+The [clip library](../assets/player/README.md) builds a shared search
+index when it loads. It samples 24 poses on each of 40 reference paths.
+These paths use the existing walks, runs, shuffles and backpedals at
+several speeds, plus mirrored, diagonal and curved variants. The in-place
+keys contain no horizontal foot tracks. The index reconstructs these on
+level ground with the live stride timing, then estimates foot and hip
+velocities from neighbouring poses. It stores features in memory. There
+is no additional animation download or precomputed mesh data.
+
+Each player searches at 10 Hz on the presentation clock. The query compares
+both feet, support state and hip velocity in the player's facing frame.
+It also predicts displacement and facing 160 and 360 ms ahead from measured
+travel, acceleration and turn rate. The search favours continuing the
+current path and rejects frames far from the live stride phase.
+
+The selected pose blends in over 100 ms. Its phase adjustment fades at
+touchdown. Curved paths lead with the shoulders and bank into the turn.
+The continuous blend retains at least 20% influence and takes over near
+idle. Arm rotation is limited before pivot, reach and grip adjustments.
+Stance changes, jumps, traversal and landings keep their dedicated layers.
+Resetting a player discards the previous match and movement history.
 
 ### Live animation for players
 
@@ -314,10 +344,19 @@ cover, route clearance, interruption, replay and landing. The
 [multiplayer tests](../multiplayer/tests/test_multiplayer.cpp) also exercise
 delayed acknowledgement and a blocked landing known only to the server.
 
-### When to try motion matching
+### Comparing pose selection
 
-If starts, stops and reversals still look canned once we have varied clips,
-compare the baseline against a small pose search on the same recorded inputs.
-Index foot positions and velocities, hip velocity and future path and facing.
-Query with the current pose and predicted trajectory. Keep the same controller,
-contact solver and renderer. Compare foot drift, response time and CPU cost.
+The [CPU benchmark](../tests/benchmark_player_locomotion.cpp) feeds the same
+120 Hz controller samples to both modes. It reports the median time per
+update for eight players across nine runs, maximum movement of a planted
+sole between updates and time from first motion to first touchdown.
+Timing excludes the controller, index construction, skinning and drawing.
+
+```bash
+cmake --build build -j4 --target benchmark_player_locomotion
+./build/benchmark_player_locomotion
+```
+
+The current index can only select variations of the available clips.
+More distinct starts, stops or cuts would need additional motion sources
+with their own trajectories and contact markers.

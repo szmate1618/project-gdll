@@ -92,6 +92,46 @@ void directionalSampling() {
     require(!library.applyPivot(left, .5f, false), "Pivot never released");
 }
 
+void motionSearch() {
+    const auto& index = clips().motionIndex();
+    PlayerMotionQuery query;
+    query.phase = .2f;
+    query.velocity = {3, 0};
+    query.pose.hipVelocity = {3, 0, 0};
+    query.pose.feet[0] = {{.10f, -.115f, 0}, {}, true};
+    query.pose.feet[1] = {{-.21f, .115f, .14f}, {5, 0, 1}, false};
+    const auto steady = index.search(query, {});
+    require(steady.velocity.x > 0 && steady.velocity.y == 0 && steady.turnRate == 0,
+            "Straight travel matched a turn or shuffle");
+    query.acceleration = 10;
+    const auto accelerating = index.search(query, {});
+    query.acceleration = -19;
+    const auto stopping = index.search(query, {});
+    require(stopping.velocity.x < steady.velocity.x && steady.velocity.x < accelerating.velocity.x,
+            "Pose search ignored predicted acceleration or braking");
+    query.acceleration = 0;
+    for (float turn : {-2.f, 2.f}) {
+        query.turnRate = turn;
+        require(index.search(query, {}).turnRate * turn > 0, "Pose search missed the future facing");
+    }
+    // Keep trajectory and stride clock identical, move the support foot
+    // behind the hips and the swinging foot ahead of them.
+    query.turnRate = 0;
+    query.pose.feet[0].position.x = -.25f;
+    query.pose.feet[1].position.x = .18f;
+    const auto later = index.search(query, {});
+    require(later.sameTrack(steady) && later.phaseOffset > steady.phaseOffset + .03f,
+            "Same trajectory always picked the same pose regardless of foot positions");
+    for (const auto velocity : {glm::vec2{0,3.5f}, glm::vec2{0,-3.5f}, glm::vec2{-2.4f,0}, glm::vec2{2,2}}) {
+        query.velocity = velocity;
+        query.pose = {};
+        query.pose.hipVelocity = {velocity, 0};
+        const auto choice = index.search(query, {});
+        require(glm::dot(glm::normalize(choice.velocity), glm::normalize(velocity)) > .99f,
+                "Motion search used the wrong travel direction");
+    }
+}
+
 struct Trial {
     const CollisionWorld& world;
     FPSController player, reference;
@@ -391,6 +431,35 @@ void directionReplay(const CollisionWorld& world, int rate) {
     }
     require(retract - reach > .15f && loadSide && loadBack && loadCut,
             "Directional replay lost counter-swing or a planted change of direction");
+}
+
+void curveReplay(const CollisionWorld& world, int rate) {
+    Trial trial(world, rate, locomotion::curveSpawn.x, locomotion::curveSpawn.z);
+    PlayerLocomotion blended(clips(), PlayerLocomotion::Selection::blended);
+    blended.reset(trial.player.movementState(), world);
+    float right = 0, left = 0;
+    for (int tick = 0; tick < rate * 12; ++tick) {
+        const float time = float(tick) / rate;
+        const auto before = trial.motion.pose();
+        const auto& pose = trial.tick(locomotion::curveReplay(time));
+        blended.update(trial.dt, trial.player.movementState(), world);
+        const auto& base = blended.pose();
+        const auto bank = [](const PlayerGaitPose& gait) {
+            return -(gait.hips * gait.chest * glm::vec3(0, 1, 0)).x;
+        };
+        const float extra = bank(pose.gait) - bank(base.gait);
+        if (time > 1.65f && time < 4.f) right += extra * trial.dt;
+        if (time > 5.f && time < 7.3f) left += extra * trial.dt;
+        for (int i = 0; i < 2; ++i) {
+            const auto& a = pose.legs[i];
+            const auto& b = base.legs[i];
+            require(a.planted == b.planted && (!a.planted || glm::distance(a.foot.sole, b.foot.sole) < .0001f),
+                    "Matching changed a planned contact");
+            require(glm::distance(elbowDirection(before.gait, i), elbowDirection(pose.gait, i)) < 14.f / rate,
+                    "Arm snapped at a motion match");
+        }
+    }
+    require(right > .06f && left < -.06f, "Matched poses failed to bank into both turns");
 }
 
 void pivot(const CollisionWorld& world, int rate) {
@@ -746,12 +815,14 @@ int main() try {
     const viewer::CollisionWorld world(locomotion::course());
     gaitSampling();
     directionalSampling();
+    motionSearch();
     for (const int rate : {30, 60, 120}) {
         postures(world, rate);
         stanceContacts(world, rate);
         strideSync(world, rate);
         directionalTravel(world, rate);
         directionReplay(world, rate);
+        curveReplay(world, rate);
         pivot(world, rate);
         turnAndTap(world, rate);
         startAndStop(world, rate);

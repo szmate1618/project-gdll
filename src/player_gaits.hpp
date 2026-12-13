@@ -1,5 +1,7 @@
 #pragma once
 
+#include "player_motion_matching.hpp"
+
 #include <array>
 #include <filesystem>
 #include <vector>
@@ -24,6 +26,7 @@ PlayerGaitPose blendGait(const PlayerGaitPose& a, const PlayerGaitPose& b, float
 class PlayerGaits {
 public:
     explicit PlayerGaits(const std::filesystem::path& path);
+    const PlayerMotionIndex& motionIndex() const { return motions_; }
     // Phase 0 is left touchdown, .5 is right touchdown. Idle uses its own clock.
     // Direction is (forward, right) in the facing frame, filtered during pivots.
     PlayerGaitPose sample(float speed, float phase, double elapsed, glm::vec2 direction = {1, 0}) const;
@@ -43,6 +46,7 @@ private:
     Clip idle_, walk_, jog_, run_;
     Clip sideStep_, shuffle_, backStep_, backRun_, pivot_;
     Clip takeoff_, air_, landing_;
+    PlayerMotionIndex motions_;
     PlayerGaitPose forward(float speed, float phase) const;
 };
 } // namespace viewer

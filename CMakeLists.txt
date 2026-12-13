@@ -459,7 +459,7 @@ viewer_warnings(viewer_fps)
 
 set(VIEWER_PLAYER_GAITS "${CMAKE_CURRENT_SOURCE_DIR}/assets/player/locomotion.json")
 add_library(viewer_player_locomotion STATIC src/player_locomotion.cpp src/player_posture.cpp src/player_gaits.cpp
-    src/player_rig.cpp src/player_seated.cpp src/player_skin.cpp)
+    src/player_motion_matching.cpp src/player_rig.cpp src/player_seated.cpp src/player_skin.cpp)
 target_link_libraries(viewer_player_locomotion PUBLIC viewer_collision PRIVATE OpenSSL::Crypto)
 target_include_directories(viewer_player_locomotion SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_player_locomotion)
@@ -708,6 +708,13 @@ if(BUILD_TESTING)
     target_compile_definitions(test_player_locomotion PRIVATE VIEWER_PLAYER_GAITS="${VIEWER_PLAYER_GAITS}")
     viewer_warnings(test_player_locomotion)
     add_test(NAME viewer_player_locomotion COMMAND test_player_locomotion)
+
+    add_executable(benchmark_player_locomotion EXCLUDE_FROM_ALL
+        tests/benchmark_player_locomotion.cpp tools/player_locomotion/course.cpp)
+    target_include_directories(benchmark_player_locomotion PRIVATE tools/player_locomotion)
+    target_link_libraries(benchmark_player_locomotion PRIVATE viewer_player_locomotion viewer_fps)
+    target_compile_definitions(benchmark_player_locomotion PRIVATE VIEWER_PLAYER_GAITS="${VIEWER_PLAYER_GAITS}")
+    viewer_warnings(benchmark_player_locomotion)
 
     add_executable(test_boid_simulation tests/test_boid_simulation.cpp)
     add_executable(test_bird_assets tests/test_bird_assets.cpp)

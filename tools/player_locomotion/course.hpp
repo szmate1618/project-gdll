@@ -8,6 +8,8 @@ constexpr float vaultLane = 12.f; // X centre, beyond the flat running lane.
 constexpr float climbLane = -12.f;
 viewer::FPSInput traversalReplay(float seconds);
 viewer::FPSInput directionReplay(float seconds);
+constexpr glm::vec3 curveSpawn{0, 1.7f, 20.f};
+viewer::FPSInput curveReplay(float seconds);
 // Start in the flat lane leading to the wall.
 constexpr glm::vec3 stopSpawn{4, 1.7f, 16.5f};
 viewer::FPSInput stopReplay(float seconds);

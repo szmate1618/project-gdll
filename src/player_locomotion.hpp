@@ -44,7 +44,9 @@ struct PlayerLocomotionPose {
 class PlayerLocomotion {
 public:
     // The shared clip library must outlive the player.
-    explicit PlayerLocomotion(const PlayerGaits& gaits) : gaits_(gaits) {}
+    enum class Selection { matched, blended };
+    explicit PlayerLocomotion(const PlayerGaits& gaits, Selection selection = Selection::matched)
+        : gaits_(gaits), selection_(selection) {}
     void reset(const FPSState& player, const CollisionWorld& world);
     // Returns true for a continuous step. Hand locks use the same reset as feet.
     bool update(float seconds, const FPSState& player, const CollisionWorld& world);
@@ -71,9 +73,11 @@ private:
     void advanceFeet(float dt, glm::vec3 velocity, float facing, const CollisionWorld& world);
     void limitWallStride(const Contact& face, float yaw);
     void separateSwings(const CollisionWorld& world);
-    void sampleGait(float dt, float interval);
+    void sampleGait(float dt, float interval, glm::vec3 velocity);
     void weightTransfer(PlayerGaitPose& gait, float dt) const;
     const PlayerGaits& gaits_;
+    Selection selection_;
+    PlayerMotionMatcher matcher_;
     // Keep the live step targets separate from the lowered pose. A crawl
     // ankle must never become the starting point of the next upright step.
     PlayerLocomotionPose pose_, result_;
