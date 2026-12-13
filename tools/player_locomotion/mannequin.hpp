@@ -13,7 +13,7 @@ struct Vertex {
 using Mesh = std::vector<Vertex>;
 using Palette = std::array<glm::mat4, 14>;
 
-// A temporary procedural rig for reviewing steps before animation retargeting.
+// Temporary skin weights for previewing retargeted clips and solved foot contacts.
 Mesh mannequin(const std::filesystem::path& privateModel);
 Palette poseMatrices(const viewer::PlayerLocomotionPose& pose);
 void drawContacts(Mesh& mesh, const viewer::PlayerLocomotionPose& pose);

@@ -456,8 +456,10 @@ add_library(viewer_fps STATIC src/fps_controller.cpp src/player_lean.cpp src/pla
 target_link_libraries(viewer_fps PUBLIC viewer_collision viewer_camera viewer_noise)
 viewer_warnings(viewer_fps)
 
-add_library(viewer_player_locomotion STATIC src/player_locomotion.cpp)
+set(VIEWER_PLAYER_GAITS "${CMAKE_CURRENT_SOURCE_DIR}/assets/player/locomotion.json")
+add_library(viewer_player_locomotion STATIC src/player_locomotion.cpp src/player_gaits.cpp)
 target_link_libraries(viewer_player_locomotion PUBLIC viewer_collision)
+target_include_directories(viewer_player_locomotion SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_player_locomotion)
 
 add_library(viewer_interaction STATIC src/door_interaction.cpp src/object_interaction.cpp src/object_throw.cpp src/player_interaction.cpp)
@@ -693,7 +695,7 @@ if(WIN32)
     target_link_libraries(player_locomotion_demo PRIVATE GLEW::GLEW)
 endif()
 target_compile_definitions(player_locomotion_demo PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
-    VIEWER_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+    VIEWER_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders" VIEWER_PLAYER_GAITS="${VIEWER_PLAYER_GAITS}")
 viewer_warnings(player_locomotion_demo)
 endif()
 
@@ -701,6 +703,7 @@ if(BUILD_TESTING)
     add_executable(test_player_locomotion tests/test_player_locomotion.cpp tools/player_locomotion/course.cpp)
     target_include_directories(test_player_locomotion PRIVATE tools/player_locomotion)
     target_link_libraries(test_player_locomotion PRIVATE viewer_player_locomotion viewer_fps)
+    target_compile_definitions(test_player_locomotion PRIVATE VIEWER_PLAYER_GAITS="${VIEWER_PLAYER_GAITS}")
     viewer_warnings(test_player_locomotion)
     add_test(NAME viewer_player_locomotion COMMAND test_player_locomotion)
 

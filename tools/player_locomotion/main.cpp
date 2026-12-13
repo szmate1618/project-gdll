@@ -70,14 +70,14 @@ void scroll(GLFWwindow* window, double, double delta) {
 viewer::FPSInput inputFor(GLFWwindow* window, Controls& c, float dt, float time) {
     viewer::FPSInput input;
     if (c.replay) {
-        // A short tap, two quarter turns, steps, ramp and a running stop.
+        // A short tap, two quarter turns, steps, then jog and sprint down the ramp.
         const float turn = glm::smoothstep(1.3f, 1.9f, time) - glm::smoothstep(2.5f, 3.1f, time);
         input.yawDegrees = -90 + 90 * turn;
         if (time >= .45f && time < .55f) input.forward = 1;
         if (time >= 3.75f && time < 8.65f) input.forward = .32f;
         if (time >= 8.65f && time < 10.4f) {
             input.forward = 1;
-            input.run = true;
+            input.run = time >= 9.35f;
         }
         return input;
     }
@@ -107,7 +107,8 @@ void run(GLFWwindow* window, const Options& options) {
     const auto model = locomotion::course();
     const viewer::CollisionWorld world(model);
     viewer::FPSController player;
-    viewer::PlayerLocomotion motion;
+    const viewer::PlayerGaits clips(VIEWER_PLAYER_GAITS);
+    viewer::PlayerLocomotion motion(clips);
     locomotion::Display display(model, options.model);
     Controls c;
     c.replay = options.replay;

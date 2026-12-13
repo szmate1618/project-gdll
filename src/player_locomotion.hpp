@@ -1,5 +1,7 @@
 #pragma once
 
+#include "player_gaits.hpp"
+
 #include <array>
 #include <glm/glm.hpp>
 
@@ -21,7 +23,8 @@ struct PlayerLegPose {
 
 struct PlayerLocomotionPose {
     glm::vec3 pelvis{};
-    float pelvisYaw = 0, torsoYaw = 0, speed = 0;
+    float pelvisYaw = 0, torsoYaw = 0, speed = 0, stridePhase = 0;
+    PlayerGaitPose gait;
     std::array<PlayerLegPose, 2> legs; // Left, right.
 };
 
@@ -29,6 +32,8 @@ struct PlayerLocomotionPose {
 // never input intent. The pose has no authority over the controller or camera.
 class PlayerLocomotion {
 public:
+    // The shared clip library must outlive the player.
+    explicit PlayerLocomotion(const PlayerGaits& gaits) : gaits_(gaits) {}
     void reset(const FPSState& player, const CollisionWorld& world);
     void update(float seconds, const FPSState& player, const CollisionWorld& world);
     const PlayerLocomotionPose& pose() const { return pose_; }
@@ -38,14 +43,17 @@ private:
         PlayerFootPose from;
         float progress = 0, duration = 0;
         glm::vec3 aim{};
-        float speed = 0;
     };
     void solveLegs(float yaw, float dt);
     void advanceFeet(float dt, glm::vec3 velocity, float yaw, const CollisionWorld& world);
+    void sampleGait(float dt, float interval, glm::vec3 velocity, float yaw);
+    const PlayerGaits& gaits_;
     PlayerLocomotionPose pose_;
     std::array<Swing, 2> swings_{};
     glm::vec3 root_{};
     float stanceYaw_ = 0, stepWait_ = 0, unsupportedTime_ = 0;
+    float gaitSpeed_ = 0;
+    double elapsed_ = 0;
     int nextFoot_ = 1;
     bool initialized_ = false, grounded_ = false, turning_ = false;
 };

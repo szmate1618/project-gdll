@@ -7,6 +7,7 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <vector>
 
 namespace {
 using namespace viewer;
@@ -14,10 +15,45 @@ void require(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
 
+const PlayerGaits& clips() {
+    static const PlayerGaits library(VIEWER_PLAYER_GAITS);
+    return library;
+}
+
+glm::vec3 elbowDirection(const PlayerGaitPose& pose, int side) {
+    return pose.hips * pose.chest * pose.sides[side].arm * glm::vec3(0, -1, 0);
+}
+
+void gaitSampling() {
+    const auto& library = clips();
+    const auto idle = library.sample(0, 0, 0);
+    const auto breathing = library.sample(0, .5f, .65);
+    require(glm::distance(elbowDirection(idle, 0), elbowDirection(breathing, 0)) > .01f,
+            "Idle pose stayed frozen");
+    for (const float speed : {1.15f, 3.f, 6.f}) {
+        const auto left = library.sample(speed, 0, 0);
+        const auto right = library.sample(speed, .5f, 0);
+        require(elbowDirection(left, 0).z < elbowDirection(right, 0).z &&
+                elbowDirection(right, 1).z < elbowDirection(left, 1).z,
+                "Arm swing must oppose the leading leg");
+        require(left.sides[0].lift < .05f && right.sides[1].lift < .05f,
+                "Source ankle above floor at contact marker");
+        for (int i = 0; i < 2; ++i) {
+            const auto before = library.sample(speed, .99999f, 0);
+            require(glm::distance(elbowDirection(left, i), elbowDirection(before, i)) < .001f,
+                    "Discontinuity at wrap");
+            const auto slower = library.sample(speed - .001f, .32f, 1);
+            const auto faster = library.sample(speed + .001f, .32f, 1);
+            require(glm::distance(elbowDirection(slower, i), elbowDirection(faster, i)) < .001f,
+                    "Discontinuity at gait boundary");
+        }
+    }
+}
+
 struct Trial {
     const CollisionWorld& world;
     FPSController player, reference;
-    PlayerLocomotion motion;
+    PlayerLocomotion motion{clips()};
     float dt, drift = 0;
     int lifts[2]{};
 
@@ -50,6 +86,25 @@ struct Trial {
     }
 };
 
+void strideSync(const CollisionWorld& world, int rate) {
+    Trial t(world, rate, 8, 15);
+    int contacts[3][2]{};
+    for (int tick = 0; tick < rate * 6; ++tick) {
+        const int gait = tick / (2 * rate);
+        const auto before = t.motion.pose();
+        const auto& p = t.tick({gait == 0 ? .36f : 1.f, 0, -90, gait == 2});
+        for (int i = 0; i < 2; ++i) {
+            require(glm::distance(elbowDirection(p.gait, i), elbowDirection(before.gait, i)) < 14.f / rate,
+                    "Abrupt arm change while accelerating");
+            if (tick % (2 * rate) < rate || before.legs[i].planted || !p.legs[i].planted) continue;
+            ++contacts[gait][i];
+            require(std::abs(std::remainder(p.stridePhase - i * .5f, 1.f)) < .03f,
+                    "Motion drifted out of phase with planted feet");
+        }
+    }
+    for (const auto& pair : contacts) require(pair[0] && pair[1], "Missing contact in steady gait");
+}
+
 void turnAndTap(const CollisionWorld& world, int rate) {
     Trial t(world, rate);
     for (int i = 0; i < rate; ++i) t.tick({0, 0, -70});
@@ -73,9 +128,14 @@ void obstacles(const CollisionWorld& world, int rate) {
     Trial wall(world, rate, 4);
     for (int i = 0; i < rate * 2; ++i) wall.tick({1});
     const int steps = wall.lifts[0] + wall.lifts[1];
+    const float phase = wall.motion.pose().stridePhase;
     for (int i = 0; i < rate; ++i) wall.tick({1});
     require(wall.player.feet().z > .29f && wall.player.feet().z < .31f &&
             wall.lifts[0] + wall.lifts[1] == steps, "Player kept walking against a wall");
+    const auto& stopped = wall.motion.pose();
+    require(stopped.stridePhase == phase &&
+            glm::distance(elbowDirection(stopped.gait, 0), elbowDirection(clips().sample(0, 0, 3), 0)) < .001f,
+            "Blocked controller kept playing a movement clip");
 
     Trial stairs(world, rate, 0, 1);
     for (float direction : {1.f, -1.f}) {
@@ -126,7 +186,7 @@ void runAndJump(const CollisionWorld& world, int rate) {
 }
 
 void independentPlayers(const CollisionWorld& world) {
-    std::array<PlayerLocomotion, 8> players;
+    std::vector<PlayerLocomotion> players(8, PlayerLocomotion(clips()));
     FPSState state;
     state.grounded = true;
     for (int frame = 0; frame < 90; ++frame) {
@@ -149,7 +209,9 @@ void independentPlayers(const CollisionWorld& world) {
 
 int main() try {
     const viewer::CollisionWorld world(locomotion::course());
+    gaitSampling();
     for (const int rate : {30, 120}) {
+        strideSync(world, rate);
         turnAndTap(world, rate);
         obstacles(world, rate);
         runAndJump(world, rate);

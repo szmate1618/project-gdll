@@ -46,27 +46,37 @@ std::optional<PlayerFootPose> landing(const CollisionWorld& world, glm::vec3 poi
 }
 
 // Stay clear of a riser by lifting early on ascent and descending late.
-PlayerFootPose swingPose(const PlayerFootPose& a, const PlayerFootPose& b, float t, float speed) {
+PlayerFootPose swingPose(const PlayerFootPose& a, const PlayerFootPose& b, float t,
+                         const PlayerGaitPose::Side& motion) {
     const float s = glm::smoothstep(0.f, 1.f, t);
     glm::vec3 p = glm::mix(a.sole, b.sole, s);
     const float vertical = b.sole.y > a.sole.y ? glm::smoothstep(0.f, .52f, t)
                                              : glm::smoothstep(.48f, 1.f, t);
-    const float lift = .045f + .065f * glm::smoothstep(0.f, .8f, glm::distance(a.sole, b.sole))
-                       + .16f * glm::smoothstep(2.f, 6.f, speed);
-    p.y = glm::mix(a.sole.y, b.sole.y, vertical) + 4.f * lift * t * (1.f - t);
+    // Taper the animation to zero at both contacts. Retain some clearance
+    // for procedural turns where the base animation is a standing idle.
+    const float arc = 4.f * t * (1.f - t);
+    const float lift = .045f + .035f * glm::smoothstep(0.f, .8f, glm::distance(a.sole, b.sole))
+                       + .54f * motion.lift;
+    p.y = glm::mix(a.sole.y, b.sole.y, vertical) + arc * lift;
     const float yaw = a.yawDegrees + difference(b.yawDegrees, a.yawDegrees) * s;
-    const float toeOff = glm::smoothstep(1.f, 5.f, speed) * 6.f * t * (1.f - t) * (1.f - t);
-    const auto normal = glm::mix(a.normal, b.normal, s) + toeOff * forward(yaw);
+    const float pitch = arc * std::clamp(motion.pitch * .65f, -.3f, .95f);
+    const auto normal = glm::mix(a.normal, b.normal, s) + std::tan(pitch) * forward(yaw);
     return {p, glm::normalize(normal), yaw};
 }
 } // namespace
 
 void PlayerLocomotion::reset(const FPSState& player, const CollisionWorld& world) {
-    *this = PlayerLocomotion{};
+    pose_ = {};
+    swings_ = {};
+    elapsed_ = 0;
+    gaitSpeed_ = stepWait_ = unsupportedTime_ = 0;
+    nextFoot_ = 1;
+    turning_ = false;
     initialized_ = true;
     grounded_ = player.grounded;
     root_ = player.feet;
     stanceYaw_ = player.bodyYawDegrees;
+    pose_.gait = gaits_.sample(0, 0, 0);
     for (int i = 0; i < 2; ++i) {
         auto& leg = pose_.legs[i];
         const auto p = home(root_, stanceYaw_, i);
@@ -87,6 +97,7 @@ void PlayerLocomotion::update(float dt, const FPSState& player, const CollisionW
         return;
     }
     root_ = player.feet;
+    elapsed_ += dt;
     // At speed a capsule can briefly lose contact crossing a descending
     // stair edge. Preserve the step through that gap, but release on takeoff.
     unsupportedTime_ = player.grounded ? 0 : unsupportedTime_ + dt;
@@ -108,6 +119,33 @@ void PlayerLocomotion::update(float dt, const FPSState& player, const CollisionW
         }
     }
     solveLegs(player.bodyYawDegrees, dt);
+}
+
+void PlayerLocomotion::sampleGait(float dt, float interval, glm::vec3 velocity, float yaw) {
+    // Reduce forward arm swing while strafing until directional clips are available.
+    const float longitudinal = glm::dot(velocity, forward(yaw));
+    const float speed = glm::mix(pose_.speed, std::abs(longitudinal), .65f);
+    const bool starting = gaitSpeed_ < .06f;
+    gaitSpeed_ = glm::mix(gaitSpeed_, speed, 1.f - std::exp(-13.f * dt));
+    if (pose_.speed > .08f) {
+        const float cyclesPerSecond = .5f / interval;
+        auto& phase = pose_.stridePhase;
+        phase += dt * cyclesPerSecond;
+        // Synchronize to the next landing, even with both legs swinging at a
+        // run. Limit corrections so a change of cadence cannot snap the arms.
+        float remaining = 1.f, target = phase;
+        for (int i = 0; i < 2; ++i) {
+            const auto& swing = swings_[i];
+            const float time = std::max(0.f, (1.f - swing.progress) * swing.duration - dt);
+            if (swing.duration == 0 || time >= remaining) continue;
+            remaining = time;
+            target = i * .5f - time * cyclesPerSecond;
+        }
+        const float correction = std::remainder(target - phase, 1.f);
+        const float maxCorrection = .45f * dt;
+        phase = glm::fract(starting ? target : phase + std::clamp(correction, -maxCorrection, maxCorrection));
+    }
+    pose_.gait = gaits_.sample(gaitSpeed_, pose_.stridePhase, elapsed_);
 }
 
 void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float yaw, const CollisionWorld& world) {
@@ -159,6 +197,7 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float yaw, cons
         break;
     }
 
+    sampleGait(dt, interval, velocity, yaw);
     for (int i = 0; i < 2; ++i) {
         auto& swing = swings_[i];
         if (swing.duration == 0) continue;
@@ -174,7 +213,6 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float yaw, cons
         const float response = start ? 1.f : 1.f - std::exp(-25.f * dt);
         swing.aim = glm::mix(swing.aim, predicted, response);
         swing.aim.y = root_.y;
-        swing.speed = glm::mix(swing.speed, pose_.speed, response);
         auto target = landing(world, swing.aim, stanceYaw_);
         if (!target && swing.progress == 1) target = landing(world, rest, stanceYaw_);
         auto goal = target.value_or(PlayerFootPose{swing.aim, up, stanceYaw_});
@@ -183,7 +221,7 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float yaw, cons
             goal.sole = glm::mix(leg.landing.sole, goal.sole, weight);
         }
         leg.landing = goal;
-        leg.foot = swingPose(swing.from, leg.landing, swing.progress, swing.speed);
+        leg.foot = swingPose(swing.from, leg.landing, swing.progress, pose_.gait.sides[i]);
         leg.planted = swing.progress == 1 && target.has_value();
         if (swing.progress == 1) swing = {};
     }
@@ -196,17 +234,19 @@ void PlayerLocomotion::solveLegs(float yaw, float dt) {
     pose_.torsoYaw = pose_.pelvisYaw + std::clamp(difference(yaw, pose_.pelvisYaw), -50.f, 50.f);
     const auto right = side(pose_.pelvisYaw);
     const float previousY = pose_.pelvis.y;
-    pose_.pelvis = root_ + hipHeight * up;
+    pose_.pelvis = root_ + (hipHeight + pose_.gait.sway.y * .45f) * up
+                        - right * (pose_.gait.sway.x * .7f);
+    const auto hips = glm::mat3(-right, up, forward(pose_.pelvisYaw)) * glm::mat3_cast(pose_.gait.hips);
     constexpr float reach = 2.f * segmentLength - .002f;
     for (int i = 0; i < 2; ++i) {
         auto& leg = pose_.legs[i];
         leg.ankle = leg.foot.sole + ankleHeight * leg.foot.normal;
-        leg.hip = sign(i) * .095f * right;
+        leg.hip = -sign(i) * .095f * hips[0];
         // Lower the visual pelvis where necessary to keep the support leg in reach.
-        auto d = root_ + leg.hip - leg.ankle;
+        auto d = pose_.pelvis + leg.hip - leg.ankle;
         d.y = 0;
         const float drop = std::sqrt(std::max(0.f, reach * reach - glm::dot(d, d)));
-        pose_.pelvis.y = std::min(pose_.pelvis.y, leg.ankle.y + drop);
+        pose_.pelvis.y = std::min(pose_.pelvis.y, leg.ankle.y + drop - leg.hip.y);
     }
     // Ease the rise as the trailing foot unloads on stairs. Downward corrections
     // are constrained by leg reach, so must take effect immediately.

@@ -117,12 +117,12 @@ Palette poseMatrices(const viewer::PlayerLocomotionPose& pose) {
     Palette result;
     result[0] = mat4(1);
     const auto rotate = [](float yaw) { return mat3(glm::rotate(mat4(1), glm::radians(90.f - yaw), up)); };
-    const auto torso = rotate(pose.torsoYaw);
-    const auto lean = mat3(glm::rotate(mat4(1), .025f * std::min(pose.speed, 6.f), vec3{1, 0, 0}));
+    const auto& gait = pose.gait;
+    const auto torso = rotate(pose.torsoYaw) * glm::mat3_cast(gait.hips * gait.chest);
     const vec3 base{0, .89f, -.025f}, neck{0, 1.52f, 0};
-    result[pelvis] = place(base, pose.pelvis, rotate(pose.pelvisYaw));
-    result[chest] = place(base, pose.pelvis, torso * lean);
-    result[head] = place(neck, vec3(result[chest] * glm::vec4(neck, 1)), torso);
+    result[pelvis] = place(base, pose.pelvis, rotate(pose.pelvisYaw) * glm::mat3_cast(gait.hips));
+    result[chest] = place(base, pose.pelvis, torso);
+    result[head] = place(neck, vec3(result[chest] * glm::vec4(neck, 1)), torso * glm::mat3_cast(gait.head));
     for (int i = 0; i < 2; ++i) {
         const auto& leg = pose.legs[i];
         const auto direction = rotate(leg.foot.yawDegrees);
@@ -131,16 +131,13 @@ Palette poseMatrices(const viewer::PlayerLocomotionPose& pose) {
         result[s.shin] = segment(s.knee, s.ankle, leg.knee, leg.ankle, direction[0]);
         result[s.foot] = place(s.ankle, leg.ankle, frame(leg.foot.normal, direction[2]));
 
-        // Opposite arm swing follows actual ankle separation.
-        const float swing = glm::dot(pose.legs[1-i].ankle - leg.ankle, torso[2]) * .75f;
+        const auto upper = torso * glm::mat3_cast(gait.sides[i].arm);
+        const auto lower = upper * glm::mat3_cast(gait.sides[i].forearm);
         const auto shoulder = vec3(result[chest] * glm::vec4(s.shoulder, 1));
-        const float flex = .2f + .15f * std::min(pose.speed, 6.f);
-        const auto elbow = shoulder + torso * vec3(.064f * s.s, -.26f * std::cos(swing - .22f),
-                                                   .26f * std::sin(swing - .22f));
-        const auto wrist = elbow + torso * vec3(.022f * s.s, -.295f * std::cos(swing + flex),
-                                                .295f * std::sin(swing + flex));
-        result[s.arm] = segment(s.shoulder, s.elbow, shoulder, elbow, torso[0]);
-        result[s.forearm] = segment(s.elbow, s.wrist, elbow, wrist, torso[0]);
+        const auto elbow = shoulder - upper[1] * glm::distance(s.shoulder, s.elbow);
+        const auto wrist = elbow - lower[1] * glm::distance(s.elbow, s.wrist);
+        result[s.arm] = segment(s.shoulder, s.elbow, shoulder, elbow, upper[0]);
+        result[s.forearm] = segment(s.elbow, s.wrist, elbow, wrist, lower[0]);
     }
     return result;
 }

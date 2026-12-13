@@ -8,9 +8,11 @@ Keep zombie, dog and other NPC movement, navigation and animation unchanged.
 ## Run the prototype
 
 The standalone OpenGL demo uses the game's [FPSController](../src/fps_controller.hpp)
-and collision system. The [live foot solver](../src/player_locomotion.cpp)
-feeds a [temporary procedural rig](../tools/player_locomotion/mannequin.cpp)
-and a skinning shader. The demo has no recorded clips or baked vertex frames.
+and collision system. It [blends four motion clips](../src/player_gaits.cpp)
+and applies the [live foot solver](../src/player_locomotion.cpp) to a
+[temporary rig](../tools/player_locomotion/mannequin.cpp). A vertex shader
+skins the current pose. The [motion library](../assets/player/README.md)
+stores joint keys and foot contacts without baking deformed vertices.
 It requires the [viewer build dependencies](../docs/VIEWER.md#configure-build-and-run)
 and an accessible display. It needs no generated map.
 
@@ -45,31 +47,33 @@ python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx"
 
 Walk straight ahead to climb three 18 cm steps. The left lane has a ramp,
 the right lane has a blocking wall and the platform slopes down at the back.
-Pass `--replay` to start the 12-second loop or `--no-contacts` to hide markers.
+Pass `--replay` to see a short tap, two turns, a slow stair climb, a jog,
+a sprint and a stop in a 12-second loop. Use `--no-contacts` to hide markers.
 For a reproducible capture, `--record 720` runs the replay in a hidden window
 and streams 720 PPM frames at 60 fps to stdout.
 
-## Next stages
+## Current approach
 
-Use an [ALS-style approach](https://github.com/Sixze/ALS-Refactored) to blend
-a small set of synchronized clips. [Epic's Game Animation Sample (GASP)](https://dev.epicgames.com/documentation/unreal-engine/game-animation-sample-project-in-unreal-engine)
+The demo uses an [ALS-style approach](https://github.com/Sixze/ALS-Refactored)
+with synchronized clips. [Epic's Game Animation Sample (GASP)](https://dev.epicgames.com/documentation/unreal-engine/game-animation-sample-project-in-unreal-engine)
 uses motion matching, which needs a collection of recorded movements to search.
 Keep that option open by separating pose selection from foot placement.
 
 ### Live animation for players
 
-The current [animation loader](../src/animated_model.cpp) precomputes bone matrices and
-deformed vertices for every frame. Bypass that baking step for players.
+One `PlayerGaits` library serves all player instances. Each `PlayerLocomotion`
+instance tracks speed, stride phase, idle time and world-space foot locks.
+The demo bypasses the [crowd animation loader](../src/animated_model.cpp).
 
-- Share one mesh, skeleton and library of joint keyframes across all players
-  using the mannequin. Store contact markers alongside the clips.
-- Each client tracks gait phase, active clips, blend weights and planted
-  feet per player. Sample only the active clips, blend local joint transforms
-  and solve IK on the CPU. Send the resulting joint matrices to the vertex
-  shader to deform the shared mesh. Reuse that pose across render passes.
-- Test one and eight players with independent turns and foot contacts.
-  Verify that adding players only adds per-player state and pose buffers,
-  and that CPU pose evaluation runs once per visible player per frame.
+- Smooth the measured horizontal speed and blend idle, walk, jog and sprint
+  at 0, 1.15, 3 and 6 m/s respectively. Idle runs on its own clock. Moving
+  clips share a phase that tracks the next predicted touchdown. Limit phase
+  corrections during acceleration so the arms keep swinging smoothly.
+- Blend local rotations and pelvis sway on the CPU. Apply ankle lift and
+  toe pitch during swing, then solve the legs against the course. Send one
+  palette to the GPU. The controller supplies all root travel.
+- The source clips cover forward travel. Strafing reduces arm swing.
+  Turns and airborne leg positions still use procedural movement.
 
 ### Requirements for the foot solver
 
@@ -88,20 +92,18 @@ deformed vertices for every frame. Bypass that baking step for players.
 
 The [regression tests](../tests/test_player_locomotion.cpp) cover short taps,
 a stationary 90° turn, a walk into a wall, stair ascent and descent, slopes,
-running and jumping at 30 and 120 Hz. They check planted feet, segment lengths,
-controller paths and independent state for eight players.
+running and jumping at 30 and 120 Hz. They check loop and gait transitions,
+arm swing, contact timing, planted feet, segment lengths, controller paths
+and independent state for eight players.
 
 ### After the feet feel right
 
 1. **Prepare the production rig.** Replace the preview weights with an authored
    rig on the 650-vertex `Human+LowPoly1.fbx` and retarget clips to its skeleton.
    Keep source files private and encrypt only the derived character in the
-   ordinary asset ZIP. Prepare idle, walk, jog and run clips with left/right
-   contact markers. The controller defaults to 3 and 6 m/s, so tune clips
-   against measured speed. A jog can cover the fast end of walking.
-2. **Blend the body.** Match clips by supporting foot and stride phase, blend by
-   speed and direction, then apply the foot solver. Add strafing, backward
-   travel and airborne poses. Keep the existing physical upper body and
+   ordinary asset ZIP. Keep the contact markers when adapting the clips.
+2. **Expand the motion set.** Add strafing, backward travel and airborne
+   poses. Keep the existing physical upper body and
    first-person camera independent of leg adjustments.
 3. **Try remote players.** Feed [interpolated movement](../multiplayer/client/snapshots.cpp)
    to one animation state per visible [player](../multiplayer/client/players.cpp).
