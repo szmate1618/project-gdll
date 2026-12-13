@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "visibility_buffer.hpp"
 #include "frame_stage_profile.hpp"
 #include "collision_world.hpp"
 #include "zombie_animation.hpp"
@@ -410,6 +411,7 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
     zombieVisibilityStats_ = {};
     zombieDrawCalls_ = zombieVisibleCount_ = 0;
     hasEarlyCrowd_ = false;
+    earlyCrowdStained_ = false;
     if (!zombieSource_) return;
     if (!std::isfinite(seconds) || seconds < 0) seconds = 0;
     // Keep the last published camera pose until a new frame replaces it, even
@@ -541,11 +543,12 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
                 // The shader uses the actor root for opacity. Leave a small
                 // margin at the fade boundary and keep all wound draws together.
                 if (cameraInstance.woundBase > 0) geometry.woundedCameraInstances.push_back(cameraInstance);
-                else if (earlyCrowd_ && playerAttributes_ &&
-                         glm::distance(glm::vec3(cameraInstance.transform[3]), camera.position()) <
-                             actorEyesight_.opaqueDistance - .01f) {
+                else if ((sceneStats_.surfaces.active || (earlyCrowd_ && playerAttributes_)) &&
+                         (!playerAttributes_ || glm::distance(glm::vec3(cameraInstance.transform[3]), camera.position()) <
+                             actorEyesight_.opaqueDistance - .01f)) {
                     geometry.earlyCameraInstances.push_back(cameraInstance);
                     hasEarlyCrowd_ = true;
+                    earlyCrowdStained_ |= cameraInstance.bodyStains != 0;
                 } else geometry.cameraInstances.push_back(cameraInstance);
                 ++zombieRenderStats_.cameraLevels[level];
             }
@@ -673,7 +676,7 @@ void Renderer::drawZombies(double seconds, ZombiePass pass) {
     // Keep program changes outside the asset/LOD loops. An unwounded crowd
     // retains one draw per mesh, while mixed geometry uses one per group.
     if (!shadowPass) drawZombieGroup(seconds, pass, false);
-    if (pass != ZombiePass::EarlyCamera) drawZombieGroup(seconds, pass, true);
+    if (shadowPass || pass == ZombiePass::Camera) drawZombieGroup(seconds, pass, true);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_BUFFER, 0);
     glActiveTexture(GL_TEXTURE2);
@@ -690,8 +693,12 @@ void Renderer::drawZombies(double seconds, ZombiePass pass) {
 
 void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
     const bool shadowPass = pass == ZombiePass::SunShadow || pass == ZombiePass::FlashlightShadow;
+    // The trial program is already bound. Transform feedback prohibits
+    // changing programs until the entire early draw list has been submitted.
+    const bool trial = pass == ZombiePass::OpaqueCrowd || pass == ZombiePass::Surface;
+    auto* capture = pass == ZombiePass::OpaqueCrowd ? opaqueCrowd_->visibility.get() : nullptr;
     if (shadowPass) selectBasicShader(wounds);
-    else selectReceiverShader(wounds, playerAttributes_.has_value());
+    else if (!trial) selectReceiverShader(wounds, playerAttributes_.has_value());
     glUniform1i(zombieSaturationRampLocation_, !shadowPass);
     glUniform1i(instancedLocation_, GL_TRUE);
     glUniform1i(animatedLocation_, GL_TRUE);
@@ -722,7 +729,7 @@ void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
             }
             const auto& visible = pass == ZombiePass::FlashlightShadow ? geometry.flashlightInstances :
                 shadowPass ? geometry.shadowInstances :
-                pass == ZombiePass::EarlyCamera ? geometry.earlyCameraInstances :
+                (trial || pass == ZombiePass::EarlyCamera) ? geometry.earlyCameraInstances :
                 wounds && !closure ? geometry.woundedCameraInstances : geometry.cameraInstances;
             const auto count = static_cast<GLsizei>(visible.size());
             if (!shadowPass && !closure) zombieVisibleCount_ += visible.size();
@@ -760,10 +767,12 @@ void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
                 glUniform1i(skinningLocation_, geometry.skinningEnabled[p]);
                 glUniform1i(skinningBoneCountLocation_, geometry.skinningBoneCount);
                 glBindVertexArray(mesh.vao);
+                if (capture) capture->drawRange(mesh.count / 3, count);
                 glDrawElementsInstanced(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr, count);
                 if (!shadowPass) {
                     ++zombieDrawCalls_;
                     zombieRenderStats_.cameraTriangles += visible.size() * static_cast<std::size_t>(mesh.count / 3);
+                    if (pass == ZombiePass::Surface) sceneStats_.surfaces.actorTriangles += visible.size() * (mesh.count/3);
                 } else if (pass == ZombiePass::SunShadow) zombieRenderStats_.shadowTriangles += visible.size() * static_cast<std::size_t>(mesh.count / 3);
                 else zombieRenderStats_.flashlightTriangles += visible.size() * static_cast<std::size_t>(mesh.count / 3);
             }

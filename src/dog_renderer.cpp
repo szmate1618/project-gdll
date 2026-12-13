@@ -38,7 +38,8 @@ void Renderer::prepareDogDraws(const Frustum& cameraFrustum, const Frustum* sun,
     const float magnification = playerAttributes_ ? eyesightMagnification(
         camera.projection(float(width_) / float(height_))[1][1]) : 1.f;
     for (auto& batch : dogBatches_) for (auto& level : batch) {
-        level.cameraInstances.clear(); level.shadowInstances.clear(); level.flashlightInstances.clear();
+        level.cameraInstances.clear(); level.earlyCameraInstances.clear();
+        level.shadowInstances.clear(); level.flashlightInstances.clear();
     }
     for (std::size_t id = 0; id < dogSource_->instances.size(); ++id) {
         const auto& dog = dogSource_->instances[id];
@@ -79,7 +80,10 @@ void Renderer::prepareDogDraws(const Frustum& cameraFrustum, const Frustum* sun,
             const auto level = std::min(std::max(detail.level, minimumLevel), batch.size()-1);
             const auto gpu = makeInstance(level,detail.animationHz);
             displayed.removed = false; displayed.displayedAnimationFrame = gpu.animationFrame;
-            batch[level].cameraInstances.push_back(gpu);
+            if (sceneStats_.surfaces.active && (!playerAttributes_ ||
+                    glm::distance(glm::vec3(gpu.transform[3]),camera.position()) < actorEyesight_.opaqueDistance-.01f))
+                batch[level].earlyCameraInstances.push_back(gpu);
+            else batch[level].cameraInstances.push_back(gpu);
             ++dogVisibleCount_;
         }
         const auto shadowLevel = std::min(std::size_t(1),batch.size()-1);
@@ -95,7 +99,7 @@ void Renderer::drawDogs(ZombiePass pass) {
     // The camera's unwounded program and the shadow program are already lit by
     // the caller. Dogs have independent geometry/animation/instance buffers.
     if (pass == ZombiePass::Camera) selectReceiverShader(false, playerAttributes_.has_value());
-    else selectBasicShader(true);
+    else if (pass != ZombiePass::Surface) selectBasicShader(true);
     glUniform1i(zombieSaturationRampLocation_, GL_FALSE);
     glUniform1i(instancedLocation_,GL_TRUE); glUniform1i(animatedLocation_,GL_TRUE);
     glUniform1i(animationLocation_,1); glUniform1i(skinningLocation_,GL_FALSE);
@@ -104,7 +108,8 @@ void Renderer::drawDogs(ZombiePass pass) {
     const glm::mat4 identity(1);
     glUniformMatrix4fv(modelLocation_,1,GL_FALSE,glm::value_ptr(identity));
     for (std::size_t asset = 0; asset < dogBatches_.size(); ++asset) for (auto& geometry : dogBatches_[asset]) {
-        const auto& visible = pass == ZombiePass::Camera ? geometry.cameraInstances :
+        const auto& visible = pass == ZombiePass::Surface ? geometry.earlyCameraInstances :
+            pass == ZombiePass::Camera ? geometry.cameraInstances :
             pass == ZombiePass::SunShadow ? geometry.shadowInstances : geometry.flashlightInstances;
         if (visible.empty()) continue;
         glBindBuffer(GL_ARRAY_BUFFER,geometry.instanceBuffer);
@@ -122,6 +127,7 @@ void Renderer::drawDogs(ZombiePass pass) {
             glUniform1i(animationVerticesLocation_,geometry.vertexCounts[p]);
             glBindVertexArray(mesh.vao);
             glDrawElementsInstanced(GL_TRIANGLES,mesh.count,GL_UNSIGNED_INT,nullptr,static_cast<GLsizei>(visible.size()));
+            if (pass == ZombiePass::Surface) sceneStats_.surfaces.actorTriangles += visible.size() * (mesh.count/3);
         }
     }
     glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_BUFFER,0);

@@ -492,6 +492,52 @@ void checkBuildingAppearance() {
     camera.setPosition({0, 2, 0});
     renderer.render(camera);
     require(colorPixels() == nearPixels, "Returning from concrete panels changed the plaster or glass");
+    const auto depth = [] {
+        std::vector<float> result(width * height);
+        glReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, result.data());
+        return result;
+    };
+    const auto referenceDepth = depth();
+    viewer::Renderer cached(model, VIEWER_SHADER_DIR);
+    cached.setWorldShadingCache(true, model);
+    cached.resize(width, height);
+    cached.setShadows(false);
+    cached.setHaze(false);
+    cached.setGroundFog(false);
+    cached.setLighting(lighting);
+    cached.render(camera);
+    require(cached.sceneStats().world.filledWall && cached.sceneStats().world.wallPages == 1,
+            "The prominent plaster face should receive one material page");
+    const auto painted = colorPixels();
+    require(depth() == referenceDepth && glm::length(pixel(camera, {-1, 2, -6}) - wall) < 15 &&
+            pixel(camera, {.7f, 2, -6}) == pane, "Wall page changed depth, paint or window coverage");
+    camera.setOrientation(90, 0);
+    cached.render(camera);
+    require(!cached.sceneStats().world.wallPages, "An offscreen facade stayed active");
+    camera.setOrientation(-90, 0);
+    camera.setPosition({86.7f, 2, 0});
+    cached.render(camera);
+    require(cached.sceneStats().world.filledWall &&
+            pixel(camera, {86.7f, 2, -6}).r + 12 < pixel(camera, {87, 2, -6}).r,
+            "Cached concrete lost its live panel seam");
+    camera.setPosition({0, 2, 0});
+    cached.render(camera);
+    require(!cached.sceneStats().world.filledWall && cached.sceneStats().world.wallPages == 1 &&
+            colorPixels() == painted, "Camera travel invalidated a resident facade");
+    cached.setWorldShadingCache(false, model);
+    cached.render(camera);
+    require(!cached.sceneStats().world.wallPages && colorPixels() == nearPixels && depth() == referenceDepth,
+            "Disabling the cache must immediately restore direct wall shading");
+    cached.setWorldShadingCache(true, model);
+    cached.render(camera);
+    require(cached.sceneStats().world.filledWall && colorPixels() == painted && depth() == referenceDepth,
+            "Re-enabling the cache must rebuild the wall page without changing coverage");
+    cached.setNight(true);
+    renderer.setNight(true);
+    renderer.render(camera);
+    const auto night = colorPixels();
+    cached.render(camera);
+    require(!cached.sceneStats().world.wallPages && colorPixels() == night, "Night reused daylight wall shading");
     viewer::Renderer::checkErrors("building finishes");
 }
 

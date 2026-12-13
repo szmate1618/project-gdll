@@ -1,5 +1,8 @@
 #include "renderer.hpp"
 #include "ambient_occlusion.hpp"
+#include "visibility_buffer.hpp"
+#include "surface_buffer.hpp"
+#include "world_shading.hpp"
 #include "camera_occlusion.hpp"
 #include "terrain_horizon.hpp"
 #include "scenery_occlusion.hpp"
@@ -304,6 +307,9 @@ void Renderer::releaseModel(ModelGPU& model) noexcept {
 }
 
 void Renderer::release() noexcept {
+    worldShading_.reset();
+    surfaceBuffer_.reset();
+    opaqueCrowd_.reset();
     groundDetail_.reset();
     releaseDistantScene();
     releaseDoodads();
@@ -393,14 +399,29 @@ void Renderer::setAmbientOcclusion(bool enabled) {
     configureSceneDepth();
 }
 
+void Renderer::setWorldShadingCache(bool enabled, const Model& model) {
+    if (enabled == worldShadingCacheEnabled()) return;
+    if (enabled) worldShading_ = std::make_unique<WorldShadingCache>(model, shaderDirectory_);
+    else worldShading_.reset();
+}
+
+void Renderer::setSurfaceBuffer(bool enabled) {
+    if (enabled == bool(surfaceBuffer_)) return;
+    if (enabled) surfaceBuffer_ = std::make_unique<SurfaceBuffer>(shaderDirectory_);
+    else surfaceBuffer_.reset();
+    configureSceneDepth();
+}
+
 void Renderer::configureSceneDepth() {
     if (width_ <= 0 || height_ <= 0) return;
     const GLenum format = sceneDepthMode_ == SceneDepthMode::Conventional24
         ? GL_DEPTH_COMPONENT24 : GL_DEPTH_COMPONENT32F;
-    if (ambientOcclusion_) {
-        ambientOcclusion_->resize(width_, height_, format, colorBuffer_);
+    if (ambientOcclusion_) ambientOcclusion_->resize(width_, height_, format, colorBuffer_);
+    if (ambientOcclusion_ || surfaceBuffer_) {
+        GLuint depth = ambientOcclusion_ ? ambientOcclusion_->depthTexture() : 0;
+        if (surfaceBuffer_) depth = surfaceBuffer_->resize(width_, height_, format, depth, colorBuffer_);
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, ambientOcclusion_->depthTexture(), 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth, 0);
         glDeleteRenderbuffers(1, &depthBuffer_);
         depthBuffer_ = 0;
     } else {
@@ -466,8 +487,11 @@ const Renderer::MeshGPU& Renderer::bindSceneMesh(const DrawGPU& draw) {
     const auto& mesh = model_.meshes[draw.primitive];
     const auto& surface = material(model_, mesh.material);
     applyMaterial(model_, surface, draw.mirrored);
-    if (surface.wallFinish != WallFinish::None && wallFloorLocation_ >= 0)
+    if (surface.wallFinish != WallFinish::None && wallFloorLocation_ >= 0) {
         glUniform1f(wallFloorLocation_, draw.wallFloor);
+        if (worldShading_ && activeBasicProgram_ == worldShading_->buildings.id)
+            worldShading_->bindWall(&draw - sceneDraws_.data());
+    }
     glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(draw.transform));
     glUniformMatrix3fv(normalLocation_, 1, GL_FALSE, glm::value_ptr(draw.normalMatrix));
     glBindVertexArray(mesh.vao);
@@ -534,10 +558,14 @@ void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const gl
 
     opaqueScene_.clear();
     transparentScene_.clear();
+    if (worldShading_) worldShading_->visibleWalls.clear();
     for (const auto index : visibleScene_) {
         const auto& draw = sceneDraws_[index];
         const auto& mesh = model_.meshes[draw.primitive];
-        (material(model_, mesh.material).alphaMode == "BLEND" ? transparentScene_ : opaqueScene_).push_back(index);
+        const auto& surface = material(model_, mesh.material);
+        (surface.alphaMode == "BLEND" ? transparentScene_ : opaqueScene_).push_back(index);
+        if (worldShading_ && surface.wallFinish != WallFinish::None && surface.alphaMode == "OPAQUE")
+            worldShading_->visibleWalls.push_back(index);
     }
     partitionedScenery_ = scenery != nullptr;
     if (partitionedScenery_) partitionSceneryDraws(eye, projection);
@@ -691,7 +719,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     distantStats_ = {};
     overlayActive_ = false;
     sunShadowCpuMs_ = 0;
-    sceneStats_ = {sceneDraws_.size(), 0, 0};
+    sceneStats_ = {};
+    sceneStats_.total = sceneDraws_.size();
     if (width_ <= 0 || height_ <= 0) return;
     materialState_.reset(); // Other renderers and callers can change GL state between frames.
     treeViewEye_ = camera.position();
@@ -710,6 +739,11 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     // can still illuminate the town, even at noon.
     daylightTown_ = lighting.nightBlend == 0.f &&
                     explosionLightCount_ == 0 && muzzleFlash_.color == glm::vec3(0);
+    // Choose before partitioning the actor lists. The atlas can populate live
+    // depth without a surface record. Wet roads have a separate reflection pass.
+    auto* surfaces = daylightTown_ && !forestViewRange_ && !(distantEnabled_ && useAtlas_) &&
+                     !(wetAsphalt_ && weather_.roadWetness > 0) ? surfaceBuffer_.get() : nullptr;
+    sceneStats_.surfaces.active = surfaces != nullptr;
     indexedTrees_ = indexedTreeProgram_ && daylightTown_ && vegetationBends_.empty();
     insideSunShell_ = false;
     const auto view = camera.view();
@@ -936,8 +970,41 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     } else if (atlas_) {
         atlas_->invalidate();
     }
-    if (hasEarlyCrowd_) {
-        drawZombies(animationSeconds, ZombiePass::EarlyCamera);
+    std::vector<VehicleGlass> deferredGlass;
+    const auto prepareSurface = [&](const SurfaceBuffer::Program& program) {
+        bindBasicProgram(program.id, program.uniforms);
+        prepareCameraProgram();
+    };
+    if (surfaces) {
+        surfaces->begin();
+        if (hasEarlyCrowd_ || dogVisibleCount_) {
+            prepareSurface(surfaces->actors);
+            glUniform3f(surfaces->eyesight, playerAttributes_ ? actorEyesight_.saturation : 1.f,
+                        actorEyesight_.opaqueDistance, actorEyesight_.invisibleDistance);
+            if (hasEarlyCrowd_) drawZombies(animationSeconds, ZombiePass::Surface);
+            drawDogs(ZombiePass::Surface);
+        }
+    } else if (hasEarlyCrowd_) {
+        const auto triangles = opaqueCrowd_ && daylightTown_ && !insideSunShell_ && !forestViewRange_
+            ? opaqueCrowdTriangles() : 0;
+        if (triangles) {
+            sceneStats_.specializedCrowdTriangles = triangles;
+            auto* buffer = opaqueCrowd_->visibility.get();
+            bindBasicProgram(opaqueCrowd_->program, opaqueCrowd_->uniforms);
+            prepareCameraProgram();
+            glUniform3f(opaqueCrowd_->eyesight, actorEyesight_.saturation, actorEyesight_.opaqueDistance,
+                        actorEyesight_.invisibleDistance);
+            glUniform1f(actorFogScaleLocation_, actorEyesight_.fogScale);
+            if (buffer) buffer->begin(width_, height_, triangles);
+            drawZombies(animationSeconds, ZombiePass::OpaqueCrowd);
+            if (buffer) {
+                buffer->end(colorBuffer_);
+                bindBasicProgram(buffer->resolveProgram, buffer->resolveUniforms);
+                prepareCameraProgram();
+                glUniform1f(actorFogScaleLocation_, actorEyesight_.fogScale);
+                buffer->resolve(view, gpuProjection);
+            }
+        } else drawZombies(animationSeconds, ZombiePass::EarlyCamera);
         selectBasicShader(true);
     }
     {
@@ -957,37 +1024,79 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             // foreground can use this frame's opaque coverage.
             gatherVisibleSceneDraws(projectionView, camera.position(), projection, occlusion);
         }
+        // Only the live pass consumes material pages. The distant capture,
+        // shadow maps and transparent geometry keep their own programs.
+        if (worldShading_ && !surfaces && daylightTown_ && !insideSunShell_ && !forestViewRange_ &&
+            camera.viewMode() == Camera::ViewMode::original) {
+            const bool ground = groundDetail_ && groundDetailEnabled_ && groundDetail_->nearbyTerrain &&
+                                !(wetAsphalt_ && weather_.roadWetness > 0) && waterImmersion_ == 0.f;
+            worldShading_->prepare(*this, camera, projectionView, ground);
+        }
+        const auto prepareWorld = [&](const WorldShadingCache::Program& program) {
+            bindBasicProgram(program.id, program.uniforms);
+            prepareCameraProgram();
+            worldShading_->bind(program);
+        };
+        const auto& world = sceneStats_.world;
         // Preserve source order across terrain, buildings and the remaining town draws.
         if ((!cacheRequested || cachedTerrainShader_) && canSpecializeTerrain()) {
             const auto index = opaqueScene_.front();
-            if (cacheRequested && !occlusion) bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
+            if (surfaces) prepareSurface(surfaces->terrain);
+            else if (world.ground) prepareWorld(worldShading_->terrain);
+            else if (cacheRequested && !occlusion) bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
             else prepareTownShader(true);
             // Keep the index ranges and vertex executable identical on both terrain draws.
             selectStaticChunks(index, nearQuery, sceneCulling_);
-            if (index == 0 && !staticChunks_[index]->counts.empty() &&
+            if (!surfaces && index == 0 && !staticChunks_[index]->counts.empty() &&
                 shouldDeferTerrain(view, projection, occlusion, cacheRequested)) {
                 glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
                 sceneStats_.deferredTerrain = true;
             }
-            sceneStats_.drawCalls += drawSelectedChunks(index);
+            const auto drewTerrain = drawSelectedChunks(index);
+            sceneStats_.drawCalls += drewTerrain;
+            if (surfaces) sceneStats_.surfaces.terrainDraws += drewTerrain;
             if (sceneStats_.deferredTerrain) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
             ++first;
         }
-        if (daylightBuildingProgram_ && daylightTown_ && !insideSunShell_ && first < opaqueScene_.size() &&
+        if ((daylightBuildingProgram_ || surfaces || world.wallPages) && daylightTown_ && !insideSunShell_ && first < opaqueScene_.size() &&
             sceneDraws_[opaqueScene_[first]].surface == GroundSurface::None) {
-            bindBasicProgram(daylightBuildingProgram_, daylightBuildingUniforms_);
-            prepareCameraProgram();
+            if (surfaces) prepareSurface(surfaces->buildings);
+            else if (world.wallPages) prepareWorld(worldShading_->buildings);
+            else {
+                bindBasicProgram(daylightBuildingProgram_, daylightBuildingUniforms_);
+                prepareCameraProgram();
+            }
+            const auto before = sceneStats_.drawCalls;
             first = drawBuildingPrefix(first, nearQuery, cachedVisibility);
+            if (surfaces) sceneStats_.surfaces.buildingDraws = sceneStats_.drawCalls - before;
         }
         if (first < opaqueScene_.size() || !transparentScene_.empty()) {
-            if (cacheRequested) selectTownShader();
+            if (surfaces) prepareSurface(surfaces->town);
+            else if (world.ground) prepareWorld(worldShading_->town);
+            else if (cacheRequested) selectTownShader();
             else prepareTownShader();
         }
         drawOpaqueTown(first, nearQuery, cachedVisibility);
+        if (surfaces) {
+            if (vehicleSource_) {
+                prepareSurface(surfaces->vehicles);
+                drawVehicles(projectionView, false, &deferredGlass);
+                sceneStats_.surfaces.vehicleDraws = vehicleStats_.drawCalls;
+            }
+            prepareSurface(surfaces->lighting);
+            if (groundDetail_ && groundDetail_->textures[static_cast<int>(GroundSurface::Grass)])
+                setGroundSurface(GroundSurface::Grass);
+            else setGroundSurface(GroundSurface::None);
+            glUniform1f(actorFogScaleLocation_, playerAttributes_ ? actorEyesight_.fogScale : 1.f);
+            surfaces->resolve(framebuffer_, view, gpuProjection, sceneReversedDepth);
+            // Transparent town geometry still uses its ordinary camera program.
+            if (!transparentScene_.empty()) prepareTownShader();
+        }
         if (sceneStats_.deferredTerrain) {
             // The first pass owned exact depth ties. Roads and opaque town
             // surfaces have since replaced strictly closer samples only.
-            bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
+            if (world.ground) bindBasicProgram(worldShading_->terrain.id, worldShading_->terrain.uniforms);
+            else bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
             glDepthFunc(GL_EQUAL);
             glDepthMask(GL_FALSE);
             sceneStats_.drawCalls += drawSelectedChunks(0);
@@ -1052,7 +1161,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         drawGrenades(projectionView);
 
         if (streetlightFrame_ && vehicleSource_) selectReceiverShader(false, false);
-        drawVehicles(projectionView);
+        if (surfaces) drawVehicleGlass(deferredGlass);
+        else drawVehicles(projectionView);
         if (streetlightFrame_ && vehicleSource_) selectBasicShader(true);
     }
     if (drawOpaque) drawOpaque();
@@ -1106,7 +1216,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         selectBasicShader(true);
     }
     if (!transparentScene_.empty()) {
-        selectTownShader(); // Camera lighting and matrices were prepared with the opaque town pass.
+        // A ground page can replace the program normally prepared with opaque town geometry.
+        if (sceneStats_.world.ground) prepareTownShader();
+        else selectTownShader();
         materialState_.reset(); // External opaque draws and effects precede glass.
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

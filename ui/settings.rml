@@ -38,15 +38,20 @@
                         <div class="settings-value" id="graphics-shadows-value">+Objects</div>
                         <input id="graphics-shadows" type="range" min="0" max="4" step="1" value="4" />
                         <div class="settings-stops"><span>None</span><span>Buildings</span><span>+Trees</span><span>+NPCs</span><span>+Objects</span></div>
-                        <div class="settings-help">Choose what casts shadows. Each step includes earlier groups. Applies to sunlight and flashlight.</div>
-                        <div id="graphics-shadow-groups">Buildings, vegetation, zombies and dogs, cars and props.</div>
+                        <div class="settings-help"><span id="graphics-shadow-groups"></span> Applies to sunlight and flashlights.</div>
                     </div>
                 </div>
                 <div class="settings-row" id="graphics-lod-row">
                     <div class="settings-label">Level of detail</div>
                     <div class="settings-control">
                         <label class="graphics-checkbox"><input id="graphics-lod" type="checkbox" />Never use highest detail</label>
-                        <div class="settings-help">Use the next lower detail level for NPCs and cars, even up close. Models still simplify farther away.<br />Wound-specific meshes and models without lower detail keep their required geometry.</div>
+                        <div class="settings-help">Use lower detail for nearby NPCs and cars when available. Wounds keep their required geometry.</div>
+                    </div>
+                </div>
+                <div class="settings-row" id="graphics-world-row">
+                    <div class="settings-label">World shading cache</div>
+                    <div class="settings-control">
+                        <label class="graphics-checkbox"><input id="graphics-world-shading" type="checkbox" />Reuse shading on nearby walls and ground in daylight</label>
                     </div>
                 </div>
                 <div class="settings-row" id="graphics-ao-row">

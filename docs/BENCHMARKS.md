@@ -570,6 +570,18 @@ to enable the 1 km scenery cache on the same fixed 60 Hz timeline. The
 [live terrain and building comparison](benchmarks/live-town-2026-12-12.md)
 uses `tests/outdoor_views.txt` to include five daytime street-level cameras.
 
+Add `--building-appearance` to prepare facade weathering, roofs and window
+finishes as the viewer does. The default still loads the raw map for
+comparison with earlier measurements. See the [world-space shading
+study](benchmarks/world-space-shading-2026-12-13.md) for additional
+close-up cameras. Add `--world-shading-cache` to either render benchmark to test the
+[adaptive material cache](benchmarks/world-space-shading-2026-12-13.md#adaptive-cache).
+The viewer enables it by default. Pass `--no-world-shading-cache` for direct
+shading or `--world-shading-cache` to force it on even if disabled in Graphics.
+With `--profile`, the
+`world shading selection` line times CPU ranking separately from drawing.
+The exit log reports candidates, frames using pages and page fills.
+
 For a separate opaque-ordering diagnostic, supply all three optional positional
 values and append `--profile`. This also writes `opaque-sort-stages.csv` with
 per-round mean CPU milliseconds for opaque source-ID sorting and the measured
@@ -874,6 +886,22 @@ control for that block. For the one-based frame CSV, block `b` includes
 timed rows `145 + 120*b` through `240 + 120*b`, inclusive. Sort by frame
 number because GPU results can arrive out of order. See the
 [crowded street measurements](benchmarks/crowded-street-2026-12-10.md).
+
+For the [triangle-ID visibility buffer and opaque forward comparison](benchmarks/visibility-buffer-2026-12-13.md),
+use `--no-opaque-crowd` for the original shader, `--opaque-crowd` for the
+gameplay default and `--visibility-buffer` for the triangle-ID experiment.
+Use one mode per run. Check the reported active frame and triangle counts
+before interpreting the timings. The crowd must be drawn early for either
+specialization to run.
+
+On a second route facing parked cars, the opaque forward shader also
+reduced GPU time. See the [two-route comparison](benchmarks/world-space-shading-2026-12-13.md#opaque-zombie-shader).
+
+For the [shared compact surface experiment](benchmarks/unified-surfaces-2026-12-13.md),
+use `--surface-buffer` on its own with the viewer, map benchmark or open crowd
+benchmark. The viewer reports which groups submitted geometry. The open
+crowd benchmark also accepts `--compare-surfaces` to alternate between the
+ordinary renderer and the surface buffer in one process.
 
 ### Occlusion of the cached background
 

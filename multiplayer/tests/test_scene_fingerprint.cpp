@@ -172,6 +172,7 @@ int main(int argc, char** argv) {
         changed.graphics.shadowCasters = viewer::ShadowCasters::Trees;
         changed.graphics.distantScenery = 1; changed.graphics.skipHighestDetail = true;
         changed.graphics.ambientOcclusion = true;
+        changed.graphics.worldShadingCache = false;
         changed.settingsFile = "userdata/settings.toml";
         changed.audioSettings.volume = .12f;
         require(multiplayer::sceneFingerprint(changed, 7, spawn, {first}) == fingerprint,

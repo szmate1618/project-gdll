@@ -10,6 +10,17 @@ layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUV;
 layout(location = 3) in vec4 aColor;
+#if defined(WORLD_WALLS) || defined(WORLD_GROUND)
+out vec2 vPageUV;
+#endif
+#ifdef WORLD_WALLS
+uniform vec4 uWallPlane; // outward XZ, plane offset and layer
+uniform vec4 uWallChart;
+flat out float vWallLayer;
+#endif
+#ifdef WORLD_GROUND
+uniform vec4 uGroundPage; // world center, available ground layers
+#endif
 #if !TOWN_GEOMETRY
 #ifdef INDEXED_TREES
 layout(location = 4) in uint aTreeId;
@@ -68,6 +79,13 @@ uniform int uSkinningBoneCount;
 out float vStreetlight;
 #endif
 out vec3 vNormal;
+#ifdef VISIBILITY_CAPTURE
+uniform uvec2 uTriangleRange;
+uniform bool uHasTexture;
+uniform vec4 uBaseColor;
+flat out uint vFirstTriangle;
+out vec4 recordPosition, recordNormal, recordColor;
+#endif
 out vec2 vUV;
 out vec4 vColor;
 out vec3 vWorldPosition;
@@ -242,6 +260,33 @@ void main() {
 #endif
     vUV = aUV;
     vColor = aColor;
+#ifdef WORLD_GROUND
+    vPageUV = (worldPosition.xz - uGroundPage.xz) / 16.0 + .5;
+#endif
+#ifdef WORLD_WALLS
+    vWallLayer = -1.0;
+    if (uWallFinish != 0) {
+        vec2 n = uWallPlane.xy;
+        vec2 uv = vec2(dot(worldPosition.xz, vec2(n.y, -n.x)), worldPosition.y);
+        vPageUV = (uv - uWallChart.xy) * uWallChart.zw;
+        // Generated wall faces are planar with independent, flat normals.
+        if (dot(normalize(vNormal).xz, n) > .999999 && abs(dot(worldPosition.xz, n) - uWallPlane.z) < .01)
+            vWallLayer = uWallPlane.w;
+    }
+#endif
+#ifdef WORLD_BAKE
+    gl_Position = vec4(2.0 * vPageUV - 1.0, .5, 1.0);
+#endif
+#ifdef VISIBILITY_CAPTURE
+    // Feedback captures complete triangles in submission order, before
+    // clipping. gl_PrimitiveID restarts for each instance in this draw.
+    vFirstTriangle = uTriangleRange.x + uint(gl_InstanceID) * uTriangleRange.y;
+    if (uUnlit) vFirstTriangle |= 0x40000000u;
+    if (uHasTexture) vFirstTriangle |= 0x20000000u;
+    recordPosition = vec4(worldPosition.xyz - uEye, vActorSaturation);
+    recordNormal = vec4(vNormal, aUV.x);
+    recordColor = vec4(uBaseColor.rgb * aColor.rgb, aUV.y);
+#endif
 #ifdef WALL_FINISHES
     if (uWallFinish != 0) {
         // Generated wall normals are flat. Project along the wall in metres,

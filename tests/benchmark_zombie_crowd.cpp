@@ -147,6 +147,7 @@ void metadata(const std::filesystem::path& output, const std::filesystem::path& 
 } // namespace
 
 int main(int argc, char** argv) {
+    bool surfaces = false, compareSurfaces = false, worldShading = false;
     bool outdoor=false, compareDepth=false, compareOcclusion=false, fullViewOnly=false, connected=false;
     std::vector<char*> positional{argv[0]};
     std::filesystem::path graphBake;
@@ -154,6 +155,9 @@ int main(int argc, char** argv) {
         if (std::string_view(argv[i])=="--visibility-graphs" && i+1<argc) { graphBake=argv[++i]; compareOcclusion=true; }
         else if (std::string_view(argv[i])=="--compare-outdoor") outdoor=true;
         else if (std::string_view(argv[i])=="--compare-depth") compareDepth=true;
+        else if (std::string_view(argv[i])=="--surface-buffer") surfaces=true;
+        else if (std::string_view(argv[i])=="--world-shading-cache") worldShading=true;
+        else if (std::string_view(argv[i])=="--compare-surfaces") compareSurfaces=true;
         else if (std::string_view(argv[i])=="--connected-portals") { connected=true; compareOcclusion=true; }
         else if (std::string_view(argv[i])=="--compare-occlusion") compareOcclusion=true;
         else if (std::string_view(argv[i])=="--full-view-only") fullViewOnly=true;
@@ -161,9 +165,10 @@ int main(int argc, char** argv) {
     }
     argc=int(positional.size()); argv=positional.data();
     constexpr auto usage = "Usage: benchmark_zombie_crowd ZOMBIE_MODEL_DIRECTORY OUTPUT_DIRECTORY"
-                           " [--wounded N] [--shadow-resolution N] [--distant-cache 0|1] [--depth-mode 0|1|2]"
-                           " [--compare-outdoor | --compare-depth | --compare-occlusion [--full-view-only] | --visibility-graphs BAKE | --connected-portals]\n";
-    if (argc<3 || (fullViewOnly && !compareOcclusion)) {
+                           " [--wounded N] [--shadow-resolution N] [--distant-cache 0|1] [--depth-mode 0|1|2] [--surface-buffer | --world-shading-cache]"
+                           " [--compare-outdoor | --compare-depth | --compare-surfaces | --compare-occlusion [--full-view-only] | --visibility-graphs BAKE | --connected-portals]\n";
+    if (argc<3 || (fullViewOnly && !compareOcclusion) || (surfaces && compareSurfaces) ||
+        (worldShading && (surfaces || compareSurfaces))) {
         std::cerr << usage;
         return 1;
     }
@@ -217,7 +222,9 @@ int main(int argc, char** argv) {
         std::optional<viewer::TerrainHorizon> ridge;
         if (outdoor) ridge.emplace(scene);
         viewer::Renderer renderer(scene,"shaders",nullptr,&zombies);
+        renderer.setWorldShadingCache(worldShading, scene);
         renderer.setDistantSceneCache(distantCache);
+        renderer.setSurfaceBuffer(surfaces);
         if (depthMode) renderer.setSceneDepthMode(*depthMode);
         viewer::CameraOcclusion current(scene,viewer::CameraOcclusionMode::IndoorFullView), targeted(scene);
         if (connected) {
@@ -236,11 +243,15 @@ int main(int argc, char** argv) {
         if (shadowResolution) renderer.setSunShadowResolution(*shadowResolution);
         renderer.setHaze(false); renderer.setGroundFog(false);
         renderer.render(camera,.5,{},.5); checkPopulation(renderer,wounded);
-        const int trialCount = outdoor ? 6 : compareDepth || compareOcclusion ? 3 : 1;
+        const int trialCount = outdoor ? 6 : compareDepth || compareOcclusion ? 3 : compareSurfaces ? 2 : 1;
         metadata(output,assets,zombies,camera,renderer,wounded,variants * trialCount);
         {
             std::ofstream extra(output / "metadata.txt", std::ios::app);
-            extra << "distant_cache=" << distantCache << "\ndistant_cache_active=" << renderer.distantCacheStats().active << '\n';
+            extra << "distant_cache=" << distantCache << "\ndistant_cache_active=" << renderer.distantCacheStats().active
+                  << "\nsurface_buffer=" << surfaces << "\ncompare_surfaces=" << compareSurfaces
+                  << "\nworld_shading_cache=" << worldShading
+                  << "\nworld_ground=" << renderer.sceneStats().world.ground
+                  << "\nworld_wall_pages=" << renderer.sceneStats().world.wallPages << '\n';
             std::ofstream settings(output/"metadata.txt",std::ios::app);
             settings << "\ncompare_outdoor=" << outdoor << "\ncompare_depth=" << compareDepth << "\ncompare_occlusion=" << compareOcclusion
                      << "\nvisibility_graphs=" << !graphBake.empty()
@@ -251,7 +262,7 @@ int main(int argc, char** argv) {
         }
         if (compareDepth && (!renderer.reversedDepthSupported() || variants!=1 || depthMode))
             throw std::runtime_error("Depth comparison requires clip control and no explicit depth/Hi-Z variant");
-        if (int(outdoor) + int(compareOcclusion) + int(compareDepth) + int(variants!=1) > 1)
+        if (int(outdoor) + int(compareOcclusion) + int(compareDepth) + int(compareSurfaces) + int(variants!=1) > 1)
             throw std::runtime_error("Run one renderer comparison at a time");
         std::ofstream throughput(output/"throughput.csv");
         throughput << "round,variant,completed_ms_per_frame\n";
@@ -264,6 +275,16 @@ int main(int argc, char** argv) {
             selectVariant(renderer,enabled);
             renderer.render(camera,.5,{},.5); checkPopulation(renderer,wounded);
             renderer.writeScreenshot(output / (enabled ? "tree-hiz.ppm" : "baseline.ppm"));
+        }
+        if (surfaces || compareSurfaces) {
+            if (compareSurfaces) {
+                renderer.setSurfaceBuffer(true);
+                renderer.render(camera,.5,{},.5);
+                checkPopulation(renderer,wounded);
+                renderer.writeScreenshot(output / "surface.ppm");
+            }
+            std::ofstream(output / "metadata.txt",std::ios::app)
+                << "surface_triangles=" << renderer.sceneStats().surfaces.actorTriangles << '\n';
         }
         if (outdoor) for (const auto& trial : viewer::trial::outdoorModes) {
             trial.apply(renderer,*ridge);
@@ -288,9 +309,12 @@ int main(int argc, char** argv) {
         for (int round=0;round<rounds;++round) for (int variant=0;variant<variants;++variant)
         for (int trial=0;trial<trialCount;++trial) {
             const bool enabled = variants>1 && (round+variant)%2 != 0;
+            const bool surfaceTrial = compareSurfaces && (round+trial)%2 != 0;
             const int mode=compareOcclusion ? order[round%6][trial] : (round+trial)%3;
             const std::string name = outdoor ? viewer::trial::outdoorMode(round,trial).name :
-                compareOcclusion ? policyNames[mode] : compareDepth ? depthNames[mode] : enabled ? "tree-hiz" : "baseline";
+                compareOcclusion ? policyNames[mode] : compareDepth ? depthNames[mode] :
+                surfaceTrial ? "surface" : enabled ? "tree-hiz" : "baseline";
+            if (compareSurfaces) renderer.setSurfaceBuffer(surfaceTrial);
             if (compareDepth) renderer.setSceneDepthMode(depthModes[std::size_t(mode)]);
             if (compareOcclusion) renderer.setCameraOcclusion(policies[mode]);
             if (outdoor) viewer::trial::outdoorMode(round,trial).apply(renderer,*ridge);

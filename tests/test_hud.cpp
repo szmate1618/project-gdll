@@ -913,10 +913,16 @@ int main(int argc, char** argv) {
             require(!graphics.sceneryAtlas, "Return to single-image caching");
             graphics = graphicsClick(420, 483);
             require(graphics.shadowCasters == viewer::ShadowCasters::None, "Shadow slider must disable shadows at its left end");
-            graphics = graphicsClick(422, 579);
+            graphics = graphicsClick(422, 556);
             require(graphics.skipHighestDetail, "LOD checkbox must enable the highest-detail restriction");
-            graphics = graphicsClick(422, 579);
+            graphics = graphicsClick(422, 556);
             require(!graphics.skipHighestDetail, "LOD checkbox must allow highest detail again");
+            require(graphics.worldShadingCache, "World shading must start enabled");
+            graphics = graphicsClick(422, 614);
+            require(!graphics.worldShadingCache && !graphics.sceneryAtlas && graphics.distantScenery == 0,
+                    "Disabling world shading must preserve the distant scenery settings");
+            graphics = graphicsClick(422, 614);
+            require(graphics.worldShadingCache, "World shading must switch back on");
             graphics = graphicsClick(422, 658);
             require(graphics.ambientOcclusion && !graphics.skipHighestDetail, "Ambient occlusion must toggle independently");
             if (argc > 1) capture((std::string(argv[1]) + "-graphics-ao.ppm").c_str(), pixels(1280, 720), 1280, 720);
@@ -926,12 +932,14 @@ int main(int argc, char** argv) {
             nondefault.fullscreen = false; nondefault.resolution = 2; nondefault.distantScenery = 1;
             nondefault.shadowCasters = viewer::ShadowCasters::Npcs; nondefault.skipHighestDetail = true;
             nondefault.ambientOcclusion = true; nondefault.sceneryAtlas = true;
+            nondefault.worldShadingCache = false;
             hud.setSettings({nondefault, {.35f, {}}});
             const auto graphicsReset = settingsClick(1130, 655);
             graphics = graphicsReset.graphics;
             require(graphicsReset.audio.volume == .35f, "Reset Graphics must preserve the audio volume");
             require(graphics.fullscreen && graphics.resolution == 1 && graphics.distantScenery == viewer::distantSceneryShortcutIndex && !graphics.sceneryAtlas &&
-                    graphics.shadowCasters == viewer::ShadowCasters::Objects && !graphics.skipHighestDetail && !graphics.ambientOcclusion,
+                    graphics.shadowCasters == viewer::ShadowCasters::Objects && !graphics.skipHighestDetail &&
+                    !graphics.ambientOcclusion && graphics.worldShadingCache,
                     "Reset to defaults must restore every graphics control and publish one complete change");
             hud.pointerMove(95.f / 1280, 225.f / 720);
             hud.pointerButton(0, true); hud.pointerButton(0, false);

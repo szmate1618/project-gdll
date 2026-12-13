@@ -78,6 +78,17 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         require(renderer.vehicleStats().boundsUpdated==0,"Unchanged car unnecessarily refitted its bounds");
         const auto near=renderer.vehicleStats();
         require(near.levels[0]==1 && near.drawCalls>0,"Near car did not draw LOD0");
+        renderer.setSurfaceBuffer(true);
+        renderer.render(camera);
+        const auto& compact=renderer.vehicleStats();
+        require(renderer.sceneStats().surfaces.vehicleDraws+near.transparentDrawCalls==near.drawCalls &&
+                compact.transparentDrawCalls==near.transparentDrawCalls && compact.triangles==near.triangles,
+                "The surface pass dropped or duplicated an opaque or glass vehicle draw");
+        const auto shaded=pixels();
+        double error=0;
+        for(std::size_t i=0;i<reference.size();++i) error+=std::abs(int(shaded[i])-int(reference[i]));
+        require(error/reference.size()<1.0,"Excessive vehicle color error after surface lighting and glass");
+        renderer.setSurfaceBuffer(false);
         renderer.setSkipHighestDetail(true); renderer.render(camera);
         require(renderer.vehicleStats().levels[0]==0 && renderer.vehicleStats().levels[1]==1,
                 "Highest-detail restriction must use LOD1 for close cars");

@@ -504,8 +504,8 @@ default uses one image at 1000 m. It usually refreshes at 15 Hz, slowing to
 5 Hz in steady views and speeding up during sharp turns. Turns can briefly
 expose gaps at the edges. **Use texture atlas** updates distant groups
 independently as you move. Edges can shift or soften. Changing the checkbox
-preserves the distance. Disabled renders everything live in either mode.
-F7 toggles caching and re-enables it at 1000 m with the selected mode.
+preserves the distance. Disabled renders distant scenery live in either mode.
+F7 toggles distant scenery caching and re-enables it at 1000 m with the selected mode.
 `--distant-scene-cache` overrides the saved distance with 1000 m on startup.
 
 Shadow casters uses cumulative stops: None, Buildings, +Trees, +NPCs, +Objects.
@@ -517,6 +517,12 @@ Never use highest detail defaults off. When enabled, NPC and car meshes with
 prepared LoDs start at LOD1 even up close, while farther levels keep their normal
 selection. Wounded/severed zombie surfaces retain their required original
 vertex topology, and assets without a prepared lower mesh retain their fallback.
+
+**World shading cache** reuses material details on nearby walls and ground in
+daylight. It defaults on in both applications, including for settings files
+without `graphics.world_shading_cache`. Fine textures may look slightly softer.
+Turn it off to shade those materials directly and free the cache. Changes take
+effect immediately and leave distant scenery and the atlas setting alone.
 
 **Ambient occlusion** adds soft contact shading where visible surfaces meet,
 such as along walls and under furniture. It defaults off, including for older
@@ -554,7 +560,7 @@ and left untouched until a setting is changed or defaults are reset. Writes vali
 a temporary file and replace the previous save atomically.
 
 **Reset Graphics** applies and saves Maximized, 1280x720, single-image caching at 1000 m,
-+Objects shadow casters, highest detail allowed and ambient occlusion off.
++Objects shadow casters, highest detail allowed, world shading cache on and ambient occlusion off.
 F7 cache changes are saved too. Preferences are local and do not change collision, AI, networking or fingerprints.
 
 For reproducible in-game captures, use `--hud-screen inventory`,
@@ -1113,6 +1119,12 @@ includes in-game frame times, terrain and road triangle counts, and capture comp
 Doors, facade detail alternatives, transparent surfaces, and collision keep
 their original geometry and behavior. No map regeneration is needed.
 
+The [world shading cache](benchmarks/world-space-shading-2026-12-13.md#adaptive-cache)
+uses 13.5 MiB of texture storage for four wall faces and two ground layers.
+The renderer still draws the original triangles and computes lighting, fog
+and shadows every frame. In the standalone viewer, `--no-world-shading-cache`
+and `--world-shading-cache` override the [saved setting](#settings) at startup.
+
 Simple static opaque building walls also merge by material and 128 m cell.
 For camera and flashlight passes, a cell uses its merged mesh only when every
 building in that batch is beyond its facade detail distance. This conservative
@@ -1285,6 +1297,13 @@ with `cmake --build build --target benchmark_bird_flock -j4` followed by
 `./build/benchmark_bird_flock`.
 
 ## Zombie crowd
+
+The viewer and multiplayer client use a specialized forward shader for
+fully opaque daylight zombies drawn before the town. Fading and wounded
+actors keep their normal passes. Body stains, masked materials, local
+lights or night lighting can require the ordinary shader. For comparisons
+the standalone viewer accepts `--no-opaque-crowd` to disable the
+specialization and `--opaque-crowd` to select the default explicitly.
 
 The [zombie assets](../assets/zombies/README.md) live separately from the generated
 map in `assets/zombies/models/`. With these files installed, opening terrain at

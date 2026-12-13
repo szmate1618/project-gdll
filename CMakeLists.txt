@@ -609,8 +609,8 @@ viewer_warnings(viewer_grenades)
 if(GD_VIEWER)
 add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src/binding_renderer.cpp src/grip_renderer.cpp src/basic_shader_uniforms.cpp src/graphics_settings.cpp
     src/distant_scene_cache.cpp src/renderer_distant.cpp src/scenery_atlas.cpp src/renderer_atlas.cpp
-    src/renderer_chunks.cpp src/renderer_water.cpp src/camera_occlusion.cpp
-    src/ground_textures.cpp src/ground_detail.cpp
+    src/renderer_chunks.cpp src/renderer_water.cpp src/camera_occlusion.cpp src/visibility_buffer.cpp src/surface_buffer.cpp
+    src/ground_textures.cpp src/ground_detail.cpp src/world_shading.cpp
     src/renderer_presentation.cpp src/window_mode.cpp
     src/tunnel_vision.cpp
     src/boid/bird_renderer.cpp

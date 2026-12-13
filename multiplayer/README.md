@@ -391,6 +391,11 @@ fingerprint excludes this local setting. Asset packs include the optional
 lighting layer when present beside the matching pole manifest. See the
 [streetlight guide](../docs/VIEWER.md#optional-streetlights).
 
+**F12 → Graphics → World shading cache** reuses material details on nearby
+walls and ground in daylight. It defaults on. Turn it off if you prefer
+sharper textures. This [local setting](../docs/VIEWER.md#settings) is
+independent of distant scenery and does not affect the session fingerprint.
+
 **F12 → Graphics → Ambient occlusion** adds soft shading where nearby surfaces
 meet. It defaults off and applies immediately on your client. Other players
 can choose their own setting without affecting the session fingerprint.

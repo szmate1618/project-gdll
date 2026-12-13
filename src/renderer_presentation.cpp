@@ -14,6 +14,7 @@ void Renderer::applyTunnelVision(float bloodLoss) {
 }
 
 void Renderer::renderBlack() {
+    sceneStats_ = {};
     overlayActive_ = false;
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
     glViewport(0, 0, width_, height_);

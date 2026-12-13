@@ -160,6 +160,8 @@ struct Options {
     bool noCars = false, vehicleDistanceDetail = true, vehicleInstancing = true;
     bool zombieDistanceDetail = true, zombieShadows = true, profile = false;
     std::filesystem::path frameProfile;
+    viewer::CrowdShading crowdShading = viewer::CrowdShading::OpaqueForward;
+    bool surfaceBuffer = false;
     bool flashlightShadows = false;
     std::optional<float> zombieDrawDistance;
     float eyesight = 1.f;
@@ -190,7 +192,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         options.zombieShadows = saved->graphics.shadowCasters >= viewer::ShadowCasters::Npcs;
         options.flashlightShadows = options.shadows;
     }
-    bool hasModel = false;
+    bool hasModel = false, explicitCrowdShading = false, explicitWorldShading = false;
     for (int i = 1; i < argc; ++i) {
         const std::string argument = argv[i];
         auto value = [&]() -> std::string {
@@ -225,6 +227,17 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
             else throw std::runtime_error("--hud-screen requires inventory, skills, health, map, crafting or settings");
         }
         else if (argument == "--frame-profile") options.frameProfile = value();
+        else if (argument == "--surface-buffer") options.surfaceBuffer = true;
+        else if (argument == "--world-shading-cache" || argument == "--no-world-shading-cache") {
+            explicitWorldShading = true;
+            options.graphics.worldShadingCache = argument == "--world-shading-cache";
+        }
+        else if (argument == "--visibility-buffer" || argument == "--opaque-crowd" || argument == "--no-opaque-crowd") {
+            if (explicitCrowdShading) throw std::runtime_error("Choose only one crowd shading mode");
+            explicitCrowdShading = true;
+            if (argument == "--visibility-buffer") options.crowdShading = viewer::CrowdShading::TriangleIds;
+            if (argument == "--no-opaque-crowd") options.crowdShading = viewer::CrowdShading::Standard;
+        }
         else if (argument == "--sun-shadow-resolution") {
             const auto text=value();std::size_t used=0;
             try { options.sunShadowResolution=std::stoi(text,&used); }
@@ -495,6 +508,14 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         throw std::runtime_error("--zombie-view uses a free-fly overview; omit --fps/--spawn");
     if (options.night && options.explicitDayNight)
         throw std::runtime_error("Use --night for fixed night or --time-of-day/--day-length for the cycle");
+    if (options.surfaceBuffer) {
+        if (explicitWorldShading && options.graphics.worldShadingCache)
+            throw std::runtime_error("--world-shading-cache requires forward town shading");
+        options.graphics.worldShadingCache = false;
+        if (explicitCrowdShading && options.crowdShading != viewer::CrowdShading::Standard)
+            throw std::runtime_error("--surface-buffer replaces crowd-only shading");
+        options.crowdShading = viewer::CrowdShading::Standard;
+    }
     return options;
 }
 
@@ -592,6 +613,11 @@ void printHelp() {
               << "  --benchmark-terrain-order 0|1  Alternate terrain modes every 12 walk frames, starting off or on\n"
               << "  --street-trial NAME  Override combined defaults with control or one isolated trial:\n"
               << "                       clip-overlay, adaptive-scenery, early-crowd, cached-terrain or cache-hud\n"
+              << "  --visibility-buffer  Try triangle-ID shading for opaque daylight crowds\n"
+              << "  --[no-]opaque-crowd  Specialize opaque daylight zombie shading (default on)\n"
+              << "  --surface-buffer     Try shared daylight shading for town, vehicles and actors\n"
+              << "  --world-shading-cache  Reuse nearby wall and ground materials in daylight (default)\n"
+              << "  --no-world-shading-cache  Shade nearby walls and ground directly\n"
               << "  --benchmark-street-order 0..5  Rotate street trials by gameplay walk block\n"
               << "  --general-occlusion Test nearby opaque map surfaces for camera culling\n"
               << "  --indoor-occlusion  Test streamed interior surfaces and the occupied building shell\n"
@@ -2267,6 +2293,11 @@ int run(const Options& options) {
     };
     if (options.streetOrder) setStreetTrial(viewer::GameplayWalk::Trial::Control);
     else setStreetTrial(options.streetTrial);
+    renderer.setCrowdShading(options.crowdShading);
+    std::uint64_t trialFrames = 0, trialTriangles = 0;
+    std::uint64_t surfaceFrames = 0, allGroups = 0;
+    std::uint64_t candidates = 0, wallFrames = 0, groundFrames = 0, wallFills = 0, groundFills = 0;
+    std::uint64_t terrainDraws = 0, buildingDraws = 0, vehicleDraws = 0, actorTriangles = 0;
     viewer::SleepPlan sleepPlan;
     sleepPlan.join(1);
     app.sleepPlan = &sleepPlan;
@@ -2323,6 +2354,8 @@ int run(const Options& options) {
     renderer.setDistantSceneDistance(viewer::distantSceneryDistances[options.graphics.distantScenery]);
     renderer.setSkipHighestDetail(options.graphics.skipHighestDetail);
     renderer.setAmbientOcclusion(options.graphics.ambientOcclusion);
+    renderer.setWorldShadingCache(options.graphics.worldShadingCache, model);
+    renderer.setSurfaceBuffer(options.surfaceBuffer);
     renderer.setObjectShadows(options.graphics.shadowCasters >= viewer::ShadowCasters::Objects);
     renderer.setWallBatching(options.wallBatching);
     renderer.setShadows(options.shadows);
@@ -2374,7 +2407,7 @@ int run(const Options& options) {
         viewer::Renderer::checkErrors("sleep blackout self-test");
         viewer::Renderer::checkErrors("resized render target and reticle modes");
     }
-    viewer::RuntimeGraphicsSettings graphics(window.get(), renderer, options.fullscreen,
+    viewer::RuntimeGraphicsSettings graphics(window.get(), renderer, model, options.fullscreen,
         glm::ivec2(options.width, options.height));
     viewer::Settings preferences{graphics.settings(), {options.audio.gain, options.voice}};
     renderer.resize(graphics.renderSize().x, graphics.renderSize().y);
@@ -2725,6 +2758,26 @@ int run(const Options& options) {
                     app.displayedAnimationSeconds, birds->birds(), dayNightTint, &cameraAtmosphere);
             }
         }, simulationClock.seconds());
+        if (const auto triangles = renderer.sceneStats().specializedCrowdTriangles) {
+            ++trialFrames;
+            trialTriangles += triangles;
+        }
+        if (renderer.worldShadingCacheEnabled()) {
+            const auto& stats = renderer.sceneStats().world;
+            candidates += stats.candidates;
+            wallFrames += stats.wallPages != 0;
+            groundFrames += stats.ground;
+            wallFills += stats.filledWall;
+            groundFills += stats.filledGround;
+        }
+        if (const auto& stats = renderer.sceneStats().surfaces; stats.active) {
+            ++surfaceFrames;
+            allGroups += stats.terrainDraws && stats.buildingDraws && stats.vehicleDraws && stats.actorTriangles;
+            terrainDraws += stats.terrainDraws;
+            buildingDraws += stats.buildingDraws;
+            vehicleDraws += stats.vehicleDraws;
+            actorTriangles += stats.actorTriangles;
+        }
         if (walk) walk->sample(frameCount,renderWidth,renderHeight,renderer.distantCacheStats().active);
         if (app.collisionDebug && !sleepPlan.state().asleep(1))
             debug->draw(viewCamera, overlay, renderWidth, renderHeight);
@@ -2999,6 +3052,20 @@ int run(const Options& options) {
                   << doodadState->changes().size() << " saved poses\n";
     }
     if (!options.screenshot.empty()) renderer.writeScreenshot(options.screenshot);
+    if (renderer.worldShadingCacheEnabled() && (walk || options.profile || !options.frameProfile.empty()))
+        std::cout << "World shading over " << frameCount << " frames, " << candidates << " wall candidates, "
+                  << wallFrames << " wall frames, " << wallFills << " wall fills, "
+                  << groundFrames << " ground frames, " << groundFills << " ground fills\n";
+    if (options.surfaceBuffer)
+        std::cout << "Surface buffer used in " << surfaceFrames << '/' << frameCount << " frames, "
+                  << allGroups << " with all four groups submitted, " << terrainDraws << " terrain batch draws, "
+                  << buildingDraws << " building batch draws, " << vehicleDraws << " opaque vehicle draws, "
+                  << actorTriangles << " actor triangles\n";
+    if (options.crowdShading == viewer::CrowdShading::TriangleIds ||
+        (options.crowdShading == viewer::CrowdShading::OpaqueForward && (walk || options.profile || !options.frameProfile.empty())))
+        std::cout << (options.crowdShading == viewer::CrowdShading::TriangleIds ?
+                      "Visibility buffer" : "Opaque forward shader") << " used in " << trialFrames << '/'
+                  << frameCount << " frames, " << trialTriangles << " triangles submitted\n";
     if (trees) {
         const auto& stats = renderer.treeStats();
         std::cout << "Last tree frame: " << stats.visible << '/' << stats.total << " visible, "

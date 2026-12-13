@@ -9,6 +9,23 @@
 #ifdef STREETLIGHT_RECEIVER
 in float vStreetlight;
 #endif
+#if defined(VISIBILITY_RESOLVE) || defined(SURFACE_RESOLVE)
+in vec2 uv;
+#ifdef VISIBILITY_RESOLVE
+uniform usampler2D uVisibility;
+uniform samplerBuffer uRecords;
+#else
+uniform usampler2D uSurface;
+uniform sampler2D uSurfaceDepth;
+uniform vec3 uDepthParams;
+#endif
+uniform mat3 uViewRay;
+uniform float uActorFogScale;
+vec3 vNormal, vWorldPosition = vec3(0.0);
+float vActorSaturation;
+const float vActorOpacity = 1.0;
+const vec2 vUV = vec2(0.0);
+#else
 in vec3 vNormal;
 in vec2 vUV;
 in vec4 vColor;
@@ -17,6 +34,7 @@ in vec3 vWorldPosition;
 flat in float vActorOpacity;
 flat in float vActorSaturation;
 uniform float uActorFogScale;
+#endif
 #endif
 uniform vec3 uForestVisibility; // World X/Z center, horizontal radius; zero disables.
 #if !TOWN_GEOMETRY
@@ -34,6 +52,18 @@ uniform bool uZombieCullBackfaces;
 uniform vec4 uBaseColor;
 uniform sampler2D uBaseTexture;
 uniform bool uHasTexture;
+#if defined(WORLD_WALLS) || defined(WORLD_GROUND)
+in vec2 vPageUV;
+#ifndef WORLD_BAKE
+uniform sampler2DArray uMaterialPages;
+#endif
+#endif
+#ifdef WORLD_WALLS
+flat in float vWallLayer;
+#endif
+#ifdef WORLD_GROUND
+uniform vec4 uGroundPage;
+#endif
 #if TOWN_GEOMETRY && defined(PACKED_BUILDINGS) && !defined(OPAQUE_TERRAIN)
 #define WALL_FINISHES
 // WallFinish in model.hpp: ordinary material, plaster, panels, metal, blocks.
@@ -43,10 +73,10 @@ uniform float uWallFloor;
 #else
 const int uWallFinish = 0;
 #endif
-#if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(TOWN_BUILDINGS)
+#if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(TOWN_BUILDINGS) && !defined(VISIBILITY_RESOLVE)
 #define GROUND_SURFACES
 uniform int uGroundSurface; // 0 off, 1 grass, 2 asphalt, 3 dirt, 4 gravel, 5 water
-#ifndef OPAQUE_TERRAIN
+#if !defined(OPAQUE_TERRAIN) && !defined(SURFACE_RESOLVE)
 #define WATER_SURFACE
 in vec3 vWaterPhase;
 in vec4 vWaterAxes;
@@ -60,6 +90,14 @@ uniform vec4 uGroundCenter;
 const bool uUnlit = false;
 const int uAlphaMode = 0;
 const bool uShadowPass = false;
+#elif defined(VISIBILITY_RESOLVE) || defined(SURFACE_RESOLVE)
+bool uUnlit = false;
+const int uAlphaMode = 0;
+uniform bool uShadowPass;
+#elif defined(OPAQUE_CROWD)
+uniform bool uUnlit;
+const int uAlphaMode = 0;
+uniform bool uShadowPass;
 #elif defined(TREE_CARDS)
 // uploadTrees requires unlit, alpha-masked materials for every card.
 const bool uUnlit = true;
@@ -123,7 +161,30 @@ uniform vec3 uExplosionPositions[8];
 uniform vec3 uExplosionColors[8];
 uniform float uExplosionRanges[8];
 
+#ifdef SURFACE_WRITE
+// RG32UI. The first word stores three 10-bit square-root encoded color
+// channels, unlit and prelit. The second stores the octahedral normal,
+// actor saturation and two flags. Camera depth remains at scene precision.
+layout(location = 0) out uvec2 packedSurface;
+vec4 fragColor;
+void storeSurface(vec3 albedo, vec3 normal, bool grass, bool prelit) {
+    uvec3 rgb = uvec3(round(sqrt(clamp(albedo,0.0,4.0))*511.5));
+    uint color = rgb.x | (rgb.y << 10u) | (rgb.z << 20u);
+    if (uUnlit) color |= 0x40000000u;
+    if (prelit) color |= 0x80000000u;
+    vec3 n = normal / max(dot(abs(normal),vec3(1)),1e-12);
+    if (n.z < 0.0) n.xy = (1.0-abs(n.yx))*mix(vec2(-1),vec2(1),greaterThanEqual(n.xy,vec2(0)));
+    uvec2 oct = uvec2(round((n.xy+1.0)*511.5));
+    uint info = oct.x | (oct.y << 10u);
+    if (grass) info |= 0x40000000u;
+#ifdef ACTOR_EYESIGHT
+    info |= 0x80000000u | (uint(round(clamp(vActorSaturation,0.0,4.0)*255.0)) << 20u);
+#endif
+    packedSurface = uvec2(color,info);
+}
+#else
 out vec4 fragColor;
+#endif
 
 float groundFogDepth(float distanceFromEye) {
     float fogLength = max(distanceFromEye - uGroundFog.w, 0.0);
@@ -153,7 +214,7 @@ float groundFogDepth(float distanceFromEye) {
 
 float sunlightVisibility(float sunFacing, float distanceFromEye) {
     if (!uShadows || sunFacing <= 0.0) return 1.0;
-#ifndef TOWN_DAYLIGHT
+#if !defined(TOWN_DAYLIGHT) || defined(SURFACE_RESOLVE)
     // Sun casters use solid walls across doors/windows. Every point inside
     // that closed shell is shadowed, without depth bias or PCF edge leakage.
     // A millimetre covers float32 projection rounding at shared wall vertices.
@@ -355,13 +416,45 @@ float stainNoise(vec2 p) {
 #endif
 
 #ifdef WALL_FINISHES
+float panelSeam(float bayWidth, float fromCenter, float height, float pixel) {
+    float joint = min(.5 * bayWidth - fromCenter, abs(mod(height + 1.5, 3.0) - 1.5));
+    float seam = clamp((.021 + pixel - joint) / (.015 + pixel), 0.0, 1.0);
+    return .48 * seam / (1.0 + 26.0 * pixel);
+}
+
+float metalRib(float x, float footprint) {
+    float t = fract(x / .19);
+    float rib = max(0.0, 1.0 - 11.0 * abs(t - .13)) - max(0.0, 1.0 - 11.0 * abs(t - .39));
+    float resolved = 1.0 - smoothstep(.009, .050, footprint);
+    return resolved * (.30 * rib - .09 * (1.0 - smoothstep(.1, .2, abs(t - .26))));
+}
+
 // vUV holds the facade bay coordinate and metres below the local roofline.
 vec3 wallColor(vec3 paint, vec3 outward, float distanceFromEye) {
-    // Grain, mottling, bonded masonry and runoff share a mipmapped tile.
-    // Sample before the distance cutoff so implicit derivatives are valid.
+    // Sample before divergent coverage tests so implicit mip gradients
+    // remain valid at page edges, openings and the distance cutoff.
     vec4 fine = texture(uBaseTexture, vWallPattern.xy);
     vec4 broad = texture(uBaseTexture, vWallPattern.zw);
     float height = vWorldPosition.y - uWallFloor;
+    // Compare the screen derivative of a bay with metres along the wall.
+    float x = dot(vWorldPosition.xz, vec2(outward.z, -outward.x));
+    float footprint = fwidth(x);
+    float bayWidth = footprint / max(fwidth(vUV.x), .00001);
+    float vertical = fwidth(height);
+    float fromCenter = abs(fract(vUV.x) - .5) * bayWidth;
+#if defined(WORLD_WALLS) && !defined(WORLD_BAKE)
+    vec4 page = vec4(0.0);
+    if (vWallLayer >= 0.0 && all(lessThan(abs(vPageUV - .5), vec2(.499))))
+        page = textureLod(uMaterialPages, vec3(vPageUV, vWallLayer), 0.0);
+    // Cache the weathering but filter thin joints and ribs at camera scale.
+    if (page.a > .9999) {
+        vec3 cached = page.rgb * page.rgb;
+        float facing = smoothstep(.42, .445, height);
+        if (uWallFinish == 2) cached *= 1.0 - facing * panelSeam(bayWidth, fromCenter, height, max(footprint, vertical));
+        if (uWallFinish == 3) cached *= 1.0 + facing * metalRib(x, footprint);
+        return cached;
+    }
+#endif
     float eave = 1.0 - smoothstep(.035, .36, vUV.y);
     float shade = 1.0 - .38 * eave;
     float facing = 1.0;
@@ -373,13 +466,6 @@ vec3 wallColor(vec3 paint, vec3 outward, float distanceFromEye) {
     // Approximate the original sRGB foundation and eave profile in linear light.
     paint *= shade * shade * (.72 + .28 * shade);
 
-    // A unit across vUV.x spans one window column. Compare its screen
-    // derivative with metres along the wall to recover the actual width.
-    float x = dot(vWorldPosition.xz, vec2(outward.z, -outward.x));
-    float footprint = fwidth(x);
-    float bayWidth = footprint / max(fwidth(vUV.x), .00001);
-    float vertical = fwidth(height);
-    float fromCenter = abs(fract(vUV.x) - .5) * bayWidth;
     if (distanceFromEye >= 100.0 || abs(outward.y) > .5) return paint;
     float fade = 1.0 - smoothstep(48.0, 100.0, distanceFromEye);
     float wear = vColor.a;
@@ -410,17 +496,17 @@ vec3 wallColor(vec3 paint, vec3 outward, float distanceFromEye) {
             surface = mix(surface, substrate * (1.0 + .36 * grain) * shade * shade, chipped);
         }
     } else if (uWallFinish == 2) {
+#ifdef WORLD_BAKE
+        surface *= 1.0 - facing * .09 * runs;
+#else
         // Precast concrete. Soften narrow joints to their pixel footprint.
-        float joint = min(.5 * bayWidth - fromCenter, abs(mod(height + 1.5, 3.0) - 1.5));
-        float pixel = max(footprint, vertical);
-        float seam = clamp((.021 + pixel - joint) / (.015 + pixel), 0.0, 1.0);
-        surface *= 1.0 - facing * (.48 * seam / (1.0 + 26.0 * pixel) + .09 * runs);
+        surface *= 1.0 - facing * (panelSeam(bayWidth, fromCenter, height, max(footprint, vertical)) + .09 * runs);
+#endif
     } else if (uWallFinish == 3) {
+#ifndef WORLD_BAKE
         // Folded sheet metal, with a bright and dark bevel on each rib.
-        float t = fract(x / .19);
-        float rib = max(0.0, 1.0 - 11.0 * abs(t - .13)) - max(0.0, 1.0 - 11.0 * abs(t - .39));
-        float resolved = 1.0 - smoothstep(.009, .050, footprint);
-        surface *= 1.0 + facing * resolved * (.30 * rib - .09 * (1.0 - smoothstep(.1, .2, abs(t - .26))));
+        surface *= 1.0 + facing * metalRib(x, footprint);
+#endif
     } else if (uWallFinish == 4) {
         surface *= 1.0 + facing * 1.18 * (fine.b - .5);
     }
@@ -429,27 +515,44 @@ vec3 wallColor(vec3 paint, vec3 outward, float distanceFromEye) {
 #endif
 
 #ifdef GROUND_SURFACES
-void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye) {
+// Keep grain and the small-scale slopes at the camera's pixel footprint.
+// The baked layer already contains the broader variation in the ground.
+void groundGrain(inout vec3 color, inout vec3 normal, vec4 fine, bool grass, float strength, float variation) {
+    color *= 1.0 + strength * ((fine.r*2.0-1.0)*(grass ? .55 : .91) + variation);
+    normal = normalize(normal + vec3(fine.g-.5, 0.0, fine.b-.5)*(.53*strength));
+}
+
+void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, vec2 dx, vec2 dy) {
     vec2 p = vWorldPosition.xz;
-    // Keep derivatives defined across distance and green-coverage boundaries.
-    vec2 dx = dFdx(p), dy = dFdy(p);
     if (distanceFromEye >= 65.0) return;
     bool grass = uGroundSurface == 1;
+    float strength = 1.0 - smoothstep(25.0, 65.0, distanceFromEye);
+    if (grass) {
+        float green = (color.g - max(color.r,color.b)) / max(color.g,.0001);
+        strength *= smoothstep(.02,.22,green);
+    }
+    float scale = grass ? 1.4 : (uGroundSurface == 2 ? 4.7 : 2.15);
+#if defined(WORLD_GROUND) && !defined(WORLD_BAKE)
+    if (!uUnlit && uAlphaMode == 0 && float(uGroundSurface) <= uGroundPage.w && distanceFromEye > 1.5 &&
+        all(lessThan(abs(vPageUV - .5), vec2(.499)))) {
+        // Layers 0..3 hold walls. Grass and asphalt have surface IDs 1 and 2.
+        vec4 page = textureLod(uMaterialPages, vec3(vPageUV, float(3 + uGroundSurface)), 0.0);
+        // Reject empty texels and roads on a different level at this XZ.
+        if (page.a > .001 && abs(16.0 * (page.a - .5) - (vWorldPosition.y - uGroundPage.y)) < .08) {
+            color = page.rgb * page.rgb;
+            groundGrain(color, normal, textureGrad(uGroundTexture, p/scale, dx/scale, dy/scale), grass, strength, 0.0);
+            return;
+        }
+    }
+#endif
     vec2 mask = vec2(0.0);
     if (distanceFromEye < 24.0) {
         vec2 uv = (p - uGroundCenter.xz)*uGroundCenter.w + .5;
         mask = textureLod(uGroundField, uv, 2.0).ba;
     }
-    float fade = 1.0 - smoothstep(25.0, 65.0, distanceFromEye);
-    float strength = fade;
-    if (grass) {
-        float green = (color.g - max(color.r,color.b)) / max(color.g,.0001);
-        strength *= smoothstep(.02,.22,green);
-        // The town draws terrain before its fitted overlays. Skip the
-        // expensive detail lookups beneath continuous road coverage.
-        if (mask.x == 1.0 || (strength == 0.0 && mask == vec2(0.0))) return;
-    }
-    float scale = grass ? 1.4 : (uGroundSurface == 2 ? 4.7 : 2.15);
+    // The town draws terrain before its fitted overlays. Skip the
+    // expensive detail lookups beneath continuous road coverage.
+    if (grass && (mask.x == 1.0 || (strength == 0.0 && mask == vec2(0.0)))) return;
     vec4 fine = textureGrad(uGroundTexture, p/scale, dx/scale, dy/scale);
     // Broad variation is band-limited at bake time. Roads can reuse the
     // sub-metre pattern already packed with their grit.
@@ -458,10 +561,11 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye) {
         float dry = smoothstep(.52,.75,patchiness + .10*(fine.r-.5));
         color = mix(color, vec3(color.g*1.12, color.g*.88, color.b*.8 + color.g*.11), .6*dry*strength);
     }
-    color *= 1.0 + strength * ((fine.r*2.0-1.0)*(grass ? .55 : .91) + .21*(patchiness-.5));
-    // The stored slopes are in world X/Z. Preserve the underlying terrain
-    // gradient and let the normal mips converge to a flat surface.
-    normal = normalize(normal + vec3(fine.g-.5, 0.0, fine.b-.5)*(.53*strength));
+#ifdef WORLD_BAKE
+    color *= 1.0 + strength * .21 * (patchiness - .5);
+#else
+    groundGrain(color, normal, fine, grass, strength, .21*(patchiness-.5));
+#endif
     if (distanceFromEye < 24.0) {
         float local = 1.0 - smoothstep(16.0,24.0,distanceFromEye);
         if (grass) {
@@ -507,7 +611,58 @@ vec3 waterReflection(vec3 body, vec3 normal, float distanceFromEye, float sunVis
 #endif
 
 void main() {
-#ifdef ACTOR_EYESIGHT
+#ifdef SURFACE_RESOLVE
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    float depth = texelFetch(uSurfaceDepth, pixel, 0).r;
+    bool empty = depth == uDepthParams.z;
+    vec3 ray = uViewRay * vec3(uv*2.0-1.0, 1.0);
+    vWorldPosition = uEye + ray * (empty ? 0.0 : uDepthParams.y / (depth + uDepthParams.x));
+    // Adjacent pixels can belong to different materials. Take derivatives
+    // before discarding the background or branching on the surface type.
+    vec2 dx = dFdx(vWorldPosition.xz), dy = dFdy(vWorldPosition.xz);
+    if (empty) discard;
+    uvec2 data = texelFetch(uSurface, pixel, 0).rg;
+    vec3 root = vec3(data.x & 1023u, (data.x >> 10u) & 1023u, (data.x >> 20u) & 1023u) / 511.5;
+    vec4 color = vec4(root*root, 1.0);
+    if ((data.x & 0x80000000u) != 0u) {
+        fragColor = color;
+        return;
+    }
+    uUnlit = (data.x & 0x40000000u) != 0u;
+    bool actor = (data.y & 0x80000000u) != 0u;
+    bool grass = (data.y & 0x40000000u) != 0u;
+    vActorSaturation = actor ? float((data.y >> 20u) & 1023u)/255.0 : 1.0;
+    vec2 oct = vec2(data.y & 1023u, (data.y >> 10u) & 1023u)/511.5 - 1.0;
+    vNormal = vec3(oct, 1.0 - abs(oct.x) - abs(oct.y));
+    vNormal.xy -= mix(vec2(-1), vec2(1), greaterThanEqual(oct, vec2(0))) * max(-vNormal.z, 0.0);
+#elif defined(VISIBILITY_RESOLVE)
+    uint id = texelFetch(uVisibility, ivec2(gl_FragCoord.xy), 0).r;
+    if (id == 0u) discard;
+    int i = 9 * (int(id & 0x1fffffffu) - 1);
+    vec4 a = texelFetch(uRecords, i);
+    vec3 ab = texelFetch(uRecords, i+3).xyz - a.xyz;
+    vec3 ac = texelFetch(uRecords, i+6).xyz - a.xyz;
+    // Intersect this pixel's view ray with the original animated triangle.
+    // Camera-relative coordinates also work for near-plane clipped triangles.
+    vec3 ray = uViewRay * vec3(uv * 2.0 - 1.0, 1.0);
+    vec3 h = cross(ray, ac), q = cross(-a.xyz, ab);
+    float det = dot(ab, h);
+    vec2 bc = abs(det) < 1e-20 ? vec2(0.0) : vec2(dot(-a.xyz, h), dot(ray, q)) / det;
+    vec3 w = clamp(vec3(1.0-bc.x-bc.y, bc), 0.0, 1.0);
+    w /= w.x + w.y + w.z;
+    vWorldPosition = uEye + (a.xyz + w.y * ab + w.z * ac);
+    vActorSaturation = a.w;
+    vec4 n = w.x * texelFetch(uRecords, i+1) + w.y * texelFetch(uRecords, i+4)
+           + w.z * texelFetch(uRecords, i+7);
+    vNormal = n.xyz;
+    if ((id & 0x80000000u) != 0u) vNormal = -vNormal;
+    uUnlit = (id & 0x40000000u) != 0u;
+    vec4 color = w.x * texelFetch(uRecords, i+2) + w.y * texelFetch(uRecords, i+5)
+               + w.z * texelFetch(uRecords, i+8);
+    if ((id & 0x20000000u) != 0u)
+        color.rgb *= textureLod(uBaseTexture, vec2(n.w, color.w), 0.0).rgb;
+#else
+#if defined(ACTOR_EYESIGHT) && !defined(OPAQUE_CROWD) && !defined(SURFACE_WRITE)
     // Zero-alpha actors must not write depth and hide scenery/other actors.
     if (vActorOpacity <= 0.0) discard;
 #endif
@@ -519,7 +674,7 @@ void main() {
     bool cavityInterior = !gl_FrontFacing && (wound & 2u) != 0u;
     if (!gl_FrontFacing && uZombieCullBackfaces && !cavityInterior) discard;
 #endif
-#ifndef OPAQUE_TERRAIN
+#if !defined(OPAQUE_TERRAIN) && !defined(OPAQUE_CROWD) && !defined(SURFACE_WRITE)
     if (uForestVisibility.z > 0.0) {
         vec2 offset = vWorldPosition.xz - uForestVisibility.xy;
         if (dot(offset, offset) > uForestVisibility.z * uForestVisibility.z) discard;
@@ -540,6 +695,7 @@ void main() {
     if (cavityInterior) color = vec4(0.231, 0.00792, 0.0132, 1.0);
 #endif
     if (uAlphaMode == 1 && color.a < alphaMaskCutoff()) discard;
+#endif
     if (uShadowPass) {
         fragColor = vec4(0.0);
         return;
@@ -549,10 +705,10 @@ void main() {
 #ifdef WALL_FINISHES
     if (uWallFinish != 0) color.rgb = wallColor(color.rgb, normal, distanceFromEye);
 #endif
-#ifndef GRASS_TUFTS
+#if !defined(GRASS_TUFTS) && !defined(VISIBILITY_RESOLVE) && !defined(SURFACE_RESOLVE) && !defined(WORLD_BAKE)
     if (!gl_FrontFacing) normal = -normal;
 #endif
-#if !TOWN_GEOMETRY && !defined(TREE_CARDS)
+#if !TOWN_GEOMETRY && !defined(TREE_CARDS) && !defined(OPAQUE_CROWD)
     if (vBodyStain.w > .001 && distanceFromEye < 50.0) {
         float coverage = .54 * vBodyStain.w;
         if (distanceFromEye < 22.0) {
@@ -571,11 +727,39 @@ void main() {
         color.rgb = mix(color.rgb, soaked, coverage * (1.0-smoothstep(35.0,50.0,distanceFromEye)));
     }
 #endif
+#ifdef SURFACE_WRITE
 #ifdef GROUND_SURFACES
-    if (uGroundSurface > 0 && uGroundSurface < 5) groundDetail(color.rgb, normal, distanceFromEye);
+    // Grass has a single detail texture. Delay its expensive lookups until
+    // we know which pixels survived the other opaque draws.
+    if (uGroundSurface > 1 && uGroundSurface < 5)
+        groundDetail(color.rgb, normal, distanceFromEye, dFdx(vWorldPosition.xz), dFdy(vWorldPosition.xz));
+    if (uGroundSurface != 5) {
+        storeSurface(color.rgb, normal, uGroundSurface == 1, false);
+        return;
+    }
+#else
+    storeSurface(color.rgb, normal, false, false);
+    return;
+#endif
+#elif defined(SURFACE_RESOLVE)
+    if (grass) groundDetail(color.rgb, normal, distanceFromEye, dx, dy);
+#elif defined(GROUND_SURFACES)
+    if (uGroundSurface > 0 && uGroundSurface < 5)
+        groundDetail(color.rgb, normal, distanceFromEye, dFdx(vWorldPosition.xz), dFdy(vWorldPosition.xz));
 #endif
     float sunFacing = max(dot(normal, uSunDirection), 0.0);
     vec3 ambient = mix(uGroundAmbient, uSkyAmbient, normal.y * 0.5 + 0.5);
+#ifdef WORLD_BAKE
+    float coverage = 1.0;
+    if (uWallFinish != 0) {
+        if (vWallLayer < 0.0) discard;
+    } else {
+        coverage = .5 + (vWorldPosition.y - uGroundPage.y) / 16.0;
+        if (coverage <= .01 || coverage >= .99) discard;
+    }
+    fragColor = vec4(sqrt(clamp(color.rgb, 0.0, 1.0)), coverage);
+    return;
+#endif
 #if !TOWN_GEOMETRY
     float canopyLight = mix(vCanopyLight.x, vCanopyLight.y, smoothstep(0.20, 0.95, vCanopyHeight));
 #else
@@ -626,7 +810,10 @@ void main() {
 #ifdef ACTOR_EYESIGHT
         // Eyesight attenuates the fog contribution, retaining the scene's
         // density and height profile for every other surface.
-        transmission = mix(1.0, transmission, uActorFogScale);
+#ifdef SURFACE_RESOLVE
+        if (actor)
+#endif
+            transmission = mix(1.0, transmission, uActorFogScale);
 #endif
         linearColor = mix(uHazeColor, linearColor, transmission);
     }
@@ -640,6 +827,10 @@ void main() {
                     1.055 * pow(linearColor, vec3(1.0 / 2.4)) - 0.055,
                     step(vec3(0.0031308), linearColor));
     fragColor = vec4(srgb, uAlphaMode == 2 ? color.a : 1.0);
+#if defined(SURFACE_WRITE) && defined(WATER_SURFACE)
+    // Water needs the original interpolated flow phases and their derivatives.
+    storeSurface(srgb, normal, false, true);
+#endif
 #ifdef ACTOR_EYESIGHT
     fragColor.a *= vActorOpacity;
 #endif

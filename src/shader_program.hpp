@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <initializer_list>
 #include <string_view>
 #include "opengl.hpp"
 
@@ -11,6 +12,7 @@ namespace viewer {
 // Optional definitions are inserted after each source's leading #version line.
 GLuint createShaderProgram(const std::filesystem::path& vertexPath,
                            const std::filesystem::path& fragmentPath,
-                           std::string_view definitions = {});
+                           std::string_view definitions = {},
+                           std::initializer_list<const char*> feedback = {});
 
 } // namespace viewer

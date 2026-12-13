@@ -6,6 +6,7 @@
 struct GLFWwindow;
 namespace viewer {
 class Renderer;
+struct Model;
 
 // Cumulative shadow-caster groups, shared by sunlight and flashlight.
 enum class ShadowCasters { None, Buildings, Trees, Npcs, Objects };
@@ -20,13 +21,14 @@ struct GraphicsSettings {
     bool skipHighestDetail = false;
     bool ambientOcclusion = false;
     bool sceneryAtlas = false;
+    bool worldShadingCache = true;
 };
 
 // Application-thread display/renderer adapter. Preserves window position and
 // size across fullscreen changes. GUI pixels always follow the framebuffer.
 class RuntimeGraphicsSettings {
 public:
-    RuntimeGraphicsSettings(GLFWwindow* window, Renderer& renderer, bool fullscreen,
+    RuntimeGraphicsSettings(GLFWwindow* window, Renderer& renderer, const Model& model, bool fullscreen,
                             glm::ivec2 resolution = {1280, 720});
     const GraphicsSettings& settings() const { return settings_; }
     glm::ivec2 renderSize() const;
@@ -36,6 +38,7 @@ private:
     void setFullscreen(bool enabled);
     GLFWwindow* window_;
     Renderer& renderer_;
+    const Model& model_; // The uploaded scene, used to index walls when enabling the cache.
     GraphicsSettings settings_;
 };
 } // namespace viewer

@@ -55,6 +55,10 @@ class DogLayer;
 
 class FlashlightDust;
 class AmbientOcclusion;
+class OpaqueCrowdPass;
+class SurfaceBuffer;
+class WorldShadingCache;
+enum class CrowdShading { Standard, TriangleIds, OpaqueForward };
 class RainRenderer;
 class SkyRenderer;
 class StreetlightRenderer;
@@ -100,6 +104,15 @@ struct SceneRenderStats {
     bool fullyCovered = false, portalVisibility = false;
     std::size_t horizonBatches = 0, sunTrees = 0;
     bool deferredTerrain = false;
+    std::size_t specializedCrowdTriangles = 0;
+    struct {
+        std::size_t candidates = 0, wallPages = 0;
+        bool ground = false, filledWall = false, filledGround = false;
+    } world;
+    struct {
+        bool active = false;
+        std::size_t terrainDraws = 0, buildingDraws = 0, vehicleDraws = 0, actorTriangles = 0;
+    } surfaces;
 };
 
 struct ForestRenderStats { std::size_t patches = 0, volumes = 0, detailedPatches = 0, drawCalls = 0; };
@@ -184,6 +197,11 @@ public:
     void setAdaptiveScenery(bool enabled);
     void setSceneryOcclusion(SceneryOcclusion* occlusion, SceneryStage stage);
     void setEarlyCrowd(bool enabled) { earlyCrowd_ = enabled; }
+    void setCrowdShading(CrowdShading mode);
+    void setSurfaceBuffer(bool enabled);
+    // Supply the original scene to build the wall index only when switching on.
+    void setWorldShadingCache(bool enabled, const Model& model);
+    bool worldShadingCacheEnabled() const { return bool(worldShading_); }
     void setCachedTerrainShader(bool enabled) { cachedTerrainShader_ = enabled; }
     void setRoofBatching(bool enabled) { fixedExteriorBatching_ = enabled; }
     void setWallBatching(bool enabled) { wallBatching_ = enabled; }
@@ -445,6 +463,7 @@ private:
     };
     struct ZombieGeometry {
         ModelGPU model;
+        bool opaquePassCompatible = false;
         GLuint instanceBuffer = 0;
         std::vector<GLuint> animationBuffers, animationTextures;
         std::vector<GLuint> skinningBuffers;
@@ -511,8 +530,18 @@ private:
     void applyInteriorSunOcclusion(const Camera& camera);
     void drawDoodads(const glm::mat4& projectionView, bool shadowPass = false);
     void releaseDoodads() noexcept;
-    void drawVehicles(const glm::mat4& projectionView, bool shadowPass = false);
-    void submitVehicleDraws(bool shadowPass);
+    struct VehicleGlass {
+        const ModelGPU* model;
+        std::size_t primitive;
+        glm::mat4 transform;
+        float distance;
+    };
+    void drawVehicles(const glm::mat4& projectionView, bool shadowPass = false,
+                      std::vector<VehicleGlass>* deferredGlass = nullptr);
+    void submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* deferredGlass = nullptr);
+    void drawVehicleGlass(std::vector<VehicleGlass>& glass);
+    void drawVehicleMesh(const ModelGPU& model, std::size_t primitive, const glm::mat4& transform,
+                         bool shadowPass);
     void warmVehicleDraws();
     void prepareVehicleDraws(const Camera& camera, const glm::mat4& projection);
     void releaseVehicleAssets() noexcept;
@@ -555,8 +584,10 @@ private:
     void uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry& geometry, std::size_t capacity, GLint maximumTexels, bool severed = false);
     void prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* lightFrustum,
                             const Camera& camera, const glm::mat4& projection, double seconds, const Frustum* flashlightFrustum);
-    bool earlyCrowd_ = false, hasEarlyCrowd_ = false;
-    enum class ZombiePass { Camera, EarlyCamera, SunShadow, FlashlightShadow };
+    bool earlyCrowd_ = false, hasEarlyCrowd_ = false, earlyCrowdStained_ = false;
+    std::size_t opaqueCrowdTriangles() const;
+    std::unique_ptr<OpaqueCrowdPass> opaqueCrowd_;
+    enum class ZombiePass { Camera, EarlyCamera, OpaqueCrowd, Surface, SunShadow, FlashlightShadow };
     void drawZombies(double seconds, ZombiePass pass = ZombiePass::Camera);
     void uploadDogs(const DogLayer& dogs);
     void prepareDogDraws(const Frustum& camera, const Frustum* sun, const Frustum* flashlight,
@@ -607,6 +638,9 @@ private:
     std::filesystem::path shaderDirectory_;
     GLuint program_ = 0, framebuffer_ = 0, colorBuffer_ = 0, depthBuffer_ = 0;
     std::unique_ptr<AmbientOcclusion> ambientOcclusion_;
+    std::unique_ptr<SurfaceBuffer> surfaceBuffer_;
+    friend class WorldShadingCache;
+    std::unique_ptr<WorldShadingCache> worldShading_;
     GLuint healthyZombieProgram_ = 0, townProgram_ = 0, activeBasicProgram_ = 0;
     BasicShaderUniforms woundUniforms_, healthyZombieUniforms_, townUniforms_;
     GLuint daylightTownProgram_ = 0;

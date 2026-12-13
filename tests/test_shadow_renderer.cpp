@@ -252,8 +252,10 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     }
     renderer.setShadowCasters(viewer::ShadowCasters::Objects); renderer.render(view);
     require(clear - brightness(view, {0, 0, 0}) > 40, "Objects preset must include prop shadows");
-    viewer::RuntimeGraphicsSettings graphics(window, renderer, false, {1280, 720});
+    renderer.setWorldShadingCache(true, model);
+    viewer::RuntimeGraphicsSettings graphics(window, renderer, model, false, {1280, 720});
     auto settings = graphics.settings();
+    require(settings.worldShadingCache, "Graphics must reflect the active world shading cache");
     require(!settings.skipHighestDetail, "Highest-detail restriction must default off");
     int originalWidth, originalHeight; glfwGetWindowSize(window, &originalWidth, &originalHeight);
     for (int i = 0; i < 3; ++i) {
@@ -272,12 +274,18 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     require(renderer.sceneryAtlasEnabled() && renderer.distantSceneDistance() == 250, "Atlas selection must apply live");
     graphics.syncDistantScenery(false);
     require(!renderer.distantSceneCacheEnabled() && renderer.sceneryAtlasEnabled(), "F7 must preserve the cache type");
+    require(renderer.worldShadingCacheEnabled(), "F7 must leave nearby shading enabled");
     graphics.syncDistantScenery(true);
     require(renderer.distantSceneCacheEnabled() && renderer.sceneryAtlasEnabled(), "F7 must restore the selected cache");
+    settings = graphics.settings();
+    settings.worldShadingCache = false;
+    graphics.apply(settings);
+    require(!renderer.worldShadingCacheEnabled() && renderer.sceneryAtlasEnabled() && renderer.distantSceneCacheEnabled(),
+            "Disabling nearby shading must preserve the distant atlas");
     graphics.apply(viewer::GraphicsSettings{});
     const auto restored = graphics.settings();
     require(restored.fullscreen && restored.resolution == 1 && restored.distantScenery == viewer::distantSceneryShortcutIndex &&
-            renderer.distantSceneCacheEnabled() && !renderer.sceneryAtlasEnabled() &&
+            renderer.distantSceneCacheEnabled() && !renderer.sceneryAtlasEnabled() && renderer.worldShadingCacheEnabled() &&
             restored.shadowCasters == viewer::ShadowCasters::Objects && !restored.skipHighestDetail,
             "Reset must apply every graphics default");
     if (switchDisplay) {
@@ -309,7 +317,7 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
         requireWindowSize(startupWindow.get(), mode->width, mode->height,
                           "Hidden maximized startup must retain desktop-sized captures");
     }
-    viewer::RuntimeGraphicsSettings startupGraphics(startupWindow.get(), renderer, true, {960, 540});
+    viewer::RuntimeGraphicsSettings startupGraphics(startupWindow.get(), renderer, model, true, {960, 540});
     require(startupGraphics.settings().fullscreen, "Runtime settings must recognize maximized startup");
     if (switchDisplay) {
         auto startupSettings = startupGraphics.settings();

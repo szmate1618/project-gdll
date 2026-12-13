@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "building_appearance.hpp"
 #include "outdoor_trials.hpp"
 #include "scenery_occlusion.hpp"
 #include "settings_file.hpp"
@@ -171,7 +172,8 @@ int positive(const char* text) {
 int main(int argc, char** argv) {
     bool outdoor = false, turn = false, scenery = false;
     std::optional<std::filesystem::path> cacheProfile;
-    bool compareDepth = false, throughput = false, distantCache = false;
+    bool compareDepth = false, throughput = false, distantCache = false, surfaces = false;
+    bool buildingAppearance = false, worldShading = false;
     std::vector<char*> positional{argv[0]};
     for (int i=1;i<argc;++i) {
         const std::string arg(argv[i]);
@@ -184,15 +186,19 @@ int main(int argc, char** argv) {
         else if (arg == "--turn") turn = true;
         else if (arg == "--throughput") throughput = true;
         else if (arg == "--distant-cache") distantCache = true;
+        else if (arg == "--surface-buffer") surfaces = true;
+        else if (arg == "--building-appearance") buildingAppearance = true;
+        else if (arg == "--world-shading-cache") worldShading = true;
         else if (arg == "--1080p") { width = 1920; height = 1080; }
         else positional.push_back(argv[i]);
     }
     argc = int(positional.size()); argv = positional.data();
     if (argc < 7 || argc > 11) {
-        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-depth | --compare-outdoor | --compare-cached-horizon SETTINGS | --compare-scenery-occlusion SETTINGS] [--turn] [--1080p] [--throughput] [--distant-cache]\n";
+        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-depth | --compare-outdoor | --compare-cached-horizon SETTINGS | --compare-scenery-occlusion SETTINGS] [--turn] [--1080p] [--throughput] [--distant-cache] [--surface-buffer] [--building-appearance] [--world-shading-cache]\n";
         return 1;
     }
     try {
+        if (worldShading && surfaces) throw std::runtime_error("--world-shading-cache requires forward town shading");
         if ((outdoor && compareDepth) || (turn && (!(outdoor || cacheProfile) || !throughput)))
             throw std::runtime_error("Turning requires an outdoor or cached horizon throughput comparison");
         viewer::GraphicsSettings graphics;
@@ -216,7 +222,7 @@ int main(int argc, char** argv) {
         const std::string filter = argc > 9 ? argv[9] : "all";
         const std::filesystem::path shaders(argv[5]), output(argv[6]);
         std::filesystem::create_directories(output);
-        const auto scene = viewer::loadModel(argv[1]);
+        auto scene = viewer::loadModel(argv[1]);
         auto trees = viewer::loadTreeLayer(argv[2], argv[1]);
         const viewer::CollisionWorld world(scene);
         const auto forest = viewer::loadForestLayer(argv[3], argv[1], scene, world, trees);
@@ -234,9 +240,14 @@ int main(int argc, char** argv) {
         if (outdoor || cacheProfile) ridge.emplace(scene);
         std::optional<viewer::SceneryOcclusion> mask;
         if (scenery) mask.emplace(scene);
+        // Match the viewer's render-only finishing step after the geometry
+        // queries. Keep the original raw-map benchmark comparable by default.
+        if (buildingAppearance) viewer::prepareBuildingAppearance(scene);
         viewer::Renderer renderer(scene, shaders, &trees, nullptr, &forest);
+        renderer.setWorldShadingCache(worldShading, scene);
         renderer.resize(width, height);
         renderer.setDistantSceneCache(distantCache);
+        renderer.setSurfaceBuffer(surfaces);
         if (cacheProfile) {
             renderer.setDistantSceneDistance(viewer::distantSceneryDistances[graphics.distantScenery]);
             renderer.setShadowCasters(graphics.shadowCasters);
@@ -253,6 +264,9 @@ int main(int argc, char** argv) {
         settings << "scenario=render-wins-map-v1\nGPU=" << glGetString(GL_RENDERER) << "\nGL=" << glGetString(GL_VERSION)
                  << "\nresolution=" << width << 'x' << height << "\nrounds=" << rounds << "\nframes=" << frames
                  << "\ncompare_outdoor=" << outdoor << "\nturn=" << turn
+                 << "\nsurface_buffer=" << surfaces
+                 << "\nbuilding_appearance=" << buildingAppearance
+                 << "\nworld_shading_cache=" << worldShading
                  << "\ncompare_depth=" << compareDepth << "\nwarmup=" << warmup << "\nprofile_stages=" << profileStages
                  << "\nshader_directory=" << shaders.generic_string()
                  << "\nfiltering=nearest texels and nearest mip levels\ncard_splitting=enabled\nsun_resolution=" << renderer.sunShadowResolution()
@@ -360,6 +374,14 @@ int main(int argc, char** argv) {
                 }
                 if (round == 0) {
                     renderFrame(0);
+                    if (worldShading) {
+                        const auto& stats = renderer.sceneStats().world;
+                        std::cout << caseName << " world_cache candidates=" << stats.candidates
+                                  << " walls=" << stats.wallPages << " ground=" << stats.ground << '\n';
+                    }
+                    if (surfaces) std::cout << caseName << " surface_active=" << renderer.sceneStats().surfaces.active
+                        << " terrain=" << renderer.sceneStats().surfaces.terrainDraws
+                        << " buildings=" << renderer.sceneStats().surfaces.buildingDraws << '\n';
                     renderer.writeScreenshot(output / (caseName + ".ppm"));
                     if (cacheProfile) {
                         for (int i=0; i<2; ++i) {

@@ -141,6 +141,34 @@ void checkGround(const std::filesystem::path& output) {
     sun.direction.x = -1; renderer.setLighting(sun);
     const auto west = capture(renderer,camera,true);
     require(difference(east,west,camera,2) > .3, "Ground relief did not respond to directional light");
+    viewer::Renderer cached(model,VIEWER_SHADER_DIR,&trees);
+    cached.setWorldShadingCache(true, model);
+    cached.resize(width,height);
+    cached.setShadows(false); cached.setGroundFog(false); cached.setHaze(false);
+    cached.render(camera);
+    require(cached.sceneStats().world.filledGround && depth()==raised,
+            "First ground material page changed scene depth");
+    const auto paved = capture(cached,camera,true);
+    require(cached.sceneStats().world.filledGround && depth()==raised && difference(on,paved,camera,0)==0,
+            "Asphalt page changed depth or crossed onto dirt");
+    require(difference(on,paved,camera,-2) < 1., "Cached asphalt lost its fine grain");
+    require(capture(cached,camera,true)==paved && !cached.sceneStats().world.filledGround,
+            "Stationary ground cache should be stable after two frames");
+    camera.setOrientation(0,0);
+    cached.render(camera);
+    require(!cached.sceneStats().world.ground, "Level gaze should bypass the ground cache");
+    camera.setOrientation(-90,-89);
+    require(capture(cached,camera,true)==paved && !cached.sceneStats().world.filledGround,
+            "Changing gaze invalidated a ground page");
+    cached.setLighting(sun);
+    const auto relit = capture(cached,camera,true);
+    require(!cached.sceneStats().world.filledGround && difference(west,relit,camera,-2) < 1. &&
+            difference(paved,relit,camera,-2) > .3, "Ground relief should follow the sun without a refill");
+    camera.setPosition({4,7,0});
+    cached.render(camera);
+    require(cached.sceneStats().world.filledGround, "Walking beyond the ground margin did not refresh it");
+    capture(cached,camera,false);
+    require(!cached.sceneStats().world.ground, "Disabling ground detail left the material cache active");
     viewer::Renderer::checkErrors("road surfaces, soil and grass blades");
 }
 
@@ -203,6 +231,11 @@ void checkLakeTerrain() {
     renderer.setDeferredTerrain(false);
     require(capture(renderer,camera,true) == lake && depth() == lakeDepth && !renderer.sceneStats().deferredTerrain,
             "Automatic lake pass changed water color or depth");
+    renderer.setSurfaceBuffer(true);
+    const auto compact = capture(renderer,camera,true);
+    require(renderer.sceneStats().surfaces.active && depth() == lakeDepth, "Surface lighting lost lake depth");
+    for (std::size_t i=0; i<lake.size(); ++i)
+        require(std::abs(int(compact[i])-int(lake[i]))<=1, "The surface pass changed water reflection");
     viewer::Renderer::checkErrors("open lake terrain");
 }
 

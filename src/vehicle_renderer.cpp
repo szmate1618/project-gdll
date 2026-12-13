@@ -76,7 +76,8 @@ void Renderer::warmVehicleDraws() {
     materialState_.reset();
     vehicleStats_ = stats;
 }
-void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass) {
+void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
+                            std::vector<VehicleGlass>* deferredGlass) {
     if (!vehicleSource_ || vehicleModel_.meshes.empty()) return;
     const auto query = vehicleRangeLimited_ ? vehicleVisibility_.query(projectionView,vehicleRange_,visibleVehicles_) :
                                              vehicleVisibility_.query(projectionView,visibleVehicles_);
@@ -102,24 +103,38 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass) {
             vehicleWheelTransforms_.insert(vehicleWheelTransforms_.end(),instance.wheels.begin(),instance.wheels.end());
         }
     }
-    submitVehicleDraws(shadowPass);
+    submitVehicleDraws(shadowPass,deferredGlass);
 }
-void Renderer::submitVehicleDraws(bool shadowPass) {
+void Renderer::drawVehicleMesh(const ModelGPU& model, std::size_t primitive, const glm::mat4& transform,
+                               bool shadowPass) {
+    const auto& mesh = model.meshes[primitive];
+    glUniform1i(instancedLocation_,GL_FALSE);
+    applyMaterial(model,mesh.material,glm::determinant(glm::mat3(transform)) < 0);
+    const auto normal = glm::transpose(glm::inverse(glm::mat3(transform)));
+    glUniformMatrix4fv(modelLocation_,1,GL_FALSE,glm::value_ptr(transform));
+    glUniformMatrix3fv(normalLocation_,1,GL_FALSE,glm::value_ptr(normal));
+    glBindVertexArray(mesh.vao);
+    glDrawElements(GL_TRIANGLES,mesh.count,GL_UNSIGNED_INT,nullptr);
+    if (!shadowPass) {
+        ++vehicleStats_.drawCalls;
+        vehicleStats_.triangles += static_cast<std::size_t>(mesh.count)/3;
+    }
+}
+
+void Renderer::drawVehicleGlass(std::vector<VehicleGlass>& glass) {
+    if (glass.empty()) return;
+    std::stable_sort(glass.begin(),glass.end(),[](const auto& a,const auto& b) {return a.distance > b.distance;});
+    glUniform1i(animatedLocation_,GL_FALSE);
+    glUniform1i(treeCanopyLocation_,GL_FALSE);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA); glDepthMask(GL_FALSE);
+    for (const auto& draw : glass) drawVehicleMesh(*draw.model,draw.primitive,draw.transform,false);
+    vehicleStats_.transparentDrawCalls += glass.size();
+    glDepthMask(GL_TRUE); glDisable(GL_BLEND); glFrontFace(GL_CCW);
+}
+
+void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* deferredGlass) {
     glUniform1i(animatedLocation_,GL_FALSE); glUniform1i(treeCanopyLocation_,GL_FALSE);
     glDisable(GL_BLEND); glDepthMask(GL_TRUE);
-    const auto single = [&](const ModelGPU& model, std::size_t primitive, const glm::mat4& transform, bool transparent) {
-        const auto& mesh = model.meshes[primitive];
-        glUniform1i(instancedLocation_,GL_FALSE);
-        applyMaterial(model,mesh.material,glm::determinant(glm::mat3(transform)) < 0);
-        const auto normal = glm::transpose(glm::inverse(glm::mat3(transform)));
-        glUniformMatrix4fv(modelLocation_,1,GL_FALSE,glm::value_ptr(transform));
-        glUniformMatrix3fv(normalLocation_,1,GL_FALSE,glm::value_ptr(normal));
-        glBindVertexArray(mesh.vao); glDrawElements(GL_TRIANGLES,mesh.count,GL_UNSIGNED_INT,nullptr);
-        if (!shadowPass) {
-            ++vehicleStats_.drawCalls; vehicleStats_.triangles += static_cast<std::size_t>(mesh.count)/3;
-            if (transparent) ++vehicleStats_.transparentDrawCalls;
-        }
-    };
     const auto upload = [&](GLuint buffer,const std::vector<glm::mat4>& transforms) {
         if (!vehicleInstancing_ || transforms.empty()) return;
         glBindBuffer(GL_ARRAY_BUFFER,buffer);
@@ -131,7 +146,7 @@ void Renderer::submitVehicleDraws(bool shadowPass) {
     const auto batch = [&](const ModelGPU& model,std::size_t primitive,const glm::mat4& local,
                            const std::vector<glm::mat4>& transforms) {
         if (transforms.empty()) return;
-        if (!vehicleInstancing_) { for (const auto& transform : transforms) single(model,primitive,transform*local,false); return; }
+        if (!vehicleInstancing_) { for (const auto& transform : transforms) drawVehicleMesh(model,primitive,transform*local,shadowPass); return; }
         const auto& mesh = model.meshes[primitive];
         glUniform1i(instancedLocation_,GL_TRUE);
         applyMaterial(model,mesh.material,glm::determinant(glm::mat3(local)) < 0);
@@ -143,8 +158,8 @@ void Renderer::submitVehicleDraws(bool shadowPass) {
             vehicleStats_.triangles += static_cast<std::size_t>(mesh.count)/3*transforms.size();
         }
     };
-    struct TransparentDraw { const VehicleLodGPU* lod; const DrawInstance* draw; glm::mat4 transform; float distance; };
-    std::vector<TransparentDraw> transparent;
+    std::vector<VehicleGlass> immediate;
+    auto& transparent = deferredGlass ? *deferredGlass : immediate;
     for (auto& asset : vehicleAssets_) for (auto& lod : asset.second) {
         if (lod.transforms.empty()) continue;
         upload(lod.instanceBuffer,lod.transforms);
@@ -154,7 +169,7 @@ void Renderer::submitVehicleDraws(bool shadowPass) {
                 if (!shadowPass) for (const auto& transform : lod.transforms) {
                     const auto world = transform*draw.transform;
                     const auto center = glm::vec3(world*glm::vec4(mesh.center,1));
-                    transparent.push_back({&lod,&draw,world,glm::dot(center-vehicleEye_,center-vehicleEye_)});
+                    transparent.push_back({&lod.model,draw.primitive,world,glm::dot(center-vehicleEye_,center-vehicleEye_)});
                 }
             } else batch(lod.model,draw.primitive,draw.transform,lod.transforms);
         }
@@ -163,12 +178,7 @@ void Renderer::submitVehicleDraws(bool shadowPass) {
     batch(vehicleModel_,0,glm::mat4(1),vehicleChassisTransforms_);
     upload(vehicleInstanceBuffer_,vehicleWheelTransforms_);
     batch(vehicleModel_,1,glm::mat4(1),vehicleWheelTransforms_);
-    if (!transparent.empty()) {
-        std::stable_sort(transparent.begin(),transparent.end(),[](const auto& a,const auto& b) {return a.distance > b.distance;});
-        glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA); glDepthMask(GL_FALSE);
-        for (const auto& draw : transparent) single(draw.lod->model,draw.draw->primitive,draw.transform,true);
-    }
-    glDepthMask(GL_TRUE); glDisable(GL_BLEND);
+    if (!deferredGlass) drawVehicleGlass(immediate);
     glUniform1i(instancedLocation_,GL_FALSE);
     glBindBuffer(GL_ARRAY_BUFFER,0); glFrontFace(GL_CCW);
 }

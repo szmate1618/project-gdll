@@ -551,6 +551,7 @@ struct Graphics {
         renderer->setSunReceiverCulling(options.sunReceiverCulling);
         renderer->setAdaptiveScenery(true);
         renderer->setEarlyCrowd(true);
+        renderer->setCrowdShading(viewer::CrowdShading::OpaqueForward);
         if (options.arenaMode) {
             atmosphere.density = atmosphere.groundFog.density = 0;
         } else if (options.proceduralRace) {
@@ -566,7 +567,8 @@ struct Graphics {
         renderer->setShadowCasters(options.graphics.shadowCasters);
         renderer->setSkipHighestDetail(options.graphics.skipHighestDetail);
         renderer->setAmbientOcclusion(options.graphics.ambientOcclusion);
-        settings = std::make_unique<viewer::RuntimeGraphicsSettings>(window, *renderer, options.display.fullscreen,
+        renderer->setWorldShadingCache(options.graphics.worldShadingCache, scene.model);
+        settings = std::make_unique<viewer::RuntimeGraphicsSettings>(window, *renderer, scene.model, options.display.fullscreen,
             options.display.renderSize());
         scene.zombies.releaseAnimationVertices();
         scene.dogs.releaseAnimationVertices();

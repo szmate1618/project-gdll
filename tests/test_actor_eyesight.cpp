@@ -1,4 +1,7 @@
 #include "renderer.hpp"
+#include "interior_fixture.hpp"
+#include "physics_world.hpp"
+#include "vehicle_layer.hpp"
 
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -265,6 +268,184 @@ void checkMixedCrowd(viewer::SceneDepthMode mode) {
             "Early crowd changed the mixed-opacity scene on a cache refresh");
     require(capture(.6)==cached && !renderer.distantCacheStats().refreshed && renderer.zombieDrawCalls()==2,
             "Adaptive reuse changed the foreground crowd or skipped an actor pass");
+    renderer.setCrowdShading(viewer::CrowdShading::TriangleIds);
+    require(capture(.7)==cached && renderer.sceneStats().specializedCrowdTriangles==2,
+            "Visibility buffer changed a mixed crowd or captured the fading actor");
+    renderer.setCrowdShading(viewer::CrowdShading::OpaqueForward);
+    require(capture(.75)==cached && renderer.sceneStats().specializedCrowdTriangles==2,
+            "Opaque forward shader changed the mixed crowd or captured the fading actor");
+    const auto setStain = [&](unsigned value) {
+        zombies.instances[0].bodyStains = value;
+        zombies.markRenderChanged(0, false);
+        renderer.updateZombies(zombies);
+    };
+    setStain(15);
+    const auto stained = capture(.76);
+    require(renderer.sceneStats().specializedCrowdTriangles==0, "Opaque shader ignored a body stain");
+    renderer.setCrowdShading(viewer::CrowdShading::Standard);
+    require(capture(.77)==stained, "Stained actor fallback changed the image");
+    setStain(0);
+    renderer.setCrowdShading(viewer::CrowdShading::OpaqueForward);
+    require(capture(.78)==cached && renderer.sceneStats().specializedCrowdTriangles==2,
+            "Opaque shading did not resume after clearing the stain");
+    renderer.setEarlyCrowd(false);
+    require(capture(.8)==cached && renderer.sceneStats().specializedCrowdTriangles==0,
+            "Disabling the early pass kept stale visibility IDs");
+}
+
+void checkVisibilityBuffer(viewer::SceneDepthMode mode) {
+    viewer::ZombieLayer zombies;
+    zombies.assets.push_back(actorAsset(0,{.8f,.2f,.1f,1}));
+    zombies.assets.push_back(actorAsset(0,{.1f,.8f,.2f,1}));
+    auto& asset = zombies.assets.front();
+    asset.model.materials.front().unlit = false;
+    asset.model.materials.front().baseColorTexture = 0;
+    asset.model.textures.push_back({0,GL_LINEAR,GL_LINEAR});
+    asset.model.images.push_back({2,2,{255,128,64,255, 64,128,255,255, 64,255,128,255, 128,64,255,255}});
+    auto& vertices = asset.model.primitives.front().vertices;
+    vertices[0].color = {.2f,.4f,.9f,1};
+    vertices[0].uv = {.25f,.25f}; vertices[1].uv = {.75f,.25f};
+    vertices[2].uv = {.75f,.75f}; vertices[3].uv = {.25f,.75f};
+    // Both instances use the same local primitive IDs. Different distances,
+    // orientation and per-corner values expose stale offsets or wrong weights.
+    for (const auto offset : {glm::vec3(-7,0,-24), glm::vec3(7,0,-22), glm::vec3(0,0,-18)}) {
+        auto& instance = zombies.instances.emplace_back();
+        instance.asset = offset.x == 0 ? 1 : 0;
+        auto transform = glm::translate(glm::mat4(1),offset);
+        if (offset.x != 0) transform = glm::rotate(transform,offset.x < 0 ? .31f : 2.9f,glm::vec3(0,1,0));
+        instance.transform = instance.restTransform = instance.restRoot = transform;
+    }
+    zombies.rebuildSpatialIndex();
+    viewer::Renderer renderer(backgroundModel(),VIEWER_SHADER_DIR,nullptr,&zombies);
+    renderer.setSceneDepthMode(mode);
+    renderer.setEarlyCrowd(true);
+    renderer.setZombieDistanceDetail(false);
+    renderer.setShadows(false);
+    viewer::PlayerAttributes attributes;
+    attributes.setEyesight(1.5f);
+    renderer.setPlayerAttributes(attributes);
+    viewer::Camera camera;
+    camera.setPosition({.5f,.5f,0}); camera.setOrientation(-88,-1);
+    renderer.setCrowdShading(viewer::CrowdShading::TriangleIds);
+    for (int w : {width,width/2}) {
+        renderer.resize(w,height);
+        const auto capture = [&] {
+            renderer.render(camera,.5);
+            std::vector<Pixel> color(w*height);
+            std::vector<float> depth(w*height);
+            glReadPixels(0,0,w,height,GL_RGBA,GL_UNSIGNED_BYTE,color.data());
+            glReadPixels(0,0,w,height,GL_DEPTH_COMPONENT,GL_FLOAT,depth.data());
+            require(glGetError()==GL_NO_ERROR,"GL error in visibility buffer capture");
+            return std::make_pair(std::move(color),std::move(depth));
+        };
+        renderer.setEarlyCrowd(false);
+        const auto reference = capture();
+        require(renderer.sceneStats().specializedCrowdTriangles==0,"Visibility ran without the early crowd");
+        renderer.setEarlyCrowd(true);
+        const auto actual = capture();
+        require(renderer.sceneStats().specializedCrowdTriangles==6,"Missing visibility triangle records");
+        require(reference.second==actual.second,"Visibility pass changed camera depth");
+        for (std::size_t i=0; i<reference.first.size(); ++i)
+            for (int c=0; c<4; ++c)
+                require(std::abs(reference.first[i][c]-actual.first[i][c])<=1,
+                        "Visibility pass reconstructed the wrong surface");
+    }
+    renderer.setNight(true);
+    renderer.render(camera,.5);
+    require(renderer.sceneStats().specializedCrowdTriangles==0,"Night lighting needs the forward path");
+    renderer.setNight(false);
+    renderer.setCrowdShading(viewer::CrowdShading::Standard);
+    renderer.render(camera,.5);
+    require(renderer.sceneStats().specializedCrowdTriangles==0,"Disabled visibility pass ran");
+
+    // A second, different palette cannot use the shared texture lookup.
+    auto& other = zombies.assets.back().model;
+    other.textures = asset.model.textures;
+    other.images = asset.model.images;
+    other.images.front().rgba.front() = 0;
+    other.materials.front().baseColorTexture = 0;
+    viewer::Renderer incompatible(backgroundModel(),VIEWER_SHADER_DIR,nullptr,&zombies);
+    incompatible.resize(width,height);
+    incompatible.setPlayerAttributes(attributes);
+    incompatible.setEarlyCrowd(true);
+    incompatible.setCrowdShading(viewer::CrowdShading::TriangleIds);
+    incompatible.render(camera,.5);
+    require(incompatible.sceneStats().specializedCrowdTriangles==0 && incompatible.zombieVisibleCount()==3,
+            "Incompatible palettes must retain the whole forward crowd");
+    std::vector<Pixel> forward(width*height), direct(width*height);
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,forward.data());
+    incompatible.setCrowdShading(viewer::CrowdShading::OpaqueForward);
+    incompatible.render(camera,.5);
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,direct.data());
+    require(direct==forward && incompatible.sceneStats().specializedCrowdTriangles==6,
+            "Opaque forward shader failed to preserve separate textures and actor eyesight");
+}
+
+void checkSurfaceBuffer(viewer::SceneDepthMode mode) {
+    viewer::Model model;
+    model.materials.resize(2);
+    model.materials[0].baseColor = {.07f,.4f,.12f,1};
+    model.materials[1].baseColor = {.6f,.49f,.31f,1};
+    interior_fixture::quad(model,{-200,0,-200},{-200,0,200},{200,0,200},{200,0,-200},"terrain");
+    interior_fixture::quad(model,{-10,0,-13},{10,0,-13},{10,5,-13},{-10,5,-13},"building_test_walls");
+    model.primitives.back().material = 1;
+    interior_fixture::bounds(model);
+    viewer::VehicleLayer cars(std::make_shared<viewer::PhysicsWorld>());
+    cars.add({-1,.8f,-6});
+    viewer::ZombieLayer zombies;
+    zombies.assets.push_back(actorAsset(0,{.8f,.2f,.1f,1}));
+    for (float z : {-8.f,-16.f,-150.f}) {
+        auto& actor = zombies.instances.emplace_back();
+        actor.transform = actor.restTransform = actor.restRoot =
+            glm::scale(glm::translate(glm::mat4(1),{1,1,z}),glm::vec3(.25f));
+    }
+    zombies.rebuildSpatialIndex();
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR,nullptr,&zombies);
+    renderer.setSceneDepthMode(mode);
+    renderer.setTerrainGrass(false);
+    renderer.setShadows(false);
+    renderer.setEarlyCrowd(true);
+    renderer.setPlayerAttributes(viewer::PlayerAttributes{});
+    renderer.updateVehicles(cars);
+    viewer::Camera camera;
+    camera.setPosition({0,2.2f,0}); camera.setOrientation(-90,-8);
+    for (bool ao : {false,true}) {
+        renderer.setAmbientOcclusion(ao);
+        const int w = ao ? width/2 : width;
+        renderer.resize(w,height);
+        const auto capture = [&] {
+            renderer.render(camera,.5);
+            std::vector<Pixel> color(w*height);
+            std::vector<float> depth(w*height);
+            glReadPixels(0,0,w,height,GL_RGBA,GL_UNSIGNED_BYTE,color.data());
+            glReadPixels(0,0,w,height,GL_DEPTH_COMPONENT,GL_FLOAT,depth.data());
+            viewer::Renderer::checkErrors("compact surface pass");
+            return std::make_pair(std::move(color),std::move(depth));
+        };
+        renderer.setSurfaceBuffer(false);
+        const auto reference = capture();
+        renderer.setSurfaceBuffer(true);
+        const auto actual = capture();
+        const auto& groups = renderer.sceneStats().surfaces;
+        require(groups.active && groups.terrainDraws && groups.buildingDraws && groups.vehicleDraws &&
+                groups.actorTriangles==4 && renderer.zombieVisibleCount()==3,
+                "Expected four surface groups with the fading actor left in the forward draw");
+        require(actual.second==reference.second,"The compact buffer changed camera depth");
+        for (std::size_t i=0; i<actual.first.size(); ++i)
+            for (std::size_t c=0; c<4; ++c)
+                require(std::abs(actual.first[i][c]-reference.first[i][c])<=3,
+                        "The compact buffer lost surface color or occlusion");
+    }
+    renderer.renderBlack();
+    require(!renderer.sceneStats().surfaces.active,"A black frame retained the preceding surface counts");
+    renderer.setAmbientOcclusion(false);
+    renderer.setNight(true);
+    renderer.render(camera,.5);
+    require(!renderer.sceneStats().surfaces.active,"Night should retain the regular lighting path");
+    renderer.setNight(false);
+    renderer.render(camera,.5);
+    require(renderer.sceneStats().surfaces.active,"Daylight failed to restore the surface buffer");
+    viewer::Renderer::checkErrors("surface pass after depth attachment changes");
 }
 
 void checkOpaqueOcclusion(bool canine, viewer::SceneDepthMode mode) {
@@ -372,6 +553,8 @@ int main() {
         for (const auto mode : {viewer::SceneDepthMode::Conventional24,viewer::SceneDepthMode::Reversed32}) {
             if (mode == viewer::SceneDepthMode::Reversed32 && !reversedSupported) continue;
             checkMixedCrowd(mode);
+            checkVisibilityBuffer(mode);
+            checkSurfaceBuffer(mode);
             for (const bool canine : {false,true}) {
                 for (const auto& setting : {std::pair<float,float>{1,100}, {1,150}, {1,200},
                                            {.5f,50}, {.5f,75}, {.25f,20}, {.25f,50},

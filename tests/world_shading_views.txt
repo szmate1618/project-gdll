@@ -1,0 +1,6 @@
+9 study-down eye -725 4.3 255.2 yaw -20 pitch -70
+10 study-wall-apartments0-close eye -601.435608 3.55920434 -462.564484 yaw -82.895134 pitch -3.371912
+11 study-wall-garage0-close eye 718.344238 26.3907242 394.788483 yaw -31.608139 pitch -3.37192988
+12 study-wall-house0-close eye -1220.12048 20.6280823 -14.1999855 yaw -81.1607971 pitch -3.37194514
+13 study-wall-industrial0-close eye -1983.16296 37.2372398 -983.295959 yaw -64.5450974 pitch -3.37187195
+14 study-wall-old0-close eye -1237.45117 19.1374245 -74.7053909 yaw -64.0475845 pitch -3.37188721

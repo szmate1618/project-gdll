@@ -54,6 +54,15 @@ int main(int argc,char** argv) {
         viewer::Camera camera; camera.setPosition({0,5,8}); camera.setOrientation(-90,-30);
         renderer.render(camera,.2); require(renderer.dogVisibleCount()==12,"Missing dog appearances or idle/walk/run/attack clips");
         renderer.writeScreenshot(output/"variants-and-clips.ppm"); const auto first=pixels();
+        renderer.setSurfaceBuffer(true);
+        renderer.render(camera,.2);
+        require(renderer.sceneStats().surfaces.actorTriangles>0 && renderer.dogVisibleCount()==12,
+                "Opaque dog instances were missing from the compact surface pass");
+        const auto compact=pixels();
+        double error=0;
+        for(std::size_t i=0;i<first.size();++i) error+=std::abs(int(compact[i])-int(first[i]));
+        require(error/first.size()<1.0,"Excessive dog color error in the compact surface pass");
+        renderer.setSurfaceBuffer(false);
         viewer::CollisionWorld empty(viewer::Model{});
         std::optional<viewer::DogShotTrace> displayedHit;
         glm::vec3 shotOrigin{0};

@@ -12,8 +12,8 @@ bool same(const viewer::Settings& first, const viewer::Settings& second) {
     const auto& a = first.graphics; const auto& b = second.graphics;
     return a.fullscreen == b.fullscreen && a.resolution == b.resolution && a.distantScenery == b.distantScenery &&
         a.shadowCasters == b.shadowCasters && a.skipHighestDetail == b.skipHighestDetail &&
-        a.ambientOcclusion == b.ambientOcclusion && a.sceneryAtlas == b.sceneryAtlas && first.audio.volume == second.audio.volume &&
-        first.audio.voice == second.audio.voice;
+        a.ambientOcclusion == b.ambientOcclusion && a.sceneryAtlas == b.sceneryAtlas &&
+        a.worldShadingCache == b.worldShadingCache && first.audio.volume == second.audio.volume && first.audio.voice == second.audio.voice;
 }
 struct Scratch {
     std::filesystem::path path = viewer::executableDirectory() /
@@ -40,6 +40,7 @@ int main() {
         chosen.graphics.shadowCasters = viewer::ShadowCasters::Npcs; chosen.graphics.skipHighestDetail = true;
         chosen.graphics.ambientOcclusion = true;
         chosen.graphics.sceneryAtlas = true;
+        chosen.graphics.worldShadingCache = false;
         chosen.audio.volume = .37f;
         chosen.audio.voice = {viewer::VoiceMode::Activation, .42f, 1.75f, -32, 460};
         viewer::saveSettings(path, chosen);
@@ -80,6 +81,7 @@ int main() {
                 oldSettings->graphics.distantScenery == viewer::distantSceneryDisabledIndex,
                 "Preserve an older disabled cache and default to the single image");
         require(oldSettings && !oldSettings->graphics.ambientOcclusion, "Older settings must default ambient occlusion to off");
+        require(oldSettings && oldSettings->graphics.worldShadingCache, "Older settings must enable world shading by default");
         require(oldSettings && oldSettings->audio.voice == viewer::VoiceSettings{}, "Existing settings without voice preferences must keep working");
         for (int field = 0; field < 5; ++field) {
             auto badVoice = chosen;
@@ -99,6 +101,7 @@ int main() {
                 {"distant_scenery_meters = 0", "distant_scenery_meters = 501"}, {"objects", "anything"},
                 {"skip_highest_detail = false", "skip_highest_detail = 'false'"},
                 {"[audio]", "scenery_atlas = 'false'\n[audio]"},
+                {"[audio]", "world_shading_cache = 'false'\n[audio]"},
                 {"[audio]", "ambient_occlusion = 'false'\n[audio]"},
                 {"volume = 0.6", "volume = -0.1"}, {"volume = 0.6", "volume = 1.1"},
                 {"volume = 0.6", "volume = nan"}, {"volume = 0.6", "volume = inf"},

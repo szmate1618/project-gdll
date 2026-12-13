@@ -39,6 +39,7 @@ GraphicsSettings parseGraphics(const toml::table& table) {
     result.fullscreen = required<bool>(table, "fullscreen");
     result.skipHighestDetail = required<bool>(table, "skip_highest_detail");
     if (table.contains("scenery_atlas")) result.sceneryAtlas = required<bool>(table, "scenery_atlas");
+    if (table.contains("world_shading_cache")) result.worldShadingCache = required<bool>(table, "world_shading_cache");
     if (table.contains("ambient_occlusion")) result.ambientOcclusion = required<bool>(table, "ambient_occlusion");
     const auto resolution = required<std::string>(table, "render_resolution");
     const auto distance = required<std::int64_t>(table, "distant_scenery_meters");
@@ -129,6 +130,7 @@ void saveSettings(const std::filesystem::path& path, const Settings& preferences
                    << "\nshadow_casters = \"" << casterNames[static_cast<int>(settings.shadowCasters)]
                    << "\"\nskip_highest_detail = " << (settings.skipHighestDetail ? "true" : "false")
                    << "\nscenery_atlas = " << (settings.sceneryAtlas ? "true" : "false")
+                   << "\nworld_shading_cache = " << (settings.worldShadingCache ? "true" : "false")
                    << "\nambient_occlusion = " << (settings.ambientOcclusion ? "true" : "false")
                    << "\n\n[audio]\nvolume = " << toml::value<double>(preferences.audio.volume) << '\n';
             const auto& voice = preferences.audio.voice;

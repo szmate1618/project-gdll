@@ -5,9 +5,9 @@
 #include <GLFW/glfw3.h>
 
 namespace viewer {
-RuntimeGraphicsSettings::RuntimeGraphicsSettings(GLFWwindow* window, Renderer& renderer, bool fullscreen,
+RuntimeGraphicsSettings::RuntimeGraphicsSettings(GLFWwindow* window, Renderer& renderer, const Model& model, bool fullscreen,
                                                 glm::ivec2 resolution)
-    : window_(window), renderer_(renderer) {
+    : window_(window), renderer_(renderer), model_(model) {
     settings_.fullscreen = glfwGetWindowAttrib(window_, GLFW_VISIBLE) ? bool(glfwGetWindowAttrib(window_, GLFW_MAXIMIZED)) : fullscreen;
     const auto selected = resolution;
     for (std::size_t i = 0; i < renderResolutions.size(); ++i)
@@ -16,6 +16,7 @@ RuntimeGraphicsSettings::RuntimeGraphicsSettings(GLFWwindow* window, Renderer& r
     settings_.skipHighestDetail = renderer.skipHighestDetail();
     settings_.ambientOcclusion = renderer.ambientOcclusionEnabled();
     settings_.sceneryAtlas = renderer.sceneryAtlasEnabled();
+    settings_.worldShadingCache = renderer.worldShadingCacheEnabled();
     settings_.distantScenery = distantSceneryDisabledIndex;
     if (renderer.distantSceneCacheEnabled())
         for (std::size_t i = 0; i < distantSceneryDistances.size(); ++i)
@@ -38,11 +39,11 @@ void RuntimeGraphicsSettings::apply(const GraphicsSettings& next) {
         renderer_.setDistantSceneCache(next.distantScenery != distantSceneryDisabledIndex);
     }
     renderer_.setSceneryAtlas(next.sceneryAtlas);
+    renderer_.setWorldShadingCache(next.worldShadingCache, model_);
     renderer_.setShadowCasters(next.shadowCasters);
     renderer_.setSkipHighestDetail(next.skipHighestDetail);
     renderer_.setAmbientOcclusion(next.ambientOcclusion);
     settings_ = next;
-
 }
 void RuntimeGraphicsSettings::syncDistantScenery(bool enabled) {
     if (enabled == (settings_.distantScenery != distantSceneryDisabledIndex)) return;

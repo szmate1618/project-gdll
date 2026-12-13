@@ -41,7 +41,8 @@ GLuint compileShader(GLenum type, const std::filesystem::path& path, std::string
 } // namespace
 
 GLuint createShaderProgram(const std::filesystem::path& vertexPath,
-                           const std::filesystem::path& fragmentPath, std::string_view definitions) {
+                           const std::filesystem::path& fragmentPath, std::string_view definitions,
+                           std::initializer_list<const char*> feedback) {
     const GLuint vertex = compileShader(GL_VERTEX_SHADER, vertexPath, definitions);
     GLuint fragment = 0, program = 0;
     try {
@@ -49,6 +50,9 @@ GLuint createShaderProgram(const std::filesystem::path& vertexPath,
         program = glCreateProgram();
         glAttachShader(program, vertex);
         glAttachShader(program, fragment);
+        if (feedback.size())
+            glTransformFeedbackVaryings(program, static_cast<GLsizei>(feedback.size()), feedback.begin(),
+                                        GL_INTERLEAVED_ATTRIBS);
         glLinkProgram(program);
         GLint linked = 0;
         glGetProgramiv(program, GL_LINK_STATUS, &linked);
