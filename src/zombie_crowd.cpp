@@ -30,9 +30,13 @@ std::size_t ZombieCrowd::Hash::operator()(const Cell& cell) const {
 }
 
 ZombieCrowd::ZombieCrowd(const ZombieCrowd& other)
-    : cells_(other.cells_), bodies_(other.bodies_), sectors_(other.sectors_), stats_(other.stats_), doorways_(other.doorways_) {
-    for (auto& body:bodies_)
-        if (body.present) body.sectorPopulation=&sectors_.at(body.sector);
+    : cells_(other.cells_), bodies_(other.bodies_), stats_(other.stats_), doorways_(other.doorways_) {
+    // Rebuild ownership and leave the copied grid's candidate tables cold.
+    sectors_.reserve(other.sectors_.size());
+    for (auto& body : bodies_) if (body.present) {
+        body.owner = &sectors_[body.sector];
+        ++body.owner->population;
+    }
 }
 
 ZombieCrowd& ZombieCrowd::operator=(const ZombieCrowd& other) {
@@ -53,6 +57,15 @@ void ZombieCrowd::erase(std::size_t id) {
     eraseBody(id);
 }
 
+void ZombieCrowd::Sector::setBucket(Cell sector, Cell cell, const Bucket* bucket) {
+    if (!candidates) return;
+    const auto x = static_cast<std::size_t>(cell.x - sector.x * sectorCells);
+    const auto z = static_cast<std::size_t>(cell.z - sector.z * sectorCells);
+    const auto slot = x * sectorCells + z;
+    candidates->buckets[slot] = bucket;
+    candidates->known |= std::uint64_t{1} << slot;
+}
+
 void ZombieCrowd::eraseBody(std::size_t id) {
     if (id >= bodies_.size() || !bodies_[id].present) return;
     auto& body = bodies_[id];
@@ -61,9 +74,12 @@ void ZombieCrowd::eraseBody(std::size_t id) {
     bucket[body.slot] = bucket.back();
     bodies_[bucket.back()].slot = body.slot;
     bucket.pop_back();
-    if (bucket.empty()) cells_.erase(found);
-    if (--*body.sectorPopulation == 0) sectors_.erase(body.sector);
-    body.sectorPopulation = nullptr;
+    if (bucket.empty()) {
+        body.owner->setBucket(body.sector, body.cell, nullptr);
+        cells_.erase(found);
+    }
+    if (--body.owner->population == 0) sectors_.erase(body.sector);
+    body.owner = nullptr;
     body.present = false;
 }
 
@@ -74,15 +90,16 @@ void ZombieCrowd::update(std::size_t id, glm::vec3 feet) {
     auto& body = bodies_[id];
     if (!body.present || !(body.cell == cell)) {
         const Cell sector{std::floor(cell.x/sectorCells),std::floor(cell.z/sectorCells)};
-        auto& population = sectors_[sector];
+        auto& owner = body.present && body.sector == sector ? *body.owner : sectors_[sector];
         auto& destination = cells_[cell];
         destination.push_back(id);
+        if (destination.size() == 1) owner.setBucket(sector, cell, &destination);
         // Increment first: moving between fine cells in the same sector must
         // keep that sector node alive while erase removes the old membership.
-        ++population;
+        ++owner.population;
         eraseBody(id);
         body.sector = sector;
-        body.sectorPopulation = &population;
+        body.owner = &owner;
         body.cell = cell;
         body.slot = destination.size() - 1;
         body.present = true;
@@ -91,7 +108,7 @@ void ZombieCrowd::update(std::size_t id, glm::vec3 feet) {
 }
 
 bool ZombieCrowd::isolated(const Body& body, Cell low, Cell high) const {
-    if (*body.sectorPopulation != 1) return false;
+    if (body.owner->population != 1) return false;
     if (low.x >= body.sector.x * sectorCells && high.x < (body.sector.x + 1) * sectorCells &&
         low.z >= body.sector.z * sectorCells && high.z < (body.sector.z + 1) * sectorCells)
         return true;
@@ -108,6 +125,21 @@ bool ZombieCrowd::isolated(const Body& body, Cell low, Cell high) const {
         }
     }
     return true;
+}
+
+const ZombieCrowd::Bucket* ZombieCrowd::candidateBucket(Cell cell, Candidates* table, std::size_t slot) {
+    if (table && (table->known & (std::uint64_t{1} << slot))) {
+        ++stats_.reusedCells;
+        return table->buckets[slot];
+    }
+    ++stats_.uncachedCells;
+    const auto found = cells_.find(cell);
+    const auto* bucket = found == cells_.end() ? nullptr : &found->second;
+    if (table) {
+        table->buckets[slot] = bucket;
+        table->known |= std::uint64_t{1} << slot;
+    }
+    return bucket;
 }
 
 glm::vec3 ZombieCrowd::constrain(std::size_t id, glm::vec3 desired) {
@@ -139,7 +171,7 @@ glm::vec3 ZombieCrowd::constrainFrom(std::size_t id, glm::vec3 start, glm::vec3 
             ++stats_.emptySectorSkips;
             return {float(end.x),desired.y,float(end.y)};
         }
-        const auto visit = [&](const std::vector<std::size_t>& bucket) {
+        const auto visit = [&](const Bucket& bucket) {
             for (const auto other : bucket) {
                 if (other == id) continue;
                 if (checks >= neighborBudget) { exhausted = true; return; }
@@ -169,10 +201,24 @@ glm::vec3 ZombieCrowd::constrainFrom(std::size_t id, glm::vec3 start, glm::vec3 
         };
         const double width = high.x - low.x + 1, depth = high.z - low.z + 1;
         if (width * depth <= double(cells_.size())) {
+            const auto& body = bodies_[id];
+            const double x0 = low.x - body.sector.x * sectorCells;
+            const double z0 = low.z - body.sector.z * sectorCells;
+            // Recheck the padded rectangle on every slide. Outside the home
+            // sector keep the original grid search and its visitation order.
+            Candidates* table = nullptr;
+            std::size_t first = 0;
+            if (x0 >= 0 && z0 >= 0 && x0 + width <= sectorCells && z0 + depth <= sectorCells) {
+                auto& candidates = body.owner->candidates;
+                if (!candidates) candidates = std::make_unique<Candidates>();
+                table = candidates.get();
+                first = std::size_t(x0) * sectorCells + std::size_t(z0);
+            }
             for (std::size_t x = 0; x < static_cast<std::size_t>(width) && !exhausted; ++x)
                 for (std::size_t z = 0; z < static_cast<std::size_t>(depth) && !exhausted; ++z) {
-                    const auto found = cells_.find({low.x + double(x), low.z + double(z)});
-                    if (found != cells_.end()) visit(found->second);
+                    const Cell cell{low.x + double(x), low.z + double(z)};
+                    if (const auto* bucket = candidateBucket(cell, table, first + x * sectorCells + z))
+                        visit(*bucket);
                 }
         } else {
             // Long synthetic steps/sparse fixtures avoid traversing empty space.

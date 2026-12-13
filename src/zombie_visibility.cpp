@@ -8,6 +8,14 @@
 #include <limits>
 #include <stdexcept>
 
+#if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#define VIEWER_ZOMBIE_SSE2 1
+#include <emmintrin.h>
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
+#endif
+
 namespace viewer {
 namespace {
 constexpr double cellSize = 20.0;
@@ -64,6 +72,7 @@ void ZombieVisibility::reset(std::size_t population) {
     freeBlocks_.clear();
     dirtyBlocks_.clear();
     std::vector<ZombieVisibilityResult>().swap(sortScratch_);
+    std::vector<std::uint8_t>().swap(passesById_);
 }
 
 bool ZombieVisibility::contains(std::size_t instance) const {
@@ -212,14 +221,61 @@ void ZombieVisibility::refit(ZombieVisibilityStats& stats) {
     dirtyBlocks_.clear();
 }
 
+#ifdef VIEWER_ZOMBIE_SSE2
+namespace {
+void orderByPassMask(std::vector<ZombieVisibilityResult>& visible, std::vector<std::uint8_t>& passes) {
+    // Each actor belongs to exactly one cell. A zero byte is an absent ID,
+    // so the scan emits exactly as many entries as the traversal produced.
+    for (const auto& actor : visible)
+        passes[actor.instance] = actor.camera | (actor.shadow << 1) | (actor.flashlight << 2);
+
+    std::size_t out = 0;
+    const auto emit = [&](std::size_t id) {
+        const auto mask = passes[id];
+        visible[out++] = {id, bool(mask & 1), bool(mask & 2), bool(mask & 4)};
+    };
+    std::size_t base = 0;
+    for (; base + 16 <= passes.size(); base += 16) {
+        const auto bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(passes.data() + base));
+        unsigned present = 0xffffu ^ _mm_movemask_epi8(_mm_cmpeq_epi8(bytes, _mm_setzero_si128()));
+        if (present == 0xffffu) {
+            for (unsigned lane = 0; lane < 16; ++lane) emit(base + lane);
+        } else {
+            for (; present; present &= present - 1) {
+#ifdef _MSC_VER
+                unsigned long lane;
+                _BitScanForward(&lane, present);
+#else
+                const auto lane = __builtin_ctz(present);
+#endif
+                emit(base + lane);
+            }
+        }
+    }
+    for (; base < passes.size(); ++base)
+        if (passes[base]) emit(base);
+}
+} // namespace
+#endif
+
 void ZombieVisibility::orderVisible(std::vector<ZombieVisibilityResult>& visible) {
     // Sparse camera/light unions avoid scratch setup and counting 256 buckets
-    // per digit. Larger unions retain source-ID order with linear radix passes.
+    // per digit.
     constexpr std::size_t comparisonSortLimit = 256;
     if (visible.size() <= comparisonSortLimit) {
         std::sort(visible.begin(), visible.end(), [](const auto& a, const auto& b) { return a.instance < b.instance; });
         return;
     }
+#ifdef VIEWER_ZOMBIE_SSE2
+    // Scanning every slot pays off only for sufficiently large, dense unions.
+    // Count all three passes, including actors visible only to a light.
+    constexpr std::size_t minHits = 4096, slotsPerHit = 20;
+    if (visible.size() >= minHits && visible.size() >= (locations_.size() + slotsPerHit - 1) / slotsPerHit) {
+        passesById_.assign(locations_.size(), 0);
+        orderByPassMask(visible, passesById_);
+        return;
+    }
+#endif
     sortScratch_.resize(visible.size());
     auto* input = &visible;
     auto* output = &sortScratch_;

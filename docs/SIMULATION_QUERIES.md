@@ -18,7 +18,7 @@ can replay movement too; an application frame is not a universal query epoch.
 | --- | --- | --- | --- |
 | Walking support: surface height, normal and type under feet | `CollisionWorld::walkingGroundAt`; player ground snapping, zombie movement and step attempts; often several times per movement update | Static triangle BVH; scenario routes and sparse gameplay behavior entries retain a bounded `WalkingGroundCache`; live boxes checked separately | Reuse static candidate triangles within a covered patch; recompute exact support for current X/Z and height limits. A terrain-grid lookup would only replace the terrain part. |
 | Body contacts: capsule overlaps and penetration depths | `CollisionWorld::contacts` / `visitContacts`; zombie movement streams blockers, player/step callers retain contact lists | Static triangle/trunk BVHs; scenario routes and sparse gameplay behavior entries cache bounded `ContactCandidates`; door/box poses remain live | Gather conservative static candidates for the whole movement envelope, including all corrections and step lifts; retest exact contacts at every attempted pose. |
-| Living zombie neighbors: swept body collision and sliding | `ZombieCrowd::constrainFrom`; each nonzero zombie movement segment, with repeated queries during sliding | Shared 1 m X/Z hash grid, 8 m sector population proof for isolated sweeps; current feet stored by stable zombie ID; bounded neighbor-test budget | Batch candidate discovery or reuse candidates across one actor's substeps, while preserving current positions, coverage, order and budget behavior. |
+| Living zombie neighbors: swept body collision and sliding | `ZombieCrowd::constrainFrom` on each nonzero segment and slide | Shared 1 m X/Z grid, 8 m sector population proof for isolated sweeps and lazy reuse of live cell buckets | Reuse covers the exact padded cells in one sector. Every sweep retests current feet in the original order with the shared budget. |
 | Player/living-zombie movement boundaries | `ZombiePlayerCollision`, through explicit player/zombie contact policies during movement, stance checks and step attempts | Authority reuses the living zombie grid; clients publish only tracked replica bodies into a separate lightweight grid. NPC queries compare the current behavior-step player bodies (at most eight in multiplayer). Exact vertical spans and prone boxes are retested at every pose. Root lunges retain their own swept player-contact selection for damage. | Character contacts stay live outside static contact caches. Preserve body publication on movement, death and interest removal; client prediction/replay uses the same query path without initializing authority simulation indexes. These contacts do not supply ground or weapon occlusion. |
 | Living zombie neighbors: pursuit spacing and passing | `ZombieCrowd::chaseDirection`; each direct movement update outside the final 15 cm | Same crowd grid and current feet; 1.5 m radius with vertical filtering; at most 64 candidate tests, separate from collision's budget; no visibility queries | Steering candidates cover a wider neighborhood than short collision sweeps. Any reuse must preserve coverage, current positions, deterministic direction and overflow fallback. |
 | Scene clearance for pursuit spreading | `zombieHasPassingClearance`; only when crowd steering would change the direct heading | Contact BVHs and live doors/props; early exit at an obstructing side within the body's height, with 3 m padding; floors/ceilings ignored | A larger neighborhood than movement contacts; any reuse must cover that padding and current dynamic geometry. This query casts no visibility rays. |
@@ -151,6 +151,23 @@ queries, outside this simulation inventory. Their result sets do not define
 collision or AI membership. Ragdoll pose synchronization and grid/bounds updates
 are maintenance work, not spatial searches; record their costs separately.
 
+## Reusing live crowd cells
+
+After the empty-sector check, a short sweep contained within the mover's
+8 m sector can reuse the sector's candidate table. It holds a bit per known
+cell and 64 pointers to live 1 m buckets. A known cell with a null pointer
+is empty. An unknown cell still needs a hash lookup. The table costs 520
+bytes on a 64-bit build and is allocated only on first use. Multiple bodies
+can share it across queries and ticks. Empty sectors release their tables.
+
+Bucket vectors live in stable hash map nodes. First insertion publishes the
+bucket and last removal clears its slot before the node is erased. Growing
+a bucket or swapping its members keeps the vector itself in place. Copies
+rebuild sector ownership with cold tables. No positions or contact results
+are cached. Each slide computes fresh padded bounds and reads current feet.
+Boundary crossings and the sparse occupied-cell fallback use the original
+searches. The order and 64-test budget apply to the same candidates.
+
 ## Precomputing zombie neighbor candidates
 
 An array indexed by stable zombie ID is a useful possible interface. A compact
@@ -161,9 +178,9 @@ offsets[id] .. offsets[id + 1]  -> range in neighborIds
 neighborIds                   -> flat array of candidate zombie IDs
 ```
 
-This is a proposal. The current crowd already has one shared spatial grid and
-an array of current body state by ID. `beginStep()` resets counters; it does not
-rebuild per-zombie lists. Only moving actors query neighborhoods, and idle living
+Per-actor lists remain a proposal. The current crowd shares live buckets
+and keeps current body state by ID. `beginStep()` resets counters and retains
+the sector tables. Only moving actors query neighborhoods, and idle living
 actors remain collision obstacles. Corpse/removed actors are excluded.
 
 Moving the same one-off neighborhood query to the start of a step and storing

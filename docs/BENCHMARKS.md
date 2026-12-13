@@ -394,6 +394,13 @@ The [radix comparison](benchmarks/zombie-visibility-radix-2026-10-29.txt)
 preserves the same ordered IDs and pass masks, using radix passes for larger
 result lists and comparison sorting for small ones.
 
+The default SSE2 build now scans one byte of pass flags per actor slot when
+the camera and lights together select at least 4,096 actors and at least 5%
+of the population. Smaller unions and builds without SSE2 retain the sorts.
+The `sort_ms` stage includes the scan when selected. The [adaptive ordering
+measurements](benchmarks/adaptive-zombie-ordering-2026-12-13.md) include
+the CPU fixtures and the 100,000-actor rendering control.
+
 ### Minimap road overlay
 
 ```bash
@@ -1121,6 +1128,13 @@ locomotion clocks and active routes immediately before the first measured round.
 Compare this with final poses and the route status and locomotion clocks in
 `quality.csv` to count stalls over the measured window. The per-step CSV also
 counts accepted crowd stops and slides in profiled frames.
+The `crowd_reused_cells` and `crowd_uncached_cells` columns count fine-grid
+cell lookups served by a sector table or by hashing respectively. Both
+include empty cells. Empty-sector skips and long sweeps iterating the entire
+occupied-cell map do not perform these lookups. The separate
+`crowd_neighbor_checks` column counts the actual body tests.
+The [cell reuse study](benchmarks/crowd-cell-reuse-2026-12-13.md) covers
+packed movement, sparse crowds and the two town scenarios.
 The [distant fallback cadence benchmark](benchmarks/traveler-nav-cadence-2026-11-04.txt)
 records an aged control/cached comparison, route progress and collision limits.
 The startup and aged windows, a rejected slope shortcut and a 1,500-zombie

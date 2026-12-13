@@ -3,6 +3,7 @@
 #include "visibility.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <unordered_map>
 #include <vector>
 
@@ -88,9 +89,10 @@ private:
     std::vector<std::size_t> freeGroups_, dirtyGroups_;
     std::vector<Block> blockGroups_;
     std::vector<std::size_t> freeBlocks_, dirtyBlocks_;
-    // Owned by this render-thread index and reused for radix ordering. Reset
-    // releases its capacity when replacing the population.
+    // Lazy scratch for radix sorting and dense ID scans. Reset releases both
+    // buffers when replacing the population.
     std::vector<ZombieVisibilityResult> sortScratch_;
+    std::vector<std::uint8_t> passesById_;
 };
 
 } // namespace viewer

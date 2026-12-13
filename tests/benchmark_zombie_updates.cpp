@@ -120,7 +120,7 @@ int main(int argc, char** argv) {
             for (const auto name:viewer::zombie_profile::travelerSolverNames) rows<<",traveler_full_"<<name;
             for (const auto name:viewer::zombie_profile::travelerFailureNames) rows<<",traveler_failure_"<<name;
             for (const auto name:viewer::zombie_profile::travelerSceneNames) rows<<",traveler_scene_"<<name;
-            rows<<",traveler_crowd_stops,traveler_crowd_slides\n";
+            rows<<",traveler_crowd_stops,traveler_crowd_slides,crowd_reused_cells,crowd_uncached_cells\n";
             viewer::zombie_profile::Profile aggregate;
             for (std::size_t frame=0;frame<warmupSteps+measuredSteps;++frame) {
                 if (run==0 && frame==warmupSteps) {
@@ -185,7 +185,8 @@ int main(int argc, char** argv) {
                     rows<<','<<sample.travelerSceneRejects[i];
                     aggregate.travelerSceneRejects[i]+=sample.travelerSceneRejects[i];
                 }
-                rows<<','<<sample.travelerCrowdStops<<','<<sample.travelerCrowdSlides<<'\n';
+                rows<<','<<sample.travelerCrowdStops<<','<<sample.travelerCrowdSlides
+                    <<','<<scene.zombies.crowdStats().reusedCells<<','<<scene.zombies.crowdStats().uncachedCells<<'\n';
                 aggregate.travelerCrowdStops+=sample.travelerCrowdStops;
                 aggregate.travelerCrowdSlides+=sample.travelerCrowdSlides;
                 aggregate.travelerFullSeconds+=sample.travelerFullSeconds;

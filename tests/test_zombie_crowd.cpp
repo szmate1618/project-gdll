@@ -92,6 +92,54 @@ void emptySectorInvalidation() {
     require(crowd.constrain(0, {20, 0, 3}).x < 9.5f, "A long sweep missed an occupied middle sector");
 }
 
+void liveCandidateBuckets() {
+    viewer::ZombieCrowd crowd;
+    crowd.reset(1100);
+    const glm::vec3 start{-1.75f, 0, -.9f}, goal{-1.4f, 0, -.9f}, blocker{-.95f, 0, -.9f};
+    crowd.update(0, start);
+    crowd.update(1, {-6, 0, -6}); // Same sector, outside the sweep.
+    // Populate enough remote cells to use the fine grid even for this short sweep.
+    for (std::size_t id = 3; id < 12; ++id) crowd.update(id, {float(id + 10), 0, 0});
+    require(crowd.constrain(0, goal) == goal && crowd.stats().uncachedCells > 0,
+            "First sweep must discover the candidate cells");
+    crowd.beginStep();
+    require(crowd.constrain(0, goal) == goal && crowd.stats().reusedCells > 0 &&
+            crowd.stats().uncachedCells == 0 && crowd.stats().neighborChecks == 0,
+            "Empty cells should remain reusable without charging the neighbor budget");
+
+    // Last cell of a negative sector. Reuse its bucket after both maps rehash.
+    crowd.update(2, blocker);
+    for (std::size_t id = 12; id < 1000; ++id) crowd.update(id, {float(id * 10), 0, 0});
+    const auto stopped = crowd.constrain(0, goal);
+    require(stopped.x > start.x && stopped.x < goal.x && distance(stopped, blocker) >= .6f,
+            "A new body must invalidate cached empty space immediately");
+    crowd.update(2, {blocker.x, 3, blocker.z});
+    require(crowd.constrain(0, goal) == goal, "A cached candidate must use the current floor");
+    crowd.update(2, blocker);
+    auto copy = crowd;
+    auto moved = std::move(crowd);
+    moved.erase(2);
+    require(moved.constrain(0, goal) == goal && copy.constrain(0, goal) == stopped,
+            "Copies and moves must retain only their own live buckets");
+    moved.update(2, blocker);
+    for (std::size_t id = 1000; id < 1090; ++id) moved.update(id, blocker);
+    require(moved.constrain(0, goal) == start && moved.stats().budgetStops == 1,
+            "A growing cached bucket must stop safely at the shared budget");
+    for (std::size_t id = 1000; id < 1090; ++id) moved.erase(id);
+    require(moved.constrain(0, goal) == stopped, "Swap removal must retain live members");
+    moved.update(2, {10, 0, 10});
+    require(moved.constrain(0, goal) == goal, "Teleporting out must clear the old candidate cell");
+    moved.update(2, {.1f, 0, -.9f});
+    const glm::vec3 across{.2f, 0, -.9f};
+    std::size_t checks = viewer::ZombieCrowd::neighborBudget - 1;
+    const auto boundary = moved.constrainFrom(0, start, across, checks);
+    require(boundary.x > goal.x && boundary.x < -.5f && checks == viewer::ZombieCrowd::neighborBudget,
+            "A longer sweep must find the next sector even after caching the first");
+    moved.update(2, blocker);
+    require(moved.constrainFrom(0, start, goal, checks) == start && moved.stats().budgetStops == 2,
+            "A new segment using cached buckets must respect the prior segment's checks");
+}
+
 void opposingMoversAndDenseBudget() {
     viewer::ZombieCrowd crowd;
     crowd.reset(2);
@@ -373,6 +421,7 @@ int main() {
     try {
         sweepSlideAndMembership();
         emptySectorInvalidation();
+        liveCandidateBuckets();
         opposingMoversAndDenseBudget();
         pursuitSteering();
         behaviorIntegration();

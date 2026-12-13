@@ -2,7 +2,10 @@
 
 #include "zombie_doorway.hpp"
 #include <glm/glm.hpp>
+#include <array>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -12,6 +15,7 @@ class CollisionWorld;
 struct ZombieCrowdStats {
     std::size_t moves = 0, neighborChecks = 0, budgetStops = 0, emptySectorSkips = 0;
     std::size_t steeringChecks = 0;
+    std::size_t reusedCells = 0, uncachedCells = 0;
 };
 
 // Simulation-thread upright body cylinders, in world X/Z meters, with feet Y.
@@ -55,25 +59,40 @@ public:
 
 private:
     void eraseBody(std::size_t id); // Grid relocation must retain passage requests.
-    static constexpr double cellSize = 1.0, sectorCells = 8.0;
+    static constexpr double cellSize = 1.0;
+    static constexpr std::size_t sectorCells = 8;
     struct Cell {
         double x = 0, z = 0;
         bool operator==(const Cell& other) const { return x == other.x && z == other.z; }
     };
     struct Hash { std::size_t operator()(const Cell& cell) const; };
+    using Bucket = std::vector<std::size_t>;
+    // One slot per 1 m cell. Known null slots cache empty searches. Nonempty
+    // slots borrow the live vector in cells_, never its reallocatable data.
+    struct Candidates {
+        static_assert(sectorCells * sectorCells <= 64);
+        std::array<const Bucket*, sectorCells * sectorCells> buckets{};
+        std::uint64_t known = 0;
+    };
+    struct Sector {
+        std::size_t population = 0;
+        std::unique_ptr<Candidates> candidates;
+        void setBucket(Cell sector, Cell cell, const Bucket* bucket);
+    };
     struct Body {
         glm::vec3 feet{0};
         Cell cell, sector;
-        std::size_t* sectorPopulation = nullptr;
+        Sector* owner = nullptr;
         std::size_t slot = 0;
         bool present = false;
     };
     bool isolated(const Body& body, Cell low, Cell high) const;
-    std::unordered_map<Cell, std::vector<std::size_t>, Hash> cells_;
+    const Bucket* candidateBucket(Cell cell, Candidates* table, std::size_t slot);
+    std::unordered_map<Cell, Bucket, Hash> cells_;
     std::vector<Body> bodies_;
     // Coarse counts certify empty fine-grid neighborhoods. Nodes stay valid
     // through map rehash; a live body owns one count in its referenced node.
-    std::unordered_map<Cell, std::size_t, Hash> sectors_;
+    std::unordered_map<Cell, Sector, Hash> sectors_;
     ZombieCrowdStats stats_;
     ZombieDoorwayGuidance doorways_;
 };

@@ -307,14 +307,14 @@ void orderingRetainsMasksAcrossDigitBoundaries() {
     viewer::ZombieVisibility groups;
     std::vector<VisibilityBounds> bounds;
     std::vector<bool> active;
-    // Large visible lists cross two- and three-byte ID ranges. The larger
-    // population is sparse, so result count cannot bound the largest key.
-    for (const std::size_t population:{256u,257u,512u,66064u}) {
+    // Cover comparison, radix and dense ordering, including a partial final
+    // SIMD packet. The last population spans three-byte IDs with few hits.
+    for (const std::size_t population:{256u,257u,512u,4095u,4096u,8199u,66064u}) {
         groups.reset(population);
         bounds.assign(population,box({1000,0,0}));
         active.assign(population,false);
         std::vector<std::size_t> ids;
-        if (population<=512) {
+        if (population<=8199) {
             for (std::size_t id=0;id<population;++id) ids.push_back(id);
         } else {
             for (std::size_t i=0;i<520;++i) ids.push_back(i*127);
@@ -353,6 +353,33 @@ void orderingRetainsMasksAcrossDigitBoundaries() {
     compare(groups,bounds,active,broad,&sun,true,&flashlight);
     groups.erase(0);active[0]=false;
     compare(groups,bounds,active,broad,&sun,true,&flashlight);
+}
+
+void changingVisibilityDensity() {
+    // 4,096 hits fall just below 5% here. One light-only hit in the last
+    // (partial) packet crosses the boundary. All other packets have gaps.
+    constexpr std::size_t last = 81920;
+    viewer::ZombieVisibility groups;
+    std::vector<VisibilityBounds> bounds(last + 1, box({0,0,0}));
+    std::vector<bool> active(bounds.size(), false);
+    groups.reset(bounds.size());
+    for (std::size_t i = last; i > 0; i -= 20) {
+        groups.update(i - 1, bounds[i - 1]);
+        active[i - 1] = true;
+    }
+    const viewer::Frustum camera(glm::ortho(-10.f,10.f,-10.f,10.f,-10.f,10.f));
+    const viewer::Frustum light(glm::ortho(90.f,110.f,-10.f,10.f,-10.f,10.f));
+    bounds[last] = box({100,0,0});
+    groups.update(last, bounds[last]);
+    active[last] = true;
+    compare(groups, bounds, active, camera);
+    compare(groups, bounds, active, camera, &light);
+    groups.erase(19);
+    active[19] = false;
+    compare(groups, bounds, active, camera, &light);
+    groups.update(0, bounds[0]);
+    active[0] = true;
+    compare(groups, bounds, active, camera, nullptr, true, &light);
 }
 
 void largeCrowdRejectsGroups() {
@@ -440,6 +467,7 @@ int main() {
         distantBlockFacesRetainTouchingMembers();
         randomViewsMatchFullScan();
         orderingRetainsMasksAcrossDigitBoundaries();
+        changingVisibilityDensity();
         largeCrowdRejectsGroups();
         rayQueriesUseExistingRefittedBounds();
         std::cout << "Zombie visibility tests passed\n";

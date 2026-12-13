@@ -1479,9 +1479,12 @@ members; a group wholly inside accepts all members; only boundary groups need
 individual tests. Camera, sunlight, and flashlight classification are independent, retaining
 offscreen shadow casters. Results retain original instance-ID order before asset
 batching, so draw ordering and palette assignment remain stable. Lists of at most
-256 results use comparison sorting; larger lists use byte-wise radix sorting
-with scratch storage reused by the visibility index. Ordering also keeps the
-following instance-state reads mostly sequential; the
+256 results use comparison sorting. On builds with SSE2, at least 4,096 results
+covering at least 5% of the population trigger a scan in stable ID order.
+The visibility index stores the three pass flags in one byte per slot and
+checks 16 slots at a time. Other large lists use byte-wise radix sorting.
+Both methods reuse scratch memory owned by the index. Ordering keeps the
+following instance-state reads mostly sequential. The
 [sort-removal benchmark](benchmarks/zombie-visibility-no-sort-2026-10-29.txt)
 records the rendering cost of losing that locality, and the
 [radix comparison](benchmarks/zombie-visibility-radix-2026-10-29.txt) measures
@@ -2064,6 +2067,9 @@ neighbor checks total across all segments of one zombie's movement**.
 Exhausting that collision budget stops at the last verified position instead
 of skipping unchecked bodies. This bounds dense-cell neighbor work, including
 malformed piles, without rigid bodies or all-pairs crowd checks.
+Short sweeps within the same 8 m sector can [reuse live candidate
+cells](SIMULATION_QUERIES.md#reusing-live-crowd-cells). Each slide still
+checks the current positions and heights of the same neighbors.
 Direct-pursuit steering independently tests at most **64 neighbors** in the same
 grid; an overflowing neighborhood falls back to the direct heading. Its result
 always passes through the existing scene and crowd collision checks. Nearby
@@ -4613,7 +4619,8 @@ replacement. `viewer_animated_model` checks shared timing against literal frame-
 goldens, including a shared base that rounds to the frame count before phase wrapping.
 
 `viewer_zombie_crowd` checks swept contacts, sliding, opposing movers, separate
-floors, inactive blockers, ragdoll release, grid updates,
+floors, inactive blockers, ragdoll release, grid updates, cached empty cells,
+bucket lifetimes across rehash, copy and movement,
 stable movement priority, and conservative overload handling. Two replays of a
 straight pursuit queue verify lateral spreading toward several attack positions,
 unchanged speed, repeatability and continuous body clearance; steering also checks
@@ -4683,8 +4690,9 @@ world X/Z: `./build/test_character_step output/godollo.glb X Z`.
 `viewer_zombie_visibility` compares grouped camera/shadow masks and stable IDs
 against a full individual-frustum scan. It covers inside/outside/boundary groups,
 negative cell coordinates, geometry crossing cell borders, movement, removal,
-group-slot reuse before a query, pose expansion/shrinkage, randomized views, and
-a 10,000-instance fixture. It runs without a GPU and checks that small views
+group-slot reuse before a query, pose expansion/shrinkage, randomized views,
+ordering thresholds, light-only hits in partial SIMD packets and a
+10,000-instance fixture. It runs without a GPU and checks that small views
 avoid population-wide individual tests and unchanged groups do not refit.
 
 `viewer_zombie_shooting` compares prepared head regions and indexed target
