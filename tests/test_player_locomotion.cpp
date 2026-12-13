@@ -105,6 +105,105 @@ void strideSync(const CollisionWorld& world, int rate) {
     for (const auto& pair : contacts) require(pair[0] && pair[1], "Missing contact in steady gait");
 }
 
+void strafe(const CollisionWorld& world, int rate, float direction, float intensity, bool run) {
+    Trial t(world, rate, 0, 14);
+    const int lead = direction > 0 ? 1 : 0;
+    int contacts[2]{};
+    for (int tick = 0; tick < rate * 4; ++tick) {
+        const auto before = t.motion.pose();
+        const bool reversing = tick >= rate * 2;
+        const float side = reversing ? -direction : direction;
+        const auto& p = t.tick({0, side * intensity, -90, run});
+        if (t.lifts[0] + t.lifts[1] == 1)
+            require(t.lifts[lead] == 1, "Strafe started with the inside foot");
+        require(p.legs[1].foot.sole.x - p.legs[0].foot.sole.x > .13f, "Strafe crossed the feet");
+        if (intensity < .4f)
+            require(p.legs[0].planted || p.legs[1].planted, "Both feet lifted during a slow sidestep");
+        require(std::abs(p.torsoYaw + 90.f) < .1f && std::abs(p.pelvisYaw + 90.f) < 1.f,
+                "Sidestep turned the character away from the view");
+        if (tick < rate * 3 / 2 || reversing) continue;
+        if (intensity == 1) {
+            const auto up = p.gait.hips * p.gait.chest * glm::vec3(0, 1, 0);
+            require(-up.x * side > .035f, "Shuffle lacked lateral weight transfer");
+        }
+        for (int i = 0; i < 2; ++i) {
+            if (before.legs[i].planted || !p.legs[i].planted) continue;
+            ++contacts[i];
+            require(std::abs(std::remainder(p.stridePhase - i * .5f, 1.f)) < .06f,
+                    "Strafe lost contact timing");
+        }
+    }
+    require(contacts[0] && contacts[1], "Strafe did not alternate support");
+}
+
+void directionalTravel(const CollisionWorld& world, int rate) {
+    for (float right : {-1.f, 1.f}) {
+        strafe(world, rate, right, .32f, false);
+        strafe(world, rate, right, .36f, false);
+        strafe(world, rate, right, 1, false);
+        strafe(world, rate, right, 1, true);
+        for (float forward : {-1.f, 1.f}) {
+            Trial diagonal(world, rate, 0, 14);
+            for (int i = 0; i < rate * 2; ++i) diagonal.tick({forward, right});
+            const auto& pose = diagonal.motion.pose();
+            const float twist = (pose.pelvisYaw - pose.torsoYaw) * forward * right;
+            require(std::abs(pose.torsoYaw + 90.f) < .1f && twist > 25.f && twist < 46.f,
+                    "Diagonal stride did not angle the hips independently of the chest");
+        }
+    }
+    Trial backward(world, rate, 0, 14);
+    int contacts[2]{};
+    for (int tick = 0; tick < rate * 3; ++tick) {
+        const auto before = backward.motion.pose();
+        const auto& p = backward.tick({-1});
+        if (tick < rate) continue;
+        for (int i = 0; i < 2; ++i) {
+            if (before.legs[i].planted || !p.legs[i].planted) continue;
+            ++contacts[i];
+            require(p.legs[i].foot.sole.z > backward.player.feet().z &&
+                    elbowDirection(p.gait, i).z > elbowDirection(p.gait, 1 - i).z,
+                    "A backward step must put the same-side arm forward");
+        }
+    }
+    require(contacts[0] && contacts[1], "Missing backpedal contacts");
+}
+
+void pivot(const CollisionWorld& world, int rate) {
+    for (const float angle : {-175.f, -130.f, -85.f, 85.f, 130.f, 175.f}) {
+        Trial t(world, rate, 0, 17);
+        for (int tick = 0; tick < rate * 3; ++tick) {
+            const auto before = t.motion.pose();
+            const float yaw = tick < rate ? -90.f : -90.f + angle;
+            const auto& p = t.tick({1, 0, yaw, true});
+            const float twist = std::remainder(p.torsoYaw - p.pelvisYaw, 360.f);
+            const float turn = std::remainder(p.torsoYaw - before.torsoYaw, 360.f);
+            require(std::abs(twist) <= 51.f && std::abs(turn) < 450.f / rate, "Sudden chest rotation");
+            const auto right = glm::vec3(-std::sin(glm::radians(p.pelvisYaw)), 0,
+                                          std::cos(glm::radians(p.pelvisYaw)));
+            require(glm::dot(p.legs[1].foot.sole - p.legs[0].foot.sole, right) > .12f &&
+                    glm::distance(p.legs[0].knee, p.legs[1].knee) > .11f, "Pivot crossed the legs");
+            for (int i = 0; i < 2; ++i)
+                require(glm::distance(p.legs[i].foot.sole, before.legs[i].foot.sole) < 20.f / rate,
+                        "Foot snapped during a pivot");
+        }
+        require(std::abs(std::remainder(t.motion.pose().torsoYaw + 90.f - angle, 360.f)) < 1.f,
+                "Chest failed to catch up after a pivot");
+    }
+    // Steer continuously across the yaw wrap in both directions. The mean
+    // lean should follow the curve even as the arm swing changes sides.
+    for (float direction : {-1.f, 1.f}) {
+        Trial t(world, rate, 0, 14);
+        float bank = 0;
+        for (int tick = 0; tick < rate * 3; ++tick) {
+            const float yaw = -90.f + direction * 120.f * tick / rate;
+            const auto& p = t.tick({1, 0, yaw});
+            require(std::abs(std::remainder(p.torsoYaw - yaw, 360.f)) < 10.f, "Turn went the long way");
+            if (tick >= rate) bank -= direction * (p.gait.hips * p.gait.chest * glm::vec3(0, 1, 0)).x;
+        }
+        require(bank / (2 * rate) > .035f, "Body did not bank into a sustained turn");
+    }
+}
+
 void turnAndTap(const CollisionWorld& world, int rate) {
     Trial t(world, rate);
     for (int i = 0; i < rate; ++i) t.tick({0, 0, -70});
@@ -115,6 +214,10 @@ void turnAndTap(const CollisionWorld& world, int rate) {
     }
     require(t.lifts[0] >= 2 && t.lifts[1] >= 2 && std::abs(t.motion.pose().pelvisYaw) < 1.f,
             "A quarter turn needs alternating short steps");
+    for (int i = 0; i < rate * 2; ++i) t.tick({0, 0, 179});
+    const int steps = t.lifts[0] + t.lifts[1];
+    for (int i = 0; i < rate; ++i) t.tick({0, 0, -179});
+    require(t.lifts[0] + t.lifts[1] == steps, "A two-degree turn across the yaw wrap shuffled the feet");
     Trial tap(world, rate);
     for (int i = 0; i < rate / 10; ++i) tap.tick({1});
     for (int i = 0; i < rate; ++i) tap.tick();
@@ -270,8 +373,10 @@ void independentPlayers(const CollisionWorld& world) {
 int main() try {
     const viewer::CollisionWorld world(locomotion::course());
     gaitSampling();
-    for (const int rate : {30, 120}) {
+    for (const int rate : {30, 60, 120}) {
         strideSync(world, rate);
+        directionalTravel(world, rate);
+        pivot(world, rate);
         turnAndTap(world, rate);
         obstacles(world, rate);
         runAndJump(world, rate);

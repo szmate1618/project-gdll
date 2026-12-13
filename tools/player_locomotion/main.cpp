@@ -12,10 +12,13 @@
 #include <string>
 
 namespace {
+enum class Replay { none, course, directions };
+
 struct Options {
     std::filesystem::path model;
     int frames = 0;
-    bool replay = false, contacts = true, record = false;
+    Replay replay = Replay::none;
+    bool contacts = true, record = false;
 };
 
 Options parse(int argc, char** argv) {
@@ -23,20 +26,23 @@ Options parse(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string option = argv[i];
         if (option == "--mannequin" && i + 1 < argc) result.model = argv[++i];
-        else if (option == "--replay") result.replay = true;
+        else if (option == "--replay") result.replay = Replay::course;
+        else if (option == "--directions") result.replay = Replay::directions;
         else if (option == "--no-contacts") result.contacts = false;
         else if (option == "--record" && i + 1 < argc) {
             result.frames = std::stoi(argv[++i]);
             if (result.frames <= 0) throw std::invalid_argument("Expected a positive frame count");
-            result.record = result.replay = true;
+            result.record = true;
+            if (result.replay == Replay::none) result.replay = Replay::course;
         } else throw std::invalid_argument("Usage: player_locomotion_demo [--mannequin FILE.glb] "
-                                           "[--no-contacts] [--replay] [--record FRAMES]");
+                                           "[--no-contacts] [--replay|--directions] [--record FRAMES]");
     }
     return result;
 }
 
 struct Controls {
-    bool reset = true, replay = false, contacts = true;
+    Replay replay = Replay::none;
+    bool reset = true, contacts = true;
     float yaw = -90, orbit = 0, elevation = 18, distance = 4;
     double mouseX = 0, mouseY = 0;
 };
@@ -48,8 +54,9 @@ void key(GLFWwindow* window, int button, int, int action, int) {
     auto& c = controls(window);
     if (button == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(window, GLFW_TRUE);
     if (button == GLFW_KEY_F) c.contacts = !c.contacts;
-    if (button == GLFW_KEY_R || button == GLFW_KEY_P) {
-        c.replay = button == GLFW_KEY_P && !c.replay;
+    if (button == GLFW_KEY_R || button == GLFW_KEY_P || button == GLFW_KEY_T) {
+        const auto mode = button == GLFW_KEY_T ? Replay::directions : Replay::course;
+        c.replay = button == GLFW_KEY_R || c.replay == mode ? Replay::none : mode;
         c.reset = true;
     }
 }
@@ -67,9 +74,27 @@ void scroll(GLFWwindow* window, double, double delta) {
     auto& c = controls(window);
     c.distance = std::clamp(c.distance - .35f * float(delta), 1.8f, 9.f);
 }
+viewer::FPSInput directionReplay(float time) {
+    // Keep facing the steps through the shuffle and backpedal. Reverse
+    // into a curving run, brake, then turn around on the spot.
+    viewer::FPSInput input;
+    if (time < .3f) return input;
+    if (time < 1.8f) input.right = -.36f;
+    else if (time < 3.35f) input.right = 1.f;
+    else if (time < 4.85f) input.forward = input.right = -.55f;
+    else if (time < 6.3f) input.forward = -.68f;
+    else if (time < 9.55f) {
+        input.forward = 1.f;
+        input.run = time > 8.85f;
+    }
+    if (time < 10.1f) input.yawDegrees += 165.f * glm::smoothstep(7.4f, 9.5f, time);
+    return input;
+}
+
 viewer::FPSInput inputFor(GLFWwindow* window, Controls& c, float dt, float time) {
     viewer::FPSInput input;
-    if (c.replay) {
+    if (c.replay == Replay::directions) return directionReplay(time);
+    if (c.replay == Replay::course) {
         // A short tap, two quarter turns, stairs, jog, sprint, stop and jump.
         const float turn = glm::smoothstep(1.3f, 1.9f, time) - glm::smoothstep(2.5f, 3.1f, time);
         input.yawDegrees = -90 + 90 * turn;
@@ -126,12 +151,14 @@ void run(GLFWwindow* window, const Options& options) {
         const double now = glfwGetTime();
         const float dt = options.record ? 1.f / 60 : float(std::min(now - previous, .08));
         previous = now;
-        if (c.reset || (c.replay && elapsed >= 12.f)) {
-            if (!player.spawn({0, 1.7f, 2.45f}, world)) throw std::runtime_error("Spawn failed");
+        if (c.reset || (c.replay != Replay::none && elapsed >= 12.f)) {
+            const bool directions = c.replay == Replay::directions;
+            if (!player.spawn({0, 1.7f, directions ? 4.25f : 2.45f}, world))
+                throw std::runtime_error("Spawn failed");
             motion.reset(player.movementState(), world);
             c.reset = false;
             c.yaw = -90;
-            c.orbit = c.replay ? -57.f : -18.f;
+            c.orbit = c.replay == Replay::course ? -57.f : -18.f;
             focusY = .9f;
             elapsed = accumulated = 0;
         }
@@ -147,7 +174,8 @@ void run(GLFWwindow* window, const Options& options) {
         if (size.x <= 0 || size.y <= 0) { glfwWaitEvents(); continue; }
         focusY = glm::mix(focusY, player.feet().y + .9f, 1.f - std::exp(-12.f * dt));
         const glm::vec3 focus{player.feet().x, focusY, player.feet().z};
-        const float angle = glm::radians(c.yaw + c.orbit), elevation = glm::radians(c.elevation);
+        const float pan = c.replay == Replay::directions ? -42.f * glm::smoothstep(3.f, 6.f, elapsed) : 0;
+        const float angle = glm::radians(c.yaw + c.orbit + pan), elevation = glm::radians(c.elevation);
         const auto offset = glm::vec3(-std::cos(angle) * std::cos(elevation), std::sin(elevation),
                                       -std::sin(angle) * std::cos(elevation));
         auto eye = focus + c.distance * offset;
@@ -168,7 +196,7 @@ int main(int argc, char** argv) try {
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_SAMPLES, 4);
     const char* title = "Player locomotion   |   WASD move   Shift run   Ctrl slow   Space jump   "
-        "Left drag turn   Right drag orbit   F contacts   P replay   R reset";
+                        "Left drag turn   Right drag orbit   F contacts   P course   T directions   R reset";
     auto* window = viewer::createApplicationWindow({1280, 720}, title, false, options.record);
     if (!window) throw std::runtime_error("Cannot create OpenGL window");
     glfwMakeContextCurrent(window);

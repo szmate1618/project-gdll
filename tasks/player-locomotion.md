@@ -42,15 +42,18 @@ python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx"
 | Right drag, scroll wheel | Orbit independently, zoom |
 | Space | Jump |
 | F | Toggle knee and foot markers. Teal marks planted feet and orange marks predicted landings. |
-| P | Start or stop the scripted replay |
+| P | Start or stop the stairs and jump replay |
+| T | Start or stop the directional replay |
 | R, Esc | Reset to manual control, exit |
 
 Walk straight ahead to climb three 18 cm steps. The left lane has a ramp,
 the right lane has a blocking wall and the platform slopes down at the back.
 Pass `--replay` to see a short tap, two turns, a slow stair climb, a jog,
-a sprint, a stop and a jump in a 12-second loop. Use `--no-contacts` to hide markers.
-For a reproducible capture, `--record 720` runs the replay in a hidden window
-and streams 720 PPM frames at 60 fps to stdout.
+a sprint, a stop and a jump in a 12-second loop. Pass `--directions` to see
+side steps in both directions, a backward diagonal, backpedaling, a reversal
+into a curving run and a turn in place. The second loop also lasts 12 seconds.
+Use `--no-contacts` to hide markers. Add `--record 720` to run either loop
+in a hidden window and stream 720 PPM frames at 60 fps to stdout.
 
 ## Current approach
 
@@ -72,8 +75,18 @@ The demo bypasses the [crowd animation loader](../src/animated_model.cpp).
 - Blend local rotations and pelvis sway on the CPU. Apply ankle lift and
   toe pitch during swing, then solve the legs against the course. Send one
   palette to the GPU. The controller supplies all root travel.
-- The source clips cover forward travel. Strafing reduces arm swing.
-  Turns in place still use procedural steps.
+- Adapt the existing forward clips to the measured direction of travel in
+  the chest's frame. Blend toward the opposite half-cycle for backpedaling
+  so the arms oppose the legs. Retain the ankle timing for each foot.
+  Shorten lift and spread the arms slightly for a sideways shuffle.
+- Start a strafe with the leading foot. Keep one foot planted during a slow
+  shuffle. Widen the landing stance and shorten the time between steps as
+  lateral speed grows. Angle the feet into diagonals by up to 36° while the
+  chest follows the view. Limit inward knee twist and separate overlapping
+  swing paths during pivots. Recheck floor support if this changes a landing.
+- Ease the chest around turns, including across ±180°. Lean in response to
+  acceleration, braking and changes of travel direction. Shift the pelvis
+  over the supporting leg during a stationary turn.
 - Follow upward velocity with the takeoff clip and loop the airborne pose
   during descent. Use a short floor probe to extend the legs before impact.
   Replant the feet when the controller lands and blend the landing into
@@ -96,9 +109,12 @@ The demo bypasses the [crowd animation loader](../src/animated_model.cpp).
 
 The [regression tests](../tests/test_player_locomotion.cpp) cover short taps,
 a stationary 90° turn, a walk into a wall, stair ascent and descent, slopes,
-running and jumping at 30 and 120 Hz. They check loop and gait transitions,
+running and jumping at 30, 60 and 120 Hz. They check loop and gait transitions,
 arm swing, contact timing, planted feet, segment lengths, controller paths,
 standing and running landings, small drops and independent state for eight players.
+Directional checks cover foot order and clearance in strafes and reversals,
+backward arm swing, diagonal hip alignment, sprint pivots, leaning into curves
+and angle wraparound.
 
 ### After the feet feel right
 
@@ -106,9 +122,11 @@ standing and running landings, small drops and independent state for eight playe
    rig on the 650-vertex `Human+LowPoly1.fbx` and retarget clips to its skeleton.
    Keep source files private and encrypt only the derived character in the
    ordinary asset ZIP. Keep the contact markers when adapting the clips.
-2. **Expand the motion set.** Add strafing, backward travel and directional
-   pivots. Keep the existing physical upper body and
-   first-person camera independent of leg adjustments.
+2. **Compare dedicated clips.** Use the directional replay to compare authored
+   strafes, backpedals and hard pivots with the current procedural adjustments.
+   Pay attention to arm timing when a reversal puts both feet down in quick
+   succession. Keep the existing physical upper body and first-person camera
+   independent of leg adjustments.
 3. **Try remote players.** Feed [interpolated movement](../multiplayer/client/snapshots.cpp)
    to one animation state per visible [player](../multiplayer/client/players.cpp).
    Smooth yaw across wraparound and clear foot locks on teleports or seat

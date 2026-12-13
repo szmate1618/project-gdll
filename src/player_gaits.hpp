@@ -15,6 +15,8 @@ struct PlayerGaitPose {
         float lift = 0, pitch = 0; // Swing foot clearance (m) and toe-down angle (rad).
     };
     std::array<Side, 2> sides; // Left, right.
+    // Radians forward and toward the player's right. Keep the head level.
+    void lean(glm::vec2 radians);
 };
 PlayerGaitPose blendGait(const PlayerGaitPose& a, const PlayerGaitPose& b, float weight);
 
@@ -23,7 +25,8 @@ class PlayerGaits {
 public:
     explicit PlayerGaits(const std::filesystem::path& path);
     // Phase 0 is left touchdown, .5 is right touchdown. Idle uses its own clock.
-    PlayerGaitPose sample(float speed, float phase, double elapsed) const;
+    // Direction is (forward, right) in the facing frame, filtered during pivots.
+    PlayerGaitPose sample(float speed, float phase, double elapsed, glm::vec2 direction = {1, 0}) const;
     PlayerGaitPose airborne(float seconds, bool rising) const;
     PlayerGaitPose landing(float seconds) const;
 private:
@@ -36,5 +39,6 @@ private:
     };
     Clip idle_, walk_, jog_, run_;
     Clip takeoff_, air_, landing_;
+    PlayerGaitPose forward(float speed, float phase, double elapsed) const;
 };
 } // namespace viewer

@@ -48,12 +48,15 @@ private:
     void placeFeet(float yaw, const CollisionWorld& world);
     void flight(float dt, glm::vec3 travel, const FPSState& player, const CollisionWorld& world);
     void solveLegs(float yaw, float dt);
-    void advanceFeet(float dt, glm::vec3 velocity, float yaw, const CollisionWorld& world);
-    void sampleGait(float dt, float interval, glm::vec3 velocity, float yaw);
+    void updateStance(float dt, glm::vec3 velocity, float facing, bool bothDown);
+    void advanceFeet(float dt, glm::vec3 velocity, float facing, const CollisionWorld& world);
+    void separateSwings(const CollisionWorld& world);
+    void sampleGait(float dt, float interval);
     const PlayerGaits& gaits_;
     PlayerLocomotionPose pose_;
     std::array<Swing, 2> swings_{};
-    glm::vec3 root_{};
+    glm::vec3 root_{}, previousVelocity_{};
+    glm::vec2 direction_{1, 0}, lean_{}; // Facing-relative (forward, right).
     float stanceYaw_ = 0, stepWait_ = 0, unsupportedTime_ = 0;
     float gaitSpeed_ = 0;
     float landingAge_ = 0, landingStrength_ = 0;
