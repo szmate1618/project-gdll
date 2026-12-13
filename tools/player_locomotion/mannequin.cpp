@@ -68,7 +68,8 @@ void drawContacts(Mesh& mesh, const viewer::PlayerLocomotionPose& pose) {
         part(mesh, 0, color, leg.knee + .027f * up, leg.knee - .027f * up, .071f, .071f);
         if (pose.airborne) continue;
         const auto& arm = pose.supports[side];
-        const auto contact = pose.posture > 1 ? viewer::PlayerFootPose{arm.wrist, arm.normal} : leg.landing;
+        const auto contact = pose.posture > 1 || pose.vaultSupport > 0 ?
+            viewer::PlayerFootPose{arm.wrist, arm.normal} : leg.landing;
         const auto tangent = frame(contact.normal, front);
         for (int i = 0; i < 48; ++i) {
             const float angle = glm::radians(7.5f * i);

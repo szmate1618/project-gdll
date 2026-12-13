@@ -401,7 +401,8 @@ void PlayerLocomotion::solveLegs(float yaw, float dt, const FPSState& player, co
     if (!pose_.airborne && dt > 0 && pose_.pelvis.y > previousY)
         pose_.pelvis.y = glm::mix(previousY, pose_.pelvis.y, 1.f - std::exp(-19.f * dt));
     result_ = pose_;
-    if (pose_.posture > 0) crouch(std::min(pose_.posture, 1.f));
+    if (player.vault) vault(*player.vault);
+    else if (pose_.posture > 0) crouch(std::min(pose_.posture, 1.f));
     if (pose_.posture > 1) crawl(dt, player, world, pose_.posture - 1.f);
     else crawlPhase_ = crawlWeight_ = 0;
     if (result_.posture > 0) lateral = hipAxis(result_);

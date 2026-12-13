@@ -51,6 +51,43 @@ void PlayerLocomotion::crouch(float weight) {
     }
 }
 
+void PlayerLocomotion::vault(const PlayerVault& path) {
+    auto& pose = result_;
+    const auto t = path.progress;
+    const auto pulse = [t](float in, float full, float release, float out) {
+        return glm::smoothstep(in, full, t) * (1 - glm::smoothstep(release, out, t));
+    };
+    const auto forward = glm::normalize((path.landing - path.start) * vec3(1, 0, 1));
+    const auto right = glm::cross(forward, up);
+    const float yaw = glm::degrees(std::atan2(forward.z, forward.x));
+    const float brace = pulse(0, .24f, .4f, .74f);
+    const float tuck = pulse(.015f, .32f, .63f, .97f);
+    pose.vaultSupport = pulse(.025f, .24f, .40f, .64f);
+    pose.torsoYaw = pose.pelvisYaw = yaw;
+    pose.pelvis = glm::mix(pose.pelvis, root_ + .31f * up - .22f * forward, tuck);
+    auto& gait = pose.gait;
+    gait.hips = glm::slerp(gait.hips, pitch(47), brace);
+    gait.chest = glm::slerp(gait.chest, pitch(49), brace);
+    gait.head = glm::slerp(gait.head, pitch(-75), brace);
+    // Both palms stay on the near lip until push-off. Stagger the legs so
+    // one knee comes through first, then reach for the floor on the far side.
+    for (int i = 0; i < 2; ++i) {
+        const float side = i == 0 ? -1.f : 1.f;
+        const float clearance = .046f + .18f * (1.f - glm::smoothstep(.15f, .24f, t));
+        pose.supports[i] = {path.ledge + .21f * side * right + .06f * forward + clearance * up, up};
+        const float pass = glm::smoothstep(.23f + i * .16f, .69f + i * .16f, t);
+        const auto sole = root_ + .165f * side * right + glm::mix(-.47f, .17f, pass) * forward +
+                          (.055f + .02f * std::sin(glm::pi<float>() * pass)) * up;
+        auto& leg = pose.legs[i];
+        leg.foot.sole = glm::mix(leg.foot.sole, sole, tuck);
+        leg.foot.normal = glm::normalize(glm::mix(leg.foot.normal, up + (.77f - pass) * forward, tuck));
+        leg.foot.yawDegrees = yaw;
+        leg.ankle = leg.foot.sole + ankleHeight * leg.foot.normal;
+        leg.landing = leg.foot;
+        leg.planted = false;
+    }
+}
+
 void PlayerLocomotion::crawl(float dt, const FPSState& player, const CollisionWorld& world, float prone) {
     auto& pose = result_;
     const float yaw = player.bodyYawDegrees;

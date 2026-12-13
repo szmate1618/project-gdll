@@ -307,6 +307,23 @@ int main() try {
     require(palm(left).y < .1f && std::abs(palm(left).x - p.movement.feet.x) < .4f,
             "Teleport retained an upper body target");
     require(playback.palette(6) && playback.palette(7), "Other players lost their rigs");
+    // Join mid-vault with a resting guard and the view turned away from the
+    // ledge. Neither the raised hands nor head tracking should move the wrists.
+    p.movement = {};
+    p.movement.feet = {0,.94f,.33f};
+    p.movement.posture = .96f;
+    p.movement.vault = viewer::PlayerVault{{0,.002f,.6f}, {0,.8f,0}, {0,.002f,-.94f}, .33f};
+    p.melee.enabled = true;
+    hand(0, .35f);
+    hand(1, .35f);
+    p.yaw = -25;
+    p.pitch = 30;
+    sample(1.42);
+    for (const auto& arm : {left, right}) {
+        const auto plantedWrist = point(*playback.palette(2), arm.hand, arm.wrist);
+        require(glm::distance(plantedWrist, glm::vec3(-arm.s * .21f, .846f, -.06f)) < .005f,
+                "Resting guard or look direction broke vault support");
+    }
     playback.clear();
     require(!playback.palette(6) && !playback.palette(7), "Reconnect retained actors");
 } catch (const std::exception& e) {

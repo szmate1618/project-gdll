@@ -225,7 +225,10 @@ void Snapshots::apply(Scene& scene, double now) {
         const auto fallSpeed = std::max(std::abs(before.movement.verticalVelocity), std::abs(p.movement.verticalVelocity));
         const bool warp = p.vehicle == noVehicle && (glm::length(glm::vec2(delta.x, delta.z)) > .4f + 9.f * span ||
             std::abs(delta.y) > .4f + std::max(9.f, fallSpeed) * span);
-        if (!warp && before.vehicle == p.vehicle && before.seat == p.seat) {
+        // A gap can skip the entire transition out of prone. Interpolating
+        // from that box would produce an invalid prone vault checkpoint.
+        const bool skippedRise = p.movement.vault && before.movement.posture > 1;
+        if (!warp && !skippedRise && before.vehicle == p.vehicle && before.seat == p.seat) {
             p.movement.feet = glm::mix(before.movement.feet, p.movement.feet, t);
             const auto turn = [t](float from, float to) {
                 return std::remainder(from + t * std::remainder(to - from, 360.f), 360.f);
@@ -237,6 +240,16 @@ void Snapshots::apply(Scene& scene, double now) {
             if (t < .5f) p.movement.grounded = before.movement.grounded;
             p.movement.lean = glm::mix(before.movement.lean, p.movement.lean, t);
             p.movement.posture = glm::mix(before.movement.posture, p.movement.posture, t);
+            // Only progress changes along the approved route. Keep the
+            // ledge fixed under the wrists while the body crosses.
+            if (auto& path = p.movement.vault) {
+                const auto& old = before.movement.vault;
+                if (old && old->start == path->start && old->landing == path->landing)
+                    path->progress = glm::mix(old->progress, path->progress, t);
+                else if (!old && before.movement.grounded)
+                    path->progress *= t;
+                p.movement.grounded = false;
+            }
             p.melee = viewer::interpolatePlayerBodyPose(before.melee,p.melee,t);
             // Box and item contacts follow the displayed rigid transform.
             // Only a prop without a replica needs a buffered world point.

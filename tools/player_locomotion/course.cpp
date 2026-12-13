@@ -41,6 +41,10 @@ viewer::Model course() {
     block(obstacles, -5.25f, -2.75f, -1.1f, 1.6f, .54f, 0, surface);
     block(obstacles, -5.25f, 1.25f, -6.7f, -4.f, 0, .54f, surface);
     block(obstacles, 2.75f, 5.25f, -.45f, 0, 1.3f, 1.3f, surface);
+    // Narrow barriers in the outer lane, clear of the stair and wall replays.
+    const vec3 lip{1.f, .62f, .18f};
+    block(obstacles, vaultLane - 1.25f, vaultLane + 1.25f, -.36f, 0, .76f, .76f, lip);
+    block(obstacles, vaultLane - 1.25f, vaultLane + 1.25f, -4.48f, -4, .90f, .90f, lip);
     model.boundsMin = {-extent, -.05f, -extent};
     model.boundsMax = {extent, 1.3f, extent};
     return model;

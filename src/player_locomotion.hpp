@@ -8,6 +8,7 @@
 namespace viewer {
 class CollisionWorld;
 struct FPSState;
+struct PlayerVault;
 
 // World-space metres, Y up. The sole is the contact point below the ankle.
 struct PlayerFootPose {
@@ -32,7 +33,8 @@ struct PlayerLocomotionPose {
     bool airborne = false; // Jump or fall, distinct from the flight phase of a run.
     PlayerGaitPose gait;
     std::array<PlayerLegPose, 2> legs; // Left, right.
-    std::array<PlayerArmSupport, 2> supports; // World-space crawl contacts for posture > 1.
+    std::array<PlayerArmSupport, 2> supports; // World-space crawl or vault contacts.
+    float vaultSupport = 0; // Weight of the two planted hands.
 };
 
 // One instance per player on foot. Feed successive solved movement samples,
@@ -58,6 +60,7 @@ private:
     void flight(float dt, glm::vec3 travel, const FPSState& player, const CollisionWorld& world);
     void solveLegs(float yaw, float dt, const FPSState& player, const CollisionWorld& world);
     void crouch(float weight);
+    void vault(const PlayerVault& path);
     void crawl(float dt, const FPSState& player, const CollisionWorld& world, float prone);
     void updateStance(float dt, glm::vec3 velocity, float facing, bool bothDown);
     void advanceFeet(float dt, glm::vec3 velocity, float facing, const CollisionWorld& world);

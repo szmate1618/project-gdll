@@ -2729,7 +2729,7 @@ fires. Seated lean ignores vehicle hull collision.
 | F2 | Open / close the Skills visual prototype |
 | F8 | Switch to free-fly mode |
 | F9 | Switch to walking mode at the camera position and fall onto the surface below; recover to safe ground if needed |
-| Space | Jump while grounded in walking mode; get up first when prone; driving: wheel brake |
+| Space | Jump or vault a low barrier on foot, get up from prone, or brake while driving |
 | Enter | Enter a nearby stopped car from walking mode; exit beside it when stopped and clear |
 | Ctrl (hold) | Crouch on the ground; tuck legs in the air without lowering the camera |
 | C | Toggle prone in walking mode; an airborne press waits for landing |
@@ -3654,9 +3654,16 @@ dropping or acquiring items updates the penalty. Crouched/prone maximum speeds
 retain their existing caps. The movement and jump values below describe an
 unladen player before these penalties.
 
-Gravity is 9.81 m/s² and a grounded Space press launches at 3.8 m/s, producing an apex
+Gravity is 9.81 m/s² and an ordinary grounded jump launches at 3.8 m/s, producing an apex
 roughly 0.74 m above standing height on flat ground. Holding Space does not
 repeat jumps, and presses in the air do not add another jump.
+
+For a [low vault](../tasks/player-locomotion.md#low-vaults), approach a narrow
+static barrier head-on while standing. Hold **W** and press **Space** within
+85 cm of its front face. The controller checks the top, headroom and landing.
+It can clear barriers up to 95 cm high and 14–65 cm deep, depending on jump
+capacity. A failed check gives an ordinary jump. Walking into the obstacle
+without pressing Space keeps the usual 30 cm step limit.
 
 At default muscle mass, stamina starts full and uses a normalized **0–1** value.
 [Muscle mass](PLAYER_ATTRIBUTES.md) changes capacity, jump height, movement speed,

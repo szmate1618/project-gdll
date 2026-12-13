@@ -442,6 +442,51 @@ void runAndJump(const CollisionWorld& world, int rate) {
     require(t.player.grounded(), "Player did not land");
 }
 
+void vaultPose(const CollisionWorld& world, int rate) {
+    Trial trial(world, rate, locomotion::vaultLane, 3.2f);
+    int takeoffs = 0, contacts = 0;
+    bool vaulting = false;
+    for (int i = 0; i < rate * 5; ++i) {
+        const float seconds = float(i) / rate;
+        FPSInput input;
+        input.forward = seconds >= .3f && seconds < 4.7f ? 1.f : 0.f;
+        input.jump = (seconds >= 1.32f && seconds < 1.42f) || (seconds >= 2.98f && seconds < 3.08f);
+        const auto& pose = trial.tick(input);
+        const auto state = trial.player.movementState();
+        if (!state.vault) {
+            require(pose.vaultSupport == 0, "Vault left hands behind on the ledge");
+            if (vaulting) {
+                require(state.grounded && state.horizontalVelocity.y < -1, "Vault stopped at touchdown");
+                require(contacts > rate / 12, "Vault never established a two-hand plant");
+                contacts = 0;
+            }
+            vaulting = false;
+            continue;
+        }
+        if (!vaulting) ++takeoffs;
+        vaulting = true;
+        require(pose.airborne && !pose.legs[0].planted && !pose.legs[1].planted,
+                "Vault held a stale foot lock");
+        if (pose.vaultSupport == 1) {
+            ++contacts;
+            const auto skin = playerSkinMatrices(pose);
+            for (int side : {0, 1}) {
+                const playerRig::Side arm(side);
+                const auto wrist = glm::vec3(skin[arm.hand] * glm::vec4(arm.wrist, 1));
+                const auto expected = state.vault->ledge + glm::vec3(side ? .21f : -.21f, .046f, -.06f);
+                require(glm::distance(wrist, expected) < .006f, "Vault wrist slid off the near lip");
+            }
+        }
+        for (const auto& leg : pose.legs) {
+            const auto lip = state.vault->ledge;
+            if (leg.foot.sole.z < lip.z && leg.foot.sole.z > lip.z - .48f)
+                require(leg.foot.sole.y > lip.y, "Vault foot passed through the obstacle");
+        }
+    }
+    require(takeoffs == 2 && !vaulting && trial.player.feet().z < -5.2f,
+            "Vault course did not clear both barriers");
+}
+
 void jumpPose(const CollisionWorld& world, int rate, bool running) {
     Trial t(world, rate, 8, 15);
     FPSInput input;
@@ -535,6 +580,7 @@ int main() try {
         turnAndTap(world, rate);
         obstacles(world, rate);
         runAndJump(world, rate);
+        vaultPose(world, rate);
         jumpPose(world, rate, false);
         jumpPose(world, rate, true);
         shortDrop(world, rate);

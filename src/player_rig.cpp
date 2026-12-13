@@ -70,12 +70,14 @@ void poseArm(Arm& arm, const playerRig::Side& side, vec3 shoulder, const PlayerL
         const auto hand = view * glm::mat3_cast(pitch(83));
         reachFor(arm, side, shoulder, shoulder + offset, side.s * .4f * view[0] - up, hand, body.reach);
     }
-    if (pose.posture > 1) {
+    if (pose.posture > 1 || pose.vaultSupport > 0) {
         const auto& support = pose.supports[i];
         const auto ground = frame(support.normal, yaw(pose.torsoYaw - 90.f) * front);
         const auto hand = ground * glm::mat3_cast(pitch(76));
-        const float weight = glm::smoothstep(1.f, 1.65f, pose.posture);
-        reachFor(arm, side, shoulder, support.wrist, side.s * ground[0] - .53f * ground[1], hand, weight);
+        const float weight = std::max(pose.vaultSupport, glm::smoothstep(1.f, 1.65f, pose.posture));
+        const auto pole = pose.vaultSupport > 0 ? side.s * ground[0] - ground[2] :
+                                                 side.s * ground[0] - .53f * ground[1];
+        reachFor(arm, side, shoulder, support.wrist, pole, hand, weight);
         // Turn the palm toward the ground without twisting the upper arm.
         const auto roll = glm::angleAxis(side.s * weight * 1.15f, glm::normalize(side.palm - side.wrist));
         arm.hand *= glm::mat3_cast(roll);
@@ -106,8 +108,8 @@ PlayerPalette playerSkinMatrices(const PlayerLocomotionPose& pose, const PlayerU
     const float prone = glm::smoothstep(1.f, 2.f, pose.posture);
     const float turn = std::clamp(body.yawOffset, -68.f, 68.f);
     const float tilt = std::clamp(body.pitch, -55.f + 30.f * prone, 55.f - 18.f * prone);
-    const float twist = .28f * turn * (1.f - prone);
-    const float bend = .21f * tilt * (1.f - std::min(pose.posture, 1.f));
+    const float twist = .28f * turn * (1.f - std::max(prone, pose.vaultSupport));
+    const float bend = .21f * tilt * (1.f - std::min(std::max(pose.posture, pose.vaultSupport), 1.f));
     const auto torso = rotate(pose.torsoYaw + twist) * gait.hips * gait.chest * pitch(bend);
     const auto view = mat3(body.lean) * glm::mat3_cast(rotate(pose.torsoYaw + turn) * pitch(tilt));
     const vec3 base{0, .89f, -.025f}, waist{0, 1.115f, -.025f};

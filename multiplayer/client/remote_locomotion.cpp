@@ -72,9 +72,10 @@ Contacts propContacts(const PlayerGrip& grip, PlayerPoseSources sources, vec3 sh
     return result;
 }
 
-void upperBody(viewer::PlayerUpperBody& pose, const PlayerState& player, float torsoYaw,
+void upperBody(viewer::PlayerUpperBody& pose, const PlayerState& player, const viewer::PlayerLocomotionPose& locomotion,
                float dt, bool snap, glm::vec3 displacement, PlayerPoseSources sources) {
     const auto& movement = player.movement;
+    const float torsoYaw = locomotion.torsoYaw;
     pose.yawOffset = std::remainder(player.yaw - torsoYaw, 360.f);
     pose.pitch = player.pitch;
     pose.lean = glm::mat4(1);
@@ -118,11 +119,12 @@ void upperBody(viewer::PlayerUpperBody& pose, const PlayerState& player, float t
             target.palm += displacement;
             target.elbow += displacement;
         }
-        // Keep the resting forearm on the ground during a crawl. An active
+        // Resting arms can brace against a ledge or the ground. An active
         // hand can still follow its physical target independently.
         const bool active = ((body.striking | body.returning) & (1u << i)) != 0 || (i == 0 && contact);
         const float weight = body.enabled || contact ? (active ? 1.f : 1.f - support) : 0.f;
         target.weight = approach(target.weight, weight, active ? .045f : .12f);
+        if (!active) target.weight = std::min(target.weight, 1.f - locomotion.vaultSupport);
     }
 }
 } // namespace
@@ -158,7 +160,7 @@ void RemoteLocomotion::update(const std::vector<PlayerState>& players, std::uint
         if (reset) actor.motion.reset(movement, world);
         const bool snapped = reset || (dt > 0 && !actor.motion.update(dt, movement, world));
         if (snapped) actor.upper = {};
-        upperBody(actor.upper, p, actor.motion.pose().torsoYaw, dt, snapped, movement.feet - actor.feet, sources);
+        upperBody(actor.upper, p, actor.motion.pose(), dt, snapped, movement.feet - actor.feet, sources);
         actor.seated = false;
         actor.feet = movement.feet;
         actor.time = seconds;

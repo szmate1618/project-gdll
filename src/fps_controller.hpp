@@ -53,6 +53,14 @@ struct FPSInput {
     float lean = 0; // Held Q/E axis: -1 left, +1 right.
 };
 
+// One approved crossing in world metres. The ledge is the top of the
+// near face, midway between the palms. Only the controller chooses a path.
+struct PlayerVault {
+    glm::vec3 start{}, ledge{}, landing{};
+    float progress = 0; // 0 at takeoff, 1 at touchdown.
+    bool valid() const;
+};
+
 // Complete movement state for network reconciliation; positions denote feet.
 struct FPSState {
     glm::vec3 feet{0}, groundNormal{0, 1, 0};
@@ -70,6 +78,7 @@ struct FPSState {
     PlayerAttributes attributes; // Authoritative capabilities required for deterministic replay.
     float equipmentMassKg = 0; // Server-owned inventory total, retained for movement replay.
     float lean = 0; // Collision-limited upper body pose, [-1,1].
+    std::optional<PlayerVault> vault;
 };
 
 class FPSController {
@@ -119,6 +128,8 @@ private:
     bool resolve(const CollisionWorld& world, bool horizontal, glm::vec3 previous);
     bool snapToGround(const CollisionWorld& world, float distance);
     bool tryStep(glm::vec3 previous, glm::vec3 requested, const CollisionWorld& world);
+    std::optional<PlayerVault> planVault(const FPSInput& input, const CollisionWorld& world) const;
+    bool advanceVault(float dt, const CollisionWorld& world);
     void turnBody(float yawDegrees, const CollisionWorld& world);
     [[nodiscard]] CollisionBox proneBox(glm::vec3 feet, float yawDegrees, float posture) const;
     [[nodiscard]] std::vector<Contact> contactsAt(glm::vec3 feet, float posture,
@@ -155,6 +166,7 @@ private:
     float bodyYawDegrees_ = -90;
     float posture_ = 0;
     float lean_ = 0;
+    std::optional<PlayerVault> vault_;
     PlayerNoiseEmitter noiseEmitter_;
     std::vector<NoiseEvent> noises_;
 };
