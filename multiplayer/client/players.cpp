@@ -1,6 +1,8 @@
 #include "scene_depth.hpp"
 #include "players.hpp"
 #include "player_dimensions.hpp"
+#include "application_paths.hpp"
+#include "character_canvas.hpp"
 #include "resources.hpp"
 #include "shader_program.hpp"
 #include "streetlight_renderer.hpp"
@@ -8,47 +10,145 @@
 #include "inventory/crafted_item.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <algorithm>
 #include <array>
+#include <cstdlib>
+#include <iostream>
 #include <cstddef>
 #include <cmath>
 #include <stdexcept>
 
 namespace multiplayer {
+namespace {
+struct Vertex {
+    glm::vec3 position;
+    glm::vec2 uv;
+    float face;
+    glm::vec4 joints{}, weights{};
+};
+
+void upload(GLuint& vao, GLuint& vbo, const std::vector<Vertex>& vertices) {
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)), vertices.data(), GL_STATIC_DRAW);
+    const auto attribute = [](GLuint slot, GLint count, std::size_t offset) {
+        glEnableVertexAttribArray(slot);
+        glVertexAttribPointer(slot, count, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offset));
+    };
+    attribute(0, 3, offsetof(Vertex, position));
+    attribute(1, 2, offsetof(Vertex, uv));
+    attribute(2, 1, offsetof(Vertex, face));
+    attribute(3, 4, offsetof(Vertex, joints));
+    attribute(4, 4, offsetof(Vertex, weights));
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+// Select one canvas layer per triangle in the bind pose. Paint follows the
+// skin through turns, arm swings and foot placement without switching layers.
+std::vector<Vertex> projectAppearance(const std::vector<viewer::PlayerSkinVertex>& mesh) {
+    const auto& surfaces = CharacterCanvas::surfaces();
+    std::vector<Vertex> vertices;
+    vertices.reserve(mesh.size());
+    for (std::size_t i = 0; i < mesh.size(); i += 3) {
+        const auto a = mesh[i].position, b = mesh[i+1].position, c = mesh[i+2].position;
+        const auto normal = glm::cross(b-a, c-a);
+        const auto surface = std::max_element(surfaces.begin(), surfaces.end(), [&](const auto& u, const auto& v) {
+            return glm::dot(normal, u.normal) < glm::dot(normal, v.normal);
+        });
+        const auto face = surface - surfaces.begin();
+        const bool head = (a.y + b.y + c.y) / 3.f > 1.55f;
+        for (auto k = i; k < i + 3; ++k) {
+            const auto& v = mesh[k];
+            auto p = v.position;
+            if (face == 0) {
+                // CharacterCanvas stamps a 42 cm square at 1.45 m. Reserve it
+                // for the smaller head and fit the torso below the stamp.
+                constexpr float half = CharacterCanvas::faceSize * .5f;
+                if (head) {
+                    p.x *= half / .080f;
+                    p.y = CharacterCanvas::faceCenter + (p.y - 1.665f) * (half / .105f);
+                } else if (p.y > 1.05f) {
+                    // Preserve paint height around the waist and legs. Leave
+                    // one texel between the shoulders and the face stamp.
+                    const float limit = CharacterCanvas::faceCenter - half - standingPlayerSize.y / CharacterCanvas::resolution;
+                    p.y = glm::mix(1.05f, limit, std::min(1.f, (p.y - 1.05f) / .50f));
+                }
+            }
+            const auto coordinate = [&](glm::vec3 edge) {
+                return glm::dot(p - surface->origin, edge) / glm::dot(edge, edge);
+            };
+            vertices.push_back({v.position, {coordinate(surface->across), coordinate(surface->down)},
+                                static_cast<float>(face), v.joints, v.weights});
+        }
+    }
+    return vertices;
+}
+} // namespace
+
 PlayerRenderer::Uniforms::Uniforms(GLuint program)
     : lean(glGetUniformLocation(program, "uLean")), matrix(glGetUniformLocation(program, "uMatrix")),
       color(glGetUniformLocation(program, "uColor")), textured(glGetUniformLocation(program, "uTextured")),
       dayNightTint(glGetUniformLocation(program, "uDayNightTint")),
-      projectionView(glGetUniformLocation(program, "uStreetProjectionView")) {}
+      projectionView(glGetUniformLocation(program, "uStreetProjectionView")),
+      skinned(glGetUniformLocation(program, "uSkinned")), joints(glGetUniformLocation(program, "uJoints[0]")) {}
 
 PlayerRenderer::PlayerRenderer(viewer::WeaponOverlay* sharedWeapon) : weapon_(sharedWeapon) {
-    struct Vertex { glm::vec3 position; glm::vec2 uv; float face; };
-    struct Side { glm::vec3 origin, across, down; };
-    // Unit-cube equivalents of CharacterCanvas's six authored surfaces.
-    const std::array<Side, 6> sides{{
-        {{-.5f,.5f,.5f},{1,0,0},{0,-1,0}}, {{.5f,.5f,-.5f},{-1,0,0},{0,-1,0}},
-        {{.5f,.5f,.5f},{0,0,-1},{0,-1,0}}, {{-.5f,.5f,-.5f},{0,0,1},{0,-1,0}},
-        {{-.5f,.5f,-.5f},{1,0,0},{0,0,1}}, {{-.5f,-.5f,.5f},{1,0,0},{0,0,-1}}}};
     const std::array<glm::vec2, 4> corners{{{0,0},{1,0},{1,1},{0,1}}};
     std::vector<Vertex> vertices;
-    for (int face = 0; face < 6; ++face) for (const int corner : {0,2,1,0,3,2}) {
-        const auto uv = corners[corner]; const auto& side = sides[face];
-        vertices.push_back({side.origin + side.across * uv.x + side.down * uv.y, uv, float(face)});
+    for (int face = 0; face < CharacterCanvas::faceCount; ++face) for (const int corner : {0,2,1,0,3,2}) {
+        const auto uv = corners[corner];
+        const auto point = CharacterCanvas::surfacePoint(face, uv) / standingPlayerSize - glm::vec3(0, .5f, 0);
+        vertices.push_back({point, uv, float(face)});
     }
     const auto path = resourceRoot() / "multiplayer/client";
     program_ = viewer::createShaderProgram(path / "players.vert", path / "players.frag");
-    glGenVertexArrays(1, &vao_); glGenBuffers(1, &vbo_);
-    glBindVertexArray(vao_); glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)), vertices.data(), GL_STATIC_DRAW);
-    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
-    glEnableVertexAttribArray(1); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, uv)));
-    glEnableVertexAttribArray(2); glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, face)));
-    glBindVertexArray(0); glBindBuffer(GL_ARRAY_BUFFER, 0);
+    upload(vao_, vbo_, vertices);
     plainUniforms_ = Uniforms(program_);
 }
 PlayerRenderer::~PlayerRenderer() {
     for (const auto& [id, appearance] : appearances_) { (void)id; glDeleteTextures(1, &appearance.texture); }
+    glDeleteBuffers(1, &rigVbo_); glDeleteVertexArrays(1, &rigVao_);
     glDeleteBuffers(1, &vbo_); glDeleteVertexArrays(1, &vao_); glDeleteProgram(program_);
 }
+bool PlayerRenderer::loadLocalRig() {
+    try {
+        const auto& directory = executableDirectory();
+        const auto model = directory / "assets/player/human.gdr";
+        if (!std::filesystem::exists(model)) return false;
+        const auto clips = resourceRoot() / "assets/player/locomotion.json";
+        if (!std::filesystem::exists(clips)) return false;
+        const auto* keyPath = std::getenv("GD_PLAYER_RIG_KEY");
+        if ((!keyPath || !*keyPath) && directory == resourceRoot()) return false;
+        const auto key = keyPath && *keyPath ? std::filesystem::u8path(keyPath) :
+            directory.parent_path() / "private-player/human.key";
+        enableRig(viewer::loadPlayerSkin(model, key), clips);
+        return true;
+    } catch (const std::exception& e) {
+        std::cerr << "Using the standard player body. " << e.what() << '\n';
+        return false;
+    }
+}
+
+void PlayerRenderer::enableRig(const std::vector<viewer::PlayerSkinVertex>& mesh, const std::filesystem::path& clips) {
+    if (locomotion_ || mesh.empty() || mesh.size() % 3) throw std::invalid_argument("Invalid player rig setup");
+    auto playback = std::make_unique<RemoteLocomotion>(clips);
+    upload(rigVao_, rigVbo_, projectAppearance(mesh));
+    rigCount_ = static_cast<GLsizei>(mesh.size());
+    locomotion_ = std::move(playback);
+}
+
+void PlayerRenderer::updateLocomotion(const std::vector<PlayerState>& players, std::uint32_t self, double seconds,
+                                      const viewer::CollisionWorld& world) {
+    if (locomotion_) locomotion_->update(players, self, seconds, world);
+}
+
+void PlayerRenderer::resetLocomotion() {
+    if (locomotion_) locomotion_->clear();
+}
+
 void PlayerRenderer::setAppearance(std::uint32_t player, const CharacterAppearance& appearance) {
     if (!player || appearance.rgb.size() != characterTextureBytes || (!appearances_.count(player) && appearances_.size() >= maxPlayers))
         throw std::runtime_error("Invalid player appearance texture");
@@ -114,7 +214,6 @@ void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<Player
     glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &texture); glGetIntegerv(GL_SAMPLER_BINDING, &sampler); glBindSampler(0, 0);
     auto vp = viewer::sceneProjection(camera, static_cast<float>(width) / height) * camera.view();
     glUseProgram(lights ? lit_->id() : program_);
-    glBindVertexArray(vao_);
     if (lights) {
         lit_->apply(*lights);
         glUniformMatrix4fv(uniforms.projectionView, 1, GL_FALSE, glm::value_ptr(vp));
@@ -130,6 +229,16 @@ void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<Player
         glUniform1i(uniforms.textured, textured);
         if (textured) glBindTexture(GL_TEXTURE_2D_ARRAY, custom->second.texture);
         glUniform3f(uniforms.color, .15f + .12f * (p.id % 4), .65f, .95f);
+        const auto* palette = locomotion_ ? locomotion_->palette(p.id) : nullptr;
+        glUniform1i(uniforms.skinned, palette != nullptr);
+        if (palette) {
+            glBindVertexArray(rigVao_);
+            glUniformMatrix4fv(uniforms.matrix, 1, GL_FALSE, glm::value_ptr(vp));
+            glUniformMatrix4fv(uniforms.joints, palette->size(), GL_FALSE, glm::value_ptr(palette->front()));
+            glDrawArrays(GL_TRIANGLES, 0, rigCount_);
+            continue;
+        }
+        glBindVertexArray(vao_);
         if (p.melee.enabled && !textured && std::abs(p.movement.lean) < .001f) {
             for (const auto& part : p.melee.parts) {
                 const auto m = vp * part;

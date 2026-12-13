@@ -184,6 +184,13 @@ and brush painting, with the face aligned to their look direction. Custom
 characters retain the authored box in melee mode, with authoritative physical
 arms and fists. The local first-person body overlay retains its existing look.
 
+The optional [player rig](../tasks/player-locomotion.md#try-the-rig-in-multiplayer)
+animates remote standing players using the buffered movement snapshots and
+local ground probes. It maps saved paint and face icons onto the moving mesh.
+Clients without the private model and key, and poses outside the standing
+locomotion set, retain the original renderer. Players with different local
+model setups can join the same server.
+
 Textures are opaque 256×256 RGB for each of six sides. Lossless run-length
 compression is used when smaller than raw RGB. Fixed-size 8 KiB chunks use the
 reliable, flow-controlled bulk lane; movement snapshots carry no texture data.
@@ -1300,8 +1307,10 @@ ctest --test-dir build -R '^multiplayer_' --output-on-failure
 The second command requires a matching server. `--headless` never creates a
 window. `--bot` walks forward for repeatable movement checks. A graphical client
 can save its final framebuffer with `--screenshot build/multiplayer.ppm`.
-`--hidden` keeps that graphical window invisible; `--look YAW PITCH` selects an
-initial view for repeatable captures. Both still require a display/GPU.
+`--hidden` keeps the graphical window invisible and uses the same unattended
+mission startup as `--headless`. Visible clients still use the ready screen.
+`--look YAW PITCH` selects an initial view for repeatable captures. Graphical
+captures still require a display/GPU.
 
 Unit checks include `multiplayer_melee` for two-player physical hits, duplicate
 commands, alternating hands, late joins, body interpolation, disconnect cleanup

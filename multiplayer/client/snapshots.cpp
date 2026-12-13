@@ -217,9 +217,21 @@ void Snapshots::apply(Scene& scene, double now) {
                 [&](const auto& impact) { return impact.id==grenade.id; });
     }), grenades_.end());
     players_ = b.players;
+    const float span = static_cast<float>(b.tick - a.tick) / 60.f;
     for (auto& p : players_) for (const auto& before : a.players) if (before.id == p.id) {
-        if (before.vehicle == p.vehicle && before.seat == p.seat) {
+        // Don't turn a discontinuity into several plausible-looking running
+        // samples. The foot solver needs to see the full correction to replant.
+        const auto delta = p.movement.feet - before.movement.feet;
+        const auto fallSpeed = std::max(std::abs(before.movement.verticalVelocity), std::abs(p.movement.verticalVelocity));
+        const bool warp = p.vehicle == noVehicle && (glm::length(glm::vec2(delta.x, delta.z)) > .4f + 9.f * span ||
+            std::abs(delta.y) > .4f + std::max(9.f, fallSpeed) * span);
+        if (!warp && before.vehicle == p.vehicle && before.seat == p.seat) {
             p.movement.feet = glm::mix(before.movement.feet, p.movement.feet, t);
+            const float yaw = before.movement.bodyYawDegrees;
+            p.movement.bodyYawDegrees = std::remainder(yaw + t * std::remainder(p.movement.bodyYawDegrees - yaw, 360.f), 360.f);
+            p.pitch = glm::mix(before.pitch, p.pitch, t);
+            p.movement.verticalVelocity = glm::mix(before.movement.verticalVelocity, p.movement.verticalVelocity, t);
+            if (t < .5f) p.movement.grounded = before.movement.grounded;
             p.movement.lean = glm::mix(before.movement.lean, p.movement.lean, t);
             p.movement.posture = glm::mix(before.movement.posture, p.movement.posture, t);
             p.melee = viewer::interpolatePlayerBodyPose(before.melee,p.melee,t);

@@ -1,6 +1,6 @@
 # Player locomotion clips
 
-The [player demo](../../tasks/player-locomotion.md) loads `locomotion.json`.
+The [demo and multiplayer renderer](../../tasks/player-locomotion.md) load `locomotion.json`.
 It contains motion from the [Quaternius Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)
 in the [KinemIQ v1.0 GLB release](https://github.com/Kinemiq/free-game-animations/releases/tag/v1.0).
 The [release licence](https://github.com/Kinemiq/free-game-animations#licence)
@@ -10,7 +10,7 @@ separately licensed CGTrader model outside the repository and public packages.
 
 ## Reproduce the joint tracks
 
-The demo uses the checked-in JSON directly. To regenerate it, download
+Both use the checked-in JSON directly. To regenerate it, download
 `KinemIQ_Free_Animations_CC0_GLB.zip` from the linked release. Use the
 [project Python dependencies](../../requirements.txt) and run from the project root.
 
@@ -21,7 +21,8 @@ The demo uses the checked-in JSON directly. To regenerate it, download
 The [converter](../../tools/player_locomotion/retarget.py) checks the ZIP's
 SHA-256 before reading the seven motion files. It evaluates the source joint
 hierarchy at the original 30 Hz, removes root travel, filters arm reversals
-and maps the spine to the preview rig's single chest joint. It omits the
+and combines the upper spine tracks into one chest rotation. The runtime
+shares this rotation between the spine and chest. The converter omits the
 repeated closing key of loops and preserves both endpoints of takeoff and
 landing. No model file or Blender installation is needed.
 

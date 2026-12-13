@@ -777,8 +777,14 @@ void remotePostureInterpolation(const std::filesystem::path& asset) {
     Snapshots snapshots;
     Snapshot before; before.tick = 60;
     PlayerState player; player.id = 1; player.movement.feet = {2, .002f, 0};
+    player.movement.bodyYawDegrees = 175;
+    player.movement.verticalVelocity = 3;
+    player.pitch = -15;
     before.players.push_back(player);
     auto after = before; after.tick = 72;
+    after.players.front().movement.bodyYawDegrees = -175;
+    after.players.front().movement.verticalVelocity = -1;
+    after.players.front().pitch = 35;
     after.players.front().movement.feet.x = 4;
     after.players.front().movement.posture = 2;
     after.players.front().movement.stance = viewer::PlayerStance::Prone;
@@ -789,6 +795,13 @@ void remotePostureInterpolation(const std::filesystem::path& asset) {
     require(std::abs(shown.posture - 1.f) < 1e-6f &&
         glm::distance(body.eyePosition(), glm::vec3(3, 1.002f, 0)) < 1e-5f,
         "Remote presentation must interpolate posture and feet before deriving eye height");
+    require(std::abs(shown.bodyYawDegrees) == 180.f && snapshots.players().front().pitch == 10.f &&
+            shown.verticalVelocity == 1.f, "Remote turn or jump ignored the presentation clock");
+    after.tick = 84;
+    after.players.front().movement.feet.x = 62;
+    snapshots.push(after, 10.2);
+    snapshots.apply(scene, 10.2);
+    require(snapshots.players().front().movement.feet.x == 62, "Teleport turned into an artificial sprint");
 }
 void bindingPreviewMatchesDisplayedProps(const std::filesystem::path& asset) {
     using namespace multiplayer;

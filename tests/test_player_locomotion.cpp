@@ -2,6 +2,7 @@
 #include "course.hpp"
 #include "fps_controller.hpp"
 #include "player_locomotion.hpp"
+#include "player_rig.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -71,8 +72,20 @@ struct Trial {
         motion.update(dt, player.movementState(), world);
         require(player.feet() == reference.feet(), "Presentation changed the controller path");
         const auto& pose = motion.pose();
+        const auto matrices = playerSkinMatrices(pose);
+        auto point = [&](int slot, glm::vec3 p) { return glm::vec3(matrices[slot] * glm::vec4(p, 1)); };
         for (int i = 0; i < 2; ++i) {
             const auto& leg = pose.legs[i];
+            const playerRig::Side s(i);
+            require(glm::distance(point(s.thigh, s.hip), leg.hip) < .0001f &&
+                    glm::distance(point(s.thigh, s.knee), point(s.shin, s.knee)) < .0001f &&
+                    glm::distance(point(s.shin, s.ankle), point(s.foot, s.ankle)) < .0001f &&
+                    glm::distance(point(s.foot, {s.ankle.x, 0, s.ankle.z}), leg.foot.sole) < .0001f,
+                    "Skinned leg lost contact with the IK chain");
+            require(glm::distance(point(s.collar, s.shoulder), point(s.arm, s.shoulder)) < .0001f &&
+                    glm::distance(point(s.arm, s.elbow), point(s.forearm, s.elbow)) < .0001f &&
+                    glm::distance(point(s.forearm, s.wrist), point(s.hand, s.wrist)) < .0001f,
+                    "Retargeted arm separated at a joint");
             const auto& old = before.legs[i];
             if (old.planted && !leg.planted) ++lifts[i];
             if (old.planted && leg.planted)

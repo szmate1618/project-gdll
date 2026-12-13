@@ -1,4 +1,4 @@
-# Player locomotion prototype
+# Player locomotion
 
 **Players only.** Every phase applies exclusively to local and remote player
 characters, up to [eight per session](../multiplayer/protocol.hpp). This
@@ -10,7 +10,7 @@ Keep zombie, dog and other NPC movement, navigation and animation unchanged.
 The standalone OpenGL demo uses the game's [FPSController](../src/fps_controller.hpp)
 and collision system. It [blends seven motion clips](../src/player_gaits.cpp)
 and applies the [live foot solver](../src/player_locomotion.cpp) to a
-[temporary rig](../tools/player_locomotion/mannequin.cpp). A vertex shader
+[shared player rig](../src/player_rig.cpp). A vertex shader
 skins the current pose. The [motion library](../assets/player/README.md)
 stores joint keys and foot contacts without baking deformed vertices.
 It requires the [viewer build dependencies](../docs/VIEWER.md#configure-build-and-run)
@@ -25,11 +25,12 @@ ctest --test-dir build -R '^viewer_player_locomotion$' --output-on-failure
 
 By default the demo uses a built-in articulated figure. For a private preview
 with the detailed [CGTrader mannequin](https://www.cgtrader.com/free-3d-models/character/man/low-poly-human-14e42a91-2872-4de6-93f7-b83aef1e7bf3),
-use the original 650-vertex FBX. The [launcher](../tools/player_locomotion/preview.py)
+use the original 650-vertex FBX and Python 3 with the `cryptography` package.
+The [launcher](../tools/player_locomotion/preview.py)
 checks the exact file because the joint locations and skin weights are specific
-to that mesh. It converts the model locally into a private temporary directory
-under `build/` and removes the conversion on exit. Keep all source and converted
-models out of Git and public archives.
+to that mesh. It prepares the encrypted rig and key in a private temporary
+directory under `build/` and removes both on exit. Keep all source and
+converted models out of Git and public archives.
 
 ```bash
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx"
@@ -54,6 +55,60 @@ side steps in both directions, a backward diagonal, backpedaling, a reversal
 into a curving run and a turn in place. The second loop also lasts 12 seconds.
 Use `--no-contacts` to hide markers. Add `--record 720` to run either loop
 in a hidden window and stream 720 PPM frames at 60 fps to stdout.
+
+## Try the rig in multiplayer
+
+Build with graphics and multiplayer enabled. Run the [local preparation
+tool](../tools/player_locomotion/prepare.py) once with the same original FBX.
+
+```bash
+cmake -S . -B build -DGD_VIEWER=ON -DGD_MULTIPLAYER=ON
+cmake --build build -j4 --target godollo_client godollo_server test_remote_locomotion test_players_render
+python3 tools/player_locomotion/prepare.py "$HOME/Downloads/Human+LowPoly1.fbx"
+./build/multiplayer/test_players_render build/players
+```
+
+The last command checks the prepared model on an OpenGL display and saves
+`build/players-rig.ppm` and `build/players-rig-moving.ppm`. Without a screenshot
+argument the test uses small synthetic patches so a clean checkout can run it.
+Join a [multiplayer session](../multiplayer/README.md) to see other players move.
+The local first-person view and character editor stay unchanged.
+
+- The preparation tool verifies the source hash, normalizes the model to
+  1.8 m, binds the original edge loops and mirrors the joint weights across X.
+  [Nineteen moving joints](../src/player_rig.hpp) cover the pelvis, spine,
+  chest, neck, head, collars, arms, hands, legs and feet. Slot zero is reserved
+  for static test geometry. The GPU reads up to four influences per vertex.
+- Each [remote player](../multiplayer/client/remote_locomotion.cpp) gets its
+  own gait and foot locks. [Snapshots](../multiplayer/client/snapshots.cpp)
+  interpolate body yaw on the short arc, pitch and jump velocity alongside the
+  feet. A stalled presentation clock holds the pose. Large corrections, long
+  gaps, departures, reconnects, mission restarts and seat changes discard stale contacts.
+  No joints, model data or new messages go over the network.
+- The [renderer](../multiplayer/client/players.cpp) projects the six existing
+  painted surfaces in the bind pose and maps the front face stamp onto the head.
+  Flat artwork can stretch or show seams on limbs. Standing movement, leaning,
+  turns and jumps use the rig. Crouch, prone, seats, death and the physical
+  melee body use the existing renderer. The switch is immediate. Held objects
+  still use their existing presentation and have no hand constraints on the rig.
+
+### Private model and packaging
+
+The tool writes only `build/multiplayer/assets/player/human.gdr` and
+`build/private-player/human.key`. It reuses the 32-byte key and generates a new
+nonce per conversion. The [loader](../src/player_skin.cpp) authenticates the
+AES-256-GCM payload before decoding it in memory. An absent model, unavailable
+key, damaged file or missing clips leaves the original body available.
+
+The standard client packages include only the motion library and its credits.
+The ordinary asset ZIP also omits the private rig by default. For a private
+pack, add `--player-rig build/multiplayer/assets/player/human.gdr` to
+`tools/package_multiplayer_assets.py`. This adds one encrypted entry at
+`assets/player/human.gdr` and leaves the rest of the ZIP unchanged. Keep the
+key separate. Set `GD_PLAYER_RIG_KEY` to the **path** of the matching key file
+for a packaged client. The development build finds the separate key under
+`build/private-player/` automatically. Encryption protects the file at rest.
+A running client must still have access to the decrypted geometry.
 
 ## Current approach
 
@@ -116,23 +171,16 @@ Directional checks cover foot order and clearance in strafes and reversals,
 backward arm swing, diagonal hip alignment, sprint pivots, leaning into curves
 and angle wraparound.
 
-### After the feet feel right
+### Next steps
 
-1. **Prepare the production rig.** Replace the preview weights with an authored
-   rig on the 650-vertex `Human+LowPoly1.fbx` and retarget clips to its skeleton.
-   Keep source files private and encrypt only the derived character in the
-   ordinary asset ZIP. Keep the contact markers when adapting the clips.
-2. **Compare dedicated clips.** Use the directional replay to compare authored
+1. **Compare dedicated clips.** Use the directional replay to compare authored
    strafes, backpedals and hard pivots with the current procedural adjustments.
    Pay attention to arm timing when a reversal puts both feet down in quick
    succession. Keep the existing physical upper body and first-person camera
    independent of leg adjustments.
-3. **Try remote players.** Feed [interpolated movement](../multiplayer/client/snapshots.cpp)
-   to one animation state per visible [player](../multiplayer/client/players.cpp).
-   Smooth yaw across wraparound and clear foot locks on teleports or seat
-   changes. Preserve existing appearances and unsupported poses as fallbacks.
-   No bone streaming or new network messages are needed for this trial.
-4. **Treat vaults as gameplay.** Keep [ordinary steps](../src/character_step.hpp)
+2. **Extend the rig to other poses.** Add crouching and prone motion with
+   transitions to standing, then test seated poses and held-object contacts.
+3. **Treat vaults as gameplay.** Keep [ordinary steps](../src/character_step.hpp)
    up to the configured 30 cm. For taller obstacles check approach, height,
    depth, headroom, path clearance and landing support. Validate the move
    on the server, predict it locally and fit animation to the approved path.

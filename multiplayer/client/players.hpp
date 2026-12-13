@@ -3,6 +3,7 @@
 #include "camera.hpp"
 #include "opengl.hpp"
 #include "remote_weapon_playback.hpp"
+#include "remote_locomotion.hpp"
 #include "torch_item.hpp"
 #include <map>
 #include <memory>
@@ -15,6 +16,12 @@ public:
     // Optional borrowed geometry owner must outlive this renderer.
     explicit PlayerRenderer(viewer::WeaponOverlay* sharedWeapon = nullptr);
     ~PlayerRenderer();
+    // Optional client-only asset. Missing or invalid private data leaves the normal renderer active.
+    bool loadLocalRig();
+    void enableRig(const std::vector<viewer::PlayerSkinVertex>& mesh, const std::filesystem::path& clips);
+    void updateLocomotion(const std::vector<PlayerState>& players, std::uint32_t self, double seconds,
+                          const viewer::CollisionWorld& world);
+    void resetLocomotion();
     void setAppearance(std::uint32_t player, const CharacterAppearance& appearance);
     void removeAppearance(std::uint32_t player);
     void receiveShots(const std::vector<SoundEvent>& shots, const std::vector<PlayerState>& players,
@@ -30,8 +37,11 @@ private:
     viewer::WeaponOverlay* weapon_ = nullptr;
     RemoteWeaponPlayback weapons_;
     GLuint program_ = 0, vao_ = 0, vbo_ = 0;
+    GLuint rigVao_ = 0, rigVbo_ = 0;
+    GLsizei rigCount_ = 0;
+    std::unique_ptr<RemoteLocomotion> locomotion_;
     struct Uniforms {
-        GLint lean, matrix, color, textured, dayNightTint, projectionView;
+        GLint lean, matrix, color, textured, dayNightTint, projectionView, skinned, joints;
         Uniforms() = default;
         explicit Uniforms(GLuint program);
     };

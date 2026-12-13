@@ -96,7 +96,7 @@ void CharacterCanvas::applyFace(const viewer::ImageData& icon) {
 void CharacterCanvas::stampFace() {
     const auto& icon = *icon_;
     // Square 42 cm stamp centered 1.45 m above the feet on the +Z face.
-    constexpr float size = .42f, top = 1.45f + size * .5f;
+    constexpr float size = faceSize, top = faceCenter + size * .5f;
     auto& destination = images_[0].rgba;
     for (int y = 0; y < resolution; ++y) for (int x = 0; x < resolution; ++x) {
         const auto p = surfacePoint(0, {(x + .5f) / resolution, (y + .5f) / resolution});

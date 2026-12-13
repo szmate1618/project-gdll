@@ -21,6 +21,7 @@ from src.asset_credits import ASSET_CREDIT_FILES, SOFTWARE_CREDIT_FILES, map_cre
 from src.vegetation_selection import VEGETATION_PRESETS, vegetation_paths
 from src.asset_pack_runtime import collect_navigation, pack_instructions
 from src.asset_pack_dogs import collect_dogs
+from tools.player_locomotion.prepare import HEADER as RIG_HEADER, PROTECTED_SIZE as RIG_SIZE
 
 
 def sha256(path):
@@ -271,13 +272,21 @@ def race_level_path(assets, value):
     return assets.reference(assets.root, value)
 
 
-def package_assets(root, map_path, output, zombies, *, dogs=None, trees=True, forests=True, vegetation="osm-tuned2"):
+def package_assets(root, map_path, output, zombies, *, dogs=None, trees=True, forests=True, vegetation="osm-tuned2",
+                   player_rig=None):
     root, map_path, output = root.resolve(), map_path.resolve(), output.resolve()
     zombies = zombies.resolve() if zombies is not None else None
     dogs = dogs.resolve() if dogs is not None else None
     if output.suffix.lower() != ".zip":
         raise ValueError("Output must be a .zip file")
     assets = collect_assets(root, map_path, zombies, dogs=dogs, trees=trees, forests=forests, vegetation=vegetation)
+    if player_rig is not None:
+        # Only the explicitly selected encrypted model, never its source or key.
+        with player_rig.open("rb") as stream:
+            protected = stream.read(RIG_SIZE + 1)
+        if len(protected) != RIG_SIZE or not protected.startswith(RIG_HEADER):
+            raise ValueError("Expected a protected player rig from tools/player_locomotion/prepare.py")
+        assets.generated["assets/player/human.gdr"] = protected
     navigation = collect_navigation(assets, map_path)
     scenarios = []
     scenario_root = root / "scenarios"
@@ -368,10 +377,11 @@ def main(argv=None):
                         help="Preset to package; default: OSM forests, trees/rows and tuned2")
     parser.add_argument("--no-trees", action="store_true", help="Omit detected trees and runtime forests")
     parser.add_argument("--no-forests", action="store_true")
+    parser.add_argument("--player-rig", type=Path, help="Include this protected human.gdr in a private pack. Excludes the key.")
     args = parser.parse_args(argv)
     try:
         count, size = package_assets(ROOT, args.map, args.output, None if args.no_zombies else args.zombies.resolve(),
-                                    dogs=None if args.no_dogs else args.dogs,
+                                    dogs=None if args.no_dogs else args.dogs, player_rig=args.player_rig,
                                     trees=not args.no_trees, forests=not args.no_forests, vegetation=args.vegetation)
     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as error:
         print(f"Asset packaging failed: {error}", file=sys.stderr)

@@ -106,6 +106,23 @@ class MultiplayerAssetPackTests(unittest.TestCase):
     def package(self, **kwargs):
         return package_assets(self.root, self.map, self.output, self.zombies, **kwargs)
 
+    def test_private_player_is_explicit_and_never_includes_source_or_key(self):
+        protected = self.write("build/multiplayer/assets/player/human.gdr", b"GDRIG001" + bytes(20804))
+        source = self.write("assets/player/human.fbx", b"private FBX")
+        key = self.write("build/private-player/human.key", bytes(32))
+        self.package()
+        with zipfile.ZipFile(self.output) as archive:
+            self.assertNotIn("assets/player/human.gdr", archive.namelist())
+        self.package(player_rig=protected)
+        with zipfile.ZipFile(self.output) as archive:
+            path = "assets/player/human.gdr"
+            self.assertEqual(archive.read(path), protected.read_bytes())
+            self.assertEqual(json.loads(archive.read("asset-pack.json"))["files"][path], self.digest(protected))
+            self.assertFalse(any(name.endswith((".fbx", ".key")) for name in archive.namelist()))
+        for invalid in (source, key, self.write("invalid.gdr", bytes(20812))):
+            with self.assertRaisesRegex(ValueError, "protected player rig"):
+                self.package(player_rig=invalid)
+
     def test_shelter_equipment_definitions_are_packaged(self):
         for item in ("canopy", "support_stake"):
             for suffix in ("inventory.toml", "tags.txt", "acoustics.toml"):

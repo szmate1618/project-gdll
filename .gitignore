@@ -21,6 +21,8 @@ output/**
 *.blend
 *.blend1
 *.fbx
+human.gdr
+human.key
 *.tif
 *.tiff
 *.jp2

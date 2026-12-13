@@ -8,7 +8,7 @@
 #include <stdexcept>
 
 namespace locomotion {
-Display::Display(const viewer::Model& course, const std::filesystem::path& model) {
+Display::Display(const viewer::Model& course, const Mesh& body) {
     Mesh mesh;
     for (const auto& primitive : course.primitives) {
         for (auto index : primitive.indices) {
@@ -17,7 +17,6 @@ Display::Display(const viewer::Model& course, const std::filesystem::path& model
         }
     }
     courseSize_ = static_cast<GLsizei>(mesh.size());
-    const auto body = mannequin(model);
     bodySize_ = static_cast<GLsizei>(body.size());
     mesh.insert(mesh.end(), body.begin(), body.end());
     const std::filesystem::path shaders(VIEWER_SHADER_DIR);
@@ -30,9 +29,10 @@ Display::Display(const viewer::Model& course, const std::filesystem::path& model
     glBufferData(GL_ARRAY_BUFFER, (mesh.size() + markers_.size()) * sizeof(Vertex), nullptr, GL_DYNAMIC_DRAW);
     glBufferSubData(GL_ARRAY_BUFFER, 0, mesh.size() * sizeof(Vertex), mesh.data());
     GLuint slot = 0;
-    for (auto offset : {offsetof(Vertex, position), offsetof(Vertex, color), offsetof(Vertex, skin)}) {
+    for (auto offset : {offsetof(Vertex, position), offsetof(Vertex, color), offsetof(Vertex, joints), offsetof(Vertex, weights)}) {
         glEnableVertexAttribArray(slot);
-        glVertexAttribPointer(slot++, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offset));
+        glVertexAttribPointer(slot, slot < 2 ? 3 : 4, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offset));
+        ++slot;
     }
     glEnable(GL_DEPTH_TEST);
     glClearColor(.83f, .88f, .92f, 1.f);
@@ -52,7 +52,7 @@ void Display::draw(const viewer::PlayerLocomotionPose& pose, glm::vec3 eye, glm:
     glBindVertexArray(vao_);
     const auto view = glm::lookAt(eye, focus, glm::vec3(0, 1, 0));
     const auto vp = glm::perspective(glm::radians(41.f), float(size.x) / size.y, .035f, 80.f) * view;
-    const auto matrices = poseMatrices(pose);
+    const auto matrices = viewer::playerSkinMatrices(pose);
     auto uniform = [&](const char* name) { return glGetUniformLocation(program_, name); };
     glUniformMatrix4fv(uniform("viewProjection"), 1, GL_FALSE, glm::value_ptr(vp));
     glUniformMatrix4fv(uniform("joints"), matrices.size(), GL_FALSE, glm::value_ptr(matrices.front()));

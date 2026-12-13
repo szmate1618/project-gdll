@@ -1,6 +1,6 @@
 #pragma once
 
-#include "player_locomotion.hpp"
+#include "player_rig.hpp"
 
 #include <filesystem>
 #include <vector>
@@ -8,13 +8,10 @@
 namespace locomotion {
 struct Vertex {
     glm::vec3 position, color;
-    glm::vec3 skin{}; // Two matrix indices and the weight of the second.
+    glm::vec4 joints{}, weights{1, 0, 0, 0};
 };
 using Mesh = std::vector<Vertex>;
-using Palette = std::array<glm::mat4, 14>;
 
-// Temporary skin weights for previewing retargeted clips and solved foot contacts.
-Mesh mannequin(const std::filesystem::path& privateModel);
-Palette poseMatrices(const viewer::PlayerLocomotionPose& pose);
+Mesh mannequin(const std::filesystem::path& model, const std::filesystem::path& key);
 void drawContacts(Mesh& mesh, const viewer::PlayerLocomotionPose& pose);
 } // namespace locomotion

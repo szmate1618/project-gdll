@@ -1,4 +1,7 @@
 #include "client/players.hpp"
+#include "application_paths.hpp"
+#include "resources.hpp"
+#include "collision_world.hpp"
 #include "day_night.hpp"
 #include "renderer.hpp"
 #include "interior_fixture.hpp"
@@ -300,6 +303,98 @@ void worldWeapons(const std::filesystem::path& screenshot) {
     if (pixels() != background) throw std::runtime_error("Local player drew an additional world-space weapon");
     glClearDepth(1);
 }
+void riggedPlayers(const std::filesystem::path& screenshot) {
+    using namespace multiplayer;
+    viewer::Model model;
+    model.materials.emplace_back();
+    interior_fixture::quad(model, {-10,0,-10}, {-10,0,10}, {10,0,10}, {10,0,-10}, "terrain");
+    interior_fixture::bounds(model);
+    const viewer::CollisionWorld world(model);
+    viewer::Camera camera;
+    camera.setPosition({0, 1, 3});
+    camera.setOrientation(-90, -2);
+    viewer::Renderer scene(model, VIEWER_SHADER_DIR);
+    scene.resize(width, height);
+    scene.setShadows(false);
+    scene.setHaze(false);
+    scene.setGroundFog(false);
+    PlayerRenderer renderer;
+    if (!screenshot.empty() && std::filesystem::exists(executableDirectory() / "assets/player/human.gdr")) {
+        if (!renderer.loadLocalRig()) throw std::runtime_error("Cannot preview the prepared local rig");
+    } else {
+        // Also exercise the actual skinning shader and painted face on clean
+        // checkouts. Two front-facing patches use separate moving joints.
+        std::vector<viewer::PlayerSkinVertex> mesh;
+        const auto patch = [&](float halfWidth, float bottom, float top, int joint) {
+            for (const int corner : {0, 1, 2, 0, 2, 3}) {
+                const auto x = (corner == 1 || corner == 2) ? halfWidth : -halfWidth;
+                mesh.push_back({{x, corner >= 2 ? top : bottom, .1f}, {float(joint), 0, 0, 0}});
+            }
+        };
+        patch(.18f, .9f, 1.45f, viewer::playerRig::chest);
+        patch(.08f, 1.565f, 1.765f, viewer::playerRig::head);
+        renderer.enableRig(mesh, resourceRoot() / "assets/player/locomotion.json");
+    }
+    std::vector<PlayerState> players(3);
+    for (int i = 0; i < 3; ++i) {
+        auto& p = players[i];
+        p.id = i + 2;
+        p.yaw = p.movement.bodyYawDegrees = 90;
+        p.movement.feet = {float(i - 1) * .85f, .002f, 0};
+        p.movement.grounded = true;
+    }
+    CharacterAppearance paint;
+    paint.rgb.resize(characterTextureBytes);
+    for (std::size_t i = 0; i < paint.rgb.size(); i += 3) {
+        const auto x = (i / 3) % characterTextureResolution;
+        const auto y = (i / 3) / characterTextureResolution;
+        const bool stamp = y >= 32 && y < 62 && x >= 70 && x <= 186;
+        paint.rgb[i] = stamp ? 245 : 40;
+        paint.rgb[i + 1] = stamp ? 45 : 218;
+        paint.rgb[i + 2] = stamp ? 33 : 159;
+    }
+    renderer.setAppearance(2, paint);
+    renderer.setAppearance(4, paint);
+    const auto render = [&](double t) {
+        renderer.updateLocomotion(players, 1, t, world);
+        scene.render(camera, t, [&] {
+            renderer.draw(camera, players, 1, width, height, t, glm::vec3(1), scene.streetlightFrame());
+        });
+        return pixels();
+    };
+    const auto rest = render(0);
+    int red = 0, misplaced = 0, green = 0, blue = 0;
+    for (std::size_t i = 0; i < rest.size(); i += 3) {
+        if (rest[i] > 120 && rest[i] > 3 * rest[i+1]) {
+            ++red;
+            if (i / (3 * width) < height * .64f) ++misplaced;
+        }
+        if (rest[i+1] > 110 && rest[i+1] > 3 * rest[i]) ++green;
+        if (rest[i+2] > 120 && rest[i+2] > 1.25f * rest[i+1] && rest[i] < 160) ++blue;
+    }
+    if (red < 20 || misplaced > 0 || green < 500 || blue < 200)
+        throw std::runtime_error("Rigged appearance, face or unpainted player missing or misplaced");
+    if (!screenshot.empty()) scene.writeScreenshot(screenshot.string() + "-rig.ppm");
+    for (int i = 1; i <= 30; ++i) {
+        players[0].movement.feet.z += .025f;
+        players[1].movement.lean = i / 30.f;
+        players[2].movement.bodyYawDegrees -= 3;
+        renderer.updateLocomotion(players, 1, i / 60., world);
+    }
+    const auto moving = render(.5);
+    if (differences(rest, moving) < 1000) throw std::runtime_error("Remote pose stayed frozen");
+    if (!screenshot.empty()) scene.writeScreenshot(screenshot.string() + "-rig-moving.ppm");
+    players[1].movement.stance = viewer::PlayerStance::Crouched;
+    players[1].movement.posture = 1;
+    const auto mixed = render(.51);
+    if (differences(mixed, moving) < 500) throw std::runtime_error("Standing rig persisted in crouch");
+    streetlight_fixture::Lamp lamp;
+    scene.setNight(true);
+    scene.setStreetlights(lamp.poles);
+    render(1);
+    viewer::Renderer::checkErrors("rigged players, fallbacks and streetlights");
+}
+
 void check(const std::filesystem::path& screenshot) {
     viewer::Model model; model.materials.emplace_back();
     auto& glass = model.materials[0]; glass.alphaMode = "BLEND"; glass.unlit = true;
@@ -343,6 +438,7 @@ void check(const std::filesystem::path& screenshot) {
     customAppearance(screenshot);
     leaningPlayers(screenshot);
     dayNightPlayers(renderer, screenshot);
+    riggedPlayers(screenshot);
     viewer::Renderer::checkErrors("multiplayer players and glass");
 }
 }

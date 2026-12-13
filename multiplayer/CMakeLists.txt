@@ -80,10 +80,15 @@ add_executable(godollo_client client/main.cpp client/session.cpp client/options.
 target_link_libraries(godollo_client PRIVATE multiplayer_server_runtime multiplayer_character_canvas)
 if(GD_VIEWER)
     include("${PROJECT_SOURCE_DIR}/cmake/Voice.cmake")
+    add_library(multiplayer_player_renderer STATIC client/players.cpp client/remote_locomotion.cpp)
+    target_link_libraries(multiplayer_player_renderer PUBLIC multiplayer_core viewer_player_locomotion viewer_renderer
+        PRIVATE multiplayer_character_canvas glfw)
+    target_compile_definitions(multiplayer_player_renderer PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES)
+    viewer_warnings(multiplayer_player_renderer)
     target_sources(godollo_client PRIVATE client/briefing_view.cpp)
-    target_sources(godollo_client PRIVATE client/menu.cpp client/menu_view.cpp client/menu_rain.cpp client/host_setup_view.cpp client/campaign_run_view.cpp client/character_editor.cpp client/character_preview.cpp client/character_creation.cpp client/players.cpp client/window.cpp client/audio_playback.cpp "${PROJECT_SOURCE_DIR}/src/reticle_overlay.cpp")
+    target_sources(godollo_client PRIVATE client/menu.cpp client/menu_view.cpp client/menu_rain.cpp client/host_setup_view.cpp client/campaign_run_view.cpp client/character_editor.cpp client/character_preview.cpp client/character_creation.cpp client/window.cpp client/audio_playback.cpp "${PROJECT_SOURCE_DIR}/src/reticle_overlay.cpp")
     target_include_directories(godollo_client SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
-    target_link_libraries(godollo_client PRIVATE RmlUi::Core multiplayer_character_canvas viewer_renderer viewer_hud viewer_undergrowth_audio viewer_audio_cues multiplayer_voice glfw)
+    target_link_libraries(godollo_client PRIVATE multiplayer_player_renderer RmlUi::Core multiplayer_character_canvas viewer_renderer viewer_hud viewer_undergrowth_audio viewer_audio_cues multiplayer_voice glfw)
     target_compile_definitions(godollo_client PRIVATE MP_GRAPHICS GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES)
     add_dependencies(godollo_client viewer_weapon_assets viewer_audio_assets grip_hand_assets)
     if(WIN32)
@@ -388,9 +393,16 @@ if(BUILD_TESTING)
             set_tests_properties(multiplayer_game_menu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 210
                 ENVIRONMENT "ALSOFT_DRIVERS=null;ALSOFT_LOGLEVEL=0")
         endif()
-        add_executable(test_players_render tests/test_players_render.cpp client/players.cpp)
+        add_executable(test_remote_locomotion tests/test_remote_locomotion.cpp)
+        target_include_directories(test_remote_locomotion PRIVATE "${PROJECT_SOURCE_DIR}/tests")
+        target_link_libraries(test_remote_locomotion PRIVATE multiplayer_player_renderer)
+        target_compile_definitions(test_remote_locomotion PRIVATE VIEWER_PLAYER_GAITS="${VIEWER_PLAYER_GAITS}")
+        viewer_warnings(test_remote_locomotion)
+        add_test(NAME multiplayer_remote_locomotion COMMAND test_remote_locomotion)
+
+        add_executable(test_players_render tests/test_players_render.cpp)
         target_include_directories(test_players_render PRIVATE "${PROJECT_SOURCE_DIR}/tests")
-        target_link_libraries(test_players_render PRIVATE multiplayer_core viewer_renderer glfw)
+        target_link_libraries(test_players_render PRIVATE multiplayer_player_renderer glfw)
         target_compile_definitions(test_players_render PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
             VIEWER_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders" VIEWER_WEAPON_ASSETS="${VIEWER_WEAPON_ASSETS}")
         add_dependencies(test_players_render viewer_weapon_assets)
@@ -398,9 +410,9 @@ if(BUILD_TESTING)
         add_test(NAME multiplayer_players_render COMMAND test_players_render)
         set_tests_properties(multiplayer_players_render PROPERTIES SKIP_RETURN_CODE 77)
 
-        add_executable(test_client_weapons tests/test_client_weapons.cpp client/players.cpp client/window.cpp client/audio_playback.cpp
+        add_executable(test_client_weapons tests/test_client_weapons.cpp client/window.cpp client/audio_playback.cpp
             client/briefing_view.cpp "${PROJECT_SOURCE_DIR}/src/reticle_overlay.cpp")
-        target_link_libraries(test_client_weapons PRIVATE multiplayer_character_canvas multiplayer_core viewer_renderer viewer_hud
+        target_link_libraries(test_client_weapons PRIVATE multiplayer_player_renderer multiplayer_character_canvas multiplayer_core viewer_renderer viewer_hud
             RmlUi::Core viewer_undergrowth_audio viewer_audio_cues multiplayer_voice glfw)
         target_compile_definitions(test_client_weapons PRIVATE MP_GRAPHICS GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
             VIEWER_WEAPON_ASSETS="${VIEWER_WEAPON_ASSETS}" VIEWER_AUDIO_DIR="${VIEWER_AUDIO_DIR}"

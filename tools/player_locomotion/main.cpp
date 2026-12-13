@@ -15,7 +15,7 @@ namespace {
 enum class Replay { none, course, directions };
 
 struct Options {
-    std::filesystem::path model;
+    std::filesystem::path model, key;
     int frames = 0;
     Replay replay = Replay::none;
     bool contacts = true, record = false;
@@ -25,8 +25,10 @@ Options parse(int argc, char** argv) {
     Options result;
     for (int i = 1; i < argc; ++i) {
         const std::string option = argv[i];
-        if (option == "--mannequin" && i + 1 < argc) result.model = argv[++i];
-        else if (option == "--replay") result.replay = Replay::course;
+        if (option == "--mannequin" && i + 2 < argc) {
+            result.model = argv[++i];
+            result.key = argv[++i];
+        } else if (option == "--replay") result.replay = Replay::course;
         else if (option == "--directions") result.replay = Replay::directions;
         else if (option == "--no-contacts") result.contacts = false;
         else if (option == "--record" && i + 1 < argc) {
@@ -34,7 +36,7 @@ Options parse(int argc, char** argv) {
             if (result.frames <= 0) throw std::invalid_argument("Expected a positive frame count");
             result.record = true;
             if (result.replay == Replay::none) result.replay = Replay::course;
-        } else throw std::invalid_argument("Usage: player_locomotion_demo [--mannequin FILE.glb] "
+        } else throw std::invalid_argument("Usage: player_locomotion_demo [--mannequin FILE.gdr KEY] "
                                            "[--no-contacts] [--replay|--directions] [--record FRAMES]");
     }
     return result;
@@ -135,7 +137,7 @@ void run(GLFWwindow* window, const Options& options) {
     viewer::FPSController player;
     const viewer::PlayerGaits clips(VIEWER_PLAYER_GAITS);
     viewer::PlayerLocomotion motion(clips);
-    locomotion::Display display(model, options.model);
+    locomotion::Display display(model, locomotion::mannequin(options.model, options.key));
     Controls c;
     c.replay = options.replay;
     c.contacts = options.contacts;

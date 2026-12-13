@@ -12,6 +12,7 @@ public:
     static constexpr int resolution = 256;
     static constexpr int faceCount = 6;
     static constexpr float brushRadius = .045f;
+    static constexpr float faceSize = .42f, faceCenter = 1.45f;
     inline static constexpr std::array<std::uint8_t, 4> baseColor{70, 178, 190, 255};
     inline static constexpr std::array<std::uint8_t, 4> paintColor{235, 67, 112, 255};
     inline static constexpr Color faceColor{18, 28, 36, 255};

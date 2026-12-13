@@ -592,6 +592,7 @@ struct Graphics {
         renderer->loadGrenadeModel(multiplayer::weaponModelDirectory() / "he_grenade.glb");
         renderer->loadGrenadeModel(multiplayer::weaponModelDirectory() / "molotov.glb", viewer::GrenadeKind::molotov);
         players = std::make_unique<multiplayer::PlayerRenderer>(weapon.get());
+        players->loadLocalRig();
         body = std::make_unique<viewer::PlayerBodyRenderer>(shaders);
         birds = std::make_unique<viewer::BirdRenderer>(shaders, multiplayer::resourceRoot() / "assets/pigeon/flock.json");
         viewer::AudioOptions audioOptions;
@@ -763,13 +764,17 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         std::cerr << "Character appearance: " << error.what() << "; using the default character\n";
     }
     const auto localAppearanceBytes = std::make_shared<const std::vector<std::uint8_t>>(multiplayer::encodeCharacterAppearance(localAppearance));
-    ClientConnection link(network, options.address, {scene.fingerprint, characterName, !options.headless});
+    // A hidden graphics capture has no one to press Ready. Use the same
+    // unattended deployment as a headless client on both sides of the link.
+    const bool interactiveBriefing = !options.headless && !options.hidden;
+    ClientConnection link(network, options.address, {scene.fingerprint, characterName, interactiveBriefing});
     auto appearanceConnection = link.handle();
     using Clock = std::chrono::steady_clock;
     const auto start = Clock::now(); auto previous = start;
     double accumulator = 0, lastSnapshot = 0, lastCommandProgress = 0, lastResend = 0;
     std::uint32_t self = 0;
     multiplayer::MissionStatus missionStatus;
+    missionStatus.briefing = interactiveBriefing;
     double lastBriefingHeartbeat=-1;
     std::uint32_t missionAttempt=0;
     multiplayer::VoiceRoster voiceRoster;
@@ -826,8 +831,10 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             birds = {};
             birdCheckpointRequested = false;
 #ifdef MP_GRAPHICS
-            if (graphics.players)
+            if (graphics.players) {
+                graphics.players->resetLocomotion();
                 for (const auto& player : voiceRoster.players) graphics.players->removeAppearance(player.player);
+            }
 #endif
             voiceRoster = {};
         }
@@ -954,6 +961,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     scene.doors->reset();
 #ifdef MP_GRAPHICS
                     in.combatCamera={};
+                    if (graphics.players) graphics.players->resetLocomotion();
                     if (graphics.hud) graphics.hud->resetMissionInteraction();
 #endif
                 }
@@ -1380,6 +1388,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         snapshots.apply(scene, now);
 #ifdef MP_GRAPHICS
         if (graphics.window && !snapshots.empty()) {
+            graphics.players->updateLocomotion(snapshots.players(), self, snapshots.animationSeconds(), *scene.collision);
             // Shots share one event decision for sound, remote recoil and flash.
             // Check every frame so an event held for buffered playback can become
             // due even when no newer network snapshot arrives.

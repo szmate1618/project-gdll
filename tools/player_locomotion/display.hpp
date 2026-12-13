@@ -7,7 +7,7 @@ namespace viewer { struct Model; }
 namespace locomotion {
 class Display {
 public:
-    Display(const viewer::Model& course, const std::filesystem::path& model);
+    Display(const viewer::Model& course, const Mesh& body);
     ~Display();
     Display(const Display&) = delete;
     Display& operator=(const Display&) = delete;

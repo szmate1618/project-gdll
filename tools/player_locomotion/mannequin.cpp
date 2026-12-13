@@ -1,50 +1,24 @@
 #include "mannequin.hpp"
 
-#include "model.hpp"
-
-#include <algorithm>
 #include <cmath>
-#include <stdexcept>
-#include <glm/gtc/matrix_transform.hpp>
 
 namespace locomotion {
 namespace {
 using glm::vec3;
 using glm::mat3;
-using glm::mat4;
+using namespace viewer::playerRig;
 constexpr vec3 up{0, 1, 0}, front{0, 0, 1};
 constexpr vec3 shell{.94f, .95f, .94f}, joint{.16f, .22f, .28f}, orange{1.f, .48f, .12f};
-constexpr int pelvis = 1, chest = 2, head = 3;
-
-// Joint centres measured on the 1.8 m mannequin in its +Z facing rest pose.
-struct Side {
-    explicit Side(int i) : s(i == 0 ? 1.f : -1.f), thigh(4 + 5 * i) {}
-    float s;
-    int thigh, shin = thigh + 1, foot = thigh + 2, arm = thigh + 3, forearm = thigh + 4;
-    vec3 hip{.096f * s, .89f, -.025f}, knee{.13f * s, .485f, -.058f}, ankle{.163f * s, .085f, -.095f};
-    vec3 shoulder{.19f * s, 1.425f, -.06f}, elbow{.255f * s, 1.167f, -.085f}, wrist{.296f * s, .895f, .028f};
-};
 
 mat3 frame(vec3 y, vec3 z) {
     y = glm::normalize(y);
     const auto x = glm::normalize(glm::cross(y, z));
     return {x, y, glm::cross(x, y)};
 }
-mat4 place(vec3 source, vec3 target, mat3 rotation) {
-    mat4 result(rotation);
-    result[3] = {target - rotation * source, 1};
-    return result;
-}
-mat4 segment(vec3 a, vec3 b, vec3 start, vec3 end, vec3 lateral) {
-    // Keep roll stable when a forearm swings through horizontal.
-    auto basis = frame(start - end, glm::cross(lateral, start - end));
-    basis[1] *= glm::distance(start, end) / glm::distance(a, b);
-    return place(a, start, basis * glm::transpose(frame(a - b, front)));
-}
 
 void part(Mesh& mesh, int bone, vec3 color, vec3 a, vec3 b, float top, float bottom, float depth = 1) {
     const auto basis = frame(a - b, front);
-    const vec3 skin{float(bone), 0, 0};
+    const glm::vec4 skin{float(bone), 0, 0, 0};
     auto ring = [&](int i) {
         const float angle = glm::radians(30.f * i);
         return basis * vec3{std::cos(angle), 0, depth * std::sin(angle)};
@@ -56,39 +30,13 @@ void part(Mesh& mesh, int bone, vec3 color, vec3 a, vec3 b, float top, float bot
     }
 }
 
-// The private mesh is optional. Its topology and proportions are specific to
-// Human+LowPoly1. These approximate two-joint weights are for this demo only.
-vec3 binding(vec3 point) {
-    const float x = std::abs(point.x), y = point.y;
-    const Side side(point.x > 0 ? 0 : 1);
-    auto blend = [](int a, int b, float t) { return vec3{float(a), float(b), t}; };
-    if ((y < 1.f && x < .215f) || y < .70f) {
-        if (y < .27f) return blend(side.foot, side.shin, glm::smoothstep(.055f, .135f, y));
-        if (y < .62f) return blend(side.shin, side.thigh, glm::smoothstep(.414f, .558f, y));
-        return blend(side.thigh, pelvis, glm::smoothstep(.74f, .94f, y));
-    }
-    if (x > .175f && y < 1.51f) {
-        if (y < 1.28f) return blend(side.forearm, side.arm, glm::smoothstep(1.11f, 1.21f, y));
-        const float sleeve = glm::smoothstep(.17f, .234f, x) * (1.f - glm::smoothstep(1.415f, 1.5f, y));
-        return blend(chest, side.arm, sleeve);
-    }
-    if (y > 1.45f) return blend(chest, head, glm::smoothstep(1.49f, 1.57f, y));
-    return blend(pelvis, chest, glm::smoothstep(.91f, 1.31f, y));
-}
 } // namespace
 
-Mesh mannequin(const std::filesystem::path& privateModel) {
+Mesh mannequin(const std::filesystem::path& model, const std::filesystem::path& key) {
     Mesh mesh;
-    if (!privateModel.empty()) {
-        const auto model = viewer::loadModel(privateModel);
-        if (model.draws.size() != 1 || std::abs(model.boundsMax.y - model.boundsMin.y - 1.8f) > .01f)
-            throw std::runtime_error("Expected the single 1.8 m Human+LowPoly1 mesh");
-        const auto& draw = model.draws.front();
-        const auto& primitive = model.primitives.at(draw.primitive);
-        for (auto i : primitive.indices) {
-            const vec3 p(draw.transform * glm::vec4(primitive.vertices.at(i).position, 1));
-            mesh.push_back({p, shell, binding(p)});
-        }
+    if (!model.empty()) {
+        for (const auto& v : viewer::loadPlayerSkin(model, key))
+            mesh.push_back({v.position, shell, v.joints, v.weights});
         return mesh;
     }
     // Built-in articulated figure keeps a clean checkout playable.
@@ -108,38 +56,9 @@ Mesh mannequin(const std::filesystem::path& privateModel) {
         part(mesh, s.arm, orange, s.shoulder + up * .043f, s.shoulder - up * .066f, .058f, .076f);
         part(mesh, s.arm, joint, s.shoulder, s.elbow, .067f, .042f);
         part(mesh, s.forearm, shell, s.elbow, s.wrist, .049f, .034f);
-        part(mesh, s.forearm, joint, s.wrist, s.wrist - up * .126f + front * .034f, .041f, .032f, 1.3f);
+        part(mesh, s.hand, joint, s.wrist, s.wrist - up * .126f + front * .034f, .041f, .032f, 1.3f);
     }
     return mesh;
-}
-
-Palette poseMatrices(const viewer::PlayerLocomotionPose& pose) {
-    Palette result;
-    result[0] = mat4(1);
-    const auto rotate = [](float yaw) { return mat3(glm::rotate(mat4(1), glm::radians(90.f - yaw), up)); };
-    const auto& gait = pose.gait;
-    const auto torso = rotate(pose.torsoYaw) * glm::mat3_cast(gait.hips * gait.chest);
-    const vec3 base{0, .89f, -.025f}, neck{0, 1.52f, 0};
-    result[pelvis] = place(base, pose.pelvis, rotate(pose.pelvisYaw) * glm::mat3_cast(gait.hips));
-    result[chest] = place(base, pose.pelvis, torso);
-    result[head] = place(neck, vec3(result[chest] * glm::vec4(neck, 1)), torso * glm::mat3_cast(gait.head));
-    for (int i = 0; i < 2; ++i) {
-        const auto& leg = pose.legs[i];
-        const auto direction = rotate(leg.foot.yawDegrees);
-        const Side s(i);
-        result[s.thigh] = segment(s.hip, s.knee, leg.hip, leg.knee, direction[0]);
-        result[s.shin] = segment(s.knee, s.ankle, leg.knee, leg.ankle, direction[0]);
-        result[s.foot] = place(s.ankle, leg.ankle, frame(leg.foot.normal, direction[2]));
-
-        const auto upper = torso * glm::mat3_cast(gait.sides[i].arm);
-        const auto lower = upper * glm::mat3_cast(gait.sides[i].forearm);
-        const auto shoulder = vec3(result[chest] * glm::vec4(s.shoulder, 1));
-        const auto elbow = shoulder - upper[1] * glm::distance(s.shoulder, s.elbow);
-        const auto wrist = elbow - lower[1] * glm::distance(s.elbow, s.wrist);
-        result[s.arm] = segment(s.shoulder, s.elbow, shoulder, elbow, upper[0]);
-        result[s.forearm] = segment(s.elbow, s.wrist, elbow, wrist, lower[0]);
-    }
-    return result;
 }
 
 void drawContacts(Mesh& mesh, const viewer::PlayerLocomotionPose& pose) {
