@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Transfer four CC0 locomotion cycles to the player rig, without any mesh."""
+"""Transfer CC0 locomotion clips to the player rig, without any mesh."""
 from __future__ import annotations
 
 import argparse
@@ -20,7 +20,8 @@ from src.glb import read_glb
 
 ARCHIVE_SHA256 = "64ca5ab4a92c9da079c5e88ca509391b0a58a24ccf2a1307b16e2f0fc6b23ffc"
 CLIPS = {"idle": "Idle_relaxed", "walk": "Walk_forwards",
-         "jog": "Run_jog_forwards", "run": "Run_sprint"}
+         "jog": "Run_jog_forwards", "run": "Run_sprint",
+         "takeoff": "Jump_take_off", "air": "Jump_in_the_air", "landing": "Jump_landing"}
 
 
 def source_motion(glb):
@@ -76,20 +77,26 @@ def basis(x, y):
     return Rotation.from_matrix(np.stack((np.cross(y, z), y, z), axis=2))
 
 
-def retarget(glb, right_strike):
+def retarget(glb, gait, right_strike):
     """Keep local rotations, relative hip sway and swing-foot shape, all in metres/radians."""
     p, duration = source_motion(glb)
     pelvis = p["pelvis"]
-    # Remove net travel and centre the remaining motion around the controller.
-    # Clip endpoints repeat, so omit the final sample when closing the loop.
-    offset = pelvis - np.linspace(pelvis[0], pelvis[-1], len(pelvis))
-    offset -= offset[:-1].mean(axis=0)
+    loop = gait not in ("takeoff", "landing")
+    # Keep both ends of a one-shot, including the compression at impact.
+    # Only loops have a repeated final key and need drift removed.
+    keep = slice(None, -1 if loop else None)
+    if loop:
+        offset = pelvis - np.linspace(pelvis[0], pelvis[-1], len(pelvis))
+        offset -= offset[keep].mean(axis=0)
+    else:
+        offset = pelvis - pelvis[-1]
     # The source has very sharp arm reversals. Filter in the moving pelvis
     # frame across both ends of the loop, without shifting contact times.
     for joint, positions in p.items():
         if joint.startswith(("upperarm_", "lowerarm_", "hand_")):
-            relative = gaussian_filter1d((positions - pelvis)[:-1], 2.0, axis=0, mode="wrap")
-            p[joint] = pelvis + np.vstack((relative, relative[0]))
+            relative = gaussian_filter1d((positions - pelvis)[keep], 2.0, axis=0,
+                                         mode="wrap" if loop else "nearest")
+            p[joint] = pelvis + (np.vstack((relative, relative[0])) if loop else relative)
     lateral = p["thigh_l"] - p["thigh_r"]
     hips = basis(lateral, np.cross([0, 0, 1], lateral))
     shoulders = p["upperarm_l"] - p["upperarm_r"]
@@ -109,10 +116,13 @@ def retarget(glb, right_strike):
         toe = p[f"ball_{side}"] - ankle
         # The toe joint sits 30 degrees below the ankle with the sole flat.
         pitch = np.arctan2(-toe[:, 1], toe[:, 2]) - np.pi / 6
-        feet += [ankle[:, 1] - ankle[:, 1].min(), pitch]
+        # A floating ankle never reaches the floor. Use the same 10 cm
+        # standing height as the takeoff and landing keys for the whole jump.
+        height = .10 if gait in ("takeoff", "air", "landing") else ankle[:, 1].min()
+        feet += [np.maximum(0, ankle[:, 1] - height), pitch]
 
     # Preserve the source joint keys. Only the player's final pose is skinned.
-    keys = np.column_stack([offset[:, :2], *(r.as_quat() for r in rotations), *feet])[:-1]
+    keys = np.column_stack([offset[:, :2], *(r.as_quat() for r in rotations), *feet])[keep]
     return {"duration": round(duration, 6), "rightStrike": right_strike,
             "keys": np.round(keys, 5).tolist()}
 
@@ -120,11 +130,11 @@ def retarget(glb, right_strike):
 def prepare(archive: bytes) -> dict:
     if hashlib.sha256(archive).hexdigest() != ARCHIVE_SHA256:
         raise ValueError("Expected KinemIQ_Free_Animations_CC0_GLB.zip v1.0")
-    # Reviewed touchdown keys at 30 Hz. Moving clips all begin on the left foot.
-    right_strikes = {"idle": None, "walk": 20, "jog": 13, "run": 10}
+    # Reviewed touchdown keys at 30 Hz. Stride cycles all begin on the left foot.
+    right_strikes = {"walk": 20, "jog": 13, "run": 10}
     with ZipFile(io.BytesIO(archive)) as source:
-        return {"version": 1, **{
-            gait: retarget(source.read(f"GLB/{name}.glb"), right_strikes[gait])
+        return {"version": 2, **{
+            gait: retarget(source.read(f"GLB/{name}.glb"), gait, right_strikes.get(gait))
             for gait, name in CLIPS.items()
         }}
 

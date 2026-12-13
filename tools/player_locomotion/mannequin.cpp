@@ -145,6 +145,8 @@ Palette poseMatrices(const viewer::PlayerLocomotionPose& pose) {
 void drawContacts(Mesh& mesh, const viewer::PlayerLocomotionPose& pose) {
     for (const auto& leg : pose.legs) {
         const auto color = leg.planted ? vec3{.04f, .86f, .72f} : orange;
+        part(mesh, 0, color, leg.knee + .027f * up, leg.knee - .027f * up, .071f, .071f);
+        if (pose.airborne) continue;
         const auto& contact = leg.landing;
         const auto tangent = frame(contact.normal, front);
         for (int i = 0; i < 48; ++i) {
@@ -155,7 +157,6 @@ void drawContacts(Mesh& mesh, const viewer::PlayerLocomotionPose& pose) {
             for (auto p : {.164f*a, .179f*a, .179f*b, .179f*b, .164f*b, .164f*a})
                 mesh.push_back({contact.sole + .008f * contact.normal + p, color});
         }
-        part(mesh, 0, color, leg.knee + .027f * up, leg.knee - .027f * up, .071f, .071f);
     }
 }
 } // namespace locomotion

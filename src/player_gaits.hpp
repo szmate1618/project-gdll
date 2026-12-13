@@ -16,6 +16,7 @@ struct PlayerGaitPose {
     };
     std::array<Side, 2> sides; // Left, right.
 };
+PlayerGaitPose blendGait(const PlayerGaitPose& a, const PlayerGaitPose& b, float weight);
 
 // Immutable after loading. All local and remote players can use the same keys.
 class PlayerGaits {
@@ -23,13 +24,17 @@ public:
     explicit PlayerGaits(const std::filesystem::path& path);
     // Phase 0 is left touchdown, .5 is right touchdown. Idle uses its own clock.
     PlayerGaitPose sample(float speed, float phase, double elapsed) const;
+    PlayerGaitPose airborne(float seconds, bool rising) const;
+    PlayerGaitPose landing(float seconds) const;
 private:
     struct Clip {
         std::vector<PlayerGaitPose> keys;
         std::size_t rightStrike = 0;
         float duration = 0;
-        PlayerGaitPose sample(float phase) const;
+        PlayerGaitPose cycle(float phase) const;
+        PlayerGaitPose once(float seconds) const;
     };
     Clip idle_, walk_, jog_, run_;
+    Clip takeoff_, air_, landing_;
 };
 } // namespace viewer

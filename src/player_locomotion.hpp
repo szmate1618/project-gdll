@@ -24,6 +24,7 @@ struct PlayerLegPose {
 struct PlayerLocomotionPose {
     glm::vec3 pelvis{};
     float pelvisYaw = 0, torsoYaw = 0, speed = 0, stridePhase = 0;
+    bool airborne = false; // Jump or fall, distinct from the flight phase of a run.
     PlayerGaitPose gait;
     std::array<PlayerLegPose, 2> legs; // Left, right.
 };
@@ -44,6 +45,8 @@ private:
         float progress = 0, duration = 0;
         glm::vec3 aim{};
     };
+    void placeFeet(float yaw, const CollisionWorld& world);
+    void flight(float dt, glm::vec3 travel, const FPSState& player, const CollisionWorld& world);
     void solveLegs(float yaw, float dt);
     void advanceFeet(float dt, glm::vec3 velocity, float yaw, const CollisionWorld& world);
     void sampleGait(float dt, float interval, glm::vec3 velocity, float yaw);
@@ -53,8 +56,9 @@ private:
     glm::vec3 root_{};
     float stanceYaw_ = 0, stepWait_ = 0, unsupportedTime_ = 0;
     float gaitSpeed_ = 0;
+    float landingAge_ = 0, landingStrength_ = 0;
     double elapsed_ = 0;
     int nextFoot_ = 1;
-    bool initialized_ = false, grounded_ = false, turning_ = false;
+    bool initialized_ = false, turning_ = false;
 };
 } // namespace viewer

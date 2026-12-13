@@ -19,24 +19,29 @@ The demo uses the checked-in JSON directly. To regenerate it, download
 ```
 
 The [converter](../../tools/player_locomotion/retarget.py) checks the ZIP's
-SHA-256 before reading the four motion files. It evaluates the source joint
+SHA-256 before reading the seven motion files. It evaluates the source joint
 hierarchy at the original 30 Hz, removes root travel, filters arm reversals
 and maps the spine to the preview rig's single chest joint. It omits the
-repeated closing key. No model file or Blender installation is needed.
+repeated closing key of loops and preserves both endpoints of takeoff and
+landing. No model file or Blender installation is needed.
 
-| Cycle | Source clip | Keys | Right foot contact (zero-based) |
+| Motion | Source clip | Keys | Right foot contact (zero-based) |
 | --- | --- | ---: | ---: |
 | Idle | `Idle_relaxed` | 75 | — |
 | Walk | `Walk_forwards` | 39 | 20 |
 | Jog | `Run_jog_forwards` | 26 | 13 |
 | Run | `Run_sprint` | 19 | 10 |
+| Takeoff | `Jump_take_off` | 38 | — |
+| Air | `Jump_in_the_air` | 75 | — |
+| Landing | `Jump_landing` | 38 | — |
 
 ## File format
 
-Version 1 stores `duration` in seconds, `rightStrike` and an array of `keys`
-per cycle. Idle has no contact marker. Moving cycles start with left foot
-contact. The [runtime sampler](../../src/player_gaits.cpp) maps the contacts
-to phases 0 and 0.5 so both sides stay in sync when blending different cycles.
+Version 2 adds the three jump clips. Each clip stores `duration` in seconds,
+`rightStrike` and an array of `keys`. Only walk, jog and run have contact
+markers. These cycles start with left foot contact. The
+[runtime sampler](../../src/player_gaits.cpp) maps the contacts to phases 0
+and 0.5 so both sides stay in sync when blending different cycles.
 
 Each key uses 34 numbers in rig space (+Y up, +Z forward, +X left).
 
@@ -48,4 +53,6 @@ Each key uses 34 numbers in rig space (+Y up, +Z forward, +X left).
 | 30–33 | Ankle lift in metres and toe-down pitch in radians for each foot, left first |
 
 The foot solver owns ground contact and horizontal placement. It uses lift
-and pitch only during the swing and solves the knee and hip on the live pose.
+and pitch for swing and flight and solves the knee and hip on the live pose.
+Jump clips share the source rig's 10 cm resting ankle height so the airborne
+loop retains the offset of each foot above the ground.

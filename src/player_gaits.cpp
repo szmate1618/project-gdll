@@ -1,6 +1,7 @@
 #include "player_gaits.hpp"
 
 #include <json.hpp>
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
@@ -31,8 +32,9 @@ PlayerGaitPose readKey(const nlohmann::json& row) {
     }
     return key;
 }
+} // namespace
 
-PlayerGaitPose blend(const PlayerGaitPose& a, const PlayerGaitPose& b, float t) {
+PlayerGaitPose blendGait(const PlayerGaitPose& a, const PlayerGaitPose& b, float t) {
     PlayerGaitPose out;
     out.sway = glm::mix(a.sway, b.sway, t);
     out.hips = glm::slerp(a.hips, b.hips, t);
@@ -47,15 +49,14 @@ PlayerGaitPose blend(const PlayerGaitPose& a, const PlayerGaitPose& b, float t) 
     }
     return out;
 }
-} // namespace
 
 PlayerGaits::PlayerGaits(const std::filesystem::path& path) {
     try {
         std::ifstream input(path);
         if (!input) throw std::runtime_error("Cannot open gait library");
         const auto data = nlohmann::json::parse(input);
-        if (data.at("version") != 1) throw std::runtime_error("Unsupported gait library");
-        auto read = [&](const char* name, bool moving) {
+        if (data.at("version") != 2) throw std::runtime_error("Unsupported gait library");
+        auto read = [&](const char* name, bool hasStride) {
             const auto& item = data.at(name);
             Clip clip;
             clip.duration = item.at("duration").get<float>();
@@ -64,9 +65,9 @@ PlayerGaits::PlayerGaits(const std::filesystem::path& path) {
                 !std::isfinite(clip.duration) || clip.duration <= 0)
                 throw std::runtime_error("Invalid gait cycle");
             const auto& strike = item.at("rightStrike");
-            if (moving && strike.is_number_unsigned() && strike > 0 && strike < keys.size())
+            if (hasStride && strike.is_number_unsigned() && strike > 0 && strike < keys.size())
                 clip.rightStrike = strike.get<std::size_t>();
-            else if (moving || !strike.is_null())
+            else if (hasStride || !strike.is_null())
                 throw std::runtime_error(std::string("Invalid contact marker for ") + name);
             clip.keys.reserve(keys.size());
             for (const auto& key : keys) clip.keys.push_back(readKey(key));
@@ -76,18 +77,39 @@ PlayerGaits::PlayerGaits(const std::filesystem::path& path) {
         walk_ = read("walk", true);
         jog_ = read("jog", true);
         run_ = read("run", true);
+        takeoff_ = read("takeoff", false);
+        air_ = read("air", false);
+        landing_ = read("landing", false);
     } catch (const std::exception& e) {
         throw std::runtime_error(path.string() + ": " + e.what());
     }
 }
 
-PlayerGaitPose PlayerGaits::Clip::sample(float phase) const {
+PlayerGaitPose PlayerGaits::Clip::cycle(float phase) const {
     // Map each half of a stride separately for asymmetrical clips.
     const float count = static_cast<float>(keys.size());
     const float right = rightStrike ? float(rightStrike) : count * .5f;
     const float frame = phase < .5f ? 2 * phase * right : right + (2 * phase - 1) * (count - right);
     const auto index = static_cast<std::size_t>(frame);
-    return blend(keys[index % keys.size()], keys[(index + 1) % keys.size()], frame - index);
+    return blendGait(keys[index % keys.size()], keys[(index + 1) % keys.size()], frame - index);
+}
+
+PlayerGaitPose PlayerGaits::Clip::once(float seconds) const {
+    const float frame = std::clamp(seconds / duration, 0.f, 1.f) * float(keys.size() - 1);
+    const auto index = static_cast<std::size_t>(frame);
+    return blendGait(keys[index], keys[std::min(index + 1, keys.size() - 1)], frame - index);
+}
+
+PlayerGaitPose PlayerGaits::airborne(float seconds, bool rising) const {
+    if (!std::isfinite(seconds)) throw std::invalid_argument("Invalid flight time");
+    // Let the controller decide when ascent ends, even after a low ceiling.
+    if (rising) return takeoff_.once(seconds);
+    return air_.cycle(glm::fract(seconds / air_.duration));
+}
+
+PlayerGaitPose PlayerGaits::landing(float seconds) const {
+    if (!std::isfinite(seconds)) throw std::invalid_argument("Invalid landing time");
+    return landing_.once(seconds);
 }
 
 PlayerGaitPose PlayerGaits::sample(float speed, float phase, double elapsed) const {
@@ -97,13 +119,13 @@ PlayerGaitPose PlayerGaits::sample(float speed, float phase, double elapsed) con
     // The controller's default 3 m/s travel is closer to the jog cycle.
     constexpr float walk = 1.15f, jog = 3.f, run = 6.f;
     if (speed < walk) {
-        const auto idle = idle_.sample(float(glm::fract(elapsed / idle_.duration)));
+        const auto idle = idle_.cycle(float(glm::fract(elapsed / idle_.duration)));
         if (speed <= 0) return idle;
-        return blend(idle, walk_.sample(phase), glm::smoothstep(0.f, walk, speed));
+        return blendGait(idle, walk_.cycle(phase), glm::smoothstep(0.f, walk, speed));
     }
     if (speed < jog)
-        return blend(walk_.sample(phase), jog_.sample(phase), glm::smoothstep(walk, jog, speed));
-    if (speed >= run) return run_.sample(phase);
-    return blend(jog_.sample(phase), run_.sample(phase), glm::smoothstep(jog, run, speed));
+        return blendGait(walk_.cycle(phase), jog_.cycle(phase), glm::smoothstep(walk, jog, speed));
+    if (speed >= run) return run_.cycle(phase);
+    return blendGait(jog_.cycle(phase), run_.cycle(phase), glm::smoothstep(jog, run, speed));
 }
 } // namespace viewer

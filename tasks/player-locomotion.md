@@ -8,7 +8,7 @@ Keep zombie, dog and other NPC movement, navigation and animation unchanged.
 ## Run the prototype
 
 The standalone OpenGL demo uses the game's [FPSController](../src/fps_controller.hpp)
-and collision system. It [blends four motion clips](../src/player_gaits.cpp)
+and collision system. It [blends seven motion clips](../src/player_gaits.cpp)
 and applies the [live foot solver](../src/player_locomotion.cpp) to a
 [temporary rig](../tools/player_locomotion/mannequin.cpp). A vertex shader
 skins the current pose. The [motion library](../assets/player/README.md)
@@ -48,7 +48,7 @@ python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx"
 Walk straight ahead to climb three 18 cm steps. The left lane has a ramp,
 the right lane has a blocking wall and the platform slopes down at the back.
 Pass `--replay` to see a short tap, two turns, a slow stair climb, a jog,
-a sprint and a stop in a 12-second loop. Use `--no-contacts` to hide markers.
+a sprint, a stop and a jump in a 12-second loop. Use `--no-contacts` to hide markers.
 For a reproducible capture, `--record 720` runs the replay in a hidden window
 and streams 720 PPM frames at 60 fps to stdout.
 
@@ -73,7 +73,11 @@ The demo bypasses the [crowd animation loader](../src/animated_model.cpp).
   toe pitch during swing, then solve the legs against the course. Send one
   palette to the GPU. The controller supplies all root travel.
 - The source clips cover forward travel. Strafing reduces arm swing.
-  Turns and airborne leg positions still use procedural movement.
+  Turns in place still use procedural steps.
+- Follow upward velocity with the takeoff clip and loop the airborne pose
+  during descent. Use a short floor probe to extend the legs before impact.
+  Replant the feet when the controller lands and blend the landing into
+  the current gait. Small drops get less arm movement and knee compression.
 
 ### Requirements for the foot solver
 
@@ -93,8 +97,8 @@ The demo bypasses the [crowd animation loader](../src/animated_model.cpp).
 The [regression tests](../tests/test_player_locomotion.cpp) cover short taps,
 a stationary 90° turn, a walk into a wall, stair ascent and descent, slopes,
 running and jumping at 30 and 120 Hz. They check loop and gait transitions,
-arm swing, contact timing, planted feet, segment lengths, controller paths
-and independent state for eight players.
+arm swing, contact timing, planted feet, segment lengths, controller paths,
+standing and running landings, small drops and independent state for eight players.
 
 ### After the feet feel right
 
@@ -102,8 +106,8 @@ and independent state for eight players.
    rig on the 650-vertex `Human+LowPoly1.fbx` and retarget clips to its skeleton.
    Keep source files private and encrypt only the derived character in the
    ordinary asset ZIP. Keep the contact markers when adapting the clips.
-2. **Expand the motion set.** Add strafing, backward travel and airborne
-   poses. Keep the existing physical upper body and
+2. **Expand the motion set.** Add strafing, backward travel and directional
+   pivots. Keep the existing physical upper body and
    first-person camera independent of leg adjustments.
 3. **Try remote players.** Feed [interpolated movement](../multiplayer/client/snapshots.cpp)
    to one animation state per visible [player](../multiplayer/client/players.cpp).

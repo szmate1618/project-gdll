@@ -175,6 +175,7 @@ void runAndJump(const CollisionWorld& world, int rate) {
     bool flight = false;
     for (int i = 0; i < rate * 2; ++i) {
         const auto& p = t.tick({1, 0, -90, true});
+        require(!p.airborne, "A running stride triggered a jump");
         if (!p.legs[0].planted && !p.legs[1].planted) flight = true;
     }
     require(flight && t.motion.pose().speed > 5, "Run lacks a flight phase");
@@ -183,6 +184,65 @@ void runAndJump(const CollisionWorld& world, int rate) {
         if (!t.player.grounded()) require(!p.legs[0].planted && !p.legs[1].planted, "Airborne foot lock");
     }
     require(t.player.grounded(), "Player did not land");
+}
+
+void jumpPose(const CollisionWorld& world, int rate, bool running) {
+    Trial t(world, rate, 8, 15);
+    FPSInput input;
+    input.forward = running ? 1.f : 0.f;
+    input.run = running;
+    for (int i = 0; i < rate; ++i) t.tick(input);
+    int impact = -1;
+    bool tucked = false, compressed = false;
+    for (int i = 0; i < rate * 3 / 2; ++i) {
+        const auto before = t.motion.pose();
+        input.jump = i == 0;
+        const auto& p = t.tick(input);
+        const auto root = t.player.feet();
+        for (int side = 0; side < 2; ++side) {
+            require(glm::distance(elbowDirection(before.gait, side), elbowDirection(p.gait, side)) < 14.f / rate,
+                    "Arm snapped during jump or recovery");
+            require(glm::distance(before.legs[side].foot.sole, p.legs[side].foot.sole) < 20.f / rate,
+                    "Foot snapped during jump or recovery");
+        }
+        if (!t.player.grounded()) {
+            require(p.airborne && !p.legs[0].planted && !p.legs[1].planted, "Foot planted during flight");
+            if (p.legs[0].foot.sole.y - root.y > .2f && p.legs[1].foot.sole.y - root.y > .15f &&
+                elbowDirection(p.gait, 1).y > -.25f) tucked = true;
+        } else {
+            require(!p.airborne, "Jump continued after landing");
+            if (impact < 0) {
+                impact = i;
+                // This lane is flat at y=0. The capsule retains a 2 mm skin above it.
+                for (const auto& leg : p.legs)
+                    require(leg.planted && std::abs(leg.foot.sole.y) < .001f,
+                            "Missing support at touchdown");
+            }
+            if (i - impact < rate / 4 && p.pelvis.y - root.y < .8f) compressed = true;
+        }
+    }
+    require(tucked && compressed, "Missing leg tuck or landing compression");
+    const auto& pose = t.motion.pose();
+    const auto expected = clips().sample(running ? 6.f : 0.f, pose.stridePhase, 2.5);
+    require(glm::distance(elbowDirection(expected, 1), elbowDirection(pose.gait, 1)) < .01f,
+            "Landing did not release back to the controller's gait");
+}
+
+void shortDrop(const CollisionWorld& world, int rate) {
+    // Drop from rest above the flat lane, roughly one stair height.
+    FPSState state;
+    state.feet = {8, .18f, 4};
+    PlayerLocomotion motion(clips());
+    motion.reset(state, world);
+    for (int i = 1; i <= rate; ++i) {
+        const float t = float(i) / rate;
+        state.feet.y = std::max(.002f, .18f - .5f * 9.81f * t * t);
+        state.grounded = state.feet.y == .002f;
+        state.verticalVelocity = state.grounded ? 0.f : -9.81f * t;
+        motion.update(1.f / rate, state, world);
+        require(elbowDirection(motion.pose().gait, 1).y < -.65f, "Short drop raised arms like a high jump");
+    }
+    require(motion.pose().legs[0].planted && motion.pose().legs[1].planted, "Drop left a foot in the air");
 }
 
 void independentPlayers(const CollisionWorld& world) {
@@ -215,6 +275,9 @@ int main() try {
         turnAndTap(world, rate);
         obstacles(world, rate);
         runAndJump(world, rate);
+        jumpPose(world, rate, false);
+        jumpPose(world, rate, true);
+        shortDrop(world, rate);
     }
     independentPlayers(world);
 } catch (const std::exception& e) {

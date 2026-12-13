@@ -70,7 +70,7 @@ void scroll(GLFWwindow* window, double, double delta) {
 viewer::FPSInput inputFor(GLFWwindow* window, Controls& c, float dt, float time) {
     viewer::FPSInput input;
     if (c.replay) {
-        // A short tap, two quarter turns, steps, then jog and sprint down the ramp.
+        // A short tap, two quarter turns, stairs, jog, sprint, stop and jump.
         const float turn = glm::smoothstep(1.3f, 1.9f, time) - glm::smoothstep(2.5f, 3.1f, time);
         input.yawDegrees = -90 + 90 * turn;
         if (time >= .45f && time < .55f) input.forward = 1;
@@ -79,6 +79,7 @@ viewer::FPSInput inputFor(GLFWwindow* window, Controls& c, float dt, float time)
             input.forward = 1;
             input.run = time >= 9.35f;
         }
+        input.jump = time >= 10.75f && time < 10.85f;
         return input;
     }
     auto held = [&](int k) { return glfwGetKey(window, k) == GLFW_PRESS; };

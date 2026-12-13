@@ -67,58 +67,96 @@ PlayerFootPose swingPose(const PlayerFootPose& a, const PlayerFootPose& b, float
 
 void PlayerLocomotion::reset(const FPSState& player, const CollisionWorld& world) {
     pose_ = {};
-    swings_ = {};
     elapsed_ = 0;
-    gaitSpeed_ = stepWait_ = unsupportedTime_ = 0;
+    unsupportedTime_ = landingAge_ = landingStrength_ = 0;
+    initialized_ = true;
+    pose_.airborne = !player.grounded;
+    root_ = player.feet;
+    pose_.gait = gaits_.sample(0, 0, 0);
+    placeFeet(player.bodyYawDegrees, world);
+    solveLegs(stanceYaw_, 0);
+}
+
+void PlayerLocomotion::placeFeet(float yaw, const CollisionWorld& world) {
+    swings_ = {};
+    gaitSpeed_ = stepWait_ = 0;
     nextFoot_ = 1;
     turning_ = false;
-    initialized_ = true;
-    grounded_ = player.grounded;
-    root_ = player.feet;
-    stanceYaw_ = player.bodyYawDegrees;
-    pose_.gait = gaits_.sample(0, 0, 0);
+    stanceYaw_ = yaw;
     for (int i = 0; i < 2; ++i) {
         auto& leg = pose_.legs[i];
         const auto p = home(root_, stanceYaw_, i);
-        const auto support = grounded_ ? landing(world, p, stanceYaw_) : std::nullopt;
+        const auto support = pose_.airborne ? std::nullopt : landing(world, p, stanceYaw_);
         leg.foot = leg.landing = support.value_or(PlayerFootPose{p, up, stanceYaw_});
         leg.planted = support.has_value();
     }
-    solveLegs(stanceYaw_, 0);
 }
 
 void PlayerLocomotion::update(float dt, const FPSState& player, const CollisionWorld& world) {
     if (!std::isfinite(dt) || dt <= 0) return;
     glm::vec3 travel = player.feet - root_;
-    // Drop locks on landing, teleports, large network corrections and long pauses.
-    if (!initialized_ || dt > .1f || (!grounded_ && player.grounded) ||
-        glm::length(travel) > .4f + 9.f * dt) {
+    // Drop locks on teleports, large network corrections and long pauses.
+    if (!initialized_ || dt > .1f || glm::length(travel) > .4f + 9.f * dt) {
         reset(player, world);
         return;
     }
     root_ = player.feet;
     elapsed_ += dt;
+    if (pose_.airborne && player.grounded) {
+        // Reacquire support immediately, retaining the airborne upper body
+        // for the landing blend. Small drops need much less compression.
+        pose_.airborne = false;
+        landingAge_ = 0;
+        landingStrength_ = glm::smoothstep(.08f, .4f, unsupportedTime_);
+        placeFeet(player.bodyYawDegrees, world);
+    }
     // At speed a capsule can briefly lose contact crossing a descending
     // stair edge. Preserve the step through that gap, but release on takeoff.
     unsupportedTime_ = player.grounded ? 0 : unsupportedTime_ + dt;
-    if (unsupportedTime_ > .08f || (!player.grounded && player.verticalVelocity > 0)) grounded_ = false;
+    if (unsupportedTime_ > .08f || (!player.grounded && player.verticalVelocity > 0)) pose_.airborne = true;
     const auto velocity = glm::vec3(travel.x, 0, travel.z) / dt;
     pose_.speed = glm::length(velocity);
-    if (grounded_) {
+    if (pose_.airborne)
+        flight(dt, travel, player, world);
+    else
         advanceFeet(dt, velocity, player.bodyYawDegrees, world);
-    } else {
-        for (int i = 0; i < 2; ++i) {
-            auto& leg = pose_.legs[i];
-            const auto tucked = home(root_, player.bodyYawDegrees, i) + .09f * up
-                                + sign(i) * .10f * forward(player.bodyYawDegrees);
-            leg.foot.sole = glm::mix(leg.foot.sole + travel, tucked, 1.f - std::exp(-16.f * dt));
-            leg.foot.normal = up;
-            leg.foot.yawDegrees = player.bodyYawDegrees;
-            leg.landing = leg.foot;
-            leg.planted = false;
+    solveLegs(player.bodyYawDegrees, dt);
+}
+
+void PlayerLocomotion::flight(float dt, glm::vec3 travel, const FPSState& player,
+                              const CollisionWorld& world) {
+    // Estimate the time to support to extend the legs before touchdown.
+    // Only the controller can actually land the character.
+    float extend = 0;
+    if (player.verticalVelocity < 0) {
+        const auto floor = world.walkingGroundAt(root_.x, root_.z, root_.y - 1.f, root_.y + .05f);
+        if (floor) {
+            const float seconds = (root_.y - floor->height) / -player.verticalVelocity;
+            extend = 1.f - glm::smoothstep(.02f, .20f, seconds);
         }
     }
-    solveLegs(player.bodyYawDegrees, dt);
+    const bool rising = player.verticalVelocity > 0;
+    const auto motion = gaits_.airborne(unsupportedTime_, rising);
+    const float response = 1.f - std::exp(-14.f * dt);
+    // Keep a short step down from throwing both arms out.
+    const float reach = rising ? 1.f : glm::smoothstep(.08f, .35f, unsupportedTime_);
+    pose_.gait = blendGait(pose_.gait, motion, response * reach);
+    const float yaw = player.bodyYawDegrees;
+    const auto facing = forward(yaw);
+    for (int i = 0; i < 2; ++i) {
+        auto& leg = pose_.legs[i];
+        const auto& side = motion.sides[i];
+        const auto tuck = up * (.72f * side.lift) + facing * (sign(i) * .10f);
+        const auto target = home(root_, yaw, i) + (1.f - extend) * tuck;
+        const float pitch = (1.f - extend) * std::clamp(side.pitch, 0.f, 1.f);
+        const auto normal = std::cos(pitch) * up + std::sin(pitch) * facing;
+        const float weight = glm::mix(response, 1.f, extend);
+        leg.foot.sole = glm::mix(leg.foot.sole + travel, target, weight);
+        leg.foot.normal = glm::normalize(glm::mix(leg.foot.normal, normal, weight));
+        leg.foot.yawDegrees = yaw;
+        leg.landing = leg.foot;
+        leg.planted = false;
+    }
 }
 
 void PlayerLocomotion::sampleGait(float dt, float interval, glm::vec3 velocity, float yaw) {
@@ -145,7 +183,19 @@ void PlayerLocomotion::sampleGait(float dt, float interval, glm::vec3 velocity, 
         const float maxCorrection = .45f * dt;
         phase = glm::fract(starting ? target : phase + std::clamp(correction, -maxCorrection, maxCorrection));
     }
-    pose_.gait = gaits_.sample(gaitSpeed_, pose_.stridePhase, elapsed_);
+    auto gait = gaits_.sample(gaitSpeed_, pose_.stridePhase, elapsed_);
+    if (landingStrength_ > 0) {
+        landingAge_ += dt;
+        // Absorb the impact while the controller is already free to move.
+        // Return to the live stride before the source's long settling tail.
+        const float weight = landingStrength_ * (1.f - glm::smoothstep(.12f, .48f, landingAge_));
+        gait = blendGait(gait, gaits_.landing(landingAge_ * 1.35f), weight);
+        const float response = glm::mix(1.f - std::exp(-20.f * dt), 1.f,
+                                        glm::smoothstep(.07f, .16f, landingAge_));
+        gait = blendGait(pose_.gait, gait, response);
+        if (weight == 0) landingStrength_ = 0;
+    }
+    pose_.gait = gait;
 }
 
 void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float yaw, const CollisionWorld& world) {
@@ -250,7 +300,7 @@ void PlayerLocomotion::solveLegs(float yaw, float dt) {
     }
     // Ease the rise as the trailing foot unloads on stairs. Downward corrections
     // are constrained by leg reach, so must take effect immediately.
-    if (grounded_ && dt > 0 && pose_.pelvis.y > previousY)
+    if (!pose_.airborne && dt > 0 && pose_.pelvis.y > previousY)
         pose_.pelvis.y = glm::mix(previousY, pose_.pelvis.y, 1.f - std::exp(-19.f * dt));
     for (auto& leg : pose_.legs) {
         leg.hip += pose_.pelvis;
