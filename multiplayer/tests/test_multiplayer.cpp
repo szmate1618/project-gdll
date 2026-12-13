@@ -76,6 +76,31 @@ void protocol() {
     const auto bytes = encode(s);
     const auto copy = std::get<Snapshot>(decode(bytes.data(), bytes.size()));
     require(copy.players[0].holdingProp, "Snapshot lost held-prop camera lock state");
+    {
+        auto held = s;
+        auto& p = held.players.front();
+        const glm::vec3 point(.15f,.03f,-.2f);
+        for (const auto grip : {PlayerGrip{PlayerGrip::Space::Box, 7, point},
+                                PlayerGrip{PlayerGrip::Space::GroundItem, 9000000000ull, point},
+                                PlayerGrip{PlayerGrip::Space::World, 0, player.movement.feet + point}}) {
+            p.grip = grip;
+            const auto packet = encode(held);
+            const auto received = std::get<Snapshot>(decode(packet.data(), packet.size())).players.front().grip;
+            require(received && received->space == grip.space && received->id == grip.id &&
+                    received->point == grip.point, "Lost the frame or point of a held grip");
+        }
+        p.grip = PlayerGrip{PlayerGrip::Space::Box, maxBoxes, point};
+        rejects([&] { encode(held); }, "Invalid grip box encoded");
+        p.grip = PlayerGrip{PlayerGrip::Space::GroundItem, std::uint64_t(1) << 63, point};
+        rejects([&] { encode(held); }, "Client-only item ID encoded in a grip");
+        p.grip = PlayerGrip{PlayerGrip::Space::GroundItem, 3, {0, 0, 4.1f}};
+        rejects([&] { encode(held); }, "Invalid item-local contact encoded");
+        p.grip = PlayerGrip{static_cast<PlayerGrip::Space>(9), 3, point};
+        rejects([&] { encode(held); }, "Invalid grip space encoded");
+        p.grip = PlayerGrip{PlayerGrip::Space::Box, 0, point};
+        p.holdingProp = false;
+        rejects([&] { encode(held); }, "Released hand kept an anchor");
+    }
     require(copy.boxes.at(0).removed, "Snapshot round trip lost retired box state");
     require(copy.players[0].movement.bodyYawDegrees == 37.f, "Snapshot lost prone collision orientation");
     require(copy.players[0].movement.posture == 1.375f, "Snapshot lost partial posture progress");
@@ -779,12 +804,15 @@ void remotePostureInterpolation(const std::filesystem::path& asset) {
     PlayerState player; player.id = 1; player.movement.feet = {2, .002f, 0};
     player.movement.bodyYawDegrees = 175;
     player.yaw = -173;
+    player.holdingProp = true;
+    player.grip = PlayerGrip{PlayerGrip::Space::World, 0, {3,1,.1f}};
     player.movement.verticalVelocity = 3;
     player.pitch = -15;
     before.players.push_back(player);
     auto after = before; after.tick = 72;
     after.players.front().movement.bodyYawDegrees = -175;
     after.players.front().yaw = 157;
+    after.players.front().grip->point.z = .3f;
     after.players.front().movement.verticalVelocity = -1;
     after.players.front().pitch = 35;
     after.players.front().movement.feet.x = 4;
@@ -800,6 +828,8 @@ void remotePostureInterpolation(const std::filesystem::path& asset) {
     require(std::abs(shown.bodyYawDegrees) == 180.f && snapshots.players().front().yaw == 172.f &&
             snapshots.players().front().pitch == 10.f &&
             shown.verticalVelocity == 1.f, "Remote turn or jump ignored the presentation clock");
+    require(snapshots.players().front().grip && std::abs(snapshots.players().front().grip->point.z - .2f) < .001f,
+            "World grip skipped interpolation");
     after.tick = 84;
     after.players.front().movement.feet.x = 62;
     snapshots.push(after, 10.2);
@@ -1248,17 +1278,23 @@ void serverObjectHandling(const std::filesystem::path& asset) {
             require(!world.players().at(id).interaction.grabbing(), "Server must drop the grip on left release");
             send(true);
             require(world.players().at(id).interaction.heldBox() == 0, "Server must grab while left is held");
+            const auto grab = world.snapshot(id).players.front().grip;
+            require(grab && grab->space == PlayerGrip::Space::Box && grab->id == 0 &&
+                    std::abs(grab->point.z - .2f) < .005f, "Box contact was not captured in local space");
             Command rotate; rotate.sequence = ++sequence; rotate.slot = static_cast<std::uint8_t>(viewer::handlingSlot);
             rotate.movement.yawDegrees = -90; rotate.left = rotate.right = true; rotate.drag = {100, 40};
             world.submit(id, Commands{{rotate}}); world.step();
             require(world.players().at(id).interaction.rotating() &&
                 !world.players().at(id).interaction.charging() && world.snapshot(id).players[0].holdingProp,
                 "Server right-drag must rotate the held prop without charging a throw");
+            const auto rotated = world.snapshot(id).players.front().grip;
+            require(rotated && rotated->point == grab->point, "Rotating a box moved its local contact");
             send(true);
             require(world.players().at(id).interaction.grabbing() && !world.players().at(id).interaction.rotating(),
                 "Releasing right rotation must preserve the left grip");
             send(true, true); send(true);
             require(!world.players().at(id).interaction.grabbing(), "Server F tap did not drop the grip");
+            require(!world.snapshot(id).players.front().grip, "Dropped box retained a hand anchor");
             send(); send(true);
             require(world.players().at(id).interaction.heldBox() == 0, "Server failed to regrab after dropping");
         }
@@ -1322,6 +1358,9 @@ void serverCraftingGestures(const std::filesystem::path& asset) {
                 })==1;
             }(),
         "Leaving a Crafting drawer must immediately publish one held physical nail despite duplicate commands");
+    const auto heldItem = world.snapshot(id).players.front().grip;
+    require(heldItem && heldItem->space == PlayerGrip::Space::GroundItem &&
+            heldItem->id == scene.groundItems->poses().front().entry.id, "Held item lost its stable ID");
     send({{Action::HandEndDrag,"",""}});
     require(!player.handInventory.active() && player.inventory.quantity("nails")==19 && scene.groundItems->count()==1 &&
             groundPose(*scene.groundItems,"nails").entry.quantity==1,

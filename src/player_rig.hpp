@@ -35,6 +35,10 @@ struct PlayerUpperBody {
 
 using PlayerPalette = std::array<glm::mat4, 20>;
 PlayerPalette playerSkinMatrices(const PlayerLocomotionPose& pose, const PlayerUpperBody& body = {});
+// Seat-eye frame, X right, Y up, -Z forward. Footwell depth is measured
+// down from the eye in metres. The caller applies the live chassis transform.
+// Steering is the front axle angle in radians, positive to the driver's left.
+PlayerPalette seatedPlayerSkinMatrices(PlayerUpperBody body, float footwellDepth, bool driver, float steering = 0);
 
 struct PlayerSkinVertex {
     glm::vec3 position;

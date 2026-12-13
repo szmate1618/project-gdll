@@ -238,6 +238,12 @@ void Snapshots::apply(Scene& scene, double now) {
             p.movement.lean = glm::mix(before.movement.lean, p.movement.lean, t);
             p.movement.posture = glm::mix(before.movement.posture, p.movement.posture, t);
             p.melee = viewer::interpolatePlayerBodyPose(before.melee,p.melee,t);
+            // Box and item contacts follow the displayed rigid transform.
+            // Only a prop without a replica needs a buffered world point.
+            if (p.grip && before.grip && p.grip->space == PlayerGrip::Space::World &&
+                before.grip->space == PlayerGrip::Space::World &&
+                glm::distance(p.grip->point, before.grip->point) < .5f)
+                p.grip->point = glm::mix(before.grip->point, p.grip->point, t);
         }
         break;
     }

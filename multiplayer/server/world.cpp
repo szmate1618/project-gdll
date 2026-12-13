@@ -20,6 +20,23 @@
 
 namespace multiplayer {
 namespace {
+std::optional<PlayerGrip> playerGrip(const Scene& scene, const viewer::PlayerInteraction& interaction) {
+    const auto grip = interaction.heldGrip();
+    if (!grip) return {};
+    if (const auto box = scene.boxes->indexOf(grip->prop))
+        return PlayerGrip{PlayerGrip::Space::Box, *box, grip->localPoint};
+    // Articulated panels share their parent item's ID but have a different
+    // frame. Only a grip on the root can be reconstructed from that ID.
+    if (const auto* item = scene.groundItems->find(grip->prop);
+        item && scene.groundItems->prop(item->id) == grip->prop) {
+        const auto& grips = item->item.grips();
+        const auto point = grip->localPoint == glm::vec3(0) && !grips.empty() ?
+                           grips.front().position : grip->localPoint;
+        return PlayerGrip{PlayerGrip::Space::GroundItem, item->id, point};
+    }
+    return PlayerGrip{PlayerGrip::Space::World, 0, grip->prop.pointState(grip->localPoint).point};
+}
+
 glm::vec3 shotMuzzlePosition(const ServerPlayer& player, const Command& command) {
     const auto origin = player.camera.position();
     if (command.firearmShot && command.firearmShot->muzzlePosition) {
@@ -842,7 +859,8 @@ Snapshot World::snapshot(std::uint32_t id) {
         s.players.back().swordSampleSeconds = static_cast<float>(viewer::SimulationClock::instance().seconds());
         s.players.back().flashlight = player.held.flashlight && !viewer::equippedTorchItem(player.weapons,player.inventory);
         s.players.back().handInventoryActive = player.handInventory.active();
-        s.players.back().holdingProp = player.interaction.heldProp().has_value() || player.interaction.settingGrip();
+        s.players.back().grip = playerGrip(scene_, player.interaction);
+        s.players.back().holdingProp = s.players.back().grip.has_value() || player.interaction.settingGrip();
         s.players.back().handAccessRemaining = static_cast<float>(player.handInventory.remaining());
         s.players.back().handStoreRejections = player.handInventory.rejectedStores();
         // IDs remain explicit as players acquire additional stack instances.

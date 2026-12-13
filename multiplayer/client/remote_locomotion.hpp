@@ -4,7 +4,17 @@
 #include "protocol.hpp"
 #include <map>
 
+namespace viewer { class VehicleLayer; class BoxLayer; class GroundItems; }
+
 namespace multiplayer {
+// Borrowed for one draw update. Resolve body-local contacts against the
+// transforms actually being displayed, including vehicle prediction.
+struct PlayerPoseSources {
+    const viewer::VehicleLayer* vehicles = nullptr;
+    const viewer::BoxLayer* boxes = nullptr;
+    const viewer::GroundItems* items = nullptr;
+};
+
 // The buffered snapshot clock owns playback. Rendering the same sample again
 // must not advance a gait, release a foot lock or re-probe the scene.
 class RemoteLocomotion {
@@ -13,7 +23,7 @@ public:
     RemoteLocomotion(const RemoteLocomotion&) = delete;
     RemoteLocomotion& operator=(const RemoteLocomotion&) = delete;
     void update(const std::vector<PlayerState>& players, std::uint32_t self, double seconds,
-                const viewer::CollisionWorld& world);
+                const viewer::CollisionWorld& world, PlayerPoseSources sources = {});
     const viewer::PlayerPalette* palette(std::uint32_t id) const;
     void clear() { actors_.clear(); }
 private:
@@ -24,6 +34,7 @@ private:
         glm::vec3 feet{};
         viewer::PlayerPalette palette;
         double time = 0;
+        bool seated = false;
     };
     viewer::PlayerGaits gaits_;
     std::map<std::uint32_t, Actor> actors_;

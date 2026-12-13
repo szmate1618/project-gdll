@@ -49,7 +49,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 93; // Regional zombie stains and compact stain-only setup revisions.
+constexpr std::uint32_t protocolVersion = 94; // Physical prop grip anchors for remote hands.
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
 constexpr std::uint64_t signalLifetimeTicks = 6 * 60, signalCooldownTicks = 60;
@@ -196,6 +196,14 @@ struct RaceProgress {
     double seconds = 0;
     bool finished = false;
 };
+// A replicated rigid body carries its contact in local metres. Other props
+// supply a world point without exposing process-local physics handles.
+struct PlayerGrip {
+    enum class Space : std::uint8_t { World = 1, Box, GroundItem };
+    Space space = Space::World;
+    std::uint64_t id = 0;
+    glm::vec3 point{0};
+};
 struct PlayerState {
     std::uint32_t id = 0;
     std::uint64_t resolved = 0;
@@ -231,6 +239,7 @@ struct PlayerState {
     viewer::PlayerAttributes attributes{}; // Server owned; local rendering uses the observer's values.
     std::optional<ArenaProgress> arena{};
     viewer::CombatFeedbackState combatFeedback{};
+    std::optional<PlayerGrip> grip{};
 };
 struct ZombieState {
     std::uint32_t id = 0, asset = 0;

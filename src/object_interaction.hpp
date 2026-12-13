@@ -11,6 +11,10 @@ class NailInteraction;
 class BindingInteraction;
 class GripInteraction;
 enum class Hand { Left, Right, Throw }; // Grip, rotate, and charged throw/push actions.
+struct HeldPropGrip {
+    PhysicsProp prop;
+    glm::vec3 localPoint; // Metres from the body origin, in its current local frame.
+};
 
 // One persistent prop grip. The ordinary BoxLayer must outlive the grip.
 class ObjectInteraction {
@@ -32,6 +36,7 @@ public:
     bool grabbing() const { return settingGrip() || heldProp().has_value(); }
     std::optional<std::size_t> heldBox() const;
     std::optional<PhysicsProp> heldProp() const;
+    std::optional<HeldPropGrip> heldGrip() const;
     // Positive dy moves upward in world Y; dx follows the grab's camera right.
     void moveMouse(float dx, float dy);
     bool adjustDistance(float wheel); // Positive wheel moves an active drag farther away; 0.35–3 m.

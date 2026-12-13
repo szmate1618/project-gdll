@@ -75,8 +75,8 @@ python3 tools/player_locomotion/prepare.py "$HOME/Downloads/Human+LowPoly1.fbx"
 ```
 
 The last command checks the prepared model on an OpenGL display and saves
-`build/players-rig.ppm`, `build/players-rig-moving.ppm` and
-`build/players-rig-stances.ppm`. Without a screenshot
+`build/players-rig.ppm`, `build/players-rig-moving.ppm`,
+`build/players-rig-stances.ppm` and `build/players-rig-seats.ppm`. Without a screenshot
 argument the test uses small synthetic patches so a clean checkout can run it.
 Join a [multiplayer session](../multiplayer/README.md) to see other players move.
 The local first-person view and character editor stay unchanged.
@@ -90,14 +90,20 @@ The local first-person view and character editor stay unchanged.
   own gait and foot locks. [Snapshots](../multiplayer/client/snapshots.cpp)
   interpolate view and body yaw independently on the short arc, along with
   pitch, posture, lean, jump velocity, physical arms and feet. A stalled
-  presentation clock holds the pose. Large corrections, long
-  gaps, departures, reconnects, mission restarts and seat changes discard stale contacts.
-  The rig needs no new messages, joint palettes or model data on the network.
+  presentation clock freezes the gait while seats and hands can still follow
+  their moving objects. Large corrections, long gaps, departures, reconnects,
+  mission restarts and seat changes discard stale contacts.
+- [Protocol 94](../multiplayer/protocol.hpp) adds an optional grip to the
+  existing player snapshot. Rebuild both client and server. An empty hand
+  costs no extra bytes. A held prop adds a one-byte kind, a point in metres
+  and, for replicated bodies, a stable ID. A grip editor with no body adds
+  only the kind. Joint matrices and model data stay on the client.
 - The [renderer](../multiplayer/client/players.cpp) projects the six existing
   painted surfaces in the bind pose and maps the front face stamp onto the head.
-  Flat artwork can stretch or show seams on limbs. All living players on foot
-  use the rig. Seats and death retain the original renderer. The local view
-  and held-object rendering still use their existing presentation.
+  Flat artwork can stretch or show seams on limbs. Living remote players use
+  the rig on foot and in valid seats. Death and unavailable seats fall back
+  to the original renderer. The local view and held-object rendering stay
+  unchanged.
 
 ### Private model and packaging
 
@@ -172,9 +178,20 @@ reversals and blocked rises. The movement controller owns timing and clearance.
   and forearm snapshots drive palm targets and elbow directions. Each arm
   can leave ground support independently. Unreachable targets stop at full
   extension. The model has rigid hands with no individual finger joints.
-- The prop and hand inventory flags drive a two-handed reach. They supply no
-  object-specific grip points. Ground support takes precedence during a crawl.
-  These poses are procedural and add no baked animation data.
+- For a [physical grab](../src/object_interaction.cpp), the left palm follows
+  the grab point in the displayed box or ground item's local frame. A centre
+  grab uses the first authored item grip when available or the near face of
+  a box. The right hand supports a box at its nearest point if there is
+  room for both hands. During a crawl that hand supports the body instead.
+  Props without a replicated body, including individual canopy panels, use
+  a buffered world point. The hand inventory, grip editor and missing bodies
+  fall back to a general reach.
+- [Seated poses](../src/player_seated.cpp) use the configured seat eye and
+  the predicted chassis rotation, including pitch and roll. The knees bend
+  to fit the estimated footwell. Passengers rest both hands above their
+  thighs. Driver hands turn about an estimated wheel centre using the two
+  front axle directions. Tire spin has no effect on the pose. These poses
+  are procedural and add no baked animation data.
 
 ### Requirements for the foot solver
 
@@ -201,7 +218,8 @@ backward arm swing, diagonal hip alignment, sprint pivots, leaning into curves
 and angle wraparound. Posture checks include a partial reversal, a diagonal
 lean against a wall, alternating crawl reaches, a ramp and prone turns.
 [Remote playback tests](../multiplayer/tests/test_remote_locomotion.cpp) cover
-independent hand targets, reach limits, stale contacts and mixed stances.
+independent hand targets, reach limits, stale contacts, mixed stances, moving
+grabs, four seats, steering, seat swaps and same-frame exits.
 
 ### Next steps
 
@@ -210,8 +228,9 @@ independent hand targets, reach limits, stale contacts and mixed stances.
    Pay attention to arm timing when a reversal puts both feet down in quick
    succession. Keep the existing physical upper body and first-person camera
    independent of leg adjustments.
-2. **Extend the rig to seated poses and precise grips.** Fit the hips to
-   each seat and supply actual grip points for held-object contacts.
+2. **Refine contact placement.** Author wheel centres and floor heights for
+   individual vehicles. Add palm orientation and a second authored contact
+   for two-handed items, then check clearance across the full reach.
 3. **Treat vaults as gameplay.** Keep [ordinary steps](../src/character_step.hpp)
    up to the configured 30 cm. For taller obstacles check approach, height,
    depth, headroom, path clearance and landing support. Validate the move

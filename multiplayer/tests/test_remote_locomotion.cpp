@@ -1,6 +1,9 @@
 #include "client/remote_locomotion.hpp"
 #include "collision_world.hpp"
+#include "ground_items.hpp"
 #include "interior_fixture.hpp"
+#include "vehicle_player.hpp"
+#include "vehicle_layer.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +17,136 @@ void require(bool ok, const char* message) {
 glm::vec3 point(const viewer::PlayerPalette& pose, int bone, glm::vec3 p) {
     return glm::vec3(pose[bone] * glm::vec4(p, 1));
 }
+
+void seats(const viewer::CollisionWorld& world) {
+    using namespace multiplayer;
+    using glm::vec3;
+    viewer::VehicleLayer cars(std::make_shared<viewer::PhysicsWorld>());
+    cars.add({2, .68f, -4});
+    RemoteLocomotion playback(VIEWER_PLAYER_GAITS);
+    std::vector<PlayerState> players(4);
+    for (std::size_t i = 0; i < players.size(); ++i) {
+        auto& p = players[i];
+        p.id = 2 + i;
+        p.vehicle = 0;
+        p.seat = i;
+        p.movement.feet = {18, .002f, -11}; // Buffered movement lags the live vehicle.
+        p.movement.grounded = true;
+    }
+    const viewer::playerRig::Side left(0);
+    const auto sample = [&](bool steeringRight = false) {
+        playback.update(players, 1, 3, world, {&cars});
+        for (const auto& p : players) {
+            const auto* palette = playback.palette(p.id);
+            require(palette, "Missing seated player");
+            const auto eye = viewer::vehicleSeat(cars, p.vehicle, p.seat);
+            const auto local = [&](int slot, vec3 bind) {
+                return glm::inverse(cars.pose(0).chassis.rotation) * (point(*palette, slot, bind) - eye);
+            };
+            const auto hip = local(left.thigh, left.hip);
+            const auto knee = local(left.shin, left.knee);
+            const auto ankle = local(left.foot, left.ankle);
+            const auto hand = local(left.hand, left.palm);
+            const viewer::playerRig::Side right(1);
+            const auto other = local(right.hand, right.palm);
+            require(glm::length(local(viewer::playerRig::head, {0, 1.7f, .075f})) < .09f &&
+                    hip.y < -.74f && hip.y > -.89f && knee.z < hip.z - .35f && ankle.y < knee.y - .28f,
+                    "Seated pose missed its eye socket or folded the wrong way");
+            require(std::abs(glm::distance(hip, knee) - .43f) < .001f &&
+                    std::abs(glm::distance(knee, ankle) - .43f) < .001f, "Seated leg stretched");
+            require(p.seat == 0 ? hand.y > -.4f && hand.z < -.35f : hand.y < -.55f && hand.y > knee.y,
+                    "Driver and passenger hand placements were not distinct");
+            require(steeringRight && p.seat == 0 ? hand.y - other.y > .14f : std::abs(hand.y - other.y) < .006f,
+                    "Driver missed a turn or steering moved passenger hands");
+        }
+    };
+    sample();
+    auto car = cars.pose(0);
+    car.chassis.center = {-8, 4, 12};
+    car.chassis.rotation = glm::angleAxis(1.3f, vec3(0,1,0)) * glm::angleAxis(.42f, vec3(0,0,1));
+    for (auto& wheel : car.wheels)
+        wheel = glm::mat4_cast(car.chassis.rotation) * wheel * glm::mat4_cast(glm::angleAxis(2.2f, vec3(0,1,0)));
+    cars.setPose(0, car, {});
+    const auto forward = car.chassis.rotation * vec3(0,0,-1);
+    for (auto& p : players) p.yaw = glm::degrees(std::atan2(forward.z, forward.x));
+    sample(); // Same snapshot clock. Rigid transforms must still follow the chassis.
+    const auto steer = car.chassis.rotation * glm::angleAxis(-.34f, vec3(0,1,0)) * glm::inverse(car.chassis.rotation);
+    for (int i = 0; i < 2; ++i) car.wheels[i] = glm::mat4_cast(steer) * car.wheels[i];
+    cars.setPose(0, car, {});
+    sample(true);
+    std::swap(players[0].seat, players[3].seat);
+    sample(true);
+    auto& p = players.front();
+    p.vehicle = noVehicle;
+    p.seat = noVehicleSeat;
+    playback.update(players, 1, 3, world, {&cars});
+    require(glm::distance(point(*playback.palette(2), left.foot, left.ankle), p.movement.feet) < .2f,
+            "Same-tick vehicle exit retained the seated palette");
+
+    // The shallowest cabins have about a metre from eye level to the floor.
+    for (bool driver : {false, true}) {
+        const auto seated = viewer::seatedPlayerSkinMatrices({}, 1.01f, driver);
+        const auto ankle = point(seated, left.foot, left.ankle);
+        const auto knee = point(seated, left.shin, left.knee);
+        require(ankle.y >= -1.01f + .085f && ankle.z < knee.z - .3f &&
+                std::abs(glm::distance(knee, ankle) - .43f) < .001f, "Feet penetrated a shallow footwell");
+    }
+}
+
+void grips(const viewer::CollisionWorld& world) {
+    using namespace multiplayer;
+    using glm::vec3;
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::BoxLayer boxes(physics);
+    viewer::GroundItems items(physics);
+    const auto box = boxes.add({0,1.4f,-.5f}, {.4f,.26f,.22f});
+    RemoteLocomotion playback(VIEWER_PLAYER_GAITS);
+    std::vector<PlayerState> players(1);
+    auto& p = players.front();
+    p.id = 2;
+    p.movement.grounded = true;
+    p.holdingProp = true;
+    p.grip = PlayerGrip{PlayerGrip::Space::Box, box, {-.155f,.03f,.11f}};
+    const auto sample = [&](double time) { playback.update(players, 1, time, world, {nullptr,&boxes,&items}); };
+    const auto palm = [&](int i) {
+        const viewer::playerRig::Side side(i);
+        return point(*playback.palette(2), side.hand, side.palm);
+    };
+    sample(1);
+    require(glm::distance(palm(0), boxes.pointState(box, p.grip->point).point) < .002f &&
+            std::abs(palm(1).z + .39f) < .002f && palm(1).x > .1f, "Hands missed the two box contacts");
+    const auto anchor = p.grip->point;
+    p.grip->point = {};
+    sample(1);
+    require(palm(0).x < 0 && palm(1).x > 0 && std::abs(palm(0).z + .39f) < .002f,
+            "Centre grip buried the palm or crossed the arms");
+    p.grip->point = anchor;
+    const auto feet = (*playback.palette(2))[viewer::playerRig::Side(0).foot];
+    boxes.setPose(box, {.02f,1.39f,-.46f}, glm::angleAxis(.55f, vec3(0,1,0)));
+    sample(1);
+    require(glm::distance(palm(0), boxes.pointState(box, p.grip->point).point) < .002f &&
+            (*playback.palette(2))[viewer::playerRig::Side(0).foot] == feet,
+            "A moving box slipped through the palm or advanced the gait");
+    boxes.retire(box);
+    sample(1.3);
+    require(glm::distance(palm(0), vec3(-.155f,1.43f,-.39f)) > .05f, "Retired box retained a grip");
+
+    viewer::ItemInventoryConfig config{"Parcel","equipment",1,1};
+    config.model.massKg = .6f;
+    const auto id = items.add(viewer::Item("parcel", config, {}, {}), 0, {}, {-.14f,1.36f,-.4f}, {},
+                              glm::angleAxis(-.5f, vec3(0,1,0)));
+    p.grip = PlayerGrip{PlayerGrip::Space::GroundItem, id, {.02f,0,.06f}};
+    sample(1.5);
+    require(glm::distance(palm(0), items.prop(id)->pointState(p.grip->point).point) < .002f,
+            "Hand missed the item-local grip");
+    p.grip = PlayerGrip{PlayerGrip::Space::World, 0, {-.18f,1.4f,-.42f}};
+    sample(1.55);
+    require(glm::distance(palm(0), p.grip->point) < .002f, "World contact was transformed twice");
+    p.holdingProp = false;
+    p.grip.reset();
+    for (int i = 1; i <= 12; ++i) sample(1.55 + i * .02);
+    require(palm(0).y < 1.1f && palm(1).y < 1.1f, "Prop release left an arm attached");
+}
 } // namespace
 
 int main() try {
@@ -23,6 +156,8 @@ int main() try {
     interior_fixture::quad(model, {-30,0,-30}, {-30,0,30}, {30,0,30}, {30,0,-30}, "terrain");
     interior_fixture::bounds(model);
     const viewer::CollisionWorld world(model);
+    seats(world);
+    grips(world);
     RemoteLocomotion playback(VIEWER_PLAYER_GAITS);
     std::vector<PlayerState> players(maxPlayers);
     for (std::size_t i = 0; i < players.size(); ++i) {

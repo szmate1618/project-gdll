@@ -17,6 +17,7 @@ public:
     std::optional<std::size_t> grabbedDoor() const { return doors_.grabbedDoor(); }
     std::optional<std::size_t> heldBox() const { return objects_.heldBox(); }
     std::optional<PhysicsProp> heldProp() const { return objects_.heldProp(); }
+    std::optional<HeldPropGrip> heldGrip() const { return objects_.heldGrip(); }
     bool press(Hand hand, const Camera& camera, DoorLayer& doors, BoxLayer& boxes,
                const CollisionWorld& world, double seconds);
     void release(Hand hand, const Camera& camera, DoorLayer& doors, BoxLayer& boxes,

@@ -811,6 +811,40 @@ void medicalRecords(Wire& w, std::optional<viewer::PlayerHealth>& medical, const
     }
     if (w.reading) medical = std::move(restored);
 }
+void playerGrip(Wire& w, PlayerState& player) {
+    auto& grip = player.grip;
+    if (w.reading) grip.reset();
+    if (!player.holdingProp) {
+        if (grip) throw std::runtime_error("Released player still has a prop grip");
+        return;
+    }
+    // A grip editor can own the interaction without holding a rigid body.
+    std::uint8_t kind = grip ? static_cast<std::uint8_t>(grip->space) : 0;
+    w.integer(kind);
+    if (!kind) {
+        if (grip) throw std::runtime_error("Invalid prop grip kind");
+        return;
+    }
+    if (w.reading) grip.emplace().space = static_cast<PlayerGrip::Space>(kind);
+    if (grip->space != PlayerGrip::Space::World) w.integer(grip->id);
+    w.vector(grip->point);
+    switch (grip->space) {
+    case PlayerGrip::Space::Box:
+        if (grip->id < maxBoxes && glm::length(grip->point) <= 4.f) return;
+        break;
+    case PlayerGrip::Space::GroundItem:
+        // The high bit marks a client prediction. Authored item grips use
+        // the same per-axis limit as Item::withCrafting.
+        if (grip->id && grip->id < (std::uint64_t(1) << 63) &&
+            glm::all(glm::lessThanEqual(glm::abs(grip->point), glm::vec3(4)))) return;
+        break;
+    case PlayerGrip::Space::World:
+        if (grip->id == 0) return;
+        break;
+    }
+    throw std::runtime_error("Invalid player grip reference");
+}
+
 void payload(Wire& w, Snapshot& s) {
     w.integer(s.tick);
     w.list(s.players, maxPlayers, [&](PlayerState& p) {
@@ -890,6 +924,7 @@ void payload(Wire& w, Snapshot& s) {
         if (p.ammoItemIds.size() != p.ammoQuantities.size()) throw std::runtime_error("Invalid ammo quantity IDs");
         for (auto& item : p.ammoItemIds) w.text(item,128);
         w.flag(p.handInventoryActive); w.flag(p.holdingProp); w.number(p.handAccessRemaining);
+        playerGrip(w, p);
         craftedItem(w,p.equippedCrafted);
         if (p.equippedCrafted && p.equippedCrafted->grips.empty()) throw std::runtime_error("Custom combat equipment has no authored grip");
         if (p.slot==viewer::craftedSlot && !p.equippedCrafted) throw std::runtime_error("Custom equipment slot has no authored item");

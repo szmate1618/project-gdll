@@ -1388,7 +1388,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         snapshots.apply(scene, now);
 #ifdef MP_GRAPHICS
         if (graphics.window && !snapshots.empty()) {
-            graphics.players->updateLocomotion(snapshots.players(), self, snapshots.animationSeconds(), *scene.collision);
+            graphics.players->updateLocomotion(snapshots.players(), self, snapshots.animationSeconds(), *scene.collision,
+                {scene.vehicles.get(), scene.boxes.get(), scene.groundItems.get()});
             // Shots share one event decision for sound, remote recoil and flash.
             // Check every frame so an event held for buffered playback can become
             // due even when no newer network snapshot arrives.

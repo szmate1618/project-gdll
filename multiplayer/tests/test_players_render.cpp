@@ -8,6 +8,7 @@
 #include "streetlight_fixture.hpp"
 #include "player_body.hpp"
 #include "physics_world.hpp"
+#include "vehicle_layer.hpp"
 #include "weapon_overlay.hpp"
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -355,8 +356,9 @@ void riggedPlayers(const std::filesystem::path& screenshot) {
     }
     renderer.setAppearance(2, paint);
     renderer.setAppearance(4, paint);
+    PlayerPoseSources sources;
     const auto render = [&](double t) {
-        renderer.updateLocomotion(players, 1, t, world);
+        renderer.updateLocomotion(players, 1, t, world, sources);
         scene.render(camera, t, [&] {
             renderer.draw(camera, players, 1, width, height, t, glm::vec3(1), scene.streetlightFrame());
         });
@@ -408,6 +410,25 @@ void riggedPlayers(const std::filesystem::path& screenshot) {
     }
     if (lowFace < 10 || highFace < 10) throw std::runtime_error("Prone or physical pose lost its painted face");
     if (!screenshot.empty()) scene.writeScreenshot(screenshot.string() + "-rig-stances.ppm");
+
+    viewer::VehicleLayer cars(physics);
+    cars.add({-.32f,.45f,0}, glm::radians(180.f));
+    sources.vehicles = &cars;
+    for (int i : {0, 2}) {
+        players[i].vehicle = 0;
+        players[i].seat = i / 2;
+        players[i].melee = {};
+    }
+    players[1].movement.feet.x = .86f;
+    players[1].holdingProp = false;
+    const auto seats = render(.95);
+    if (!screenshot.empty()) scene.writeScreenshot(screenshot.string() + "-rig-seats.ppm");
+    // Prediction moves the chassis before the next player sample arrives.
+    auto car = cars.pose(0);
+    car.chassis.center.x += .25f;
+    cars.setPose(0, car, {});
+    if (differences(seats, render(.95)) < 500)
+        throw std::runtime_error("Seated players did not follow the predicted chassis");
     streetlight_fixture::Lamp lamp;
     scene.setNight(true);
     scene.setStreetlights(lamp.poles);

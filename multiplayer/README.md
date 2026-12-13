@@ -180,17 +180,20 @@ connected client, and sends existing appearances to late arrivals. It removes
 cached appearances on disconnect. Save before starting/joining to use the latest
 draft; saving during a session does not update that session's appearance.
 Remote players render the same six finished textures, including tinted icons
-and brush painting, with the face aligned to their look direction. Custom
-characters retain the authored box in melee mode, with authoritative physical
-arms and fists. The local first-person body overlay retains its existing look.
+and brush painting, with the face aligned to their look direction. With the
+default renderer, custom characters retain the authored box in melee mode,
+with authoritative physical arms and fists. The local first-person body
+overlay retains its existing look.
 
 The optional [player rig](../tasks/player-locomotion.md#try-the-rig-in-multiplayer)
-animates remote players on foot from buffered snapshots and local ground probes.
-It preserves paint and face icons while walking, crouching, crawling, leaning
-and tracking the physical hands. A carried prop uses an approximate reach
-because snapshots omit its grip points. Seated and dead players retain the
-original renderer, as do clients without the private model and key. Players
-with different local model setups can join the same server.
+preserves paint and face icons while remote players walk, crouch, crawl, lean
+and ride in vehicles. Occupants follow the predicted chassis. Drivers turn
+their hands with the front wheels and passengers rest theirs on their thighs.
+On foot, the rig follows the physical hand poses and the grab point of a
+held prop within arm's reach. A missing contact falls back to a general
+reach. Dead players and clients without the private model and key use the
+original renderer. Players with different local model setups can join the
+same server.
 
 Textures are opaque 256×256 RGB for each of six sides. Lossless run-length
 compression is used when smaller than raw RGB. Fixed-size 8 KiB chunks use the
@@ -725,7 +728,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 93. Rebuild both client and server together.
+The current wire protocol is version 94. Rebuild both client and server together.
 Sword, Axe, and gripped crafted items use left click and drag for swings and
 right click for one forward thrust per press. The server owns contacts and
 damage; snapshots publish attack kind, stopped contact pose, and latched

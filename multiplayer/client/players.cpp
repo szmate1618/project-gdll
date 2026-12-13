@@ -141,8 +141,8 @@ void PlayerRenderer::enableRig(const std::vector<viewer::PlayerSkinVertex>& mesh
 }
 
 void PlayerRenderer::updateLocomotion(const std::vector<PlayerState>& players, std::uint32_t self, double seconds,
-                                      const viewer::CollisionWorld& world) {
-    if (locomotion_) locomotion_->update(players, self, seconds, world);
+                                      const viewer::CollisionWorld& world, PlayerPoseSources sources) {
+    if (locomotion_) locomotion_->update(players, self, seconds, world, sources);
 }
 
 void PlayerRenderer::resetLocomotion() {

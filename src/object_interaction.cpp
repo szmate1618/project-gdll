@@ -21,6 +21,11 @@ std::optional<std::size_t> ObjectInteraction::heldBox() const {
 std::optional<PhysicsProp> ObjectInteraction::heldProp() const {
     return grab_ && grab_->prop.valid() && grab_->joint->valid() ? std::optional<PhysicsProp>(grab_->prop) : std::nullopt;
 }
+std::optional<HeldPropGrip> ObjectInteraction::heldGrip() const {
+    const auto prop = heldProp();
+    if (!prop) return {};
+    return HeldPropGrip{*prop, grab_->localPoint};
+}
 float ObjectInteraction::rayReach(glm::vec3 direction) {
     return std::min(1.5f/std::max(glm::length(glm::vec2(direction.x,direction.z)),1e-6f),
                     2.0f/std::max(std::abs(direction.y),1e-6f));

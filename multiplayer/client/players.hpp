@@ -20,7 +20,7 @@ public:
     bool loadLocalRig();
     void enableRig(const std::vector<viewer::PlayerSkinVertex>& mesh, const std::filesystem::path& clips);
     void updateLocomotion(const std::vector<PlayerState>& players, std::uint32_t self, double seconds,
-                          const viewer::CollisionWorld& world);
+                          const viewer::CollisionWorld& world, PlayerPoseSources sources = {});
     void resetLocomotion();
     void setAppearance(std::uint32_t player, const CharacterAppearance& appearance);
     void removeAppearance(std::uint32_t player);
