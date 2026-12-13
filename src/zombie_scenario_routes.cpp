@@ -117,7 +117,7 @@ void ZombieLayer::updateScenarioRoutes(float seconds, const CollisionWorld& worl
             }
         }
         publishMovement(id, beforeTransform != instance.transform, beforeRoot != instance.restRoot,
-            wasWalking != instance.walking || wasRunning != instance.running || beforeSeconds != instance.walkSeconds);
+            wasWalking != instance.walking || wasRunning != instance.running, beforeSeconds != instance.walkSeconds);
     }
 }
 

@@ -1502,12 +1502,14 @@ memory. Measure downstream preparation and full rendering as well as the query:
 removing sorting can make the query faster while losing more time to scattered
 instance reads afterward.
 
-Selection reads a compact renderer-owned record for each source ID: asset/local
-indices, bounds center, locomotion time, selected clip and ragdoll/severed flags.
-The gameplay instance remains authoritative. Existing render notifications refresh
-this cache, including animation-only changes; full refreshes also replace cached
-clip timings. Cold gameplay records are still used to publish displayed poses
-and obtain live ragdoll palettes. GPU instance records remain 96 bytes.
+Selection reads a compact renderer-owned record for each source ID. It holds
+asset and local indices, bounds center, animation clock, clip, pose flags and
+the previous camera list and slot. The gameplay instance remains authoritative.
+Full refreshes also replace cached clip timings. The renderer still uses the
+gameplay records to publish displayed poses and obtain live ragdoll palettes.
+An actor that keeps the same camera slot can reuse its 100-byte draw record
+when the staged fields have stayed the same. See the
+[camera selection comparison](benchmarks/zombie-camera-selection-2026-12-13.md).
 
 Camera poses are published only when their authoritative frame or clip changes.
 A merge of the previous/current sorted camera lists retires departed actors,
@@ -1536,15 +1538,29 @@ Instance preparation is incremental. `ZombieLayer` publishes deduplicated change
 IDs, and `Renderer::updateZombies()` refreshes only those entries after the initial
 full upload. Locomotion, turns, animation-state/time changes, shooting, physics
 pose changes, external palettes, and corpse removal notify automatically.
-Transform or pose changes update world bounds; animation-only changes refresh
-instance data without recalculating bounds. Idle playback still advances from
-render time, and each frame still selects camera/shadow instances, LODs, and
-uploads the same compact instance buffers. This reduces CPU preparation work;
-it does not reduce the geometry or shader work on the GPU.
+Each frame still selects camera and shadow instances, samples the selected
+clips, chooses LODs and uploads the same instance buffers. Shared idle playback
+continues to advance from render time.
 
-Direct edits to public instance fields require `markRenderChanged(id)` before
-the next renderer update. Its default also refreshes bounds; use
-`markRenderChanged(id, false)` only for animation state, phase, or clip time.
+After editing public instance fields, notify the layer before the next renderer
+update. The broadest change wins when notifications for the same ID overlap.
+
+* `markRenderChanged(id)` refreshes the instance and its world bounds. Use
+  it for physical poses, visibility changes or edits to multiple fields.
+* `markTransformChanged(id)` refreshes the transform, animation clock,
+  replication bounds and camera visibility bounds. It preserves the clip,
+  phase, appearance and local pose bounds. The next camera draw copies the
+  new transform. `ZombieUpdateStats::transformOnly` counts this subset of
+  `bounds`. A simultaneous clip or appearance change requires full staging.
+* `markRenderChanged(id, false)` refreshes the instance while keeping its
+  bounds. Use it for clip switches, phase and appearance changes.
+* `markAnimationClockChanged(id)` updates only the current clip's time.
+  Use it only when the edits are confined to `idleSeconds`, `walkSeconds`
+  or `attackSeconds`. The renderer preserves the camera slot and staged
+  record. `ZombieUpdateStats::clockOnly` counts these updates within
+  `instances`. A renderer that missed an acknowledged batch still gets a
+  full refresh.
+
 After bulk replacement use `invalidateRenderData()`, or `rebuildSpatialIndex()`
 when gameplay indices also need rebuilding. Population and asset topology stay
 fixed after renderer creation. A full refresh also resets retained palette slots,

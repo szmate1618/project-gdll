@@ -69,6 +69,38 @@ void persistenceAndExpiry(Scene& scene) {
     playback.apply(scene, 10.2);
     require(scene.zombies.instances[0].removed, "Rejected stale motion extended presence timeout");
 }
+void incrementalPublication(Scene& scene) {
+    reset(scene, 1);
+    Snapshots playback;
+    const auto& updates = scene.zombies.renderUpdates();
+    auto revision = updates.since(0).revision;
+    const auto check = [&](double now, bool clockOnly, bool transformOnly = false) {
+        playback.apply(scene, now);
+        const auto batch = updates.since(revision);
+        require(!batch.full && batch.ids && *batch.ids == std::vector<std::size_t>{0} &&
+                updates.clockOnly(0) == clockOnly && updates.transformOnly(0) == transformOnly &&
+                updates.boundsChanged(0) == !clockOnly,
+                "Predicted zombie published the wrong kind of render update");
+        revision = batch.revision;
+        updates.acknowledge(revision);
+    };
+    playback.pushSetups(scene, ZombieSetups{{setup(0)}});
+    playback.push(motion(60, 0, 0), 0);
+    check(0, false); // First appearance.
+    const auto idle = scene.zombies.instances[0].idleSeconds;
+    check(.01, true);
+    require(scene.zombies.instances[0].idleSeconds > idle, "Idle prediction did not advance");
+    auto stained = setup(0, 2);
+    stained.bodyStains = 0xff;
+    playback.pushSetups(scene, ZombieSetups{{stained}});
+    check(.02, false); // Same transform, new appearance.
+    playback.push(motion(63, 0, 0, 3, false, .25f), .05);
+    check(.05, false); // Same transform, new clip.
+    check(.06, true);
+    playback.push(motion(66, 0, .1f, 3, false, .3f), .1);
+    check(.1, false, true);
+    check(.12, false, true); // Predicted movement between snapshots.
+}
 void independentSlowPrediction(Scene& scene) {
     reset(scene, 1);
     Snapshots playback;
@@ -377,6 +409,7 @@ int main(int argc, char** argv) {
         Options options; options.map = argv[1]; options.trees = options.forests = false; options.zombieCount = 0;
         Scene scene(options);
         persistenceAndExpiry(scene);
+        incrementalPublication(scene);
         independentSlowPrediction(scene);
         nearbyPredictionAndTransit(scene);
         delayedAndBurstMotion(scene);

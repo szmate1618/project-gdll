@@ -288,13 +288,19 @@ void Snapshots::applyZombies(Scene& scene, double now, double estimatedServerTic
         }
         const auto& setup = *replica.setup;
         if (setup.asset != instance.asset || setup.asset >= scene.zombies.assets.size()) throw std::runtime_error("Zombie asset mismatch");
-        if (replica.appliedSetupVersion != setup.version) {
+        const bool setupChanged = replica.appliedSetupVersion != setup.version;
+        if (setupChanged) {
             instance.bodyStains = setup.bodyStains;
             if (!setup.woundMask.empty() || scene.zombies.wounds().find(id))
                 scene.zombies.setWoundMask(id, setup.woundMask);
             replica.appliedSetupVersion = setup.version;
         }
         const auto& z = replica.motion.latest();
+        // A stationary replica can advance its presentation clock between
+        // packets. Setup, lifecycle, clip and physical changes need staging.
+        const bool sameAnimation = !setupChanged && !instance.removed && !instance.hasPhysicalPose() &&
+            !z.dead && !z.activeAttackRevision && instance.phase == setup.phase &&
+            instance.walking == z.walking && instance.running == z.running && instance.attackClip == z.attackClip;
         instance.removed = false;
         instance.restRoot = z.root;
         instance.phase = setup.phase; instance.walkSeconds = z.walkSeconds;
@@ -318,8 +324,9 @@ void Snapshots::applyZombies(Scene& scene, double now, double estimatedServerTic
             instance.walkSeconds = predicted.walkSeconds;
             instance.idleSeconds = predicted.idleSeconds;
         }
-        instance.transform = instance.restRoot * setup.normalization;
-        instance.restTransform = instance.transform;
+        instance.restTransform = instance.restRoot * setup.normalization;
+        const bool clockOnly = sameAnimation && instance.restTransform == instance.transform;
+        instance.transform = instance.restTransform;
         if (z.dead || z.activeAttackRevision) {
             const auto* pose = replica.poses.sample(scene.zombies.assets[setup.asset], now);
             // Roots and palettes share one playback time. Joint-world rigid
@@ -337,7 +344,9 @@ void Snapshots::applyZombies(Scene& scene, double now, double estimatedServerTic
                 }
             }
         }
-        scene.zombies.markRenderChanged(id);
+        if (clockOnly) scene.zombies.markAnimationClockChanged(id);
+        else if (sameAnimation) scene.zombies.markTransformChanged(id);
+        else scene.zombies.markRenderChanged(id);
         if (scene.zombieCollisions) scene.zombieCollisions->publishReplicaBody(id);
     }
 }

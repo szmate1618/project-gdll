@@ -288,6 +288,12 @@ struct ZombieLayer {
     // Owning APIs notify automatically. After direct instance edits, notify the
     // ID (default also refreshes bounds), or invalidate after bulk replacement.
     void markRenderChanged(std::size_t id, bool bounds = true);
+    // Only idleSeconds, walkSeconds or attackSeconds changed. A new clip,
+    // phase, appearance or pose still needs markRenderChanged().
+    void markAnimationClockChanged(std::size_t id);
+    // Only the render transform and optionally the animation clock changed.
+    // Like markRenderChanged(), refreshes replication membership.
+    void markTransformChanged(std::size_t id);
     void invalidateRenderData() { renderUpdates_.invalidate(); }
     const ZombieRenderUpdates& renderUpdates() const { return renderUpdates_; }
     // Derived camera state, with a sparse registry for shots outside the baked
@@ -364,7 +370,9 @@ private:
     void prepareHitGeometry() const;
     void ensureHitGeometry() const;
     void updateSpatialMembership(std::size_t id);
-    void publishMovement(std::size_t id, bool moved, bool rootChanged = false, bool animationChanged = false);
+    // Sleep travel does not track clip changes and always needs full staging.
+    void publishMovement(std::size_t id, bool moved, bool rootChanged = false,
+                         bool clipChanged = true, bool clockChanged = false);
     void updateReplicationMembership(std::size_t id);
     std::optional<ZombieShotHit> findShotTarget(glm::vec3 origin, glm::vec3 direction, double animationSeconds,
                                               std::vector<glm::mat4>& selectedPose);

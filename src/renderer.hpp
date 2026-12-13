@@ -96,6 +96,8 @@ struct ZombieRenderStats {
 struct ZombieUpdateStats {
     std::size_t instances = 0, bounds = 0;
     bool full = false;
+    std::size_t clockOnly = 0; // Subset of instances that kept their staged record.
+    std::size_t transformOnly = 0; // Subset of bounds updates that kept clip and appearance.
 };
 
 struct SceneRenderStats {
@@ -444,7 +446,10 @@ private:
         float displayedFrame = -1; // Last camera pose; source snapshots can already be newer.
         int severedJoint = -1;
         ZombieRenderClip clip = ZombieRenderClip::Idle;
-        bool ragdoll = false;
+        bool ragdoll = false, wounded = false;
+        // The asset is fixed. Mesh level and early/late pass identify its list.
+        std::uint8_t cameraList = 0;
+        GLsizei cameraSlot = -1;
     };
     static_assert(sizeof(ZombieRenderState) <= 56, "Zombie selection state must remain compact");
     struct DisplayedZombieAttack {
@@ -477,6 +482,9 @@ private:
         GLsizei count = 0;
         GLint frameCount = 0;
         float duration = 0;
+        GLsizei cameraCount = 0, earlyCameraCount = 0;
+        ZombieGPUInstance& cameraRecord(ZombieRenderState& render, std::size_t level, bool early,
+                                        const ZombieGPUInstance& staged, bool reusable);
         // Camera exteriors are partitioned while selecting visible instances.
         // Shadow lists retain their independent geometry and masking policy.
         std::vector<ZombieGPUInstance> cameraInstances, woundedCameraInstances, earlyCameraInstances;
@@ -577,6 +585,7 @@ private:
                      const OcclusionView* occlusion = nullptr);
     void uploadZombies(const ZombieLayer& zombies);
     void updateZombieInstance(std::size_t id, bool bounds, bool full);
+    void updateZombieWorldBounds(std::size_t id, ZombieRenderState& render, ZombieBatch& batch);
     void beginZombiePoseTransition(std::size_t id, bool full);
     void prepareZombiePoseTransitions(double seconds);
     void finishZombiePoseTransition(std::size_t id);

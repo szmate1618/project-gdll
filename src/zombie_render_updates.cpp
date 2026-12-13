@@ -25,11 +25,11 @@ void ZombieRenderUpdates::invalidate() {
     full_ = true;
 }
 
-void ZombieRenderUpdates::mark(std::size_t id, bool bounds) {
+void ZombieRenderUpdates::markChange(std::size_t id, Change change) {
     if (!full_) {
         if (id >= flags_.size()) flags_.resize(id + 1, 0);
         if (flags_[id] == 0) ids_.push_back(id);
-        flags_[id] |= bounds ? 3 : 1;
+        flags_[id] |= change;
     }
     ++revision_;
 }

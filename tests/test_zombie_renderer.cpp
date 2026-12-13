@@ -527,11 +527,12 @@ void renderGroupMovementAndPoseChanges() {
         renderer.zombieVisibleCount() != 0)
         throw std::runtime_error("An offscreen block must reject all asset variants before visiting its groups");
     layer.instances[1].transform = glm::translate(glm::mat4(1), {1, 0, 0});
-    layer.markRenderChanged(1);
+    layer.markTransformChanged(1);
     layer.instances[2].transform = glm::translate(glm::mat4(1), {2, 0, 0});
     layer.markRenderChanged(2);
     renderer.updateZombies(layer);
-    if (renderer.zombieUpdateStats().instances != 2 || renderer.zombieUpdateStats().bounds != 2 || renderer.zombieUpdateStats().full)
+    if (renderer.zombieUpdateStats().instances != 2 || renderer.zombieUpdateStats().bounds != 2 ||
+        renderer.zombieUpdateStats().transformOnly != 1 || renderer.zombieUpdateStats().full)
         throw std::runtime_error("Moving two instances must prepare only those IDs and bounds");
     renderer.render(camera, 0.25);
     stats = renderer.zombieVisibilityStats();
@@ -617,12 +618,32 @@ void renderIncrementalAndFullRefresh() {
     if (colorPixels() != incremental) throw std::runtime_error("Incremental and full preparation must produce identical poses");
     first.updateZombies(layer);
     if (first.zombieUpdateStats().instances != 0) throw std::runtime_error("Other consumers must not create false updates");
+    layer.instances[0].walkSeconds = .25;
+    layer.markAnimationClockChanged(0);
+    layer.instances[0].walkSeconds = .5;
+    layer.markAnimationClockChanged(0);
+    first.updateZombies(layer);
+    const auto& updates = first.zombieUpdateStats();
+    if (updates.instances != 1 || updates.clockOnly != 1 || updates.bounds || updates.full)
+        throw std::runtime_error("Repeated clock updates must preserve staging and deduplicate");
+    first.render(camera, .25);
+    const auto clockPose = colorPixels();
+    if (layer.instances[0].displayedAnimationFrame != 1 || clockPose == incremental)
+        throw std::runtime_error("Clock update failed to advance the on-screen walker");
+    second.updateZombies(layer);
+    second.render(camera, .25);
+    if (!second.zombieUpdateStats().full || second.zombieUpdateStats().clockOnly || colorPixels() != clockPose)
+        throw std::runtime_error("A missed clock update must match full preparation");
     layer.instances[0].phase = .4f;
     layer.instances[0].running = true;
     layer.instances[0].walkSeconds = 1.75;
     layer.instances[0].transform = glm::translate(glm::mat4(1), {-2, 0, 0});
-    layer.markRenderChanged(0);
+    layer.markRenderChanged(0, false);
+    layer.markTransformChanged(0);
+    layer.markAnimationClockChanged(0);
     first.updateZombies(layer);
+    if (first.zombieUpdateStats().clockOnly || first.zombieUpdateStats().transformOnly || first.zombieUpdateStats().bounds != 1)
+        throw std::runtime_error("Clock update suppressed a changed transform");
     first.render(camera, .25);
     const auto moved = colorPixels();
     layer.invalidateRenderData();
@@ -630,6 +651,25 @@ void renderIncrementalAndFullRefresh() {
     first.render(camera, .25);
     if (colorPixels() != moved || first.zombieUpdateStats().instances != 2)
         throw std::runtime_error("Bulk invalidation must match incremental transform and clip changes");
+    // Keep the same slot while changing time, orientation, scale and shear.
+    auto& runner = layer.instances[0];
+    runner.walkSeconds = .25;
+    layer.markAnimationClockChanged(0);
+    runner.transform = glm::rotate(runner.transform, .7f, glm::vec3(0, 1, 0));
+    runner.transform[1].x = .25f;
+    runner.transform[0] *= -1.5f;
+    layer.markTransformChanged(0);
+    first.updateZombies(layer);
+    first.render(camera, .25);
+    const auto turned = colorPixels();
+    const auto& run = *layer.assets[0].runClip;
+    const float expected = viewer::animatedFrame(run.duration, run.frameCount, runner.walkSeconds, runner.phase);
+    if (turned == moved || first.zombieUpdateStats().transformOnly != 1 || runner.displayedAnimationFrame != expected)
+        throw std::runtime_error("Moving a runner must update the camera record and clock together");
+    second.updateZombies(layer);
+    second.render(camera, .25);
+    if (!second.zombieUpdateStats().full || colorPixels() != turned)
+        throw std::runtime_error("Moved camera record differs from a full rebuild");
     // Replace the borrowed layer at the same address, preserving GPU topology.
     viewer::ZombieLayer replacement;
     replacement.assets.push_back(makeAsset(1, 2));
@@ -678,9 +718,14 @@ void renderHiddenLocomotionChanges() {
         renderer.zombieRenderStats().poseRetirements != 1 || renderer.zombieRenderStats().posePublications != 0)
         throw std::runtime_error("Hiding a walker must retire its previously displayed pose");
     instance.running = true;
-    instance.walkSeconds = 1.75;
+    instance.walkSeconds = .25;
     layer.markRenderChanged(0, false);
     renderer.updateZombies(layer);
+    instance.walkSeconds = 1.75;
+    layer.markAnimationClockChanged(0);
+    renderer.updateZombies(layer);
+    if (renderer.zombieUpdateStats().clockOnly != 1)
+        throw std::runtime_error("A hidden actor's clock update rebuilt its instance");
     renderer.render(camera, .125);
     if (renderer.zombieVisibleCount() != 0 || instance.displayedAnimationFrame >= 0 || instance.displayedAnimationClip != 1 ||
         renderer.zombieRenderStats().poseRetirements != 0 || renderer.zombieRenderStats().posePublications != 0)
@@ -775,26 +820,27 @@ void renderExplicitIdleClock() {
     if (colorPixels() != predictedIdle || instance.displayedAnimationFrame != .5f)
         throw std::runtime_error("The shared world clock must not advance an explicitly timed idle pose");
     instance.idleSeconds = .5;
-    layer.markRenderChanged(0, false); renderer.updateZombies(layer);
+    layer.markAnimationClockChanged(0); renderer.updateZombies(layer);
     renderer.render(camera, .75);
     if (instance.displayedAnimationFrame != 1 || colorPixels() == predictedIdle)
         throw std::runtime_error("An idle-clock update must refresh the rendered pose without changing bounds");
     instance.idleSeconds = -1;
-    layer.markRenderChanged(0, false); renderer.updateZombies(layer);
+    layer.markAnimationClockChanged(0); renderer.updateZombies(layer);
     renderer.render(camera, .25);
     if (colorPixels() != predictedIdle || instance.displayedAnimationFrame != .5f)
         throw std::runtime_error("Removing an explicit idle clock must restore the shared animation clock");
     instance.walking = true; instance.walkSeconds = .375; instance.idleSeconds = .9;
+    layer.markAnimationClockChanged(0);
     instance.displayedAnimationFrame = -1;
     if (std::abs(viewer::sampleZombiePose(asset, instance, 0)[0][3].y - .5f) > .0001f)
         throw std::runtime_error("An explicit idle clock must not change CPU locomotion sampling");
     layer.markRenderChanged(0, false); renderer.updateZombies(layer);
     renderer.render(camera, 0);
     const auto walking = colorPixels();
-    if (instance.displayedAnimationFrame != .75f || instance.displayedAnimationClip != 1)
+    if (instance.displayedAnimationFrame != .75f || instance.displayedAnimationClip != 1 || renderer.zombieUpdateStats().clockOnly)
         throw std::runtime_error("An explicit idle clock must not change the displayed locomotion pose");
     instance.idleSeconds = 0;
-    layer.markRenderChanged(0, false); renderer.updateZombies(layer);
+    layer.markAnimationClockChanged(0); renderer.updateZombies(layer);
     renderer.render(camera, .75);
     if (colorPixels() != walking)
         throw std::runtime_error("Changing either idle clock must leave a stopped locomotion clock unchanged");
@@ -823,8 +869,10 @@ void renderAnimationTransitions() {
     layer.releaseAnimationVertices();
     renderer.resize(width, height); renderer.setZombieDistanceDetail(false); renderer.setShadows(false);
     renderer.setHaze(false); renderer.setGroundFog(false);
-    const auto draw = [&](double seconds) {
-        layer.markRenderChanged(0, false); renderer.updateZombies(layer); renderer.render(camera, seconds);
+    const auto draw = [&](double seconds, bool clockOnly = false) {
+        if (clockOnly) layer.markAnimationClockChanged(0);
+        else layer.markRenderChanged(0, false);
+        renderer.updateZombies(layer); renderer.render(camera, seconds);
         double sum = 0; std::size_t count = 0;
         const auto pixels = colorPixels();
         for (int y = 0; y < height; ++y) for (int x = 0; x < width; ++x) {
@@ -838,7 +886,7 @@ void renderAnimationTransitions() {
     instance.walking = false;
     if (std::abs(draw(1) - before) > 1 || !instance.displayedAnimationBlend)
         throw std::runtime_error("Stopping locomotion must begin at the last rendered pose");
-    const double middle = draw(1.09);
+    const double middle = draw(1.09, true);
     const auto pose = viewer::sampleZombiePose(asset, instance, 1.09);
     if (std::abs(pose[0][3].y - .475f) > .0001f || middle <= before + 5)
         throw std::runtime_error("The transition did not interpolate its visible geometry");
@@ -1033,6 +1081,78 @@ void traceLastRenderedWoundMask(bool head) {
     draw();
     if (!hits()) throw std::runtime_error("Retiring the sparse wound row must restore intact hit geometry");
     viewer::Renderer::checkErrors("last-rendered zombie wound masks");
+}
+
+void renderCameraRecordReuse() {
+    viewer::ZombieLayer layer;
+    // Sharing one mesh across all distances also exercises turning stepped
+    // animation on and off without changing the actor's slot.
+    layer.assets.push_back(makeAsset(1,2));
+    for (float x : {-3.f,0.f,3.f}) {
+        auto& actor = layer.instances.emplace_back();
+        actor.transform = glm::translate(glm::mat4(1),{x,0,0});
+        actor.phase = .3f + .1f*x;
+    }
+    viewer::Renderer renderer(viewer::Model{},VIEWER_SHADER_DIR,nullptr,&layer);
+    renderer.resize(width,height);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    renderer.setShadows(false);
+    viewer::Camera camera;
+    camera.setOrientation(-90,0);
+    const auto draw = [&](float distance, double seconds) {
+        camera.setPosition({0,.8f,distance});
+        renderer.updateZombies(layer);
+        renderer.render(camera,seconds);
+    };
+    const auto check = [&](float distance, double seconds, float hz) {
+        draw(distance,seconds);
+        if (renderer.zombieVisibleCount()!=3) throw std::runtime_error("Partial camera list after slot reuse");
+        const auto image = colorPixels();
+        for (const auto& actor : layer.instances) {
+            const auto frame = viewer::animatedFrame(1,2,seconds,actor.phase);
+            const auto expected = hz ? std::floor(std::floor(frame / 2 * hz) / hz * 2) : frame;
+            if (actor.displayedAnimationFrame!=expected || actor.displayedAnimationClip!=0)
+                throw std::runtime_error("Reused camera slot published a stale or incorrectly wrapped idle pose");
+        }
+        layer.invalidateRenderData();
+        draw(distance,seconds);
+        if (colorPixels()!=image) throw std::runtime_error("Reused camera records differ from a fresh upload");
+    };
+    draw(10,.25);
+    check(100,.27,5);
+    check(60,.57,10);
+    check(10,std::nextafter(1.,0.),0);
+    // Drop the first ID so both remaining actors change slots, then restore it.
+    layer.instances[0].transform[3].x = -1000;
+    layer.markTransformChanged(0);
+    draw(10,.38);
+    if (renderer.zombieVisibleCount()!=2 || layer.instances[0].displayedAnimationFrame!=-1)
+        throw std::runtime_error("Camera list shrink retained a departed actor");
+    layer.instances[0].transform[3].x = -3;
+    layer.markTransformChanged(0);
+    check(10,.38,0);
+    layer.instances[1].transform[3].y = 1;
+    layer.instances[2].phase = 2.25f;
+    layer.markRenderChanged(1);
+    layer.markRenderChanged(2,false);
+    check(10,.25,0);
+    renderer.setPlayerAttributes(viewer::PlayerAttributes{});
+    renderer.setEarlyCrowd(true);
+    draw(10,.44);
+    layer.instances[1].transform[3].x += .4f;
+    layer.markTransformChanged(1);
+    check(10,.46,0);
+    // Camera-only culling must retire the slot even without an actor update.
+    camera.setOrientation(90,0);
+    draw(10,.48);
+    if (renderer.zombieVisibleCount()!=0 || layer.instances[1].displayedAnimationFrame!=-1)
+        throw std::runtime_error("Turning away retained a visible zombie");
+    camera.setOrientation(-90,0);
+    check(10,.50,0);
+    renderer.setEarlyCrowd(false);
+    check(10,.52,0);
+    viewer::Renderer::checkErrors("camera record reuse");
 }
 
 void renderPosePublicationChanges() {
@@ -1713,7 +1833,7 @@ void renderAuthoredAttacks(const std::filesystem::path& path, const std::filesys
     if (!screenshot.empty()) renderer.writeScreenshot(screenshot);
     for (std::size_t id = 0; id < layer.instances.size(); ++id) {
         layer.instances[id].attackSeconds = 100;
-        layer.markRenderChanged(id, false);
+        layer.markAnimationClockChanged(id);
     }
     renderer.updateZombies(layer); renderer.render(camera, 200);
     for (const auto& zombie : layer.instances) {
@@ -1842,6 +1962,7 @@ int main(int argc, char** argv) {
         traceLastRenderedPhysicalAttack();
         traceLastRenderedWoundMask(false);
         traceLastRenderedWoundMask(true);
+        renderCameraRecordReuse();
         renderPosePublicationChanges();
         paletteGrowthAndReuse();
         if (mode == "--blood-effects") {

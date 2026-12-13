@@ -6,6 +6,7 @@
 #include "file_fingerprint.hpp"
 #include "simulation_clock.hpp"
 #include <GLFW/glfw3.h>
+#include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <charconv>
 #include <chrono>
@@ -106,12 +107,31 @@ void checkPopulation(const viewer::Renderer& renderer, std::size_t wounded) {
         throw std::runtime_error("Standard benchmark must submit all 100,000 zombies; no distance/frustum shortcut is allowed");
 }
 
+// Change render transforms without adding navigation or collision work. Use
+// the original placement each step so all rounds visit exactly the same poses.
+void moveCrowd(viewer::ZombieLayer& zombies, double seconds) {
+    const auto turn = glm::rotate(glm::mat4(1), float(seconds), glm::vec3(0,1,0));
+    for (std::size_t id = 0; id < population; ++id) {
+        auto& actor = zombies.instances[id];
+        actor.walkSeconds = seconds;
+        actor.transform = (id & 2) ? turn * actor.restTransform : actor.restTransform;
+        actor.transform[3] = actor.restTransform[3];
+        actor.transform[3].x += float(seconds) * (actor.running ? 2.5f : -1.2f);
+        zombies.markTransformChanged(id);
+    }
+}
+
+const char* scenarioName(bool moving, std::size_t wounded) {
+    if (moving) return "zombies-open-100k-moving-v1";
+    return wounded ? "zombies-open-100k-wounded-v1" : "zombies-open-100k-v1";
+}
+
 void metadata(const std::filesystem::path& output, const std::filesystem::path& assets,
               const viewer::ZombieLayer& zombies, const viewer::Camera& camera, const viewer::Renderer& renderer,
-              std::size_t wounded, int comparisonVariants) {
+              std::size_t wounded, int comparisonVariants, bool moving) {
     std::ofstream file(output / "metadata.txt");
     if (!file) throw std::runtime_error("Cannot write benchmark metadata");
-    file << "scenario=" << (wounded ? "zombies-open-100k-wounded-v1" : "zombies-open-100k-v1")
+    file << "scenario=" << scenarioName(moving,wounded)
          << "\ndepth_mode=" << int(renderer.sceneDepthMode()) << "\nresolution=" << width << 'x' << height
          << "\nsun_shadow_resolution=" << renderer.sunShadowResolution()
          << "\nfield_m=1200x1200\nplacement_radius_m=" << radius << "\npopulation=" << population
@@ -129,7 +149,8 @@ void metadata(const std::filesystem::path& output, const std::filesystem::path& 
          << "\npitch=" << camera.pitchDegrees() << "\nanimation=deterministic 60 Hz timeline with stable individual phases"
          << "\ndistance_culling=disabled\nmesh_lod=normal distance policy, three prepared levels required"
          << "\nshadows=normal enabled policy; camera/light visibility independent\nfog=disabled"
-         << "\ncpu_simulation=idle zombie behavior update; observer outside activation range"
+         << "\ncpu_simulation=" << (moving ? "render transforms and clocks, half turning, idle behavior update" :
+             "idle zombie behavior update; observer outside activation range")
          << "\nno_audio_player_or_dynamic_physics=true\nvegetation=none"
 #ifdef VIEWER_BENCHMARK_TREE_HIZ
          << "\nhiz_note=vegetation-only prototype skips pyramid construction without trees"
@@ -147,7 +168,7 @@ void metadata(const std::filesystem::path& output, const std::filesystem::path& 
 } // namespace
 
 int main(int argc, char** argv) {
-    bool surfaces = false, compareSurfaces = false, worldShading = false;
+    bool surfaces = false, compareSurfaces = false, worldShading = false, moving = false;
     bool outdoor=false, compareDepth=false, compareOcclusion=false, fullViewOnly=false, connected=false;
     std::vector<char*> positional{argv[0]};
     std::filesystem::path graphBake;
@@ -157,6 +178,7 @@ int main(int argc, char** argv) {
         else if (std::string_view(argv[i])=="--compare-depth") compareDepth=true;
         else if (std::string_view(argv[i])=="--surface-buffer") surfaces=true;
         else if (std::string_view(argv[i])=="--world-shading-cache") worldShading=true;
+        else if (std::string_view(argv[i])=="--moving") moving=true;
         else if (std::string_view(argv[i])=="--compare-surfaces") compareSurfaces=true;
         else if (std::string_view(argv[i])=="--connected-portals") { connected=true; compareOcclusion=true; }
         else if (std::string_view(argv[i])=="--compare-occlusion") compareOcclusion=true;
@@ -165,7 +187,7 @@ int main(int argc, char** argv) {
     }
     argc=int(positional.size()); argv=positional.data();
     constexpr auto usage = "Usage: benchmark_zombie_crowd ZOMBIE_MODEL_DIRECTORY OUTPUT_DIRECTORY"
-                           " [--wounded N] [--shadow-resolution N] [--distant-cache 0|1] [--depth-mode 0|1|2] [--surface-buffer | --world-shading-cache]"
+                           " [--moving] [--wounded N] [--shadow-resolution N] [--distant-cache 0|1] [--depth-mode 0|1|2] [--surface-buffer | --world-shading-cache]"
                            " [--compare-outdoor | --compare-depth | --compare-surfaces | --compare-occlusion [--full-view-only] | --visibility-graphs BAKE | --connected-portals]\n";
     if (argc<3 || (fullViewOnly && !compareOcclusion) || (surfaces && compareSurfaces) ||
         (worldShading && (surfaces || compareSurfaces))) {
@@ -210,10 +232,14 @@ int main(int argc, char** argv) {
             }
             for (std::size_t id=0; id<wounded; ++id) zombies.setWoundMask(id,masks[zombies.instances[id].asset]);
         }
+        if (moving) for (std::size_t id=0; id<population; ++id) {
+            zombies.instances[id].walking = true;
+            zombies.instances[id].running = id % 2 != 0;
+        }
         viewer::Camera camera; camera.frame(zombies.boundsMin,zombies.boundsMax,float(width)/height);
         Window window;
         std::cout << "GPU " << glGetString(GL_RENDERER) << "\nScenario "
-                  << (wounded ? "zombies-open-100k-wounded-v1" : "zombies-open-100k-v1") << '\n' << std::flush;
+                  << scenarioName(moving,wounded) << '\n' << std::flush;
         viewer::CameraOcclusion general(scene, viewer::CameraOcclusionMode::General);
         viewer::CameraOcclusion indoor(scene, fullViewOnly ? viewer::CameraOcclusionMode::IndoorFullView
                                                             : viewer::CameraOcclusionMode::Indoor);
@@ -244,7 +270,7 @@ int main(int argc, char** argv) {
         renderer.setHaze(false); renderer.setGroundFog(false);
         renderer.render(camera,.5,{},.5); checkPopulation(renderer,wounded);
         const int trialCount = outdoor ? 6 : compareDepth || compareOcclusion ? 3 : compareSurfaces ? 2 : 1;
-        metadata(output,assets,zombies,camera,renderer,wounded,variants * trialCount);
+        metadata(output,assets,zombies,camera,renderer,wounded,variants * trialCount,moving);
         {
             std::ofstream extra(output / "metadata.txt", std::ios::app);
             extra << "distant_cache=" << distantCache << "\ndistant_cache_active=" << renderer.distantCacheStats().active
@@ -302,6 +328,7 @@ int main(int argc, char** argv) {
         auto& clock = viewer::SimulationClock::instance();
         const auto update = [&] {
             clock.advance(dt);
+            if (moving) moveCrowd(zombies,clock.seconds());
             zombies.updateBehavior(dt,observer,world,clock.seconds());
             if (!zombies.behaviors.entries().empty()) throw std::runtime_error("Idle overview unexpectedly activated zombie AI");
         };
@@ -333,6 +360,9 @@ int main(int argc, char** argv) {
                 profile.record({static_cast<std::uint64_t>(frame),milliseconds(renderStart,rendered),
                     milliseconds(start,updated),milliseconds(updated,prepared),0,0});
                 checkPopulation(renderer,wounded);
+                if (moving && (renderer.zombieUpdateStats().bounds != population ||
+                               renderer.zombieUpdateStats().transformOnly != population))
+                    throw std::runtime_error("Moving benchmark must refresh all 100,000 transforms and bounds");
             }
             drain(profile);
             throughput << round << ',' << name << ',' << milliseconds(blockStart,Clock::now())/frames << '\n' << std::flush;
@@ -341,6 +371,7 @@ int main(int argc, char** argv) {
                       << " draws=" << renderer.zombieDrawCalls() << " triangles=" << renderer.zombieRenderStats().cameraTriangles
                       << '\n' << std::flush;
         }
+        if (moving) renderer.writeScreenshot(output / "moved.ppm");
         std::cout << "Results: " << output << "; summarize with tools/summarize_render_benchmark.py\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

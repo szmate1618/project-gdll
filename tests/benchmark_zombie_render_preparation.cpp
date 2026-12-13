@@ -52,7 +52,7 @@ void advance(viewer::ZombieLayer& layer, std::uint64_t step) {
     const double seconds = double(step) / 60;
     for (std::size_t id = 0; id < population; ++id) {
         layer.instances[id].walkSeconds = seconds + double(id % 31) * .003;
-        layer.markRenderChanged(id, false);
+        layer.markAnimationClockChanged(id);
     }
 }
 
@@ -129,7 +129,7 @@ int main(int argc, char** argv) {
                      << "\nresolution=" << width << 'x' << height << "\nrounds=" << rounds
                      << "\nframes_per_round=" << frames << "\nwarmup_frames=" << warmup
                      << "\nassets=synthetic four-vertex marker; idle, walk and run clips"
-                     << "\nupdates=all actors, animation-only; unchanged spatial bounds"
+                     << "\nupdates=all actors, animation clock only; unchanged clips and bounds"
                      << "\ntimestep=fixed 1/60 s per preparation update"
                      << "\nmeasured=Renderer::updateZombies only; caller updates and rendering excluded"
                      << "\nGPU=" << glGetString(GL_RENDERER) << "\nOpenGL=" << glGetString(GL_VERSION) << '\n';
@@ -148,8 +148,8 @@ int main(int argc, char** argv) {
                         renderer.updateZombies(layer);
                         const auto end = Clock::now();
                         const auto& stats = renderer.zombieUpdateStats();
-                        if (stats.instances != population || stats.bounds != 0 || stats.full)
-                            throw std::runtime_error("Preparation must update exactly the changed animation-only actors");
+                        if (stats.instances != population || stats.clockOnly != population || stats.bounds != 0 || stats.full)
+                            throw std::runtime_error("Preparation must update only the clocks of all actors");
                         if (frame >= warmup)
                             timings << (visible ? "visible" : "hidden") << ',' << round << ',' << frame - warmup << ','
                                     << std::setprecision(9) << std::chrono::duration<double, std::milli>(end - start).count()

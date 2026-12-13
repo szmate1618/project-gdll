@@ -181,6 +181,32 @@ void checkTransition(double seconds, float phase, std::size_t first, std::size_t
             "The parent must actually move while checking inherited hand and finger poses");
 }
 
+void affineZombieBounds() {
+    // Exactly representable inputs let us compare with all eight transformed
+    // corners, including a reflection, shear and a collapsed axis.
+    const viewer::VisibilityBounds local{{-1, -.5f, 0}, {2, 3, 4}};
+    glm::mat4 m(1);
+    m[0] = {-2, .5f, -1, 0};
+    m[1] = {.25f, 0, 3, 0};
+    m[2] = {1, -2, -.5f, 0};
+    m[3] = {19.75f, -4, -160, 1};
+    for (int step = 0; step < 2; ++step) {
+        if (step) m[2] = glm::vec4(0);
+        auto expected = viewer::emptyZombieBounds();
+        for (int corner = 0; corner < 8; ++corner) {
+            glm::vec4 point(1);
+            for (int axis = 0; axis < 3; ++axis)
+                point[axis] = (corner & (1 << axis)) ? local.maximum[axis] : local.minimum[axis];
+            const auto world = glm::vec3(m * point);
+            expected.minimum = glm::min(expected.minimum, world);
+            expected.maximum = glm::max(expected.maximum, world);
+        }
+        const auto bounds = viewer::transformedZombieBounds(local, m);
+        require(bounds.minimum == expected.minimum && bounds.maximum == expected.maximum,
+                "Transformed zombie bounds must enclose all axes of the affine box");
+    }
+}
+
 void releasedAnimationBoundsSurviveIndexRebuilds() {
     viewer::ZombieLayer layer;
     layer.assets.push_back(humanoid());
@@ -698,6 +724,7 @@ void animationMotionOnDeath(int clip, bool published, int death, bool loopStart 
 
 int main() {
     try {
+        affineZombieBounds();
         releasedAnimationBoundsSurviveIndexRebuilds();
         releasedAnimationWoundsFollowHits();
         checkTransition(0.125, 0.125f, 0, 1, 0.5f);

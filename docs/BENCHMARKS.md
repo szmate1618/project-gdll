@@ -84,6 +84,17 @@ Use a hardware OpenGL 3.3 context with display access. Assets stay local and are
 not redistributed; see [zombie asset setup](../assets/zombies/README.md) if the
 original characters or LODs are missing. No online download occurs in this case.
 
+Add `--moving` for `zombies-open-100k-moving-v1`. Every fixed step changes
+the render transform and clock of all 100,000 actors. Half turn as they
+translate. The camera, geometry checks and idle behavior update are the same
+as in the standard case. The scripted movement bypasses AI, pathfinding and
+collision resolution. It exercises replication bounds, renderer preparation
+and visibility group refits. The benchmark writes `moved.ppm` after the last
+timed frame in addition to the initial capture.
+
+See the [moving crowd comparison](benchmarks/zombie-camera-selection-2026-12-13.md#moving-characters)
+for the measured cost and street walk checks.
+
 Optional `--wounded N` selects the separate `zombies-open-100k-wounded-v1`
 control. It gives the first N stable actor IDs a nonempty all-zero vertex mask,
 exercising wound rendering and the normal full-detail wounded mesh policy
@@ -151,6 +162,9 @@ all 100,000 actors' animation state changes every step.
 The [pose-publication and squared-distance experiment](benchmarks/zombie-pose-publication-lod-2026-10-29.txt)
 retains conditional camera-pose writes after a completed-throughput check;
 the squared-distance LOD policy showed no consistent additional benefit.
+The [camera record reuse comparison](benchmarks/zombie-camera-selection-2026-12-13.md)
+measures how much of the selection loop goes into assembling camera draws
+and checks the result when all actors receive new animation times.
 
 ## Interpreting GPU time under CPU load
 
@@ -646,13 +660,17 @@ then checks motion with the distant cache off and on.
 
 The preparation case uses a synthetic animated four-vertex marker, with 100,000
 instances split between walking and running. Every fixed step changes only
-locomotion time. It times `Renderer::updateZombies()` alone, excluding caller
+locomotion time through `markAnimationClockChanged(id)`. The benchmark checks
+that all 100,000 updates take the clock-only path. It times
+`Renderer::updateZombies()` alone, excluding caller
 updates, spatial bounds changes, drawing and file output. Eight rounds alternate
 visible and hidden camera controls; each has 16 warmup and 128 measured updates.
 Both controls update the same actors. Final published-pose checksums and a
 visible capture verify the submitted result. Diagnostic GPU completion waits
 occur outside the measured CPU loops. This isolates preparation arithmetic;
 the standard real-asset crowd case remains the rendering regression control.
+The [animation clock comparison](benchmarks/zombie-camera-selection-2026-12-13.md#separate-animation-clock-updates)
+also measures completed frames with changing walk and run clocks.
 
 For A/B comparisons, retain each executable with its matching shaders and build
 all header-dependent consumers together. Alternate baseline/candidate process

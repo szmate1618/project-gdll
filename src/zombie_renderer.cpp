@@ -46,6 +46,29 @@ VisibilityBounds transformedBounds(const VisibilityBounds& bounds, const glm::ma
     return transformedZombieBounds(bounds, transform);
 }
 
+// Shared idle time has already been reduced for this asset. The usual
+// phase puts the sum in the first two cycles, so wrapping takes at most
+// one subtraction. Preserve general phase handling at either extreme.
+float idleFrame(float base, std::size_t frames, float phase) {
+    const float count = static_cast<float>(frames);
+    const float shifted = base + phase * count;
+    if (shifted > 0 && shifted < count + count)
+        return shifted >= count ? shifted - count : shifted;
+    return animatedFrameFromBase(base, frames, phase);
+}
+
+double animationClock(const ZombieInstance& source, bool idle) {
+    if (source.attackClip) return source.attackSeconds;
+    return idle ? source.idleSeconds : source.walkSeconds;
+}
+
+// Truncation matches floor for nonnegative animation samples. Keep
+// out-of-range values out of the integer conversion.
+float wholeFrame(float value) {
+    if (value >= 0.f && value < 0x1p31f) return static_cast<float>(static_cast<std::int32_t>(value));
+    return std::floor(value);
+}
+
 bool canBlendAnimations(const AnimatedModel& asset) {
     if (asset.skeleton.empty() || asset.boneFrames.size() != asset.frameCount * asset.skeleton.size()) return false;
     for (int id = 1; id <= 4; ++id) {
@@ -320,7 +343,8 @@ void Renderer::updateZombies(const ZombieLayer& zombies) {
     const auto update = changes.since(zombieUpdateRevision_);
     const bool full = zombieSource_ != &zombies || update.full;
     zombieSource_ = &zombies;
-    zombieUpdateStats_ = {0, 0, full};
+    zombieUpdateStats_ = {};
+    zombieUpdateStats_.full = full;
     if (full) {
         for (std::size_t asset = 0; asset < zombies.assets.size(); ++asset) {
             const auto& source = zombies.assets[asset];
@@ -334,8 +358,41 @@ void Renderer::updateZombies(const ZombieLayer& zombies) {
         for (std::size_t id = 0; id < zombies.instances.size(); ++id)
             updateZombieInstance(id, true, true);
     } else if (update.ids) {
-        for (const auto id : *update.ids)
-            updateZombieInstance(id, changes.boundsChanged(id), false);
+        const auto& ids = *update.ids;
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            const auto id = ids[i];
+            const bool moving = changes.transformOnly(id);
+#if defined(__GNUC__) || defined(__clang__)
+            // Source IDs are usually consecutive, but writes fan out across
+            // the models' staging and bounds arrays. Prefetch those destinations.
+            constexpr std::size_t ahead = 12;
+            if (moving && i + ahead < ids.size()) {
+                const auto& next = zombieRenderStates_[ids[i + ahead]];
+                auto& batch = zombieBatches_[next.asset];
+                __builtin_prefetch(&batch.staging[next.local], 1);
+                __builtin_prefetch(&batch.instanceBounds[next.local], 1);
+            }
+#endif
+            if (!moving && !changes.clockOnly(id)) {
+                updateZombieInstance(id, changes.boundsChanged(id), false);
+                continue;
+            }
+            // Both paths retain the clip, appearance and local pose bounds.
+            // Selection still samples the latest time during a crossfade.
+            auto& render = zombieRenderStates_[id];
+            const auto& source = zombies.instances[id];
+            render.animationSeconds = animationClock(source, render.clip == ZombieRenderClip::Idle);
+            render.displayedFrame = -1;
+            ++zombieUpdateStats_.instances;
+            if (moving) {
+                if (source.asset != render.asset) throw std::runtime_error("Zombie asset changed after renderer upload");
+                auto& batch = zombieBatches_[render.asset];
+                batch.staging[render.local].transform = source.transform;
+                render.cameraSlot = -1;
+                updateZombieWorldBounds(id, render, batch);
+                ++zombieUpdateStats_.transformOnly;
+            } else ++zombieUpdateStats_.clockOnly;
+        }
     }
     // Publishing the cursor and retiring the batch happen only after all
     // instances succeed. Other consumers that missed it refresh conservatively.
@@ -355,13 +412,13 @@ void Renderer::updateZombieInstance(std::size_t id, bool boundsChanged, bool ful
     render.asset = asset;
     render.local = local;
     render.displayedFrame = -1;
+    render.cameraSlot = -1;
     render.severedJoint = source.severedJoint;
     render.ragdoll = source.hasPhysicalPose();
     if (!source.activeRagdoll) displayedZombieAttacks_.erase(id);
     const auto& model = zombieSource_->assets[asset];
-    const auto* clip = zombieAnimationClip(model, source);
     render.clip = static_cast<ZombieRenderClip>(zombieAnimationClipId(model, source));
-    render.animationSeconds = source.attackClip ? source.attackSeconds : clip ? source.walkSeconds : source.idleSeconds;
+    render.animationSeconds = animationClock(source, render.clip == ZombieRenderClip::Idle);
     ++zombieUpdateStats_.instances;
     if (source.removed) {
         updateZombieWound(id, batch, batch.staging[local]);
@@ -379,6 +436,7 @@ void Renderer::updateZombieInstance(std::size_t id, bool boundsChanged, bool ful
         throw std::runtime_error("Live skeleton data does not match zombie asset");
     batch.staging[local] = zombieGPUInstance(zombieSource_->assets[asset], source);
     updateZombieWound(id, batch, batch.staging[local]);
+    render.wounded = batch.staging[local].woundBase > 0;
     const bool poseChanged = full || live != batch.livePoses[local] ||
         (live && source.ragdollPoseVersion != batch.poseVersions[local]);
     if (poseChanged) {
@@ -390,18 +448,38 @@ void Renderer::updateZombieInstance(std::size_t id, bool boundsChanged, bool ful
         batch.poseVersions[local] = source.ragdollPoseVersion;
         batch.livePoses[local] = live;
     }
-    if (boundsChanged || poseChanged || !zombieVisibility_.contains(id)) {
-        ++zombieUpdateStats_.bounds;
-        const auto bounds = transformedBounds(batch.poseBounds[local], source.transform);
-        auto& previous = batch.instanceBounds[local];
-        const bool changed = bounds.minimum != previous.minimum || bounds.maximum != previous.maximum;
-        previous = bounds;
-        render.center = (previous.minimum + previous.maximum) * .5f;
-        const auto root = glm::vec3(source.transform[3]);
-        const auto extent = glm::max(glm::abs(bounds.minimum - root), glm::abs(bounds.maximum - root));
-        zombieEyesightPadding_ = std::max({zombieEyesightPadding_, extent.x, extent.y, extent.z});
-        if (changed || !zombieVisibility_.contains(id)) zombieVisibility_.update(id, previous);
-    }
+    if (boundsChanged || poseChanged || !zombieVisibility_.contains(id))
+        updateZombieWorldBounds(id, render, batch);
+}
+
+void Renderer::updateZombieWorldBounds(std::size_t id, ZombieRenderState& render, ZombieBatch& batch) {
+    ++zombieUpdateStats_.bounds;
+    const auto local = render.local;
+    const auto& transform = batch.staging[local].transform;
+    const auto bounds = transformedBounds(batch.poseBounds[local], transform);
+    auto& previous = batch.instanceBounds[local];
+    const bool changed = bounds.minimum != previous.minimum || bounds.maximum != previous.maximum;
+    previous = bounds;
+    render.center = (bounds.minimum + bounds.maximum) * .5f;
+    const auto root = glm::vec3(transform[3]);
+    const auto extent = glm::max(glm::abs(bounds.minimum - root), glm::abs(bounds.maximum - root));
+    zombieEyesightPadding_ = std::max({zombieEyesightPadding_, extent.x, extent.y, extent.z});
+    if (changed || !zombieVisibility_.contains(id)) zombieVisibility_.update(id, previous);
+}
+
+Renderer::ZombieGPUInstance& Renderer::ZombieGeometry::cameraRecord(
+        ZombieRenderState& render, std::size_t level, bool early, const ZombieGPUInstance& staged, bool reusable) {
+    // Only the previous owner with unchanged staging and no live pose can
+    // keep the record. The current frame still chooses the list and order.
+    const auto list = static_cast<std::uint8_t>(2 * level + early);
+    auto& records = early ? earlyCameraInstances : cameraInstances;
+    const auto slot = early ? earlyCameraCount++ : cameraCount++;
+    if (std::size_t(slot) == records.size()) records.push_back(staged);
+    else if (reusable && render.cameraSlot == slot && render.cameraList == list) return records[slot];
+    else records[slot] = staged;
+    render.cameraSlot = reusable ? slot : -1;
+    render.cameraList = list;
+    return records[slot];
 }
 
 void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* lightFrustum,
@@ -417,25 +495,28 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
     // Keep the last published camera pose until a new frame replaces it, even
     // when owning simulation updates occur between input and rendering.
     nextDisplayedZombieSources_.clear();
+    bool interrupted = false;
+    const auto resetLists = [&](ZombieGeometry& geometry) {
+        if (geometry.cameraCount || geometry.earlyCameraCount) interrupted = true;
+        geometry.cameraCount = geometry.earlyCameraCount = 0;
+        geometry.woundedCameraInstances.clear();
+        geometry.shadowInstances.clear();
+        geometry.flashlightInstances.clear();
+    };
     for (auto& batch : zombieBatches_) {
         const auto& idle = batch.clipTimings[static_cast<std::size_t>(ZombieRenderClip::Idle)];
         batch.idleFrameBase = animatedFrameBase(idle.duration, idle.frameCount, seconds);
-        batch.cameraInstances.clear();
-        batch.earlyCameraInstances.clear();
-        batch.woundedCameraInstances.clear();
-        batch.shadowInstances.clear();
-        batch.flashlightInstances.clear();
-        for (auto& lod : batch.lods) {
-            lod.cameraInstances.clear(); lod.woundedCameraInstances.clear();
-            lod.earlyCameraInstances.clear();
-            lod.shadowInstances.clear(); lod.flashlightInstances.clear();
-        }
+        resetLists(batch);
+        for (auto& lod : batch.lods) resetLists(lod);
         for (auto& mesh : batch.severed) {
             mesh.cameraInstances.clear(); mesh.woundedCameraInstances.clear();
             mesh.shadowInstances.clear(); mesh.flashlightInstances.clear();
         }
         batch.palettes->beginFrame();
     }
+    // A failed preparation may have overwritten slots without retiring their owners.
+    if (interrupted)
+        for (auto& render : zombieRenderStates_) render.cameraSlot = -1;
     prepareZombiePoseTransitions(seconds);
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::zombieQuery);
@@ -459,18 +540,28 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
     }
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::zombieSelection);
-        for (const auto& visible : visibleZombies_) {
+        for (std::size_t i = 0; i < visibleZombies_.size(); ++i) {
+            const auto& visible = visibleZombies_[i];
+#if defined(__GNUC__) || defined(__clang__)
+            // The displayed pose lives inside a large gameplay record.
+            // Fetch it while processing earlier actors in the sorted list.
+            constexpr std::size_t ahead = 20;
+            if (i + ahead < visibleZombies_.size()) {
+                const auto& next = visibleZombies_[i + ahead];
+                if (next.camera) __builtin_prefetch(&zombieSource_->instances[next.instance].displayedAnimationFrame);
+            }
+#endif
             auto& render = zombieRenderStates_[visible.instance];
             auto& batch = zombieBatches_[render.asset];
             const auto local = render.local;
-            auto instance = batch.staging[local];
+            const auto& staged = batch.staging[local];
             if (forestViewRange_ && !forestViewRange_->intersects(batch.instanceBounds[local])) continue;
             const float distance = glm::length(render.center - camera.position());
             const auto detail = zombieCameraDetail(distance, projection[1][1], zombieDistanceDetail_,
                 playerAttributes_ ? 0.f : zombieDrawDistance_);
             bool cameraVisible = visible.camera && detail.visible;
             if (playerAttributes_) {
-                const auto rootOffset = glm::vec3(instance.transform[3]) - camera.position();
+                const auto rootOffset = glm::vec3(staged.transform[3]) - camera.position();
                 float limit = actorEyesight_.invisibleDistance;
                 if (zombieDistanceDetail_ && zombieDrawDistance_ > 0)
                     limit = std::min(limit, zombieDrawDistance_ * eyesightMagnification(projection[1][1]));
@@ -482,6 +573,24 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
             if (!cameraVisible && !shadowVisible && !flashlightVisible) continue;
             const auto transition = zombiePoseTransitions_.find(visible.instance);
             const bool blending = transition != zombiePoseTransitions_.end();
+            // Wound masks address original vertices. Keep them on the base mesh.
+            const auto cameraLevel = render.wounded ? 0 : std::min(
+                std::max(detail.level, skipHighestDetail_ ? std::size_t(1) : std::size_t(0)), batch.lods.size());
+            auto& cameraGeometry = cameraLevel ? batch.lods[cameraLevel - 1] : static_cast<ZombieGeometry&>(batch);
+            const bool ordinary = cameraVisible && !render.wounded && render.severedJoint < 0;
+            // Leave a small margin at the shader's root-based opacity boundary.
+            const bool early = ordinary &&
+                (sceneStats_.surfaces.active || (earlyCrowd_ && playerAttributes_)) &&
+                (!playerAttributes_ || glm::distance(glm::vec3(staged.transform[3]), camera.position()) <
+                    actorEyesight_.opaqueDistance - .01f);
+            ZombieGPUInstance temporary;
+            auto& instance = ordinary
+                ? cameraGeometry.cameraRecord(render, cameraLevel, early, staged, !render.ragdoll && !blending)
+                : temporary;
+            if (!ordinary) {
+                render.cameraSlot = -1;
+                instance = staged;
+            }
             if (render.ragdoll && batch.skinningBoneCount > 0) {
                 const auto& source = zombieSource_->instances[visible.instance];
                 instance.boneBase = batch.palettes->request(local, source.ragdollPoseVersion, source.ragdollBones);
@@ -493,7 +602,9 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
             const float duration = timing.duration;
             const auto frames = timing.frameCount;
             const bool attack = render.clip == ZombieRenderClip::AttackLeft || render.clip == ZombieRenderClip::AttackRight;
-            const float frame = zombieRenderAnimationFrame(visible.instance);
+            const float frame = !render.ragdoll && render.clip == ZombieRenderClip::Idle && render.animationSeconds < 0
+                ? idleFrame(batch.idleFrameBase, frames, instance.phase)
+                : zombieRenderAnimationFrame(visible.instance);
             if (render.severedJoint >= 0) {
                 if (!render.ragdoll || std::size_t(render.severedJoint) >= batch.severed.size())
                     throw std::runtime_error("Invalid severed zombie geometry");
@@ -504,90 +615,92 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
                 if (flashlightVisible) { mesh.flashlightInstances.push_back(instance); ++zombieRenderStats_.flashlightLevels[0]; }
                 continue;
             }
-            auto cameraInstance = instance;
             if (cameraVisible) {
-                cameraInstance.animationFrame = frame;
-                if (detail.animationHz > 0 && !render.ragdoll && !attack && !blending) {
+                float displayedFrame = frame;
+                const bool stepped = detail.animationHz > 0 && !render.ragdoll && !attack && !blending;
+                if (stepped) {
                     // Snap to authored baked frames on a lower-rate cycle grid. Both
                     // GPU and hit tests use this same published pose.
-                    const auto samples = std::max(1.0f, std::floor(duration * detail.animationHz));
-                    const auto bucket = std::floor(frame / static_cast<float>(frames) * samples);
-                    cameraInstance.animationFrame = std::floor(bucket / samples * static_cast<float>(frames));
-                    cameraInstance.animationStep = 1;
+                    const auto samples = std::max(1.0f, wholeFrame(duration * detail.animationHz));
+                    const auto bucket = wholeFrame(frame / static_cast<float>(frames) * samples);
+                    displayedFrame = wholeFrame(bucket / samples * static_cast<float>(frames));
                 }
+                if (instance.animationFrame != displayedFrame) instance.animationFrame = displayedFrame;
+                if (instance.animationStep != float(stepped)) instance.animationStep = float(stepped);
                 nextDisplayedZombieSources_.push_back(visible.instance);
-                render.displayedFrame = cameraInstance.animationFrame;
+                render.displayedFrame = displayedFrame;
                 render.displayedDistance = distance;
                 const auto& source = zombieSource_->instances[visible.instance];
                 if (blending || source.displayedAnimationBlend)
                     zombieSource_->publishAnimationBlend(visible.instance, blending ? transition->second.blend : nullptr);
-                if (source.activeRagdoll) {
+                if (render.ragdoll && source.activeRagdoll) {
                     auto& displayed = displayedZombieAttacks_[visible.instance];
-                    displayed.transform = cameraInstance.transform;
+                    displayed.transform = instance.transform;
                     displayed.root = source.restRoot;
                     displayed.bones = source.ragdollBones;
                 }
                 const auto clip = static_cast<int>(render.clip);
                 // Another renderer can publish a different pose into this layer.
                 // Compare authoritative fields rather than a private last value.
-                if (source.displayedAnimationFrame != cameraInstance.animationFrame || source.displayedAnimationClip != clip) {
-                    source.displayedAnimationFrame = cameraInstance.animationFrame;
+                if (source.displayedAnimationFrame != displayedFrame || source.displayedAnimationClip != clip) {
+                    source.displayedAnimationFrame = displayedFrame;
                     source.displayedAnimationClip = clip;
                     ++zombieRenderStats_.posePublications;
                 }
-                // Wound masks address original vertices; preserve those dedicated
-                // surfaces until a matching simplified wound mesh exists.
-                const auto level = cameraInstance.woundBase > 0 ? 0 : std::min(
-                    std::max(detail.level, skipHighestDetail_ ? std::size_t(1) : std::size_t(0)), batch.lods.size());
-                auto& geometry = level ? batch.lods[level - 1] : static_cast<ZombieGeometry&>(batch);
-                // The shader uses the actor root for opacity. Leave a small
-                // margin at the fade boundary and keep all wound draws together.
-                if (cameraInstance.woundBase > 0) geometry.woundedCameraInstances.push_back(cameraInstance);
-                else if ((sceneStats_.surfaces.active || (earlyCrowd_ && playerAttributes_)) &&
-                         (!playerAttributes_ || glm::distance(glm::vec3(cameraInstance.transform[3]), camera.position()) <
-                             actorEyesight_.opaqueDistance - .01f)) {
-                    geometry.earlyCameraInstances.push_back(cameraInstance);
+                if (render.wounded) cameraGeometry.woundedCameraInstances.push_back(instance);
+                else if (early) {
                     hasEarlyCrowd_ = true;
-                    earlyCrowdStained_ |= cameraInstance.bodyStains != 0;
-                } else geometry.cameraInstances.push_back(cameraInstance);
-                ++zombieRenderStats_.cameraLevels[level];
+                    earlyCrowdStained_ |= instance.bodyStains != 0;
+                }
+                ++zombieRenderStats_.cameraLevels[cameraLevel];
+            } else {
+                // Both shadow passes share the displayed pose if there is one.
+                instance.animationFrame = std::floor(frame);
+                instance.animationStep = 1;
             }
             if (shadowVisible) {
                 // Lowest mesh is adequate for the limited-resolution sun map.
-                // Keep the camera pose when available so near silhouettes align.
-                auto shadowInstance = cameraVisible ? cameraInstance : instance;
-                if (!cameraVisible) { shadowInstance.animationFrame = std::floor(frame); shadowInstance.animationStep = 1; }
                 const auto level = zombieDistanceDetail_ ? batch.lods.size() :
                     std::min(skipHighestDetail_ ? std::size_t(1) : std::size_t(0), batch.lods.size());
                 auto& geometry = level ? batch.lods[level - 1] : static_cast<ZombieGeometry&>(batch);
-                geometry.shadowInstances.push_back(shadowInstance);
+                geometry.shadowInstances.push_back(instance);
                 ++zombieRenderStats_.shadowLevels[level];
             }
             if (flashlightVisible) {
-                auto caster = cameraVisible ? cameraInstance : instance;
-                if (!cameraVisible) { caster.animationFrame = std::floor(frame); caster.animationStep = 1; }
                 // Nearby flashlight silhouettes need more detail than sun shadows.
                 const auto level = (zombieDistanceDetail_ && distance >= 12) || skipHighestDetail_ ?
                     std::min(std::size_t(1), batch.lods.size()) : 0;
                 auto& geometry = level ? batch.lods[level - 1] : static_cast<ZombieGeometry&>(batch);
-                geometry.flashlightInstances.push_back(caster);
+                geometry.flashlightInstances.push_back(instance);
                 ++zombieRenderStats_.flashlightLevels[level];
             }
+        }
+        const auto finishLists = [](ZombieGeometry& geometry) {
+            geometry.cameraInstances.resize(geometry.cameraCount);
+            geometry.earlyCameraInstances.resize(geometry.earlyCameraCount);
+            geometry.cameraCount = geometry.earlyCameraCount = 0;
+        };
+        for (auto& batch : zombieBatches_) {
+            finishLists(batch);
+            for (auto& lod : batch.lods) finishLists(lod);
         }
         // Only actors that left this renderer's camera list need retirement.
         // Visibility already returns unique ascending source IDs, so merge the
         // two retained lists without another sort or a population-wide clear.
-        auto current = nextDisplayedZombieSources_.begin();
-        for (const auto id : displayedZombieSources_) {
-            while (current != nextDisplayedZombieSources_.end() && *current < id) ++current;
-            if (current != nextDisplayedZombieSources_.end() && *current == id) continue;
-            zombieRenderStates_[id].displayedFrame = -1;
-            displayedZombieAttacks_.erase(id);
-            const auto& source = zombieSource_->instances[id];
-            if (source.displayedAnimationBlend) zombieSource_->publishAnimationBlend(id, nullptr);
-            if (source.displayedAnimationFrame != -1) {
-                source.displayedAnimationFrame = -1;
-                ++zombieRenderStats_.poseRetirements;
+        if (nextDisplayedZombieSources_ != displayedZombieSources_) {
+            auto current = nextDisplayedZombieSources_.begin();
+            for (const auto id : displayedZombieSources_) {
+                while (current != nextDisplayedZombieSources_.end() && *current < id) ++current;
+                if (current != nextDisplayedZombieSources_.end() && *current == id) continue;
+                zombieRenderStates_[id].displayedFrame = -1;
+                zombieRenderStates_[id].cameraSlot = -1;
+                displayedZombieAttacks_.erase(id);
+                const auto& source = zombieSource_->instances[id];
+                if (source.displayedAnimationBlend) zombieSource_->publishAnimationBlend(id, nullptr);
+                if (source.displayedAnimationFrame != -1) {
+                    source.displayedAnimationFrame = -1;
+                    ++zombieRenderStats_.poseRetirements;
+                }
             }
         }
         displayedZombieSources_.swap(nextDisplayedZombieSources_);

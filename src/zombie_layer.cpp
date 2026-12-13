@@ -165,15 +165,30 @@ void ZombieLayer::queryMeleeNear(glm::vec3 center, float radius, std::vector<std
     std::sort(ids.begin(), ids.end());
 }
 
-void ZombieLayer::publishMovement(std::size_t id, bool moved, bool rootChanged, bool animationChanged) {
+void ZombieLayer::publishMovement(std::size_t id, bool moved, bool rootChanged, bool clipChanged, bool clockChanged) {
     const auto& instance = instances[id];
     // Spatial membership already refreshes replication bounds for a moved body.
     if (moved || rootChanged || instance.removed || instance.ragdoll || instance.asset >= assets.size())
         updateSpatialMembership(id);
-    if (moved || animationChanged) {
+    if (moved || clipChanged) {
         zombie_profile::Timer timer(zombie_profile::Stage::renderNotifications);
-        renderUpdates_.mark(id, moved);
-    }
+        if (!clipChanged && !instance.removed && !instance.hasPhysicalPose()) renderUpdates_.markTransform(id);
+        else renderUpdates_.mark(id, moved);
+    } else if (clockChanged) markAnimationClockChanged(id);
+}
+
+void ZombieLayer::markAnimationClockChanged(std::size_t id) {
+    zombie_profile::Timer timer(zombie_profile::Stage::renderNotifications);
+    if (id >= instances.size()) throw std::out_of_range("Invalid zombie render ID");
+    renderUpdates_.markClock(id);
+}
+
+void ZombieLayer::markTransformChanged(std::size_t id) {
+    zombie_profile::Timer timer(zombie_profile::Stage::renderNotifications);
+    const auto& instance = instances.at(id);
+    updateReplicationMembership(id);
+    if (instance.removed || instance.hasPhysicalPose()) renderUpdates_.mark(id, true);
+    else renderUpdates_.markTransform(id);
 }
 
 void ZombieLayer::markRenderChanged(std::size_t id, bool bounds) {

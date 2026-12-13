@@ -636,8 +636,8 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
             ++zombie_profile::activeProfile->behaviorStates[std::size_t(behavior.state)];
         if (claimed && scenarioDestination(id)) abandonScenarioRoute(id);
         publishMovement(id, beforeTransform != instance.transform, beforeRoot != instance.restRoot,
-            wasWalking != instance.walking || wasRunning != instance.running || beforeSeconds != instance.walkSeconds ||
-            previousAttackClip != instance.attackClip || previousAttackSeconds != instance.attackSeconds);
+            wasWalking != instance.walking || wasRunning != instance.running || previousAttackClip != instance.attackClip,
+            beforeSeconds != instance.walkSeconds || previousAttackSeconds != instance.attackSeconds);
         // Arrival or a completed looking turn can become idle in this step.
         // Keep the living zombie indexed for later activation and shooting.
         if (distantIdle(behavior, instance, rangePlayer)) {

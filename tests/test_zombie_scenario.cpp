@@ -484,6 +484,10 @@ void autonomousMovementAndStop() {
     layer.updateBehavior(.1f, viewer::ZombiePlayer{{10000,5,10000}}, world);
     require(layer.instances[0].restRoot[3].x > -40 && layer.behaviors.entries().empty(),
             "A distant scenario zombie was suspended by player perception");
+    const auto started = layer.renderUpdates().since(revision);
+    require(started.ids && !layer.renderUpdates().transformOnly(0),
+            "Starting a walk needs the new clip as well as a transform");
+    layer.renderUpdates().acknowledge(started.revision);
     for (int step = 0; step < 10; ++step) {
         const auto feet = glm::vec3(layer.instances[0].restRoot[3]);
         const auto behind = feet - glm::vec3(layer.instances[0].restRoot[2]) * 10.f;
@@ -497,8 +501,9 @@ void autonomousMovementAndStop() {
     layer.updateBehavior(.1f, viewer::ZombiePlayer{beforeExpiration - glm::vec3(layer.instances[0].restRoot[2]) * 10.f}, world);
     require(layer.navigation()->pathFor(0) == route && layer.instances[0].restRoot[3].x > beforeExpiration.x,
             "Expiring an idle behavior stopped initial scenario travel");
-    const auto changes = layer.renderUpdates().since(revision);
-    require(!changes.full && changes.ids && *changes.ids == std::vector<std::size_t>{0} && layer.renderUpdates().boundsChanged(0),
+    const auto changes = layer.renderUpdates().since(started.revision);
+    require(!changes.full && changes.ids && *changes.ids == std::vector<std::size_t>{0} &&
+            layer.renderUpdates().boundsChanged(0) && layer.renderUpdates().transformOnly(0),
             "Scenario movement did not publish the changed render bounds");
     for (int step = 0; step < 1000 && !layer.scenarioFinished(0); ++step)
         layer.updateBehaviorForPlayers(.1f, {}, world, 0);
