@@ -56,6 +56,38 @@ void directionChange(const viewer::CollisionWorld& world) {
     require(*playback.palette(2) == *playback.palette(3), "Correction retained a remote pivot");
 }
 
+void sprintStop(const viewer::CollisionWorld& world) {
+    using namespace multiplayer;
+    RemoteLocomotion playback(VIEWER_PLAYER_GAITS);
+    std::vector<PlayerState> players(1);
+    players.front().id = 2;
+    auto& movement = players.front().movement;
+    movement.grounded = true;
+    movement.feet = {0, .002f, 0};
+    playback.update(players, 1, 0, world);
+    // Only the buffered positions change. No local input or velocity hint.
+    for (int frame = 1; frame <= 100; ++frame) {
+        const float speed = std::clamp(.32f * (79 - frame), 0.f, 6.f);
+        movement.feet.z -= speed / 60.f;
+        playback.update(players, 1, frame / 60., world);
+        const auto& pose = *playback.palette(2);
+        if (frame == 76) {
+            const auto braced = pose;
+            require(point(braced, viewer::playerRig::pelvis, {0, .89f, -.025f}).y < .89f,
+                    "Remote player did not absorb the sprint stop");
+            playback.update(players, 1, frame / 60., world);
+            require(*playback.palette(2) == braced, "A paused clock advanced a braking step");
+        }
+        if (frame < 91) continue;
+        for (int i = 0; i < 2; ++i) {
+            const viewer::playerRig::Side leg(i);
+            const auto sole = point(pose, leg.foot, {leg.ankle.x, 0, leg.ankle.z});
+            require(std::abs(sole.y) < .001f && std::abs(sole.z - movement.feet.z) < .03f,
+                    "Remote player kept stepping after the sprint stop");
+        }
+    }
+}
+
 void seats(const viewer::CollisionWorld& world) {
     using namespace multiplayer;
     using glm::vec3;
@@ -352,6 +384,7 @@ int main() try {
     interior_fixture::bounds(model);
     const viewer::CollisionWorld world(model);
     directionChange(world);
+    sprintStop(world);
     seats(world);
     vehicleFits(world);
     grips(world);

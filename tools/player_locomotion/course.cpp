@@ -81,4 +81,20 @@ viewer::FPSInput directionReplay(float time) {
     if (time < 10.5f) input.yawDegrees += 155.f * glm::smoothstep(8.42f, 8.68f, time);
     return input;
 }
+viewer::FPSInput stopReplay(float time) {
+    // A tap, a slow step, walking and running stops, a reversal, then
+    // hold forward against the wall. Only ordinary controller inputs.
+    viewer::FPSInput input;
+    if (time >= .3f && time < .4f) input.forward = 1;
+    if (time >= 1.15f && time < 2.f) input.forward = .36f;
+    if (time >= 2.85f && time < 4.f) input.forward = 1;
+    if (time >= 4.95f && time < 6.3f) {
+        input.forward = 1;
+        input.run = true;
+    }
+    if (time >= 7.35f && time < 8.25f) input.forward = 1;
+    if (time >= 8.25f && time < 8.95f) input.forward = -1;
+    if (time >= 9.55f) input.forward = 1;
+    return input;
+}
 } // namespace locomotion

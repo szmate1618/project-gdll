@@ -4,9 +4,11 @@
 
 #include <array>
 #include <glm/glm.hpp>
+#include <optional>
 
 namespace viewer {
 class CollisionWorld;
+struct Contact;
 struct FPSState;
 struct PlayerVault;
 
@@ -55,6 +57,7 @@ private:
         PlayerFootPose from;
         float progress = 0, duration = 0;
         glm::vec3 aim{};
+        bool opening = false;
     };
     void placeFeet(float yaw, const CollisionWorld& world);
     void flight(float dt, glm::vec3 travel, const FPSState& player, const CollisionWorld& world);
@@ -64,10 +67,12 @@ private:
     void climb(const PlayerVault& path, glm::vec3 forward, glm::vec3 right);
     void crawl(float dt, const FPSState& player, const CollisionWorld& world, float prone);
     void updateStance(float dt, glm::vec3 velocity, float facing, bool bothDown);
+    std::optional<float> updateBraking(float dt, glm::vec3 velocity, float acceleration);
     void advanceFeet(float dt, glm::vec3 velocity, float facing, const CollisionWorld& world);
-    void limitWallStride(const CollisionWorld& world, glm::vec3 origin, float yaw);
+    void limitWallStride(const Contact& face, float yaw);
     void separateSwings(const CollisionWorld& world);
     void sampleGait(float dt, float interval);
+    void weightTransfer(PlayerGaitPose& gait, float dt) const;
     const PlayerGaits& gaits_;
     // Keep the live step targets separate from the lowered pose. A crawl
     // ankle must never become the starting point of the next upright step.
@@ -80,6 +85,8 @@ private:
     glm::vec2 direction_{1, 0}, lean_{}; // Facing-relative (forward, right).
     float stanceYaw_ = 0, stepWait_ = 0, unsupportedTime_ = 0;
     float gaitSpeed_ = 0;
+    float brakeWeight_ = 0;
+    bool firstStep_ = true;
     float crawlPhase_ = 0, crawlWeight_ = 0, lastYaw_ = 0;
     float landingAge_ = 0, landingStrength_ = 0;
     double elapsed_ = 0;

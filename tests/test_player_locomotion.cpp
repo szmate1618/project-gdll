@@ -452,6 +452,61 @@ void turnAndTap(const CollisionWorld& world, int rate) {
                 "Tap left the trailing foot behind");
 }
 
+void startAndStop(const CollisionWorld& world, int rate) {
+    Trial trial(world, rate, locomotion::stopSpawn.x, locomotion::stopSpawn.z);
+    float lastTravel = 0, furthest = locomotion::stopSpawn.z;
+    bool transferred = false, tapped = false, braced = false, recovered = false;
+    for (int frame = 0; frame < 12 * rate; ++frame) {
+        const float time = float(frame) / rate;
+        const auto before = trial.motion.pose();
+        const auto& pose = trial.tick(locomotion::stopReplay(time));
+        const auto root = trial.player.feet();
+        if (pose.speed > .01f) lastTravel = time;
+        if (time >= 4.95f && time < 5.2f)
+            require(pose.legs[0].planted || pose.legs[1].planted, "Sprint took off before the first step landed");
+        for (int i = 0; i < 2; ++i) {
+            const auto& leg = pose.legs[i];
+            if (time < 1.f) {
+                require(leg.foot.sole.y < .055f, "Tap used a full walking arc");
+                if (!leg.planted && (pose.pelvis.x - root.x) * (i ? 1.f : -1.f) < -.015f)
+                    transferred = true;
+                if (!before.legs[i].planted && leg.planted && time < .58f) tapped = true;
+            }
+            if (time - lastTravel > .26f)
+                require(leg.planted && std::abs(leg.foot.sole.z - root.z) < .026f,
+                        "Feet kept stepping after the controller stopped");
+            if ((time >= 4.f && time < 4.7f) || (time >= 6.3f && time < 7.f)) {
+                furthest = std::min(furthest, leg.foot.sole.z);
+                if (pose.speed < .01f)
+                    require(root.z - furthest < .045f, "Braking stride overshot the stopping point");
+            }
+        }
+        if (time > 6.5f && time < 6.65f) {
+            const auto up = pose.gait.hips * pose.gait.chest * glm::vec3(0, 1, 0);
+            if (pose.pelvis.y - root.y < .88f && up.z < -.09f) braced = true;
+        }
+        if (time > 7.f && time < 7.3f && pose.pelvis.y - root.y > .91f) recovered = true;
+    }
+    require(transferred && tapped, "Tap missed its weight shift or first contact");
+    require(braced && recovered, "Sprint stop lost its knee compression or recovery");
+}
+
+void lateRelease(const CollisionWorld& world, int rate) {
+    // Vary the release across the last part of a slow stride. A nearly
+    // planted foot must finish smoothly, even when it is ahead of the stop.
+    for (int release = rate * 5 / 4; release <= rate * 7 / 5; ++release) {
+        Trial trial(world, rate, 8, 15);
+        for (int i = 0; i < release; ++i) trial.tick({.36f});
+        for (int i = 0; i < rate / 2; ++i) {
+            const auto before = trial.motion.pose();
+            const auto& pose = trial.tick();
+            for (int leg = 0; leg < 2; ++leg)
+                require(pose.legs[leg].foot.sole.z - before.legs[leg].foot.sole.z < 4.f / rate,
+                        "Late release snapped the swinging foot backward");
+        }
+    }
+}
+
 void obstacles(const CollisionWorld& world, int rate) {
     Trial wall(world, rate, 4);
     for (int i = 0; i < rate * 2; ++i) wall.tick({1});
@@ -699,6 +754,8 @@ int main() try {
         directionReplay(world, rate);
         pivot(world, rate);
         turnAndTap(world, rate);
+        startAndStop(world, rate);
+        lateRelease(world, rate);
         obstacles(world, rate);
         runAndJump(world, rate);
         vaultPose(world, rate);

@@ -34,6 +34,7 @@ converted models out of Git and public archives.
 
 ```bash
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx"
+python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --stops --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --stances --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --vault --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --traversal --no-contacts
@@ -51,6 +52,7 @@ python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" 
 | F | Toggle knee and contact markers. Teal marks planted feet. Orange marks landing targets or wrist targets. |
 | P | Start or stop the stairs and jump replay |
 | T | Start or stop the directional replay |
+| M | Start or stop the acceleration and braking replay |
 | V | Start or stop the stance and upper-body replay |
 | B | Start or stop the low vault replay |
 | N | Start or stop the running vault and platform climb replay |
@@ -62,9 +64,11 @@ Pass `--replay` to see a short tap, two turns, a slow stair climb, a jog,
 a sprint, a stop and a jump in a 12-second loop. Pass `--directions` to see
 slow side steps, a fast shuffle with a reversal, a backward diagonal,
 backpedaling, a forward sprint, a 155° running turn and a turn in place.
+Pass `--stops` to see a 100 ms tap, a slow walk, walking and sprint stops,
+a reversal and a stop while holding forward against a wall.
 Pass `--stances` to see a crouch walk, two-handed reach, prone transition,
 crawl, turn, lean and recovery to standing.
-Those three loops last 12 seconds. Pass `--vault` for a 5.5-second run over
+Those four loops last 12 seconds. Pass `--vault` for a 5.5-second run over
 the 76 cm and 90 cm barriers in the outer lane, 12 m to the right of spawn.
 Pass `--traversal` for a six-second run over an 86 cm barrier followed by
 a climb onto a 1.45 m platform, 12 m to the left of spawn. The script sends
@@ -151,6 +155,16 @@ The demo bypasses the [crowd animation loader](../src/animated_model.cpp).
   at 0, 1.15, 3 and 6 m/s respectively. Idle runs on its own clock. Moving
   clips share a phase that tracks the next predicted touchdown. Limit phase
   corrections during acceleration so the arms keep swinging smoothly.
+- On an upright start, shift weight onto the supporting foot and shorten
+  the first swing. Scale foot lift and toe pitch with the distance to the
+  landing on level ground. Keep the extra clearance on stairs.
+- Estimate time to rest from the change in measured speed. During braking,
+  shorten the remaining swing and limit its target to the predicted stop.
+  Ease off the correction just before touchdown to avoid pulling a foot
+  backwards at the last moment. Bend the knees and spread the arms for
+  balance, then bring the trailing foot in. Use the same wall probe for
+  the predicted target and toe clearance. These adjustments use only
+  solved positions and leave the controller and camera unchanged.
 - Blend local rotations and pelvis sway on the CPU. Apply ankle lift and
   toe pitch during swing, then solve the legs against the course. Send one
   palette to the GPU. The controller supplies all root travel.
@@ -285,11 +299,13 @@ standing and running landings, small drops and independent state for eight playe
 Directional checks cover mirrored contacts, foot order and clearance in
 strafes and reversals, backward arm swing, diagonal hip alignment, leaning
 into curves and angle wraparound. The demo and tests share the same
-[directional replay](../tools/player_locomotion/course.cpp) to check wrist
-speed and pivot timing. Posture checks include a partial reversal, a diagonal
+[directional and braking replays](../tools/player_locomotion/course.cpp) to
+check wrist speed, pivot timing, first contact, stopping distance and
+recovery. Separate trials vary the release time near touchdown.
+Posture checks include a partial reversal, a diagonal
 lean against a wall, alternating crawl reaches, a ramp and prone turns.
 [Remote playback tests](../multiplayer/tests/test_remote_locomotion.cpp) cover
-pauses and position corrections during a pivot, independent hand targets,
+pauses during braking, position corrections during a pivot, independent hand targets,
 reach limits, stale contacts, mixed stances, rotating two-hand grips and
 box corners. They check rim and floor contact through steering, looking
 and leaning, along with seat swaps and same-frame exits.
@@ -297,12 +313,6 @@ and leaning, along with seat swaps and same-frame exits.
 cover, route clearance, interruption, replay and landing. The
 [multiplayer tests](../multiplayer/tests/test_multiplayer.cpp) also exercise
 delayed acknowledgement and a blocked landing known only to the server.
-
-### Next steps
-
-**Compare starts and stops.** Match a short first step and a braking step
-to distance travelled. Check short taps, wall stops and reversals with
-the physical upper body and first-person camera kept independent.
 
 ### When to try motion matching
 
