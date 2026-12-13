@@ -93,6 +93,8 @@ void PlayerLocomotion::reset(const FPSState& player, const CollisionWorld& world
 void PlayerLocomotion::placeFeet(float yaw, const CollisionWorld& world) {
     swings_ = {};
     previousVelocity_ = {};
+    approachVelocity_ = {};
+    pivotAge_ = -1;
     direction_ = {1, 0};
     lean_ = {};
     gaitSpeed_ = stepWait_ = 0;
@@ -219,12 +221,25 @@ void PlayerLocomotion::sampleGait(float dt, float interval) {
             target = i * .5f - time * cyclesPerSecond;
         }
         const float correction = std::remainder(target - phase, 1.f);
-        // A shuffle has very little arm swing, so it can recover the beat
-        // faster when both feet land close together during a reversal.
+        // The shorter shuffle interval needs a faster correction when
+        // both feet land close together during a reversal.
         const float maxCorrection = (.45f + std::abs(direction_.y)) * dt;
         phase = glm::fract(starting ? target : phase + std::clamp(correction, -maxCorrection, maxCorrection));
     }
     auto gait = gaits_.sample(gaitSpeed_, pose_.stridePhase, elapsed_, direction_);
+    if (pivotAge_ >= 0 && gaits_.applyPivot(gait, pivotAge_, pivotRight_)) {
+        // Let the arms follow through as travel reverses, then catch
+        // the new stride before the push-off ends. Don't delay the feet.
+        const float response = glm::mix(1.f - std::exp(-21.f * dt), 1.f,
+                                        glm::smoothstep(.14f, .32f, pivotAge_));
+        for (int i = 0; i < 2; ++i) {
+            auto& side = gait.sides[i];
+            const auto& from = pose_.gait.sides[i];
+            side.arm = glm::slerp(from.arm, side.arm, response);
+            side.forearm = glm::slerp(from.forearm, side.forearm, response);
+        }
+        pivotAge_ += dt;
+    } else pivotAge_ = -1;
     gait.lean(lean_);
     if (landingStrength_ > 0) {
         landingAge_ += dt;
@@ -248,6 +263,31 @@ void PlayerLocomotion::updateStance(float dt, glm::vec3 velocity, float facing, 
     const auto acceleration = local(velocity - previousVelocity_) / dt;
     const auto bank = glm::clamp(.011f * acceleration, -.16f, .16f);
     lean_ = glm::mix(lean_, bank, 1.f - std::exp(-9.f * dt));
+    // Compare actual travel with the recent approach in world space. A
+    // stationary camera turn, a gradual bend or a stop alone isn't a pivot.
+    if (pose_.posture > 0) {
+        approachVelocity_ = {};
+        pivotAge_ = -1;
+    } else {
+        const float incoming = glm::length(approachVelocity_);
+        if (pivotAge_ < 0 && incoming > 1.f && pose_.speed > stepSpeed &&
+            glm::dot(velocity, approachVelocity_) < -.4f * pose_.speed * incoming) {
+            // Brace on the planted leg, or the first to land during a run.
+            if (pose_.legs[0].planted != pose_.legs[1].planted) {
+                pivotRight_ = pose_.legs[1].planted;
+            } else if (swings_[0].duration > 0 && swings_[1].duration > 0) {
+                const auto remaining = [](const Swing& s) { return s.duration * (1.f - s.progress); };
+                pivotRight_ = remaining(swings_[1]) < remaining(swings_[0]);
+            } else {
+                // With both feet down prefer the outside of a lateral cut.
+                const float across = local(approachVelocity_).y;
+                pivotRight_ = std::abs(across) > .5f ? across > 0 : nextFoot_ == 0;
+            }
+            pivotAge_ = 0;
+            approachVelocity_ = {};
+        }
+        approachVelocity_ = glm::mix(approachVelocity_, velocity, 1.f - std::exp(-4.f * dt));
+    }
     const float turn = difference(facing, stanceYaw_);
     if (pose_.speed > stepSpeed) {
         turning_ = false;

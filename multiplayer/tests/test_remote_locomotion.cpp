@@ -18,6 +18,43 @@ glm::vec3 point(const viewer::PlayerPalette& pose, int bone, glm::vec3 p) {
     return glm::vec3(pose[bone] * glm::vec4(p, 1));
 }
 
+void directionChange(const viewer::CollisionWorld& world) {
+    using namespace multiplayer;
+    RemoteLocomotion playback(VIEWER_PLAYER_GAITS);
+    std::vector<PlayerState> players(1);
+    players.front().id = 2;
+    auto& movement = players.front().movement;
+    movement.grounded = true;
+    movement.feet = {0, .002f, 0};
+    const viewer::playerRig::Side left(0);
+    float reach = 1, retract = -1;
+    const auto sample = [&](int frame) { playback.update(players, 1, frame / 60., world); };
+    // Strafe right at 3 m/s, then reverse after one second.
+    for (int frame = 0; frame <= 70; ++frame) {
+        movement.feet.x = .05f * std::min(frame, 120 - frame);
+        sample(frame);
+        if (frame < 20 || frame > 60) continue;
+        const auto wrist = point(*playback.palette(2), left.hand, left.wrist);
+        reach = std::min(reach, wrist.z);
+        retract = std::max(retract, wrist.z);
+    }
+    require(retract - reach > .15f, "Buffered lateral movement lost its arm swing");
+    const auto pivot = *playback.palette(2);
+    require(point(pivot, viewer::playerRig::pelvis, {0, .89f, -.025f}).y < .85f,
+            "Remote reversal failed to load a leg");
+    sample(70);
+    require(*playback.palette(2) == pivot, "A paused clock advanced a remote pivot");
+
+    // Correct the reversing player onto a newly joined player's spot.
+    // Both must start the next stride free of the pivot and its arm follow-through.
+    movement.feet.x += 2.f;
+    players.push_back(players.front());
+    players.back().id = 3;
+    sample(71);
+    sample(72);
+    require(*playback.palette(2) == *playback.palette(3), "Correction retained a remote pivot");
+}
+
 void seats(const viewer::CollisionWorld& world) {
     using namespace multiplayer;
     using glm::vec3;
@@ -156,6 +193,7 @@ int main() try {
     interior_fixture::quad(model, {-30,0,-30}, {-30,0,30}, {30,0,30}, {30,0,-30}, "terrain");
     interior_fixture::bounds(model);
     const viewer::CollisionWorld world(model);
+    directionChange(world);
     seats(world);
     grips(world);
     RemoteLocomotion playback(VIEWER_PLAYER_GAITS);

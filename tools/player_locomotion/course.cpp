@@ -61,4 +61,24 @@ viewer::FPSInput traversalReplay(float seconds) {
     input.jump = seconds >= 3.15f && seconds < 3.25f;
     return input;
 }
+
+viewer::FPSInput directionReplay(float time) {
+    // Keep the chest facing the camera through a slow shuffle, a fast
+    // lateral reversal and a backpedal. Finish with a running cut and stop.
+    viewer::FPSInput input;
+    if (time < .3f) return input;
+    if (time < 1.65f) input.right = -.36f;
+    else if (time < 3.1f) input.right = 1.f;
+    else if (time < 4.4f) {
+        input.right = -1.f;
+        input.run = true;
+    } else if (time < 5.45f) input.forward = input.right = -.55f;
+    else if (time < 6.9f) input.forward = -.93f;
+    else if (time < 9.85f) {
+        input.forward = 1.f;
+        input.run = time > 7.65f;
+    }
+    if (time < 10.5f) input.yawDegrees += 155.f * glm::smoothstep(8.42f, 8.68f, time);
+    return input;
+}
 } // namespace locomotion

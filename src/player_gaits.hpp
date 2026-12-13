@@ -29,6 +29,9 @@ public:
     PlayerGaitPose sample(float speed, float phase, double elapsed, glm::vec2 direction = {1, 0}) const;
     PlayerGaitPose airborne(float seconds, bool rising) const;
     PlayerGaitPose landing(float seconds) const;
+    // Load the supporting leg during a reversal without replacing its ankle
+    // tracks. Returns false once the one-shot has finished.
+    bool applyPivot(PlayerGaitPose& gait, float seconds, bool rightSupport) const;
 private:
     struct Clip {
         std::vector<PlayerGaitPose> keys;
@@ -38,7 +41,8 @@ private:
         PlayerGaitPose once(float seconds) const;
     };
     Clip idle_, walk_, jog_, run_;
+    Clip sideStep_, shuffle_, backStep_, backRun_, pivot_;
     Clip takeoff_, air_, landing_;
-    PlayerGaitPose forward(float speed, float phase, double elapsed) const;
+    PlayerGaitPose forward(float speed, float phase) const;
 };
 } // namespace viewer

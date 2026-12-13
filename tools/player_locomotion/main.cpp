@@ -83,26 +83,9 @@ void scroll(GLFWwindow* window, double, double delta) {
     auto& c = controls(window);
     c.distance = std::clamp(c.distance - .35f * float(delta), 1.8f, 9.f);
 }
-viewer::FPSInput directionReplay(float time) {
-    // Keep facing the steps through the shuffle and backpedal. Reverse
-    // into a curving run, brake, then turn around on the spot.
-    viewer::FPSInput input;
-    if (time < .3f) return input;
-    if (time < 1.8f) input.right = -.36f;
-    else if (time < 3.35f) input.right = 1.f;
-    else if (time < 4.85f) input.forward = input.right = -.55f;
-    else if (time < 6.3f) input.forward = -.68f;
-    else if (time < 9.55f) {
-        input.forward = 1.f;
-        input.run = time > 8.85f;
-    }
-    if (time < 10.1f) input.yawDegrees += 165.f * glm::smoothstep(7.4f, 9.5f, time);
-    return input;
-}
-
 viewer::FPSInput inputFor(GLFWwindow* window, Controls& c, float dt, float time) {
     viewer::FPSInput input;
-    if (c.replay == Replay::directions) return directionReplay(time);
+    if (c.replay == Replay::directions) return locomotion::directionReplay(time);
     if (c.replay == Replay::traversal) return locomotion::traversalReplay(time);
     if (c.replay == Replay::vault) {
         // Feed ordinary inputs through the controller, including both jump presses.
@@ -186,7 +169,7 @@ void run(GLFWwindow* window, const Options& options) {
         const bool traversal = c.replay == Replay::traversal;
         if (c.reset || (c.replay != Replay::none && elapsed >= (traversal ? 6.f : vault ? 5.5f : 12.f))) {
             const bool directions = c.replay == Replay::directions;
-            const float start = c.replay == Replay::stances ? 8.f : directions ? 4.25f : 2.45f;
+            const float start = c.replay == Replay::stances ? 8.f : directions ? 12.f : 2.45f;
             glm::vec3 spawn{0, 1.7f, start};
             if (vault) spawn = {locomotion::vaultLane, 1.7f, 3.2f};
             if (traversal) spawn = {locomotion::climbLane, 1.7f, 4.2f};
@@ -197,7 +180,8 @@ void run(GLFWwindow* window, const Options& options) {
             c.toggleProne = false;
             c.yaw = -90;
             c.pitch = c.reach = 0;
-            c.orbit = vault || traversal ? -94.f : c.replay == Replay::stances ? -110.f : c.replay == Replay::course ? -57.f : -18.f;
+            c.orbit = directions ? -165.f : vault || traversal ? -94.f : c.replay == Replay::stances ? -110.f :
+                c.replay == Replay::course ? -57.f : -18.f;
             focusY = .9f;
             elapsed = accumulated = 0;
         }
@@ -220,7 +204,8 @@ void run(GLFWwindow* window, const Options& options) {
         // Keep the eye on the approach side until the player clears the high lip.
         const float pan = traversal ? 24.f * glm::smoothstep(1.7f, 3.4f, elapsed) - 48.f * glm::smoothstep(3.8f, 5.9f, elapsed) :
             vault ? -37.f * glm::smoothstep(1.9f, 3.4f, elapsed) :
-            c.replay == Replay::directions ? -42.f * glm::smoothstep(3.f, 6.f, elapsed) : 0;
+            c.replay == Replay::directions ? 72.f * (glm::smoothstep(3.9f, 6.2f, elapsed) -
+                glm::smoothstep(9.8f, 11.9f, elapsed)) : 0;
         const float angle = glm::radians(c.yaw + c.orbit + pan), elevation = glm::radians(c.elevation);
         const auto offset = glm::vec3(-std::cos(angle) * std::cos(elevation), std::sin(elevation),
                                       -std::sin(angle) * std::cos(elevation));

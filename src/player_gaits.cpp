@@ -8,6 +8,8 @@
 
 namespace viewer {
 namespace {
+constexpr float walkSpeed = 1.15f;
+
 PlayerGaitPose readKey(const nlohmann::json& row) {
     if (!row.is_array() || row.size() != 34) throw std::runtime_error("Expected 34 values per gait key");
     const auto v = row.get<std::array<float, 34>>();
@@ -32,6 +34,21 @@ PlayerGaitPose readKey(const nlohmann::json& row) {
     }
     return key;
 }
+
+PlayerGaitPose mirror(PlayerGaitPose pose) {
+    // Reflect the rig across its YZ plane. Rotations around X keep their sign.
+    const auto reflect = [](glm::quat q) { return glm::quat(q.w, q.x, -q.y, -q.z); };
+    pose.sway.x = -pose.sway.x;
+    pose.hips = reflect(pose.hips);
+    pose.chest = reflect(pose.chest);
+    pose.head = reflect(pose.head);
+    std::swap(pose.sides[0], pose.sides[1]);
+    for (auto& side : pose.sides) {
+        side.arm = reflect(side.arm);
+        side.forearm = reflect(side.forearm);
+    }
+    return pose;
+}
 } // namespace
 
 PlayerGaitPose blendGait(const PlayerGaitPose& a, const PlayerGaitPose& b, float t) {
@@ -55,7 +72,7 @@ PlayerGaits::PlayerGaits(const std::filesystem::path& path) {
         std::ifstream input(path);
         if (!input) throw std::runtime_error("Cannot open gait library");
         const auto data = nlohmann::json::parse(input);
-        if (data.at("version") != 2) throw std::runtime_error("Unsupported gait library");
+        if (data.at("version") != 3) throw std::runtime_error("Unsupported gait library");
         auto read = [&](const char* name, bool hasStride) {
             const auto& item = data.at(name);
             Clip clip;
@@ -77,6 +94,11 @@ PlayerGaits::PlayerGaits(const std::filesystem::path& path) {
         walk_ = read("walk", true);
         jog_ = read("jog", true);
         run_ = read("run", true);
+        sideStep_ = read("sideStep", true);
+        shuffle_ = read("shuffle", true);
+        backStep_ = read("backStep", true);
+        backRun_ = read("backRun", true);
+        pivot_ = read("pivot", false);
         takeoff_ = read("takeoff", false);
         air_ = read("air", false);
         landing_ = read("landing", false);
@@ -112,16 +134,26 @@ PlayerGaitPose PlayerGaits::landing(float seconds) const {
     return landing_.once(seconds);
 }
 
-PlayerGaitPose PlayerGaits::forward(float speed, float phase, double elapsed) const {
-    // The controller's default 3 m/s travel is closer to the jog cycle.
-    constexpr float walk = 1.15f, jog = 3.f, run = 6.f;
-    if (speed < walk) {
-        const auto idle = idle_.cycle(float(glm::fract(elapsed / idle_.duration)));
-        if (speed <= 0) return idle;
-        return blendGait(idle, walk_.cycle(phase), glm::smoothstep(0.f, walk, speed));
+bool PlayerGaits::applyPivot(PlayerGaitPose& gait, float seconds, bool rightSupport) const {
+    if (!std::isfinite(seconds) || seconds < 0 || seconds >= pivot_.duration) return false;
+    const float t = seconds / pivot_.duration;
+    const float weight = .82f * glm::smoothstep(0.f, .38f, t) * (1 - glm::smoothstep(.48f, 1.f, t));
+    auto turn = pivot_.once(seconds);
+    if (rightSupport) turn = mirror(turn);
+    for (int i = 0; i < 2; ++i) {
+        turn.sides[i].lift = gait.sides[i].lift;
+        turn.sides[i].pitch = gait.sides[i].pitch;
     }
+    gait = blendGait(gait, turn, weight);
+    return true;
+}
+
+PlayerGaitPose PlayerGaits::forward(float speed, float phase) const {
+    // The controller's default 3 m/s travel is closer to the jog cycle.
+    constexpr float jog = 3.f, run = 6.f;
+    if (speed <= walkSpeed) return walk_.cycle(phase);
     if (speed < jog)
-        return blendGait(walk_.cycle(phase), jog_.cycle(phase), glm::smoothstep(walk, jog, speed));
+        return blendGait(walk_.cycle(phase), jog_.cycle(phase), glm::smoothstep(walkSpeed, jog, speed));
     if (speed >= run) return run_.cycle(phase);
     return blendGait(jog_.cycle(phase), run_.cycle(phase), glm::smoothstep(jog, run, speed));
 }
@@ -141,35 +173,28 @@ PlayerGaitPose PlayerGaits::sample(float speed, float phase, double elapsed, glm
         throw std::invalid_argument("Invalid gait sample");
     phase = glm::fract(phase);
     direction = glm::clamp(direction, -1.f, 1.f);
-    const float sideways = std::abs(direction.y);
-    const float backward = std::max(-direction.x, 0.f);
-    // Keep the cadence set by the feet. At the same speed a shuffle needs
-    // less lift and arm drive than a forward run.
-    const float drive = speed * (1.f - .38f * sideways - .25f * backward);
-    const auto stride = forward(drive, phase, elapsed);
-    if (speed <= 0 || direction.x >= .99999f) return stride;
-
-    // The leg touching down behind the body goes with a forward arm. Crossfade
-    // the upper body toward the opposite half-cycle, keeping the ankle tracks
-    // tied to their original contacts throughout a reversal.
-    const auto opposite = forward(drive, glm::fract(phase + .5f), elapsed);
-    auto gait = blendGait(stride, opposite, .5f * (1.f - direction.x));
-    gait.sway = stride.sway * glm::vec2(1.f - .5f * sideways, 1.f - .45f * sideways);
-    // Lower into a shuffle and open both arms slightly on the wide step.
-    const float shuffle = sideways * glm::smoothstep(.1f, 2.4f, speed);
-    gait.sway.y -= .07f * shuffle;
-    const float spread = shuffle * (.13f - .07f * direction.y * std::cos(glm::two_pi<float>() * phase));
-    for (int i = 0; i < 2; ++i) {
-        gait.sides[i].arm = glm::angleAxis(i ? -spread : spread, glm::vec3(0, 0, 1)) * gait.sides[i].arm;
-        gait.sides[i].lift = stride.sides[i].lift * (1.f - .55f * sideways - .32f * backward);
-        gait.sides[i].pitch = stride.sides[i].pitch * (.25f + .75f * std::max(0.f, direction.x));
+    // Opposite directions cancel briefly during a reversal. Reduce the
+    // drive there instead of normalizing a near-zero vector into a full run.
+    const float drive = speed * std::min(glm::length(direction), 1.f);
+    const auto idle = [&] { return idle_.cycle(float(glm::fract(elapsed / idle_.duration))); };
+    if (drive <= 0) return idle();
+    const auto directional = [&](const Clip& slow, const Clip& fast, float at) {
+        if (drive <= walkSpeed) return slow.cycle(at);
+        if (drive >= 3.5f) return fast.cycle(at);
+        return blendGait(slow.cycle(at), fast.cycle(at), glm::smoothstep(walkSpeed, 3.5f, drive));
+    };
+    const float lateral = std::abs(direction.y);
+    const float side = glm::smoothstep(0.f, 1.f, lateral / (std::abs(direction.x) + lateral));
+    PlayerGaitPose gait;
+    if (side < 1)
+        gait = direction.x >= 0 ? forward(drive, phase) : directional(backStep_, backRun_, phase);
+    // Mirroring swaps the feet. Advance half a cycle so left touchdown
+    // stays at phase zero. Blend in idle afterwards so it never mirrors.
+    if (side > 0) {
+        const auto strafe = direction.y > 0 ? mirror(directional(sideStep_, shuffle_, glm::fract(phase + .5f))) :
+                                              directional(sideStep_, shuffle_, phase);
+        gait = side == 1 ? strafe : blendGait(gait, strafe, side);
     }
-
-    // Redirect the source's forward lean.
-    const auto up = gait.hips * gait.chest * glm::vec3(0, 1, 0);
-    const float amount = glm::smoothstep(0.f, 1.5f, speed);
-    const float pitch = -std::atan2(up.z, up.y) * (1.f - std::max(0.f, direction.x)) - .07f * backward;
-    gait.lean(amount * glm::vec2(pitch, .095f * direction.y));
-    return gait;
+    return drive < walkSpeed ? blendGait(idle(), gait, glm::smoothstep(0.f, walkSpeed, drive)) : gait;
 }
 } // namespace viewer

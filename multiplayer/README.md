@@ -187,7 +187,10 @@ overlay retains its existing look.
 
 The optional [player rig](../tasks/player-locomotion.md#try-the-rig-in-multiplayer)
 preserves paint and face icons while remote players walk, crouch, crawl, lean
-and ride in vehicles. Occupants follow the predicted chassis. Drivers turn
+and ride in vehicles. The client uses the [version 3 motion library](../assets/player/README.md)
+to animate strafes, backpedals and pivots from interpolated movement.
+These clips require no additional network data.
+Occupants follow the predicted chassis. Drivers turn
 their hands with the front wheels and passengers rest theirs on their thighs.
 On foot, the rig follows the physical hand poses and the grab point of a
 held prop within arm's reach. A missing contact falls back to a general

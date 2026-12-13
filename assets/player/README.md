@@ -1,10 +1,12 @@
 # Player locomotion clips
 
 The [demo and multiplayer renderer](../../tasks/player-locomotion.md) load `locomotion.json`.
-It contains motion from the [Quaternius Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)
+Seven clips come from the [Quaternius Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)
 in the [KinemIQ v1.0 GLB release](https://github.com/Kinemiq/free-game-animations/releases/tag/v1.0).
 The [release licence](https://github.com/Kinemiq/free-game-animations#licence)
-identifies the motion as [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+identifies that motion as [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+Five more [directional clips](../../tools/player_locomotion/directions.py)
+were hand-keyed for the player rig in this project.
 The file contains no character mesh, skin weights or textures. Keep the
 separately licensed CGTrader model outside the repository and public packages.
 
@@ -24,7 +26,8 @@ hierarchy at the original 30 Hz, removes root travel, filters arm reversals
 and combines the upper spine tracks into one chest rotation. The runtime
 shares this rotation between the spine and chest. The converter omits the
 repeated closing key of loops and preserves both endpoints of takeoff and
-landing. No model file or Blender installation is needed.
+landing. The converter also builds the directional tracks from joint angles in
+degrees and offsets in centimetres. No model file or Blender installation is needed.
 
 | Motion | Source clip | Keys | Right foot contact (zero-based) |
 | --- | --- | ---: | ---: |
@@ -35,14 +38,22 @@ landing. No model file or Blender installation is needed.
 | Takeoff | `Jump_take_off` | 38 | — |
 | Air | `Jump_in_the_air` | 75 | — |
 | Landing | `Jump_landing` | 38 | — |
+| Left side step | Original `sideStep` | 8 | 4 |
+| Left shuffle | Original `shuffle` | 8 | 4 |
+| Backward walk | Original `backStep` | 8 | 4 |
+| Backward run | Original `backRun` | 8 | 4 |
+| Pivot over the left leg | Original `pivot` | 6 | — |
 
 ## File format
 
-Version 2 adds the three jump clips. Each clip stores `duration` in seconds,
-`rightStrike` and an array of `keys`. Only walk, jog and run have contact
-markers. These cycles start with left foot contact. The
+Version 3 adds four stride cycles and a 0.4-second pivot. Each clip stores
+`duration` in seconds, `rightStrike` and an array of `keys`. Each stride cycle
+starts with left foot contact and marks the right foot contact. The
 [runtime sampler](../../src/player_gaits.cpp) maps the contacts to phases 0
-and 0.5 so both sides stay in sync when blending different cycles.
+and 0.5 so both sides stay in sync when blending different cycles. It mirrors
+the side step and shuffle with a half-cycle offset for rightward travel.
+It mirrors the pivot to load the right leg and keeps both ankle tracks from
+the underlying stride.
 
 Each key uses 34 numbers in rig space (+Y up, +Z forward, +X left).
 

@@ -74,6 +74,9 @@ private:
     PlayerLocomotionPose pose_, result_;
     std::array<Swing, 2> swings_{};
     glm::vec3 root_{}, previousVelocity_{};
+    glm::vec3 approachVelocity_{}; // Smoothed world-space travel before a reversal.
+    float pivotAge_ = -1;
+    bool pivotRight_ = false;
     glm::vec2 direction_{1, 0}, lean_{}; // Facing-relative (forward, right).
     float stanceYaw_ = 0, stepWait_ = 0, unsupportedTime_ = 0;
     float gaitSpeed_ = 0;

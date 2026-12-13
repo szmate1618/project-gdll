@@ -8,7 +8,7 @@ Keep zombie, dog and other NPC movement, navigation and animation unchanged.
 ## Run the prototype
 
 The standalone OpenGL demo uses the game's [FPSController](../src/fps_controller.hpp)
-and collision system. It [blends seven motion clips](../src/player_gaits.cpp)
+and collision system. It [blends twelve motion clips](../src/player_gaits.cpp)
 and applies the [live foot solver](../src/player_locomotion.cpp) to a
 [shared player rig](../src/player_rig.cpp). A vertex shader
 skins the current pose. The [motion library](../assets/player/README.md)
@@ -60,9 +60,10 @@ Walk straight ahead to climb three 18 cm steps. The left lane has a ramp,
 the right lane has a blocking wall and the platform slopes down at the back.
 Pass `--replay` to see a short tap, two turns, a slow stair climb, a jog,
 a sprint, a stop and a jump in a 12-second loop. Pass `--directions` to see
-side steps in both directions, a backward diagonal, backpedaling, a reversal
-into a curving run and a turn in place. Pass `--stances` to see a crouch walk,
-two-handed reach, prone transition, crawl, turn, lean and recovery to standing.
+slow side steps, a fast shuffle with a reversal, a backward diagonal,
+backpedaling, a forward sprint, a 155° running turn and a turn in place.
+Pass `--stances` to see a crouch walk, two-handed reach, prone transition,
+crawl, turn, lean and recovery to standing.
 Those three loops last 12 seconds. Pass `--vault` for a 5.5-second run over
 the 76 cm and 90 cm barriers in the outer lane, 12 m to the right of spawn.
 Pass `--traversal` for a six-second run over an 86 cm barrier followed by
@@ -153,10 +154,15 @@ The demo bypasses the [crowd animation loader](../src/animated_model.cpp).
 - Blend local rotations and pelvis sway on the CPU. Apply ankle lift and
   toe pitch during swing, then solve the legs against the course. Send one
   palette to the GPU. The controller supplies all root travel.
-- Adapt the existing forward clips to the measured direction of travel in
-  the chest's frame. Blend toward the opposite half-cycle for backpedaling
-  so the arms oppose the legs. Retain the ankle timing for each foot.
-  Shorten lift and spread the arms slightly for a sideways shuffle.
+- Blend [side steps, shuffles and backward strides](../tools/player_locomotion/directions.py)
+  with the forward cycles using measured travel relative to the chest.
+  Fade from slow to fast directional steps between 1.15 and 3.5 m/s.
+  Mirror the side steps with a half-cycle offset for rightward travel.
+  Keep the idle pose independent of the last direction.
+- Compare world-space travel with the recent approach to detect a sharp
+  reversal while moving upright. Load the supporting leg, dip the hips and turn
+  the shoulders for a 0.4-second pivot. Let the arms follow through into
+  the next stride. Keep the ankle timing and foot locks throughout.
 - Start a strafe with the leading foot. Keep one foot planted during a slow
   shuffle. Widen the landing stance and shorten the time between steps as
   lateral speed grows. Angle the feet into diagonals by up to 36° while the
@@ -268,13 +274,16 @@ a stationary 90° turn, a walk into a wall, stair ascent and descent, slopes,
 running and jumping at 30, 60 and 120 Hz. They check loop and gait transitions,
 arm swing, contact timing, planted feet, segment lengths, controller paths,
 standing and running landings, small drops and independent state for eight players.
-Directional checks cover foot order and clearance in strafes and reversals,
-backward arm swing, diagonal hip alignment, sprint pivots, leaning into curves
-and angle wraparound. Posture checks include a partial reversal, a diagonal
+Directional checks cover mirrored contacts, foot order and clearance in
+strafes and reversals, backward arm swing, diagonal hip alignment, leaning
+into curves and angle wraparound. The demo and tests share the same
+[directional replay](../tools/player_locomotion/course.cpp) to check wrist
+speed and pivot timing. Posture checks include a partial reversal, a diagonal
 lean against a wall, alternating crawl reaches, a ramp and prone turns.
 [Remote playback tests](../multiplayer/tests/test_remote_locomotion.cpp) cover
-independent hand targets, reach limits, stale contacts, mixed stances, moving
-grabs, four seats, steering, seat swaps and same-frame exits.
+pauses and position corrections during a pivot, independent hand targets,
+reach limits, stale contacts, mixed stances, moving grabs, four seats,
+steering, seat swaps and same-frame exits.
 [Traversal tests](../tests/test_player_vault.cpp) check run-up, stopping at
 cover, route clearance, interruption, replay and landing. The
 [multiplayer tests](../multiplayer/tests/test_multiplayer.cpp) also exercise
@@ -282,14 +291,12 @@ delayed acknowledgement and a blocked landing known only to the server.
 
 ### Next steps
 
-1. **Compare dedicated clips.** Use the directional replay to compare authored
-   strafes, backpedals and hard pivots with the current procedural adjustments.
-   Pay attention to arm timing when a reversal puts both feet down in quick
-   succession. Keep the existing physical upper body and first-person camera
-   independent of leg adjustments.
-2. **Refine contact placement.** Author wheel centres and floor heights for
+1. **Refine contact placement.** Author wheel centres and floor heights for
    individual vehicles. Add palm orientation and a second authored contact
    for two-handed items, then check clearance across the full reach.
+2. **Compare starts and stops.** Match a short first step and a braking step
+   to distance travelled. Check short taps, wall stops and reversals with
+   the physical upper body and first-person camera kept independent.
 
 ### When to try motion matching
 

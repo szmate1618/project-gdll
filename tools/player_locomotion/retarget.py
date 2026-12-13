@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Transfer CC0 locomotion clips to the player rig, without any mesh."""
+"""Combine retargeted CC0 motion and original directional keys on the player rig."""
 from __future__ import annotations
 
 import argparse
@@ -17,6 +17,7 @@ from scipy.spatial.transform import Rotation
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from src.glb import read_glb
+from tools.player_locomotion.directions import directional_clips
 
 ARCHIVE_SHA256 = "64ca5ab4a92c9da079c5e88ca509391b0a58a24ccf2a1307b16e2f0fc6b23ffc"
 CLIPS = {"idle": "Idle_relaxed", "walk": "Walk_forwards",
@@ -133,10 +134,10 @@ def prepare(archive: bytes) -> dict:
     # Reviewed touchdown keys at 30 Hz. Stride cycles all begin on the left foot.
     right_strikes = {"walk": 20, "jog": 13, "run": 10}
     with ZipFile(io.BytesIO(archive)) as source:
-        return {"version": 2, **{
+        return {"version": 3, **{
             gait: retarget(source.read(f"GLB/{name}.glb"), gait, right_strikes.get(gait))
             for gait, name in CLIPS.items()
-        }}
+        }, **directional_clips()}
 
 
 def main():

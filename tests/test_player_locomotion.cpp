@@ -51,6 +51,47 @@ void gaitSampling() {
     }
 }
 
+void directionalSampling() {
+    const auto& library = clips();
+    for (float speed : {1.15f, 2.4f, 3.5f, 5.25f}) {
+        for (int tick = 0; tick < 40; ++tick) {
+            const float phase = tick / 40.f;
+            const auto left = library.sample(speed, phase, 0, {0,-1});
+            const auto right = library.sample(speed, phase + .5f, 0, {0,1});
+            require(glm::distance(left.sway, right.sway * glm::vec2(-1, 1)) < .0001f,
+                    "Mirrored shuffle moved weight toward the wrong foot");
+            for (int i = 0; i < 2; ++i) {
+                const auto arm = elbowDirection(right, 1 - i) * glm::vec3(-1, 1, 1);
+                require(glm::distance(elbowDirection(left, i), arm) < .0001f &&
+                        std::abs(left.sides[i].lift - right.sides[1 - i].lift) < .0001f,
+                        "Right strafe lost its opposite-side contact");
+            }
+        }
+        for (const auto direction : {glm::vec2(0,-1), glm::vec2(0,1), glm::vec2(-1,0)}) {
+            const auto start = library.sample(speed, 0, 0, direction);
+            const auto other = library.sample(speed, .5f, 0, direction);
+            const auto end = library.sample(speed, .99999f, 0, direction);
+            require(start.sides[0].lift < .001f && other.sides[1].lift < .001f &&
+                    glm::distance(elbowDirection(start, 0), elbowDirection(end, 0)) < .001f,
+                    "Directional cycle missed a touchdown or popped at wrap");
+            const auto slow = library.sample(.001f, .22f, .43, direction);
+            const auto idle = library.sample(0, .22f, .43);
+            require(glm::distance(elbowDirection(slow, 0), elbowDirection(idle, 0)) < .001f,
+                    "Directional clip flipped idle at rest");
+        }
+    }
+    const auto original = library.sample(3, .24f, 0);
+    auto left = original, right = original;
+    require(library.applyPivot(left, .16f, false) && library.applyPivot(right, .16f, true) &&
+            left.sway.x > .04f && right.sway.x < -.04f && left.sway.y < -.15f,
+            "Pivot did not load the chosen leg");
+    for (int i = 0; i < 2; ++i)
+        require(std::abs(left.sides[i].pitch - original.sides[i].pitch) < .0001f &&
+                std::abs(right.sides[i].lift - original.sides[i].lift) < .0001f,
+                "Pivot overwrote a moving ankle track");
+    require(!library.applyPivot(left, .5f, false), "Pivot never released");
+}
+
 struct Trial {
     const CollisionWorld& world;
     FPSController player, reference;
@@ -319,6 +360,37 @@ void directionalTravel(const CollisionWorld& world, int rate) {
         }
     }
     require(contacts[0] && contacts[1], "Missing backpedal contacts");
+}
+
+void directionReplay(const CollisionWorld& world, int rate) {
+    Trial trial(world, rate, 0, 12);
+    bool loadSide = false, loadBack = false, loadCut = false;
+    float reach = 1, retract = -1;
+    glm::vec3 previous[2]{};
+    for (int frame = 0; frame < 12 * rate; ++frame) {
+        const float time = float(frame) / rate;
+        const auto& pose = trial.tick(locomotion::directionReplay(time));
+        const auto skin = playerSkinMatrices(pose);
+        for (int i = 0; i < 2; ++i) {
+            const playerRig::Side arm(i);
+            const auto wrist = glm::vec3(skin[arm.hand] * glm::vec4(arm.wrist, 1)) - trial.player.feet();
+            if (time > 2.3f && time < 3.05f && i == 0) {
+                reach = std::min(reach, wrist.z);
+                retract = std::max(retract, wrist.z);
+            }
+            if ((time > 3.1f && time < 3.6f) || (time > 6.9f && time < 7.35f))
+                require(glm::distance(previous[i], wrist) < 5.f / rate, "Wrist snapped through a reversal");
+            previous[i] = wrist;
+        }
+        if (pose.gait.sway.y < -.165f) {
+            if (time > 3.1f && time < 3.7f) loadSide = true;
+            else if (time > 6.9f && time < 7.4f) loadBack = true;
+            else if (time > 8.42f && time < 9.4f) loadCut = true;
+            else require(time > 1.65f && time < 2.2f, "Stopping or turning in place triggered a running pivot");
+        }
+    }
+    require(retract - reach > .15f && loadSide && loadBack && loadCut,
+            "Directional replay lost counter-swing or a planted change of direction");
 }
 
 void pivot(const CollisionWorld& world, int rate) {
@@ -618,11 +690,13 @@ void independentPlayers(const CollisionWorld& world) {
 int main() try {
     const viewer::CollisionWorld world(locomotion::course());
     gaitSampling();
+    directionalSampling();
     for (const int rate : {30, 60, 120}) {
         postures(world, rate);
         stanceContacts(world, rate);
         strideSync(world, rate);
         directionalTravel(world, rate);
+        directionReplay(world, rate);
         pivot(world, rate);
         turnAndTap(world, rate);
         obstacles(world, rate);
