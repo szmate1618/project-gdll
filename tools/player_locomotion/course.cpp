@@ -1,0 +1,48 @@
+#include "course.hpp"
+
+namespace locomotion {
+namespace {
+using glm::vec3;
+void quad(viewer::Primitive& mesh, vec3 a, vec3 b, vec3 c, vec3 d, vec3 color) {
+    const auto normal = glm::normalize(glm::cross(b - a, c - a));
+    const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
+    for (const auto& p : {a, b, c, d})
+        mesh.vertices.push_back({p, normal, {}, glm::vec4(color, 1)});
+    for (const auto i : {0, 1, 2, 0, 2, 3}) mesh.indices.push_back(first + i);
+}
+
+void block(viewer::Primitive& mesh, float x0, float x1, float z0, float z1,
+           float back, float front, vec3 top) {
+    const vec3 a{x0, back, z0}, b{x0, front, z1}, c{x1, front, z1}, d{x1, back, z0};
+    const vec3 e{x0, -.05f, z0}, f{x0, -.05f, z1}, g{x1, -.05f, z1}, h{x1, -.05f, z0};
+    quad(mesh, a, b, c, d, top);
+    const vec3 fascia{.37f, .46f, .52f};
+    quad(mesh, f, g, c, b, fascia);
+    quad(mesh, h, e, a, d, fascia);
+    quad(mesh, e, f, b, a, fascia);
+    quad(mesh, g, h, d, c, fascia);
+}
+} // namespace
+
+viewer::Model course() {
+    viewer::Model model;
+    model.primitives.resize(2);
+    model.draws.push_back({0, glm::mat4(1), "terrain"});
+    model.draws.push_back({1, glm::mat4(1), "course"});
+    constexpr float extent = 40;
+    quad(model.primitives[0], {-extent, 0, -extent}, {-extent, 0, extent},
+         {extent, 0, extent}, {extent, 0, -extent}, {.74f, .79f, .82f});
+    auto& obstacles = model.primitives[1];
+    const vec3 surface{.63f, .72f, .76f};
+    // Three 18 cm rises straight ahead, a parallel ramp to the left, a wall to the right.
+    block(obstacles, -1.25f, 1.25f, -.55f, 0, .18f, .18f, surface);
+    block(obstacles, -1.25f, 1.25f, -1.1f, -.55f, .36f, .36f, surface);
+    block(obstacles, -5.25f, 1.25f, -4.f, -1.1f, .54f, .54f, surface);
+    block(obstacles, -5.25f, -2.75f, -1.1f, 1.6f, .54f, 0, surface);
+    block(obstacles, -5.25f, 1.25f, -6.7f, -4.f, 0, .54f, surface);
+    block(obstacles, 2.75f, 5.25f, -.45f, 0, 1.3f, 1.3f, surface);
+    model.boundsMin = {-extent, -.05f, -extent};
+    model.boundsMax = {extent, 1.3f, extent};
+    return model;
+}
+} // namespace locomotion

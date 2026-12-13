@@ -456,6 +456,10 @@ add_library(viewer_fps STATIC src/fps_controller.cpp src/player_lean.cpp src/pla
 target_link_libraries(viewer_fps PUBLIC viewer_collision viewer_camera viewer_noise)
 viewer_warnings(viewer_fps)
 
+add_library(viewer_player_locomotion STATIC src/player_locomotion.cpp)
+target_link_libraries(viewer_player_locomotion PUBLIC viewer_collision)
+viewer_warnings(viewer_player_locomotion)
+
 add_library(viewer_interaction STATIC src/door_interaction.cpp src/object_interaction.cpp src/object_throw.cpp src/player_interaction.cpp)
 target_link_libraries(viewer_interaction PUBLIC viewer_camera viewer_collision viewer_physics)
 viewer_warnings(viewer_interaction)
@@ -681,9 +685,25 @@ target_compile_definitions(godollo_viewer PRIVATE
 )
 add_dependencies(godollo_viewer viewer_test_asset viewer_audio_assets viewer_weapon_assets viewer_doodad_assets grip_hand_assets)
 viewer_warnings(godollo_viewer)
+
+add_executable(player_locomotion_demo tools/player_locomotion/main.cpp tools/player_locomotion/course.cpp
+    tools/player_locomotion/display.cpp tools/player_locomotion/mannequin.cpp src/shader_program.cpp src/window_mode.cpp)
+target_link_libraries(player_locomotion_demo PRIVATE viewer_player_locomotion viewer_fps glfw OpenGL::GL)
+if(WIN32)
+    target_link_libraries(player_locomotion_demo PRIVATE GLEW::GLEW)
+endif()
+target_compile_definitions(player_locomotion_demo PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
+    VIEWER_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+viewer_warnings(player_locomotion_demo)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(test_player_locomotion tests/test_player_locomotion.cpp tools/player_locomotion/course.cpp)
+    target_include_directories(test_player_locomotion PRIVATE tools/player_locomotion)
+    target_link_libraries(test_player_locomotion PRIVATE viewer_player_locomotion viewer_fps)
+    viewer_warnings(test_player_locomotion)
+    add_test(NAME viewer_player_locomotion COMMAND test_player_locomotion)
+
     add_executable(test_boid_simulation tests/test_boid_simulation.cpp)
     add_executable(test_bird_assets tests/test_bird_assets.cpp)
     target_link_libraries(test_bird_assets PRIVATE viewer_bird_assets)

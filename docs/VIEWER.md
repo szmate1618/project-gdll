@@ -3574,6 +3574,10 @@ the Inventory ground grid. The flashlight toggle is **L**.
 
 ## First-person walking
 
+The separate [third-person player locomotion demo](../tasks/player-locomotion.md#run-the-prototype)
+uses this controller with a grid, stairs, ramps and a wall. It runs without a
+town map and leaves the normal viewer and multiplayer client unchanged.
+
 Launch the generated town, then press **F9**, or start directly in walking mode:
 
 ```bash

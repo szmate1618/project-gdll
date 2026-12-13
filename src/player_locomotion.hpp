@@ -1,0 +1,52 @@
+#pragma once
+
+#include <array>
+#include <glm/glm.hpp>
+
+namespace viewer {
+class CollisionWorld;
+struct FPSState;
+
+// World-space metres, Y up. The sole is the contact point below the ankle.
+struct PlayerFootPose {
+    glm::vec3 sole{}, normal{0, 1, 0};
+    float yawDegrees = 0;
+};
+
+struct PlayerLegPose {
+    glm::vec3 hip{}, knee{}, ankle{};
+    PlayerFootPose foot, landing;
+    bool planted = false;
+};
+
+struct PlayerLocomotionPose {
+    glm::vec3 pelvis{};
+    float pelvisYaw = 0, torsoYaw = 0, speed = 0;
+    std::array<PlayerLegPose, 2> legs; // Left, right.
+};
+
+// One instance per standing player. Feed successive solved movement samples,
+// never input intent. The pose has no authority over the controller or camera.
+class PlayerLocomotion {
+public:
+    void reset(const FPSState& player, const CollisionWorld& world);
+    void update(float seconds, const FPSState& player, const CollisionWorld& world);
+    const PlayerLocomotionPose& pose() const { return pose_; }
+
+private:
+    struct Swing {
+        PlayerFootPose from;
+        float progress = 0, duration = 0;
+        glm::vec3 aim{};
+        float speed = 0;
+    };
+    void solveLegs(float yaw, float dt);
+    void advanceFeet(float dt, glm::vec3 velocity, float yaw, const CollisionWorld& world);
+    PlayerLocomotionPose pose_;
+    std::array<Swing, 2> swings_{};
+    glm::vec3 root_{};
+    float stanceYaw_ = 0, stepWait_ = 0, unsupportedTime_ = 0;
+    int nextFoot_ = 1;
+    bool initialized_ = false, grounded_ = false, turning_ = false;
+};
+} // namespace viewer
