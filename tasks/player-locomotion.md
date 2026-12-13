@@ -34,17 +34,21 @@ converted models out of Git and public archives.
 
 ```bash
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx"
+python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --stances --no-contacts
 ```
 
 | Control | Action |
 | --- | --- |
-| WASD, left Ctrl, left Shift | Move, slow down, run |
+| WASD, left Alt, left Shift | Move, slow down, run |
+| Left Ctrl, C | Hold to crouch, toggle prone |
+| Q/E, up/down arrows, G | Lean, look up/down, hold to preview a two-handed reach |
 | Left drag or left/right arrow | Turn the player |
 | Right drag, scroll wheel | Orbit independently, zoom |
 | Space | Jump |
-| F | Toggle knee and foot markers. Teal marks planted feet and orange marks predicted landings. |
+| F | Toggle knee and contact markers. Teal marks planted feet. Orange marks landing targets or crawl wrist targets. |
 | P | Start or stop the stairs and jump replay |
 | T | Start or stop the directional replay |
+| V | Start or stop the stance and upper-body replay |
 | R, Esc | Reset to manual control, exit |
 
 Walk straight ahead to climb three 18 cm steps. The left lane has a ramp,
@@ -52,8 +56,10 @@ the right lane has a blocking wall and the platform slopes down at the back.
 Pass `--replay` to see a short tap, two turns, a slow stair climb, a jog,
 a sprint, a stop and a jump in a 12-second loop. Pass `--directions` to see
 side steps in both directions, a backward diagonal, backpedaling, a reversal
-into a curving run and a turn in place. The second loop also lasts 12 seconds.
-Use `--no-contacts` to hide markers. Add `--record 720` to run either loop
+into a curving run and a turn in place. Pass `--stances` to see a crouch walk,
+two-handed reach, prone transition, crawl, turn, lean and recovery to standing.
+All three loops last 12 seconds. Use `--no-contacts` to hide markers.
+Add `--record 720` to run the selected loop
 in a hidden window and stream 720 PPM frames at 60 fps to stdout.
 
 ## Try the rig in multiplayer
@@ -69,7 +75,8 @@ python3 tools/player_locomotion/prepare.py "$HOME/Downloads/Human+LowPoly1.fbx"
 ```
 
 The last command checks the prepared model on an OpenGL display and saves
-`build/players-rig.ppm` and `build/players-rig-moving.ppm`. Without a screenshot
+`build/players-rig.ppm`, `build/players-rig-moving.ppm` and
+`build/players-rig-stances.ppm`. Without a screenshot
 argument the test uses small synthetic patches so a clean checkout can run it.
 Join a [multiplayer session](../multiplayer/README.md) to see other players move.
 The local first-person view and character editor stay unchanged.
@@ -81,16 +88,16 @@ The local first-person view and character editor stay unchanged.
   for static test geometry. The GPU reads up to four influences per vertex.
 - Each [remote player](../multiplayer/client/remote_locomotion.cpp) gets its
   own gait and foot locks. [Snapshots](../multiplayer/client/snapshots.cpp)
-  interpolate body yaw on the short arc, pitch and jump velocity alongside the
-  feet. A stalled presentation clock holds the pose. Large corrections, long
+  interpolate view and body yaw independently on the short arc, along with
+  pitch, posture, lean, jump velocity, physical arms and feet. A stalled
+  presentation clock holds the pose. Large corrections, long
   gaps, departures, reconnects, mission restarts and seat changes discard stale contacts.
-  No joints, model data or new messages go over the network.
+  The rig needs no new messages, joint palettes or model data on the network.
 - The [renderer](../multiplayer/client/players.cpp) projects the six existing
   painted surfaces in the bind pose and maps the front face stamp onto the head.
-  Flat artwork can stretch or show seams on limbs. Standing movement, leaning,
-  turns and jumps use the rig. Crouch, prone, seats, death and the physical
-  melee body use the existing renderer. The switch is immediate. Held objects
-  still use their existing presentation and have no hand constraints on the rig.
+  Flat artwork can stretch or show seams on limbs. All living players on foot
+  use the rig. Seats and death retain the original renderer. The local view
+  and held-object rendering still use their existing presentation.
 
 ### Private model and packaging
 
@@ -147,6 +154,28 @@ The demo bypasses the [crowd animation loader](../src/animated_model.cpp).
   Replant the feet when the controller lands and blend the landing into
   the current gait. Small drops get less arm movement and knee compression.
 
+### Crouch, crawl and upper-body poses
+
+The [posture layer](../src/player_posture.cpp) uses the controller's continuous
+posture (0 standing, 1 crouched, 2 prone). It follows partial transitions,
+reversals and blocked rises. The movement controller owns timing and clearance.
+
+- Shorten crouched steps and fold the hips, knees, chest and arms over the
+  live gait. Keep the setback relative to the chest as the hips turn diagonally.
+- Lower the hands and stagger the legs into prone. The controller's anchor
+  stays near the head. Distance travelled and rotation advance a crawl cycle
+  with opposite arm and knee recovery. Probe under the pelvis, wrists and
+  ankles on the local slope. Keep upright step targets separate for recovery.
+- Distribute view rotation over chest, neck and head. In prone, the chest
+  stays supported as the head follows the view. Apply lean at the current eye height.
+- Solve both arms using the model's bone lengths. The existing physical hand
+  and forearm snapshots drive palm targets and elbow directions. Each arm
+  can leave ground support independently. Unreachable targets stop at full
+  extension. The model has rigid hands with no individual finger joints.
+- The prop and hand inventory flags drive a two-handed reach. They supply no
+  object-specific grip points. Ground support takes precedence during a crawl.
+  These poses are procedural and add no baked animation data.
+
 ### Requirements for the foot solver
 
 - Use actual horizontal travel after collision to advance the gait. Input can
@@ -169,7 +198,10 @@ arm swing, contact timing, planted feet, segment lengths, controller paths,
 standing and running landings, small drops and independent state for eight players.
 Directional checks cover foot order and clearance in strafes and reversals,
 backward arm swing, diagonal hip alignment, sprint pivots, leaning into curves
-and angle wraparound.
+and angle wraparound. Posture checks include a partial reversal, a diagonal
+lean against a wall, alternating crawl reaches, a ramp and prone turns.
+[Remote playback tests](../multiplayer/tests/test_remote_locomotion.cpp) cover
+independent hand targets, reach limits, stale contacts and mixed stances.
 
 ### Next steps
 
@@ -178,8 +210,8 @@ and angle wraparound.
    Pay attention to arm timing when a reversal puts both feet down in quick
    succession. Keep the existing physical upper body and first-person camera
    independent of leg adjustments.
-2. **Extend the rig to other poses.** Add crouching and prone motion with
-   transitions to standing, then test seated poses and held-object contacts.
+2. **Extend the rig to seated poses and precise grips.** Fit the hips to
+   each seat and supply actual grip points for held-object contacts.
 3. **Treat vaults as gameplay.** Keep [ordinary steps](../src/character_step.hpp)
    up to the configured 30 cm. For taller obstacles check approach, height,
    depth, headroom, path clearance and landing support. Validate the move

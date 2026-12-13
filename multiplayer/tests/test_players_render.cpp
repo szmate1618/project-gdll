@@ -388,6 +388,26 @@ void riggedPlayers(const std::filesystem::path& screenshot) {
     players[1].movement.posture = 1;
     const auto mixed = render(.51);
     if (differences(mixed, moving) < 500) throw std::runtime_error("Standing rig persisted in crouch");
+    players[0].movement.stance = viewer::PlayerStance::Prone;
+    players[0].movement.posture = 2;
+    players[1].movement.lean = 0;
+    players[1].holdingProp = true;
+    players[2].movement.bodyYawDegrees = 90;
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::PlayerBody body(physics, 1.7f);
+    body.follow(players[2].movement.feet + glm::vec3(0, 1.7f, 0), {0,0,1}, true);
+    players[2].melee = body.pose();
+    const auto stances = render(.8);
+    int lowFace = 0, highFace = 0;
+    for (std::size_t i = 0; i < stances.size(); i += 3) {
+        if (stances[i] <= 120 || stances[i] <= 3 * stances[i+1]) continue;
+        const auto row = i / (3 * width);
+        const auto column = (i / 3) % width;
+        if (column < width / 2 && row < height / 2) ++lowFace;
+        if (column > width / 2 && row > height / 2) ++highFace;
+    }
+    if (lowFace < 10 || highFace < 10) throw std::runtime_error("Prone or physical pose lost its painted face");
+    if (!screenshot.empty()) scene.writeScreenshot(screenshot.string() + "-rig-stances.ppm");
     streetlight_fixture::Lamp lamp;
     scene.setNight(true);
     scene.setStreetlights(lamp.poles);

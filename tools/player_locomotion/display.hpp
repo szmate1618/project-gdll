@@ -11,8 +11,8 @@ public:
     ~Display();
     Display(const Display&) = delete;
     Display& operator=(const Display&) = delete;
-    void draw(const viewer::PlayerLocomotionPose& pose, glm::vec3 eye, glm::vec3 focus,
-              glm::ivec2 size, bool showContacts);
+    void draw(const viewer::PlayerLocomotionPose& pose, const viewer::PlayerPalette& matrices,
+              glm::vec3 eye, glm::vec3 focus, glm::ivec2 size, bool showContacts);
 private:
     GLuint program_ = 0, vao_ = 0, buffer_ = 0;
     GLsizei courseSize_ = 0, bodySize_ = 0;

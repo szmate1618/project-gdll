@@ -3,6 +3,8 @@ in vec3 world;
 in vec3 tint;
 uniform vec3 eye;
 uniform vec3 feet[2];
+uniform vec3 wrists[2];
+uniform float prone;
 uniform bool course;
 out vec4 outColor;
 
@@ -32,8 +34,14 @@ void main() {
                 base = vec3(.96);
         }
         vec3 offset = world - .5 * (feet[0] + feet[1]);
+        if (prone > 0.) {
+            vec3 span = .5 * (wrists[0] + wrists[1] - feet[0] - feet[1]);
+            offset -= prone * span * clamp(dot(offset.xz, span.xz) / max(dot(span.xz, span.xz), .001), .12, .85);
+        }
         float shadow = .22 * exp(-4. * dot(offset.xz, offset.xz));
         shadow += .38 * (contact(world - feet[0]) + contact(world - feet[1]));
+        shadow += prone * (.21 * exp(-13. * dot(offset.xz, offset.xz)) +
+                           .45 * (contact(world - wrists[0]) + contact(world - wrists[1])));
         base *= 1. - min(.65, shadow);
     }
     float diffuse = max(dot(n, light), 0.);

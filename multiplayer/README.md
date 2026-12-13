@@ -185,11 +185,12 @@ characters retain the authored box in melee mode, with authoritative physical
 arms and fists. The local first-person body overlay retains its existing look.
 
 The optional [player rig](../tasks/player-locomotion.md#try-the-rig-in-multiplayer)
-animates remote standing players using the buffered movement snapshots and
-local ground probes. It maps saved paint and face icons onto the moving mesh.
-Clients without the private model and key, and poses outside the standing
-locomotion set, retain the original renderer. Players with different local
-model setups can join the same server.
+animates remote players on foot from buffered snapshots and local ground probes.
+It preserves paint and face icons while walking, crouching, crawling, leaning
+and tracking the physical hands. A carried prop uses an approximate reach
+because snapshots omit its grip points. Seated and dead players retain the
+original renderer, as do clients without the private model and key. Players
+with different local model setups can join the same server.
 
 Textures are opaque 256×256 RGB for each of six sides. Lossless run-length
 compression is used when smaller than raw RGB. Fixed-size 8 KiB chunks use the

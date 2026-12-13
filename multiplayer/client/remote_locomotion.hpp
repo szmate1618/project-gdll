@@ -20,6 +20,8 @@ private:
     struct Actor {
         explicit Actor(const viewer::PlayerGaits& gaits) : motion(gaits) {}
         viewer::PlayerLocomotion motion;
+        viewer::PlayerUpperBody upper;
+        glm::vec3 feet{};
         viewer::PlayerPalette palette;
         double time = 0;
     };

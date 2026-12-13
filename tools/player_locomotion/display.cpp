@@ -44,21 +44,23 @@ Display::~Display() {
     glDeleteProgram(program_);
 }
 
-void Display::draw(const viewer::PlayerLocomotionPose& pose, glm::vec3 eye, glm::vec3 focus,
-                   glm::ivec2 size, bool showContacts) {
+void Display::draw(const viewer::PlayerLocomotionPose& pose, const viewer::PlayerPalette& matrices,
+                   glm::vec3 eye, glm::vec3 focus, glm::ivec2 size, bool showContacts) {
     glViewport(0, 0, size.x, size.y);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glUseProgram(program_);
     glBindVertexArray(vao_);
     const auto view = glm::lookAt(eye, focus, glm::vec3(0, 1, 0));
     const auto vp = glm::perspective(glm::radians(41.f), float(size.x) / size.y, .035f, 80.f) * view;
-    const auto matrices = viewer::playerSkinMatrices(pose);
     auto uniform = [&](const char* name) { return glGetUniformLocation(program_, name); };
     glUniformMatrix4fv(uniform("viewProjection"), 1, GL_FALSE, glm::value_ptr(vp));
     glUniformMatrix4fv(uniform("joints"), matrices.size(), GL_FALSE, glm::value_ptr(matrices.front()));
     glUniform3fv(uniform("eye"), 1, glm::value_ptr(eye));
     glUniform3fv(uniform("feet[0]"), 1, glm::value_ptr(pose.legs[0].foot.sole));
     glUniform3fv(uniform("feet[1]"), 1, glm::value_ptr(pose.legs[1].foot.sole));
+    glUniform3fv(uniform("wrists[0]"), 1, glm::value_ptr(pose.supports[0].wrist));
+    glUniform3fv(uniform("wrists[1]"), 1, glm::value_ptr(pose.supports[1].wrist));
+    glUniform1f(uniform("prone"), glm::smoothstep(1.f, 2.f, pose.posture));
     glUniform1i(uniform("course"), 1);
     glDrawArrays(GL_TRIANGLES, 0, courseSize_);
     glUniform1i(uniform("course"), 0);

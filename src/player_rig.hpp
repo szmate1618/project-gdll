@@ -17,12 +17,24 @@ struct Side {
     int shin = thigh + 1, foot = thigh + 2, arm = thigh + 3, forearm = thigh + 4;
     glm::vec3 hip{.095f * s, .89f, -.025f}, knee{.13f * s, .485f, -.058f}, ankle{.163f * s, .085f, -.095f};
     glm::vec3 shoulder{.19f * s, 1.425f, -.06f}, elbow{.255f * s, 1.167f, -.085f}, wrist{.296f * s, .895f, .028f};
+    glm::vec3 palm = wrist + glm::vec3{0, -.082f, .02f};
 };
 } // namespace playerRig
 
+// Presentation only. Yaw is relative to the moving torso, pitch is positive
+// up. Physical hand targets are already in world metres, including lean.
+struct PlayerUpperBody {
+    float yawOffset = 0, pitch = 0, reach = 0;
+    glm::mat4 lean{1};
+    struct Target {
+        glm::vec3 palm{}, elbow{};
+        float weight = 0;
+    };
+    std::array<Target, 2> targets;
+};
+
 using PlayerPalette = std::array<glm::mat4, 20>;
-PlayerPalette playerSkinMatrices(const PlayerLocomotionPose& pose, float pitchDegrees = 0,
-                                 const glm::mat4& upperBodyLean = glm::mat4(1));
+PlayerPalette playerSkinMatrices(const PlayerLocomotionPose& pose, const PlayerUpperBody& body = {});
 
 struct PlayerSkinVertex {
     glm::vec3 position;

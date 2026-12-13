@@ -99,6 +99,146 @@ struct Trial {
     }
 };
 
+void postures(const CollisionWorld& world, int rate) {
+    Trial t(world, rate, 0, 12);
+    FPSInput input;
+    input.crouch = true;
+    const auto crown = [](const auto& pose) {
+        return glm::vec3(playerSkinMatrices(pose)[playerRig::head] * glm::vec4(0, 1.8f, .04f, 1));
+    };
+    const auto stand = t.motion.pose();
+    for (int j = 0; j < rate / 2; ++j) {
+        const auto& pose = t.tick(input);
+        for (int i = 0; i < 2; ++i)
+            require(glm::distance(pose.legs[i].foot.sole, stand.legs[i].foot.sole) < .001f,
+                    "Crouching moved a stationary ankle");
+    }
+    const auto squat = t.motion.pose();
+    require(squat.posture == 1 && crown(squat).y > .95f && crown(squat).y < 1.11f &&
+            squat.pelvis.y < .48f && squat.legs[0].knee.z < squat.pelvis.z - .23f,
+            "Crouch did not fold at the hips and knees");
+    input.forward = 1;
+    for (int j = 0; j < rate * 2; ++j) {
+        const auto& pose = t.tick(input);
+        require(crown(pose).y < 1.14f && (pose.legs[0].planted || pose.legs[1].planted),
+                "Crouch walk rose to standing or lost support");
+    }
+    require(t.lifts[0] >= 2 && t.lifts[1] >= 2, "Crouch walk never alternated feet");
+    input.forward = 0;
+    for (int j = 0; j < rate / 2; ++j) t.tick(input);
+    const auto transition = [&](int frames) {
+        input.toggleProne = true;
+        for (int j = 0; j < frames; ++j) {
+            const auto before = t.motion.pose();
+            const auto& pose = t.tick(input);
+            input.toggleProne = false;
+            require(glm::distance(crown(before), crown(pose)) < .07f &&
+                    glm::distance(pose.pelvis, before.pelvis) < .06f, "Stance transition snapped");
+            for (int i = 0; i < 2; ++i)
+                require(glm::distance(before.legs[i].knee, pose.legs[i].knee) < 8.f / rate,
+                        "Knee flipped during stance transition");
+        }
+    };
+    transition(rate / 4);
+    require(t.motion.pose().posture > 1.35f && t.motion.pose().posture < 1.6f, "Skipped partial prone");
+    transition(rate / 2);
+    require(t.motion.pose().posture == 1, "Reversal did not restore crouch");
+    transition(rate);
+    const auto prone = t.motion.pose();
+    const auto anchor = t.player.feet();
+    require(prone.posture == 2 && crown(prone).y > .32f && crown(prone).y < .46f &&
+            std::abs(crown(prone).z - anchor.z) < .25f && prone.pelvis.z > anchor.z + .5f,
+            "Prone body did not trail the eye anchor");
+    float reach[2]{}, lift[2]{};
+    input.forward = 1;
+    for (int j = 0; j < 2 * rate; ++j) {
+        const auto& pose = t.tick(input);
+        const auto skin = playerSkinMatrices(pose);
+        for (int i = 0; i < 2; ++i) {
+            const playerRig::Side side(i);
+            const auto wrist = glm::vec3(skin[side.hand] * glm::vec4(side.wrist, 1));
+            const auto& leg = pose.legs[i];
+            require(!leg.planted && leg.ankle.z > pose.pelvis.z + .5f && leg.knee.y > .035f &&
+                    leg.knee.y < .23f && wrist.y > .025f && wrist.y < .19f,
+                    "Crawling limb lost ground clearance");
+            const float extension = t.player.feet().z - wrist.z - (anchor.z - prone.supports[i].wrist.z);
+            reach[i] = std::max(reach[i], extension);
+            lift[i] = std::max(lift[i], wrist.y);
+            if (extension > .11f)
+                require(leg.ankle.z > pose.legs[1-i].ankle.z + .10f, "Crawl reached with the wrong arm");
+        }
+    }
+    for (int i = 0; i < 2; ++i)
+        require(reach[i] > .11f && lift[i] > .11f, "Crawl never recovered and extended each arm");
+    input.forward = 0;
+    for (int j = 0; j < rate; ++j) t.tick(input);
+    const auto idle = t.motion.pose();
+    for (int j = 0; j < rate; ++j)
+        require(glm::distance(t.tick(input).legs[0].ankle, idle.legs[0].ankle) < .001f,
+                "Stationary prone player kept crawling");
+    input.crouch = false;
+    input.toggleProne = true;
+    t.tick(input);
+    for (int j = 0; j < rate; ++j) t.tick();
+    require(t.motion.pose().posture == 0 && crown(t.motion.pose()).y > 1.7f &&
+            t.motion.pose().legs[0].planted && t.motion.pose().legs[1].planted,
+            "Rising from prone retained crawl targets");
+}
+
+void stanceContacts(const CollisionWorld& world, int rate) {
+    // Slide diagonally along the front of the wall while leaning toward it.
+    // The leg heading is different from the one used by the head and chest.
+    Trial wall(world, rate, 4, .45f);
+    FPSInput input;
+    input.crouch = true;
+    input.lean = -1;
+    input.yawDegrees = -52;
+    input.forward = .55f;
+    for (int j = 0; j < rate; ++j) {
+        const auto& pose = wall.tick(input);
+        if (j < rate / 2) continue;
+        const auto& player = wall.player;
+        PlayerUpperBody body;
+        body.lean = playerLeanTransform(player.eyePosition() - player.leanOffset(),
+                                        player.eyeHeight(), input.yawDegrees, player.lean());
+        const auto head = playerSkinMatrices(pose, body)[playerRig::head];
+        const auto face = glm::vec3(head * glm::vec4(0, 1.68f, .16f, 1));
+        require(player.feet().z < .32f && player.lean() < -.7f && face.z > .02f,
+                "Diagonal crouch pushed the face through the wall");
+    }
+
+    // Join an already prone player partway up the ramp, then cross the yaw seam.
+    PlayerLocomotion motion(clips());
+    FPSState state;
+    state.posture = 2;
+    state.grounded = true;
+    const auto floor = world.walkingGroundAt(-4, 0, -.1f, 1.f);
+    require(floor && floor->normal.z > .18f, "Missing ramp");
+    state.feet = {-4, floor->height + .1f, 0};
+    state.groundNormal = floor->normal;
+    motion.reset(state, world);
+    const auto& prone = motion.pose();
+    const auto clearance = [&](glm::vec3 p) {
+        const auto hit = world.walkingGroundAt(p.x, p.z, -.1f, 1.f);
+        require(bool(hit), "Missing surface under prone body");
+        return p.y - hit->height;
+    };
+    for (int i = 0; i < 2; ++i) {
+        const auto ankle = clearance(prone.legs[i].ankle);
+        const auto wrist = clearance(prone.supports[i].wrist);
+        require(ankle > .11f && ankle < .18f && wrist > .03f && wrist < .09f,
+                "Prone hands and feet did not follow the ramp independently");
+    }
+    state.feet = {0, .002f, 12};
+    state.groundNormal = {0,1,0};
+    state.bodyYawDegrees = 179;
+    motion.reset(state, world);
+    const auto last = motion.pose().legs[0].ankle;
+    state.bodyYawDegrees = -179;
+    motion.update(1.f / rate, state, world);
+    require(glm::distance(last, motion.pose().legs[0].ankle) < .09f, "Prone turn spun through the yaw seam");
+}
+
 void strideSync(const CollisionWorld& world, int rate) {
     Trial t(world, rate, 8, 15);
     int contacts[3][2]{};
@@ -387,6 +527,8 @@ int main() try {
     const viewer::CollisionWorld world(locomotion::course());
     gaitSampling();
     for (const int rate : {30, 60, 120}) {
+        postures(world, rate);
+        stanceContacts(world, rate);
         strideSync(world, rate);
         directionalTravel(world, rate);
         pivot(world, rate);

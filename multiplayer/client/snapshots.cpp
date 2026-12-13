@@ -227,8 +227,11 @@ void Snapshots::apply(Scene& scene, double now) {
             std::abs(delta.y) > .4f + std::max(9.f, fallSpeed) * span);
         if (!warp && before.vehicle == p.vehicle && before.seat == p.seat) {
             p.movement.feet = glm::mix(before.movement.feet, p.movement.feet, t);
-            const float yaw = before.movement.bodyYawDegrees;
-            p.movement.bodyYawDegrees = std::remainder(yaw + t * std::remainder(p.movement.bodyYawDegrees - yaw, 360.f), 360.f);
+            const auto turn = [t](float from, float to) {
+                return std::remainder(from + t * std::remainder(to - from, 360.f), 360.f);
+            };
+            p.movement.bodyYawDegrees = turn(before.movement.bodyYawDegrees, p.movement.bodyYawDegrees);
+            p.yaw = turn(before.yaw, p.yaw);
             p.pitch = glm::mix(before.pitch, p.pitch, t);
             p.movement.verticalVelocity = glm::mix(before.movement.verticalVelocity, p.movement.verticalVelocity, t);
             if (t < .5f) p.movement.grounded = before.movement.grounded;

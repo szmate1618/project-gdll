@@ -9,8 +9,7 @@
 namespace viewer {
 namespace {
 constexpr glm::vec3 up{0, 1, 0};
-constexpr float halfStance = .115f, ankleHeight = .085f, segmentLength = .43f;
-constexpr float hipHeight = .925f;
+constexpr float halfStance = .115f;
 constexpr float stepSpeed = .08f;
 
 glm::vec3 forward(float degrees) {
@@ -83,9 +82,12 @@ void PlayerLocomotion::reset(const FPSState& player, const CollisionWorld& world
     initialized_ = true;
     pose_.airborne = !player.grounded;
     root_ = player.feet;
+    crawlPhase_ = crawlWeight_ = 0;
+    lastYaw_ = player.bodyYawDegrees;
+    pose_.posture = player.posture;
     pose_.gait = gaits_.sample(0, 0, 0);
     placeFeet(player.bodyYawDegrees, world);
-    solveLegs(stanceYaw_, 0);
+    solveLegs(stanceYaw_, 0, player, world);
 }
 
 void PlayerLocomotion::placeFeet(float yaw, const CollisionWorld& world) {
@@ -106,13 +108,13 @@ void PlayerLocomotion::placeFeet(float yaw, const CollisionWorld& world) {
     }
 }
 
-void PlayerLocomotion::update(float dt, const FPSState& player, const CollisionWorld& world) {
-    if (!std::isfinite(dt) || dt <= 0) return;
+bool PlayerLocomotion::update(float dt, const FPSState& player, const CollisionWorld& world) {
+    if (!std::isfinite(dt) || dt <= 0) return false;
     glm::vec3 travel = player.feet - root_;
     // Drop locks on teleports, large network corrections and long pauses.
     if (!initialized_ || dt > .1f || glm::length(travel) > .4f + 9.f * dt) {
         reset(player, world);
-        return;
+        return false;
     }
     root_ = player.feet;
     elapsed_ += dt;
@@ -130,13 +132,16 @@ void PlayerLocomotion::update(float dt, const FPSState& player, const CollisionW
     if (unsupportedTime_ > .08f || (!player.grounded && player.verticalVelocity > 0)) pose_.airborne = true;
     const auto velocity = glm::vec3(travel.x, 0, travel.z) / dt;
     pose_.speed = glm::length(velocity);
+    pose_.posture = player.posture;
     pose_.torsoYaw = approachYaw(pose_.torsoYaw, player.bodyYawDegrees, dt, 420.f);
     if (pose_.airborne)
         flight(dt, travel, player, world);
     else
         advanceFeet(dt, velocity, player.bodyYawDegrees, world);
-    solveLegs(pose_.torsoYaw, dt);
+    solveLegs(pose_.torsoYaw, dt, player, world);
+    lastYaw_ = player.bodyYawDegrees;
     previousVelocity_ = velocity;
+    return true;
 }
 
 void PlayerLocomotion::flight(float dt, glm::vec3 travel, const FPSState& player,
@@ -259,7 +264,9 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, c
     const float lateral = std::abs(across);
     const float shuffle = glm::smoothstep(.1f, .9f, lateral / std::max(.1f, pose_.speed));
     const float cadence = glm::smoothstep(0.f, 5.f, pose_.speed);
-    const float interval = glm::mix(glm::mix(.42f, .22f, cadence), glm::mix(.28f, .165f, cadence), shuffle);
+    const float crouch = std::min(pose_.posture, 1.f);
+    const float interval = glm::mix(glm::mix(.42f, .22f, cadence), glm::mix(.28f, .165f, cadence), shuffle)
+                           * (1.f - .24f * crouch);
     const float contact = std::min({1.12f * interval, .66f / std::max(.1f, pose_.speed),
                                     .30f / std::max(.1f, lateral)});
     // Open with the leading foot, close with the other. Widen the landing
@@ -289,7 +296,7 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, c
                 // Wait for the leading foot to move clear on the first step.
                 if (bothDown && stepWait_ <= 0 && gap < .012f && lateral > .1f) break;
                 const bool trailing = glm::dot(offset, velocity) > 0;
-                if (gap < .012f || (stepWait_ > 0 && (!trailing || gap < .34f))) continue;
+                if (gap < .012f || (stepWait_ > 0 && (!trailing || gap < .34f - .10f * crouch))) continue;
             }
         } else {
             if (!bothDown) continue;
@@ -361,7 +368,7 @@ void PlayerLocomotion::separateSwings(const CollisionWorld& world) {
     }
 }
 
-void PlayerLocomotion::solveLegs(float yaw, float dt) {
+void PlayerLocomotion::solveLegs(float yaw, float dt, const FPSState& player, const CollisionWorld& world) {
     pose_.pelvisYaw = footHeading(pose_);
     pose_.torsoYaw = pose_.pelvisYaw + std::clamp(difference(yaw, pose_.pelvisYaw), -50.f, 50.f);
     const auto right = side(pose_.pelvisYaw);
@@ -375,30 +382,52 @@ void PlayerLocomotion::solveLegs(float yaw, float dt) {
             pose_.pelvis -= 4.f * t * (1.f - t) * (sign(i) * .035f * right + .018f * up);
         }
     }
-    const auto hips = glm::mat3(-right, up, forward(pose_.pelvisYaw)) * glm::mat3_cast(pose_.gait.hips);
-    constexpr float reach = 2.f * segmentLength - .002f;
+    const auto hipAxis = [](const PlayerLocomotionPose& pose) {
+        return glm::mat3(-side(pose.pelvisYaw), up, forward(pose.pelvisYaw)) * glm::mat3_cast(pose.gait.hips)[0];
+    };
+    auto lateral = hipAxis(pose_);
     for (int i = 0; i < 2; ++i) {
         auto& leg = pose_.legs[i];
         leg.ankle = leg.foot.sole + ankleHeight * leg.foot.normal;
-        leg.hip = -sign(i) * .095f * hips[0];
+        const auto hip = -sign(i) * hipOffset * lateral;
         // Lower the visual pelvis where necessary to keep the support leg in reach.
-        auto d = pose_.pelvis + leg.hip - leg.ankle;
+        auto d = pose_.pelvis + hip - leg.ankle;
         d.y = 0;
-        const float drop = std::sqrt(std::max(0.f, reach * reach - glm::dot(d, d)));
-        pose_.pelvis.y = std::min(pose_.pelvis.y, leg.ankle.y + drop - leg.hip.y);
+        const float drop = std::sqrt(std::max(0.f, legReach * legReach - glm::dot(d, d)));
+        pose_.pelvis.y = std::min(pose_.pelvis.y, leg.ankle.y + drop - hip.y);
     }
     // Ease the rise as the trailing foot unloads on stairs. Downward corrections
     // are constrained by leg reach, so must take effect immediately.
     if (!pose_.airborne && dt > 0 && pose_.pelvis.y > previousY)
         pose_.pelvis.y = glm::mix(previousY, pose_.pelvis.y, 1.f - std::exp(-19.f * dt));
+    result_ = pose_;
+    if (pose_.posture > 0) crouch(std::min(pose_.posture, 1.f));
+    if (pose_.posture > 1) crawl(dt, player, world, pose_.posture - 1.f);
+    else crawlPhase_ = crawlWeight_ = 0;
+    if (result_.posture > 0) lateral = hipAxis(result_);
     for (int i = 0; i < 2; ++i) {
-        auto& leg = pose_.legs[i];
-        leg.hip += pose_.pelvis;
+        auto& leg = result_.legs[i];
+        leg.hip = result_.pelvis - sign(i) * hipOffset * lateral;
+        // A step down or a rapid turn can put a lowered target beyond reach.
+        if (result_.posture > 0 && glm::distance(leg.ankle, leg.hip) > legReach) {
+            leg.ankle = leg.hip + legReach * glm::normalize(leg.ankle - leg.hip);
+            leg.planted = false;
+        }
+        if (!leg.planted && result_.posture > 0) {
+            leg.foot.sole = leg.ankle - leg.foot.normal * ankleHeight;
+            if (result_.posture > 1) leg.landing = leg.foot;
+        }
         const auto axis = leg.ankle - leg.hip;
         // A planted foot can still point down the old path during a pivot.
         // Limit inward knee rotation relative to the hips while it unloads.
-        const float toe = sign(i) * difference(leg.foot.yawDegrees, pose_.pelvisYaw);
-        const auto pole = forward(pose_.pelvisYaw + sign(i) * std::clamp(toe, -4.f, 30.f));
+        const float toe = sign(i) * difference(leg.foot.yawDegrees, result_.pelvisYaw);
+        auto pole = forward(result_.pelvisYaw + sign(i) * std::clamp(toe, -4.f, 30.f));
+        if (result_.posture > 0) {
+            const auto outward = sign(i) * side(result_.pelvisYaw);
+            pole += .34f * std::min(1.f, result_.posture) * outward;
+            pole = glm::mix(pole, -sign(i) * lateral, glm::smoothstep(1.04f, 1.40f, result_.posture))
+                   - .17f * up * glm::smoothstep(1.58f, 1.9f, result_.posture);
+        }
         const auto bend = glm::cross(axis, glm::cross(pole, axis));
         const float height = std::sqrt(std::max(0.f, segmentLength * segmentLength - .25f * glm::dot(axis, axis)));
         leg.knee = .5f * (leg.hip + leg.ankle) + height *
