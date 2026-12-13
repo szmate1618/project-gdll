@@ -70,19 +70,36 @@ struct FloorplanLayer::Impl {
     std::map<std::string, HouseNavigationGraph> graphs;
     std::uint64_t graphGeneration = 0;
     Model renderModel;
+    std::vector<StairFlight> stairs;
     std::map<std::size_t, std::size_t> doorDraws;
     std::set<std::string> rendered;
     std::uint64_t revision = 1;
 
     void publish(bool collisionChanged) {
         Model collisionModel;
-        renderModel = {}; doorDraws.clear();
+        renderModel = {}; doorDraws.clear(); stairs.clear();
         for (const auto& entry : resident) {
             const auto& plan = entry.second;
             if (collisionChanged) appendStaticModel(collisionModel, Model(plan.structure));
             if (!rendered.count(entry.first)) continue;
             const auto materialOffset = static_cast<int>(renderModel.materials.size());
-            appendStaticModel(renderModel, Model(plan.structure));
+            // Replace only the render copy. Preserve draw indices, materials
+            // and the continuous ramps used by collision and navigation.
+            Model visible(plan.structure);
+            for (const auto& stair : plan.stairs) {
+                auto& mesh = visible.primitives.at(stair.rampPrimitive);
+                mesh.vertices.clear();
+                mesh.indices.clear();
+            }
+            for (const auto& stair : plan.stairs) {
+                const glm::vec2 centre(stair.bottom.x, stair.bottom.z);
+                const glm::vec2 span(stair.top.x - stair.bottom.x, stair.top.z - stair.bottom.z);
+                const auto across = glm::normalize(glm::vec2(-span.y, span.x));
+                const float width = 2 * std::abs(glm::dot(stair.ramp.front() - centre, across));
+                stairs.emplace_back(stair.bottom, stair.top, width);
+                stairs.back().appendSteps(visible.primitives.at(stair.rampPrimitive));
+            }
+            appendStaticModel(renderModel, std::move(visible));
             for (const auto& door : plan.doors) {
                 const auto draw = renderModel.draws.size();
                 auto mesh = door.geometry; mesh.material += materialOffset;
@@ -293,6 +310,7 @@ std::size_t FloorplanLayer::residentCount() const { return impl_->resident.size(
 const std::map<std::string, HouseFloorplan>& FloorplanLayer::resident() const { return impl_->resident; }
 bool FloorplanLayer::isRendered(const std::string& building) const { return impl_->rendered.count(building)!=0; }
 const Model& FloorplanLayer::renderModel() const { return impl_->renderModel; }
+const std::vector<StairFlight>& FloorplanLayer::stairs() const { return impl_->stairs; }
 const std::map<std::size_t, std::size_t>& FloorplanLayer::doorDraws() const { return impl_->doorDraws; }
 const DoorLayer& FloorplanLayer::doors() const { return *impl_->doors; }
 const BuildingFootprints& FloorplanLayer::footprints() const { return *impl_->footprints; }

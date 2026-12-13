@@ -83,7 +83,7 @@ PlayerGaits::PlayerGaits(const std::filesystem::path& path) {
         if (!input) throw std::runtime_error("Cannot open gait library");
         const auto data = nlohmann::json::parse(input);
         const auto& version = data.at("version");
-        if (version != 3 && version != 4) throw std::runtime_error("Unsupported gait library");
+        if (version != 3 && version != 4 && version != 5) throw std::runtime_error("Unsupported gait library");
         auto read = [&](const char* name, bool hasStride, bool transition = false) {
             const auto& item = (transition ? data.at("transitions") : data).at(name);
             Clip clip;
@@ -113,7 +113,17 @@ PlayerGaits::PlayerGaits(const std::filesystem::path& path) {
         takeoff_ = read("takeoff", false);
         air_ = read("air", false);
         landing_ = read("landing", false);
-        if (version == 4) {
+        if (version == 5) {
+            for (auto& turn : turns_) {
+                const auto name = "turn" + std::to_string(turn.degrees);
+                turn.motion = read(name.c_str(), false);
+                // Every pair starts and ends with both feet down. Each
+                // swing has an intermediate weight transfer key.
+                if (turn.motion.keys.size() % 4 != 1 || turn.motion.keys.size() < 5)
+                    throw std::runtime_error("Invalid turn contacts for " + name);
+            }
+        }
+        if (version != 3) {
             constexpr const char* names[] = {"start", "sideStart", "stop", "sprintStop", "sideStop", "cut", "sprintCut"};
             static_assert(std::size(names) == std::size_t(PlayerTransition::Kind::none));
             for (std::size_t i = 0; i < transitions_.size(); ++i) {
@@ -246,6 +256,35 @@ void PlayerGaits::applyTransition(PlayerGaitPose& gait, PlayerTransition& playba
         return;
     }
     blendBody(gait, track.motion.once(playback.age), playback.mirrored, playback.weight);
+}
+
+PlayerTurn PlayerGaits::matchTurn(float degrees, float degreesPerSecond) const {
+    // Predict only the next pair of steps. A snapped camera supplies
+    // the whole angle already and must not be extrapolated.
+    const float lead = std::abs(degreesPerSecond) < 400.f ? .10f * degreesPerSecond : 0.f;
+    const float goal = std::min(180.f, std::abs(degrees) + (lead * degrees > 0 ? std::abs(lead) : 0.f));
+    PlayerTurn choice;
+    float best = 181.f;
+    for (const auto& clip : turns_) {
+        if (clip.motion.keys.empty()) continue; // Procedural steps for older libraries.
+        const float error = std::abs(goal - clip.degrees);
+        if (error > best) continue;
+        best = error;
+        const int steps = int(clip.motion.keys.size() - 1) / 2;
+        choice = {degrees < 0 ? -clip.degrees : clip.degrees, steps, 0, clip.motion.duration / steps};
+    }
+    return choice;
+}
+
+void PlayerGaits::applyTurn(PlayerGaitPose& gait, const PlayerTurn& turn, float swingProgress) const {
+    for (const auto& clip : turns_) {
+        if (clip.degrees != std::abs(turn.degrees) || turn.step == 0) continue;
+        const float time = (turn.step - 1 + swingProgress) * turn.stepTime;
+        const auto key = clip.motion.once(time);
+        const float fade = std::min(time, clip.motion.duration - time) / turn.stepTime;
+        gait = blendGait(gait, turn.degrees < 0 ? mirror(key) : key, .87f * glm::smoothstep(0.f, .6f, fade));
+        break;
+    }
 }
 
 bool PlayerGaits::applyPivot(PlayerGaitPose& gait, float seconds, bool rightSupport) const {

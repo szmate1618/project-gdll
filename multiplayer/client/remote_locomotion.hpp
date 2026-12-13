@@ -13,6 +13,7 @@ struct PlayerPoseSources {
     const viewer::VehicleLayer* vehicles = nullptr;
     const viewer::BoxLayer* boxes = nullptr;
     const viewer::GroundItems* items = nullptr;
+    const std::vector<viewer::StairFlight>* stairs = nullptr;
 };
 
 // The buffered snapshot clock owns playback. Rendering the same sample again

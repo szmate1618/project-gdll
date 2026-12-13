@@ -23,6 +23,7 @@ struct Replay {
 };
 
 void compare(Replay replay, const PlayerGaits& clips, const CollisionWorld& world) {
+    const PlayerGround ground(world, &locomotion::stairs());
     FPSController controller;
     if (!controller.spawn(replay.spawn, world)) throw std::runtime_error("Replay spawn failed");
     std::vector<FPSState> frames;
@@ -42,10 +43,10 @@ void compare(Replay replay, const PlayerGaits& clips, const CollisionWorld& worl
         for (std::size_t order = 0; order < modes.size(); ++order) {
             const auto mode = (round + 1 + order) % modes.size();
             std::vector<PlayerLocomotion> players(8, PlayerLocomotion(clips, modes[mode]));
-            for (auto& player : players) player.reset(frames.front(), world);
+            for (auto& player : players) player.reset(frames.front(), ground);
             const auto start = std::chrono::steady_clock::now();
             for (int i = 1; i <= ticks; ++i)
-                for (auto& player : players) player.update(dt, frames[i], world);
+                for (auto& player : players) player.update(dt, frames[i], ground);
             const auto duration = std::chrono::steady_clock::now() - start;
             if (round >= 0) timings[mode][round] = std::chrono::duration<double, std::micro>(duration).count() / ticks;
         }
@@ -54,16 +55,16 @@ void compare(Replay replay, const PlayerGaits& clips, const CollisionWorld& worl
         auto& samples = timings[mode];
         std::sort(samples.begin(), samples.end());
         PlayerLocomotion player(clips, modes[mode]);
-        player.reset(frames.front(), world);
+        player.reset(frames.front(), ground);
         float drift = 0, peakAcceleration = 0;
         glm::vec3 wrists[2]{}, velocity[2]{};
         int firstMotion = 0, firstContact = 0;
         for (int i = 1; i <= ticks; ++i) {
             const auto previous = player.pose();
-            player.update(dt, frames[i], world);
+            player.update(dt, frames[i], ground);
             const auto& pose = player.pose();
             const auto skin = playerSkinMatrices(pose);
-            if (!firstMotion && pose.speed > 0) firstMotion = i;
+            if (!firstMotion && (pose.speed > 0 || player.turn().step)) firstMotion = i;
             for (int sideIndex = 0; sideIndex < 2; ++sideIndex) {
                 const auto& a = previous.legs[sideIndex];
                 const auto& b = pose.legs[sideIndex];
@@ -91,6 +92,8 @@ int main() {
     std::cout << "replay,selection,median_us_per_tick_8_players,max_planted_drift_mm,first_contact_ms,"
                  "peak_root_relative_wrist_acceleration_m_s2\n";
     compare({"stops", locomotion::stopSpawn, locomotion::stopReplay}, clips, world);
+    compare({"turns", {0, 1.7f, 12}, locomotion::turnReplay}, clips, world);
+    compare({"stairs", locomotion::stairSpawn, locomotion::stairReplay}, clips, world);
     compare({"directions", {0, 1.7f, 12}, locomotion::directionReplay}, clips, world);
     compare({"curves", locomotion::curveSpawn, locomotion::curveReplay}, clips, world);
     compare({"transitions", locomotion::transitionSpawn, locomotion::transitionReplay}, clips, world);

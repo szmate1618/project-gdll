@@ -5,8 +5,9 @@ Seven clips come from the [Quaternius Universal Animation Library](https://quate
 in the [KinemIQ v1.0 GLB release](https://github.com/Kinemiq/free-game-animations/releases/tag/v1.0).
 The [release licence](https://github.com/Kinemiq/free-game-animations#licence)
 identifies that motion as [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
-Five [directional clips](../../tools/player_locomotion/directions.py) and
+Five [directional clips](../../tools/player_locomotion/directions.py),
 seven [starts, stops and cuts](../../tools/player_locomotion/transitions.py)
+and three [turns in place](../../tools/player_locomotion/turns.py)
 were hand-keyed for this project's player rig.
 The file contains no character mesh, skin weights or textures. Keep the
 separately licensed CGTrader model outside the repository and public packages.
@@ -45,7 +46,7 @@ degrees and offsets in centimetres. No model file or Blender installation is nee
 | Backward run | Original `backRun` | 8 | 4 |
 | Pivot over the left leg | Original `pivot` | 6 | — |
 
-The seven transitions play once. The player can mirror each clip to match
+The seven transitions and three turns play once. The player can mirror each clip to match
 the direction of travel or the foot supporting the first step.
 
 | Motion | Track | Keys | Duration |
@@ -57,8 +58,17 @@ the direction of travel or the foot supporting the first step.
 | Side stop | `sideStop` | 6 | 400 ms |
 | Right-angle cut at a walk | `cut` | 7 | 420 ms |
 | Right-angle cut at a sprint | `sprintCut` | 9 | 640 ms |
+| 45° right turn | `turn45` | 5 | 360 ms |
+| 90° right turn | `turn90` | 9 | 600 ms |
+| 180° right turn | `turn180` | 13 | 810 ms |
 
 ## File format
+
+Version 5 adds three turn tracks at the top level. Each even-numbered
+key, starting at zero, has both feet down. The intervening keys mark
+mid-swing, starting with the right foot. Turn tracks have a null
+`rightStrike`. The loader accepts versions 3 and 4 and uses procedural
+turns when the tracks are absent.
 
 Version 4 adds a `transitions` object to the version 3 library. Each entry
 has a `path` array with one row per key. A row stores forward and rightward

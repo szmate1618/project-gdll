@@ -2,6 +2,7 @@
 
 #include "fps_controller.hpp"
 #include "model.hpp"
+#include "stair_geometry.hpp"
 
 namespace locomotion {
 constexpr float vaultLane = 12.f; // X centre, beyond the flat running lane.
@@ -14,9 +15,13 @@ constexpr glm::vec3 transitionSpawn{0, 1.7f, 23.f};
 viewer::FPSInput transitionReplay(float seconds);
 constexpr glm::vec3 interruptionSpawn{0, 1.7f, 30.f};
 viewer::FPSInput interruptionReplay(float seconds);
+viewer::FPSInput turnReplay(float seconds);
+constexpr glm::vec3 stairSpawn{-18.f, 1.7f, 1.f};
+const std::vector<viewer::StairFlight>& stairs();
+viewer::FPSInput stairReplay(float seconds);
 // Start in the flat lane leading to the wall.
 constexpr glm::vec3 stopSpawn{4, 1.7f, 16.5f};
 viewer::FPSInput stopReplay(float seconds);
-// The renderer and the controller use the same metre-scale geometry.
-viewer::Model course();
+// The controller uses a ramp beneath the visible staircase.
+viewer::Model course(bool drawSteps = false);
 }

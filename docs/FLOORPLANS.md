@@ -29,6 +29,20 @@ entrances use the normal open-door streaming trigger; buildings without doors
 stream through the footprint spatial index within 20 m of an observer. Both
 use the existing 30 m eviction distance and shared rendering/collision geometry.
 
+## Stair treads
+
+[Floorplan streaming](../src/floorplan_layer.cpp) keeps the original ramp
+in the physical structure. In the render copy, it replaces each flight
+with level treads, risers, side faces and an underside. The first and last
+risers meet the landing edges. The [shared flight dimensions](../src/stair_geometry.cpp)
+target an 18 cm rise and allow extra rise on steep flights to keep at least
+22.5 cm of tread depth. Each wing retains its own floor material.
+
+The [player foot solver](../src/player_ground.cpp) uses those dimensions
+for remote players. The first-person controller, camera, physics, indoor
+navigation and NPC movement still use continuous ramps. Exterior access
+ramps keep their original appearance and slope. No map rebuild is needed.
+
 ## Eligible houses
 
 This is a footprint heuristic, not a building-use label. A house needs a roof,

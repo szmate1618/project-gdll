@@ -1,6 +1,7 @@
 #include "course.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace locomotion {
 namespace {
@@ -14,19 +15,25 @@ void quad(viewer::Primitive& mesh, vec3 a, vec3 b, vec3 c, vec3 d, vec3 color) {
 }
 
 void block(viewer::Primitive& mesh, float x0, float x1, float z0, float z1,
-           float back, float front, vec3 top) {
+           float back, float front, vec3 top, float opening = 0.f) {
     const vec3 a{x0, back, z0}, b{x0, front, z1}, c{x1, front, z1}, d{x1, back, z0};
     const vec3 e{x0, -.05f, z0}, f{x0, -.05f, z1}, g{x1, -.05f, z1}, h{x1, -.05f, z0};
     quad(mesh, a, b, c, d, top);
     const vec3 fascia{.37f, .46f, .52f};
-    quad(mesh, f, g, c, b, fascia);
+    const vec3 cut(0, opening, 0);
+    quad(mesh, f, g, c - cut, b - cut, fascia);
     quad(mesh, h, e, a, d, fascia);
     quad(mesh, e, f, b, a, fascia);
     quad(mesh, g, h, d, c, fascia);
 }
 } // namespace
 
-viewer::Model course() {
+const std::vector<viewer::StairFlight>& stairs() {
+    static const std::vector<viewer::StairFlight> flights{{{stairSpawn.x, 0, 0}, {stairSpawn.x, 2.34f, -3.6f}, 2.4f}};
+    return flights;
+}
+
+viewer::Model course(bool drawSteps) {
     viewer::Model model;
     model.primitives.resize(2);
     model.draws.push_back({0, glm::mat4(1), "terrain"});
@@ -49,8 +56,22 @@ viewer::Model course() {
     block(obstacles, vaultLane - 1.25f, vaultLane + 1.25f, -4.48f, -4, .90f, .90f, lip);
     block(obstacles, climbLane - 1.4f, climbLane + 1.4f, -.4f, 0, .86f, .86f, lip);
     block(obstacles, climbLane - 1.4f, climbLane + 1.4f, -10.6f, -5.5f, 1.45f, 1.45f, {.28f, .77f, .72f});
+    const auto& stair = stairs().front();
+    const auto left = stair.bottom - stair.halfWidth * stair.right;
+    const auto right = stair.bottom + stair.halfWidth * stair.right;
+    const float top = stair.rampHeight(stair.run);
+    block(obstacles, left.x, right.x, -7.f, -stair.run, top, top, surface, drawSteps ? 2 * stair.rise : 0);
+    if (drawSteps) {
+        const auto first = obstacles.vertices.size();
+        stair.appendSteps(obstacles);
+        for (auto i = first; i < obstacles.vertices.size(); ++i)
+            obstacles.vertices[i].color *= glm::vec4(surface, 1);
+    } else {
+        const auto slope = glm::vec3(0, top, -stair.run);
+        quad(obstacles, left, right, right + slope, left + slope, surface);
+    }
     model.boundsMin = {-extent, -.05f, -extent};
-    model.boundsMax = {extent, 1.45f, extent};
+    model.boundsMax = {extent, top, extent};
     return model;
 }
 
@@ -133,6 +154,31 @@ viewer::FPSInput interruptionReplay(float time) {
     if (time >= 9.f && time < 11.25f)
         input.right = time < 9.7f || (time >= 10.35f && time < 10.65f) ? 1.f : -1.f;
     input.run = input.forward != 0 || input.right != 0;
+    return input;
+}
+
+viewer::FPSInput stairReplay(float time) {
+    viewer::FPSInput input;
+    if ((time >= .25f && time < 2.75f) || (time >= 3.35f && time < 5.85f) ||
+        (time >= 6.95f && time < 11.8f)) input.forward = .36f;
+    if (time >= 6.f) input.yawDegrees = 90;
+    return input;
+}
+
+viewer::FPSInput turnReplay(float time) {
+    viewer::FPSInput input;
+    // Alternate measured turns with a full continuous spin. Leave the last
+    // two turns before the trailing foot plants, at a walk then at a run.
+    float yaw = -90.f;
+    if (time >= .4f) yaw += 45.f;
+    if (time >= 1.65f) yaw -= 90.f;
+    if (time >= 3.15f) yaw += 180.f;
+    yaw -= std::clamp(time - 4.9f, 0.f, 3.f) * 120.f;
+    if (time >= 8.55f) yaw -= 135.f;
+    if (time >= 10.1f) yaw += 135.f;
+    input.yawDegrees = std::remainder(yaw, 360.f);
+    if ((time >= 8.76f && time < 9.55f) || (time >= 10.29f && time < 11.4f)) input.forward = 1;
+    input.run = time >= 10.29f;
     return input;
 }
 

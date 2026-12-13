@@ -2,6 +2,7 @@
 
 #include "collision_world.hpp"
 #include "fps_controller.hpp"
+#include "stair_geometry.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -10,7 +11,7 @@ namespace viewer {
 namespace {
 constexpr glm::vec3 up{0, 1, 0};
 constexpr float halfStance = PlayerStride::halfStance;
-constexpr float stepSpeed = .08f;
+constexpr float stepSpeed = .08f, footClearance = .17f;
 
 glm::vec3 forward(float degrees) {
     const float angle = glm::radians(degrees);
@@ -45,28 +46,6 @@ void clearWall(glm::vec3& point, const Contact& face, float clearance) {
     point += std::max(0.f, clearance - gap) * face.normal;
 }
 
-// Keep support local to the player's floor, including on the approach to a step.
-std::optional<PlayerFootPose> landing(const CollisionWorld& world, glm::vec3 point, float yaw) {
-    const float minimum = point.y - .34f, maximum = point.y + .31f;
-    const auto hit = world.walkingGroundAt(point.x, point.z, minimum, maximum);
-    if (!hit || hit->normal.y < .7071f) return std::nullopt;
-    point.y = hit->height;
-    // The ankle can be over a valid tread while the toes are inside the next
-    // riser. Back up on this same surface until the whole forefoot fits.
-    const auto axis = forward(yaw);
-    for (int i = 0; i < 5; ++i) {
-        const auto toe = point + axis * .20f;
-        const auto ahead = world.walkingGroundAt(toe.x, toe.z, minimum, maximum + .3f);
-        if (!ahead || glm::dot(hit->normal, glm::vec3(toe.x, ahead->height, toe.z) - point) < .035f) break;
-        auto adjusted = point - axis * .04f;
-        const auto support = world.walkingGroundAt(adjusted.x, adjusted.z, minimum, maximum);
-        if (!support || std::abs(support->height - point.y) > .04f) break;
-        adjusted.y = support->height;
-        point = adjusted;
-    }
-    return PlayerFootPose{point, hit->normal, yaw};
-}
-
 // Stay clear of a riser by lifting early on ascent and descending late.
 PlayerFootPose swingPose(const PlayerFootPose& a, const PlayerFootPose& b, float t,
                          const PlayerGaitPose::Side& motion, glm::vec3 lateralTravel) {
@@ -93,7 +72,7 @@ PlayerFootPose swingPose(const PlayerFootPose& a, const PlayerFootPose& b, float
 }
 } // namespace
 
-void PlayerLocomotion::reset(const FPSState& player, const CollisionWorld& world) {
+void PlayerLocomotion::reset(const FPSState& player, PlayerGround ground) {
     pose_ = {};
     elapsed_ = 0;
     unsupportedTime_ = landingAge_ = landingStrength_ = 0;
@@ -104,11 +83,11 @@ void PlayerLocomotion::reset(const FPSState& player, const CollisionWorld& world
     lastYaw_ = player.bodyYawDegrees;
     pose_.posture = player.posture;
     pose_.gait = gaits_.sample(0, 0, 0);
-    placeFeet(player.bodyYawDegrees, world);
-    solveLegs(stanceYaw_, 0, player, world);
+    placeFeet(player.bodyYawDegrees, ground);
+    solveLegs(stanceYaw_, 0, player, ground);
 }
 
-void PlayerLocomotion::placeFeet(float yaw, const CollisionWorld& world) {
+void PlayerLocomotion::placeFeet(float yaw, PlayerGround ground) {
     swings_ = {};
     matcher_ = {};
     inertia_.reset();
@@ -121,22 +100,23 @@ void PlayerLocomotion::placeFeet(float yaw, const CollisionWorld& world) {
     firstStep_ = true;
     nextFoot_ = 1;
     turning_ = false;
+    turn_ = {};
     stanceYaw_ = yaw;
     for (int i = 0; i < 2; ++i) {
         auto& leg = pose_.legs[i];
         const auto p = home(root_, stanceYaw_, i);
-        const auto support = pose_.airborne ? std::nullopt : landing(world, p, stanceYaw_);
+        const auto support = pose_.airborne ? std::nullopt : ground.landing(p, stanceYaw_);
         leg.foot = leg.landing = support.value_or(PlayerFootPose{p, up, stanceYaw_});
         leg.planted = support.has_value();
     }
 }
 
-bool PlayerLocomotion::update(float dt, const FPSState& player, const CollisionWorld& world) {
+bool PlayerLocomotion::update(float dt, const FPSState& player, PlayerGround ground) {
     if (!std::isfinite(dt) || dt <= 0) return false;
     glm::vec3 travel = player.feet - root_;
     // Drop locks on teleports, large network corrections and long pauses.
     if (!initialized_ || dt > .1f || glm::length(travel) > .4f + 9.f * dt) {
-        reset(player, world);
+        reset(player, ground);
         return false;
     }
     root_ = player.feet;
@@ -147,7 +127,7 @@ bool PlayerLocomotion::update(float dt, const FPSState& player, const CollisionW
         pose_.airborne = false;
         landingAge_ = 0;
         landingStrength_ = glm::smoothstep(.08f, .4f, unsupportedTime_);
-        placeFeet(player.bodyYawDegrees, world);
+        placeFeet(player.bodyYawDegrees, ground);
         // A climb can end partway through a rendered frame. Preserve the
         // completed foot plants through the first few millimetres of walking.
         for (int i = 0; i < 2; ++i) {
@@ -166,10 +146,10 @@ bool PlayerLocomotion::update(float dt, const FPSState& player, const CollisionW
     pose_.posture = player.posture;
     pose_.torsoYaw = approachYaw(pose_.torsoYaw, player.bodyYawDegrees, dt, 420.f);
     if (pose_.airborne)
-        flight(dt, travel, player, world);
+        flight(dt, travel, player, ground.world);
     else
-        advanceFeet(dt, velocity, player.bodyYawDegrees, world);
-    solveLegs(pose_.torsoYaw, dt, player, world);
+        advanceFeet(dt, velocity, player.bodyYawDegrees, ground);
+    solveLegs(pose_.torsoYaw, dt, player, ground);
     lastYaw_ = player.bodyYawDegrees;
     previousVelocity_ = velocity;
     return true;
@@ -179,6 +159,7 @@ void PlayerLocomotion::flight(float dt, glm::vec3 travel, const FPSState& player
                               const CollisionWorld& world) {
     matcher_ = {};
     inertia_.reset();
+    turn_ = {};
     // Estimate the time to support to extend the legs before touchdown.
     // Only the controller can actually land the character.
     float extend = 0;
@@ -296,10 +277,15 @@ void PlayerLocomotion::sampleGait(float dt, float interval, glm::vec3 velocity) 
         }
         pivotAge_ += dt;
     } else pivotAge_ = -1;
+    if (turn_.step > 0 && selection_ != Selection::blended) {
+        const auto& swing = swings_[1 - nextFoot_];
+        if (swing.duration > 0)
+            gaits_.applyTurn(gait, turn_, std::min(1.f, swing.progress + dt / swing.duration));
+    }
     gait.lean(lean_ - direction_ * (.09f * brakeWeight_));
     if (selection_ == Selection::matched && upright) {
         // A cancelled stop or cut can change travel before its clip fades.
-        const bool changing = matcher_.transition().weight > 0 || pivotAge_ >= 0 || brakeWeight_ > .025f ||
+        const bool changing = turning_ || matcher_.transition().weight > 0 || pivotAge_ >= 0 || brakeWeight_ > .025f ||
                               glm::length(velocity - previousVelocity_) > 3.f * dt;
         inertia_.apply(gait, dt, changing);
     } else inertia_.reset();
@@ -351,6 +337,7 @@ void PlayerLocomotion::updateStance(float dt, glm::vec3 velocity, float facing, 
         approachVelocity_ = glm::mix(approachVelocity_, velocity, 1.f - std::exp(-4.f * dt));
     }
     const float turn = difference(facing, stanceYaw_);
+    if (pose_.speed > stepSpeed || pose_.posture > 0 || landingStrength_ > 0) turn_ = {};
     if (pose_.speed > stepSpeed) {
         turning_ = false;
         const auto travel = local(velocity) / pose_.speed;
@@ -366,9 +353,16 @@ void PlayerLocomotion::updateStance(float dt, glm::vec3 velocity, float facing, 
         // Let the torso turn first. Follow a larger rotation in alternating pairs.
         turning_ = std::abs(turn) > (turning_ ? 5.f : 35.f);
         if (turning_) {
-            stanceYaw_ += std::clamp(turn, -50.f, 50.f);
+            // Reconsider the direction at double support. Let the first
+            // foot open, then bring the trailing foot to the same heading.
+            if (pose_.posture == 0 && landingStrength_ == 0 && pose_.legs[0].planted && pose_.legs[1].planted &&
+                (turn_.step == turn_.steps || turn_.degrees * turn < 0 || std::abs(turn) < 15.f))
+                turn_ = gaits_.matchTurn(turn, difference(facing, lastYaw_) / dt);
+            const int pairs = std::max(1, (turn_.steps - turn_.step) / 2);
+            const float limit = turn_.steps ? 60.f : 50.f;
+            stanceYaw_ += std::clamp(turn / pairs, -limit, limit);
             nextFoot_ = turn > 0 ? 1 : 0;
-        }
+        } else turn_ = {};
     }
     stanceYaw_ = std::remainder(stanceYaw_, 360.f);
 }
@@ -396,7 +390,7 @@ std::optional<float> PlayerLocomotion::updateBraking(float dt, glm::vec3 velocit
     return stopTime;
 }
 
-void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, const CollisionWorld& world) {
+void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, PlayerGround ground) {
     const bool moving = pose_.speed > stepSpeed;
     const bool bothDown = swings_[0].duration == 0 && swings_[1].duration == 0;
     updateStance(dt, velocity, facing, bothDown);
@@ -409,7 +403,24 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, c
     const float across = moving ? glm::dot(velocity, right) : 0.f;
     const float lateral = std::abs(across);
     const float crouch = std::min(pose_.posture, 1.f);
-    const auto [interval, contact, widen, shuffle] = PlayerStride(pose_.speed, lateral, crouch);
+    PlayerStride stride(pose_.speed, lateral, crouch);
+    const auto* stair = ground.flightAt(root_);
+    if (stair) fitStairStride(*stair, stride, velocity);
+    const auto [interval, contact, widen, shuffle] = stride;
+    const auto landing = [&](int i, glm::vec3 aim) {
+        auto target = ground.landing(aim, stanceYaw_);
+        if (!stair || moving || !target || !pose_.legs[1 - i].planted) return target;
+        // A sideways turn can need the adjacent tread. Use the same
+        // clearance for planning and settling to avoid repeated lifts.
+        const auto& other = pose_.legs[1 - i].foot;
+        const auto outward = sign(i) * side(stanceYaw_ + .5f * difference(other.yawDegrees, stanceYaw_));
+        const float gap = glm::dot(target->sole - other.sole, outward);
+        if (gap < footClearance) {
+            const auto wider = target->sole + outward * (footClearance + .01f - gap);
+            if (auto step = ground.landing(wider, stanceYaw_)) return step;
+        }
+        return target;
+    };
     // Open with the leading foot, close with the other. Widen the landing
     // stance by part of the sideways travel during support.
     const float inside = halfStance + widen - .5f * lateral * contact;
@@ -446,7 +457,7 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, c
             if (!bothDown) continue;
             if (std::abs(difference(stanceYaw_, leg.foot.yawDegrees)) < 5.f) {
                 if (gap < .025f) continue;
-                const auto support = landing(world, rest, stanceYaw_);
+                const auto support = landing(i, rest);
                 if (!support || glm::distance(support->sole, leg.foot.sole) < .025f) continue;
             }
         }
@@ -456,11 +467,19 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, c
             swing.opening = firstStep_ && bothDown && pose_.posture == 0 &&
                             pose_.speed < 1.65f && pivotAge_ < 0 && landingStrength_ == 0;
             swing.duration = swing.opening ? .195f : duration;
-            stepWait_ = swing.opening ? swing.duration : interval;
+            // Carry the fractional frame so rounding cannot accumulate
+            // into a skipped tread over a long flight.
+            const float late = stair && !firstStep_ ? std::clamp(-stepWait_, 0.f, dt) : 0.f;
+            stepWait_ = swing.opening ? swing.duration : interval - late;
             firstStep_ = false;
         } else {
-            swing.duration = turning_ || pose_.posture > 0 ? .175f :
-                             .115f + .06f * glm::smoothstep(0.f, .35f, gap);
+            if (turn_.step < turn_.steps) {
+                ++turn_.step;
+                swing.duration = turn_.stepTime;
+            } else {
+                swing.duration = turning_ || pose_.posture > 0 ? .175f :
+                                 .115f + .06f * glm::smoothstep(0.f, .35f, gap);
+            }
             stepWait_ = 0;
         }
         nextFoot_ = 1 - i;
@@ -469,7 +488,7 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, c
 
     sampleGait(dt, interval, velocity);
     const auto wall = pose_.posture == 0 && gaitSpeed_ > stepSpeed ?
-                      wallAhead(world, root_, facing) : std::nullopt;
+                      wallAhead(ground.world, root_, facing) : std::nullopt;
     for (int i = 0; i < 2; ++i) {
         auto& swing = swings_[i];
         if (swing.duration == 0) continue;
@@ -484,6 +503,13 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, c
         // current speed. The measured velocity is from the preceding tick.
         if (stopTime) horizon = std::min(horizon, .5f * std::max(0.f, *stopTime - dt));
         auto predicted = rest + sign(i) * widen * right + velocity * horizon;
+        if (stair && moving) {
+            if (swing.opening && pose_.speed < .9f)
+                predicted += (.9f - pose_.speed) * horizon * glm::normalize(velocity);
+            const auto& support = pose_.legs[1 - i];
+            const auto* lock = support.planted && pose_.speed < 1.4f ? &support.foot : nullptr;
+            predicted = stairTarget(*stair, predicted, lock);
+        }
         // Aim for the capsule's stopping point before filtering. Otherwise
         // a target behind the wall pulls the trailing foot past the body.
         if (wall) clearWall(predicted, *wall, FPSConfig{}.radius);
@@ -491,12 +517,17 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, c
         // a braking step finish instead of yanking the foot backwards.
         const float rate = stopTime || !moving ? 40.f * glm::smoothstep(0.f, .08f, timeLeft) : 25.f;
         const float response = start ? 1.f : 1.f - std::exp(-rate * dt);
-        swing.aim = glm::mix(swing.aim, predicted, response);
-        swing.aim.y = root_.y;
-        auto target = landing(world, swing.aim, stanceYaw_);
-        if (!target && swing.progress == 1) target = landing(world, rest, stanceYaw_);
+        // Commit to one tread early in swing. Keep rechecking support
+        // and release the target if a correction puts it beyond reach.
+        auto reach = swing.aim - (rest + velocity * timeLeft);
+        reach.y = 0;
+        if (!stair || start || (swing.progress < .3f && !swing.opening) || glm::length(reach) > .45f)
+            swing.aim = glm::mix(swing.aim, predicted, response);
+        swing.aim.y = stair ? stair->rampHeight(stair->along(swing.aim)) : root_.y;
+        auto target = landing(i, swing.aim);
+        if (!target && swing.progress == 1) target = landing(i, rest);
         auto goal = target.value_or(PlayerFootPose{swing.aim, up, stanceYaw_});
-        if (!start && timeLeft > 0) {
+        if (!stair && !start && timeLeft > 0) {
             const float weight = std::max(response, dt / (timeLeft + dt));
             goal.sole = glm::mix(leg.landing.sole, goal.sole, weight);
         }
@@ -506,7 +537,18 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, c
         leg.foot = swingPose(swing.from, leg.landing, swing.progress, pose_.gait.sides[i], sideways);
         leg.planted = swing.progress == 1 && target.has_value();
     }
-    separateSwings(world);
+    separateSwings(ground);
+    if (ground.stairs) {
+        for (int i = 0; i < 2; ++i) {
+            const auto& swing = swings_[i];
+            auto& leg = pose_.legs[i];
+            if (swing.duration == 0 || leg.planted) continue;
+            // Finish crossing the final riser even if the body is already
+            // well onto the landing at a sprint.
+            const auto* flight = stair ? stair : ground.flightAt(swing.from.sole);
+            if (flight) stairSwing(*flight, leg.foot, swing.from, leg.landing, swing.progress);
+        }
+    }
     if (wall) limitWallStride(*wall, facing);
     for (auto& swing : swings_) if (swing.progress == 1) swing = {};
 }
@@ -525,37 +567,36 @@ void PlayerLocomotion::limitWallStride(const Contact& face, float yaw) {
     }
 }
 
-void PlayerLocomotion::separateSwings(const CollisionWorld& world) {
+void PlayerLocomotion::separateSwings(PlayerGround ground) {
     // In a sharp pivot the two swing arcs can intersect even when their
     // endpoints are clear. Apply the correction through the touchdown tick
     // so the foot cannot snap back across the other leg when it plants.
-    constexpr float clearance = .17f;
     const auto right = side(footHeading(pose_));
     const float gap = glm::dot(pose_.legs[1].foot.sole - pose_.legs[0].foot.sole, right);
-    if (gap >= clearance) return;
+    if (gap >= footClearance) return;
     const float total = swings_[0].progress + swings_[1].progress;
     for (int i = 0; i < 2; ++i) {
         const float progress = swings_[i].progress;
         if (progress == 0) continue; // Never move a previously locked sole.
         auto& leg = pose_.legs[i];
-        const auto adjusted = leg.foot.sole + right * (sign(i) * (clearance - gap) * progress / total);
+        const auto adjusted = leg.foot.sole + right * (sign(i) * (footClearance - gap) * progress / total);
         if (progress < 1)
             leg.foot.sole = adjusted;
-        else if (const auto support = landing(world, adjusted, leg.foot.yawDegrees)) {
+        else if (const auto support = ground.landing(adjusted, leg.foot.yawDegrees)) {
             leg.foot = leg.landing = *support;
             leg.planted = true;
         }
     }
 }
 
-void PlayerLocomotion::solveLegs(float yaw, float dt, const FPSState& player, const CollisionWorld& world) {
+void PlayerLocomotion::solveLegs(float yaw, float dt, const FPSState& player, PlayerGround ground) {
     pose_.pelvisYaw = footHeading(pose_);
     pose_.torsoYaw = pose_.pelvisYaw + std::clamp(difference(yaw, pose_.pelvisYaw), -50.f, 50.f);
     const auto right = side(pose_.pelvisYaw);
     const float previousY = pose_.pelvis.y;
     pose_.pelvis = root_ + (hipHeight + pose_.gait.sway.y * .45f) * up
                         - right * (pose_.gait.sway.x * .7f);
-    if (turning_ && !pose_.airborne) {
+    if (turning_ && (!turn_.steps || selection_ == Selection::blended) && !pose_.airborne) {
         // Transfer weight over the supporting foot during a turn in place.
         for (int i = 0; i < 2; ++i) {
             const float t = swings_[i].progress;
@@ -585,13 +626,13 @@ void PlayerLocomotion::solveLegs(float yaw, float dt, const FPSState& player, co
         if (path->climb) {
             for (int i = 0; i < 2; ++i) {
                 const auto foot = home(path->landing, player.bodyYawDegrees, i);
-                result_.legs[i].landing = landing(world, foot, player.bodyYawDegrees)
+                result_.legs[i].landing = ground.landing(foot, player.bodyYawDegrees)
                     .value_or(PlayerFootPose{foot, up, player.bodyYawDegrees});
             }
         }
         vault(*path);
     } else if (pose_.posture > 0) crouch(std::min(pose_.posture, 1.f));
-    if (pose_.posture > 1) crawl(dt, player, world, pose_.posture - 1.f);
+    if (pose_.posture > 1) crawl(dt, player, ground.world, pose_.posture - 1.f);
     else crawlPhase_ = crawlWeight_ = 0;
     if (result_.posture > 0) lateral = hipAxis(result_);
     for (int i = 0; i < 2; ++i) {

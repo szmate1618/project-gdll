@@ -22,6 +22,12 @@ struct PlayerGaitPose {
 };
 PlayerGaitPose blendGait(const PlayerGaitPose& a, const PlayerGaitPose& b, float weight);
 
+struct PlayerTurn {
+    int degrees = 0; // Signed reference angle. Positive turns lead with the right foot.
+    int steps = 0, step = 0; // Number of swings, then number already started.
+    float stepTime = 0;
+};
+
 // Immutable after loading. All local and remote players can use the same keys.
 class PlayerGaits {
 public:
@@ -38,6 +44,8 @@ public:
     // Load the supporting leg during a reversal without replacing its ankle
     // tracks. Returns false once the one-shot has finished.
     bool applyPivot(PlayerGaitPose& gait, float seconds, bool rightSupport) const;
+    PlayerTurn matchTurn(float degrees, float degreesPerSecond) const;
+    void applyTurn(PlayerGaitPose& gait, const PlayerTurn& turn, float swingProgress) const;
 private:
     struct Clip {
         std::vector<PlayerGaitPose> keys;
@@ -49,6 +57,8 @@ private:
     Clip idle_, walk_, jog_, run_;
     Clip sideStep_, shuffle_, backStep_, backRun_, pivot_;
     Clip takeoff_, air_, landing_;
+    struct TurnClip { int degrees; Clip motion; };
+    std::array<TurnClip, 3> turns_{{{45, {}}, {90, {}}, {180, {}}}};
     struct TransitionClip {
         Clip motion;
         struct Marker { glm::vec2 velocity; unsigned support; };

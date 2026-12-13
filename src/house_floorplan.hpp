@@ -52,6 +52,7 @@ struct HouseStaircase {
     std::size_t room; // Index of the room containing this flight's lower end.
     std::vector<glm::vec2> ramp, opening; // Rectangles in world X/Z metres.
     glm::vec3 bottom, top; // Centreline endpoints on the walkable plane.
+    std::size_t rampPrimitive = 0; // Shared by the flights built together in structure.
 };
 struct HousePassage {
     std::size_t firstRoom, secondRoom;

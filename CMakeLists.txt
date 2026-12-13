@@ -162,7 +162,8 @@ if(BUILD_TESTING)
     add_test(NAME viewer_settings_file COMMAND test_settings_file)
 endif()
 
-add_library(viewer_model STATIC src/model.cpp src/model_merge.cpp src/glb_document.cpp src/authored_floorplan_io.cpp)
+add_library(viewer_model STATIC src/model.cpp src/model_merge.cpp src/glb_document.cpp src/authored_floorplan_io.cpp
+    src/stair_geometry.cpp)
 target_include_directories(viewer_model PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(viewer_model SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 target_link_libraries(viewer_model PUBLIC glm::glm)
@@ -458,7 +459,7 @@ target_link_libraries(viewer_fps PUBLIC viewer_collision viewer_camera viewer_no
 viewer_warnings(viewer_fps)
 
 set(VIEWER_PLAYER_GAITS "${CMAKE_CURRENT_SOURCE_DIR}/assets/player/locomotion.json")
-add_library(viewer_player_locomotion STATIC src/player_locomotion.cpp src/player_posture.cpp src/player_gaits.cpp
+add_library(viewer_player_locomotion STATIC src/player_locomotion.cpp src/player_ground.cpp src/player_posture.cpp src/player_gaits.cpp
     src/player_motion_matching.cpp src/player_inertialization.cpp src/player_rig.cpp src/player_seated.cpp src/player_skin.cpp)
 target_link_libraries(viewer_player_locomotion PUBLIC viewer_collision PRIVATE OpenSSL::Crypto)
 target_include_directories(viewer_player_locomotion SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")

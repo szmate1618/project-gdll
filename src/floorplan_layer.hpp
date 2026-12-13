@@ -1,6 +1,7 @@
 #pragma once
 
 #include "house_floorplan.hpp"
+#include "stair_geometry.hpp"
 #include <map>
 #include <memory>
 
@@ -29,6 +30,7 @@ public:
     const std::map<std::string, HouseFloorplan>& resident() const;
     bool isRendered(const std::string& building) const;
     const Model& renderModel() const;
+    const std::vector<StairFlight>& stairs() const; // Visible flights, valid until the next update.
     const std::map<std::size_t, std::size_t>& doorDraws() const; // Render draw -> stable door ID.
     const DoorLayer& doors() const;
     const BuildingFootprints& footprints() const;

@@ -210,8 +210,9 @@ void RemoteLocomotion::update(const std::vector<PlayerState>& players, std::uint
         const bool reset = created || actor.seated || seconds < actor.time;
         const float dt = reset ? 0 : static_cast<float>(seconds - actor.time);
         if (!reset && dt == 0 && !p.grip) continue;
-        if (reset) actor.motion.reset(movement, world);
-        const bool snapped = reset || (dt > 0 && !actor.motion.update(dt, movement, world));
+        const viewer::PlayerGround ground(world, sources.stairs);
+        if (reset) actor.motion.reset(movement, ground);
+        const bool snapped = reset || (dt > 0 && !actor.motion.update(dt, movement, ground));
         if (snapped) actor.upper = {};
         upperBody(actor.upper, p, actor.motion.pose(), dt, snapped, movement.feet - actor.feet, sources);
         actor.seated = false;

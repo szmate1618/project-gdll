@@ -1,6 +1,7 @@
 #pragma once
 
 #include "player_gaits.hpp"
+#include "player_ground.hpp"
 #include "player_inertialization.hpp"
 
 #include <array>
@@ -12,12 +13,6 @@ class CollisionWorld;
 struct Contact;
 struct FPSState;
 struct PlayerVault;
-
-// World-space metres, Y up. The sole is the contact point below the ankle.
-struct PlayerFootPose {
-    glm::vec3 sole{}, normal{0, 1, 0};
-    float yawDegrees = 0;
-};
 
 struct PlayerLegPose {
     glm::vec3 hip{}, knee{}, ankle{};
@@ -48,11 +43,12 @@ public:
     enum class Selection { matched, matchedWithoutInertia, blended };
     explicit PlayerLocomotion(const PlayerGaits& gaits, Selection selection = Selection::matched)
         : gaits_(gaits), selection_(selection) {}
-    void reset(const FPSState& player, const CollisionWorld& world);
+    void reset(const FPSState& player, PlayerGround ground);
     // Returns true for a continuous step. Hand locks use the same reset as feet.
-    bool update(float seconds, const FPSState& player, const CollisionWorld& world);
+    bool update(float seconds, const FPSState& player, PlayerGround ground);
     const PlayerLocomotionPose& pose() const { return result_; }
     const PlayerTransition& transition() const { return matcher_.transition(); }
+    const PlayerTurn& turn() const { return turn_; }
 
 private:
     static constexpr float hipHeight = .925f, hipOffset = .095f, ankleHeight = .085f;
@@ -63,24 +59,25 @@ private:
         glm::vec3 aim{};
         bool opening = false;
     };
-    void placeFeet(float yaw, const CollisionWorld& world);
+    void placeFeet(float yaw, PlayerGround ground);
     void flight(float dt, glm::vec3 travel, const FPSState& player, const CollisionWorld& world);
-    void solveLegs(float yaw, float dt, const FPSState& player, const CollisionWorld& world);
+    void solveLegs(float yaw, float dt, const FPSState& player, PlayerGround ground);
     void crouch(float weight);
     void vault(const PlayerVault& path);
     void climb(const PlayerVault& path, glm::vec3 forward, glm::vec3 right);
     void crawl(float dt, const FPSState& player, const CollisionWorld& world, float prone);
     void updateStance(float dt, glm::vec3 velocity, float facing, bool bothDown);
     std::optional<float> updateBraking(float dt, glm::vec3 velocity, float acceleration);
-    void advanceFeet(float dt, glm::vec3 velocity, float facing, const CollisionWorld& world);
+    void advanceFeet(float dt, glm::vec3 velocity, float facing, PlayerGround ground);
     void limitWallStride(const Contact& face, float yaw);
-    void separateSwings(const CollisionWorld& world);
+    void separateSwings(PlayerGround ground);
     void sampleGait(float dt, float interval, glm::vec3 velocity);
     void weightTransfer(PlayerGaitPose& gait, float dt) const;
     const PlayerGaits& gaits_;
     Selection selection_;
     PlayerMotionMatcher matcher_;
     PlayerInertialization inertia_;
+    PlayerTurn turn_;
     // Keep the live step targets separate from the lowered pose. A crawl
     // ankle must never become the starting point of the next upright step.
     PlayerLocomotionPose pose_, result_;

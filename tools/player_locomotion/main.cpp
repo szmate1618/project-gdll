@@ -12,7 +12,7 @@
 #include <string>
 
 namespace {
-enum class Replay { none, course, directions, curves, transitions, interruptions, stops, stances, vault, traversal };
+enum class Replay { none, course, directions, curves, transitions, interruptions, turns, stairs, stops, stances, vault, traversal };
 
 struct Options {
     std::filesystem::path model, key;
@@ -34,6 +34,8 @@ Options parse(int argc, char** argv) {
         else if (option == "--curves") result.replay = Replay::curves;
         else if (option == "--transitions") result.replay = Replay::transitions;
         else if (option == "--interruptions") result.replay = Replay::interruptions;
+        else if (option == "--turns") result.replay = Replay::turns;
+        else if (option == "--stairs") result.replay = Replay::stairs;
         else if (option == "--stops") result.replay = Replay::stops;
         else if (option == "--stances") result.replay = Replay::stances;
         else if (option == "--vault") result.replay = Replay::vault;
@@ -48,7 +50,7 @@ Options parse(int argc, char** argv) {
             if (result.replay == Replay::none) result.replay = Replay::course;
         } else throw std::invalid_argument("Usage: player_locomotion_demo [--mannequin FILE.gdr KEY] "
                                            "[--no-contacts] [--blend-only|--no-inertia] [--replay|--directions|--curves|"
-                                           "--transitions|--interruptions|--stops|--stances|--vault|--traversal] [--record FRAMES]");
+                                           "--transitions|--interruptions|--turns|--stairs|--stops|--stances|--vault|--traversal] [--record FRAMES]");
     }
     return result;
 }
@@ -76,6 +78,8 @@ void key(GLFWwindow* window, int button, int, int action, int) {
         case GLFW_KEY_Y: mode = Replay::curves; break;
         case GLFW_KEY_U: mode = Replay::transitions; break;
         case GLFW_KEY_I: mode = Replay::interruptions; break;
+        case GLFW_KEY_O: mode = Replay::turns; break;
+        case GLFW_KEY_J: mode = Replay::stairs; break;
         case GLFW_KEY_M: mode = Replay::stops; break;
         case GLFW_KEY_V: mode = Replay::stances; break;
         case GLFW_KEY_B: mode = Replay::vault; break;
@@ -105,6 +109,8 @@ viewer::FPSInput inputFor(GLFWwindow* window, Controls& c, float dt, float time)
     if (c.replay == Replay::curves) return locomotion::curveReplay(time);
     if (c.replay == Replay::transitions) return locomotion::transitionReplay(time);
     if (c.replay == Replay::interruptions) return locomotion::interruptionReplay(time);
+    if (c.replay == Replay::turns) return locomotion::turnReplay(time);
+    if (c.replay == Replay::stairs) return locomotion::stairReplay(time);
     if (c.replay == Replay::stops) return locomotion::stopReplay(time);
     if (c.replay == Replay::traversal) return locomotion::traversalReplay(time);
     if (c.replay == Replay::vault) {
@@ -169,7 +175,8 @@ void run(GLFWwindow* window, const Options& options) {
     viewer::FPSController player;
     const viewer::PlayerGaits clips(VIEWER_PLAYER_GAITS);
     viewer::PlayerLocomotion motion(clips, options.selection);
-    locomotion::Display display(model, locomotion::mannequin(options.model, options.key));
+    const viewer::PlayerGround ground(world, &locomotion::stairs());
+    locomotion::Display display(locomotion::course(true), locomotion::mannequin(options.model, options.key));
     Controls c;
     c.replay = options.replay;
     c.contacts = options.contacts;
@@ -195,16 +202,19 @@ void run(GLFWwindow* window, const Options& options) {
             if (c.replay == Replay::curves) spawn = locomotion::curveSpawn;
             if (c.replay == Replay::transitions) spawn = locomotion::transitionSpawn;
             if (c.replay == Replay::interruptions) spawn = locomotion::interruptionSpawn;
+            if (c.replay == Replay::turns) spawn = {0, 1.7f, 12};
+            if (c.replay == Replay::stairs) spawn = locomotion::stairSpawn;
             if (vault) spawn = {locomotion::vaultLane, 1.7f, 3.2f};
             if (traversal) spawn = {locomotion::climbLane, 1.7f, 4.2f};
             if (!player.spawn(spawn, world))
                 throw std::runtime_error("Spawn failed");
-            motion.reset(player.movementState(), world);
+            motion.reset(player.movementState(), ground);
             c.reset = false;
             c.toggleProne = false;
             c.yaw = -90;
             c.pitch = c.reach = 0;
-            c.orbit = c.replay == Replay::interruptions ? -112.f : c.replay == Replay::transitions ? -120.f :
+            c.orbit = c.replay == Replay::stairs ? -73.f : c.replay == Replay::turns ? -151.f :
+                c.replay == Replay::interruptions ? -112.f : c.replay == Replay::transitions ? -120.f :
                 directions || c.replay == Replay::curves ? -165.f : c.replay == Replay::stops ? -108.f :
                 vault || traversal ? -94.f : c.replay == Replay::stances ? -110.f :
                 c.replay == Replay::course ? -57.f : -18.f;
@@ -214,7 +224,7 @@ void run(GLFWwindow* window, const Options& options) {
         accumulated += dt;
         while (accumulated >= tick) {
             player.update(tick, inputFor(window, c, tick, elapsed), world);
-            motion.update(tick, player.movementState(), world);
+            motion.update(tick, player.movementState(), ground);
             elapsed += tick;
             accumulated -= tick;
         }
@@ -274,7 +284,7 @@ int main(int argc, char** argv) try {
     glfwWindowHint(GLFW_SAMPLES, 4);
     const char* title = "Player locomotion   |   WASD move   Shift run   Alt slow   Space jump   Ctrl crouch   C prone   "
                         "Q/E lean   G reach   F contacts   P course   T directions   Y curves   U transitions   I interruptions   "
-                        "M stops   V stances   B vault   N traversal   R reset";
+                        "O turns   J stairs   M stops   V stances   B vault   N traversal   R reset";
     auto* window = viewer::createApplicationWindow({1280, 720}, title, false, options.record);
     if (!window) throw std::runtime_error("Cannot create OpenGL window");
     glfwMakeContextCurrent(window);

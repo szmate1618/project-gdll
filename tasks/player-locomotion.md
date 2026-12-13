@@ -5,10 +5,24 @@ characters, up to [eight per session](../multiplayer/protocol.hpp). This
 includes movement, animation, IK, traversal and motion matching.
 Keep zombie, dog and other NPC movement, navigation and animation unchanged.
 
+## Turns and stairs
+
+- [x] Match 45°, 90° and 180° [turns in place](../tools/player_locomotion/turns.py)
+  to the requested angle. Mirror the turn to open with the leading foot.
+  Reassess the angle when both feet are down and interrupt for travel.
+- [x] Draw individual [steps](../src/stair_geometry.cpp) on streamed indoor
+  staircases. Keep the ramp for movement, camera height and navigation.
+- [x] Fit the [footfalls](../src/player_ground.cpp) to the same treads,
+  clear the next riser and hold planted feet while adjusting the pelvis
+  and knees. Ordinary ramps still use their surface normals.
+- [x] Test both directions, interrupted turns, walking and running on stairs,
+  diagonal approaches, stopping and turning mid-flight, crossing landings,
+  and remote corrections inside a generated house.
+
 ## Run the prototype
 
 The standalone OpenGL demo uses the game's [FPSController](../src/fps_controller.hpp)
-and collision system. It [blends nineteen motion clips](../src/player_gaits.cpp)
+and collision system. It [blends 22 motion clips](../src/player_gaits.cpp)
 and applies the [live foot solver](../src/player_locomotion.cpp) to a
 [shared player rig](../src/player_rig.cpp). A vertex shader
 skins the current pose. The [motion library](../assets/player/README.md)
@@ -37,6 +51,8 @@ python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx"
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --curves --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --transitions --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --interruptions --no-contacts
+python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --turns --no-contacts
+python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --stairs --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --stops --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --stances --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --vault --no-contacts
@@ -58,6 +74,8 @@ python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" 
 | Y | Start or stop the figure-eight replay |
 | U | Start or stop the starts, stops and directional cuts replay |
 | I | Start or stop the interrupted sprint, cut and reversals replay |
+| O | Start or stop the turn-in-place replay |
+| J | Start or stop the indoor staircase replay |
 | M | Start or stop the acceleration and braking replay |
 | V | Start or stop the stance and upper-body replay |
 | B | Start or stop the low vault replay |
@@ -79,11 +97,15 @@ Pass `--interruptions` to resume a sprint halfway through braking, cancel
 a side cut, switch between running forward and backward, then change
 directions repeatedly in a shuffle. Add `--no-inertia` to compare the
 same inputs with motion matching and its normal crossfades alone.
+Pass `--turns` for 45°, 90° and 180° turns, continuous rotation and
+two turns interrupted by walking and sprinting. Pass `--stairs` to climb
+a flight 18 m left of spawn, stop halfway up, turn on the landing and
+descend. The 12 treads use the same generator as indoor stairs.
 Pass `--stops` to see a 100 ms tap, a slow walk, walking and sprint stops,
 a reversal and a stop while holding forward against a wall.
 Pass `--stances` to see a crouch walk, two-handed reach, prone transition,
 crawl, turn, lean and recovery to standing.
-Those seven loops last 12 seconds. Pass `--vault` for a 5.5-second run over
+Those nine loops last 12 seconds. Pass `--vault` for a 5.5-second run over
 the 76 cm and 90 cm barriers in the outer lane, 12 m to the right of spawn.
 Pass `--traversal` for a six-second run over an 86 cm barrier followed by
 a climb onto a 1.45 m platform, 12 m to the left of spawn. The script sends
@@ -261,7 +283,11 @@ The demo bypasses the [crowd animation loader](../src/animated_model.cpp).
   swing paths during pivots. Recheck floor support if this changes a landing.
 - Ease the chest around turns, including across ±180°. Lean in response to
   acceleration, braking and changes of travel direction. Shift the pelvis
-  over the supporting leg during a stationary turn.
+  over the supporting leg during a stationary turn. A 35° twist starts
+  the turn. Use a short prediction for continuous input and the actual
+  requested angle for a snap. Play two, four or six alternating swings.
+  Synchronize the body keys to each swing and close the turn within 5°.
+  Starting to walk or run hands control back to the moving stride.
 - Follow upward velocity with the takeoff clip and loop the airborne pose
   during descent. Use a short floor probe to extend the legs before impact.
   Replant the feet when the controller lands and blend the landing into
@@ -365,14 +391,25 @@ keeping the hand targets fixed to the ledge.
 - Probe near the expected sole with [walkingGroundAt](../src/collision_world.hpp).
   Bound the height search to avoid picking another storey. Adjust the visible
   pelvis within reach, solve each hip–knee–ankle chain and align the sole to
-  the surface. [House stair flights](../src/house_layout_geometry.cpp) use ramps,
-  so they provide continuous slopes. Discrete footfalls need tread heights.
+  the surface.
+- On [indoor flights](../docs/FLOORPLANS.md#stair-treads), confirm the
+  expected ramp under the target before using a horizontal tread. Adjust
+  cadence to the speed along the flight. Aim for one tread at slow speed
+  and allow longer strides at a run. Project the shoe onto the uphill axis
+  so the toes clear the next riser in both travel directions and turns.
+  Lift before travelling uphill and reach forward before lowering the
+  heel downhill. Recheck support through touchdown.
 
 The [regression tests](../tests/test_player_locomotion.cpp) cover short taps,
-a stationary 90° turn, a walk into a wall, stair ascent and descent, slopes,
+mirrored turns, interrupted turns, a walk into a wall, stair ascent and descent, slopes,
 running and jumping at 30, 60 and 120 Hz. They check loop and gait transitions,
 arm swing, contact timing, planted feet, segment lengths, controller paths,
 standing and running landings, small drops and independent state for eight players.
+The stair replay compares skinned toe and heel positions with the actual
+render mesh and checks that controller and eye paths match a second
+controller. [Remote playback](../multiplayer/tests/test_remote_locomotion.cpp)
+also covers a rotated house, a paused animation clock, corrections and
+a player beneath the staircase.
 Directional checks cover mirrored contacts, foot order and clearance in
 strafes and reversals, backward arm swing, diagonal hip alignment, leaning
 into curves and angle wraparound. The demo and tests share the same
@@ -415,4 +452,5 @@ cmake --build build -j4 --target benchmark_player_locomotion
 
 Compare `matched_no_inertia` and `matched` on the `interruptions` rows for
 the I replay. The `blended` run also disables the stride search and the
-seven transition clips.
+seven transition clips. On the `turns` rows it keeps the same footfall
+timing and uses the procedural weight shift instead of the turn keys.

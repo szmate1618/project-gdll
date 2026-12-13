@@ -143,15 +143,16 @@ struct Trial {
         : world(scene), dt(1.f / rate) {
         require(player.spawn({x, 1.7f, z}, world), "Player spawn failed");
         reference.restoreMovement(player.movementState());
-        motion.reset(player.movementState(), world);
+        motion.reset(player.movementState(), {world, &locomotion::stairs()});
     }
 
     const PlayerLocomotionPose& tick(FPSInput input = {}) {
         player.update(dt, input, world);
         reference.update(dt, input, world);
         const auto before = motion.pose();
-        motion.update(dt, player.movementState(), world);
-        require(player.feet() == reference.feet(), "Presentation changed the controller path");
+        motion.update(dt, player.movementState(), {world, &locomotion::stairs()});
+        require(player.feet() == reference.feet() && player.eyePosition() == reference.eyePosition(),
+                "Presentation changed the controller or camera path");
         const auto& pose = motion.pose();
         const auto matrices = playerSkinMatrices(pose);
         auto point = [&](int slot, glm::vec3 p) { return glm::vec3(matrices[slot] * glm::vec4(p, 1)); };
@@ -634,6 +635,53 @@ void pivot(const CollisionWorld& world, int rate) {
     }
 }
 
+void turnClips(const CollisionWorld& world, int rate) {
+    for (int angle : {-180, -90, -45, 45, 90, 180}) {
+        Trial t(world, rate);
+        // Stay just inside the yaw seam so both half-turn directions are unambiguous.
+        const float target = -90.f + std::clamp(angle, -179, 179);
+        const int steps = std::abs(angle) == 180 ? 6 : std::abs(angle) == 90 ? 4 : 2;
+        for (int frame = 0; frame < 2 * rate; ++frame) {
+            const auto& pose = t.tick({0, 0, target});
+            const auto& turn = t.motion.turn();
+            if (frame == 0) {
+                require(turn.degrees == angle && turn.steps == steps, "Wrong turn clip or mirror");
+                require(pose.legs[angle > 0 ? 0 : 1].planted, "Turn opened with the inside foot");
+            }
+            require(pose.legs[0].planted || pose.legs[1].planted, "Turn lost both supports");
+        }
+        require(t.lifts[0] == steps / 2 && t.lifts[1] == steps / 2 && !t.motion.turn().step,
+                "Turn skipped a step or shuffled after settling");
+        for (const auto& leg : t.motion.pose().legs)
+            require(leg.planted && std::abs(std::remainder(leg.foot.yawDegrees - target, 360.f)) < 1.f,
+                    "Turn did not finish facing the requested direction");
+    }
+
+    Trial t(world, rate, 0, 12);
+    int spinSteps = 0, departures = 0;
+    for (int frame = 0; frame < 12 * rate; ++frame) {
+        const float time = float(frame) / rate;
+        const auto input = locomotion::turnReplay(time);
+        const auto before = t.motion.pose();
+        const bool turning = t.motion.turn().step != 0;
+        const auto& pose = t.tick(input);
+        if (time > 4.9f && time < 8.5f) {
+            require(std::abs(std::remainder(input.yawDegrees - pose.pelvisYaw, 360.f)) < 70.f,
+                    "Feet fell behind continuous rotation");
+            for (int i = 0; i < 2; ++i)
+                if (before.legs[i].planted && !pose.legs[i].planted) ++spinSteps;
+        }
+        if (turning && input.forward > 0 && pose.speed > .1f) {
+            require(!t.motion.turn().step, "A turn kept playing after departure");
+            departures |= input.run ? 2 : 1;
+        }
+        for (int i = 0; i < 2; ++i)
+            require(glm::distance(elbowDirection(before.gait, i), elbowDirection(pose.gait, i)) < 14.f / rate,
+                    "Turn interruption snapped the arms");
+    }
+    require(spinSteps >= 12 && departures == 3, "Missing continuous steps or walk and sprint departures");
+}
+
 void turnAndTap(const CollisionWorld& world, int rate) {
     Trial t(world, rate);
     for (int i = 0; i < rate; ++i) t.tick({0, 0, -70});
@@ -759,6 +807,95 @@ void obstacles(const CollisionWorld& world, int rate) {
         for (int j = 0; j < 2; ++j)
             require(glm::distance(before.legs[j].foot.sole, after.legs[j].foot.sole) < 20.f / rate,
                     "Swing jumped when the landing entered probe range");
+    }
+}
+
+void stairFlights(const CollisionWorld& world, const CollisionWorld& visible, int rate) {
+    const auto& flight = locomotion::stairs().front();
+    // At some offsets the closest spot on the tread would put the ankles
+    // too close together. A wider plant must remain settled in both directions.
+    for (float turn : {-45.f, 45.f}) for (float offset : {.05f, .4f, .8f}) {
+        FPSState state{};
+        state.grounded = true;
+        state.bodyYawDegrees = -90.f;
+        const float d = (5 + offset) * flight.depth;
+        state.feet = flight.bottom + d * flight.uphill;
+        state.feet.y = flight.rampHeight(d) + .06f;
+        PlayerLocomotion motion(clips());
+        const PlayerGround ground(world, &locomotion::stairs());
+        motion.reset(state, ground);
+        state.bodyYawDegrees += turn;
+        for (int tick = 0; tick < rate * 2; ++tick) {
+            motion.update(1.f / rate, state, ground);
+            const auto& legs = motion.pose().legs;
+            if (tick >= rate)
+                require(legs[0].planted && legs[1].planted, "Turn kept shuffling on a narrow step");
+        }
+    }
+    enum Route { replay, walk, sprint, diagonal, turnAround };
+    for (auto route : {replay, walk, sprint, diagonal, turnAround}) {
+        Trial t(world, rate, locomotion::stairSpawn.x - (route == diagonal ? .56f : 0), locomotion::stairSpawn.z);
+        std::vector<bool> up(flight.treads), down(flight.treads);
+        float turnTime = -1, highest = 0;
+        bool stopped = false, descending = false, split = false;
+        const bool slow = route != walk && route != sprint;
+        for (int tick = 0; tick < rate * 12; ++tick) {
+            const float time = float(tick) / rate;
+            auto input = locomotion::stairReplay(time);
+            if (route != replay) {
+                const float along = flight.along(t.player.feet());
+                if (turnTime < 0 && along > (route == turnAround ? 1.6f : flight.run + .55f))
+                    turnTime = time + .6f;
+                descending = turnTime > 0 && time > turnTime;
+                if (descending && along < -.6f) break;
+                input = {};
+                if (turnTime < 0 || time >= turnTime + .95f) input.forward = slow ? .36f : 1.f;
+                input.run = route == sprint;
+                input.yawDegrees = (descending ? 90.f : -90.f) + (route == diagonal ? 12.f : 0);
+            } else descending = time >= 6.f;
+            const auto before = t.motion.pose();
+            const auto& pose = t.tick(input);
+            const auto root = t.player.feet();
+            highest = std::max(highest, root.y);
+            require(!pose.airborne && pose.pelvis.y > root.y + .5f, "Stair stride lost balance");
+            if (slow) require(pose.legs[0].planted || pose.legs[1].planted, "Walking step lost both supports");
+            const float distance = flight.along(root);
+            if (distance > .25f && distance < flight.run - .25f)
+                require(std::abs(root.y - flight.rampHeight(distance)) < .1f, "Body left the smooth ramp");
+            if (route == replay && time > 3.1f && time < 3.3f) {
+                require(pose.legs[0].planted && pose.legs[1].planted, "Feet shuffled at rest midway up stairs");
+                stopped = true;
+            }
+            if (pose.legs[0].planted && pose.legs[1].planted &&
+                std::abs(pose.legs[0].foot.sole.y - pose.legs[1].foot.sole.y) > .12f) split = true;
+            const auto skin = playerSkinMatrices(pose);
+            for (int i = 0; i < 2; ++i) {
+                const auto& leg = pose.legs[i];
+                const auto p = leg.foot.sole;
+                require(glm::distance(p, before.legs[i].foot.sole) < (slow ? 10.f : 24.f) / rate,
+                        "Foot changed treads abruptly");
+                const playerRig::Side side(i);
+                for (float end : {-.07f, .20f}) for (float edge : {-.05f, .05f}) {
+                    const auto corner = glm::vec3(skin[side.foot] *
+                        glm::vec4(side.ankle.x + edge, 0, side.ankle.z + end, 1));
+                    const auto ground = visible.walkingGroundAt(corner.x, corner.z, -.01f, 2.5f);
+                    require(ground && ground->height <= corner.y + .003f, "Shoe cut through a visible stair");
+                }
+                if (!leg.planted) continue;
+                const auto tread = visible.walkingGroundAt(p.x, p.z, -.01f, 2.5f);
+                require(tread && std::abs(tread->height - p.y) < .002f && leg.foot.normal.y > .999f,
+                        "Planted foot missed the horizontal tread");
+                const int level = int(std::round(p.y / flight.rise));
+                if (level > 0 && level <= flight.treads) (descending ? down : up)[level - 1] = true;
+            }
+        }
+        require(highest > (route == turnAround ? 1.f : 2.3f) && t.player.feet().z > .5f,
+                "Player did not traverse both directions");
+        if (route == replay) {
+            require(stopped && split, "Replay missed a stop or weight transfer between treads");
+            for (int i = 0; i < flight.treads; ++i)
+                require(up[i] && down[i], "Slow player skipped a tread on ascent or descent");
+        }
     }
 }
 
@@ -953,6 +1090,7 @@ void independentPlayers(const CollisionWorld& world) {
 
 int main() try {
     const viewer::CollisionWorld world(locomotion::course());
+    const viewer::CollisionWorld visible(locomotion::course(true));
     gaitSampling();
     directionalSampling();
     motionSearch();
@@ -969,10 +1107,12 @@ int main() try {
         transitionReplay(world, rate);
         interruptions(world, rate);
         pivot(world, rate);
+        turnClips(world, rate);
         turnAndTap(world, rate);
         startAndStop(world, rate);
         lateRelease(world, rate);
         obstacles(world, rate);
+        stairFlights(world, visible, rate);
         runAndJump(world, rate);
         vaultPose(world, rate);
         traversalPose(world, rate, false);

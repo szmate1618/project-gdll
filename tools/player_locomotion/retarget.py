@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 from src.glb import read_glb
 from tools.player_locomotion.directions import directional_clips
 from tools.player_locomotion.transitions import transition_clips
+from tools.player_locomotion.turns import turn_clips
 
 ARCHIVE_SHA256 = "64ca5ab4a92c9da079c5e88ca509391b0a58a24ccf2a1307b16e2f0fc6b23ffc"
 CLIPS = {"idle": "Idle_relaxed", "walk": "Walk_forwards",
@@ -135,10 +136,10 @@ def prepare(archive: bytes) -> dict:
     # Reviewed touchdown keys at 30 Hz. Stride cycles all begin on the left foot.
     right_strikes = {"walk": 20, "jog": 13, "run": 10}
     with ZipFile(io.BytesIO(archive)) as source:
-        return {"version": 4, **{
+        return {"version": 5, **{
             gait: retarget(source.read(f"GLB/{name}.glb"), gait, right_strikes.get(gait))
             for gait, name in CLIPS.items()
-        }, **directional_clips(), "transitions": transition_clips()}
+        }, **directional_clips(), "transitions": transition_clips(), **turn_clips()}
 
 
 def main():

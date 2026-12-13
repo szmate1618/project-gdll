@@ -184,6 +184,8 @@ void buildGeometry(HouseFloorplan& result, const HouseSource& source, const Layo
     }
     for (auto* primitive : {&walls, &floors, &ramps}) {
         if (primitive->indices.empty()) continue;
+        if (primitive == &ramps)
+            for (auto& stair : result.stairs) stair.rampPrimitive = result.structure.primitives.size();
         result.structure.draws.push_back({result.structure.primitives.size(), glm::mat4(1), "house_interior"});
         result.structure.primitives.push_back(std::move(*primitive));
     }

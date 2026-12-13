@@ -75,6 +75,27 @@ void streaming(const glm::mat4& node) {
             "Second window row must create the separating upper floor");
     const auto structure = plan.structure;
     const auto render = layer.renderModel();
+    require(layer.stairs().size() == plan.stairs.size() && !plan.stairs.empty(),
+            "Each visible ramp needs a matching stair flight");
+    const auto& stair = plan.stairs.front();
+    const auto& flight = layer.stairs().front();
+    const auto& steps = render.primitives.at(stair.rampPrimitive);
+    require(steps.material == structure.primitives.at(stair.rampPrimitive).material &&
+            steps.indices.size() > structure.primitives.at(stair.rampPrimitive).indices.size(),
+            "Rendering did not replace the ramp with steps in the floor material");
+    viewer::CollisionWorld visible(render);
+    for (int i = 0; i < flight.treads; ++i) {
+        for (float fraction : {.2f, .8f}) {
+            const auto p = glm::mix(stair.bottom, stair.top, (i + fraction) / flight.treads);
+            const auto ramp = collision.walkingGroundAt(p.x, p.z, p.y - .03f, p.y + .03f);
+            const auto tread = visible.walkingGroundAt(p.x, p.z, p.y - .25f, p.y + .25f);
+            require(ramp && std::abs(ramp->height - p.y) < .002f && ramp->normal.y < .99f,
+                    "Physical support stopped following the original smooth ramp");
+            require(tread && tread->normal.y > .999f &&
+                    std::abs(tread->height - flight.treadHeight(flight.along(p))) < .002f,
+                    "Step mesh and player stair support disagree");
+        }
+    }
     const auto revision = layer.revision();
     layer.update({point({0, 1.7f, 7})});
     require(layer.revision() == revision, "Unchanged proximity must not regenerate or upload geometry");
@@ -121,7 +142,7 @@ void streaming(const glm::mat4& node) {
     layer.update({point({0, 1.7f, 80})}, {upper + glm::vec3(0, .1f, 0)});
     require(layer.residentCount() == 1 && collision.runtimeRevision() == supportRevision,
             "Physical support must retain an upper-storey interior without rebuilding it");
-    require(layer.renderModel().draws.empty() && !layer.isRendered(layer.resident().begin()->first), "Corpse support must not retain distant interior rendering");
+    require(layer.renderModel().draws.empty() && layer.stairs().empty() && !layer.isRendered(layer.resident().begin()->first), "Corpse support must not retain distant interior rendering");
     require(collision.walkingGroundAt(upper.x, upper.z, upper.y - .2f, upper.y + .2f).has_value(),
             "A distant observer must not remove the floor beneath a corpse");
     layer.update({point({0, 1.7f, 7})}, {upper});

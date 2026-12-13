@@ -182,7 +182,11 @@ std::optional<HouseFloorplan> generateComplexFloorplan(const Model& model,const 
             room.floorElevation=wing.floorHeight(room.storey);
         }
         result.volumes.push_back({wing.footprint,wing.basementFloor.value_or(wing.floor),wing.ceiling});
-        for (auto& stair:wing.stairs) { stair.room+=first; result.stairs.push_back(std::move(stair)); }
+        for (auto& stair:wing.stairs) {
+            stair.room+=first;
+            stair.rampPrimitive+=result.structure.primitives.size();
+            result.stairs.push_back(std::move(stair));
+        }
         result.rooms.insert(result.rooms.end(),std::make_move_iterator(wing.rooms.begin()),std::make_move_iterator(wing.rooms.end()));
         result.doors.insert(result.doors.end(),std::make_move_iterator(wing.doors.begin()),std::make_move_iterator(wing.doors.end()));
         appendStaticModel(result.structure,std::move(wing.structure));

@@ -1,7 +1,11 @@
 #include "client/remote_locomotion.hpp"
 #include "collision_world.hpp"
+#include "door_layer.hpp"
+#include "floorplan_layer.hpp"
 #include "ground_items.hpp"
+#include "house_fixture.hpp"
 #include "interior_fixture.hpp"
+#include "physics_world.hpp"
 #include "resources.hpp"
 #include "vehicle_player.hpp"
 #include "vehicle_layer.hpp"
@@ -17,6 +21,57 @@ void require(bool ok, const char* message) {
 }
 glm::vec3 point(const viewer::PlayerPalette& pose, int bone, glm::vec3 p) {
     return glm::vec3(pose[bone] * glm::vec4(p, 1));
+}
+
+void staircase() {
+    using namespace multiplayer;
+    auto model = house_fixture::house(glm::rotate(glm::mat4(1), .53f, glm::vec3(0, 1, 0)));
+    viewer::DoorLayer doors(viewer::prepareDoorPanels(model), std::make_shared<viewer::PhysicsWorld>());
+    viewer::CollisionWorld world(model, {}, &doors);
+    viewer::FloorplanLayer layer(model, doors, world);
+    doors.setAngle(0, .7f);
+    layer.update({doors.panel(0).center});
+    require(!layer.stairs().empty(), "Generated house needs a staircase");
+    const auto& stair = layer.stairs().front();
+    const viewer::CollisionWorld visible(layer.renderModel());
+    PlayerPoseSources sources;
+    sources.stairs = &layer.stairs();
+    RemoteLocomotion playback(VIEWER_PLAYER_GAITS);
+    std::vector<PlayerState> players(1);
+    players.front().id = 2;
+    auto& movement = players.front().movement;
+    movement.grounded = true;
+    movement.bodyYawDegrees = glm::degrees(std::atan2(stair.uphill.z, stair.uphill.x));
+    const auto sample = [&](int frame, float along) {
+        movement.feet = stair.bottom + along * stair.uphill;
+        movement.feet.y = stair.rampHeight(along) + .05f;
+        playback.update(players, 1, frame / 60., world, sources);
+    };
+    const auto supports = [&] {
+        const auto& pose = *playback.palette(2);
+        int planted = 0;
+        for (int i = 0; i < 2; ++i) {
+            const viewer::playerRig::Side leg(i);
+            const auto sole = point(pose, leg.foot, {leg.ankle.x, 0, leg.ankle.z});
+            const auto step = visible.walkingGroundAt(sole.x, sole.z, sole.y - .002f, sole.y + .002f);
+            if (step && pose[leg.foot][1].y > .999f) ++planted;
+            require(glm::distance(sole, movement.feet) < .75f, "Remote stair contact stayed at an old position");
+        }
+        return planted;
+    };
+    for (int frame = 0; frame < 120; ++frame) {
+        sample(frame, .3f + frame * .016f);
+        require(supports() >= 1, "Remote walk has no support on the visible staircase");
+    }
+    const auto frozen = *playback.palette(2);
+    playback.update(players, 1, 119 / 60., world, sources);
+    require(*playback.palette(2) == frozen, "Paused playback advanced a stair step");
+    sample(120, .25f);
+    require(supports() == 2, "Correction did not acquire the new stair tread");
+    // Same X/Z as the high end of the ramp, one storey below it.
+    movement.feet = stair.bottom + (stair.run - .3f) * stair.uphill;
+    playback.update(players, 1, 121 / 60., world, sources);
+    require(supports() == 2, "Remote player below a staircase snapped upstairs");
 }
 
 void directionChange(const viewer::CollisionWorld& world) {
@@ -383,6 +438,7 @@ int main() try {
     interior_fixture::quad(model, {-30,0,-30}, {-30,0,30}, {30,0,30}, {30,0,-30}, "terrain");
     interior_fixture::bounds(model);
     const viewer::CollisionWorld world(model);
+    staircase();
     directionChange(world);
     sprintStop(world);
     seats(world);
