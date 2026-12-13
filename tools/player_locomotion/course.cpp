@@ -118,6 +118,24 @@ viewer::FPSInput transitionReplay(float time) {
     return input;
 }
 
+viewer::FPSInput interruptionReplay(float time) {
+    // Resume before the stop finishes, cancel a cut, then reverse both
+    // longitudinally and laterally without turning the camera.
+    viewer::FPSInput input;
+    if ((time >= .3f && time < 1.6f) || (time >= 1.75f && time < 2.45f))
+        input.forward = 1;
+    if (time >= 3.2f && time < 5.2f) {
+        if (time >= 4.35f && time < 4.6f) input.right = 1;
+        else input.forward = 1;
+    }
+    if (time >= 6.f && time < 8.4f)
+        input.forward = time >= 7.f && time < 7.7f ? -1.f : 1.f;
+    if (time >= 9.f && time < 11.25f)
+        input.right = time < 9.7f || (time >= 10.35f && time < 10.65f) ? 1.f : -1.f;
+    input.run = input.forward != 0 || input.right != 0;
+    return input;
+}
+
 viewer::FPSInput stopReplay(float time) {
     // A tap, a slow step, walking and running stops, a reversal, then
     // hold forward against the wall. Only ordinary controller inputs.

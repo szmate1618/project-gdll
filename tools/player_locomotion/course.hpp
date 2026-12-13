@@ -12,6 +12,8 @@ constexpr glm::vec3 curveSpawn{0, 1.7f, 20.f};
 viewer::FPSInput curveReplay(float seconds);
 constexpr glm::vec3 transitionSpawn{0, 1.7f, 23.f};
 viewer::FPSInput transitionReplay(float seconds);
+constexpr glm::vec3 interruptionSpawn{0, 1.7f, 30.f};
+viewer::FPSInput interruptionReplay(float seconds);
 // Start in the flat lane leading to the wall.
 constexpr glm::vec3 stopSpawn{4, 1.7f, 16.5f};
 viewer::FPSInput stopReplay(float seconds);

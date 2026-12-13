@@ -36,6 +36,7 @@ converted models out of Git and public archives.
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx"
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --curves --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --transitions --no-contacts
+python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --interruptions --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --stops --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --stances --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --vault --no-contacts
@@ -56,6 +57,7 @@ python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" 
 | T | Start or stop the directional replay |
 | Y | Start or stop the figure-eight replay |
 | U | Start or stop the starts, stops and directional cuts replay |
+| I | Start or stop the interrupted sprint, cut and reversals replay |
 | M | Start or stop the acceleration and braking replay |
 | V | Start or stop the stance and upper-body replay |
 | B | Start or stop the low vault replay |
@@ -73,11 +75,15 @@ a sidestep and a retreat. Add `--blend-only` to any demo run to disable
 motion matching and compare the same inputs with the original clip blend.
 Pass `--transitions` for forward and lateral starts, walking and sprint
 stops, a cut to the right at a walk and a cut to the left at a sprint.
+Pass `--interruptions` to resume a sprint halfway through braking, cancel
+a side cut, switch between running forward and backward, then change
+directions repeatedly in a shuffle. Add `--no-inertia` to compare the
+same inputs with motion matching and its normal crossfades alone.
 Pass `--stops` to see a 100 ms tap, a slow walk, walking and sprint stops,
 a reversal and a stop while holding forward against a wall.
 Pass `--stances` to see a crouch walk, two-handed reach, prone transition,
 crawl, turn, lean and recovery to standing.
-Those six loops last 12 seconds. Pass `--vault` for a 5.5-second run over
+Those seven loops last 12 seconds. Pass `--vault` for a 5.5-second run over
 the 76 cm and 90 cm barriers in the outer lane, 12 m to the right of spawn.
 Pass `--traversal` for a six-second run over an 86 cm barrier followed by
 a climb onto a 1.45 m platform, 12 m to the left of spawn. The script sends
@@ -193,6 +199,28 @@ including on a short tap. Arm rotation is limited before pivot, reach
 and grip adjustments.
 Stance changes, jumps, traversal and landings keep their dedicated layers.
 Resetting a player discards the previous match and movement history.
+
+### Inertialization
+
+The demo and remote players [smooth interrupted motion](../src/player_inertialization.cpp)
+after matching, braking, pivoting and leaning. Each player tracks pelvis
+sway and the rotations of the hips, chest, head, upper arms and forearms
+in a common frame aligned with the body. This keeps a shoulder correction
+from also rotating a forearm that was already moving smoothly.
+
+A sharp change in a joint's velocity during a transition starts a short
+correction. The same check stays active for 160 ms after the movement
+change to cover the end of a crossfade and gaps between snapshots.
+Large pose jumps are handled directly. The correction carries the
+displayed pose and velocity into the incoming movement. Pelvis sway
+settles in 100 ms and joint rotations settle in 160 ms.
+An interruption during this interval starts from
+the current result, including its remaining momentum.
+
+The step planner keeps its stride clock, ankle motion and foot locks.
+Leg IK, look and hand targets still apply to the resulting body pose.
+Leaving upright locomotion, jumping, traversing, landing and resetting
+the player clear the history. No extra animation files or packets are needed.
 
 ### Live animation for players
 
@@ -354,6 +382,10 @@ recovery. Separate trials vary the release time near touchdown. The
 transition replay checks clip order, mirroring, arm speed and return
 to idle. It also checks playback at 30, 60, 120 and 144 Hz with root
 positions interpolated between 20 Hz snapshots.
+The interruption replay compares the sharpest change in arm swing
+with smoothing enabled and disabled. It checks planted contacts and
+return to steady running and idle. Separate checks cover equivalent
+quaternion signs, repeated interruptions, varying frame times and resets.
 Posture checks include a partial reversal, a diagonal
 lean against a wall, alternating crawl reaches, a ramp and prone turns.
 [Remote playback tests](../multiplayer/tests/test_remote_locomotion.cpp) cover
@@ -369,15 +401,18 @@ delayed acknowledgement and a blocked landing known only to the server.
 ### Comparing pose selection
 
 The [CPU benchmark](../tests/benchmark_player_locomotion.cpp) feeds the same
-120 Hz controller samples to both modes. It reports the median time per
+120 Hz controller samples to three modes. It reports the median time per
 update for eight players across nine runs, maximum movement of a planted
-sole between updates and time from first motion to first touchdown.
-Timing excludes the controller, index construction, skinning and drawing.
+sole between updates, time from first motion to first touchdown and peak
+wrist acceleration relative to the moving root. The wrist measurement uses
+the skinned joint positions. Timing excludes the controller, index
+construction, skinning and drawing.
 
 ```bash
 cmake --build build -j4 --target benchmark_player_locomotion
 ./build/benchmark_player_locomotion
 ```
 
-The `transitions` row covers the same inputs as the U replay. The blended
-run disables both the stride search and the seven new transitions.
+Compare `matched_no_inertia` and `matched` on the `interruptions` rows for
+the I replay. The `blended` run also disables the stride search and the
+seven transition clips.

@@ -523,6 +523,81 @@ void transitionSnapshots(const CollisionWorld& world) {
     for (int rate : {30, 60, 120, 144}) transitionReplay(world, rate, snapshots);
 }
 
+void inertialization() {
+    PlayerInertialization history;
+    const glm::vec3 axis(1, 0, 0);
+    auto sample = [&](float angle, float sway, float dt, bool negate = false) {
+        PlayerGaitPose gait;
+        gait.sides[0].arm = glm::angleAxis(angle, axis);
+        if (negate) gait.sides[0].arm = -gait.sides[0].arm;
+        gait.sway.x = sway;
+        gait.sides[0].lift = .12f;
+        gait.sides[1].pitch = -.25f;
+        history.apply(gait, dt, true);
+        require(gait.sides[0].lift == .12f && gait.sides[1].pitch == -.25f,
+                "Inertialization changed ankle motion");
+        return gait;
+    };
+    // Continue across the quaternion hemisphere boundary at constant speed.
+    for (int i = 0; i < 6; ++i) {
+        const float angle = 3.1f + .01f * i;
+        const auto gait = sample(angle, .001f * i, .005f, i % 2);
+        require(std::abs(glm::dot(gait.sides[0].arm, glm::angleAxis(angle, axis))) > .999999f,
+                "Equivalent quaternion signs interrupted a smooth swing");
+    }
+    // An abrupt new target in the opposite direction must retain both
+    // the previous position and some forward momentum.
+    const auto first = sample(2.5f, -.06f, .005f);
+    const auto rotated = first.sides[0].arm * glm::vec3(0, 1, 0);
+    require(rotated.z < std::sin(3.15f) && first.sway.x > .005f, "Interruption erased outgoing velocity");
+    auto previous = first;
+    for (int i = 0; i < 4; ++i) previous = sample(2.5f, -.06f, .01f);
+    auto last = sample(3.7f, .07f, .005f);
+    require(glm::distance(elbowDirection(previous, 0), elbowDirection(last, 0)) < .05f &&
+            glm::distance(previous.sway, last.sway) < .006f, "Second interruption stacked a stale correction");
+    for (int i = 0; i < 20; ++i) last = sample(3.7f, .07f, i % 2 ? .016f : .005f);
+    require(last.sides[0].arm == glm::angleAxis(3.7f, axis) && last.sway.x == .07f,
+            "Inertia did not release back to the exact target");
+    sample(1, 0, .01f);
+    history.reset();
+    const auto reset = sample(0, 0, .01f);
+    require(reset.sides[0].arm == glm::quat(1,0,0,0) && reset.sway.x == 0, "Reset kept old joint momentum");
+}
+
+void interruptions(const CollisionWorld& world, int rate) {
+    Trial trial(world, rate, locomotion::interruptionSpawn.x, locomotion::interruptionSpawn.z);
+    PlayerLocomotion reference(clips(), PlayerLocomotion::Selection::matchedWithoutInertia);
+    reference.reset(trial.player.movementState(), world);
+    glm::vec3 previous[2][2]{};
+    float peak[2]{};
+    for (int tick = 0; tick < rate * 12; ++tick) {
+        const float time = float(tick) / rate;
+        const auto before = trial.motion.pose().gait;
+        const auto raw = reference.pose().gait;
+        const auto& pose = trial.tick(locomotion::interruptionReplay(time));
+        reference.update(trial.dt, trial.player.movementState(), world);
+        const auto& base = reference.pose();
+        for (int i = 0; i < 2; ++i) {
+            const auto& foot = pose.legs[i];
+            const auto& other = base.legs[i];
+            require(foot.planted == other.planted && (!foot.planted || foot.foot.sole == other.foot.sole),
+                    "Inertialization moved a contact");
+            const glm::vec3 velocity[] = {
+                (elbowDirection(pose.gait, i) - elbowDirection(before, i)) / trial.dt,
+                (elbowDirection(base.gait, i) - elbowDirection(raw, i)) / trial.dt};
+            for (int mode = 0; mode < 2; ++mode) {
+                peak[mode] = std::max(peak[mode], glm::distance(velocity[mode], previous[mode][i]));
+                previous[mode][i] = velocity[mode];
+            }
+            require(glm::length(velocity[0]) < 14.f, "Inertia overshot a fast arm swing");
+            if ((time > 1.35f && time < 1.6f) || time > 11.95f)
+                require(glm::distance(elbowDirection(pose.gait, i), elbowDirection(base.gait, i)) < .001f,
+                        "Steady travel or idle retained a correction");
+        }
+    }
+    require(peak[0] < .85f * peak[1], "Inertia failed to soften the sharpest arm reversal");
+}
+
 void pivot(const CollisionWorld& world, int rate) {
     for (const float angle : {-175.f, -130.f, -85.f, 85.f, 130.f, 175.f}) {
         Trial t(world, rate, 0, 17);
@@ -883,6 +958,7 @@ int main() try {
     motionSearch();
     transitionEntry();
     transitionSnapshots(world);
+    inertialization();
     for (const int rate : {30, 60, 120}) {
         postures(world, rate);
         stanceContacts(world, rate);
@@ -891,6 +967,7 @@ int main() try {
         directionReplay(world, rate);
         curveReplay(world, rate);
         transitionReplay(world, rate);
+        interruptions(world, rate);
         pivot(world, rate);
         turnAndTap(world, rate);
         startAndStop(world, rate);

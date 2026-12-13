@@ -111,6 +111,7 @@ void PlayerLocomotion::reset(const FPSState& player, const CollisionWorld& world
 void PlayerLocomotion::placeFeet(float yaw, const CollisionWorld& world) {
     swings_ = {};
     matcher_ = {};
+    inertia_.reset();
     previousVelocity_ = {};
     approachVelocity_ = {};
     pivotAge_ = -1;
@@ -177,6 +178,7 @@ bool PlayerLocomotion::update(float dt, const FPSState& player, const CollisionW
 void PlayerLocomotion::flight(float dt, glm::vec3 travel, const FPSState& player,
                               const CollisionWorld& world) {
     matcher_ = {};
+    inertia_.reset();
     // Estimate the time to support to extend the legs before touchdown.
     // Only the controller can actually land the character.
     float extend = 0;
@@ -271,8 +273,8 @@ void PlayerLocomotion::sampleGait(float dt, float interval, glm::vec3 velocity) 
         phase = glm::fract(starting ? target : phase + std::clamp(correction, -maxCorrection, maxCorrection));
     }
     auto gait = gaits_.sample(gaitSpeed_, pose_.stridePhase, elapsed_, direction_);
-    if (selection_ == Selection::matched && pose_.posture == 0 && landingStrength_ == 0 &&
-        (gaitSpeed_ > stepSpeed || matcher_.transition().weight > 0)) {
+    const bool upright = pose_.posture == 0 && landingStrength_ == 0;
+    if (selection_ != Selection::blended && upright && (gaitSpeed_ > stepSpeed || matcher_.transition().weight > 0)) {
         PlayerStepContacts contacts;
         for (int i = 0; i < 2; ++i) {
             if (pose_.legs[i].planted && swings_[i].duration == 0) contacts.support |= 1u << i;
@@ -295,6 +297,12 @@ void PlayerLocomotion::sampleGait(float dt, float interval, glm::vec3 velocity) 
         pivotAge_ += dt;
     } else pivotAge_ = -1;
     gait.lean(lean_ - direction_ * (.09f * brakeWeight_));
+    if (selection_ == Selection::matched && upright) {
+        // A cancelled stop or cut can change travel before its clip fades.
+        const bool changing = matcher_.transition().weight > 0 || pivotAge_ >= 0 || brakeWeight_ > .025f ||
+                              glm::length(velocity - previousVelocity_) > 3.f * dt;
+        inertia_.apply(gait, dt, changing);
+    } else inertia_.reset();
     if (landingStrength_ > 0) {
         landingAge_ += dt;
         // Absorb the impact while the controller is already free to move.

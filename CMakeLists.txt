@@ -459,7 +459,7 @@ viewer_warnings(viewer_fps)
 
 set(VIEWER_PLAYER_GAITS "${CMAKE_CURRENT_SOURCE_DIR}/assets/player/locomotion.json")
 add_library(viewer_player_locomotion STATIC src/player_locomotion.cpp src/player_posture.cpp src/player_gaits.cpp
-    src/player_motion_matching.cpp src/player_rig.cpp src/player_seated.cpp src/player_skin.cpp)
+    src/player_motion_matching.cpp src/player_inertialization.cpp src/player_rig.cpp src/player_seated.cpp src/player_skin.cpp)
 target_link_libraries(viewer_player_locomotion PUBLIC viewer_collision PRIVATE OpenSSL::Crypto)
 target_include_directories(viewer_player_locomotion SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_player_locomotion)

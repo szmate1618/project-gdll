@@ -1,6 +1,7 @@
 #pragma once
 
 #include "player_gaits.hpp"
+#include "player_inertialization.hpp"
 
 #include <array>
 #include <glm/glm.hpp>
@@ -44,7 +45,7 @@ struct PlayerLocomotionPose {
 class PlayerLocomotion {
 public:
     // The shared clip library must outlive the player.
-    enum class Selection { matched, blended };
+    enum class Selection { matched, matchedWithoutInertia, blended };
     explicit PlayerLocomotion(const PlayerGaits& gaits, Selection selection = Selection::matched)
         : gaits_(gaits), selection_(selection) {}
     void reset(const FPSState& player, const CollisionWorld& world);
@@ -79,6 +80,7 @@ private:
     const PlayerGaits& gaits_;
     Selection selection_;
     PlayerMotionMatcher matcher_;
+    PlayerInertialization inertia_;
     // Keep the live step targets separate from the lowered pose. A crawl
     // ankle must never become the starting point of the next upright step.
     PlayerLocomotionPose pose_, result_;
