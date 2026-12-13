@@ -95,22 +95,130 @@ void reject(const CollisionWorld& world, FPSInput input = jump(), float z = .6f)
     require(!player.movementState().vault && player.verticalVelocity() > 3, "Unsafe vault replaced a jump");
 }
 
-void blockedDuringFlight() {
-    auto world = barrier();
+FPSInput sprint() {
+    FPSInput input;
+    input.run = true;
+    input.forward = 1;
+    return input;
+}
+
+void automatic(int rate) {
+    const auto world = barrier();
+    auto player = start(world, 3.2f);
+    FPSController restored;
+    bool saved = false, crossed = false;
+    int landings = 0;
+    const float dt = 1.f / rate;
+    for (int i = 0; i < rate * 2; ++i) {
+        player.update(dt, sprint(), world);
+        const auto state = player.movementState();
+        if (saved) {
+            restored.update(dt, sprint(), world);
+            require(restored.feet() == player.feet(), "Replaying an approach changed automatic takeoff");
+        } else if (state.vaultRunUp > .4f) {
+            restored.restoreMovement(state);
+            saved = true;
+        }
+        if (state.vault) {
+            require(!state.vault->climb && state.vaultRunUp == 0 && !state.jumpHeld,
+                    "Automatic vault generated a jump press or retained its run-up");
+            crossed = true;
+        }
+        for (const auto& event : player.noises()) if (event.kind == NoiseEvent::Kind::landing) ++landings;
+    }
+    require(saved && crossed && player.grounded() && player.feet().z < -1.5f && landings == 1,
+            "Running approach did not cross the barrier in stride");
+
+    player = start(world, 3.2f);
+    for (int i = 0; i < rate && player.feet().z > 1.15f; ++i) player.update(dt, sprint(), world);
+    require(player.feet().z > .85f && player.movementState().vaultRunUp == 1, "Missing run-up before braking");
+    auto walk = sprint();
+    walk.run = false;
+    player.update(.5f, walk, world);
+    player.update(.8f, sprint(), world);
+    require(player.grounded() && player.feet().z > .29f && player.movementState().vaultRunUp == 0,
+            "Releasing run or pushing against cover triggered a vault");
+}
+
+void noAutomatic(const CollisionWorld& world, float z = 3.2f) {
+    auto player = start(world, z);
+    for (int i = 0; i < 120; ++i) {
+        player.update(1.f / 60, sprint(), world);
+        require(player.grounded() && !player.movementState().vault && player.feet().z > .29f,
+                "Failed automatic attempt jumped or passed through cover");
+    }
+}
+
+void climb(int rate, float height, float z) {
+    const auto world = barrier(height, 2.f);
+    auto player = start(world, z);
+    FPSController restored;
+    float progress = 0;
+    const float dt = 1.f / rate;
+    int landings = 0;
+    bool saved = false;
+    for (int i = 0; i < rate * 2; ++i) {
+        auto input = i == 0 ? jump() : FPSInput{};
+        if (i > 0) input.yawDegrees = 60;
+        const auto eye = player.eyePosition();
+        player.update(dt, input, world);
+        const auto state = player.movementState();
+        require(glm::distance(eye, player.eyePosition()) < 6.f * dt, "Climb camera snapped");
+        for (const auto& contact : world.contacts(player.feet(), player.bodyRadius(), player.bodyHeight()))
+            require(contact.depth < .0002f, "Climb clipped the platform");
+        if (saved) {
+            restored.update(dt, input, world);
+            require(restored.feet() == player.feet(), "Platform climb diverged after restoring movement");
+        }
+        if (state.vault) {
+            require(state.vault->climb && state.vault->progress > progress && state.bodyYawDegrees == -90,
+                    "Climb stalled or turned with the view");
+            progress = state.vault->progress;
+            if (!saved && progress > .35f) {
+                restored.restoreMovement(state);
+                saved = true;
+            }
+        }
+        for (const auto& event : player.noises()) if (event.kind == NoiseEvent::Kind::landing) ++landings;
+    }
+    require(saved && progress > .94f && player.grounded() && landings == 1 &&
+            player.feet().z < -.4f && player.feet().z > -1.f && std::abs(player.feet().y - height) < .005f &&
+            player.stance() == PlayerStance::Standing && glm::length(player.movementState().horizontalVelocity) == 0,
+            "Climb did not finish standing on the platform");
+}
+
+void blockedDuringFlight(bool climb) {
+    auto world = climb ? barrier(1.4f, 2.f) : barrier();
     auto player = start(world);
     player.update(.32f, jump(), world);
-    require(bool(player.movementState().vault), "No vault before obstruction");
+    const auto path = player.movementState().vault;
+    require(path && path->climb == climb, "No traversal before obstruction");
     BoxLayer boxes(std::make_shared<PhysicsWorld>());
-    boxes.add({0,1.4f,-.79f}, {1,2.7f,.12f});
+    boxes.add({0,1.4f,climb ? -.35f : -.79f}, {1,2.7f,.12f});
     world.setBoxes(&boxes);
-    player.update(.6f, {}, world);
-    require(!player.movementState().vault && player.feet().z > -.45f, "Vault went through a new blocker");
+    player.update(.9f, {}, world);
+    require(!player.movementState().vault && player.feet().z > (climb ? 0.f : -.45f),
+            "Traversal went through a new blocker");
     world.setBoxes(nullptr);
 }
 } // namespace
 
 int main() try {
-    for (int rate : {30, 60, 120}) for (float z : {.302f, .6f, .84f}) crossing(rate, z);
+    for (int rate : {30, 60, 120}) {
+        automatic(rate);
+        for (float z : {.302f, .6f, .84f}) {
+            crossing(rate, z);
+            for (float height : {.76f, 1.2f, 1.55f}) climb(rate, height, z);
+        }
+    }
+    noAutomatic(barrier(), .82f); // Too little room to build a run-up.
+    noAutomatic(barrier(1.25f, 2.f)); // Climbing requires pressing jump.
+    noAutomatic(barrier(.8f, .36f, 1, -.99f));
+    noAutomatic(barrier(.8f, .36f, 1, -4.f, 1.95f));
+    reject(barrier(1.65f, 2.f)); // Too high.
+    reject(barrier(1.25f, .8f)); // Too shallow for a standing landing.
+    reject(barrier(1.25f, 2.f, 1, -4.f, 2.85f)); // No standing headroom.
+    reject(barrier(1.25f, 2.f, .2f)); // Missing lateral support.
     reject(barrier(.24f)); // Ordinary step.
     reject(barrier(1.05f));
     reject(barrier(.8f, .85f));
@@ -137,8 +245,14 @@ int main() try {
     player.setEquipmentMassKg(200);
     player.update(.02f, jump(), world);
     require(!player.movementState().vault, "Vault bypassed the equipment penalty");
-    blockedDuringFlight();
-    std::cout << "Low vault clearance, replay and interruption passed\n";
+    const auto high = barrier(1.5f, 2.f);
+    player = start(high);
+    player.setEquipmentMassKg(100);
+    player.update(.02f, jump(), high);
+    require(!player.movementState().vault && player.verticalVelocity() > 0, "Climb bypassed the jump height penalty");
+    blockedDuringFlight(false);
+    blockedDuringFlight(true);
+    std::cout << "Running vaults, platform climbs, replay and interruption passed\n";
     return 0;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

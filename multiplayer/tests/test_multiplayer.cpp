@@ -795,66 +795,98 @@ void predictionPresentation() {
     client.reconcile(state, collision);
     require(client.presentedEye(0) == client.eye(), "Vehicle exit interpolated from the old seat position");
 }
-void vaultPrediction(const std::filesystem::path& asset) {
+enum class Crossing { jump, run, climb };
+
+void vaultPrediction(const std::filesystem::path& asset, Crossing crossing) {
     using namespace multiplayer;
+    const bool climb = crossing == Crossing::climb;
+    const bool running = crossing == Crossing::run;
+    const float height = climb ? 1.4f : .8f;
     Options options; options.map = asset; options.trees = options.forests = false; options.zombieCount = 0;
     Scene scene(options);
     scene.model = ground();
     viewer::Primitive barrier;
-    for (float z : {0.f, -.36f}) {
-        for (auto v : {glm::vec3(-2,0,z), {2,0,z}, {2,.8f,z}, {-2,.8f,z}}) {
+    for (float z : {0.f, climb ? -2.f : -.36f}) {
+        for (auto v : {glm::vec3(-2,0,z), {2,0,z}, {2,height,z}, {-2,height,z}}) {
             viewer::Vertex vertex; vertex.position = v; barrier.vertices.push_back(vertex);
         }
     }
     barrier.indices = {0,1,2, 0,2,3, 5,4,7, 5,7,6, 7,3,2, 7,2,6};
     scene.model.primitives.push_back(barrier);
     scene.model.draws.push_back({1, glm::mat4(1), "barrier"});
-    scene.model.boundsMax.y = .8f;
+    scene.model.boundsMax.y = height;
     scene.collision = std::make_unique<viewer::CollisionWorld>(scene.model);
-    scene.spawnEye = {0,1.7f,.6f};
+    scene.spawnEye = {0,1.7f,running ? 2.5f : .6f};
     World world(scene);
     const auto id = world.join();
     // Let the server's startup input buffer expire before comparing each tick.
     for (int i = 0; i < 5; ++i) world.step();
     Prediction client;
     client.reconcile(world.snapshot(id).players.front(), *scene.collision);
-    Snapshot first, second;
-    for (int tick = 1; tick <= 65; ++tick) {
+    Snapshot approach, first, second;
+    int takeoff = 0;
+    for (int tick = 1; tick <= 120; ++tick) {
         Command command;
-        if (tick == 1) {
+        if (tick == 1 || running) {
             command.movement.forward = 1;
-            command.movement.jump = true;
+            command.movement.jump = !running;
+            command.movement.run = running;
         }
         world.submit(id, Commands{{client.advance(command, *scene.collision)}});
         world.step();
-        if (tick == 9 || tick == 21) {
-            Snapshot state; state.tick = tick;
+        const auto& server = world.players().at(id).controller;
+        const auto movement = server.movementState();
+        if (movement.vault && !takeoff) takeoff = tick;
+        const int elapsed = takeoff ? tick - takeoff : -1;
+        const bool approaching = running && approach.players.empty() && movement.vaultRunUp > .35f;
+        if (approaching || elapsed == 8 || elapsed == 20) {
+            Snapshot state;
+            state.tick = tick;
             state.players.push_back(world.snapshot(id).players.front());
             const auto packet = encode(state);
             auto received = std::get<Snapshot>(decode(packet.data(), packet.size()));
+            if (approaching) {
+                approach = received;
+                const float distance = approach.players.front().movement.vaultRunUp;
+                require(distance == movement.vaultRunUp && distance < 1, "Lost partial running approach on the wire");
+                state.players.front().movement.vaultRunUp = 2;
+                rejects([&] { encode(state); }, "Invalid running distance accepted");
+                continue;
+            }
             const auto& vault = received.players.front().movement.vault;
-            require(vault && std::abs(vault->ledge.y - .8f) < .001f, "Authority omitted the vault checkpoint");
-            if (tick == 9) first = received;
+            require(vault && vault->climb == climb && std::abs(vault->ledge.y - height) < .001f,
+                    "Authority omitted the traversal type or ledge");
+            if (elapsed == 8) first = received;
             else second = received;
-            auto& movement = state.players.front().movement;
-            movement.vault->progress = 1.5f;
+            auto& invalid = *state.players.front().movement.vault;
+            invalid.climb = !climb;
+            rejects([&] { encode(state); }, "Landing inconsistent with traversal type accepted");
+            invalid.climb = climb;
+            invalid.progress = 1.5f;
             rejects([&] { encode(state); }, "Invalid vault time accepted");
-            movement.vault->progress = .3f;
-            movement.vault->landing.x += 8;
+            invalid.progress = .3f;
+            invalid.landing.x += 8;
             rejects([&] { encode(state); }, "Unbounded vault displacement accepted");
         }
-        if (tick == 26) {
+        if (running && elapsed == 0) {
+            require(!approach.players.empty(), "Automatic vault skipped the running approach");
+            client.reconcile(approach.players.front(), *scene.collision);
+            require(client.outstanding() == tick - approach.tick && client.controller().movementState().vault,
+                    "Delayed approach checkpoint lost automatic vault");
+        }
+        if (elapsed == 25) {
             client.reconcile(second.players.front(), *scene.collision);
             require(client.outstanding() == 5 && client.controller().movementState().vault,
                     "Delayed acknowledgement lost the in-flight vault");
         }
-        const auto& server = world.players().at(id).controller;
         require(glm::distance(server.eyePosition(), client.eye()) < .0001f &&
                 glm::distance(server.feet(), client.controller().feet()) < .0001f,
                 "Predicted vault disagreed with the server");
     }
-    require(client.controller().grounded() && client.controller().feet().z < -.9f,
-            "Predicted vault missed its landing");
+    const auto feet = client.controller().feet();
+    require(!second.players.empty() && client.controller().grounded() &&
+            (climb ? feet.y > 1.39f && feet.z < -.5f : feet.z < -.9f),
+            "Predicted traversal missed its landing");
     Scene replica(options, {}, std::nullopt, SceneRole::Replica);
     Snapshots snapshots;
     snapshots.push(first, 10); snapshots.push(second, 10);
@@ -862,7 +894,7 @@ void vaultPrediction(const std::filesystem::path& asset) {
     const auto& shown = snapshots.players().front().movement;
     const auto& a = *first.players.front().movement.vault;
     const auto& b = *second.players.front().movement.vault;
-    require(shown.vault && !shown.grounded && shown.vault->ledge == a.ledge &&
+    require(shown.vault && shown.vault->climb == climb && !shown.grounded && shown.vault->ledge == a.ledge &&
             std::abs(shown.vault->progress - .5f * (a.progress + b.progress)) < .0001f,
             "Buffered vault skipped interpolation or moved its hand support");
 
@@ -888,14 +920,17 @@ void vaultPrediction(const std::filesystem::path& asset) {
     Prediction optimistic;
     optimistic.reconcile(world.snapshot(late).players.back(), stale);
     scene.collision->setBoxes(scene.boxes.get());
-    scene.boxes->add({1,1,-.94f}, {.5f,1.8f,.42f});
-    Command jump; jump.movement.forward = 1; jump.movement.jump = true;
-    world.submit(late, Commands{{optimistic.advance(jump, stale)}});
+    scene.boxes->add({1,climb ? height + 1 : 1,climb ? -.6f : -.94f}, {.5f,1.8f,.42f});
+    Command jump; jump.movement.forward = 1; jump.movement.jump = !running; jump.movement.run = running;
+    for (int i = 0; i < 60 && !optimistic.controller().movementState().vault; ++i) {
+        world.submit(late, Commands{{optimistic.advance(jump, stale)}});
+        world.step();
+    }
     require(bool(optimistic.controller().movementState().vault), "Local vault was never predicted");
-    world.step();
     const auto denied = world.snapshot(late).players.back();
-    require(denied.id == late && !denied.movement.vault && denied.movement.verticalVelocity > 0,
-            "Server approved a vault onto a blocked landing");
+    require(denied.id == late && !denied.movement.vault &&
+            (running ? denied.movement.grounded : denied.movement.verticalVelocity > 0),
+            "Server approved a blocked route or jumped on a failed running approach");
     optimistic.reconcile(denied, stale);
     require(!optimistic.controller().movementState().vault && optimistic.controller().feet() == denied.movement.feet,
             "Rejected vault survived reconciliation");
@@ -2227,7 +2262,8 @@ int main(int argc, char** argv) {
     try {
         protocol(); bindingLineProtocol(); playerHealthProtocol(); playerAttributesProtocol(); fragments(); prediction(); muscleMassPrediction(); injuryPrediction(); seatedExertionPrediction(); leanPrediction(); swingMovementPrediction(); partialPosturePrediction(); predictionPresentation(); physicsPoses(); multiplayerPerception(); occludedShooting();
         if (argc != 2) throw std::runtime_error("Test asset argument missing");
-        vaultPrediction(argv[1]);
+        for (auto crossing : {Crossing::jump, Crossing::run, Crossing::climb})
+            vaultPrediction(argv[1], crossing);
         remotePostureInterpolation(argv[1]); bindingPreviewMatchesDisplayedProps(argv[1]); triggerResets(argv[1]); serverCommands(argv[1]); replicationViewOrdering(argv[1]); catchUpWeapons(argv[1]); queuedInputTimeout(argv[1]); inputRecovery(argv[1]); serverObjectHandling(argv[1]); serverCraftingGestures(argv[1]); serverBindingSnapshots(argv[1]); serverAutomaticObjectThrows(argv[1]); temporaryObjectHandling(argv[1]); serverGrenades(argv[1]); serverMolotov(argv[1]); serverMolotov(argv[1],true); serverChargedGrenades(argv[1]); serverUndergrowth(argv[1]); serverMedical(argv[1]); serverInventoryAmmo(argv[1]); serverGroundInventory(argv[1]); serverGroundShortcuts(argv[1]); serverHandInventory(argv[1]);
         serverEditableHotbar(argv[1]);
         std::cout << "Multiplayer core checks passed\n"; return 0;

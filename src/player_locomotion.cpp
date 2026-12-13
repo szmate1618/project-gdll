@@ -125,11 +125,19 @@ bool PlayerLocomotion::update(float dt, const FPSState& player, const CollisionW
         landingAge_ = 0;
         landingStrength_ = glm::smoothstep(.08f, .4f, unsupportedTime_);
         placeFeet(player.bodyYawDegrees, world);
+        // A climb can end partway through a rendered frame. Preserve the
+        // completed foot plants through the first few millimetres of walking.
+        for (int i = 0; i < 2; ++i) {
+            const auto& last = result_.legs[i];
+            if (last.planted && glm::distance(last.foot.sole, pose_.legs[i].foot.sole) < .035f)
+                pose_.legs[i] = last;
+        }
     }
     // At speed a capsule can briefly lose contact crossing a descending
     // stair edge. Preserve the step through that gap, but release on takeoff.
     unsupportedTime_ = player.grounded ? 0 : unsupportedTime_ + dt;
-    if (unsupportedTime_ > .08f || (!player.grounded && player.verticalVelocity > 0)) pose_.airborne = true;
+    if (player.vault || unsupportedTime_ > .08f || (!player.grounded && player.verticalVelocity > 0))
+        pose_.airborne = true;
     const auto velocity = glm::vec3(travel.x, 0, travel.z) / dt;
     pose_.speed = glm::length(velocity);
     pose_.posture = player.posture;
@@ -162,6 +170,14 @@ void PlayerLocomotion::flight(float dt, glm::vec3 travel, const FPSState& player
     // Keep a short step down from throwing both arms out.
     const float reach = rising ? 1.f : glm::smoothstep(.08f, .35f, unsupportedTime_);
     pose_.gait = blendGait(pose_.gait, motion, response * reach);
+    if (player.vault && player.vault->climb) {
+        // A climb finishes by standing up on supported feet. Settle into
+        // stance here so the next grounded tick doesn't play a second landing.
+        const float t = player.vault->progress;
+        extend = glm::smoothstep(.65f, .84f, t);
+        pose_.gait = blendGait(pose_.gait, gaits_.sample(0, 0, elapsed_), glm::smoothstep(.4f, .8f, t));
+        if (extend == 1) unsupportedTime_ = 0;
+    }
     const float yaw = pose_.torsoYaw;
     const auto facing = forward(yaw);
     for (int i = 0; i < 2; ++i) {
@@ -178,6 +194,8 @@ void PlayerLocomotion::flight(float dt, glm::vec3 travel, const FPSState& player
         leg.landing = leg.foot;
         leg.planted = false;
     }
+    if (player.vault && player.vault->climb && player.vault->progress < .24f)
+        limitWallStride(world, player.vault->start, player.bodyYawDegrees);
 }
 
 void PlayerLocomotion::sampleGait(float dt, float interval) {
@@ -342,7 +360,28 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, c
         leg.planted = swing.progress == 1 && target.has_value();
     }
     separateSwings(world);
+    if (pose_.posture == 0 && gaitSpeed_ > stepSpeed) limitWallStride(world, root_, facing);
     for (auto& swing : swings_) if (swing.progress == 1) swing = {};
+}
+
+void PlayerLocomotion::limitWallStride(const CollisionWorld& world, glm::vec3 origin, float yaw) {
+    // At the last stride before a wall, the predicted ankle can be behind
+    // the face even though the controller capsule stopped in front of it.
+    // Shorten the swing through touchdown and ease out the opposing arm.
+    const auto axis = forward(yaw);
+    const auto probe = origin + .42f * up;
+    const auto face = world.staticSurface(probe, probe + .85f * axis);
+    if (!face || glm::dot(face->normal, axis) > -.95f) return;
+    const float weight = 1 - glm::smoothstep(.40f, .85f, glm::dot(face->point - root_, axis));
+    pose_.gait = blendGait(pose_.gait, gaits_.sample(0, 0, elapsed_), weight);
+    const auto normal = glm::normalize(glm::vec3(face->normal.x, 0, face->normal.z));
+    for (int i = 0; i < 2; ++i) {
+        auto& leg = pose_.legs[i];
+        if (leg.planted && swings_[i].progress != 1) continue;
+        const float gap = glm::dot(leg.foot.sole - face->point, normal);
+        leg.foot.sole += std::max(0.f, .22f - gap) * normal;
+        if (leg.planted) leg.landing = leg.foot;
+    }
 }
 
 void PlayerLocomotion::separateSwings(const CollisionWorld& world) {
@@ -401,8 +440,16 @@ void PlayerLocomotion::solveLegs(float yaw, float dt, const FPSState& player, co
     if (!pose_.airborne && dt > 0 && pose_.pelvis.y > previousY)
         pose_.pelvis.y = glm::mix(previousY, pose_.pelvis.y, 1.f - std::exp(-19.f * dt));
     result_ = pose_;
-    if (player.vault) vault(*player.vault);
-    else if (pose_.posture > 0) crouch(std::min(pose_.posture, 1.f));
+    if (const auto& path = player.vault) {
+        if (path->climb) {
+            for (int i = 0; i < 2; ++i) {
+                const auto foot = home(path->landing, player.bodyYawDegrees, i);
+                result_.legs[i].landing = landing(world, foot, player.bodyYawDegrees)
+                    .value_or(PlayerFootPose{foot, up, player.bodyYawDegrees});
+            }
+        }
+        vault(*path);
+    } else if (pose_.posture > 0) crouch(std::min(pose_.posture, 1.f));
     if (pose_.posture > 1) crawl(dt, player, world, pose_.posture - 1.f);
     else crawlPhase_ = crawlWeight_ = 0;
     if (result_.posture > 0) lateral = hipAxis(result_);

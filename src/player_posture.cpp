@@ -60,10 +60,17 @@ void PlayerLocomotion::vault(const PlayerVault& path) {
     const auto forward = glm::normalize((path.landing - path.start) * vec3(1, 0, 1));
     const auto right = glm::cross(forward, up);
     const float yaw = glm::degrees(std::atan2(forward.z, forward.x));
+    pose.torsoYaw = pose.pelvisYaw = yaw;
+    for (int i = 0; i < 2; ++i) {
+        const float side = i == 0 ? -1.f : 1.f;
+        const float reach = 1.f - glm::smoothstep(.14f, .24f, t);
+        const float inset = path.climb ? .06f - .26f * reach : .06f;
+        pose.supports[i] = {path.ledge + .21f * side * right + inset * forward + (.046f + .18f * reach) * up, up};
+    }
+    if (path.climb) return climb(path, forward, right);
     const float brace = pulse(0, .24f, .4f, .74f);
     const float tuck = pulse(.015f, .32f, .63f, .97f);
     pose.vaultSupport = pulse(.025f, .24f, .40f, .64f);
-    pose.torsoYaw = pose.pelvisYaw = yaw;
     pose.pelvis = glm::mix(pose.pelvis, root_ + .31f * up - .22f * forward, tuck);
     auto& gait = pose.gait;
     gait.hips = glm::slerp(gait.hips, pitch(47), brace);
@@ -73,8 +80,6 @@ void PlayerLocomotion::vault(const PlayerVault& path) {
     // one knee comes through first, then reach for the floor on the far side.
     for (int i = 0; i < 2; ++i) {
         const float side = i == 0 ? -1.f : 1.f;
-        const float clearance = .046f + .18f * (1.f - glm::smoothstep(.15f, .24f, t));
-        pose.supports[i] = {path.ledge + .21f * side * right + .06f * forward + clearance * up, up};
         const float pass = glm::smoothstep(.23f + i * .16f, .69f + i * .16f, t);
         const auto sole = root_ + .165f * side * right + glm::mix(-.47f, .17f, pass) * forward +
                           (.055f + .02f * std::sin(glm::pi<float>() * pass)) * up;
@@ -85,6 +90,48 @@ void PlayerLocomotion::vault(const PlayerVault& path) {
         leg.ankle = leg.foot.sole + ankleHeight * leg.foot.normal;
         leg.landing = leg.foot;
         leg.planted = false;
+    }
+}
+
+void PlayerLocomotion::climb(const PlayerVault& path, vec3 forward, vec3 right) {
+    auto& pose = result_;
+    const float t = path.progress;
+    const float pull = glm::smoothstep(.19f, .51f, t);
+    const float brace = glm::smoothstep(0.f, .22f, t) * (1 - glm::smoothstep(.55f, .94f, t));
+    pose.vaultSupport = glm::smoothstep(.01f, .24f, t) * (1 - glm::smoothstep(.54f, .71f, t));
+
+    // Reach higher ledges upright, pull the hips to hand height and fold
+    // over the palms before transferring the weight to the leading leg.
+    const float high = glm::smoothstep(1.05f, 1.55f, path.ledge.y - path.start.y);
+    auto hips = root_ - .22f * forward;
+    const float low = std::min(path.start.y + .96f, path.ledge.y + .05f);
+    hips.y = glm::mix(low, path.ledge.y + .34f, pull);
+    pose.pelvis = glm::mix(pose.pelvis, hips, brace);
+    const float bend = glm::mix(24.f - 10.f * high, 47.f, pull);
+    auto& gait = pose.gait;
+    gait.hips = glm::slerp(gait.hips, pitch(bend), brace);
+    gait.chest = glm::slerp(gait.chest, pitch(bend), brace);
+    gait.head = glm::slerp(gait.head, pitch(-1.6f * bend), brace);
+    for (int i = 0; i < 2; ++i) {
+        auto& leg = pose.legs[i];
+        const float side = i == 0 ? -1.f : 1.f;
+        const float swing = glm::smoothstep(.38f + .17f * i, .69f + .16f * i, t);
+        const float weight = glm::smoothstep(.04f, .22f, t);
+        const float lift = glm::smoothstep(.18f, .48f, t);
+        const float rise = std::max(path.start.y + .065f - root_.y,
+            glm::mix(-.18f * i, .045f, lift) + .06f * swing * (1 - swing));
+        const auto sole = root_ + .16f * side * right + glm::mix(-.24f - .22f * i, .12f, swing) * forward + rise * up;
+        leg.foot.sole = glm::mix(leg.foot.sole, sole, weight);
+        leg.foot.normal = glm::normalize(glm::mix(leg.foot.normal, up + (.7f - .8f * swing) * forward, weight));
+        leg.foot.yawDegrees = pose.pelvisYaw;
+        // Clear the takeoff floor with the toes. Once over the lip, plant
+        // the lead foot first and stand up over stationary soles.
+        leg.foot.sole.y = std::max(leg.foot.sole.y, path.start.y + .19f * std::abs(glm::dot(leg.foot.normal, forward)));
+        const float plant = glm::smoothstep(.54f + .14f * i, .72f + .14f * i, t);
+        leg.foot.sole = glm::mix(leg.foot.sole, leg.landing.sole, plant);
+        leg.foot.normal = glm::normalize(glm::mix(leg.foot.normal, leg.landing.normal, plant));
+        leg.planted = plant == 1;
+        leg.ankle = leg.foot.sole + ankleHeight * leg.foot.normal;
     }
 }
 

@@ -487,6 +487,53 @@ void vaultPose(const CollisionWorld& world, int rate) {
             "Vault course did not clear both barriers");
 }
 
+void traversalPose(const CollisionWorld& world, int rate, bool lateJump) {
+    Trial trial(world, rate, locomotion::climbLane, 4.2f);
+    int contacts[2]{};
+    bool lead = false, standing = false;
+    glm::vec3 previous[2]{};
+    for (int frame = 0; frame < 6 * rate; ++frame) {
+        const float time = float(frame) / rate;
+        auto input = locomotion::traversalReplay(time);
+        if (lateJump) input.jump = time >= 3.3f && time < 3.4f;
+        const auto& pose = trial.tick(input);
+        const auto state = trial.player.movementState();
+        const auto skin = playerSkinMatrices(pose);
+        for (int i = 0; i < 2; ++i) {
+            const playerRig::Side arm(i);
+            const auto wrist = glm::vec3(skin[arm.hand] * glm::vec4(arm.wrist, 1));
+            if (state.grounded && state.feet.z < -4.7f && state.feet.y < .1f) {
+                require(wrist.z > -5.5f && pose.legs[i].foot.sole.z > -5.31f,
+                        "Approach stride passed through the platform face");
+            }
+            if (state.vault && state.vault->climb) {
+                if (lateJump) require(state.vault->start.z < -5.1f, "Late climb started too far from the face");
+                require(glm::distance(previous[i], wrist) < 10.f / rate, "Climbing wrist flipped during reach");
+                const auto lip = state.vault->ledge;
+                require(wrist.z > lip.z || wrist.y >= lip.y, "Wrist cut through the platform");
+                if (pose.vaultSupport == 1) {
+                    const auto target = lip + glm::vec3(i ? .21f : -.21f, .046f, -.06f);
+                    require(glm::distance(wrist, target) < .005f, "Climbing hand missed its hold");
+                }
+                const auto& leg = pose.legs[i];
+                if (leg.planted)
+                    require(leg.foot.sole.z < lip.z && std::abs(leg.foot.sole.y - lip.y) < .003f,
+                            "Climbing foot planted away from the top");
+            }
+            previous[i] = wrist;
+        }
+        if (!state.vault) continue;
+        if (pose.vaultSupport == 1) ++contacts[state.vault->climb];
+        if (state.vault->climb) {
+            lead |= pose.legs[0].planted && !pose.legs[1].planted;
+            standing |= pose.legs[0].planted && pose.legs[1].planted;
+        } else require(!state.jumpHeld, "Running vault used a jump press");
+    }
+    require(contacts[0] > rate / 12 && contacts[1] > rate / 4 && lead && standing &&
+            trial.player.grounded() && trial.player.feet().z < -7 && trial.player.feet().y > 1.44f,
+            "Run, vault, climb and walk sequence missed a contact or landing");
+}
+
 void jumpPose(const CollisionWorld& world, int rate, bool running) {
     Trial t(world, rate, 8, 15);
     FPSInput input;
@@ -581,6 +628,8 @@ int main() try {
         obstacles(world, rate);
         runAndJump(world, rate);
         vaultPose(world, rate);
+        traversalPose(world, rate, false);
+        traversalPose(world, rate, true);
         jumpPose(world, rate, false);
         jumpPose(world, rate, true);
         shortDrop(world, rate);

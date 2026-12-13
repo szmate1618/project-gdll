@@ -75,9 +75,18 @@ void poseArm(Arm& arm, const playerRig::Side& side, vec3 shoulder, const PlayerL
         const auto ground = frame(support.normal, yaw(pose.torsoYaw - 90.f) * front);
         const auto hand = ground * glm::mat3_cast(pitch(76));
         const float weight = std::max(pose.vaultSupport, glm::smoothstep(1.f, 1.65f, pose.posture));
-        const auto pole = pose.vaultSupport > 0 ? side.s * ground[0] - ground[2] :
-                                                 side.s * ground[0] - .53f * ground[1];
-        reachFor(arm, side, shoulder, support.wrist, pole, hand, weight);
+        if (pose.vaultSupport > 0) {
+            // A high reach can reverse the forearm. Interpolating each bone
+            // separately can flip the wrist through the wall halfway up.
+            const auto freeWrist = shoulder - arm.upper[1] * glm::distance(side.shoulder, side.elbow)
+                                            - arm.lower[1] * glm::distance(side.elbow, side.wrist);
+            const auto target = glm::mix(freeWrist, support.wrist, weight) + .54f * weight * (1 - weight) * up;
+            const auto pole = glm::mix(-arm.upper[1], side.s * ground[0] - ground[2], weight);
+            reachFor(arm, side, shoulder, target, pole, blend(arm.hand, hand, weight), 1);
+        } else {
+            const auto pole = side.s * ground[0] - .53f * ground[1];
+            reachFor(arm, side, shoulder, support.wrist, pole, hand, weight);
+        }
         // Turn the palm toward the ground without twisting the upper arm.
         const auto roll = glm::angleAxis(side.s * weight * 1.15f, glm::normalize(side.palm - side.wrist));
         arm.hand *= glm::mat3_cast(roll);

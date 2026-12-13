@@ -10,6 +10,8 @@ namespace {
 using glm::vec3;
 constexpr vec3 up{0, 1, 0};
 constexpr float reach = .85f, maxHeight = .95f, maxDepth = .65f;
+constexpr float minClimb = .55f, maxClimb = 1.55f;
+constexpr float platformInset = .60f;
 constexpr float maxLandingChange = .18f;
 constexpr float runOutDistance = .24f, runOutStart = .60f;
 constexpr int pathSamples = 72;
@@ -26,6 +28,18 @@ VaultSample sample(const PlayerVault& path, float t, float radius, float tuckHei
     const auto travel = horizontal(path.landing - path.start);
     const float distance = glm::length(travel);
     const float runUp = std::max(0.f, glm::length(horizontal(path.ledge - path.start)) - radius - .045f);
+    if (path.climb) {
+        // Pull up outside the face, bring the tucked capsule over the lip,
+        // then stand over the planted feet. The eye follows the same tuck.
+        const float lift = glm::smoothstep(.08f, .51f, t);
+        const float stand = glm::smoothstep(.63f, 1.f, t);
+        const float along = runUp * glm::smoothstep(0.f, .25f, t) +
+            (distance - runUp) * glm::smoothstep(.44f, .84f, t);
+        auto feet = path.start + travel * (along / distance);
+        feet.y = glm::mix(path.start.y, path.landing.y, lift) + .065f * lift * (1 - stand);
+        const float tuck = std::min(1.f, (path.landing.y - path.start.y) / tuckHeight);
+        return {feet, tuck * lift * (1 - stand)};
+    }
     const float approach = std::min(1.f, t / .52f);
     // Leave some forward velocity for the first stride on landing. Releasing
     // the input lets normal braking absorb that momentum.
@@ -55,20 +69,24 @@ bool PlayerVault::valid() const {
     const auto axis = travel / distance;
     const auto offset = horizontal(ledge - start);
     const float approach = glm::dot(offset, axis);
-    return progress >= 0 && progress < 1 && approach > 0 && approach <= reach + .002f &&
-        distance - approach > .4f && distance - approach < 1.55f &&
-        glm::length(offset - approach * axis) < .005f &&
-        ledge.y > start.y && ledge.y - start.y <= maxHeight &&
-        std::abs(landing.y - start.y) <= maxLandingChange;
+    if (!(progress >= 0 && progress < 1 && approach > 0 && approach <= reach + .002f &&
+          glm::length(offset - approach * axis) < .005f)) return false;
+    const float rise = ledge.y - start.y;
+    const float beyond = distance - approach;
+    if (climb)
+        return rise >= minClimb && rise <= maxClimb && std::abs(beyond - platformInset) < .005f &&
+            std::abs(landing.y - ledge.y) <= .045f;
+    return beyond > .4f && beyond < 1.55f && rise > 0 && rise <= maxHeight &&
+           std::abs(landing.y - start.y) <= maxLandingChange;
 }
 
-std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const CollisionWorld& world) const {
-    // Run only on a fresh grounded jump. The client sends ordinary movement
-    // intent, so prediction and authority each have to find a viable route.
+std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const CollisionWorld& world,
+                                                    float jumpVelocity, bool allowClimb) const {
+    // Prediction and authority each find a route from ordinary movement input.
     const float tuckHeight = config_.height - stanceHeight(PlayerStance::Crouched);
     if (posture_ != 0 || proneRequested_ || input.crouch || input.forward < .5f ||
         std::abs(input.right) > .35f || std::abs(lean_) > .05f || input.swingMovementScale < 1 ||
-        config_.gravity <= 0 || verticalVelocity_ <= 0 || tuckHeight < .3f ||
+        config_.gravity <= 0 || jumpVelocity <= 0 || tuckHeight < .3f ||
         movementSpeed(input.run) < 1.f || groundNormal_.y < .96f) return {};
     const float angle = glm::radians(bodyYawDegrees_);
     const vec3 forward{std::cos(angle), 0, std::sin(angle)};
@@ -77,31 +95,44 @@ std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const
     if (speed > .5f && glm::dot(horizontalVelocity_, glm::vec2(forward.x, forward.z)) < .8f * speed)
         return {};
 
-    // Find both faces of one low static obstacle. A step, a slope or a deep
-    // platform has no qualifying pair of opposing faces at this height.
+    // A close opposing face identifies a thin barrier. Require an explicit
+    // jump and a continuous, deep top to finish on a platform instead.
     const auto probe = feet_ + (config_.stepHeight + .025f) * up;
     const auto near = world.staticSurface(probe, probe + reach * forward);
     if (!near || glm::dot(near->normal, forward) > -.95f) return {};
     const auto far = world.staticSurface(near->point + (maxDepth + .01f) * forward, near->point + .03f * forward);
-    if (!far || glm::dot(far->normal, forward) < .95f) return {};
-    const float depth = glm::distance(near->point, far->point);
-    if (depth < .14f || depth > maxDepth) return {};
+    const bool climb = !far;
+    if (climb && !allowClimb) return {};
+    const float depth = climb ? platformInset + config_.radius + .10f : glm::distance(near->point, far->point);
+    if (!climb && (glm::dot(far->normal, forward) < .95f || depth < .14f || depth > maxDepth)) return {};
 
     // Check top support across the palm span and through the crossing.
-    const float jumpRise = verticalVelocity_ * verticalVelocity_ / (2 * config_.gravity);
-    const float ceiling = feet_.y + std::min(maxHeight, jumpRise + .25f);
+    const float jumpRise = jumpVelocity * jumpVelocity / (2 * config_.gravity);
+    const float ceiling = feet_.y + (climb ? std::min(maxClimb, jumpRise + .85f) :
+                                            std::min(maxHeight, jumpRise + .25f));
     const auto top = [&](vec3 p) { return world.staticGroundAt(p.x, p.z, probe.y, ceiling); };
     const auto support = top(near->point + .06f * forward);
     if (!support) return {};
+    if (climb) {
+        // Don't pair a short wall with an unrelated shelf above it.
+        auto lip = near->point;
+        lip.y = support->height - .04f;
+        const auto face = world.staticSurface(lip - .08f * forward, lip + .08f * forward);
+        if (!face || glm::distance(lip, face->point) > .025f || glm::dot(face->normal, forward) > -.95f)
+            return {};
+    }
+    const int intervals = climb ? 6 : 2;
     for (float lateral : {-.21f, 0.f, .21f}) {
-        for (float along : {.06f, .5f * depth, depth - .06f}) {
+        for (int i = 0; i <= intervals; ++i) {
+            const float along = glm::mix(.06f, depth - .06f, float(i) / intervals);
             const auto hit = top(near->point + along * forward + lateral * right);
             if (!hit || hit->normal.y < .98f || std::abs(hit->height - support->height) > .025f) return {};
         }
     }
 
-    auto end = far->point + (config_.radius + .28f) * forward;
+    auto end = climb ? near->point + platformInset * forward : far->point + (config_.radius + .28f) * forward;
     const auto ground = [&](vec3 p) {
+        if (climb) return top(p);
         return world.staticGroundAt(p.x, p.z, feet_.y - maxLandingChange, feet_.y + maxLandingChange);
     };
     const auto floor = ground(end);
@@ -111,7 +142,7 @@ std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const
         if (!hit || !walkable(hit->normal) || std::abs(hit->height - floor->height) > .065f) return {};
     }
     end.y = floor->height + (config_.radius + config_.skin) / floor->normal.y - config_.radius;
-    PlayerVault path{feet_, {near->point.x, support->height, near->point.z}, end};
+    PlayerVault path{feet_, {near->point.x, support->height, near->point.z}, end, 0, climb};
     if (!path.valid()) return {};
     for (int i = 1; i <= pathSamples; ++i) {
         const auto p = sample(path, float(i) / pathSamples, config_.radius, tuckHeight);
@@ -122,7 +153,8 @@ std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const
 
 bool FPSController::advanceVault(float dt, const CollisionWorld& world) {
     auto& path = *vault_;
-    const float duration = .62f + .12f * glm::length(horizontal(path.landing - path.start));
+    const float duration = path.climb ? .93f + .30f * (path.ledge.y - path.start.y) :
+        .62f + .12f * glm::length(horizontal(path.landing - path.start));
     const float next = std::min(1.f, path.progress + dt / duration);
     const int steps = std::max(1, int(std::ceil((next - path.progress) * pathSamples)));
     const float tuck = config_.height - stanceHeight(PlayerStance::Crouched);
@@ -142,7 +174,7 @@ bool FPSController::advanceVault(float dt, const CollisionWorld& world) {
     }
     // The final tick can be much shorter than dt. Use the curve's endpoint
     // tangent there so the exit speed doesn't depend on a fractional tick.
-    const float exitSpeed = 2 * runOutDistance / ((1 - runOutStart) * duration);
+    const float exitSpeed = path.climb ? 0 : 2 * runOutDistance / ((1 - runOutStart) * duration);
     const auto velocity = next < 1 ? (feet_ - previous) / dt :
         glm::normalize(horizontal(path.landing - path.start)) * exitSpeed;
     horizontalVelocity_ = {velocity.x, velocity.z};

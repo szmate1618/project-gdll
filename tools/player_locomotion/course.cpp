@@ -45,8 +45,20 @@ viewer::Model course() {
     const vec3 lip{1.f, .62f, .18f};
     block(obstacles, vaultLane - 1.25f, vaultLane + 1.25f, -.36f, 0, .76f, .76f, lip);
     block(obstacles, vaultLane - 1.25f, vaultLane + 1.25f, -4.48f, -4, .90f, .90f, lip);
+    block(obstacles, climbLane - 1.4f, climbLane + 1.4f, -.4f, 0, .86f, .86f, lip);
+    block(obstacles, climbLane - 1.4f, climbLane + 1.4f, -10.6f, -5.5f, 1.45f, 1.45f, {.28f, .77f, .72f});
     model.boundsMin = {-extent, -.05f, -extent};
-    model.boundsMax = {extent, 1.3f, extent};
+    model.boundsMax = {extent, 1.45f, extent};
     return model;
+}
+
+viewer::FPSInput traversalReplay(float seconds) {
+    // Run over the first barrier without jumping, then walk to the platform
+    // and use the same forward jump as an interactive climb.
+    viewer::FPSInput input;
+    if (seconds >= .3f && seconds < 5.38f) input.forward = 1;
+    input.run = input.forward > 0 && seconds < 2.42f;
+    input.jump = seconds >= 3.15f && seconds < 3.25f;
+    return input;
 }
 } // namespace locomotion

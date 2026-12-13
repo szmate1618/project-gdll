@@ -36,6 +36,7 @@ converted models out of Git and public archives.
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx"
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --stances --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --vault --no-contacts
+python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --traversal --no-contacts
 ```
 
 | Control | Action |
@@ -45,12 +46,14 @@ python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" 
 | Q/E, up/down arrows, G | Lean, look up/down, hold to preview a two-handed reach |
 | Left drag or left/right arrow | Turn the player |
 | Right drag, scroll wheel | Orbit independently, zoom |
-| Space | Jump or vault while moving forward toward a low barrier |
+| Shift + W | Run straight at a low barrier to vault automatically |
+| Space | Jump, vault a low barrier or climb onto a platform while moving forward |
 | F | Toggle knee and contact markers. Teal marks planted feet. Orange marks landing targets or wrist targets. |
 | P | Start or stop the stairs and jump replay |
 | T | Start or stop the directional replay |
 | V | Start or stop the stance and upper-body replay |
 | B | Start or stop the low vault replay |
+| N | Start or stop the running vault and platform climb replay |
 | R, Esc | Reset to manual control, exit |
 
 Walk straight ahead to climb three 18 cm steps. The left lane has a ramp,
@@ -62,9 +65,12 @@ into a curving run and a turn in place. Pass `--stances` to see a crouch walk,
 two-handed reach, prone transition, crawl, turn, lean and recovery to standing.
 Those three loops last 12 seconds. Pass `--vault` for a 5.5-second run over
 the 76 cm and 90 cm barriers in the outer lane, 12 m to the right of spawn.
-Use `--no-contacts` to hide markers. Add `--record 330` for the vault loop or
-`--record 720` for a longer loop to stream PPM frames at 60 fps from a hidden
-window to stdout.
+Pass `--traversal` for a six-second run over an 86 cm barrier followed by
+a climb onto a 1.45 m platform, 12 m to the left of spawn. The script sends
+one jump press, at the platform. Use `--no-contacts` to hide markers. Add
+`--record 360` for the traversal loop, `--record 330` for the vault loop or
+`--record 720` for a longer loop to stream PPM frames at 60 fps from a
+hidden window to stdout.
 
 ## Try the rig in multiplayer
 
@@ -97,8 +103,8 @@ The local first-person view and character editor stay unchanged.
   presentation clock freezes the gait while seats and hands can still follow
   their moving objects. Large corrections, long gaps, departures, reconnects,
   mission restarts and seat changes discard stale contacts.
-- [Protocol 95](../multiplayer/protocol.hpp) carries the current vault and
-  optional grip in the player snapshot. Rebuild both client and server. An empty
+- [Protocol 96](../multiplayer/protocol.hpp) carries the run-up, current
+  traversal and optional grip. Rebuild both client and server. An empty
   hand costs no grip bytes. A held prop adds a one-byte kind, a point in metres
   and, for replicated bodies, a stable ID. A grip editor with no body adds
   only the kind. Joint matrices and model data stay on the client.
@@ -199,14 +205,20 @@ reversals and blocked rises. The movement controller owns timing and clearance.
 
 ### Low vaults
 
-Move forward upright and press Space within 85 cm of the near face. The
-[controller](../src/player_vault.cpp) checks for opposing static faces,
+Run upright toward a low barrier with **Shift + W**. After a metre of
+uninterrupted forward travel above the configured walking speed, the
+[controller](../src/player_vault.cpp) can vault automatically within 85 cm.
+Release Shift before that range to stop against cover. Actual travel after
+collision counts, so running in place against a wall cannot build a run-up.
+For a manual vault, move forward and press **Space** within the same range.
+
+The controller checks for opposing static faces,
 a nearly level top with support for both palms and a clear landing at about
 the starting elevation. The default step limit remains 30 cm. The vault
 probe starts 2.5 cm higher. The maximum top height is the player's current
 ballistic jump rise plus 25 cm, capped at 95 cm. Depth along the approach
-must be 14–65 cm. An unsuitable approach or obstruction leaves the ordinary
-jump available. Walking into a barrier alone never initiates a vault.
+must be 14–65 cm. A failed automatic check leaves running unchanged. A failed
+manual check gives an ordinary jump. Walking alone never initiates a vault.
 
 The controller checks the changing capsule along the whole route before
 committing. It rechecks each advance against live colliders. If a body moves
@@ -215,11 +227,26 @@ look around while the crossing direction stays fixed. The same jump and
 landing loads and landing noise apply. The rig braces the wrists on the lip,
 brings one knee through first and releases the hands before touchdown.
 
-The client sends the existing movement command. Prediction and authority
-each find a path from their own scene. Checkpoints carry a presence flag and,
-while active, three world points and a normalized time. Reconciliation can
-resume mid-vault or cancel a local prediction. Remote playback interpolates
-progress while the hand targets stay fixed to the ledge.
+### Platform climbs
+
+Move forward upright and press **Space** within 85 cm of a higher platform.
+The controller checks that the top connects to the front face, supports both
+palms and extends roughly a metre back with room to stand. The platform must
+rise at least 55 cm. The upper limit is the player's current jump rise plus
+85 cm, capped at 1.55 m. Running alone never initiates a climb.
+
+The rig shortens the last stride and eases the arm swing near a wall so a
+late jump can start close to the face. The player pulls up, lifts the knees
+over the lip and stands 60 cm back from the edge. The lead foot plants first. Both soles
+stay fixed while the torso rises. The same clearance, interruption, noise
+and exertion rules apply as for vaults.
+
+Both moves use the existing movement command. Prediction and authority each
+find a path from their own scene. Checkpoints carry the running distance and
+a presence flag. Active paths add the move type, three world points and
+normalized progress. Reconciliation can replay the run-up, resume either
+move or cancel a prediction. Remote playback interpolates progress while
+keeping the hand targets fixed to the ledge.
 
 ### Requirements for the foot solver
 
@@ -248,9 +275,10 @@ lean against a wall, alternating crawl reaches, a ramp and prone turns.
 [Remote playback tests](../multiplayer/tests/test_remote_locomotion.cpp) cover
 independent hand targets, reach limits, stale contacts, mixed stances, moving
 grabs, four seats, steering, seat swaps and same-frame exits.
-[Vault tests](../tests/test_player_vault.cpp) check route clearance,
-interruption, replay, landing and step rejection. The [multiplayer tests](../multiplayer/tests/test_multiplayer.cpp)
-also exercise delayed acknowledgement and a blocked landing known only to the server.
+[Traversal tests](../tests/test_player_vault.cpp) check run-up, stopping at
+cover, route clearance, interruption, replay and landing. The
+[multiplayer tests](../multiplayer/tests/test_multiplayer.cpp) also exercise
+delayed acknowledgement and a blocked landing known only to the server.
 
 ### Next steps
 
@@ -262,9 +290,6 @@ also exercise delayed acknowledgement and a blocked landing known only to the se
 2. **Refine contact placement.** Author wheel centres and floor heights for
    individual vehicles. Add palm orientation and a second authored contact
    for two-handed items, then check clearance across the full reach.
-3. **Extend traversal.** Evaluate automatic vault triggers on a sustained
-   approach, with an explicit way to stop against cover. Treat climbing onto
-   a deep platform separately from crossing a narrow barrier.
 
 ### When to try motion matching
 

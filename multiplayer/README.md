@@ -728,7 +728,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 95. Rebuild both client and server together.
+The current wire protocol is version 96. Rebuild both client and server together.
 Sword, Axe, and gripped crafted items use left click and drag for swings and
 right click for one forward thrust per press. The server owns contacts and
 damage; snapshots publish attack kind, stopped contact pose, and latched
@@ -1087,12 +1087,15 @@ without waiting for a server response. It retains unacknowledged inputs; each ne
 authoritative snapshot restores the complete confirmed movement state and
 replays those inputs to recover the current predicted position.
 
-For a [low vault](../tasks/player-locomotion.md#low-vaults), approach a narrow
-static barrier while standing, hold **W** and press **Space** within 85 cm.
-The server checks the path and landing independently. Snapshots carry the
-takeoff, ledge, landing and progress during the crossing. A late correction
-can resume the vault or replace it with an ordinary jump. Other clients use
-the same ledge to keep the hands planted while the body passes over it.
+Run straight at a narrow barrier with **Shift + W** for an
+[automatic vault](../tasks/player-locomotion.md#low-vaults). Release Shift
+before reaching 85 cm to stop against cover. Hold **W** and press **Space**
+within that distance to vault manually or [climb onto a higher
+platform](../tasks/player-locomotion.md#platform-climbs). The server checks
+the approach, path and landing independently. Snapshots include the running
+distance and, during traversal, the move type, takeoff, ledge, landing and
+progress. A correction can resume either move, keep a runner grounded or
+restore an ordinary jump. Other clients use the same ledge for hand contact.
 
 The camera interpolates position every rendered frame between the last two
 predicted movement steps, using the remaining fraction of the client's fixed-step

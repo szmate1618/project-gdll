@@ -217,12 +217,15 @@ void movement(Wire& w, viewer::FPSState& s) {
     if (std::abs(s.lean) > 1) throw std::runtime_error("Invalid player lean");
     w.number(s.posture);
     if (s.posture < 0 || s.posture > 2) throw std::runtime_error("Invalid player posture");
+    w.number(s.vaultRunUp);
+    if (!(s.vaultRunUp >= 0 && s.vaultRunUp <= 1)) throw std::runtime_error("Invalid vault run-up");
     bool vaulting = s.vault.has_value();
     w.flag(vaulting);
     if (vaulting) {
         if (w.reading) s.vault.emplace();
         auto& path = *s.vault;
         w.vector(path.start); w.vector(path.ledge); w.vector(path.landing); w.number(path.progress);
+        w.flag(path.climb);
         if (!path.valid() || s.grounded || s.posture > 1)
             throw std::runtime_error("Invalid player vault");
     } else if (w.reading) s.vault.reset();

@@ -2729,7 +2729,7 @@ fires. Seated lean ignores vehicle hull collision.
 | F2 | Open / close the Skills visual prototype |
 | F8 | Switch to free-fly mode |
 | F9 | Switch to walking mode at the camera position and fall onto the surface below; recover to safe ground if needed |
-| Space | Jump or vault a low barrier on foot, get up from prone, or brake while driving |
+| Space | Jump, vault a low barrier, climb onto a platform, get up from prone or brake while driving |
 | Enter | Enter a nearby stopped car from walking mode; exit beside it when stopped and clear |
 | Ctrl (hold) | Crouch on the ground; tuck legs in the air without lowering the camera |
 | C | Toggle prone in walking mode; an airborne press waits for landing |
@@ -3658,12 +3658,19 @@ Gravity is 9.81 m/s² and an ordinary grounded jump launches at 3.8 m/s, produci
 roughly 0.74 m above standing height on flat ground. Holding Space does not
 repeat jumps, and presses in the air do not add another jump.
 
-For a [low vault](../tasks/player-locomotion.md#low-vaults), approach a narrow
-static barrier head-on while standing. Hold **W** and press **Space** within
-85 cm of its front face. The controller checks the top, headroom and landing.
-It can clear barriers up to 95 cm high and 14–65 cm deep, depending on jump
-capacity. A failed check gives an ordinary jump. Walking into the obstacle
-without pressing Space keeps the usual 30 cm step limit.
+Run straight at a low, narrow barrier with **Shift + W** to
+[vault automatically](../tasks/player-locomotion.md#low-vaults). The player
+needs a metre of uninterrupted running above walking speed. Release Shift
+before coming within 85 cm to stop against cover. Walking retains the usual
+30 cm step limit. Vaults can clear static barriers up to 95 cm high and
+14–65 cm deep, provided the far side is clear and close to level.
+
+While standing, hold **W** and tap **Space** within 85 cm to vault manually
+or [climb onto a platform](../tasks/player-locomotion.md#platform-climbs)
+up to 1.55 m high. Climbs need about a metre of flat top and room to stand.
+Both moves depend on jump capacity, headroom and a supported landing.
+If the checks fail, Space gives an ordinary jump and running alone continues
+with normal collision.
 
 At default muscle mass, stamina starts full and uses a normalized **0–1** value.
 [Muscle mass](PLAYER_ATTRIBUTES.md) changes capacity, jump height, movement speed,

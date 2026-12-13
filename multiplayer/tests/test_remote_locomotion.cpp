@@ -324,6 +324,14 @@ int main() try {
         require(glm::distance(plantedWrist, glm::vec3(-arm.s * .21f, .846f, -.06f)) < .005f,
                 "Resting guard or look direction broke vault support");
     }
+    p.movement.feet = {0,1.12f,.34f};
+    p.movement.vault = viewer::PlayerVault{{0,.002f,.7f}, {0,1.45f,0}, {0,1.452f,-.6f}, .36f, true};
+    sample(1.70);
+    for (const auto& arm : {left, right}) {
+        const auto plantedWrist = point(*playback.palette(2), arm.hand, arm.wrist);
+        require(glm::distance(plantedWrist, glm::vec3(-arm.s * .21f, 1.496f, -.06f)) < .005f,
+                "Joining during the pull-up lost a high ledge contact");
+    }
     playback.clear();
     require(!playback.palette(6) && !playback.palette(7), "Reconnect retained actors");
 } catch (const std::exception& e) {

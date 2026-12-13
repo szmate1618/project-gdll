@@ -61,9 +61,11 @@ private:
     void solveLegs(float yaw, float dt, const FPSState& player, const CollisionWorld& world);
     void crouch(float weight);
     void vault(const PlayerVault& path);
+    void climb(const PlayerVault& path, glm::vec3 forward, glm::vec3 right);
     void crawl(float dt, const FPSState& player, const CollisionWorld& world, float prone);
     void updateStance(float dt, glm::vec3 velocity, float facing, bool bothDown);
     void advanceFeet(float dt, glm::vec3 velocity, float facing, const CollisionWorld& world);
+    void limitWallStride(const CollisionWorld& world, glm::vec3 origin, float yaw);
     void separateSwings(const CollisionWorld& world);
     void sampleGait(float dt, float interval);
     const PlayerGaits& gaits_;

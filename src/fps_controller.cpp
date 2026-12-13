@@ -84,6 +84,7 @@ void FPSController::teleport(glm::vec3 feet) {
     bodyYawDegrees_ = -90;
     posture_ = 0;
     vault_.reset();
+    vaultRunUp_ = 0;
     noiseEmitter_.reset();
     noises_.clear();
 }
@@ -223,14 +224,23 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
         proneRequested_ = false;
         jump = false;
     }
-    if (jump && grounded_) {
-        takeoffStance_ = stance_;
+    const bool runningForward = grounded_ && input.run && input.forward >= .85f && std::abs(input.right) < .2f &&
+        !input.jump && !input.crouch && !proneRequested_ && posture_ == 0 && std::abs(input.lean) < .05f &&
+        input.swingMovementScale >= 1;
+    if (!runningForward || jump) vaultRunUp_ = 0;
+    if (grounded_ && (jump || vaultRunUp_ >= 1)) {
         // Ballistic height is proportional to the square of takeoff velocity.
         const float penalty = playerEquipmentPenalties(equipmentMassKg_, attributes_.lowerBodyMuscleMass()).jumpHeight;
-        verticalVelocity_ = config_.jumpVelocity * std::sqrt(attributes_.jumpHeightMultiplier() * (1 - penalty));
-        vault_ = planVault(input, world);
-        grounded_ = false;
-        exertion_.load += config_.exertion.jumpLoad;
+        const float launch = config_.jumpVelocity * std::sqrt(attributes_.jumpHeightMultiplier() * (1 - penalty));
+        vault_ = planVault(input, world, launch, jump);
+        // A failed automatic probe must leave ordinary running untouched.
+        if (jump || vault_) {
+            vaultRunUp_ = 0;
+            takeoffStance_ = stance_;
+            verticalVelocity_ = launch;
+            grounded_ = false;
+            exertion_.load += config_.exertion.jumpLoad;
+        }
     }
     if (vault_ && advanceVault(dt, world)) {
         if (grounded_) exertion_.load += config_.exertion.landingLoad;
@@ -242,6 +252,7 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
     if (grounded_) takeoffStance_ = stance_;
 
     const bool airborne = !grounded_;
+    const auto start = feet_;
     const glm::vec3 movement = updateHorizontalMovement(dt, input);
 
     // Limit displacement in addition to timestep, including fast falls. Each
@@ -298,6 +309,12 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
             snapToGround(world, snap);
         }
     }
+    if (runningForward && grounded_ && !airborne) {
+        // Momentum persists against walls. Only credit actual ground travel
+        // above walking speed, so a held run key cannot climb out of cover.
+        const float travel = glm::dot(glm::vec2(feet_.x - start.x, feet_.z - start.z), movementIntent_);
+        vaultRunUp_ = travel > config_.walkSpeed * dt ? std::min(1.f, vaultRunUp_ + travel) : 0;
+    } else vaultRunUp_ = 0;
     if (airborne && grounded_) exertion_.load += config_.exertion.landingLoad;
     const auto movingStance = grounded_ ? stance_ : takeoffStance_;
     const bool running = input.run && movingStance == PlayerStance::Standing &&
@@ -310,7 +327,7 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
 FPSState FPSController::movementState() const {
     return {feet_, groundNormal_, verticalVelocity_, accumulator_, stance_, takeoffStance_,
             grounded_, jumpHeld_, jumpQueued_, proneRequested_, proneQueued_, bodyYawDegrees_, posture_, horizontalVelocity_,
-            exertion_, movementIntent_, injuryMovement_, attributes_, equipmentMassKg_, lean_, vault_};
+            exertion_, movementIntent_, injuryMovement_, attributes_, equipmentMassKg_, lean_, vault_, vaultRunUp_};
 }
 
 void FPSController::restoreMovement(const FPSState& state) {
@@ -320,6 +337,7 @@ void FPSController::restoreMovement(const FPSState& state) {
     if (!finiteVector(state.feet) || !finiteVector(state.groundNormal) ||
         !std::isfinite(state.verticalVelocity) || !std::isfinite(state.accumulator) ||
         (state.vault && (!state.vault->valid() || state.grounded || state.posture > 1)) ||
+        !(state.vaultRunUp >= 0 && state.vaultRunUp <= 1) ||
         !std::isfinite(state.bodyYawDegrees) || !std::isfinite(state.lean) || std::abs(state.lean) > 1 ||
         !std::isfinite(state.horizontalVelocity.x) || !std::isfinite(state.horizontalVelocity.y) ||
         !state.exertion.valid(state.attributes.baseStats()) || !state.injuryMovement.valid() ||
@@ -352,6 +370,7 @@ void FPSController::restoreMovement(const FPSState& state) {
     posture_ = state.posture;
     lean_ = state.lean;
     vault_ = state.vault;
+    vaultRunUp_ = state.vaultRunUp;
     noises_.clear();
 }
 
@@ -371,6 +390,7 @@ void FPSController::restSeated(float dt) {
     noises_.clear();
     if (!std::isfinite(dt) || dt <= 0) return;
     vault_.reset();
+    vaultRunUp_ = 0;
     movementIntent_ = {0, 0};
     accumulator_ += std::min(dt, 1.f);
     while (accumulator_ + 1.0e-9 >= static_cast<double>(config_.fixedDt)) {
@@ -390,6 +410,7 @@ void FPSController::standGuard(float dt) {
     if (!std::isfinite(dt) || dt <= 0) return;
     noises_.clear();
     vault_.reset();
+    vaultRunUp_ = 0;
     horizontalVelocity_ = {}; verticalVelocity_ = 0; movementIntent_ = {};
     jumpHeld_ = jumpQueued_ = proneQueued_ = false;
     lean_ = 0;
@@ -400,6 +421,7 @@ void FPSController::restSleeping(float dt) {
     if (!std::isfinite(dt) || dt <= 0) return;
     noises_.clear();
     vault_.reset();
+    vaultRunUp_ = 0;
     horizontalVelocity_ = {}; verticalVelocity_ = 0; movementIntent_ = {};
     jumpHeld_ = jumpQueued_ = proneQueued_ = false;
     lean_ = 0;

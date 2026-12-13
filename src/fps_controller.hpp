@@ -58,6 +58,7 @@ struct FPSInput {
 struct PlayerVault {
     glm::vec3 start{}, ledge{}, landing{};
     float progress = 0; // 0 at takeoff, 1 at touchdown.
+    bool climb = false; // Finish standing on the platform instead of beyond it.
     bool valid() const;
 };
 
@@ -79,6 +80,7 @@ struct FPSState {
     float equipmentMassKg = 0; // Server-owned inventory total, retained for movement replay.
     float lean = 0; // Collision-limited upper body pose, [-1,1].
     std::optional<PlayerVault> vault;
+    float vaultRunUp = 0; // Actual uninterrupted forward running distance, capped at one metre.
 };
 
 class FPSController {
@@ -128,7 +130,8 @@ private:
     bool resolve(const CollisionWorld& world, bool horizontal, glm::vec3 previous);
     bool snapToGround(const CollisionWorld& world, float distance);
     bool tryStep(glm::vec3 previous, glm::vec3 requested, const CollisionWorld& world);
-    std::optional<PlayerVault> planVault(const FPSInput& input, const CollisionWorld& world) const;
+    std::optional<PlayerVault> planVault(const FPSInput& input, const CollisionWorld& world,
+                                         float jumpVelocity, bool allowClimb) const;
     bool advanceVault(float dt, const CollisionWorld& world);
     void turnBody(float yawDegrees, const CollisionWorld& world);
     [[nodiscard]] CollisionBox proneBox(glm::vec3 feet, float yawDegrees, float posture) const;
@@ -167,6 +170,7 @@ private:
     float posture_ = 0;
     float lean_ = 0;
     std::optional<PlayerVault> vault_;
+    float vaultRunUp_ = 0;
     PlayerNoiseEmitter noiseEmitter_;
     std::vector<NoiseEvent> noises_;
 };
