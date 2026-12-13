@@ -43,6 +43,22 @@ struct PlayerMotionMatch {
     }
 };
 
+// One-shot entry and playback are independent of the looping stride clock.
+struct PlayerTransition {
+    enum class Kind { start, sideStart, stop, sprintStop, sideStop, cut, sprintCut, none };
+    Kind kind = Kind::none;
+    bool mirrored = false;
+    float age = 0, weight = 0;
+};
+
+struct PlayerStepContacts {
+    unsigned support = 0; // Left = 1, right = 2.
+    bool opening = false;
+    unsigned supportMask(bool mirrored) const {
+        return mirrored ? ((support & 1u) << 1) | ((support & 2u) >> 1) : support;
+    }
+};
+
 class PlayerMotionIndex {
 public:
     PlayerMotionMatch search(const PlayerMotionQuery& query, const PlayerMotionMatch& current) const;
@@ -64,9 +80,12 @@ private:
 class PlayerMotionMatcher {
 public:
     void apply(PlayerGaitPose& gait, const PlayerGaits& clips, const PlayerLocomotionPose& previous,
-               glm::vec3 root, glm::vec3 velocity, float yaw, float phase, float dt);
+               glm::vec3 root, glm::vec3 velocity, float yaw, float phase, PlayerStepContacts contacts, float dt);
+    const PlayerTransition& transition() const { return transition_; }
 private:
     PlayerMotionMatch from_, to_;
+    PlayerTransition transition_;
+    glm::vec2 velocity_{};
     glm::vec3 root_{}, pelvis_{};
     std::array<glm::vec3, 2> soles_{};
     std::array<glm::quat, 2> arms_{}, forearms_{};

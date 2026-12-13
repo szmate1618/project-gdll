@@ -12,7 +12,7 @@
 #include <string>
 
 namespace {
-enum class Replay { none, course, directions, curves, stops, stances, vault, traversal };
+enum class Replay { none, course, directions, curves, transitions, stops, stances, vault, traversal };
 
 struct Options {
     std::filesystem::path model, key;
@@ -32,6 +32,7 @@ Options parse(int argc, char** argv) {
         } else if (option == "--replay") result.replay = Replay::course;
         else if (option == "--directions") result.replay = Replay::directions;
         else if (option == "--curves") result.replay = Replay::curves;
+        else if (option == "--transitions") result.replay = Replay::transitions;
         else if (option == "--stops") result.replay = Replay::stops;
         else if (option == "--stances") result.replay = Replay::stances;
         else if (option == "--vault") result.replay = Replay::vault;
@@ -45,7 +46,7 @@ Options parse(int argc, char** argv) {
             if (result.replay == Replay::none) result.replay = Replay::course;
         } else throw std::invalid_argument("Usage: player_locomotion_demo [--mannequin FILE.gdr KEY] "
                                            "[--no-contacts] [--blend-only] [--replay|--directions|--curves|"
-                                           "--stops|--stances|--vault|--traversal] [--record FRAMES]");
+                                           "--transitions|--stops|--stances|--vault|--traversal] [--record FRAMES]");
     }
     return result;
 }
@@ -71,6 +72,7 @@ void key(GLFWwindow* window, int button, int, int action, int) {
         case GLFW_KEY_P: mode = Replay::course; break;
         case GLFW_KEY_T: mode = Replay::directions; break;
         case GLFW_KEY_Y: mode = Replay::curves; break;
+        case GLFW_KEY_U: mode = Replay::transitions; break;
         case GLFW_KEY_M: mode = Replay::stops; break;
         case GLFW_KEY_V: mode = Replay::stances; break;
         case GLFW_KEY_B: mode = Replay::vault; break;
@@ -98,6 +100,7 @@ viewer::FPSInput inputFor(GLFWwindow* window, Controls& c, float dt, float time)
     viewer::FPSInput input;
     if (c.replay == Replay::directions) return locomotion::directionReplay(time);
     if (c.replay == Replay::curves) return locomotion::curveReplay(time);
+    if (c.replay == Replay::transitions) return locomotion::transitionReplay(time);
     if (c.replay == Replay::stops) return locomotion::stopReplay(time);
     if (c.replay == Replay::traversal) return locomotion::traversalReplay(time);
     if (c.replay == Replay::vault) {
@@ -186,6 +189,7 @@ void run(GLFWwindow* window, const Options& options) {
             glm::vec3 spawn{0, 1.7f, start};
             if (c.replay == Replay::stops) spawn = locomotion::stopSpawn;
             if (c.replay == Replay::curves) spawn = locomotion::curveSpawn;
+            if (c.replay == Replay::transitions) spawn = locomotion::transitionSpawn;
             if (vault) spawn = {locomotion::vaultLane, 1.7f, 3.2f};
             if (traversal) spawn = {locomotion::climbLane, 1.7f, 4.2f};
             if (!player.spawn(spawn, world))
@@ -195,7 +199,8 @@ void run(GLFWwindow* window, const Options& options) {
             c.toggleProne = false;
             c.yaw = -90;
             c.pitch = c.reach = 0;
-            c.orbit = directions || c.replay == Replay::curves ? -165.f : c.replay == Replay::stops ? -108.f :
+            c.orbit = c.replay == Replay::transitions ? -120.f :
+                directions || c.replay == Replay::curves ? -165.f : c.replay == Replay::stops ? -108.f :
                 vault || traversal ? -94.f : c.replay == Replay::stances ? -110.f :
                 c.replay == Replay::course ? -57.f : -18.f;
             focusY = .9f;
@@ -221,6 +226,8 @@ void run(GLFWwindow* window, const Options& options) {
         const float pan = traversal ? 24.f * glm::smoothstep(1.7f, 3.4f, elapsed) - 48.f * glm::smoothstep(3.8f, 5.9f, elapsed) :
             vault ? -37.f * glm::smoothstep(1.9f, 3.4f, elapsed) :
             c.replay == Replay::stops ? 32.f * glm::smoothstep(6.7f, 9.8f, elapsed) :
+            c.replay == Replay::transitions ? -50.f * (glm::smoothstep(1.6f, 2.15f, elapsed) -
+                glm::smoothstep(3.26f, 3.8f, elapsed) + glm::smoothstep(5.3f, 5.9f, elapsed)) :
             c.replay == Replay::directions ? 72.f * (glm::smoothstep(3.9f, 6.2f, elapsed) -
                 glm::smoothstep(9.8f, 11.9f, elapsed)) : 0;
         const float angle = glm::radians(c.yaw + c.orbit + pan), elevation = glm::radians(c.elevation);
@@ -259,7 +266,8 @@ int main(int argc, char** argv) try {
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_SAMPLES, 4);
     const char* title = "Player locomotion   |   WASD move   Shift run   Alt slow   Space jump   Ctrl crouch   C prone   "
-                        "Q/E lean   G reach   F contacts   P course   T directions   Y curves   M stops   V stances   B vault   N traversal   R reset";
+                        "Q/E lean   G reach   F contacts   P course   T directions   Y curves   U transitions   "
+                        "M stops   V stances   B vault   N traversal   R reset";
     auto* window = viewer::createApplicationWindow({1280, 720}, title, false, options.record);
     if (!window) throw std::runtime_error("Cannot create OpenGL window");
     glfwMakeContextCurrent(window);

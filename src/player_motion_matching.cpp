@@ -177,7 +177,14 @@ PlayerMotionMatch PlayerMotionIndex::search(const PlayerMotionQuery& query, cons
 }
 
 void PlayerMotionMatcher::apply(PlayerGaitPose& gait, const PlayerGaits& clips, const PlayerLocomotionPose& previous,
-                                glm::vec3 root, glm::vec3 velocity, float yaw, float phase, float dt) {
+                                glm::vec3 root, glm::vec3 velocity, float yaw, float phase,
+                                PlayerStepContacts contacts, float dt) {
+    const auto facing = heading(glm::radians(yaw));
+    const auto local = [facing](glm::vec3 p) {
+        const glm::vec2 flat(p.x, p.z);
+        return glm::vec3(glm::dot(flat, facing), glm::dot(flat, rightOf(facing)), p.y);
+    };
+    const auto travel = glm::vec2(local(velocity));
     const float speed = glm::length(velocity);
     const float response = 1.f - std::exp(-15.f * dt);
     acceleration_ = glm::mix(acceleration_, std::clamp((speed - previous.speed) / dt, -20.f, 10.f), response);
@@ -185,13 +192,8 @@ void PlayerMotionMatcher::apply(PlayerGaitPose& gait, const PlayerGaits& clips, 
     turnRate_ = glm::mix(turnRate_, std::clamp(turn, -3.f, 3.f), response);
     if (lastDt_ > 0 && elapsed_ >= searchInterval) {
         elapsed_ = std::fmod(elapsed_, searchInterval);
-        const auto facing = heading(glm::radians(yaw));
-        const auto local = [facing](glm::vec3 p) {
-            const glm::vec2 flat(p.x, p.z);
-            return glm::vec3(glm::dot(flat, facing), glm::dot(flat, rightOf(facing)), p.y);
-        };
         PlayerMotionQuery query;
-        query.velocity = glm::vec2(local(velocity));
+        query.velocity = travel;
         query.acceleration = acceleration_;
         query.turnRate = turnRate_;
         query.phase = previous.stridePhase;
@@ -216,6 +218,8 @@ void PlayerMotionMatcher::apply(PlayerGaitPose& gait, const PlayerGaits& clips, 
     if (!from_.sameTrack(to_) || from_.phaseOffset != to_.phaseOffset)
         match = blendGait(sampleMatch(clips, from_, gait, phase), match, glm::smoothstep(0.f, searchInterval, elapsed_));
     gait = blendGait(gait, match, .8f * glm::smoothstep(.1f, 2.5f, speed));
+    if (lastDt_ > 0) clips.applyTransition(gait, transition_, velocity_, travel, contacts, dt);
+    velocity_ = travel;
     const auto chest = gait.hips * gait.chest;
     for (int i = 0; i < 2; ++i) {
         auto& side = gait.sides[i];

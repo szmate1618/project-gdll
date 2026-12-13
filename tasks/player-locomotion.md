@@ -8,7 +8,7 @@ Keep zombie, dog and other NPC movement, navigation and animation unchanged.
 ## Run the prototype
 
 The standalone OpenGL demo uses the game's [FPSController](../src/fps_controller.hpp)
-and collision system. It [blends twelve motion clips](../src/player_gaits.cpp)
+and collision system. It [blends nineteen motion clips](../src/player_gaits.cpp)
 and applies the [live foot solver](../src/player_locomotion.cpp) to a
 [shared player rig](../src/player_rig.cpp). A vertex shader
 skins the current pose. The [motion library](../assets/player/README.md)
@@ -35,6 +35,7 @@ converted models out of Git and public archives.
 ```bash
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx"
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --curves --no-contacts
+python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --transitions --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --stops --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --stances --no-contacts
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" --vault --no-contacts
@@ -54,6 +55,7 @@ python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" 
 | P | Start or stop the stairs and jump replay |
 | T | Start or stop the directional replay |
 | Y | Start or stop the figure-eight replay |
+| U | Start or stop the starts, stops and directional cuts replay |
 | M | Start or stop the acceleration and braking replay |
 | V | Start or stop the stance and upper-body replay |
 | B | Start or stop the low vault replay |
@@ -69,11 +71,13 @@ backpedaling, a forward sprint, a 155° running turn and a turn in place.
 Pass `--curves` for two loops in opposite directions, a diagonal step,
 a sidestep and a retreat. Add `--blend-only` to any demo run to disable
 motion matching and compare the same inputs with the original clip blend.
+Pass `--transitions` for forward and lateral starts, walking and sprint
+stops, a cut to the right at a walk and a cut to the left at a sprint.
 Pass `--stops` to see a 100 ms tap, a slow walk, walking and sprint stops,
 a reversal and a stop while holding forward against a wall.
 Pass `--stances` to see a crouch walk, two-handed reach, prone transition,
 crawl, turn, lean and recovery to standing.
-Those five loops last 12 seconds. Pass `--vault` for a 5.5-second run over
+Those six loops last 12 seconds. Pass `--vault` for a 5.5-second run over
 the 76 cm and 90 cm barriers in the outer lane, 12 m to the right of spawn.
 Pass `--traversal` for a six-second run over an 86 cm barrier followed by
 a climb onto a 1.45 m platform, 12 m to the left of spawn. The script sends
@@ -170,8 +174,23 @@ current path and rejects frames far from the live stride phase.
 
 The selected pose blends in over 100 ms. Its phase adjustment fades at
 touchdown. Curved paths lead with the shoulders and bank into the turn.
-The continuous blend retains at least 20% influence and takes over near
-idle. Arm rotation is limited before pivot, reach and grip adjustments.
+The continuous blend retains at least 20% influence in this layer and
+takes over near idle.
+
+Brief changes can happen between the 10 Hz searches. On each upright
+update the [transition sampler](../src/player_gaits.cpp) checks for a
+sharp change in travel. It compares speed and direction at entry and
+one key ahead against seven [hand-keyed clips](../tools/player_locomotion/transitions.py)
+and their mirrors. It favours a matching support foot and allows starts
+only on the first step out of rest. A cut redirects forward travel into
+a side step while the player keeps facing ahead. Reversals still use
+the pivot.
+
+The selected transition shifts the hips and shoulders and changes arm
+swing. It plays once, retaining the stride's ankle timing. Its influence
+fades if the actual path or loaded foot diverges from the reference,
+including on a short tap. Arm rotation is limited before pivot, reach
+and grip adjustments.
 Stance changes, jumps, traversal and landings keep their dedicated layers.
 Resetting a player discards the previous match and movement history.
 
@@ -331,7 +350,10 @@ strafes and reversals, backward arm swing, diagonal hip alignment, leaning
 into curves and angle wraparound. The demo and tests share the same
 [directional and braking replays](../tools/player_locomotion/course.cpp) to
 check wrist speed, pivot timing, first contact, stopping distance and
-recovery. Separate trials vary the release time near touchdown.
+recovery. Separate trials vary the release time near touchdown. The
+transition replay checks clip order, mirroring, arm speed and return
+to idle. It also checks playback at 30, 60, 120 and 144 Hz with root
+positions interpolated between 20 Hz snapshots.
 Posture checks include a partial reversal, a diagonal
 lean against a wall, alternating crawl reaches, a ramp and prone turns.
 [Remote playback tests](../multiplayer/tests/test_remote_locomotion.cpp) cover
@@ -357,6 +379,5 @@ cmake --build build -j4 --target benchmark_player_locomotion
 ./build/benchmark_player_locomotion
 ```
 
-The current index can only select variations of the available clips.
-More distinct starts, stops or cuts would need additional motion sources
-with their own trajectories and contact markers.
+The `transitions` row covers the same inputs as the U replay. The blended
+run disables both the stride search and the seven new transitions.

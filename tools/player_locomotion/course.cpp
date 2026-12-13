@@ -98,6 +98,26 @@ viewer::FPSInput curveReplay(float time) {
     return input;
 }
 
+viewer::FPSInput transitionReplay(float time) {
+    // Keep the view steady through a walk, a sidestep, a sprint and two
+    // right-angle changes of travel at different speeds.
+    viewer::FPSInput input;
+    if (time >= .3f && time < 1.42f) input.forward = 1;
+    if (time >= 2.15f && time < 3.1f) input.right = 1;
+    if (time >= 3.8f && time < 4.9f) {
+        input.forward = 1;
+        input.run = true;
+    }
+    if (time >= 5.9f && time < 6.75f) input.forward = 1;
+    if (time >= 6.75f && time < 7.5f) input.right = 1;
+    if (time >= 8.3f && time < 10.4f) {
+        input.run = true;
+        if (time < 9.4f) input.forward = 1;
+        else input.right = -1;
+    }
+    return input;
+}
+
 viewer::FPSInput stopReplay(float time) {
     // A tap, a slow step, walking and running stops, a reversal, then
     // hold forward against the wall. Only ordinary controller inputs.

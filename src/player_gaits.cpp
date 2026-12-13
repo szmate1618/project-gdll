@@ -49,6 +49,16 @@ PlayerGaitPose mirror(PlayerGaitPose pose) {
     }
     return pose;
 }
+
+// Both pivots and matched transitions leave swing timing to the stride.
+void blendBody(PlayerGaitPose& gait, const PlayerGaitPose& pose, bool mirrored, float weight) {
+    auto result = blendGait(gait, mirrored ? mirror(pose) : pose, weight);
+    for (int i = 0; i < 2; ++i) {
+        result.sides[i].lift = gait.sides[i].lift;
+        result.sides[i].pitch = gait.sides[i].pitch;
+    }
+    gait = result;
+}
 } // namespace
 
 PlayerGaitPose blendGait(const PlayerGaitPose& a, const PlayerGaitPose& b, float t) {
@@ -72,9 +82,10 @@ PlayerGaits::PlayerGaits(const std::filesystem::path& path) {
         std::ifstream input(path);
         if (!input) throw std::runtime_error("Cannot open gait library");
         const auto data = nlohmann::json::parse(input);
-        if (data.at("version") != 3) throw std::runtime_error("Unsupported gait library");
-        auto read = [&](const char* name, bool hasStride) {
-            const auto& item = data.at(name);
+        const auto& version = data.at("version");
+        if (version != 3 && version != 4) throw std::runtime_error("Unsupported gait library");
+        auto read = [&](const char* name, bool hasStride, bool transition = false) {
+            const auto& item = (transition ? data.at("transitions") : data).at(name);
             Clip clip;
             clip.duration = item.at("duration").get<float>();
             const auto& keys = item.at("keys");
@@ -102,6 +113,25 @@ PlayerGaits::PlayerGaits(const std::filesystem::path& path) {
         takeoff_ = read("takeoff", false);
         air_ = read("air", false);
         landing_ = read("landing", false);
+        if (version == 4) {
+            constexpr const char* names[] = {"start", "sideStart", "stop", "sprintStop", "sideStop", "cut", "sprintCut"};
+            static_assert(std::size(names) == std::size_t(PlayerTransition::Kind::none));
+            for (std::size_t i = 0; i < transitions_.size(); ++i) {
+                auto& track = transitions_[i];
+                track.motion = read(names[i], false, true);
+                const auto& path = data.at("transitions").at(names[i]).at("path");
+                if (!path.is_array() || path.size() != track.motion.keys.size())
+                    throw std::runtime_error(std::string("Invalid transition path for ") + names[i]);
+                for (const auto& row : path) {
+                    if (!row.is_array() || row.size() != 3 || !row[2].is_number_unsigned() || row[2] > 3)
+                        throw std::runtime_error("Invalid transition marker");
+                    const glm::vec2 v{row[0].get<float>(), row[1].get<float>()};
+                    if (!std::isfinite(v.x) || !std::isfinite(v.y))
+                        throw std::runtime_error("Invalid transition velocity");
+                    track.path.push_back({v, row[2].get<unsigned>()});
+                }
+            }
+        }
         motions_.build(*this);
     } catch (const std::exception& e) {
         throw std::runtime_error(path.string() + ": " + e.what());
@@ -135,17 +165,94 @@ PlayerGaitPose PlayerGaits::landing(float seconds) const {
     return landing_.once(seconds);
 }
 
+PlayerTransition PlayerGaits::selectTransition(glm::vec2 incoming, glm::vec2 velocity,
+                                               PlayerStepContacts contacts, float dt) const {
+    using Kind = PlayerTransition::Kind;
+    PlayerTransition choice;
+    // Brief changes can finish between two stride searches. Check the
+    // authored entries on the first solved change in travel instead.
+    const auto delta = velocity - incoming;
+    const float changeSpeed = glm::length(delta);
+    // Buffered movement changes slope at snapshot boundaries. Bound
+    // acceleration for the prediction, but reject position corrections.
+    if (changeSpeed < 4.f * dt || changeSpeed > std::max(1.25f, 24.f * dt)) return {};
+    const float strength = std::min(changeSpeed / dt, 20.f);
+    const auto acceleration = delta * (strength / changeSpeed);
+    float best = 1.6f;
+    for (std::size_t i = 0; i < transitions_.size(); ++i) {
+        const bool start = Kind(i) == Kind::start || Kind(i) == Kind::sideStart;
+        if (start != contacts.opening) continue;
+        const auto& path = transitions_[i].path;
+        if (path.empty()) continue; // Older libraries contain only cycles and a pivot.
+        const float step = transitions_[i].motion.duration / (path.size() - 1);
+        const auto change = path[1].velocity - path[0].velocity;
+        if (glm::length(change) < .01f) continue;
+        for (bool mirrored : {false, true}) {
+            const glm::vec2 reflect(1, mirrored ? -1 : 1);
+            const auto a = acceleration * reflect;
+            if (glm::dot(a, glm::normalize(change)) < .9f * strength) continue;
+            const auto entry = incoming * reflect;
+            // Compare velocity at entry and one key ahead. Prefer the
+            // planted side, even when both directions have the same path.
+            const auto feet = contacts.supportMask(mirrored);
+            float cost = glm::distance(entry, path[0].velocity) +
+                         .5f * glm::distance(entry + step * a, path[1].velocity);
+            if (feet && !(feet & path[0].support & path[1].support)) cost += .35f;
+            if (cost >= best) continue;
+            best = cost;
+            choice = {Kind(i), mirrored};
+        }
+    }
+    return choice;
+}
+
+void PlayerGaits::applyTransition(PlayerGaitPose& gait, PlayerTransition& playback, glm::vec2 incoming,
+                                  glm::vec2 velocity, PlayerStepContacts contacts, float dt) const {
+    using Kind = PlayerTransition::Kind;
+    if (!std::isfinite(dt) || dt <= 0) return;
+    if (playback.kind == Kind::none) {
+        playback = selectTransition(incoming, velocity, contacts, dt);
+        if (playback.kind == Kind::none) return;
+    }
+    const auto& track = transitions_.at(std::size_t(playback.kind));
+    playback.age += dt;
+    const float duration = track.motion.duration;
+    if (playback.age >= duration) {
+        playback = {};
+        return;
+    }
+    // Let a tap or an interrupted cut release early without restarting
+    // the same clip. The original controller path always wins.
+    const float frame = playback.age / duration * (track.path.size() - 1);
+    const auto key = std::min(std::size_t(frame), track.path.size() - 2);
+    const auto& a = track.path[key];
+    const auto& b = track.path[key + 1];
+    auto expected = glm::mix(a.velocity, b.velocity, frame - key);
+    if (playback.mirrored) expected.y = -expected.y;
+    // A real foot can land earlier than its marker. Ease off the authored
+    // weight shift when the opposite foot is carrying the player.
+    const auto feet = contacts.supportMask(playback.mirrored);
+    const auto load = [feet](unsigned mask) { return !feet || !mask || (mask & feet) ? 1.f : .55f; };
+    float agreement = 1.f - glm::smoothstep(.65f, 1.65f, glm::distance(velocity, expected));
+    agreement *= glm::mix(load(a.support), load(b.support), frame - key);
+    if (playback.kind == Kind::start || playback.kind == Kind::sideStart)
+        agreement *= glm::smoothstep(.25f, 1.5f, glm::length(velocity));
+    const float opening = glm::smoothstep(0.f, .12f, playback.age);
+    const float closing = glm::smoothstep(0.f, .16f, duration - playback.age);
+    const float target = .72f * opening * closing * agreement;
+    playback.weight += std::clamp(target - playback.weight, -8.f * dt, 8.f * dt);
+    if (playback.weight <= 0) {
+        playback = {};
+        return;
+    }
+    blendBody(gait, track.motion.once(playback.age), playback.mirrored, playback.weight);
+}
+
 bool PlayerGaits::applyPivot(PlayerGaitPose& gait, float seconds, bool rightSupport) const {
     if (!std::isfinite(seconds) || seconds < 0 || seconds >= pivot_.duration) return false;
     const float t = seconds / pivot_.duration;
     const float weight = .82f * glm::smoothstep(0.f, .38f, t) * (1 - glm::smoothstep(.48f, 1.f, t));
-    auto turn = pivot_.once(seconds);
-    if (rightSupport) turn = mirror(turn);
-    for (int i = 0; i < 2; ++i) {
-        turn.sides[i].lift = gait.sides[i].lift;
-        turn.sides[i].pitch = gait.sides[i].pitch;
-    }
-    gait = blendGait(gait, turn, weight);
+    blendBody(gait, pivot_.once(seconds), rightSupport, weight);
     return true;
 }
 

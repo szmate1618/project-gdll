@@ -81,4 +81,5 @@ int main() {
     compare({"stops", locomotion::stopSpawn, locomotion::stopReplay}, clips, world);
     compare({"directions", {0, 1.7f, 12}, locomotion::directionReplay}, clips, world);
     compare({"curves", locomotion::curveSpawn, locomotion::curveReplay}, clips, world);
+    compare({"transitions", locomotion::transitionSpawn, locomotion::transitionReplay}, clips, world);
 }

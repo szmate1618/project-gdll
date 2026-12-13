@@ -176,6 +176,7 @@ bool PlayerLocomotion::update(float dt, const FPSState& player, const CollisionW
 
 void PlayerLocomotion::flight(float dt, glm::vec3 travel, const FPSState& player,
                               const CollisionWorld& world) {
+    matcher_ = {};
     // Estimate the time to support to extend the legs before touchdown.
     // Only the controller can actually land the character.
     float extend = 0;
@@ -270,9 +271,15 @@ void PlayerLocomotion::sampleGait(float dt, float interval, glm::vec3 velocity) 
         phase = glm::fract(starting ? target : phase + std::clamp(correction, -maxCorrection, maxCorrection));
     }
     auto gait = gaits_.sample(gaitSpeed_, pose_.stridePhase, elapsed_, direction_);
-    if (selection_ == Selection::matched && pose_.posture == 0 && landingStrength_ == 0 && gaitSpeed_ > stepSpeed)
-        matcher_.apply(gait, gaits_, result_, root_, velocity, pose_.torsoYaw, pose_.stridePhase, dt);
-    else matcher_ = {};
+    if (selection_ == Selection::matched && pose_.posture == 0 && landingStrength_ == 0 &&
+        (gaitSpeed_ > stepSpeed || matcher_.transition().weight > 0)) {
+        PlayerStepContacts contacts;
+        for (int i = 0; i < 2; ++i) {
+            if (pose_.legs[i].planted && swings_[i].duration == 0) contacts.support |= 1u << i;
+            contacts.opening |= swings_[i].opening;
+        }
+        matcher_.apply(gait, gaits_, result_, root_, velocity, pose_.torsoYaw, pose_.stridePhase, contacts, dt);
+    } else matcher_ = {};
     weightTransfer(gait, dt);
     if (pivotAge_ >= 0 && gaits_.applyPivot(gait, pivotAge_, pivotRight_)) {
         // Let the arms follow through as travel reverses, then catch

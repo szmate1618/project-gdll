@@ -32,6 +32,9 @@ public:
     PlayerGaitPose sample(float speed, float phase, double elapsed, glm::vec2 direction = {1, 0}) const;
     PlayerGaitPose airborne(float seconds, bool rising) const;
     PlayerGaitPose landing(float seconds) const;
+    // Consecutive facing-relative (forward, right) velocities in m/s.
+    void applyTransition(PlayerGaitPose& gait, PlayerTransition& playback, glm::vec2 incoming,
+                         glm::vec2 velocity, PlayerStepContacts contacts, float dt) const;
     // Load the supporting leg during a reversal without replacing its ankle
     // tracks. Returns false once the one-shot has finished.
     bool applyPivot(PlayerGaitPose& gait, float seconds, bool rightSupport) const;
@@ -46,6 +49,14 @@ private:
     Clip idle_, walk_, jog_, run_;
     Clip sideStep_, shuffle_, backStep_, backRun_, pivot_;
     Clip takeoff_, air_, landing_;
+    struct TransitionClip {
+        Clip motion;
+        struct Marker { glm::vec2 velocity; unsigned support; };
+        std::vector<Marker> path;
+    };
+    std::array<TransitionClip, std::size_t(PlayerTransition::Kind::none)> transitions_;
+    PlayerTransition selectTransition(glm::vec2 incoming, glm::vec2 velocity,
+                                      PlayerStepContacts contacts, float dt) const;
     PlayerMotionIndex motions_;
     PlayerGaitPose forward(float speed, float phase) const;
 };

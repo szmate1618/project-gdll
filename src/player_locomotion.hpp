@@ -51,6 +51,7 @@ public:
     // Returns true for a continuous step. Hand locks use the same reset as feet.
     bool update(float seconds, const FPSState& player, const CollisionWorld& world);
     const PlayerLocomotionPose& pose() const { return result_; }
+    const PlayerTransition& transition() const { return matcher_.transition(); }
 
 private:
     static constexpr float hipHeight = .925f, hipOffset = .095f, ankleHeight = .085f;

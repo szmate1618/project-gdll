@@ -462,6 +462,67 @@ void curveReplay(const CollisionWorld& world, int rate) {
     require(right > .06f && left < -.06f, "Matched poses failed to bank into both turns");
 }
 
+void transitionEntry() {
+    const auto stride = clips().sample(2, .15f, 0);
+    for (unsigned support : {1u, 2u}) {
+        PlayerTransition clip;
+        auto gait = stride;
+        clips().applyTransition(gait, clip, {.3f, 0}, {.9f, 0}, {support, true}, .06f);
+        require(clip.kind == PlayerTransition::Kind::start && clip.mirrored == (support == 2),
+                "Start ignored its loaded foot");
+        require(glm::distance(gait.sway, stride.sway) > .001f, "Start never shifted weight");
+        for (int i = 0; i < 2; ++i)
+            require(gait.sides[i].lift == stride.sides[i].lift && gait.sides[i].pitch == stride.sides[i].pitch,
+                    "Transition replaced live ankle motion");
+    }
+}
+
+void transitionReplay(const CollisionWorld& world, int rate, const std::vector<FPSState>& snapshots = {}) {
+    using Kind = PlayerTransition::Kind;
+    Trial trial(world, rate, locomotion::transitionSpawn.x, locomotion::transitionSpawn.z);
+    std::vector<Kind> sequence;
+    Kind last = Kind::none;
+    for (int tick = 0; tick < rate * 12; ++tick) {
+        const auto before = trial.motion.pose().gait;
+        if (snapshots.empty()) {
+            trial.tick(locomotion::transitionReplay(float(tick) / rate));
+        } else {
+            // Present the same movement with only the root available between 20 Hz snapshots.
+            const float p = float(tick + 1) * 20 / rate;
+            const int k = std::min(int(p), int(snapshots.size()) - 2);
+            auto state = snapshots[k];
+            state.feet = glm::mix(state.feet, snapshots[k + 1].feet, p - k);
+            trial.motion.update(trial.dt, state, world);
+        }
+        const auto& clip = trial.motion.transition();
+        if (clip.kind == Kind::none) last = Kind::none;
+        if (clip.weight > .4f && clip.kind != last) {
+            sequence.push_back(clip.kind);
+            last = clip.kind;
+            if (clip.kind == Kind::cut || clip.kind == Kind::sprintCut)
+                require(clip.mirrored == (clip.kind == Kind::sprintCut), "Cut leaned into the wrong turn");
+        }
+        for (int i = 0; i < 2; ++i)
+            require(glm::distance(elbowDirection(before, i), elbowDirection(trial.motion.pose().gait, i)) < 14.f / rate,
+                    "Arm snapped during a transition");
+    }
+    require(sequence == std::vector<Kind>{Kind::start, Kind::stop, Kind::sideStart, Kind::sideStop,
+                Kind::start, Kind::sprintStop, Kind::start, Kind::cut, Kind::sideStop,
+                Kind::start, Kind::sprintCut, Kind::sideStop}, "Missed or repeated a transition");
+    require(trial.motion.transition().kind == Kind::none, "Transition persisted at rest");
+}
+
+void transitionSnapshots(const CollisionWorld& world) {
+    FPSController player;
+    require(player.spawn(locomotion::transitionSpawn, world), "Snapshot replay spawn failed");
+    std::vector<FPSState> snapshots{player.movementState()};
+    for (int tick = 0; tick < 60 * 12; ++tick) {
+        player.update(1.f / 60, locomotion::transitionReplay(float(tick) / 60), world);
+        if ((tick + 1) % 3 == 0) snapshots.push_back(player.movementState());
+    }
+    for (int rate : {30, 60, 120, 144}) transitionReplay(world, rate, snapshots);
+}
+
 void pivot(const CollisionWorld& world, int rate) {
     for (const float angle : {-175.f, -130.f, -85.f, 85.f, 130.f, 175.f}) {
         Trial t(world, rate, 0, 17);
@@ -530,6 +591,10 @@ void startAndStop(const CollisionWorld& world, int rate) {
         const auto before = trial.motion.pose();
         const auto& pose = trial.tick(locomotion::stopReplay(time));
         const auto root = trial.player.feet();
+        const auto& clip = trial.motion.transition();
+        if (time < 1.f) require(clip.weight < .35f, "Tap used a full start");
+        if (time > 9.f && time < 9.55f)
+            require(clip.kind != PlayerTransition::Kind::start, "Braking from a backpedal triggered a start");
         if (pose.speed > .01f) lastTravel = time;
         if (time >= 4.95f && time < 5.2f)
             require(pose.legs[0].planted || pose.legs[1].planted, "Sprint took off before the first step landed");
@@ -816,6 +881,8 @@ int main() try {
     gaitSampling();
     directionalSampling();
     motionSearch();
+    transitionEntry();
+    transitionSnapshots(world);
     for (const int rate : {30, 60, 120}) {
         postures(world, rate);
         stanceContacts(world, rate);
@@ -823,6 +890,7 @@ int main() try {
         directionalTravel(world, rate);
         directionReplay(world, rate);
         curveReplay(world, rate);
+        transitionReplay(world, rate);
         pivot(world, rate);
         turnAndTap(world, rate);
         startAndStop(world, rate);

@@ -5,8 +5,9 @@ Seven clips come from the [Quaternius Universal Animation Library](https://quate
 in the [KinemIQ v1.0 GLB release](https://github.com/Kinemiq/free-game-animations/releases/tag/v1.0).
 The [release licence](https://github.com/Kinemiq/free-game-animations#licence)
 identifies that motion as [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
-Five more [directional clips](../../tools/player_locomotion/directions.py)
-were hand-keyed for the player rig in this project.
+Five [directional clips](../../tools/player_locomotion/directions.py) and
+seven [starts, stops and cuts](../../tools/player_locomotion/transitions.py)
+were hand-keyed for this project's player rig.
 The file contains no character mesh, skin weights or textures. Keep the
 separately licensed CGTrader model outside the repository and public packages.
 
@@ -26,7 +27,7 @@ hierarchy at the original 30 Hz, removes root travel, filters arm reversals
 and combines the upper spine tracks into one chest rotation. The runtime
 shares this rotation between the spine and chest. The converter omits the
 repeated closing key of loops and preserves both endpoints of takeoff and
-landing. The converter also builds the directional tracks from joint angles in
+landing. The converter also builds the original tracks from joint angles in
 degrees and offsets in centimetres. No model file or Blender installation is needed.
 
 | Motion | Source clip | Keys | Right foot contact (zero-based) |
@@ -44,10 +45,30 @@ degrees and offsets in centimetres. No model file or Blender installation is nee
 | Backward run | Original `backRun` | 8 | 4 |
 | Pivot over the left leg | Original `pivot` | 6 | — |
 
+The seven transitions play once. The player can mirror each clip to match
+the direction of travel or the foot supporting the first step.
+
+| Motion | Track | Keys | Duration |
+| --- | --- | ---: | ---: |
+| Forward start | `start` | 7 | 360 ms |
+| Side step from rest | `sideStart` | 7 | 360 ms |
+| Walking stop | `stop` | 7 | 360 ms |
+| Sprint stop | `sprintStop` | 8 | 560 ms |
+| Side stop | `sideStop` | 6 | 400 ms |
+| Right-angle cut at a walk | `cut` | 7 | 420 ms |
+| Right-angle cut at a sprint | `sprintCut` | 9 | 640 ms |
+
 ## File format
 
-Version 3 adds four stride cycles and a 0.4-second pivot. Each clip stores
-`duration` in seconds, `rightStrike` and an array of `keys`. Each stride cycle
+Version 4 adds a `transitions` object to the version 3 library. Each entry
+has a `path` array with one row per key. A row stores forward and rightward
+velocity in metres per second, followed by a support mask (0 for neither
+foot, 1 for left, 2 for right, 3 for both). The rows span the full duration
+at equal intervals. These clips have a null `rightStrike` and preserve
+the underlying stride's ankle motion. Version 3 still loads without them.
+
+Each clip stores `duration` in seconds, `rightStrike` and an array of
+`keys`. Each stride cycle
 starts with left foot contact and marks the right foot contact. The
 [runtime sampler](../../src/player_gaits.cpp) maps the contacts to phases 0
 and 0.5 so both sides stay in sync when blending different cycles. It mirrors
