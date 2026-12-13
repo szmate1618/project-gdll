@@ -57,9 +57,8 @@ void Renderer::setCrowdShading(CrowdShading mode) {
     opaqueCrowd_ = std::move(pass);
 }
 
-std::size_t Renderer::opaqueCrowdTriangles() const {
-    // Eligibility is gathered with the existing camera lists. Only the small
-    // set of mesh batches needs a second visit, even for very large crowds.
+std::size_t Renderer::visibilityCaptureTriangles() const {
+    // Transform feedback needs one program for the entire early draw list.
     if (earlyCrowdStained_) return 0;
     std::size_t triangles = 0;
     const auto include = [&](const ZombieGeometry& geometry) {
@@ -74,7 +73,7 @@ std::size_t Renderer::opaqueCrowdTriangles() const {
         if (!include(batch)) return 0;
         for (const auto& lod : batch.lods) if (!include(lod)) return 0;
     }
-    if (opaqueCrowd_->visibility && !opaqueCrowd_->visibility->fits(triangles)) return 0;
+    if (!opaqueCrowd_->visibility->fits(triangles)) return 0;
     return triangles;
 }
 

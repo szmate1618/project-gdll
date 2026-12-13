@@ -668,13 +668,35 @@ std::optional<ZombieShotTrace> Renderer::traceZombieShot(glm::vec3 origin, glm::
     return nearest;
 }
 
+std::size_t Renderer::ZombieGeometry::prepareEarlyRanges(EarlyRanges& ranges, bool haveStains) const {
+    const auto count = static_cast<GLsizei>(earlyCameraInstances.size());
+    if (!haveStains || !opaquePassCompatible) {
+        ranges[0] = {count, opaquePassCompatible};
+        return 1;
+    }
+
+    // Preserve instance order on exact depth ties. If stains are too
+    // interleaved, fall back for this model and level of detail alone.
+    std::size_t used = 0;
+    for (GLsizei begin = 0; begin < count;) {
+        if (used == ranges.size()) {
+            ranges[0] = {count, false};
+            return 1;
+        }
+        const bool clean = earlyCameraInstances[begin].bodyStains == 0;
+        GLsizei end = begin + 1;
+        while (end < count && (earlyCameraInstances[end].bodyStains == 0) == clean) ++end;
+        ranges[used++] = {end, clean};
+        begin = end;
+    }
+    return used;
+}
+
 void Renderer::drawZombies(double seconds, ZombiePass pass) {
     frame_stage_profile::Timer timer(frame_stage_profile::Stage::zombieDraws);
     const bool shadowPass = pass == ZombiePass::SunShadow || pass == ZombiePass::FlashlightShadow;
     if (zombieBatches_.empty()) return;
     if (!std::isfinite(seconds) || seconds < 0) seconds = 0;
-    // Keep program changes outside the asset/LOD loops. An unwounded crowd
-    // retains one draw per mesh, while mixed geometry uses one per group.
     if (!shadowPass) drawZombieGroup(seconds, pass, false);
     if (shadowPass || pass == ZombiePass::Camera) drawZombieGroup(seconds, pass, true);
     glActiveTexture(GL_TEXTURE1);
@@ -691,14 +713,7 @@ void Renderer::drawZombies(double seconds, ZombiePass pass) {
     glFrontFace(GL_CCW);
 }
 
-void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
-    const bool shadowPass = pass == ZombiePass::SunShadow || pass == ZombiePass::FlashlightShadow;
-    // The trial program is already bound. Transform feedback prohibits
-    // changing programs until the entire early draw list has been submitted.
-    const bool trial = pass == ZombiePass::OpaqueCrowd || pass == ZombiePass::Surface;
-    auto* capture = pass == ZombiePass::OpaqueCrowd ? opaqueCrowd_->visibility.get() : nullptr;
-    if (shadowPass) selectBasicShader(wounds);
-    else if (!trial) selectReceiverShader(wounds, playerAttributes_.has_value());
+void Renderer::setZombieInstanceUniforms(bool shadowPass) {
     glUniform1i(zombieSaturationRampLocation_, !shadowPass);
     glUniform1i(instancedLocation_, GL_TRUE);
     glUniform1i(animatedLocation_, GL_TRUE);
@@ -706,6 +721,16 @@ void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
     glUniform1i(skinningBonesLocation_, 2);
     const glm::mat4 identity(1);
     glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(identity));
+}
+
+void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
+    const bool shadowPass = pass == ZombiePass::SunShadow || pass == ZombiePass::FlashlightShadow;
+    const bool trial = pass == ZombiePass::OpaqueCrowd || pass == ZombiePass::Surface;
+    auto* capture = pass == ZombiePass::OpaqueCrowd ? opaqueCrowd_->visibility.get() : nullptr;
+    const bool forward = pass == ZombiePass::OpaqueCrowd && !capture;
+    if (shadowPass) selectBasicShader(wounds);
+    else if (!trial) selectReceiverShader(wounds, playerAttributes_.has_value());
+    setZombieInstanceUniforms(shadowPass);
     for (auto& batch : zombieBatches_) {
         if (wounds) {
             glActiveTexture(GL_TEXTURE5);
@@ -736,41 +761,63 @@ void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
             if (count == 0) continue;
             const bool torsoBackfaces = !shadowPass && wounds && std::any_of(visible.begin(),visible.end(),
                 [](const auto& instance) { return instance.woundBase > 0; });
-            glBindBuffer(GL_ARRAY_BUFFER, geometry.instanceBuffer);
-            // Orphan storage before streaming the compact list to avoid overwriting
-            // an in-flight camera or shadow draw. Keep full-population capacity.
-            glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(batch.staging.size() * sizeof(ZombieGPUInstance)),
-                         nullptr, GL_STREAM_DRAW);
-            glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(visible.size() * sizeof(ZombieGPUInstance)),
-                            visible.data());
             // Reduce in double precision before converting to float to preserve
             // smooth playback even after the application has run for many hours.
             const float frame = static_cast<float>(std::fmod(seconds, geometry.duration) / geometry.duration * geometry.frameCount);
-            glUniform1f(animationFrameLocation_, frame);
-            glUniform1i(animationCountLocation_, geometry.frameCount);
+            ZombieGeometry::EarlyRanges plan;
+            const auto ranges = forward ? geometry.prepareEarlyRanges(plan, earlyCrowdStained_) : 1;
+            glBindBuffer(GL_ARRAY_BUFFER, geometry.instanceBuffer);
             GLint triangleOffset = closure ? static_cast<GLint>(batch.woundSurfaces[variant].triangleCount) : 0;
             for (std::size_t p = 0; p < geometry.model.meshes.size(); ++p) {
                 const auto& mesh = geometry.model.meshes[p];
-                glUniform1i(zombieTriangleOffsetLocation_, triangleOffset);
+                GLsizei begin = 0;
+                for (std::size_t r = 0; r < ranges; ++r) {
+                    const auto end = forward ? plan[r].end : count;
+                    const auto length = end - begin;
+                    const bool specialized = forward && plan[r].specialized;
+                    if (forward && specialized != (activeBasicProgram_ == opaqueCrowd_->program)) {
+                        glUniform1i(animatedLocation_, GL_FALSE);
+                        glUniform1i(instancedLocation_, GL_FALSE);
+                        if (specialized)
+                            bindBasicProgram(opaqueCrowd_->program, opaqueCrowd_->uniforms);
+                        else selectReceiverShader(false, true);
+                        setZombieInstanceUniforms(false);
+                    }
+                    // GL 3.3 draws start at instance zero. Stream a split range
+                    // in mesh order, retaining the single upload for whole lists.
+                    if (p == 0 || ranges > 1) {
+                        const auto capacity = ranges > 1 ? std::size_t(length) : batch.staging.size();
+                        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(capacity * sizeof(ZombieGPUInstance)),
+                                     nullptr, GL_STREAM_DRAW);
+                        glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(length * sizeof(ZombieGPUInstance)),
+                                        visible.data() + begin);
+                        glUniform1f(animationFrameLocation_, frame);
+                        glUniform1i(animationCountLocation_, geometry.frameCount);
+                    }
+                    glUniform1i(zombieTriangleOffsetLocation_, triangleOffset);
+                    applyMaterial(geometry.model, mesh.material, false);
+                    glUniform1i(zombieCullBackfacesLocation_, torsoBackfaces && !material(geometry.model,mesh.material).doubleSided);
+                    // Keep torso backs visible; the fragment shader preserves culling
+                    // for every other triangle and for unwounded instances.
+                    if (torsoBackfaces) glDisable(GL_CULL_FACE);
+                    glActiveTexture(GL_TEXTURE1);
+                    glBindTexture(GL_TEXTURE_BUFFER, geometry.animationTextures[p]);
+                    glActiveTexture(GL_TEXTURE2);
+                    glBindTexture(GL_TEXTURE_BUFFER, batch.palettes->texture());
+                    glActiveTexture(GL_TEXTURE0);
+                    glUniform1i(animationVerticesLocation_, geometry.vertexCounts[p]);
+                    glUniform1i(skinningLocation_, geometry.skinningEnabled[p]);
+                    glUniform1i(skinningBoneCountLocation_, geometry.skinningBoneCount);
+                    glBindVertexArray(mesh.vao);
+                    if (capture) capture->drawRange(mesh.count / 3, length);
+                    glDrawElementsInstanced(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr, length);
+                    if (specialized || capture)
+                        sceneStats_.specializedCrowdTriangles += std::size_t(length) * (mesh.count / 3);
+                    if (!shadowPass) ++zombieDrawCalls_;
+                    begin = end;
+                }
                 triangleOffset += mesh.count/3;
-                applyMaterial(geometry.model, mesh.material, false);
-                glUniform1i(zombieCullBackfacesLocation_, torsoBackfaces && !material(geometry.model,mesh.material).doubleSided);
-                // Keep torso backs visible; the fragment shader preserves culling
-                // for every other triangle and for unwounded instances.
-                if (torsoBackfaces) glDisable(GL_CULL_FACE);
-                glActiveTexture(GL_TEXTURE1);
-                glBindTexture(GL_TEXTURE_BUFFER, geometry.animationTextures[p]);
-                glActiveTexture(GL_TEXTURE2);
-                glBindTexture(GL_TEXTURE_BUFFER, batch.palettes->texture());
-                glActiveTexture(GL_TEXTURE0);
-                glUniform1i(animationVerticesLocation_, geometry.vertexCounts[p]);
-                glUniform1i(skinningLocation_, geometry.skinningEnabled[p]);
-                glUniform1i(skinningBoneCountLocation_, geometry.skinningBoneCount);
-                glBindVertexArray(mesh.vao);
-                if (capture) capture->drawRange(mesh.count / 3, count);
-                glDrawElementsInstanced(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr, count);
                 if (!shadowPass) {
-                    ++zombieDrawCalls_;
                     zombieRenderStats_.cameraTriangles += visible.size() * static_cast<std::size_t>(mesh.count / 3);
                     if (pass == ZombiePass::Surface) sceneStats_.surfaces.actorTriangles += visible.size() * (mesh.count/3);
                 } else if (pass == ZombiePass::SunShadow) zombieRenderStats_.shadowTriangles += visible.size() * static_cast<std::size_t>(mesh.count / 3);

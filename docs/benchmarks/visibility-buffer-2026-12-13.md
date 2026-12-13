@@ -27,10 +27,12 @@ test. A GPU can already skip work when a closer surface was drawn first.
   actor drawn last can still cause repeated lighting.
 
 Both modes keep the usual draw order and fall back for night lighting,
-active local lights, indoor sun occlusion, restricted forest views, masked
-materials or body stains in the early batch. Fading and wounded actors keep
-their existing later passes. A scene without early actors exercises neither
-experiment.
+active local lights, indoor sun occlusion and restricted forest views.
+Masked materials and body stains still disqualify the whole triangle-ID
+capture. The forward shader now handles these with
+[ordered batches](mixed-crowd-shading-2026-12-13.md).
+Fading and wounded actors keep their existing later passes. A scene
+without early actors exercises neither experiment.
 
 The ID version also requires a shared texture with matching filtering and
 wrapping, or untextured materials. The ten shipped characters share a

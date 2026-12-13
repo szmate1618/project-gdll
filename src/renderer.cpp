@@ -985,11 +985,10 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             drawDogs(ZombiePass::Surface);
         }
     } else if (hasEarlyCrowd_) {
-        const auto triangles = opaqueCrowd_ && daylightTown_ && !insideSunShell_ && !forestViewRange_
-            ? opaqueCrowdTriangles() : 0;
-        if (triangles) {
-            sceneStats_.specializedCrowdTriangles = triangles;
-            auto* buffer = opaqueCrowd_->visibility.get();
+        const bool specialize = opaqueCrowd_ && daylightTown_ && !insideSunShell_ && !forestViewRange_;
+        auto* buffer = specialize ? opaqueCrowd_->visibility.get() : nullptr;
+        const auto triangles = buffer ? visibilityCaptureTriangles() : 0;
+        if (specialize && (!buffer || triangles)) {
             bindBasicProgram(opaqueCrowd_->program, opaqueCrowd_->uniforms);
             prepareCameraProgram();
             glUniform3f(opaqueCrowd_->eyesight, actorEyesight_.saturation, actorEyesight_.opaqueDistance,

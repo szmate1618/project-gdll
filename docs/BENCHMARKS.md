@@ -903,6 +903,8 @@ specialization to run.
 
 On a second route facing parked cars, the opaque forward shader also
 reduced GPU time. See the [two-route comparison](benchmarks/world-space-shading-2026-12-13.md#opaque-zombie-shader).
+The [mixed crowd comparison](benchmarks/mixed-crowd-shading-2026-12-13.md)
+measures how much of that gain survives when some actors have body stains.
 
 For the [shared compact surface experiment](benchmarks/unified-surfaces-2026-12-13.md),
 use `--surface-buffer` on its own with the viewer, map benchmark or open crowd

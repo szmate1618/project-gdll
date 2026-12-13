@@ -293,6 +293,81 @@ void checkMixedCrowd(viewer::SceneDepthMode mode) {
             "Disabling the early pass kept stale visibility IDs");
 }
 
+void checkCrowdShaderBatches(viewer::SceneDepthMode mode) {
+    viewer::ZombieLayer zombies;
+    zombies.assets.push_back(actorAsset(0,{.8f,.3f,.1f,1}));
+    zombies.assets.push_back(actorAsset(0,{.1f,.8f,.2f,1}));
+    zombies.assets.push_back(actorAsset(0,{.1f,.2f,.8f,1}));
+    zombies.assets.back().model.materials.front().alphaMode = "MASK";
+    // A second mesh overlaps the next actor's first mesh at equal depth.
+    // Grouping by shader outside the mesh loop would reorder this overlap.
+    auto& asset = zombies.assets.front();
+    auto second = actorAsset(0,{.7f,.1f,.8f,1});
+    const glm::vec3 shift(9,5,0);
+    for (auto& vertex : second.model.primitives.front().vertices) vertex.position += shift;
+    for (auto& vertex : second.animation.front().frames) vertex.position += glm::vec4(shift,0);
+    second.model.primitives.front().material = 1;
+    asset.model.materials.push_back(second.model.materials.front());
+    asset.model.primitives.push_back(std::move(second.model.primitives.front()));
+    asset.animation.push_back(std::move(second.animation.front()));
+    asset.model.boundsMax += shift;
+    const auto add = [&](unsigned assetId, float x, float y) {
+        auto& instance = zombies.instances.emplace_back();
+        instance.asset = assetId;
+        instance.transform = instance.restTransform = instance.restRoot =
+            glm::translate(glm::mat4(1),glm::vec3(x,y,-28));
+    };
+    // Actors 1 and 2 coincide. Drawing all clean instances first would
+    // change the winning color when only the first of those two is stained.
+    for (float x : {-14.f,0.f,0.f,6.f,10.f,14.f}) add(0,x,0);
+    add(1,-6,-9);
+    add(2,6,-9);
+    zombies.rebuildSpatialIndex();
+    viewer::Renderer renderer(backgroundModel(),VIEWER_SHADER_DIR,nullptr,&zombies);
+    renderer.setSceneDepthMode(mode);
+    renderer.resize(width,height);
+    renderer.setShadows(false);
+    renderer.setZombieDistanceDetail(false);
+    renderer.setPlayerAttributes(viewer::PlayerAttributes{});
+    renderer.setEarlyCrowd(true);
+    viewer::Camera camera;
+    camera.setPosition({0,0,0}); camera.setOrientation(-90,0);
+    const auto capture = [&](viewer::CrowdShading shading) {
+        renderer.setCrowdShading(shading);
+        renderer.render(camera,.5);
+        std::vector<Pixel> color(width*height);
+        std::vector<float> depth(width*height);
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,color.data());
+        glReadPixels(0,0,width,height,GL_DEPTH_COMPONENT,GL_FLOAT,depth.data());
+        require(glGetError()==GL_NO_ERROR && renderer.zombieVisibleCount()==8 &&
+                renderer.zombieRenderStats().cameraTriangles==28,"Mixed crowd lost or duplicated actors");
+        return std::make_pair(std::move(color),std::move(depth));
+    };
+    const auto check = [&](unsigned stains, std::size_t fastTriangles, std::size_t calls) {
+        for (unsigned i=0; i<6; ++i) {
+            zombies.instances[i].bodyStains = (stains & (1u<<i)) ? 0xffffff : 0;
+            zombies.markRenderChanged(i,false);
+        }
+        renderer.updateZombies(zombies);
+        const auto reference = capture(viewer::CrowdShading::Standard);
+        require(capture(viewer::CrowdShading::OpaqueForward)==reference,
+                "Shader batching changed color or depth on overlapping actors");
+        require(renderer.sceneStats().specializedCrowdTriangles==fastTriangles &&
+                renderer.zombieDrawCalls()==calls,"Wrong specialization or draw count for a mixed crowd");
+        return pixel();
+    };
+    const auto stained = check(0b000010,22,8);
+    require(check(0b000100,22,8)!=stained,"Coincident instances must expose draw order");
+    check(0b001010,18,12);
+    check(0b101010,2,4); // More than five runs only disables this asset.
+    const auto ids = capture(viewer::CrowdShading::TriangleIds);
+    require(!renderer.sceneStats().specializedCrowdTriangles && capture(viewer::CrowdShading::Standard)==ids,
+            "Triangle capture must retain its whole-list fallback");
+    check(0,26,4);
+    renderer.setNight(true);
+    check(0b000010,0,4);
+}
+
 void checkVisibilityBuffer(viewer::SceneDepthMode mode) {
     viewer::ZombieLayer zombies;
     zombies.assets.push_back(actorAsset(0,{.8f,.2f,.1f,1}));
@@ -553,6 +628,7 @@ int main() {
         for (const auto mode : {viewer::SceneDepthMode::Conventional24,viewer::SceneDepthMode::Reversed32}) {
             if (mode == viewer::SceneDepthMode::Reversed32 && !reversedSupported) continue;
             checkMixedCrowd(mode);
+            checkCrowdShaderBatches(mode);
             checkVisibilityBuffer(mode);
             checkSurfaceBuffer(mode);
             for (const bool canine : {false,true}) {

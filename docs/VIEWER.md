@@ -1300,9 +1300,14 @@ with `cmake --build build --target benchmark_bird_flock -j4` followed by
 
 The viewer and multiplayer client use a specialized forward shader for
 fully opaque daylight zombies drawn before the town. Fading and wounded
-actors keep their normal passes. Body stains, masked materials, local
-lights or night lighting can require the ordinary shader. For comparisons
-the standalone viewer accepts `--no-opaque-crowd` to disable the
+actors keep their normal passes. Within each model and detail level, the
+renderer draws consecutive groups of clean and stained actors in their
+original order. Stained actors use the ordinary shader. A masked material
+or more than five groups keeps that entire model at that detail level on
+the ordinary shader. Other eligible groups still use the fast shader.
+Night and active local lights still affect the whole pass. See the
+[mixed crowd measurements](benchmarks/mixed-crowd-shading-2026-12-13.md).
+The standalone viewer accepts `--no-opaque-crowd` to disable the
 specialization and `--opaque-crowd` to select the default explicitly.
 
 The [zombie assets](../assets/zombies/README.md) live separately from the generated

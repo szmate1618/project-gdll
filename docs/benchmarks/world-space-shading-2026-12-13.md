@@ -252,8 +252,9 @@ in both modes to reproduce them with the current viewer.
 The shader ran on every frame of both routes. It is now the default for
 eligible daylight zombies in both applications. The renderer checks
 materials once at setup and records stains when it builds the early draw
-list. A stain or unsupported material sends the early group back to ordinary
-shading. Fading and wounded actors retain their usual passes. Use
+list. In this experiment a stain or unsupported material sent the whole
+early group back to ordinary shading. The [mixed crowd follow-up](mixed-crowd-shading-2026-12-13.md)
+limits that fallback. Fading and wounded actors retain their usual passes. Use
 `--no-opaque-crowd` for the original viewer path.
 
 In the integration check the default shader ran on all 1,080 frames of

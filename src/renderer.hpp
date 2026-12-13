@@ -464,6 +464,10 @@ private:
     struct ZombieGeometry {
         ModelGPU model;
         bool opaquePassCompatible = false;
+        // Two isolated stains can split a mesh into five consecutive draws.
+        struct EarlyRange { GLsizei end; bool specialized; };
+        using EarlyRanges = std::array<EarlyRange, 5>;
+        std::size_t prepareEarlyRanges(EarlyRanges& ranges, bool haveStains) const;
         GLuint instanceBuffer = 0;
         std::vector<GLuint> animationBuffers, animationTextures;
         std::vector<GLuint> skinningBuffers;
@@ -585,7 +589,7 @@ private:
     void prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* lightFrustum,
                             const Camera& camera, const glm::mat4& projection, double seconds, const Frustum* flashlightFrustum);
     bool earlyCrowd_ = false, hasEarlyCrowd_ = false, earlyCrowdStained_ = false;
-    std::size_t opaqueCrowdTriangles() const;
+    std::size_t visibilityCaptureTriangles() const;
     std::unique_ptr<OpaqueCrowdPass> opaqueCrowd_;
     enum class ZombiePass { Camera, EarlyCamera, OpaqueCrowd, Surface, SunShadow, FlashlightShadow };
     void drawZombies(double seconds, ZombiePass pass = ZombiePass::Camera);
@@ -595,6 +599,7 @@ private:
     void drawDogs(ZombiePass pass = ZombiePass::Camera);
     void releaseDogs() noexcept;
     void drawZombieGroup(double seconds, ZombiePass pass, bool wounds);
+    void setZombieInstanceUniforms(bool shadowPass);
     void drawSunShadows(const SunShadowView& shadowView, double seconds, const SunReceiverRegion* region);
     void drawFlashlightShadows(const FlashlightView& view, double seconds);
     void drawShadowCasters(const glm::mat4& view, const glm::mat4& projection, double seconds,
