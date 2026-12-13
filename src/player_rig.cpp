@@ -43,7 +43,7 @@ mat3 blend(mat3 a, mat3 b, float weight) {
 // Solve in world space with the original bone lengths, then blend rotations
 // so the wrist remains attached even halfway through a change of support.
 void reachFor(Arm& arm, const playerRig::Side& side, vec3 shoulder, vec3 target, vec3 pole,
-              mat3 hand, float weight) {
+              mat3 hand, vec3 lateral, float weight) {
     const float upper = glm::distance(side.shoulder, side.elbow);
     const float lower = glm::distance(side.elbow, side.wrist);
     const auto offset = target - shoulder;
@@ -55,20 +55,20 @@ void reachFor(Arm& arm, const playerRig::Side& side, vec3 shoulder, vec3 target,
     const auto bend = frame(axis, pole)[2];
     const auto elbow = axis * along + bend * std::sqrt(std::max(0.f, upper * upper - along * along));
     const auto forearm = axis * d - elbow;
-    arm.upper = blend(arm.upper, frame(-elbow, glm::cross(hand[0], -elbow)), weight);
-    arm.lower = blend(arm.lower, frame(-forearm, glm::cross(hand[0], -forearm)), weight);
+    arm.upper = blend(arm.upper, frame(-elbow, glm::cross(lateral, -elbow)), weight);
+    arm.lower = blend(arm.lower, frame(-forearm, glm::cross(lateral, -forearm)), weight);
     arm.hand = blend(arm.hand, hand, weight);
 }
 
 void poseArm(Arm& arm, const playerRig::Side& side, vec3 shoulder, const PlayerLocomotionPose& pose,
-             const PlayerUpperBody& body, int i, mat3 view) {
+             const PlayerUpperBody& body, int i, mat3 view, vec3 chestLeft) {
     const auto& physical = body.targets[i];
     if (body.reach > 0) {
         // A held prop flag supplies no grip coordinates. Use a relaxed
         // two-handed reach relative to the view, even on a moving torso.
         const auto offset = view * vec3(-side.s * .067f, -.145f, .42f);
         const auto hand = view * glm::mat3_cast(pitch(83));
-        reachFor(arm, side, shoulder, shoulder + offset, side.s * .4f * view[0] - up, hand, body.reach);
+        reachFor(arm, side, shoulder, shoulder + offset, side.s * .4f * view[0] - up, hand, hand[0], body.reach);
     }
     if (pose.posture > 1 || pose.vaultSupport > 0) {
         const auto& support = pose.supports[i];
@@ -82,10 +82,11 @@ void poseArm(Arm& arm, const playerRig::Side& side, vec3 shoulder, const PlayerL
                                             - arm.lower[1] * glm::distance(side.elbow, side.wrist);
             const auto target = glm::mix(freeWrist, support.wrist, weight) + .54f * weight * (1 - weight) * up;
             const auto pole = glm::mix(-arm.upper[1], side.s * ground[0] - ground[2], weight);
-            reachFor(arm, side, shoulder, target, pole, blend(arm.hand, hand, weight), 1);
+            const auto braced = blend(arm.hand, hand, weight);
+            reachFor(arm, side, shoulder, target, pole, braced, braced[0], 1);
         } else {
             const auto pole = side.s * ground[0] - .53f * ground[1];
-            reachFor(arm, side, shoulder, support.wrist, pole, hand, weight);
+            reachFor(arm, side, shoulder, support.wrist, pole, hand, hand[0], weight);
         }
         // Turn the palm toward the ground without twisting the upper arm.
         const auto roll = glm::angleAxis(side.s * weight * 1.15f, glm::normalize(side.palm - side.wrist));
@@ -97,10 +98,15 @@ void poseArm(Arm& arm, const playerRig::Side& side, vec3 shoulder, const PlayerL
         // and clamp arm extension rather than stretching the skin.
         const auto direction = physical.palm - physical.elbow;
         if (glm::dot(direction, direction) < 1e-8f) return;
-        const auto hand = frame(-direction, glm::cross(view[0], -direction)) * glm::mat3_cast(pitch(-14));
+        // A rotating object turns the palm about its contact. Keep arm roll
+        // independent so a quarter turn cannot flip the entire elbow chain.
+        const auto lateral = physical.orientation ? chestLeft : view[0];
+        const auto relaxed = frame(-direction, glm::cross(lateral, -direction)) * glm::mat3_cast(pitch(-14));
+        const auto hand = physical.orientation ?
+            glm::mat3_cast(*physical.orientation) * glm::transpose(side.palmFrame()) : relaxed;
         const auto wrist = physical.palm - hand * (side.palm - side.wrist);
-        const auto pole = physical.elbow - shoulder + .04f * side.s * view[0];
-        reachFor(arm, side, shoulder, wrist, pole, hand, physical.weight);
+        const auto pole = physical.elbow - shoulder + .04f * side.s * lateral;
+        reachFor(arm, side, shoulder, wrist, pole, hand, relaxed[0], physical.weight);
     }
 }
 } // namespace
@@ -117,8 +123,8 @@ PlayerPalette playerSkinMatrices(const PlayerLocomotionPose& pose, const PlayerU
     const float prone = glm::smoothstep(1.f, 2.f, pose.posture);
     const float turn = std::clamp(body.yawOffset, -68.f, 68.f);
     const float tilt = std::clamp(body.pitch, -55.f + 30.f * prone, 55.f - 18.f * prone);
-    const float twist = .28f * turn * (1.f - std::max(prone, pose.vaultSupport));
-    const float bend = .21f * tilt * (1.f - std::min(std::max(pose.posture, pose.vaultSupport), 1.f));
+    const float twist = body.torsoFollow * .28f * turn * (1.f - std::max(prone, pose.vaultSupport));
+    const float bend = body.torsoFollow * .21f * tilt * (1.f - std::min(std::max(pose.posture, pose.vaultSupport), 1.f));
     const auto torso = rotate(pose.torsoYaw + twist) * gait.hips * gait.chest * pitch(bend);
     const auto view = mat3(body.lean) * glm::mat3_cast(rotate(pose.torsoYaw + turn) * pitch(tilt));
     const vec3 base{0, .89f, -.025f}, waist{0, 1.115f, -.025f};
@@ -166,7 +172,7 @@ PlayerPalette playerSkinMatrices(const PlayerLocomotionPose& pose, const PlayerU
         const auto shoulder = joint(result[s.collar], s.shoulder);
         const auto relaxed = glm::slerp(gait.sides[i].forearm, glm::quat(1,0,0,0), .12f);
         Arm angles{upper, lower, upper * glm::mat3_cast(relaxed)};
-        poseArm(angles, s, shoulder, pose, body, i, view);
+        poseArm(angles, s, shoulder, pose, body, i, view, upperBody[0]);
         const auto elbow = shoulder - angles.upper[1] * glm::distance(s.shoulder, s.elbow);
         const auto wrist = elbow - angles.lower[1] * glm::distance(s.elbow, s.wrist);
         result[s.arm] = segment(s.shoulder, s.elbow, shoulder, elbow, angles.upper[0]);

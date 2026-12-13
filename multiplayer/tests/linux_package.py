@@ -127,6 +127,8 @@ def main():
             raise RuntimeError("Package is missing the animated pigeon meshes")
         if not (package / "assets/player/locomotion.json").is_file():
             raise RuntimeError("Package is missing player locomotion clips")
+        if not (package / "assets/player/seats.json").is_file():
+            raise RuntimeError("Package is missing player seat fits")
         client, asset = package / "run-client.sh", package / "assets/test.glb"
         environment = dict(os.environ)
         environment.pop("LD_LIBRARY_PATH", None)

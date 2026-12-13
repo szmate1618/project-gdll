@@ -244,6 +244,11 @@ void GroundItems::remove(std::size_t index) {
 void GroundItems::reserve(std::uint64_t id, bool reserved) {
     if (reserved) reserved_.insert(id); else reserved_.erase(id);
 }
+std::optional<GroundItemBody> GroundItems::rootBody(std::uint64_t id) const {
+    for (std::size_t i = 0; i < entries_.size(); ++i)
+        if (entries_[i].id == id) return GroundItemBody{entries_[i].item, bodies_.pose(i)};
+    return std::nullopt;
+}
 std::optional<PhysicsProp> GroundItems::prop(std::uint64_t id) const {
     for (std::size_t i = 0; i < entries_.size(); ++i)
         if (entries_[i].id == id) return bodies_.prop(i);

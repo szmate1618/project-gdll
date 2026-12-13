@@ -124,7 +124,7 @@ nonce per conversion. The [loader](../src/player_skin.cpp) authenticates the
 AES-256-GCM payload before decoding it in memory. An absent model, unavailable
 key, damaged file or missing clips leaves the original body available.
 
-The standard client packages include only the motion library and its credits.
+The standard client packages include the motion library, seat fits and credits.
 The ordinary asset ZIP also omits the private rig by default. For a private
 pack, add `--player-rig build/multiplayer/assets/player/human.gdr` to
 `tools/package_multiplayer_assets.py`. This adds one encrypted entry at
@@ -197,17 +197,25 @@ reversals and blocked rises. The movement controller owns timing and clearance.
 - For a [physical grab](../src/object_interaction.cpp), the left palm follows
   the grab point in the displayed box or ground item's local frame. A centre
   grab uses the first authored item grip when available or the near face of
-  a box. The right hand supports a box at its nearest point if there is
-  room for both hands. During a crawl that hand supports the body instead.
+  a box. The palms face the box surface. The right hand follows the closest
+  point on the box, turning around corners as the box moves.
+  A grab within 4 cm of an [authored grip](../src/inventory/item.hpp) follows
+  its rotation while keeping the actual grab point. For a two-handed carry,
+  put the left grip first and the right grip second in the item definition.
+  The in-game grip editor still saves one grip per item.
+  The local +Y axis points along the fingers and +Z into the object.
+  The right hand engages on a primary grab when the contacts are more than
+  11.5 cm apart. It returns to ground support during a crawl.
   Props without a replicated body, including individual canopy panels, use
   a buffered world point. The hand inventory, grip editor and missing bodies
   fall back to a general reach.
-- [Seated poses](../src/player_seated.cpp) use the configured seat eye and
-  the predicted chassis rotation, including pitch and roll. The knees bend
-  to fit the estimated footwell. Passengers rest both hands above their
-  thighs. Driver hands turn about an estimated wheel centre using the two
-  front axle directions. Tire spin has no effect on the pose. These poses
-  are procedural and add no baked animation data.
+- [Seated poses](../src/player_seated.cpp) use the configured seat eye,
+  [per-vehicle floor and rim estimates](../assets/player/README.md#vehicle-seat-fits)
+  and the predicted chassis rotation, including pitch and roll. Passengers
+  rest their palms face down above their thighs. The driver turns both hands
+  with the front axle directions. Tire spin has no effect. The driver looks
+  around mainly with the head and leans up to 12° sideways in the seat to
+  keep both hands on the rim. The camera and steering controls are unchanged.
 
 ### Low vaults
 
@@ -282,8 +290,9 @@ speed and pivot timing. Posture checks include a partial reversal, a diagonal
 lean against a wall, alternating crawl reaches, a ramp and prone turns.
 [Remote playback tests](../multiplayer/tests/test_remote_locomotion.cpp) cover
 pauses and position corrections during a pivot, independent hand targets,
-reach limits, stale contacts, mixed stances, moving grabs, four seats,
-steering, seat swaps and same-frame exits.
+reach limits, stale contacts, mixed stances, rotating two-hand grips and
+box corners. They check rim and floor contact through steering, looking
+and leaning, along with seat swaps and same-frame exits.
 [Traversal tests](../tests/test_player_vault.cpp) check run-up, stopping at
 cover, route clearance, interruption, replay and landing. The
 [multiplayer tests](../multiplayer/tests/test_multiplayer.cpp) also exercise
@@ -291,12 +300,9 @@ delayed acknowledgement and a blocked landing known only to the server.
 
 ### Next steps
 
-1. **Refine contact placement.** Author wheel centres and floor heights for
-   individual vehicles. Add palm orientation and a second authored contact
-   for two-handed items, then check clearance across the full reach.
-2. **Compare starts and stops.** Match a short first step and a braking step
-   to distance travelled. Check short taps, wall stops and reversals with
-   the physical upper body and first-person camera kept independent.
+**Compare starts and stops.** Match a short first step and a braking step
+to distance travelled. Check short taps, wall stops and reversals with
+the physical upper body and first-person camera kept independent.
 
 ### When to try motion matching
 

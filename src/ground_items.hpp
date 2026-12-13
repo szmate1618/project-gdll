@@ -32,6 +32,11 @@ struct GroundItemPose {
     BoxPose body;
     std::vector<BoxPose> panels{}; // Canopy only; 36 row-major articulated poses.
 };
+// A single displayed root and its borrowed item, valid until the next mutation.
+struct GroundItemBody {
+    const Item& item;
+    BoxPose pose;
+};
 struct GroundWeaponShortcut {
     GroundItem entry;
     ItemPlacement destination;
@@ -88,6 +93,7 @@ public:
     // Keeps streamed floors beneath resting items, including furniture upstairs.
     void appendPhysicsSupportPositions(std::vector<glm::vec3>& positions) const;
     std::size_t count() const { return entries_.size(); }
+    std::optional<GroundItemBody> rootBody(std::uint64_t id) const;
     std::optional<PhysicsProp> prop(std::uint64_t id) const;
     std::optional<std::uint64_t> idOf(const PhysicsProp& prop) const;
     const GroundItem* find(const PhysicsProp& prop) const;

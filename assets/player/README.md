@@ -1,4 +1,4 @@
-# Player locomotion clips
+# Player locomotion clips and seated poses
 
 The [demo and multiplayer renderer](../../tasks/player-locomotion.md) load `locomotion.json`.
 Seven clips come from the [Quaternius Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)
@@ -68,3 +68,23 @@ The foot solver owns ground contact and horizontal placement. It uses lift
 and pitch for swing and flight and solves the knee and hip on the live pose.
 Jump clips share the source rig's 10 cm resting ankle height so the airborne
 loop retains the offset of each foot above the ground.
+
+## Vehicle seat fits
+
+[seats.json](seats.json) contains visual estimates for the [vehicle types](../../vehicles/README.md).
+Use the vehicle TOML filename without its extension as the key. Each position
+is relative to the seat eye in metres, with +X right, +Y up and −Z forward.
+
+| Field | Meaning |
+| --- | --- |
+| `floorDepth` | Vertical distance down to the footwell floor for occupants |
+| `wheelCenter` | Driver's steering wheel centre in seat-eye coordinates |
+| `wheelRadius` | Distance to the centreline of the rim |
+| `tiltDegrees` | Angle of the rim from vertical, with the top tilted away |
+
+The [seated pose solver](../../src/player_seated.cpp) places the palms on
+the outside of a 3 cm thick rim. The [playback test](../../multiplayer/tests/test_remote_locomotion.cpp)
+sweeps steering, gaze and lean for each vehicle. Run it after adjusting a
+fit or adding a vehicle. A missing file or unknown type uses the generic
+wheel and an estimated floor. These settings affect only the player rig.
+They add no geometry to the imported cars.

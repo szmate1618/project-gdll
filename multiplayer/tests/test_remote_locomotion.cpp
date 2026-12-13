@@ -2,6 +2,7 @@
 #include "collision_world.hpp"
 #include "ground_items.hpp"
 #include "interior_fixture.hpp"
+#include "resources.hpp"
 #include "vehicle_player.hpp"
 #include "vehicle_layer.hpp"
 
@@ -122,11 +123,72 @@ void seats(const viewer::CollisionWorld& world) {
 
     // The shallowest cabins have about a metre from eye level to the floor.
     for (bool driver : {false, true}) {
-        const auto seated = viewer::seatedPlayerSkinMatrices({}, 1.01f, driver);
+        const auto seated = viewer::seatedPlayerSkinMatrices({}, {1.01f}, driver);
         const auto ankle = point(seated, left.foot, left.ankle);
         const auto knee = point(seated, left.shin, left.knee);
         require(ankle.y >= -1.01f + .085f && ankle.z < knee.z - .3f &&
                 std::abs(glm::distance(knee, ankle) - .43f) < .001f, "Feet penetrated a shallow footwell");
+    }
+}
+
+void vehicleFits(const viewer::CollisionWorld& world) {
+    using namespace multiplayer;
+    using glm::vec3;
+    const auto fits = viewer::loadPlayerSeatFits(resourceRoot() / "assets/player/seats.json");
+    const auto configs = viewer::loadVehicleConfigs(resourceRoot() / "vehicles");
+    require(fits.size() == configs.size(), "Player seat fits and vehicle catalog disagree");
+    viewer::VehicleLayer cars(std::make_shared<viewer::PhysicsWorld>(), configs);
+    RemoteLocomotion playback(VIEWER_PLAYER_GAITS);
+    for (std::size_t type = 0; type < configs.size(); ++type) {
+        const auto& config = configs[type];
+        const auto& fit = fits.at(config.id);
+        const auto id = cars.add({float(type) * 5, 0, 0}, 0, type);
+        const auto neutral = cars.pose(id);
+        std::vector<PlayerState> players(config.seats.size());
+        for (std::size_t i = 0; i < players.size(); ++i) {
+            auto& p = players[i];
+            p.id = 2 + i;
+            p.vehicle = id;
+            p.seat = i;
+        }
+        const float tilt = glm::radians(fit.tiltDegrees);
+        const vec3 normal(0, std::sin(tilt), std::cos(tilt));
+        const auto checkPose = [&](float lean, float look, float pitch) {
+            players.front().movement.lean = lean;
+            players.front().yaw = -90.f + look;
+            players.front().pitch = pitch;
+            playback.update(players, 1, 0, world, {&cars});
+            for (const auto& p : players) {
+                const auto& palette = *playback.palette(p.id);
+                const auto eye = viewer::vehicleSeat(cars, id, p.seat);
+                for (int i = 0; i < 2; ++i) {
+                    const viewer::playerRig::Side s(i);
+                    const auto sole = point(palette, s.foot, {s.ankle.x, 0, s.ankle.z});
+                    const float gap = sole.y - eye.y + fit.floorDepth;
+                    require(gap >= 0 && gap < .02f, "Shoe missed the vehicle floor");
+                    if (p.seat != 0) continue;
+                    // Measure the inside of the palm against the rim's outer
+                    // edge. A centre-to-centre match buries the hand in it.
+                    const auto pad = s.palm + vec3(-s.s * .025f, 0, 0);
+                    const auto radius = point(palette, s.hand, pad) - eye - fit.wheelCenter;
+                    const auto facing = glm::mat3(palette[s.hand]) * vec3(-s.s, 0, 0);
+                    require(std::abs(glm::length(radius) - (fit.wheelRadius + .015f)) < .001f &&
+                            std::abs(glm::dot(normal, radius)) < .001f &&
+                            glm::dot(facing, glm::normalize(radius)) < -.999f,
+                            "Driver palm detached from the tilted rim");
+                }
+            }
+        };
+        for (int step = -12; step <= 12; ++step) {
+            const auto turn = glm::mat4_cast(glm::angleAxis(.05f * step, vec3(0,1,0)));
+            auto car = neutral;
+            for (int i = 0; i < 2; ++i) car.wheels[i] = turn * neutral.wheels[i];
+            cars.setPose(id, car, {});
+            checkPose(0, step * 1.5f, 0);
+            for (float lean : {-1.f, 1.f})
+                for (float look : {-68.f, 68.f})
+                    for (float pitch : {-45.f, 55.f}) checkPose(lean, look, pitch);
+        }
     }
 }
 
@@ -159,11 +221,24 @@ void grips(const viewer::CollisionWorld& world) {
             "Centre grip buried the palm or crossed the arms");
     p.grip->point = anchor;
     const auto feet = (*playback.palette(2))[viewer::playerRig::Side(0).foot];
+    const viewer::playerRig::Side right(1);
+    vec3 last(0,0,-1);
+    for (int step = 0; step < 15; ++step) {
+        boxes.setPose(box, {-.005f * step, 1.4f, -.5f}, glm::quat(1,0,0,0));
+        sample(1);
+        const auto facing = glm::mat3((*playback.palette(2))[right.hand]) * vec3(1,0,0);
+        require(glm::dot(last, facing) > .99f, "Supporting hand flipped across a box corner");
+        last = facing;
+    }
     boxes.setPose(box, {.02f,1.39f,-.46f}, glm::angleAxis(.55f, vec3(0,1,0)));
     sample(1);
     require(glm::distance(palm(0), boxes.pointState(box, p.grip->point).point) < .002f &&
             (*playback.palette(2))[viewer::playerRig::Side(0).foot] == feet,
             "A moving box slipped through the palm or advanced the gait");
+    const viewer::playerRig::Side left(0);
+    const auto inward = glm::mat3((*playback.palette(2))[left.hand]) * vec3(-1,0,0);
+    require(glm::dot(inward, boxes.pose(box).rotation * vec3(0,0,-1)) > .999f,
+            "Box rotation left the palm facing the old surface");
     boxes.retire(box);
     sample(1.3);
     require(glm::distance(palm(0), vec3(-.155f,1.43f,-.39f)) > .05f, "Retired box retained a grip");
@@ -184,6 +259,89 @@ void grips(const viewer::CollisionWorld& world) {
     for (int i = 1; i <= 12; ++i) sample(1.55 + i * .02);
     require(palm(0).y < 1.1f && palm(1).y < 1.1f, "Prop release left an arm attached");
 }
+
+void carryTray(const viewer::CollisionWorld& world) {
+    using namespace multiplayer;
+    using glm::vec3;
+    viewer::GroundItems source(std::make_shared<viewer::PhysicsWorld>());
+    viewer::GroundItems replica(std::make_shared<viewer::PhysicsWorld>(), true);
+    viewer::ItemInventoryConfig config{"Tray", "equipment", 3, 2};
+    viewer::ItemModelPart part;
+    part.name = "tray";
+    part.material = "wood";
+    part.size = {.4f, .06f, .2f};
+    config.model.parts.push_back(part);
+    const viewer::Item tray("tray", config, {}, {});
+    // Both sets of fingers face forward and the palms face each other.
+    const auto handle = [](float sign) {
+        const vec3 fingers(0,0,-1), inward(-sign,0,0);
+        return viewer::ItemGrip{{.2f * sign, 0, 0},
+            glm::quat_cast(glm::mat3(glm::cross(fingers, inward), fingers, inward))};
+    };
+    const auto held = tray.withCrafting(config.model, {handle(-1), handle(1)});
+    const auto id = source.add(held, 0, {}, {0, 1.32f, -.38f});
+    auto states = source.poses();
+    RemoteLocomotion playback(VIEWER_PLAYER_GAITS);
+    PlayerState p;
+    p.id = 2;
+    p.movement.grounded = true;
+    p.holdingProp = true;
+    p.grip = PlayerGrip{PlayerGrip::Space::GroundItem, id, held.grips()[0].position};
+    const auto sample = [&](double t) {
+        playback.update({p}, 1, t, world, {nullptr, nullptr, &replica});
+        return *playback.palette(2);
+    };
+    auto& body = states.front().body;
+    for (int frame = -15; frame <= 15; ++frame) {
+        body.rotation = glm::angleAxis(frame * .021f, vec3(0,1,0)) * glm::angleAxis(frame * .024f, vec3(0,0,1));
+        replica.synchronize(states);
+        const auto palette = sample(1); // The prop keeps moving on a paused player clock.
+        for (int i = 0; i < 2; ++i) {
+            const viewer::playerRig::Side s(i);
+            const auto& grip = held.grips()[i];
+            const auto expected = body.rotation * grip.rotation;
+            const auto palm = point(palette, s.hand, s.palm);
+            const auto fingers = glm::normalize(palm - point(palette, s.hand, s.wrist));
+            const auto inward = glm::mat3(palette[s.hand]) * vec3(-s.s, 0, 0);
+            require(glm::distance(palm, body.center + body.rotation * grip.position) < .001f &&
+                    glm::dot(fingers, expected * vec3(0,1,0)) > .999f &&
+                    glm::dot(inward, expected * vec3(0,0,1)) > .999f,
+                    "A palm slipped or twisted on the moving tray");
+        }
+    }
+    const viewer::playerRig::Side left(0), right(1);
+    p.grip->point.y += .02f;
+    const auto nearby = sample(1);
+    require(glm::distance(point(nearby, left.hand, left.palm), body.center + body.rotation * p.grip->point) < .001f &&
+            glm::distance(point(nearby, right.hand, right.palm), body.center + body.rotation * held.grips()[1].position) < .001f,
+            "A grab near a handle snapped to its centre or lost the support hand");
+    p.grip->point = {-.12f, 0, .1f};
+    for (int i = 1; i < 10; ++i) sample(1 + .02 * i);
+    const auto free = sample(1.2);
+    require(glm::distance(point(free, left.hand, left.palm), body.center + body.rotation * p.grip->point) < .001f &&
+            point(free, right.hand, right.palm).y < 1.1f, "An off-handle grab retained the authored pair");
+    p.grip->point = held.grips()[0].position;
+    states.front().entry.item = tray.withCrafting(config.model, {handle(-1), handle(-1)});
+    replica.synchronize(states);
+    const auto single = sample(1.35);
+    require(point(single, right.hand, right.palm).y < 1.1f, "Coincident handles attracted both palms");
+    states.front().entry.item = held;
+    body.center.z = -1.5f;
+    replica.synchronize(states);
+    const auto extended = sample(1.5);
+    for (const auto& s : {left, right}) {
+        const auto shoulder = point(extended, s.arm, s.shoulder);
+        const auto wrist = point(extended, s.hand, s.wrist);
+        require(glm::distance(shoulder, wrist) < .57f && glm::distance(shoulder, wrist) > .54f,
+                "Unreachable tray stretched an arm");
+    }
+    replica.synchronize({});
+    const auto missing = sample(1.8);
+    // Until the holding flag clears, a missing replica must give the same
+    // general reach as a player with no item-specific contact.
+    p.grip.reset();
+    require(!replica.rootBody(id) && missing == sample(2.1), "Retired tray retained a contact");
+}
 } // namespace
 
 int main() try {
@@ -195,7 +353,9 @@ int main() try {
     const viewer::CollisionWorld world(model);
     directionChange(world);
     seats(world);
+    vehicleFits(world);
     grips(world);
+    carryTray(world);
     RemoteLocomotion playback(VIEWER_PLAYER_GAITS);
     std::vector<PlayerState> players(maxPlayers);
     for (std::size_t i = 0; i < players.size(); ++i) {

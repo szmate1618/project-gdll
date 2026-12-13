@@ -47,7 +47,8 @@ file(COPY "${BUILD_DIR}/assets/crafting/grip_hand.glb" DESTINATION "${package}/a
 file(COPY "${source_root}/assets/crafting/grip_hand/README.md" "${source_root}/assets/crafting/grip_hand/LICENSE.txt"
     DESTINATION "${package}/assets/crafting/grip_hand")
 file(COPY "${source_root}/assets/pigeon/flock.json" DESTINATION "${package}/assets/pigeon")
-file(COPY "${source_root}/assets/player/locomotion.json" "${source_root}/assets/player/README.md" DESTINATION "${package}/assets/player")
+file(COPY "${source_root}/assets/player/locomotion.json" "${source_root}/assets/player/seats.json"
+    "${source_root}/assets/player/README.md" DESTINATION "${package}/assets/player")
 file(COPY "${source_root}/assets/terrain" DESTINATION "${package}/assets")
 file(COPY "${BUILD_DIR}/audio/" DESTINATION "${package}/assets/audio")
 file(COPY "${source_root}/multiplayer/client/players.vert" "${source_root}/multiplayer/client/players.frag"

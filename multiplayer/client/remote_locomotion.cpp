@@ -10,43 +10,89 @@
 namespace multiplayer {
 namespace {
 using glm::vec3;
-viewer::PlayerPalette seatedPose(const PlayerState& player, const viewer::VehicleLayer& cars) {
+viewer::PlayerPalette seatedPose(const PlayerState& player, const viewer::VehicleLayer& cars,
+                                 const viewer::PlayerSeatFits& fits) {
     const auto car = cars.pose(player.vehicle);
     const auto& chassis = car.chassis;
     const auto inverse = glm::inverse(chassis.rotation);
-    const auto eye = cars.config(player.vehicle).seats.at(player.seat).eyePosition;
+    const auto& config = cars.config(player.vehicle);
+    const auto eye = config.seats.at(player.seat).eyePosition;
     const float yaw = glm::radians(player.yaw), pitch = glm::radians(player.pitch);
     const auto direction = inverse *
         vec3(std::cos(yaw)*std::cos(pitch), std::sin(pitch), std::sin(yaw)*std::cos(pitch));
     viewer::PlayerUpperBody body;
     body.yawOffset = glm::degrees(std::atan2(direction.x, -direction.z));
     body.pitch = glm::degrees(std::asin(std::clamp(direction.y, -1.f, 1.f)));
-    body.lean = viewer::playerLeanTransform(vec3(0), 1.7f, body.yawOffset - 90.f, player.movement.lean);
-    // Keep soles above the floor on low cars. A taller cab still uses the
-    // same leg lengths and will leave more clearance beneath the feet.
-    const float depth = eye.y + viewer::vehiclePivotHeight - .16f;
+    // The driver's arms brace the torso against the wheel. Lean sideways
+    // in the seat by up to 12 degrees even when looking over a shoulder.
+    const bool driver = player.seat == 0;
+    body.lean = viewer::playerLeanTransform(vec3(0), 1.7f, driver ? -90.f : body.yawOffset - 90.f,
+                                           player.movement.lean * (driver ? .4f : 1.f));
+    const auto found = fits.find(config.id);
+    const auto fit = found != fits.end() ? found->second :
+        viewer::PlayerSeatFit{eye.y + viewer::vehiclePivotHeight - .16f};
     // Each wheel spins about its local Y axis. Average the front axles in
     // chassis space so rolling, suspension travel and body tilt drop out.
     const auto axle = inverse * (vec3(car.wheels[0][1]) + vec3(car.wheels[1][1]));
     const float steering = std::atan2(-axle.z, axle.x);
-    auto palette = viewer::seatedPlayerSkinMatrices(body, depth, player.seat == 0, steering);
+    auto palette = viewer::seatedPlayerSkinMatrices(body, fit, driver, steering);
     auto world = glm::mat4_cast(chassis.rotation);
     world[3] = {chassis.center + chassis.rotation * eye, 1};
     for (std::size_t i = 1; i < palette.size(); ++i) palette[i] = world * palette[i];
     return palette;
 }
 
-struct Contacts {
-    std::optional<vec3> left, right;
+struct Contact {
+    vec3 palm;
+    std::optional<glm::quat> orientation;
 };
+struct Contacts {
+    std::optional<Contact> left, right;
+};
+constexpr float palmSpacing = .115f;
+
+vec3 boxInward(const viewer::BoxPose& box, vec3 point) {
+    const auto scale = glm::abs(point / box.halfExtents);
+    int axis = scale.y > scale.x ? 1 : 0;
+    if (scale.z > scale[axis]) axis = 2;
+    vec3 inward(0);
+    inward[axis] = point[axis] > 0 ? -1.f : 1.f;
+    return inward;
+}
+
+Contact boxContact(const viewer::BoxPose& box, vec3 point, vec3 inward) {
+    // Keep the fingers tangent to the face in the rotating box's frame.
+    const auto along = std::abs(inward.y) > .95f ? vec3(0,0,-1) : vec3(0,1,0);
+    const auto across = glm::normalize(glm::cross(along, inward));
+    const auto rotation = glm::quat_cast(glm::mat3(across, glm::cross(inward, across), inward));
+    return {box.center + box.rotation * point, box.rotation * rotation};
+}
+
+Contacts itemContacts(const viewer::GroundItemBody& root, vec3 point) {
+    const auto& pose = root.pose;
+    const auto& grips = root.item.grips();
+    const auto world = [&](vec3 local) { return pose.center + pose.rotation * local; };
+    Contacts result{Contact{world(point), {}}, {}};
+    // A click within a palm's width can use the authored orientation
+    // without snapping the physical grab away from the point picked.
+    const auto match = std::find_if(grips.begin(), grips.end(), [&](const viewer::ItemGrip& grip) {
+        return glm::distance(grip.position, point) < .04f;
+    });
+    if (match == grips.end()) return result;
+    result.left->orientation = pose.rotation * match->rotation;
+    if (match == grips.begin() && grips.size() >= 2 && glm::distance(grips[1].position, point) > palmSpacing)
+        result.right = Contact{world(grips[1].position), pose.rotation * grips[1].rotation};
+    return result;
+}
+
 Contacts propContacts(const PlayerGrip& grip, PlayerPoseSources sources, vec3 shoulders, vec3 right) {
     // Left is the physical grab. Resolve against the live object even when
     // its presentation clock runs ahead of the buffered player sample.
-    if (grip.space == PlayerGrip::Space::World) return {grip.point, {}};
+    if (grip.space == PlayerGrip::Space::World) return {Contact{grip.point, {}}, {}};
     if (grip.space == PlayerGrip::Space::GroundItem) {
         if (sources.items) {
-            if (const auto prop = sources.items->prop(grip.id))
-                return {prop->pointState(grip.point).point, {}};
+            if (const auto root = sources.items->rootBody(grip.id))
+                return itemContacts(*root, grip.point);
         }
         return {};
     }
@@ -62,13 +108,15 @@ Contacts propContacts(const PlayerGrip& grip, PlayerPoseSources sources, vec3 sh
         const float extent = std::max({scale.x, scale.y, scale.z});
         if (extent > 1.f) point = local / extent;
     }
-    Contacts result{box.center + box.rotation * point, {}};
+    Contacts result{boxContact(box, point, boxInward(box, point)), {}};
     // Use the nearest point on the visible box for the supporting hand,
     // leaving small objects in one hand when the palms would overlap.
     const auto local = inverse * (shoulders + .19f * right - box.center);
     const auto support = glm::clamp(local, -box.halfExtents, box.halfExtents);
-    if (support != local && glm::distance(support, point) > .115f)
-        result.right = box.center + box.rotation * support;
+    // At an edge, use the approach direction to turn the palm gradually
+    // between adjacent faces. Either face alone would give a 90 degree pop.
+    if (glm::distance(support, local) > .0001f && glm::distance(support, point) > palmSpacing)
+        result.right = boxContact(box, support, glm::normalize(support - local));
     return result;
 }
 
@@ -107,13 +155,15 @@ void upperBody(viewer::PlayerUpperBody& pose, const PlayerState& player, const v
         auto& target = pose.targets[i];
         const auto& contact = i == 0 ? contacts.left : contacts.right;
         if (body.enabled) {
+            target.orientation.reset();
             const auto part = i == 0 ? viewer::PlayerBodyPart::leftFist : viewer::PlayerBodyPart::rightFist;
             const auto fist = static_cast<std::size_t>(part);
             target.palm = glm::vec3(body.parts[fist][3]);
             // The adjacent lower-arm box is centred halfway along the link.
             target.elbow = 2.f * glm::vec3(body.parts[fist - 1][3]) - target.palm;
         } else if (contact) {
-            target.palm = *contact;
+            target.palm = contact->palm;
+            target.orientation = contact->orientation;
             target.elbow = eye + (i == 0 ? -.265f : .265f) * right - vec3(0,.46f,0);
         } else if (target.weight > 0) {
             target.palm += displacement;
@@ -128,6 +178,9 @@ void upperBody(viewer::PlayerUpperBody& pose, const PlayerState& player, const v
     }
 }
 } // namespace
+
+RemoteLocomotion::RemoteLocomotion(const std::filesystem::path& clips)
+    : gaits_(clips), seats_(viewer::loadPlayerSeatFits(clips.parent_path() / "seats.json")) {}
 
 void RemoteLocomotion::update(const std::vector<PlayerState>& players, std::uint32_t self, double seconds,
                               const viewer::CollisionWorld& world, PlayerPoseSources sources) {
@@ -149,7 +202,7 @@ void RemoteLocomotion::update(const std::vector<PlayerState>& players, std::uint
         auto& actor = it->second;
         if (p.vehicle != noVehicle) {
             // Cars are predicted independently of the buffered player clock.
-            actor.palette = seatedPose(p, *sources.vehicles);
+            actor.palette = seatedPose(p, *sources.vehicles, seats_);
             actor.seated = true;
             continue;
         }

@@ -139,7 +139,7 @@ jobs:
           New-Item -ItemType Directory -Force "$package/assets/pigeon"
           Copy-Item assets/pigeon/flock.json "$package/assets/pigeon"
           New-Item -ItemType Directory -Force "$package/assets/player"
-          Copy-Item assets/player/locomotion.json, assets/player/README.md "$package/assets/player"
+          Copy-Item assets/player/locomotion.json, assets/player/seats.json, assets/player/README.md "$package/assets/player"
           Copy-Item build/audio "$package/assets" -Recurse
           Copy-Item build/multiplayer/Release/OpenAL32.dll $package
           Copy-Item multiplayer/client/players.vert, multiplayer/client/players.frag, multiplayer/client/character_creation.vert, multiplayer/client/character_creation.frag "$package/multiplayer/client"

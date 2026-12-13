@@ -3,6 +3,7 @@
 #include "player_locomotion.hpp"
 
 #include <filesystem>
+#include <optional>
 #include <vector>
 
 namespace viewer {
@@ -18,6 +19,12 @@ struct Side {
     glm::vec3 hip{.095f * s, .89f, -.025f}, knee{.13f * s, .485f, -.058f}, ankle{.163f * s, .085f, -.095f};
     glm::vec3 shoulder{.19f * s, 1.425f, -.06f}, elbow{.255f * s, 1.167f, -.085f}, wrist{.296f * s, .895f, .028f};
     glm::vec3 palm = wrist + glm::vec3{0, -.082f, .02f};
+    // Palm space to bind pose. +Y follows the fingers, +Z faces the object.
+    glm::mat3 palmFrame() const {
+        const auto fingers = glm::normalize(palm - wrist);
+        const glm::vec3 inward{-s, 0, 0};
+        return {glm::cross(fingers, inward), fingers, inward};
+    }
 };
 } // namespace playerRig
 
@@ -25,20 +32,18 @@ struct Side {
 // up. Physical hand targets are already in world metres, including lean.
 struct PlayerUpperBody {
     float yawOffset = 0, pitch = 0, reach = 0;
+    float torsoFollow = 1; // Fraction of the usual chest motion when looking around.
     glm::mat4 lean{1};
     struct Target {
         glm::vec3 palm{}, elbow{};
         float weight = 0;
+        std::optional<glm::quat> orientation; // Palm space to world, when the contact supplies it.
     };
     std::array<Target, 2> targets;
 };
 
 using PlayerPalette = std::array<glm::mat4, 20>;
 PlayerPalette playerSkinMatrices(const PlayerLocomotionPose& pose, const PlayerUpperBody& body = {});
-// Seat-eye frame, X right, Y up, -Z forward. Footwell depth is measured
-// down from the eye in metres. The caller applies the live chassis transform.
-// Steering is the front axle angle in radians, positive to the driver's left.
-PlayerPalette seatedPlayerSkinMatrices(PlayerUpperBody body, float footwellDepth, bool driver, float steering = 0);
 
 struct PlayerSkinVertex {
     glm::vec3 position;

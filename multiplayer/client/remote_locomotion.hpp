@@ -1,6 +1,6 @@
 #pragma once
 
-#include "player_rig.hpp"
+#include "player_seated.hpp"
 #include "protocol.hpp"
 #include <map>
 
@@ -19,7 +19,7 @@ struct PlayerPoseSources {
 // must not advance a gait, release a foot lock or re-probe the scene.
 class RemoteLocomotion {
 public:
-    explicit RemoteLocomotion(const std::filesystem::path& clips) : gaits_(clips) {}
+    explicit RemoteLocomotion(const std::filesystem::path& clips);
     RemoteLocomotion(const RemoteLocomotion&) = delete;
     RemoteLocomotion& operator=(const RemoteLocomotion&) = delete;
     void update(const std::vector<PlayerState>& players, std::uint32_t self, double seconds,
@@ -37,6 +37,7 @@ private:
         bool seated = false;
     };
     viewer::PlayerGaits gaits_;
+    viewer::PlayerSeatFits seats_;
     std::map<std::uint32_t, Actor> actors_;
 };
 } // namespace multiplayer

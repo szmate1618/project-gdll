@@ -1,0 +1,20 @@
+{
+  "fiat_126p_maluch_basic":    {"floorDepth":1.045, "wheelCenter":[0.012,-0.305,-0.386], "wheelRadius":0.165, "tiltDegrees":23},
+  "fiat_126p_maluch_flat":     {"floorDepth":1.025, "wheelCenter":[0.012,-0.298,-0.380], "wheelRadius":0.165, "tiltDegrees":23},
+  "fiat_126p_maluch_tuned":    {"floorDepth":1.090, "wheelCenter":[0.010,-0.304,-0.395], "wheelRadius":0.160, "tiltDegrees":20},
+  "ford_focus_2005":           {"floorDepth":1.180, "wheelCenter":[0.008,-0.315,-0.415], "wheelRadius":0.173, "tiltDegrees":17},
+  "japanese_kei_truck_1990s":  {"floorDepth":1.070, "wheelCenter":[0.015,-0.345,-0.368], "wheelRadius":0.170, "tiltDegrees":32},
+  "lada_2107":                 {"floorDepth":1.055, "wheelCenter":[0.016,-0.317,-0.407], "wheelRadius":0.185, "tiltDegrees":22},
+  "mercedes_benz_s_500_1995":  {"floorDepth":1.060, "wheelCenter":[0.005,-0.303,-0.423], "wheelRadius":0.190, "tiltDegrees":15},
+  "opel_astra_2008":           {"floorDepth":1.042, "wheelCenter":[0.006,-0.302,-0.426], "wheelRadius":0.176, "tiltDegrees":16},
+  "opel_corsa_b":              {"floorDepth":1.040, "wheelCenter":[0.010,-0.304,-0.400], "wheelRadius":0.172, "tiltDegrees":19},
+  "skoda_octavia_2001":        {"floorDepth":1.050, "wheelCenter":[0.005,-0.307,-0.427], "wheelRadius":0.182, "tiltDegrees":16},
+  "suzuki_grand_vitara_2000":  {"floorDepth":1.145, "wheelCenter":[0.012,-0.330,-0.410], "wheelRadius":0.182, "tiltDegrees":22},
+  "suzuki_swift_2024":         {"floorDepth":1.097, "wheelCenter":[0.006,-0.313,-0.405], "wheelRadius":0.170, "tiltDegrees":18},
+  "toyota_corolla_1999":       {"floorDepth":1.070, "wheelCenter":[0.008,-0.310,-0.410], "wheelRadius":0.178, "tiltDegrees":18},
+  "ural_4320":                 {"floorDepth":1.185, "wheelCenter":[0.018,-0.356,-0.358], "wheelRadius":0.215, "tiltDegrees":35},
+  "volkswagen_golf_mk1_1983":  {"floorDepth":1.005, "wheelCenter":[0.018,-0.298,-0.405], "wheelRadius":0.180, "tiltDegrees":20},
+  "volkswagen_golf_v_2006":    {"floorDepth":1.190, "wheelCenter":[0.006,-0.316,-0.420], "wheelRadius":0.178, "tiltDegrees":17},
+  "volkswagen_passat_b8":      {"floorDepth":1.100, "wheelCenter":[0.004,-0.308,-0.432], "wheelRadius":0.178, "tiltDegrees":14},
+  "volvo_v70":                 {"floorDepth":1.108, "wheelCenter":[0.009,-0.314,-0.420], "wheelRadius":0.185, "tiltDegrees":17}
+}

@@ -190,13 +190,13 @@ preserves paint and face icons while remote players walk, crouch, crawl, lean
 and ride in vehicles. The client uses the [version 3 motion library](../assets/player/README.md)
 to animate strafes, backpedals and pivots from interpolated movement.
 These clips require no additional network data.
-Occupants follow the predicted chassis. Drivers turn
-their hands with the front wheels and passengers rest theirs on their thighs.
-On foot, the rig follows the physical hand poses and the grab point of a
-held prop within arm's reach. A missing contact falls back to a general
-reach. Dead players and clients without the private model and key use the
-original renderer. Players with different local model setups can join the
-same server.
+Occupants follow the predicted chassis and use [vehicle seat fits](../assets/player/README.md#vehicle-seat-fits).
+Drivers keep both palms on the steering wheel and passengers rest their
+hands on their thighs. On foot, the rig follows physical hand poses, turns
+palms against box faces and uses paired grips on held items within reach.
+A missing contact falls back to a general reach. Dead players and clients
+without the private model and key use the original renderer. Players with
+different local model setups can join the same server.
 
 Textures are opaque 256×256 RGB for each of six sides. Lossless run-length
 compression is used when smaller than raw RGB. Fixed-size 8 KiB chunks use the
