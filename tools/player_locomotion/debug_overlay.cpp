@@ -269,9 +269,12 @@ void DebugOverlay::markers(const viewer::PlayerLocomotion& motion, const viewer:
 void DebugOverlay::draw(const viewer::PlayerLocomotion& motion, const viewer::FPSState& state,
                         const glm::mat4& vp, glm::ivec2 size, bool paused) {
     const auto viewport = vec2(size) / std::min({1.f, size.x / 960.f, size.y / 540.f});
-    batch_.clear();
     markers(motion, state, vp, viewport);
     panel(motion, state, paused);
+    flush(viewport);
+}
+
+void DebugOverlay::flush(Point viewport) {
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -283,6 +286,7 @@ void DebugOverlay::draw(const viewer::PlayerLocomotion& motion, const viewer::FP
     glBindBuffer(GL_ARRAY_BUFFER, buffer_);
     glBufferData(GL_ARRAY_BUFFER, batch_.size() * sizeof(Vertex), batch_.data(), GL_STREAM_DRAW);
     glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(batch_.size()));
+    batch_.clear();
     glDisable(GL_BLEND);
     glEnable(GL_DEPTH_TEST);
 }

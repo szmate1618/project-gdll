@@ -34,6 +34,9 @@ Keep zombie, dog and other NPC movement, navigation and animation unchanged.
 
 ## Run the prototype
 
+The separate [punch study](../tools/player_locomotion/punch/README.md)
+compares three mouse layouts with first-person and full-body views side by side.
+
 The standalone OpenGL demo uses the game's [FPSController](../src/fps_controller.hpp)
 and collision system. It [blends 38 motion clips](../src/player_gaits.cpp)
 and applies the [live foot solver](../src/player_locomotion.cpp) to a

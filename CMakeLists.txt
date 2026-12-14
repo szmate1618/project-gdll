@@ -691,17 +691,28 @@ target_compile_definitions(godollo_viewer PRIVATE
 add_dependencies(godollo_viewer viewer_test_asset viewer_audio_assets viewer_weapon_assets viewer_doodad_assets grip_hand_assets)
 viewer_warnings(godollo_viewer)
 
-add_executable(player_locomotion_demo tools/player_locomotion/main.cpp tools/player_locomotion/course.cpp
-    tools/player_locomotion/display.cpp tools/player_locomotion/mannequin.cpp tools/player_locomotion/debug_overlay.cpp
-    src/shader_program.cpp src/window_mode.cpp)
-target_link_libraries(player_locomotion_demo PRIVATE viewer_player_locomotion viewer_fps glfw OpenGL::GL Freetype::Freetype)
+add_library(player_demo_support STATIC tools/player_locomotion/mannequin.cpp
+    tools/player_locomotion/debug_overlay.cpp src/shader_program.cpp src/window_mode.cpp)
+target_include_directories(player_demo_support PUBLIC tools/player_locomotion)
+target_link_libraries(player_demo_support PUBLIC viewer_player_locomotion viewer_fps glfw OpenGL::GL PRIVATE Freetype::Freetype)
 if(WIN32)
-    target_link_libraries(player_locomotion_demo PRIVATE GLEW::GLEW)
+    target_link_libraries(player_demo_support PUBLIC GLEW::GLEW)
 endif()
-target_compile_definitions(player_locomotion_demo PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
-    VIEWER_PLAYER_FONT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/ui/fonts/plex"
+target_compile_definitions(player_demo_support PRIVATE VIEWER_PLAYER_FONT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/ui/fonts/plex"
+    PUBLIC GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
     VIEWER_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders" VIEWER_PLAYER_GAITS="${VIEWER_PLAYER_GAITS}")
+viewer_warnings(player_demo_support)
+
+add_executable(player_locomotion_demo tools/player_locomotion/main.cpp tools/player_locomotion/course.cpp
+    tools/player_locomotion/display.cpp)
+target_link_libraries(player_locomotion_demo PRIVATE player_demo_support)
 viewer_warnings(player_locomotion_demo)
+
+add_executable(player_punch_demo EXCLUDE_FROM_ALL tools/player_locomotion/punch/main.cpp
+    tools/player_locomotion/punch/motion.cpp)
+target_link_libraries(player_punch_demo PRIVATE player_demo_support)
+target_compile_definitions(player_punch_demo PRIVATE PLAYER_DEMO_BUILD_DIR="${CMAKE_CURRENT_BINARY_DIR}")
+viewer_warnings(player_punch_demo)
 endif()
 
 if(BUILD_TESTING)
