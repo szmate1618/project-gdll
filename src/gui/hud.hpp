@@ -37,6 +37,7 @@ struct HudState {
     float speedMetersPerSecond = 0; // Horizontal travel speed; displayed in km/h.
     std::string movement = "FREE FLY", mode = "ITEM";
     std::string equipment = "CONNECTING", prompt;
+    std::string birdWarning; // Private directional alert, independent of interaction prompts.
     std::optional<int> loaded, reserve;
     std::optional<float> health; // Unknown while connecting.
     std::optional<float> stamina, strain; // Normalized stamina; unbounded strain index.

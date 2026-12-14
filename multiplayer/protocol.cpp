@@ -590,7 +590,7 @@ void fixed(Wire& w, viewer::boid::Vec3& value) { fixed(w,value.x); fixed(w,value
 void control(Wire& w, viewer::boid::Control& c) {
     fixed(w,c.target); fixed(w,c.aim); fixed(w,c.exit); fixed(w,c.attackDirection);
     auto mode=static_cast<std::uint8_t>(c.mode); w.integer(mode); c.mode=static_cast<viewer::boid::Mode>(mode);
-    w.integer(c.remainingTicks); w.integer(c.pass); viewer::boid::validate(c);
+    w.integer(c.remainingTicks); w.integer(c.pass); w.integer(c.player); viewer::boid::validate(c);
 }
 void payload(Wire&, BirdResync&) {}
 void payload(Wire& w, VoicePacket& packet) {
@@ -612,7 +612,7 @@ void payload(Wire& w, BirdFrame& frame) {
         auto& c=frame.checkpoint;
         w.integer(c.version); w.integer(c.seed); w.integer(c.tick);
         w.list(c.birds,maxNetworkBirds,[&](viewer::boid::Bird& b) {
-            fixed(w,b.position); fixed(w,b.velocity); fixed(w,b.positionRemainder); fixed(w,b.velocityRemainder); w.flag(b.passedPlayer);
+            fixed(w,b.position); fixed(w,b.velocity); fixed(w,b.positionRemainder); fixed(w,b.velocityRemainder);
         });
         w.list(c.flocks,viewer::boid::maxFlocks,[&](viewer::boid::Flock& f) {
             w.integer(f.firstBird); w.integer(f.birdCount); fixed(w,f.center); fixed(w,f.velocity); control(w,f.control);

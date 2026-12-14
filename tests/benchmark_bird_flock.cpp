@@ -14,7 +14,7 @@ int main() {
     const viewer::CollisionWorld world(viewer::Model{});
     viewer::BirdFlockPlayer player;
     player.feet = {0, 0, 0};
-    std::cout << "scenario,birds,flocks,steps,mean_tick_us\n";
+    std::cout << "scenario,birds,flocks,steps,mean_tick_us,contact_checks,hits\n";
     for (const std::size_t birdsPerFlock : {192u, 2048u}) {
         for (const bool targetable : {false, true}) {
             viewer::BirdFlockSettings settings;
@@ -26,9 +26,12 @@ int main() {
                 throw std::runtime_error("Benchmark fixture failed to construct the full bird population");
             player.targetable = targetable;
             for (int tick = 0; tick < 120; ++tick) birds.update(dt, player);
+            std::size_t checks = 0, hits = 0;
             const auto start = std::chrono::steady_clock::now();
             for (int tick = 0; tick < steps; ++tick) {
                 birds.update(dt, player);
+                checks += birds.stats().contactChecks;
+                hits += birds.stats().hits;
                 if (birds.stats().sightChecks > 1)
                     throw std::runtime_error("The global one-bird sight budget was exceeded");
             }
@@ -36,7 +39,7 @@ int main() {
                 std::chrono::steady_clock::now() - start).count();
             std::cout << (targetable ? "active" : "idle") << ',' << birds.birds().size()
                       << ',' << birds.flocks().size() << ',' << steps
-                      << ',' << std::fixed << std::setprecision(2) << elapsed / steps << '\n';
+                      << ',' << std::fixed << std::setprecision(2) << elapsed / steps << ',' << checks << ',' << hits << '\n';
         }
     }
 }

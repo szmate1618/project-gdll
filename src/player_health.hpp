@@ -50,6 +50,18 @@ public:
         injuries_.push_back(injury);
         return injury.id_;
     }
+    // Consecutive contacts in one fly-through share the first abrasion.
+    // Preserve healing already earned and any treatment applied mid-pass.
+    std::uint64_t addAbrasion(InjuryBodyPart part, float fraction, std::uint64_t previous) {
+        if (!(fraction > 0 && fraction <= 1)) throw std::invalid_argument("Invalid abrasion damage");
+        for (auto& injury : injuries_) if (injury.id_ == previous && injury.type_ == InjuryType::Abrasion) {
+            injury.damage_ = std::min(1., injury.damage_ + fraction);
+            injury.originalDamage_ = std::min(1., injury.originalDamage_ + fraction);
+            injury.pain_ = std::min(1., injury.pain_ + fraction * (injury.modifiers_.painRelief ? .5 : 1.));
+            return previous;
+        }
+        return addInjury({part, InjuryType::Abrasion, fraction, fraction});
+    }
     bool treat(std::uint64_t id, Treatment treatment) {
         if (health() <= 0) return false;
         for (auto& injury : injuries_) if (injury.id_ == id && injury.canTreat(treatment)) {

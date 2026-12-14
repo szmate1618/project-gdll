@@ -142,7 +142,8 @@ public:
     // Optional presentation clock drives the scenery cache independently of
     // frozen animation poses. Omission uses monotonic wall time.
     void render(const Camera& camera, double animationSeconds = 0.0,
-                const std::function<void()>& drawOpaque = {}, std::optional<double> presentationSeconds = {});
+                const std::function<void()>& drawOpaque = {}, std::optional<double> presentationSeconds = {},
+                const std::function<void(const glm::mat4&)>& drawNpcSunShadows = {});
     // Fixed asset/population topology. Borrows this layer through render(); call
     // after owning API/physics changes and keep the layer alive during rendering.
     // Direct edits require ZombieLayer::markRenderChanged()/invalidateRenderData().
@@ -610,7 +611,8 @@ private:
     void releaseDogs() noexcept;
     void drawZombieGroup(double seconds, ZombiePass pass, bool wounds);
     void setZombieInstanceUniforms(bool shadowPass);
-    void drawSunShadows(const SunShadowView& shadowView, double seconds, const SunReceiverRegion* region);
+    void drawSunShadows(const SunShadowView& shadowView, double seconds, const SunReceiverRegion* region,
+                        const std::function<void(const glm::mat4&)>& drawNpcSunShadows);
     void drawFlashlightShadows(const FlashlightView& view, double seconds);
     void drawShadowCasters(const glm::mat4& view, const glm::mat4& projection, double seconds,
                            ZombiePass pass, glm::vec3 detailEye, const glm::mat4& query);

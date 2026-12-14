@@ -6,13 +6,14 @@
 #include <vector>
 
 namespace viewer::boid {
-constexpr std::uint32_t simulationVersion = 2;
+constexpr std::uint32_t simulationVersion = 3;
 constexpr std::size_t maxFlocks = 64, maxBirds = 65536;
 enum class Mode : std::uint8_t { wandering, gathering, swooping, recovering };
 struct Control {
     Vec3 target{}, aim{}, exit{}, attackDirection{0,0,1000};
     Mode mode = Mode::wandering;
     std::uint32_t remainingTicks = 0, pass = 0;
+    std::uint32_t player = 0; // Stable recipient of the warning, never a steering input.
 };
 struct Flock {
     std::uint32_t firstBird = 0, birdCount = 0;
@@ -21,7 +22,6 @@ struct Flock {
 };
 struct Bird {
     Vec3 position{}, velocity{}, positionRemainder{}, velocityRemainder{};
-    bool passedPlayer = false;
 };
 struct Checkpoint {
     std::uint32_t version = simulationVersion, seed = 0;

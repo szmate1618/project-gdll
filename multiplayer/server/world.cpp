@@ -806,7 +806,7 @@ void World::step() {
         std::vector<viewer::BirdFlockPlayer> birdPlayers;
         for (const auto& [id,player]:players_) if (player.deployed)
             birdPlayers.push_back({player.controller.feet(),player.controller.bodyHeight(),player.controller.bodyRadius(),
-                player.vitals.health()>0 && vehicleSeats_.car(id)==noVehicle, player.controller.collisionBox()});
+                player.vitals.health()>0 && vehicleSeats_.car(id)==noVehicle, player.controller.collisionBox(),id});
         const auto birdHits=birds_.step(birdPlayers);
         std::size_t birdPlayer=0;
         for (auto& [id,player]:players_) {

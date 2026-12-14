@@ -2221,6 +2221,7 @@ int run(const Options& options) {
     if (placements && app.rig.walking() && !app.rig.enterWalking(app.rig.camera().position()))
         throw std::runtime_error("Unable to find a valid FPS starting position beside parked vehicles");
     app.cars = &cars;
+    viewer::BirdFeedback birdFeedback;
     std::unique_ptr<viewer::BirdFlocks> birds;
     std::unique_ptr<viewer::BirdRenderer> birdRenderer;
     if (!options.noBirds && (options.explicitBirds || townSizedTerrain)) {
@@ -2228,7 +2229,8 @@ int run(const Options& options) {
             model.boundsMin, model.boundsMax, app.rig.camera().position(), options.birds);
         if (!birds->birds().empty()) birdRenderer = std::make_unique<viewer::BirdRenderer>(options.shaders, VIEWER_BIRD_ASSET);
         std::cout << "Birds: " << birds->birds().size() << " in " << birds->flocks().size()
-                  << " flocks; move or duck when they gather for a dive; cover blocks attacks\n";
+                  << (birds->flocks().size() == 1 ? " flock" : " flocks")
+                  << ". On DIVE, press C to go prone, sidestep or reach cover.\n";
     }
     app.zombies = zombies ? &*zombies : nullptr;
     app.dogs = &dogs;
@@ -2690,8 +2692,10 @@ int run(const Options& options) {
                 const auto& player = app.rig.player();
                 const viewer::BirdFlockPlayer target{player.feet(), player.bodyHeight(), player.bodyRadius(),
                     app.rig.walking() && !app.driver.occupied() && app.vitals.health() > 0, player.collisionBox()};
-                if (viewer::receiveBirdHits(app.vitals, player, playerBody, birds->update(step, target)))
+                if (viewer::receiveBirdHits(app.vitals, player, playerBody, birds->update(step, target))) {
                     app.lastDamageSeconds = simulationClock.seconds();
+                    audio.birdImpact();
+                }
             }
             if (sleepPlan.state().asleep(1)) {
                 if (app.vitals.damageEvents() != sleepDamageEvents || app.vitals.health() <= 0)
@@ -2810,7 +2814,10 @@ int run(const Options& options) {
                 birdRenderer->draw(viewCamera, float(renderWidth) / renderHeight,
                     app.displayedAnimationSeconds, birds->birds(), dayNightTint, &cameraAtmosphere);
             }
-        }, simulationClock.seconds());
+        }, simulationClock.seconds(), [&](const glm::mat4& light) {
+            if (birdRenderer) birdRenderer->drawDiveShadows(light, app.displayedAnimationSeconds,
+                birds->birds(), birds->simulation().state());
+        });
         if (const auto triangles = renderer.sceneStats().specializedCrowdTriangles) {
             ++trialFrames;
             trialTriangles += triangles;
@@ -2899,13 +2906,12 @@ int run(const Options& options) {
         else if (app.interaction.charging()) hudState.prompt = "Release F: throw / push";
         else if (app.interaction.grabbing()) hudState.prompt = "Right-drag: rotate; F: throw; G: backpack; H: equip";
         else if (app.handling()) hudState.prompt = "Hold left: drag; F: push; G: backpack; H: equip";
-        else if (birds && app.rig.walking() && app.vitals.health() > 0) {
-            for (const auto& flock : birds->flocks()) {
-                if (flock.mode == viewer::BirdFlockMode::gathering || flock.mode == viewer::BirdFlockMode::swooping) {
-                    hudState.prompt = "Birds diving! Move aside, duck or reach cover";
-                    break;
-                }
-            }
+        if (birds && app.rig.walking() && !app.driver.occupied() && app.vitals.health() > 0) {
+            const auto& player = app.rig.player();
+            const auto alert = birdFeedback.update(birds->simulation().state(), 1, player.feet(),
+                viewCamera.direction(), player.bodyHeight());
+            hudState.birdWarning = alert.warning;
+            audio.bird(alert);
         }
         if (hudState.prompt.empty() && !app.handling() && app.weapons.slot() == viewer::punchSlot)
             hudState.prompt = app.rig.exertion().stamina < viewer::punchCost(viewer::PunchStyle::straight) ?

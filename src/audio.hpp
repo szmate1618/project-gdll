@@ -18,7 +18,8 @@ enum class AudioEffect {
     footstep, landing, pistol, smg, sniper, shotgun, reload, zombie,
     footstep2, footstep3, footstep4, zombie2, zombie3,
     huh, intrigued, chase, chase2, doorLatch, doorSlam, emptyClick,
-    reloadRifle, reloadShotgun, explosion, rustle, rustle2, rustle3, dryRustle, dryRustle2, twigSnap, punchAir, count
+    reloadRifle, reloadShotgun, explosion, rustle, rustle2, rustle3, dryRustle, dryRustle2, twigSnap, punchAir,
+    birdCall, birdWings, birdPass, birdImpact, count
 };
 
 struct AudioOptions {

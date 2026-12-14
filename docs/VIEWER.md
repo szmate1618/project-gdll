@@ -456,8 +456,10 @@ Systemic records recover through regeneration alone.
 Player default health is **1.0 = 100%**; its base capacity lives in
 [player attributes](PLAYER_ATTRIBUTES.md). Zombie and undead dog maximum health
 remains **1.0**. Current player health is
-`base health * max(0, 1 - sum(injury damage))`. Every attack that damages a player
-creates a separate bleeding cut. The [location resolver](../src/player_hit_location.cpp)
+`base health * max(0, 1 - sum(injury damage))`. Direct combat hits create separate
+bleeding cuts. A [bird pass](#bird-flocks) causes one nonbleeding abrasion
+with pain equal to its damage fraction and no weakness.
+The [location resolver](../src/player_hit_location.cpp)
 uses the first swept hand or bird position, the dog's mouth at its bite frame,
 or the contacting side of a fallback lunge at torso height. It compares the
 contact to 29 body regions using the player's body yaw, posture and lean.
@@ -465,7 +467,7 @@ It uses the solved arms when active and estimates the remaining anatomy
 from the movement pose. These estimates leave collision and reach unchanged.
 A successful guard assigns the reduced wound to the nearest raised forearm.
 
-Pain starts at three times the wound's fraction of base health. Weakness starts
+For cuts, pain starts at three times the wound's fraction of base health. Weakness starts
 at 1.5 times that fraction. Both cap at 100% and decrease in proportion to
 remaining wound damage. A 10% hit therefore causes 30% pain and 15% weakness.
 Blocking that hit leaves 3% damage, 9% pain and 4.5% weakness. Leg wounds
@@ -1311,12 +1313,23 @@ a fixed budget, so crowded scenes can produce fewer flocks.
 Boid movement uses integer millimetres and fixed 60 Hz steps. Only the boids
 use fixed-point arithmetic; scene queries and rendering retain their float
 interfaces. At most one randomly selected bird checks for a player per boid tick.
-A nearby sighting starts a brief gathering phase and a HUD warning, followed by
-a committed flight through the sighted position toward a point beyond it. Move
-sideways, duck after the flock commits, or reach cover. Birds recover between
-passes instead of following the player continuously. Each swept bird impact
-costs **1 HP**, with at most one hit from that bird per pass; cover also blocks
-damage. Free-fly observers and vehicle occupants are not attacked.
+When an exposed player is spotted, **four to six birds** peel away while the
+rest circle overhead. Smaller test flocks can send fewer. A screech and a
+camera-relative **BIRDS** warning give the target 1.5 seconds to prepare.
+The birds can still adjust their destination during this warning.
+
+When the warning switches to **DIVE**, the flight path locks. The first bird
+arrives about 1.5 seconds later. **Press C to go prone** and stay down until the
+last bird passes, move sideways out of the path, or take shelter. The six
+possible flight lanes cross 0.91–1.39 m above the original foot level, spaced
+0.1 seconds apart. Crouching avoids only the higher lanes. Players already
+prone, in vehicles or in free flight are ignored when choosing a target.
+
+Only the warned player can take damage. Each actual contact costs **1% of base
+health**, up to **5% for the whole pass**. Hits extend one minor abrasion at
+the first contact location. It does not bleed. The attackers climb out and
+rejoin the flock. No flock can target that player again during the 20–30 seconds
+of recovery.
 
 Birds use the approved low-poly pigeon with the 16×16 yellow-beige palette atlas
 and nearest filtering. Velocity sets heading and pitch; the shared baked wing
@@ -1328,7 +1341,8 @@ shared day/night clock, including fixed `--night` mode, so birds darken smoothly
 at dusk and retain their daytime palette at noon.
 The tracked `assets/pigeon/flock.json` contains all runtime geometry, animation
 and texture data; see the [pigeon asset guide](../assets/pigeon/README.md).
-There are no bird rigid bodies, shadow passes or per-bird navigation queries.
+With NPC sun shadows enabled, only diving birds cast moving shadows, in one
+additional instanced draw. Birds need no rigid bodies or individual navigation queries.
 Collision avoidance uses a shared approximate corridor; individual birds can
 clip obstacles at formation edges. Multiplayer servers can enable the same
 simulation with `--birds`. Clients replay integer flock commands, with an

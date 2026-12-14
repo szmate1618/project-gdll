@@ -167,6 +167,18 @@ arrival waits while one tail plays, so accelerated sleep cannot queue a
 backlog. With no pending or playing thunder there are no thunder clock reads,
 audio calls, file reads or indoor checks.
 
+## Bird dives
+
+The targeted player hears a two-note screech, directional wingbeats that grow
+louder after commitment and a rush of air on a close pass. Confirmed contact
+adds a short impact sound. The four mono effects are generated once at 24 kHz
+by [bird_sounds.cpp](../src/bird_sounds.cpp).
+
+[BirdFeedback](../src/boid/dive_feedback.cpp) uses the latest completed flock
+tick. Repeated frames stay silent and a delayed update skips missed beats.
+Multiplayer uses the local player's medical snapshot for impact confirmation.
+These cues add no sound packets or AI noise events.
+
 ## Physical impact sounds
 
 Dropped equippable items, thrown grenades, interior crates and promoted forest

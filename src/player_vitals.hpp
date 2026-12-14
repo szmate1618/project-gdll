@@ -19,6 +19,14 @@ public:
     bool bleeding() const { return health_.bleeding(); }
     void advance(double seconds, const DayNightCycle& cycle, bool sleeping) { health_.advance(seconds, cycle, sleeping); }
 
+    void birdContact(std::uint64_t pass, InjuryBodyPart part) {
+        const auto fraction = std::min(health() / attributes().baseStats().health, .01f);
+        if (fraction <= 0) return;
+        birdWound_ = health_.addAbrasion(part, fraction, pass == birdPass_ ? birdWound_ : 0);
+        birdPass_ = pass;
+        ++damageEvents_;
+    }
+
     // Amount is the actual hit after guarding, in default-health units.
     // A hit for 10% of this player's base pool starts at 30% pain and 15%
     // weakness. Tolerance affects the response, not the wound itself.
@@ -36,6 +44,7 @@ public:
 
 private:
     PlayerHealth health_;
+    std::uint64_t birdPass_ = 0, birdWound_ = 0;
     std::uint64_t damageEvents_ = 0; // Direct hits only; healing and blood loss never increment this.
     float weariness_ = 0.f;
 };

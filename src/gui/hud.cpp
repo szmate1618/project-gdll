@@ -184,7 +184,7 @@ struct Hud::Impl {
             voiceView = std::make_unique<VoiceView>(*document);
             backdropColorProperty = Rml::StyleSheetSpecification::GetPropertyId("hud-backdrop-color");
             for (const char* id : {"heading", "north-coordinate", "east-coordinate", "movement", "mode", "speed",
-                                    "equipment", "weapon", "mode-icon", "movement-icon", "loaded", "reserve", "prompt", "capture", "compass-scale", "map-caption", "switch-fill", "switch-countdown", "switch-label", "health-value", "health-fill", "stamina-value", "stamina-fill", "strain-value", "strain-fill", "damage-feedback"}) {
+                                    "equipment", "weapon", "mode-icon", "movement-icon", "loaded", "reserve", "prompt", "bird-warning", "capture", "compass-scale", "map-caption", "switch-fill", "switch-countdown", "switch-label", "health-value", "health-fill", "stamina-value", "stamina-fill", "strain-value", "strain-fill", "damage-feedback"}) {
                 auto* element = document->GetElementById(id);
                 if (!element) throw std::runtime_error(std::string("Missing HUD element: ") + id);
                 elements.emplace(id, element);
@@ -479,6 +479,8 @@ struct Hud::Impl {
         setText("reserve", ammo(state.reserve));
         setText("capture", state.mouseCaptured ? "" : "CURSOR FREE");
         setText("prompt", state.prompt);
+        setText("bird-warning", state.birdWarning);
+        document->SetClass("bird-alert", !state.birdWarning.empty());
         if (slot != state.slot) {
             slot = state.slot;
             elements.at("weapon")->SetClassNames(equipmentIconClass(static_cast<std::size_t>(slot)));

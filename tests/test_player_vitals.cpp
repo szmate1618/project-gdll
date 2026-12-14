@@ -19,7 +19,7 @@ int main() {
         const auto& injury = player.healthState().injuries().at(0);
         require(injury.type() == viewer::InjuryType::Cut && injury.damage() == .125f && injury.modifiers().bleeding &&
                 injury.bodyPart() == Part::LeftWrist && injury.pain() == .375f && injury.weakness() == .1875f,
-                "Every actual hit must create a located bleeding wound carrying its damage and severity");
+                "Direct combat damage must create a located bleeding wound carrying its severity");
         require(player.healthState().bandage(injury.id()) && !player.bleeding(), "Treating the only wound stops bleeding");
         require(injury.pain() == .375f && injury.weakness() == .1875f, "Bandaging cannot erase pain or weakness");
         auto recovering = player;
@@ -31,6 +31,18 @@ int main() {
         require(recovering.healthState().injuries().empty(), "Sleeping must complete recovery at twice the rate");
         for (float invalid : {0.f, -1.f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()})
             require(player.applyDamage(invalid, Part::Head) == 0 && player.health() == .875f, "Invalid damage must preserve health");
+        viewer::PlayerVitals birds;
+        birds.attributes().setHealth(2.f);
+        birds.birdContact(7, Part::LeftWrist);
+        const auto& scrape = birds.healthState().injuries().front();
+        require(scrape.type() == viewer::InjuryType::Abrasion && !birds.bleeding() &&
+                birds.healthState().treat(scrape.id(), viewer::Treatment::Painkiller),
+                "A fresh bird abrasion can receive pain relief without needing a dressing");
+        birds.birdContact(7, Part::Head);
+        require(birds.healthState().injuries().size() == 1 && scrape.bodyPart() == Part::LeftWrist &&
+                std::abs(birds.health() - 1.96f) < 1e-6f && std::abs(scrape.pain() - .01f) < 1e-6f &&
+                std::abs(scrape.originalDamage() - .02f) < 1e-6f && scrape.weakness() == 0,
+                "Each hit costs one percent of base health and preserves treatment on the first wound");
         viewer::PlayerVitals bleeding;
         bleeding.applyDamage(.02f, Part::LeftFoot);
         const auto hitEvents = bleeding.damageEvents();

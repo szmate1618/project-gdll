@@ -756,6 +756,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     prediction.setDayLengthSeconds(scene.dayNight.dayLengthSeconds);
     multiplayer::Snapshots snapshots;
     viewer::boid::Replica birds;
+#ifdef MP_GRAPHICS
+    viewer::BirdFeedback birdFeedback;
+#endif
     bool birdCheckpointRequested=false;
     std::size_t receivedBirdFrames=0;
     Input in; in.camera.setPosition(scene.spawnEye); in.camera.setOrientation(options.look.x, options.look.y);
@@ -850,6 +853,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             birds = {};
             birdCheckpointRequested = false;
 #ifdef MP_GRAPHICS
+            birdFeedback = {};
             localPunch = {};
             if (graphics.players) {
                 graphics.players->resetLocomotion();
@@ -1019,7 +1023,10 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #ifdef MP_GRAPHICS
                     // Only accepted, newer snapshots reach here. The first one
                     // establishes a baseline; repeats cannot restart the flash.
-                    if (ready && p.damageEvents > ownState.damageEvents) lastDamageSeconds = now;
+                    if (ready && p.damageEvents > ownState.damageEvents) {
+                        lastDamageSeconds = now;
+                        if (graphics.audio) graphics.audio->damage(ownState, p);
+                    }
                     in.combatCamera.reconcile(p.combatFeedback, now);
 #endif
                     const auto crafted = p.equippedCrafted ?
@@ -1515,6 +1522,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 graphics.gpuTimer->begin();
                 const auto renderStart = Clock::now();
                 renderer.updateFloorplans(*scene.floorplans);
+                const auto& birdPoses = birds.sample(snapshots.animationSeconds());
                 if (in.inSleepSession) renderer.renderBlack();
                 else renderer.render(viewCamera, snapshots.animationSeconds(), [&] {
                     graphics.players->draw(viewCamera, snapshots.players(), self, renderWidth, renderHeight,
@@ -1522,8 +1530,11 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     graphics.body->drawPose(ownBody, viewCamera.projection(renderAspect) * viewCamera.view(),
                                             renderWidth, renderHeight, 0, renderer.streetlightFrame(), viewCamera.direction(), dayNightTint);
                     const auto cameraAtmosphere = renderer.cameraAtmosphere();
-                    graphics.birds->draw(viewCamera,renderAspect,snapshots.animationSeconds(),birds.sample(snapshots.animationSeconds()),
+                    graphics.birds->draw(viewCamera,renderAspect,snapshots.animationSeconds(),birdPoses,
                                          dayNightTint, &cameraAtmosphere);
+                }, std::nullopt, [&](const glm::mat4& light) {
+                    graphics.birds->drawDiveShadows(light, snapshots.animationSeconds(),
+                                                    birdPoses, birds.simulation().state());
                 });
                 if (!in.inSleepSession && prediction.ready() && (!in.driver.occupied() || (!in.driver.thirdPerson() && in.seatedFirearm)) && in.equippedSlot != viewer::handlingSlot &&
                     in.camera.viewMode() == viewer::Camera::ViewMode::original &&
@@ -1628,11 +1639,13 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 else if (in.driver.occupied()) hudState.prompt = "Enter: exit vehicle";
                 else if (in.handling())
                     hudState.prompt = "Hold left: drag; right-drag: rotate; F: throw; G: backpack; H: equip";
-                else if (birds.ready() && ownState.health>0)
-                    for (const auto& flock:birds.simulation().state().flocks)
-                        if (flock.control.mode==viewer::boid::Mode::gathering || flock.control.mode==viewer::boid::Mode::swooping) {
-                            hudState.prompt="Birds diving! Move aside, duck or reach cover"; break;
-                        }
+                if (birds.ready() && prediction.ready() && !in.driver.occupied() && ownState.health > 0) {
+                    const auto& player = prediction.controller();
+                    const auto alert = birdFeedback.update(birds.simulation().state(), self, player.feet(),
+                        viewCamera.direction(), player.bodyHeight());
+                    hudState.birdWarning = alert.warning;
+                    graphics.audio->bird(alert);
+                }
                 if (hudState.prompt.empty() && ownState.slot == viewer::punchSlot && !in.handling())
                     hudState.prompt = ownState.movement.exertion.stamina < viewer::punchCost(viewer::PunchStyle::straight) ?
                         "Recover stamina" : ownState.melee.guard >= .8f ? "Guard raised / Release B to punch" : viewer::punchPrompt;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio.hpp"
+#include "boid/dive_feedback.hpp"
 #include "door_audio.hpp"
 #include "zombie_audio.hpp"
 #include "undergrowth_audio.hpp"
@@ -16,6 +17,8 @@ public:
     explicit SceneAudio(const AudioOptions& options) : audio_(options) {}
     void update(const CameraRig& rig, ZombieLayer* zombies, float seconds, const DoorLayer* doors = nullptr);
     void shot(std::size_t weaponSlot);
+    void bird(const BirdAlert& alert) { alert.play(audio_); }
+    void birdImpact() { audio_.playLocal(AudioEffect::birdImpact, .7f); }
     void rustle(const UndergrowthEvent& event) { playUndergrowth(audio_, event); }
     void explosion(glm::vec3 position) { audio_.play(AudioEffect::explosion, position, 1.0f); }
     void impact(const ImpactSound& sound) { audio_.impact(sound); }

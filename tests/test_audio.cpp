@@ -1,4 +1,5 @@
 #include "audio.hpp"
+#include "bird_sounds.hpp"
 #include "weather.hpp"
 #include "camera.hpp"
 #include "audio_fixture.hpp"
@@ -27,6 +28,14 @@ std::vector<std::size_t> ids(const viewer::AudioSystem& audio) {
 int main(int argc, char** argv) {
     try {
         require(argc >= 2, "Expected scratch directory");
+        for (auto effect : {viewer::AudioEffect::birdCall, viewer::AudioEffect::birdWings,
+                            viewer::AudioEffect::birdPass, viewer::AudioEffect::birdImpact}) {
+            const auto samples = viewer::birdSound(effect);
+            const auto peak = std::max_element(samples.begin(),samples.end());
+            require(samples.size() > viewer::birdSoundRate / 10 && samples.size() < viewer::birdSoundRate &&
+                    samples.front() == 0 && samples.back() == 0 && *peak > 1000,
+                    "Each synthesized bird cue needs audible PCM with silent boundaries");
+        }
         viewer::AudioOptions options;
         options.directory = argv[1];
         options.effectVoices = 2;

@@ -1,4 +1,5 @@
 #include "bird_flock.hpp"
+#include "dive.hpp"
 #include "collision_world.hpp"
 
 #include <algorithm>
@@ -88,7 +89,7 @@ boid::Vec3 clamp(boid::Vec3 p, boid::Vec3 minimum, boid::Vec3 maximum, std::int3
 }
 bool same(const boid::Control& a, const boid::Control& b) {
     return a.target==b.target && a.aim==b.aim && a.exit==b.exit && a.attackDirection==b.attackDirection &&
-        a.mode==b.mode && a.remainingTicks==b.remainingTicks && a.pass==b.pass;
+        a.mode==b.mode && a.remainingTicks==b.remainingTicks && a.pass==b.pass && a.player==b.player;
 }
 }
 bool BirdFlocks::waypoint(boid::Vec3 point, std::int32_t radius) {
@@ -144,7 +145,6 @@ BirdFlocks::BirdFlocks(const CollisionWorld& world, const TreeLayer* trees,
     simulation_.restore(initial);
     for (std::size_t i=0;i<initial.flocks.size();++i) chooseWander(i,initial.flocks[i].control);
     simulation_.restore(std::move(initial));
-    birdData_.resize(simulation_.state().birds.size());
     plans_.resize(flockData_.size()); commands_.reserve(flockData_.size());
     refreshPresentation(); stats_={};
 }
@@ -163,34 +163,90 @@ bool BirdFlocks::chooseWander(std::size_t index, boid::Control& control) {
     control.target=flock.center; data.routeActive=false; data.nextWaypoint=tick+60; return false;
 }
 void BirdFlocks::recover(std::size_t index, boid::Control& control) {
-    const auto tick=simulation_.state().tick+1;
-    control.mode=BirdFlockMode::recovering; control.remainingTicks=420; control.target=control.exit;
-    auto& data=flockData_[index]; data.nextAttack=tick+600;
-    data.routeActive=true; data.nextWaypoint=tick+120;
+    const auto& state=simulation_.state();
+    control.mode=BirdFlockMode::recovering;
+    // Keep the reservation through recovery, even when another flock is nearby.
+    control.remainingTicks=1200+randomInteger()%601;
+    control.target=state.flocks[index].center;
+    auto& data=flockData_[index];
+    data.routeActive=false; data.nextWaypoint=state.tick+121;
 }
-void BirdFlocks::detectPlayer(const BirdFlockPlayer& player, std::vector<boid::Control>& plans) {
-    if (birds_.empty() || !validPlayer(player)) return;
+
+bool BirdFlocks::planDive(boid::Control& control, const BirdFlockPlayer& player) {
+    // Lock just once after the warning. Aim relative to the ground even when
+    // the player has already started dropping, never at the lowered head.
+    const auto aim=boid::fromMeters(player.feet)+boid::Vec3{0,boid::laneHeight,0};
+    const auto toward=aim-control.target;
+    const auto run=boid::lengthSquared({toward.x,0,toward.z});
+    if (run<7000ull*7000 || run>34000ull*34000 || toward.y > -3000 || toward.y < -25000) return false;
+    const auto horizontal=boid::direction({toward.x,0,toward.z},1000);
+    const auto exit=aim+boid::ratio(horizontal,18,1)+boid::Vec3{0,13000,0};
+    const auto approach=aim-boid::ratio(horizontal,3,1), departure=aim+boid::ratio(horizontal,3,1);
+    if (!waypoint(aim,600) || !waypoint(exit,1000) ||
+        !corridor(control.target,approach,600) || !corridor(approach,departure,600) ||
+        !corridor(departure,exit,600)) return false;
+    control.aim=aim; control.exit=exit; control.attackDirection=horizontal;
+    return true;
+}
+
+void BirdFlocks::detectPlayer(const BirdFlockPlayer& player, std::uint32_t id) {
+    if (birds_.empty() || !validPlayer(player) || player.height<=.451f) return;
+    for (const auto& plan:plans_) if (plan.player==id) return;
     const auto chosen=static_cast<std::size_t>(randomInteger())%birds_.size();
     std::size_t index=0;
     const auto& state=simulation_.state();
     while (index+1<state.flocks.size() && chosen>=state.flocks[index].firstBird+state.flocks[index].birdCount) ++index;
-    auto& control=plans[index]; auto& data=flockData_[index];
+    auto control=plans_[index]; auto& data=flockData_[index];
     if (control.mode!=BirdFlockMode::wandering || state.tick+1<data.nextAttack) return;
-    const auto aim=boid::fromMeters(player.feet+glm::vec3(0,std::min(1.45f,player.height-.15f),0));
+    const auto aim=boid::fromMeters(player.feet)+boid::Vec3{0,boid::laneHeight,0};
     const auto distance=boid::lengthSquared(aim-state.birds[chosen].position);
     if (distance>85000ull*85000 || distance<3000ull*3000) return;
     ++stats_.sightChecks;
     if (!space_.lineOfSight(birds_[chosen].position,boid::toMeters(aim))) return;
-    const auto toward=aim-state.flocks[index].center;
+    const auto center=state.flocks[index].center;
+    const auto toward=aim-center;
     const auto horizontal=boid::direction({toward.x,0,toward.z},1000);
-    const auto exit=aim+boid::ratio(horizontal,20,1)+boid::Vec3{0,9000,0};
-    if (!waypoint(aim,200) || !waypoint(exit,1000) ||
-        !corridor(state.flocks[index].center,aim,200) || !corridor(aim,exit,200)) {
+    // Gather at a common launch height so a close flock cannot shorten the dodge window.
+    control.target=aim-boid::ratio(horizontal,20,1)+boid::Vec3{0,14000,0};
+    if (boid::lengthSquared(control.target-center)>43000ull*43000 ||
+        !waypoint(control.target,2000) || !corridor(center,control.target,1500) || !planDive(control,player)) {
         data.nextAttack=state.tick+61; return;
     }
-    control.aim=aim; control.exit=exit; control.attackDirection=horizontal;
-    ++control.pass; control.mode=BirdFlockMode::gathering;
-    control.remainingTicks=51; control.target=exit;
+    control.player=id; ++control.pass; control.mode=BirdFlockMode::gathering;
+    control.remainingTicks=boid::warningTicks;
+    data.hitMask=data.hits=0;
+    plans_[index]=control;
+}
+
+void BirdFlocks::contacts(std::size_t index, const BirdFlockPlayer& player, BirdContacts& hits) {
+    const auto& state=simulation_.state();
+    const auto& flock=state.flocks[index];
+    const auto& control=flock.control;
+    auto& data=flockData_[index];
+    if (!validPlayer(player) || data.hits>=boid::maxContacts) return;
+    const boid::Divers divers(state.seed,flock);
+    const int time=boid::elapsedDiveTicks(control);
+    for (unsigned lane=0;lane<divers.count && data.hits<boid::maxContacts;++lane) {
+        if ((data.hitMask & (1u<<lane)) || std::abs(time-boid::crossingTick(lane))>boid::levelTicks) continue;
+        const auto i=flock.firstBird+divers.index(lane);
+        auto from=birds_[i].position, to=boid::toMeters(state.birds[i].position);
+        ++stats_.contactChecks;
+        if (!birdHitsPlayer(from,to,player,birdRadius)) continue;
+        const auto torso=player.feet+glm::vec3(0,player.height*.5f,0);
+        // Shelter or an obstruction that arrived after commitment can still block a hit.
+        const auto entry=control.aim+boid::laneOffset(control.attackDirection,lane)
+            -boid::ratio(control.attackDirection,3,1);
+        if (!space_.clearPoint(torso,.01f) || !space_.lineOfSight(boid::toMeters(entry),to) ||
+            !space_.lineOfSight(from,torso)) continue;
+        // Only confirmed impacts need the first overlap for wound placement.
+        for (int step=0;step<10;++step) {
+            const auto mid=(from+to)*.5f;
+            if (birdHitsPlayer(from,mid,player,birdRadius)) to=mid;
+            else from=mid;
+        }
+        data.hitMask|=1u<<lane; ++data.hits; ++stats_.hits;
+        hits.push_back({to,boid::passId(flock)});
+    }
 }
 void BirdFlocks::refreshPresentation() {
     const auto& state=simulation_.state(); boid::present(state,birds_);
@@ -206,16 +262,27 @@ std::vector<BirdContacts> BirdFlocks::step(const std::vector<BirdFlockPlayer>& p
     if (birds_.empty()) { simulation_.step(); return hits; }
     const auto& state=simulation_.state(); const auto tick=state.tick+1;
     for (std::size_t i=0;i<plans_.size();++i) plans_[i]=state.flocks[i].control;
-    if (!players.empty()) detectPlayer(players[static_cast<std::size_t>(state.tick%players.size())],plans_);
+    const auto id=[&](std::size_t p) { return players[p].id ? players[p].id : static_cast<std::uint32_t>(p+1); };
+    const auto findPlayer=[&](std::uint32_t target) {
+        std::size_t p=0;
+        while (p<players.size() && id(p)!=target) ++p;
+        return p;
+    };
+    if (!players.empty()) {
+        const auto p=state.tick%players.size();
+        detectPlayer(players[p],id(p));
+    }
     for (std::size_t i=0;i<plans_.size();++i) {
         auto& control=plans_[i]; auto& data=flockData_[i];
-        if (control.mode!=BirdFlockMode::wandering && control.remainingTicks<=1) {
+        if (control.mode!=BirdFlockMode::wandering && control.remainingTicks==0) {
             if (control.mode==BirdFlockMode::gathering) {
-                control.mode=BirdFlockMode::swooping;
-                const auto distance=boid::integerSqrt(boid::lengthSquared(control.aim-state.flocks[i].center));
-                control.remainingTicks=static_cast<std::uint32_t>(std::clamp(distance*60/17000+150,std::uint64_t(180),std::uint64_t(540)));
+                const auto p=findPlayer(control.player);
+                if (p<players.size() && validPlayer(players[p]) && planDive(control,players[p])) {
+                    control.mode=BirdFlockMode::swooping;
+                    control.remainingTicks=boid::diveTicks;
+                } else recover(i,control);
             } else if (control.mode==BirdFlockMode::swooping) recover(i,control);
-            else { control.mode=BirdFlockMode::wandering; data.nextWaypoint=tick; }
+            else { control.mode=BirdFlockMode::wandering; control.player=0; data.nextWaypoint=tick; }
         }
         if ((control.mode==BirdFlockMode::wandering || control.mode==BirdFlockMode::recovering) &&
             (tick>=data.nextWaypoint || (data.routeActive && boid::lengthSquared(control.target-state.flocks[i].center)<16000000)))
@@ -225,29 +292,13 @@ std::vector<BirdContacts> BirdFlocks::step(const std::vector<BirdFlockPlayer>& p
     simulation_.step(commands_);
     const auto& after=simulation_.state();
     for (std::size_t f=0;f<after.flocks.size();++f) {
-        const auto& flock=after.flocks[f];
-        for (std::size_t i=flock.firstBird;i<flock.firstBird+flock.birdCount;++i) {
-            auto& data=birdData_[i];
-            if (data.hitPass==flock.control.pass || tick<data.nextHit) continue;
-            const auto previous=birds_[i].position, current=boid::toMeters(after.birds[i].position);
-            for (std::size_t p=0;p<players.size();++p) {
-                if (!birdHitsPlayer(previous,current,players[p],birdRadius)) continue;
-                const auto torso=players[p].feet+glm::vec3(0,players[p].height*.5f,0);
-                if (space_.clearPoint(torso,.01f) && space_.lineOfSight(previous,torso)) {
-                    data.hitPass=flock.control.pass; data.nextHit=tick+120;
-                    // Only confirmed impacts need a position. Find first
-                    // overlap even if the bird crossed the player in one tick.
-                    auto from = previous, to = current;
-                    for (int i = 0; i < 10; ++i) {
-                        const auto mid = (from + to) * .5f;
-                        if (birdHitsPlayer(previous, mid, players[p], birdRadius)) to = mid;
-                        else from = mid;
-                    }
-                    hits[p].push_back(to);
-                    ++stats_.hits; break;
-                }
-            }
-        }
+        const auto& control=after.flocks[f].control;
+        if (control.mode!=BirdFlockMode::swooping) continue;
+        const auto time=boid::elapsedDiveTicks(control);
+        if (time<boid::firstCrossing-boid::levelTicks ||
+            time>boid::firstCrossing+(boid::maxDivers-1)*boid::spacingTicks+boid::levelTicks) continue;
+        const auto p=findPlayer(control.player);
+        if (p<players.size()) contacts(f,players[p],hits[p]);
     }
     refreshPresentation(); return hits;
 }
@@ -262,7 +313,7 @@ BirdContacts BirdFlocks::update(float dt, const BirdFlockPlayer& player) {
         hits.insert(hits.end(), contacts.front().begin(), contacts.front().end());
         pendingSeconds_-=1./boid::ticksPerSecond;
         total.sightChecks+=stats_.sightChecks; total.waypointChecks+=stats_.waypointChecks;
-        total.segmentChecks+=stats_.segmentChecks; total.hits+=stats_.hits;
+        total.segmentChecks+=stats_.segmentChecks; total.hits+=stats_.hits; total.contactChecks+=stats_.contactChecks;
     }
     stats_=total; return hits;
 }

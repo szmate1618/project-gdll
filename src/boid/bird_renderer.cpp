@@ -1,6 +1,7 @@
 #include "scene_depth.hpp"
 #include "bird_renderer.hpp"
 #include "bird_flock.hpp"
+#include "dive.hpp"
 #include "shader_program.hpp"
 #include "visibility.hpp"
 #include "player_eyesight.hpp"
@@ -149,7 +150,6 @@ BirdDrawStats BirdRenderer::draw(const Camera& camera, float aspect, double seco
     if (empty && !firstDraw_) return stats;
     firstDraw_ = false;
     const State restore;
-    glUseProgram(program_);
     auto gpuProjectionView = sceneProjection(camera, aspect) * camera.view();
     if (empty) {
         // Warm the actual scene target and blend state before a turn reveals
@@ -158,11 +158,7 @@ BirdDrawStats BirdRenderer::draw(const Camera& camera, float aspect, double seco
         gpuProjectionView = glm::mat4(0);
         gpuProjectionView[3] = {0, 0, 2, 1};
     }
-    glUniformMatrix4fv(projectionViewLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjectionView));
-    // Reduce double time before conversion; all levels share the same cycle.
-    const double cycles = seconds / duration_;
-    glUniform1f(frameLocation_, static_cast<float>((cycles - std::floor(cycles)) * frameCount_));
-    glUniform1i(frameCountLocation_, static_cast<GLint>(frameCount_));
+    bindAnimation(gpuProjectionView, seconds);
     glUniform3fv(dayNightTintLocation_, 1, glm::value_ptr(tint));
     glUniform1i(eyesightEnabledLocation_, playerAttributes_.has_value());
     glUniform3f(eyesightLocation_, eyesight.saturation, eyesight.opaqueDistance, eyesight.invisibleDistance);
@@ -176,9 +172,6 @@ BirdDrawStats BirdRenderer::draw(const Camera& camera, float aspect, double seco
         glUniform4f(groundFogLocation_, fog.baseHeight, 1.f / glm::max(fog.height, .001f),
                     fog.density, fog.startDistance);
     } else glUniform4f(groundFogLocation_, 0, 0, 0, 0);
-    glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, atlas_);
-    glBindSampler(0, 0); glBindSampler(1, 0);
-    glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE); glDisable(GL_CULL_FACE);
     if (playerAttributes_) {
         glEnable(GL_BLEND);
         glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
@@ -187,14 +180,55 @@ BirdDrawStats BirdRenderer::draw(const Camera& camera, float aspect, double seco
     for (std::size_t level = 0; level < 3; ++level) {
         const auto& list = visible_[level];
         if (list.empty()) continue;
-        const auto& batch = batches_[level];
-        glUniform1i(vertexCountLocation_, batch.vertexCount);
-        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_BUFFER, batch.animation);
-        glBindVertexArray(batch.vao); glBindBuffer(GL_ARRAY_BUFFER, batch.instances);
-        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(list.size() * sizeof(FlockBird)), list.data(), GL_STREAM_DRAW);
-        glDrawElementsInstanced(GL_TRIANGLES, batch.indexCount, GL_UNSIGNED_INT, nullptr, static_cast<GLsizei>(list.size()));
-        stats.instances[level] = list.size(); stats.triangles += list.size() * static_cast<std::size_t>(batch.indexCount / 3);
+        drawBatch(level, list);
+        stats.instances[level] = list.size(); stats.triangles += list.size() * static_cast<std::size_t>(batches_[level].indexCount / 3);
     }
     return empty ? BirdDrawStats{} : stats;
+}
+
+void BirdRenderer::bindAnimation(const glm::mat4& gpuProjectionView, double seconds) {
+    glUseProgram(program_);
+    glUniformMatrix4fv(projectionViewLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjectionView));
+    // Reduce double time before conversion; all levels share the same cycle.
+    const double cycles = seconds / duration_;
+    glUniform1f(frameLocation_, static_cast<float>((cycles - std::floor(cycles)) * frameCount_));
+    glUniform1i(frameCountLocation_, static_cast<GLint>(frameCount_));
+    glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, atlas_);
+    glBindSampler(0, 0); glBindSampler(1, 0);
+    glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE); glDisable(GL_CULL_FACE);
+}
+
+void BirdRenderer::drawBatch(std::size_t level, const std::vector<FlockBird>& list) {
+    const auto& batch = batches_[level];
+    glUniform1i(vertexCountLocation_, batch.vertexCount);
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_BUFFER, batch.animation);
+    glBindVertexArray(batch.vao); glBindBuffer(GL_ARRAY_BUFFER, batch.instances);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(list.size() * sizeof(FlockBird)), list.data(), GL_STREAM_DRAW);
+    glDrawElementsInstanced(GL_TRIANGLES, batch.indexCount, GL_UNSIGNED_INT, nullptr, static_cast<GLsizei>(list.size()));
+}
+
+std::size_t BirdRenderer::drawDiveShadows(const glm::mat4& projectionView, double seconds,
+                                           const std::vector<FlockBird>& poses, const boid::Checkpoint& state) {
+    if (poses.size() != state.birds.size()) return 0;
+    auto& list = visible_[1];
+    list.clear();
+    const Frustum frustum(projectionView);
+    const glm::vec3 extent(radius_);
+    for (const auto& flock : state.flocks) {
+        if (flock.control.mode != boid::Mode::swooping) continue;
+        const boid::Divers divers(state.seed, flock);
+        for (std::uint32_t lane = 0; lane < divers.count; ++lane) {
+            const auto& bird = poses[flock.firstBird + divers.index(lane)];
+            if (frustum.intersects(bird.position - extent, bird.position + extent)) list.push_back(bird);
+        }
+    }
+    if (list.empty()) return 0;
+    const State restore;
+    bindAnimation(projectionView, seconds);
+    glUniform1i(eyesightEnabledLocation_, GL_FALSE);
+    glUniform1f(hazeDensityLocation_, 0.f);
+    glDisable(GL_BLEND);
+    drawBatch(1, list);
+    return list.size();
 }
 }

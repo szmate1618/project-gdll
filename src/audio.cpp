@@ -1,5 +1,6 @@
 #include "audio.hpp"
 #include "audio_wave.hpp"
+#include "bird_sounds.hpp"
 #include "impact_audio.hpp"
 #include "thunder_audio.hpp"
 #include "weather_shelter.hpp"
@@ -244,6 +245,15 @@ struct AudioSystem::Impl {
         alListenerf(AL_GAIN, options.gain);
         for (std::size_t i = 0; i < effectFiles.size(); ++i) loadEffect(i, options.directory / effectFiles[i]);
         loadPunchAir();
+        for (auto effect : {AudioEffect::birdCall, AudioEffect::birdWings, AudioEffect::birdPass, AudioEffect::birdImpact}) {
+            const auto samples = birdSound(effect);
+            auto& sound = sounds[static_cast<std::size_t>(effect)];
+            alGenBuffers(1, &sound.buffer);
+            alBufferData(sound.buffer, AL_FORMAT_MONO16, samples.data(),
+                         static_cast<ALsizei>(samples.size() * sizeof(samples[0])), birdSoundRate);
+            checkAudio("Create bird effect");
+            sound.seconds = double(samples.size()) / birdSoundRate;
+        }
         impacts = std::make_unique<ImpactAudio>(options.directory);
         effects.resize(options.effectVoices);
         zombies.resize(options.zombieVoices);

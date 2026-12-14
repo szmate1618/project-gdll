@@ -1,7 +1,11 @@
 #include "boid/bird_flock.hpp"
+#include "boid/dive.hpp"
+#include <glm/gtc/matrix_transform.hpp>
 #include "boid/bird_renderer.hpp"
 #include "collision_world.hpp"
 #include "day_night.hpp"
+#include "graphics_settings.hpp"
+#include "renderer.hpp"
 
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -154,6 +158,84 @@ void captureFlock(const std::string& prefix) {
     require(silhouette > 100, "A framed simulated flock must produce visible bird silhouettes");
     require(glGetError() == GL_NO_ERROR, "A full simulated flock draw must not produce GL errors");
     saveCapture(prefix, "flock");
+}
+
+void checkShadowReceiver(const std::string& prefix, viewer::BirdRenderer& birds,
+                         const viewer::BirdFlocks& flocks, double seconds) {
+    using namespace viewer;
+    Model floor;
+    floor.materials.emplace_back();
+    auto& mesh = floor.primitives.emplace_back();
+    mesh.material = 0;
+    for (const auto p : {glm::vec3(-12,0,-12), {-12,0,12}, {12,0,12}, {12,0,-12}}) {
+        auto& vertex = mesh.vertices.emplace_back();
+        vertex.position = p;
+        vertex.normal = {0,1,0};
+    }
+    mesh.indices = {0,1,2,0,2,3};
+    floor.draws.push_back({0,glm::mat4(1),"ground"});
+    Renderer scene(floor, VIEWER_SHADER_DIR);
+    scene.resize(size,size);
+    scene.setShadows(true);
+    scene.setDayNightLighting(dayNightLighting(12));
+    Camera camera;
+    camera.setPosition({0,6,6});
+    camera.setOrientation(-90,-42);
+    std::size_t casters = 0;
+    const auto render = [&](ShadowCasters level) {
+        scene.setShadowCasters(level);
+        scene.render(camera,seconds,[&] { birds.draw(camera,1,seconds,flocks.birds()); },
+            std::nullopt,[&](const glm::mat4& light) {
+                casters += birds.drawDiveShadows(light,seconds,flocks.birds(),flocks.simulation().state());
+            });
+        std::vector<unsigned char> red(size*size);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glReadPixels(0,0,size,size,GL_RED,GL_UNSIGNED_BYTE,red.data());
+        return red;
+    };
+    const auto clear = render(ShadowCasters::Trees);
+    require(casters == 0, "Tree-only shadows must skip bird rendering");
+    const auto shaded = render(ShadowCasters::Npcs);
+    saveCapture(prefix, "dive-ground");
+    int darker = 0;
+    for (std::size_t i = 0; i < clear.size(); ++i) darker += clear[i] > shaded[i] + 3;
+    require(casters == 6 && darker > 5, "Divers must cast visible shadows onto the sunlit ground");
+    Renderer::checkErrors("Bird shadow receiver");
+}
+
+void checkDive(const std::string& prefix) {
+    using namespace viewer;
+    const CollisionWorld world(Model{});
+    BirdFlocks birds(world, nullptr, {-120,0,-120}, {120,80,120}, {0,0,0}, {1,192});
+    Target target;
+    BirdRenderer renderer(VIEWER_SHADER_DIR, VIEWER_BIRD_ASSET);
+    const auto& state = birds.simulation().state();
+    const auto light = glm::ortho(-6.f,6.f,-6.f,6.f,.1f,50.f) *
+        glm::lookAt(glm::vec3(0,30,0), glm::vec3(0), glm::vec3(0,0,-1));
+    require(!renderer.drawDiveShadows(light,0,birds.birds(),state), "Idle birds should skip the shadow pass");
+    for (int tick = 0; tick < 600; ++tick) {
+        birds.update(1.f/60,{});
+        const auto& c = state.flocks.front().control;
+        if (c.mode != boid::Mode::swooping || boid::elapsedDiveTicks(c) != boid::firstCrossing + 15) continue;
+        const double seconds = state.tick / 60.;
+        target.clear();
+        require(renderer.drawDiveShadows(light,seconds,birds.birds(),state) == 6,
+                "Only the six selected divers should cast shadows");
+        checkPixels();
+        saveCapture(prefix, "dive-shadow");
+        const auto forward = boid::toMeters(c.attackDirection);
+        Camera camera;
+        camera.setPosition(glm::vec3(-forward.z,0,forward.x)*9.5f + glm::vec3(0,1.15f,0));
+        camera.setOrientation(glm::degrees(std::atan2(-forward.x,forward.z)),0);
+        target.clear();
+        renderer.draw(camera,1,seconds,birds.birds());
+        checkPixels();
+        saveCapture(prefix, "dive");
+        checkShadowReceiver(prefix,renderer,birds,seconds);
+        require(glGetError() == GL_NO_ERROR,"Dive and shadow draws must not produce GL errors");
+        return;
+    }
+    throw std::runtime_error("Dive capture failed to reach the crossing");
 }
 
 void checkState() {
@@ -315,6 +397,7 @@ int main(int argc, char** argv) {
         checkState();
         checkLodAndAnimation(capturePrefix);
         checkDayNight(capturePrefix);
+        checkDive(capturePrefix);
         std::cout << "Bird rendering tests passed (" << glGetString(GL_RENDERER) << ")\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

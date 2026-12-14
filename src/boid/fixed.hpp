@@ -33,11 +33,6 @@ inline Vec3 ratio(Vec3 v, std::int64_t numerator, std::int64_t denominator) {
 inline std::uint64_t lengthSquared(Vec3 v) {
     return std::uint64_t(std::int64_t(v.x)*v.x) + std::uint64_t(std::int64_t(v.y)*v.y) + std::uint64_t(std::int64_t(v.z)*v.z);
 }
-inline std::int64_t dot(Vec3 a, Vec3 b) {
-    // Simulation coordinates and directions are validated below 100 km and
-    // 1 m respectively before this attack-plane calculation.
-    return std::int64_t(a.x)*b.x + std::int64_t(a.y)*b.y + std::int64_t(a.z)*b.z;
-}
 inline std::uint64_t integerSqrt(std::uint64_t n) {
     if (!n) return 0;
     auto v = n; unsigned bits = 0;

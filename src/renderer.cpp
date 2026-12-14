@@ -683,7 +683,8 @@ void Renderer::applyBasicSamplersAndVisibility() {
 }
 
 void Renderer::render(const Camera& camera, double animationSeconds, const std::function<void()>& drawOpaque,
-                      std::optional<double> presentationSeconds) {
+                      std::optional<double> presentationSeconds,
+                      const std::function<void(const glm::mat4&)>& drawNpcSunShadows) {
     staticPass_ = StaticPass::All;
     atlasActive_ = false;
     partitionedScenery_ = false;
@@ -746,7 +747,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         flashlightCasting && zombieShadows_ ? &flashlightFrustum : nullptr, camera, animationSeconds);
     if (castShadows) {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::shadows);
-        drawSunShadows(shadowView, animationSeconds, receivers ? &*receivers : nullptr);
+        drawSunShadows(shadowView, animationSeconds, receivers ? &*receivers : nullptr, drawNpcSunShadows);
     }
     if (flashlightCasting) {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::shadows);

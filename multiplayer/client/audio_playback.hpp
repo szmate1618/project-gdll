@@ -1,6 +1,7 @@
 #pragma once
 #include "zombie_audio.hpp"
 #include "audio.hpp"
+#include "boid/dive_feedback.hpp"
 #include "scene.hpp"
 #include "snapshots.hpp"
 #include "door_audio.hpp"
@@ -13,6 +14,8 @@ namespace multiplayer {
 class ClientAudio {
 public:
     explicit ClientAudio(const viewer::AudioOptions& options) : system_(options) {}
+    void bird(const viewer::BirdAlert& alert) { alert.play(system_); }
+    void damage(const PlayerState& before, const PlayerState& after);
     void setGain(float gain) { system_.setGain(gain); }
     void setWeather(const viewer::WeatherState& weather) { system_.setWeather(weather); }
     void lightning(const viewer::LightningStrike& strike) { system_.lightning(strike); }

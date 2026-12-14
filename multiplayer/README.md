@@ -238,8 +238,11 @@ for players and the numerical behavior of other systems are unchanged.
 
 Full movement checkpoints are sent on join, checksum mismatch, or when retained
 command history cannot cover a client. Normal updates contain commands and a
-tick/checksum, with no per-bird poses. Protocol 18 requires matching application
-versions. Details and focused checks are in [BOIDS.md](../docs/BOIDS.md).
+tick/checksum, with no per-bird poses. Each attack command identifies its
+target. The targeted player gets the directional warning and sound cues as
+soon as the command arrives. Use **C** when **DIVE** appears to duck below
+the locked flight path. Only the server resolves hits, capped at 5% of base
+health for the pass. See [BOIDS.md](../docs/BOIDS.md) for timing and checks.
 
 ## Team command wheel
 
@@ -733,7 +736,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 101. Rebuild both client and server together.
+The current wire protocol is version 102. Rebuild both client and server together.
 Sword, Axe, and gripped crafted items use left click and drag for swings and
 right click for one forward thrust per press. The server owns contacts and
 damage; snapshots publish attack kind, stopped contact pose, and latched

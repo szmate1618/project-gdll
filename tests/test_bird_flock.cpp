@@ -1,4 +1,6 @@
 #include "boid/bird_flock.hpp"
+#include "boid/dive.hpp"
+#include "boid/dive_feedback.hpp"
 #include "collision_world.hpp"
 #include "player_fighting.hpp"
 #include "fps_controller.hpp"
@@ -210,48 +212,144 @@ void waypointClearance() {
     require(blocked.birds().empty(), "An entirely blocked volume must finish bounded placement attempts without unsafe fallback birds");
 }
 
-void committedAttackAndDamage() {
-    const viewer::CollisionWorld world(viewer::Model{});
-    viewer::BirdFlockSettings settings;
-    settings.flockCount = 1;
-    settings.birdsPerFlock = 1;
-    viewer::BirdFlocks flocks(world, nullptr, {-120, 0, -120}, {120, 80, 120}, {0, 10, 0}, settings);
-    viewer::BirdFlockPlayer player;
-    player.feet = flocks.birds().front().position + glm::vec3(30, -.9f, 0);
-    bool gathering = false, swooping = false;
+enum class Dodge { stand, crouch, drop, sidestep, cover };
+
+void committedAttackAndDamage(Dodge dodge, std::size_t count = 192) {
+    using namespace viewer;
+    Model scene;
+    Primitive floor;
+    quad(floor, {-30,0,-30}, {-30,0,30}, {30,0,30}, {30,0,-30});
+    scene.primitives.push_back(std::move(floor));
+    scene.draws.push_back({0,glm::mat4(1),"terrain"});
+    CollisionWorld world(scene);
+    BirdFlocks flocks(world, nullptr, {-120,0,-120}, {120,80,120}, {0,0,0}, {1,count});
+    FPSController player;
+    require(player.spawn({0,1.7f,0},world), "Dive fixture must spawn on ground");
+    PlayerVitals vitals;
+    PlayerBody body(std::make_shared<PhysicsWorld>(), 1.7f);
+    BirdFeedback audio, bystander;
+    int warning = 0, dive = 0, calls = 0, wings = 0, passes = 0;
+    std::size_t checks = 0;
+    float lastGain = 0;
+    boid::Control locked;
     for (int tick = 0; tick < 600; ++tick) {
-        flocks.update(1.f / 60, player);
-        gathering |= flocks.flocks().front().mode == viewer::BirdFlockMode::gathering;
-        if (flocks.flocks().front().mode == viewer::BirdFlockMode::swooping) { swooping = true; break; }
+        // Allow 500 ms for delivery and reaction before pressing the real stance key.
+        FPSInput input;
+        input.toggleProne = dive == 30 && dodge == Dodge::drop;
+        input.crouch = dive >= 30 && dodge == Dodge::crouch;
+        player.update(1.f/60, input, world);
+        if (dive == 30 && dodge == Dodge::sidestep) {
+            const auto v = boid::toMeters(locked.attackDirection);
+            player.teleport({-3.f*v.z,0,3.f*v.x});
+        }
+        if (dive == 30 && dodge == Dodge::cover) {
+            // Close a barrier across the incoming flight after the route was cleared.
+            const auto v = boid::toMeters(locked.attackDirection);
+            const auto center = -1.5f * v;
+            const glm::vec3 across(-v.z,0,v.x), up(0,3,0);
+            Model cover;
+            quad(cover.primitives.emplace_back(), center-across, center+across,
+                 center+across+up, center-across+up);
+            cover.draws.push_back({0,glm::mat4(1),"building_dive_wall"});
+            world.setRuntimeGeometry(cover);
+            const auto aim = boid::toMeters(locked.aim);
+            require(!world.lineOfSight(aim-3.f*v,aim), "Late cover must block the incoming flight");
+        }
+        const BirdFlockPlayer target{player.feet(),player.bodyHeight(),player.bodyRadius(),true,player.collisionBox()};
+        const auto hits = flocks.update(1.f/60, target);
+        const auto& state = flocks.simulation().state();
+        const auto& flock = state.flocks.front();
+        const auto& c = flock.control;
+        const boid::Divers divers(state.seed,flock);
+        const auto view = -boid::toMeters(c.attackDirection);
+        const auto alert = audio.update(state,1,target.feet,view,target.height);
+        const auto other = bystander.update(state,2,target.feet,view,target.height);
+        require(!other.sound && other.warning.empty(), "Bystanders must not receive target alerts");
+        require(!audio.update(state,1,target.feet,view,target.height).sound, "Repeat render must not replay cues");
+        if (alert.sound == AudioEffect::birdCall) ++calls;
+        if (alert.sound == AudioEffect::birdWings) {
+            require(alert.gain > lastGain, "Wingbeats must grow louder on approach");
+            lastGain = alert.gain;
+            ++wings;
+        }
+        if (alert.sound == AudioEffect::birdPass) ++passes;
+        checks += flocks.stats().contactChecks;
+        if (c.mode != BirdFlockMode::swooping)
+            require(hits.empty() && !flocks.stats().contactChecks, "Only a dive can make contact");
+        if (c.mode == BirdFlockMode::gathering) {
+            ++warning;
+            require(alert.warning.find("FRONT") != std::string::npos, "Warning must give relative bearing");
+        } else if (c.mode == BirdFlockMode::swooping) {
+            if (++dive == 1) {
+                locked = c;
+                require(alert.warning.find("[C]") != std::string::npos, "Show the dodge key at commitment");
+                require(divers.count == std::min(count,std::size_t(6)), "Fixture must exercise the six-bird cap");
+            }
+            require(c.aim == locked.aim && c.exit == locked.exit && c.attackDirection == locked.attackDirection,
+                    "Movement or a stance change must never redirect a committed pass");
+            if (dive == boid::firstCrossing) {
+                if (dodge == Dodge::drop)
+                    require(player.collisionBox() && target.height < .46f && alert.warning.find("Stay low") != std::string::npos,
+                            "The delayed drop must reach the real prone collider before impact");
+                if (dodge == Dodge::sidestep) require(alert.warning.empty(), "Clear warning outside the corridor");
+                for (std::size_t i = 0; i < count; ++i)
+                    if (divers.lane(i) >= divers.count)
+                        require(flocks.birds()[i].position.y > 5.f, "The rest of the flock must remain overhead");
+            }
+            for (const auto& hit : hits) {
+                require(dive >= 88 && dive <= divers.lastCrossing()+2 && hit.point.y >= .9f && hit.point.y <= 1.4f,
+                        "Contact must occur at the announced time and height");
+            }
+            receiveBirdHits(vitals,player,body,hits);
+        } else if (c.mode == BirdFlockMode::recovering) {
+            require(c.remainingTicks >= 1199 && c.remainingTicks < 1800 && alert.warning.empty(),
+                    "A completed pass must give twenty to thirty seconds of recovery");
+            break;
+        }
     }
-    require(gathering && swooping, "A visible nearby player must trigger a telegraphed gathering phase before the attack pass");
-    const auto committed = flocks.flocks().front().target;
-    player.feet = flocks.birds().front().position - glm::vec3(0, .9f, 0);
-    viewer::PlayerVitals vitals;
-    const auto hit = flocks.update(1.f / 60, player);
-    viewer::FPSController controller;
-    controller.teleport(player.feet);
-    viewer::PlayerBody body(std::make_shared<viewer::PhysicsWorld>(), 1.7f);
-    require(hit.size() == 1 && viewer::receiveBirdHits(vitals, controller, body, hit) && vitals.health() == .99f &&
-            vitals.healthState().injuries().size() == 1 && vitals.bleeding() &&
-            vitals.healthState().injuries()[0].bodyPart() == viewer::InjuryBodyPart::Pelvis,
-            "One overlapping bird must cause one percent damage and create a bleeding wound");
-    require(flocks.flocks().front().target == committed,
-            "Moving the player after commitment must not redirect the attack's fixed exit target");
-    for (int tick = 0; tick < 60 && flocks.flocks().front().mode == viewer::BirdFlockMode::swooping; ++tick) {
-        player.feet = flocks.birds().front().position - glm::vec3(0, .9f, 0);
-        require(flocks.update(1.f / 60, player).empty(),
-                "The same bird must not repeatedly damage an overlapping player during one pass");
+    require(warning == 90 && dive == boid::diveTicks && calls == 1 && wings > 3 && passes == 1,
+            "Expected one warning, beat sequence, close pass and full recovery transition");
+    require(checks > 0 && checks <= 6 * (2 * boid::levelTicks + 1), "Contact work must be bounded by the dive group");
+    const auto hits = vitals.damageEvents();
+    if (dodge == Dodge::stand) require(hits == std::min(count,std::size_t(5)), "Standing must take at most five contacts");
+    else if (dodge == Dodge::crouch) require(hits > 0 && hits < 5, "Crouching must dodge the high lanes only");
+    else require(!hits, "Prone, leaving the corridor or reaching cover must dodge the entire pass");
+    require(std::abs(vitals.health() - (1.f - .01f * hits)) < 1e-5f && !vitals.bleeding() &&
+            vitals.healthState().injuries().size() == (hits ? 1u : 0u), "One nonbleeding abrasion per pass");
+}
+
+void targetReservation() {
+    using namespace viewer;
+    const CollisionWorld world(Model{});
+    BirdFlocks flocks(world,nullptr,{-120,0,-120},{120,80,120},{0,0,0},{6,16});
+    BirdFlockPlayer player;
+    player.id = 42; player.height = .45f;
+    player.collisionBox = CollisionBox{{0,.225f,0}, {.3f,.225f,.5f}};
+    for (int tick = 0; tick < 250; ++tick) {
+        flocks.step({player});
+        require(!flocks.stats().sightChecks, "Already prone players must be ignored");
     }
-    player.targetable = false;
-    bool recovering = false;
-    for (int tick = 0; tick < 900; ++tick) {
-        flocks.update(1.f / 60, player);
-        recovering |= flocks.flocks().front().mode == viewer::BirdFlockMode::recovering;
-        if (recovering && flocks.flocks().front().mode == viewer::BirdFlockMode::wandering) break;
+    auto other = player;
+    other.id = 71;
+    player.height = 1.8f;
+    player.collisionBox.reset();
+    bool reserved = false, recovering = false, released = false;
+    int hits = 0;
+    for (int tick = 0; tick < 3000 && !released; ++tick) {
+        const auto contacts = tick%2 ? flocks.step({other,player}) : flocks.step({player,other});
+        hits += static_cast<int>(contacts[tick%2].size());
+        require(contacts[1-tick%2].empty(), "Changing slot order must not transfer a pass");
+        int attacks = 0;
+        for (const auto& flock : flocks.simulation().state().flocks) {
+            if (flock.control.player != 42) continue;
+            ++attacks;
+            recovering |= flock.control.mode == BirdFlockMode::recovering;
+        }
+        require(attacks <= 1, "Only one flock can reserve a player, including through recovery");
+        reserved |= attacks == 1;
+        released = reserved && !attacks;
     }
-    require(recovering && flocks.flocks().front().mode == viewer::BirdFlockMode::wandering,
-            "A completed pass must provide recovery time and resume wandering");
+    require(recovering && released && hits >= 4 && hits <= 5, "A reserved player must receive one bounded pass and be released");
 }
 
 void shelteredPlayer() {
@@ -284,7 +382,10 @@ int main() {
         flightSpace();
         deterministicMotionAndBudget();
         waypointClearance();
-        committedAttackAndDamage();
+        for (auto dodge : {Dodge::stand, Dodge::crouch, Dodge::drop, Dodge::sidestep, Dodge::cover})
+            committedAttackAndDamage(dodge);
+        committedAttackAndDamage(Dodge::stand, 1);
+        targetReservation();
         shelteredPlayer();
         std::cout << "Bird flock tests passed\n";
         return 0;

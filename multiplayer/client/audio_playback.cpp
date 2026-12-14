@@ -18,6 +18,21 @@ bool near(glm::vec3 a, glm::vec3 b) {
     return glm::dot(delta, delta) <= soundRange * soundRange;
 }
 }
+void ClientAudio::damage(const PlayerState& before, const PlayerState& after) {
+    if (!enabled() || !before.medical || !after.medical) return;
+    // The private medical snapshot confirms each new or extended abrasion.
+    // Regeneration can change current damage between snapshots.
+    // Only the most recent abrasion can grow. Passes never overlap.
+    const auto& injuries = after.medical->injuries();
+    const auto scrape = std::find_if(injuries.rbegin(), injuries.rend(), [](const auto& i) {
+        return i.type() == viewer::InjuryType::Abrasion;
+    });
+    if (scrape == injuries.rend()) return;
+    const auto& old = before.medical->injuries();
+    const auto previous = std::find_if(old.rbegin(), old.rend(), [&](const auto& i) { return i.id() == scrape->id(); });
+    if (previous == old.rend() || previous->originalDamage() < scrape->originalDamage())
+        system_.playLocal(viewer::AudioEffect::birdImpact, .7f);
+}
 void ClientAudio::queueRemote(const std::vector<viewer::AudioCue>& cues) {
     if (!enabled()) return;
     for (const auto& cue : cues) {

@@ -70,6 +70,7 @@ void authority(const char* asset) {
     require(secondCheckpoint && other.receive(roundTrip(*secondCheckpoint)),"Second player must share the same global flock population");
     server.birdFrameSent(second,secondCheckpoint->tick);
     std::size_t payload=0,frames=0,commands=0;
+    bool dropped=false, joinedMidDive=false;
     for (int tick=1;tick<=600;++tick) {
         server.step();
         if (tick%3) continue;
@@ -78,14 +79,41 @@ void authority(const char* asset) {
         payload+=multiplayer::encode(*frame).size(); ++frames; commands+=frame->commands.size();
         require(client.receive(roundTrip(*frame)),"Server/client integer motion diverged through multiplayer commands");
         server.birdFrameSent(first,frame->tick);
+        if (!joinedMidDive) for (const auto& flock:client.simulation().state().flocks) {
+            if (flock.control.mode!=viewer::boid::Mode::swooping) continue;
+            auto current=*checkpoint;
+            current.checkpoint=client.simulation().state();
+            current.tick=current.checkpoint.tick;
+            current.checksum=client.simulation().checksum();
+            viewer::boid::Replica midDive;
+            require(midDive.receive(roundTrip(current)), "Mid-dive checkpoint must restore the fixed path and target");
+            joinedMidDive=true;
+            break;
+        }
         // Batch a second player's delivery by 250ms to exercise late commands.
         if (tick%15==0) {
             const auto late=server.birdFrame(second);
             require(late && other.receive(roundTrip(*late)),"Late reliable commands must apply at their effective ticks");
             server.birdFrameSent(second,late->tick);
+            if (!dropped) for (const auto& flock:other.simulation().state().flocks) {
+                if (flock.control.player!=second || flock.control.mode!=viewer::boid::Mode::swooping) continue;
+                multiplayer::Command command;
+                command.sequence=1;
+                command.movement.toggleProne=true;
+                server.submit(second,multiplayer::Commands{{command}});
+                dropped=true;
+                break;
+            }
             require(client.simulation().checksum()==other.simulation().checksum(),"Different delivery schedules must produce identical birds");
         }
     }
+    const auto& standing=server.players().at(first).vitals;
+    const auto& prone=server.players().at(second);
+    require(joinedMidDive && dropped && prone.controller.bodyHeight() < .46f && !prone.vitals.damageEvents(),
+            "A prone command from the delayed replica must dodge the committed pass");
+    require(standing.damageEvents()>=4 && standing.damageEvents()<=5 &&
+            standing.healthState().injuries().size()==1 && !standing.bleeding(),
+            "Standing beside a dodging player must cause one bounded abrasion on the server");
     server.requestBirdCheckpoint(first);
     const auto recovery=server.birdFrame(first);
     require(recovery && recovery->hasCheckpoint && client.receive(roundTrip(*recovery)),"Explicit recovery must provide a fresh checkpoint");

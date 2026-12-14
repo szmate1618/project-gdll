@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bird_flight_space.hpp"
+#include "bird_contact.hpp"
 #include "presentation.hpp"
 #include "collision_box.hpp"
 
@@ -26,10 +27,10 @@ struct BirdFlockPlayer {
     float radius = .3f;
     bool targetable = true;
     std::optional<CollisionBox> collisionBox = std::nullopt;
+    std::uint32_t id = 0; // Multiplayer supplies a stable ID. Otherwise use the 1-based slot.
 };
 
 using BirdFlockMode = boid::Mode;
-using BirdContacts = std::vector<glm::vec3>; // One world-space position per damaging pass.
 struct BirdFlockState {
     std::size_t firstBird = 0, birdCount = 0;
     glm::vec3 center{0}, velocity{0}, target{0};
@@ -39,7 +40,7 @@ struct BirdFlockState {
 
 // Per-update work counters, reset even for a zero/invalid timestep.
 struct BirdFlockStats {
-    std::size_t sightChecks = 0, waypointChecks = 0, segmentChecks = 0, hits = 0;
+    std::size_t sightChecks = 0, waypointChecks = 0, segmentChecks = 0, hits = 0, contactChecks = 0;
 };
 
 // Swept sphere against the current player shape; includes tangency and both
@@ -47,8 +48,8 @@ struct BirdFlockStats {
 bool birdHitsPlayer(glm::vec3 from, glm::vec3 to, const BirdFlockPlayer& player,
                     float birdRadius = .14f);
 
-// Fixed storage and bounded neighbor work per bird, shared flock routes, and at
-// most one sight ray per update. No per-bird scene queries.
+// Shared flock routes and one detection ray per tick. Only possible hits
+// during the low crossing require individual cover checks.
 class BirdFlocks {
 public:
     BirdFlocks(const CollisionWorld& world, const TreeLayer* trees,
@@ -66,13 +67,10 @@ public:
     const BirdFlockStats& stats() const { return stats_; }
 
 private:
-    struct BirdData {
-        std::uint32_t hitPass = ~std::uint32_t(0);
-        std::uint64_t nextHit = 0;
-    };
     struct FlockData {
         std::uint64_t nextWaypoint = 0, nextAttack = 0;
         bool routeActive = false;
+        unsigned hitMask = 0, hits = 0;
     };
     std::uint32_t randomInteger();
     boid::Vec3 randomOffset(std::int32_t radius, std::int32_t height);
@@ -80,11 +78,12 @@ private:
     bool corridor(boid::Vec3 from, boid::Vec3 to, std::int32_t radius);
     bool chooseWander(std::size_t flock, boid::Control& control);
     void recover(std::size_t flock, boid::Control& control);
-    void detectPlayer(const BirdFlockPlayer& player, std::vector<boid::Control>& plans);
+    void detectPlayer(const BirdFlockPlayer& player, std::uint32_t id);
+    bool planDive(boid::Control& control, const BirdFlockPlayer& player);
+    void contacts(std::size_t index, const BirdFlockPlayer& player, BirdContacts& hits);
     void refreshPresentation();
     BirdFlightSpace space_;
     std::vector<FlockBird> birds_;
-    std::vector<BirdData> birdData_;
     std::vector<BirdFlockState> flocks_;
     std::vector<FlockData> flockData_;
     boid::Simulation simulation_;

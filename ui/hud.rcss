@@ -54,6 +54,8 @@ div { display: block; }
 #weapon-icon { position: absolute; left: 0dp; bottom: 0dp; width: 66dp; height: 44dp; }
 .weapon-divider { position: absolute; left: 78dp; top: 30dp; width: 1dp; height: 32dp; }
 .ammo { position: absolute; right: 0dp; top: 28dp; font-size: 26dp; white-space: nowrap; }
+#bird-warning { display: none; position: absolute; top: 94dp; left: 50%; margin-left: -183dp; width: 366dp; line-height: 30dp; text-align: center; font-family: plex-heading; font-size: 14dp; color: #ffe193; background-color: #161a1ce6; border-bottom-width: 2dp; border-color: #e7cd65; }
+.bird-alert #bird-warning { display: block; }
 #prompt { position: absolute; bottom: 110dp; left: 25%; width: 50%; text-align: center; font-size: 13dp; }
 #capture { position: absolute; bottom: 18dp; left: 25%; width: 50%; text-align: center; font-size: 10dp; }
 #weapon-selection { display: none; position: absolute; left: 24dp; top: 24dp; width: 346dp; height: 94dp; }

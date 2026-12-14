@@ -96,10 +96,15 @@ void guardAndArms() {
                 "Only the nearer forearm must take the reduced injury and scores");
     }
     PlayerVitals birdVictim;
-    require(receiveBirdHits(birdVictim, player, body, {{-.25f, .5f, -.3f}, {.25f, .5f, -.3f}}) &&
-            birdVictim.damageEvents() == 2 && birdVictim.healthState().injuries()[0].bodyPart() == Part::LeftKnee &&
+    require(receiveBirdHits(birdVictim, player, body, {{{-.25f, .5f, -.3f}, 1}, {{.25f, .5f, -.3f}, 1}}) &&
+            birdVictim.damageEvents() == 2 && birdVictim.healthState().injuries().size() == 1 &&
+            birdVictim.healthState().injuries()[0].bodyPart() == Part::LeftKnee &&
+            std::abs(birdVictim.health() - .98f) < 1e-6f && !birdVictim.bleeding(),
+            "Multiple hits must extend a single nonbleeding abrasion at first contact");
+    require(receiveBirdHits(birdVictim, player, body, {{{.25f, .5f, -.3f}, 2}}) &&
+            birdVictim.healthState().injuries().size() == 2 &&
             birdVictim.healthState().injuries()[1].bodyPart() == Part::RightKnee,
-            "Birds in the same step must retain independent contacts and bypass guarding");
+            "A later pass must start a fresh abrasion");
     const ZombieAttackHit rear{0, 0, .1f, {0, 0, -1}, {-.12f, .5f, .27f}};
     require(receivePlayerHit(vitals, player, &body, pose, rear) == PlayerHitResult::hit &&
             vitals.healthState().injuries().back().bodyPart() == Part::LeftKnee,

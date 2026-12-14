@@ -1,4 +1,5 @@
 #include "simulation.hpp"
+#include "dive.hpp"
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
@@ -35,7 +36,10 @@ void validate(const Control& c) {
     if (static_cast<unsigned>(c.mode)>static_cast<unsigned>(Mode::recovering) ||
         !bounded(c.target,coordinateLimit) || !bounded(c.aim,coordinateLimit) ||
         !bounded(c.exit,coordinateLimit) || !bounded(c.attackDirection,1001) ||
-        c.remainingTicks > 36000)
+        c.remainingTicks > 36000 ||
+        (c.mode==Mode::gathering && c.remainingTicks>warningTicks) ||
+        (c.mode==Mode::swooping && c.remainingTicks>diveTicks) ||
+        ((c.mode==Mode::gathering || c.mode==Mode::swooping) && !c.player))
         throw std::invalid_argument("Invalid boid control");
 }
 void validate(const Checkpoint& c) {
@@ -72,48 +76,56 @@ void Simulation::step(const std::vector<Command>& commands) {
     }
     for (const auto& command:commands) {
         auto& flock=state_.flocks[command.flock];
-        if (flock.control.pass!=command.control.pass)
-            for (std::size_t i=flock.firstBird;i<flock.firstBird+flock.birdCount;++i) state_.birds[i].passedPlayer=false;
         flock.control=command.control;
     }
     for (auto& flock:state_.flocks) {
         auto& c=flock.control;
         if (c.remainingTicks) --c.remainingTicks;
         const std::size_t end=flock.firstBird+flock.birdCount;
+        const bool attack=c.mode==Mode::swooping || c.mode==Mode::gathering;
+        const Divers divers(state_.seed,flock);
+        const bool detached=attack && divers.count<flock.birdCount;
         // Wide sums preserve ordering independence of the flock average.
         std::int64_t px=0,py=0,pz=0,vx=0,vy=0,vz=0;
         for (std::size_t i=flock.firstBird;i<end;++i) {
+            if (detached && divers.lane(i-flock.firstBird)<divers.count) continue;
             const auto& b=state_.birds[i];
             px+=b.position.x; py+=b.position.y; pz+=b.position.z;
             vx+=b.velocity.x; vy+=b.velocity.y; vz+=b.velocity.z;
         }
-        const auto count=flock.birdCount;
+        const auto count=flock.birdCount-(detached?divers.count:0);
         flock.center={narrow(px/count),narrow(py/count),narrow(pz/count)};
         flock.velocity={narrow(vx/count),narrow(vy/count),narrow(vz/count)};
-        const bool attack=c.mode==Mode::swooping, gathering=c.mode==Mode::gathering;
-        const auto speed=attack?17000:(gathering?2500:8000);
-        auto desired=direction(c.target-flock.center,speed,direction(flock.velocity,1000));
-        if (gathering) desired=direction(flock.velocity,speed);
-        if (!attack && !gathering && lengthSquared(c.target-flock.center)<9000000) desired={};
-        neighbors_.rebuild(state_.birds,flock.firstBird,count,state_.tick);
+        auto desired=direction(c.target-flock.center,8000,direction(flock.velocity,1000));
+        if (attack) {
+            // The main flock banks overhead independently of its dive group.
+            const auto v=flock.velocity;
+            desired=direction({v.x-v.z/3,0,v.z+v.x/3},5200);
+            desired.y=std::clamp(c.aim.y+14000-flock.center.y,0,5000);
+        } else if (lengthSquared(c.target-flock.center)<9000000) desired={};
+        neighbors_.rebuild(state_.birds,flock.firstBird,flock.birdCount,state_.tick);
         for (std::size_t i=flock.firstBird;i<end;++i) {
+            if (attack && divers.lane(i-flock.firstBird)<divers.count) continue;
             auto& bird=state_.birds[i];
-            Vec3 acceleration;
-            if (attack) {
-                if (dot(bird.position-c.aim,c.attackDirection)>=0) bird.passedPlayer=true;
-                const auto target=bird.passedPlayer?c.exit:c.aim;
-                acceleration=ratio(direction(target-bird.position,speed,c.attackDirection)-bird.velocity,5,1);
-            } else {
-                acceleration=ratio(desired-bird.velocity,3,2)+
-                    cohesion(flock.center-bird.position,gathering)+wander(state_.seed,i,state_.tick);
-            }
-            accelerations_[i]=limited(acceleration+neighbors_.steering(state_.birds,i),attack?60000:18000);
+            const auto toward=flock.center-bird.position;
+            const bool returning=c.mode==Mode::recovering && lengthSquared(toward)>8000*8000;
+            const auto acceleration=returning ? ratio(direction(toward,16000)-bird.velocity,3,1) :
+                ratio(desired-bird.velocity,3,2)+cohesion(toward,attack)+wander(state_.seed,i,state_.tick);
+            accelerations_[i]=limited(acceleration+neighbors_.steering(state_.birds,i),18000);
         }
         // Every bird reacts to the same pre-tick positions and velocities.
         for (std::size_t i=flock.firstBird;i<end;++i) {
             auto& bird=state_.birds[i];
+            if (attack) {
+                const auto lane=divers.lane(i-flock.firstBird);
+                if (lane<divers.count) {
+                    flyDive(bird,c,lane);
+                    if (!bounded(bird.position,coordinateLimit)) throw std::overflow_error("Boid left supported local frame");
+                    continue;
+                }
+            }
             bird.velocity+=integrate(accelerations_[i],bird.velocityRemainder);
-            bird.velocity=limited(bird.velocity,speed*6/5);
+            bird.velocity=limited(bird.velocity,c.mode==Mode::recovering?16500:9600);
             bird.position+=integrate(bird.velocity,bird.positionRemainder);
             if (!bounded(bird.position,coordinateLimit)) throw std::overflow_error("Boid left supported local frame");
         }
@@ -129,9 +141,9 @@ std::uint64_t Simulation::checksum() const {
     for (const auto& f:state_.flocks) {
         add(f.firstBird); add(f.birdCount); vec(f.center); vec(f.velocity);
         vec(f.control.target); vec(f.control.aim); vec(f.control.exit); vec(f.control.attackDirection);
-        add(static_cast<std::uint8_t>(f.control.mode)); add(f.control.remainingTicks); add(f.control.pass);
+        add(static_cast<std::uint8_t>(f.control.mode)); add(f.control.remainingTicks); add(f.control.pass); add(f.control.player);
     }
-    for (const auto& b:state_.birds) { vec(b.position); vec(b.velocity); vec(b.positionRemainder); vec(b.velocityRemainder); add(b.passedPlayer); }
+    for (const auto& b:state_.birds) { vec(b.position); vec(b.velocity); vec(b.positionRemainder); vec(b.velocityRemainder); }
     return result;
 }
 } // namespace viewer::boid

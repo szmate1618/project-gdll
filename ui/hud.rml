@@ -53,6 +53,7 @@
         <div class="ammo"><span id="loaded">--</span> / <span id="reserve">--</span></div>
     </div>
     <div id="prompt"></div>
+    <div id="bird-warning"></div>
     <div id="capture"></div>
     <div id="weapon-selection">
         <div id="selection-slots"></div>

@@ -265,6 +265,14 @@ int main(int argc, char** argv) {
             if (argc > 1) capture(argv[1], first, 1280, 720);
             clear(); hud.draw(state, 1280, 720); checkState();
             require(first == pixels(1280, 720), "Unchanged HUD state changed rendered output");
+            state.birdWarning = "DIVE  /  FRONT RIGHT  /  [C] Go prone or sidestep";
+            clear(); hud.draw(state, 1280, 720); checkState();
+            const auto warned = pixels(1280, 720);
+            require(warned != first, "A targeted player must see the bird warning");
+            if (argc > 1) capture((std::string(argv[1]) + "-birds.ppm").c_str(), warned, 1280, 720);
+            state.birdWarning.clear();
+            clear(); hud.draw(state, 1280, 720); checkState();
+            require(first == pixels(1280, 720), "The temporary bird warning must leave no overlay");
             state.health = 1.f;
             clear(); hud.draw(state, 1280, 720); checkState();
             const auto fullHealth = pixels(1280, 720);

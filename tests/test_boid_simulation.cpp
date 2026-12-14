@@ -1,4 +1,5 @@
 #include "boid/replica.hpp"
+#include "boid/dive.hpp"
 #include <cfenv>
 #include <iostream>
 #include <limits>
@@ -26,13 +27,29 @@ Checkpoint initial() {
     return c;
 }
 std::vector<Command> commands(std::uint64_t tick,const Simulation& simulation) {
-    if (tick%120) return {};
-    const auto f=static_cast<std::uint32_t>((tick/120)%2);
+    // Alternate flocks, exercising a complete gathering, crossing and climb.
+    // Tick 3600 lands inside a dive for the checkpoint-continuation check.
+    const auto f=static_cast<std::uint32_t>(((tick-1)/480)%2);
     auto c=simulation.state().flocks[f].control;
-    c.mode=static_cast<Mode>((tick/120)%4); c.remainingTicks=120;
-    c.aim={6000000,1500,-6000000}; c.exit={6020000,11000,-6000000}; c.attackDirection={1000,0,0};
-    c.target=c.mode==Mode::wandering?Vec3{6000000,25000,-6000000}:c.exit;
-    if (c.mode==Mode::gathering) ++c.pass;
+    switch (tick%480) {
+    case 120:
+        c.mode=Mode::gathering; c.remainingTicks=warningTicks; c.player=f+1; ++c.pass;
+        c.aim={6000000,1150,-6000000}; c.attackDirection={1000,0,0};
+        c.target=c.aim+Vec3{-20000,14000,0}; c.exit=c.aim+Vec3{18000,13000,0};
+        break;
+    case 120+warningTicks:
+        c.mode=Mode::swooping; c.remainingTicks=diveTicks;
+        break;
+    case 120+warningTicks+diveTicks:
+        c.mode=Mode::recovering; c.remainingTicks=480-120-warningTicks-diveTicks;
+        c.target=simulation.state().flocks[f].center;
+        break;
+    case 0:
+        c.mode=Mode::wandering; c.remainingTicks=0; c.player=0;
+        c.target={6000000,25000,-6000000};
+        break;
+    default: return {};
+    }
     return {{tick,f,c}};
 }
 void arithmetic() {
@@ -119,14 +136,19 @@ void deterministicMotion() {
         require(first.checksum()==restored.checksum(),"Checkpoint must preserve velocity and integration remainders");
     }
     std::cout<<"Boid deterministic checksum after 3720 ticks: "<<first.checksum()<<'\n';
-    require(first.checksum()==16094241270410465360ull,"Cross-platform boid golden state changed after checkpoint continuation");
+    require(first.checksum()==1732740448544916489ull,"Cross-platform boid golden state changed after checkpoint continuation");
     const auto before=first.checksum(); Command wrong; wrong.tick=first.state().tick+2;
     rejects([&] { first.step({wrong}); },"Wrong-tick controls must be rejected");
     require(before==first.checksum(),"Rejected command must not mutate simulation");
     auto invalid=first.state(); invalid.version++;
     rejects([&] { restored.restore(invalid); },"Unknown integer simulation versions must be rejected");
-    invalid.version=1;
-    rejects([&] { restored.restore(invalid); },"Old formation-slot simulation checkpoints must be rejected");
+    invalid.version=2;
+    rejects([&] { restored.restore(invalid); },"Old whole-flock attack checkpoints must be rejected");
+    auto control=initial().flocks.front().control;
+    control.mode=Mode::swooping; control.remainingTicks=diveTicks;
+    rejects([&] { validate(control); },"Reject a dive without a recipient");
+    control.player=1; ++control.remainingTicks;
+    rejects([&] { validate(control); },"Reject a dive outside its flight timeline");
 }
 Frame checkpoint(const Simulation& s) { Frame f; f.tick=s.state().tick; f.checksum=s.checksum(); f.hasCheckpoint=true; f.checkpoint=s.state(); return f; }
 void replay() {

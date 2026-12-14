@@ -159,6 +159,18 @@ int main(int argc, char** argv) {
         require(audio.stats().impactGenerations == afterImpact.impactGenerations &&
                 audio.stats().impactCacheHits == afterImpact.impactCacheHits,
                 "Repeated authoritative impact triggered playback again");
+        const auto effects = audio.stats().effects;
+        multiplayer::PlayerState previous;
+        previous.medical.emplace();
+        auto hit = previous;
+        const auto id = hit.medical->addAbrasion(viewer::InjuryBodyPart::Head, .01f, 0);
+        audio.damage(previous, hit);
+        audio.damage(hit, hit);
+        require(audio.stats().effects == effects + 1, "Only a new abrasion should trigger an impact");
+        previous = hit;
+        hit.medical->addAbrasion(viewer::InjuryBodyPart::Head, .01f, id);
+        audio.damage(previous, hit);
+        require(audio.stats().effects == effects + 2, "A new contact on an existing abrasion needs impact feedback");
         seatedWeapons(scene,audio);
         settings.enabled = false;
         multiplayer::ClientAudio disabled(settings);

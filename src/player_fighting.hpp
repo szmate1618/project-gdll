@@ -1,6 +1,7 @@
 #pragma once
 
 #include "acoustics.hpp"
+#include "boid/bird_contact.hpp"
 #include "melee_combat.hpp"
 #include "player_body.hpp"
 #include "player_hit_location.hpp"
@@ -54,17 +55,15 @@ PlayerHitResult receivePlayerHit(PlayerVitals& vitals, Movement& movement, Playe
     return vitals.applyDamage(hit.damage, part) > 0 ? PlayerHitResult::hit : PlayerHitResult::ignored;
 }
 
-// Bird passes occur after movement and are not guardable. Keep every contact
-// separate so two birds can create wounds on different body parts in one tick.
+// The first hit locates a pass's abrasion. Later hits add damage immediately.
 inline bool receiveBirdHits(PlayerVitals& vitals, const FPSController& player, const PlayerBody& body,
-                            const std::vector<glm::vec3>& contacts) {
+                            const BirdContacts& contacts) {
     if (contacts.empty()) return false;
     const auto before = vitals.damageEvents();
     const auto target = playerHitPose(player);
     const auto pose = body.pose();
-    for (const auto point : contacts) {
-        if (vitals.applyDamage(.01f, playerHitLocation(target, point, pose)) <= 0) break;
-    }
+    for (const auto& hit : contacts)
+        vitals.birdContact(hit.pass, playerHitLocation(target, hit.point, pose));
     return vitals.damageEvents() != before;
 }
 

@@ -298,7 +298,8 @@ target_include_directories(viewer_procedural_race PUBLIC "${CMAKE_CURRENT_SOURCE
 target_link_libraries(viewer_procedural_race PUBLIC viewer_model viewer_scenario_config viewer_physics viewer_fingerprints)
 viewer_warnings(viewer_procedural_race)
 
-add_library(viewer_boids STATIC src/boid/simulation.cpp src/boid/flock_neighbors.cpp src/boid/replica.cpp)
+add_library(viewer_boids STATIC src/boid/simulation.cpp src/boid/dive.cpp src/boid/dive_feedback.cpp
+    src/boid/flock_neighbors.cpp src/boid/replica.cpp)
 target_include_directories(viewer_boids PUBLIC src)
 target_link_libraries(viewer_boids PUBLIC glm::glm)
 viewer_warnings(viewer_boids)
@@ -328,7 +329,7 @@ viewer_warnings(viewer_undergrowth)
 
 if(GD_VIEWER)
 add_library(viewer_audio STATIC src/audio.cpp src/audio_wave.cpp src/weather_shelter.cpp src/thunder_audio.cpp
-    src/impact_synthesis.cpp src/impact_audio.cpp)
+    src/impact_synthesis.cpp src/impact_audio.cpp src/bird_sounds.cpp)
 target_include_directories(viewer_audio PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(viewer_audio PUBLIC glm::glm viewer_acoustics PRIVATE OpenAL::OpenAL)
 viewer_warnings(viewer_audio)
