@@ -104,6 +104,12 @@ Use this guide as a navigation aid; read the relevant code for current behavior.
   of the task; version incompatible data-format changes.
 - Document units, coordinate frames, ownership, and reasons for non-obvious
   choices. Prefer clear names and short functions over comments that narrate code.
+- When a distinctive algorithm or technique comes from an identifiable person,
+  paper, talk, article, or discussion, update [algorithm credits](credits/ALGORITHMS.md)
+  in the same change. Name the authors, link the original source and local
+  implementation, and explain what we learned and what we adapted. Distinguish
+  inspiration from code reuse, preserve applicable license notices, and avoid
+  guessing at origins.
 - For parallel work, agree on interfaces and non-overlapping file ownership
   first. Review the combined result and verify integration before reporting done.
 

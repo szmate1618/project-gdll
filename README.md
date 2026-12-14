@@ -592,6 +592,9 @@ prototype. Dataset acquisition dates differ.
 
 ## Attribution and licensing
 
+[Algorithm credits](credits/ALGORITHMS.md) identify the sources of specific
+techniques and explain how the project adapted them.
+
 Gameplay research citations and the distinction between published findings and
 project-specific models are in
 [Gameplay research references](ATTRIBUTION.md#gameplay-research-references).
