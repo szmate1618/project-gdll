@@ -17,6 +17,7 @@ struct Side {
     int thigh, collar, hand;
     int shin = thigh + 1, foot = thigh + 2, arm = thigh + 3, forearm = thigh + 4;
     glm::vec3 hip{.095f * s, .89f, -.025f}, knee{.13f * s, .485f, -.058f}, ankle{.163f * s, .085f, -.095f};
+    glm::vec3 collarBase{.045f * s, 1.43f, -.04f};
     glm::vec3 shoulder{.19f * s, 1.425f, -.06f}, elbow{.255f * s, 1.167f, -.085f}, wrist{.296f * s, .895f, .028f};
     glm::vec3 palm = wrist + glm::vec3{0, -.082f, .02f};
     // Palm space to bind pose. +Y follows the fingers, +Z faces the object.

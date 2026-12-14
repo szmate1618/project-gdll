@@ -1,5 +1,6 @@
 #include "display.hpp"
 
+#include "course.hpp"
 #include "model.hpp"
 #include "shader_program.hpp"
 
@@ -26,6 +27,7 @@ Display::Display(const viewer::Model& course, const Mesh& body) {
     glBindVertexArray(vao_);
     glBindBuffer(GL_ARRAY_BUFFER, buffer_);
     drawContacts(markers_, {});
+    drawParcel(markers_, {});
     glBufferData(GL_ARRAY_BUFFER, (mesh.size() + markers_.size()) * sizeof(Vertex), nullptr, GL_DYNAMIC_DRAW);
     glBufferSubData(GL_ARRAY_BUFFER, 0, mesh.size() * sizeof(Vertex), mesh.data());
     GLuint slot = 0;
@@ -44,8 +46,8 @@ Display::~Display() {
     glDeleteProgram(program_);
 }
 
-void Display::draw(const viewer::PlayerLocomotionPose& pose, const viewer::PlayerPalette& matrices,
-                   glm::vec3 eye, glm::vec3 focus, glm::ivec2 size, bool showContacts) {
+glm::mat4 Display::draw(const viewer::PlayerLocomotionPose& pose, const viewer::PlayerPalette& matrices,
+                        glm::vec3 eye, glm::vec3 focus, glm::ivec2 size, bool showContacts, const Parcel* parcel) {
     glViewport(0, 0, size.x, size.y);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glUseProgram(program_);
@@ -65,14 +67,16 @@ void Display::draw(const viewer::PlayerLocomotionPose& pose, const viewer::Playe
     glUniform1i(uniform("course"), 1);
     glDrawArrays(GL_TRIANGLES, 0, courseSize_);
     glUniform1i(uniform("course"), 0);
-    if (showContacts) {
-        markers_.clear();
-        drawContacts(markers_, pose);
+    markers_.clear();
+    if (parcel) drawParcel(markers_, *parcel);
+    if (showContacts) drawContacts(markers_, pose);
+    if (!markers_.empty()) {
         glBindBuffer(GL_ARRAY_BUFFER, buffer_);
         glBufferSubData(GL_ARRAY_BUFFER, (courseSize_ + bodySize_) * sizeof(Vertex),
                         markers_.size() * sizeof(Vertex), markers_.data());
     }
-    glDrawArrays(GL_TRIANGLES, courseSize_, bodySize_ + (showContacts ? markers_.size() : 0));
+    glDrawArrays(GL_TRIANGLES, courseSize_, bodySize_ + markers_.size());
     if (const auto error = glGetError()) throw std::runtime_error("OpenGL error " + std::to_string(error));
+    return vp;
 }
 } // namespace locomotion

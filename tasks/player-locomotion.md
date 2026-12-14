@@ -13,9 +13,9 @@ Keep zombie, dog and other NPC movement, navigation and animation unchanged.
   with live hand and foot placement.
 - [x] Add hands-free hurdles, one-handed vaults, [ledge catches, drops and pull-ups](#ledge-grabs).
   Replay the same paths in the demo, client prediction and server simulation.
-- [ ] Extend terrain adaptation beyond the current ramps and treads.
-- [ ] Coordinate hands, shoulders and balance with full-body IK.
-- [ ] Expand the animation debugging tools.
+- [x] Adapt the [soles and body](../src/player_terrain.cpp) to curbs, uneven ground and steep grades.
+- [x] Coordinate both hands, shoulders, spine, hips and knees with [full-body IK](../src/player_body_ik.cpp).
+- [x] Inspect [clips, match costs, trajectories and foot targets](#inspect-a-step) in the demo.
 - [ ] Polish multiplayer playback through packet loss and corrections.
 
 ## Turns and stairs
@@ -45,8 +45,8 @@ and an accessible display. It needs no generated map.
 
 ```bash
 cmake -S . -B build
-cmake --build build -j4 --target player_locomotion_demo test_player_locomotion test_player_vault
-ctest --test-dir build -R '^viewer_player_(locomotion|vault)$' --output-on-failure
+cmake --build build -j4 --target player_locomotion_demo test_player_locomotion test_player_adaptation test_player_vault
+ctest --test-dir build -R '^viewer_player_(locomotion|adaptation|vault)$' --output-on-failure
 ./build/player_locomotion_demo
 ```
 
@@ -85,6 +85,8 @@ python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" 
 | Space while hanging | Pull up after releasing the original jump |
 | S or Left Ctrl while hanging | Let go and fall |
 | F | Toggle knee and contact markers. Teal marks planted feet. Orange marks landing targets or wrist targets. |
+| F3 | Show or hide the animation inspector |
+| F4, F5 | Pause or resume, advance one simulation tick and stay paused |
 | P | Start or stop the stairs and jump replay |
 | T | Start or stop the directional replay |
 | Y | Start or stop the figure-eight replay |
@@ -98,6 +100,8 @@ python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" 
 | B | Start or stop the low vault replay |
 | N | Start or stop the running vault and platform climb replay |
 | L | Start or stop the hurdle, speed vault and ledge replay |
+| H | Start or stop the curb, cross slope and steep hill replay |
+| Z | Start or stop the two-handed parcel carry |
 | R, Esc | Reset to manual control, exit |
 
 Walk straight ahead to climb three 18 cm steps. The left lane has a ramp,
@@ -125,6 +129,10 @@ Pass `--stops` to see a 100 ms tap, a slow walk, walking and sprint stops,
 a reversal and a stop while holding forward against a wall.
 Pass `--stances` to see a crouch walk, two-handed reach, prone transition,
 crawl, turn, lean and recovery to standing.
+Pass `--terrain` to cross 17 cm curbs, pause on a 16° bank, then climb and
+descend a 35° hill. Pass `--carry` for a low reach, lift, sideways carry
+and release. The parcel follows a scripted path between two tables. Its
+two moving grip frames drive the same rig as remote in-game interactions.
 Pass `--ledge` for a 48 cm hurdle, a one-handed vault over 66 cm, then a
 drop and a second catch with a pull-up onto a 2.10 m platform, 18 m right
 of spawn. These loops last 12 seconds. Pass `--vault` for a 5.5-second run over
@@ -135,6 +143,33 @@ one jump press, at the platform. Use `--no-contacts` to hide markers. Add
 `--record 360` for the traversal loop, `--record 330` for the vault loop or
 `--record 720` for a longer loop to stream PPM frames at 60 fps from a
 hidden window to stdout.
+
+### Inspect a step
+
+```bash
+./build/player_locomotion_demo --diagonals --debug --no-contacts
+```
+
+Press **F3** during any replay or in manual mode to toggle the
+[inspector](../tools/player_locomotion/debug_overlay.cpp). Press **F4**
+to pause and right-drag to orbit the frozen pose. **F5** advances a single
+controller tick at 120 Hz. **F4** resumes. The overlay appears in recorded
+frames. **F** toggles the separate 3D knee and contact markers.
+
+- During an upright search, the panel names the winning reference cycles
+  and zero-based sample within the 24-frame track. A slash separates speed
+  blends and a plus joins forward or backward travel with a sidestep.
+  The line beneath shows an active transition and any mirroring, or the
+  current speed and stride phase. The selected reference contributes to
+  the final blend alongside the base gait and procedural adjustments.
+- Each bar shows a share of the winning score. Lower totals win. The path,
+  pose, phase and track-switch costs come from the last search, updated at
+  10 Hz. When search is inactive the panel clears the scores and shows the
+  current motion instead.
+- Teal and amber traces compare predicted and selected root travel 160 and
+  360 ms ahead in the live facing frame. Blue marks the left foot and pink
+  marks the right. A filled centre means planted. A line connects the moving
+  sole to its landing target.
 
 ## Try the rig in multiplayer
 
@@ -333,6 +368,14 @@ reversals and blocked rises. The movement controller owns timing and clearance.
   ankles on the local slope. Keep upright step targets separate for recovery.
 - Distribute view rotation over chest, neck and head. In prone, the chest
   stays supported as the head follows the view. Apply lean at the current eye height.
+- For a [world-space reach](../src/player_body_ik.cpp), resolve the palm
+  orientations and wrist targets together. Six bounded passes share excess
+  reach between the collars, chest, spine and pelvis. Hips can shift up to
+  6.5 cm horizontally and lower up to 16 cm, subject to both leg lengths.
+  Re-bend the knees around the original ankles and counter-rotate the head
+  to preserve the gaze. Continue through the unsupported part of a running
+  stride. Ease out on jumps and into prone, and leave climbing and seated
+  poses to their own support constraints.
 - Solve both arms using the model's bone lengths. The existing physical hand
   and forearm snapshots drive palm targets and elbow directions. Each arm
   can leave ground support independently. Unreachable targets stop at full
@@ -434,6 +477,14 @@ keeping the hand targets fixed to the ledge.
   Bound the height search to avoid picking another storey. Adjust the visible
   pelvis within reach, solve each hip–knee–ankle chain and align the sole to
   the surface.
+- On [uneven ground](../src/player_terrain.cpp), check the ankle and both
+  corners of the heel and toe. Fit a plane across continuous grades and
+  lift the sole clear of convex seams. Back away from a curb face, raise
+  the toes before crossing and lower the heel after clearing the edge.
+  A short loss of capsule contact can retain a planted foot when the next
+  floor remains within a step. Use the filtered grade to shorten the stride,
+  shift weight uphill and tilt the hips across a bank. The controller and
+  camera still follow the original collision surface.
 - On [indoor flights](../docs/FLOORPLANS.md#stair-treads), confirm the
   expected ramp under the target before using a horizontal tread. Adjust
   cadence to the speed along the flight. Aim for one tread at slow speed
@@ -447,6 +498,10 @@ mirrored turns, interrupted turns, a walk into a wall, stair ascent and descent,
 running and jumping at 30, 60 and 120 Hz. They check loop and gait transitions,
 arm swing, contact timing, planted feet, segment lengths, controller paths,
 standing and running landings, small drops and independent state for eight players.
+The [terrain and carry tests](../tests/test_player_adaptation.cpp) check
+all four skinned sole corners, locked feet, grip position and rotation,
+leg lengths, gaze and release at all three rates. A separate sprint
+checks both hands while neither foot is planted.
 The stair replay compares skinned toe and heel positions with the actual
 render mesh and checks that controller and eye paths match a second
 controller. [Remote playback](../multiplayer/tests/test_remote_locomotion.cpp)

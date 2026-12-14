@@ -1,5 +1,7 @@
 #include "mannequin.hpp"
 
+#include "course.hpp"
+
 #include <cmath>
 
 namespace locomotion {
@@ -61,11 +63,29 @@ Mesh mannequin(const std::filesystem::path& model, const std::filesystem::path& 
     return mesh;
 }
 
+void drawParcel(Mesh& mesh, const Parcel& box) {
+    const auto cuboid = [&](vec3 center, vec3 size, vec3 color) {
+        vec3 p[8];
+        for (int i = 0; i < 8; ++i) {
+            const vec3 sign{i & 1 ? 1.f : -1.f, i & 2 ? 1.f : -1.f, i & 4 ? 1.f : -1.f};
+            p[i] = box.center + box.rotation * (center + sign * size);
+        }
+        for (int i : {0,2,3, 0,3,1, 4,5,7, 4,7,6, 0,4,6, 0,6,2,
+                      1,3,7, 1,7,5, 0,1,5, 0,5,4, 2,6,7, 2,7,3})
+            mesh.push_back({p[i], color});
+    };
+    cuboid({}, box.extent, {.95f,.48f,.17f});
+    cuboid({0,.12f,0}, {.205f,.024f,.165f}, {1,.65f,.24f});
+    for (float x : {-.11f,.11f}) cuboid({x,0,0}, {.018f,.146f,.167f}, {.22f,.33f,.39f});
+}
+
 void drawContacts(Mesh& mesh, const viewer::PlayerLocomotionPose& pose) {
     for (int side = 0; side < 2; ++side) {
         const auto& leg = pose.legs[side];
         const auto color = leg.planted ? vec3{.04f, .86f, .72f} : orange;
-        part(mesh, 0, color, leg.knee + .027f * up, leg.knee - .027f * up, .071f, .071f);
+        // Follow the rendered knee after the pelvis shifts for a reach.
+        const Side limb(side);
+        part(mesh, limb.shin, color, limb.knee + .027f * up, limb.knee - .027f * up, .071f, .071f);
         const auto& arm = pose.supports[side];
         const bool brace = pose.vaultSupport * arm.weight > 0;
         if (pose.airborne && !brace) continue;

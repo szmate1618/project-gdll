@@ -28,6 +28,17 @@ struct PlayerTurn {
     float stepTime = 0;
 };
 
+// The sampler and the demo inspector share these clip choices and weights.
+struct PlayerCycleMix {
+    enum Cycle { walk, jog, run, sideStep, shuffle, backStep, backRun, count };
+    static constexpr const char* names[] = {"walk", "jog", "run", "sideStep", "shuffle", "backStep", "backRun"};
+    struct Pair { Cycle slow, fast; float weight; };
+    PlayerCycleMix(float speed, glm::vec2 direction);
+    Pair longitudinal, lateral;
+    float drive, side;
+    bool mirror;
+};
+
 // Immutable after loading. All local and remote players can use the same keys.
 class PlayerGaits {
 public:
@@ -58,8 +69,8 @@ private:
         PlayerGaitPose cycle(float phase) const;
         PlayerGaitPose once(float seconds) const;
     };
-    Clip idle_, walk_, jog_, run_;
-    Clip sideStep_, shuffle_, backStep_, backRun_, pivot_;
+    Clip idle_, pivot_;
+    std::array<Clip, PlayerCycleMix::count> cycles_;
     Clip takeoff_, air_, landing_;
     Clip crouchIdle_, crouchWalk_, crouchBack_, crouchSide_, proneIdle_, crawl_;
     struct TurnClip { int degrees; Clip motion; };
@@ -73,6 +84,5 @@ private:
     PlayerTransition selectTransition(glm::vec2 incoming, glm::vec2 velocity,
                                       PlayerStepContacts contacts, float dt) const;
     PlayerMotionIndex motions_;
-    PlayerGaitPose forward(float speed, float phase) const;
 };
 } // namespace viewer

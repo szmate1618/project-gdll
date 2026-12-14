@@ -59,23 +59,7 @@ std::optional<PlayerFootPose> PlayerGround::landing(glm::vec3 point, float yaw) 
             return PlayerFootPose{point, up, yaw};
         }
     }
-    const float minimum = point.y - .34f, maximum = point.y + .31f;
-    const auto hit = world.walkingGroundAt(point.x, point.z, minimum, maximum);
-    if (!hit || hit->normal.y < .7071f) return std::nullopt;
-    point.y = hit->height;
-    // The ankle can be over a valid tread while the toes are inside the next
-    // riser. Back up on this same surface until the whole forefoot fits.
-    for (int i = 0; i < 5; ++i) {
-        const auto toe = point + axis * .20f;
-        const auto ahead = world.walkingGroundAt(toe.x, toe.z, minimum, maximum + .3f);
-        if (!ahead || glm::dot(hit->normal, glm::vec3(toe.x, ahead->height, toe.z) - point) < .035f) break;
-        auto adjusted = point - axis * .04f;
-        const auto support = world.walkingGroundAt(adjusted.x, adjusted.z, minimum, maximum);
-        if (!support || std::abs(support->height - point.y) > .04f) break;
-        adjusted.y = support->height;
-        point = adjusted;
-    }
-    return PlayerFootPose{point, hit->normal, yaw};
+    return terrainLanding(point, yaw);
 }
 
 const StairFlight* PlayerGround::flightAt(glm::vec3 root) const {

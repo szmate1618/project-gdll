@@ -150,27 +150,32 @@ void PlayerMotionIndex::build(const PlayerGaits& clips) {
     }
 }
 
-PlayerMotionMatch PlayerMotionIndex::search(const PlayerMotionQuery& query, const PlayerMotionMatch& current) const {
+PlayerMotionMatch PlayerMotionIndex::search(const PlayerMotionQuery& query, const PlayerMotionMatch& current,
+                                            PlayerMatchDiagnostics* diagnostics) const {
+    if (diagnostics) *diagnostics = {};
     const auto path = trajectory(query.velocity, query.acceleration, query.turnRate);
     PlayerMotionMatch best;
     float minimum = std::numeric_limits<float>::max();
     for (const auto& track : tracks_) {
         const auto near = path[0] - track.trajectory[0];
         const auto far = path[1] - track.trajectory[1];
-        float cost = 6.f * glm::dot(near, near) + 3.f * glm::dot(far, far);
+        const float pathCost = 6.f * glm::dot(near, near) + 3.f * glm::dot(far, far);
         const bool continuing = current.velocity == track.velocity && current.turnRate == track.turnRate;
-        if (!continuing) cost += .24f;
-        if (cost >= minimum) continue;
+        const float switchCost = continuing ? 0.f : .24f;
+        if (pathCost + switchCost >= minimum) continue;
         for (std::size_t k = 0; k < track.frames.size(); ++k) {
             const float phase = float(k) / track.frames.size();
             const float delta = std::remainder(phase - query.phase, 1.f);
             if (std::abs(delta) > .12f) continue;
             const float shift = continuing ? delta - current.phaseOffset : delta;
-            const float total = cost + poseCost(query.pose, track.frames[k]) +
-                                100.f * delta * delta + 35.f * shift * shift;
+            const float pose = poseCost(query.pose, track.frames[k]);
+            const float phaseCost = 100.f * delta * delta + 35.f * shift * shift;
+            const float total = pathCost + switchCost + pose + phaseCost;
             if (total >= minimum) continue;
             minimum = total;
             best = {track.velocity, track.turnRate, delta};
+            if (diagnostics)
+                *diagnostics = {path, track.trajectory, best, int(k), pathCost, pose, phaseCost, switchCost};
         }
     }
     return best;
@@ -204,7 +209,7 @@ void PlayerMotionMatcher::apply(PlayerGaitPose& gait, const PlayerGaits& clips, 
                                   leg.planted};
         }
         from_ = to_;
-        to_ = clips.motionIndex().search(query, to_);
+        to_ = clips.motionIndex().search(query, to_, &diagnostics_);
         // A matched entry can start partway through a swing. On continuation
         // settle back onto the step clock rather than re-seeking every tick.
         if (to_.sameTrack(from_)) to_.phaseOffset = 0;

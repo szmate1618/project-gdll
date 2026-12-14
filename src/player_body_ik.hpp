@@ -1,0 +1,18 @@
+#pragma once
+
+#include "player_rig.hpp"
+
+namespace viewer::playerRig {
+// World-space targets resolved from the visible object, including wrist
+// orientation. The final two-link solve uses the very same wrist position.
+struct HandGoal {
+    glm::vec3 wrist{}, elbow{}, rollAxis{};
+    glm::mat3 hand{1};
+    float weight = 0;
+};
+
+// The caller owns a fresh palette with pelvis, spine, chest and collars
+// already placed. Adjust those joints and the visual legs as a unit.
+void balanceReach(const PlayerLocomotionPose& pose, const std::array<HandGoal, 2>& goals,
+                  PlayerPalette& skin, std::array<PlayerLegPose, 2>& legs);
+} // namespace viewer::playerRig

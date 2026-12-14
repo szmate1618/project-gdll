@@ -459,8 +459,8 @@ target_link_libraries(viewer_fps PUBLIC viewer_collision viewer_camera viewer_no
 viewer_warnings(viewer_fps)
 
 set(VIEWER_PLAYER_GAITS "${CMAKE_CURRENT_SOURCE_DIR}/assets/player/locomotion.json")
-add_library(viewer_player_locomotion STATIC src/player_locomotion.cpp src/player_ground.cpp src/player_posture.cpp src/player_gaits.cpp
-    src/player_motion_matching.cpp src/player_inertialization.cpp src/player_rig.cpp src/player_seated.cpp src/player_skin.cpp)
+add_library(viewer_player_locomotion STATIC src/player_locomotion.cpp src/player_ground.cpp src/player_terrain.cpp src/player_posture.cpp src/player_gaits.cpp
+    src/player_motion_matching.cpp src/player_inertialization.cpp src/player_rig.cpp src/player_body_ik.cpp src/player_seated.cpp src/player_skin.cpp)
 target_link_libraries(viewer_player_locomotion PUBLIC viewer_collision PRIVATE OpenSSL::Crypto)
 target_include_directories(viewer_player_locomotion SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_player_locomotion)
@@ -692,12 +692,14 @@ add_dependencies(godollo_viewer viewer_test_asset viewer_audio_assets viewer_wea
 viewer_warnings(godollo_viewer)
 
 add_executable(player_locomotion_demo tools/player_locomotion/main.cpp tools/player_locomotion/course.cpp
-    tools/player_locomotion/display.cpp tools/player_locomotion/mannequin.cpp src/shader_program.cpp src/window_mode.cpp)
-target_link_libraries(player_locomotion_demo PRIVATE viewer_player_locomotion viewer_fps glfw OpenGL::GL)
+    tools/player_locomotion/display.cpp tools/player_locomotion/mannequin.cpp tools/player_locomotion/debug_overlay.cpp
+    src/shader_program.cpp src/window_mode.cpp)
+target_link_libraries(player_locomotion_demo PRIVATE viewer_player_locomotion viewer_fps glfw OpenGL::GL Freetype::Freetype)
 if(WIN32)
     target_link_libraries(player_locomotion_demo PRIVATE GLEW::GLEW)
 endif()
 target_compile_definitions(player_locomotion_demo PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
+    VIEWER_PLAYER_FONT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/ui/fonts/plex"
     VIEWER_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders" VIEWER_PLAYER_GAITS="${VIEWER_PLAYER_GAITS}")
 viewer_warnings(player_locomotion_demo)
 endif()
@@ -709,6 +711,12 @@ if(BUILD_TESTING)
     target_compile_definitions(test_player_locomotion PRIVATE VIEWER_PLAYER_GAITS="${VIEWER_PLAYER_GAITS}")
     viewer_warnings(test_player_locomotion)
     add_test(NAME viewer_player_locomotion COMMAND test_player_locomotion)
+    add_executable(test_player_adaptation tests/test_player_adaptation.cpp tools/player_locomotion/course.cpp)
+    target_include_directories(test_player_adaptation PRIVATE tools/player_locomotion)
+    target_link_libraries(test_player_adaptation PRIVATE viewer_player_locomotion viewer_fps)
+    target_compile_definitions(test_player_adaptation PRIVATE VIEWER_PLAYER_GAITS="${VIEWER_PLAYER_GAITS}")
+    viewer_warnings(test_player_adaptation)
+    add_test(NAME viewer_player_adaptation COMMAND test_player_adaptation)
 
     add_executable(benchmark_player_locomotion EXCLUDE_FROM_ALL
         tests/benchmark_player_locomotion.cpp tools/player_locomotion/course.cpp)

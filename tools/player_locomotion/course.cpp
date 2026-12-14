@@ -26,6 +26,33 @@ void block(viewer::Primitive& mesh, float x0, float x1, float z0, float z1,
     quad(mesh, e, f, b, a, fascia);
     quad(mesh, g, h, d, c, fascia);
 }
+
+void terrainLane(viewer::Primitive& mesh) {
+    // Metres along the lane and independent left/right heights. The bank
+    // returns to level before a 35-degree ascent and descent.
+    struct Section { float along, left, right; };
+    constexpr Section profile[] = {
+        {0,.17f,.17f}, {.8f,.17f,.17f}, {1.8f,.69f,.09f}, {2.8f,.69f,.09f},
+        {3.8f,.41f,.41f}, {5.4f,1.53f,1.53f}, {6,1.53f,1.53f},
+        {7.6f,.41f,.41f}, {8.15f,.23f,.31f}, {8.6f,.17f,.17f}, {9.25f,.17f,.17f}
+    };
+    constexpr float x = terrainSpawn.x, width = 1.04f;
+    const auto left = [](Section s) { return vec3{x - width, s.left, -s.along}; };
+    const auto right = [](Section s) { return vec3{x + width, s.right, -s.along}; };
+    const auto base = [](vec3 p) { return vec3(p.x, -.04f, p.z); };
+    const vec3 side{.29f, .43f, .49f}, curb{1, .61f, .19f};
+    auto a = left(profile[0]), b = right(profile[0]);
+    quad(mesh, base(a), base(b), b, a, curb);
+    for (std::size_t i = 1; i < std::size(profile); ++i) {
+        const auto c = left(profile[i]), d = right(profile[i]);
+        quad(mesh, c, a, b, d, i % 2 ? vec3{.49f,.73f,.70f} : vec3{.57f,.77f,.76f});
+        quad(mesh, base(c), base(a), a, c, side);
+        quad(mesh, base(b), base(d), d, b, side);
+        a = c;
+        b = d;
+    }
+    quad(mesh, base(b), base(a), a, b, curb);
+}
 } // namespace
 
 const std::vector<viewer::StairFlight>& stairs() {
@@ -54,6 +81,9 @@ viewer::Model course(bool drawSteps) {
     const vec3 lip{1.f, .62f, .18f};
     block(obstacles, vaultLane - 1.25f, vaultLane + 1.25f, -.36f, 0, .76f, .76f, lip);
     block(obstacles, vaultLane - 1.25f, vaultLane + 1.25f, -4.48f, -4, .90f, .90f, lip);
+    terrainLane(obstacles);
+    for (float x : {carrySpawn.x, carrySpawn.x + 3.4f})
+        block(obstacles, x - .55f, x + .55f, 2.03f, 2.58f, .68f, .68f, {.38f,.58f,.64f});
     const float x = ledgeSpawn.x;
     block(obstacles, x - 1.25f, x + 1.25f, -.36f, 0, .48f, .48f, lip);
     block(obstacles, x - 1.25f, x + 1.25f, -4.36f, -4, .66f, .66f, lip);
@@ -77,6 +107,40 @@ viewer::Model course(bool drawSteps) {
     model.boundsMin = {-extent, -.05f, -extent};
     model.boundsMax = {extent, top, extent};
     return model;
+}
+
+viewer::FPSInput carryReplay(float t) {
+    viewer::FPSInput input;
+    if (t >= 3.25f && t < 6.50f) input.right = .35f;
+    return input;
+}
+
+Parcel carryTargets(float t, vec3 root, viewer::PlayerUpperBody& body) {
+    // Animate the load independently of the skeleton. Each palm tracks
+    // the same local grip throughout the lift, sideways carry and set-down.
+    const float lift = glm::smoothstep(1.75f, 3.f, t) - glm::smoothstep(7.7f, 9.2f, t);
+    const float turn = glm::smoothstep(3.f, 4.7f, t) - glm::smoothstep(6.6f, 7.7f, t);
+    Parcel box;
+    box.center = {root.x, .68f + Parcel::extent.y + .40f * lift, root.z - .68f + .18f * lift};
+    box.rotation = glm::angleAxis(.38f * turn, vec3{0,1,0});
+    body.pitch = -24 * (glm::smoothstep(.2f, .9f, t) - glm::smoothstep(9.7f, 10.6f, t)) + 15 * lift;
+    for (int i = 0; i < 2; ++i) {
+        const float side = i == 0 ? -1.f : 1.f;
+        auto& target = body.targets[i];
+        target.weight = glm::smoothstep(.4f + .55f * i, 1.1f + .55f * i, t) -
+                        glm::smoothstep(9.3f + .4f * i, 10.f + .4f * i, t);
+        target.palm = box.center + box.rotation * vec3{side * (Parcel::extent.x + .017f), 0, 0};
+        target.elbow = root + vec3{.35f * side, .86f + .22f * lift, -.16f};
+        const vec3 fingers{0,0,-1}, inward{-side,0,0};
+        target.orientation = box.rotation * glm::quat_cast(glm::mat3(glm::cross(fingers, inward), fingers, inward));
+    }
+    return box;
+}
+
+viewer::FPSInput terrainReplay(float t) {
+    viewer::FPSInput input;
+    if ((t >= .30f && t < 3.55f) || (t >= 4.35f && t < 11.25f)) input.forward = .4f;
+    return input;
 }
 
 viewer::FPSInput ledgeReplay(float t) {

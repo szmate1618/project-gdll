@@ -48,13 +48,18 @@ void clearWall(glm::vec3& point, const Contact& face, float clearance) {
 
 // Stay clear of a riser by lifting early on ascent and descending late.
 PlayerFootPose swingPose(const PlayerFootPose& a, const PlayerFootPose& b, float t,
-                         const PlayerGaitPose::Side& motion, glm::vec3 lateralTravel) {
-    const float s = glm::smoothstep(0.f, 1.f, t);
+                         const PlayerGaitPose::Side& motion, glm::vec3 lateralTravel, bool stairs) {
+    const bool uphill = b.sole.y > a.sole.y;
+    const float grade = glm::smoothstep(.005f, .08f, 1 - (uphill ? a : b).normal.y);
+    const float curb = stairs ? 0 : (1 - grade) * glm::smoothstep(.045f, .12f, std::abs(a.sole.y - b.sole.y));
+    // Unweight a foot beside a curb vertically before advancing its toes.
+    // On descent, cross the edge before lowering the heel.
+    const float s = glm::smoothstep(uphill ? .21f * curb : 0.f, uphill ? 1.f : 1.f - .21f * curb, t);
     // Let the swinging foot follow the sideways motion of the body. Easing
     // the whole lateral stride in world space would drag it through the other leg.
     glm::vec3 p = glm::mix(a.sole, b.sole, s) + (t - s) * lateralTravel;
-    const float vertical = b.sole.y > a.sole.y ? glm::smoothstep(0.f, .52f, t)
-                                             : glm::smoothstep(.48f, 1.f, t);
+    const float vertical = uphill ? glm::smoothstep(0.f, .52f - .20f * curb, t)
+                                  : glm::smoothstep(.48f + .20f * curb, 1.f, t);
     // Taper the animation to zero at both contacts. Retain some clearance
     // for procedural turns where the base animation is a standing idle.
     const float span = glm::distance(a.sole, b.sole);
@@ -64,9 +69,11 @@ PlayerFootPose swingPose(const PlayerFootPose& a, const PlayerFootPose& b, float
     const float rise = glm::smoothstep(.015f, .05f, std::abs(a.sole.y - b.sole.y));
     const float scale = lift > limit ? glm::mix(limit / lift, 1.f, rise) : 1.f;
     const float arc = 4.f * t * (1.f - t) * scale;
-    p.y = glm::mix(a.sole.y, b.sole.y, vertical) + arc * lift;
+    // On continuous grades the shoe follows the slope. A stepped
+    // profile would drive the knees too high and slam the heel down.
+    p.y = glm::mix(a.sole.y, b.sole.y, glm::mix(vertical, s, grade)) + arc * lift;
     const float yaw = a.yawDegrees + difference(b.yawDegrees, a.yawDegrees) * s;
-    const float pitch = arc * std::clamp(motion.pitch * .65f, -.3f, .95f);
+    const float pitch = (1 - curb) * arc * std::clamp(motion.pitch * .65f, -.3f, .95f);
     const auto normal = glm::mix(a.normal, b.normal, s) + std::tan(pitch) * forward(yaw);
     return {p, glm::normalize(normal), yaw};
 }
@@ -140,7 +147,15 @@ bool PlayerLocomotion::update(float dt, const FPSState& player, PlayerGround gro
     // At speed a capsule can briefly lose contact crossing a descending
     // stair edge. Preserve the step through that gap, but release on takeoff.
     unsupportedTime_ = player.grounded ? 0 : unsupportedTime_ + dt;
-    if (player.vault || unsupportedTime_ > .08f || (!player.grounded && player.verticalVelocity > 0))
+    bool falling = unsupportedTime_ > .08f;
+    if (falling && !pose_.airborne && unsupportedTime_ < .22f) {
+        // The rounded capsule loses contact coming off a curb. Preserve
+        // an existing plant when the next floor is still within one step.
+        const auto below = ground.world.walkingGroundAt(root_.x, root_.z, root_.y - .30f, root_.y + .04f);
+        if (below && below->normal.y >= .7071f && (pose_.legs[0].planted || pose_.legs[1].planted))
+            falling = false;
+    }
+    if (player.vault || falling || (!player.grounded && player.verticalVelocity > 0))
         pose_.airborne = true;
     const auto velocity = glm::vec3(travel.x, 0, travel.z) / dt;
     pose_.speed = glm::length(velocity);
@@ -290,7 +305,7 @@ void PlayerLocomotion::sampleGait(float dt, float interval, glm::vec3 velocity) 
         }
         pivotAge_ += dt;
     } else pivotAge_ = -1;
-    if (turn_.step > 0 && selection_ != Selection::blended) {
+    if (playsTurnClip()) {
         const auto& swing = swings_[1 - nextFoot_];
         if (swing.duration > 0)
             gaits_.applyTurn(gait, turn_, std::min(1.f, swing.progress + dt / swing.duration));
@@ -418,7 +433,16 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, P
     const float crouch = std::min(pose_.posture, 1.f);
     PlayerStride stride(pose_.speed, lateral, crouch);
     const auto* stair = ground.flightAt(root_);
+    const auto slope = grade_.x * forward(pose_.pelvisYaw) - grade_.y * side(pose_.pelvisYaw);
     if (stair) fitStairStride(*stair, stride, velocity);
+    else if (moving) {
+        // Limit vertical travel per stride on a steep hill. Keep the
+        // contact ratio so a walk still has a double-support phase.
+        const float steep = std::abs(glm::dot(velocity, slope)) / pose_.speed;
+        const float cadence = 1.f - .31f * glm::smoothstep(.15f, .70f, steep);
+        stride.interval *= cadence;
+        stride.contact *= cadence;
+    }
     const auto [interval, contact, widen, shuffle] = stride;
     const auto landing = [&](int i, glm::vec3 aim) {
         auto target = ground.landing(aim, stanceYaw_);
@@ -536,7 +560,10 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, P
         reach.y = 0;
         if (!stair || start || (swing.progress < .3f && !swing.opening) || glm::length(reach) > .45f)
             swing.aim = glm::mix(swing.aim, predicted, response);
-        swing.aim.y = stair ? stair->rampHeight(stair->along(swing.aim)) : root_.y;
+        // Shift the bounded probe along the current grade, so a descending
+        // target is visible before the last few frames of a long step.
+        const float rise = std::clamp(glm::dot(swing.aim - root_, slope), -.26f, .26f);
+        swing.aim.y = stair ? stair->rampHeight(stair->along(swing.aim)) : root_.y + rise;
         auto target = landing(i, swing.aim);
         if (!target && swing.progress == 1) target = landing(i, rest);
         auto goal = target.value_or(PlayerFootPose{swing.aim, up, stanceYaw_});
@@ -547,20 +574,19 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, P
         leg.landing = goal;
         const float lateralStep = glm::dot(leg.landing.sole - swing.from.sole, right);
         const auto sideways = right * (lateralStep * swing.duration / (swing.duration + contact));
-        leg.foot = swingPose(swing.from, leg.landing, swing.progress, pose_.gait.sides[i], sideways);
+        leg.foot = swingPose(swing.from, leg.landing, swing.progress, pose_.gait.sides[i], sideways, stair != nullptr);
         leg.planted = swing.progress == 1 && target.has_value();
     }
     separateSwings(ground);
-    if (ground.stairs) {
-        for (int i = 0; i < 2; ++i) {
-            const auto& swing = swings_[i];
-            auto& leg = pose_.legs[i];
-            if (swing.duration == 0 || leg.planted) continue;
-            // Finish crossing the final riser even if the body is already
-            // well onto the landing at a sprint.
-            const auto* flight = stair ? stair : ground.flightAt(swing.from.sole);
-            if (flight) stairSwing(*flight, leg.foot, swing.from, leg.landing, swing.progress);
-        }
+    for (int i = 0; i < 2; ++i) {
+        const auto& swing = swings_[i];
+        auto& leg = pose_.legs[i];
+        if (swing.duration == 0 || leg.planted) continue;
+        // Finish crossing the final riser even if the body is already
+        // well onto the landing at a sprint.
+        const auto* flight = stair ? stair : ground.flightAt(swing.from.sole);
+        if (flight) stairSwing(*flight, leg.foot, swing.from, leg.landing, swing.progress);
+        else ground.clearTerrain(leg.foot, swing.from, leg.landing);
     }
     if (wall) limitWallStride(*wall, facing);
     for (auto& swing : swings_) if (swing.progress == 1) swing = {};
@@ -616,6 +642,17 @@ void PlayerLocomotion::solveLegs(float yaw, float dt, const FPSState& player, Pl
             pose_.pelvis -= 4.f * t * (1.f - t) * (sign(i) * .035f * right + .018f * up);
         }
     }
+    const bool stairs = ground.flightAt(root_) != nullptr;
+    balance(dt, player, stairs);
+    if (!pose_.airborne && !stairs) {
+        for (int i = 0; i < 2; ++i) {
+            const auto& leg = pose_.legs[i];
+            const float descent = root_.y - leg.landing.sole.y;
+            if (swings_[i].duration == 0 || descent < .01f) continue;
+            const float settle = glm::smoothstep(.30f, .94f, swings_[i].progress);
+            pose_.pelvis.y = std::min(pose_.pelvis.y, root_.y + hipHeight - settle * descent);
+        }
+    }
     const auto hipAxis = [](const PlayerLocomotionPose& pose) {
         return glm::mat3(-side(pose.pelvisYaw), up, forward(pose.pelvisYaw)) * glm::mat3_cast(pose.gait.hips)[0];
     };
@@ -640,6 +677,13 @@ void PlayerLocomotion::solveLegs(float yaw, float dt, const FPSState& player, Pl
         const float lag = std::exp(-18.f * dt) * glm::smoothstep(0.f, .55f, pose_.vaultSupport);
         pose_.pelvis = glm::mix(pose_.pelvis, result_.pelvis, lag);
     }
+    // A run has short intervals with both shoes off the ground. Keep
+    // carrying continuously through those intervals. Release gradually
+    // on a jump or when the arms take over support for a crawl.
+    const float support = pose_.airborne ? 0.f : 1 - glm::smoothstep(1.f, 1.24f, pose_.posture);
+    const float change = dt > 0 ? dt / .12f : 1.f;
+    pose_.reachBalance += std::clamp(support - pose_.reachBalance, -change, change);
+    if (player.vault || pose_.vaultSupport > 0) pose_.reachBalance = 0;
     result_ = pose_;
     if (const auto& path = player.vault) {
         if (path->climb) {

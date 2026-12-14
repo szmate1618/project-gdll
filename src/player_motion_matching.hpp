@@ -43,6 +43,16 @@ struct PlayerMotionMatch {
     }
 };
 
+// Exact features of the last winning sample. Each future point stores
+// displacement (x,y) and heading (z,w) in the query's forward/right frame.
+struct PlayerMatchDiagnostics {
+    std::array<glm::vec4, 2> predicted{}, reference{};
+    PlayerMotionMatch selected{};
+    int frame = -1;
+    float pathCost = 0, poseCost = 0, phaseCost = 0, switchCost = 0;
+    float total() const { return pathCost + switchCost + poseCost + phaseCost; }
+};
+
 // One-shot entry and playback are independent of the looping stride clock.
 struct PlayerTransition {
     enum class Kind {
@@ -50,6 +60,7 @@ struct PlayerTransition {
         diagonalStart, backDiagonalStart, diagonalStop, diagonalSprintStop, backDiagonalStop,
         backDiagonalSprintStop, diagonalCut, diagonalSprintCut, crossCut, sprintCrossCut, none
     };
+    static const char* clipName(Kind kind);
     static bool isStart(Kind kind) {
         return kind == Kind::start || kind == Kind::sideStart ||
                kind == Kind::diagonalStart || kind == Kind::backDiagonalStart;
@@ -69,7 +80,8 @@ struct PlayerStepContacts {
 
 class PlayerMotionIndex {
 public:
-    PlayerMotionMatch search(const PlayerMotionQuery& query, const PlayerMotionMatch& current) const;
+    PlayerMotionMatch search(const PlayerMotionQuery& query, const PlayerMotionMatch& current,
+                             PlayerMatchDiagnostics* diagnostics = nullptr) const;
 private:
     friend class PlayerGaits;
     void build(const PlayerGaits& clips);
@@ -90,7 +102,9 @@ public:
     void apply(PlayerGaitPose& gait, const PlayerGaits& clips, const PlayerLocomotionPose& previous,
                glm::vec3 root, glm::vec3 velocity, float yaw, float phase, PlayerStepContacts contacts, float dt);
     const PlayerTransition& transition() const { return transition_; }
+    const PlayerMatchDiagnostics& diagnostics() const { return diagnostics_; }
 private:
+    PlayerMatchDiagnostics diagnostics_;
     PlayerMotionMatch from_, to_;
     PlayerTransition transition_;
     glm::vec2 velocity_{};

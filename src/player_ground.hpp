@@ -25,6 +25,9 @@ struct PlayerGround {
 
     std::optional<PlayerFootPose> landing(glm::vec3 point, float yaw) const;
     const StairFlight* flightAt(glm::vec3 root) const;
+    void clearTerrain(PlayerFootPose& foot, const PlayerFootPose& from, const PlayerFootPose& goal) const;
+private:
+    std::optional<PlayerFootPose> terrainLanding(glm::vec3 point, float yaw) const;
 };
 
 void fitStairStride(const StairFlight& flight, PlayerStride& stride, glm::vec3 velocity);

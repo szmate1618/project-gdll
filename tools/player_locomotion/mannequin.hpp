@@ -13,5 +13,7 @@ struct Vertex {
 using Mesh = std::vector<Vertex>;
 
 Mesh mannequin(const std::filesystem::path& model, const std::filesystem::path& key);
+struct Parcel;
+void drawParcel(Mesh& mesh, const Parcel& box);
 void drawContacts(Mesh& mesh, const viewer::PlayerLocomotionPose& pose);
 } // namespace locomotion

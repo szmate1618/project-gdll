@@ -341,6 +341,14 @@ void grips(const viewer::CollisionWorld& world) {
     p.grip = PlayerGrip{PlayerGrip::Space::World, 0, {-.18f,1.4f,-.42f}};
     sample(1.55);
     require(glm::distance(palm(0), p.grip->point) < .002f, "World contact was transformed twice");
+    const auto standing = *playback.palette(2);
+    p.grip->point = {-.16f,1.10f,-.68f};
+    sample(1.55);
+    const auto& reaching = *playback.palette(2);
+    require(glm::distance(palm(0), p.grip->point) < .002f &&
+            reaching[viewer::playerRig::pelvis][3].y < standing[viewer::playerRig::pelvis][3].y - .02f &&
+            reaching[left.foot] == standing[left.foot] && reaching[right.foot] == standing[right.foot],
+            "A low remote grip failed to engage the hips over fixed feet");
     p.holdingProp = false;
     p.grip.reset();
     for (int i = 1; i <= 12; ++i) sample(1.55 + i * .02);

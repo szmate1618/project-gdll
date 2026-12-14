@@ -1,6 +1,7 @@
 #include "collision_world.hpp"
 #include "course.hpp"
 #include "display.hpp"
+#include "debug_overlay.hpp"
 #include "fps_controller.hpp"
 #include "window_mode.hpp"
 
@@ -12,14 +13,14 @@
 #include <string>
 
 namespace {
-enum class Replay { none, course, directions, curves, transitions, diagonals, interruptions, turns, stairs, stops, stances, vault, traversal, ledge };
+enum class Replay { none, course, directions, curves, transitions, diagonals, interruptions, turns, stairs, stops, stances, vault, traversal, ledge, terrain, carry };
 
 struct Options {
     std::filesystem::path model, key;
     int frames = 0;
     Replay replay = Replay::none;
     viewer::PlayerLocomotion::Selection selection = viewer::PlayerLocomotion::Selection::matched;
-    bool contacts = true, record = false;
+    bool contacts = true, record = false, debug = false;
 };
 
 Options parse(int argc, char** argv) {
@@ -40,8 +41,11 @@ Options parse(int argc, char** argv) {
         else if (option == "--stops") result.replay = Replay::stops;
         else if (option == "--stances") result.replay = Replay::stances;
         else if (option == "--vault") result.replay = Replay::vault;
+        else if (option == "--carry") result.replay = Replay::carry;
+        else if (option == "--terrain") result.replay = Replay::terrain;
         else if (option == "--ledge") result.replay = Replay::ledge;
         else if (option == "--traversal") result.replay = Replay::traversal;
+        else if (option == "--debug") result.debug = true;
         else if (option == "--no-contacts") result.contacts = false;
         else if (option == "--blend-only") result.selection = viewer::PlayerLocomotion::Selection::blended;
         else if (option == "--no-inertia") result.selection = viewer::PlayerLocomotion::Selection::matchedWithoutInertia;
@@ -51,14 +55,15 @@ Options parse(int argc, char** argv) {
             result.record = true;
             if (result.replay == Replay::none) result.replay = Replay::course;
         } else throw std::invalid_argument("Usage: player_locomotion_demo [--mannequin FILE.gdr KEY] "
-                                           "[--no-contacts] [--blend-only|--no-inertia] [--replay|--directions|--curves|"
-                                           "--transitions|--diagonals|--interruptions|--turns|--stairs|--stops|--stances|--vault|--traversal|--ledge] [--record FRAMES]");
+                                           "[--debug] [--no-contacts] [--blend-only|--no-inertia] [--replay|--directions|--curves|"
+                                           "--transitions|--diagonals|--interruptions|--turns|--stairs|--stops|--stances|--vault|--traversal|--ledge|--terrain|--carry] [--record FRAMES]");
     }
     return result;
 }
 
 struct Controls {
     Replay replay = Replay::none;
+    bool debug = false, paused = false, step = false;
     bool reset = true, contacts = true, toggleProne = false;
     float yaw = -90, pitch = 0, reach = 0, orbit = 0, elevation = 18, distance = 4;
     double mouseX = 0, mouseY = 0;
@@ -70,6 +75,9 @@ void key(GLFWwindow* window, int button, int, int action, int) {
     if (action != GLFW_PRESS) return;
     auto& c = controls(window);
     if (button == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(window, GLFW_TRUE);
+    if (button == GLFW_KEY_F3) c.debug = !c.debug;
+    if (button == GLFW_KEY_F4) c.paused = !c.paused;
+    if (button == GLFW_KEY_F5) c.step = c.paused = true;
     if (button == GLFW_KEY_F) c.contacts = !c.contacts;
     if (button == GLFW_KEY_C && c.replay == Replay::none) c.toggleProne = true;
     Replay mode;
@@ -86,6 +94,8 @@ void key(GLFWwindow* window, int button, int, int action, int) {
         case GLFW_KEY_M: mode = Replay::stops; break;
         case GLFW_KEY_V: mode = Replay::stances; break;
         case GLFW_KEY_B: mode = Replay::vault; break;
+        case GLFW_KEY_Z: mode = Replay::carry; break;
+        case GLFW_KEY_H: mode = Replay::terrain; break;
         case GLFW_KEY_L: mode = Replay::ledge; break;
         case GLFW_KEY_N: mode = Replay::traversal; break;
         default: return;
@@ -96,7 +106,7 @@ void key(GLFWwindow* window, int button, int, int action, int) {
 void mouse(GLFWwindow* window, double x, double y) {
     auto& c = controls(window);
     const bool orbit = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT);
-    if (orbit || glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT)) {
+    if (orbit || (!c.paused && glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT))) {
         (orbit ? c.orbit : c.yaw) += .28f * float(x - c.mouseX);
         c.elevation = std::clamp(c.elevation + .24f * float(y - c.mouseY), 3.f, 78.f);
     }
@@ -117,6 +127,8 @@ viewer::FPSInput inputFor(GLFWwindow* window, Controls& c, float dt, float time)
     if (c.replay == Replay::turns) return locomotion::turnReplay(time);
     if (c.replay == Replay::stairs) return locomotion::stairReplay(time);
     if (c.replay == Replay::stops) return locomotion::stopReplay(time);
+    if (c.replay == Replay::carry) return locomotion::carryReplay(time);
+    if (c.replay == Replay::terrain) return locomotion::terrainReplay(time);
     if (c.replay == Replay::ledge) return locomotion::ledgeReplay(time);
     if (c.replay == Replay::traversal) return locomotion::traversalReplay(time);
     if (c.replay == Replay::vault) {
@@ -183,7 +195,9 @@ void run(GLFWwindow* window, const Options& options) {
     viewer::PlayerLocomotion motion(clips, options.selection);
     const viewer::PlayerGround ground(world, &locomotion::stairs());
     locomotion::Display display(locomotion::course(true), locomotion::mannequin(options.model, options.key));
+    std::optional<locomotion::DebugOverlay> overlay;
     Controls c;
+    c.debug = options.debug;
     c.replay = options.replay;
     c.contacts = options.contacts;
     glfwSetWindowUserPointer(window, &c);
@@ -196,11 +210,13 @@ void run(GLFWwindow* window, const Options& options) {
     for (int frame = 0; !glfwWindowShouldClose(window) && (!options.record || frame < options.frames); ++frame) {
         glfwPollEvents();
         const double now = glfwGetTime();
-        const float dt = options.record ? 1.f / 60 : float(std::min(now - previous, .08));
+        const float realTime = options.record ? 1.f / 60 : float(std::min(now - previous, .08));
+        const float dt = c.paused ? (c.step ? tick : 0.f) : realTime;
+        c.step = false;
         previous = now;
         const bool vault = c.replay == Replay::vault;
         const bool traversal = c.replay == Replay::traversal;
-        if (c.reset || (c.replay != Replay::none && elapsed >= (traversal ? 6.f : vault ? 5.5f : 12.f))) {
+        if (c.reset || (dt > 0 && c.replay != Replay::none && elapsed >= (traversal ? 6.f : vault ? 5.5f : 12.f))) {
             const bool directions = c.replay == Replay::directions;
             const float start = c.replay == Replay::stances ? 8.f : directions ? 12.f : 2.45f;
             glm::vec3 spawn{0, 1.7f, start};
@@ -212,6 +228,8 @@ void run(GLFWwindow* window, const Options& options) {
             if (c.replay == Replay::turns) spawn = {0, 1.7f, 12};
             if (c.replay == Replay::stairs) spawn = locomotion::stairSpawn;
             if (vault) spawn = {locomotion::vaultLane, 1.7f, 3.2f};
+            if (c.replay == Replay::carry) spawn = locomotion::carrySpawn;
+            if (c.replay == Replay::terrain) spawn = locomotion::terrainSpawn;
             if (c.replay == Replay::ledge) spawn = locomotion::ledgeSpawn;
             if (traversal) spawn = {locomotion::climbLane, 1.7f, 4.2f};
             if (!player.spawn(spawn, world))
@@ -221,7 +239,8 @@ void run(GLFWwindow* window, const Options& options) {
             c.toggleProne = false;
             c.yaw = -90;
             c.pitch = c.reach = 0;
-            c.orbit = c.replay == Replay::stairs ? -73.f : c.replay == Replay::turns || c.replay == Replay::diagonals ? -151.f :
+            c.orbit = c.replay == Replay::carry ? -115.f : c.replay == Replay::terrain ? -100.f :
+                c.replay == Replay::stairs ? -73.f : c.replay == Replay::turns || c.replay == Replay::diagonals ? -151.f :
                 c.replay == Replay::interruptions ? -112.f : c.replay == Replay::transitions ? -120.f :
                 directions || c.replay == Replay::curves ? -165.f : c.replay == Replay::stops ? -108.f :
                 c.replay == Replay::ledge ? -78.f : vault || traversal ? -94.f : c.replay == Replay::stances ? -110.f :
@@ -243,10 +262,15 @@ void run(GLFWwindow* window, const Options& options) {
         focusY = glm::mix(focusY, player.feet().y + .5f * player.bodyHeight(), 1.f - std::exp(-12.f * dt));
         const float body = glm::radians(state.bodyYawDegrees);
         const auto offsetBehind = .55f * std::max(0.f, state.posture - 1.f);
-        const glm::vec3 focus{player.feet().x - std::cos(body) * offsetBehind, focusY,
+        // Leave room for the 360 ms path when sprinting toward the camera.
+        const float inspect = c.debug ? 1.f - std::min(state.posture, 1.f) : 0.f;
+        const glm::vec3 focus{player.feet().x - std::cos(body) * offsetBehind, focusY - .42f * inspect,
                               player.feet().z - std::sin(body) * offsetBehind};
         // Keep the eye on the approach side until the player clears the high lip.
-        const float pan = traversal ? 24.f * glm::smoothstep(1.7f, 3.4f, elapsed) - 48.f * glm::smoothstep(3.8f, 5.9f, elapsed) :
+        const float pan = c.replay == Replay::carry ? -98.f * glm::smoothstep(2.f, 8.5f, elapsed) :
+            c.replay == Replay::terrain ? 76.f * (glm::smoothstep(1.7f, 3.8f, elapsed) -
+                glm::smoothstep(4.1f, 5.85f, elapsed)) :
+            traversal ? 24.f * glm::smoothstep(1.7f, 3.4f, elapsed) - 48.f * glm::smoothstep(3.8f, 5.9f, elapsed) :
             vault ? -37.f * glm::smoothstep(1.9f, 3.4f, elapsed) :
             c.replay == Replay::stops ? 32.f * glm::smoothstep(6.7f, 9.8f, elapsed) :
             c.replay == Replay::interruptions ? -48.f * (glm::smoothstep(2.7f, 3.2f, elapsed) -
@@ -258,7 +282,8 @@ void run(GLFWwindow* window, const Options& options) {
         const float angle = glm::radians(c.yaw + c.orbit + pan), elevation = glm::radians(c.elevation);
         const auto offset = glm::vec3(-std::cos(angle) * std::cos(elevation), std::sin(elevation),
                                       -std::sin(angle) * std::cos(elevation));
-        auto eye = focus + (c.distance - (state.vault ? 0.f : .9f * std::min(state.posture, 1.f))) * offset;
+        const float zoom = state.vault ? 0.f : .9f * std::min(state.posture, 1.f);
+        auto eye = focus + (c.distance + 1.9f * inspect - zoom) * offset;
         if (const auto hit = world.staticSurface(focus, eye)) eye = hit->point - .08f * offset;
         viewer::PlayerUpperBody upper;
         const float viewYaw = c.replay == Replay::none ? c.yaw : state.bodyYawDegrees;
@@ -275,7 +300,16 @@ void run(GLFWwindow* window, const Options& options) {
             upper.yawOffset += 44 * pulse(3.2f, 4.f) - 46 * pulse(10.6f, 11.75f);
             upper.pitch = 19 * pulse(1.9f, 3.2f) + 22 * pulse(5.f, 6.7f) - 18 * pulse(10.4f, 11.8f);
         }
-        display.draw(motion.pose(), viewer::playerSkinMatrices(motion.pose(), upper), eye, focus, size, c.contacts);
+        std::optional<locomotion::Parcel> parcel;
+        if (c.replay == Replay::carry) parcel = locomotion::carryTargets(elapsed, state.feet, upper);
+        const auto vp = display.draw(motion.pose(), viewer::playerSkinMatrices(motion.pose(), upper),
+                                     eye, focus, size, c.contacts, parcel ? &*parcel : nullptr);
+        if (c.debug) {
+            if (!overlay) overlay.emplace();
+            overlay->draw(motion, state, vp, size, c.paused);
+            if (const auto error = glGetError())
+                throw std::runtime_error("Debug overlay OpenGL error " + std::to_string(error));
+        }
         if (options.record) capture(size);
         glfwSwapBuffers(window);
     }
@@ -290,9 +324,9 @@ int main(int argc, char** argv) try {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_SAMPLES, 4);
-    const char* title = "Player locomotion   |   WASD move   Shift run   Alt slow   Space jump   Ctrl crouch   C prone   "
+    const char* title = "Player locomotion   |   F3 debug   F4 pause   F5 step   WASD move   Shift run   Alt slow   Space jump   Ctrl crouch   C prone   "
                         "Q/E lean   G reach   F contacts   P course   T directions   Y curves   U transitions   K diagonals   I interruptions   "
-                        "O turns   J stairs   M stops   V stances   B vault   N traversal   L ledge   R reset";
+                        "O turns   J stairs   M stops   V stances   B vault   N traversal   L ledge   H terrain   Z carry   R reset";
     auto* window = viewer::createApplicationWindow({1280, 720}, title, false, options.record);
     if (!window) throw std::runtime_error("Cannot create OpenGL window");
     glfwMakeContextCurrent(window);

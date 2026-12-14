@@ -34,6 +34,7 @@ struct PlayerLocomotionPose {
     std::array<PlayerLegPose, 2> legs; // Left, right.
     std::array<PlayerArmSupport, 2> supports; // World-space crawl or vault contacts.
     float vaultSupport = 0; // Common reach and release envelope.
+    float reachBalance = 0; // Weight transfer available for on-foot interaction.
 };
 
 // One instance per player on foot. Feed successive solved movement samples,
@@ -49,7 +50,10 @@ public:
     bool update(float seconds, const FPSState& player, PlayerGround ground);
     const PlayerLocomotionPose& pose() const { return result_; }
     const PlayerTransition& transition() const { return matcher_.transition(); }
+    const PlayerMatchDiagnostics& diagnostics() const { return matcher_.diagnostics(); }
+    PlayerCycleMix cycles() const { return PlayerCycleMix(gaitSpeed_, direction_); }
     const PlayerTurn& turn() const { return turn_; }
+    bool playsTurnClip() const { return turn_.step > 0 && selection_ != Selection::blended; }
 
 private:
     static constexpr float hipHeight = .925f, hipOffset = .095f, ankleHeight = .085f;
@@ -62,6 +66,7 @@ private:
     };
     void placeFeet(float yaw, PlayerGround ground);
     void flight(float dt, glm::vec3 travel, const FPSState& player, const CollisionWorld& world);
+    void balance(float dt, const FPSState& player, bool stairs);
     void solveLegs(float yaw, float dt, const FPSState& player, PlayerGround ground);
     void crouch(float weight);
     void vault(const PlayerVault& path);
@@ -87,6 +92,7 @@ private:
     glm::vec3 approachVelocity_{}; // Smoothed world-space travel before a reversal.
     float pivotAge_ = -1;
     bool pivotRight_ = false;
+    glm::vec2 grade_{}; // Filtered rise per metre forward and left of the pelvis.
     glm::vec2 direction_{1, 0}, lean_{}; // Facing-relative (forward, right).
     float stanceYaw_ = 0, stepWait_ = 0, unsupportedTime_ = 0;
     float gaitSpeed_ = 0;

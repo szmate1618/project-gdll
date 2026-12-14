@@ -128,7 +128,19 @@ void motionSearch() {
     require(steady.velocity.x > 0 && steady.velocity.y == 0 && steady.turnRate == 0,
             "Straight travel matched a turn or shuffle");
     query.acceleration = 10;
-    const auto accelerating = index.search(query, {});
+    PlayerMatchDiagnostics match;
+    const auto accelerating = index.search(query, {}, &match);
+    const auto near = match.predicted[0] - match.reference[0];
+    const auto far = match.predicted[1] - match.reference[1];
+    require(match.selected.sameTrack(accelerating) && match.frame >= 0 &&
+            std::abs(match.predicted[0].x - .608f) < .0001f &&
+            std::abs(match.predicted[1].x - 1.6f) < .0001f &&
+            std::abs(match.pathCost - 6 * glm::dot(near, near) - 3 * glm::dot(far, far)) < .0001f &&
+            match.switchCost == .24f && match.poseCost > 0 && std::isfinite(match.total()),
+            "Inspector costs or trajectory differ from winning search");
+    index.search(query, accelerating, &match);
+    require(match.switchCost == 0 && match.selected.sameTrack(accelerating),
+            "Continuing clip retained the switching cost");
     query.acceleration = -19;
     const auto stopping = index.search(query, {});
     require(stopping.velocity.x < steady.velocity.x && steady.velocity.x < accelerating.velocity.x,

@@ -94,6 +94,7 @@ int main() {
     compare({"stops", locomotion::stopSpawn, locomotion::stopReplay}, clips, world);
     compare({"turns", {0, 1.7f, 12}, locomotion::turnReplay}, clips, world);
     compare({"stairs", locomotion::stairSpawn, locomotion::stairReplay}, clips, world);
+    compare({"terrain", locomotion::terrainSpawn, locomotion::terrainReplay}, clips, world);
     compare({"ledge", locomotion::ledgeSpawn, locomotion::ledgeReplay}, clips, world);
     compare({"diagonals", locomotion::diagonalSpawn, locomotion::diagonalReplay}, clips, world);
     compare({"directions", {0, 1.7f, 12}, locomotion::directionReplay}, clips, world);

@@ -2,11 +2,22 @@
 
 #include "fps_controller.hpp"
 #include "model.hpp"
+#include "player_rig.hpp"
 #include "stair_geometry.hpp"
 
 namespace locomotion {
 constexpr float vaultLane = 12.f; // X centre, beyond the flat running lane.
 constexpr float climbLane = -12.f;
+constexpr glm::vec3 carrySpawn{-25, 1.7f, 3};
+struct Parcel {
+    glm::vec3 center{};
+    glm::quat rotation{1, 0, 0, 0};
+    static constexpr glm::vec3 extent{.20f, .14f, .16f};
+};
+viewer::FPSInput carryReplay(float seconds);
+Parcel carryTargets(float seconds, glm::vec3 root, viewer::PlayerUpperBody& body);
+constexpr glm::vec3 terrainSpawn{24, 1.7f, 1.5f};
+viewer::FPSInput terrainReplay(float seconds);
 constexpr glm::vec3 ledgeSpawn{18.f, 1.7f, 3.2f};
 viewer::FPSInput ledgeReplay(float seconds);
 viewer::FPSInput traversalReplay(float seconds);
