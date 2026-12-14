@@ -36,6 +36,7 @@ void PlayerLocomotion::crouch(float weight) {
     // so the line of sight stays near the controller's one-metre crouch eye.
     const auto squat = root_ + .37f * up - .425f * forward + .38f * (pose.pelvis - root_ - hipHeight * up);
     pose.pelvis = glm::mix(pose.pelvis, squat, weight) - .13f * weight * (1.f - weight) * up;
+    if (gaits_.hasPostures() && !pose.airborne) return;
     const glm::quat rest(1, 0, 0, 0);
     gait.hips = pitch(25 * weight) * glm::slerp(gait.hips, rest, weight * .85f);
     gait.chest = pitch(22 * weight) * glm::slerp(gait.chest, rest, weight * .8f);
@@ -68,21 +69,33 @@ void PlayerLocomotion::vault(const PlayerVault& path) {
         pose.supports[i] = {path.ledge + .21f * side * right + inset * forward + (.046f + .18f * reach) * up, up};
     }
     if (path.climb) return climb(path, forward, right);
+    const bool hurdle = path.style() == PlayerVault::Style::hurdle;
+    const bool speed = path.style() == PlayerVault::Style::speed;
     const float brace = pulse(0, .24f, .4f, .74f);
     const float tuck = pulse(.015f, .32f, .63f, .97f);
-    pose.vaultSupport = pulse(.025f, .24f, .40f, .64f);
-    pose.pelvis = glm::mix(pose.pelvis, root_ + .31f * up - .22f * forward, tuck);
+    pose.vaultSupport = hurdle ? 0 : pulse(.025f, .24f, .40f, .64f);
+    if (speed) pose.supports[0].weight = 0;
+    const auto offset = hurdle ? .62f * up - .08f * forward : .31f * up - .22f * forward;
+    pose.pelvis = glm::mix(pose.pelvis, root_ + offset, tuck);
     auto& gait = pose.gait;
-    gait.hips = glm::slerp(gait.hips, pitch(47), brace);
-    gait.chest = glm::slerp(gait.chest, pitch(49), brace);
-    gait.head = glm::slerp(gait.head, pitch(-75), brace);
-    // Both palms stay on the near lip until push-off. Stagger the legs so
-    // one knee comes through first, then reach for the floor on the far side.
+    const auto roll = glm::angleAxis(speed ? .31f : 0.f, front);
+    gait.hips = glm::slerp(gait.hips, roll * pitch(hurdle ? 17 : 47), brace);
+    gait.chest = glm::slerp(gait.chest, pitch(hurdle ? 12 : 49), brace);
+    gait.head = glm::slerp(gait.head, pitch(hurdle ? -22 : -75), brace);
+    // A hurdle drives the opposite arm with the leading knee. A speed
+    // vault plants just the right hand and swings the legs past its left.
+    if (hurdle || speed) {
+        gait.sides[0].arm = glm::slerp(gait.sides[0].arm, pitch(hurdle ? 20 : -45), brace);
+        if (hurdle) gait.sides[1].arm = glm::slerp(gait.sides[1].arm, pitch(-72), brace);
+    }
     for (int i = 0; i < 2; ++i) {
         const float side = i == 0 ? -1.f : 1.f;
         const float pass = glm::smoothstep(.23f + i * .16f, .69f + i * .16f, t);
-        const auto sole = root_ + .165f * side * right + glm::mix(-.47f, .17f, pass) * forward +
-                          (.055f + .02f * std::sin(glm::pi<float>() * pass)) * up;
+        const float arc = std::sin(glm::pi<float>() * pass);
+        const float across = speed ? -.29f * pulse(.16f, .38f, .58f, .89f) : 0;
+        const float along = hurdle && i == 0 ? glm::mix(-.08f, .37f, pass) : glm::mix(-.47f, .17f, pass);
+        const auto sole = root_ + (.165f * side + across) * right + along * forward +
+                          (.055f + (speed ? .16f : .02f) * arc) * up;
         auto& leg = pose.legs[i];
         leg.foot.sole = glm::mix(leg.foot.sole, sole, tuck);
         leg.foot.normal = glm::normalize(glm::mix(leg.foot.normal, up + (.77f - pass) * forward, tuck));
@@ -96,18 +109,23 @@ void PlayerLocomotion::vault(const PlayerVault& path) {
 void PlayerLocomotion::climb(const PlayerVault& path, vec3 forward, vec3 right) {
     auto& pose = result_;
     const float t = path.progress;
-    const float pull = glm::smoothstep(.19f, .51f, t);
-    const float brace = glm::smoothstep(0.f, .22f, t) * (1 - glm::smoothstep(.55f, .94f, t));
-    pose.vaultSupport = glm::smoothstep(.01f, .24f, t) * (1 - glm::smoothstep(.54f, .71f, t));
+    const bool catchLedge = path.style() == PlayerVault::Style::ledge;
+    // The tall route pauses at full hand contact. After the catch, line
+    // up the weight transfer with the later crossing of the capsule.
+    const float pull = catchLedge ? glm::smoothstep(PlayerVault::hangProgress, .60f, t)
+                                  : glm::smoothstep(.19f, .51f, t);
+    const float over = catchLedge ? .51f + (t - .60f) * (.49f / .40f) : t;
+    const float brace = glm::smoothstep(0.f, .22f, t) * (1 - glm::smoothstep(.55f, .94f, over));
+    pose.vaultSupport = glm::smoothstep(.01f, .24f, t) * (1 - glm::smoothstep(.54f, .71f, over));
 
     // Reach higher ledges upright, pull the hips to hand height and fold
     // over the palms before transferring the weight to the leading leg.
     const float high = glm::smoothstep(1.05f, 1.55f, path.ledge.y - path.start.y);
-    auto hips = root_ - .22f * forward;
-    const float low = std::min(path.start.y + .96f, path.ledge.y + .05f);
+    auto hips = root_ - .22f * (catchLedge ? pull : 1.f) * forward;
+    const float low = catchLedge ? path.ledge.y - .89f : std::min(path.start.y + .96f, path.ledge.y + .05f);
     hips.y = glm::mix(low, path.ledge.y + .34f, pull);
     pose.pelvis = glm::mix(pose.pelvis, hips, brace);
-    const float bend = glm::mix(24.f - 10.f * high, 47.f, pull);
+    const float bend = glm::mix(catchLedge ? 7.f : 24.f - 10.f * high, 47.f, pull);
     auto& gait = pose.gait;
     gait.hips = glm::slerp(gait.hips, pitch(bend), brace);
     gait.chest = glm::slerp(gait.chest, pitch(bend), brace);
@@ -115,11 +133,11 @@ void PlayerLocomotion::climb(const PlayerVault& path, vec3 forward, vec3 right) 
     for (int i = 0; i < 2; ++i) {
         auto& leg = pose.legs[i];
         const float side = i == 0 ? -1.f : 1.f;
-        const float swing = glm::smoothstep(.38f + .17f * i, .69f + .16f * i, t);
+        const float swing = glm::smoothstep(.38f + .17f * i, .69f + .16f * i, over);
         const float weight = glm::smoothstep(.04f, .22f, t);
-        const float lift = glm::smoothstep(.18f, .48f, t);
+        const float lift = glm::smoothstep(.18f, .48f, over);
         const float rise = std::max(path.start.y + .065f - root_.y,
-            glm::mix(-.18f * i, .045f, lift) + .06f * swing * (1 - swing));
+            glm::mix(catchLedge ? .02f : -.18f * i, .045f, lift) + .06f * swing * (1 - swing));
         const auto sole = root_ + .16f * side * right + glm::mix(-.24f - .22f * i, .12f, swing) * forward + rise * up;
         leg.foot.sole = glm::mix(leg.foot.sole, sole, weight);
         leg.foot.normal = glm::normalize(glm::mix(leg.foot.normal, up + (.7f - .8f * swing) * forward, weight));
@@ -127,7 +145,7 @@ void PlayerLocomotion::climb(const PlayerVault& path, vec3 forward, vec3 right) 
         // Clear the takeoff floor with the toes. Once over the lip, plant
         // the lead foot first and stand up over stationary soles.
         leg.foot.sole.y = std::max(leg.foot.sole.y, path.start.y + .19f * std::abs(glm::dot(leg.foot.normal, forward)));
-        const float plant = glm::smoothstep(.54f + .14f * i, .72f + .14f * i, t);
+        const float plant = glm::smoothstep(.54f + .14f * i, .72f + .14f * i, over);
         leg.foot.sole = glm::mix(leg.foot.sole, leg.landing.sole, plant);
         leg.foot.normal = glm::normalize(glm::mix(leg.foot.normal, leg.landing.normal, plant));
         leg.planted = plant == 1;
@@ -146,8 +164,11 @@ void PlayerLocomotion::crawl(float dt, const FPSState& player, const CollisionWo
     const float drive = dt > 0 ? glm::smoothstep(.01f, .20f, travel / dt) : 0.f;
     crawlWeight_ = glm::mix(crawlWeight_, drive, 1.f - std::exp(-13.f * dt));
     const float cycle = glm::two_pi<float>() * crawlPhase_;
-    const float stroke = std::sin(cycle) * crawlWeight_;
-    const float recovery = std::cos(cycle) * crawlWeight_;
+    // The lateral track times the reach, the two lift tracks time recovery.
+    // Older packs have no low clips and retain their procedural stroke.
+    const bool keyed = gaits_.hasPostures();
+    auto motion = keyed ? gaits_.prone(crawlPhase_, elapsed_, crawlWeight_) : PlayerGaitPose{};
+    const float stroke = keyed ? -motion.sway.x / .039f : std::sin(cycle) * crawlWeight_;
 
     const auto normal = !pose.airborne && player.groundNormal.y > .7f
                         ? glm::normalize(player.groundNormal) : up;
@@ -156,21 +177,26 @@ void PlayerLocomotion::crawl(float dt, const FPSState& player, const CollisionWo
     const auto surface = glm::quat_cast(glm::mat3(lateral, normal, forward));
     const auto anchor = floorPoint(world, root_, pose.airborne);
     const auto pelvis = floorPoint(world, anchor - .70f * forward, pose.airborne)
-                        + .15f * normal - .039f * stroke * lateral;
+                        + (.15f + motion.sway.y) * normal - .039f * stroke * lateral;
     pose.pelvis = glm::mix(pose.pelvis, pelvis, prone);
     pose.pelvisYaw = toward(pose.pelvisYaw, yaw, prone);
     pose.torsoYaw = toward(pose.torsoYaw, yaw, prone);
     auto& gait = pose.gait;
     const auto slope = glm::inverse(facing(yaw)) * surface;
-    gait.hips = glm::slerp(gait.hips, slope * pitch(93) * glm::angleAxis(.105f * stroke, up), prone);
-    gait.chest = glm::slerp(gait.chest, pitch(-12) * glm::angleAxis(-.20f * stroke, up), prone);
-    gait.head = glm::slerp(gait.head, pitch(-53), prone);
+    if (keyed) {
+        motion.hips = slope * motion.hips;
+        gait = blendGait(gait, motion, prone);
+    } else {
+        gait.hips = glm::slerp(gait.hips, slope * pitch(93) * glm::angleAxis(.105f * stroke, up), prone);
+        gait.chest = glm::slerp(gait.chest, pitch(-12) * glm::angleAxis(-.20f * stroke, up), prone);
+        gait.head = glm::slerp(gait.head, pitch(-53), prone);
+    }
     for (int i = 0; i < 2; ++i) {
         const float sign = i == 0 ? 1.f : -1.f;
         const auto out = sign * lateral;
         // Let both legs trail nearly straight at rest.
         const float push = .08f + .42f * crawlWeight_ - .5f * sign * stroke * direction_.x;
-        const float lift = std::max(0.f, sign * recovery);
+        const float lift = keyed ? motion.sides[i].lift / .047f : std::max(0.f, sign * std::cos(cycle) * crawlWeight_);
         auto& leg = pose.legs[i];
         // Stagger the legs as the knees come down, then roll onto the
         // toes. Reversing the posture retraces the same path.

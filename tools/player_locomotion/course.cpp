@@ -54,6 +54,10 @@ viewer::Model course(bool drawSteps) {
     const vec3 lip{1.f, .62f, .18f};
     block(obstacles, vaultLane - 1.25f, vaultLane + 1.25f, -.36f, 0, .76f, .76f, lip);
     block(obstacles, vaultLane - 1.25f, vaultLane + 1.25f, -4.48f, -4, .90f, .90f, lip);
+    const float x = ledgeSpawn.x;
+    block(obstacles, x - 1.25f, x + 1.25f, -.36f, 0, .48f, .48f, lip);
+    block(obstacles, x - 1.25f, x + 1.25f, -4.36f, -4, .66f, .66f, lip);
+    block(obstacles, x - 1.4f, x + 1.4f, -14, -8, 2.10f, 2.10f, {.28f, .77f, .72f});
     block(obstacles, climbLane - 1.4f, climbLane + 1.4f, -.4f, 0, .86f, .86f, lip);
     block(obstacles, climbLane - 1.4f, climbLane + 1.4f, -10.6f, -5.5f, 1.45f, 1.45f, {.28f, .77f, .72f});
     const auto& stair = stairs().front();
@@ -73,6 +77,16 @@ viewer::Model course(bool drawSteps) {
     model.boundsMin = {-extent, -.05f, -extent};
     model.boundsMax = {extent, top, extent};
     return model;
+}
+
+viewer::FPSInput ledgeReplay(float t) {
+    // Two automatic crossings, catch and drop, then catch and pull up.
+    viewer::FPSInput input;
+    input.run = (t >= .2f && t < 4.3f) || (t >= 6.7f && t < 7.35f);
+    if (input.run || (t >= 10.7f && t < 11.6f)) input.forward = 1;
+    if (t >= 5.7f && t < 5.84f) input.forward = -1;
+    input.jump = (t >= 4.1f && t < 4.22f) || (t >= 7.2f && t < 7.32f) || (t >= 9.f && t < 9.12f);
+    return input;
 }
 
 viewer::FPSInput traversalReplay(float seconds) {
@@ -135,6 +149,22 @@ viewer::FPSInput transitionReplay(float time) {
         input.run = true;
         if (time < 9.4f) input.forward = 1;
         else input.right = -1;
+    }
+    return input;
+}
+
+viewer::FPSInput diagonalReplay(float t) {
+    viewer::FPSInput input;
+    if (t >= .25f && t < 1.45f) input.forward = input.right = 1;
+    if (t >= 2.1f && t < 3.3f) input.forward = input.right = -1;
+    if (t >= 4.f && t < 6.85f) {
+        input.forward = 1;
+        if (t >= 4.9f) input.right = t < 5.85f ? 1 : -1;
+    }
+    if (t >= 7.6f && t < 11.15f) {
+        input.forward = 1;
+        input.run = true;
+        if (t >= 8.7f) input.right = t < 9.9f ? -1 : 1;
     }
     return input;
 }

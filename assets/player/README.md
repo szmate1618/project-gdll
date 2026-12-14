@@ -6,8 +6,10 @@ in the [KinemIQ v1.0 GLB release](https://github.com/Kinemiq/free-game-animation
 The [release licence](https://github.com/Kinemiq/free-game-animations#licence)
 identifies that motion as [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 Five [directional clips](../../tools/player_locomotion/directions.py),
-seven [starts, stops and cuts](../../tools/player_locomotion/transitions.py)
-and three [turns in place](../../tools/player_locomotion/turns.py)
+seven [starts, stops and cuts](../../tools/player_locomotion/transitions.py),
+ten [diagonal transitions](../../tools/player_locomotion/diagonals.py),
+three [turns in place](../../tools/player_locomotion/turns.py)
+and six [crouch and prone cycles](../../tools/player_locomotion/postures.py)
 were hand-keyed for this project's player rig.
 The file contains no character mesh, skin weights or textures. Keep the
 separately licensed CGTrader model outside the repository and public packages.
@@ -45,8 +47,14 @@ degrees and offsets in centimetres. No model file or Blender installation is nee
 | Backward walk | Original `backStep` | 8 | 4 |
 | Backward run | Original `backRun` | 8 | 4 |
 | Pivot over the left leg | Original `pivot` | 6 | — |
+| Crouched breathing | Original `crouchIdle` | 4 | — |
+| Crouched walk | Original `crouchWalk` | 8 | 4 |
+| Crouched backstep | Original `crouchBack` | 8 | 4 |
+| Crouched sidestep | Original `crouchSide` | 8 | 4 |
+| Prone breathing | Original `proneIdle` | 4 | — |
+| Crawl | Original `crawl` | 8 | — |
 
-The seven transitions and three turns play once. The player can mirror each clip to match
+The 17 transitions and three turns play once. The player can mirror each clip to match
 the direction of travel or the foot supporting the first step.
 
 | Motion | Track | Keys | Duration |
@@ -58,11 +66,27 @@ the direction of travel or the foot supporting the first step.
 | Side stop | `sideStop` | 6 | 400 ms |
 | Right-angle cut at a walk | `cut` | 7 | 420 ms |
 | Right-angle cut at a sprint | `sprintCut` | 9 | 640 ms |
+| Diagonal start | `diagonalStart` | 7 | 360 ms |
+| Retreat from rest | `backDiagonalStart` | 7 | 360 ms |
+| Diagonal walking stop | `diagonalStop` | 7 | 360 ms |
+| Diagonal sprint stop | `diagonalSprintStop` | 9 | 560 ms |
+| Backward diagonal walking stop | `backDiagonalStop` | 7 | 360 ms |
+| Backward diagonal sprint stop | `backDiagonalSprintStop` | 9 | 560 ms |
+| Forward into a diagonal at a walk | `diagonalCut` | 7 | 420 ms |
+| Forward into a diagonal at a sprint | `diagonalSprintCut` | 9 | 640 ms |
+| Switch diagonals at a walk | `crossCut` | 7 | 420 ms |
+| Switch diagonals at a sprint | `sprintCrossCut` | 9 | 640 ms |
 | 45° right turn | `turn45` | 5 | 360 ms |
 | 90° right turn | `turn90` | 9 | 600 ms |
 | 180° right turn | `turn180` | 13 | 810 ms |
 
 ## File format
+
+Version 6 adds ten diagonal entries to `transitions` and six low cycles at
+the top level. Crouch uses the standing stride clock. In the two breathing
+loops and the crawl, `rightStrike` marks the midpoint of the cycle. Lateral
+pelvis displacement and ankle lift time the crawl reach and recovery.
+Versions 3–5 keep their procedural crouch and crawl.
 
 Version 5 adds three turn tracks at the top level. Each even-numbered
 key, starting at zero, has both feet down. The intervening keys mark

@@ -66,9 +66,10 @@ void drawContacts(Mesh& mesh, const viewer::PlayerLocomotionPose& pose) {
         const auto& leg = pose.legs[side];
         const auto color = leg.planted ? vec3{.04f, .86f, .72f} : orange;
         part(mesh, 0, color, leg.knee + .027f * up, leg.knee - .027f * up, .071f, .071f);
-        if (pose.airborne) continue;
         const auto& arm = pose.supports[side];
-        const auto contact = pose.posture > 1 || pose.vaultSupport > 0 ?
+        const bool brace = pose.vaultSupport * arm.weight > 0;
+        if (pose.airborne && !brace) continue;
+        const auto contact = pose.posture > 1 || brace ?
             viewer::PlayerFootPose{arm.wrist, arm.normal} : leg.landing;
         const auto tangent = frame(contact.normal, front);
         for (int i = 0; i < 48; ++i) {

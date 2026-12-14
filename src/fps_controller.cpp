@@ -242,7 +242,7 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
             exertion_.load += config_.exertion.jumpLoad;
         }
     }
-    if (vault_ && advanceVault(dt, world)) {
+    if (vault_ && advanceVault(dt, world, input, jump)) {
         if (grounded_) exertion_.load += config_.exertion.landingLoad;
         exertion_.advance(dt, input.run && input.forward > 0, 1, config_.exertion, attributes_.baseStats());
         return;
@@ -436,7 +436,7 @@ void FPSController::update(float dt, const FPSInput& input, const CollisionWorld
         !std::isfinite(input.right) || !std::isfinite(input.yawDegrees)) {
         return;
     }
-    if (input.jump && !jumpHeld_ && grounded_) {
+    if (input.jump && !jumpHeld_ && (grounded_ || (vault_ && vault_->hanging()))) {
         jumpQueued_ = true;
     }
     jumpHeld_ = input.jump;

@@ -83,7 +83,8 @@ PlayerGaits::PlayerGaits(const std::filesystem::path& path) {
         if (!input) throw std::runtime_error("Cannot open gait library");
         const auto data = nlohmann::json::parse(input);
         const auto& version = data.at("version");
-        if (version != 3 && version != 4 && version != 5) throw std::runtime_error("Unsupported gait library");
+        if (!version.is_number_unsigned() || version < 3 || version > 6)
+            throw std::runtime_error("Unsupported gait library");
         auto read = [&](const char* name, bool hasStride, bool transition = false) {
             const auto& item = (transition ? data.at("transitions") : data).at(name);
             Clip clip;
@@ -113,7 +114,15 @@ PlayerGaits::PlayerGaits(const std::filesystem::path& path) {
         takeoff_ = read("takeoff", false);
         air_ = read("air", false);
         landing_ = read("landing", false);
-        if (version == 5) {
+        if (version >= 6) {
+            crouchIdle_ = read("crouchIdle", true);
+            crouchWalk_ = read("crouchWalk", true);
+            crouchBack_ = read("crouchBack", true);
+            crouchSide_ = read("crouchSide", true);
+            proneIdle_ = read("proneIdle", true);
+            crawl_ = read("crawl", true);
+        }
+        if (version >= 5) {
             for (auto& turn : turns_) {
                 const auto name = "turn" + std::to_string(turn.degrees);
                 turn.motion = read(name.c_str(), false);
@@ -124,9 +133,14 @@ PlayerGaits::PlayerGaits(const std::filesystem::path& path) {
             }
         }
         if (version != 3) {
-            constexpr const char* names[] = {"start", "sideStart", "stop", "sprintStop", "sideStop", "cut", "sprintCut"};
+            constexpr const char* names[] = {
+                "start", "sideStart", "stop", "sprintStop", "sideStop", "cut", "sprintCut",
+                "diagonalStart", "backDiagonalStart", "diagonalStop", "diagonalSprintStop", "backDiagonalStop",
+                "backDiagonalSprintStop", "diagonalCut", "diagonalSprintCut", "crossCut", "sprintCrossCut"
+            };
             static_assert(std::size(names) == std::size_t(PlayerTransition::Kind::none));
-            for (std::size_t i = 0; i < transitions_.size(); ++i) {
+            const auto count = version >= 6 ? transitions_.size() : std::size_t(PlayerTransition::Kind::diagonalStart);
+            for (std::size_t i = 0; i < count; ++i) {
                 auto& track = transitions_[i];
                 track.motion = read(names[i], false, true);
                 const auto& path = data.at("transitions").at(names[i]).at("path");
@@ -190,8 +204,10 @@ PlayerTransition PlayerGaits::selectTransition(glm::vec2 incoming, glm::vec2 vel
     const auto acceleration = delta * (strength / changeSpeed);
     float best = 1.6f;
     for (std::size_t i = 0; i < transitions_.size(); ++i) {
-        const bool start = Kind(i) == Kind::start || Kind(i) == Kind::sideStart;
-        if (start != contacts.opening) continue;
+        // Straight to diagonal and straight to lateral are indistinguishable
+        // on the first braking tick. Resolve the exit during the shared entry.
+        if (Kind(i) == Kind::diagonalCut || Kind(i) == Kind::diagonalSprintCut) continue;
+        if (PlayerTransition::isStart(Kind(i)) != contacts.opening) continue;
         const auto& path = transitions_[i].path;
         if (path.empty()) continue; // Older libraries contain only cycles and a pivot.
         const float step = transitions_[i].motion.duration / (path.size() - 1);
@@ -224,6 +240,16 @@ void PlayerGaits::applyTransition(PlayerGaitPose& gait, PlayerTransition& playba
         playback = selectTransition(incoming, velocity, contacts, dt);
         if (playback.kind == Kind::none) return;
     }
+    if (playback.kind == Kind::cut || playback.kind == Kind::sprintCut) {
+        // A diagonal exit retains forward speed as lateral speed builds.
+        // Keep the original phase and support when the two paths diverge.
+        const auto exit = playback.kind == Kind::cut ? Kind::diagonalCut : Kind::diagonalSprintCut;
+        const auto& path = transitions_[std::size_t(exit)].path;
+        const float lateralGain = (velocity.y - incoming.y) * (playback.mirrored ? -1.f : 1.f);
+        if (!path.empty() && lateralGain > 3.f * dt && std::abs(velocity.x - incoming.x) < 3.f * dt &&
+            std::abs(velocity.x - path.back().velocity.x) < .35f)
+            playback.kind = exit;
+    }
     const auto& track = transitions_.at(std::size_t(playback.kind));
     playback.age += dt;
     const float duration = track.motion.duration;
@@ -245,7 +271,7 @@ void PlayerGaits::applyTransition(PlayerGaitPose& gait, PlayerTransition& playba
     const auto load = [feet](unsigned mask) { return !feet || !mask || (mask & feet) ? 1.f : .55f; };
     float agreement = 1.f - glm::smoothstep(.65f, 1.65f, glm::distance(velocity, expected));
     agreement *= glm::mix(load(a.support), load(b.support), frame - key);
-    if (playback.kind == Kind::start || playback.kind == Kind::sideStart)
+    if (PlayerTransition::isStart(playback.kind))
         agreement *= glm::smoothstep(.25f, 1.5f, glm::length(velocity));
     const float opening = glm::smoothstep(0.f, .12f, playback.age);
     const float closing = glm::smoothstep(0.f, .16f, duration - playback.age);
@@ -314,8 +340,15 @@ void PlayerGaitPose::lean(glm::vec2 radians) {
     head = glm::inverse(tilt * before) * before * head;
 }
 
-PlayerGaitPose PlayerGaits::sample(float speed, float phase, double elapsed, glm::vec2 direction) const {
-    if (!std::isfinite(speed) || !std::isfinite(phase) || !std::isfinite(elapsed) ||
+PlayerGaitPose PlayerGaits::prone(float phase, double elapsed, float drive) const {
+    if (!hasPostures() || !std::isfinite(phase) || !std::isfinite(elapsed) || !std::isfinite(drive))
+        throw std::invalid_argument("Invalid prone sample");
+    const auto rest = proneIdle_.cycle(float(glm::fract(elapsed / proneIdle_.duration)));
+    return blendGait(rest, crawl_.cycle(glm::fract(phase)), std::clamp(drive, 0.f, 1.f));
+}
+
+PlayerGaitPose PlayerGaits::sample(float speed, float phase, double elapsed, glm::vec2 direction, float crouch) const {
+    if (!std::isfinite(speed) || !std::isfinite(phase) || !std::isfinite(elapsed) || !std::isfinite(crouch) ||
         !std::isfinite(direction.x) || !std::isfinite(direction.y))
         throw std::invalid_argument("Invalid gait sample");
     phase = glm::fract(phase);
@@ -323,25 +356,34 @@ PlayerGaitPose PlayerGaits::sample(float speed, float phase, double elapsed, glm
     // Opposite directions cancel briefly during a reversal. Reduce the
     // drive there instead of normalizing a near-zero vector into a full run.
     const float drive = speed * std::min(glm::length(direction), 1.f);
-    const auto idle = [&] { return idle_.cycle(float(glm::fract(elapsed / idle_.duration))); };
-    if (drive <= 0) return idle();
+    const float lateral = std::abs(direction.y);
+    const float side = drive > 0 ? glm::smoothstep(0.f, 1.f, lateral / (std::abs(direction.x) + lateral)) : 0;
+    // Mirroring swaps the feet. Advance half a cycle so left touchdown
+    // stays at phase zero. Blend in idle afterwards so it never mirrors.
+    const float sidePhase = direction.y > 0 ? glm::fract(phase + .5f) : phase;
     const auto directional = [&](const Clip& slow, const Clip& fast, float at) {
         if (drive <= walkSpeed) return slow.cycle(at);
         if (drive >= 3.5f) return fast.cycle(at);
         return blendGait(slow.cycle(at), fast.cycle(at), glm::smoothstep(walkSpeed, 3.5f, drive));
     };
-    const float lateral = std::abs(direction.y);
-    const float side = glm::smoothstep(0.f, 1.f, lateral / (std::abs(direction.x) + lateral));
-    PlayerGaitPose gait;
-    if (side < 1)
-        gait = direction.x >= 0 ? forward(drive, phase) : directional(backStep_, backRun_, phase);
-    // Mirroring swaps the feet. Advance half a cycle so left touchdown
-    // stays at phase zero. Blend in idle afterwards so it never mirrors.
-    if (side > 0) {
-        const auto strafe = direction.y > 0 ? mirror(directional(sideStep_, shuffle_, glm::fract(phase + .5f))) :
-                                              directional(sideStep_, shuffle_, phase);
-        gait = side == 1 ? strafe : blendGait(gait, strafe, side);
-    }
-    return drive < walkSpeed ? blendGait(idle(), gait, glm::smoothstep(0.f, walkSpeed, drive)) : gait;
+    const auto stance = [&](bool low) {
+        const auto& rest = low ? crouchIdle_ : idle_;
+        const auto idle = [&] { return rest.cycle(float(glm::fract(elapsed / rest.duration))); };
+        if (drive <= 0) return idle();
+        PlayerGaitPose gait;
+        if (side < 1) {
+            if (low) gait = (direction.x >= 0 ? crouchWalk_ : crouchBack_).cycle(phase);
+            else gait = direction.x >= 0 ? forward(drive, phase) : directional(backStep_, backRun_, phase);
+        }
+        if (side > 0) {
+            auto strafe = low ? crouchSide_.cycle(sidePhase) : directional(sideStep_, shuffle_, sidePhase);
+            if (direction.y > 0) strafe = mirror(strafe);
+            gait = side == 1 ? strafe : blendGait(gait, strafe, side);
+        }
+        const float fullSpeed = low ? .8f : walkSpeed;
+        return drive < fullSpeed ? blendGait(idle(), gait, glm::smoothstep(0.f, fullSpeed, drive)) : gait;
+    };
+    if (crouch <= 0 || !hasPostures()) return stance(false);
+    return crouch >= 1 ? stance(true) : blendGait(stance(false), stance(true), crouch);
 }
 } // namespace viewer

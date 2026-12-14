@@ -3,7 +3,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 
-def pose(sway, hips, chest, left, right, feet=(0, 0, 0, 0)):
+def pose(sway, hips, chest, left, right, feet=(0, 0, 0, 0), *, look=None):
     """Author in centimetres and degrees, then store the same local joints as retarget.py.
 
     Sway is (left, up). Hip and chest angles are absolute XYZ in rig space.
@@ -14,7 +14,7 @@ def pose(sway, hips, chest, left, right, feet=(0, 0, 0, 0)):
         return Rotation.from_euler("xyz", xyz, degrees=True)
 
     pelvis, torso = angles(hips), angles(chest)
-    head = angles((chest[0] * .25, 0, chest[2] * .15))
+    head = angles(look if look is not None else (chest[0] * .25, 0, chest[2] * .15))
     rotations = [pelvis, pelvis.inv() * torso, torso.inv() * head]
     for sign, (back, spread, flex) in ((1, left), (-1, right)):
         # Fold the forearm slightly inward as the elbow opens away from the ribs.

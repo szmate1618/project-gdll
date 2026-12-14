@@ -56,9 +56,14 @@ struct FPSInput {
 // One approved crossing in world metres. The ledge is the top of the
 // near face, midway between the palms. Only the controller chooses a path.
 struct PlayerVault {
+    // Both prediction and playback derive the motion from the same route.
+    enum class Style { hurdle, speed, twoHand, climb, ledge };
+    static constexpr float hangProgress = .25f;
     glm::vec3 start{}, ledge{}, landing{};
     float progress = 0; // 0 at takeoff, 1 at touchdown.
     bool climb = false; // Finish standing on the platform instead of beyond it.
+    Style style() const;
+    bool hanging() const { return progress == hangProgress && style() == Style::ledge; }
     bool valid() const;
 };
 
@@ -132,7 +137,8 @@ private:
     bool tryStep(glm::vec3 previous, glm::vec3 requested, const CollisionWorld& world);
     std::optional<PlayerVault> planVault(const FPSInput& input, const CollisionWorld& world,
                                          float jumpVelocity, bool allowClimb) const;
-    bool advanceVault(float dt, const CollisionWorld& world);
+    bool advanceVault(float dt, const CollisionWorld& world, const FPSInput& input, bool jump);
+    bool vaultClear(const PlayerVault& path, const CollisionWorld& world) const;
     void turnBody(float yawDegrees, const CollisionWorld& world);
     [[nodiscard]] CollisionBox proneBox(glm::vec3 feet, float yawDegrees, float posture) const;
     [[nodiscard]] std::vector<Contact> contactsAt(glm::vec3 feet, float posture,

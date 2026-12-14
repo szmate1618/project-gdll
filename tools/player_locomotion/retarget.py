@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Combine retargeted CC0 motion and original directional keys on the player rig."""
+"""Combine retargeted CC0 motion and original animation keys on the player rig."""
 from __future__ import annotations
 
 import argparse
@@ -17,7 +17,9 @@ from scipy.spatial.transform import Rotation
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from src.glb import read_glb
+from tools.player_locomotion.diagonals import diagonal_clips
 from tools.player_locomotion.directions import directional_clips
+from tools.player_locomotion.postures import posture_clips
 from tools.player_locomotion.transitions import transition_clips
 from tools.player_locomotion.turns import turn_clips
 
@@ -136,10 +138,11 @@ def prepare(archive: bytes) -> dict:
     # Reviewed touchdown keys at 30 Hz. Stride cycles all begin on the left foot.
     right_strikes = {"walk": 20, "jog": 13, "run": 10}
     with ZipFile(io.BytesIO(archive)) as source:
-        return {"version": 5, **{
+        return {"version": 6, **{
             gait: retarget(source.read(f"GLB/{name}.glb"), gait, right_strikes.get(gait))
             for gait, name in CLIPS.items()
-        }, **directional_clips(), "transitions": transition_clips(), **turn_clips()}
+        }, **directional_clips(), "transitions": {**transition_clips(), **diagonal_clips()},
+            **turn_clips(), **posture_clips()}
 
 
 def main():

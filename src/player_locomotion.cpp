@@ -82,13 +82,14 @@ void PlayerLocomotion::reset(const FPSState& player, PlayerGround ground) {
     crawlPhase_ = crawlWeight_ = 0;
     lastYaw_ = player.bodyYawDegrees;
     pose_.posture = player.posture;
-    pose_.gait = gaits_.sample(0, 0, 0);
+    pose_.gait = gaits_.sample(0, 0, 0, {}, pose_.airborne ? 0 : pose_.posture);
     placeFeet(player.bodyYawDegrees, ground);
     solveLegs(stanceYaw_, 0, player, ground);
 }
 
 void PlayerLocomotion::placeFeet(float yaw, PlayerGround ground) {
     swings_ = {};
+    pose_.vaultSupport = 0;
     matcher_ = {};
     inertia_.reset();
     previousVelocity_ = {};
@@ -160,6 +161,18 @@ void PlayerLocomotion::flight(float dt, glm::vec3 travel, const FPSState& player
     matcher_ = {};
     inertia_.reset();
     turn_ = {};
+    // On release the controller falls immediately. Start the free flight
+    // from the visible limbs and draw the hands back clear of the face.
+    if (!player.vault && result_.vaultSupport > 0) {
+        if (pose_.vaultSupport == 0) {
+            pose_.legs = result_.legs;
+            pose_.gait = result_.gait;
+            pose_.supports = result_.supports;
+        }
+        pose_.vaultSupport = std::max(0.f, result_.vaultSupport - dt / .19f);
+        for (auto& support : pose_.supports)
+            support.wrist -= 1.25f * dt * forward(result_.torsoYaw);
+    } else pose_.vaultSupport = 0;
     // Estimate the time to support to extend the legs before touchdown.
     // Only the controller can actually land the character.
     float extend = 0;
@@ -253,7 +266,7 @@ void PlayerLocomotion::sampleGait(float dt, float interval, glm::vec3 velocity) 
         const float maxCorrection = (.45f + std::abs(direction_.y)) * dt;
         phase = glm::fract(starting ? target : phase + std::clamp(correction, -maxCorrection, maxCorrection));
     }
-    auto gait = gaits_.sample(gaitSpeed_, pose_.stridePhase, elapsed_, direction_);
+    auto gait = gaits_.sample(gaitSpeed_, pose_.stridePhase, elapsed_, direction_, pose_.posture);
     const bool upright = pose_.posture == 0 && landingStrength_ == 0;
     if (selection_ != Selection::blended && upright && (gaitSpeed_ > stepSpeed || matcher_.transition().weight > 0)) {
         PlayerStepContacts contacts;
@@ -621,6 +634,12 @@ void PlayerLocomotion::solveLegs(float yaw, float dt, const FPSState& player, Pl
     // are constrained by leg reach, so must take effect immediately.
     if (!pose_.airborne && dt > 0 && pose_.pelvis.y > previousY)
         pose_.pelvis.y = glm::mix(previousY, pose_.pelvis.y, 1.f - std::exp(-19.f * dt));
+    if (pose_.vaultSupport > 0) {
+        // Fade the last bit of lag before the hands are free. The body
+        // accelerates downward during release, even at a constant pose.
+        const float lag = std::exp(-18.f * dt) * glm::smoothstep(0.f, .55f, pose_.vaultSupport);
+        pose_.pelvis = glm::mix(pose_.pelvis, result_.pelvis, lag);
+    }
     result_ = pose_;
     if (const auto& path = player.vault) {
         if (path->climb) {
@@ -634,16 +653,17 @@ void PlayerLocomotion::solveLegs(float yaw, float dt, const FPSState& player, Pl
     } else if (pose_.posture > 0) crouch(std::min(pose_.posture, 1.f));
     if (pose_.posture > 1) crawl(dt, player, ground.world, pose_.posture - 1.f);
     else crawlPhase_ = crawlWeight_ = 0;
-    if (result_.posture > 0) lateral = hipAxis(result_);
+    const bool adjusted = result_.posture > 0 || player.vault || result_.vaultSupport > 0;
+    if (adjusted) lateral = hipAxis(result_);
     for (int i = 0; i < 2; ++i) {
         auto& leg = result_.legs[i];
         leg.hip = result_.pelvis - sign(i) * hipOffset * lateral;
         // A step down or a rapid turn can put a lowered target beyond reach.
-        if (result_.posture > 0 && glm::distance(leg.ankle, leg.hip) > legReach) {
+        if (adjusted && glm::distance(leg.ankle, leg.hip) > legReach) {
             leg.ankle = leg.hip + legReach * glm::normalize(leg.ankle - leg.hip);
             leg.planted = false;
         }
-        if (!leg.planted && result_.posture > 0) {
+        if (!leg.planted && adjusted) {
             leg.foot.sole = leg.ankle - leg.foot.normal * ankleHeight;
             if (result_.posture > 1) leg.landing = leg.foot;
         }
@@ -657,6 +677,11 @@ void PlayerLocomotion::solveLegs(float yaw, float dt, const FPSState& player, Pl
             pole += .34f * std::min(1.f, result_.posture) * outward;
             pole = glm::mix(pole, -sign(i) * lateral, glm::smoothstep(1.04f, 1.40f, result_.posture))
                    - .17f * up * glm::smoothstep(1.58f, 1.9f, result_.posture);
+        }
+        if (player.vault && player.vault->style() == PlayerVault::Style::ledge) {
+            const float open = glm::smoothstep(0.f, .21f, player.vault->progress) *
+                               (1 - glm::smoothstep(.49f, .72f, player.vault->progress));
+            pole += open * .85f * sign(i) * side(result_.pelvisYaw);
         }
         const auto bend = glm::cross(axis, glm::cross(pole, axis));
         const float height = std::sqrt(std::max(0.f, segmentLength * segmentLength - .25f * glm::dot(axis, axis)));

@@ -2729,7 +2729,9 @@ fires. Seated lean ignores vehicle hull collision.
 | F2 | Open / close the Skills visual prototype |
 | F8 | Switch to free-fly mode |
 | F9 | Switch to walking mode at the camera position and fall onto the surface below; recover to safe ground if needed |
-| Space | Jump, vault a low barrier, climb onto a platform, get up from prone or brake while driving |
+| Space | Jump, vault a low barrier, climb onto a platform, pull up from a hang, get up from prone or brake while driving |
+| Shift + W + Space | Catch a [high ledge](../tasks/player-locomotion.md#ledge-grabs) |
+| S or Left Ctrl while hanging | Let go and fall |
 | Enter | Enter a nearby stopped car from walking mode; exit beside it when stopped and clear |
 | Ctrl (hold) | Crouch on the ground; tuck legs in the air without lowering the camera |
 | C | Toggle prone in walking mode; an airborne press waits for landing |
@@ -3668,7 +3670,10 @@ before coming within 85 cm to stop against cover. Walking retains the usual
 While standing, hold **W** and tap **Space** within 85 cm to vault manually
 or [climb onto a platform](../tasks/player-locomotion.md#platform-climbs)
 up to 1.55 m high. Climbs need about a metre of flat top and room to stand.
-Both moves depend on jump capacity, headroom and a supported landing.
+For a higher lip up to 2.25 m, hold **Shift + W** and tap **Space** to
+catch it. Release Space and tap it again to pull up, or press **S** or
+**Left Ctrl** to drop. A blocked pull-up leaves the player hanging.
+All crossings depend on jump capacity, headroom and a supported landing.
 If the checks fail, Space gives an ordinary jump and running alone continues
 with normal collision.
 

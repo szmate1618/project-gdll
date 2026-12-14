@@ -35,7 +35,11 @@ public:
     const PlayerMotionIndex& motionIndex() const { return motions_; }
     // Phase 0 is left touchdown, .5 is right touchdown. Idle uses its own clock.
     // Direction is (forward, right) in the facing frame, filtered during pivots.
-    PlayerGaitPose sample(float speed, float phase, double elapsed, glm::vec2 direction = {1, 0}) const;
+    // Crouch uses the controller posture, saturated at 1 before the prone layer.
+    PlayerGaitPose sample(float speed, float phase, double elapsed, glm::vec2 direction = {1, 0},
+                          float crouch = 0) const;
+    bool hasPostures() const { return !crawl_.keys.empty(); }
+    PlayerGaitPose prone(float phase, double elapsed, float drive) const;
     PlayerGaitPose airborne(float seconds, bool rising) const;
     PlayerGaitPose landing(float seconds) const;
     // Consecutive facing-relative (forward, right) velocities in m/s.
@@ -57,6 +61,7 @@ private:
     Clip idle_, walk_, jog_, run_;
     Clip sideStep_, shuffle_, backStep_, backRun_, pivot_;
     Clip takeoff_, air_, landing_;
+    Clip crouchIdle_, crouchWalk_, crouchBack_, crouchSide_, proneIdle_, crawl_;
     struct TurnClip { int degrees; Clip motion; };
     std::array<TurnClip, 3> turns_{{{45, {}}, {90, {}}, {180, {}}}};
     struct TransitionClip {

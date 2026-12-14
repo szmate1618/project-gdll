@@ -619,6 +619,19 @@ int main() try {
         require(glm::distance(plantedWrist, glm::vec3(-arm.s * .21f, 1.496f, -.06f)) < .005f,
                 "Joining during the pull-up lost a high ledge contact");
     }
+    p.movement.feet = {0,.6f,.345f};
+    p.movement.posture = 0;
+    p.movement.vault = viewer::PlayerVault{{0,.002f,.7f}, {0,2.1f,0}, {0,2.102f,-.6f},
+                                            viewer::PlayerVault::hangProgress, true};
+    p.melee.striking = 1;
+    for (double time : {2., 2.05, 2.1}) {
+        sample(time);
+        for (const auto& arm : {left, right}) {
+            const auto wrist = point(*playback.palette(2), arm.hand, arm.wrist);
+            require(glm::distance(wrist, glm::vec3(-arm.s * .21f, 2.146f, -.06f)) < .005f,
+                    "Joining mid-hang lost a wrist to an outstanding hand action");
+        }
+    }
     playback.clear();
     require(!playback.palette(6) && !playback.palette(7), "Reconnect retained actors");
 } catch (const std::exception& e) {

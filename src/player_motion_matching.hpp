@@ -45,7 +45,15 @@ struct PlayerMotionMatch {
 
 // One-shot entry and playback are independent of the looping stride clock.
 struct PlayerTransition {
-    enum class Kind { start, sideStart, stop, sprintStop, sideStop, cut, sprintCut, none };
+    enum class Kind {
+        start, sideStart, stop, sprintStop, sideStop, cut, sprintCut,
+        diagonalStart, backDiagonalStart, diagonalStop, diagonalSprintStop, backDiagonalStop,
+        backDiagonalSprintStop, diagonalCut, diagonalSprintCut, crossCut, sprintCrossCut, none
+    };
+    static bool isStart(Kind kind) {
+        return kind == Kind::start || kind == Kind::sideStart ||
+               kind == Kind::diagonalStart || kind == Kind::backDiagonalStart;
+    }
     Kind kind = Kind::none;
     bool mirrored = false;
     float age = 0, weight = 0;

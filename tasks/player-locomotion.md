@@ -5,6 +5,19 @@ characters, up to [eight per session](../multiplayer/protocol.hpp). This
 includes movement, animation, IK, traversal and motion matching.
 Keep zombie, dog and other NPC movement, navigation and animation unchanged.
 
+## Player animation and traversal
+
+- [x] Match [diagonal starts, stops and changes of direction](../tools/player_locomotion/diagonals.py)
+  at walking and running speeds, including playback from 20 Hz snapshots.
+- [x] Blend dedicated [crouch and prone clips](../tools/player_locomotion/postures.py)
+  with live hand and foot placement.
+- [x] Add hands-free hurdles, one-handed vaults, [ledge catches, drops and pull-ups](#ledge-grabs).
+  Replay the same paths in the demo, client prediction and server simulation.
+- [ ] Extend terrain adaptation beyond the current ramps and treads.
+- [ ] Coordinate hands, shoulders and balance with full-body IK.
+- [ ] Expand the animation debugging tools.
+- [ ] Polish multiplayer playback through packet loss and corrections.
+
 ## Turns and stairs
 
 - [x] Match 45°, 90° and 180° [turns in place](../tools/player_locomotion/turns.py)
@@ -22,7 +35,7 @@ Keep zombie, dog and other NPC movement, navigation and animation unchanged.
 ## Run the prototype
 
 The standalone OpenGL demo uses the game's [FPSController](../src/fps_controller.hpp)
-and collision system. It [blends 22 motion clips](../src/player_gaits.cpp)
+and collision system. It [blends 38 motion clips](../src/player_gaits.cpp)
 and applies the [live foot solver](../src/player_locomotion.cpp) to a
 [shared player rig](../src/player_rig.cpp). A vertex shader
 skins the current pose. The [motion library](../assets/player/README.md)
@@ -68,11 +81,15 @@ python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" 
 | Right drag, scroll wheel | Orbit independently, zoom |
 | Shift + W | Run straight at a low barrier to vault automatically |
 | Space | Jump, vault a low barrier or climb onto a platform while moving forward |
+| Shift + W + Space | Catch a higher ledge |
+| Space while hanging | Pull up after releasing the original jump |
+| S or Left Ctrl while hanging | Let go and fall |
 | F | Toggle knee and contact markers. Teal marks planted feet. Orange marks landing targets or wrist targets. |
 | P | Start or stop the stairs and jump replay |
 | T | Start or stop the directional replay |
 | Y | Start or stop the figure-eight replay |
 | U | Start or stop the starts, stops and directional cuts replay |
+| K | Start or stop the diagonal transitions replay |
 | I | Start or stop the interrupted sprint, cut and reversals replay |
 | O | Start or stop the turn-in-place replay |
 | J | Start or stop the indoor staircase replay |
@@ -80,6 +97,7 @@ python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" 
 | V | Start or stop the stance and upper-body replay |
 | B | Start or stop the low vault replay |
 | N | Start or stop the running vault and platform climb replay |
+| L | Start or stop the hurdle, speed vault and ledge replay |
 | R, Esc | Reset to manual control, exit |
 
 Walk straight ahead to climb three 18 cm steps. The left lane has a ramp,
@@ -93,6 +111,8 @@ a sidestep and a retreat. Add `--blend-only` to any demo run to disable
 motion matching and compare the same inputs with the original clip blend.
 Pass `--transitions` for forward and lateral starts, walking and sprint
 stops, a cut to the right at a walk and a cut to the left at a sprint.
+Pass `--diagonals` for diagonal starts and stops in both directions, a
+45° cut and a switch between diagonals at walking and running speeds.
 Pass `--interruptions` to resume a sprint halfway through braking, cancel
 a side cut, switch between running forward and backward, then change
 directions repeatedly in a shuffle. Add `--no-inertia` to compare the
@@ -105,7 +125,9 @@ Pass `--stops` to see a 100 ms tap, a slow walk, walking and sprint stops,
 a reversal and a stop while holding forward against a wall.
 Pass `--stances` to see a crouch walk, two-handed reach, prone transition,
 crawl, turn, lean and recovery to standing.
-Those nine loops last 12 seconds. Pass `--vault` for a 5.5-second run over
+Pass `--ledge` for a 48 cm hurdle, a one-handed vault over 66 cm, then a
+drop and a second catch with a pull-up onto a 2.10 m platform, 18 m right
+of spawn. These loops last 12 seconds. Pass `--vault` for a 5.5-second run over
 the 76 cm and 90 cm barriers in the outer lane, 12 m to the right of spawn.
 Pass `--traversal` for a six-second run over an 86 cm barrier followed by
 a climb onto a 1.45 m platform, 12 m to the left of spawn. The script sends
@@ -145,7 +167,7 @@ The local first-person view and character editor stay unchanged.
   presentation clock freezes the gait while seats and hands can still follow
   their moving objects. Large corrections, long gaps, departures, reconnects,
   mission restarts and seat changes discard stale contacts.
-- [Protocol 96](../multiplayer/protocol.hpp) carries the run-up, current
+- [Protocol 97](../multiplayer/protocol.hpp) carries the run-up, current
   traversal and optional grip. Rebuild both client and server. An empty
   hand costs no grip bytes. A held prop adds a one-byte kind, a point in metres
   and, for replicated bodies, a stable ID. A grip editor with no body adds
@@ -208,11 +230,13 @@ takes over near idle.
 Brief changes can happen between the 10 Hz searches. On each upright
 update the [transition sampler](../src/player_gaits.cpp) checks for a
 sharp change in travel. It compares speed and direction at entry and
-one key ahead against seven [hand-keyed clips](../tools/player_locomotion/transitions.py)
+one key ahead against seven [straight and lateral transitions](../tools/player_locomotion/transitions.py),
+ten [diagonal transitions](../tools/player_locomotion/diagonals.py)
 and their mirrors. It favours a matching support foot and allows starts
-only on the first step out of rest. A cut redirects forward travel into
-a side step while the player keeps facing ahead. Reversals still use
-the pivot.
+only on the first step out of rest. A 45° and a 90° cut can begin
+with the same braking motion. The matcher keeps the entry phase and selects
+the diagonal exit once forward speed settles while lateral speed increases.
+Switching between diagonals has its own cut. Reversals still use the pivot.
 
 The selected transition shifts the hips and shoulders and changes arm
 swing. It plays once, retaining the stride's ankle timing. Its influence
@@ -299,11 +323,13 @@ The [posture layer](../src/player_posture.cpp) uses the controller's continuous
 posture (0 standing, 1 crouched, 2 prone). It follows partial transitions,
 reversals and blocked rises. The movement controller owns timing and clearance.
 
-- Shorten crouched steps and fold the hips, knees, chest and arms over the
-  live gait. Keep the setback relative to the chest as the hips turn diagonally.
+- Blend the crouched breathing, forward, backward and sideways cycles on
+  the current stride phase. Mirror lateral steps with a half-cycle shift
+  to preserve the planted foot. Keep the hip setback relative to the chest.
 - Lower the hands and stagger the legs into prone. The controller's anchor
-  stays near the head. Distance travelled and rotation advance a crawl cycle
-  with opposite arm and knee recovery. Probe under the pelvis, wrists and
+  stays near the head. Blend prone breathing into a crawl with opposite
+  arm and knee recovery. One cycle covers 84 cm of travel. Turning advances
+  the stroke as the body sweeps around the head. Probe under the pelvis, wrists and
   ankles on the local slope. Keep upright step targets separate for recovery.
 - Distribute view rotation over chest, neck and head. In prone, the chest
   stays supported as the head follows the view. Apply lean at the current eye height.
@@ -355,8 +381,10 @@ The controller checks the changing capsule along the whole route before
 committing. It rechecks each advance against live colliders. If a body moves
 into the path, the player falls from the last clear position. The camera can
 look around while the crossing direction stays fixed. The same jump and
-landing loads and landing noise apply. The rig braces the wrists on the lip,
-brings one knee through first and releases the hands before touchdown.
+landing loads and landing noise apply. Below 55 cm the player hurdles
+without touching the barrier. From 55 cm to below 72 cm the right hand
+braces while both legs swing left. Higher barriers use both palms and
+stagger the knees. Lower crossings finish sooner.
 
 ### Platform climbs
 
@@ -372,11 +400,25 @@ over the lip and stands 60 cm back from the edge. The lead foot plants first. Bo
 stay fixed while the torso rises. The same clearance, interruption, noise
 and exertion rules apply as for vaults.
 
-Both moves use the existing movement command. Prediction and authority each
+### Ledge grabs
+
+Within 85 cm of a platform above 1.55 m, hold **Shift + W** and press
+**Space**. The top must meet the same support, depth and headroom checks
+as a climb. Reach is the current ballistic rise plus 1.53 m, capped at
+2.25 m. A grab requires a jump press even after a running approach.
+
+The player pauses outside the wall with both hands on the lip. Release
+Space and press it again to pull up. If the route is now blocked, the
+player keeps hanging and can retry. Press **S** or **Left Ctrl** to drop.
+Gravity takes over immediately while the arms ease off the lip.
+
+All crossings use the existing movement command. Prediction and authority each
 find a path from their own scene. Checkpoints carry the running distance and
 a presence flag. Active paths add the move type, three world points and
-normalized progress. Reconciliation can replay the run-up, resume either
-move or cancel a prediction. Remote playback interpolates progress while
+normalized progress. A high climb pauses at exactly one quarter progress.
+The endpoints determine the vault variant, so protocol 97 adds no extra
+per-tick fields. Reconciliation can replay the run-up, restore a hang,
+resume a pull-up or cancel a prediction. Remote playback interpolates progress while
 keeping the hand targets fixed to the ledge.
 
 ### Requirements for the foot solver
@@ -431,7 +473,8 @@ reach limits, stale contacts, mixed stances, rotating two-hand grips and
 box corners. They check rim and floor contact through steering, looking
 and leaning, along with seat swaps and same-frame exits.
 [Traversal tests](../tests/test_player_vault.cpp) check run-up, stopping at
-cover, route clearance, interruption, replay and landing. The
+cover, route clearance, interruption, replay, landing, hanging, blocked
+pull-ups, retries and drops. The
 [multiplayer tests](../multiplayer/tests/test_multiplayer.cpp) also exercise
 delayed acknowledgement and a blocked landing known only to the server.
 
@@ -452,5 +495,5 @@ cmake --build build -j4 --target benchmark_player_locomotion
 
 Compare `matched_no_inertia` and `matched` on the `interruptions` rows for
 the I replay. The `blended` run also disables the stride search and the
-seven transition clips. On the `turns` rows it keeps the same footfall
+17 transition clips. On the `turns` rows it keeps the same footfall
 timing and uses the procedural weight shift instead of the turn keys.

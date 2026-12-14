@@ -10,7 +10,7 @@ namespace {
 using glm::vec3;
 constexpr vec3 up{0, 1, 0};
 constexpr float reach = .85f, maxHeight = .95f, maxDepth = .65f;
-constexpr float minClimb = .55f, maxClimb = 1.55f;
+constexpr float minClimb = .55f, maxClimb = 1.55f, maxLedge = 2.25f;
 constexpr float platformInset = .60f;
 constexpr float maxLandingChange = .18f;
 constexpr float runOutDistance = .24f, runOutStart = .60f;
@@ -31,12 +31,15 @@ VaultSample sample(const PlayerVault& path, float t, float radius, float tuckHei
     if (path.climb) {
         // Pull up outside the face, bring the tucked capsule over the lip,
         // then stand over the planted feet. The eye follows the same tuck.
-        const float lift = glm::smoothstep(.08f, .51f, t);
-        const float stand = glm::smoothstep(.63f, 1.f, t);
-        const float along = runUp * glm::smoothstep(0.f, .25f, t) +
-            (distance - runUp) * glm::smoothstep(.44f, .84f, t);
+        const bool ledge = path.style() == PlayerVault::Style::ledge;
+        const float lift = ledge ? glm::smoothstep(PlayerVault::hangProgress, .60f, t) : glm::smoothstep(.08f, .51f, t);
+        const float stand = glm::smoothstep(ledge ? .72f : .63f, 1.f, t);
+        const float approach = glm::smoothstep(0.f, PlayerVault::hangProgress, t);
+        const float along = runUp * approach + (distance - runUp) *
+            (ledge ? glm::smoothstep(.55f, .87f, t) : glm::smoothstep(.44f, .84f, t));
         auto feet = path.start + travel * (along / distance);
-        feet.y = glm::mix(path.start.y, path.landing.y, lift) + .065f * lift * (1 - stand);
+        const float hold = ledge ? glm::mix(path.start.y, path.ledge.y - 1.50f, approach) : path.start.y;
+        feet.y = glm::mix(hold, path.landing.y, lift) + .065f * lift * (1 - stand);
         const float tuck = std::min(1.f, (path.landing.y - path.start.y) / tuckHeight);
         return {feet, tuck * lift * (1 - stand)};
     }
@@ -62,6 +65,12 @@ bool clear(const CollisionWorld& world, vec3 feet, float radius, float height) {
 }
 } // namespace
 
+PlayerVault::Style PlayerVault::style() const {
+    const float rise = ledge.y - start.y;
+    if (climb) return rise > maxClimb ? Style::ledge : Style::climb;
+    return rise < .55f ? Style::hurdle : rise < .72f ? Style::speed : Style::twoHand;
+}
+
 bool PlayerVault::valid() const {
     const auto travel = horizontal(landing - start);
     const float distance = glm::length(travel);
@@ -74,7 +83,7 @@ bool PlayerVault::valid() const {
     const float rise = ledge.y - start.y;
     const float beyond = distance - approach;
     if (climb)
-        return rise >= minClimb && rise <= maxClimb && std::abs(beyond - platformInset) < .005f &&
+        return rise >= minClimb && rise <= maxLedge && std::abs(beyond - platformInset) < .005f &&
             std::abs(landing.y - ledge.y) <= .045f;
     return beyond > .4f && beyond < 1.55f && rise > 0 && rise <= maxHeight &&
            std::abs(landing.y - start.y) <= maxLandingChange;
@@ -108,12 +117,16 @@ std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const
 
     // Check top support across the palm span and through the crossing.
     const float jumpRise = jumpVelocity * jumpVelocity / (2 * config_.gravity);
-    const float ceiling = feet_.y + (climb ? std::min(maxClimb, jumpRise + .85f) :
-                                            std::min(maxHeight, jumpRise + .25f));
+    const float climbLimit = std::min(maxClimb, jumpRise + .85f);
+    const float grabLimit = input.run ? std::min(maxLedge, jumpRise + 1.53f) : climbLimit;
+    const float ceiling = feet_.y + (climb ? grabLimit : std::min(maxHeight, jumpRise + .25f));
     const auto top = [&](vec3 p) { return world.staticGroundAt(p.x, p.z, probe.y, ceiling); };
     const auto support = top(near->point + .06f * forward);
     if (!support) return {};
     if (climb) {
+        // A running grab cannot bypass the equipment limit on a low climb.
+        const float rise = support->height - feet_.y;
+        if (rise <= maxClimb && rise > climbLimit) return {};
         // Don't pair a short wall with an unrelated shelf above it.
         auto lip = near->point;
         lip.y = support->height - .04f;
@@ -144,18 +157,43 @@ std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const
     end.y = floor->height + (config_.radius + config_.skin) / floor->normal.y - config_.radius;
     PlayerVault path{feet_, {near->point.x, support->height, near->point.z}, end, 0, climb};
     if (!path.valid()) return {};
-    for (int i = 1; i <= pathSamples; ++i) {
-        const auto p = sample(path, float(i) / pathSamples, config_.radius, tuckHeight);
-        if (!clear(world, p.feet, config_.radius, postureHeight(p.posture))) return {};
-    }
+    if (!vaultClear(path, world)) return {};
     return path;
 }
 
-bool FPSController::advanceVault(float dt, const CollisionWorld& world) {
+bool FPSController::vaultClear(const PlayerVault& path, const CollisionWorld& world) const {
+    const float tuck = config_.height - stanceHeight(PlayerStance::Crouched);
+    for (int i = int(path.progress * pathSamples) + 1; i <= pathSamples; ++i) {
+        const auto p = sample(path, float(i) / pathSamples, config_.radius, tuck);
+        if (!clear(world, p.feet, config_.radius, postureHeight(p.posture))) return false;
+    }
+    return true;
+}
+
+bool FPSController::advanceVault(float dt, const CollisionWorld& world, const FPSInput& input, bool jump) {
     auto& path = *vault_;
-    const float duration = path.climb ? .93f + .30f * (path.ledge.y - path.start.y) :
-        .62f + .12f * glm::length(horizontal(path.landing - path.start));
-    const float next = std::min(1.f, path.progress + dt / duration);
+    const auto release = [&] {
+        vault_.reset();
+        horizontalVelocity_ = {};
+        verticalVelocity_ = 0;
+        return false;
+    };
+    if (path.hanging()) {
+        if (input.crouch || input.forward < -.5f || !clear(world, feet_, config_.radius, bodyHeight()))
+            return release();
+        // A fresh jump is required. If the landing filled up while hanging,
+        // keep the grip and let the player retry or drop.
+        if (!jump || !vaultClear(path, world)) return true;
+    }
+    const auto style = path.style();
+    const float crossing = style == PlayerVault::Style::hurdle ? .46f :
+                           style == PlayerVault::Style::speed ? .54f : .62f;
+    const float duration = style == PlayerVault::Style::ledge ? 1.95f :
+        path.climb ? .93f + .30f * (path.ledge.y - path.start.y) :
+        crossing + .12f * glm::length(horizontal(path.landing - path.start));
+    const float end = style == PlayerVault::Style::ledge && path.progress < PlayerVault::hangProgress
+        ? PlayerVault::hangProgress : 1.f;
+    const float next = std::min(end, path.progress + dt / duration);
     const int steps = std::max(1, int(std::ceil((next - path.progress) * pathSamples)));
     const float tuck = config_.height - stanceHeight(PlayerStance::Crouched);
     const auto previous = feet_;
@@ -164,10 +202,7 @@ bool FPSController::advanceVault(float dt, const CollisionWorld& world) {
         if (!clear(world, p.feet, config_.radius, postureHeight(p.posture))) {
             // A moving body entered the route. Drop from the last clear
             // position and let ordinary collision and gravity take over.
-            vault_.reset();
-            horizontalVelocity_ = {};
-            verticalVelocity_ = 0;
-            return false;
+            return release();
         }
         feet_ = p.feet;
         posture_ = p.posture;
@@ -181,6 +216,10 @@ bool FPSController::advanceVault(float dt, const CollisionWorld& world) {
     verticalVelocity_ = velocity.y;
     stance_ = posture_ > 0 ? PlayerStance::Crouched : PlayerStance::Standing;
     path.progress = next;
+    if (path.hanging()) {
+        horizontalVelocity_ = {};
+        verticalVelocity_ = 0;
+    }
     if (next == 1) {
         vault_.reset();
         snapToGround(world, .025f);

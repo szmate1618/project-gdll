@@ -244,7 +244,8 @@ void Snapshots::apply(Scene& scene, double now) {
             // ledge fixed under the wrists while the body crosses.
             if (auto& path = p.movement.vault) {
                 const auto& old = before.movement.vault;
-                if (old && old->start == path->start && old->landing == path->landing)
+                if (old && old->start == path->start && old->landing == path->landing &&
+                    old->climb == path->climb && old->ledge == path->ledge)
                     path->progress = glm::mix(old->progress, path->progress, t);
                 else if (!old && before.movement.grounded)
                     path->progress *= t;

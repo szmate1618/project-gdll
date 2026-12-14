@@ -22,6 +22,7 @@ struct PlayerLegPose {
 
 struct PlayerArmSupport {
     glm::vec3 wrist{}, normal{0, 1, 0};
+    float weight = 1; // Zero on the free side of a one-handed vault.
 };
 
 struct PlayerLocomotionPose {
@@ -32,7 +33,7 @@ struct PlayerLocomotionPose {
     PlayerGaitPose gait;
     std::array<PlayerLegPose, 2> legs; // Left, right.
     std::array<PlayerArmSupport, 2> supports; // World-space crawl or vault contacts.
-    float vaultSupport = 0; // Weight of the two planted hands.
+    float vaultSupport = 0; // Common reach and release envelope.
 };
 
 // One instance per player on foot. Feed successive solved movement samples,

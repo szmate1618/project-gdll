@@ -731,7 +731,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 96. Rebuild both client and server together.
+The current wire protocol is version 97. Rebuild both client and server together.
 Sword, Axe, and gripped crafted items use left click and drag for swings and
 right click for one forward thrust per press. The server owns contacts and
 damage; snapshots publish attack kind, stopped contact pose, and latched
@@ -1094,10 +1094,13 @@ Run straight at a narrow barrier with **Shift + W** for an
 [automatic vault](../tasks/player-locomotion.md#low-vaults). Release Shift
 before reaching 85 cm to stop against cover. Hold **W** and press **Space**
 within that distance to vault manually or [climb onto a higher
-platform](../tasks/player-locomotion.md#platform-climbs). The server checks
+platform](../tasks/player-locomotion.md#platform-climbs). Above 1.55 m,
+use **Shift + W + Space** to [catch a ledge](../tasks/player-locomotion.md#ledge-grabs)
+up to 2.25 m. Press **Space** again to pull up or **S** or **Left Ctrl** to
+drop. The server checks
 the approach, path and landing independently. Snapshots include the running
 distance and, during traversal, the move type, takeoff, ledge, landing and
-progress. A correction can resume either move, keep a runner grounded or
+progress. A correction can restore a hang or pull-up, keep a runner grounded or
 restore an ordinary jump. Other clients use the same ledge for hand contact.
 
 The camera interpolates position every rendered frame between the last two

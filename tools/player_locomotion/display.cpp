@@ -60,7 +60,8 @@ void Display::draw(const viewer::PlayerLocomotionPose& pose, const viewer::Playe
     glUniform3fv(uniform("feet[1]"), 1, glm::value_ptr(pose.legs[1].foot.sole));
     glUniform3fv(uniform("wrists[0]"), 1, glm::value_ptr(pose.supports[0].wrist));
     glUniform3fv(uniform("wrists[1]"), 1, glm::value_ptr(pose.supports[1].wrist));
-    glUniform1f(uniform("prone"), std::max(pose.vaultSupport, glm::smoothstep(1.f, 2.f, pose.posture)));
+    const float weight = std::max(pose.vaultSupport, glm::smoothstep(1.f, 2.f, pose.posture));
+    glUniform2f(uniform("wristWeights"), weight * pose.supports[0].weight, weight * pose.supports[1].weight);
     glUniform1i(uniform("course"), 1);
     glDrawArrays(GL_TRIANGLES, 0, courseSize_);
     glUniform1i(uniform("course"), 0);

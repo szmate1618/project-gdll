@@ -51,6 +51,30 @@ void gaitSampling() {
     }
 }
 
+void postureSampling() {
+    const auto& library = clips();
+    require(library.hasPostures(), "Missing low gait library");
+    const auto walk = library.sample(1, .125f, 0, {1, 0}, 1);
+    const auto back = library.sample(1, .125f, 0, {-1, 0}, 1);
+    require(walk.sides[1].pitch > .1f && back.sides[1].pitch < 0 &&
+            glm::distance(elbowDirection(walk, 0), elbowDirection(back, 0)) > .2f,
+            "Crouched backstep reused the forward swing");
+    const auto left = library.sample(1, .25f, 0, {0, -1}, 1);
+    const auto right = library.sample(1, .75f, 0, {0, 1}, 1);
+    require(left.sway.x > .05f && left.sway.x == -right.sway.x &&
+            left.sides[1].lift == right.sides[0].lift && left.sides[0].lift == 0,
+            "Crouched sidestep mirrored the wrong contact");
+    const auto low = library.sample(0, 0, .9, {}, 1);
+    require(low.sway.y > .009f && glm::distance(low.sway, library.sample(0, .3f, 4.5, {}, 1).sway) < .0001f,
+            "Crouch idle lost its breathing cycle");
+    const auto rest = library.prone(0, 0, 0);
+    const auto stroke = library.prone(.25f, 0, 1);
+    require(glm::distance(elbowDirection(rest, 0), elbowDirection(library.prone(.25f, .95, 0), 0)) > .01f &&
+            stroke.sway.x < -.038f && library.prone(.75f, 0, 1).sway.x == -stroke.sway.x &&
+            library.prone(1, 0, 1).sides[0].lift > .046f && library.prone(.5f, 0, 1).sides[1].lift > .046f,
+            "Crawl did not alternate the shoulder roll and recovering leg");
+}
+
 void directionalSampling() {
     const auto& library = clips();
     for (float speed : {1.15f, 2.4f, 3.5f, 5.25f}) {
@@ -476,17 +500,26 @@ void transitionEntry() {
             require(gait.sides[i].lift == stride.sides[i].lift && gait.sides[i].pitch == stride.sides[i].pitch,
                     "Transition replaced live ankle motion");
     }
+    for (float side : {-1.f, 1.f}) {
+        PlayerTransition clip;
+        auto gait = stride;
+        clips().applyTransition(gait, clip, {-3.45f, side * 3.45f}, {-2.8f, side * 2.8f}, {}, .05f);
+        require(clip.kind == PlayerTransition::Kind::backDiagonalSprintStop && clip.mirrored == (side < 0),
+                "Backward diagonal sprint ended in a forward stop");
+    }
 }
 
-void transitionReplay(const CollisionWorld& world, int rate, const std::vector<FPSState>& snapshots = {}) {
+void transitionReplay(const CollisionWorld& world, int rate, bool diagonal, const std::vector<FPSState>& snapshots = {}) {
     using Kind = PlayerTransition::Kind;
-    Trial trial(world, rate, locomotion::transitionSpawn.x, locomotion::transitionSpawn.z);
+    const auto spawn = diagonal ? locomotion::diagonalSpawn : locomotion::transitionSpawn;
+    Trial trial(world, rate, spawn.x, spawn.z);
     std::vector<Kind> sequence;
     Kind last = Kind::none;
     for (int tick = 0; tick < rate * 12; ++tick) {
         const auto before = trial.motion.pose().gait;
         if (snapshots.empty()) {
-            trial.tick(locomotion::transitionReplay(float(tick) / rate));
+            const float time = float(tick) / rate;
+            trial.tick(diagonal ? locomotion::diagonalReplay(time) : locomotion::transitionReplay(time));
         } else {
             // Present the same movement with only the root available between 20 Hz snapshots.
             const float p = float(tick + 1) * 20 / rate;
@@ -500,28 +533,43 @@ void transitionReplay(const CollisionWorld& world, int rate, const std::vector<F
         if (clip.weight > .4f && clip.kind != last) {
             sequence.push_back(clip.kind);
             last = clip.kind;
-            if (clip.kind == Kind::cut || clip.kind == Kind::sprintCut)
+            if (diagonal && clip.kind >= Kind::diagonalStart) {
+                const bool left = clip.kind == Kind::backDiagonalStart || clip.kind == Kind::backDiagonalStop ||
+                                  clip.kind == Kind::crossCut || clip.kind == Kind::diagonalSprintCut;
+                if (clip.kind != Kind::diagonalStop)
+                    require(clip.mirrored == left, "Diagonal loaded the wrong side");
+            } else if (clip.kind == Kind::cut || clip.kind == Kind::sprintCut)
                 require(clip.mirrored == (clip.kind == Kind::sprintCut), "Cut leaned into the wrong turn");
         }
         for (int i = 0; i < 2; ++i)
             require(glm::distance(elbowDirection(before, i), elbowDirection(trial.motion.pose().gait, i)) < 14.f / rate,
                     "Arm snapped during a transition");
     }
-    require(sequence == std::vector<Kind>{Kind::start, Kind::stop, Kind::sideStart, Kind::sideStop,
+    if (diagonal) {
+        // A shared entry can be visible until a 45-degree exit is observable.
+        sequence.erase(std::remove_if(sequence.begin(), sequence.end(), [](Kind kind) {
+            return kind == Kind::cut || kind == Kind::sprintCut;
+        }), sequence.end());
+        require(sequence == std::vector<Kind>{Kind::diagonalStart, Kind::diagonalStop, Kind::backDiagonalStart,
+                    Kind::backDiagonalStop, Kind::start, Kind::diagonalCut, Kind::crossCut, Kind::diagonalStop,
+                    Kind::start, Kind::diagonalSprintCut, Kind::sprintCrossCut, Kind::diagonalSprintStop},
+                "Missing diagonal launch, brake or directional cut");
+    } else require(sequence == std::vector<Kind>{Kind::start, Kind::stop, Kind::sideStart, Kind::sideStop,
                 Kind::start, Kind::sprintStop, Kind::start, Kind::cut, Kind::sideStop,
                 Kind::start, Kind::sprintCut, Kind::sideStop}, "Missed or repeated a transition");
     require(trial.motion.transition().kind == Kind::none, "Transition persisted at rest");
 }
 
-void transitionSnapshots(const CollisionWorld& world) {
+void transitionSnapshots(const CollisionWorld& world, bool diagonal) {
     FPSController player;
-    require(player.spawn(locomotion::transitionSpawn, world), "Snapshot replay spawn failed");
+    require(player.spawn(diagonal ? locomotion::diagonalSpawn : locomotion::transitionSpawn, world), "Snapshot replay spawn failed");
     std::vector<FPSState> snapshots{player.movementState()};
     for (int tick = 0; tick < 60 * 12; ++tick) {
-        player.update(1.f / 60, locomotion::transitionReplay(float(tick) / 60), world);
+        const float time = float(tick) / 60;
+        player.update(1.f / 60, diagonal ? locomotion::diagonalReplay(time) : locomotion::transitionReplay(time), world);
         if ((tick + 1) % 3 == 0) snapshots.push_back(player.movementState());
     }
-    for (int rate : {30, 60, 120, 144}) transitionReplay(world, rate, snapshots);
+    for (int rate : {30, 60, 120, 144}) transitionReplay(world, rate, diagonal, snapshots);
 }
 
 void inertialization() {
@@ -960,6 +1008,59 @@ void vaultPose(const CollisionWorld& world, int rate) {
             "Vault course did not clear both barriers");
 }
 
+void ledgePose(const CollisionWorld& world, int rate) {
+    using Style = PlayerVault::Style;
+    Trial trial(world, rate, locomotion::ledgeSpawn.x, locomotion::ledgeSpawn.z);
+    glm::vec3 previous[2]{};
+    bool hurdle = false, speed = false, drop = false, pulling = false, standing = false;
+    int catches = 0;
+    for (int frame = 0; frame < 12 * rate; ++frame) {
+        const auto before = trial.player.movementState();
+        const auto& pose = trial.tick(locomotion::ledgeReplay(float(frame) / rate));
+        const auto state = trial.player.movementState();
+        const auto& path = state.vault;
+        const auto skin = playerSkinMatrices(pose);
+        if (path && path->hanging() && (!before.vault || !before.vault->hanging())) ++catches;
+        if (before.vault && before.vault->hanging() && !path)
+            drop = !state.grounded && state.verticalVelocity < 0;
+        for (int i : {0, 1}) {
+            const playerRig::Side arm(i);
+            const auto wrist = glm::vec3(skin[arm.hand] * glm::vec4(arm.wrist, 1));
+            if ((path && path->climb) || (catches == 1 && !state.grounded))
+                require(glm::distance(previous[i], wrist) < 10.f / rate, "Wrist snapped during grab or drop");
+            previous[i] = wrist;
+            if (!path) continue;
+            const auto lip = path->ledge;
+            const auto& leg = pose.legs[i];
+            if (leg.foot.sole.z < lip.z && (path->climb || leg.foot.sole.z > lip.z - .36f))
+                require(leg.foot.sole.y >= lip.y - .002f, "Foot passed through the obstacle");
+            if (path->style() == Style::hurdle) {
+                require(pose.vaultSupport == 0, "Hurdle planted a hand");
+                hurdle = true;
+            }
+            if (path->style() == Style::speed && pose.vaultSupport == 1) {
+                require(pose.supports[i].weight == float(i), "Speed vault needed both hands");
+                speed = true;
+            }
+            if (path->climb) {
+                require(wrist.z > lip.z || wrist.y >= lip.y, "Grab crossed the platform face");
+                if (path->hanging())
+                    require(pose.vaultSupport == 1 && !leg.planted && leg.knee.z > lip.z,
+                            "Hang lost hand support or put the knee inside the wall");
+                pulling |= path->progress > PlayerVault::hangProgress && pose.vaultSupport == 1;
+                standing |= pose.legs[0].planted && pose.legs[1].planted;
+            }
+            if (pose.vaultSupport * pose.supports[i].weight == 1) {
+                const auto target = lip + glm::vec3(i ? .21f : -.21f, .046f, -.06f);
+                require(glm::distance(wrist, target) < .005f, "Hand slid off the lip");
+            }
+        }
+    }
+    require(hurdle && speed && catches == 2 && drop && pulling && standing &&
+            trial.player.grounded() && trial.player.feet().y > 2.09f && trial.player.feet().z < -9,
+            "Incomplete ledge replay");
+}
+
 void traversalPose(const CollisionWorld& world, int rate, bool lateJump) {
     Trial trial(world, rate, locomotion::climbLane, 4.2f);
     int contacts[2]{};
@@ -1092,10 +1193,12 @@ int main() try {
     const viewer::CollisionWorld world(locomotion::course());
     const viewer::CollisionWorld visible(locomotion::course(true));
     gaitSampling();
+    postureSampling();
     directionalSampling();
     motionSearch();
     transitionEntry();
-    transitionSnapshots(world);
+    transitionSnapshots(world, false);
+    transitionSnapshots(world, true);
     inertialization();
     for (const int rate : {30, 60, 120}) {
         postures(world, rate);
@@ -1104,7 +1207,8 @@ int main() try {
         directionalTravel(world, rate);
         directionReplay(world, rate);
         curveReplay(world, rate);
-        transitionReplay(world, rate);
+        transitionReplay(world, rate, false);
+        transitionReplay(world, rate, true);
         interruptions(world, rate);
         pivot(world, rate);
         turnClips(world, rate);
@@ -1115,6 +1219,7 @@ int main() try {
         stairFlights(world, visible, rate);
         runAndJump(world, rate);
         vaultPose(world, rate);
+        ledgePose(world, rate);
         traversalPose(world, rate, false);
         traversalPose(world, rate, true);
         jumpPose(world, rate, false);

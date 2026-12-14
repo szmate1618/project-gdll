@@ -7,12 +7,16 @@
 namespace locomotion {
 constexpr float vaultLane = 12.f; // X centre, beyond the flat running lane.
 constexpr float climbLane = -12.f;
+constexpr glm::vec3 ledgeSpawn{18.f, 1.7f, 3.2f};
+viewer::FPSInput ledgeReplay(float seconds);
 viewer::FPSInput traversalReplay(float seconds);
 viewer::FPSInput directionReplay(float seconds);
 constexpr glm::vec3 curveSpawn{0, 1.7f, 20.f};
 viewer::FPSInput curveReplay(float seconds);
 constexpr glm::vec3 transitionSpawn{0, 1.7f, 23.f};
 viewer::FPSInput transitionReplay(float seconds);
+constexpr glm::vec3 diagonalSpawn{0, 1.7f, 27.f};
+viewer::FPSInput diagonalReplay(float seconds);
 constexpr glm::vec3 interruptionSpawn{0, 1.7f, 30.f};
 viewer::FPSInput interruptionReplay(float seconds);
 viewer::FPSInput turnReplay(float seconds);

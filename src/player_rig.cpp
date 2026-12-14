@@ -70,12 +70,13 @@ void poseArm(Arm& arm, const playerRig::Side& side, vec3 shoulder, const PlayerL
         const auto hand = view * glm::mat3_cast(pitch(83));
         reachFor(arm, side, shoulder, shoulder + offset, side.s * .4f * view[0] - up, hand, hand[0], body.reach);
     }
-    if (pose.posture > 1 || pose.vaultSupport > 0) {
-        const auto& support = pose.supports[i];
+    const auto& support = pose.supports[i];
+    const float brace = pose.vaultSupport * support.weight;
+    if (pose.posture > 1 || brace > 0) {
         const auto ground = frame(support.normal, yaw(pose.torsoYaw - 90.f) * front);
         const auto hand = ground * glm::mat3_cast(pitch(76));
-        const float weight = std::max(pose.vaultSupport, glm::smoothstep(1.f, 1.65f, pose.posture));
-        if (pose.vaultSupport > 0) {
+        const float weight = std::max(brace, glm::smoothstep(1.f, 1.65f, pose.posture));
+        if (brace > 0) {
             // A high reach can reverse the forearm. Interpolating each bone
             // separately can flip the wrist through the wall halfway up.
             const auto freeWrist = shoulder - arm.upper[1] * glm::distance(side.shoulder, side.elbow)
