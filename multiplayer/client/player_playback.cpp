@@ -1,0 +1,164 @@
+#include "player_playback.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace multiplayer {
+namespace {
+constexpr double interval = 3; // Server ticks per 20 Hz snapshot.
+constexpr double maxGap = 15; // Discard a quarter-second break in motion history.
+
+const PlayerState* find(const Snapshot& frame, std::uint32_t id) {
+    for (const auto& p : frame.players) if (p.id == id) return &p;
+    return nullptr;
+}
+
+bool continuous(const PlayerState& before, const PlayerState& after, double ticks) {
+    if (ticks > maxGap || before.vehicle != after.vehicle || before.seat != after.seat ||
+        (before.health > 0) != (after.health > 0)) return false;
+    if (after.vehicle != noVehicle) return true;
+    const auto& a = before.movement;
+    const auto& b = after.movement;
+    // A missing posture transition could otherwise create a prone vault.
+    if (b.vault && a.posture > 1) return false;
+    // Keep an actual correction visible to the foot solver in a single
+    // update. Spreading a teleport across plausible strides leaves stale feet.
+    const float span = float(ticks / 60.);
+    const auto delta = b.feet - a.feet;
+    const float fall = std::max(std::abs(a.verticalVelocity), std::abs(b.verticalVelocity));
+    return glm::length(glm::vec2(delta.x,delta.z)) <= .4f + 9 * span &&
+           std::abs(delta.y) <= .4f + std::max(9.f, fall) * span;
+}
+
+bool onFoot(const PlayerState& p) {
+    return p.vehicle == noVehicle && p.health > 0 && p.movement.grounded && !p.movement.vault;
+}
+
+// Integrate the piecewise-linear path over a short symmetric window. A
+// velocity change at the middle sample contributes (radius - distance)^2
+// / (4 * radius) times the velocity difference. This preserves constant
+// travel exactly and rounds a correction without adding a frame of lag.
+glm::vec3 correction(const std::deque<Snapshot>& history, std::size_t middle, const PlayerState& p,
+                     double tick, double lateEndpoint) {
+    if (!middle || middle + 1 == history.size()) return {};
+    const auto& a = history[middle-1];
+    const auto& b = history[middle];
+    const auto& c = history[middle+1];
+    if (b.tick == lateEndpoint) return {};
+    const double left = double(b.tick - a.tick), right = double(c.tick - b.tick);
+    const double radius = std::min({interval, left, right});
+    const double overlap = radius - std::abs(tick - b.tick);
+    if (overlap <= 0) return {};
+    const auto* previous = find(a, p.id);
+    const auto* next = find(c, p.id);
+    if (!previous || !next || !onFoot(p) || !onFoot(*previous) || !onFoot(*next) ||
+        !continuous(*previous,p,left) || !continuous(p,*next,right)) return {};
+    const auto incoming = (p.movement.feet - previous->movement.feet) / float(left);
+    const auto outgoing = (next->movement.feet - p.movement.feet) / float(right);
+    return (outgoing - incoming) * float(overlap * overlap / (4 * radius));
+}
+
+void interpolate(PlayerState& p, const PlayerState& before, float t, glm::vec3 shift) {
+    auto& movement = p.movement;
+    const auto& old = before.movement;
+    movement.feet = glm::mix(old.feet, movement.feet, t) + shift;
+    const auto turn = [t](float from, float to) {
+        return std::remainder(from + t * std::remainder(to - from, 360.f), 360.f);
+    };
+    movement.bodyYawDegrees = turn(old.bodyYawDegrees, movement.bodyYawDegrees);
+    p.yaw = turn(before.yaw, p.yaw);
+    p.pitch = glm::mix(before.pitch, p.pitch, t);
+    movement.verticalVelocity = glm::mix(old.verticalVelocity, movement.verticalVelocity, t);
+    if (t < .5f) movement.grounded = old.grounded;
+    movement.lean = glm::mix(old.lean, movement.lean, t);
+    movement.posture = glm::mix(old.posture, movement.posture, t);
+    // Keep the ledge fixed under the wrists. Only progress changes.
+    if (auto& path = movement.vault) {
+        const auto& from = old.vault;
+        if (from && from->start == path->start && from->landing == path->landing &&
+            from->climb == path->climb && from->ledge == path->ledge)
+            path->progress = glm::mix(from->progress, path->progress, t);
+        else if (!from && old.grounded)
+            path->progress *= t;
+        movement.grounded = false;
+    }
+    p.melee = viewer::interpolatePlayerBodyPose(before.melee,p.melee,t);
+    if (p.melee.enabled) {
+        p.melee.eye += shift;
+        for (auto& part : p.melee.parts) part[3] += glm::vec4(shift, 0);
+    }
+    // Physical grips belong to the displayed object, independent of the
+    // smoothed root. Only a prop without a replica needs a buffered point.
+    if (p.grip && before.grip && p.grip->space == PlayerGrip::Space::World &&
+        before.grip->space == PlayerGrip::Space::World &&
+        glm::distance(p.grip->point, before.grip->point) < .5f)
+        p.grip->point = glm::mix(before.grip->point, p.grip->point, t);
+}
+} // namespace
+
+double PlayerPlayback::keepFrom() const { return tick_ - interval; }
+
+void PlayerPlayback::advance(double target, double latest, double now) {
+    const double elapsed = std::max(0., now - lastTime_);
+    lastTime_ = std::max(lastTime_, now);
+    if (!initialized_ || latest - tick_ > maxGap || elapsed > maxGap / 60.) {
+        tick_ = target;
+        lateEndpoint_ = -1;
+        started_ = false;
+        initialized_ = true;
+    } else if (elapsed > 0 && (started_ || target > tick_)) {
+        // Wait for the initial buffer to fill, then repay timing errors
+        // gradually. A burst delivered at one timestamp spends no extra time.
+        const double normal = 60 * elapsed;
+        const double error = target - tick_ - normal;
+        double step = normal + std::clamp(error * -std::expm1(-elapsed / .25), -.1 * normal, .15 * normal);
+        if (!started_) step = std::min(step, target - tick_);
+        started_ = true;
+
+        // When a packet is late, use the final 50 ms of confirmed travel
+        // over 100 ms. Integrating a linear deceleration in remaining time
+        // makes the stop independent of the number of rendered frames.
+        const double remaining = latest - tick_;
+        if (step > remaining - interval) {
+            const double coast = 2 * std::sqrt(interval * std::min(remaining, interval));
+            const double left = std::max(0., coast - (step - std::max(0., remaining - interval)));
+            tick_ = latest - left * left / (4 * interval);
+        } else tick_ += step;
+    }
+    // Never retroactively round an endpoint already shown during starvation.
+    if (latest - tick_ < interval) lateEndpoint_ = latest;
+}
+
+void PlayerPlayback::sample(const std::deque<Snapshot>& history, double targetTick, double now) {
+    if (history.empty()) {
+        *this = {};
+        return;
+    }
+    const double first = double(history.front().tick), latest = double(history.back().tick);
+    if (tick_ < first || tick_ > latest) initialized_ = false;
+    advance(std::clamp(targetTick, first, latest), latest, now);
+    std::size_t i = 0;
+    while (i + 2 < history.size() && history[i+1].tick <= tick_) ++i;
+    const auto& a = history[i];
+    const auto& b = history.size() == 1 ? a : history[i + 1];
+    players_ = b.players;
+    const double ticks = double(b.tick - a.tick);
+    if (ticks == 0) return;
+    const float t = float(std::clamp((tick_ - a.tick) / ticks, 0., 1.));
+    for (auto& p : players_) {
+        const auto* before = find(a, p.id);
+        if (!before || !continuous(*before,p,ticks)) continue;
+        glm::vec3 shift{};
+        if (onFoot(*before) && onFoot(p)) {
+            shift = correction(history, i, *before, tick_, lateEndpoint_) +
+                    correction(history, i+1, p, tick_, lateEndpoint_);
+            // Do not smooth vertical steps across a curb or pull a player
+            // more than a shoe width away from the buffered position.
+            shift.y = 0;
+            const float length = glm::length(shift);
+            if (length > .10f) shift *= .10f / length;
+        }
+        interpolate(p, *before, t, shift);
+    }
+}
+} // namespace multiplayer

@@ -2,6 +2,7 @@
 #include "scene.hpp"
 #include "ragdoll_playback.hpp"
 #include "vehicle_playback.hpp"
+#include "player_playback.hpp"
 #include "zombie_prediction.hpp"
 #include "zombie_presentation_clock.hpp"
 #include "dog_playback.hpp"
@@ -21,7 +22,8 @@ public:
     const Snapshot& latest() const { return frames_.back(); }
     bool empty() const { return frames_.empty(); }
     void apply(Scene& scene, double now);
-    const std::vector<PlayerState>& players() const { return players_; }
+    const std::vector<PlayerState>& players() const { return playerPlayback_.players(); }
+    double playerSeconds() const { return playerPlayback_.seconds(); }
     const std::vector<viewer::GrenadePose>& grenades() const { return grenades_; }
     std::vector<viewer::MuzzleFlashLight> explosionLights(double now) const;
     std::vector<viewer::GrenadeExplosion> explosions(double now) const;
@@ -46,7 +48,7 @@ private:
     void applyZombies(Scene& scene, double now, double estimatedServerTick);
     void forgetZombie(std::uint32_t id);
     std::deque<Snapshot> frames_;
-    std::vector<PlayerState> players_;
+    PlayerPlayback playerPlayback_;
     std::vector<viewer::GrenadePose> grenades_;
     VehiclePlayback vehicles_;
     DogPlayback dogs_;

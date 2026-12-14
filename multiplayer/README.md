@@ -1117,8 +1117,12 @@ vehicle transitions reset that history so the camera does not blend across a
 teleport or seat change. See [movement prediction](client/prediction.cpp) and
 the [client session loop](client/session.cpp).
 
-Other players, doors and boxes use buffered snapshot interpolation. Living
-zombies predict their current root and animation clocks without a playback delay;
+Other players, doors and boxes use buffered snapshot interpolation. The
+[player clock](../tasks/player-locomotion.md#packet-loss-and-corrections)
+slows at the end of the buffer and catches up gradually after a burst.
+Grounded player motion smooths small horizontal corrections while the rig
+keeps hand targets on the displayed props. The player clock never predicts
+beyond the latest snapshot. Living zombies predict their current root and animation clocks without a playback delay;
 ragdolls predict their physical poses without a playback buffer. Fixed asset
 normalization stays separate from root motion, preserving size through turns.
 Remote players draw in the opaque pass before glass and rain.

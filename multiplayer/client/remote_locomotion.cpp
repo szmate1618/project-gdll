@@ -210,7 +210,10 @@ void RemoteLocomotion::update(const std::vector<PlayerState>& players, std::uint
             continue;
         }
         const auto& movement = p.movement;
-        const bool reset = created || actor.seated || seconds < actor.time;
+        // An authoritative warp can arrive just as the player buffer
+        // empties. A stopped clock must not leave the rig at the old root.
+        const bool warp = seconds == actor.time && glm::distance(movement.feet, actor.feet) > .4f;
+        const bool reset = created || actor.seated || seconds < actor.time || warp;
         const float dt = reset ? 0 : static_cast<float>(seconds - actor.time);
         if (!reset && dt == 0 && !p.grip) continue;
         const viewer::PlayerGround ground(world, sources.stairs);

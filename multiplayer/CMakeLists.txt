@@ -40,7 +40,7 @@ viewer_warnings(multiplayer_paths)
 
 add_library(multiplayer_core STATIC server/dog_replication.cpp client/dog_playback.cpp client/flashlights.cpp protocol.cpp session_settings.cpp procedural_race_session.cpp race_level.cpp race_progress.cpp server/race_session.cpp client/session_setup.cpp client/host_setup.cpp inventory_state.cpp ragdoll_pose_codec.cpp character_appearance_data.cpp character_appearances.cpp scene.cpp resources.cpp asset_validation.cpp network.cpp fragments.cpp
     outgoing_snapshots.cpp signals.cpp server/birds.cpp server/world.cpp server/vehicle_seats.cpp server/replication.cpp server/zombie_selection.cpp
-    server/sounds.cpp server/vehicle_replication.cpp client/prediction.cpp client/snapshots.cpp client/vehicle_playback.cpp client/ragdoll_interpolation.cpp
+    server/sounds.cpp server/vehicle_replication.cpp client/prediction.cpp client/snapshots.cpp client/player_playback.cpp client/vehicle_playback.cpp client/ragdoll_interpolation.cpp
     client/blood_playback.cpp client/ragdoll_playback.cpp client/zombie_prediction.cpp client/zombie_presentation_clock.cpp client/firearm_hits.cpp client/weapon_feedback.cpp client/weapon_audio.cpp client/sound_cues.cpp client/remote_weapon_playback.cpp)
 target_include_directories(multiplayer_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(multiplayer_core PUBLIC viewer_sleep_world)
@@ -399,6 +399,14 @@ if(BUILD_TESTING)
         target_compile_definitions(test_remote_locomotion PRIVATE VIEWER_PLAYER_GAITS="${VIEWER_PLAYER_GAITS}")
         viewer_warnings(test_remote_locomotion)
         add_test(NAME multiplayer_remote_locomotion COMMAND test_remote_locomotion)
+
+        add_executable(test_player_playback tests/test_player_playback.cpp)
+        target_include_directories(test_player_playback PRIVATE "${PROJECT_SOURCE_DIR}/tests")
+        target_link_libraries(test_player_playback PRIVATE multiplayer_player_renderer)
+        target_compile_definitions(test_player_playback PRIVATE VIEWER_PLAYER_GAITS="${VIEWER_PLAYER_GAITS}")
+        viewer_warnings(test_player_playback)
+        add_dependencies(test_player_playback viewer_test_asset)
+        add_test(NAME multiplayer_player_playback COMMAND test_player_playback "${VIEWER_TEST_ASSET}")
 
         add_executable(test_players_render tests/test_players_render.cpp)
         target_include_directories(test_players_render PRIVATE "${PROJECT_SOURCE_DIR}/tests")

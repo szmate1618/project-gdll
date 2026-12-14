@@ -16,7 +16,7 @@ Keep zombie, dog and other NPC movement, navigation and animation unchanged.
 - [x] Adapt the [soles and body](../src/player_terrain.cpp) to curbs, uneven ground and steep grades.
 - [x] Coordinate both hands, shoulders, spine, hips and knees with [full-body IK](../src/player_body_ik.cpp).
 - [x] Inspect [clips, match costs, trajectories and foot targets](#inspect-a-step) in the demo.
-- [ ] Polish multiplayer playback through packet loss and corrections.
+- [x] Smooth [remote playback](#packet-loss-and-corrections) through packet loss and corrections.
 
 ## Turns and stairs
 
@@ -178,7 +178,8 @@ tool](../tools/player_locomotion/prepare.py) once with the same original FBX.
 
 ```bash
 cmake -S . -B build -DGD_VIEWER=ON -DGD_MULTIPLAYER=ON
-cmake --build build -j4 --target godollo_client godollo_server test_remote_locomotion test_players_render
+cmake --build build -j4 --target godollo_client godollo_server test_remote_locomotion test_player_playback test_players_render
+ctest --test-dir build -R '^multiplayer_(player_playback|remote_locomotion)$' --output-on-failure
 python3 tools/player_locomotion/prepare.py "$HOME/Downloads/Human+LowPoly1.fbx"
 ./build/multiplayer/test_players_render build/players
 ```
@@ -213,6 +214,26 @@ The local first-person view and character editor stay unchanged.
   the rig on foot and in valid seats. Death and unavailable seats fall back
   to the original renderer. The local view and held-object rendering stay
   unchanged.
+
+### Packet loss and corrections
+
+[Player playback](../multiplayer/client/player_playback.cpp) reads the same
+confirmed 20 Hz snapshots as the world. The player clock normally trails the
+newest packet by six server ticks (100 ms) at receipt. Late packets can
+stretch the final 50 ms of confirmed travel over about 100 ms. If no packet
+arrives, the body stops at its last confirmed position. A burst spends only
+the elapsed render time, with up to 15% catch-up while the history remains
+continuous. The rig advances by the same amount as the displayed root.
+Local prediction and the other world objects keep their existing clocks.
+
+A short symmetric average rounds changes in horizontal velocity over
+adjacent grounded samples, up to 50 ms on each side. It preserves constant
+travel and limits the adjustment to 10 cm. Physical arms move with the
+body, while world grips and stair heights keep their own coordinates.
+The filter never crosses a teleport, departure, death, jump, vault or seat
+change. Gaps over 250 ms discard the missing segment. A late packet cannot
+change a previously displayed endpoint, and a hard correction can replant
+both feet even if the animation clock is stopped.
 
 ### Private model and packaging
 
@@ -522,6 +543,10 @@ return to steady running and idle. Separate checks cover equivalent
 quaternion signs, repeated interruptions, varying frame times and resets.
 Posture checks include a partial reversal, a diagonal
 lean against a wall, alternating crawl reaches, a ramp and prone turns.
+The [packet loss replay](../multiplayer/tests/test_player_playback.cpp)
+runs at 30, 60, 120 and 144 Hz. It drops two consecutive updates, delivers
+three in one frame, holds through a longer outage, rejects a stale packet
+and exercises corrections, mission restart and reconnect.
 [Remote playback tests](../multiplayer/tests/test_remote_locomotion.cpp) cover
 pauses during braking, position corrections during a pivot, independent hand targets,
 reach limits, stale contacts, mixed stances, rotating two-hand grips and

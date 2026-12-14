@@ -18,6 +18,8 @@ void Snapshots::resetConnection(Scene& scene) {
     applyZombies(scene, 0, 0);
     zombies_.clear();
     frames_.clear();
+    renderTick_ = propRenderTick_ = 0;
+    playerPlayback_ = {};
     vehicles_ = {};
     dogs_ = {};
     zombieClock_ = {};
@@ -101,6 +103,7 @@ bool Snapshots::push(Snapshot snapshot, double receivedSeconds, double transitSe
     dogs_.push(snapshot.tick, snapshot.dogs, receivedSeconds);
     vehicles_.push(snapshot.tick, snapshot.vehicles);
     trackZombies(snapshot, receivedSeconds);
+    if (frames_.empty()) playerPlayback_ = {};
     frames_.push_back(std::move(snapshot));
     if (frames_.size() > 32) frames_.pop_front();
     received_ = receivedSeconds;
@@ -183,9 +186,15 @@ void Snapshots::apply(Scene& scene, double now) {
     // Render six ticks behind incoming state; freeze at the latest state on starvation.
     renderTick_ = std::max(renderTick_, std::clamp(latestTick + (now - received_) * 60 - 6,
         static_cast<double>(frames_.front().tick), latestTick));
-    while (frames_.size() > 2 && frames_[1].tick <= renderTick_) frames_.pop_front();
-    const auto& a = frames_.front();
-    const auto& b = frames_.size() > 1 ? frames_[1] : a;
+    playerPlayback_.sample(frames_, renderTick_, now);
+    // Keep an extra player sample for smoothing. Other objects still use
+    // exactly the same world interval and clock as before.
+    const double keep = std::min(renderTick_, playerPlayback_.keepFrom());
+    while (frames_.size() > 2 && frames_[1].tick <= keep) frames_.pop_front();
+    std::size_t world = 0;
+    while (world + 2 < frames_.size() && frames_[world+1].tick <= renderTick_) ++world;
+    const auto& a = frames_[world];
+    const auto& b = frames_.size() > 1 ? frames_[world+1] : a;
     const float t = b.tick == a.tick ? 1.0f : static_cast<float>(std::clamp(
         (renderTick_ - static_cast<double>(a.tick)) / static_cast<double>(b.tick - a.tick), 0.0, 1.0));
     // Binding sections are exact world-space cuts from the newest snapshot.
@@ -194,9 +203,9 @@ void Snapshots::apply(Scene& scene, double now) {
     // Keep prop time monotonic when the preview ends: hold its last pose until
     // the ordinary presentation clock catches up, then resume interpolation.
     propRenderTick_ = std::max(propRenderTick_, frames_.back().bindingLines.empty() ? renderTick_ : latestTick);
-    const Snapshot* oldProps = &frames_.front();
+    const Snapshot* oldProps = &a;
     const Snapshot* props = &frames_.back();
-    for (std::size_t index=1; index<frames_.size(); ++index) {
+    for (std::size_t index=world+1; index<frames_.size(); ++index) {
         oldProps = &frames_[index-1]; props = &frames_[index];
         if (static_cast<double>(props->tick) >= propRenderTick_) break;
     }
@@ -216,51 +225,6 @@ void Snapshots::apply(Scene& scene, double now) {
             std::any_of(frames_.back().molotovImpacts.begin(),frames_.back().molotovImpacts.end(),
                 [&](const auto& impact) { return impact.id==grenade.id; });
     }), grenades_.end());
-    players_ = b.players;
-    const float span = static_cast<float>(b.tick - a.tick) / 60.f;
-    for (auto& p : players_) for (const auto& before : a.players) if (before.id == p.id) {
-        // Don't turn a discontinuity into several plausible-looking running
-        // samples. The foot solver needs to see the full correction to replant.
-        const auto delta = p.movement.feet - before.movement.feet;
-        const auto fallSpeed = std::max(std::abs(before.movement.verticalVelocity), std::abs(p.movement.verticalVelocity));
-        const bool warp = p.vehicle == noVehicle && (glm::length(glm::vec2(delta.x, delta.z)) > .4f + 9.f * span ||
-            std::abs(delta.y) > .4f + std::max(9.f, fallSpeed) * span);
-        // A gap can skip the entire transition out of prone. Interpolating
-        // from that box would produce an invalid prone vault checkpoint.
-        const bool skippedRise = p.movement.vault && before.movement.posture > 1;
-        if (!warp && !skippedRise && before.vehicle == p.vehicle && before.seat == p.seat) {
-            p.movement.feet = glm::mix(before.movement.feet, p.movement.feet, t);
-            const auto turn = [t](float from, float to) {
-                return std::remainder(from + t * std::remainder(to - from, 360.f), 360.f);
-            };
-            p.movement.bodyYawDegrees = turn(before.movement.bodyYawDegrees, p.movement.bodyYawDegrees);
-            p.yaw = turn(before.yaw, p.yaw);
-            p.pitch = glm::mix(before.pitch, p.pitch, t);
-            p.movement.verticalVelocity = glm::mix(before.movement.verticalVelocity, p.movement.verticalVelocity, t);
-            if (t < .5f) p.movement.grounded = before.movement.grounded;
-            p.movement.lean = glm::mix(before.movement.lean, p.movement.lean, t);
-            p.movement.posture = glm::mix(before.movement.posture, p.movement.posture, t);
-            // Only progress changes along the approved route. Keep the
-            // ledge fixed under the wrists while the body crosses.
-            if (auto& path = p.movement.vault) {
-                const auto& old = before.movement.vault;
-                if (old && old->start == path->start && old->landing == path->landing &&
-                    old->climb == path->climb && old->ledge == path->ledge)
-                    path->progress = glm::mix(old->progress, path->progress, t);
-                else if (!old && before.movement.grounded)
-                    path->progress *= t;
-                p.movement.grounded = false;
-            }
-            p.melee = viewer::interpolatePlayerBodyPose(before.melee,p.melee,t);
-            // Box and item contacts follow the displayed rigid transform.
-            // Only a prop without a replica needs a buffered world point.
-            if (p.grip && before.grip && p.grip->space == PlayerGrip::Space::World &&
-                before.grip->space == PlayerGrip::Space::World &&
-                glm::distance(p.grip->point, before.grip->point) < .5f)
-                p.grip->point = glm::mix(before.grip->point, p.grip->point, t);
-        }
-        break;
-    }
     // All chassis, wheels and seat cameras share unbuffered predicted poses.
     vehicles_.apply(*scene.vehicles, estimatedServerTick);
     for (const auto& player : frames_.back().players) if (player.vehicle != noVehicle)
