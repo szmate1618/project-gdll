@@ -44,11 +44,18 @@ enum class InjuryType {
     Count
 };
 
-// Independent conditions: a cut can bleed, swell and become infected together.
+enum class Treatment { Bandage, AdvancedBandage, Painkiller, Splint };
+enum class Dressing : std::uint8_t { None, Standard, Advanced };
+
+// Scores already reflect any treatments. These markers prevent repeat
+// applications and persist until the individual wound heals.
 struct InjuryModifiers {
     bool bleeding = false;
     bool swelling = false;
     bool infected = false;
+    Dressing dressing = Dressing::None;
+    bool painRelief = false;
+    bool splinted = false;
 };
 
 class PlayerInjury {
@@ -72,6 +79,10 @@ public:
                 throw std::invalid_argument("Injury scores must be finite values between 0 and 1");
         if (originalDamage_ < damage || (systemic && modifiers.bleeding))
             throw std::invalid_argument("Invalid original damage or systemic bleeding");
+        if (modifiers.dressing > Dressing::Advanced ||
+            (modifiers.dressing != Dressing::None && (modifiers.bleeding || systemic)) ||
+            (modifiers.splinted && !limb()) || (modifiers.painRelief && systemic))
+            throw std::invalid_argument("Invalid injury treatment");
     }
 
     InjuryBodyPart bodyPart() const { return bodyPart_; }
@@ -87,9 +98,25 @@ public:
     }
     std::uint64_t id() const { return id_; }
     const InjuryModifiers& modifiers() const { return modifiers_; }
+    bool canTreat(Treatment treatment) const {
+        if (bodyPart_ == InjuryBodyPart::None || damage_ <= 0) return false;
+        switch (treatment) {
+        case Treatment::Bandage:
+        case Treatment::AdvancedBandage: return modifiers_.bleeding;
+        case Treatment::Painkiller: return pain_ > 0 && !modifiers_.painRelief;
+        case Treatment::Splint: return limb() && weakness_ > 0 && !modifiers_.splinted;
+        }
+        return false;
+    }
 
 private:
     friend class PlayerHealth;
+    bool limb() const {
+        return bodyPart_ >= InjuryBodyPart::LeftHand && bodyPart_ <= InjuryBodyPart::RightHip;
+    }
+    double healingPerDay(double regeneration) const {
+        return originalDamage_ * regeneration * (modifiers_.dressing == Dressing::Advanced ? 1.5 : 1.);
+    }
     InjuryBodyPart bodyPart_;
     InjuryType type_;
     double damage_; // Avoid losing small fixed-step regeneration increments.

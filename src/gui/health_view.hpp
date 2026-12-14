@@ -17,13 +17,14 @@ public:
     explicit HealthView(Rml::ElementDocument& document);
     ~HealthView();
     void ProcessEvent(Rml::Event& event) override;
+    void reset();
     std::vector<InventoryDragAction> takeActions();
     void update(const HudState& state, const PlayerInventory& inventory);
 private:
     void markup(const char* id, const std::string& value);
     Rml::ElementDocument& document_;
     std::unordered_map<std::string, std::string> contents_;
-    std::string bandageItem_;
+    std::uint64_t selected_ = 0;
     std::vector<InventoryDragAction> actions_;
 };
 }

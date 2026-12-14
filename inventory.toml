@@ -67,6 +67,18 @@ quantity = 1
 item = "bandage"
 quantity = 4
 
+[medical.painkillers]
+item = "painkiller"
+quantity = 3
+
+[medical.splints]
+item = "splint"
+quantity = 2
+
+[medical.advanced_bandages]
+item = "advanced_bandage"
+quantity = 2
+
 [equipment.canopy]
 item = "canopy"
 
@@ -231,6 +243,21 @@ y = 0
 
 [placements.bandages]
 storage = "backpack/tactical_backpack/main"
+x = 3
+y = 0
+
+[placements.painkillers]
+storage = "backpack/tactical_backpack/front_utility"
+x = 2
+y = 0
+
+[placements.advanced_bandages]
+storage = "backpack/tactical_backpack/front_utility"
+x = 2
+y = 1
+
+[placements.splints]
+storage = "backpack/tactical_backpack/front_utility"
 x = 3
 y = 0
 

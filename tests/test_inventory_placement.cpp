@@ -51,10 +51,13 @@ void placements() {
     require(axe!=backpack.items.end() && axe->width == 2 && axe->height == 5,
         "The reference axe must fit its authored footprint in the starter backpack");
     const auto& utility = layout.at("backpack/tactical_backpack/front_utility");
-    require(utility.items.size() == 2 &&
+    require(utility.items.size() == 5 &&
         inventory.placements.at("molotov").storage == "backpack/tactical_backpack/front_utility" &&
         inventory.placements.at("molotovs_1").storage == "backpack/tactical_backpack/front_utility",
         "The equipped bottle and one spare Molotov must share the front utility pocket");
+    for (const auto* id : {"advanced_bandages","painkillers","splints"})
+        require(inventory.placements.at(id).storage == "backpack/tactical_backpack/front_utility" &&
+                inventory.placements.at(id).x >= 2, "New medical supplies must fit beside the two bottles");
     require(inventory.placements.at("molotovs_2").storage=="backpack/tactical_backpack/top_quick_access" &&
             !inventory.owned.at("molotovs_1").inventory().stackable && !inventory.owned.at("molotovs_2").inventory().stackable,
         "Spare Molotov bottles must occupy separate nonstackable storage footprints");

@@ -229,10 +229,11 @@ weapon's `reload_time_seconds`; see [inventory behavior](../docs/INVENTORY.md#am
 Medical descriptors and tags live in `medical/`, using `type = "medical"`,
 `stackable = true` and `max_stack` with the existing inventory footprint schema.
 They have no gameplay TOML or ammo type. Root `[medical.<instance-id>]` entries
-specify `item` and `quantity`, and use ordinary placements. `bandage` carries the
-`medical` and `bandage` tags. The starter `bandages` stack contains four dressings;
-the Health page applies one to a selected bleeding injury immediately. These
-shared definitions are fingerprinted, packaged and kept in LF form.
+specify `item` and `quantity`, and use ordinary placements. Each supply carries
+`medical` and one effect tag from `bandage`, `advanced_bandage`, `painkiller`
+or `splint`. The [Health page](../docs/VIEWER.md#hud) applies one unit to a
+selected eligible wound. The shared definitions and acoustic profiles are
+fingerprinted, packaged and kept in LF form.
 
 ## Liquid container definitions and fill
 

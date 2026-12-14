@@ -1,0 +1,38 @@
+schema_version = 2
+id = "splint"
+name = "Splint"
+type = "medical"
+width = 1
+height = 2
+stackable = true
+max_stack = 4
+
+[model]
+mass_kg = 0.2
+
+[[model.parts]]
+name = "brace"
+shape = "box"
+material = "wood"
+mass_kg = 0.18
+center = [0, 0, 0]
+size = [0.061, 0.018, 0.32]
+color = [0.75, 0.57, 0.35]
+
+[[model.parts]]
+name = "tie_one"
+shape = "box"
+material = "fiber"
+mass_kg = 0.01
+center = [0, 0, 0.098]
+size = [0.066, 0.022, 0.038]
+color = [0.3, 0.45, 0.43]
+
+[[model.parts]]
+name = "tie_two"
+shape = "box"
+material = "fiber"
+mass_kg = 0.01
+center = [0, 0, -0.098]
+size = [0.066, 0.022, 0.038]
+color = [0.3, 0.45, 0.43]

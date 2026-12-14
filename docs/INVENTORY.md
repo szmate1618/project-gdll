@@ -367,10 +367,13 @@ footprint narrows the range. The extrema place the item at the top with all
 cells below occupied, or at the bottom with all cells above occupied.
 
 Medical consumables live in `storage/medical/` and use `type = "medical"`,
-stack limits and inventory footprints without weapon gameplay. The starting
-inventory carries four bandages at `medical.bandages`; a bandage treats one
-selected bleeding wound from the Health page and consumes one unit. Stale
-requests, empty stacks and active storage transactions consume nothing.
+stack limits and inventory footprints. The starter tactical backpack carries
+four bandages in the main grid. Its 4×2 front utility pocket holds three
+painkillers, two splints and two advanced bandages beside the two bottles.
+On [F3](VIEWER.md#hud), select a wound and apply one eligible item at a time.
+[Treatment](../src/player_medical.hpp) resolves the effect from the owned
+item's tags, so transferred stacks keep their function when renamed. Stale
+requests, empty stacks and interrupted treatments consume nothing.
 
 ## General equipment
 
@@ -413,7 +416,7 @@ dark, and spilled parcels render with 30% opacity before leaving ground stains.
 
 ## Cloth bindings and soaking
 
-Four rags start as a counted stack in the main backpack. Rags and bandages
+Four rags start as a counted stack in the main backpack. Rags and standard bandages
 carry `absorbent`, `crafting` and `bind` tags. Applying a binding creates a
 small visible box welded at the contact, carrying its source material's tags. Saving a
 grip preserves that box as a distinct part of the resulting crafted item.

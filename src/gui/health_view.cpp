@@ -1,7 +1,8 @@
 #include "health_view.hpp"
+#include "health_details.hpp"
 #include "hud.hpp"
 #include "item_previews.hpp"
-#include "inventory/player_inventory.hpp"
+#include "player_medical.hpp"
 
 #include <RmlUi/Core.h>
 #include <algorithm>
@@ -109,7 +110,30 @@ std::string stat(const char* label, std::optional<float> value, const char* colo
         "<div class='health-stat-fill' style='background-color:" + color + ";width:" +
         (known ? std::to_string(std::clamp(*value, 0.f, 1.f) * 100) : "0") + "%'></div></div></div>";
 }
-std::string bodyMarkup(const std::optional<PlayerHealth>& medical, bool canBandage) {
+const PlayerInjury* selectedInjury(const std::optional<PlayerHealth>& medical, std::uint64_t selection) {
+    if (!medical) return nullptr;
+    const PlayerInjury* fallback = nullptr;
+    for (const auto& injury : medical->injuries()) {
+        if (injury.id() == selection) return &injury;
+        if (!fallback || (injury.modifiers().bleeding && !fallback->modifiers().bleeding) ||
+            (fallback->bodyPart() == InjuryBodyPart::None && injury.bodyPart() != InjuryBodyPart::None))
+            fallback = &injury;
+    }
+    return fallback;
+}
+std::string injuryDetails(const PlayerInjury& injury) {
+    const auto location = std::find_if(body.begin(), body.end(), [&](const auto& region) {
+        return region.part == injury.bodyPart();
+    });
+    const auto flags = injuryFlags(injury);
+    const auto name = injuryNames.at(static_cast<std::size_t>(injury.type()));
+    return "<div class='health-detail-name'>" + (location == body.end() ? std::string(name) :
+        std::string(location->name) + " · " + name) + "</div><div>Damage " + woundPercentage(injury.damage()) +
+        " · Pain " + woundPercentage(injury.pain()) + " · Weakness " + woundPercentage(injury.weakness()) +
+        "</div><div class='health-detail-flags'>" + (flags.empty() ? "No bleeding, swelling or infection" : flags) +
+        "</div><div class='health-detail-treatment'>" + healthTreatmentStatus(injury) + "</div>";
+}
+std::string bodyMarkup(const std::optional<PlayerHealth>& medical, std::uint64_t selected) {
     std::string regions, notes, links;
     std::array<int, 2> nextNoteY{};
     for (std::size_t i = 0; i < body.size(); ++i) {
@@ -125,22 +149,31 @@ std::string bodyMarkup(const std::optional<PlayerHealth>& medical, bool canBanda
         // A single 3x atlas keeps curved outlines smooth without a live SVG renderer.
         const auto crop = std::to_string(i % 5 * 360) + " " + std::to_string(i / 5 * 300) + " " +
             std::to_string(part.width * 3) + " " + std::to_string(part.height * 3);
-        regions += "<img class='health-part' id='health-part-" + std::to_string(static_cast<int>(part.part)) +
-            "' src='health-body.png' rect='" + crop + "' data-region='" + part.name + "' style='" +
+        // Repeated clicks cycle the wounds at one location. Notes target a specific record.
+        std::string select;
+        if (!injuries.empty()) {
+            const auto current = std::find_if(injuries.begin(), injuries.end(), [selected](const auto* injury) {
+                return injury->id() == selected;
+            });
+            const auto* next = current == injuries.end() || current + 1 == injuries.end() ? injuries.front() : *(current + 1);
+            select = " data-select='" + std::to_string(next->id()) + "'";
+        }
+        regions += "<img class='health-part" + std::string(injuries.empty() ? "" : " injured") +
+            "' id='health-part-" + std::to_string(static_cast<int>(part.part)) + "'" + select +
+            " src='health-body.png' rect='" + crop + "' data-region='" + part.name + "' style='" +
             rect(part.x, part.y, part.width, part.height) + "image-color:" + color + "' />";
         if (injuries.empty()) continue;
         std::string entries;
         int noteHeight = 28;
         for (const auto* injury : injuries) {
             const auto flags = injuryFlags(*injury);
-            entries += "<div class='health-injury-entry'><div class='health-injury-type'>" +
+            entries += "<div class='health-injury-entry" + std::string(injury->id() == selected ? " selected" : "") +
+                "' data-select='" + std::to_string(injury->id()) + "'><div class='health-injury-type'>" +
                 std::string(injuryNames.at(static_cast<std::size_t>(injury->type()))) +
-                " · " + percent(injury->damage()) + " damage</div><div class='health-injury-scores'>Pain " + percent(injury->pain()) +
-                " / Weakness " + percent(injury->weakness()) + "</div>" +
-                (flags.empty() ? "" : "<div class='health-injury-flags'>" + flags + "</div>") +
-                (canBandage && injury->modifiers().bleeding ?
-                    "<button class='health-bandage' data-injury='" + std::to_string(injury->id()) + "'>Apply bandage</button>" : "") + "</div>";
-            noteHeight += 52 + (flags.empty() ? 0 : 14) + (canBandage && injury->modifiers().bleeding ? 28 : 0);
+                " · " + woundPercentage(injury->damage()) + " damage</div><div class='health-injury-scores'>Pain " + woundPercentage(injury->pain()) +
+                " / Weakness " + woundPercentage(injury->weakness()) + "</div>" +
+                (flags.empty() ? "" : "<div class='health-injury-flags'>" + flags + "</div>") + "</div>";
+            noteHeight += 48 + (flags.empty() ? 0 : 14);
         }
         auto& next = nextNoteY[part.noteOnLeft ? 0 : 1];
         const int top = std::max(next, std::min(part.y, 454 - noteHeight));
@@ -154,18 +187,28 @@ std::string bodyMarkup(const std::optional<PlayerHealth>& medical, bool canBanda
             part.noteOnLeft ? part.x - edge : edge - part.x - part.width, 1);
         link(edge, std::min(anchor, top + 12), 1, std::abs(anchor - top - 12) + 1);
         link(part.noteOnLeft ? 184 : edge, top + 12, part.noteOnLeft ? edge - 184 : 400 - edge, 1);
-        notes += "<div class='health-injury-note' style='" + rect(part.noteOnLeft ? 4 : 400, top, 180, noteHeight) +
+        notes += "<div class='health-injury-note'" + select + " style='" + rect(part.noteOnLeft ? 4 : 400, top, 180, noteHeight) +
             "border-color:" + color + "'><div class='health-injury-part'>" + part.name + "</div>" + entries + "</div>";
         next = top + noteHeight + 8;
     }
     std::string systemic;
     if (medical) for (const auto& injury : medical->injuries()) if (injury.bodyPart() == InjuryBodyPart::None)
-        systemic += "<div class='health-systemic'>" + std::string(injuryNames.at(static_cast<std::size_t>(injury.type()))) +
-            " · " + percent(injury.damage()) + " damage</div>";
+        systemic += "<div class='health-systemic" + std::string(injury.id() == selected ? " selected" : "") +
+            "' data-select='" + std::to_string(injury.id()) + "'>" + injuryNames.at(static_cast<std::size_t>(injury.type())) +
+            " · " + woundPercentage(injury.damage()) + " damage</div>";
     return "<div style='height:" + std::to_string(std::max({454, nextNoteY[0], nextNoteY[1]})) +
         "dp'>" + links + regions + notes + "</div>" + systemic;
 }
-std::string medicalItems(const PlayerInventory& inventory, std::size_t& count) {
+const char* treatmentDescription(Treatment treatment) {
+    switch (treatment) {
+    case Treatment::Bandage: return "Stops bleeding";
+    case Treatment::AdvancedBandage: return "Stops bleeding · 50% faster healing";
+    case Treatment::Painkiller: return "Halves pain";
+    case Treatment::Splint: return "Halves limb weakness";
+    }
+    return "";
+}
+std::string medicalItems(const PlayerInventory& inventory, const PlayerInjury* target, std::size_t& count) {
     std::string result;
     count = 0;
     for (const auto& match : inventory.findByTag("medical")) {
@@ -189,9 +232,17 @@ std::string medicalItems(const PlayerInventory& inventory, std::size_t& count) {
                         storage = backpack->name + " / " + slot.name;
             }
         }
+        const auto treatment = medicalTreatment(item);
         result += "<div class='health-medical-item'>" + itemPreviewMarkup(item.id()) +
             "<div class='health-medical-name'>" + encode(item.inventory().name) + " × " + std::to_string(quantity) +
-            "</div><div class='health-medical-location'>" + encode(storage) + "</div></div>";
+            "</div><div class='health-medical-location'>" + encode(storage) + "</div>";
+        if (treatment) {
+            result += "<div class='health-medical-effect'>" + std::string(treatmentDescription(*treatment)) + "</div>";
+            if (target && target->canTreat(*treatment))
+                result += "<button class='health-apply" + std::string(*treatment == Treatment::Bandage ? " health-bandage" : "") +
+                    "' data-injury='" + std::to_string(target->id()) + "' data-supply='" + encode(item.id()) + "'>Apply</button>";
+        }
+        result += "</div>";
     }
     return count ? result : "<div class='health-empty'>No medical supplies carried.</div>";
 }
@@ -209,18 +260,28 @@ void HealthView::ProcessEvent(Rml::Event& event) {
         if (!region.empty()) markup("health-region", event.GetId() == Rml::EventId::Mouseover ? region : "Front view");
         return;
     }
-    if (bandageItem_.empty()) return;
     for (auto* target = event.GetTargetElement(); target && target != &document_; target = target->GetParentNode()) {
+        const auto select = target->GetAttribute<Rml::String>("data-select", "");
+        if (!select.empty()) {
+            selected_ = std::stoull(select);
+            event.StopPropagation();
+            return;
+        }
         const auto id = target->GetAttribute<Rml::String>("data-injury", "");
         if (id.empty()) continue;
         InventoryDragAction action;
-        action.kind = InventoryDragActionKind::ApplyBandage;
-        action.item = bandageItem_;
+        action.kind = InventoryDragActionKind::TreatInjury;
+        action.item = target->GetAttribute<Rml::String>("data-supply", "");
         action.injury = std::stoull(id);
+        if (action.injury != selected_) return; // A selection changed in the same input batch.
         actions_.push_back(std::move(action));
         event.StopPropagation();
         return;
     }
+}
+void HealthView::reset() {
+    selected_ = 0;
+    actions_.clear();
 }
 std::vector<InventoryDragAction> HealthView::takeActions() {
     std::vector<InventoryDragAction> result;
@@ -241,20 +302,25 @@ void HealthView::update(const HudState& state, const PlayerInventory& inventory)
         stat("STAMINA", state.stamina, "#65a9e7") + stat("STRAIN", state.strain, "#ec6962") +
         stat("WEARINESS", state.weariness, "#e7cd65") +
         stat("PAIN TOLERANCE", state.medical ? std::optional<float>(state.medical->attributes().baseStats().painTolerance) : std::nullopt, "#f5f6f2"));
-    bandageItem_.clear();
-    if (state.health.value_or(0) > 0 && !inventory.held() && !state.handInventoryActive &&
-        !state.sleepPlan.inSleepSession(state.localPlayer))
-        for (const auto& match : inventory.findByTag("bandage"))
-            if (match.item->inventory().type == "medical" && inventory.quantity(match.item->id()) > 0) {
-                bandageItem_ = match.item->id(); break;
-            }
-    markup("health-body", bodyMarkup(state.medical, !bandageItem_.empty()));
+    const auto* selected = selectedInjury(state.medical, selected_);
+    selected_ = selected ? selected->id() : 0;
+    markup("health-body", bodyMarkup(state.medical, selected_));
+    markup("health-effects", state.medical ? healthEffects(*state.medical) : "--");
+    markup("health-detail", selected ? injuryDetails(*selected) :
+        state.medical ? "No wound selected" : "Medical records unavailable");
+    markup("health-recovery", selected ? healthRecovery(*state.medical, *selected, state.dayNight) : "--");
+    markup("health-regeneration", state.medical ? "Base healing " +
+        percent(state.medical->attributes().baseStats().healthRegeneration) + " per game day · 2× asleep" : "");
     const auto count = state.medical ? state.medical->injuries().size() : 0;
     markup("health-injury-count", state.medical ? std::to_string(count) + (count == 1 ? " INJURY" : " INJURIES") : "--");
     markup("health-record-status", !state.medical ? "Medical records unavailable" :
-        count == 0 ? "No recorded injuries" : "Base health regeneration: " + percent(state.medical->attributes().baseStats().healthRegeneration) + " per day; 2× asleep");
+        count == 0 ? "No recorded injuries" : "Select an injury note or click an injured region to cycle through its wounds.");
+    markup("health-bleeding", state.medical && state.medical->bleeding() ?
+        "Each bleeding wound costs 1% blood per game hour." : "");
+    const bool available = state.health.value_or(0) > 0 && state.medical && state.medical->health() > 0 &&
+        !inventory.held() && !state.handInventoryActive && !state.sleepPlan.inSleepSession(state.localPlayer);
     std::size_t itemCount = 0;
-    markup("health-medical-items", medicalItems(inventory, itemCount));
+    markup("health-medical-items", medicalItems(inventory, available ? selected : nullptr, itemCount));
     markup("health-medical-count", std::to_string(itemCount) + (itemCount == 1 ? " ITEM" : " ITEMS"));
 }
 } // namespace viewer

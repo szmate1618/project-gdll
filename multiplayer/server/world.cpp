@@ -143,9 +143,10 @@ void applyInventoryActions(ServerPlayer& player, Scene& scene, const Command& co
                 !temporaryHandling && player.weapons.slot() != viewer::handlingSlot)
                 scene.groundItems->discard(player.weapons, player.inventory, player.camera, *scene.collision, player.velocity);
             break;
-        case viewer::InventoryDragActionKind::ApplyBandage:
-            if (!player.inventoryDrag.held())
-                viewer::applyBandage(player.vitals.healthState(), player.inventory, action.item, action.injury);
+        case viewer::InventoryDragActionKind::TreatInjury:
+            if (!player.inventoryDrag.held() &&
+                viewer::applyMedicalItem(player.vitals.healthState(), player.inventory, action.item, action.injury))
+                player.controller.setMovementHealth(player.vitals.healthState());
             break;
         case viewer::InventoryDragActionKind::HandPickUp:
             if (onFoot && !player.weaponSwitch.pending() && !player.weaponReload.pending() &&

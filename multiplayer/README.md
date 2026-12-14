@@ -733,7 +733,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 100. Rebuild both client and server together.
+The current wire protocol is version 101. Rebuild both client and server together.
 Sword, Axe, and gripped crafted items use left click and drag for swings and
 right click for one forward thrust per press. The server owns contacts and
 damage; snapshots publish attack kind, stopped contact pose, and latched
@@ -758,12 +758,15 @@ snapshot carries one byte per arm for its current visual severity, plus one
 byte for the guard-break reaction when the fists body is active. The renderer
 derives the limp from the existing directional acceleration multipliers.
 Peers interpolate the poses without receiving another player's wound records.
-Each untreated wound adds 0.01 systemic blood-loss damage per game hour.
+Each bleeding wound adds 0.01 systemic blood-loss damage per game hour.
 Base regeneration heals half each injury's original damage
 per game day, twice as fast for sleepers; guards use the ordinary rate. Healed
-injuries disappear. Clients receive their own medical records and can apply one
-of their four starting bandages from the Health page to stop a selected wound's
-bleeding immediately. Clients use a replicated direct-hit counter for damage
+injuries disappear. A [Health page](../docs/VIEWER.md#hud) action sends the
+owned stack ID and stable wound ID. The server validates the wound and supply,
+consumes one unit, and refreshes movement in the same tick. The owner's medical
+records include the dressing type, pain relief, splint status and current scores.
+The HUD uses these records for penalties and recovery estimates. Repeat requests
+for an applied effect consume nothing. Clients use a replicated direct-hit counter for damage
 pulses; blood loss never restarts the pulse. Clients present health without
 resolving attacks. Movement owns stamina and strain; weariness remains reserved.
 Ammo quantities, reload progress and inventory placements are authoritative.

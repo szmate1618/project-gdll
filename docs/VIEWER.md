@@ -418,13 +418,40 @@ relevant parts show every injury, pain, weakness and condition, with connecting
 lines. Crowded notes scroll without overlapping. Percentages retain unbounded
 strain values; the Health page's compact tracks cap their visual fill at 100%.
 
-The right-hand list uses the inventory's scrolling style and includes only
-carried items with the exact `medical` tag, showing quantities and storage
-locations. Empty stacks are omitted. Players start with four bandages in the
-backpack. Click **Apply bandage** beside a bleeding injury to consume one and
-immediately stop that wound's bleeding; its damage still needs to heal.
-Standalone and multiplayer both supply medical records, including systemic
-blood loss and minor bruises, which have no body location. Unknown stats show `--`.
+On **F3**, click an injured region to cycle through its wounds, or click a
+specific note. Blood loss and minor bruises appear below the diagram as
+selectable systemic records. The initial selection prioritizes bleeding.
+Selection stays on the same wound as it heals. Unknown stats show `--`.
+
+**Injury effects** shows the combined changes to speed, forward and lateral
+acceleration, punch strength, grip, punch return time and block stamina cost.
+These percentages isolate injuries from equipment and fatigue. The limp label
+uses the same severity as the walking animation, split into thirds for mild,
+moderate and severe. The label adds no speed penalty.
+
+**Injury details** shows the selected wound's damage, pain, weakness, conditions
+and treatments. Recovery estimates show the remaining game time at the current
+rate if the player stays awake or sleeps throughout. They update as wounds
+heal and account for the player's regeneration and any advanced dressing.
+Ongoing bleeding makes the systemic blood-loss estimate unavailable until
+bleeding stops. A frozen calendar, disabled regeneration or death also prevents
+a countdown.
+
+**Carried supplies** lists nonempty items tagged `medical`, with quantities and
+locations. Choose **Apply** beside an eligible supply. In standalone and
+multiplayer, each successful treatment consumes one unit immediately.
+
+| Supply | Starting count | Effect on the selected wound |
+| --- | ---: | --- |
+| Bandage | 4 | Stops bleeding |
+| Advanced bandage | 2 | Stops bleeding and increases healing rate by 50% |
+| Painkiller | 3 | Halves current pain |
+| Splint | 2 | Halves current weakness in an arm or leg |
+
+Both kinds of dressing require active bleeding. A wound can receive one dressing,
+one dose of pain relief and one splint. Each effect lasts until the wound heals.
+Pain relief and splinting require a positive score and leave bleeding unchanged.
+Systemic records recover through regeneration alone.
 
 Player default health is **1.0 = 100%**; its base capacity lives in
 [player attributes](PLAYER_ATTRIBUTES.md). Zombie and undead dog maximum health
@@ -461,7 +488,9 @@ drawing the HUD so health information and controls remain readable.
 each injury's original damage per in-game day. Sleeping doubles that rate; guards
 receive the ordinary rate even while the shared clock runs faster. Thus an injury with no further damage heals
 in two awake days or one sleeping day. Healing runs while menus are open, follows
-the configured day length, and freezes with a frozen calendar. At zero damage an
+the configured day length, and freezes with a frozen calendar. An advanced
+bandage reduces a fresh wound's default time from 48 to 32 awake game hours
+or from 24 to 16 sleeping hours. At zero damage an
 injury disappears, including its bleeding and limb penalties. Dead players
 do not regenerate. Bandages never restore health directly.
 

@@ -13,11 +13,11 @@ rules. The viewer and server share [contact locations](../src/player_hit_locatio
   follow healing and play back remotely. See the [terrain and gait tests](../tests/test_player_adaptation.cpp),
   [stance transitions](../tests/test_player_locomotion.cpp) and
   [first-person and remote pose tests](../multiplayer/tests/test_remote_locomotion.cpp).
-- [ ] **Extended Health screen.** Show active movement and arm penalties,
-  the affected side and estimated recovery times on F3. Account for sleep,
-  bleeding, frozen time and disabled regeneration. Check overlapping wounds
-  and narrow layouts in the HUD tests.
-- [ ] **Additional medical gameplay.** Introduce supplies with distinct effects
-  on pain, weakness or healing. Use server-validated inventory actions and
-  stable wound IDs. Test duplicate requests, exhausted stacks, interrupted
-  treatment and fully healed wounds. Keep bandages focused on bleeding.
+- [x] **Extended Health screen.** [F3](../src/gui/health_view.cpp) supports
+  wound selection, [active penalties and recovery estimates](../src/gui/health_details.cpp).
+  [HUD tests](../tests/test_hud.cpp) cover overlapping wounds, treatment,
+  live healing and compact layouts.
+- [x] **Additional medical gameplay.** [Medical supplies](../src/player_medical.hpp)
+  treat bleeding, pain and limb weakness or speed wound recovery. See
+  [inventory tests](../tests/test_player_medical.cpp), [healing tests](../tests/test_player_health.cpp)
+  and [authoritative treatment tests](../multiplayer/tests/test_multiplayer.cpp).

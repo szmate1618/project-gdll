@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -49,19 +50,46 @@ public:
         injuries_.push_back(injury);
         return injury.id_;
     }
-    bool bandage(std::uint64_t id) {
-        for (auto& injury : injuries_) if (injury.id_ == id && injury.modifiers_.bleeding && health() > 0) {
-            injury.modifiers_.bleeding = false;
+    bool treat(std::uint64_t id, Treatment treatment) {
+        if (health() <= 0) return false;
+        for (auto& injury : injuries_) if (injury.id_ == id && injury.canTreat(treatment)) {
+            auto& status = injury.modifiers_;
+            switch (treatment) {
+            case Treatment::Bandage:
+            case Treatment::AdvancedBandage:
+                status.bleeding = false;
+                status.dressing = treatment == Treatment::Bandage ? Dressing::Standard : Dressing::Advanced;
+                break;
+            case Treatment::Painkiller:
+                injury.pain_ *= .5;
+                status.painRelief = true;
+                break;
+            case Treatment::Splint:
+                injury.weakness_ *= .5;
+                status.splinted = true;
+                break;
+            }
             return true;
         }
         return false;
+    }
+    bool bandage(std::uint64_t id) { return treat(id, Treatment::Bandage); }
+
+    // In-game hours for this record at a constant rate. While wounds are
+    // bleeding the systemic blood pool is still changing independently.
+    std::optional<double> recoveryHours(const PlayerInjury& injury, const DayNightCycle& cycle, bool sleeping) const {
+        if (!std::isfinite(cycle.dayLengthSeconds) || cycle.dayLengthSeconds <= 0 || health() <= 0 ||
+            (injury.type_ == InjuryType::BloodLoss && bleeding())) return std::nullopt;
+        const auto rate = injury.healingPerDay(regenerationRate(sleeping));
+        if (rate <= 0) return std::nullopt;
+        return 24 * injury.damage_ / rate;
     }
     // Simulation time already includes shared sleep acceleration. Apply the
     // additional 2x healing bonus only to sleepers, never to their guards.
     void advance(double seconds, const DayNightCycle& cycle, bool sleeping) {
         if (!std::isfinite(seconds) || seconds <= 0 || !std::isfinite(cycle.dayLengthSeconds) || cycle.dayLengthSeconds <= 0 || health() <= 0) return;
         double days = seconds / cycle.dayLengthSeconds;
-        const double regeneration = attributes_.baseStats().healthRegeneration * (sleeping ? 2 : 1);
+        const double regeneration = regenerationRate(sleeping);
         while (days > 1e-12 && health() > 0) {
             double step = days, bleedingRate = 0;
             PlayerInjury* blood = nullptr;
@@ -71,7 +99,7 @@ public:
                     bleedingRate += 24 * bloodLossPerGameHour;
                     // Integrate only while this wound still exists.
                     if (regeneration > 0)
-                        step = std::min(step, injury.damage_ / (injury.originalDamage_ * regeneration));
+                        step = std::min(step, injury.damage_ / injury.healingPerDay(regeneration));
                 }
             }
             const double originalBlood = blood ? blood->originalDamage_ : 0;
@@ -81,7 +109,7 @@ public:
             if (growth > 0) step = std::min(step, (1 - originalBlood) / growth);
             for (auto& injury : injuries_) if (&injury != blood) {
                 const double previous = injury.damage_;
-                injury.damage_ = std::max(0.0, previous - step * injury.originalDamage_ * regeneration);
+                injury.damage_ = std::max(0.0, previous - step * injury.healingPerDay(regeneration));
                 // Scale the current scores so partially healed medical records
                 // resume at the same severity after a snapshot round trip.
                 const double remaining = injury.damage_ / previous;
@@ -108,6 +136,9 @@ public:
     }
 
 private:
+    double regenerationRate(bool sleeping) const {
+        return attributes_.baseStats().healthRegeneration * (sleeping ? 2. : 1.);
+    }
     PlayerAttributes attributes_;
     std::uint64_t nextId_ = 1;
     std::vector<PlayerInjury> injuries_;

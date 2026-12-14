@@ -1,0 +1,47 @@
+schema_version = 2
+id = "advanced_bandage"
+name = "Advanced bandage"
+type = "medical"
+width = 1
+height = 1
+stackable = true
+max_stack = 8
+
+[model]
+mass_kg = 0.052
+
+[[model.parts]]
+name = "pack"
+shape = "box"
+material = "fiber"
+mass_kg = 0.048
+center = [0, 0, 0]
+size = [0.11, 0.025, 0.085]
+color = [0.89, 0.94, 0.92]
+
+[[model.parts]]
+name = "stripe"
+shape = "box"
+material = "fiber"
+mass_kg = 0.002
+center = [-0.032, 0, 0]
+size = [0.016, 0.027, 0.086]
+color = [0.12, 0.66, 0.55]
+
+[[model.parts]]
+name = "mark"
+shape = "box"
+material = "fiber"
+mass_kg = 0.001
+center = [0.013, 0, 0]
+size = [0.03, 0.026, 0.01]
+color = [0.12, 0.66, 0.55]
+
+[[model.parts]]
+name = "bar"
+shape = "box"
+material = "fiber"
+mass_kg = 0.001
+center = [0.013, 0, 0]
+size = [0.01, 0.026, 0.03]
+color = [0.12, 0.66, 0.55]

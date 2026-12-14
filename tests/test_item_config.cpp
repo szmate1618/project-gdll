@@ -56,8 +56,11 @@ struct Fixture {
 void starterInventory() {
     const auto inventory = viewer::loadInventoryContents(VIEWER_ITEM_ROOT);
     const std::array<const char*, 6> expected{"pistol", "submachine_gun", "shotgun", "sniper", "he_grenade", "molotov"};
-    require(inventory.owned.size() == 38 && inventory.quantities.size() == 18,
+    require(inventory.owned.size() == 41 && inventory.quantities.size() == 21,
         "Starting ownership must include weapons, consumables, shelter items, crafting supplies and the reference axe");
+    require(inventory.quantities.at("bandages") == 4 && inventory.quantities.at("advanced_bandages") == 2 &&
+            inventory.quantities.at("painkillers") == 3 && inventory.quantities.at("splints") == 2,
+            "The starter inventory must include four stocked medical stacks");
     require(inventory.owned.at("reference_axe").inventory().name == "Reference Axe" &&
         inventory.owned.at("reference_axe").hasTag("crafting"),
         "The reference axe must be available in the starter crafting inventory");

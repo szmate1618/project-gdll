@@ -1119,19 +1119,133 @@ int main(int argc, char** argv) {
             hud.takeInventoryActions();
             const auto button = dressings[0]->GetAbsoluteOffset(Rml::BoxArea::Border);
             hud.pointerMove((button.x + 10) / 1280, (button.y + 8) / 720);
+            hud.pointerButton(0, true);
+            clear(); hud.draw(state, 1280, 720); checkState();
+            hud.cancelPointerInteraction(); hud.pointerButton(0, false);
+            clear(); hud.draw(state, 1280, 720); checkState();
+            require(hud.takeInventoryActions().empty() && hudInventory.quantity("bandages") == 4,
+                    "Cancelling a pressed treatment must not consume supplies or send an action");
+            hud.pointerMove((button.x + 10) / 1280, (button.y + 8) / 720);
             hud.pointerButton(0, true); hud.pointerButton(0, false);
             clear(); hud.draw(state, 1280, 720); checkState();
             const auto medicalActions = hud.takeInventoryActions();
-            require(medicalActions.size() == 1 && medicalActions[0].kind == viewer::InventoryDragActionKind::ApplyBandage &&
+            require(medicalActions.size() == 1 && medicalActions[0].kind == viewer::InventoryDragActionKind::TreatInjury &&
                     medicalActions[0].injury == woundId && medicalActions[0].item == "bandages",
                     "Clicking Apply bandage must queue the selected stable wound and supply stack");
-            require(viewer::applyBandage(*state.medical, hudInventory, medicalActions[0].item, medicalActions[0].injury),
+            require(viewer::applyMedicalItem(*state.medical, hudInventory, medicalActions[0].item, medicalActions[0].injury),
                     "Treatment from the HUD request must succeed");
             clear(); hud.draw(state, 1280, 720); checkState();
             dressings.clear(); healthPage->GetElementsByClassName(dressings, "health-bandage");
             require(dressings.empty() && hudInventory.quantity("bandages") == 3,
                     "Treated wounds must lose their button and consume exactly one dressing");
             if (argc > 1) capture((std::string(argv[1]) + "-health-treated.ppm").c_str(), pixels(1280,720), 1280,720);
+            const auto medicalDir = std::filesystem::path(VIEWER_HUD_DIR).parent_path() / "storage/medical";
+            const auto pocket = "backpack/tactical_backpack/front_utility";
+            require(hudInventory.insert(viewer::loadItem(medicalDir,"painkiller").renamed("painkillers"), 3, {pocket,2,0}) &&
+                    hudInventory.insert(viewer::loadItem(medicalDir,"advanced_bandage").renamed("advanced_bandages"), 2, {pocket,2,1}) &&
+                    hudInventory.insert(viewer::loadItem(medicalDir,"splint").renamed("splints"), 2, {pocket,3,0}),
+                    "Health fixture must fit the starter supplies");
+            hud.refreshInventoryLayout();
+            hud.resetMissionInteraction();
+            state.medical.emplace();
+            using Part = viewer::InjuryBodyPart;
+            using Injury = viewer::InjuryType;
+            state.medical->addInjury({Part::RightHand, Injury::Sprain, .08f, .4f, .2f});
+            state.medical->addInjury({Part::RightForearm, Injury::Bruise, .05f, .2f, .2f});
+            state.medical->addInjury({Part::RightForearm, Injury::Bruise, .03f, .1f, .1f});
+            state.medical->addInjury({Part::RightUpperArm, Injury::Strain, .06f, .35f, .1f});
+            const auto knee = state.medical->addInjury({Part::LeftKnee, Injury::Cut, .1f, .3f, .15f, {true}});
+            state.medical->addInjury({Part::LeftKnee, Injury::Abrasion, .02f, .14f, .05f});
+            state.strain = .3f; state.weariness = .12f;
+            const auto drawHealth = [&](int width = 1280, int height = 720) {
+                state.health = state.medical->health();
+                clear(); hud.draw(state, width, height); checkState();
+            };
+            const auto contains = [&](const char* id, const char* text) {
+                return healthElement(id)->GetInnerRML().find(text) != std::string::npos;
+            };
+            const auto clickHealth = [&](Rml::Element* element, int width = 1280, int height = 720) {
+                const auto point = element->GetAbsoluteOffset(Rml::BoxArea::Border) + element->GetBox().GetSize(Rml::BoxArea::Border) * .5f;
+                hud.pointerMove(point.x / width, point.y / height);
+                hud.pointerButton(0, true); hud.pointerButton(0, false);
+                drawHealth(width, height); drawHealth(width, height);
+            };
+            drawHealth(); drawHealth();
+            require(contains("health-detail","Left knee") && contains("health-detail","Cut") &&
+                    contains("health-recovery","48h") && contains("health-recovery","24h"),
+                    "Default selection must prioritize the bleeding wound with awake and sleeping estimates");
+            for (const char* text : {"Speed","-7.5%","Right acceleration","-15%","Left limp","Mild","RIGHT ARM",
+                                    "Punch strength","-20%","Grip strength","-16%","Block stamina cost","+30%","Punch return time","+35%"})
+                require(contains("health-effects", text), "Effects must reflect current limb multipliers and accumulated forearm costs");
+            require(!contains("health-effects","Left acceleration") && !contains("health-effects","LEFT ARM"),
+                    "Uninjured sides must be clear");
+            if (argc > 1) capture((std::string(argv[1]) + "-health-supplies.ppm").c_str(), pixels(1280,720), 1280,720);
+            const auto kneeRegion = "health-part-" + std::to_string(static_cast<int>(Part::LeftKnee));
+            clickHealth(healthPage->GetElementById(kneeRegion));
+            Rml::ElementList eligible;
+            healthPage->GetElementsByClassName(eligible, "health-apply");
+            require(contains("health-detail","Abrasion") && eligible.size() == 2 &&
+                    std::all_of(eligible.begin(), eligible.end(), [](const Rml::Element* control) {
+                        const auto id = control->GetAttribute<Rml::String>("data-supply","");
+                        return id == "painkillers" || id == "splints";
+                    }),
+                    "Clicking a body part cycles to the second wound without offering a dressing for an abrasion");
+            Rml::ElementList kneeNotes;
+            healthPage->GetElementsByClassName(kneeNotes, "health-injury-entry");
+            const auto cut = std::find_if(kneeNotes.begin(), kneeNotes.end(), [&](const Rml::Element* note) {
+                return note->GetAttribute<Rml::String>("data-select","") == std::to_string(knee);
+            });
+            require(cut != kneeNotes.end(), "Each wound must have its own selectable note");
+            clickHealth(*cut);
+            require(contains("health-detail","Cut"), "The note must select that wound independently");
+            state.handInventoryActive = true;
+            drawHealth();
+            require(!contains("health-medical-items","data-supply"), "Interrupted inventory access must hide treatment controls");
+            state.handInventoryActive = false;
+            drawHealth(640,360); drawHealth(640,360);
+            if (argc > 1) capture((std::string(argv[1]) + "-health-supplies-small.ppm").c_str(), pixels(640,360), 640,360);
+            for (const auto* id : {"painkillers", "splints", "advanced_bandages"}) {
+                Rml::ElementList buttons;
+                healthPage->GetElementsByClassName(buttons, "health-apply");
+                const auto apply = std::find_if(buttons.begin(), buttons.end(), [&](const Rml::Element* control) {
+                    return control->GetAttribute<Rml::String>("data-supply","") == id;
+                });
+                require(apply != buttons.end(), "An eligible supply must be usable in the compact layout");
+                clickHealth(*apply,640,360);
+                const auto actions = hud.takeInventoryActions();
+                require(actions.size() == 1 && actions[0].kind == viewer::InventoryDragActionKind::TreatInjury &&
+                        actions[0].item == id && actions[0].injury == knee &&
+                        viewer::applyMedicalItem(*state.medical, hudInventory, actions[0].item, actions[0].injury),
+                        "A compact treatment click must apply exactly the selected stack and wound");
+                drawHealth(640,360);
+            }
+            require(contains("health-detail","Pain relief") && contains("health-detail","Splinted") &&
+                    contains("health-detail","Advanced bandage") && contains("health-detail","Weakness 7.5%") &&
+                    !contains("health-medical-items","data-supply") &&
+                    contains("health-recovery","32h") && contains("health-recovery","16h") && !contains("health-effects","-15%"),
+                    "All treatments must update the selected wound, eligibility, movement and estimates live");
+            drawHealth();
+            if (argc > 1) capture((std::string(argv[1]) + "-health-recovery.ppm").c_str(), pixels(1280,720), 1280,720);
+            state.medical->advance(800, state.dayNight, false);
+            drawHealth();
+            require(contains("health-recovery","16h") && contains("health-recovery","8h") && contains("health-detail","Damage 5%"),
+                    "Healing must update the selected record while F3 stays open");
+            state.dayNight.dayLengthSeconds = 0;
+            drawHealth();
+            require(contains("health-recovery","paused"), "A frozen clock must hide the previous estimate");
+            state.dayNight = {};
+            state.medical->attributes().setHealthRegeneration(0);
+            drawHealth();
+            require(contains("health-recovery","disabled"), "Disabled regeneration must hide the previous estimate");
+            state.medical->attributes().setHealthRegeneration(.5f);
+            state.medical->advance(800, state.dayNight, false);
+            drawHealth();
+            require(contains("health-detail","Right hand") && !contains("health-detail","Advanced bandage"),
+                    "A healed selection must fall back to a live record without retaining its treatment");
+            state.medical->advance(800, state.dayNight, false);
+            drawHealth();
+            require(contains("health-record-status","No recorded injuries") && !contains("health-medical-items","data-supply"),
+                    "Complete healing must clear the last selection and all treatment controls");
             state.health.reset(); state.stamina.reset(); state.strain.reset(); state.medical.reset();
             hud.pointerMove(0, 0); // Keep the treatment cursor off the map toolbar during frame comparisons.
             state.screen = viewer::HudScreen::Map;

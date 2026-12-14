@@ -377,9 +377,9 @@ void command(Wire& w, Command& c) {
             action.x = source; action.y = destination;
             break;
         }
-        case viewer::InventoryDragActionKind::ApplyBandage:
+        case viewer::InventoryDragActionKind::TreatInjury:
             w.text(action.item, 128); w.integer(action.injury);
-            if (!action.injury || action.item.empty()) throw std::runtime_error("Invalid bandage request");
+            if (!action.injury || action.item.empty()) throw std::runtime_error("Invalid treatment request");
             break;
         case viewer::InventoryDragActionKind::HandPickUp:
         case viewer::InventoryDragActionKind::PickUp: w.text(action.item, 128); break;
@@ -824,6 +824,10 @@ void medicalRecords(Wire& w, std::optional<viewer::PlayerHealth>& medical, const
         w.integer(id); w.integer(part); w.integer(type);
         w.number(damage); w.number(original); w.number(pain); w.number(weakness);
         w.flag(modifiers.bleeding); w.flag(modifiers.swelling); w.flag(modifiers.infected);
+        auto dressing = static_cast<std::uint8_t>(modifiers.dressing);
+        w.integer(dressing);
+        modifiers.dressing = static_cast<viewer::Dressing>(dressing);
+        w.flag(modifiers.painRelief); w.flag(modifiers.splinted);
         if (!id || damage <= 0) throw std::runtime_error("Invalid player injury");
         restored.addInjury({static_cast<viewer::InjuryBodyPart>(part), static_cast<viewer::InjuryType>(type),
                            damage, pain, weakness, modifiers, id, original});

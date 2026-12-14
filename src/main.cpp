@@ -2940,9 +2940,10 @@ int run(const Options& options) {
                     app.interaction.beginSetGrip(app.handlingCamera());
                 }
                 break;
-            case viewer::InventoryDragActionKind::ApplyBandage:
-                if (!hud.inventoryDragging() && !app.handInventory.active() && !sleepPlan.state().inSleepSession(1))
-                    viewer::applyBandage(app.vitals.healthState(), app.inventory, action.item, action.injury);
+            case viewer::InventoryDragActionKind::TreatInjury:
+                if (!hud.inventoryDragging() && !app.handInventory.active() && !sleepPlan.state().inSleepSession(1) &&
+                    viewer::applyMedicalItem(app.vitals.healthState(), app.inventory, action.item, action.injury))
+                    app.rig.setMovementHealth(app.vitals.healthState());
                 break;
             case viewer::InventoryDragActionKind::HandPickUp:
                 if (app.handling() && !app.weaponSwitch.pending() && !app.weaponReload.pending()) {

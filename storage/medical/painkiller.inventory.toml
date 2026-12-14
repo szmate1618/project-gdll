@@ -1,0 +1,38 @@
+schema_version = 2
+id = "painkiller"
+name = "Painkiller"
+type = "medical"
+width = 1
+height = 1
+stackable = true
+max_stack = 8
+
+[model]
+mass_kg = 0.041
+
+[[model.parts]]
+name = "bottle"
+shape = "box"
+material = "plastic"
+mass_kg = 0.034
+center = [0, -0.008, 0]
+size = [0.045, 0.066, 0.045]
+color = [0.88, 0.43, 0.12]
+
+[[model.parts]]
+name = "cap"
+shape = "box"
+material = "plastic"
+mass_kg = 0.006
+center = [0, 0.034, 0]
+size = [0.049, 0.018, 0.049]
+color = [0.96, 0.96, 0.91]
+
+[[model.parts]]
+name = "label"
+shape = "box"
+material = "fiber"
+mass_kg = 0.001
+center = [0, -0.009, 0]
+size = [0.046, 0.03, 0.046]
+color = [0.95, 0.89, 0.73]

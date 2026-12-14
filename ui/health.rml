@@ -4,7 +4,8 @@
     <div id="health-vitals" class="panel main-panel">
         <div class="panel-heading">CONDITION</div>
         <div id="health-stats"></div>
-        <div class="health-footnote">Strain reduces your stamina capacity.<br />Weariness tracks long-term fatigue.</div>
+        <div class="panel-heading" id="health-effects-heading">INJURY EFFECTS</div>
+        <div id="health-effects-scroll" class="health-scroll"><div id="health-effects"></div></div>
     </div>
     <div id="health-panel" class="panel main-panel">
         <div class="panel-heading">BODY CONDITION</div><div id="health-injury-count" class="panel-meta"></div>
@@ -14,10 +15,15 @@
         <div id="health-record-status" class="health-record-status"></div>
     </div>
     <div id="health-medical" class="panel main-panel">
-        <div class="panel-heading">MEDICAL ITEMS</div><div id="health-medical-count" class="panel-meta"></div>
-        <div class="health-medical-caption">CARRIED SUPPLIES</div>
+        <div class="panel-heading">INJURY DETAILS</div>
+        <div id="health-detail"></div>
+        <div class="health-recovery-caption">EST. RECOVERY IN GAME TIME</div>
+        <div id="health-recovery"></div>
+        <div id="health-regeneration"></div>
+        <div class="panel-heading" id="health-medical-caption">CARRIED SUPPLIES</div>
+        <div id="health-medical-count" class="panel-meta"></div>
         <div id="health-medical-scroll" class="health-scroll"><div id="health-medical-items"></div></div>
-        <div class="health-footnote">Apply a bandage beside a bleeding wound.<br />Each wound loses 1% blood per game hour.</div>
+        <div id="health-bleeding"></div>
     </div>
 </body>
 </rml>

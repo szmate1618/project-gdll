@@ -3,23 +3,33 @@
 #health-vitals { left: 0dp; width: 228dp; }
 #health-panel { left: 248dp; width: 606dp; }
 #health-medical { left: 874dp; width: 336dp; }
-#health-stats { position: absolute; top: 56dp; left: 20dp; right: 20dp; }
-.health-stat { position: relative; height: 88dp; }
-.health-stat-label { font-size: 10dp; letter-spacing: 1dp; color: #c3c8c6; }
-.health-stat-value { margin-top: 5dp; font-size: 24dp; }
-.health-stat-track { position: relative; margin-top: 8dp; height: 4dp; background-color: #2b2d2f; }
-.health-stat-fill { height: 4dp; }
-.health-footnote { position: absolute; left: 20dp; right: 20dp; bottom: 18dp; font-size: 10dp; line-height: 16dp; color: #b9bfbe; }
+#health-stats { position: absolute; top: 49dp; left: 20dp; right: 20dp; }
+.health-stat { position: relative; height: 41dp; }
+.health-stat-label { font-size: 10dp; line-height: 18dp; letter-spacing: 1dp; color: #c3c8c6; }
+.health-stat-value { position: absolute; right: 0dp; top: 0dp; line-height: 18dp; font-size: 16dp; }
+.health-stat-track { margin-top: 5dp; height: 3dp; background-color: #2b2d2f; }
+.health-stat-fill { height: 3dp; }
 .health-scroll { position: absolute; overflow-y: auto; overflow-x: hidden; }
+#health-effects-heading { top: 262dp; }
+#health-effects-scroll { top: 290dp; bottom: 16dp; left: 20dp; right: 16dp; }
+.health-effect-group, .health-recovery-caption { font-size: 10dp; line-height: 16dp; letter-spacing: 1dp; color: #b9bfbe; }
+.health-effect-group { margin: 8dp 0dp 4dp; }
+.health-effect-group:first-child { margin-top: 0dp; }
+.health-effect { position: relative; line-height: 22dp; font-size: 11dp; border-bottom-width: 1dp; border-color: #f5f6f218; }
+.health-effect span { display: block; position: absolute; right: 0dp; top: 0dp; color: #e7cd65; font-size: 12dp; }
+.health-muted { font-size: 12dp; line-height: 18dp; color: #b9bfbe; }
 #health-body-scroll { top: 65dp; left: 8dp; right: 8dp; bottom: 60dp; }
 #health-body { position: relative; width: 580dp; }
 .health-orientation { position: absolute; top: 43dp; left: 20dp; right: 20dp; text-align: center; font-size: 10dp; letter-spacing: 1dp; color: #b7bfbe; }
 #health-region { display: inline-block; width: 180dp; text-align: center; color: #f5f6f2; font-family: plex-heading; font-size: 14dp; }
 .health-part { position: absolute; opacity: 0.88; transition: opacity 0.10s quadratic-out; }
 .health-part:hover { opacity: 1; }
-.health-injury-note { position: absolute; width: 180dp; box-sizing: border-box; padding: 6dp 8dp; border-left-width: 2dp; background-color: #2b2d2f99; }
+.health-part.injured, .health-injury-note, .health-systemic { cursor: pointer; }
+.health-injury-note { position: absolute; width: 180dp; box-sizing: border-box; padding: 6dp; border-left-width: 2dp; background-color: #2b2d2f99; }
 .health-injury-part { margin-bottom: 4dp; font-family: plex-heading; font-size: 13dp; }
-.health-injury-entry { margin-top: 5dp; padding-top: 4dp; border-top-width: 1dp; border-color: #f5f6f21a; }
+.health-injury-entry { margin-top: 4dp; padding: 5dp 4dp; border-top-width: 1dp; border-color: #f5f6f21a; }
+.health-injury-entry:hover, .health-systemic:hover { background-color: #f5f6f21a; }
+.health-injury-entry.selected, .health-systemic.selected { background-color: #65a9e737; border-color: #65a9e7; }
 .health-injury-type { font-size: 11dp; line-height: 14dp; }
 .health-injury-scores { font-size: 10dp; line-height: 14dp; color: #c3c8c6; }
 .health-injury-flags { font-size: 10dp; line-height: 14dp; color: #e7cd65; }
@@ -30,18 +40,30 @@
 .legend-yellow { background-color: #e7cd65; }
 .legend-red { background-color: #ec6962; }
 .health-record-status { position: absolute; bottom: 12dp; left: 20dp; right: 20dp; text-align: center; font-size: 10dp; color: #b9bfbe; }
-.health-medical-caption { position: absolute; left: 20dp; top: 47dp; font-size: 10dp; letter-spacing: 1dp; color: #b9bfbe; }
-#health-medical-scroll { left: 16dp; right: 12dp; top: 73dp; bottom: 60dp; }
-.health-medical-item { position: relative; min-height: 66dp; box-sizing: border-box; margin-bottom: 8dp; padding: 10dp 12dp 10dp 46dp; border-width: 1dp; border-color: #f5f6f24d; background-color: #2b2d2f66; }
-.health-medical-item .item-preview-frame { top: 14dp; left: 8dp; width: 30dp; height: 34dp; }
-.health-medical-name { font-size: 13dp; line-height: 18dp; word-break: break-word; }
-.health-medical-location { margin-top: 4dp; font-size: 10dp; line-height: 14dp; color: #b9bfbe; word-break: break-word; }
+#health-detail { position: absolute; top: 43dp; left: 20dp; right: 20dp; font-size: 12dp; line-height: 20dp; }
+.health-detail-name { font-family: plex-heading; font-size: 18dp; line-height: 26dp; }
+.health-detail-flags, #health-bleeding { color: #e7cd65; }
+.health-detail-treatment { color: #a4d5fb; }
+.health-recovery-caption { position: absolute; top: 135dp; left: 20dp; }
+#health-recovery { position: absolute; top: 154dp; left: 20dp; right: 20dp; font-size: 12dp; line-height: 22dp; }
+#health-regeneration { position: absolute; top: 180dp; left: 20dp; color: #b9bfbe; font-size: 10dp; }
+.health-time { display: inline-block; width: 50%; color: #c3c8c6; }
+.health-time span { font-size: 16dp; color: #f5f6f2; margin-left: 6dp; }
+#health-medical-caption { top: 212dp; }
+#health-medical-count { top: 213dp; }
+#health-medical-scroll { left: 16dp; right: 12dp; top: 240dp; bottom: 36dp; }
+.health-medical-item { position: relative; min-height: 69dp; box-sizing: border-box; margin-bottom: 7dp; padding: 8dp 8dp 8dp 52dp; border-width: 1dp; border-color: #f5f6f24d; background-color: #2b2d2f66; }
+.health-medical-item .item-preview-frame { top: 13dp; left: 7dp; width: 39dp; height: 42dp; }
+.health-medical-name { font-size: 13dp; line-height: 18dp; margin-right: 60dp; word-break: break-word; }
+.health-medical-location { font-size: 9dp; line-height: 15dp; color: #b9bfbe; word-break: break-word; }
+.health-medical-effect { font-size: 11dp; line-height: 17dp; color: #d3d9d6; }
+#health-bleeding { position: absolute; left: 18dp; bottom: 14dp; font-size: 10dp; }
 .health-empty { margin: 24dp 8dp; font-size: 12dp; line-height: 20dp; color: #b9bfbe; }
 .health-scroll scrollbarvertical { width: 8dp; margin-left: 4dp; }
 .health-scroll scrollbarvertical slidertrack { background-color: #2b2d2f; }
 .health-scroll scrollbarvertical sliderbar { min-height: 20dp; background-color: #b9bfbe; }
 .health-scroll scrollbarvertical sliderarrowdec, .health-scroll scrollbarvertical sliderarrowinc { height: 0dp; }
 
-.health-bandage { display: block; margin-top: 5dp; padding: 4dp 6dp; font-size: 10dp; color: #59c49c; border-width: 1dp; border-color: #59c49c80; background-color: #2b2d2f; }
-.health-bandage:hover { background-color: #59c49c26; }
+.health-apply { display: block; position: absolute; top: 7dp; right: 8dp; width: 52dp; height: 23dp; font-size: 11dp; line-height: 21dp; text-align: center; padding: 0dp; color: #59c49c; border-width: 1dp; border-color: #59c49c80; background-color: #2b2d2f; }
+.health-apply:hover, .health-apply:focus { background-color: #59c49c26; border-color: #59c49c; }
 .health-systemic { margin: 8dp; padding: 10dp; font-size: 12dp; color: #e7cd65; background-color: #2b2d2f99; }

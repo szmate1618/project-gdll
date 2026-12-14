@@ -550,6 +550,7 @@ void Hud::mouseWheel(float notches) {
 }
 void Hud::cancelInventoryDrag() { cancelPointerInteraction(); }
 void Hud::resetMissionInteraction() {
+    if (impl_->healthView) impl_->healthView->reset();
     if (impl_->inventoryInteraction) {
         impl_->inventoryInteraction->cancel();
         impl_->inventoryInteraction->takeActions();

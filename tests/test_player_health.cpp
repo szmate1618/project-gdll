@@ -44,7 +44,38 @@ void storageAndValidation() {
     rejected([] { PlayerInjury i(InjuryBodyPart::None, InjuryType::MinorBruises, .1f, 0, 0, {true}); });
     rejected([] { PlayerInjury i(InjuryBodyPart::Count, InjuryType::Cut, .1f); });
     rejected([] { PlayerInjury i(InjuryBodyPart::Head, InjuryType::Count, .1f); });
+    rejected([] { PlayerInjury i(InjuryBodyPart::Head, InjuryType::Cut, .1f, 0, 0, {true,false,false,Dressing::Advanced}); });
+    rejected([] { PlayerInjury i(InjuryBodyPart::Head, InjuryType::Cut, .1f, 0, 0, {false,false,false,static_cast<Dressing>(99)}); });
+    rejected([] { PlayerInjury i(InjuryBodyPart::Head, InjuryType::Cut, .1f, 0, 0, {false,false,false,Dressing::None,false,true}); });
     rejected([&] { player.addInjury(player.injuries()[0]); });
+}
+void recoveryEstimates() {
+    using namespace viewer;
+    PlayerHealth player;
+    DayNightCycle cycle;
+    const auto id = player.addInjury({InjuryBodyPart::LeftKnee, InjuryType::Cut, .1f, .3f, .15f, {true}});
+    const auto estimate = [&](bool sleeping) { return player.recoveryHours(player.injuries().front(), cycle, sleeping); };
+    require(estimate(false) == 48 && estimate(true) == 24, "Show in-game hours for a fresh injury");
+    cycle.dayLengthSeconds = 0;
+    require(!estimate(false), "A frozen clock must suppress recovery estimates");
+    cycle.dayLengthSeconds = 2400;
+    player.advance(1200, cycle, false);
+    require(estimate(false) == 36 && !player.recoveryHours(player.injuries().at(1), cycle, true),
+            "Estimate individual wounds while ongoing blood loss has no fixed end time");
+    require(player.treat(id, Treatment::AdvancedBandage) && estimate(false) == 24 && estimate(true) == 12 &&
+            player.recoveryHours(player.injuries()[1], cycle, false).has_value(),
+            "An advanced dressing speeds only the selected wound and stabilizes blood loss");
+    player.advance(600, cycle, true);
+    near(player.injuries().front().damage(), .0375f, "Six sleeping hours must heal half the remaining dressed wound");
+    require(estimate(true) == 6, "Estimates must follow partial healing");
+    player.advance(600, cycle, true);
+    require(player.injuries().size() == 1 && player.injuries().front().type() == InjuryType::BloodLoss,
+            "The wound must clear at the predicted hour without speeding systemic recovery");
+    player.attributes().setHealthRegeneration(0);
+    require(!estimate(true), "Zero regeneration has no finite sleep estimate");
+    player.attributes().setHealthRegeneration(1);
+    player.addInjury({InjuryBodyPart::Head, InjuryType::Cut, 1});
+    require(!estimate(false), "Dead players have no recovery estimates");
 }
 void regenerationAndBleeding() {
     using namespace viewer;
@@ -138,6 +169,6 @@ void attributeRegeneration() {
 }
 }
 int main() {
-    try { storageAndValidation(); regenerationAndBleeding(); bloodLossQuery(); attributeRegeneration(); std::cout << "Player health and regeneration tests passed\n"; }
+    try { storageAndValidation(); regenerationAndBleeding(); recoveryEstimates(); bloodLossQuery(); attributeRegeneration(); std::cout << "Player health and regeneration tests passed\n"; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }
