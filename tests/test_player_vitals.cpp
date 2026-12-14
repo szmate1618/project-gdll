@@ -2,7 +2,6 @@
 #include <cmath>
 #include <iostream>
 #include <limits>
-#include <set>
 #include <stdexcept>
 
 namespace {
@@ -12,49 +11,62 @@ void require(bool condition, const char* message) {
 }
 int main() {
     try {
+        using Part = viewer::InjuryBodyPart;
         viewer::PlayerVitals player;
         require(player.health() == 1.f && player.weariness() == 0 && !player.bleeding(), "Players begin at full normalized health");
-        require(player.applyDamage(1e-9f) == 0 && player.healthState().injuries().empty(), "Unrepresentable damage must not create wounds");
-        require(std::abs(player.applyDamage(.125f) - .125f) < 1e-6f && player.health() == .875f, "Damage retains fractions of health");
+        require(player.applyDamage(1e-9f, Part::Head) == 0 && player.healthState().injuries().empty(), "Unrepresentable damage must not create wounds");
+        require(std::abs(player.applyDamage(.125f, Part::LeftWrist) - .125f) < 1e-6f && player.health() == .875f, "Damage retains fractions of health");
         const auto& injury = player.healthState().injuries().at(0);
         require(injury.type() == viewer::InjuryType::Cut && injury.damage() == .125f && injury.modifiers().bleeding &&
-                injury.bodyPart() != viewer::InjuryBodyPart::None, "Every actual hit must create a located bleeding wound carrying its damage");
+                injury.bodyPart() == Part::LeftWrist && injury.pain() == .375f && injury.weakness() == .1875f,
+                "Every actual hit must create a located bleeding wound carrying its damage and severity");
         require(player.healthState().bandage(injury.id()) && !player.bleeding(), "Treating the only wound stops bleeding");
+        require(injury.pain() == .375f && injury.weakness() == .1875f, "Bandaging cannot erase pain or weakness");
+        auto recovering = player;
+        for (int tick = 0; tick < 72000; ++tick) recovering.advance(1. / 60, {12, 1200}, false);
+        const auto& healed = recovering.healthState().injuries().front();
+        require(healed.damage() == .0625f && healed.pain() == .1875f && healed.weakness() == .09375f,
+                "A day of fixed steps must halve all three wound scores");
+        recovering.advance(600, {12, 1200}, true);
+        require(recovering.healthState().injuries().empty(), "Sleeping must complete recovery at twice the rate");
         for (float invalid : {0.f, -1.f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()})
-            require(player.applyDamage(invalid) == 0 && player.health() == .875f, "Invalid damage must preserve health");
+            require(player.applyDamage(invalid, Part::Head) == 0 && player.health() == .875f, "Invalid damage must preserve health");
         viewer::PlayerVitals bleeding;
-        bleeding.applyDamage(.02f);
+        bleeding.applyDamage(.02f, Part::LeftFoot);
         const auto hitEvents = bleeding.damageEvents();
         const auto beforeBleeding = bleeding.health();
         bleeding.advance(10, {12, 1200}, true);
         require(bleeding.health() < beforeBleeding && bleeding.damageEvents() == hitEvents,
                 "Blood loss must lower health without producing another direct-hit event");
-        bleeding.applyDamage(.01f);
+        require(bleeding.healthState().injuries().back().type() == viewer::InjuryType::BloodLoss &&
+                bleeding.healthState().injuries().back().pain() == 0 && bleeding.healthState().injuries().back().weakness() == 0,
+                "Systemic blood loss must not produce additional limb pain or weakness");
+        bleeding.applyDamage(.01f, Part::RightFoot);
         require(bleeding.damageEvents() == hitEvents + 1, "A new attack during bleeding must produce a direct-hit event");
         const auto other = player;
-        require(player.applyDamage(std::numeric_limits<float>::max()) == .875f && player.health() == 0 &&
-                player.healthState().injuries().size() == 2, "Overkill must attach only the remaining health as damage");
-        require(player.applyDamage(.1f) == 0 && player.healthState().injuries().size() == 2 && !player.bleeding(), "Depleted players cannot receive more wounds or emit scent");
+        require(player.applyDamage(std::numeric_limits<float>::max(), Part::Head) == .875f && player.health() == 0 &&
+                player.healthState().injuries().size() == 2 && player.healthState().injuries().back().pain() == 1 &&
+                player.healthState().injuries().back().weakness() == 1, "Overkill must cap damage, pain and weakness");
+        require(player.applyDamage(.1f, Part::Head) == 0 && player.healthState().injuries().size() == 2 && !player.bleeding(), "Depleted players cannot receive more wounds or emit scent");
         require(other.health() == .875f && other.weariness() == 0, "Players have independent health ownership");
-        std::set<viewer::InjuryBodyPart> locations;
         viewer::PlayerVitals many;
-        for (int hit = 0; hit < 100; ++hit) {
-            many.applyDamage(.001f);
+        for (int hit = 0; hit < static_cast<int>(Part::None); ++hit) {
+            const auto part = static_cast<Part>(hit);
+            many.applyDamage(.001f, part);
             const auto& wound = many.healthState().injuries().back();
-            require(wound.type() == viewer::InjuryType::Cut && wound.bodyPart() < viewer::InjuryBodyPart::None,
-                    "Attacks must never create systemic injury types");
-            locations.insert(wound.bodyPart());
+            require(wound.type() == viewer::InjuryType::Cut && wound.bodyPart() == part,
+                    "Every body location must survive direct damage without rerolling");
         }
-        require(locations.size() > 1, "Attack locations must vary across hits");
         viewer::PlayerVitals sturdy;
         sturdy.attributes().setHealth(2);
         sturdy.attributes().setPainTolerance(.5f);
         require(&sturdy.attributes() == &sturdy.healthState().attributes(),
                 "Vitals and medical records must share one authoritative attribute owner");
-        require(sturdy.health() == 2 && sturdy.applyDamage(.5f) == .5f && sturdy.health() == 1.5f &&
-                sturdy.healthState().injuries().at(0).damage() == .25f,
-                "Increased base health must improve endurance against the same absolute hit damage");
-        require(sturdy.applyDamage(10) == 1.5f && sturdy.health() == 0,
+        require(sturdy.health() == 2 && sturdy.applyDamage(.5f, Part::LeftAnkle) == .5f && sturdy.health() == 1.5f &&
+                sturdy.healthState().injuries().at(0).damage() == .25f &&
+                sturdy.healthState().injuries().at(0).pain() == .75f && sturdy.healthState().injuries().at(0).weakness() == .375f,
+                "Base health must scale all wound scores without pre-applying pain tolerance");
+        require(sturdy.applyDamage(10, Part::UpperTorso) == 1.5f && sturdy.health() == 0,
                 "Overkill must still deplete a player with increased base health");
         std::cout << "Player vitals injury tests passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

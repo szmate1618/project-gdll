@@ -86,6 +86,8 @@ void contactAndRecovery() {
         require(f.noises.size() == 1 && f.noises[0].audience == viewer::NoiseAudience::playersOnly,
             "A body lunge contact must emit one player-only impact noise");
         near(f.hits[0].damage, 0.1f, "Contact clipping must not reduce the incoming base damage");
+        near(glm::distance(f.hits[0].contact, {0, 1, .7f}), 0,
+             "The fallback lunge must report the contacted face of the player's cylinder");
         near(f.feet().z, .4f, "Combined body radii must stop a one-meter approach after 40 cm");
         require(!f.zombie.walking && !f.zombie.running && f.zombie.transform == f.zombie.restTransform &&
             f.zombie.transform[3] == f.zombie.restRoot[3], "Idle presentation and collision feet must agree");

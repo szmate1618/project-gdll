@@ -231,7 +231,7 @@ void bleedingDoesNotWake(const char* map) {
     Scene scene(options); scene.dayNight = {12,1200}; World world(scene);
     const auto id = world.join();
     auto& player = const_cast<ServerPlayer&>(world.players().at(id));
-    player.vitals.applyDamage(.02f);
+    player.vitals.applyDamage(.02f, viewer::InjuryBodyPart::LeftHand);
     Command command; command.sequence = 1;
     command.sleepAction = viewer::SleepAction{viewer::SleepActionKind::Suggest,0,240};
     world.submit(id, Commands{{command}});
@@ -241,7 +241,7 @@ void bleedingDoesNotWake(const char* map) {
     for (int i = 0; i < 120; ++i) world.step();
     require(player.vitals.health() < before && world.snapshot(id).sleepPlan.sleeping,
             "Accumulating blood loss must not wake a sleeper");
-    player.vitals.applyDamage(.01f); world.step();
+    player.vitals.applyDamage(.01f, viewer::InjuryBodyPart::RightHand); world.step();
     require(!world.snapshot(id).sleepPlan.sleeping &&
         world.snapshot(id).sleepPlan.wakeReason == viewer::SleepWakeReason::Damage,
         "A fresh attack during bleeding must wake the sleeper");

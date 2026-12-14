@@ -17,4 +17,5 @@ struct DogFetching {
     float stalledSeconds = 0;
 };
 glm::vec3 dogMouthPosition(const DogInstance& dog, const AnimatedModel& asset);
+glm::vec3 dogBitePosition(const DogInstance& dog, const AnimatedModel& asset, double contactSeconds);
 } // namespace viewer

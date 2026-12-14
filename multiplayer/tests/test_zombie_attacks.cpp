@@ -105,6 +105,12 @@ void dogHitFeedback(const Options& options) {
     const auto state = wire(world.snapshot(id)).players[0];
     require(state.health < 1 && state.combatFeedback.receivedHits == 1 && state.combatFeedback.receivedDirection.z > 0,
             "A real dog bite must publish directional feedback to its victim");
+    require(state.medical && state.medical->injuries().size() == 1, "The victim must receive one bite wound");
+    const auto& wound = state.medical->injuries().front();
+    require((wound.bodyPart() == viewer::InjuryBodyPart::LeftKnee || wound.bodyPart() == viewer::InjuryBodyPart::RightKnee) &&
+            std::abs(wound.pain() - .30f) < .0001f && std::abs(wound.weakness() - .15f) < .0001f &&
+            std::abs(state.movement.injuryMovement.speed - .925f) < .0001f,
+            "A knee-height bite must replicate location, scores and the associated movement penalty");
 }
 
 void guardedAttack(const Options& options) {
@@ -136,6 +142,12 @@ void guardedAttack(const Options& options) {
         require(p.health < 1 && p.combatFeedback.deflections == (blocked ? 1u : 0u) &&
                 p.combatFeedback.receivedHits == (blocked ? 0u : 1u),
                 "A front guard must deflect once, while an unguarded or rear hit must sway");
+        require(p.medical && p.medical->injuries().size() == 1, "A swipe must create one medical record");
+        const auto& wound = p.medical->injuries().front();
+        require((wound.bodyPart() == viewer::InjuryBodyPart::LeftForearm) == blocked &&
+                std::abs(wound.pain() - (blocked ? .09f : .30f)) < .0001f &&
+                std::abs(wound.weakness() - (blocked ? .045f : .15f)) < .0001f,
+                "Only a successful guard should redirect this left-side contact and reduce its severity");
         if (blocked) {
             require(p.melee.outcome == viewer::PunchOutcome::block && p.melee.recoil > .8f &&
                     p.movement.exertion.stamina < raised.movement.exertion.stamina - .039f,

@@ -1265,11 +1265,12 @@ void updateZombieBehavior(AppState& app, float seconds, double animationSeconds,
     if (app.rig.walking()) target.collisionBox = player.collisionBox();
     target.house = app.house.house();
     const auto receiveAttack = [&](const auto& hit) {
-        if (app.vitals.health() <= 0) return;
-        const bool blocked = app.body && viewer::guardPlayerHit(app.rig, *app.body, hit.direction, hit.damage);
-        if (app.vitals.applyDamage(hit.damage * (blocked ? viewer::guardedDamageFraction : 1.f)) <= 0) return;
+        const auto pose = app.rig.walking() && !app.driver.occupied() ? viewer::playerHitPose(player) :
+            viewer::PlayerHitPose{feet, app.rig.camera().yawDegrees(), eyeHeight, target.leanOffset, 0, config.eyeHeight};
+        const auto result = viewer::receivePlayerHit(app.vitals, app.rig, app.body, pose, hit);
+        if (result == viewer::PlayerHitResult::ignored) return;
         app.lastDamageSeconds = viewer::SimulationClock::instance().seconds();
-        if (blocked) {
+        if (result == viewer::PlayerHitResult::blocked) {
             app.combatCamera.deflection(app.lastDamageSeconds);
             if (app.audio) app.audio->impact(viewer::punchImpact(*app.body));
         } else app.combatCamera.receivedHit(hit.direction, app.lastDamageSeconds);
@@ -2687,9 +2688,8 @@ int run(const Options& options) {
                 const auto& player = app.rig.player();
                 const viewer::BirdFlockPlayer target{player.feet(), player.bodyHeight(), player.bodyRadius(),
                     app.rig.walking() && !app.driver.occupied() && app.vitals.health() > 0, player.collisionBox()};
-                const auto hits = birds->update(step, target);
-                for (unsigned hit = 0; hit < hits; ++hit)
-                    if (app.vitals.applyDamage(.01f) > 0) app.lastDamageSeconds = simulationClock.seconds();
+                if (viewer::receiveBirdHits(app.vitals, player, playerBody, birds->update(step, target)))
+                    app.lastDamageSeconds = simulationClock.seconds();
             }
             if (sleepPlan.state().asleep(1)) {
                 if (app.vitals.damageEvents() != sleepDamageEvents || app.vitals.health() <= 0)

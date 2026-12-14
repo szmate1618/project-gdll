@@ -201,8 +201,8 @@ void BirdFlocks::refreshPresentation() {
             boid::toMeters(f.control.target),f.control.mode,float(f.control.remainingTicks)/boid::ticksPerSecond};
     }
 }
-std::vector<unsigned> BirdFlocks::step(const std::vector<BirdFlockPlayer>& players) {
-    stats_={}; commands_.clear(); std::vector<unsigned> hits(players.size(),0);
+std::vector<BirdContacts> BirdFlocks::step(const std::vector<BirdFlockPlayer>& players) {
+    stats_={}; commands_.clear(); std::vector<BirdContacts> hits(players.size());
     if (birds_.empty()) { simulation_.step(); return hits; }
     const auto& state=simulation_.state(); const auto tick=state.tick+1;
     for (std::size_t i=0;i<plans_.size();++i) plans_[i]=state.flocks[i].control;
@@ -235,20 +235,32 @@ std::vector<unsigned> BirdFlocks::step(const std::vector<BirdFlockPlayer>& playe
                 const auto torso=players[p].feet+glm::vec3(0,players[p].height*.5f,0);
                 if (space_.clearPoint(torso,.01f) && space_.lineOfSight(previous,torso)) {
                     data.hitPass=flock.control.pass; data.nextHit=tick+120;
-                    ++hits[p]; ++stats_.hits; break;
+                    // Only confirmed impacts need a position. Find first
+                    // overlap even if the bird crossed the player in one tick.
+                    auto from = previous, to = current;
+                    for (int i = 0; i < 10; ++i) {
+                        const auto mid = (from + to) * .5f;
+                        if (birdHitsPlayer(previous, mid, players[p], birdRadius)) to = mid;
+                        else from = mid;
+                    }
+                    hits[p].push_back(to);
+                    ++stats_.hits; break;
                 }
             }
         }
     }
     refreshPresentation(); return hits;
 }
-unsigned BirdFlocks::update(float dt, const BirdFlockPlayer& player) {
+BirdContacts BirdFlocks::update(float dt, const BirdFlockPlayer& player) {
     stats_={};
-    if (!std::isfinite(dt) || dt<=0 || birds_.empty()) return 0;
+    if (!std::isfinite(dt) || dt<=0 || birds_.empty()) return {};
     pendingSeconds_+=std::min(double(dt),.1);
-    unsigned hits=0; BirdFlockStats total;
+    BirdContacts hits;
+    BirdFlockStats total;
     while (pendingSeconds_>=1./boid::ticksPerSecond) {
-        hits+=step({player})[0]; pendingSeconds_-=1./boid::ticksPerSecond;
+        const auto contacts = step({player});
+        hits.insert(hits.end(), contacts.front().begin(), contacts.front().end());
+        pendingSeconds_-=1./boid::ticksPerSecond;
         total.sightChecks+=stats_.sightChecks; total.waypointChecks+=stats_.waypointChecks;
         total.segmentChecks+=stats_.segmentChecks; total.hits+=stats_.hits;
     }

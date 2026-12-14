@@ -430,8 +430,20 @@ Player default health is **1.0 = 100%**; its base capacity lives in
 [player attributes](PLAYER_ATTRIBUTES.md). Zombie and undead dog maximum health
 remains **1.0**. Current player health is
 `base health * max(0, 1 - sum(injury damage))`. Every attack that damages a player
-creates a separate bleeding cut at a randomly chosen body location. Blood loss and minor
-bruises can also be created explicitly, but attacks do not directly create them.
+creates a separate bleeding cut. The [location resolver](../src/player_hit_location.cpp)
+uses the first swept hand or bird position, the dog's mouth at its bite frame,
+or the contacting side of a fallback lunge at torso height. It compares the
+contact to 29 body regions using the player's body yaw, posture and lean.
+It uses the solved arms when active and estimates the remaining anatomy
+from the movement pose. These estimates leave collision and reach unchanged.
+A successful guard assigns the reduced wound to the nearest raised forearm.
+
+Pain starts at three times the wound's fraction of base health. Weakness starts
+at 1.5 times that fraction. Both cap at 100% and decrease in proportion to
+remaining wound damage. A 10% hit therefore causes 30% pain and 15% weakness.
+Blocking that hit leaves 3% damage, 9% pain and 4.5% weakness. Leg wounds feed
+the existing movement penalties. [Further injury effects](../tasks/player-injuries.md)
+are planned. Blood loss and minor bruises are separate systemic records.
 Each untreated bleeding wound adds **0.01 blood-loss damage per in-game hour**.
 Blood loss is recorded as one accumulating systemic injury and also regenerates.
 
@@ -2005,7 +2017,7 @@ a rolled joint), strain, dislocation, fracture, crush, burn, blood loss and mino
 and infection are independent modifiers attached to each injury.
 
 Combat damage continues through `PlayerVitals` and updates its owned `PlayerHealth`.
-Hits create bleeding cuts at random body locations. All injury damage heals at
+Hits create [localized bleeding cuts](#hud). All injury damage heals at
 the base regeneration rate; untreated wounds add systemic blood loss. Bandages
 stop one selected wound's bleeding immediately. Multiplayer remains authoritative;
 snapshots carry derived movement multipliers for prediction and replay, and
@@ -3108,7 +3120,8 @@ arms finish recovering, the guard takes 0.1 s to become effective. It covers
 reduces incoming zombie or dog melee damage by 70%. Side and rear attacks
 outside that arc still deal full damage. Release B and start a fresh click
 or drag to attack. The raised arms are a visual pose. The game checks the
-incoming direction and guard timing when it applies damage.
+incoming direction and guard timing when it applies damage. On success it uses
+the forearm nearest the contact before recoil to locate the remaining injury.
 
 Punches and blocks draw on the same stamina pool as running. One unit is
 the default full capacity. A straight costs 0.035 units, a hook 0.050, an

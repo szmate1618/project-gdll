@@ -403,7 +403,7 @@ void playerScentEmission(multiplayer::Scene& server) {
             player.controller.teleport({0,.01f,0});
             player.camera.setPosition(player.controller.eyePosition());
         }
-        player.vitals.applyDamage(.01f);
+        player.vitals.applyDamage(.01f, viewer::InjuryBodyPart::LeftShoulder);
         for (int tick = 0; tick < 65; ++tick) world.step();
         require(player.house.outside() != inside && player.vitals.bleeding(),
                 "Scent fixture must retain its authoritative bleeding and house states");

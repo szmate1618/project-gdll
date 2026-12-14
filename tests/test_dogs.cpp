@@ -86,6 +86,18 @@ void behavior() {
             "Bite feedback must travel from the dog toward the contacted player");
     bite.updateBehavior(.1f,player,empty,.6);
     require(bite.attackHits().empty(),"One bite must not hit twice");
+    auto animated = pack();
+    auto& asset = animated.assets.front();
+    asset.skeleton.emplace_back().name = "jaw";
+    asset.attackLeftClip->frameCount = 2;
+    asset.attackLeftClip->boneFrames = {glm::translate(glm::mat4(1), {-.2f, .2f, .65f}),
+                                        glm::translate(glm::mat4(1), { .2f, .8f, .65f})};
+    animated.instances.front().phase = .75f;
+    animated.updateBehavior(.1f, player, empty, 0);
+    animated.updateBehavior(.8f, player, empty, .8);
+    require(animated.attackHits().size() == 1 &&
+            glm::distance(animated.attackHits()[0].contact, {-.02f, .57f, .665f}) < .0001f,
+            "The mouth must sample the bite at 45% even when one tick crosses the contact frame");
     auto blocked = pack(); viewer::CollisionWorld closed(wall());
     blocked.updateBehavior(.1f,player,closed,0);
     blocked.updateBehavior(.1f,player,closed,.5);

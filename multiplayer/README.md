@@ -745,10 +745,13 @@ new custom TOML saves use schema 3 and still load schema 1/2 definitions.
 Runtime [family-house floorplans](../docs/FLOORPLANS.md) are generated separately
 by each peer. Geometry is neither saved nor replicated; stable generated door
 IDs use the existing authoritative door-angle snapshots.
-Player, zombie and dog full health is 1.0 (100%). Authoritative player health
-is one minus total injury damage, clamped at zero. Every attack creates a bleeding
-cut at a random body location. Each untreated wound adds 0.01 systemic blood-loss
-damage per game hour. Base regeneration heals half each injury's original damage
+Default player, zombie and dog health is 1.0 (100%). Authoritative player health
+is base health multiplied by the remaining undamaged fraction, clamped at zero.
+The server maps each damaging contact to a body region. A successful guard
+redirects the reduced wound to the closer raised forearm. The victim receives
+the [location, pain and weakness](../docs/VIEWER.md#hud) in their medical records.
+Each untreated wound adds 0.01 systemic blood-loss damage per game hour.
+Base regeneration heals half each injury's original damage
 per game day, twice as fast for sleepers; guards use the ordinary rate. Healed
 injuries disappear. Clients receive their own medical records and can apply one
 of their four starting bandages from the Health page to stop a selected wound's
@@ -786,7 +789,7 @@ Scene options:
 - `--lag-ms N --loss-percent N`: simulate outgoing packet delay and loss through
   GameNetworkingSockets. These testing options may differ between peers.
 
-F1 opens Inventory, F2 Skills, F3 Health (empty) and F4 the full Sentinel map
+F1 opens Inventory, F2 Skills, F3 Health and F4 the full Sentinel map
 without road overlays. Press the active
 key again or Escape to close it. These screens block gameplay inputs while
 visible. Click an item once to pick it up and again to place it; hover to inspect

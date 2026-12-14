@@ -1,6 +1,8 @@
 #include "boid/bird_flock.hpp"
 #include "collision_world.hpp"
-#include "player_vitals.hpp"
+#include "player_fighting.hpp"
+#include "fps_controller.hpp"
+#include "physics_world.hpp"
 #include "tree_layer.hpp"
 
 #include <cmath>
@@ -167,13 +169,13 @@ void deterministicMotionAndBudget() {
     const auto beforeInvalid = first.birds().front().position;
     for (const float dt : {0.f, -1.f, std::numeric_limits<float>::infinity(),
                            std::numeric_limits<float>::quiet_NaN()}) {
-        require(first.update(dt, player) == 0 && first.stats().sightChecks == 0 &&
+        require(first.update(dt, player).empty() && first.stats().sightChecks == 0 &&
                 first.birds().front().position == beforeInvalid,
                 "Zero and invalid timesteps must preserve positions and perform no visibility work");
     }
     settings.flockCount = 0;
     viewer::BirdFlocks disabled(world, nullptr, {-10, 0, -10}, {10, 20, 10}, {0, 5, 0}, settings);
-    require(disabled.birds().empty() && disabled.flocks().empty() && disabled.update(.02f, player) == 0,
+    require(disabled.birds().empty() && disabled.flocks().empty() && disabled.update(.02f, player).empty(),
             "A zero-flock configuration must have no simulation work or damage");
 }
 
@@ -196,7 +198,7 @@ void waypointClearance() {
     viewer::BirdFlockPlayer spectator;
     spectator.targetable = false;
     for (int tick = 0; tick < 900; ++tick) {
-        require(flocks.update(1.f / 30, spectator) == 0,
+        require(flocks.update(1.f / 30, spectator).empty(),
                 "Spectator cameras must not receive bird damage");
         for (const auto& flock : flocks.flocks())
             require(space.clearPoint(flock.target, .2f), "Every chosen wandering target must be outside buildings and canopy bounds");
@@ -227,14 +229,18 @@ void committedAttackAndDamage() {
     player.feet = flocks.birds().front().position - glm::vec3(0, .9f, 0);
     viewer::PlayerVitals vitals;
     const auto hit = flocks.update(1.f / 60, player);
-    require(hit == 1 && std::abs(vitals.applyDamage(static_cast<float>(hit) * .01f) - .01f) < 1e-6f && vitals.health() == .99f &&
-            vitals.healthState().injuries().size() == 1 && vitals.bleeding(),
+    viewer::FPSController controller;
+    controller.teleport(player.feet);
+    viewer::PlayerBody body(std::make_shared<viewer::PhysicsWorld>(), 1.7f);
+    require(hit.size() == 1 && viewer::receiveBirdHits(vitals, controller, body, hit) && vitals.health() == .99f &&
+            vitals.healthState().injuries().size() == 1 && vitals.bleeding() &&
+            vitals.healthState().injuries()[0].bodyPart() == viewer::InjuryBodyPart::Pelvis,
             "One overlapping bird must cause one percent damage and create a bleeding wound");
     require(flocks.flocks().front().target == committed,
             "Moving the player after commitment must not redirect the attack's fixed exit target");
     for (int tick = 0; tick < 60 && flocks.flocks().front().mode == viewer::BirdFlockMode::swooping; ++tick) {
         player.feet = flocks.birds().front().position - glm::vec3(0, .9f, 0);
-        require(flocks.update(1.f / 60, player) == 0,
+        require(flocks.update(1.f / 60, player).empty(),
                 "The same bird must not repeatedly damage an overlapping player during one pass");
     }
     player.targetable = false;
@@ -261,7 +267,7 @@ void shelteredPlayer() {
             "Shelter fixture must place the player inside a closed building");
     bool checkedSight = false;
     for (int tick = 0; tick < 900; ++tick) {
-        require(flocks.update(1.f / 60, player) == 0,
+        require(flocks.update(1.f / 60, player).empty(),
                 "Birds outside a closed building must not damage the sheltered player");
         checkedSight |= flocks.stats().sightChecks != 0;
         require(flocks.flocks().front().mode == viewer::BirdFlockMode::wandering,

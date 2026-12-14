@@ -225,9 +225,18 @@ void stepZombieLunge(ZombieLunge& lunge, ZombieInstance& instance,
                             if (std::abs(contact.normal.y) < .7f) { impact = contact.point; break; }
                     if (impact) if (const auto noise = zombieImpactNoise(*impact,zombieLungeSpeed)) noises->push_back(*noise);
                 }
-                if (movement.contact && canZombieAttack(instance, *movement.contact, world, hitRays))
-                    hits.push_back({zombie, movement.contact->id,
-                        zombieAttackDamage(movement.impactVelocity, movement.contact->velocity), movement.impactVelocity});
+                if (movement.contact && canZombieAttack(instance, *movement.contact, world, hitRays)) {
+                    // This fallback has no hand animation. The cylinders touch
+                    // along a vertical interval. Use torso height within it.
+                    const auto& player = *movement.contact;
+                    auto offset = movement.feet - player.feet;
+                    offset.y = 0;
+                    const float distance = glm::length(offset);
+                    auto impact = player.feet + offset * (player.radius / std::max(distance, tolerance));
+                    impact.y = std::clamp(movement.feet.y + 1.f, player.feet.y, player.feet.y + player.height);
+                    hits.push_back({zombie, player.id, zombieAttackDamage(movement.impactVelocity, player.velocity),
+                                    movement.impactVelocity, impact});
+                }
                 lunge.strikeStopped = movement.contact || movement.blocked ||
                     lunge.forwardTravel + tolerance >= zombieLungeDistance;
             } else commit(instance, feet, duration);

@@ -105,8 +105,11 @@ requests and passage owners remain separate from all zombie crowds. A dog and
 a zombie may still obstruct each other; no cross-population coordination is added.
 
 Bites use the authored non-looping attack, apply 0.1 damage once at its contact
-time, and recheck range, facing and occlusion at impact. Firearm pellets choose
-the nearest dog or humanoid contact; dog health and death are authoritative.
+time, and recheck range, facing and occlusion at impact. The mouth position
+at 45% of the clip determines the wound location, even when a long update
+crosses that frame. Rigs without a jaw use the existing mouth offset.
+Firearm pellets choose the nearest dog or humanoid contact. Dog health and
+death are authoritative.
 Low/high-caliber hits deal 0.1/0.2 damage against 1.0 health, matching the humanoid
 body-shot proportions. Lethal damage hands the current idle, walk, run or bite
 pose to a dog-owned quadruped ragdoll. The two torso segments, head, four
@@ -162,7 +165,7 @@ decisions; multiplayer clients play the existing replicated walking poses.
 
 ### Blood scent and hunting
 
-Every damaging attack creates a bleeding injury at a random body location.
+Every damaging attack creates a bleeding injury at the contacted body region.
 Bleeding stops when all wounds are bandaged or fully healed; untreated wounds
 add systemic blood loss. See [health and treatment](VIEWER.md#hud).
 Dead players do not emit scent. The standalone viewer and authoritative server

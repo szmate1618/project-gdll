@@ -35,7 +35,7 @@ reactions, moans, chase grunts, footsteps, doors and weapon effects include
 [credits and permissive licenses](assets/audio/CREDITS.md). Use `--audio-dir DIR`
 to supply replacements or `--no-audio` to mute playback without changing AI hearing.
 
-**F1** opens Inventory, **F2** Skills, **F3** the empty Health screen, and **F4**
+**F1** opens Inventory, **F2** Skills, **F3** Health and treatment, and **F4**
 the full Sentinel map. In Inventory, drag items with the left mouse button and
 rotate held items with the wheel in 90° steps. Placement takes the combined source
 and destination access time, with a progress bar; a displaced item's next move

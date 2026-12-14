@@ -29,6 +29,7 @@ struct BirdFlockPlayer {
 };
 
 using BirdFlockMode = boid::Mode;
+using BirdContacts = std::vector<glm::vec3>; // One world-space position per damaging pass.
 struct BirdFlockState {
     std::size_t firstBird = 0, birdCount = 0;
     glm::vec3 center{0}, velocity{0}, target{0};
@@ -55,9 +56,9 @@ public:
                BirdFlockSettings settings = {});
     // Standalone scheduler: accumulate frame time into exact 60 Hz boid steps.
     // Other simulations keep their existing timestep and numeric representation.
-    unsigned update(float dt, const BirdFlockPlayer& player);
-    // Authority step: one global perception budget, damage indexed by player.
-    std::vector<unsigned> step(const std::vector<BirdFlockPlayer>& players);
+    BirdContacts update(float dt, const BirdFlockPlayer& player);
+    // Authority step: one global perception budget, contacts indexed by player.
+    std::vector<BirdContacts> step(const std::vector<BirdFlockPlayer>& players);
     const boid::Simulation& simulation() const { return simulation_; }
     const std::vector<boid::Command>& commands() const { return commands_; }
     const std::vector<FlockBird>& birds() const { return birds_; }

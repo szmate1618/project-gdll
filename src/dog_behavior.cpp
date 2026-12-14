@@ -123,9 +123,11 @@ void DogLayer::updateBehavior(float dt, const std::vector<ZombiePlayer>& players
         if (dog.attacking) {
             dog.attackSeconds = now-behavior.attackStarted;
             const auto duration = assets[dog.asset].attackLeftClip ? assets[dog.asset].attackLeftClip->duration : .8f;
-            if (!behavior.attackHit && dog.attackSeconds >= duration*.45f) {
+            const double contactSeconds = duration * .45f;
+            if (!behavior.attackHit && dog.attackSeconds >= contactSeconds) {
                 behavior.attackHit = true;
-                if (eligible()) hits_.push_back({id,target->id,.1f,target->feet-feet+glm::vec3(0,.25f,0)});
+                if (eligible()) hits_.push_back({id, target->id, .1f, target->feet-feet+glm::vec3(0,.25f,0),
+                    dogBitePosition(dog, assets[dog.asset], contactSeconds)});
             }
             if (dog.attackSeconds < duration) continue;
             dog.attacking = false; behavior.readyAt = now+.5;

@@ -1825,7 +1825,8 @@ void serverMedical(const std::filesystem::path& asset) {
     require(std::abs(otherPlayer.controller.movementSpeed(true) -
                 6 * (1 - .005f * otherPlayer.inventory.carriedMassKg())) < .0001f,
             "One player's muscle mass must not affect another player's equipment penalty");
-    player.vitals.applyDamage(.1f); player.vitals.applyDamage(.2f);
+    player.vitals.applyDamage(.1f, viewer::InjuryBodyPart::LeftForearm);
+    player.vitals.applyDamage(.2f, viewer::InjuryBodyPart::RightKnee);
     const auto wound = player.vitals.healthState().injuries()[0].id();
     Command treatment; treatment.sequence = 1;
     viewer::InventoryDragAction action;
@@ -1847,6 +1848,10 @@ void serverMedical(const std::filesystem::path& asset) {
     const auto& own = *std::find_if(copy.players.begin(), copy.players.end(), [&](const auto& p) { return p.id == id; });
     require(own.medical && own.medical->injuries().size() == 3 &&
             own.medical->injuries()[0].id() == wound && !own.medical->injuries()[0].modifiers().bleeding &&
+            own.medical->injuries()[0].bodyPart() == viewer::InjuryBodyPart::LeftForearm &&
+            own.medical->injuries()[1].bodyPart() == viewer::InjuryBodyPart::RightKnee &&
+            own.medical->injuries()[1].pain() == player.vitals.healthState().injuries()[1].pain() &&
+            own.medical->injuries()[1].weakness() == player.vitals.healthState().injuries()[1].weakness() &&
             std::abs(own.health - own.medical->health()) < 1e-6f,
             "Replicated medical records must preserve wound identity, damage, blood loss and treatment");
     const auto& remote = *std::find_if(copy.players.begin(), copy.players.end(), [&](const auto& p) { return p.id == other; });

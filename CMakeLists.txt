@@ -454,7 +454,7 @@ target_compile_definitions(benchmark_melee_collision PRIVATE MELEE_BENCH_RIGID_S
 viewer_warnings(benchmark_melee_collision)
 
 add_library(viewer_fps STATIC src/fps_controller.cpp src/player_lean.cpp src/player_movement.cpp src/player_stance.cpp
-    src/player_collision.cpp src/player_vault.cpp src/camera_rig.cpp)
+    src/player_collision.cpp src/player_vault.cpp src/player_hit_location.cpp src/camera_rig.cpp)
 target_link_libraries(viewer_fps PUBLIC viewer_collision viewer_camera viewer_noise)
 viewer_warnings(viewer_fps)
 
@@ -748,7 +748,7 @@ if(BUILD_TESTING)
     viewer_warnings(test_boid_simulation)
     add_test(NAME viewer_boid_simulation COMMAND test_boid_simulation)
     add_executable(test_bird_flock tests/test_bird_flock.cpp)
-    target_link_libraries(test_bird_flock PRIVATE viewer_birds)
+    target_link_libraries(test_bird_flock PRIVATE viewer_birds viewer_fps)
     viewer_warnings(test_bird_flock)
     add_test(NAME viewer_bird_flock COMMAND test_bird_flock)
     add_executable(benchmark_bird_flock EXCLUDE_FROM_ALL tests/benchmark_bird_flock.cpp)
@@ -1835,6 +1835,11 @@ if(BUILD_TESTING AND GD_VIEWER)
     target_link_libraries(test_player_injury_movement PRIVATE viewer_fps)
     viewer_warnings(test_player_injury_movement)
     add_test(NAME viewer_player_injury_movement COMMAND test_player_injury_movement)
+
+    add_executable(test_player_hit_location tests/test_player_hit_location.cpp)
+    target_link_libraries(test_player_hit_location PRIVATE viewer_fps)
+    viewer_warnings(test_player_hit_location)
+    add_test(NAME viewer_player_hit_location COMMAND test_player_hit_location)
 
     add_executable(test_character_step tests/test_character_step.cpp)
     target_link_libraries(test_character_step PRIVATE viewer_fps viewer_zombies)

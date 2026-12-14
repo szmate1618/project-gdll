@@ -80,6 +80,21 @@ void bodyPartsAndAggregation() {
     near(playerInjuryMovement(tolerant).speed, 1, "Pain below tolerance/5 must clamp to zero penalty");
     near(playerInjuryMovement(tolerant).rightAcceleration, 1, "Pain tolerance must never grant an acceleration boost");
 }
+void combatRecovery() {
+    PlayerVitals player;
+    player.attributes().setPainTolerance(1);
+    player.applyDamage(.1f, InjuryBodyPart::LeftKnee);
+    auto& health = player.healthState();
+    const auto movement = playerInjuryMovement(health);
+    near(movement.speed, .9625f, "At full tolerance a 10% wound's weakness must still limit speed");
+    near(movement.leftAcceleration, 1, "The healthy right leg must retain its acceleration");
+    near(movement.rightAcceleration, .925f, "The left leg must limit rightward acceleration");
+    require(health.bandage(health.injuries().front().id()), "The test wound must be treatable");
+    player.advance(1200, {12, 1200}, false);
+    near(playerInjuryMovement(health).rightAcceleration, .9625f, "Partial healing must ease the movement penalty");
+    player.advance(1200, {12, 1200}, false);
+    near(playerInjuryMovement(health).rightAcceleration, 1, "Full healing must restore normal acceleration");
+}
 void speedsAndStamina(const CollisionWorld& world) {
     PlayerHealth health;
     health.addInjury({InjuryBodyPart::LeftKnee, InjuryType::Sprain, .01f, 0, .8f});
@@ -146,7 +161,7 @@ void ownershipAndRestore(const CollisionWorld& world) {
     PlayerVitals vitals;
     vitals.healthState().addInjury({InjuryBodyPart::RightAnkle, InjuryType::Sprain, .01f, 1, .4f});
     vitals.healthState().attributes().setPainTolerance(.5f);
-    vitals.applyDamage(.1f);
+    vitals.applyDamage(.1f, InjuryBodyPart::RightForearm);
     near(vitals.healthState().health(), .89f, "Combat damage and medical records must share one health owner");
     require(vitals.healthState().injuries().size() == 2, "Combat damage must retain existing injuries");
     auto player = spawn(world, vitals.healthState());
@@ -177,7 +192,7 @@ void ownershipAndRestore(const CollisionWorld& world) {
 int main() {
     try {
         const auto model = floor(); const CollisionWorld world(model);
-        bodyPartsAndAggregation(); speedsAndStamina(world); directionalAcceleration(world); ownershipAndRestore(world);
+        bodyPartsAndAggregation(); combatRecovery(); speedsAndStamina(world); directionalAcceleration(world); ownershipAndRestore(world);
         std::cout << "Player injury movement tests passed\n";
         return 0;
     } catch (const std::exception& error) {

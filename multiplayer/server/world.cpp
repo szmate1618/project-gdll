@@ -411,12 +411,12 @@ void World::step() {
     scene_.dogs.updateBehavior(tickSeconds, targets, *scene_.collision, now, scene_.zombies.detachedParts());
     const auto receiveAttack = [&](const auto& hit) {
         const auto it = players_.find(hit.player);
-        if (it == players_.end() || it->second.vitals.health() <= 0) return;
+        if (it == players_.end()) return;
         auto& player = it->second;
-        const bool blocked = viewer::guardPlayerHit(player.controller, player.body, hit.direction, hit.damage);
-        const float damage = hit.damage * (blocked ? viewer::guardedDamageFraction : 1.f);
-        if (player.vitals.applyDamage(damage) <= 0) return;
-        if (blocked) {
+        const auto result = viewer::receivePlayerHit(player.vitals, player.controller, &player.body,
+            viewer::playerHitPose(player.controller), hit);
+        if (result == viewer::PlayerHitResult::ignored) return;
+        if (result == viewer::PlayerHitResult::blocked) {
             ++player.combatFeedback.deflections;
             sounds_.impact(tick_, viewer::punchImpact(player.body));
         } else {
@@ -810,8 +810,8 @@ void World::step() {
         for (auto& [id,player]:players_) {
             if (!player.deployed) continue;
             (void)id;
-            const auto hits = birdHits[birdPlayer++];
-            for (unsigned hit = 0; hit < hits; ++hit) player.vitals.applyDamage(.01f);
+            if (viewer::receiveBirdHits(player.vitals, player.controller, player.body, birdHits[birdPlayer++]))
+                player.controller.setMovementHealth(player.vitals.healthState());
         }
     }
     if (sleepPlan_.begin(now, scene_.dayNight))

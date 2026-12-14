@@ -17,7 +17,8 @@ int main() {
         require(inventory.quantity("bandages") == 4 && inventory.find("bandages")->inventory().type == "medical",
                 "The starter inventory must carry four medical bandages");
         PlayerVitals player;
-        player.applyDamage(.1f); player.applyDamage(.2f);
+        player.applyDamage(.1f, InjuryBodyPart::LeftForearm);
+        player.applyDamage(.2f, InjuryBodyPart::RightKnee);
         auto& medical = player.healthState();
         const auto first = medical.injuries()[0].id(), second = medical.injuries()[1].id();
         const float health = player.health();
@@ -32,7 +33,7 @@ int main() {
         require(player.health() == health && !applyBandage(medical, inventory, "bandages", first) && inventory.quantity("bandages") == 3,
                 "Repeat requests must neither heal damage nor consume another dressing");
         require(applyBandage(medical, inventory, "bandages", second) && !player.bleeding(), "Treating every wound stops blood loss");
-        inventory.setQuantity("bandages", 0); player.applyDamage(.1f);
+        inventory.setQuantity("bandages", 0); player.applyDamage(.1f, InjuryBodyPart::LeftHand);
         require(!applyBandage(medical, inventory, "bandages", medical.injuries().back().id()) && player.bleeding(),
                 "Empty supplies must leave the wound bleeding");
         std::cout << "Bandage inventory and treatment tests passed\n";

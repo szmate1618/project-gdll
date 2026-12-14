@@ -142,7 +142,7 @@ int main(int argc,char** argv) {
             axeHit=authority.zombies.damage().injury(fourthWaveFirst) || world.snapshot(first).players.front().arena->wave>4;
         }
         require(axeHit,"Equipped reference axe did not damage a nearby arena zombie");
-        const_cast<ServerPlayer&>(world.players().at(first)).vitals.applyDamage(1000);
+        const_cast<ServerPlayer&>(world.players().at(first)).vitals.applyDamage(1000, viewer::InjuryBodyPart::UpperTorso);
         world.step(); const auto ended=world.snapshot(first).players.front().arena;
         require(ended->finished && ended->wave>=4,"All players down did not end the run");
         std::cout << "Arena geometry, discovery, waves, co-op, loadout, records and death checks passed\n";

@@ -12,15 +12,21 @@ void finishFetch(DogBehavior& behavior, double now) {
     behavior.state = DogState::idle;
     behavior.idleSince = now;
 }
-} // namespace
-glm::vec3 dogMouthPosition(const DogInstance& dog, const AnimatedModel& asset) {
+glm::vec3 mouthPosition(const DogInstance& dog, const AnimatedModel& asset, double seconds, float phase) {
     for (std::size_t i = 0; i < asset.skeleton.size(); ++i) {
         if (asset.skeleton[i].name != "jaw") continue;
-        const auto pose = sampleAnimatedPose(asset,dog.walkSeconds,dog.phase,dogAnimationClip(asset,dog));
-        // Jaw-local mouth point; follows existing walking motion, with no new clip.
+        const auto pose = sampleAnimatedPose(asset, seconds, phase, dogAnimationClip(asset,dog));
         return glm::vec3(dog.transform*pose[i]*glm::vec4(0,.10f,.015f,1));
     }
     return glm::vec3(dog.root*glm::vec4(0,.55f,.55f,1));
+}
+} // namespace
+glm::vec3 dogMouthPosition(const DogInstance& dog, const AnimatedModel& asset) {
+    return mouthPosition(dog, asset, dog.walkSeconds, dog.phase);
+}
+glm::vec3 dogBitePosition(const DogInstance& dog, const AnimatedModel& asset, double contactSeconds) {
+    // Sample the bite itself even if a long update crossed the contact frame.
+    return mouthPosition(dog, asset, contactSeconds, 0);
 }
 
 void DogLayer::findFetchPart(std::size_t id, ZombieDetachedParts& parts, const CollisionWorld& world, double now) {

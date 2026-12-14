@@ -14,7 +14,7 @@ class ServerBirds {
 public:
     explicit ServerBirds(const Scene& scene);
     bool active() const { return birds_ && !birds_->birds().empty(); }
-    std::vector<unsigned> step(const std::vector<viewer::BirdFlockPlayer>& players);
+    std::vector<viewer::BirdContacts> step(const std::vector<viewer::BirdFlockPlayer>& players);
     std::optional<BirdFrame> frame(std::optional<std::uint64_t> since) const;
 private:
     std::unique_ptr<viewer::BirdFlocks> birds_;

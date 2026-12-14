@@ -11,9 +11,9 @@ enum class PlayerBodyPart : std::size_t {
 };
 constexpr std::size_t playerBodyPartCount = static_cast<std::size_t>(PlayerBodyPart::count);
 
-// A render-only snapshot in world meters (X east, Y up, Z south). Each matrix
-// transforms a unit cube, including its dimensions. Eye is the carrying camera
-// position; clients may translate the whole pose to their predicted eye.
+// Snapshot in world meters (X east, Y up, Z south). Each matrix transforms a
+// unit cube, including its dimensions. Injury location uses the authority's
+// current pose. Clients may translate the pose to their predicted eye for display.
 struct PlayerBodyPose {
     std::array<glm::mat4, playerBodyPartCount> parts{};
     glm::vec3 eye{0};

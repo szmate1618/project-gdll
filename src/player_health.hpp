@@ -79,8 +79,15 @@ public:
             // growing original damage so results do not depend on tick size.
             const double growth = originalBlood < 1 ? bleedingRate : 0;
             if (growth > 0) step = std::min(step, (1 - originalBlood) / growth);
-            for (auto& injury : injuries_) if (&injury != blood)
-                injury.damage_ = std::max(0.0, injury.damage_ - step * injury.originalDamage_ * regeneration);
+            for (auto& injury : injuries_) if (&injury != blood) {
+                const double previous = injury.damage_;
+                injury.damage_ = std::max(0.0, previous - step * injury.originalDamage_ * regeneration);
+                // Scale the current scores so partially healed medical records
+                // resume at the same severity after a snapshot round trip.
+                const double remaining = injury.damage_ / previous;
+                injury.pain_ *= remaining;
+                injury.weakness_ *= remaining;
+            }
             const double bloodDamage = std::max(0.0, (blood ? blood->damage_ : 0) + bleedingRate * step -
                 regeneration * (originalBlood * step + growth * step * step / 2));
             const double bloodOriginal = std::min(1.0, originalBlood + growth * step);

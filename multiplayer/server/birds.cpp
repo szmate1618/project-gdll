@@ -6,8 +6,8 @@ ServerBirds::ServerBirds(const Scene& scene) {
     if (scene.birdsEnabled) birds_=std::make_unique<viewer::BirdFlocks>(*scene.collision,
         scene.trees?&*scene.trees:nullptr,scene.model.boundsMin,scene.model.boundsMax,scene.spawnEye);
 }
-std::vector<unsigned> ServerBirds::step(const std::vector<viewer::BirdFlockPlayer>& players) {
-    if (!birds_) return std::vector<unsigned>(players.size(),0);
+std::vector<viewer::BirdContacts> ServerBirds::step(const std::vector<viewer::BirdFlockPlayer>& players) {
+    if (!birds_) return std::vector<viewer::BirdContacts>(players.size());
     auto hits=birds_->step(players);
     for (const auto& command:birds_->commands()) history_.push_back(command);
     const auto tick=birds_->simulation().state().tick;

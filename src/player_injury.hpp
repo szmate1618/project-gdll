@@ -77,8 +77,8 @@ public:
     InjuryType type() const { return type_; }
     float damage() const { return static_cast<float>(damage_); }
     float originalDamage() const { return static_cast<float>(originalDamage_); }
-    float pain() const { return pain_; }
-    float weakness() const { return weakness_; }
+    float pain() const { return static_cast<float>(pain_); }
+    float weakness() const { return static_cast<float>(weakness_); }
     std::uint64_t id() const { return id_; }
     const InjuryModifiers& modifiers() const { return modifiers_; }
 
@@ -88,7 +88,7 @@ private:
     InjuryType type_;
     double damage_; // Avoid losing small fixed-step regeneration increments.
     double originalDamage_;
-    float pain_, weakness_;
+    double pain_, weakness_; // Current scores, healed alongside damage in small steps.
     InjuryModifiers modifiers_;
     std::uint64_t id_;
 };

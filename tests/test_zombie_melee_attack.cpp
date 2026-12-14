@@ -64,6 +64,10 @@ void contactAndTiming() {
         }
         require(hits.size() == 1 && hits[0].player == 7 && hits[0].damage == .1f && hits[0].zombie == 4,
             "Swept hand contact must emit exactly one base-damage hit at every timestep");
+        const auto impact = hits[0].contact - player.feet;
+        require(impact.x < 0 && impact.z < 0 && std::abs(impact.y - 1.f) < .0001f &&
+                std::abs(glm::length(glm::vec2(impact.x, impact.z)) - .4f) < .0001f,
+                "The hit must carry the first swept hand position, including its side and height");
         require(noises.size() == 1 && noises[0].audience == viewer::NoiseAudience::playersOnly,
             "A hand contact must emit one player-only impact, not noise throughout the animation");
         require(glm::length(glm::vec3(zombie.restRoot[3])) < .00001f && !zombie.walking && !zombie.attackClip,
