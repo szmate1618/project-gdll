@@ -202,6 +202,12 @@ retain their definition's acoustic ID when renamed/transferred. Uniform doodad
 scale also scales acoustic size. Unknown/malformed profiles fail with the file
 or profile name; bare synthetic test worlds use the crate defaults.
 
+Punch feedback uses the same positional sound pool. A miss plays a short
+filtered air sweep generated once on startup. A hit plays a soft thud,
+a raised guard a sharper muffled impact, and an obstacle a harder knock.
+Multiplayer uses the confirmed outcome and the existing sound event history
+to avoid replaying effects from repeated snapshots.
+
 Audio processing is synchronous and on demand, with no worker or streaming DSP.
 Ten preloaded material/surface WAVs provide the bases. On a cache miss, a short
 sample is resampled for size, filtered for sharpness/attack, and passed through

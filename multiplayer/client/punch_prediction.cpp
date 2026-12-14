@@ -23,6 +23,7 @@ void PunchPrediction::reconcile(const PlayerState& p, std::uint64_t tick, double
     if (tick <= lastTick_ || p.resolved < resolved_) return;
     lastTick_ = tick;
     resolved_ = p.resolved;
+    stamina_ = p.movement.exertion.stamina;
     const bool equipped = p.slot == punchSlot && p.vehicle == noVehicle && p.health > 0 &&
         !p.movement.vault && p.weaponSwitchRemaining <= 0 && p.melee.enabled;
     const bool reset = !equipped || !confirmed_.enabled || glm::distance(lastEye_, p.melee.eye) > 2.f;
@@ -71,13 +72,14 @@ void PunchPrediction::advance(const Command& c, double now, glm::vec3 eye, const
         return;
     }
     if (!c.right) drag_.release();
+    if (c.guard) { drag_.release(); return; }
     if (secondary) drag_.press(!c.left && now >= readyAt_);
     if (primary) drag_.consume();
     const auto gesture = drag_.move(c.drag);
     if ((!primary && !gesture) || now < readyAt_ || !c.sequence || c.sequence <= resolved_ || c.sequence <= sequence_) return;
     const auto style = gesture.value_or(PunchStyle::straight);
     const bool right = punchRight(style, confirmed_.nextRight);
-    if (!(confirmed_.ready & (1u << right))) return;
+    if (!(confirmed_.ready & (1u << right)) || stamina_ < punchCost(style)) return;
 
     // Solve just the brief extension, in eye-relative metres. The isolated
     // body never joins the game world. Stop at visible static obstructions.

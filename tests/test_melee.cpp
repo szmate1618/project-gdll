@@ -671,6 +671,10 @@ void meshContact(bool blocked, bool distant, int publishedFrame = -1,
             "Only real, unoccluded contact with the published animated mesh may create a ragdoll");
     require(player.hitEvents() == (z.ragdoll ? 1u : 0u),
             "Punch feedback must require one real zombie contact, excluding blocked or missed punches");
+    const auto expected = z.ragdoll ? viewer::PunchOutcome::hit :
+        blocked ? viewer::PunchOutcome::obstacle : viewer::PunchOutcome::miss;
+    require(player.outcomeEvents() == 1 && player.outcome() == expected,
+            "A solved punch must report exactly one hit, obstacle or miss");
     require(!player.punching(fist), "Hit or missed punches must recover to guard");
     require(!z.ragdoll || recoveredOnContact, "Every punch handoff must recover its arm on the contact step");
 }
@@ -834,6 +838,8 @@ void wallContactReturnsArmWithoutZombies() {
         });
     }
     require(contacted, "The wall fixture must produce a real fist contact");
+    require(player.outcome() == viewer::PunchOutcome::obstacle && player.hitEvents() == 0 &&
+            player.pose().recoil > .9f, "Wall contact must recoil without a hit marker");
     b3DestroyBody(wall);
 }
 }

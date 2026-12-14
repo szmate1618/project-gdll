@@ -38,7 +38,7 @@ The separate [punch study](../tools/player_locomotion/punch/README.md)
 compares three mouse layouts with first-person and full-body views side by side.
 The viewer and multiplayer use layout 1. Equip Punch, then left click for
 a straight or hold the right button and drag sideways for a hook or up for
-an uppercut. A downward drag cancels the gesture.
+an uppercut. A downward drag cancels the gesture. Hold **B** to guard.
 
 The standalone OpenGL demo uses the game's [FPSController](../src/fps_controller.hpp)
 and collision system. It [blends 38 motion clips](../src/player_gaits.cpp)
@@ -211,8 +211,9 @@ and standalone viewer. Without it, the physical box arms still work.
   presentation clock freezes the gait while seats and hands can still follow
   their moving objects. Large corrections, long gaps, departures, reconnects,
   mission restarts and seat changes discard stale contacts.
-- [Protocol 98](../multiplayer/protocol.hpp) carries the run-up, current
-  traversal, optional grip and punch confirmation. Rebuild both client and server. An empty
+- [Protocol 99](../multiplayer/protocol.hpp) carries the run-up, current
+  traversal, optional grip, punch confirmation, guard and intermediate arm
+  positions. Rebuild both client and server. An empty
   hand costs no grip bytes. A held prop adds a one-byte kind, a point in metres
   and, for replicated bodies, a stable ID. A grip editor with no body adds
   only the kind. Joint matrices and model data stay on the client.
@@ -225,6 +226,10 @@ and standalone viewer. Without it, the physical box arms still work.
   remain available for carrying, crawling and climbing. The local client
   [previews the strike](../multiplayer/client/punch_prediction.cpp) pending
   the server's contact and recovery poses.
+- A grounded punch turns the pelvis and shoulders according to the solved
+  hand extension. The [balance solver](../src/player_body_ik.cpp) shifts
+  the hips, bends the knees and keeps each ankle at its gait target. The
+  transfer decreases at running speed and releases in the air or on a vault.
 
 ### Packet loss and corrections
 

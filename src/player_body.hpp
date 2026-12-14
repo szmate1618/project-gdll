@@ -19,6 +19,11 @@ public:
     PlayerBody(const PlayerBody&) = delete;
     PlayerBody& operator=(const PlayerBody&) = delete;
     void follow(glm::vec3 eye, glm::vec3 forward, bool enabled);
+    void setGuard(bool held);
+    bool block(glm::vec3 incoming);
+    std::uint64_t outcomeEvents() const;
+    PunchOutcome outcome() const;
+    glm::vec3 outcomePosition() const;
     void beforeStep(float seconds);
     // Read contacts after melee damage has consumed them, then start returning
     // any striking arm that hit something or reached its extension limit.

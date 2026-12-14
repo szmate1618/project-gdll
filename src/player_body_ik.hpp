@@ -14,5 +14,5 @@ struct HandGoal {
 // The caller owns a fresh palette with pelvis, spine, chest and collars
 // already placed. Adjust those joints and the visual legs as a unit.
 void balanceReach(const PlayerLocomotionPose& pose, const std::array<HandGoal, 2>& goals,
-                  PlayerPalette& skin, std::array<PlayerLegPose, 2>& legs);
+                  PlayerPalette& skin, std::array<PlayerLegPose, 2>& legs, glm::vec3 transfer = {}, float hipTurn = 0);
 } // namespace viewer::playerRig

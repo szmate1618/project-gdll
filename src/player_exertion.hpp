@@ -47,6 +47,12 @@ struct PlayerExertion {
     float speedMultiplier() const { return 1 - .16f * exhaustion(); }
     float accelerationMultiplier() const { return 1 - .575f * exhaustion(); }
 
+    void spendCombatStamina(float amount) {
+        if (!(amount > 0) || amount > stamina) return;
+        stamina -= amount;
+        load += 2.f * amount;
+    }
+
     void decay(float dt, const PlayerExertionConfig& config) {
         load *= std::exp(-dt / config.loadDecaySeconds);
     }

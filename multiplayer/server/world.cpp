@@ -1,5 +1,6 @@
 #include "world.hpp"
 #include "player_medical.hpp"
+#include "player_fighting.hpp"
 #include "sleep_threat.hpp"
 #include "physics_impacts.hpp"
 #include "inventory_state.hpp"
@@ -281,6 +282,7 @@ void World::interruptConnection(std::uint32_t id) {
     player.pending.clear();
     player.resolved = player.lastViewSequence = 0;
     player.punchSequence = player.punchTick = 0;
+    player.punchHistory = {};
     player.started = false;
     Command neutral;
     neutral.movement.yawDegrees = player.camera.yawDegrees();
@@ -407,23 +409,26 @@ void World::step() {
     // contacts. Do not move them again between the solve and its snapshot.
     if (!scene_.dogs.instances.empty()) scene_.dogs.updateScent(now,scentEmitters);
     scene_.dogs.updateBehavior(tickSeconds, targets, *scene_.collision, now, scene_.zombies.detachedParts());
-    for (const auto& hit : scene_.dogs.attackHits()) {
-        const auto player = players_.find(hit.player);
-        if (player != players_.end() && player->second.vitals.applyDamage(hit.damage) > 0) {
-            ++player->second.combatFeedback.receivedHits;
-            player->second.combatFeedback.receivedDirection = hit.direction;
+    const auto receiveAttack = [&](const auto& hit) {
+        const auto it = players_.find(hit.player);
+        if (it == players_.end() || it->second.vitals.health() <= 0) return;
+        auto& player = it->second;
+        const bool blocked = viewer::guardPlayerHit(player.controller, player.body, hit.direction, hit.damage);
+        const float damage = hit.damage * (blocked ? viewer::guardedDamageFraction : 1.f);
+        if (player.vitals.applyDamage(damage) <= 0) return;
+        if (blocked) {
+            ++player.combatFeedback.deflections;
+            sounds_.impact(tick_, viewer::punchImpact(player.body));
+        } else {
+            ++player.combatFeedback.receivedHits;
+            player.combatFeedback.receivedDirection = hit.direction;
         }
-    }
+    };
+    for (const auto& hit : scene_.dogs.attackHits()) receiveAttack(hit);
     scene_.zombies.updateBehaviorForPlayers(tickSeconds, targets, *scene_.collision, now);
     for (const auto& noise : scene_.zombies.attackNoises()) emitNoise(noise, now);
     if (scene_.zombies.takeSleepTravelThreat()) sleepPlan_.wake(viewer::SleepWakeReason::Threat, now);
-    for (const auto& hit : scene_.zombies.attackHits()) {
-        const auto player = players_.find(hit.player);
-        if (player != players_.end() && player->second.vitals.applyDamage(hit.damage) > 0) {
-            ++player->second.combatFeedback.receivedHits;
-            player->second.combatFeedback.receivedDirection = hit.direction;
-        }
-    }
+    for (const auto& hit : scene_.zombies.attackHits()) receiveAttack(hit);
     for (auto& [id, player] : players_) {
         if (!player.deployed) continue;
         auto movementOrigin = player.controller.feet();
@@ -462,7 +467,7 @@ void World::step() {
             if (!consumed && tick_ - player.lastPacketTick > 12) {
                 player.weapons.cancelTrigger(); // Timeout cancels a charged grenade instead of releasing it.
                 command.movement = {}; command.movement.yawDegrees = player.camera.yawDegrees();
-                command.left = command.right = command.throwHeld = command.reload = false;
+                command.left = command.right = command.throwHeld = command.reload = command.guard = false;
                 command.crafting = false; command.interactionDirection.reset();
                 command.enterVehicle = false;
                 command.movement.jump = vehicleSeats_.car(id) != noVehicle; // Stop an unattended car.
@@ -632,25 +637,29 @@ void World::step() {
             // Resetting Weapons must not turn an already-held button into a new press.
             const bool fistsBlocked = player.weapons.slot() == viewer::punchSlot &&
                 (seated || player.controller.movementState().vault);
+            const bool guarding = command.guard && !command.cancelInteraction && !handlingMode &&
+                player.weapons.slot() == viewer::punchSlot && !fistsBlocked && !player.weaponSwitch.pending() &&
+                player.controller.grounded() && player.controller.stance() != viewer::PlayerStance::Prone;
             if ((player.held.objectHandling || player.held.crafting) && !command.objectHandling && !command.crafting && command.left)
                 player.triggerNeedsRelease = true;
             if (consumed && !command.left) player.triggerNeedsRelease = false;
             if ((switchedWeapon || command.reload) && command.left && player.held.left) player.triggerNeedsRelease = true;
-            if ((fistsBlocked || player.weaponSwitch.pending() || player.weaponReload.pending() || player.reloadRequested) && command.left) player.triggerNeedsRelease = true;
+            if ((fistsBlocked || guarding || player.weaponSwitch.pending() || player.weaponReload.pending() || player.reloadRequested) && command.left) player.triggerNeedsRelease = true;
             player.weapons.trigger(command.left && !handlingMode && !player.triggerNeedsRelease &&
                 !player.weaponSwitch.pending() && !player.weaponReload.pending() && !player.reloadRequested);
             if (consumed && !command.right) player.secondaryNeedsRelease = false;
-            if ((fistsBlocked || handlingMode || command.cancelInteraction || player.weaponSwitch.pending() ||
+            if ((fistsBlocked || guarding || handlingMode || command.cancelInteraction || player.weaponSwitch.pending() ||
                  player.weaponReload.pending() || player.reloadRequested) && command.right)
                 player.secondaryNeedsRelease = true;
             player.weapons.secondaryTrigger(command.right && !handlingMode && !player.secondaryNeedsRelease, now);
-            if (fistsBlocked || command.cancelInteraction || handlingMode || player.weaponSwitch.pending() ||
+            if (fistsBlocked || guarding || command.cancelInteraction || handlingMode || player.weaponSwitch.pending() ||
                 player.weaponReload.pending() || player.reloadRequested)
                 player.weapons.cancelTrigger();
             // Accept before the next input can reload/switch weapons or change aim.
             const auto& config = player.weapons.equipped().config;
             player.body.follow(player.camera.position(),player.camera.direction(),
                 player.weapons.slot() == viewer::punchSlot && !fistsBlocked && !handlingMode && !player.weaponSwitch.pending());
+            player.body.setGuard(guarding && player.controller.exertion().stamina >= viewer::blockCost);
             const bool canThrow = !config.grenade || scene_.grenades->canThrow(player.camera.position(), *scene_.collision, config.grenade->kind);
             if (!canThrow) {
                 player.weapons.cancelTrigger();
@@ -684,7 +693,8 @@ void World::step() {
                     // Start before a later queued command can switch or disable
                     // the body. Refresh shared aim surfaces before accepting.
                     melee_.prepare(bodies.data(), bodies.size(), &scene_.zombies, now);
-                    return melee_.punch(player.body, player.body.eyePosition(), player.camera.direction(), *scene_.collision, style);
+                    return viewer::startPlayerPunch(player.controller, player.body, melee_, player.camera.direction(),
+                                                    *scene_.collision, style);
                 }) == viewer::WeaponFireResult::fired) {
                 ++player.shots;
                 if (player.weapons.slot() == viewer::punchSlot) {
@@ -740,11 +750,24 @@ void World::step() {
         scene_.dogs.updateRagdolls(scene_.model.boundsMin.y-10.f);
         vehicleZombies_.resolve(*scene_.vehicles,scene_.zombies,*scene_.collision,seconds,now);
         melee_.finish(bodies.data(),bodies.size(),&scene_.zombies,now);
-        for (auto* body : bodies) body->afterStep();
+        for (auto& [id, player] : players_) {
+            if (!player.deployed) continue;
+            auto& body = player.body;
+            const auto prior = body.outcomeEvents();
+            body.afterStep();
+            if (body.outcomeEvents() == prior) continue;
+            if (body.outcome() == viewer::PunchOutcome::miss)
+                sounds_.emit(tick_, SoundKind::punchAir, id, body.outcomePosition());
+            else {
+                if (body.outcome() == viewer::PunchOutcome::obstacle) ++player.combatFeedback.deflections;
+                sounds_.impact(tick_, viewer::punchImpact(body));
+            }
+        }
     });
     for (auto& [id, player] : players_) {
         if (!player.deployed) continue;
         vehicleSeats_.updateSeat(id, player.controller, player.camera);
+        player.punchHistory.record(tick_, player.body.pose());
         const auto car = vehicleSeats_.car(id);
         if (car != noVehicle) player.velocity = scene_.vehicles->velocity(car);
     }
@@ -858,6 +881,7 @@ Snapshot World::snapshot(std::uint32_t id) {
         s.players.back().damageEvents = player.vitals.damageEvents();
         if (s.players.back().melee.enabled) {
             s.players.back().punchSequence = player.punchSequence;
+            s.players.back().punchSamples = player.punchHistory.samples(tick_);
             s.players.back().punchTick = player.punchTick;
         }
         s.players.back().combatFeedback = player.combatFeedback;

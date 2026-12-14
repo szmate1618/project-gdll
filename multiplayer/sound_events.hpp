@@ -5,7 +5,7 @@
 #include <cstdint>
 
 namespace multiplayer {
-enum class SoundKind : std::uint8_t { shot, reload, doorLatch, heard, chase, impact };
+enum class SoundKind : std::uint8_t { shot, reload, doorLatch, heard, chase, impact, punchAir };
 struct SoundEvent {
     std::uint64_t id = 0, tick = 0;
     SoundKind kind = SoundKind::shot;

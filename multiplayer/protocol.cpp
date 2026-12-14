@@ -331,6 +331,7 @@ void command(Wire& w, Command& c) {
     w.flag(c.movement.run); w.flag(c.movement.jump); w.flag(c.movement.crouch); w.flag(c.movement.toggleProne);
     w.flag(c.cancelInteraction); w.flag(c.objectHandling); w.flag(c.left); w.flag(c.right); w.flag(c.throwHeld);
     w.flag(c.crafting);
+    w.flag(c.guard);
     bool hasInteractionDirection = c.interactionDirection.has_value(); w.flag(hasInteractionDirection);
     if (hasInteractionDirection) {
         if (w.reading) c.interactionDirection.emplace();
@@ -862,6 +863,7 @@ void payload(Wire& w, Snapshot& s) {
     w.list(s.players, maxPlayers, [&](PlayerState& p) {
         w.integer(p.id); w.integer(p.resolved); w.number(p.health); w.integer(p.damageEvents);
         w.integer(p.combatFeedback.meleeHits); w.integer(p.combatFeedback.receivedHits);
+        w.integer(p.combatFeedback.deflections);
         w.vector(p.combatFeedback.receivedDirection);
         bool racing = p.race.has_value(); w.flag(racing);
         if (racing) {
@@ -921,6 +923,27 @@ void payload(Wire& w, Snapshot& s) {
             if (!w.reading && !viewer::validPlayerBodyPose(p.melee)) throw std::runtime_error("Invalid melee player pose");
             w.vector(p.melee.eye); w.integer(p.melee.striking); w.integer(p.melee.returning);
             w.flag(p.melee.nextRight); w.integer(p.melee.ready);
+            w.number(p.melee.guard); w.number(p.melee.recoil);
+            auto outcome = static_cast<std::uint8_t>(p.melee.outcome);
+            w.integer(outcome);
+            p.melee.outcome = static_cast<viewer::PunchOutcome>(outcome);
+            w.integer(p.punchSamples.hands);
+            if (p.punchSamples.hands > 3 || (p.punchSamples.hands && s.tick < 2))
+                throw std::runtime_error("Invalid intermediate punch hands");
+            for (auto& frame : p.punchSamples.between) for (int hand = 0; hand < 2; ++hand) {
+                if (!(p.punchSamples.hands & (1u << hand))) continue;
+                for (auto* offset : {&frame[hand].forearm, &frame[hand].fist}) {
+                    if (!w.reading && !(glm::length(*offset) <= 3.f))
+                        throw std::runtime_error("Invalid punch offset");
+                    for (int axis = 0; axis < 3; ++axis) {
+                        // Unsigned millimetres with a three-metre bias.
+                        std::uint16_t mm = w.reading ? 0 : std::lround(3000.f + (*offset)[axis] * 1000.f);
+                        w.integer(mm);
+                        if (w.reading) (*offset)[axis] = (float(mm) - 3000.f) * .001f;
+                    }
+                    if (glm::length(*offset) > 3.001f) throw std::runtime_error("Oversized punch offset");
+                }
+            }
             for (auto& style : p.melee.styles) {
                 auto code = static_cast<std::uint8_t>(style);
                 w.integer(code);
@@ -1151,7 +1174,7 @@ void payload(Wire& w, Snapshot& s) {
         w.integer(sound.id); w.integer(sound.tick);
         auto kind = static_cast<std::uint8_t>(sound.kind); w.integer(kind);
         w.integer(sound.source); w.integer(sound.weapon); w.vector(sound.position);
-        if (kind > static_cast<std::uint8_t>(SoundKind::impact)) throw std::runtime_error("Invalid sound kind");
+        if (kind > static_cast<std::uint8_t>(SoundKind::punchAir)) throw std::runtime_error("Invalid sound kind");
         sound.kind = static_cast<SoundKind>(kind);
         if (sound.kind == SoundKind::impact) {
             if (!w.reading && !viewer::validImpactSound(sound.impact))

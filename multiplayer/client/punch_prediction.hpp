@@ -23,6 +23,7 @@ private:
     std::uint64_t sequence_ = 0, lastTick_ = 0, resolved_ = 0;
     double start_ = 0, received_ = 0, readyAt_ = 0;
     float blendSeconds_ = 0;
+    float stamina_ = 0;
     bool left_ = false, right_ = false, rightHand_ = true;
     viewer::PunchDrag drag_;
 };

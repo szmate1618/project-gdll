@@ -58,6 +58,7 @@
 #include "player_vitals.hpp"
 #include "player_medical.hpp"
 #include "melee_combat.hpp"
+#include "player_fighting.hpp"
 #include "camera_rig.hpp"
 #include "mouse_input.hpp"
 #include "collision_debug.hpp"
@@ -1146,8 +1147,8 @@ bool updateWeapons(AppState& app, double seconds) {
     }
     if (app.weapons.slot() == viewer::punchSlot) {
         app.weapons.fireAttempt(seconds, [&] {
-            return app.body && app.melee && app.melee->punch(*app.body,
-                app.body->eyePosition(), app.rig.camera().direction(), app.world, app.weapons.punchStyle());
+            return app.body && app.melee && viewer::startPlayerPunch(app.rig, *app.body, *app.melee,
+                app.rig.camera().direction(), app.world, app.weapons.punchStyle());
         });
         return false; // Fists do not create muzzle lights or firearm recoil.
     }
@@ -1263,6 +1264,16 @@ void updateZombieBehavior(AppState& app, float seconds, double animationSeconds,
     target.radius = app.rig.walking() ? player.bodyRadius() : config.radius;
     if (app.rig.walking()) target.collisionBox = player.collisionBox();
     target.house = app.house.house();
+    const auto receiveAttack = [&](const auto& hit) {
+        if (app.vitals.health() <= 0) return;
+        const bool blocked = app.body && viewer::guardPlayerHit(app.rig, *app.body, hit.direction, hit.damage);
+        if (app.vitals.applyDamage(hit.damage * (blocked ? viewer::guardedDamageFraction : 1.f)) <= 0) return;
+        app.lastDamageSeconds = viewer::SimulationClock::instance().seconds();
+        if (blocked) {
+            app.combatCamera.deflection(app.lastDamageSeconds);
+            if (app.audio) app.audio->impact(viewer::punchImpact(*app.body));
+        } else app.combatCamera.receivedHit(hit.direction, app.lastDamageSeconds);
+    };
     if (app.dogs) {
         {
             viewer::frame_stage_profile::Timer timer(viewer::frame_stage_profile::Stage::dogScent);
@@ -1273,19 +1284,11 @@ void updateZombieBehavior(AppState& app, float seconds, double animationSeconds,
             app.dogs->updateBehavior(seconds, {target}, app.world, viewer::SimulationClock::instance().seconds(),
                                      app.zombies ? app.zombies->detachedParts() : nullptr);
         }
-        for (const auto& hit : app.dogs->attackHits())
-            if (app.vitals.applyDamage(hit.damage) > 0) {
-                app.lastDamageSeconds = viewer::SimulationClock::instance().seconds();
-                app.combatCamera.receivedHit(hit.direction, app.lastDamageSeconds);
-            }
+        for (const auto& hit : app.dogs->attackHits()) receiveAttack(hit);
     }
     viewer::zombie_profile::Capture capture(profile);
     if (app.zombies) app.zombies->updateBehavior(seconds, target, app.world, animationSeconds);
-    if (app.zombies) for (const auto& hit : app.zombies->attackHits())
-        if (app.vitals.applyDamage(hit.damage) > 0) {
-            app.lastDamageSeconds = viewer::SimulationClock::instance().seconds();
-            app.combatCamera.receivedHit(hit.direction, app.lastDamageSeconds);
-        }
+    if (app.zombies) for (const auto& hit : app.zombies->attackHits()) receiveAttack(hit);
 }
 
 void inputSelfTest(GLFWwindow* window) {
@@ -2583,6 +2586,11 @@ int run(const Options& options) {
             // Aim from the solved start-of-step eye/fist pair, before movement
             // sets the anchor's endpoint for this same physics solve.
             followPlayerBody();
+            const bool guarding = playerBody.enabled() && app.keys[GLFW_KEY_B] && app.capture &&
+                viewer::hudShowsGameplay(app.hudScreen) && !app.actionSelection.open() && app.rig.walking() &&
+                app.rig.player().grounded() && app.rig.player().stance() != viewer::PlayerStance::Prone;
+            playerBody.setGuard(guarding && app.rig.exertion().stamina >= viewer::blockCost);
+            if (guarding) app.weapons.cancelTrigger();
             melee.prepare(playerBody, zombies ? &*zombies : nullptr, app.displayedAnimationSeconds);
             if (app.weapons.slot() == viewer::punchSlot) fireWeapons();
 
@@ -2639,7 +2647,15 @@ int run(const Options& options) {
                          app.displayedAnimationSeconds);
             boxes.retireBelow(model.boundsMin.y - 10.f);
             groundItems.removeBelow(model.boundsMin.y - 10.f);
+            const auto prior = playerBody.outcomeEvents();
             playerBody.afterStep();
+            if (playerBody.outcomeEvents() != prior) {
+                if (playerBody.outcome() == viewer::PunchOutcome::obstacle)
+                    app.combatCamera.deflection(simulationClock.seconds());
+                if (playerBody.outcome() == viewer::PunchOutcome::miss)
+                    audio.punchMiss(playerBody.outcomePosition());
+                else audio.impact(viewer::punchImpact(playerBody));
+            }
             bodyRenderer.captureBody(playerBody, step);
             if (zombies) {
                 viewer::frame_stage_profile::Timer timer(viewer::frame_stage_profile::Stage::synchronization);
@@ -2890,7 +2906,8 @@ int run(const Options& options) {
             }
         }
         if (hudState.prompt.empty() && !app.handling() && app.weapons.slot() == viewer::punchSlot)
-            hudState.prompt = viewer::punchPrompt;
+            hudState.prompt = app.rig.exertion().stamina < viewer::punchCost(viewer::PunchStyle::straight) ?
+                "Recover stamina" : playerBody.pose().guard >= .8f ? "Guard raised / Release B to punch" : viewer::punchPrompt;
         if (hudState.prompt.empty() && viewer::directionalMeleeSlot(app.weapons.slot()))
             hudState.prompt = "Left click + drag: swing / Right click: thrust";
         {

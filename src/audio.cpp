@@ -20,7 +20,7 @@
 namespace viewer {
 namespace {
 constexpr std::size_t effectCount = static_cast<std::size_t>(AudioEffect::count);
-constexpr std::array<const char*, effectCount> effectFiles{
+constexpr std::array<const char*, static_cast<std::size_t>(AudioEffect::punchAir)> effectFiles{
     "footstep.wav", "landing.wav", "pistol.wav", "smg.wav", "sniper.wav",
     "shotgun.wav", "reload.wav", "zombie.wav", "footstep2.wav", "footstep3.wav", "footstep4.wav",
     "zombie2.wav", "zombie3.wav", "huh.wav", "intrigued.wav", "chase.wav", "chase2.wav",
@@ -132,6 +132,29 @@ struct AudioSystem::Impl {
         if (device) alcCloseDevice(device);
     }
 
+    // A short, band-limited air sweep. Generate once on the same thread
+    // that owns the other mono effects. There is no impact transient.
+    void loadPunchAir() {
+        constexpr int rate = 24000;
+        std::array<std::int16_t, rate / 7> samples{};
+        std::uint32_t random = 0x185c27u;
+        float low = 0, high = 0;
+        for (std::size_t i = 0; i < samples.size(); ++i) {
+            random = random * 1664525u + 1013904223u;
+            const float noise = float(random >> 8) / 8388608.f - 1.f;
+            const float t = float(i) / float(samples.size() - 1);
+            const float envelope = std::sin(3.14159265f * t);
+            high += (.39f - .26f*t) * (noise - high);
+            low += .075f * (noise - low);
+            samples[i] = static_cast<std::int16_t>(14500 * envelope * envelope * (high - low));
+        }
+        auto& sound = sounds[static_cast<std::size_t>(AudioEffect::punchAir)];
+        alGenBuffers(1, &sound.buffer);
+        alBufferData(sound.buffer, AL_FORMAT_MONO16, samples.data(), sizeof(samples), rate);
+        checkAudio("Create punch sweep");
+        sound.seconds = double(samples.size()) / rate;
+    }
+
     void loadEffect(std::size_t index, const std::filesystem::path& path) {
         try {
             AudioWave wave(path);
@@ -219,7 +242,8 @@ struct AudioSystem::Impl {
         alDistanceModel(AL_INVERSE_DISTANCE_CLAMPED);
         alDopplerFactor(0); // Camera teleports/mode switches never create pitch spikes.
         alListenerf(AL_GAIN, options.gain);
-        for (std::size_t i = 0; i < sounds.size(); ++i) loadEffect(i, options.directory / effectFiles[i]);
+        for (std::size_t i = 0; i < effectFiles.size(); ++i) loadEffect(i, options.directory / effectFiles[i]);
+        loadPunchAir();
         impacts = std::make_unique<ImpactAudio>(options.directory);
         effects.resize(options.effectVoices);
         zombies.resize(options.zombieVoices);

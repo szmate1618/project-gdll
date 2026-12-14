@@ -2722,6 +2722,7 @@ fires. Seated lean ignores vehicle hull collision.
 | Mouse | Look around while captured; held props move sideways/up/down; held doors move sideways or push/pull |
 | Left mouse button | Confirm hotbar preview, fire, throw a straight punch or grab a nearby prop/door with Object handling |
 | Right mouse drag with Punch | Drag right for a left hook, left for a right hook, up for an uppercut or down to cancel |
+| Hold B with Punch | Raise both hands to guard against frontal zombie strikes and dog bites |
 | Right mouse button | Grenade: tap to drop, hold to charge a throw (maximum 2 seconds); Scoped weapon: cycle normal, 10°, and 1° fields of view; Object handling: hold and drag to rotate a held prop |
 | 1–9 | Preview the corresponding configured hotbar slot; left click confirms |
 | Key left of 1 (Hungarian 0 / US backtick) | Preview hotbar slot 0 (also available on number-row 0) |
@@ -3100,6 +3101,23 @@ it, as does releasing before the threshold. Each press allows one attempt.
 An accepted punch starts a 0.5 s cooldown and selects the opposite hand for
 the next straight or uppercut. A hook requires its specific hand to be ready.
 A rejected attempt consumes the press without restarting the cooldown.
+
+Hold **B** while standing or crouching on the ground to guard. Once both
+arms finish recovering, the guard takes 0.1 s to become effective. It covers
+60° to either side of the player's facing direction. A successful block
+reduces incoming zombie or dog melee damage by 70%. Side and rear attacks
+outside that arc still deal full damage. Release B and start a fresh click
+or drag to attack. The raised arms are a visual pose. The game checks the
+incoming direction and guard timing when it applies damage.
+
+Punches and blocks draw on the same stamina pool as running. One unit is
+the default full capacity. A straight costs 0.035 units, a hook 0.050, an
+uppercut 0.060 and a successful block 0.040. Each cost adds twice its value
+to recent exertion load. Holding guard is free. Only accepted punches cost
+stamina, including ones that miss. If the pool cannot cover the action,
+the punch fails or the incoming hit deals full damage. Normal recovery,
+posture, attributes and strain still determine how quickly stamina returns.
+
 The camera ray chooses the nearest surface within the estimated maximum
 fist-center reach (about 0.745 m at the reference standing size). A miss or
 distant background uses the endpoint at that reach on the same camera ray.
@@ -3336,9 +3354,10 @@ sway is computed locally and the resulting aim uses the existing command angles,
 without extra animation messages. The muzzle light follows the animated barrel.
 Presentation profiles are in `src/weapon_motion.cpp`; hip-fire accuracy is
 configured separately in weapon gameplay TOMLs.
-Confirmed melee contact with a zombie gives a subtle 140 ms camera jolt,
-including physical punches. Misses, windups and world-only contacts do not
-trigger it. A damaging zombie strike or dog bite produces a larger 850 ms sway,
+Confirmed melee contact with a zombie gives a subtle 140 ms camera jolt.
+A fist hitting an obstacle or a successful guard gives a separate 180 ms
+backward movement with a brief wrist recoil. Misses make a quiet air sound
+and leave the camera steady. An unguarded zombie strike or dog bite produces a larger 850 ms sway,
 peaking after 140 ms and following the strike's world-space travel direction.
 The view translates and tilts briefly, then returns exactly to the input camera;
 overlapping impacts have bounded amplitude. These presentation effects do not

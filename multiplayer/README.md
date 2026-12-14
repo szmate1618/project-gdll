@@ -733,7 +733,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 98. Rebuild both client and server together.
+The current wire protocol is version 99. Rebuild both client and server together.
 Sword, Axe, and gripped crafted items use left click and drag for swings and
 right click for one forward thrust per press. The server owns contacts and
 damage; snapshots publish attack kind, stopped contact pose, and latched
@@ -818,7 +818,9 @@ Weapon changes show server-timed progress. The starter Punch shortcut is 1.
 Left click throws a straight punch. Hold the right button and drag right
 for a left hook, left for a right hook, up for an uppercut or down to cancel.
 The camera holds steady during the gesture. Each press allows one attempt
-after 12 pixels of travel. With other items, left click fires or throws and
+after 12 pixels of travel. Hold **B** to guard while standing or crouching.
+The server checks facing, guard timing and [stamina costs](../docs/VIEWER.md#prototype-weapons-and-inventory).
+With other items, left click fires or throws and
 right click cycles the scope. R reloads and L toggles the flashlight.
 Other players' flashlights illuminate the scene at night, following their aim and
 stance. Each player's L toggle is replicated independently; switching off your own
@@ -1312,23 +1314,32 @@ cadence still depends on bandwidth, acknowledgements and other bulk traffic.
 
 Physical melee runs at the shared server physics rate. The server validates
 fist ownership, fresh clicks and gestures, the selected hand's readiness and
-the 0.5 s cooldown. It builds one set of
+the 0.5 s cooldown and available stamina. It builds one set of
 nearby zombie contact proxies for all players, reads every striking arm's solved
 contacts, then applies the combined hit reactions. Guard and returning arms do
 not damage zombies. Object handling, vehicle occupancy, traversal, weapon switching and
 disconnect disable or release the player rig. Fists are always available and
-cannot become dropped equippable items. Melee targets zombies; there is no
-player-health or player-versus-player damage system.
+cannot become dropped equippable items. Punches target zombies. A raised
+guard can reduce damage from frontal zombie or dog attacks. Players cannot
+damage one another with this system.
 
 Essential snapshots include each enabled player's nine physical box poses,
-the hand readiness and style, the next alternating hand, and the last accepted
-punch's command sequence and server tick. Positions, quaternion orientations and dimensions
+hand readiness and style, guard height, recoil, the latest outcome, the next
+alternating hand and the last accepted punch's command sequence and server tick.
+The [server](server/punch_history.hpp) compares linear interpolation with both
+intermediate 60 Hz solves between 20 Hz snapshots. If a forearm or fist centre
+would deviate by more than 0.9 mm, it sends those two positions for that arm
+relative to the eye, in millimetres. This costs 24 bytes per selected arm.
+The [client](client/player_playback.cpp) uses those samples only for consecutive
+snapshots three ticks apart. Wider gaps use the ordinary buffered interpolation.
+Positions, quaternion orientations and dimensions
 keep the maximum fleet, interested zombies, doors, boxes and eight melee players
 inside the existing 256 KiB message limit. Invalid/non-rigid or oversized poses
 are rejected. Remote body rotations interpolate as quaternions without changing
 box dimensions. Zombie hit reactions use the existing complete, independently
 versioned corpse-pose lane, including repeat impacts and late joins. Clients
-never run melee physics or decide hits.
+preview their own arm movement in isolation. Only the server resolves hits,
+blocks, stamina charges and positional punch sounds.
 
 ## Checks and current limits
 

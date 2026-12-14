@@ -3,6 +3,7 @@
 #include "inventory/player_inventory.hpp"
 #include "inventory/crafted_item.hpp"
 #include "grip_preview.hpp"
+#include "punch_samples.hpp"
 
 #include "fps_controller.hpp"
 #include "command_wheel.hpp"
@@ -49,7 +50,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 98; // Physical punch styles, hand readiness and confirmation.
+constexpr std::uint32_t protocolVersion = 99; // Guard, impact feedback and intermediate arm samples.
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
 constexpr std::uint64_t signalLifetimeTicks = 6 * 60, signalCooldownTicks = 60;
@@ -140,6 +141,7 @@ struct Command {
     bool flashlight = true; // Held state; repeated commands must not toggle it again.
     std::uint64_t removeMapMark = 0; // One-shot shared deletion; zero means none.
     std::optional<viewer::SleepAction> sleepAction{};
+    bool guard = false;
 };
 struct ReplicationView {
     glm::vec3 eye{0}; // Runtime X east/Y up/Z south metres.
@@ -241,6 +243,7 @@ struct PlayerState {
     viewer::CombatFeedbackState combatFeedback{};
     std::optional<PlayerGrip> grip{};
     std::uint64_t punchSequence = 0, punchTick = 0; // Last accepted input, even after an early contact.
+    PunchSamples punchSamples{};
 };
 struct ZombieState {
     std::uint32_t id = 0, asset = 0;

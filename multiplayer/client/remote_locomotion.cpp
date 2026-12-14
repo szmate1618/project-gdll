@@ -152,6 +152,24 @@ void upperBody(viewer::PlayerUpperBody& pose, const PlayerState& player, const v
     pose.reach = approach(pose.reach, approximate ? 1.f : 0.f, .18f);
     const auto& body = player.melee;
     const float support = glm::smoothstep(1.f, 1.65f, movement.posture);
+    pose.punchTurn = pose.punchReach = pose.brace = 0;
+    if (body.enabled && !movement.vault && movement.grounded) {
+        const float standing = 1.f - support;
+        pose.brace = standing * body.guard;
+        for (int i = 0; i < 2; ++i) {
+            if (!((body.striking | body.returning) & (1u << i))) continue;
+            // Use the solved excursion, including short blocked strikes and
+            // retraction. A timer would turn the hips through an obstruction.
+            const auto part = std::size_t(i ? viewer::PlayerBodyPart::rightFist : viewer::PlayerBodyPart::leftFist);
+            const float distance = glm::distance(vec3(body.parts[part][3]), body.eye);
+            const float give = body.outcome == viewer::PunchOutcome::obstacle ? .36f : .14f;
+            const float amount = standing * glm::smoothstep(.38f, .76f, distance) * (1.f - body.recoil * give);
+            const bool hook = body.styles[i] == viewer::PunchStyle::leftHook ||
+                              body.styles[i] == viewer::PunchStyle::rightHook;
+            pose.punchReach = std::max(pose.punchReach, amount);
+            pose.punchTurn += (i ? 1.f : -1.f) * amount * (hook ? 1.3f : 1.f);
+        }
+    }
     for (int i = 0; i < 2; ++i) {
         auto& target = pose.targets[i];
         const auto& contact = i == 0 ? contacts.left : contacts.right;

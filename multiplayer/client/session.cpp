@@ -685,6 +685,9 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
         c.movement.toggleProne = in.prone; in.prone = false;
         if (in.capture && !in.wheelOpen && !in.actionSelection.open())
             c.movement.lean = held(GLFW_KEY_E) - held(GLFW_KEY_Q);
+        c.guard = in.capture && !in.wheelOpen && !in.actionSelection.open() && !in.handling() &&
+            !in.weaponSwitching && !in.driver.occupied() && in.equippedSlot == viewer::punchSlot &&
+            in.slot == in.equippedSlot && held(GLFW_KEY_B);
     }
 #endif
     c.gripScroll = std::exchange(in.gripScroll, 0);
@@ -1273,6 +1276,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #endif
                 const auto firingCamera = in.driver.firingCamera(*scene.vehicles, in.camera, *scene.collision, targetDistance);
                 auto nextCommand = command(in, graphics.window, options.bot, now, swayScale(), &firingCamera);
+                if (!prediction.controller().grounded() || prediction.controller().stance() == viewer::PlayerStance::Prone)
+                    nextCommand.guard = false;
 #ifdef MP_GRAPHICS
                 if (in.equippedSlot == viewer::punchSlot && !in.handling() && prediction.controller().movementState().vault) {
                     in.suppressLeftUntilRelease |= in.leftHeld;
@@ -1629,7 +1634,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                             hudState.prompt="Birds diving! Move aside, duck or reach cover"; break;
                         }
                 if (hudState.prompt.empty() && ownState.slot == viewer::punchSlot && !in.handling())
-                    hudState.prompt = viewer::punchPrompt;
+                    hudState.prompt = ownState.movement.exertion.stamina < viewer::punchCost(viewer::PunchStyle::straight) ?
+                        "Recover stamina" : ownState.melee.guard >= .8f ? "Guard raised / Release B to punch" : viewer::punchPrompt;
                 if (hudState.prompt.empty() && viewer::directionalMeleeSlot(ownState.slot))
                     hudState.prompt = "Left click + drag: swing / Right click: thrust";
                 if (now - lastSnapshot > 1 || (prediction.outstanding() && now - lastCommandProgress > 1))

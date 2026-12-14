@@ -78,7 +78,7 @@ struct PlayerBody::Impl {
         glm::vec3 punchOrigin{0}, punchAnchor{0}, aimTarget{0};
         float extendedAngle = 0, seconds = 0, returnDuration = 0, pauseSeconds = 0;
         ArmState state = ArmState::guard;
-        bool contacted = false, hasAimTarget = false;
+        bool contacted = false, zombie = false, hasAimTarget = false;
     };
     std::shared_ptr<PhysicsWorld> world;
     b3BodyId anchor{};
@@ -87,6 +87,17 @@ struct PlayerBody::Impl {
     std::array<glm::quat, count> rotations{};
     std::array<Arm, 2> arms{}; // Left, right.
     std::uint64_t hitEvents = 0;
+    std::uint64_t outcomeEvents = 0;
+    PunchOutcome outcome = PunchOutcome::none;
+    glm::vec3 outcomePosition{};
+    float guard = 0, recoil = 0;
+    bool guardHeld = false;
+    void resolved(PunchOutcome result, glm::vec3 point) {
+        outcome = result;
+        outcomePosition = point;
+        ++outcomeEvents;
+        recoil = result == PunchOutcome::miss ? 0.f : 1.f;
+    }
     std::array<b3JointId, 2> torsoJoints{}; // Pelvis/lower torso, lower/upper torso.
     std::vector<b3ContactData> contacts;
     glm::vec3 target{0};
@@ -130,7 +141,7 @@ struct PlayerBody::Impl {
         auto& arm = arms[side];
         for (auto joint : arm.joints) if (b3Joint_IsValid(joint)) b3DestroyJoint(joint, false);
         arm.state = striking ? ArmState::striking : ArmState::guard;
-        arm.seconds = 0; arm.contacted = false;
+        arm.seconds = 0; arm.contacted = arm.zombie = false;
         if (striking) {
             arm.joints[0] = b3CreateSphericalJoint(world->id(), &arm.shoulder);
             arm.joints[1] = b3CreateRevoluteJoint(world->id(), &arm.elbow);
@@ -408,6 +419,11 @@ void PlayerBody::follow(glm::vec3 eye, glm::vec3 forward, bool enabled) {
         if (enabled) b3Body_Enable(d.anchor); else b3Body_Disable(d.anchor);
     }
     d.active = enabled;
+    if (!enabled || reset) {
+        d.guardHeld = false;
+        d.guard = d.recoil = 0;
+        d.outcome = PunchOutcome::none;
+    }
     if (reset) {
         b3Body_SetTransform(d.anchor, pos(d.target), quat(d.facing));
         for (std::size_t i = 0; i < count; ++i) {
@@ -418,8 +434,30 @@ void PlayerBody::follow(glm::vec3 eye, glm::vec3 forward, bool enabled) {
         d.returnArm(0); d.returnArm(1);
     }
 }
+void PlayerBody::setGuard(bool held) {
+    impl_->guardHeld = held && impl_->active;
+}
+bool PlayerBody::block(glm::vec3 incoming) {
+    auto& d = *impl_;
+    if (!d.active || !d.guardHeld || d.guard < .8f) return false;
+    // Attack directions point into the player. Use the horizontal arc so
+    // camera pitch and the attacker's height do not rotate the defence.
+    incoming.y = 0;
+    const auto length = glm::length(incoming);
+    if (!(length > .0001f) || !std::isfinite(length) ||
+        glm::dot(incoming, d.facing * glm::vec3(0,0,1)) < .5f * length) return false;
+    d.resolved(PunchOutcome::block, eyePosition() + d.facing * glm::vec3(0,-.12f,-.27f) * d.scale);
+    return true;
+}
+std::uint64_t PlayerBody::outcomeEvents() const { return impl_->outcomeEvents; }
+PunchOutcome PlayerBody::outcome() const { return impl_->outcome; }
+glm::vec3 PlayerBody::outcomePosition() const { return impl_->outcomePosition; }
 void PlayerBody::beforeStep(float seconds) {
     auto& d = *impl_; if (!d.active || seconds <= 0) return;
+    const bool raise = d.guardHeld && d.arms[0].state == Impl::ArmState::guard &&
+                       d.arms[1].state == Impl::ArmState::guard;
+    d.guard = std::clamp(d.guard + (raise ? 8.f : -10.f) * seconds, 0.f, 1.f);
+    d.recoil = std::max(0.f, d.recoil - seconds * 6.f);
     b3Body_SetLinearVelocity(d.anchor, vec((d.target - position(d.anchor)) / seconds));
     // Approximate muscular weight support separately from posture stiffness.
     // Without this feed-forward force, soft springs collapse under the entire
@@ -490,12 +528,16 @@ void PlayerBody::afterStep() {
         // Glancing impulses can rotate the whole bent arm instead of extending
         // it. Bound those misses so an arm cannot remain loose indefinitely.
         const float limit = maxStrikeSeconds + (arm.style == PunchStyle::straight ? 0.f : PhysicsWorld::fixedStepSeconds);
-        if (contact || extended || arm.seconds + 1e-6f >= limit) d.beginReturn(side);
+        if (contact || extended || arm.seconds + 1e-6f >= limit) {
+            d.resolved(arm.zombie ? PunchOutcome::hit : contact ? PunchOutcome::obstacle : PunchOutcome::miss,
+                       fistPosition(side != 0));
+            d.beginReturn(side);
+        }
     }
 }
 bool PlayerBody::canPunch(PunchStyle style) const {
     const auto& d = *impl_;
-    if (style > PunchStyle::rising) return false;
+    if (style > PunchStyle::rising || d.guardHeld) return false;
     const auto& arm = d.arms[punchRight(style, d.right) ? 1u : 0u];
     // An obstructed arm keeps retracting through its existing physical joints
     // until it reaches guard or is used again. Never snap it through a blocker
@@ -517,6 +559,7 @@ bool PlayerBody::punch(glm::vec3 direction, const glm::vec3* target, PunchStyle 
     if (!std::isfinite(glm::length(direction)) || glm::length(direction) < .0001f) return false;
     const auto side = right ? 1u : 0u;
     d.rebuildArm(side, true);
+    d.guard = 0;
     auto& arm = d.arms[side];
     arm.style = style;
     arm.punchDirection = glm::normalize(direction);
@@ -553,8 +596,8 @@ void PlayerBody::recordArmContact(PlayerBodyPart part) {
 void PlayerBody::recordZombieContact(PlayerBodyPart part) {
     if (!punching(part)) return;
     auto& arm = impl_->arms[index(part) >= index(PlayerBodyPart::rightUpperArm) ? 1 : 0];
-    if (!arm.contacted) ++impl_->hitEvents;
-    arm.contacted = true;
+    if (!arm.zombie) ++impl_->hitEvents;
+    arm.zombie = arm.contacted = true;
 }
 std::uint64_t PlayerBody::hitEvents() const { return impl_->hitEvents; }
 PlayerBodyPose PlayerBody::pose() const {
@@ -563,6 +606,9 @@ PlayerBodyPose PlayerBody::pose() const {
     if (!result.enabled) return result;
     result.eye = impl_->target - impl_->facing * impl_->centers[0];
     result.nextRight = impl_->right;
+    result.guard = impl_->guard;
+    result.recoil = impl_->recoil;
+    result.outcome = impl_->outcome;
     for (std::size_t i=0; i<result.parts.size(); ++i) result.parts[i] = transform(static_cast<PlayerBodyPart>(i));
     for (std::size_t side=0; side<2; ++side) {
         const auto fist = side ? PlayerBodyPart::rightFist : PlayerBodyPart::leftFist;
@@ -570,6 +616,23 @@ PlayerBodyPose PlayerBody::pose() const {
         if (returning(fist)) result.returning |= 1u << side;
         if (punching(fist) || returning(fist)) result.styles[side] = impl_->arms[side].style;
         if (canPunch(side ? PunchStyle::rightHook : PunchStyle::leftHook)) result.ready |= 1u << side;
+        if (result.guard <= 0) continue;
+        // Rotate the folded arms up for both renderers. Only the directional
+        // damage check grants a block. Guard visuals never create contacts.
+        const auto upper = index(fist) - 2;
+        const auto shoulder = glm::vec3(result.parts[upper][3]) - .5f * glm::vec3(result.parts[upper][1]);
+        const auto f = impl_->facing;
+        const float sideSign = side ? 1.f : -1.f;
+        const float raised = result.guard * (1.f - .17f * result.recoil);
+        const auto lift = glm::angleAxis(1.31f * raised, f * glm::vec3(1,0,0));
+        const auto inward = glm::angleAxis(sideSign * .29f * raised, f * glm::vec3(0,0,1));
+        const auto elbow = shoulder + lift * glm::vec3(result.parts[upper][1]);
+        const auto forearm = inward * glm::vec3(result.parts[upper+1][1]);
+        result.parts[upper] = glm::mat4_cast(lift) * result.parts[upper];
+        result.parts[upper][3] = glm::vec4(.5f * (shoulder + elbow),1);
+        result.parts[upper+1] = glm::mat4_cast(inward) * result.parts[upper+1];
+        result.parts[upper+1][3] = glm::vec4(elbow + .5f * forearm,1);
+        result.parts[index(fist)][3] = glm::vec4(elbow + forearm + f * (fistOffset * impl_->scale),1);
     }
     return result;
 }

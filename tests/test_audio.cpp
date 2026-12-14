@@ -130,6 +130,8 @@ int main(int argc, char** argv) {
             std::filesystem::remove(options.directory / "footstep.wav");
             audio.play(viewer::AudioEffect::footstep, {0, 0, 29});
             require(audio.stats().effects == 1, "Preloaded effects play after their file is removed");
+            audio.play(viewer::AudioEffect::punchAir, {0,0,28}, .6f);
+            require(audio.stats().effects == 2, "A missed punch must have a generated positional sweep");
             for (int i = 0; i < 10; ++i) audio.playLocal(viewer::AudioEffect::pistol);
             require(audio.stats().effects == 2, "Repeated gunfire respects the fixed effect pool");
             for (const float gain : {0.f, .25f, 1.f}) {

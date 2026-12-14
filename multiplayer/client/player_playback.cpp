@@ -58,7 +58,32 @@ glm::vec3 correction(const std::deque<Snapshot>& history, std::size_t middle, co
     return (outgoing - incoming) * float(overlap * overlap / (4 * radius));
 }
 
-void interpolate(PlayerState& p, const PlayerState& before, float t, glm::vec3 shift) {
+viewer::PlayerBodyPose interpolateArms(const PlayerState& before, const PlayerState& after, float t, double ticks) {
+    const auto& a = before.melee;
+    const auto& b = after.melee;
+    auto pose = viewer::interpolatePlayerBodyPose(a,b,t);
+    // Missing snapshots need the full buffered interval, since the extra
+    // positions describe exactly the last three ticks.
+    if (ticks != interval || !a.enabled || !b.enabled || glm::distance(a.eye,b.eye) > 2.f) return pose;
+    const auto& path = after.punchSamples;
+    for (int i = 0; i < 2; ++i) {
+        if (!(path.hands & (1u << i))) continue;
+        const auto fist = std::size_t(i ? viewer::PlayerBodyPart::rightFist : viewer::PlayerBodyPart::leftFist);
+        for (auto part : {fist-1, fist}) {
+            const auto at = [&](int step) {
+                if (!step) return glm::vec3(a.parts[part][3]) - a.eye;
+                if (step == 3) return glm::vec3(b.parts[part][3]) - b.eye;
+                const auto& arm = path.between[step-1][i];
+                return part == fist ? arm.fist : arm.forearm;
+            };
+            const int step = std::min(int(t * 3), 2);
+            pose.parts[part][3] = glm::vec4(pose.eye + glm::mix(at(step), at(step+1), t * 3 - step), 1);
+        }
+    }
+    return pose;
+}
+
+void interpolate(PlayerState& p, const PlayerState& before, float t, glm::vec3 shift, double ticks) {
     auto& movement = p.movement;
     const auto& old = before.movement;
     movement.feet = glm::mix(old.feet, movement.feet, t) + shift;
@@ -82,7 +107,7 @@ void interpolate(PlayerState& p, const PlayerState& before, float t, glm::vec3 s
             path->progress *= t;
         movement.grounded = false;
     }
-    p.melee = viewer::interpolatePlayerBodyPose(before.melee,p.melee,t);
+    p.melee = interpolateArms(before,p,t,ticks);
     if (p.melee.enabled) {
         p.melee.eye += shift;
         for (auto& part : p.melee.parts) part[3] += glm::vec4(shift, 0);
@@ -158,7 +183,7 @@ void PlayerPlayback::sample(const std::deque<Snapshot>& history, double targetTi
             const float length = glm::length(shift);
             if (length > .10f) shift *= .10f / length;
         }
-        interpolate(p, *before, t, shift);
+        interpolate(p, *before, t, shift, ticks);
     }
 }
 } // namespace multiplayer

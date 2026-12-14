@@ -34,6 +34,7 @@ std::vector<viewer::AudioCue> RemoteSoundCues::receive(const Snapshot& snapshot,
             break;
         case SoundKind::reload: cue.effect = reloadSound(event.weapon); cue.gain = .5f; break;
         case SoundKind::doorLatch: break;
+        case SoundKind::punchAir: cue.effect = viewer::AudioEffect::punchAir; cue.gain = .6f; break;
         case SoundKind::impact:
             cue.impact = event.impact;
             cue.impact->position = event.position;

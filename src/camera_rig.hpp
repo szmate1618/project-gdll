@@ -25,6 +25,8 @@ public:
     Camera& camera() { return camera_; }
     const Camera& camera() const { return camera_; }
     const FPSController& player() const { return player_; }
+    const PlayerExertion& exertion() const { return player_.exertion(); }
+    void spendCombatStamina(float amount) { player_.spendCombatStamina(amount); }
     void restSleeping(float dt) { player_.restSleeping(dt); }
     void setDayLengthSeconds(double seconds) { player_.setDayLengthSeconds(seconds); }
     void setMovementHealth(const PlayerHealth& health) { player_.setMovementHealth(health); }

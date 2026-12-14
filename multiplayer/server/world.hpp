@@ -1,5 +1,6 @@
 #pragma once
 #include "scene.hpp"
+#include "punch_history.hpp"
 #include "interior_objects.hpp"
 #include "physics_scene.hpp"
 #include "stake_projectiles.hpp"
@@ -56,6 +57,7 @@ struct ServerPlayer {
     Command held;
     std::uint64_t resolved = 0, lastPacketTick = 0, shots = 0;
     std::uint64_t punchSequence = 0, punchTick = 0;
+    PunchHistory punchHistory;
     Replication replication;
     std::optional<ReplicationView> replicationView;
     std::uint64_t lastViewSequence = 0;

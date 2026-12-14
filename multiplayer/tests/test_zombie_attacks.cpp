@@ -107,6 +107,51 @@ void dogHitFeedback(const Options& options) {
             "A real dog bite must publish directional feedback to its victim");
 }
 
+void guardedAttack(const Options& options) {
+    const auto trial = [&](float yaw, bool guard) {
+        Scene scene(options);
+        scene.dayNight.dayLengthSeconds = 0;
+        openScene(scene,false);
+        World world(scene);
+        const auto id = world.join();
+        Command c;
+        c.movement.yawDegrees = yaw;
+        c.slot = viewer::punchSlot;
+        c.guard = guard;
+        const auto step = [&] {
+            ++c.sequence;
+            world.submit(id, Commands{{c}});
+            world.step();
+        };
+        for (int n=0; n<600 && !world.players().at(id).body.enabled(); ++n) step();
+        for (int n=0; n<12; ++n) step();
+        const auto raised = wire(world.snapshot(id)).players.front();
+        require(raised.melee.enabled && (raised.melee.guard > .99f) == guard,
+                "Guard input did not reach the replicated arms");
+        scene.zombies.setPerceptionEnabled(true);
+        for (int n=0; n<180 && world.players().at(id).vitals.health() == 1; ++n) step();
+        const auto snapshot = wire(world.snapshot(id));
+        const auto& p = snapshot.players.front();
+        const bool blocked = guard && yaw == -90;
+        require(p.health < 1 && p.combatFeedback.deflections == (blocked ? 1u : 0u) &&
+                p.combatFeedback.receivedHits == (blocked ? 0u : 1u),
+                "A front guard must deflect once, while an unguarded or rear hit must sway");
+        if (blocked) {
+            require(p.melee.outcome == viewer::PunchOutcome::block && p.melee.recoil > .8f &&
+                    p.movement.exertion.stamina < raised.movement.exertion.stamina - .039f,
+                    "Guard contact lost its recoil or stamina cost");
+            require(std::any_of(snapshot.sounds.begin(),snapshot.sounds.end(),[](const auto& event) {
+                return event.kind == SoundKind::impact && event.impact.material == viewer::AcousticMaterial::soft;
+            }), "Block did not produce confirmed impact audio");
+        }
+        return 1.f - p.health;
+    };
+    const float full = trial(-90,false);
+    require(std::abs(trial(-90,true) - .30f * full) < .0001f &&
+            std::abs(trial(90,true) - full) < .0001f,
+            "Guard mitigated the wrong incoming damage");
+}
+
 void stationaryHitsAndIndependentHealth(const Options& options) {
     Scene scene(options);
     scene.dayNight.dayLengthSeconds = 0; // Isolate attack damage from medical time progression.
@@ -352,6 +397,7 @@ int main(int argc, char** argv) {
         options.zombieCount = 0;
         options.trees = options.forests = false;
         stationaryHitsAndIndependentHealth(options);
+        guardedAttack(options);
         dogHitFeedback(options);
         escapedRagdollIsRetiredByServer(options);
         disabledPerceptionStopsDamage(options);

@@ -47,12 +47,13 @@ without extra animation downloads. It uses temporary closed gloves because
 the [rig](../../../src/player_rig.hpp) has no finger joints. The live game
 uses the physical body and closed hands described below.
 
-The [timing check](timing.cpp) played one existing straight punch per hand in a stationary,
-empty scene at 60 Hz. It sampled every third tick with all three possible starting offsets
-and compared equal timestamps. The rig's palm tracked the interpolated fist center to within
-1 mm. The interpolated 20 Hz path differed from the original motion by up to 8.4 cm between
-updates. This isolates sampling error. Live network delay, collisions and the new gesture
-animations were outside this test.
+The [timing check](timing.cpp) plays one straight punch per hand in a stationary
+empty scene at 60 Hz. It sends every third tick through the snapshot codec with
+all three possible starting offsets and compares equal timestamps. The peak
+fist-centre error fell from 8.4 cm with linear interpolation to 0.70 mm with
+[intermediate positions](../../../multiplayer/server/punch_history.hpp).
+This measures sampling error in a lossless replay. The [playback test](../../../multiplayer/tests/test_player_playback.cpp)
+also checks both hooks, the uppercut, recovery, planted feet and a dropped snapshot.
 
 With multiplayer enabled, reproduce the measurement with
 
@@ -72,6 +73,8 @@ an uppercut and down a cancellation. A fresh left click throws a straight.
 The [physical body](../../../src/player_body.cpp) checks whether the selected
 hand has recovered and steers each strike toward the aim point. The
 [server](../../../multiplayer/server/world.cpp) decides all contacts and hits.
+Hold **B** to raise both hands while grounded. [Combat rules](../../../src/player_fighting.hpp)
+charge stamina for accepted punches and successful frontal blocks.
 
 Both views use [closed fists](../../../src/player_fists.cpp) attached to
 the [prepared model](../../../tasks/player-locomotion.md#try-the-rig-in-multiplayer).

@@ -7,8 +7,14 @@
 
 namespace viewer {
 enum class PunchStyle : std::uint8_t { straight, leftHook, rightHook, rising };
+enum class PunchOutcome : std::uint8_t { none, miss, obstacle, hit, block };
 inline constexpr double punchCooldown = .5;
-inline constexpr const char* punchPrompt = "Left click to punch / Right-drag sideways for a hook or up for an uppercut";
+inline constexpr const char* punchPrompt = "Left click to punch / Right-drag sideways or up / Hold B to guard";
+// Absolute units in the same pool as running. One unit is the default capacity.
+inline constexpr float blockCost = .04f;
+inline constexpr float punchCost(PunchStyle style) {
+    return style == PunchStyle::straight ? .035f : style == PunchStyle::rising ? .06f : .05f;
+}
 
 inline bool punchRight(PunchStyle style, bool nextRight) {
     if (style == PunchStyle::leftHook) return false;

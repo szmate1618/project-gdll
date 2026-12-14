@@ -41,6 +41,8 @@ struct PlayerUpperBody {
         std::optional<glm::quat> orientation; // Palm space to world, when the contact supplies it.
     };
     std::array<Target, 2> targets;
+    // Signed lead hand (+right), overall extension and defensive compression.
+    float punchTurn = 0, punchReach = 0, brace = 0;
 };
 
 using PlayerPalette = std::array<glm::mat4, 20>;

@@ -77,6 +77,19 @@ void playback() {
     require(client.receive(next, 1).empty(), "Explosion replayed from a repeated snapshot");
 }
 void impactPlayback() {
+    {
+        ServerSounds air;
+        air.emit(101, SoundKind::punchAir, 1, {0,1,0});
+        RemoteSoundCues playback;
+        Snapshot frame; frame.tick=100;
+        playback.receive(frame,1);
+        frame.tick=102; frame.sounds=air.forListener(102,1,{});
+        const auto packet=encode(frame);
+        const auto copy=std::get<Snapshot>(decode(packet.data(),packet.size()));
+        const auto cues=playback.receive(copy,1);
+        require(cues.size()==1 && cues[0].effect==viewer::AudioEffect::punchAir && !cues[0].impact &&
+                playback.receive(copy,1).empty(), "A confirmed miss needs exactly one sweep and no hit sound");
+    }
     ServerSounds server;
     viewer::ImpactSound sound;
     sound.position={2,3,4}; sound.material=viewer::AcousticMaterial::glass;
@@ -211,7 +224,15 @@ void feedbackExclusions(const viewer::Weapons& definitions, const viewer::Player
         require(quiet(client.advance(input, 0, definitions, inventory)), message);
     };
     auto changed = state; changed.vehicle = 0;
-    excluded(changed, press, "Seated input produced firearm feedback");
+    // Both seats support the four firearm slots. A fist input from a
+    // passenger must still be silent, including after an equipment change.
+    WeaponFeedbackPrediction seated;
+    seated.reconcile(changed);
+    require(seated.advance(press, 0, definitions, inventory).firearmSlot == 0,
+            "Seated firearm feedback was suppressed");
+    changed.slot = viewer::punchSlot;
+    auto seatedPunch = press; seatedPunch.slot = changed.slot;
+    excluded(changed, seatedPunch, "Seated punch produced firearm feedback");
     changed = state; changed.weaponSwitchRemaining = .5f;
     excluded(changed, press, "Weapon switch produced firearm feedback");
     changed = state; changed.reloadRemaining = .5f;

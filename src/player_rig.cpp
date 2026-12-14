@@ -131,6 +131,12 @@ PlayerUpperBody::Target punchTarget(const PlayerBodyPose& pose, int hand) {
         case PunchStyle::rising: along += .52f * up; break;
         default: break;
     }
+    // Let the wrist yield briefly on contact. Rotate around the palm so
+    // its measured centre stays at the solved point throughout recovery.
+    if (pose.returning & (1u << hand)) {
+        const float yield = pose.outcome == PunchOutcome::obstacle ? .34f : .14f;
+        along += pose.recoil * yield * up;
+    }
     goal.orientation = glm::quat_cast(frame(along, inward));
     return goal;
 }
@@ -158,8 +164,14 @@ PlayerPalette firstPersonPunchMatrices(const PlayerBodyPose& body, vec3 viewDire
         // it into the lower corners of the view, fading to the exact solved
         // palm as the arm extends. Never move a physical collision proxy.
         const auto guard = shoulder + scale * (.01f * side.s * right - .017f * torso[1] + .08f * forward);
-        const float rest = 1.f - glm::smoothstep(.015f, .42f, glm::distance(goal.palm, guard) / scale);
-        const auto home = body.eye + scale * (.425f * viewDirection - .137f * viewUp - .197f * side.s * viewRight);
+        // The shoulder can travel forward during recovery. Use the eye as
+        // a second reference so a still-extended hand cannot drift inward.
+        const float folded = 1.f - glm::smoothstep(.015f, .42f, glm::distance(goal.palm, guard) / scale);
+        const float near = 1.f - glm::smoothstep(.46f, .61f, glm::distance(goal.palm, body.eye) / scale);
+        const float rest = std::max(body.guard, folded * near);
+        const float raised = body.guard * (1.f - .25f * body.recoil);
+        const auto home = body.eye + scale * ((.425f - .055f * raised) * viewDirection +
+            (.146f * raised - .137f) * viewUp - (.197f - .071f * raised) * side.s * viewRight);
         const auto palm = glm::mix(goal.palm, home, rest);
         const auto guardFrame = frame(.86f * viewUp + .48f * viewDirection + .18f * side.s * viewRight,
                                       side.s * viewRight);
@@ -181,13 +193,18 @@ PlayerPalette playerSkinMatrices(const PlayerLocomotionPose& pose, const PlayerU
     result[0] = mat4(1);
     const auto rotate = [](float heading) { return yaw(heading - 90.f); };
     const auto& gait = pose.gait;
-    const auto hips = rotate(pose.pelvisYaw) * gait.hips;
+    const float planted = pose.airborne ? 0.f : (1.f - pose.vaultSupport) *
+        (1.f - .65f * glm::smoothstep(.25f, 4.f, pose.speed));
+    const float drive = planted * body.punchReach;
+    const float turnIn = planted * body.punchTurn;
+    const float hipTurn = -11.f * turnIn;
+    const auto hips = rotate(pose.pelvisYaw + hipTurn) * gait.hips;
     // Let the eyes lead a turn. In prone the chest is supported on the
     // ground, leaving the neck to follow the view within its range.
     const float prone = glm::smoothstep(1.f, 2.f, pose.posture);
     const float turn = std::clamp(body.yawOffset, -68.f, 68.f);
     const float tilt = std::clamp(body.pitch, -55.f + 30.f * prone, 55.f - 18.f * prone);
-    const float twist = body.torsoFollow * .28f * turn * (1.f - std::max(prone, pose.vaultSupport));
+    const float twist = body.torsoFollow * .28f * turn * (1.f - std::max(prone, pose.vaultSupport)) - 20.f * turnIn;
     const float bend = body.torsoFollow * .21f * tilt * (1.f - std::min(std::max(pose.posture, pose.vaultSupport), 1.f));
     const auto torso = rotate(pose.torsoYaw + twist) * gait.hips * gait.chest * pitch(bend);
     const auto view = mat3(body.lean) * glm::mat3_cast(rotate(pose.torsoYaw + turn) * pitch(tilt));
@@ -200,14 +217,19 @@ PlayerPalette playerSkinMatrices(const PlayerLocomotionPose& pose, const PlayerU
     for (int i = 0; i < 2; ++i) {
         const Side s(i);
         const auto reach = -glm::mat3_cast(gait.sides[i].arm)[1];
-        const auto collarRotation = glm::angleAxis(-s.s * .12f * reach.z, up) *
+        const float lead = std::max(0.f, -s.s * turnIn);
+        const auto collarRotation = glm::angleAxis(-s.s * (.12f * reach.z + .26f * lead), up) *
                                     glm::angleAxis(s.s * .14f * (1.f + reach.y), front);
         result[s.collar] = place(s.collarBase, joint(result[chest], s.collarBase),
                                  rest * glm::mat3_cast(collarRotation));
         goals[i] = handGoal(s, body.targets[i], view, rest[0]);
     }
     auto legs = pose.legs;
-    balanceReach(pose, goals, result, legs);
+    // Rotate each hip socket with the pelvis but leave the sole endpoints
+    // fixed. Bend the knees under the weight shift before reaching the palms.
+    const auto transfer = rotate(pose.torsoYaw) *
+        vec3(.022f * turnIn, -.037f * drive - .046f * planted * body.brace, .048f * drive);
+    balanceReach(pose, goals, result, legs, transfer, hipTurn);
     const auto upperBody = mat3(result[chest]);
     const vec3 throat{0, 1.48f, -.028f}, skull{0, 1.56f, .027f};
     // Counter the added reach at the neck to retain the original gaze.

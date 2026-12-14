@@ -89,6 +89,15 @@ void poseProtocol() {
     rejects([&]{encode(bad);},"Striking hand reported as ready");
     bad=s; bad.players[0].punchSequence=1; bad.players[0].punchTick=1;
     rejects([&]{encode(bad);},"Confirmation ahead of server accepted");
+    bad=s; bad.tick=9; bad.players[0].punchSamples.hands=4;
+    rejects([&]{encode(bad);},"Unknown intermediate hand accepted");
+    bad.players[0].punchSamples.hands=1;
+    bad.players[0].punchSamples.between[0][0].fist.x=4;
+    rejects([&]{encode(bad);},"Oversized intermediate fist accepted");
+    bad=s; bad.players[0].melee.guard=1.1f;
+    rejects([&]{encode(bad);},"Invalid raised guard accepted");
+    bad=s; bad.players[0].melee.outcome=static_cast<viewer::PunchOutcome>(127);
+    rejects([&]{encode(bad);},"Unknown punch result accepted");
     bad=s; bad.players[0].slot=0;
     rejects([&]{encode(bad);},"A firearm-equipped player published a melee body");
     bad=s; bad.players[0].vehicle=0; bad.players[0].seat=0;
@@ -591,6 +600,55 @@ void swordCorpseUpgrade(const Options& options) {
             "Sword corpse upgrade repeated the attack or allocated another rig");
 }
 
+void combatStamina(const Options& options) {
+    Scene scene(options); openScene(scene);
+    scene.zombies.instances.clear(); scene.zombies.rebuildSpatialIndex();
+    World world(scene);
+    const auto id=world.join();
+    world.submit(id,Commands{{fists(1)}});
+    const auto& p=world.players().at(id);
+    for (int n=0;n<600 && !p.body.enabled();++n) world.step();
+    auto checkpoint=p.controller.movementState();
+    checkpoint.exertion.stamina=.034f;
+    const_cast<viewer::FPSController&>(p.controller).restoreMovement(checkpoint);
+    PunchPrediction local;
+    const auto tired=wire(world.snapshot(id)).players.front();
+    local.reconcile(tired,world.tick(),0);
+    local.advance(fists(2,true),.01,tired.melee.eye,*scene.collision);
+    require(!local.sample(.05,tired.melee.eye).striking,"Insufficient stamina still predicted a punch");
+    const auto ready=p.weapons.equipped().readyAt;
+    for (int i=2;i<=20;++i) {
+        world.submit(id,Commands{{fists(i,true)}}); world.step();
+    }
+    require(p.shots==0 && p.weapons.equipped().readyAt==ready &&
+            p.controller.exertion().stamina>viewer::punchCost(viewer::PunchStyle::straight),
+            "An exhausted press spent cooldown or automatically fired after recovering");
+    world.submit(id,Commands{{fists(21)}}); world.step();
+    const float before=p.controller.exertion().stamina;
+    const auto straight=fists(22,true);
+    world.submit(id,Commands{{straight}}); world.submit(id,Commands{{straight}});
+    world.step();
+    require(p.shots==1 && std::abs(before-p.controller.exertion().stamina-.035f)<.0002f &&
+            p.controller.exertion().load>0, "A fresh recovered punch must charge stamina once");
+    for (int i=23;i<=35;++i) { world.submit(id,Commands{{fists(i)}}); world.step(); }
+    const auto state=wire(world.snapshot(id));
+    require(state.players.front().melee.outcome==viewer::PunchOutcome::miss &&
+            state.players.front().combatFeedback.meleeHits==0 &&
+            std::count_if(state.sounds.begin(),state.sounds.end(),[](const auto& event) {
+                return event.kind==SoundKind::punchAir;
+            })==1, "A miss must produce one sweep and no hit feedback");
+    checkpoint=p.controller.movementState(); checkpoint.exertion.stamina=1;
+    const_cast<viewer::FPSController&>(p.controller).restoreMovement(checkpoint);
+    for (int i=36;i<=115;++i) {
+        auto c=fists(i,i>=90);
+        c.guard=i<=102; c.right=i>=90; c.drag={20,0};
+        world.submit(id,Commands{{c}}); world.step();
+        if (i==100) require(p.body.pose().guard>.99f && p.controller.exertion().stamina==1,
+                            "Holding guard without taking a hit must be free");
+    }
+    require(p.shots==1 && p.body.pose().guard==0,"A press during guard fired on release");
+}
+
 void directionalFists(const Options& options) {
     using viewer::PunchStyle;
     Scene scene(options); openScene(scene);
@@ -632,6 +690,8 @@ void directionalFists(const Options& options) {
     world.step();
     const auto ack = wire(world.snapshot(id)).players.front();
     const auto peer = wire(world.snapshot(observer)).players.front();
+    require(std::abs(guard.movement.exertion.stamina - ack.movement.exertion.stamina - .05f) < .0002f,
+            "A retransmitted hook spent the wrong amount of stamina");
     require(ack.shots == 1 && ack.punchSequence == 3 && ack.punchTick == world.tick() &&
             ack.melee.styles[0] == PunchStyle::leftHook && ack.melee.striking == 1 &&
             ack.melee.nextRight && peer.punchSequence == 3 && peer.melee.styles == ack.melee.styles,
@@ -732,6 +792,7 @@ int main(int argc,char** argv) {
         poseProtocol(); swordAuthority(options); axeAuthority(options); thrustAuthority(options); currentVelocityForCraftedContact(options); authoritativeSwingMovement(options); swordCorpseUpgrade(options); authoritativeHits(options); rejectedPunches(options); movingTargetContactsMatchSnapshot(options);
         runningPunchStartsAtSolvedEye(options); simultaneousSharedImpact(options); seatedFists(options); interpolation(options);
         directionalFists(options);
+        combatStamina(options);
         std::cout<<"Multiplayer melee authority, shared contacts, replication and cleanup passed\n";
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }

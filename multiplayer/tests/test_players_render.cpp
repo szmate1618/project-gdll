@@ -479,8 +479,7 @@ void punchViews(const std::filesystem::path& screenshot) {
     scene.render(camera);
     const auto empty = pixels();
     int step = 0;
-    const auto capture = [&](const std::string& phase) {
-        player.melee = body.pose();
+    const auto checkArm = [&](const std::string& phase) {
         const auto palette = firstPersonPunchMatrices(player.melee, camera.direction());
         for (int hand = 0; hand < 2; ++hand) {
             const playerRig::Side side(hand);
@@ -498,6 +497,10 @@ void punchViews(const std::filesystem::path& screenshot) {
                 !(glm::distance(joint(side.hand,side.palm), physical) < .001f))
                 throw std::runtime_error("Extended palm missed physical contact at " + phase);
         }
+    };
+    const auto capture = [&](const std::string& phase) {
+        player.melee = body.pose();
+        checkArm(phase);
         const auto vp = camera.projection(float(width)/height) * camera.view();
         scene.render(camera, step/60., [&] {
             arms.drawPose(player.melee, vp, width, height, 0, scene.streetlightFrame(), camera.direction());
@@ -518,9 +521,20 @@ void punchViews(const std::filesystem::path& screenshot) {
             });
             ++step;
             player.melee = body.pose();
+            checkArm(std::to_string(step));
             other.updateLocomotion({player}, 1, step/60., world);
         }
     };
+    body.setGuard(true);
+    advance(12);
+    const auto raised = capture("block");
+    if (differences(raised, guard) < 1400 || !body.block({0,0,1}))
+        throw std::runtime_error("Raised guard failed to cover the view or intercept a frontal hit");
+    advance(1);
+    if (differences(capture("deflect"), raised) < 600)
+        throw std::runtime_error("Deflected strike produced no visible recoil");
+    body.setGuard(false);
+    advance(12);
     for (const auto style : {PunchStyle::straight, PunchStyle::leftHook, PunchStyle::rightHook, PunchStyle::rising}) {
         const auto target = camera.position() + camera.direction() * body.estimatedPunchReach();
         if (!body.punch(camera.direction(), &target, style)) throw std::runtime_error("Punch did not start");

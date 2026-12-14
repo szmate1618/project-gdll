@@ -66,7 +66,7 @@ void bend(PlayerLegPose& leg, vec3 shift) {
 } // namespace
 
 void balanceReach(const PlayerLocomotionPose& pose, const std::array<HandGoal, 2>& goals,
-                  PlayerPalette& skin, std::array<PlayerLegPose, 2>& legs) {
+                  PlayerPalette& skin, std::array<PlayerLegPose, 2>& legs, vec3 transfer, float hipTurn) {
     if (pose.reachBalance <= 0) return;
     const float weight = goals[0].weight + goals[1].weight;
     if (weight <= 0) return;
@@ -74,7 +74,14 @@ void balanceReach(const PlayerLocomotionPose& pose, const std::array<HandGoal, 2
     // Keep a little elbow flexion before reaching the hard arm limit.
     const float comfortable = glm::distance(reference.shoulder, reference.elbow) +
                               glm::distance(reference.elbow, reference.wrist) - .045f;
+    // Load the supporting leg before distributing any remaining hand error.
+    // The following reach passes share the same displacement budget.
     vec3 shift{};
+    if (glm::dot(transfer,transfer) > 0) {
+        shift = supportedShift(legs, transfer * pose.reachBalance);
+        for (const int bone : {pelvis, spine, chest, Side(0).collar, Side(1).collar})
+            skin[bone][3] += glm::vec4(shift, 0);
+    }
     // Each pass distributes both reach errors simultaneously. The cross
     // products project positional error onto each joint's rotation axes.
     // Per-pass limits bound the total tilt even for unreachable contacts.
@@ -117,7 +124,12 @@ void balanceReach(const PlayerLocomotionPose& pose, const std::array<HandGoal, 2
             collar = chestMove * around(point(collar, side.collarBase), shoulderTurn[i]) * collar;
         }
     }
-    if (glm::dot(shift, shift) > 0)
-        for (auto& leg : legs) bend(leg, shift);
+    if (glm::dot(shift, shift) > 0 || hipTurn != 0) {
+        const auto turn = glm::angleAxis(glm::radians(-hipTurn), vec3(0,1,0));
+        for (auto& leg : legs) {
+            const auto socket = leg.hip - pose.pelvis;
+            bend(leg, shift + (turn * socket - socket));
+        }
+    }
 }
 } // namespace viewer::playerRig

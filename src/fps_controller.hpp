@@ -106,6 +106,7 @@ public:
     void standGuard(float dt);
     void setDayLengthSeconds(double seconds);
     [[nodiscard]] const PlayerExertion& exertion() const { return exertion_; }
+    void spendCombatStamina(float amount) { exertion_.spendCombatStamina(amount); }
     void setMovementHealth(const PlayerHealth& health) { injuryMovement_ = playerInjuryMovement(health); }
     void setMovementAttributes(const PlayerAttributes& attributes);
     void setEquipmentMassKg(float kilograms);

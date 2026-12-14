@@ -16,6 +16,10 @@ void CombatCameraFeedback::meleeHit(double seconds) {
     if (!std::isfinite(seconds) || seconds < 0) return;
     impacts_[next_++ % impacts_.size()] = {seconds, {}, false};
 }
+void CombatCameraFeedback::deflection(double seconds) {
+    if (std::isfinite(seconds) && seconds >= 0)
+        impacts_[next_++ % impacts_.size()] = {seconds, {}, false, true};
+}
 void CombatCameraFeedback::receivedHit(glm::vec3 direction, double seconds) {
     if (!std::isfinite(seconds) || seconds < 0 || !std::isfinite(direction.x) ||
         !std::isfinite(direction.y) || !std::isfinite(direction.z)) return;
@@ -27,9 +31,11 @@ void CombatCameraFeedback::receivedHit(glm::vec3 direction, double seconds) {
 void CombatCameraFeedback::reconcile(const CombatFeedbackState& state, double seconds) {
     if (ready_) {
         if (state.meleeHits > meleeHits_) meleeHit(seconds);
+        if (state.deflections > deflections_) deflection(seconds);
         if (state.receivedHits > receivedHits_) receivedHit(state.receivedDirection, seconds);
     }
     meleeHits_ = std::max(meleeHits_, state.meleeHits);
+    deflections_ = std::max(deflections_, state.deflections);
     receivedHits_ = std::max(receivedHits_, state.receivedHits);
     ready_ = true;
 }
@@ -43,7 +49,11 @@ Camera CombatCameraFeedback::camera(const Camera& input, double seconds) const {
     for (const auto& impact : impacts_) {
         if (impact.seconds < 0) continue;
         const float elapsed = float(seconds - impact.seconds);
-        if (impact.incoming) {
+        if (impact.deflected) {
+            const float weight = pulse(elapsed, .028f, .18f);
+            offset -= forward * (.016f * weight);
+            angles += glm::vec3(-.42f, 0, .13f) * weight;
+        } else if (impact.incoming) {
             const float weight = pulse(elapsed, .14f, .85f);
             if (weight == 0) continue;
             const auto direction = impact.direction == glm::vec3(0) ? -forward : impact.direction;

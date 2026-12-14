@@ -65,6 +65,13 @@ void confirmationsAndBounds() {
     feedback.receivedHit({std::numeric_limits<float>::quiet_NaN(), 0, 0}, 5);
     feedback.meleeHit(std::numeric_limits<double>::infinity());
     require(unchanged(feedback.camera(base, 5.1), base), "Invalid events corrupted camera recovery");
+    ++state.deflections;
+    feedback.reconcile(state, 6);
+    const auto stopped = feedback.camera(base, 6.028);
+    require(glm::dot(stopped.position()-base.position(), base.direction()) < -.01f,
+            "A confirmed block must briefly move the view back");
+    feedback.reconcile(state, 6.05);
+    require(unchanged(feedback.camera(base, 6.19), base), "Repeating a block extended camera feedback");
 }
 }
 int main() {

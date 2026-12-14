@@ -1,6 +1,10 @@
 #include "client/remote_locomotion.hpp"
+#include "server/punch_history.hpp"
 #include "client/snapshots.hpp"
 #include "interior_fixture.hpp"
+#include "physics_world.hpp"
+#include "player_body.hpp"
+#include "weapons.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -176,6 +180,82 @@ void corrections() {
                 "Correction crossed a seat change, death, teleport, flight or departure");
     }
 }
+// Sample a real 60 Hz solve through the same encoding and buffered playback
+// as observers. Every alignment of a strike to the 20 Hz snapshot is tested.
+void punchPlayback(const viewer::CollisionWorld& floor) {
+    using namespace viewer;
+    const auto physics = std::make_shared<PhysicsWorld>();
+    const glm::vec3 eye(0,1.702f,0), look(0,0,-1);
+    RemoteLocomotion rig(VIEWER_PLAYER_GAITS);
+    for (auto style : {PunchStyle::straight, PunchStyle::rightHook, PunchStyle::leftHook, PunchStyle::rising}) {
+        const int hand = punchRight(style,true) ? 1 : 0;
+        const auto fist = std::size_t(hand ? PlayerBodyPart::rightFist : PlayerBodyPart::leftFist);
+        PlayerBody body(physics,1.7f);
+        body.follow(eye,look,true);
+        const auto target = eye + look * body.estimatedPunchReach();
+        std::vector<PlayerBodyPose> reference;
+        for (int tick=0; tick<=90; ++tick) {
+            if (tick==12) require(body.punch(look,&target,style),"Punch playback setup failed");
+            physics->step(1.f/60,[&](float dt){body.beforeStep(dt);},[&](float){body.afterStep();});
+            reference.push_back(body.pose());
+        }
+        for (int phase=0; phase<3; ++phase) {
+            std::deque<Snapshot> frames;
+            PunchHistory path;
+            for (int tick=0; tick<=90; ++tick) {
+                path.record(tick+100, reference[tick]);
+                if (tick % 3 != phase) continue;
+                Snapshot snapshot;
+                snapshot.tick = tick+100;
+                auto& p = snapshot.players.emplace_back();
+                p.id=2; p.slot=punchSlot; p.movement.feet={0,.002f,0}; p.movement.grounded=true;
+                p.yaw=p.movement.bodyYawDegrees=-90;
+                p.melee=reference[tick];
+                p.punchSamples=path.samples(snapshot.tick);
+                const auto bytes=encode(snapshot);
+                frames.push_back(std::get<Snapshot>(decode(bytes.data(),bytes.size())));
+            }
+            rig.clear();
+            PlayerPalette idle;
+            float peakTurn=0, peakShift=0;
+            for (int tick=phase; tick<80; ++tick) {
+                PlayerPlayback playback;
+                playback.sample(frames,100+tick,tick/60.);
+                const auto& player=playback.players().front();
+                const glm::vec3 actual(player.melee.parts[fist][3]);
+                const float error = glm::distance(actual,glm::vec3(reference[tick].parts[fist][3]));
+                if (!(error < .001f)) throw std::runtime_error("Punch style " + std::to_string(int(style)) +
+                    ", snapshot phase " + std::to_string(phase) + ", tick " + std::to_string(tick) +
+                    ", playback error " + std::to_string(error) + " metres");
+                rig.update(playback.players(),1,tick/60.,floor);
+                const auto& pose=*rig.palette(2);
+                if (tick==10) idle=pose;
+                if (tick<12 || tick>30) continue;
+                const playerRig::Side side(hand);
+                const auto palm=glm::vec3(pose[side.hand]*glm::vec4(side.palm,1));
+                require(glm::distance(palm,actual)<.002f,"Arm missed buffered palm during weight transfer");
+                for (int i=0;i<2;++i) {
+                    const playerRig::Side leg(i);
+                    require(glm::distance(idle[leg.foot][3],pose[leg.foot][3])<.003f,
+                            "Stationary strike moved a planted foot");
+                }
+                const auto hips=playerRig::pelvis;
+                peakTurn=std::max(peakTurn,glm::distance(idle[hips][0],pose[hips][0]));
+                const glm::vec4 centre(0,.89f,-.025f,1);
+                peakShift=std::max(peakShift,glm::distance(idle[hips]*centre,pose[hips]*centre));
+            }
+            require(peakTurn>.1f && peakShift>.025f, "Punch did not turn the hips and load the feet");
+            // A dropped packet leaves six ticks between full poses. Never
+            // stretch two recent samples across this longer interval.
+            auto a=frames[4], b=frames[6];
+            PlayerPlayback gap;
+            gap.sample({a,b},a.tick+3,0);
+            require(glm::distance(gap.players().front().melee.parts[fist][3],
+                    .5f*(a.players.front().melee.parts[fist][3]+b.players.front().melee.parts[fist][3])) < .0001f,
+                    "Interpolation crossed a packet gap with unrelated arm samples");
+        }
+    }
+}
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -191,6 +271,7 @@ int main(int argc, char** argv) try {
     interior_fixture::bounds(model);
     const viewer::CollisionWorld floor(model);
     corrections();
+    punchPlayback(floor);
     for (int rate : {30,60,120,144}) lossAndBursts(scene,floor,rate);
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
