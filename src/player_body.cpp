@@ -92,7 +92,8 @@ struct PlayerBody::Impl {
     std::uint64_t outcomeEvents = 0;
     PunchOutcome outcome = PunchOutcome::none;
     glm::vec3 outcomePosition{};
-    float guard = 0, recoil = 0;
+    float guard = 0, recoil = 0, guardBreakSeconds = 0;
+    static constexpr float guardBreakDuration = .38f;
     bool guardHeld = false;
     void resolved(PunchOutcome result, glm::vec3 point) {
         outcome = result;
@@ -424,7 +425,7 @@ void PlayerBody::follow(glm::vec3 eye, glm::vec3 forward, bool enabled) {
     d.active = enabled;
     if (!enabled || reset) {
         d.guardHeld = false;
-        d.guard = d.recoil = 0;
+        d.guard = d.recoil = d.guardBreakSeconds = 0;
         d.outcome = PunchOutcome::none;
     }
     if (reset) {
@@ -437,10 +438,15 @@ void PlayerBody::follow(glm::vec3 eye, glm::vec3 forward, bool enabled) {
         d.returnArm(0); d.returnArm(1);
     }
 }
-void PlayerBody::setGuard(bool held) {
-    impl_->guardHeld = held && impl_->active;
+void PlayerBody::setGuard(bool held, bool affordable) {
+    auto& d = *impl_;
+    // Losing the last affordable arm drops an already raised guard once.
+    // Holding the key while exhausted must not retrigger the animation.
+    if (held && !affordable && d.guardHeld && d.guard >= .8f)
+        d.guardBreakSeconds = Impl::guardBreakDuration;
+    d.guardHeld = held && affordable && d.active;
 }
-bool PlayerBody::block(glm::vec3 incoming) {
+bool PlayerBody::block(glm::vec3 incoming, bool affordable) {
     auto& d = *impl_;
     if (!d.active || !d.guardHeld || d.guard < .8f) return false;
     // Attack directions point into the player. Use the horizontal arc so
@@ -449,6 +455,11 @@ bool PlayerBody::block(glm::vec3 incoming) {
     const auto length = glm::length(incoming);
     if (!(length > .0001f) || !std::isfinite(length) ||
         glm::dot(incoming, d.facing * glm::vec3(0,0,1)) < .5f * length) return false;
+    if (!affordable) {
+        d.guardBreakSeconds = Impl::guardBreakDuration;
+        return false;
+    }
+    d.guardBreakSeconds = 0;
     d.resolved(PunchOutcome::block, eyePosition() + d.facing * glm::vec3(0,-.12f,-.27f) * d.scale);
     return true;
 }
@@ -461,6 +472,7 @@ void PlayerBody::beforeStep(float seconds) {
                        d.arms[1].state == Impl::ArmState::guard;
     d.guard = std::clamp(d.guard + (raise ? 8.f : -10.f) * seconds, 0.f, 1.f);
     d.recoil = std::max(0.f, d.recoil - seconds * 6.f);
+    d.guardBreakSeconds = std::max(0.f, d.guardBreakSeconds - seconds);
     b3Body_SetLinearVelocity(d.anchor, vec((d.target - position(d.anchor)) / seconds));
     // Approximate muscular weight support separately from posture stiffness.
     // Without this feed-forward force, soft springs collapse under the entire
@@ -563,7 +575,7 @@ bool PlayerBody::punch(glm::vec3 direction, const glm::vec3* target, PunchStyle 
     if (!std::isfinite(glm::length(direction)) || glm::length(direction) < .0001f) return false;
     const auto side = right ? 1u : 0u;
     d.rebuildArm(side, true);
-    d.guard = 0;
+    d.guard = d.guardBreakSeconds = 0;
     auto& arm = d.arms[side];
     arm.style = style;
     // Sample the selected arm once. Later wounds and healing affect the
@@ -616,6 +628,7 @@ PlayerBodyPose PlayerBody::pose() const {
     result.nextRight = impl_->right;
     result.guard = impl_->guard;
     result.recoil = impl_->recoil;
+    result.guardBreak = glm::smoothstep(0.f, Impl::guardBreakDuration, impl_->guardBreakSeconds);
     result.outcome = impl_->outcome;
     for (std::size_t i=0; i<result.parts.size(); ++i) result.parts[i] = transform(static_cast<PlayerBodyPart>(i));
     for (std::size_t side=0; side<2; ++side) {
@@ -641,6 +654,15 @@ PlayerBodyPose PlayerBody::pose() const {
         result.parts[upper+1] = glm::mat4_cast(inward) * result.parts[upper+1];
         result.parts[upper+1][3] = glm::vec4(elbow + .5f * forearm,1);
         result.parts[index(fist)][3] = glm::vec4(elbow + forearm + f * (fistOffset * impl_->scale),1);
+    }
+    return result;
+}
+PlayerBodyPose PlayerBody::presentationPose(const PlayerHealth& health) const {
+    auto result = pose();
+    const auto arms = playerInjuryArms(health);
+    for (int i = 0; i < 2; ++i) {
+        const auto& arm = arms.arm(i != 0);
+        result.armInjury[i] = std::max({arm.hand, arm.forearm, arm.upperArm});
     }
     return result;
 }

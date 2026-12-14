@@ -193,7 +193,10 @@ python3 tools/player_locomotion/prepare.py "$HOME/Downloads/Human+LowPoly1.fbx"
 The last command checks the prepared model on an OpenGL display and saves
 `build/players-rig.ppm`, `build/players-rig-moving.ppm`,
 `build/players-rig-stances.ppm`, `build/players-rig-seats.ppm` and matching
-`build/players-fists-*.ppm` and `build/players-remote-*.ppm` punch views. Without a screenshot
+`build/players-fists-*.ppm` and `build/players-remote-*.ppm` punch views.
+Compare the injured walkers on either side of the healthy walker in
+`build/players-limp-*.ppm`. The `injured`, `block`, `break` and `restored`
+views show the [arm reactions](../docs/VIEWER.md#injury-animations). Without a screenshot
 argument the test uses small synthetic patches so a clean checkout can run it.
 Join a [multiplayer session](../multiplayer/README.md) to see other players move.
 The same prepared model also enables skinned first-person arms in the client
@@ -211,9 +214,9 @@ and standalone viewer. Without it, the physical box arms still work.
   presentation clock freezes the gait while seats and hands can still follow
   their moving objects. Large corrections, long gaps, departures, reconnects,
   mission restarts and seat changes discard stale contacts.
-- [Protocol 99](../multiplayer/protocol.hpp) carries the run-up, current
+- [Protocol 100](../multiplayer/protocol.hpp) carries the run-up, current
   traversal, optional grip, punch confirmation, guard and intermediate arm
-  positions. Rebuild both client and server. An empty
+  positions, along with per-arm injury and guard-break weights. Rebuild both client and server. An empty
   hand costs no grip bytes. A held prop adds a one-byte kind, a point in metres
   and, for replicated bodies, a stable ID. A grip editor with no body adds
   only the kind. Joint matrices and model data stay on the client.

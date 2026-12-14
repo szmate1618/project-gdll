@@ -92,6 +92,21 @@ void dayNightPlayers(viewer::Renderer& target, const std::filesystem::path& scre
     for (const auto value : daylight)
         if (value < 10000) throw std::runtime_error("Each remote player shading mode must be visible");
     if (!screenshot.empty()) target.writeScreenshot(screenshot.string() + "-day.ppm");
+    const auto uninjured = players;
+    for (auto& player : players) {
+        player.movement.grounded = true;
+        player.movement.bodyYawDegrees = 90;
+        player.movement.injuryMovement = {.75f, .5f, 1, .5f};
+        player.melee.armInjury.x = 1;
+    }
+    render(12);
+    std::array<int, 4> changed{};
+    for (std::size_t i = 0; i < dayDepth.size(); ++i)
+        if (currentDepth[i] != dayDepth[i]) ++changed[(i % width) / (width / 4)];
+    for (int count : changed) if (count < 20)
+        throw std::runtime_error("Missing weight shift on a fallback player");
+    if (!screenshot.empty()) target.writeScreenshot(screenshot.string() + "-fallback-injuries.ppm");
+    players = uninjured;
     // Ensure the painted melee fixture actually exposes arms in front of its box.
     players.back().melee.enabled = false; render(12);
     std::size_t armPixels = 0;
@@ -379,6 +394,26 @@ void riggedPlayers(const std::filesystem::path& screenshot) {
     if (red < 20 || misplaced > 0 || green < 500 || blue < 200)
         throw std::runtime_error("Rigged appearance, face or unpainted player missing or misplaced");
     if (!screenshot.empty()) scene.writeScreenshot(screenshot.string() + "-rig.ppm");
+    // Same root travel, with opposite injured sides flanking a healthy walker.
+    players[0].movement.injuryMovement = {.75f, .5f, 1, .5f};
+    players[2].movement.injuryMovement = {.75f, .5f, .5f, 1};
+    players[0].melee.armInjury.x = players[2].melee.armInjury.y = 1;
+    for (auto& p : players) p.movement.feet.z = -1.5f;
+    for (int tick = 0; tick <= 90; ++tick) {
+        for (auto& p : players) p.movement.feet.z += .018f;
+        const double seconds = 1. + tick / 60.;
+        if (tick == 61 || tick == 83) {
+            render(seconds);
+            if (!screenshot.empty()) scene.writeScreenshot(screenshot.string() + "-limp-" + std::to_string(tick) + ".ppm");
+        } else renderer.updateLocomotion(players, 1, seconds, world);
+    }
+    for (auto& p : players) {
+        p.movement.feet.z = 0;
+        p.movement.injuryMovement = {};
+        p.melee.armInjury = {};
+    }
+    renderer.resetLocomotion();
+    if (render(0) != rest) throw std::runtime_error("Reset carried injury animation into a healthy pose");
     for (int i = 1; i <= 30; ++i) {
         players[0].movement.feet.z += .025f;
         players[1].movement.lean = i / 30.f;
@@ -476,6 +511,7 @@ void punchViews(const std::filesystem::path& screenshot) {
     player.slot = punchSlot;
     player.movement.grounded = true;
     player.yaw = player.movement.bodyYawDegrees = -90;
+    PlayerHealth health;
     scene.render(camera);
     const auto empty = pixels();
     int step = 0;
@@ -499,7 +535,7 @@ void punchViews(const std::filesystem::path& screenshot) {
         }
     };
     const auto capture = [&](const std::string& phase) {
-        player.melee = body.pose();
+        player.melee = body.presentationPose(health);
         checkArm(phase);
         const auto vp = camera.projection(float(width)/height) * camera.view();
         scene.render(camera, step/60., [&] {
@@ -517,14 +553,18 @@ void punchViews(const std::filesystem::path& screenshot) {
     const auto advance = [&](int count) {
         for (int i = 0; i < count; ++i) {
             physics->step(1.f/60, [&](float dt) { body.beforeStep(dt); }, [&](float dt) {
-                body.afterStep(); arms.captureBody(body, dt);
+                body.afterStep(); arms.capturePose(body.presentationPose(health), dt);
             });
             ++step;
-            player.melee = body.pose();
+            player.melee = body.presentationPose(health);
             checkArm(std::to_string(step));
             other.updateLocomotion({player}, 1, step/60., world);
         }
     };
+    health.addInjury({InjuryBodyPart::LeftUpperArm, InjuryType::Bruise, .1f, 0, 1});
+    advance(1);
+    if (differences(capture("injured"), guard) < 400)
+        throw std::runtime_error("An injured fist did not lower in first person");
     body.setGuard(true);
     advance(12);
     const auto raised = capture("block");
@@ -533,6 +573,14 @@ void punchViews(const std::filesystem::path& screenshot) {
     advance(1);
     if (differences(capture("deflect"), raised) < 600)
         throw std::runtime_error("Deflected strike produced no visible recoil");
+    advance(12);
+    if (body.block({0,0,1}, false)) throw std::runtime_error("Unaffordable guard blocked a hit");
+    advance(2);
+    if (differences(capture("break"), raised) < 1200)
+        throw std::runtime_error("Guard break left the hands raised");
+    advance(24);
+    if (differences(capture("restored"), raised) > 200)
+        throw std::runtime_error("Raised hands failed to recover from guard break");
     body.setGuard(false);
     advance(12);
     for (const auto style : {PunchStyle::straight, PunchStyle::leftHook, PunchStyle::rightHook, PunchStyle::rising}) {

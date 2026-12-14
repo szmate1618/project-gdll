@@ -2,6 +2,7 @@
 
 #include "collision_world.hpp"
 #include "fps_controller.hpp"
+#include "player_injury_animation.hpp"
 #include "stair_geometry.hpp"
 
 #include <algorithm>
@@ -81,6 +82,7 @@ PlayerFootPose swingPose(const PlayerFootPose& a, const PlayerFootPose& b, float
 
 void PlayerLocomotion::reset(const FPSState& player, PlayerGround ground) {
     pose_ = {};
+    legInjury_ = playerLegInjury(player.injuryMovement);
     elapsed_ = 0;
     unsupportedTime_ = landingAge_ = landingStrength_ = 0;
     initialized_ = true;
@@ -159,6 +161,8 @@ bool PlayerLocomotion::update(float dt, const FPSState& player, PlayerGround gro
         pose_.airborne = true;
     const auto velocity = glm::vec3(travel.x, 0, travel.z) / dt;
     pose_.speed = glm::length(velocity);
+    const auto injury = playerLegInjury(player.injuryMovement);
+    legInjury_ += glm::clamp(injury - legInjury_, -dt / .18f, dt / .18f);
     pose_.posture = player.posture;
     pose_.torsoYaw = approachYaw(pose_.torsoYaw, player.bodyYawDegrees, dt, 420.f);
     if (pose_.airborne)
@@ -508,6 +512,15 @@ void PlayerLocomotion::advanceFeet(float dt, glm::vec3 velocity, float facing, P
             // into a skipped tread over a long flight.
             const float late = stair && !firstStep_ ? std::clamp(-stepWait_, 0.f, dt) : 0.f;
             stepWait_ = swing.opening ? swing.duration : interval - late;
+            if (!stair && !swing.opening) {
+                // Bring the good foot down sooner and leave it supporting
+                // longer. Preserve tread timing, side shuffles and run flight.
+                const float walk = (1.f - glm::smoothstep(2.25f, 4.f, pose_.speed)) *
+                                   (1.f - shuffle) * (1.f - glm::smoothstep(.4f, 1.4f, pose_.posture));
+                const float timing = 1.f + .14f * walk * (legInjury_[i] - legInjury_[1 - i]);
+                swing.duration *= timing;
+                stepWait_ *= timing;
+            }
             firstStep_ = false;
         } else {
             if (turn_.step < turn_.steps) {
@@ -644,6 +657,11 @@ void PlayerLocomotion::solveLegs(float yaw, float dt, const FPSState& player, Pl
     }
     const bool stairs = ground.flightAt(root_) != nullptr;
     balance(dt, player, stairs);
+    if (!pose_.airborne) {
+        const auto limp = playerLimp(legInjury_, pose_.stridePhase, gaitSpeed_, pose_.posture);
+        pose_.pelvis += right * limp.shift - up * limp.dip;
+        if (limp.lean != 0) pose_.gait.lean({0, limp.lean});
+    }
     if (!pose_.airborne && !stairs) {
         for (int i = 0; i < 2; ++i) {
             const auto& leg = pose_.legs[i];

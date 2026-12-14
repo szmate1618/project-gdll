@@ -34,7 +34,53 @@ void curbEdges(const CollisionWorld& world) {
             "Foot lost the steep plane on a diagonal approach");
 }
 
-void terrain(const PlayerGaits& clips, const CollisionWorld& world, int rate) {
+void limping(const PlayerGaits& clips, const CollisionWorld& world, int rate, float speed) {
+    for (const int injured : {0, 1}) {
+        PlayerHealth health;
+        health.addInjury({injured ? InjuryBodyPart::RightKnee : InjuryBodyPart::LeftKnee,
+                          InjuryType::Sprain, .1f, 0, 1});
+        FPSState state;
+        state.grounded = true;
+        state.feet = {0, .002f, 24};
+        PlayerLocomotion motion(clips);
+        const auto shift = [&] {
+            state.injuryMovement = playerInjuryMovement(health);
+            motion.reset(state, world);
+            return (injured ? -1.f : 1.f) * motion.pose().pelvis.x;
+        };
+        const float full = shift();
+        int support[2]{};
+        float lean = 0;
+        for (int tick = 0; tick < rate * 8; ++tick) {
+            const auto before = motion.pose();
+            state.feet.z -= speed / rate;
+            motion.update(1.f / rate, state, world);
+            const auto& pose = motion.pose();
+            require(std::abs(pose.speed - speed) < .001f && std::abs(pose.pelvis.z - state.feet.z) < .001f,
+                    "Limp changed root travel");
+            lean += (injured ? -1.f : 1.f) * pose.pelvis.x;
+            for (int i = 0; i < 2; ++i) {
+                const auto& leg = pose.legs[i];
+                require(glm::distance(leg.hip,leg.ankle) < .861f, "Injured gait exceeded leg reach");
+                if (!leg.planted) continue;
+                if (before.legs[i].planted)
+                    require(leg.foot.sole == before.legs[i].foot.sole, "Limp slid a supporting foot");
+                if (tick >= rate) ++support[i];
+            }
+        }
+        require(lean / (8 * rate) > .02f && support[1 - injured] > support[injured] + rate / 3,
+                "Limp failed to favor the healthy leg");
+        health.advance(1200, {12, 1200}, false);
+        const float half = shift();
+        health.advance(600, {12, 1200}, true);
+        const float healed = shift();
+        require(full > half + .005f && half > healed + .005f &&
+                std::abs((half - healed) - .5f * (full - healed)) < .001f,
+                "Visual weight transfer did not follow partial and complete healing");
+    }
+}
+
+void terrain(const PlayerGaits& clips, const CollisionWorld& world, int rate, bool injured = false) {
     FPSController player;
     require(player.spawn(locomotion::terrainSpawn, world), "Terrain spawn failed");
     PlayerLocomotion motion(clips);
@@ -44,7 +90,10 @@ void terrain(const PlayerGaits& clips, const CollisionWorld& world, int rate) {
         const auto before = motion.pose();
         const float dt = 1.f / rate;
         player.update(dt, locomotion::terrainReplay(tick * dt), world);
-        motion.update(dt, player.movementState(), world);
+        auto state = player.movementState();
+        // Replay identical controller travel over the curb and both grades.
+        if (injured) state.injuryMovement = {.75f, .5f, .5f, 1};
+        motion.update(dt, state, world);
         const auto& pose = motion.pose();
         const auto skin = playerSkinMatrices(pose);
         require(!pose.airborne && (pose.legs[0].planted || pose.legs[1].planted),
@@ -180,7 +229,10 @@ int main() try {
     const CollisionWorld world(locomotion::course());
     curbEdges(world);
     for (int rate : {30, 60, 120}) {
+        limping(clips, world, rate, 1.15f);
+        limping(clips, world, rate, FPSConfig{}.walkSpeed * .75f);
         terrain(clips, world, rate);
+        terrain(clips, world, rate, true);
         carry(clips, world, rate);
         runningReach(clips, world, rate);
     }

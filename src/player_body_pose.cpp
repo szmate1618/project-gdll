@@ -13,9 +13,11 @@ glm::quat orientation(const glm::mat4& m, glm::vec3 size) {
 }
 }
 bool validPlayerBodyPose(const PlayerBodyPose& pose) {
-    if (!(pose.guard >= 0 && pose.guard <= 1 && pose.recoil >= 0 && pose.recoil <= 1) ||
+    const auto weight = [](float x) { return x >= 0 && x <= 1; };
+    if (!weight(pose.guard) || !weight(pose.recoil) || !weight(pose.guardBreak) ||
+        !weight(pose.armInjury.x) || !weight(pose.armInjury.y) ||
         pose.outcome > PunchOutcome::block) return false;
-    if (!pose.enabled) return pose.striking == 0 && pose.returning == 0 && pose.ready == 0;
+    if (!pose.enabled) return pose.striking == 0 && pose.returning == 0 && pose.ready == 0 && pose.guardBreak == 0;
     if (pose.ready > 3 || (pose.ready & pose.striking)) return false;
     for (int i = 0; i < 2; ++i) {
         const auto style = pose.styles[i];
@@ -37,11 +39,14 @@ bool validPlayerBodyPose(const PlayerBodyPose& pose) {
     return true;
 }
 PlayerBodyPose interpolatePlayerBodyPose(const PlayerBodyPose& a, const PlayerBodyPose& b, float t) {
-    if (!a.enabled || !b.enabled || glm::distance(a.eye,b.eye)>2) return b;
+    if (a.enabled && b.enabled && glm::distance(a.eye,b.eye)>2) return b;
     auto pose = b;
+    pose.armInjury = glm::mix(a.armInjury,b.armInjury,t);
+    if (!a.enabled || !b.enabled) return pose;
     pose.eye = glm::mix(a.eye,b.eye,t);
     pose.guard = glm::mix(a.guard,b.guard,t);
     pose.recoil = glm::mix(a.recoil,b.recoil,t);
+    pose.guardBreak = glm::mix(a.guardBreak,b.guardBreak,t);
     for (std::size_t p=0; p<pose.parts.size(); ++p) {
         const auto before = dimensions(a.parts[p]), after = dimensions(b.parts[p]);
         pose.parts[p] = glm::translate(glm::mat4(1),glm::mix(glm::vec3(a.parts[p][3]),glm::vec3(b.parts[p][3]),t)) *

@@ -2,6 +2,7 @@
 #include "players.hpp"
 #include "player_body_renderer.hpp"
 #include "player_fists.hpp"
+#include "player_injury_animation.hpp"
 #include "player_dimensions.hpp"
 #include "application_paths.hpp"
 #include "character_canvas.hpp"
@@ -87,6 +88,21 @@ std::vector<Vertex> projectAppearance(const std::vector<viewer::PlayerSkinVertex
         }
     }
     return vertices;
+}
+
+// The fallback box has no gait phase or leg joints. Approximate the
+// weight transfer on the playback clock, keeping its base planted.
+glm::vec3 fallbackSway(const PlayerState& p, double seconds) {
+    const auto& movement = p.movement;
+    if (p.vehicle != noVehicle || !movement.grounded || movement.vault || p.health <= 0 ||
+        p.melee.striking || p.melee.returning || p.melee.guard > 0) return {};
+    const auto injury = viewer::playerLegInjury(movement.injuryMovement);
+    if (injury == glm::vec2(0)) return {};
+    const auto limp = viewer::playerLimp(injury, float(glm::fract(seconds * 1.4)),
+                                         glm::length(movement.horizontalVelocity), movement.posture);
+    const float yaw = glm::radians(movement.bodyYawDegrees);
+    const float offset = limp.shift + .8f * limp.lean;
+    return {-std::sin(yaw) * offset, -limp.dip, std::cos(yaw) * offset};
 }
 } // namespace
 
@@ -266,9 +282,12 @@ void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<Player
             continue;
         }
         glBindVertexArray(vao_);
+        const auto sway = fallbackSway(p, serverSeconds);
         if (p.melee.enabled && !textured && std::abs(p.movement.lean) < .001f) {
-            for (const auto& part : p.melee.parts) {
-                const auto m = vp * part;
+            const auto arms = viewer::displayArms(p.melee);
+            const auto bodyView = glm::translate(vp, sway);
+            for (const auto& part : arms.parts) {
+                const auto m = bodyView * part;
                 glUniformMatrix4fv(uniforms.matrix,1,GL_FALSE,glm::value_ptr(m));
                 glDrawArrays(GL_TRIANGLES,0,36);
             }
@@ -283,21 +302,24 @@ void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<Player
             glm::rotate(glm::mat4(1), glm::radians(textured ? 90.f - p.yaw : -p.yaw), glm::vec3(0, 1, 0)) *
             glm::scale(glm::mat4(1), glm::vec3(standingPlayerSize.x, heightMeters, standingPlayerSize.z));
         const auto neutralEye = p.movement.feet + glm::vec3(0, body.eyeHeight(), 0);
-        const auto lean = body.lean() == 0 ? identity : glm::inverse(model) * viewer::playerLeanTransform(neutralEye,
+        auto lean = body.lean() == 0 ? identity : glm::inverse(model) * viewer::playerLeanTransform(neutralEye,
             body.eyeHeight(), p.movement.bodyYawDegrees, body.lean()) * model;
+        if (sway != glm::vec3(0)) lean[3] += glm::inverse(model) * glm::vec4(sway, 0);
         glUniformMatrix4fv(uniforms.lean, 1, GL_FALSE, glm::value_ptr(lean));
         const auto m = vp * model;
         glUniformMatrix4fv(uniforms.matrix, 1, GL_FALSE, glm::value_ptr(m));
         glUniform3f(uniforms.color, .15f + .12f * (p.id % 4), .65f, .95f);
         glDrawArrays(GL_TRIANGLES, 0, 36);
         glUniformMatrix4fv(uniforms.lean, 1, GL_FALSE, glm::value_ptr(identity));
-        if (p.melee.enabled && textured) {
+        if (p.melee.enabled) {
             // Keep the authored box (including face/head and lower body) while
             // physical arms/fists retain their authoritative animation.
             glUniform1i(uniforms.textured, false);
-            glUniform3fv(uniforms.color, 1, glm::value_ptr(custom->second.base));
-            for (std::size_t part = static_cast<std::size_t>(viewer::PlayerBodyPart::leftUpperArm); part < p.melee.parts.size(); ++part) {
-                const auto arm = vp * p.melee.parts[part];
+            if (textured) glUniform3fv(uniforms.color, 1, glm::value_ptr(custom->second.base));
+            const auto arms = viewer::displayArms(p.melee);
+            const auto bodyView = glm::translate(vp, sway);
+            for (std::size_t part = static_cast<std::size_t>(viewer::PlayerBodyPart::leftUpperArm); part < arms.parts.size(); ++part) {
+                const auto arm = bodyView * arms.parts[part];
                 glUniformMatrix4fv(uniforms.matrix, 1, GL_FALSE, glm::value_ptr(arm)); glDrawArrays(GL_TRIANGLES, 0, 36);
             }
         }

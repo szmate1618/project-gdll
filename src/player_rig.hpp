@@ -43,6 +43,7 @@ struct PlayerUpperBody {
     std::array<Target, 2> targets;
     // Signed lead hand (+right), overall extension and defensive compression.
     float punchTurn = 0, punchReach = 0, brace = 0;
+    glm::vec2 armInjury{}; // Left/right free-arm weights, before contact IK.
 };
 
 using PlayerPalette = std::array<glm::mat4, 20>;

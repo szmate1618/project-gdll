@@ -1,6 +1,7 @@
 #include "player_rig.hpp"
 #include "player_body_ik.hpp"
 #include "player_fists.hpp"
+#include "player_injury_animation.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -170,15 +171,20 @@ PlayerPalette firstPersonPunchMatrices(const PlayerBodyPose& body, vec3 viewDire
         const float near = 1.f - glm::smoothstep(.46f, .61f, glm::distance(goal.palm, body.eye) / scale);
         const float rest = std::max(body.guard, folded * near);
         const float raised = body.guard * (1.f - .25f * body.recoil);
+        const float drop = armLowering(body, i);
+        const float apart = body.guardBreak;
         const auto home = body.eye + scale * ((.425f - .055f * raised) * viewDirection +
-            (.146f * raised - .137f) * viewUp - (.197f - .071f * raised) * side.s * viewRight);
+            (.146f * raised - .137f - .103f * drop - .14f * apart) * viewUp -
+            (.197f - .071f * raised + .115f * apart) * side.s * viewRight);
         const auto palm = glm::mix(goal.palm, home, rest);
-        const auto guardFrame = frame(.86f * viewUp + .48f * viewDirection + .18f * side.s * viewRight,
+        const auto guardFrame = frame(.86f * viewUp + (.48f + .38f * drop) * viewDirection +
+                                      (.18f - .64f * apart) * side.s * viewRight,
                                       side.s * viewRight);
         const auto rotation = blend(goal.orientation ? glm::mat3_cast(*goal.orientation) : guardFrame,
                                     guardFrame, rest) * glm::transpose(side.palmFrame());
         const auto wrist = palm - rotation * (side.palm - side.wrist);
-        const auto elbow = glm::mix(goal.elbow, shoulder - scale * (.28f * viewUp + .09f * side.s * viewRight), rest);
+        const auto elbow = glm::mix(goal.elbow, shoulder - scale *
+            (.28f * viewUp + (.09f + .06f * apart) * side.s * viewRight), rest);
         skin[side.collar] = place(side.shoulder, shoulder, torso);
         skin[side.arm] = segment(side.shoulder, side.elbow, shoulder, elbow, -right);
         skin[side.forearm] = segment(side.elbow, side.wrist, elbow, wrist, -right);
@@ -214,12 +220,17 @@ PlayerPalette playerSkinMatrices(const PlayerLocomotionPose& pose, const PlayerU
     result[chest] = body.lean * place(waist, joint(result[spine], waist), glm::mat3_cast(torso));
     const auto rest = mat3(result[chest]);
     std::array<HandGoal, 2> goals;
+    std::array<float, 2> droop{};
     for (int i = 0; i < 2; ++i) {
         const Side s(i);
+        // A free arm hangs from a lowered collar. Give the full reach
+        // back to a grab, a physical fist or a weight-bearing palm.
+        droop[i] = body.armInjury[i] * (1.f - std::max({body.reach, body.targets[i].weight, pose.vaultSupport})) *
+                   (1.f - glm::smoothstep(.2f, 1.15f, pose.posture));
         const auto reach = -glm::mat3_cast(gait.sides[i].arm)[1];
         const float lead = std::max(0.f, -s.s * turnIn);
         const auto collarRotation = glm::angleAxis(-s.s * (.12f * reach.z + .26f * lead), up) *
-                                    glm::angleAxis(s.s * .14f * (1.f + reach.y), front);
+                                    glm::angleAxis(s.s * (.14f * (1.f + reach.y) - .22f * droop[i]), front);
         result[s.collar] = place(s.collarBase, joint(result[chest], s.collarBase),
                                  rest * glm::mat3_cast(collarRotation));
         goals[i] = handGoal(s, body.targets[i], view, rest[0]);
@@ -259,11 +270,16 @@ PlayerPalette playerSkinMatrices(const PlayerLocomotionPose& pose, const PlayerU
         const auto toe = pose.posture > 1 ? glm::cross(direction[0], leg.foot.normal) : direction[2];
         result[s.foot] = place(s.ankle, leg.ankle, frame(leg.foot.normal, toe));
 
-        const auto arm = glm::mat3_cast(gait.sides[i].arm);
-        const auto upper = upperBody * arm;
-        const auto lower = upper * glm::mat3_cast(gait.sides[i].forearm);
+        auto swing = gait.sides[i].arm;
+        auto fold = gait.sides[i].forearm;
+        if (droop[i] > 0) {
+            swing = glm::slerp(swing, glm::angleAxis(s.s * .17f, front), .84f * droop[i]);
+            fold = glm::slerp(fold, pitch(-10.f), .85f * droop[i]);
+        }
+        const auto upper = upperBody * glm::mat3_cast(swing);
+        const auto lower = upper * glm::mat3_cast(fold);
         const auto shoulder = joint(result[s.collar], s.shoulder);
-        const auto relaxed = glm::slerp(gait.sides[i].forearm, glm::quat(1,0,0,0), .12f);
+        const auto relaxed = glm::slerp(fold, glm::quat(1,0,0,0), .12f);
         Arm angles{upper, lower, upper * glm::mat3_cast(relaxed)};
         poseArm(angles, s, shoulder, pose, body, i, view, goals[i]);
         const auto elbow = shoulder - angles.upper[1] * glm::distance(s.shoulder, s.elbow);

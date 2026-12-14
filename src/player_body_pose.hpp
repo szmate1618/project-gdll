@@ -24,6 +24,10 @@ struct PlayerBodyPose {
     std::uint8_t ready = 0; // Independent hand availability, including bounded returns.
     float guard = 0, recoil = 0; // Raised guard and contact response, both in [0,1].
     PunchOutcome outcome = PunchOutcome::none;
+    // Presentation weights only. Free arms also use these when the fists
+    // body is disabled. Neither value changes the solved boxes above.
+    glm::vec2 armInjury{0}; // Left, right.
+    float guardBreak = 0;
 };
 bool validPlayerBodyPose(const PlayerBodyPose& pose);
 PlayerBodyPose interpolatePlayerBodyPose(const PlayerBodyPose& a, const PlayerBodyPose& b, float t);

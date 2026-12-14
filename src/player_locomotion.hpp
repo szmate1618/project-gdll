@@ -93,6 +93,7 @@ private:
     float pivotAge_ = -1;
     bool pivotRight_ = false;
     glm::vec2 grade_{}; // Filtered rise per metre forward and left of the pelvis.
+    glm::vec2 legInjury_{}; // Smoothed left/right weights, never applied to root travel.
     glm::vec2 direction_{1, 0}, lean_{}; // Facing-relative (forward, right).
     float stanceYaw_ = 0, stepWait_ = 0, unsupportedTime_ = 0;
     float gaitSpeed_ = 0;

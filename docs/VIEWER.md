@@ -3161,6 +3161,32 @@ The game samples the punching arm when it accepts the strike. Healing
 affects the next punch. The shared 0.5 s cooldown stays the same, so the
 other hand can strike while the injured arm is still returning.
 
+### Injury animations
+
+The [animation layer](../src/player_injury_animation.cpp) uses the current
+injury scores, so the limp and arm poses ease back to normal during healing.
+It adds no movement or stamina penalty and leaves the camera, collision
+shapes, hit locations and damage rules unchanged.
+
+- A player on foot shifts weight toward the healthier leg and dips when
+  the injured leg takes weight. At a walk the healthier foot stays down
+  longer. Equal injuries produce a dip on both steps without a sideways
+  bias. The limp eases through crouching and releases for crawling and
+  airborne movement. Stair steps keep their usual timing.
+- Each arm uses the largest of its hand, forearm and upper-arm scores.
+  The shoulder hangs lower and the arm swings less when free. With
+  **Punch** equipped the injured fist rests lower and lags during the
+  guard raise. Both arms reach their usual blocking position on time.
+  Extended punches, grips, climbing and ground support keep their targets.
+- If a frontal hit costs more than the nearer raised forearm can pay, or
+  both arms become unaffordable while holding a raised guard, the hands
+  swing apart and settle over 0.38 seconds. A new accepted strike or
+  block takes priority. The reaction adds no stun or cooldown.
+
+The first-person view shows the fists. Other players see the full gait
+with the [player rig](../tasks/player-locomotion.md#try-the-rig-in-multiplayer).
+The fallback box shows the weight shift and dip using its upper body.
+
 ### Punch physics
 
 The camera ray chooses the nearest surface within the estimated maximum
@@ -3727,6 +3753,7 @@ the requested velocity change in the current camera's yaw frame, including
 braking and reversal. Braking keeps twice the resulting acceleration rate, and
 the axes continue to share the normalized effort budget. Teleporting, changing
 camera modes and entering/exiting cars retain injury movement modifiers.
+The [visible limp](#injury-animations) follows these leg scores.
 
 Carried equippable items apply [equipment weight penalties](PLAYER_ATTRIBUTES.md#equipment-weight):
 each kilogram reduces walking/running maximum speeds, horizontal acceleration

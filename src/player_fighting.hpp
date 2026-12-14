@@ -28,7 +28,7 @@ enum class PlayerHitResult { ignored, hit, blocked };
 
 // Until the contact is known, either affordable arm can justify raising guard.
 inline void setPlayerGuard(PlayerBody& body, bool held, float stamina, const PlayerHealth& health) {
-    body.setGuard(held && playerInjuryArms(health).canGuard(stamina));
+    body.setGuard(held, !held || playerInjuryArms(health).canGuard(stamina));
 }
 
 // Resolve against the same start-of-step pose used for targeting. Read the
@@ -38,13 +38,13 @@ PlayerHitResult receivePlayerHit(PlayerVitals& vitals, Movement& movement, Playe
                                  const PlayerHitPose& player, const Hit& hit) {
     if (!(hit.damage > 0) || !std::isfinite(hit.damage) || vitals.health() <= 0) return PlayerHitResult::ignored;
     const auto pose = body ? body->pose() : PlayerBodyPose{};
-    // Check affordability before block() emits feedback, and before the
-    // incoming wound changes the cost of the next hit on this forearm.
+    // Resolve affordability before this wound changes the next block's
+    // cost. Only a frontal hit on a raised guard can knock the arms aside.
     if (body && pose.guard > 0) {
         const auto forearm = guardingForearm(pose, hit.contact);
         const auto arms = playerInjuryArms(vitals.healthState());
         const float cost = arms.arm(forearm == InjuryBodyPart::RightForearm).blockStamina();
-        if (movement.exertion().stamina >= cost && body->block(hit.direction)) {
+        if (body->block(hit.direction, movement.exertion().stamina >= cost)) {
             if (vitals.applyDamage(hit.damage * guardedDamageFraction, forearm) <= 0) return PlayerHitResult::ignored;
             movement.spendCombatStamina(cost);
             return PlayerHitResult::blocked;

@@ -122,6 +122,9 @@ viewer::PlayerBodyPose PunchPrediction::relativePose(double now) const {
     const float frame = std::min(age / PhysicsWorld::fixedStepSeconds, lastFrame);
     const auto i = std::size_t(frame);
     auto predicted = interpolatePlayerBodyPose(preview_[i], preview_[std::min(i + 1, preview_.size() - 1)], frame - i);
+    // The isolated punch solver has no medical state. Keep the opposite
+    // resting arm at its confirmed height while predicting an extension.
+    predicted.armInjury = pose.armInjury;
     // Keep an opposite arm's blocked return attached to its confirmed pose.
     const std::size_t other = std::size_t(rightHand_ ? PlayerBodyPart::leftUpperArm : PlayerBodyPart::rightUpperArm);
     for (int part = 0; part < 3; ++part) predicted.parts[other + part] = pose.parts[other + part];

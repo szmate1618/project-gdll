@@ -9,10 +9,10 @@ rules. The viewer and server share [contact locations](../src/player_hit_locatio
   See the [tuning and healing rules](../docs/VIEWER.md#arm-injuries),
   [arm tests](../tests/test_player_injury_arms.cpp), [grip tests](../tests/test_object_interaction.cpp)
   and [multiplayer prediction tests](../multiplayer/tests/test_melee.cpp).
-- [ ] **Injury-dependent animations.** Blend a limp on the affected side and
-  lower an injured arm at rest. Add guard-break feedback. Check transitions
-  into crouching, crawling, punching and guarding, including remote playback.
-  Keep the visual response consistent with the physical contacts.
+- [x] **Injury-dependent animations.** [Limping, lowered arms and guard breaks](../docs/VIEWER.md#injury-animations)
+  follow healing and play back remotely. See the [terrain and gait tests](../tests/test_player_adaptation.cpp),
+  [stance transitions](../tests/test_player_locomotion.cpp) and
+  [first-person and remote pose tests](../multiplayer/tests/test_remote_locomotion.cpp).
 - [ ] **Extended Health screen.** Show active movement and arm penalties,
   the affected side and estimated recovery times on F3. Account for sleep,
   bleeding, frozen time and disabled regeneration. Check overlapping wounds

@@ -1,5 +1,6 @@
 #include "remote_locomotion.hpp"
 #include "player_fists.hpp"
+#include "player_injury_animation.hpp"
 #include "fps_controller.hpp"
 #include "ground_items.hpp"
 #include "vehicle_layer.hpp"
@@ -150,12 +151,13 @@ void upperBody(viewer::PlayerUpperBody& pose, const PlayerState& player, const v
     };
     const bool approximate = !contacts.left && (player.holdingProp || player.handInventoryActive);
     pose.reach = approach(pose.reach, approximate ? 1.f : 0.f, .18f);
-    const auto& body = player.melee;
+    const auto body = viewer::displayArms(player.melee);
+    pose.armInjury = body.armInjury;
     const float support = glm::smoothstep(1.f, 1.65f, movement.posture);
     pose.punchTurn = pose.punchReach = pose.brace = 0;
     if (body.enabled && !movement.vault && movement.grounded) {
         const float standing = 1.f - support;
-        pose.brace = standing * body.guard;
+        pose.brace = standing * body.guard * (1.f - body.guardBreak);
         for (int i = 0; i < 2; ++i) {
             if (!((body.striking | body.returning) & (1u << i))) continue;
             // Use the solved excursion, including short blocked strikes and

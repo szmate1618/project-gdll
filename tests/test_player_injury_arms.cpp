@@ -163,16 +163,47 @@ void blocking() {
     f.player.restoreMovement(state);
     setPlayerGuard(f.body, true, f.player.exertion().stamina, f.vitals.healthState());
     const auto events = f.body.outcomeEvents();
+    const auto raised = f.body.pose();
+    require(!f.body.block({0, 0, -1}, false) && f.body.pose().guardBreak == 0,
+            "An unaffordable rear hit knocked a frontal guard aside");
     require(hit(-.14f) == PlayerHitResult::hit && f.body.outcomeEvents() == events &&
             f.vitals.healthState().injuries().back().bodyPart() == Part::LeftKnee,
             "An unaffordable block must not deflect, redirect or charge");
     near(f.player.exertion().stamina, .045f, "Failed guard spent stamina");
     near(f.vitals.health(), .84f, "Failed guard reduced the hit");
+    const auto broken = f.body.presentationPose(f.vitals.healthState());
+    require(broken.guardBreak == 1 && broken.guard == 1 && broken.parts == raised.parts,
+            "Visual break changed the physical guard or failed to start");
     require(hit(.14f) == PlayerHitResult::blocked, "The other forearm must still be usable");
+    require(f.body.pose().guardBreak == 0, "A new successful contact retained a broken guard");
     near(f.player.exertion().stamina, .005f, "Healthy block must charge the base cost");
     setPlayerGuard(f.body, true, .04f, f.vitals.healthState());
     for (int i = 0; i < 8; ++i) f.step();
     require(f.body.pose().guard == 0, "Two injured arms raised an unaffordable guard");
+    const float settling = f.body.pose().guardBreak;
+    require(settling > 0 && settling < 1, "Exhaustion did not ease out of a raised guard");
+    for (int i = 0; i < 24; ++i) {
+        setPlayerGuard(f.body, true, .04f, f.vitals.healthState());
+        f.step();
+    }
+    require(f.body.pose().guardBreak == 0, "Holding guard while exhausted retriggered the break");
+}
+
+void presentation() {
+    Fighter f;
+    auto& health = f.vitals.healthState();
+    health.addInjury({Part::LeftShoulder, InjuryType::Sprain, .1f, 0, 1});
+    health.addInjury({Part::RightHand, InjuryType::Bruise, .1f, 0, .6f});
+    const auto hurt = f.body.presentationPose(health);
+    require(hurt.armInjury == glm::vec2(1, .6f) && hurt.parts == f.body.pose().parts,
+            "Injury weights changed raw arm geometry");
+    f.body.follow({}, forward, false);
+    health.advance(1200, {12, 1200}, false);
+    const auto healing = f.body.presentationPose(health);
+    require(!healing.enabled && glm::distance(healing.armInjury, .5f * hurt.armInjury) < .001f,
+            "An unequipped arm lost its healing pose");
+    health.advance(600, {12, 1200}, true);
+    require(f.body.presentationPose(health).armInjury == glm::vec2(0), "Healed arms stayed lowered");
 }
 } // namespace
 
@@ -182,6 +213,7 @@ int main() {
         punches();
         recovery();
         blocking();
+        presentation();
         std::cout << "Individual arm injury tests passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

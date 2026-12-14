@@ -733,7 +733,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 99. Rebuild both client and server together.
+The current wire protocol is version 100. Rebuild both client and server together.
 Sword, Axe, and gripped crafted items use left click and drag for swings and
 right click for one forward thrust per press. The server owns contacts and
 damage; snapshots publish attack kind, stopped contact pose, and latched
@@ -753,6 +753,11 @@ the [location, pain and weakness](../docs/VIEWER.md#hud) in their medical record
 The server checks [arm injuries](../docs/VIEWER.md#arm-injuries) separately
 for each punch and each block. It updates grip force and turning torque on held
 props before physics runs. Healing restores these limits during the same grip.
+For [injury animations](../docs/VIEWER.md#injury-animations), each player
+snapshot carries one byte per arm for its current visual severity, plus one
+byte for the guard-break reaction when the fists body is active. The renderer
+derives the limp from the existing directional acceleration multipliers.
+Peers interpolate the poses without receiving another player's wound records.
 Each untreated wound adds 0.01 systemic blood-loss damage per game hour.
 Base regeneration heals half each injury's original damage
 per game day, twice as fast for sleepers; guards use the ordinary rate. Healed

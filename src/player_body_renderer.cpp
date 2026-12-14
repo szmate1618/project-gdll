@@ -2,6 +2,7 @@
 #include "player_body_renderer.hpp"
 #include "player_body.hpp"
 #include "player_fists.hpp"
+#include "player_injury_animation.hpp"
 #include "box_layer.hpp"
 #include "shader_program.hpp"
 #include "streetlight_renderer.hpp"
@@ -99,7 +100,7 @@ void PlayerBodyRenderer::capturePose(const PlayerBodyPose& body, float seconds) 
     BodySample sample;
     sample.time = bodyTime_;
     sample.hip = glm::vec3(body.parts[static_cast<std::size_t>(PlayerBodyPart::hip)][3]);
-    sample.pose = body;
+    sample.pose = rigVao_ ? body : displayArms(body);
     // Do not draw a streak across teleport/reset discontinuities.
     if (bodyHistoryCount_ && glm::distance(sample.hip, bodyHistory_[0].hip) > 1.f)
         bodyHistoryCount_ = 0;
@@ -215,12 +216,16 @@ void PlayerBodyRenderer::drawPose(const PlayerBodyPose& body, const glm::mat4& p
         glUniformMatrix4fv(uniforms.joints, skin.size(), GL_FALSE, glm::value_ptr(skin[0]));
         glUniformMatrix4fv(uniforms.transform, 1, GL_FALSE, glm::value_ptr(vp));
         glDrawArrays(GL_TRIANGLES, 0, armCounts_[0] + armCounts_[1]);
-    } else for (std::size_t part = 0; part < playerBodyPartCount; ++part) {
-        const auto transform = vp * body.parts[part];
-        glUniformMatrix4fv(uniforms.transform, 1, GL_FALSE, glm::value_ptr(transform));
-        glDrawArrays(GL_TRIANGLES, 0, vertexCount_);
+        drawBodyTrail(body, vp, secondsBehindNewest, uniforms, viewDirection);
+    } else {
+        const auto displayed = displayArms(body);
+        for (const auto& part : displayed.parts) {
+            const auto transform = vp * part;
+            glUniformMatrix4fv(uniforms.transform, 1, GL_FALSE, glm::value_ptr(transform));
+            glDrawArrays(GL_TRIANGLES, 0, vertexCount_);
+        }
+        drawBodyTrail(displayed, vp, secondsBehindNewest, uniforms, viewDirection);
     }
-    drawBodyTrail(body, vp, secondsBehindNewest, uniforms, viewDirection);
     glBindVertexArray(static_cast<GLuint>(previousVao)); glUseProgram(static_cast<GLuint>(previousProgram));
     if (depth) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
     if (blend) glEnable(GL_BLEND); else glDisable(GL_BLEND);

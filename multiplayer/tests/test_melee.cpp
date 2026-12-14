@@ -96,6 +96,14 @@ void poseProtocol() {
     rejects([&]{encode(bad);},"Oversized intermediate fist accepted");
     bad=s; bad.players[0].melee.guard=1.1f;
     rejects([&]{encode(bad);},"Invalid raised guard accepted");
+    bad=s; bad.players[0].melee.guardBreak=-.01f;
+    rejects([&]{encode(bad);},"Negative guard break accepted");
+    bad=s; bad.players[0].melee={}; bad.players[0].melee.armInjury.x=1.01f;
+    rejects([&]{encode(bad);},"Oversized free arm weight accepted");
+    bad.players[0].melee.armInjury = {.33f, .8f};
+    const auto freeArms = wire(bad).players.front().melee;
+    require(!freeArms.enabled && glm::distance(freeArms.armInjury, bad.players[0].melee.armInjury) < .003f,
+            "Unequipped arm weights did not round-trip");
     bad=s; bad.players[0].melee.outcome=static_cast<viewer::PunchOutcome>(127);
     rejects([&]{encode(bad);},"Unknown punch result accepted");
     bad=s; bad.players[0].slot=0;
@@ -665,8 +673,9 @@ void injuredFists(const Options& options) {
     health.addInjury({InjuryBodyPart::RightShoulder, InjuryType::Bruise, .05f, 0, 1});
     const auto injured = wire(world.snapshot(id)).players.front();
     const auto tick = world.tick();
-    require(injured.medical && injured.medical->injuries().size() == 2 &&
-            !wire(world.snapshot(observer)).players.front().medical,
+    const auto peer = wire(world.snapshot(observer)).players.front();
+    require(injured.medical && injured.medical->injuries().size() == 2 && !peer.medical &&
+            peer.melee.armInjury == glm::vec2(0, 1) && peer.melee.armInjury == injured.melee.armInjury,
             "Arm prediction must use the owner's private wounds");
     const auto eye = injured.melee.eye;
     const auto right = [](const viewer::PlayerBodyPose& pose) {
@@ -693,7 +702,7 @@ void injuredFists(const Options& options) {
     for (int n = 2; n < 13; ++n) world.step();
     const auto preview = local.sample(13./60, eye);
     const auto solved = wire(world.snapshot(id)).players.front();
-    require(solved.melee.striking == 2 && preview.striking == 2 &&
+    require(solved.melee.striking == 2 && preview.striking == 2 && preview.armInjury == injured.melee.armInjury &&
             glm::distance(right(solved.melee), right(preview)) < .005f,
             "Weak hand preview must follow the server past the normal extension timeout");
     local.reconcile(solved, world.tick(), 13./60);
@@ -713,7 +722,8 @@ void injuredFists(const Options& options) {
     health.advance(1200, {12, 1200}, true);
     for (int n = 0; n < 150; ++n) world.step();
     const auto healed = wire(world.snapshot(id)).players.front();
-    require(healed.medical && healed.medical->injuries().empty() && healed.melee.ready == 3 && healed.melee.nextRight,
+    require(healed.medical && healed.medical->injuries().empty() && healed.melee.ready == 3 && healed.melee.nextRight &&
+            wire(world.snapshot(observer)).players.front().melee.armInjury == glm::vec2(0),
             "Healing must restore the injured hand without changing hand order");
     local.reconcile(healed, world.tick(), 4);
     local.reconcile(injured, tick, 4.01);
@@ -851,6 +861,8 @@ void interpolation(const Options& options) {
     PlayerState p; p.id=1; p.slot=static_cast<std::uint8_t>(viewer::punchSlot); p.melee=body.pose();
     Snapshot a; a.tick=10; a.players.push_back(p);
     auto b=a; b.tick=22; b.players[0].movement.feet.x=1; b.players[0].melee.eye.x=1;
+    b.players[0].melee.armInjury = {1, .6f};
+    b.players[0].melee.guardBreak = .8f;
     for (auto& part : b.players[0].melee.parts) {
         part[3].x+=1;
         const auto rotation=glm::rotate(glm::mat4(1),glm::radians(90.f),glm::vec3(0,1,0));
@@ -860,6 +872,8 @@ void interpolation(const Options& options) {
     const auto& pose=playback.players()[0].melee;
     require(std::abs(pose.eye.x-.5f)<.001f && viewer::validPlayerBodyPose(pose),
             "Player body did not interpolate with rigid dimensions and movement");
+    require(glm::distance(pose.armInjury, glm::vec2(.5f, .3f)) < .001f && std::abs(pose.guardBreak - .4f) < .001f,
+            "Arm lowering and guard break did not follow buffered playback");
     require(!playback.push(a,.3),"Reordered snapshots replaced a newer physical pose");
     auto unequipped=b; unequipped.tick=34; unequipped.players[0].slot=0; unequipped.players[0].melee={};
     playback.push(wire(unequipped),.4); playback.apply(scene,.4);

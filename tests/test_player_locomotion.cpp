@@ -217,12 +217,20 @@ struct Trial {
     }
 };
 
-void postures(const CollisionWorld& world, int rate) {
+void postures(const CollisionWorld& world, int rate, bool injured = false) {
     Trial t(world, rate, 0, 12);
+    PlayerUpperBody body;
+    if (injured) {
+        PlayerHealth health;
+        health.addInjury({InjuryBodyPart::LeftAnkle, InjuryType::Sprain, .1f, 0, 1});
+        t.player.setMovementHealth(health);
+        t.reference.setMovementHealth(health);
+        body.armInjury = {.5f, 1.f};
+    }
     FPSInput input;
     input.crouch = true;
-    const auto crown = [](const auto& pose) {
-        return glm::vec3(playerSkinMatrices(pose)[playerRig::head] * glm::vec4(0, 1.8f, .04f, 1));
+    const auto crown = [&](const auto& pose) {
+        return glm::vec3(playerSkinMatrices(pose, body)[playerRig::head] * glm::vec4(0, 1.8f, .04f, 1));
     };
     const auto stand = t.motion.pose();
     for (int j = 0; j < rate / 2; ++j) {
@@ -271,7 +279,8 @@ void postures(const CollisionWorld& world, int rate) {
     input.forward = 1;
     for (int j = 0; j < 2 * rate; ++j) {
         const auto& pose = t.tick(input);
-        const auto skin = playerSkinMatrices(pose);
+        const auto skin = playerSkinMatrices(pose, body);
+        if (injured) require(skin == playerSkinMatrices(pose), "Arm droop moved a crawling hand");
         for (int i = 0; i < 2; ++i) {
             const playerRig::Side side(i);
             const auto wrist = glm::vec3(skin[side.hand] * glm::vec4(side.wrist, 1));
@@ -1214,6 +1223,7 @@ int main() try {
     inertialization();
     for (const int rate : {30, 60, 120}) {
         postures(world, rate);
+        postures(world, rate, true);
         stanceContacts(world, rate);
         strideSync(world, rate);
         directionalTravel(world, rate);

@@ -2463,7 +2463,7 @@ int run(const Options& options) {
     double intervalPreparationSeconds = 0.0;
     int frameCount = 0, intervalFrames = 0;
     viewer::PlayerPresentation playerPresentation;
-    playerPresentation.reset(app.rig.camera().position(), playerBody.pose());
+    playerPresentation.reset(app.rig.camera().position(), playerBody.presentationPose(app.vitals.healthState()));
     double nextDoodadSave = glfwGetTime()+5;
     std::optional<viewer::GameplayWalk> walk;
     if (options.benchmarkWalkYaw) walk.emplace(*options.benchmarkWalkYaw);
@@ -2658,7 +2658,8 @@ int run(const Options& options) {
                     audio.punchMiss(playerBody.outcomePosition());
                 else audio.impact(viewer::punchImpact(playerBody));
             }
-            bodyRenderer.captureBody(playerBody, step);
+            const auto bodyPose = playerBody.presentationPose(app.vitals.healthState());
+            bodyRenderer.capturePose(bodyPose, step);
             if (zombies) {
                 viewer::frame_stage_profile::Timer timer(viewer::frame_stage_profile::Stage::synchronization);
                 zombies->synchronizePhysics();
@@ -2684,7 +2685,7 @@ int run(const Options& options) {
                 audio.update(app.rig, zombies ? &*zombies : nullptr, step, &doors);
                 for (const auto& impact : impactEvents) audio.impact(impact.sound);
             }
-            playerPresentation.advance(app.rig.camera().position(), playerBody.pose());
+            playerPresentation.advance(app.rig.camera().position(), bodyPose);
             if (birds) {
                 const auto& player = app.rig.player();
                 const viewer::BirdFlockPlayer target{player.feet(), player.bodyHeight(), player.bodyRadius(),
@@ -2736,7 +2737,7 @@ int run(const Options& options) {
         // and body snapshots so render rate never changes movement or punch work.
         const float presentationAlpha = physics->interpolationAlpha();
         if (glm::distance(app.rig.camera().position(), playerPresentation.currentEye()) > 2.f)
-            playerPresentation.reset(app.rig.camera().position(), playerBody.pose());
+            playerPresentation.reset(app.rig.camera().position(), playerBody.presentationPose(app.vitals.healthState()));
         if (app.driver.occupied()) app.driver.updateCamera(cars, app.rig.camera(), app.world);
         auto presentedCamera = app.rig.camera();
         if (!app.driver.occupied()) presentedCamera.setPosition(playerPresentation.eye(presentationAlpha));

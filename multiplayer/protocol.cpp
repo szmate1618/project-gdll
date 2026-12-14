@@ -46,6 +46,12 @@ struct Wire {
         if (reading) std::memcpy(&value, &bits, 4);
         if (!std::isfinite(value) || std::abs(value) > 1e8f) throw std::runtime_error("Invalid multiplayer number");
     }
+    void animationWeight(float& value) {
+        if (!reading && !(value >= 0 && value <= 1)) throw std::runtime_error("Invalid animation weight");
+        std::uint8_t sample = reading ? 0 : static_cast<std::uint8_t>(std::lround(value * 255));
+        integer(sample);
+        if (reading) value = sample / 255.f;
+    }
     void flag(bool& value) {
         std::uint8_t n = value;
         integer(n);
@@ -918,12 +924,15 @@ void payload(Wire& w, Snapshot& s) {
                 throw std::runtime_error("Invalid sword pose");
         } else if (w.reading) { p.sword = {}; p.swordSampleSeconds = 0; }
         w.integer(p.vehicle); w.integer(p.seat);
+        w.animationWeight(p.melee.armInjury.x);
+        w.animationWeight(p.melee.armInjury.y);
         w.flag(p.melee.enabled);
         if (p.melee.enabled) {
             if (!w.reading && !viewer::validPlayerBodyPose(p.melee)) throw std::runtime_error("Invalid melee player pose");
             w.vector(p.melee.eye); w.integer(p.melee.striking); w.integer(p.melee.returning);
             w.flag(p.melee.nextRight); w.integer(p.melee.ready);
             w.number(p.melee.guard); w.number(p.melee.recoil);
+            w.animationWeight(p.melee.guardBreak);
             auto outcome = static_cast<std::uint8_t>(p.melee.outcome);
             w.integer(outcome);
             p.melee.outcome = static_cast<viewer::PunchOutcome>(outcome);

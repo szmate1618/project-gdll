@@ -20,8 +20,8 @@ public:
     PlayerBody(const PlayerBody&) = delete;
     PlayerBody& operator=(const PlayerBody&) = delete;
     void follow(glm::vec3 eye, glm::vec3 forward, bool enabled);
-    void setGuard(bool held);
-    bool block(glm::vec3 incoming);
+    void setGuard(bool held, bool affordable = true);
+    bool block(glm::vec3 incoming, bool affordable = true);
     std::uint64_t outcomeEvents() const;
     PunchOutcome outcome() const;
     glm::vec3 outcomePosition() const;
@@ -52,6 +52,7 @@ public:
     // target does not change this until physics advances (except initial reset).
     glm::vec3 eyePosition() const;
     PlayerBodyPose pose() const;
+    PlayerBodyPose presentationPose(const PlayerHealth& health) const;
     b3BodyId body(PlayerBodyPart part) const;
     glm::mat4 transform(PlayerBodyPart part) const; // Includes full box size.
     glm::vec3 fistPosition(bool right) const;

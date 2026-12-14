@@ -6,6 +6,9 @@
 #include "house_fixture.hpp"
 #include "interior_fixture.hpp"
 #include "physics_world.hpp"
+#include "player_body.hpp"
+#include "player_fists.hpp"
+#include "player_injury_animation.hpp"
 #include "resources.hpp"
 #include "vehicle_player.hpp"
 #include "vehicle_layer.hpp"
@@ -23,7 +26,7 @@ glm::vec3 point(const viewer::PlayerPalette& pose, int bone, glm::vec3 p) {
     return glm::vec3(pose[bone] * glm::vec4(p, 1));
 }
 
-void staircase() {
+void staircase(bool injured) {
     using namespace multiplayer;
     auto model = house_fixture::house(glm::rotate(glm::mat4(1), .53f, glm::vec3(0, 1, 0)));
     viewer::DoorLayer doors(viewer::prepareDoorPanels(model), std::make_shared<viewer::PhysicsWorld>());
@@ -41,6 +44,7 @@ void staircase() {
     players.front().id = 2;
     auto& movement = players.front().movement;
     movement.grounded = true;
+    if (injured) movement.injuryMovement = {.75f, .5f, 1, .5f};
     movement.bodyYawDegrees = glm::degrees(std::atan2(stair.uphill.z, stair.uphill.x));
     const auto sample = [&](int frame, float along) {
         movement.feet = stair.bottom + along * stair.uphill;
@@ -72,6 +76,106 @@ void staircase() {
     movement.feet = stair.bottom + (stair.run - .3f) * stair.uphill;
     playback.update(players, 1, 121 / 60., world, sources);
     require(supports() == 2, "Remote player below a staircase snapped upstairs");
+}
+
+void injuryPoses(const viewer::CollisionWorld& world) {
+    using namespace viewer;
+    multiplayer::RemoteLocomotion playback(VIEWER_PLAYER_GAITS);
+    multiplayer::PlayerState p;
+    p.id = 2;
+    p.movement.grounded = true;
+    const playerRig::Side left(0), right(1);
+    const auto remote = [&] {
+        playback.clear();
+        playback.update({p}, 1, 0, world);
+        return *playback.palette(2);
+    };
+    const auto palm = [](const PlayerPalette& skin, const playerRig::Side& side) {
+        return point(skin, side.hand, side.palm);
+    };
+    const auto healthy = remote();
+    p.melee.armInjury = {1, 0};
+    const auto hanging = remote();
+    require(palm(hanging, left).y < palm(healthy, left).y - .02f &&
+            glm::distance(palm(healthy, right), palm(hanging, right)) < .0001f,
+            "The injured free arm did not hang independently");
+    p.movement.injuryMovement = {.75f, .5f, 1, .5f};
+    const auto favorRight = remote();
+    p.movement.injuryMovement = {.75f, .5f, .5f, 1};
+    const auto favorLeft = remote();
+    const auto hip = [](const auto& skin) { return point(skin, playerRig::pelvis, {0,.89f,-.025f}); };
+    require(hip(favorRight).x > hip(healthy).x + .01f && hip(favorLeft).x < hip(healthy).x - .01f &&
+            favorRight[left.foot] == healthy[left.foot] && favorLeft[right.foot] == healthy[right.foot],
+            "Remote limp favored the wrong leg or lost a planted foot");
+    p.movement.injuryMovement = {.75f, .5f, .5f, .5f};
+    require(glm::distance(hip(remote()), hip(healthy)) < .001f, "Equal leg injuries biased the idle stance");
+    p.movement.injuryMovement = {};
+
+    auto physics = std::make_shared<PhysicsWorld>();
+    PlayerBody body(physics, 1.7f);
+    constexpr glm::vec3 forward{0,0,-1};
+    body.follow({0,1.7f,0}, forward, true);
+    PlayerHealth health;
+    health.addInjury({InjuryBodyPart::LeftElbow, InjuryType::Sprain, .1f, 0, 1});
+    const auto first = [&] { return firstPersonPunchMatrices(p.melee, forward); };
+    const auto fist = std::size_t(PlayerBodyPart::leftFist);
+    body.setGuard(true);
+    for (int tick = 0; tick <= 9; ++tick) {
+        p.melee = body.pose();
+        const auto unhurt = first();
+        const auto peer = remote();
+        p.melee = body.presentationPose(health);
+        const auto local = first();
+        const auto other = remote();
+        const auto displayed = displayArms(p.melee);
+        require(validPlayerBodyPose(displayed) && palm(unhurt, right) == palm(local, right),
+                "Lowered fist distorted the arm boxes or displaced the other hand");
+        if (tick == 0 || tick == 3) {
+            require(palm(local, left).y < palm(unhurt, left).y - .025f &&
+                    palm(other, left).y < palm(peer, left).y - .025f &&
+                    displayed.parts[fist][3].y < p.melee.parts[fist][3].y - .025f,
+                    "Injured arm did not lag the guard raise in every view");
+        }
+        if (p.melee.guard >= .8f)
+            require(unhurt == local && peer == other && displayed.parts == p.melee.parts,
+                    "An effective guard must match its contact pose");
+        physics->step(1.f/60, [&](float dt) { body.beforeStep(dt); }, [&](float) { body.afterStep(); });
+    }
+    p.melee = body.presentationPose(health);
+    const auto guard = remote();
+    const auto raised = first();
+    require(!body.block(-forward, false), "Exhaustion absorbed a strike");
+    p.melee = body.presentationPose(health);
+    const auto broken = remote();
+    for (const auto& side : {left, right}) {
+        require(side.s * (palm(guard, side).x - palm(broken, side).x) > .06f &&
+                side.s * (palm(raised, side).x - palm(first(), side).x) > .06f,
+                "A failed block did not knock both arms outward");
+    }
+    body.setGuard(false);
+    require(body.punch(forward, nullptr, PunchStyle::leftHook, playerInjuryArms(health)),
+            "Visual break delayed a legal punch");
+    bool extended = false;
+    for (int tick = 0; tick < 60; ++tick) {
+        physics->step(1.f/60, [&](float dt) { body.beforeStep(dt); }, [&](float) { body.afterStep(); });
+        p.melee = body.presentationPose(health);
+        require(p.melee.guardBreak == 0, "Guard break survived a new physical strike");
+        if (glm::distance(body.fistPosition(false), p.melee.eye) < .62f) continue;
+        extended = true;
+        require(displayArms(p.melee).parts == p.melee.parts &&
+                glm::distance(palm(first(), left), body.fistPosition(false)) < .001f,
+                "Arm lowering displaced an extended punch");
+    }
+    require(extended, "Injured punch never reached full extension");
+    p.melee = {};
+    p.movement.grounded = false;
+    p.movement.feet = {0,.94f,.33f};
+    p.movement.posture = .96f;
+    p.movement.vault = PlayerVault{{0,.002f,.6f}, {0,.8f,0}, {0,.002f,-.94f}, .33f};
+    const auto braced = remote();
+    p.movement.injuryMovement = {.75f, .5f, .5f, 1};
+    p.melee.armInjury = {1, 1};
+    require(remote() == braced, "A limp or drooping arm moved a vault contact");
 }
 
 void directionChange(const viewer::CollisionWorld& world) {
@@ -301,6 +405,10 @@ void grips(const viewer::CollisionWorld& world) {
     sample(1);
     require(glm::distance(palm(0), boxes.pointState(box, p.grip->point).point) < .002f &&
             std::abs(palm(1).z + .39f) < .002f && palm(1).x > .1f, "Hands missed the two box contacts");
+    const auto holding = *playback.palette(2);
+    p.melee.armInjury = {1, 1};
+    sample(1);
+    require(*playback.palette(2) == holding, "Injuries moved a planted two-handed grip");
     const auto anchor = p.grip->point;
     p.grip->point = {};
     sample(1);
@@ -446,7 +554,9 @@ int main() try {
     interior_fixture::quad(model, {-30,0,-30}, {-30,0,30}, {30,0,30}, {30,0,-30}, "terrain");
     interior_fixture::bounds(model);
     const viewer::CollisionWorld world(model);
-    staircase();
+    staircase(false);
+    staircase(true);
+    injuryPoses(world);
     directionChange(world);
     sprintStop(world);
     seats(world);
