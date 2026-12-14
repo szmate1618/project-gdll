@@ -610,6 +610,9 @@ call count. Warmup, GPU waits, transparent sorting and drawing are outside this
 stage. Keep these diagnostic runs separate from default rendering comparisons.
 The [opaque town ordering comparison](benchmarks/town-source-order-radix-2026-10-29.txt)
 records the radix experiment, all standard map-view controls and the 100k case.
+The [tree and town ordering comparison](benchmarks/tree-town-order-2026-12-14.md)
+covers SIMD tree depth bands and adaptive bitsets for opaque draws, including
+the full gameplay walk and cached and uncached map views.
 The [fixed-night alternating control](benchmarks/town-night-sort-control-2026-10-29.txt)
 uses both sorters in one renderer and adds GPU timestamps after gathering to
 investigate the earlier nighttime intervals separately from CPU sort cost.

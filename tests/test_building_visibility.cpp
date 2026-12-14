@@ -1,15 +1,50 @@
 #include "building_visibility.hpp"
+#include "opaque_scene_order.hpp"
 #include "terrain_horizon.hpp"
 #include "building_batch.hpp"
 
 #include <algorithm>
 #include <iostream>
+#include <numeric>
+#include <random>
 #include <stdexcept>
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace {
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
+}
+void opaqueSourceOrder() {
+    viewer::OpaqueSceneOrder order;
+    std::mt19937 rng(419);
+    const auto check = [&](std::vector<std::size_t> ids, std::size_t population) {
+        std::shuffle(ids.begin(), ids.end(), rng);
+        auto expected = ids;
+        std::sort(expected.begin(), expected.end());
+        order.sort(ids, population);
+        require(ids == expected, "Opaque source ordering lost IDs, changed ties or retained stale bits");
+    };
+    check({}, 0);
+    std::vector<std::size_t> ids(256);
+    std::iota(ids.begin(), ids.end(), 0);
+    check(ids, 65537);
+    ids.push_back(65536);
+    // Both sides of the comparison-sort threshold, full words and a final
+    // partial word. Exercise a second, disjoint list using the same scratch.
+    check(ids, 65537);
+    std::vector<std::size_t> near(600);
+    std::iota(near.begin(), near.end(), 256);
+    check(near, 65537);
+    check(ids, 65537);
+    near.push_back(320);
+    check(near, 65537);
+    // A much sparser result needs three radix passes. Its scratch is then
+    // reused by the bitset on the next dense selection.
+    ids.push_back(999999);
+    check(ids, 1000000);
+    ids.resize(531);
+    std::iota(ids.begin(), ids.end(), 0);
+    check(ids, ids.size());
 }
 viewer::Model fixture(const std::vector<float>& xs) {
     viewer::Model model;
@@ -305,7 +340,7 @@ void distantWallsSkipDetails() {
 }
 }
 int main() {
-    try { terrainRidge(); orderingAndRange(); emptySpaceBetweenMembers(); containedBatchSkipsMembers();
+    try { opaqueSourceOrder(); terrainRidge(); orderingAndRange(); emptySpaceBetweenMembers(); containedBatchSkipsMembers();
           wallAlternatives(); distantWallsSkipDetails(); }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
     std::cout << "Building visibility preserves roof order, ranges, wall alternatives and scoped near fallback\n";

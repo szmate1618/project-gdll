@@ -177,6 +177,7 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
             }
         }
         treeCacheBounds_ = treeBounds;
+        treeDepthOrder_ = TreeDepthOrder(treeAuthoredBounds_);
         if (forests) uploadForests(*forests);
         if (trees || forests) {
             const std::vector<TreeInstance> empty;
@@ -503,35 +504,6 @@ void Renderer::draw(const DrawGPU& draw) {
     glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
 }
 
-void Renderer::sortOpaqueScene(std::vector<std::size_t>& sources) {
-    // Small visible lists avoid scratch setup and counting 256 buckets per
-    // digit. Larger lists preserve source order with linear radix passes.
-    constexpr std::size_t comparisonSortLimit = 256;
-    if (sources.size() <= comparisonSortLimit) {
-        std::sort(sources.begin(), sources.end());
-        return;
-    }
-    opaqueSortScratch_.resize(sources.size());
-    auto* input = &sources;
-    auto* output = &opaqueSortScratch_;
-    // Source IDs index sceneDraws_; process only significant population bytes
-    // while retaining the full size_t key.
-    for (std::size_t remaining = sceneDraws_.size() - 1, shift = 0; remaining; remaining >>= 8, shift += 8) {
-        std::array<std::size_t, 256> offsets{};
-        for (const auto id : *input) ++offsets[(id >> shift) & 0xffu];
-        std::size_t prefix = 0;
-        for (auto& offset : offsets) {
-            const auto count = offset;
-            offset = prefix;
-            prefix += count;
-        }
-        // Forward scattering preserves the ordering of lower bytes.
-        for (const auto id : *input) (*output)[offsets[(id >> shift) & 0xffu]++] = id;
-        std::swap(input, output);
-    }
-    if (input != &sources) sources.swap(opaqueSortScratch_);
-}
-
 void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const glm::vec3& eye,
                                       const glm::mat4& projection, const OcclusionView* occlusion,
                                       const TerrainHorizon* horizon, const HorizontalVisibilityRange* liveBatches,
@@ -572,8 +544,8 @@ void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const gl
     // Preserve source order for opaque surfaces, including coplanar geometry.
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::townSort);
-        sortOpaqueScene(opaqueScene_);
-        if (partitionedScenery_) sortOpaqueScene(nearOpaqueScene_);
+        opaqueOrder_.sort(opaqueScene_, sceneDraws_.size());
+        if (partitionedScenery_) opaqueOrder_.sort(nearOpaqueScene_, sceneDraws_.size());
     }
     std::sort(transparentScene_.begin(), transparentScene_.end(), [this, &eye](const auto a, const auto b) {
         const auto da = sceneDraws_[a].center - eye;

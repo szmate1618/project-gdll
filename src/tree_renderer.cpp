@@ -208,7 +208,7 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
         // The capture leaves the complete, sorted camera list intact. Both
         // passes filter it in the same order, including ties within a band.
         if (!shadowPass && treeDepthOrdering_)
-            treeDepthOrder_.sort(selected, treeAuthoredBounds_, treeViewEye_, treeViewForward_);
+            treeDepthOrder_.sort(selected, treeViewEye_, treeViewForward_);
         if (!shadowPass) treeStats_.queriedForestPatches = visibility.queriedPatches;
     }
     const bool indexed = !shadowPass && indexedTrees_;

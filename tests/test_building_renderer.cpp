@@ -600,8 +600,9 @@ void checkSceneOrdering() {
     camera.setOrientation(-90,0);
     auto scoped=camera;
     scoped.cycleViewMode();
-    // Two and three significant ID bytes, including 255/256 and 65535/65536.
-    for (const std::size_t population:{512u,65538u}) {
+    // Cover bitset and sparse radix ordering with the same coplanar cards,
+    // including source ID boundaries at 255/256 and 65535/65536.
+    for (const std::size_t population:{512u,65538u,100003u}) {
         viewer::Renderer renderer(orderingFixture(population),VIEWER_SHADER_DIR);
         renderer.setShadows(false);
         renderer.setHaze(false);

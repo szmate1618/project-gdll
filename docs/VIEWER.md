@@ -740,10 +740,13 @@ being split into species and LoD batches. Depth is measured along the camera's
 view direction using each instance's conservative bounds center, including for
 aerial views. Trees at 1,016 m or farther share the last band. This can reduce
 alpha-mask overdraw while keeping the same geometry and draw-call count.
-Ordering only visits the visibility-query candidates and reuses scratch buffers;
-it adds linear CPU work and approximately 9 bytes of scratch storage per selected
-instance. Order within each band stays stable. Shadows retain their light-query
-order, and collision/placement data remain unchanged. Use
+The renderer stores the final authored bounds centers at upload, including wind
+padding. Each center occupies 16 bytes. SSE2 builds compute four depth bands at
+once and handle remaining entries individually. Other builds use the scalar
+calculation throughout. Both visit only selected trees each frame, reuse about
+9 bytes of scratch per selected instance on 64-bit builds and preserve order
+within a band. Shadows retain their light-query order, and collision and
+placement data remain unchanged. Use
 `--no-tree-depth-ordering` to compare CPU and GPU time with ordering disabled.
 
 Healthy broadleaf and pine upright cards are analyzed once during upload. A
@@ -1060,10 +1063,12 @@ reports completed frame times and the moving camera results.
 
 Before the camera pass submits opaque geometry, it restores ascending source-ID
 order so coplanar surfaces keep the same depth winner. Up to 256 opaque entries
-use comparison sorting; larger lists use byte-wise radix sorting with scratch
-storage reused by the renderer. Glass retains its far-to-near distance ordering.
-The [town ordering benchmark](benchmarks/town-source-order-radix-2026-10-29.txt)
-records sorting cost, full-render timings and matching captures.
+use comparison sorting. Larger lists mark one bit per source ID and enumerate
+the set bits in ascending order when the scan costs at most four machine words
+per selected ID. Sparser lists and repeated IDs use byte-wise radix sorting.
+The near and distant lists reuse the same scratch buffer. Glass retains its
+far-to-near distance ordering. See the [tree and town ordering benchmark](benchmarks/tree-town-order-2026-12-14.md)
+for CPU costs and completed frame times.
 
 ```bash
 ./build/godollo_viewer output/godollo.glb --fps --no-town-culling

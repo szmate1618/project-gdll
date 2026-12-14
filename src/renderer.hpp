@@ -6,6 +6,7 @@
 #include "weather.hpp"
 #include "scene_depth.hpp"
 #include "building_visibility.hpp"
+#include "opaque_scene_order.hpp"
 #include "basic_shader_uniforms.hpp"
 #include "player_eyesight.hpp"
 #include <array>
@@ -647,7 +648,6 @@ private:
                                  const TerrainHorizon* horizon = nullptr,
                                  const HorizontalVisibilityRange* liveBatches = nullptr,
                                  SceneryOcclusion* scenery = nullptr);
-    void sortOpaqueScene(std::vector<std::size_t>& sources);
     const Material& material(const ModelGPU& model, int index) const;
     std::filesystem::path shaderDirectory_;
     GLuint program_ = 0, framebuffer_ = 0, colorBuffer_ = 0, depthBuffer_ = 0;
@@ -824,9 +824,7 @@ private:
     glm::mat4 wallBatchProjection_{1};
     std::vector<DrawGPU> sceneDraws_;
     std::vector<std::size_t> visibleScene_, opaqueScene_, transparentScene_, nearOpaqueScene_;
-    // Render-thread scratch owned for the fixed scene's lifetime, reused when
-    // radix-ordering the opaque source IDs.
-    std::vector<std::size_t> opaqueSortScratch_;
+    OpaqueSceneOrder opaqueOrder_;
     ModelVisibility sceneVisibility_;
     // Plane-order hints belong to each view; alternating camera/light volumes
     // and billboard/authored bounds must not overwrite one another's history.
