@@ -620,7 +620,8 @@ void returningArmCannotRagdoll() {
     }
     require(contacted, "The returning fist must make a real solved zombie contact");
 }
-void meshContact(bool blocked, bool distant, int publishedFrame = -1) {
+void meshContact(bool blocked, bool distant, int publishedFrame = -1,
+                 viewer::PunchStyle style = viewer::PunchStyle::straight) {
     auto world = std::make_shared<viewer::PhysicsWorld>();
     viewer::PlayerBody player(world, 1.7f);
     viewer::MeleeCombat melee(world);
@@ -647,7 +648,8 @@ void meshContact(bool blocked, bool distant, int publishedFrame = -1) {
     viewer::CollisionWorld scene(empty);
     player.follow({0, 1.7f, 0}, {0, 0, -1}, true);
     melee.prepare(player, &zombies, 0);
-    melee.punch(player, {0, 1.7f, 0}, {0, -.3f, -1}, scene);
+    const auto fist = viewer::punchRight(style, true) ? viewer::PlayerBodyPart::rightFist : viewer::PlayerBodyPart::leftFist;
+    require(melee.punch(player, {0, 1.7f, 0}, {0, -.3f, -1}, scene, style), "Punch was not accepted");
     require(!z.ragdoll, "Aiming ray must never damage a zombie");
     bool recoveredOnContact = false;
     for (int frame = 0; frame < 120; ++frame) {
@@ -657,7 +659,7 @@ void meshContact(bool blocked, bool distant, int publishedFrame = -1) {
             const bool wasRagdoll = z.ragdoll;
             melee.finish(player, &zombies, 0); player.afterStep();
             if (!wasRagdoll && z.ragdoll) {
-                require(!player.punching(viewer::PlayerBodyPart::rightFist) && player.returning(viewer::PlayerBodyPart::rightFist),
+                require(!player.punching(fist) && player.returning(fist),
                         "A zombie hit must start non-damaging recovery immediately");
                 recoveredOnContact = true;
             }
@@ -669,7 +671,7 @@ void meshContact(bool blocked, bool distant, int publishedFrame = -1) {
             "Only real, unoccluded contact with the published animated mesh may create a ragdoll");
     require(player.hitEvents() == (z.ragdoll ? 1u : 0u),
             "Punch feedback must require one real zombie contact, excluding blocked or missed punches");
-    require(!player.punching(viewer::PlayerBodyPart::rightFist), "Hit or missed punches must recover to guard");
+    require(!player.punching(fist), "Hit or missed punches must recover to guard");
     require(!z.ragdoll || recoveredOnContact, "Every punch handoff must recover its arm on the contact step");
 }
 
@@ -776,6 +778,36 @@ void parkedVehicleStopsThePunch() {
             "A parked car must stop the punching arm with real contact");
     require(cars.simulatedCars().empty(), "A punch must retain the parked car's cheap colliders");
 }
+void directionalPunches() {
+    using viewer::PunchStyle;
+    const glm::vec3 eye(0,1.7f,0), forward(0,0,-1);
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    for (const auto style : {PunchStyle::leftHook, PunchStyle::rightHook, PunchStyle::rising}) {
+        viewer::PlayerBody player(physics, 1.7f);
+        player.follow(eye, forward, true);
+        const auto target = eye + player.estimatedPunchReach() * forward;
+        const bool right = style != PunchStyle::leftHook;
+        const auto rest = player.fistPosition(right);
+        require(player.punch(forward, &target, style) && player.pose().striking == (right ? 2 : 1) &&
+                player.pose().nextRight != right && player.pose().styles[right] == style, "Incorrect hand or style");
+        const auto selected = right ? PunchStyle::rightHook : PunchStyle::leftHook;
+        require(!player.canPunch(selected) && !player.punch(forward, &target, selected) && player.canPunch(),
+                "A busy hand was reselected or rejection changed hand order");
+        glm::vec3 middle{}, last{};
+        for (int step = 1; step <= 75; ++step) {
+            const bool active = player.pose().striking != 0;
+            physics->step(1.f/60, [&](float dt) { player.beforeStep(dt); }, [&](float) { player.afterStep(); });
+            if (step == 4) middle = player.fistPosition(right);
+            if (active) last = player.fistPosition(right);
+            require(viewer::validPlayerBodyPose(player.pose()), "Invalid physical arc pose");
+        }
+        require(style == PunchStyle::rising ? middle.y < rest.y - .1f :
+                (middle.x - rest.x) * (right ? 1.f : -1.f) > .075f, "Directional punch followed the straight line");
+        require(glm::distance(last, target) < .085f && player.canPunch(selected) && player.hitEvents() == 0,
+                "Free swing failed to converge, recover or stay harmless");
+    }
+}
+
 void wallContactReturnsArmWithoutZombies() {
     auto world = std::make_shared<viewer::PhysicsWorld>();
     viewer::PlayerBody player(world, 1.7f);
@@ -841,6 +873,12 @@ int main(int argc, char** argv) {
         bothEndingsWaitBeforeRetraction();
         anatomyAndDynamics();
         meshContact(false, false); meshContact(true, false); meshContact(false, true);
+        directionalPunches();
+        for (auto style : {viewer::PunchStyle::leftHook, viewer::PunchStyle::rightHook, viewer::PunchStyle::rising}) {
+            meshContact(false, false, -1, style);
+            meshContact(true, false, -1, style);
+            meshContact(false, true, -1, style);
+        }
         meshContact(false, false, 0); meshContact(false, false, 1);
         reachableForeheadContact();
         idleArmContactCannotRagdoll();

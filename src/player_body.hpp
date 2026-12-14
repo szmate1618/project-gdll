@@ -14,7 +14,7 @@ class PhysicsWorld;
 // Arms lock in guard without springs until their own punch is thrown.
 class PlayerBody {
 public:
-    PlayerBody(std::shared_ptr<PhysicsWorld> world, float standingEyeHeight);
+    PlayerBody(std::shared_ptr<PhysicsWorld> world, float standingEyeHeight, bool nextRight = true);
     ~PlayerBody();
     PlayerBody(const PlayerBody&) = delete;
     PlayerBody& operator=(const PlayerBody&) = delete;
@@ -26,11 +26,11 @@ public:
     // The alternating hand becomes ready after bounded recovery, even if
     // contact prevents it from settling exactly into guard. Rejected attempts
     // do not change the hand order or start a strike.
-    bool canPunch() const;
+    bool canPunch(PunchStyle style = PunchStyle::straight) const;
     // Approximate eye-to-fist-center forward reach in meters, scaled with the
     // standing anatomy. Used for aim convergence; actual joint/torso motion varies.
     float estimatedPunchReach() const;
-    bool punch(glm::vec3 direction, const glm::vec3* target = nullptr);
+    bool punch(glm::vec3 direction, const glm::vec3* target = nullptr, PunchStyle style = PunchStyle::straight);
     bool punching(PlayerBodyPart part) const;
     // Includes the non-damaging 0.1 s pause before every motor retraction.
     // Blocked arms keep retracting after becoming ready for their next punch.

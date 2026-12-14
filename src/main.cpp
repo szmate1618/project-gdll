@@ -52,6 +52,8 @@
 #include "weapon_overlay.hpp"
 #include "player_body.hpp"
 #include "player_body_renderer.hpp"
+#include "application_paths.hpp"
+#include <cstdlib>
 #include "player_presentation.hpp"
 #include "player_vitals.hpp"
 #include "player_medical.hpp"
@@ -976,7 +978,10 @@ void cursorCallback(GLFWwindow* window, double x, double y) {
     if (!app.capture || !viewer::hudShowsGameplay(app.hudScreen)) return;
     if (!app.firstMouse && std::isfinite(x) && std::isfinite(y)) {
         const glm::vec2 drag(static_cast<float>(x - app.lastX), static_cast<float>(app.lastY - y));
-        if (viewer::directionalMeleeSlot(app.weapons.slot()) && !app.handling() && !app.driver.occupied() &&
+        if (app.weapons.draggingPunch() && !app.handling() && !app.driver.occupied() &&
+            !app.actionSelection.open() && !app.weaponSwitch.pending()) {
+            app.weapons.dragPunch(drag);
+        } else if (viewer::directionalMeleeSlot(app.weapons.slot()) && !app.handling() && !app.driver.occupied() &&
             !app.actionSelection.open() && !app.weaponSwitch.pending() &&
             glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS) {
             app.weapons.directionalMelee().drag(drag);
@@ -1049,7 +1054,8 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
             app.weapons.equipped().config.melee)) return;
     if (app.weaponSwitch.pending() || app.weaponReload.pending()) return;
     if (button == GLFW_MOUSE_BUTTON_RIGHT && !app.handling()) {
-        if (app.weapons.equipped().config.grenade || viewer::directionalMeleeSlot(app.weapons.slot()))
+        if (app.weapons.slot() == viewer::punchSlot && app.actionSelection.open()) return;
+        if (app.weapons.slot() == viewer::punchSlot || app.weapons.equipped().config.grenade || viewer::directionalMeleeSlot(app.weapons.slot()))
             app.weapons.secondaryTrigger(true, viewer::SimulationClock::instance().seconds());
         else if (app.weapons.equipped().owned && app.weapons.equipped().config.hasScope) app.rig.camera().cycleViewMode();
         return;
@@ -1110,7 +1116,8 @@ bool updateWeapons(AppState& app, double seconds) {
     app.weapons.setMeleeStrength(app.vitals.attributes().upperBodyMuscleMass());
     if ((app.driver.occupied() && (app.weapons.slot() >= 4 ||
             app.weapons.equipped().config.grenade || app.weapons.equipped().config.melee)) || !app.capture || app.weaponSwitch.pending() ||
-        app.handling() || !app.weapons.equipped().owned) {
+        app.handling() || !app.weapons.equipped().owned ||
+        (app.weapons.slot() == viewer::punchSlot && app.rig.player().movementState().vault)) {
         app.weapons.cancelTrigger();
         return false;
     }
@@ -1140,7 +1147,7 @@ bool updateWeapons(AppState& app, double seconds) {
     if (app.weapons.slot() == viewer::punchSlot) {
         app.weapons.fireAttempt(seconds, [&] {
             return app.body && app.melee && app.melee->punch(*app.body,
-                app.rig.camera().position(), app.rig.camera().direction(), app.world);
+                app.body->eyePosition(), app.rig.camera().direction(), app.world, app.weapons.punchStyle());
         });
         return false; // Fists do not create muzzle lights or firearm recoil.
     }
@@ -1434,7 +1441,21 @@ void inputSelfTest(GLFWwindow* window) {
     if (app.weapons.slot() != viewer::punchSlot || app.weapons.equipped().config.hasScope)
         throw std::runtime_error("Configured Punch shortcut selection failed");
     if (app.body && app.melee) {
-        app.body->follow(app.rig.camera().position(), app.rig.camera().direction(), true);
+        const auto freshFists = app.weapons;
+        const auto aim = app.rig.camera().direction();
+        app.body->follow(app.rig.camera().position(), aim, true);
+        app.firstMouse = true;
+        cursor(window, 100, 100);
+        mouse(window, GLFW_MOUSE_BUTTON_RIGHT, GLFW_PRESS, 0);
+        cursor(window, 120, 100);
+        mouse(window, GLFW_MOUSE_BUTTON_RIGHT, GLFW_RELEASE, 0);
+        if (updateWeapons(app, 0) || !app.body->punching(viewer::PlayerBodyPart::leftFist) ||
+            app.body->pose().styles[0] != viewer::PunchStyle::leftHook ||
+            glm::distance(aim, app.rig.camera().direction()) > .00001f)
+            throw std::runtime_error("A quick rightward drag must throw a left hook without moving the camera");
+        app.weapons = freshFists;
+        app.body->follow(app.rig.camera().position(), aim, false);
+        app.body->follow(app.rig.camera().position(), aim, true);
         mouse(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
         if (updateWeapons(app, 0) || !app.body->punching(viewer::PlayerBodyPart::rightFist))
             throw std::runtime_error("Fists input must strike without a muzzle flash");
@@ -2317,6 +2338,18 @@ int run(const Options& options) {
     viewer::MeleeCombat melee(physics);
     viewer::VehicleZombieCollision vehicleZombies;
     viewer::PlayerBodyRenderer bodyRenderer(options.shaders);
+    {
+        const auto& root = viewer::executableDirectory();
+        const auto installed = root / "assets/player/human.gdr";
+        const auto model = std::filesystem::exists(installed) ? installed : root / "multiplayer/assets/player/human.gdr";
+        if (std::filesystem::exists(model)) try {
+            const auto* key = std::getenv("GD_PLAYER_RIG_KEY");
+            bodyRenderer.enableRig(viewer::loadPlayerSkin(model, key && *key ? std::filesystem::u8path(key) :
+                                                         root / "private-player/human.key"));
+        } catch (const std::exception& e) {
+            std::cerr << "Using the standard player body. " << e.what() << '\n';
+        }
+    }
     app.body = &playerBody; app.melee = &melee;
     viewer::MuzzleFlash muzzleFlash;
     std::size_t muzzleSlot = 0;
@@ -2500,7 +2533,8 @@ int run(const Options& options) {
         bool simulated = false;
         const auto followPlayerBody = [&] {
             playerBody.follow(app.rig.camera().position(), app.rig.camera().direction(),
-                !sleepPlan.state().asleep(1) && !app.driver.occupied() && !app.weaponSwitch.pending() && !app.handling() && app.weapons.slot() == viewer::punchSlot);
+                !sleepPlan.state().asleep(1) && !app.driver.occupied() && !app.weaponSwitch.pending() && !app.handling() &&
+                app.weapons.slot() == viewer::punchSlot && !app.rig.player().movementState().vault);
         };
         const auto fireWeapons = [&] {
             viewer::frame_stage_profile::Timer timer(viewer::frame_stage_profile::Stage::weapons);
@@ -2751,7 +2785,8 @@ int run(const Options& options) {
             if (!app.driver.occupied() && !app.weaponSwitch.pending() && !app.handling() && app.weapons.slot() == viewer::punchSlot)
                 bodyRenderer.drawPose(presentedBody, viewCamera.projection(float(renderWidth) / renderHeight) *
                                        viewCamera.view(), renderWidth, renderHeight,
-                                       (1.f - presentationAlpha) * viewer::PhysicsWorld::fixedStepSeconds, renderer.streetlightFrame());
+                                       (1.f - presentationAlpha) * viewer::PhysicsWorld::fixedStepSeconds,
+                                       renderer.streetlightFrame(), viewCamera.direction(), dayNightTint);
             if (birdRenderer) {
                 const auto cameraAtmosphere = renderer.cameraAtmosphere();
                 birdRenderer->draw(viewCamera, float(renderWidth) / renderHeight,
@@ -2854,6 +2889,8 @@ int run(const Options& options) {
                 }
             }
         }
+        if (hudState.prompt.empty() && !app.handling() && app.weapons.slot() == viewer::punchSlot)
+            hudState.prompt = viewer::punchPrompt;
         if (hudState.prompt.empty() && viewer::directionalMeleeSlot(app.weapons.slot()))
             hudState.prompt = "Left click + drag: swing / Right click: thrust";
         {

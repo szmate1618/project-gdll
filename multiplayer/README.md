@@ -182,8 +182,10 @@ draft; saving during a session does not update that session's appearance.
 Remote players render the same six finished textures, including tinted icons
 and brush painting, with the face aligned to their look direction. With the
 default renderer, custom characters retain the authored box in melee mode,
-with authoritative physical arms and fists. The local first-person body
-overlay retains its existing look.
+with authoritative physical arms and fists. When the optional player rig is
+available, both the local first-person arms and the remote body have skinned
+arms and closed fists while Punch is equipped. Other actions retain the
+original open hands. Clients without the rig use the physical boxes.
 
 The optional [player rig](../tasks/player-locomotion.md#try-the-rig-in-multiplayer)
 preserves paint and face icons while remote players walk, crouch, crawl, lean
@@ -731,7 +733,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 97. Rebuild both client and server together.
+The current wire protocol is version 98. Rebuild both client and server together.
 Sword, Axe, and gripped crafted items use left click and drag for swings and
 right click for one forward thrust per press. The server owns contacts and
 damage; snapshots publish attack kind, stopped contact pose, and latched
@@ -812,8 +814,12 @@ Client controls: WASD, mouse look, Shift run, Space jump, Ctrl crouch, C prone,
 1–9 hotbar preview and the physical key left of 1 (Hungarian 0 / US backtick)
 or number-row 0 for slot 0; mouse wheel up previews the next assigned action and down the
 previous, and left click confirms.
-Weapon changes show server-timed progress; the starter Punch shortcut is 1. R reload, L toggle flashlight, left click fire/throw/punch, right click
-cycle scope.
+Weapon changes show server-timed progress. The starter Punch shortcut is 1.
+Left click throws a straight punch. Hold the right button and drag right
+for a left hook, left for a right hook, up for an uppercut or down to cancel.
+The camera holds steady during the gesture. Each press allows one attempt
+after 12 pixels of travel. With other items, left click fires or throws and
+right click cycles the scope. R reloads and L toggles the flashlight.
 Other players' flashlights illuminate the scene at night, following their aim and
 stance. Each player's L toggle is replicated independently; switching off your own
 light leaves theirs visible. Remote beams use the same 40 m range and night fade
@@ -904,9 +910,11 @@ physical torso and arms replace that simple body.
 Remote bodies, painted appearances and physical arms receive a display-space
 tint from the shared day/night clock, as do birds. They darken smoothly at dusk
 without additional draw calls or shadow maps.
-Local hands show the newest server-confirmed pose, translated to the predicted
-eye; they do not wait for the remote interpolation buffer. Punches therefore
-include network latency.
+The local client [previews a punch](client/punch_prediction.cpp) at the
+predicted eye using an isolated copy of the physical arm simulation. It
+checks the path against static scenery and blends into the confirmed pose
+on impact, recovery or rejection. Only the server can award hits. Remote
+players use buffered poses and never run this prediction.
 
 Firearm zombie intersections are trusted client reports. A fresh firing input
 captures pellet hits against the last rendered zombie transforms and exact
@@ -1303,16 +1311,18 @@ the achieved update rate on slow links. The 100-transfer limit does not guarante
 cadence still depends on bandwidth, acknowledgements and other bulk traffic.
 
 Physical melee runs at the shared server physics rate. The server validates
-fist ownership, individual clicks and the 0.5 s cooldown. It builds one set of
+fist ownership, fresh clicks and gestures, the selected hand's readiness and
+the 0.5 s cooldown. It builds one set of
 nearby zombie contact proxies for all players, reads every striking arm's solved
 contacts, then applies the combined hit reactions. Guard and returning arms do
-not damage zombies. Object handling, vehicle occupancy, weapon switching and
+not damage zombies. Object handling, vehicle occupancy, traversal, weapon switching and
 disconnect disable or release the player rig. Fists are always available and
 cannot become dropped equippable items. Melee targets zombies; there is no
 player-health or player-versus-player damage system.
 
-Protocol 12 includes each enabled player's nine physical box poses and hand
-state in essential snapshots. Positions, quaternion orientations and dimensions
+Essential snapshots include each enabled player's nine physical box poses,
+the hand readiness and style, the next alternating hand, and the last accepted
+punch's command sequence and server tick. Positions, quaternion orientations and dimensions
 keep the maximum fleet, interested zombies, doors, boxes and eight melee players
 inside the existing 256 KiB message limit. Invalid/non-rigid or oversized poses
 are rejected. Remote body rotations interpolate as quaternions without changing

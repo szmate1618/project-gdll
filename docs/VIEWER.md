@@ -2720,7 +2720,8 @@ fires. Seated lean ignores vehicle hull collision.
 | A / D | Strafe left / right; driving: steer left / right |
 | Q / E | Hold to lean left / right when walking or seated; release to return. Free-fly: move down / up along world Y |
 | Mouse | Look around while captured; held props move sideways/up/down; held doors move sideways or push/pull |
-| Left mouse button | Confirm hotbar preview; otherwise fire/punch, or grab a nearby prop/door with Object handling |
+| Left mouse button | Confirm hotbar preview, fire, throw a straight punch or grab a nearby prop/door with Object handling |
+| Right mouse drag with Punch | Drag right for a left hook, left for a right hook, up for an uppercut or down to cancel |
 | Right mouse button | Grenade: tap to drop, hold to charge a throw (maximum 2 seconds); Scoped weapon: cycle normal, 10°, and 1° fields of view; Object handling: hold and drag to rotate a held prop |
 | 1–9 | Preview the corresponding configured hotbar slot; left click confirms |
 | Key left of 1 (Hungarian 0 / US backtick) | Preview hotbar slot 0 (also available on number-row 0) |
@@ -3091,16 +3092,21 @@ Storage locations remain reserved while a weapon is equipped. Multiplayer
 calculates and publishes the delay on the server using each player's current
 authoritative storage layout.
 
- Left click applies a 12 N·s impulse to alternating fists,
-with a 0.5 s cooldown after an arm accepts the strike. Rejected punches consume
-the click without starting another cooldown; holding does not retry them.
+With **Punch** equipped, left click throws a straight punch with the next
+hand. Hold the right button to steady the camera and drag right for a left
+hook, left for a right hook or up for an uppercut with the next hand. The
+first 12 pixels of net travel select the gesture. A downward gesture cancels
+it, as does releasing before the threshold. Each press allows one attempt.
+An accepted punch starts a 0.5 s cooldown and selects the opposite hand for
+the next straight or uppercut. A hook requires its specific hand to be ready.
+A rejected attempt consumes the press without restarting the cooldown.
 The camera ray chooses the nearest surface within the estimated maximum
 fist-center reach (about 0.745 m at the reference standing size). A miss or
 distant background uses the endpoint at that reach on the same camera ray.
 At level aim this point is at eye height; looking up or down moves it with
 the crosshair. The estimate scales with anatomy and guides aim; actual reach
 depends on joints and torso motion. The ray itself causes no damage.
-During the strike, a velocity-based force at the fist sustains an 8.8 m/s target
+On a straight punch the initial impulse is 12 N·s. A velocity-based force at the fist sustains an 8.8 m/s target
 speed along the original world-space aim line, carrying only player walking
 translation. It corrects lateral/downward drift and excludes chest rotational
 velocity so torso follow-through does not redirect the punch. The selected
@@ -3162,9 +3168,10 @@ its base guard pose. Returning arms cannot damage zombies. A hand normally
 becomes ready on reaching guard; if contact blocks exact alignment, it can punch
 again after its normal return duration plus 0.25 s of settling. The return
 motors keep working until guard is reached or another accepted punch starts
-from the current physical pose. Glancing misses end the strike after at most
-0.15 s (nine fixed steps), allowing a reachable surface's contact impulse to
-resolve before the safety cutoff, followed by the same pause.
+from the current physical pose. A straight punch has at most nine fixed
+steps (0.15 s) to make contact. Hooks and uppercuts steer the physical fist
+along a curved path toward the same aim point and have up to ten steps. All
+styles use the same contact, pause and recovery rules.
 Retraction motors are capped at
 48 rad/s, with increased torque to support the faster return.
 
@@ -3178,13 +3185,14 @@ sit 8 cm forward of each shoulder, 1 cm inward, and about 1.7 cm below shoulder
 height at reference size, preserving the 31 cm upper arm and 28 cm forearm
 lengths. A punch releases just that arm into its
 constrained shoulder, elbow and wrist joints; player arms use no springs.
-With a level camera, this close shoulder-height guard sits below the view;
-the fist comes into view as the punch extends. Moving striking/retracting arms
-also draw four faint, blended poses over the previous 32 ms as a lightweight
-motion blur. These poses are sampled at the fixed physics rate, fade as motion
-stops, and respect scene depth without writing depth. Only the arm boxes are
-repeated (at most 24 extra cube draws for both arms); no full-screen blur pass
-is used. Unequipping or teleporting clears the trail history.
+With the [optional player rig](../tasks/player-locomotion.md#try-the-rig-in-multiplayer),
+the viewer skins both arms and fits closed fists to the existing wrists. The
+first-person view raises the guard into the frame and fades this offset out
+as the fist extends. Collision always uses the physical pose. Without a local
+rig the viewer draws the box arms, whose guard sits below a level camera.
+Moving arms draw four faint poses over the previous 32 ms. These trails
+fade as motion stops and respect scene depth without writing depth.
+Unequipping or teleporting clears the trail history.
 The pelvis-to-lower-torso and lower-to-upper-torso joints use velocity motors
 without springs. During the outward strike their turn and lean follow the active
 fist's measured extension and aim. A straight punch targets 35° of combined spine
@@ -3212,11 +3220,12 @@ At the reference size, masses in kilograms are 11 hip, 9 lower torso, 17 chest,
 ragdolls retain their existing anatomical mass distribution (72.6 kg total).
 The body uses `PlayerBodyRenderer`, separate from firearm recoil and muzzle lighting,
 and is drawn against scene depth and is disabled when fists are unequipped,
-while Object handling is selected, or while occupying any vehicle seat. Nearby zombie contact meshes use the
+while handling objects, during traversal or while seated. Nearby zombie contact meshes use the
 published animation pose and the living spatial index, independently of culling.
 Multiplayer runs the rig and all contacts on the server. Clients send fist
-selection and trigger input, render the newest confirmed local pose at the
-predicted eye, and interpolate remote bodies. Nearby zombie collision surfaces
+selection, button states and drag motion. They preview their own punch at
+the predicted eye, blend into the server's reply and interpolate remote bodies.
+Nearby zombie collision surfaces
 are shared across every player; simultaneous hits are collected before handing
 the zombie to its planted ragdoll. Repeated hits and late joins use the existing
 versioned corpse-pose replication. Fists cannot be discarded and never create

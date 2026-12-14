@@ -1,6 +1,7 @@
 #include "scene_depth.hpp"
 #include "player_body_renderer.hpp"
 #include "player_body.hpp"
+#include "player_fists.hpp"
 #include "box_layer.hpp"
 #include "shader_program.hpp"
 #include "streetlight_renderer.hpp"
@@ -11,7 +12,10 @@
 
 namespace viewer {
 namespace {
-struct OverlayVertex { glm::vec3 position, normal, color; };
+struct OverlayVertex {
+    glm::vec3 position, normal, color;
+    glm::vec4 joints{}, weights{};
+};
 
 void appendModel(const Model& model, std::vector<OverlayVertex>& vertices) {
     for (const auto& draw : model.draws) {
@@ -26,11 +30,29 @@ void appendModel(const Model& model, std::vector<OverlayVertex>& vertices) {
         }
     }
 }
+void upload(GLuint& vao, GLuint& buffer, const std::vector<OverlayVertex>& vertices) {
+    GLint previousVao = 0, previousBuffer = 0;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &previousVao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previousBuffer);
+    glGenVertexArrays(1, &vao); glGenBuffers(1, &buffer);
+    glBindVertexArray(vao); glBindBuffer(GL_ARRAY_BUFFER, buffer);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(OverlayVertex)), vertices.data(), GL_STATIC_DRAW);
+    for (GLuint attribute = 0; attribute < 5; ++attribute) glEnableVertexAttribArray(attribute);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(OverlayVertex), nullptr);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(OverlayVertex), reinterpret_cast<void*>(offsetof(OverlayVertex, normal)));
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(OverlayVertex), reinterpret_cast<void*>(offsetof(OverlayVertex, color)));
+    glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(OverlayVertex), reinterpret_cast<void*>(offsetof(OverlayVertex, joints)));
+    glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(OverlayVertex), reinterpret_cast<void*>(offsetof(OverlayVertex, weights)));
+    glBindVertexArray(static_cast<GLuint>(previousVao));
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(previousBuffer));
+}
 } // namespace
 
 PlayerBodyRenderer::Uniforms::Uniforms(GLuint program)
     : transform(glGetUniformLocation(program, "uTransform")), opacity(glGetUniformLocation(program, "uOpacity")),
-      projectionView(glGetUniformLocation(program, "uStreetProjectionView")) {}
+      projectionView(glGetUniformLocation(program, "uStreetProjectionView")),
+      skinned(glGetUniformLocation(program, "uSkinned")), joints(glGetUniformLocation(program, "uJoints[0]")),
+      tint(glGetUniformLocation(program, "uTint")) {}
 
 PlayerBodyRenderer::PlayerBodyRenderer(const std::filesystem::path& shaders) : shaders_(shaders) {
     std::vector<OverlayVertex> vertices;
@@ -41,20 +63,32 @@ PlayerBodyRenderer::PlayerBodyRenderer(const std::filesystem::path& shaders) : s
     vertexCount_ = static_cast<GLsizei>(vertices.size());
     program_ = createShaderProgram(shaders / "player_body.vert", shaders / "player_body.frag");
     plainUniforms_ = Uniforms(program_);
-    GLint previousVao = 0, previousBuffer = 0;
-    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &previousVao);
-    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previousBuffer);
-    glGenVertexArrays(1, &vao_); glGenBuffers(1, &buffer_);
-    glBindVertexArray(vao_); glBindBuffer(GL_ARRAY_BUFFER, buffer_);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(OverlayVertex)), vertices.data(), GL_STATIC_DRAW);
-    for (GLuint attribute = 0; attribute < 3; ++attribute) glEnableVertexAttribArray(attribute);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(OverlayVertex), nullptr);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(OverlayVertex), reinterpret_cast<void*>(offsetof(OverlayVertex, normal)));
-    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(OverlayVertex), reinterpret_cast<void*>(offsetof(OverlayVertex, color)));
-    glBindVertexArray(static_cast<GLuint>(previousVao));
-    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(previousBuffer));
+    upload(vao_, buffer_, vertices);
 }
+
+void PlayerBodyRenderer::enableRig(const std::vector<PlayerSkinVertex>& skin) {
+    if (rigVao_) return;
+    const PlayerFistMesh parts(skin);
+    if (parts.arms[0].empty() || parts.arms[1].empty()) return;
+    std::vector<OverlayVertex> vertices;
+    for (int i = 0; i < 2; ++i) {
+        const auto first = vertices.size();
+        for (const auto* mesh : {&parts.arms[i], &parts.closed[i]}) {
+            for (std::size_t k = 0; k < mesh->size(); k += 3) {
+                const auto* v = mesh->data() + k;
+                const auto n = glm::cross(v[1].position - v[0].position, v[2].position - v[0].position);
+                if (glm::length(n) < 1e-9f) continue;
+                for (int j = 0; j < 3; ++j)
+                    vertices.push_back({v[j].position, glm::normalize(n), {.80f,.56f,.40f}, v[j].joints, v[j].weights});
+            }
+        }
+        armCounts_[i] = static_cast<GLsizei>(vertices.size() - first);
+    }
+    upload(rigVao_, rigBuffer_, vertices);
+}
+
 PlayerBodyRenderer::~PlayerBodyRenderer() {
+    glDeleteBuffers(1, &rigBuffer_); glDeleteVertexArrays(1, &rigVao_);
     glDeleteBuffers(1, &buffer_); glDeleteVertexArrays(1, &vao_); glDeleteProgram(program_);
 }
 void PlayerBodyRenderer::captureBody(const PlayerBody& body, float seconds) { capturePose(body.pose(), seconds); }
@@ -65,8 +99,7 @@ void PlayerBodyRenderer::capturePose(const PlayerBodyPose& body, float seconds) 
     BodySample sample;
     sample.time = bodyTime_;
     sample.hip = glm::vec3(body.parts[static_cast<std::size_t>(PlayerBodyPart::hip)][3]);
-    for (std::size_t part = 0; part < sample.arms.size(); ++part)
-        sample.arms[part] = body.parts[static_cast<std::size_t>(PlayerBodyPart::leftUpperArm) + part];
+    sample.pose = body;
     // Do not draw a streak across teleport/reset discontinuities.
     if (bodyHistoryCount_ && glm::distance(sample.hip, bodyHistory_[0].hip) > 1.f)
         bodyHistoryCount_ = 0;
@@ -76,7 +109,7 @@ void PlayerBodyRenderer::capturePose(const PlayerBodyPose& body, float seconds) 
     bodyHistoryCount_ = std::min(bodyHistoryCount_ + 1, bodyHistory_.size());
 }
 void PlayerBodyRenderer::drawBodyTrail(const PlayerBodyPose& body, const glm::mat4& projectionView,
-                                     float secondsBehindNewest, const Uniforms& uniforms) {
+                                     float secondsBehindNewest, const Uniforms& uniforms, glm::vec3 viewDirection) {
     if (bodyHistoryCount_ < 2) return;
     const bool left = (body.striking | body.returning) & 1;
     const bool right = (body.striking | body.returning) & 2;
@@ -98,12 +131,28 @@ void PlayerBodyRenderer::drawBodyTrail(const PlayerBodyPose& body, const glm::ma
             const auto& older = bodyHistory_[i];
             if (time < older.time || time > newer.time) continue;
             const float t = static_cast<float>((time - older.time) / (newer.time - older.time));
-            for (std::size_t part = 0; part < newer.arms.size(); ++part) {
+            if (rigVao_) {
+                const auto sample = interpolatePlayerBodyPose(older.pose, newer.pose, t);
+                const auto skin = firstPersonPunchMatrices(sample, viewDirection);
+                glUniformMatrix4fv(uniforms.joints, skin.size(), GL_FALSE, glm::value_ptr(skin[0]));
+                for (int side = 0; side < 2; ++side) {
+                    if (!(side ? right : left)) continue;
+                    const auto fist = std::size_t(side ? PlayerBodyPart::rightFist : PlayerBodyPart::leftFist);
+                    const float travel = glm::distance(glm::vec3(sample.parts[fist][3]), glm::vec3(body.parts[fist][3]));
+                    const float opacity = .035f * (5 - tap) * std::clamp(travel / .04f, 0.f, 1.f);
+                    if (opacity < .005f) continue;
+                    glUniform1f(uniforms.opacity, opacity);
+                    glDrawArrays(GL_TRIANGLES, side ? armCounts_[0] : 0, armCounts_[side]);
+                }
+                break;
+            }
+            for (std::size_t part = 0; part < 6; ++part) {
                 if (!(part < 3 ? left : right)) continue;
                 // Interpolate only nearby recorded poses; no velocity extrapolation
                 // through an impact, and no camera-turn smear of an idle guard.
-                const auto pose = older.arms[part] * (1.f - t) + newer.arms[part] * t;
-                const auto& displayed = body.parts[static_cast<std::size_t>(PlayerBodyPart::leftUpperArm) + part];
+                const auto index = static_cast<std::size_t>(PlayerBodyPart::leftUpperArm) + part;
+                const auto pose = older.pose.parts[index] * (1.f - t) + newer.pose.parts[index] * t;
+                const auto& displayed = body.parts[index];
                 const float travel = glm::distance(glm::vec3(pose[3]), glm::vec3(displayed[3]));
                 const float opacity = .035f * (5 - tap) * std::clamp(travel / .04f, 0.f, 1.f);
                 if (opacity < .005f) continue;
@@ -124,7 +173,8 @@ void PlayerBodyRenderer::drawBody(const PlayerBody& body, const glm::mat4& proje
     drawPose(body.pose(), projectionView, width, height);
 }
 void PlayerBodyRenderer::drawPose(const PlayerBodyPose& body, const glm::mat4& projectionView, int width, int height,
-                                  float secondsBehindNewest, const StreetlightRenderer* lights) {
+                                  float secondsBehindNewest, const StreetlightRenderer* lights,
+                                  glm::vec3 viewDirection, glm::vec3 tint) {
     if (!body.enabled) { bodyHistoryCount_ = 0; bodyTime_ = 0; return; }
     if (width <= 0 || height <= 0) return;
     if (lights && !lit_) {
@@ -149,7 +199,7 @@ void PlayerBodyRenderer::drawPose(const PlayerBodyPose& body, const glm::mat4& p
     glDisable(GL_BLEND); glDisable(GL_SCISSOR_TEST);
     glEnable(GL_CULL_FACE); glCullFace(GL_BACK); glFrontFace(GL_CCW);
     glUseProgram(lights ? lit_->id() : program_);
-    glBindVertexArray(vao_);
+    glBindVertexArray(rigVao_ ? rigVao_ : vao_);
     auto vp = sceneLocalProjection(projectionView);
     if (lights) {
         lit_->apply(*lights);
@@ -157,12 +207,20 @@ void PlayerBodyRenderer::drawPose(const PlayerBodyPose& body, const glm::mat4& p
         vp = glm::mat4(1); // The lit shader needs world transforms for the body and trails.
     }
     glUniform1f(uniforms.opacity, 1.f);
-    for (std::size_t part = 0; part < playerBodyPartCount; ++part) {
+    glUniform3fv(uniforms.tint, 1, glm::value_ptr(tint));
+    glUniform1i(uniforms.skinned, rigVao_ != 0);
+    if (rigVao_) {
+        glDisable(GL_CULL_FACE);
+        const auto skin = firstPersonPunchMatrices(body, viewDirection);
+        glUniformMatrix4fv(uniforms.joints, skin.size(), GL_FALSE, glm::value_ptr(skin[0]));
+        glUniformMatrix4fv(uniforms.transform, 1, GL_FALSE, glm::value_ptr(vp));
+        glDrawArrays(GL_TRIANGLES, 0, armCounts_[0] + armCounts_[1]);
+    } else for (std::size_t part = 0; part < playerBodyPartCount; ++part) {
         const auto transform = vp * body.parts[part];
         glUniformMatrix4fv(uniforms.transform, 1, GL_FALSE, glm::value_ptr(transform));
         glDrawArrays(GL_TRIANGLES, 0, vertexCount_);
     }
-    drawBodyTrail(body, vp, secondsBehindNewest, uniforms);
+    drawBodyTrail(body, vp, secondsBehindNewest, uniforms, viewDirection);
     glBindVertexArray(static_cast<GLuint>(previousVao)); glUseProgram(static_cast<GLuint>(previousProgram));
     if (depth) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
     if (blend) glEnable(GL_BLEND); else glDisable(GL_BLEND);

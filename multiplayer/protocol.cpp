@@ -920,6 +920,15 @@ void payload(Wire& w, Snapshot& s) {
         if (p.melee.enabled) {
             if (!w.reading && !viewer::validPlayerBodyPose(p.melee)) throw std::runtime_error("Invalid melee player pose");
             w.vector(p.melee.eye); w.integer(p.melee.striking); w.integer(p.melee.returning);
+            w.flag(p.melee.nextRight); w.integer(p.melee.ready);
+            for (auto& style : p.melee.styles) {
+                auto code = static_cast<std::uint8_t>(style);
+                w.integer(code);
+                style = static_cast<viewer::PunchStyle>(code);
+            }
+            w.integer(p.punchSequence); w.integer(p.punchTick);
+            if (p.punchSequence > p.resolved || p.punchTick > s.tick || bool(p.punchSequence) != bool(p.punchTick))
+                throw std::runtime_error("Invalid punch confirmation");
             for (auto& part : p.melee.parts) w.bodyPart(part);
         }
         if (!viewer::validPlayerBodyPose(p.melee) ||

@@ -1,4 +1,5 @@
 #pragma once
+#include "player_punch.hpp"
 #include <array>
 #include <cstdint>
 #include <glm/glm.hpp>
@@ -18,6 +19,9 @@ struct PlayerBodyPose {
     glm::vec3 eye{0};
     std::uint8_t striking = 0, returning = 0; // Left bit 0, right bit 1.
     bool enabled = false;
+    std::array<PunchStyle, 2> styles{};
+    bool nextRight = true;
+    std::uint8_t ready = 0; // Independent hand availability, including bounded returns.
 };
 bool validPlayerBodyPose(const PlayerBodyPose& pose);
 PlayerBodyPose interpolatePlayerBodyPose(const PlayerBodyPose& a, const PlayerBodyPose& b, float t);

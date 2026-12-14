@@ -44,7 +44,7 @@ Weapons::Weapons(const std::filesystem::path& definitions, const std::filesystem
     punch.owned = enableMelee;
     punch.config.id = "punch"; punch.config.name = "Fists";
     punch.config.ammoPerShot = 0; punch.config.magazineCapacity = 0;
-    punch.config.shotIntervalSeconds = .5;
+    punch.config.shotIntervalSeconds = punchCooldown;
     auto& sword = weapons_[swordSlot];
     sword.owned = enableMelee;
     meleeItems_[0] = loadItem(definitions, "sword");
@@ -163,13 +163,27 @@ void Weapons::trigger(bool held) {
     sword_.trigger(slot_ == swordSlot && held);
     axe_.trigger(slot_ == axeSlot && held);
     crafted_.trigger(slot_ == craftedSlot && held);
-    if (held && !held_) pressed_ = true;
+    if (held && !held_) {
+        pressed_ = true;
+        punchStyle_ = PunchStyle::straight;
+        punchDrag_.consume();
+    }
     if (!held) emptyClicked_ = false;
     held_ = held;
+}
+void Weapons::dragPunch(glm::vec2 pixels) {
+    if (slot_ != punchSlot) return;
+    if (const auto style = punchDrag_.move(pixels)) {
+        punchStyle_ = *style;
+        pressed_ = true;
+    }
 }
 void Weapons::secondaryTrigger(bool held, double seconds) {
     if (held == secondaryHeld_) return;
     secondaryHeld_ = held;
+    if (!held) punchDrag_.release();
+    else if (slot_ == punchSlot)
+        punchDrag_.press(!held_ && !pressed_ && seconds >= equipped().readyAt);
     sword_.thrust(slot_ == swordSlot && held);
     axe_.thrust(slot_ == axeSlot && held);
     crafted_.thrust(slot_ == craftedSlot && held);
@@ -194,6 +208,7 @@ void Weapons::setMeleeStrength(float upperBodyMuscleMass) {
 }
 void Weapons::cancelPrimaryTrigger() {
     held_ = pressed_ = emptyClicked_ = false;
+    punchDrag_.release();
     sword_.cancel();
     axe_.cancel();
     crafted_.cancel();

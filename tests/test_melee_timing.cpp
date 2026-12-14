@@ -168,6 +168,45 @@ void clickBetweenSteps() {
     world->step(viewer::PhysicsWorld::fixedStepSeconds * 6, before, after);
     require(attempts == 1 && accepted == 1, "Catch-up steps must not repeat a consumed punch click");
 }
+void punchGestures() {
+    using namespace viewer;
+    Weapons input(VIEWER_WEAPON_CONFIGS, VIEWER_INVENTORY, true);
+    require(input.equip(punchSlot), "Failed to equip fists");
+    input.dragPunch({35,0});
+    input.secondaryTrigger(true, 0);
+    input.dragPunch({11,0});
+    require(!input.fire(0), "Old or sub-threshold mouse travel triggered a hook");
+    input.dragPunch({1,0});
+    input.secondaryTrigger(false, 0);
+    require(input.fire(0) && input.punchStyle() == PunchStyle::leftHook, "Short right drag lost before next solve");
+    input.secondaryTrigger(true, .2);
+    input.dragPunch({-30,0});
+    input.dragPunch({-30,0});
+    require(!input.fire(.6), "A press during cooldown survived recovery");
+    input.secondaryTrigger(false, .7);
+    input.secondaryTrigger(true, .8);
+    input.dragPunch({0,-20});
+    input.dragPunch({0,50});
+    require(!input.fire(.8), "A downward cancellation was rearmed");
+    input.secondaryTrigger(false, .9);
+    input.secondaryTrigger(true, 1);
+    input.dragPunch({1,19});
+    require(input.fire(1) && input.punchStyle() == PunchStyle::rising, "Missing rising motion");
+    input.dragPunch({-27,0});
+    require(!input.fire(2), "Held gesture repeated");
+    input.secondaryTrigger(false, 2);
+    input.secondaryTrigger(true, 2);
+    input.dragPunch({-23,0});
+    require(input.fireAttempt(2, [] { return false; }) == WeaponFireResult::none &&
+            input.punchStyle() == PunchStyle::rightHook && !input.fire(2), "Rejection queued a hook");
+    input.secondaryTrigger(false, 2);
+    input.secondaryTrigger(true, 2);
+    input.dragPunch({12,0});
+    input.cancelTrigger();
+    require(!input.fire(2) && !input.draggingPunch(), "Cancelling retained a gesture");
+    input.trigger(true);
+    require(input.fire(2) && input.punchStyle() == PunchStyle::straight, "Click inherited a stale drag");
+}
 void presentation() {
     auto world = std::make_shared<viewer::PhysicsWorld>();
     const float step = viewer::PhysicsWorld::fixedStepSeconds;
@@ -244,6 +283,7 @@ void presentation() {
 int main() {
     try {
         clickBetweenSteps();
+        punchGestures();
         presentation();
         renderPartitions();
         std::cout << "Melee timing and player presentation checks passed\n";

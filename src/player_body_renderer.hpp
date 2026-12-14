@@ -1,6 +1,7 @@
 #pragma once
 #include "opengl.hpp"
 #include "player_body_pose.hpp"
+#include "player_rig.hpp"
 #include <array>
 #include <memory>
 #include <filesystem>
@@ -18,22 +19,24 @@ public:
     ~PlayerBodyRenderer();
     PlayerBodyRenderer(const PlayerBodyRenderer&) = delete;
     PlayerBodyRenderer& operator=(const PlayerBodyRenderer&) = delete;
+    void enableRig(const std::vector<PlayerSkinVertex>& skin);
     void captureBody(const PlayerBody& body, float seconds);
     void drawBody(const PlayerBody& body, const glm::mat4& projectionView, int width, int height);
     void capturePose(const PlayerBodyPose& pose, float seconds);
     // Delay trail samples to match an interpolated pose's simulation timestamp.
     void drawPose(const PlayerBodyPose& pose, const glm::mat4& projectionView, int width, int height,
-                  float secondsBehindNewest = 0, const StreetlightRenderer* lights = nullptr);
+                  float secondsBehindNewest = 0, const StreetlightRenderer* lights = nullptr,
+                  glm::vec3 viewDirection = {}, glm::vec3 tint = glm::vec3(1));
 private:
     struct Uniforms {
-        GLint transform, opacity, projectionView;
+        GLint transform, opacity, projectionView, skinned, joints, tint;
         Uniforms() = default;
         explicit Uniforms(GLuint program);
     };
     void drawBodyTrail(const PlayerBodyPose& pose, const glm::mat4& projectionView, float secondsBehindNewest,
-                       const Uniforms& uniforms);
+                       const Uniforms& uniforms, glm::vec3 viewDirection);
     struct BodySample {
-        std::array<glm::mat4, 6> arms{}; // Left upper/lower/fist, then right.
+        PlayerBodyPose pose;
         glm::vec3 hip{0};
         double time = 0;
     };
@@ -41,6 +44,8 @@ private:
     std::size_t bodyHistoryCount_ = 0;
     double bodyTime_ = 0;
     GLuint program_ = 0, vao_ = 0, buffer_ = 0;
+    GLuint rigVao_ = 0, rigBuffer_ = 0;
+    std::array<GLsizei, 2> armCounts_{};
     GLsizei vertexCount_ = 0;
     std::filesystem::path shaders_;
     std::unique_ptr<StreetlightProgram> lit_;

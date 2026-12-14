@@ -1,6 +1,6 @@
 # Punch controls on the player rig
 
-**Try layout 1 first.** A left click starts the familiar straight punch immediately. Holding
+**The game uses layout 1.** A left click starts a straight punch immediately. Holding
 the right button selects a gesture, so normal clicks don't have to wait for the game to
 decide whether you're dragging. Layout 2 is the closest to the existing axe gesture.
 
@@ -42,17 +42,10 @@ a window. To record the scripted comparison at half speed, run
 
 ## What the model can do
 
-The [preview](motion.cpp) generates the poses on the existing skeleton without extra
-animation downloads. It uses temporary closed gloves because the
-[rig](../../../src/player_rig.hpp) has a rigid hand on each side and no finger joints. A
-matching closed-hand mesh would let bare fists use the same animation. First person displays
-only the arms and gloves.
-
-[Remote players](../../../multiplayer/client/remote_locomotion.cpp) already get palm and
-elbow targets from the physical body. [First person](../../../src/player_body_renderer.cpp)
-still draws the physical parts. The multiplayer
-[client](../../../multiplayer/client/session.cpp) uses the confirmed arm pose with a
-predicted eye position. That can delay visible movement after a click.
+The [preview](motion.cpp) generates the poses on the existing skeleton
+without extra animation downloads. It uses temporary closed gloves because
+the [rig](../../../src/player_rig.hpp) has no finger joints. The live game
+uses the physical body and closed hands described below.
 
 The [timing check](timing.cpp) played one existing straight punch per hand in a stationary,
 empty scene at 60 Hz. It sampled every third tick with all three possible starting offsets
@@ -69,26 +62,21 @@ cmake --build build -j4 --target player_punch_timing
 ./build/multiplayer/player_punch_timing
 ```
 
-## Suggested implementation order
+## Live game
 
-1. Replace the first-person boxes for the existing straight punch with skinned arms. Keep
-   the existing fallback if the skin is unavailable. Use the same hand targets in both views
-   and preserve the [server's](../../../multiplayer/server/world.cpp) contact and damage
-   decisions.
-2. Start local visual motion on press. Reconcile against an accepted action ID, start tick,
-   hand and style. Blend to confirmed physical contacts on obstruction or interruption.
-   Check both cameras while walking, crouching and turning near walls.
-3. Share a small gesture recognizer between [standalone](../../../src/main.cpp) and
-   multiplayer. The [command](../../../multiplayer/protocol.hpp) carries buttons and drag
-   deltas, but the client currently filters out right-click for fists. Capture fresh
-   movement only during an armed gesture, preserve quick press/release events, and cancel on
-   focus loss, menus, switching items or entering a seat. Keep the existing tool animation
-   state separate.
-4. Add side and rising styles only once their physical paths agree with both views. The
-   [current body](../../../src/player_body.cpp) checks the next alternating hand, so
-   explicitly selected hands need server validation too. Test repeated input, early contact,
-   rejected actions and delayed packets with two clients.
+The [viewer](../../../src/main.cpp) and [multiplayer client](../../../multiplayer/client/session.cpp)
+support the hybrid layout. [Gesture recognition](../../../src/player_punch.hpp)
+starts with a fresh right press and picks a direction after 12 pixels of net
+travel. Rightward travel selects the left hook, leftward the right hook, up
+an uppercut and down a cancellation. A fresh left click throws a straight.
+The [physical body](../../../src/player_body.cpp) checks whether the selected
+hand has recovered and steers each strike toward the aim point. The
+[server](../../../multiplayer/server/world.cpp) decides all contacts and hits.
 
-This is an isolated animation and input study. Mouse feel while aiming, movement, opponents
-and hit detection still need an in-game trial. The demo leaves live controls and gameplay
-rules unchanged.
+Both views use [closed fists](../../../src/player_fists.cpp) attached to
+the [prepared model](../../../tasks/player-locomotion.md#try-the-rig-in-multiplayer).
+[First person](../../../src/player_body_renderer.cpp) brings the guard into
+view and follows the solved hand through extension. The [local preview](../../../multiplayer/client/punch_prediction.cpp)
+starts as the command goes out and blends to the server's reply. Other players
+use the usual buffered poses. Run `test_players_render` with a screenshot path
+to compare the two cameras on the same simulated strike.

@@ -36,6 +36,9 @@ Keep zombie, dog and other NPC movement, navigation and animation unchanged.
 
 The separate [punch study](../tools/player_locomotion/punch/README.md)
 compares three mouse layouts with first-person and full-body views side by side.
+The viewer and multiplayer use layout 1. Equip Punch, then left click for
+a straight or hold the right button and drag sideways for a hook or up for
+an uppercut. A downward drag cancels the gesture.
 
 The standalone OpenGL demo uses the game's [FPSController](../src/fps_controller.hpp)
 and collision system. It [blends 38 motion clips](../src/player_gaits.cpp)
@@ -189,10 +192,12 @@ python3 tools/player_locomotion/prepare.py "$HOME/Downloads/Human+LowPoly1.fbx"
 
 The last command checks the prepared model on an OpenGL display and saves
 `build/players-rig.ppm`, `build/players-rig-moving.ppm`,
-`build/players-rig-stances.ppm` and `build/players-rig-seats.ppm`. Without a screenshot
+`build/players-rig-stances.ppm`, `build/players-rig-seats.ppm` and matching
+`build/players-fists-*.ppm` and `build/players-remote-*.ppm` punch views. Without a screenshot
 argument the test uses small synthetic patches so a clean checkout can run it.
 Join a [multiplayer session](../multiplayer/README.md) to see other players move.
-The local first-person view and character editor stay unchanged.
+The same prepared model also enables skinned first-person arms in the client
+and standalone viewer. Without it, the physical box arms still work.
 
 - The preparation tool verifies the source hash, normalizes the model to
   1.8 m, binds the original edge loops and mirrors the joint weights across X.
@@ -206,8 +211,8 @@ The local first-person view and character editor stay unchanged.
   presentation clock freezes the gait while seats and hands can still follow
   their moving objects. Large corrections, long gaps, departures, reconnects,
   mission restarts and seat changes discard stale contacts.
-- [Protocol 97](../multiplayer/protocol.hpp) carries the run-up, current
-  traversal and optional grip. Rebuild both client and server. An empty
+- [Protocol 98](../multiplayer/protocol.hpp) carries the run-up, current
+  traversal, optional grip and punch confirmation. Rebuild both client and server. An empty
   hand costs no grip bytes. A held prop adds a one-byte kind, a point in metres
   and, for replicated bodies, a stable ID. A grip editor with no body adds
   only the kind. Joint matrices and model data stay on the client.
@@ -215,8 +220,11 @@ The local first-person view and character editor stay unchanged.
   painted surfaces in the bind pose and maps the front face stamp onto the head.
   Flat artwork can stretch or show seams on limbs. Living remote players use
   the rig on foot and in valid seats. Death and unavailable seats fall back
-  to the original renderer. The local view and held-object rendering stay
-  unchanged.
+  to the original renderer. The [closed fists](../src/player_fists.cpp)
+  attach to the same wrist seam in both views. The original open hands
+  remain available for carrying, crawling and climbing. The local client
+  [previews the strike](../multiplayer/client/punch_prediction.cpp) pending
+  the server's contact and recovery poses.
 
 ### Packet loss and corrections
 

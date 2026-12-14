@@ -280,6 +280,7 @@ void World::interruptConnection(std::uint32_t id) {
     auto& player = players_.at(id);
     player.pending.clear();
     player.resolved = player.lastViewSequence = 0;
+    player.punchSequence = player.punchTick = 0;
     player.started = false;
     Command neutral;
     neutral.movement.yawDegrees = player.camera.yawDegrees();
@@ -629,25 +630,27 @@ void World::step() {
                 player.reloadRequested = false;
             }
             // Resetting Weapons must not turn an already-held button into a new press.
+            const bool fistsBlocked = player.weapons.slot() == viewer::punchSlot &&
+                (seated || player.controller.movementState().vault);
             if ((player.held.objectHandling || player.held.crafting) && !command.objectHandling && !command.crafting && command.left)
                 player.triggerNeedsRelease = true;
             if (consumed && !command.left) player.triggerNeedsRelease = false;
             if ((switchedWeapon || command.reload) && command.left && player.held.left) player.triggerNeedsRelease = true;
-            if ((player.weaponSwitch.pending() || player.weaponReload.pending() || player.reloadRequested) && command.left) player.triggerNeedsRelease = true;
+            if ((fistsBlocked || player.weaponSwitch.pending() || player.weaponReload.pending() || player.reloadRequested) && command.left) player.triggerNeedsRelease = true;
             player.weapons.trigger(command.left && !handlingMode && !player.triggerNeedsRelease &&
                 !player.weaponSwitch.pending() && !player.weaponReload.pending() && !player.reloadRequested);
             if (consumed && !command.right) player.secondaryNeedsRelease = false;
-            if ((handlingMode || command.cancelInteraction || player.weaponSwitch.pending() ||
+            if ((fistsBlocked || handlingMode || command.cancelInteraction || player.weaponSwitch.pending() ||
                  player.weaponReload.pending() || player.reloadRequested) && command.right)
                 player.secondaryNeedsRelease = true;
             player.weapons.secondaryTrigger(command.right && !handlingMode && !player.secondaryNeedsRelease, now);
-            if (command.cancelInteraction || handlingMode || player.weaponSwitch.pending() ||
+            if (fistsBlocked || command.cancelInteraction || handlingMode || player.weaponSwitch.pending() ||
                 player.weaponReload.pending() || player.reloadRequested)
                 player.weapons.cancelTrigger();
             // Accept before the next input can reload/switch weapons or change aim.
             const auto& config = player.weapons.equipped().config;
             player.body.follow(player.camera.position(),player.camera.direction(),
-                !seated && player.weapons.slot()==viewer::punchSlot && !handlingMode && !player.weaponSwitch.pending());
+                player.weapons.slot() == viewer::punchSlot && !fistsBlocked && !handlingMode && !player.weaponSwitch.pending());
             const bool canThrow = !config.grenade || scene_.grenades->canThrow(player.camera.position(), *scene_.collision, config.grenade->kind);
             if (!canThrow) {
                 player.weapons.cancelTrigger();
@@ -671,16 +674,23 @@ void World::step() {
                 player.swordCombat.update(player.weapons.sword(), player.camera, now, now,
                     *scene_.collision, &scene_.zombies, &scene_.dogs, player.weapons.meleeItem(), playerVelocity);
             }
+            if (consumed && player.body.enabled())
+                player.weapons.dragPunch(command.drag);
             if (canThrow && player.weapons.fireAttempt(now, [&] {
                     if (player.weapons.slot() != viewer::punchSlot)
                         return config.grenade || (consumed && validFirearmReport(scene_, player, command));
-                    if (!player.body.canPunch()) return false;
+                    const auto style = player.weapons.punchStyle();
+                    if (!consumed || !player.body.canPunch(style)) return false;
                     // Start before a later queued command can switch or disable
                     // the body. Refresh shared aim surfaces before accepting.
                     melee_.prepare(bodies.data(), bodies.size(), &scene_.zombies, now);
-                    return melee_.punch(player.body, player.body.eyePosition(), player.camera.direction(), *scene_.collision);
+                    return melee_.punch(player.body, player.body.eyePosition(), player.camera.direction(), *scene_.collision, style);
                 }) == viewer::WeaponFireResult::fired) {
                 ++player.shots;
+                if (player.weapons.slot() == viewer::punchSlot) {
+                    player.punchSequence = command.sequence;
+                    player.punchTick = tick_;
+                }
                 if (player.weapons.slot() < 4)
                     sounds_.emit(tick_, SoundKind::shot, id, shotMuzzlePosition(player, command),
                                  static_cast<std::uint8_t>(player.weapons.slot()));
@@ -846,6 +856,10 @@ Snapshot World::snapshot(std::uint32_t id) {
             static_cast<float>(player.weaponReload.remaining(viewer::SimulationClock::instance().seconds())),
             static_cast<float>(player.weaponReload.duration()), {}, bool(player.inventory.held()) || !player.pendingInventoryActions.empty(), {}});
         s.players.back().damageEvents = player.vitals.damageEvents();
+        if (s.players.back().melee.enabled) {
+            s.players.back().punchSequence = player.punchSequence;
+            s.players.back().punchTick = player.punchTick;
+        }
         s.players.back().combatFeedback = player.combatFeedback;
         s.players.back().combatFeedback.meleeHits = player.swordCombat.hitEvents() + player.axeCombat.hitEvents() +
             player.craftedCombat.hitEvents() + player.body.hitEvents();

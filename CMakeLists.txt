@@ -460,7 +460,8 @@ viewer_warnings(viewer_fps)
 
 set(VIEWER_PLAYER_GAITS "${CMAKE_CURRENT_SOURCE_DIR}/assets/player/locomotion.json")
 add_library(viewer_player_locomotion STATIC src/player_locomotion.cpp src/player_ground.cpp src/player_terrain.cpp src/player_posture.cpp src/player_gaits.cpp
-    src/player_motion_matching.cpp src/player_inertialization.cpp src/player_rig.cpp src/player_body_ik.cpp src/player_seated.cpp src/player_skin.cpp)
+    src/player_motion_matching.cpp src/player_inertialization.cpp src/player_rig.cpp src/player_body_ik.cpp
+    src/player_seated.cpp src/player_skin.cpp src/player_fists.cpp)
 target_link_libraries(viewer_player_locomotion PUBLIC viewer_collision PRIVATE OpenSSL::Crypto)
 target_include_directories(viewer_player_locomotion SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_player_locomotion)
@@ -641,7 +642,7 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src
     src/flashlight_dust.cpp src/blood_mist_renderer.cpp src/fire_renderer.cpp src/shader_program.cpp)
 target_link_libraries(viewer_renderer PUBLIC
     viewer_birds viewer_doodads viewer_vehicle_lods viewer_model viewer_weapon_pose viewer_weapons viewer_building_batches viewer_visibility viewer_zombie_visibility viewer_camera viewer_trees viewer_forests viewer_zombies viewer_dogs viewer_sun_lighting viewer_grenades OpenGL::GL)
-target_link_libraries(viewer_renderer PRIVATE viewer_zombie_animation_buffer viewer_poles viewer_collision)
+target_link_libraries(viewer_renderer PRIVATE viewer_zombie_animation_buffer viewer_poles viewer_collision viewer_player_locomotion)
 target_link_libraries(viewer_renderer PRIVATE glfw)
 target_link_libraries(viewer_renderer PUBLIC viewer_settings_preferences)
 target_link_libraries(viewer_renderer PUBLIC viewer_bird_assets)

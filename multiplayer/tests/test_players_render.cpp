@@ -7,6 +7,8 @@
 #include "interior_fixture.hpp"
 #include "streetlight_fixture.hpp"
 #include "player_body.hpp"
+#include "player_body_renderer.hpp"
+#include "player_fists.hpp"
 #include "physics_world.hpp"
 #include "vehicle_layer.hpp"
 #include "weapon_overlay.hpp"
@@ -436,6 +438,107 @@ void riggedPlayers(const std::filesystem::path& screenshot) {
     viewer::Renderer::checkErrors("rigged players, fallbacks and streetlights");
 }
 
+void punchViews(const std::filesystem::path& screenshot) {
+    using namespace viewer;
+    Model model;
+    model.materials.emplace_back();
+    interior_fixture::quad(model, {-10,0,-10}, {-10,0,10}, {10,0,10}, {10,0,-10}, "terrain");
+    interior_fixture::bounds(model);
+    CollisionWorld world(model);
+    Renderer scene(model, VIEWER_SHADER_DIR);
+    scene.resize(width, height);
+    scene.setShadows(false); scene.setHaze(false); scene.setGroundFog(false);
+    PlayerBodyRenderer arms(VIEWER_SHADER_DIR);
+    multiplayer::PlayerRenderer other;
+    if (!screenshot.empty() && std::filesystem::exists(multiplayer::executableDirectory() / "assets/player/human.gdr")) {
+        if (!other.loadLocalRig(&arms)) throw std::runtime_error("Cannot preview first-person fists");
+    } else {
+        // A forearm triangle per side is enough to exercise both closed meshes
+        // without the private model. Discarding all hand vertices would fail.
+        std::vector<PlayerSkinVertex> skin;
+        for (int i = 0; i < 2; ++i) {
+            const playerRig::Side side(i);
+            for (auto v : {side.elbow, side.wrist + glm::vec3(.01f,0,0), side.wrist - glm::vec3(.01f,0,0)})
+                skin.push_back({v, {float(side.forearm),0,0,0}});
+        }
+        arms.enableRig(skin);
+        other.enableRig(skin, multiplayer::resourceRoot() / "assets/player/locomotion.json");
+    }
+    Camera camera;
+    camera.setPosition({0,1.7f,0}); camera.setOrientation(-90,0);
+    Camera observer;
+    observer.setPosition({1.35f,1.4f,-1.7f}); observer.setOrientation(132,-10);
+    auto physics = std::make_shared<PhysicsWorld>();
+    PlayerBody body(physics,1.7f);
+    body.follow(camera.position(), camera.direction(), true);
+    multiplayer::PlayerState player;
+    player.id = 2;
+    player.slot = punchSlot;
+    player.movement.grounded = true;
+    player.yaw = player.movement.bodyYawDegrees = -90;
+    scene.render(camera);
+    const auto empty = pixels();
+    int step = 0;
+    const auto capture = [&](const std::string& phase) {
+        player.melee = body.pose();
+        const auto palette = firstPersonPunchMatrices(player.melee, camera.direction());
+        for (int hand = 0; hand < 2; ++hand) {
+            const playerRig::Side side(hand);
+            const auto joint = [&](int bone, glm::vec3 p) {
+                return glm::vec3(palette[bone] * glm::vec4(p,1));
+            };
+            const auto separation = [&](int a, int b, glm::vec3 p) {
+                return glm::distance(joint(a,p), joint(b,p));
+            };
+            if (!(separation(side.arm,side.forearm,side.elbow) < .0001f &&
+                  separation(side.forearm,side.hand,side.wrist) < .0001f))
+                throw std::runtime_error("First-person arm detached at " + phase);
+            const auto physical = body.fistPosition(hand != 0);
+            if (glm::distance(physical, camera.position()) > .62f &&
+                !(glm::distance(joint(side.hand,side.palm), physical) < .001f))
+                throw std::runtime_error("Extended palm missed physical contact at " + phase);
+        }
+        const auto vp = camera.projection(float(width)/height) * camera.view();
+        scene.render(camera, step/60., [&] {
+            arms.drawPose(player.melee, vp, width, height, 0, scene.streetlightFrame(), camera.direction());
+        });
+        const auto first = pixels();
+        if (!screenshot.empty()) scene.writeScreenshot(screenshot.string()+"-fists-"+phase+".ppm");
+        other.updateLocomotion({player}, 1, step/60., world);
+        scene.render(observer, step/60., [&] { other.draw(observer, {player}, 1, width, height); });
+        if (!screenshot.empty()) scene.writeScreenshot(screenshot.string()+"-remote-"+phase+".ppm");
+        return first;
+    };
+    const auto guard = capture("guard");
+    if (differences(guard, empty) < 1200) throw std::runtime_error("First-person guard missing");
+    const auto advance = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            physics->step(1.f/60, [&](float dt) { body.beforeStep(dt); }, [&](float dt) {
+                body.afterStep(); arms.captureBody(body, dt);
+            });
+            ++step;
+            player.melee = body.pose();
+            other.updateLocomotion({player}, 1, step/60., world);
+        }
+    };
+    for (const auto style : {PunchStyle::straight, PunchStyle::leftHook, PunchStyle::rightHook, PunchStyle::rising}) {
+        const auto target = camera.position() + camera.direction() * body.estimatedPunchReach();
+        if (!body.punch(camera.direction(), &target, style)) throw std::runtime_error("Punch did not start");
+        advance(5);
+        const auto id = std::to_string(int(style));
+        const auto middle = capture(id + "-mid");
+        advance(4);
+        if (differences(capture(id), guard) < 1000 || differences(guard, middle) < 1000)
+            throw std::runtime_error("First-person strike stayed in guard");
+        advance(65);
+    }
+    streetlight_fixture::Lamp lamp;
+    scene.setNight(true);
+    scene.setStreetlights(lamp.poles);
+    capture("night");
+    Renderer::checkErrors("first person punch poses");
+}
+
 void check(const std::filesystem::path& screenshot) {
     viewer::Model model; model.materials.emplace_back();
     auto& glass = model.materials[0]; glass.alphaMode = "BLEND"; glass.unlit = true;
@@ -480,6 +583,7 @@ void check(const std::filesystem::path& screenshot) {
     leaningPlayers(screenshot);
     dayNightPlayers(renderer, screenshot);
     riggedPlayers(screenshot);
+    punchViews(screenshot);
     viewer::Renderer::checkErrors("multiplayer players and glass");
 }
 }

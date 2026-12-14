@@ -1,6 +1,7 @@
 #include "server/world.hpp"
 #include "melee_grip.hpp"
 #include "client/snapshots.hpp"
+#include "client/punch_prediction.hpp"
 #include "player_body_pose.hpp"
 #include "box_layer.hpp"
 #include "zombie_replication_fixture.hpp"
@@ -78,6 +79,16 @@ void poseProtocol() {
     rejects([&]{encode(bad);},"Invalid punching hand was accepted");
     bad=s; bad.players[0].melee.returning=2;
     rejects([&]{encode(bad);},"A hand cannot strike and retract simultaneously");
+    bad=s; bad.players[0].melee.styles[1]=viewer::PunchStyle::leftHook;
+    rejects([&]{encode(bad);},"Wrong-handed hook accepted");
+    bad=s; bad.players[0].melee.styles[0]=viewer::PunchStyle::leftHook;
+    rejects([&]{encode(bad);},"Idle hand retained a hook");
+    bad=s; bad.players[0].melee.styles[1]=static_cast<viewer::PunchStyle>(255);
+    rejects([&]{encode(bad);},"Unknown punch style accepted");
+    bad=s; bad.players[0].melee.ready=3;
+    rejects([&]{encode(bad);},"Striking hand reported as ready");
+    bad=s; bad.players[0].punchSequence=1; bad.players[0].punchTick=1;
+    rejects([&]{encode(bad);},"Confirmation ahead of server accepted");
     bad=s; bad.players[0].slot=0;
     rejects([&]{encode(bad);},"A firearm-equipped player published a melee body");
     bad=s; bad.players[0].vehicle=0; bad.players[0].seat=0;
@@ -580,6 +591,118 @@ void swordCorpseUpgrade(const Options& options) {
             "Sword corpse upgrade repeated the attack or allocated another rig");
 }
 
+void directionalFists(const Options& options) {
+    using viewer::PunchStyle;
+    Scene scene(options); openScene(scene);
+    scene.zombies.instances.clear(); scene.zombies.rebuildSpatialIndex();
+    World world(scene);
+    const auto id = world.join();
+    const auto observer = world.join();
+    world.submit(id, Commands{{fists(1)}});
+    for (int n=0; n<600 && !world.players().at(id).body.enabled(); ++n) world.step();
+    const auto guard = wire(world.snapshot(id)).players.front();
+    require(guard.melee.enabled && guard.melee.ready == 3, "Missing hand readiness on join");
+    const auto arm = std::size_t(viewer::PlayerBodyPart::leftFist);
+    const auto eye = guard.melee.eye;
+    const auto position = [arm](const auto& pose) { return glm::vec3(pose.parts[arm][3]); };
+    const auto drag = [](std::uint64_t seq, glm::vec2 pixels) {
+        auto c = fists(seq); c.right = true; c.drag = pixels;
+        const auto bytes = encode(Commands{{c}});
+        return std::get<Commands>(decode(bytes.data(),bytes.size())).commands.front();
+    };
+    PunchPrediction preview;
+    preview.reconcile(guard, world.tick(), 0);
+    auto first = drag(2,{7,0}), second = drag(3,{5,0});
+    preview.advance(first, .01, eye, *scene.collision);
+    preview.advance(second, .03, eye, *scene.collision);
+    const auto predicted = preview.sample(.10, eye);
+    require(predicted.striking == 1 && predicted.styles[0] == PunchStyle::leftHook &&
+            position(predicted).x < position(guard.melee).x - .06f &&
+            world.players().at(id).shots == 0, "Local hook waited for authority or touched the scene");
+    const auto shifted = preview.sample(.10, eye + glm::vec3(2,0,1));
+    require(glm::distance(position(shifted), position(predicted)+glm::vec3(2,0,1)) < .0001f,
+            "Predicted hand did not follow the local eye");
+
+    // Both clients use the same confirmation, even when the triggering pair
+    // is retransmitted and an older command was already consumed.
+    world.submit(id, Commands{{first,second}});
+    world.step();
+    require(world.players().at(id).shots == 0,"Insufficient travel accepted");
+    world.submit(id, Commands{{first,second}});
+    world.step();
+    const auto ack = wire(world.snapshot(id)).players.front();
+    const auto peer = wire(world.snapshot(observer)).players.front();
+    require(ack.shots == 1 && ack.punchSequence == 3 && ack.punchTick == world.tick() &&
+            ack.melee.styles[0] == PunchStyle::leftHook && ack.melee.striking == 1 &&
+            ack.melee.nextRight && peer.punchSequence == 3 && peer.melee.styles == ack.melee.styles,
+            "Observer lost authoritative hook hand, style or trigger");
+    preview.reconcile(ack, world.tick(), .10);
+    require(glm::distance(position(predicted), position(preview.sample(.10, eye))) < .0001f,
+            "Delayed acceptance rewound the predicted hook");
+    auto contact = ack;
+    contact.melee.striking = 0; contact.melee.returning = 1;
+    preview.reconcile(contact, world.tick()+1, .11);
+    preview.reconcile(ack, world.tick(), .12);
+    const auto stopped = preview.sample(.15, ack.melee.eye);
+    require(stopped.returning == 1 && glm::distance(position(stopped), position(contact.melee)) < .0001f,
+            "Early contact or stale packets continued a predicted punch");
+    for (std::uint64_t seq=4; seq<=70; ++seq) {
+        world.submit(id, Commands{{drag(seq,{0,20})}}); world.step();
+    }
+    require(world.players().at(id).shots==1,"Held right button repeated after cooldown");
+    world.submit(id, Commands{{fists(71),drag(72,{0,-15}),drag(73,{0,30}),fists(74)}});
+    for (int n=0; n<5 && world.players().at(id).resolved<74; ++n) world.step();
+    require(world.players().at(id).shots==1,"Cancelled gesture survived a command burst");
+    world.submit(id, Commands{{drag(75,{0,15})}}); world.step();
+    const auto rising = wire(world.snapshot(id)).players.front();
+    require(rising.shots==2 && rising.punchSequence==75 && rising.melee.styles[1]==PunchStyle::rising &&
+            rising.melee.striking==2 && !rising.melee.nextRight, "Rising input lost the next alternating hand");
+
+    // Interrupt a partial gesture with a vault. Holding the button beyond
+    // touchdown must not arm a new gesture on either side of the connection.
+    for (std::uint64_t seq=76; seq<=145; ++seq) {
+        world.submit(id, Commands{{fists(seq)}}); world.step();
+    }
+    const auto& player = world.players().at(id);
+    auto& controller = const_cast<viewer::FPSController&>(player.controller);
+    world.submit(id, Commands{{drag(146,{6,0})}}); world.step();
+    const auto ground = controller.movementState();
+    auto airborne = ground;
+    airborne.grounded = false;
+    airborne.vault = viewer::PlayerVault{ground.feet, ground.feet+glm::vec3(0,.8f,-.6f),
+                                         ground.feet+glm::vec3(0,0,-1.54f), .33f};
+    controller.restoreMovement(airborne);
+    world.submit(id, Commands{{drag(147,{1,0})}}); world.step();
+    require(!player.body.enabled(), "Vault kept the punching body active");
+    controller.restoreMovement(ground);
+    world.submit(id, Commands{{drag(148,{18,0})}}); world.step();
+    require(player.body.enabled() && player.shots==2, "Interrupted hook fired after landing");
+    world.submit(id, Commands{{fists(149)}}); world.step();
+    world.submit(id, Commands{{drag(150,{-18,0})}}); world.step();
+    require(player.shots==3 && player.body.pose().styles[1]==PunchStyle::rightHook,
+            "Fresh right hook after landing was lost");
+
+    PunchPrediction rejected;
+    rejected.reconcile(guard,1,1);
+    rejected.advance(fists(2,true),1.01,eye,*scene.collision);
+    require(rejected.sample(1.07,eye).striking==2,"A normal click did not predict immediately");
+    auto no = guard; no.resolved=2;
+    rejected.reconcile(no,2,1.08);
+    require(!rejected.sample(1.14,eye).striking,"Rejected motion retained an active hand");
+    rejected.advance(fists(3,true),1.15,eye,*scene.collision);
+    require(!rejected.sample(1.16,eye).striking,"Rejection retried without a fresh press");
+    rejected.advance(fists(4),1.17,eye,*scene.collision);
+    rejected.advance(fists(5,true),1.18,eye,*scene.collision);
+    require(rejected.sample(1.20,eye).striking==2,"Rejected local punch consumed cooldown");
+    no.resolved=5; no.melee={}; no.slot=0;
+    rejected.reconcile(no,3,1.21);
+    require(!rejected.sample(1.22,eye).enabled,"Unequip retained prediction");
+    auto back = guard; back.resolved=5;
+    rejected.reconcile(back,4,1.23);
+    rejected.advance(fists(6,true),1.24,eye,*scene.collision);
+    require(!rejected.sample(1.27,eye).striking,"Re-equipping predicted a held click twice");
+}
+
 void interpolation(const Options& options) {
     Scene scene(options);
     auto physics=std::make_shared<viewer::PhysicsWorld>(); viewer::PlayerBody body(physics,1.7f);
@@ -608,6 +731,7 @@ int main(int argc,char** argv) {
         Options options; options.map=argv[1]; options.zombieCount=0; options.trees=options.forests=false;
         poseProtocol(); swordAuthority(options); axeAuthority(options); thrustAuthority(options); currentVelocityForCraftedContact(options); authoritativeSwingMovement(options); swordCorpseUpgrade(options); authoritativeHits(options); rejectedPunches(options); movingTargetContactsMatchSnapshot(options);
         runningPunchStartsAtSolvedEye(options); simultaneousSharedImpact(options); seatedFists(options); interpolation(options);
+        directionalFists(options);
         std::cout<<"Multiplayer melee authority, shared contacts, replication and cleanup passed\n";
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }

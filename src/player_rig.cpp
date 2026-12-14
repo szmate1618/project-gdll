@@ -1,5 +1,6 @@
 #include "player_rig.hpp"
 #include "player_body_ik.hpp"
+#include "player_fists.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -111,6 +112,68 @@ void poseArm(Arm& arm, const playerRig::Side& side, vec3 shoulder, const PlayerL
         reachFor(arm, side, shoulder, goal.wrist, goal.elbow - shoulder, goal.hand, goal.rollAxis, goal.weight);
 }
 } // namespace
+
+PlayerUpperBody::Target punchTarget(const PlayerBodyPose& pose, int hand) {
+    const auto fist = std::size_t(hand ? PlayerBodyPart::rightFist : PlayerBodyPart::leftFist);
+    PlayerUpperBody::Target goal;
+    goal.weight = 1;
+    goal.palm = vec3(pose.parts[fist][3]);
+    goal.elbow = 2.f * vec3(pose.parts[fist - 1][3]) - goal.palm;
+    const auto direction = goal.palm - goal.elbow;
+    if (glm::length(direction) < .001f) return goal;
+    const auto& chest = pose.parts[std::size_t(PlayerBodyPart::upperTorso)];
+    const vec3 right = glm::length(vec3(chest[0])) > .001f ? glm::normalize(vec3(chest[0])) : left;
+    const auto inward = (hand ? -1.f : 1.f) * right;
+    auto along = glm::normalize(direction);
+    switch (pose.styles[hand]) {
+        case PunchStyle::rightHook:
+        case PunchStyle::leftHook: along += .42f * inward; break;
+        case PunchStyle::rising: along += .52f * up; break;
+        default: break;
+    }
+    goal.orientation = glm::quat_cast(frame(along, inward));
+    return goal;
+}
+
+PlayerPalette firstPersonPunchMatrices(const PlayerBodyPose& body, vec3 viewDirection) {
+    PlayerPalette skin;
+    skin.fill(mat4(1));
+    if (!body.enabled) return skin;
+    const auto& chest = body.parts[std::size_t(PlayerBodyPart::upperTorso)];
+    const auto right = glm::normalize(vec3(chest[0]));
+    const auto forward = -glm::normalize(vec3(chest[2]));
+    if (glm::length(viewDirection) < .001f) viewDirection = forward;
+    const auto viewRight = glm::length(glm::cross(viewDirection, up)) < .001f ? right :
+        glm::normalize(glm::cross(viewDirection, up));
+    const auto viewUp = glm::cross(viewRight, viewDirection);
+    const float scale = glm::length(vec3(chest[0])) / .38f;
+    const mat3 torso(-right, glm::normalize(vec3(chest[1])), forward);
+    skin[playerRig::chest] = place({0,1.38f,-.025f}, vec3(chest[3]), torso);
+    for (int i = 0; i < 2; ++i) {
+        const playerRig::Side side(i);
+        const auto goal = punchTarget(body, i);
+        const auto& upper = body.parts[std::size_t(i ? PlayerBodyPart::rightUpperArm : PlayerBodyPart::leftUpperArm)];
+        const auto shoulder = vec3(upper[3]) - .5f * vec3(upper[1]);
+        // The tightly folded physical guard sits below the near field. Bring
+        // it into the lower corners of the view, fading to the exact solved
+        // palm as the arm extends. Never move a physical collision proxy.
+        const auto guard = shoulder + scale * (.01f * side.s * right - .017f * torso[1] + .08f * forward);
+        const float rest = 1.f - glm::smoothstep(.015f, .42f, glm::distance(goal.palm, guard) / scale);
+        const auto home = body.eye + scale * (.425f * viewDirection - .137f * viewUp - .197f * side.s * viewRight);
+        const auto palm = glm::mix(goal.palm, home, rest);
+        const auto guardFrame = frame(.86f * viewUp + .48f * viewDirection + .18f * side.s * viewRight,
+                                      side.s * viewRight);
+        const auto rotation = blend(goal.orientation ? glm::mat3_cast(*goal.orientation) : guardFrame,
+                                    guardFrame, rest) * glm::transpose(side.palmFrame());
+        const auto wrist = palm - rotation * (side.palm - side.wrist);
+        const auto elbow = glm::mix(goal.elbow, shoulder - scale * (.28f * viewUp + .09f * side.s * viewRight), rest);
+        skin[side.collar] = place(side.shoulder, shoulder, torso);
+        skin[side.arm] = segment(side.shoulder, side.elbow, shoulder, elbow, -right);
+        skin[side.forearm] = segment(side.elbow, side.wrist, elbow, wrist, -right);
+        skin[side.hand] = place(side.wrist, wrist, rotation);
+    }
+    return skin;
+}
 
 PlayerPalette playerSkinMatrices(const PlayerLocomotionPose& pose, const PlayerUpperBody& body) {
     using namespace playerRig;

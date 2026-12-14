@@ -10,6 +10,7 @@
 #include <cstdint>
 #include "weapon_config.hpp"
 #include "sword_melee.hpp"
+#include "player_punch.hpp"
 #include "inventory/item.hpp"
 
 namespace viewer {
@@ -51,6 +52,9 @@ public:
     const WeaponState& equipped() const { return weapons_[slot_]; }
     const WeaponState& state(std::size_t slot) const { return weapons_.at(slot); }
     void trigger(bool held);
+    void dragPunch(glm::vec2 pixels);
+    bool draggingPunch() const { return punchDrag_.held(); }
+    PunchStyle punchStyle() const { return punchStyle_; }
     SwordMelee& sword() { return sword_; }
     const SwordMelee& sword() const { return sword_; }
     // Directional tools share drag and recovery; combat owns contact policy.
@@ -105,6 +109,8 @@ private:
     std::array<float,3> swingMovementScales_{{1,1,1}}; // Sword, axe, crafted; derived when definitions change.
     std::size_t slot_ = 0;
     bool held_ = false, pressed_ = false;
+    PunchDrag punchDrag_;
+    PunchStyle punchStyle_ = PunchStyle::straight;
     bool emptyClicked_ = false;
     bool reloading_ = false;
     bool secondaryHeld_ = false; // Survives cancellation until a physical release.

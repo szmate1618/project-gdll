@@ -15,6 +15,7 @@
 #include "sleep_watch.hpp"
 #include "resources.hpp"
 #include "prediction.hpp"
+#include "punch_prediction.hpp"
 #include "snapshots.hpp"
 #include "firearm_hits.hpp"
 #include "signals.hpp"
@@ -297,7 +298,8 @@ void key(GLFWwindow* window, int code, int, int action, int) {
     }
     if (code == GLFW_KEY_L) in.flashlight = !in.flashlight;
     if (code == GLFW_KEY_0 || code == GLFW_KEY_GRAVE_ACCENT || (code >= GLFW_KEY_1 && code <= GLFW_KEY_9)) {
-        in.cancelInteraction |= in.handling() || viewer::directionalMeleeSlot(in.equippedSlot);
+        in.cancelInteraction |= in.handling() || viewer::directionalMeleeSlot(in.equippedSlot) || in.equippedSlot == viewer::punchSlot;
+        if (in.equippedSlot == viewer::punchSlot) in.suppressRightUntilRelease |= in.rightHeld;
         in.actionSelection.highlight((code == GLFW_KEY_0 || code == GLFW_KEY_GRAVE_ACCENT) ? 0 : code - GLFW_KEY_1 + 1);
         in.suppressLeftUntilRelease |= in.leftHeld;
         in.leftPressed = false;
@@ -353,11 +355,17 @@ void mouse(GLFWwindow* window, double x, double y) {
     const bool meleeDrag = viewer::directionalMeleeSlot(in.equippedSlot) && in.leftHeld && !in.suppressLeftUntilRelease &&
         !in.handling() && !in.driver.occupied() && !in.weaponSwitching && !in.actionSelection.open();
     const bool rotateGrip = in.handling() && in.rightHeld && !in.suppressRightUntilRelease;
-    if (!meleeDrag && !rotateGrip) {
+    const bool fists = in.equippedSlot == viewer::punchSlot && !in.handling();
+    const bool punchDrag = fists && in.rightHeld && !in.suppressRightUntilRelease && !in.driver.occupied() &&
+        !in.weaponSwitching && !in.actionSelection.open() && !in.signalMouseSuppressed;
+    if (!meleeDrag && !rotateGrip && !punchDrag) {
         if (in.freehandCursor()) in.camera.look(dx * .5f, 0);
         else in.camera.look(dx, dy);
     }
-    in.drag = glm::clamp(in.drag + glm::vec2(dx, dy), glm::vec2(-2000), glm::vec2(2000));
+    // A quick drag and release can both precede the next command. Subsequent
+    // camera movement must not overwrite those captured pixels.
+    if (!fists || punchDrag)
+        in.drag = glm::clamp(in.drag + glm::vec2(dx, dy), glm::vec2(-2000), glm::vec2(2000));
 }
 void button(GLFWwindow* window, int buttonCode, int action, int) {
     auto& in = input(window);
@@ -430,6 +438,11 @@ void button(GLFWwindow* window, int buttonCode, int action, int) {
     }
     if (buttonCode == GLFW_MOUSE_BUTTON_RIGHT &&
         (in.handling() || in.canThrowGrenade || viewer::directionalMeleeSlot(in.equippedSlot))) in.rightPressed = true;
+    if (buttonCode == GLFW_MOUSE_BUTTON_RIGHT && in.equippedSlot == viewer::punchSlot && !in.handling()) {
+        in.suppressRightUntilRelease |= in.actionSelection.open();
+        in.rightPressed = !in.suppressRightUntilRelease;
+        in.drag = {};
+    }
     if (buttonCode == GLFW_MOUSE_BUTTON_RIGHT && in.canScope && !in.handling()) in.camera.cycleViewMode();
 }
 void scroll(GLFWwindow* window, double, double y) {
@@ -447,7 +460,8 @@ void scroll(GLFWwindow* window, double, double y) {
         in.hud->mouseWheel(static_cast<float>(y));
     }
     if (viewer::hudShowsGameplay(in.hudScreen) && in.capture && std::isfinite(y) && y != 0) {
-        in.cancelInteraction |= in.handling() || viewer::directionalMeleeSlot(in.equippedSlot);
+        in.cancelInteraction |= in.handling() || viewer::directionalMeleeSlot(in.equippedSlot) || in.equippedSlot == viewer::punchSlot;
+        if (in.equippedSlot == viewer::punchSlot) in.suppressRightUntilRelease |= in.rightHeld;
         in.actionSelection.cycle(y > 0 ? 1 : -1, in.actions, in.equippedSlot);
         in.suppressLeftUntilRelease |= in.leftHeld;
         in.leftPressed = false;
@@ -592,8 +606,8 @@ struct Graphics {
         renderer->loadGrenadeModel(multiplayer::weaponModelDirectory() / "he_grenade.glb");
         renderer->loadGrenadeModel(multiplayer::weaponModelDirectory() / "molotov.glb", viewer::GrenadeKind::molotov);
         players = std::make_unique<multiplayer::PlayerRenderer>(weapon.get());
-        players->loadLocalRig();
         body = std::make_unique<viewer::PlayerBodyRenderer>(shaders);
+        players->loadLocalRig(body.get());
         birds = std::make_unique<viewer::BirdRenderer>(shaders, multiplayer::resourceRoot() / "assets/pigeon/flock.json");
         viewer::AudioOptions audioOptions;
         audioOptions.directory = multiplayer::audioDirectory();
@@ -700,7 +714,8 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
         (in.freehandCursor() ? in.equipmentGripHeld : in.handling() ? in.leftHeld : (in.leftPressed || in.leftHeld));
     c.right = !in.driver.occupied() && !c.cancelInteraction && !in.suppressRightUntilRelease && !in.wheelOpen && !in.signalMouseSuppressed &&
         !in.weaponSwitching && !in.weaponReloading && in.slot == in.equippedSlot &&
-        (in.handling() || in.canThrowGrenade || viewer::directionalMeleeSlot(in.equippedSlot)) &&
+        (in.handling() || in.canThrowGrenade || viewer::directionalMeleeSlot(in.equippedSlot) ||
+         (in.equippedSlot == viewer::punchSlot && !in.actionSelection.open())) &&
         (in.rightPressed || in.rightHeld);
     c.throwHeld = in.handling() && !in.driver.occupied() && !c.cancelInteraction && !in.suppressThrowUntilRelease &&
         !in.weaponSwitching && !in.weaponReloading && in.slot == in.equippedSlot && (in.throwPressed || in.throwHeld);
@@ -794,6 +809,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     double ownStateReceivedAt = 0;
     std::uint64_t localMeleeCommand = 0;
 #ifdef MP_GRAPHICS
+    PunchPrediction localPunch;
     bool inputWasPaused = false;
     bool showingBriefingTitle = false;
     double lastDamageSeconds = -1;
@@ -831,6 +847,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             birds = {};
             birdCheckpointRequested = false;
 #ifdef MP_GRAPHICS
+            localPunch = {};
             if (graphics.players) {
                 graphics.players->resetLocomotion();
                 for (const auto& player : voiceRoster.players) graphics.players->removeAppearance(player.player);
@@ -961,6 +978,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     scene.doors->reset();
 #ifdef MP_GRAPHICS
                     in.combatCamera={};
+                    localPunch = {};
                     if (graphics.players) graphics.players->resetLocomotion();
                     if (graphics.hud) graphics.hud->resetMissionInteraction();
 #endif
@@ -1061,6 +1079,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     }
 #ifdef MP_GRAPHICS
                     graphics.weaponFeedback.reconcile(p);
+                    localPunch.reconcile(p, snapshot->tick, now);
 #endif
                     ownStateReceivedAt = now;
                     prediction.reconcile(p,*scene.collision);
@@ -1254,6 +1273,13 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #endif
                 const auto firingCamera = in.driver.firingCamera(*scene.vehicles, in.camera, *scene.collision, targetDistance);
                 auto nextCommand = command(in, graphics.window, options.bot, now, swayScale(), &firingCamera);
+#ifdef MP_GRAPHICS
+                if (in.equippedSlot == viewer::punchSlot && !in.handling() && prediction.controller().movementState().vault) {
+                    in.suppressLeftUntilRelease |= in.leftHeld;
+                    in.suppressRightUntilRelease |= in.rightHeld;
+                    nextCommand.left = nextCommand.right = false;
+                }
+#endif
                 if (ownState.arena) constrainArenaCommand(nextCommand,ownState.health>0 && !ownState.arena->finished);
                 if (nextCommand.crafting && !in.crafting()) in.craftingExitSequence = prediction.nextSequence();
                 const bool directional = viewer::directionalMeleeSlot(in.equippedSlot);
@@ -1267,7 +1293,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 in.sword.trigger(directional && nextCommand.slot == in.equippedSlot &&
                     nextCommand.left && !nextCommand.objectHandling && !nextCommand.crafting);
                 const bool predictingMelee = localMeleeCommand || confirmedSwing.elapsed < 0;
-                if (!predictingMelee && nextCommand.right) in.suppressRightUntilRelease |= in.rightHeld;
+                if (directional && !predictingMelee && nextCommand.right) in.suppressRightUntilRelease |= in.rightHeld;
                 in.sword.thrust(directional && nextCommand.slot == in.equippedSlot &&
                     nextCommand.right && predictingMelee && !nextCommand.objectHandling && !nextCommand.crafting);
                 if (!directional || nextCommand.slot != in.equippedSlot || nextCommand.cancelInteraction ||
@@ -1298,6 +1324,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 // Predict presentation before enqueueing so its mist marker is
                 // retained in the same numbered command and all retransmits.
                 nextCommand.sequence = prediction.nextSequence();
+                localPunch.advance(nextCommand, now, prediction.eye(), *scene.collision);
                 if (std::exchange(in.slotRequestQueued, false)) in.slotRequest = nextCommand.sequence;
                 multiplayer::WeaponFeedback feedback;
                 if (inventory) {
@@ -1476,16 +1503,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 renderer.setDayNightLighting(lighting);
                 if (!in.inSleepSession) renderer.updateZombies(scene.zombies);
                 viewer::PlayerBodyPose ownBody;
-                if (prediction.ready() && !in.driver.occupied() && !in.handling() && in.slot==viewer::punchSlot && ownState.slot==viewer::punchSlot) {
-                    // Local hands use the newest confirmed pose, without the
-                    // remote interpolation delay; movement remains predicted.
-                    ownBody = ownState.melee;
-                    if (ownBody.enabled) {
-                        const auto translation = in.camera.position()-ownBody.eye;
-                        ownBody.eye += translation;
-                        for (auto& part : ownBody.parts) part[3] += glm::vec4(translation,0);
-                    }
-                }
+                if (prediction.ready() && !in.driver.occupied() && !in.handling() && !in.inSleepSession &&
+                    !prediction.controller().movementState().vault && in.slot == viewer::punchSlot && ownState.slot == viewer::punchSlot)
+                    ownBody = localPunch.sample(now, in.camera.position());
                 graphics.body->capturePose(ownBody,static_cast<float>(dt));
                 graphics.gpuTimer->begin();
                 const auto renderStart = Clock::now();
@@ -1495,7 +1515,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     graphics.players->draw(viewCamera, snapshots.players(), self, renderWidth, renderHeight,
                                            snapshots.animationSeconds(), dayNightTint, renderer.streetlightFrame());
                     graphics.body->drawPose(ownBody, viewCamera.projection(renderAspect) * viewCamera.view(),
-                                            renderWidth, renderHeight, 0, renderer.streetlightFrame());
+                                            renderWidth, renderHeight, 0, renderer.streetlightFrame(), viewCamera.direction(), dayNightTint);
                     const auto cameraAtmosphere = renderer.cameraAtmosphere();
                     graphics.birds->draw(viewCamera,renderAspect,snapshots.animationSeconds(),birds.sample(snapshots.animationSeconds()),
                                          dayNightTint, &cameraAtmosphere);
@@ -1608,6 +1628,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         if (flock.control.mode==viewer::boid::Mode::gathering || flock.control.mode==viewer::boid::Mode::swooping) {
                             hudState.prompt="Birds diving! Move aside, duck or reach cover"; break;
                         }
+                if (hudState.prompt.empty() && ownState.slot == viewer::punchSlot && !in.handling())
+                    hudState.prompt = viewer::punchPrompt;
                 if (hudState.prompt.empty() && viewer::directionalMeleeSlot(ownState.slot))
                     hudState.prompt = "Left click + drag: swing / Right click: thrust";
                 if (now - lastSnapshot > 1 || (prediction.outstanding() && now - lastCommandProgress > 1))
@@ -1650,7 +1672,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                             }) : std::optional<viewer::VehicleSeatRef>{};
                     const auto title = "Godollo | Player " + std::to_string(self) + " | " +
                         (ownState.race ? raceProgressLabel(*ownState.race) : in.driver.occupied() ? (in.driver.driving() ? "Driving | WASD, Space brake, Enter exit, Alt camera" : "Passenger | Mouse look, Enter exit, Alt camera") :
-                         in.handling() ? "Object handling" : "Combat") + (ownState.slot==viewer::punchSlot ? " | Fists: left click punch" : viewer::directionalMeleeSlot(ownState.slot) ? " | Left-drag: swing, right click: thrust" :
+                         in.handling() ? "Object handling" : "Combat") + (ownState.slot==viewer::punchSlot ? " | Punch: left click or right-drag" : viewer::directionalMeleeSlot(ownState.slot) ? " | Left-drag: swing, right click: thrust" :
                             " | Ammo " + std::to_string(ownState.loaded) + "/" + std::to_string(ownState.reserve))
                         + (entry ? " | " + viewer::vehicleEntryLabel(*scene.vehicles, *entry) : "")
                         + " | " + std::to_string(fps) + " FPS | GPU " + gpuTime

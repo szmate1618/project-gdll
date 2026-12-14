@@ -1,4 +1,5 @@
 #include "remote_locomotion.hpp"
+#include "player_fists.hpp"
 #include "fps_controller.hpp"
 #include "ground_items.hpp"
 #include "vehicle_layer.hpp"
@@ -155,12 +156,9 @@ void upperBody(viewer::PlayerUpperBody& pose, const PlayerState& player, const v
         auto& target = pose.targets[i];
         const auto& contact = i == 0 ? contacts.left : contacts.right;
         if (body.enabled) {
-            target.orientation.reset();
-            const auto part = i == 0 ? viewer::PlayerBodyPart::leftFist : viewer::PlayerBodyPart::rightFist;
-            const auto fist = static_cast<std::size_t>(part);
-            target.palm = glm::vec3(body.parts[fist][3]);
-            // The adjacent lower-arm box is centred halfway along the link.
-            target.elbow = 2.f * glm::vec3(body.parts[fist - 1][3]) - target.palm;
+            const float previousWeight = target.weight;
+            target = viewer::punchTarget(body, i);
+            target.weight = previousWeight;
         } else if (contact) {
             target.palm = contact->palm;
             target.orientation = contact->orientation;

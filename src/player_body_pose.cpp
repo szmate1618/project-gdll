@@ -13,7 +13,13 @@ glm::quat orientation(const glm::mat4& m, glm::vec3 size) {
 }
 }
 bool validPlayerBodyPose(const PlayerBodyPose& pose) {
-    if (!pose.enabled) return pose.striking == 0 && pose.returning == 0;
+    if (!pose.enabled) return pose.striking == 0 && pose.returning == 0 && pose.ready == 0;
+    if (pose.ready > 3 || (pose.ready & pose.striking)) return false;
+    for (int i = 0; i < 2; ++i) {
+        const auto style = pose.styles[i];
+        if (style > PunchStyle::rising || punchRight(style, i != 0) != (i != 0)) return false;
+        if (style != PunchStyle::straight && !((pose.striking | pose.returning) & (1u << i))) return false;
+    }
     if (pose.striking > 3 || pose.returning > 3 || (pose.striking & pose.returning)) return false;
     for (int axis=0; axis<3; ++axis) if (!std::isfinite(pose.eye[axis])) return false;
     for (const auto& m : pose.parts) {

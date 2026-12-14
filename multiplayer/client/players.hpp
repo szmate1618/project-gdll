@@ -8,7 +8,7 @@
 #include <map>
 #include <memory>
 
-namespace viewer { class WeaponOverlay; class StreetlightRenderer; class StreetlightProgram; }
+namespace viewer { class WeaponOverlay; class StreetlightRenderer; class StreetlightProgram; class PlayerBodyRenderer; }
 
 namespace multiplayer {
 class PlayerRenderer {
@@ -17,7 +17,7 @@ public:
     explicit PlayerRenderer(viewer::WeaponOverlay* sharedWeapon = nullptr);
     ~PlayerRenderer();
     // Optional client-only asset. Missing or invalid private data leaves the normal renderer active.
-    bool loadLocalRig();
+    bool loadLocalRig(viewer::PlayerBodyRenderer* firstPerson = nullptr);
     void enableRig(const std::vector<viewer::PlayerSkinVertex>& mesh, const std::filesystem::path& clips);
     void updateLocomotion(const std::vector<PlayerState>& players, std::uint32_t self, double seconds,
                           const viewer::CollisionWorld& world, PlayerPoseSources sources = {});
@@ -39,6 +39,8 @@ private:
     GLuint program_ = 0, vao_ = 0, vbo_ = 0;
     GLuint rigVao_ = 0, rigVbo_ = 0;
     GLsizei rigCount_ = 0;
+    struct HandRange { GLint open, closed; GLsizei openCount, closedCount; };
+    std::array<HandRange, 2> hands_{};
     std::unique_ptr<RemoteLocomotion> locomotion_;
     struct Uniforms {
         GLint lean, matrix, color, textured, dayNightTint, projectionView, skinned, joints;

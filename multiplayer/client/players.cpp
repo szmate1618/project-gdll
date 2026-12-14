@@ -1,5 +1,7 @@
 #include "scene_depth.hpp"
 #include "players.hpp"
+#include "player_body_renderer.hpp"
+#include "player_fists.hpp"
 #include "player_dimensions.hpp"
 #include "application_paths.hpp"
 #include "character_canvas.hpp"
@@ -113,7 +115,7 @@ PlayerRenderer::~PlayerRenderer() {
     glDeleteBuffers(1, &rigVbo_); glDeleteVertexArrays(1, &rigVao_);
     glDeleteBuffers(1, &vbo_); glDeleteVertexArrays(1, &vao_); glDeleteProgram(program_);
 }
-bool PlayerRenderer::loadLocalRig() {
+bool PlayerRenderer::loadLocalRig(viewer::PlayerBodyRenderer* firstPerson) {
     try {
         const auto& directory = executableDirectory();
         const auto model = directory / "assets/player/human.gdr";
@@ -124,7 +126,9 @@ bool PlayerRenderer::loadLocalRig() {
         if ((!keyPath || !*keyPath) && directory == resourceRoot()) return false;
         const auto key = keyPath && *keyPath ? std::filesystem::u8path(keyPath) :
             directory.parent_path() / "private-player/human.key";
-        enableRig(viewer::loadPlayerSkin(model, key), clips);
+        const auto skin = viewer::loadPlayerSkin(model, key);
+        enableRig(skin, clips);
+        if (firstPerson) firstPerson->enableRig(skin);
         return true;
     } catch (const std::exception& e) {
         std::cerr << "Using the standard player body. " << e.what() << '\n';
@@ -135,8 +139,21 @@ bool PlayerRenderer::loadLocalRig() {
 void PlayerRenderer::enableRig(const std::vector<viewer::PlayerSkinVertex>& mesh, const std::filesystem::path& clips) {
     if (locomotion_ || mesh.empty() || mesh.size() % 3) throw std::invalid_argument("Invalid player rig setup");
     auto playback = std::make_unique<RemoteLocomotion>(clips);
-    upload(rigVao_, rigVbo_, projectAppearance(mesh));
-    rigCount_ = static_cast<GLsizei>(mesh.size());
+    viewer::PlayerFistMesh parts(mesh);
+    auto& combined = parts.torso;
+    for (const auto& arm : parts.arms) combined.insert(combined.end(), arm.begin(), arm.end());
+    rigCount_ = static_cast<GLsizei>(combined.size());
+    for (int i = 0; i < 2; ++i) {
+        hands_[i].open = static_cast<GLint>(combined.size());
+        hands_[i].openCount = static_cast<GLsizei>(parts.open[i].size());
+        combined.insert(combined.end(), parts.open[i].begin(), parts.open[i].end());
+    }
+    for (int i = 0; i < 2; ++i) {
+        hands_[i].closed = static_cast<GLint>(combined.size());
+        hands_[i].closedCount = static_cast<GLsizei>(parts.closed[i].size());
+        combined.insert(combined.end(), parts.closed[i].begin(), parts.closed[i].end());
+    }
+    upload(rigVao_, rigVbo_, projectAppearance(combined));
     locomotion_ = std::move(playback);
 }
 
@@ -235,7 +252,17 @@ void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<Player
             glBindVertexArray(rigVao_);
             glUniformMatrix4fv(uniforms.matrix, 1, GL_FALSE, glm::value_ptr(vp));
             glUniformMatrix4fv(uniforms.joints, palette->size(), GL_FALSE, glm::value_ptr(palette->front()));
-            glDrawArrays(GL_TRIANGLES, 0, rigCount_);
+            if (!p.melee.enabled || p.movement.vault) {
+                glDrawArrays(GL_TRIANGLES, 0, rigCount_ + hands_[0].openCount + hands_[1].openCount);
+            } else {
+                glDrawArrays(GL_TRIANGLES, 0, rigCount_);
+                for (int i = 0; i < 2; ++i) {
+                    const auto& range = hands_[i];
+                    const bool closed = p.movement.posture < 1.4f || ((p.melee.striking | p.melee.returning) & (1u << i));
+                    glDrawArrays(GL_TRIANGLES, closed ? range.closed : range.open,
+                                 closed ? range.closedCount : range.openCount);
+                }
+            }
             continue;
         }
         glBindVertexArray(vao_);

@@ -45,7 +45,8 @@ add_library(multiplayer_core STATIC server/dog_replication.cpp client/dog_playba
 target_include_directories(multiplayer_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(multiplayer_core PUBLIC viewer_sleep_world)
 target_sources(multiplayer_core PRIVATE arena.cpp server/arena_session.cpp server/voice_relay.cpp)
-target_sources(multiplayer_core PRIVATE server/player_sessions.cpp client/connection.cpp client/hosted_session.cpp)
+target_sources(multiplayer_core PRIVATE server/player_sessions.cpp client/connection.cpp client/hosted_session.cpp
+    client/punch_prediction.cpp)
 target_link_libraries(multiplayer_core PRIVATE OpenSSL::Crypto)
 target_sources(multiplayer_core PRIVATE campaign.cpp server/campaign_session.cpp server/world_mission.cpp)
 target_link_libraries(multiplayer_core PUBLIC viewer_arena)

@@ -72,6 +72,9 @@ struct PlayerBody::Impl {
         std::array<glm::quat, 2> stoppedTorso{}; // Joint frames relative to camera yaw at strike end.
         std::array<glm::quat, 2> returnTorso{}; // Parent-relative frames at retraction start.
         glm::vec3 punchDirection{0, 0, -1};
+        PunchStyle style = PunchStyle::straight;
+        glm::vec3 arc{0};
+        float travel = 0;
         glm::vec3 punchOrigin{0}, punchAnchor{0}, aimTarget{0};
         float extendedAngle = 0, seconds = 0, returnDuration = 0, pauseSeconds = 0;
         ArmState state = ArmState::guard;
@@ -106,9 +109,18 @@ struct PlayerBody::Impl {
         auto correction = -(travel - direction * glm::dot(travel, direction)) / .01f;
         const float speed = 2.2f * punchSpeedScale;
         if (glm::length(correction) > speed * 2.f) correction *= speed * 2.f / glm::length(correction);
-        // Drive the original world-space strike line and correct sideways
-        // displacement caused by joint reactions. Real contact still wins.
-        auto force = (direction * speed + correction - relativeVelocity) * (b3Body_GetMass(fist) / seconds);
+        auto desired = direction * speed + correction;
+        if (arm.style != PunchStyle::straight) {
+            // A quadratic path in the camera frame captured at the press.
+            // Steer the existing joint chain toward the next point. Neither
+            // a gesture nor reaching this point registers a hit.
+            // Leave two fixed steps for the constrained chain to catch up.
+            const float u = std::min(1.f, (arm.seconds + seconds) / (maxStrikeSeconds - 2 * PhysicsWorld::fixedStepSeconds));
+            const auto goal = direction * (u * arm.travel) + arm.arc * (4.f * u * (1.f - u));
+            desired = (goal - travel) / seconds;
+            if (glm::length(desired) > speed) desired *= speed / glm::length(desired);
+        }
+        auto force = (desired - relativeVelocity) * (b3Body_GetMass(fist) / seconds);
         // Force scales with speed squared to accelerate over the same distance.
         const float maxForce = 30.f * punchSpeedScale * punchSpeedScale * scale * scale * scale;
         if (glm::length(force) > maxForce) force *= maxForce / glm::length(force);
@@ -286,10 +298,11 @@ struct PlayerBody::Impl {
         if (b3Body_IsValid(anchor)) b3DestroyBody(anchor);
     }
 };
-PlayerBody::PlayerBody(std::shared_ptr<PhysicsWorld> world, float eyeHeight) : impl_(std::make_unique<Impl>()) {
+PlayerBody::PlayerBody(std::shared_ptr<PhysicsWorld> world, float eyeHeight, bool nextRight) : impl_(std::make_unique<Impl>()) {
     if (!world || !std::isfinite(eyeHeight) || eyeHeight < .5f || eyeHeight > 3)
         throw std::invalid_argument("Player body needs a world and standing eye height in meters");
     auto& d = *impl_; d.world = std::move(world); d.scale = eyeHeight / 1.70f;
+    d.right = nextRight;
     // Approximate 1.8 m, 78 kg male; legs/head are carried by the existing
     // walking controller. Listed physical upper-body mass totals 45.6 kg.
     const std::array<float, count> masses{11, 9, 17, 2.2f, 1.5f, .6f, 2.2f, 1.5f, .6f};
@@ -476,12 +489,14 @@ void PlayerBody::afterStep() {
         const bool extended = b3RevoluteJoint_GetAngle(arm.joints[1]) <= arm.extendedAngle + glm::radians(5.f);
         // Glancing impulses can rotate the whole bent arm instead of extending
         // it. Bound those misses so an arm cannot remain loose indefinitely.
-        if (contact || extended || arm.seconds >= maxStrikeSeconds) d.beginReturn(side);
+        const float limit = maxStrikeSeconds + (arm.style == PunchStyle::straight ? 0.f : PhysicsWorld::fixedStepSeconds);
+        if (contact || extended || arm.seconds + 1e-6f >= limit) d.beginReturn(side);
     }
 }
-bool PlayerBody::canPunch() const {
+bool PlayerBody::canPunch(PunchStyle style) const {
     const auto& d = *impl_;
-    const auto& arm = d.arms[d.right ? 1u : 0u];
+    if (style > PunchStyle::rising) return false;
+    const auto& arm = d.arms[punchRight(style, d.right) ? 1u : 0u];
     // An obstructed arm keeps retracting through its existing physical joints
     // until it reaches guard or is used again. Never snap it through a blocker
     // or weld a deflected pose merely to make the hand ready.
@@ -494,20 +509,31 @@ float PlayerBody::estimatedPunchReach() const {
     // Both come from the same anatomy used to construct the physical rig.
     return fullPunchTravel * d.scale - d.centers[index(PlayerBodyPart::rightFist)].z;
 }
-bool PlayerBody::punch(glm::vec3 direction, const glm::vec3* target) {
-    auto& d = *impl_; if (!canPunch()) return false;
-    const auto fist = d.right ? PlayerBodyPart::rightFist : PlayerBodyPart::leftFist;
-    if (target) direction = *target - fistPosition(d.right);
+bool PlayerBody::punch(glm::vec3 direction, const glm::vec3* target, PunchStyle style) {
+    auto& d = *impl_; if (!canPunch(style)) return false;
+    const bool right = punchRight(style, d.right);
+    const auto fist = right ? PlayerBodyPart::rightFist : PlayerBodyPart::leftFist;
+    if (target) direction = *target - fistPosition(right);
     if (!std::isfinite(glm::length(direction)) || glm::length(direction) < .0001f) return false;
-    const auto side = d.right ? 1u : 0u;
+    const auto side = right ? 1u : 0u;
     d.rebuildArm(side, true);
-    d.arms[side].punchDirection = glm::normalize(direction);
-    d.arms[side].punchOrigin = fistPosition(d.right);
-    d.arms[side].punchAnchor = position(d.anchor);
-    d.arms[side].hasAimTarget = target != nullptr;
-    if (target) d.arms[side].aimTarget = *target;
-    b3Body_ApplyLinearImpulseToCenter(body(fist), vec(d.arms[side].punchDirection * (3.f * punchSpeedScale * d.scale * d.scale * d.scale)), true);
-    d.right = !d.right;
+    auto& arm = d.arms[side];
+    arm.style = style;
+    arm.punchDirection = glm::normalize(direction);
+    arm.punchOrigin = fistPosition(right);
+    arm.punchAnchor = position(d.anchor);
+    arm.hasAimTarget = target != nullptr;
+    if (target) arm.aimTarget = *target;
+    arm.travel = target ? std::min(glm::length(direction), .72f * d.scale) : fullPunchTravel * d.scale;
+    glm::vec3 impulse = arm.punchDirection * (3.f * punchSpeedScale * d.scale * d.scale * d.scale);
+    if (style != PunchStyle::straight) {
+        const auto bend = style == PunchStyle::rising ? glm::vec3(0, -.19f, 0) :
+            glm::vec3(right ? .21f : -.21f, 0, 0);
+        arm.arc = d.facing * bend * std::min(d.scale, arm.travel / .45f);
+        impulse = (arm.punchDirection * arm.travel + 4.f * arm.arc) * (b3Body_GetMass(body(fist)) / maxStrikeSeconds);
+    }
+    b3Body_ApplyLinearImpulseToCenter(body(fist), vec(impulse), true);
+    d.right = !right;
     return true;
 }
 bool PlayerBody::punching(PlayerBodyPart part) const {
@@ -536,11 +562,14 @@ PlayerBodyPose PlayerBody::pose() const {
     result.enabled = enabled();
     if (!result.enabled) return result;
     result.eye = impl_->target - impl_->facing * impl_->centers[0];
+    result.nextRight = impl_->right;
     for (std::size_t i=0; i<result.parts.size(); ++i) result.parts[i] = transform(static_cast<PlayerBodyPart>(i));
     for (std::size_t side=0; side<2; ++side) {
         const auto fist = side ? PlayerBodyPart::rightFist : PlayerBodyPart::leftFist;
         if (punching(fist)) result.striking |= 1u << side;
         if (returning(fist)) result.returning |= 1u << side;
+        if (punching(fist) || returning(fist)) result.styles[side] = impl_->arms[side].style;
+        if (canPunch(side ? PunchStyle::rightHook : PunchStyle::leftHook)) result.ready |= 1u << side;
     }
     return result;
 }
