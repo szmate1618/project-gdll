@@ -176,8 +176,10 @@ by [bird_sounds.cpp](../src/bird_sounds.cpp).
 
 [BirdFeedback](../src/boid/dive_feedback.cpp) uses the latest completed flock
 tick. Repeated frames stay silent and a delayed update skips missed beats.
-Multiplayer uses the local player's medical snapshot for impact confirmation.
-These cues add no sound packets or AI noise events.
+Multiplayer confirms impacts from new or extended bird abrasions in the
+local player's medical snapshot. Zombie grazes also cause abrasions and carry
+a separate cause so they never trigger this sound. These cues add no sound
+packets or AI noise events.
 
 ## Physical impact sounds
 

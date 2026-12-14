@@ -330,7 +330,24 @@ void playerHealthProtocol() {
             malformed[healthOffset + i] = static_cast<std::uint8_t>(bits >> (8 * i));
         rejects([&] { decode(malformed.data(), malformed.size()); }, "Invalid player health decoded");
     }
-    auto oldVersion = valid; oldVersion[4] = 14;
+    const auto abrasion = [&](viewer::InjuryCause cause) {
+        auto& owner = snapshot.players.front();
+        owner.medical.emplace();
+        owner.medical->addInjury(viewer::PlayerInjury::impact(viewer::InjuryBodyPart::Head, cause, .01f));
+        owner.health = owner.medical->health();
+        return encode(snapshot);
+    };
+    auto bird = abrasion(viewer::InjuryCause::BirdPass);
+    const auto graze = abrasion(viewer::InjuryCause::ZombieGraze);
+    const auto decoded = std::get<Snapshot>(decode(bird.data(), bird.size()));
+    require(decoded.players[0].medical->injuries().front().cause() == viewer::InjuryCause::BirdPass &&
+            bird.size() == graze.size() && bird != graze, "Equal abrasions must retain their distinct causes");
+    auto causeByte = std::mismatch(bird.begin(), bird.end(), graze.begin()).first;
+    *causeByte = (*causeByte & 15) | (static_cast<unsigned>(viewer::InjuryCause::DogBite) << 4);
+    rejects([&] { decode(bird.data(), bird.size()); }, "A dog bite cannot produce a bird abrasion");
+    *causeByte |= 0xf0;
+    rejects([&] { decode(bird.data(), bird.size()); }, "Unknown injury cause decoded");
+    auto oldVersion = valid; oldVersion[4] = 102;
     rejects([&] { decode(oldVersion.data(), oldVersion.size()); }, "Previous protocol accepted a health snapshot");
 }
 void playerAttributesProtocol() {

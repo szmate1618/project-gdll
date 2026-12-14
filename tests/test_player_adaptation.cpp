@@ -70,9 +70,10 @@ void limping(const PlayerGaits& clips, const CollisionWorld& world, int rate, fl
         }
         require(lean / (8 * rate) > .02f && support[1 - injured] > support[injured] + rate / 3,
                 "Limp failed to favor the healthy leg");
-        health.advance(1200, {12, 1200}, false);
+        // A sprain heals in 60 awake hours, or 30 hours asleep.
+        health.advance(1500, {12, 1200}, false);
         const float half = shift();
-        health.advance(600, {12, 1200}, true);
+        health.advance(750, {12, 1200}, true);
         const float healed = shift();
         require(full > half + .005f && half > healed + .005f &&
                 std::abs((half - healed) - .5f * (full - healed)) < .001f,

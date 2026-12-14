@@ -165,9 +165,10 @@ decisions; multiplayer clients play the existing replicated walking poses.
 
 ### Blood scent and hunting
 
-Every damaging attack creates a bleeding injury at the contacted body region.
-Bleeding stops when all wounds are bandaged or fully healed; untreated wounds
-add systemic blood loss. See [health and treatment](VIEWER.md#hud).
+Dog bites cause bleeding punctures and direct zombie hits cause bleeding cuts.
+Successful blocks, abrasions and landing injuries leave no blood scent.
+Bleeding stops when all active bleeds are dressed or healed.
+See [injury types and recovery](VIEWER.md#injury-types-and-recovery).
 Dead players do not emit scent. The standalone viewer and authoritative server
 deposit one unit per bleeding outdoor player every simulation second, using the
 existing three-second cached house membership. Replicas run neither scent nor AI.

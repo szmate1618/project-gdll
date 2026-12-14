@@ -108,9 +108,65 @@ void dogHitFeedback(const Options& options) {
     require(state.medical && state.medical->injuries().size() == 1, "The victim must receive one bite wound");
     const auto& wound = state.medical->injuries().front();
     require((wound.bodyPart() == viewer::InjuryBodyPart::LeftKnee || wound.bodyPart() == viewer::InjuryBodyPart::RightKnee) &&
-            std::abs(wound.pain() - .30f) < .0001f && std::abs(wound.weakness() - .15f) < .0001f &&
-            std::abs(state.movement.injuryMovement.speed - .925f) < .0001f,
+            wound.type() == viewer::InjuryType::Puncture && wound.cause() == viewer::InjuryCause::DogBite &&
+            wound.modifiers().bleeding &&
+            std::abs(wound.pain() - .40f) < .0001f && std::abs(wound.weakness() - .25f) < .0001f &&
+            std::abs(state.movement.injuryMovement.speed - .90f) < .0001f,
             "A knee-height bite must replicate location, scores and the associated movement penalty");
+}
+
+void landingInjuries(const Options& options) {
+    for (const bool fracture : {false, true}) {
+        Scene scene(options);
+        scene.dayNight.dayLengthSeconds = 0;
+        openScene(scene, false);
+        World world(scene);
+        const auto id = world.join();
+        auto& player = const_cast<ServerPlayer&>(world.players().at(id));
+        player.controller.teleport({0, fracture ? 6.f : 3.f, 0});
+        for (int tick = 0; tick < 120; ++tick) world.step();
+        const auto state = wire(world.snapshot(id)).players.front();
+        require(state.medical && state.damageEvents == 1 && state.medical->injuries().size() == 1 &&
+                !state.medical->bleeding() && state.movement.injuryMovement.speed < 1,
+                "The server must apply one nonbleeding leg injury and report the resulting limp");
+        const auto& wound = state.medical->injuries().front();
+        require(wound.type() == (fracture ? viewer::InjuryType::Fracture : viewer::InjuryType::Sprain) &&
+                wound.cause() == (fracture ? viewer::InjuryCause::SevereFall : viewer::InjuryCause::HardLanding) &&
+                wound.bodyPart() == (fracture ? viewer::InjuryBodyPart::RightLowerLeg : viewer::InjuryBodyPart::RightAnkle) &&
+                wound.modifiers().swelling, "The owner must receive the correct landing injury");
+
+        Command treatment; treatment.sequence = 1;
+        viewer::InventoryDragAction action;
+        action.kind = viewer::InventoryDragActionKind::TreatInjury;
+        action.injury = wound.id();
+        action.item = "splints";
+        treatment.inventoryActions.push_back(action);
+        world.submit(id, Commands{{treatment}});
+        world.step();
+        const auto splinted = wire(world.snapshot(id)).players.front();
+        require(splinted.movement.injuryMovement.speed > state.movement.injuryMovement.speed &&
+                splinted.movement.injuryMovement.speed < 1 && player.inventory.quantity("splints") == 1,
+                "A splint alone should ease the limp without eliminating all penalties");
+        ++treatment.sequence;
+        treatment.inventoryActions.clear();
+        for (const auto* item : {"painkillers", "bandages", "splints"}) {
+            action.item = item;
+            treatment.inventoryActions.push_back(action);
+        }
+        world.submit(id, Commands{{treatment}});
+        world.step();
+        const auto after = wire(world.snapshot(id)).players.front();
+        require(after.medical && after.medical->injuries().size() == 1 &&
+                player.inventory.quantity("splints") == 1 && player.inventory.quantity("painkillers") == 2 &&
+                player.inventory.quantity("bandages") == 4 && after.damageEvents == 1 &&
+                after.movement.injuryMovement.speed > splinted.movement.injuryMovement.speed,
+                "Only effective treatments should consume supplies and relieve the limp");
+        const auto& treated = after.medical->injuries().front();
+        require(treated.id() == wound.id() && treated.cause() == wound.cause() &&
+                std::abs(treated.weakness() - wound.weakness() * (fracture ? .4f : .25f)) < .0001f &&
+                std::abs(treated.pain() - wound.pain() * (fracture ? .6f : .5f)) < .0001f,
+                "Treatment should reach the owner with the correct relief exactly once");
+    }
 }
 
 void guardedAttack(const Options& options) {
@@ -146,7 +202,10 @@ void guardedAttack(const Options& options) {
         const auto& wound = p.medical->injuries().front();
         require((wound.bodyPart() == viewer::InjuryBodyPart::LeftForearm) == blocked &&
                 std::abs(wound.pain() - (blocked ? .09f : .30f)) < .0001f &&
-                std::abs(wound.weakness() - (blocked ? .045f : .15f)) < .0001f,
+                std::abs(wound.weakness() - (blocked ? 0.f : .15f)) < .0001f &&
+                wound.type() == (blocked ? viewer::InjuryType::Bruise : viewer::InjuryType::Cut) &&
+                wound.cause() == (blocked ? viewer::InjuryCause::Block : viewer::InjuryCause::ZombieStrike) &&
+                wound.modifiers().bleeding == !blocked,
                 "Only a successful guard should redirect this left-side contact and reduce its severity");
         if (blocked) {
             require(p.melee.outcome == viewer::PunchOutcome::block && p.melee.recoil > .8f &&
@@ -411,6 +470,7 @@ int main(int argc, char** argv) {
         stationaryHitsAndIndependentHealth(options);
         guardedAttack(options);
         dogHitFeedback(options);
+        landingInjuries(options);
         escapedRagdollIsRetiredByServer(options);
         disabledPerceptionStopsDamage(options);
         livingPhysicalAttackReplication(options);

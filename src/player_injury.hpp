@@ -1,5 +1,6 @@
 #pragma once
 
+#include "player_injury_profile.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -27,23 +28,6 @@ enum class InjuryBodyPart {
     Count
 };
 
-enum class InjuryType {
-    Cut,
-    Abrasion,     // Scraped skin.
-    Puncture,
-    Bruise,
-    BluntTrauma,
-    Sprain,       // Joint/ligament injury, including a rolled ankle.
-    Strain,       // Muscle/tendon injury.
-    Dislocation,
-    Fracture,
-    Crush,
-    Burn,
-    BloodLoss,
-    MinorBruises,
-    Count
-};
-
 enum class Treatment { Bandage, AdvancedBandage, Painkiller, Splint };
 enum class Dressing : std::uint8_t { None, Standard, Advanced };
 
@@ -60,13 +44,22 @@ struct InjuryModifiers {
 
 class PlayerInjury {
 public:
-    // Damage is a fraction of base health. Regeneration uses original damage
-    // and the player's base rate (default: half per game day; twice asleep).
+    static PlayerInjury impact(InjuryBodyPart part, InjuryCause cause, float fraction) {
+        const auto type = injuryTypeFor(cause);
+        const auto profile = injuryProfile(type);
+        return {part, type, fraction, std::min(1.f, profile.pain * fraction),
+                std::min(1.f, profile.weakness * fraction), {profile.bleeding > 0, profile.swelling},
+                0, -1, cause};
+    }
+
+    // Damage is a fraction of base health. This constructor restores current
+    // scores without reapplying impact or treatment effects.
     // IDs stay stable when healed records are removed or snapshots are delayed.
     PlayerInjury(InjuryBodyPart bodyPart, InjuryType type, float damage,
                  float pain = 0, float weakness = 0, InjuryModifiers modifiers = {},
-                 std::uint64_t id = 0, float originalDamage = -1)
-        : bodyPart_(bodyPart), type_(type), damage_(damage),
+                 std::uint64_t id = 0, float originalDamage = -1,
+                 InjuryCause cause = InjuryCause::Unspecified)
+        : bodyPart_(bodyPart), type_(type), cause_(cause), damage_(damage),
           originalDamage_(originalDamage == -1 ? damage : originalDamage),
           pain_(pain), weakness_(weakness), modifiers_(modifiers), id_(id) {
         const bool systemic = type == InjuryType::BloodLoss || type == InjuryType::MinorBruises;
@@ -74,19 +67,30 @@ public:
             type < InjuryType::Cut || type >= InjuryType::Count ||
             systemic != (bodyPart == InjuryBodyPart::None))
             throw std::invalid_argument("Injury must have a valid location for its type");
+        if (cause != InjuryCause::Unspecified && injuryTypeFor(cause) != type)
+            throw std::invalid_argument("Injury type does not match its cause");
         for (const double score : {double(damage), double(pain), double(weakness), originalDamage_})
             if (!std::isfinite(score) || score < 0 || score > 1)
                 throw std::invalid_argument("Injury scores must be finite values between 0 and 1");
-        if (originalDamage_ < damage || (systemic && modifiers.bleeding))
-            throw std::invalid_argument("Invalid original damage or systemic bleeding");
+        if (originalDamage_ < damage || (modifiers.bleeding && profile().bleeding == 0))
+            throw std::invalid_argument("Invalid original damage or bleeding for injury type");
         if (modifiers.dressing > Dressing::Advanced ||
-            (modifiers.dressing != Dressing::None && (modifiers.bleeding || systemic)) ||
+            (modifiers.dressing != Dressing::None && (modifiers.bleeding || profile().bleeding == 0)) ||
             (modifiers.splinted && !limb()) || (modifiers.painRelief && systemic))
             throw std::invalid_argument("Invalid injury treatment");
     }
 
     InjuryBodyPart bodyPart() const { return bodyPart_; }
     InjuryType type() const { return type_; }
+    InjuryCause cause() const { return cause_; }
+    InjuryProfile profile() const { return injuryProfile(type_); }
+    double bloodLossPerHour() const {
+        return modifiers_.bleeding ? profile().bleeding : 0.;
+    }
+    double healingMultiplier() const {
+        const auto rates = profile();
+        return rates.healing * (modifiers_.dressing == Dressing::Advanced ? rates.advancedHealing : 1.);
+    }
     float damage() const { return static_cast<float>(damage_); }
     float originalDamage() const { return static_cast<float>(originalDamage_); }
     float pain() const { return static_cast<float>(pain_); }
@@ -115,10 +119,11 @@ private:
         return bodyPart_ >= InjuryBodyPart::LeftHand && bodyPart_ <= InjuryBodyPart::RightHip;
     }
     double healingPerDay(double regeneration) const {
-        return originalDamage_ * regeneration * (modifiers_.dressing == Dressing::Advanced ? 1.5 : 1.);
+        return originalDamage_ * regeneration * healingMultiplier();
     }
     InjuryBodyPart bodyPart_;
     InjuryType type_;
+    InjuryCause cause_;
     double damage_; // Avoid losing small fixed-step regeneration increments.
     double originalDamage_;
     double pain_, weakness_; // Current scores, healed alongside damage in small steps.

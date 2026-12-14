@@ -2,8 +2,12 @@
 
 The [health and treatment guide](../docs/VIEWER.md#hud) describes the current
 rules. The viewer and server share [contact locations](../src/player_hit_location.cpp),
-[guard redirection](../src/player_fighting.hpp) and [wound scores](../src/player_vitals.hpp).
+[guard redirection](../src/player_fighting.hpp) and [injury profiles](../src/player_injury_profile.hpp).
 
+- [x] **Injury causes and recovery.** [Wound types](../docs/VIEWER.md#injury-types-and-recovery)
+  distinguish direct hits, grazes, bites, bird dives, blocks and hard landings.
+  See [contact tests](../tests/test_player_hit_location.cpp), [landing tests](../tests/test_player_injury_movement.cpp)
+  and [server damage and treatment tests](../multiplayer/tests/test_zombie_attacks.cpp).
 - [x] **Individual arm penalties.** [Arm injuries](../src/player_injury_arms.hpp)
   affect punch strength, recovery, grip and blocking cost on each side.
   See the [tuning and healing rules](../docs/VIEWER.md#arm-injuries),

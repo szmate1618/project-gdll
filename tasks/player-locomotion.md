@@ -214,7 +214,7 @@ and standalone viewer. Without it, the physical box arms still work.
   presentation clock freezes the gait while seats and hands can still follow
   their moving objects. Large corrections, long gaps, departures, reconnects,
   mission restarts and seat changes discard stale contacts.
-- [Protocol 102](../multiplayer/protocol.hpp) carries the run-up, current
+- [Protocol 103](../multiplayer/protocol.hpp) carries the run-up, current
   traversal, optional grip, punch confirmation, guard and intermediate arm
   positions, along with per-arm injury and guard-break weights. Rebuild both client and server. An empty
   hand costs no grip bytes. A held prop adds a one-byte kind, a point in metres

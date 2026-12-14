@@ -112,7 +112,8 @@ void authority(const char* asset) {
     require(joinedMidDive && dropped && prone.controller.bodyHeight() < .46f && !prone.vitals.damageEvents(),
             "A prone command from the delayed replica must dodge the committed pass");
     require(standing.damageEvents()>=4 && standing.damageEvents()<=5 &&
-            standing.healthState().injuries().size()==1 && !standing.bleeding(),
+            standing.healthState().injuries().size()==1 && !standing.bleeding() &&
+            standing.healthState().injuries().front().cause()==viewer::InjuryCause::BirdPass,
             "Standing beside a dodging player must cause one bounded abrasion on the server");
     server.requestBirdCheckpoint(first);
     const auto recovery=server.birdFrame(first);

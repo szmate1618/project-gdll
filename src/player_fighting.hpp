@@ -2,11 +2,14 @@
 
 #include "acoustics.hpp"
 #include "boid/bird_contact.hpp"
+#include "fps_controller.hpp"
 #include "melee_combat.hpp"
 #include "player_body.hpp"
 #include "player_hit_location.hpp"
 #include "player_vitals.hpp"
+#include "zombie_attack.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -32,12 +35,32 @@ inline void setPlayerGuard(PlayerBody& body, bool held, float stamina, const Pla
     body.setGuard(held, !held || playerInjuryArms(health).canGuard(stamina));
 }
 
+struct DogAttackHit;
+inline InjuryCause attackCause(const DogAttackHit&, const PlayerHitPose&) {
+    return InjuryCause::DogBite;
+}
+
+inline InjuryCause attackCause(const ZombieAttackHit& hit, const PlayerHitPose& player) {
+    // Weak relative-speed lunges and sweeps across the edge of the body scrape.
+    // Use the horizontal approach angle so high and low hits follow the same rule.
+    const auto offset = player.feet - hit.contact;
+    const glm::vec2 inward(offset.x, offset.z), travel(hit.direction.x, hit.direction.z);
+    const float lengths = glm::dot(inward, inward) * glm::dot(travel, travel);
+    const float alignment = glm::dot(inward, travel);
+    const bool glancing = lengths > 1e-12f && alignment * alignment < .25f * lengths;
+    return glancing || hit.damage < .75f * zombieBaseAttackDamage ?
+        InjuryCause::ZombieGraze : InjuryCause::ZombieStrike;
+}
+
 // Resolve against the same start-of-step pose used for targeting. Read the
 // raised arms before block() applies recoil. Only an accepted guard redirects.
 template<class Movement, class Hit>
 PlayerHitResult receivePlayerHit(PlayerVitals& vitals, Movement& movement, PlayerBody* body,
                                  const PlayerHitPose& player, const Hit& hit) {
     if (!(hit.damage > 0) || !std::isfinite(hit.damage) || vitals.health() <= 0) return PlayerHitResult::ignored;
+    const auto cause = attackCause(hit, player);
+    const float damage = cause == InjuryCause::ZombieGraze ?
+        std::min(hit.damage, .5f * zombieBaseAttackDamage) : hit.damage;
     const auto pose = body ? body->pose() : PlayerBodyPose{};
     // Resolve affordability before this wound changes the next block's
     // cost. Only a frontal hit on a raised guard can knock the arms aside.
@@ -46,13 +69,29 @@ PlayerHitResult receivePlayerHit(PlayerVitals& vitals, Movement& movement, Playe
         const auto arms = playerInjuryArms(vitals.healthState());
         const float cost = arms.arm(forearm == InjuryBodyPart::RightForearm).blockStamina();
         if (body->block(hit.direction, movement.exertion().stamina >= cost)) {
-            if (vitals.applyDamage(hit.damage * guardedDamageFraction, forearm) <= 0) return PlayerHitResult::ignored;
+            if (vitals.applyDamage(damage * guardedDamageFraction, forearm, InjuryCause::Block) <= 0)
+                return PlayerHitResult::ignored;
             movement.spendCombatStamina(cost);
             return PlayerHitResult::blocked;
         }
     }
     const auto part = playerHitLocation(player, hit.contact, pose);
-    return vitals.applyDamage(hit.damage, part) > 0 ? PlayerHitResult::hit : PlayerHitResult::ignored;
+    return vitals.applyDamage(damage, part, cause) > 0 ? PlayerHitResult::hit : PlayerHitResult::ignored;
+}
+
+// Landing damage is a fraction of this player's base pool. The movement
+// controller reports a touchdown once, even across multiple physics substeps.
+inline bool receivePlayerLanding(PlayerVitals& vitals, PlayerLanding landing) {
+    constexpr float sprainSpeed = 7.f, fractureSpeed = 10.f;
+    if (!std::isfinite(landing.speed) || landing.speed < sprainSpeed) return false;
+    const bool fracture = landing.speed >= fractureSpeed;
+    const auto part = fracture ?
+        (landing.left ? InjuryBodyPart::LeftLowerLeg : InjuryBodyPart::RightLowerLeg) :
+        (landing.left ? InjuryBodyPart::LeftAnkle : InjuryBodyPart::RightAnkle);
+    const float fraction = fracture ? std::min(.5f, .18f + .02f * (landing.speed - fractureSpeed)) :
+        .06f + .015f * (landing.speed - sprainSpeed);
+    return vitals.applyDamage(fraction * vitals.attributes().baseStats().health, part,
+        fracture ? InjuryCause::SevereFall : InjuryCause::HardLanding) > 0;
 }
 
 // The first hit locates a pass's abrasion. Later hits add damage immediately.

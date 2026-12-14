@@ -70,6 +70,21 @@ void surfaceCoverage() {
     for (bool reached : seen) require(reached, "A medical region is unreachable from the collision surface");
 }
 
+void grazes() {
+    FPSController player;
+    PlayerVitals vitals;
+    for (const ZombieAttackHit hit : {ZombieAttackHit{0, 0, .1f, {1, 0, 0}, {0, 1, -.3f}},
+                                      ZombieAttackHit{0, 0, .04f, {0, 0, 1}, {0, 1, -.3f}}}) {
+        require(receivePlayerHit(vitals, player, nullptr, playerHitPose(player), hit) == PlayerHitResult::hit,
+                "A tangential sweep or weak lunge must still hurt");
+        const auto& wound = vitals.healthState().injuries().back();
+        require(wound.type() == InjuryType::Abrasion && wound.cause() == InjuryCause::ZombieGraze &&
+                wound.pain() == wound.damage() && wound.weakness() == 0 && !vitals.bleeding(),
+                "Grazes must leave superficial abrasions");
+    }
+    require(std::abs(vitals.health() - .91f) < 1e-6f, "Grazes must cap damage without amplifying weak hits");
+}
+
 void guardAndArms() {
     const auto world = std::make_shared<PhysicsWorld>();
     FPSController player;
@@ -92,13 +107,21 @@ void guardAndArms() {
         const auto& wound = vitals.healthState().injuries().back();
         require(wound.bodyPart() == (right ? Part::RightForearm : Part::LeftForearm) &&
                 std::abs(wound.damage() - .03f) < 1e-6f && std::abs(wound.pain() - .09f) < 1e-6f &&
-                std::abs(wound.weakness() - .045f) < 1e-6f && wound.modifiers().bleeding,
-                "Only the nearer forearm must take the reduced injury and scores");
+                wound.type() == InjuryType::Bruise && wound.cause() == InjuryCause::Block &&
+                wound.weakness() == 0 && !wound.modifiers().bleeding && !vitals.bleeding(),
+                "Only the nearer forearm must take a reduced nonbleeding bruise");
     }
+    PlayerVitals defended;
+    const ZombieAttackHit light{0, 0, .07f, {0, 0, 1}, {-.14f, .5f, -.33f}};
+    require(receivePlayerHit(defended, player, &body, pose, light) == PlayerHitResult::blocked &&
+            std::abs(defended.health() - .985f) < 1e-6f &&
+            defended.healthState().injuries().front().type() == InjuryType::Bruise,
+            "Blocking a graze must reduce the already capped damage and redirect it to a bruise");
     PlayerVitals birdVictim;
     require(receiveBirdHits(birdVictim, player, body, {{{-.25f, .5f, -.3f}, 1}, {{.25f, .5f, -.3f}, 1}}) &&
             birdVictim.damageEvents() == 2 && birdVictim.healthState().injuries().size() == 1 &&
             birdVictim.healthState().injuries()[0].bodyPart() == Part::LeftKnee &&
+            birdVictim.healthState().injuries()[0].cause() == InjuryCause::BirdPass &&
             std::abs(birdVictim.health() - .98f) < 1e-6f && !birdVictim.bleeding(),
             "Multiple hits must extend a single nonbleeding abrasion at first contact");
     require(receiveBirdHits(birdVictim, player, body, {{{.25f, .5f, -.3f}, 2}}) &&
@@ -107,7 +130,9 @@ void guardAndArms() {
             "A later pass must start a fresh abrasion");
     const ZombieAttackHit rear{0, 0, .1f, {0, 0, -1}, {-.12f, .5f, .27f}};
     require(receivePlayerHit(vitals, player, &body, pose, rear) == PlayerHitResult::hit &&
-            vitals.healthState().injuries().back().bodyPart() == Part::LeftKnee,
+            vitals.healthState().injuries().back().bodyPart() == Part::LeftKnee &&
+            vitals.healthState().injuries().back().type() == InjuryType::Cut &&
+            vitals.healthState().injuries().back().cause() == InjuryCause::ZombieStrike && vitals.bleeding(),
             "Rear hits must bypass the raised guard");
     player.spendCombatStamina(player.exertion().stamina);
     const ZombieAttackHit front{0, 0, .1f, {0, 0, 1}, {.12f, .5f, -.27f}};
@@ -122,6 +147,7 @@ int main() {
     try {
         locations();
         surfaceCoverage();
+        grazes();
         guardAndArms();
         std::cout << "Player hit location tests passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

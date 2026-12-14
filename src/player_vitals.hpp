@@ -22,22 +22,20 @@ public:
     void birdContact(std::uint64_t pass, InjuryBodyPart part) {
         const auto fraction = std::min(health() / attributes().baseStats().health, .01f);
         if (fraction <= 0) return;
-        birdWound_ = health_.addAbrasion(part, fraction, pass == birdPass_ ? birdWound_ : 0);
+        birdWound_ = health_.addBirdAbrasion(part, fraction, pass == birdPass_ ? birdWound_ : 0);
         birdPass_ = pass;
         ++damageEvents_;
     }
 
     // Amount is the actual hit after guarding, in default-health units.
-    // A hit for 10% of this player's base pool starts at 30% pain and 15%
-    // weakness. Tolerance affects the response, not the wound itself.
-    float applyDamage(float amount, InjuryBodyPart part) {
+    // Profiles scale scores from actual health lost, including overkill limits.
+    float applyDamage(float amount, InjuryBodyPart part, InjuryCause cause = InjuryCause::Unspecified) {
         if (!std::isfinite(amount) || amount <= 0) return 0;
         const float previous = health();
         amount = std::min(previous, amount);
         if (previous - amount == previous) return 0;
         const float fraction = amount / attributes().baseStats().health;
-        health_.addInjury({part, InjuryType::Cut, fraction, std::min(1.f, 3 * fraction),
-            std::min(1.f, 1.5f * fraction), {true, false, false}});
+        health_.addInjury(PlayerInjury::impact(part, cause, fraction));
         ++damageEvents_;
         return previous - health();
     }

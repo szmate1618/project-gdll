@@ -88,6 +88,13 @@ struct FPSState {
     float vaultRunUp = 0; // Actual uninterrupted forward running distance, capped at one metre.
 };
 
+// The strongest unsupported touchdown during a single update. Presentation
+// and prediction can ignore it. Only the authority turns a landing into damage.
+struct PlayerLanding {
+    float speed = 0; // Downward m/s immediately before ground resolution.
+    bool left = false;
+};
+
 class FPSController {
 public:
     explicit FPSController(FPSConfig config = {});
@@ -96,7 +103,7 @@ public:
     // fits and a scene surface exists below. Failure leaves this player intact.
     bool startFalling(glm::vec3 eye, const CollisionWorld& world);
     void teleport(glm::vec3 feet);
-    void update(float dt, const FPSInput& input, const CollisionWorld& world);
+    PlayerLanding update(float dt, const FPSInput& input, const CollisionWorld& world);
     FPSState movementState() const;
     void restoreMovement(const FPSState& state);
     // Sitting has no movement/collision step but still decays load and recovers stamina.
@@ -132,7 +139,7 @@ public:
     [[nodiscard]] const std::vector<NoiseEvent>& noises() const { return noises_; }
 
 private:
-    void step(float dt, const FPSInput& input, const CollisionWorld& world, bool jump);
+    void step(float dt, const FPSInput& input, const CollisionWorld& world, bool jump, PlayerLanding& landing);
     bool resolve(const CollisionWorld& world, bool horizontal, glm::vec3 previous);
     bool snapToGround(const CollisionWorld& world, float distance);
     bool tryStep(glm::vec3 previous, glm::vec3 requested, const CollisionWorld& world);

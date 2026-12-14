@@ -49,6 +49,65 @@ void storageAndValidation() {
     rejected([] { PlayerInjury i(InjuryBodyPart::Head, InjuryType::Cut, .1f, 0, 0, {false,false,false,Dressing::None,false,true}); });
     rejected([&] { player.addInjury(player.injuries()[0]); });
 }
+void injuryProfiles() {
+    using namespace viewer;
+    using Cause = InjuryCause;
+    using Part = InjuryBodyPart;
+    const auto impact = [](Cause cause) { return PlayerInjury::impact(Part::LeftAnkle, cause, .1f); };
+    struct Case {
+        Cause cause;
+        InjuryType type;
+        float pain, weakness, bleeding, hours, painTreated, weaknessTreated;
+        bool swelling;
+    };
+    const Case cases[] = {
+        {Cause::ZombieStrike, InjuryType::Cut, .3f, .15f, .01f, 48, .15f, .075f, false},
+        {Cause::DogBite, InjuryType::Puncture, .4f, .25f, .015f, 64, .2f, .125f, false},
+        {Cause::ZombieGraze, InjuryType::Abrasion, .1f, 0, 0, 16, .05f, 0, false},
+        {Cause::BirdPass, InjuryType::Abrasion, .1f, 0, 0, 16, .05f, 0, false},
+        {Cause::Block, InjuryType::Bruise, .3f, 0, 0, 24, .075f, 0, false},
+        {Cause::HardLanding, InjuryType::Sprain, .4f, .6f, 0, 60, .2f, .15f, true},
+        {Cause::SevereFall, InjuryType::Fracture, .3f, .5f, 0, 96, .18f, .2f, true}
+    };
+    for (const auto& test : cases) {
+        PlayerHealth health;
+        const auto id = health.addInjury(impact(test.cause));
+        const auto& wound = health.injuries().front();
+        require(wound.type() == test.type && wound.cause() == test.cause && wound.modifiers().swelling == test.swelling,
+                "Injuries must retain their cause, type and swelling");
+        near(wound.pain(), test.pain, "Pain must follow the injury profile");
+        near(wound.weakness(), test.weakness, "Weakness must follow the injury profile");
+        near(health.bloodLossPerHour(), test.bleeding, "Bleeding must follow the injury profile");
+        require(health.bandage(id) == (test.bleeding > 0) && !health.bleeding(), "Only bleeding wounds accept dressings");
+        require(health.treat(id, Treatment::Painkiller) && health.treat(id, Treatment::Splint) == (test.weakness > 0) &&
+                !health.treat(id, Treatment::Painkiller) && !health.treat(id, Treatment::Splint), "No repeated relief");
+        near(wound.pain(), test.painTreated, "Painkiller effectiveness must depend on the injury");
+        near(wound.weakness(), test.weaknessTreated, "Splint effectiveness must depend on the injury");
+        near(health.recoveryHours(wound, {}, false).value(), test.hours, "Expected awake recovery time");
+        health.advance(test.hours * 25, {}, false);
+        near(wound.damage(), .05f, "Half the estimated time must heal half of the injury");
+        near(wound.pain(), test.painTreated / 2, "Healing must preserve treatment effects");
+        near(health.recoveryHours(wound, {}, true).value(), test.hours / 4, "Expected remaining sleep time");
+        health.advance(test.hours * 12.5, {}, true);
+        require(health.injuries().empty(), "Sleeping must complete recovery on schedule");
+    }
+
+    PlayerHealth mixed;
+    const auto cut = mixed.addInjury(impact(Cause::ZombieStrike));
+    const auto bite = mixed.addInjury(impact(Cause::DogBite));
+    near(mixed.bloodLossPerHour(), .025f, "A bite and a cut must contribute independently to blood loss");
+    mixed.advance(50, {}, false);
+    near(mixed.injuries().back().originalDamage(), .025f, "One game hour must accumulate both bleeding rates");
+    require(mixed.bandage(cut), "Dress the cut");
+    near(mixed.bloodLossPerHour(), .015f, "The bite should still bleed");
+    require(mixed.treat(bite, Treatment::AdvancedBandage) && !mixed.bleeding(), "Dress the bite");
+    near(mixed.recoveryHours(mixed.injuries()[1], {}, false).value(), 31.5f, "Advanced care doubles bite recovery speed");
+    const auto graze = mixed.addInjury(impact(Cause::ZombieGraze));
+    require(mixed.addBirdAbrasion(Part::LeftHand, .01f, graze) != graze, "Birds must never extend a zombie graze");
+    rejected([] { PlayerInjury i(Part::LeftHand, InjuryType::Bruise, .1f, 0, 0, {true}); });
+    rejected([] { PlayerInjury i(Part::LeftHand, InjuryType::Cut, .1f, 0, 0, {}, 0, -1, Cause::DogBite); });
+    rejected([&] { impact(static_cast<Cause>(15)); });
+}
 void recoveryEstimates() {
     using namespace viewer;
     PlayerHealth player;
@@ -154,8 +213,8 @@ void attributeRegeneration() {
     player.attributes().setPainTolerance(.4f);
     player.addInjury({InjuryBodyPart::LeftFoot, InjuryType::Bruise, .2f});
     near(player.health(), 1.6f, "Current health must apply fractional injury damage to base health");
-    player.advance(600, {12, 1200}, false);
-    near(player.health(), 1.8f, "Healing must use this player's base health regeneration");
+    player.advance(300, {12, 1200}, false);
+    near(player.health(), 1.8f, "The bruise multiplier must scale the player's chosen regeneration");
     near(player.attributes().baseStats().health, 2, "Injuries and healing must not change base health");
     near(player.attributes().baseStats().healthRegeneration, 1, "Healing must not alter its base regeneration rate");
     player.attributes().setHealthRegeneration(0);
@@ -169,6 +228,6 @@ void attributeRegeneration() {
 }
 }
 int main() {
-    try { storageAndValidation(); regenerationAndBleeding(); recoveryEstimates(); bloodLossQuery(); attributeRegeneration(); std::cout << "Player health and regeneration tests passed\n"; }
+    try { storageAndValidation(); injuryProfiles(); regenerationAndBleeding(); recoveryEstimates(); bloodLossQuery(); attributeRegeneration(); std::cout << "Player health and regeneration tests passed\n"; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

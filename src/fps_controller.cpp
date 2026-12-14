@@ -210,7 +210,8 @@ bool FPSController::snapToGround(const CollisionWorld& world, float distance) {
     return true;
 }
 
-void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& world, bool jump) {
+void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& world, bool jump,
+                         PlayerLanding& landing) {
     exertion_.decay(dt, config_.exertion);
     // Upright capsules are yaw invariant; prone boxes retain an independently
     // reconciled orientation so a blocked turn cannot tunnel through a wall.
@@ -298,6 +299,7 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
                                      verticalVelocity_ - config_.gravity * subDt);
         previous = feet_;
         feet_.y += verticalVelocity_ * subDt;
+        const float descent = -verticalVelocity_;
         grounded_ = resolve(world, false, previous);
         if (grounded_ && verticalVelocity_ <= 0.0F) {
             verticalVelocity_ = 0.0F;
@@ -307,6 +309,13 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
             // an airborne player must actually reach the surface to land.
             const float snap = wasGrounded ? config_.groundSnap : config_.skin * 2.0F;
             snapToGround(world, snap);
+        }
+        // Both actual contacts and the final skin-distance snap can land a fall.
+        // Steps, slopes with maintained support and scripted vaults bypass this.
+        if (!wasGrounded && grounded_ && descent > landing.speed) {
+            const float yaw = glm::radians(bodyYawDegrees_);
+            const glm::vec2 right(-std::sin(yaw), std::cos(yaw));
+            landing = {descent, glm::dot(horizontalVelocity_, right) < -.05f};
         }
     }
     if (runningForward && grounded_ && !airborne) {
@@ -430,11 +439,12 @@ void FPSController::restSleeping(float dt) {
         attributes_.baseStats(), config_.exertion.sleepingStrainRecoveryMultiplier);
 }
 
-void FPSController::update(float dt, const FPSInput& input, const CollisionWorld& world) {
+PlayerLanding FPSController::update(float dt, const FPSInput& input, const CollisionWorld& world) {
+    PlayerLanding landing;
     noises_.clear();
     if (!std::isfinite(dt) || dt <= 0.0F || !std::isfinite(input.forward) ||
         !std::isfinite(input.right) || !std::isfinite(input.yawDegrees)) {
-        return;
+        return {};
     }
     if (input.jump && !jumpHeld_ && (grounded_ || (vault_ && vault_->hanging()))) {
         jumpQueued_ = true;
@@ -447,7 +457,7 @@ void FPSController::update(float dt, const FPSInput& input, const CollisionWorld
     accumulator_ += std::min(dt, 1.0F);
     while (accumulator_ + 1.0e-9 >= static_cast<double>(config_.fixedDt)) {
         const PlayerNoiseMotion before{feet_, grounded_};
-        step(config_.fixedDt, input, world, jumpQueued_);
+        step(config_.fixedDt, input, world, jumpQueued_, landing);
         lean_ = posture_ > 1 || vault_ ? 0 : updatePlayerLean(lean_, input.lean, config_.fixedDt,
             feet_ + glm::vec3(0, eyeHeight(), 0), eyeHeight(), bodyYawDegrees_, world);
         const auto emitted = noiseEmitter_.update(config_.fixedDt, before, {feet_, grounded_},
@@ -456,6 +466,7 @@ void FPSController::update(float dt, const FPSInput& input, const CollisionWorld
         jumpQueued_ = false;
         accumulator_ -= config_.fixedDt;
     }
+    return landing;
 }
 
 }  // namespace viewer

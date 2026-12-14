@@ -1,5 +1,5 @@
 #include "player_injury_movement.hpp"
-#include "player_vitals.hpp"
+#include "player_fighting.hpp"
 #include "camera_rig.hpp"
 
 #include <iostream>
@@ -157,6 +157,63 @@ void directionalAcceleration(const CollisionWorld& world) {
     player.update(1.f / 120, input, world);
     near(player.movementState().horizontalVelocity.y, -.16f, "Braking leftward momentum must retain double the injured rightward acceleration");
 }
+void landings(const CollisionWorld& world) {
+    using Part = InjuryBodyPart;
+    PlayerVitals limits;
+    require(!receivePlayerLanding(limits, {6.99f, false}) && receivePlayerLanding(limits, {7, true}) &&
+            receivePlayerLanding(limits, {10, false}), "Impact thresholds must be inclusive");
+    near(limits.health(), .76f, "Threshold impacts must cost 6% and 18% of base health");
+    const auto& injuries = limits.healthState().injuries();
+    require(injuries[0].bodyPart() == Part::LeftAnkle && injuries[1].bodyPart() == Part::RightLowerLeg,
+            "The side of impact must select the injured leg");
+
+    PlayerVitals sturdy;
+    sturdy.attributes().setHealth(2);
+    require(!receivePlayerLanding(sturdy, {std::numeric_limits<float>::infinity(), true}) &&
+            receivePlayerLanding(sturdy, {40, false}) && sturdy.health() == 1,
+            "An extreme fall must cap damage at half of the base pool");
+    for (int rate : {30, 60, 144}) {
+        for (float height : {2.f, 3.f, 6.f}) {
+            FPSController player;
+            player.teleport({0, height, 0});
+            PlayerVitals vitals;
+            FPSInput input;
+            input.right = height == 3 ? -1 : 1;
+            int touchdowns = 0;
+            for (int frame = 0; frame < 2 * rate; ++frame) {
+                const auto impact = player.update(1.f / rate, input, world);
+                if (impact.speed > 0) ++touchdowns;
+                receivePlayerLanding(vitals, impact);
+            }
+            require(touchdowns == 1 && vitals.damageEvents() == (height > 2 ? 1u : 0u),
+                    "A drop must report one touchdown across physics substeps at any frame rate");
+            if (height == 2) continue;
+            const auto& wound = vitals.healthState().injuries().front();
+            const bool fracture = height == 6;
+            require(wound.bodyPart() == (fracture ? Part::RightLowerLeg : Part::LeftAnkle) &&
+                    wound.type() == (fracture ? InjuryType::Fracture : InjuryType::Sprain) &&
+                    wound.modifiers().swelling && !vitals.bleeding(), "A hard landing must injure the landing leg");
+            player.setMovementHealth(vitals.healthState());
+            require(player.movementState().injuryMovement.speed < 1, "The landing injury must impair movement");
+        }
+    }
+    auto player = spawn(world, {});
+    FPSInput input; input.jump = true;
+    const auto jump = player.update(1, input, world);
+    PlayerVitals jumper;
+    require(jump.speed > 0 && !receivePlayerLanding(jumper, jump), "A normal jump must be safe");
+    player.teleport({0, 3, 0});
+    require(receivePlayerLanding(jumper, player.update(1, {}, world)) && player.update(1, {}, world).speed == 0,
+            "A hard landing early in a long frame must survive later substeps exactly once");
+
+    CameraRig rig(world, {-100, 0, -100}, {100, 10, 100}, 1);
+    rig.camera().setPosition({0, 4.7f, 0});
+    require(rig.update(1, 0, 0, 0, false, false).speed == 0 && rig.enterWalking(),
+            "Free flight must produce no landing events");
+    const auto fall = rig.update(1, 0, 0, 0, false, false);
+    require(fall.speed >= 7 && fall.speed < 10 && rig.player().grounded(),
+            "Switching to walking above the floor must forward the real touchdown to standalone gameplay");
+}
 void ownershipAndRestore(const CollisionWorld& world) {
     PlayerVitals vitals;
     vitals.healthState().addInjury({InjuryBodyPart::RightAnkle, InjuryType::Sprain, .01f, 1, .4f});
@@ -192,7 +249,7 @@ void ownershipAndRestore(const CollisionWorld& world) {
 int main() {
     try {
         const auto model = floor(); const CollisionWorld world(model);
-        bodyPartsAndAggregation(); combatRecovery(); speedsAndStamina(world); directionalAcceleration(world); ownershipAndRestore(world);
+        bodyPartsAndAggregation(); combatRecovery(); speedsAndStamina(world); directionalAcceleration(world); landings(world); ownershipAndRestore(world);
         std::cout << "Player injury movement tests passed\n";
         return 0;
     } catch (const std::exception& error) {

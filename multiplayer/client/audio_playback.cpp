@@ -22,10 +22,10 @@ void ClientAudio::damage(const PlayerState& before, const PlayerState& after) {
     if (!enabled() || !before.medical || !after.medical) return;
     // The private medical snapshot confirms each new or extended abrasion.
     // Regeneration can change current damage between snapshots.
-    // Only the most recent abrasion can grow. Passes never overlap.
+    // A later zombie graze can coexist with a bird pass.
     const auto& injuries = after.medical->injuries();
     const auto scrape = std::find_if(injuries.rbegin(), injuries.rend(), [](const auto& i) {
-        return i.type() == viewer::InjuryType::Abrasion;
+        return i.cause() == viewer::InjuryCause::BirdPass;
     });
     if (scrape == injuries.rend()) return;
     const auto& old = before.medical->injuries();

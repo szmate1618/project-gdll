@@ -217,7 +217,7 @@ void injuredGrip() {
         f.advance(90);
         const auto raised = f.boxes.pose(0).center.y;
         f.input.updateGripStrength(health);
-        health.advance(1200, {12, 1200}, true);
+        health.advance(1500, {12, 1200}, true);
         f.input.updateGripStrength(health);
         f.advance(90);
         require(f.input.grabbing() && f.boxes.pose(0).center.y > 1, "Healing must restore lift without regrabbing");

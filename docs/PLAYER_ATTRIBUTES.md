@@ -28,7 +28,7 @@ serialization. It does not implement point allocation or a spending UI.
 | Lower-body muscle mass | 1.0 | Normalized mass, clamped to 0.5–2.0 |
 | Eyesight | 1.0 | Normalized eyesight, clamped to 0.25–2.0 |
 | Health | 1.0 | Full health pool; 1 is the default full pool |
-| Health regeneration | 0.5 | Fraction of each original injury healed per game day |
+| Health regeneration | 0.5 | Fraction of original injury damage healed per game day before type and treatment modifiers |
 | Stamina | 1.0 | Full stamina pool before muscle-mass recalculation |
 | Stamina regeneration | 1/120 | Stamina units per simulation second, standing/walking at zero strain |
 | Pain tolerance | 0.0 | Normalized tolerance, 0–1 |
@@ -41,7 +41,10 @@ player-owned attributes in standalone play and on the server. `PlayerHealth`
 retains injury records and derives current health from base health and fractional
 injury damage. Combat hit amounts use default-health units and are converted to
 fractions of this player's base health, so increased base health improves damage
-endurance. Its healing rate and movement's pain tolerance come from base stats.
+endurance. Bird contacts and landing injuries use fractions of base health.
+[Injury profiles](VIEWER.md#injury-types-and-recovery) scale pain and weakness
+by the fraction lost, and adjust base healing by type and treatment. Movement
+uses the player's base pain tolerance.
 `PlayerExertion` retains current stamina, strain, and movement load, using base
 stamina and stamina regeneration from the movement checkpoint. Medical snapshots
 and movement replay receive the same authoritative attributes.

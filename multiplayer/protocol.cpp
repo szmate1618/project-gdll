@@ -817,7 +817,13 @@ void medicalRecords(Wire& w, std::optional<viewer::PlayerHealth>& medical, const
         if (!w.reading) {
             const auto& injury = medical->injuries()[i];
             id = injury.id(); part = static_cast<std::uint8_t>(injury.bodyPart());
-            type = static_cast<std::uint8_t>(injury.type()); damage = injury.damage();
+            // The type and its cause each fit in four bits. Keep the existing
+            // record size and share the new information only with the owner.
+            static_assert(static_cast<unsigned>(viewer::InjuryType::Count) <= 16);
+            static_assert(static_cast<unsigned>(viewer::InjuryCause::SevereFall) < 16);
+            type = static_cast<std::uint8_t>(static_cast<unsigned>(injury.type()) |
+                                            (static_cast<unsigned>(injury.cause()) << 4));
+            damage = injury.damage();
             original = injury.originalDamage(); pain = injury.pain(); weakness = injury.weakness();
             modifiers = injury.modifiers();
         }
@@ -829,8 +835,8 @@ void medicalRecords(Wire& w, std::optional<viewer::PlayerHealth>& medical, const
         modifiers.dressing = static_cast<viewer::Dressing>(dressing);
         w.flag(modifiers.painRelief); w.flag(modifiers.splinted);
         if (!id || damage <= 0) throw std::runtime_error("Invalid player injury");
-        restored.addInjury({static_cast<viewer::InjuryBodyPart>(part), static_cast<viewer::InjuryType>(type),
-                           damage, pain, weakness, modifiers, id, original});
+        restored.addInjury({static_cast<viewer::InjuryBodyPart>(part), static_cast<viewer::InjuryType>(type & 15),
+                           damage, pain, weakness, modifiers, id, original, static_cast<viewer::InjuryCause>(type >> 4)});
     }
     if (w.reading) medical = std::move(restored);
 }

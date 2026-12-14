@@ -63,7 +63,8 @@ int main() {
                 !applyMedicalItem(medical, inventory, "painkillers", blood), "Respect location and systemic restrictions");
         const auto arm = medical.addInjury({InjuryBodyPart::LeftShoulder, InjuryType::Sprain, .1f, 0, .4f});
         require(applyMedicalItem(medical, inventory, "splints", arm) && inventory.quantity("splints") == 0 &&
-                !applyMedicalItem(medical, inventory, "painkillers", arm), "Exhaustion and zero pain must be respected");
+                medical.injuries().back().weakness() == .1f && !applyMedicalItem(medical, inventory, "painkillers", arm),
+                "A splint should remove three quarters of sprain weakness and zero pain must reject painkillers");
         medical.addInjury({InjuryBodyPart::UpperTorso, InjuryType::Cut, 1.f});
         require(!applyMedicalItem(medical, inventory, "painkillers", head) && inventory.quantity("painkillers") == 2,
                 "Treatment cannot revive a dead player");

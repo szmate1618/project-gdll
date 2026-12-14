@@ -55,12 +55,12 @@ void locationsAndHealing() {
     auto arms = playerInjuryArms(health);
     near(arms.left.punchStrength(), .7f, "Worst adjusted pain should limit overlapping wounds");
     near(arms.left.blockStamina(), .08f, "Repeated injuries must cap the block cost");
-    health.advance(1200, {12, 1200}, false);
+    health.advance(600, {12, 1200}, false);
     arms = playerInjuryArms(health);
-    near(arms.left.punchStrength(), .875f, "Weakness should dominate as pain subsides");
+    near(arms.left.punchStrength(), .8f, "Slower healing of the sprained wrist must now limit the punch");
     near(arms.left.blockStamina(), .068f, "Healing must lift the forearm cost cap");
-    near(arms.right.returnTimeScale(), 1.35f, "Healing must shorten recovery");
-    health.advance(600, {12, 1200}, true);
+    near(arms.right.returnTimeScale(), 1.56f, "Healing must shorten recovery");
+    health.advance(1200, {12, 1200}, true);
     arms = playerInjuryArms(health);
     require(arms.left.punchStrength() == 1 && arms.left.blockStamina() == .04f && arms.right.returnTimeScale() == 1,
             "Sleep healing must restore both arms");
@@ -200,9 +200,9 @@ void presentation() {
     f.body.follow({}, forward, false);
     health.advance(1200, {12, 1200}, false);
     const auto healing = f.body.presentationPose(health);
-    require(!healing.enabled && glm::distance(healing.armInjury, .5f * hurt.armInjury) < .001f,
-            "An unequipped arm lost its healing pose");
-    health.advance(600, {12, 1200}, true);
+    require(!healing.enabled && glm::distance(healing.armInjury, glm::vec2(.6f, 0)) < .001f,
+            "A bruise should heal while the unequipped sprained arm still hangs lower");
+    health.advance(900, {12, 1200}, true);
     require(f.body.presentationPose(health).armInjury == glm::vec2(0), "Healed arms stayed lowered");
 }
 } // namespace

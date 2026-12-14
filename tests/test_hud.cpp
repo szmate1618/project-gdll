@@ -1250,10 +1250,27 @@ int main(int argc, char** argv) {
             drawHealth();
             require(contains("health-detail","Right hand") && !contains("health-detail","Advanced bandage"),
                     "A healed selection must fall back to a live record without retaining its treatment");
-            state.medical->advance(800, state.dayNight, false);
+            state.medical->advance(1400, state.dayNight, false);
             drawHealth();
             require(contains("health-record-status","No recorded injuries") && !contains("health-medical-items","data-supply"),
                     "Complete healing must clear the last selection and all treatment controls");
+            state.medical->addInjury(viewer::PlayerInjury::impact(Part::LeftKnee, viewer::InjuryCause::DogBite, .1f));
+            drawHealth(); drawHealth();
+            require(contains("health-detail","Dog bite") && contains("health-detail","Puncture") &&
+                    contains("health-bleeding","1.5%") && contains("health-regeneration","37.5%") &&
+                    contains("health-recovery","64h") && contains("health-medical-items","+100% healing speed"),
+                    "Punctures must show their cause, blood loss, recovery and advanced dressing bonus");
+            if (argc > 1) capture((std::string(argv[1]) + "-health-bite.ppm").c_str(), pixels(1280,720), 1280,720);
+            state.medical.emplace();
+            state.medical->addInjury(viewer::PlayerInjury::impact(Part::RightLowerLeg, viewer::InjuryCause::SevereFall, .18f));
+            drawHealth(640,360); drawHealth(640,360);
+            require(contains("health-detail","Severe fall") && contains("health-detail","Fracture") &&
+                    contains("health-medical-items","40%") && contains("health-medical-items","60%") &&
+                    contains("health-recovery","96h") && !contains("health-bleeding","Blood loss") &&
+                    !contains("health-medical-items","data-supply=\"bandages\""),
+                    "A fracture must show its own treatment benefits without stale bleeding or dressing controls");
+            if (argc > 1) capture((std::string(argv[1]) + "-health-fracture-small.ppm").c_str(), pixels(640,360), 640,360);
+            drawHealth();
             state.health.reset(); state.stamina.reset(); state.strain.reset(); state.medical.reset();
             hud.pointerMove(0, 0); // Keep the treatment cursor off the map toolbar during frame comparisons.
             state.screen = viewer::HudScreen::Map;

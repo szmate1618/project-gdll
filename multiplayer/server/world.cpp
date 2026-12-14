@@ -535,7 +535,9 @@ void World::step() {
                 // Derive this from server-owned equipment and swing timing, never
                 // from the client's movement request.
                 command.movement.swingMovementScale = player.weapons.swingMovementScale(now);
-                player.controller.update(tickSeconds / inputs, command.movement, *scene_.collision);
+                const auto landing = player.controller.update(tickSeconds / inputs, command.movement, *scene_.collision);
+                if (viewer::receivePlayerLanding(player.vitals, landing))
+                    player.controller.setMovementHealth(player.vitals.healthState());
                 const auto& controller = player.controller;
                 const bool running = command.movement.run && controller.stance() == viewer::PlayerStance::Standing;
                 if (const auto event = player.undergrowth.update(tickSeconds / inputs, shrubBefore,

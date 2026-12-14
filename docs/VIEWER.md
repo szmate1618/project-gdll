@@ -147,8 +147,8 @@ and the loadout palette; hold middle mouse on foot to select a signal, or move
 into its outer ring and release to open Inventory, Skills, Health, Map, or Settings.
 Inventory and Skills share shortcut icons with the gameplay HUD. Health,
 stamina and strain have tinted tracks at 60% opacity with white outlines at 80%.
-Health shows the player's current percentage (100% at full health) and filled amount;
-new direct attack damage briefly pulses the screen edges red. Accumulating
+Health shows the player's current percentage (100% at full health) and filled amount.
+Damaging attacks and hard landings briefly pulse the screen edges red. Accumulating
 blood loss does not trigger the hit pulse or interrupt sleep. Stamina shows its remaining
 percentage and fill. Health uses a green Rod of Asclepius icon and green fill;
 stamina uses a blue icon and fill. Strain replaces the inactive weariness row with
@@ -429,10 +429,11 @@ These percentages isolate injuries from equipment and fatigue. The limp label
 uses the same severity as the walking animation, split into thirds for mild,
 moderate and severe. The label adds no speed penalty.
 
-**Injury details** shows the selected wound's damage, pain, weakness, conditions
-and treatments. Recovery estimates show the remaining game time at the current
+**Injury details** shows the selected wound's cause, damage, pain, weakness,
+conditions and treatments. The blood loss rate totals all active bleeds.
+Recovery estimates show the remaining game time at the current
 rate if the player stays awake or sleeps throughout. They update as wounds
-heal and account for the player's regeneration and any advanced dressing.
+heal and account for the injury type, the player's regeneration and any advanced dressing.
 Ongoing bleeding makes the systemic blood-loss estimate unavailable until
 bleeding stops. A frozen calendar, disabled regeneration or death also prevents
 a countdown.
@@ -444,21 +445,49 @@ multiplayer, each successful treatment consumes one unit immediately.
 | Supply | Starting count | Effect on the selected wound |
 | --- | ---: | --- |
 | Bandage | 4 | Stops bleeding |
-| Advanced bandage | 2 | Stops bleeding and increases healing rate by 50% |
-| Painkiller | 3 | Halves current pain |
-| Splint | 2 | Halves current weakness in an arm or leg |
+| Advanced bandage | 2 | Stops bleeding and speeds healing by 100% for punctures or 50% for cuts |
+| Painkiller | 3 | Reduces current pain by 75% for bruises, 40% for fractures and 50% otherwise |
+| Splint | 2 | Reduces current limb weakness by 75% for sprains, 60% for fractures and 50% otherwise |
 
 Both kinds of dressing require active bleeding. A wound can receive one dressing,
 one dose of pain relief and one splint. Each effect lasts until the wound heals.
 Pain relief and splinting require a positive score and leave bleeding unchanged.
 Systemic records recover through regeneration alone.
 
-Player default health is **1.0 = 100%**; its base capacity lives in
+### Injury types and recovery
+
+Player default health is **1.0 = 100%**. Its base capacity lives in
 [player attributes](PLAYER_ATTRIBUTES.md). Zombie and undead dog maximum health
 remains **1.0**. Current player health is
-`base health * max(0, 1 - sum(injury damage))`. Direct combat hits create separate
-bleeding cuts. A [bird pass](#bird-flocks) causes one nonbleeding abrasion
-with pain equal to its damage fraction and no weakness.
+`base health * max(0, 1 - sum(injury damage))`. The [injury profiles](../src/player_injury_profile.hpp)
+set initial pain and weakness as multiples of the fraction of base health lost.
+Both scores cap at 100% and decrease in proportion to remaining damage.
+Times below use the default regeneration rate while awake, without treatment.
+
+| Cause | Injury | Pain | Weakness | Blood loss per game hour | Recovery |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Direct zombie hit | Cut | 3× | 1.5× | 1% | 48h |
+| Glancing or weak zombie hit | Abrasion | 1× | 0 | None | 16h |
+| Dog bite | Puncture | 4× | 2.5× | 1.5% | 64h |
+| [Bird pass](#bird-flocks) | One abrasion per pass | 1× | 0 | None | 16h |
+| Successful block | Forearm bruise | 3× | 0 | None | 24h |
+| Hard landing | Ankle sprain | 4× | 6× | None | 60h |
+| Severe fall | Lower leg fracture | 3× | 5× | None | 96h |
+
+A zombie hit grazes if it carries less than 75% of normal attack damage or
+travels across the edge of the body within 30° of a tangent in the horizontal
+plane. Grazes cost at most 0.05 health. A direct 10% hit causes 30% pain and
+15% weakness. Blocking that hit leaves 3% damage, 9% pain and no weakness.
+
+Landing damage depends on downward speed just before contact. At **7 m/s**
+a sprain costs 6% of base health, plus 1.5 percentage points per extra m/s.
+At **10 m/s** a fracture costs 18%, plus 2 points per extra m/s up to 50%.
+Both cause swelling. These thresholds correspond to drops of roughly 2.5 m
+and 5.1 m from rest. Moving left at touchdown puts the injury on the left leg.
+Other landings affect the right leg. Ordinary jumps and completed vaults are safe.
+For a typical fall, a splint eases the limp first. Pain relief can help
+further once pain is the larger remaining penalty.
+
 The [location resolver](../src/player_hit_location.cpp)
 uses the first swept hand or bird position, the dog's mouth at its bite frame,
 or the contacting side of a fallback lunge at torso height. It compares the
@@ -467,15 +496,10 @@ It uses the solved arms when active and estimates the remaining anatomy
 from the movement pose. These estimates leave collision and reach unchanged.
 A successful guard assigns the reduced wound to the nearest raised forearm.
 
-For cuts, pain starts at three times the wound's fraction of base health. Weakness starts
-at 1.5 times that fraction. Both cap at 100% and decrease in proportion to
-remaining wound damage. A 10% hit therefore causes 30% pain and 15% weakness.
-Blocking that hit leaves 3% damage, 9% pain and 4.5% weakness. Leg wounds
-affect movement. [Arm wounds](#arm-injuries) affect punches, blocking and
-grip strength on the injured side. Blood loss and minor bruises are separate
-systemic records.
-Each untreated bleeding wound adds **0.01 blood-loss damage per in-game hour**.
-Blood loss is recorded as one accumulating systemic injury and also regenerates.
+Leg wounds affect movement. [Arm wounds](#arm-injuries) affect punches,
+blocking and grip strength on the injured side. Bleeding wounds contribute
+to one accumulating systemic blood-loss injury that also regenerates.
+Minor bruises are a separate systemic record.
 
 Current blood loss above **25%** causes tunnel vision. The fully clear area
 shrinks linearly from the full screen at 25% blood loss to a central oval covering
@@ -486,15 +510,16 @@ not trigger it. Standalone and
 multiplayer apply it over the world and weapon view, including scopes, before
 drawing the HUD so health information and controls remain readable.
 
-**Base health regeneration** is a player attribute whose default heals half of
-each injury's original damage per in-game day. Sleeping doubles that rate; guards
-receive the ordinary rate even while the shared clock runs faster. Thus an injury with no further damage heals
-in two awake days or one sleeping day. Healing runs while menus are open, follows
-the configured day length, and freezes with a frozen calendar. An advanced
-bandage reduces a fresh wound's default time from 48 to 32 awake game hours
-or from 24 to 16 sleeping hours. At zero damage an
-injury disappears, including its bleeding and limb penalties. Dead players
-do not regenerate. Bandages never restore health directly.
+**Base health regeneration** defaults to 50% of each wound's original damage
+per game day before its type and dressing modifiers. Sleeping doubles healing
+speed. Guards heal at the awake rate even while the shared clock runs faster.
+An advanced bandage brings both a fresh cut and a fresh puncture down to
+32 awake game hours or 16 sleeping hours. Healing continues while menus are
+open, follows the configured day length and pauses with a frozen calendar.
+At zero damage the injury disappears together with its bleeding and limb
+penalties. Dead players do not regenerate. Bandages never restore health directly.
+
+### Map
 
 [map.rml](../ui/map.rml)
 shows the entire published Sentinel image, fitted without cropping or changing
@@ -2062,19 +2087,20 @@ a rolled joint), strain, dislocation, fracture, crush, burn, blood loss and mino
 and infection are independent modifiers attached to each injury.
 
 Combat damage continues through `PlayerVitals` and updates its owned `PlayerHealth`.
-Hits create [localized bleeding cuts](#hud). All injury damage heals at
-the base regeneration rate; untreated wounds add systemic blood loss. Bandages
-stop one selected wound's bleeding immediately. Multiplayer remains authoritative;
-snapshots carry derived movement multipliers for prediction and replay, and
-send each player's medical records only to their own client.
+Contacts and hard landings create [distinct injuries](#injury-types-and-recovery)
+with individual recovery rates. A bandage stops one wound's bleeding immediately.
+The server owns multiplayer damage. Snapshots carry derived movement multipliers
+for prediction and replay and send each player's medical records only to their
+own client.
 
 The custom-rig lunge fallback uses incoming world-space velocities in meters/second:
 `0.1 * length(zombieVelocity - playerVelocity) / baseLungeSpeed`, where
 `baseLungeSpeed = 1.5 / 0.15 = 10 m/s`. Use the velocity immediately before
 contact, rather than the stopped velocity or displacement divided by a whole
 collision-truncated step. The player velocity comes from the last solved
-simulation step. A stationary player takes 0.1 damage; moving away along the
-lunge at 3 m/s gives 0.07 damage, and moving toward it at 3 m/s gives 0.13.
+simulation step. A direct hit against a stationary player costs 0.1 health.
+Moving away along the lunge at 3 m/s gives a raw hit of 0.07, reduced to
+0.05 as a graze. Moving toward it at 3 m/s gives a direct hit of 0.13.
 The full vector length also accounts for sideways and vertical movement.
 
 `SimulationClock::instance()` provides elapsed in-game seconds throughout the
@@ -2792,7 +2818,7 @@ fires. Seated lean ignores vehicle hull collision.
 | F1 | Open / close the Inventory visual prototype |
 | F2 | Open / close the Skills visual prototype |
 | F8 | Switch to free-fly mode |
-| F9 | Switch to walking mode at the camera position and fall onto the surface below; recover to safe ground if needed |
+| F9 | Switch to walking mode at the camera position. [Hard landings](#injury-types-and-recovery) can injure a leg. An invalid position falls back to safe ground |
 | Space | Jump, vault a low barrier, climb onto a platform, pull up from a hang, get up from prone or brake while driving |
 | Shift + W + Space | Catch a [high ledge](../tasks/player-locomotion.md#ledge-grabs) |
 | S or Left Ctrl while hanging | Let go and fall |
@@ -2906,7 +2932,7 @@ Sleep restores stamina using prone recovery and removes **150 percentage points
 of strain per game day** (**50 points per eight game hours**) while stamina is above zero.
 Guards receive ordinary standing stamina recovery and the base strain recovery
 of **75 percentage points per game day**. Sleep doubles base injury regeneration;
-bandages stop bleeding immediately, while untreated wounds bleed until healed. The group
+dressings stop active bleeding immediately. Untreated cuts and punctures bleed until healed. The group
 wakes when the duration ends, a sleeper or guard takes damage, a player joins/leaves, or
 a living member of a scenario horde configured with `movement = "travel"`
 approaches within **60 metres of a sleeper**. This distance-only wake-up represents

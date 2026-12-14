@@ -16,8 +16,6 @@ namespace viewer {
 // fraction of the full pool. Medical presentation copies retain stable IDs.
 class PlayerHealth {
 public:
-    static constexpr double bloodLossPerGameHour = .01;
-
     PlayerAttributes& attributes() { return attributes_; }
     const PlayerAttributes& attributes() const { return attributes_; }
 
@@ -40,6 +38,11 @@ public:
         return health() > 0 && std::any_of(injuries_.begin(), injuries_.end(),
             [](const auto& injury) { return injury.modifiers_.bleeding; });
     }
+    double bloodLossPerHour() const {
+        double rate = 0;
+        for (const auto& injury : injuries_) rate += injury.bloodLossPerHour();
+        return rate;
+    }
     std::uint64_t addInjury(PlayerInjury injury) {
         if (injury.damage_ == 0) return 0;
         if (injury.id_ == 0) injury.id_ = nextId_;
@@ -52,15 +55,17 @@ public:
     }
     // Consecutive contacts in one fly-through share the first abrasion.
     // Preserve healing already earned and any treatment applied mid-pass.
-    std::uint64_t addAbrasion(InjuryBodyPart part, float fraction, std::uint64_t previous) {
+    std::uint64_t addBirdAbrasion(InjuryBodyPart part, float fraction, std::uint64_t previous) {
         if (!(fraction > 0 && fraction <= 1)) throw std::invalid_argument("Invalid abrasion damage");
-        for (auto& injury : injuries_) if (injury.id_ == previous && injury.type_ == InjuryType::Abrasion) {
+        for (auto& injury : injuries_) if (injury.id_ == previous && injury.cause_ == InjuryCause::BirdPass) {
             injury.damage_ = std::min(1., injury.damage_ + fraction);
             injury.originalDamage_ = std::min(1., injury.originalDamage_ + fraction);
-            injury.pain_ = std::min(1., injury.pain_ + fraction * (injury.modifiers_.painRelief ? .5 : 1.));
+            const auto profile = injury.profile();
+            const auto relief = injury.modifiers_.painRelief ? profile.painRelief : 0.f;
+            injury.pain_ = std::min(1., injury.pain_ + fraction * profile.pain * (1. - relief));
             return previous;
         }
-        return addInjury({part, InjuryType::Abrasion, fraction, fraction});
+        return addInjury(PlayerInjury::impact(part, InjuryCause::BirdPass, fraction));
     }
     bool treat(std::uint64_t id, Treatment treatment) {
         if (health() <= 0) return false;
@@ -73,11 +78,11 @@ public:
                 status.dressing = treatment == Treatment::Bandage ? Dressing::Standard : Dressing::Advanced;
                 break;
             case Treatment::Painkiller:
-                injury.pain_ *= .5;
+                injury.pain_ *= 1. - injury.profile().painRelief;
                 status.painRelief = true;
                 break;
             case Treatment::Splint:
-                injury.weakness_ *= .5;
+                injury.weakness_ *= 1. - injury.profile().splintRelief;
                 status.splinted = true;
                 break;
             }
@@ -108,7 +113,7 @@ public:
             for (auto& injury : injuries_) {
                 if (injury.type_ == InjuryType::BloodLoss) blood = &injury;
                 else if (injury.modifiers_.bleeding) {
-                    bleedingRate += 24 * bloodLossPerGameHour;
+                    bleedingRate += 24 * injury.bloodLossPerHour();
                     // Integrate only while this wound still exists.
                     if (regeneration > 0)
                         step = std::min(step, injury.damage_ / injury.healingPerDay(regeneration));

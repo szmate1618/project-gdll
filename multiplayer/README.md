@@ -736,7 +736,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 102. Rebuild both client and server together.
+The current wire protocol is version 103. Rebuild both client and server together.
 Sword, Axe, and gripped crafted items use left click and drag for swings and
 right click for one forward thrust per press. The server owns contacts and
 damage; snapshots publish attack kind, stopped contact pose, and latched
@@ -750,9 +750,14 @@ by each peer. Geometry is neither saved nor replicated; stable generated door
 IDs use the existing authoritative door-angle snapshots.
 Default player, zombie and dog health is 1.0 (100%). Authoritative player health
 is base health multiplied by the remaining undamaged fraction, clamped at zero.
-The server maps each damaging contact to a body region. A successful guard
-redirects the reduced wound to the closer raised forearm. The victim receives
-the [location, pain and weakness](../docs/VIEWER.md#hud) in their medical records.
+The server maps each damaging contact to a
+[body region and injury type](../docs/VIEWER.md#injury-types-and-recovery).
+A successful guard leaves a bruise on the closer raised forearm. The server
+uses downward speed at touchdown to distinguish sprains from fractures. Clients
+replay movement without applying landing damage locally. Each private medical
+record carries the type in the low four bits and the cause in the high four bits
+of the same byte. This lets the client distinguish bird sounds from zombie
+grazes without adding bytes to snapshots.
 The server checks [arm injuries](../docs/VIEWER.md#arm-injuries) separately
 for each punch and each block. It updates grip force and turning torque on held
 props before physics runs. Healing restores these limits during the same grip.
@@ -761,17 +766,19 @@ snapshot carries one byte per arm for its current visual severity, plus one
 byte for the guard-break reaction when the fists body is active. The renderer
 derives the limp from the existing directional acceleration multipliers.
 Peers interpolate the poses without receiving another player's wound records.
-Each bleeding wound adds 0.01 systemic blood-loss damage per game hour.
-Base regeneration heals half each injury's original damage
-per game day, twice as fast for sleepers; guards use the ordinary rate. Healed
-injuries disappear. A [Health page](../docs/VIEWER.md#hud) action sends the
-owned stack ID and stable wound ID. The server validates the wound and supply,
+Untreated cuts and punctures add 1% and 1.5% of base health respectively to
+systemic blood loss per game hour. The injury type and treatment determine
+healing speed, with a further 2× multiplier for sleepers. Guards recover at
+the awake rate. Healed injuries disappear.
+A [Health page](../docs/VIEWER.md#hud) action sends the owned stack ID and
+stable wound ID. The server validates the wound and supply,
 consumes one unit, and refreshes movement in the same tick. The owner's medical
 records include the dressing type, pain relief, splint status and current scores.
 The HUD uses these records for penalties and recovery estimates. Repeat requests
-for an applied effect consume nothing. Clients use a replicated direct-hit counter for damage
-pulses; blood loss never restarts the pulse. Clients present health without
-resolving attacks. Movement owns stamina and strain; weariness remains reserved.
+for an applied effect consume nothing. Clients use a replicated direct-hit
+counter for damage pulses on hits and hard landings. Blood loss never restarts
+the pulse. Clients present health without resolving attacks. Movement owns
+stamina and strain. Weariness remains reserved.
 Ammo quantities, reload progress and inventory placements are authoritative.
 Sequenced inventory move operations run through the server's storage rules and
 timers. Clients reconcile completed moves after acknowledgement, so moving an
