@@ -10,6 +10,7 @@ class CollisionWorld;
 class NailInteraction;
 class BindingInteraction;
 class GripInteraction;
+class PlayerHealth;
 enum class Hand { Left, Right, Throw }; // Grip, rotate, and charged throw/push actions.
 struct HeldPropGrip {
     PhysicsProp prop;
@@ -23,6 +24,7 @@ public:
     static constexpr float maximumLiftMass=maximumLiftForce/9.8f;
     bool press(const Camera& camera, BoxLayer& boxes, const CollisionWorld& world);
     bool grip(const Camera& camera, BoxLayer& boxes, const PhysicsProp& prop);
+    void updateGripStrength(const PlayerHealth& health);
     void cancel(); // Releases input; crafting poses remain parked.
     void drop(); // Explicit drop/throw also releases a suspended crafting pose.
     void setCraftingMode(bool enabled, NailInteraction* nails = nullptr, BindingInteraction* bindings = nullptr,GripInteraction* grips=nullptr);

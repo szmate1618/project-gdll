@@ -750,6 +750,9 @@ is base health multiplied by the remaining undamaged fraction, clamped at zero.
 The server maps each damaging contact to a body region. A successful guard
 redirects the reduced wound to the closer raised forearm. The victim receives
 the [location, pain and weakness](../docs/VIEWER.md#hud) in their medical records.
+The server checks [arm injuries](../docs/VIEWER.md#arm-injuries) separately
+for each punch and each block. It updates grip force and turning torque on held
+props before physics runs. Healing restores these limits during the same grip.
 Each untreated wound adds 0.01 systemic blood-loss damage per game hour.
 Base regeneration heals half each injury's original damage
 per game day, twice as fast for sleepers; guards use the ordinary rate. Healed
@@ -916,10 +919,13 @@ Remote bodies, painted appearances and physical arms receive a display-space
 tint from the shared day/night clock, as do birds. They darken smoothly at dusk
 without additional draw calls or shadow maps.
 The local client [previews a punch](client/punch_prediction.cpp) at the
-predicted eye using an isolated copy of the physical arm simulation. It
-checks the path against static scenery and blends into the confirmed pose
-on impact, recovery or rejection. Only the server can award hits. Remote
-players use buffered poses and never run this prediction.
+predicted eye using an isolated copy of the physical arm simulation. The
+preview uses the latest accepted medical records for the selected hand's
+strength and the server's readiness bits for recovery. It checks the path
+against static scenery and blends into the confirmed pose on impact,
+recovery or rejection. If the reply is late, the preview allows the slower
+hand to finish extending before fading over 80 ms. Only the server can
+award hits. Remote players use buffered poses and never run this prediction.
 
 Firearm zombie intersections are trusted client reports. A fresh firing input
 captures pellet hits against the last rendered zombie transforms and exact

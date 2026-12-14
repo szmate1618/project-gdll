@@ -441,9 +441,10 @@ A successful guard assigns the reduced wound to the nearest raised forearm.
 Pain starts at three times the wound's fraction of base health. Weakness starts
 at 1.5 times that fraction. Both cap at 100% and decrease in proportion to
 remaining wound damage. A 10% hit therefore causes 30% pain and 15% weakness.
-Blocking that hit leaves 3% damage, 9% pain and 4.5% weakness. Leg wounds feed
-the existing movement penalties. [Further injury effects](../tasks/player-injuries.md)
-are planned. Blood loss and minor bruises are separate systemic records.
+Blocking that hit leaves 3% damage, 9% pain and 4.5% weakness. Leg wounds
+affect movement. [Arm wounds](#arm-injuries) affect punches, blocking and
+grip strength on the injured side. Blood loss and minor bruises are separate
+systemic records.
 Each untreated bleeding wound adds **0.01 blood-loss damage per in-game hour**.
 Blood loss is recorded as one accumulating systemic injury and also regenerates.
 
@@ -461,7 +462,7 @@ each injury's original damage per in-game day. Sleeping doubles that rate; guard
 receive the ordinary rate even while the shared clock runs faster. Thus an injury with no further damage heals
 in two awake days or one sleeping day. Healing runs while menus are open, follows
 the configured day length, and freezes with a frozen calendar. At zero damage an
-injury disappears, including its bleeding and movement penalties. Dead players
+injury disappears, including its bleeding and limb penalties. Dead players
 do not regenerate. Bandages never restore health directly.
 
 [map.rml](../ui/map.rml)
@@ -2007,8 +2008,8 @@ tolerance remains on **0–1**. Each injury has a required
 weakness scores (**1 = 100%**). Systemic injuries use the `None` location.
 Several injuries can affect the same part. Invalid ranges and non-finite values
 are rejected. New state starts at 1.0 health, zero pain tolerance and no injuries.
-Movement subtracts pain tolerance divided by five from the relevant pain score,
-clamping the adjusted pain at zero.
+For arm and leg penalties, the game subtracts one fifth of pain tolerance
+from each wound's pain score and clamps the result at zero.
 
 Health locations have left/right hand, forearm, upper arm, wrist, elbow, shoulder,
 foot, lower leg, upper leg, ankle, knee and hip, plus pelvis, lower torso, upper
@@ -2966,6 +2967,10 @@ orientation after right mouse is released. A hand's normal force budget is
 180 N, enough to suspend about 18 kg. For heavier props the joint's combined
 force budget increases toward 90% of the prop's weight, capped at 420 N,
 so one hand can drag or tip them without lifting them clear of the floor.
+[Hand and wrist injuries](#arm-injuries) reduce the left hand's lift and
+drag force or the right hand's turning torque. The limits update on the
+existing grip as wounds heal. Crafting placement and inventory eligibility
+retain their usual rules.
 Mouse offsets are bounded, and a
 large camera teleport or an object too far from its target ends the grip.
 Existing collisions remain active while holding objects.
@@ -3126,11 +3131,37 @@ the forearm nearest the contact before recoil to locate the remaining injury.
 
 Punches and blocks draw on the same stamina pool as running. One unit is
 the default full capacity. A straight costs 0.035 units, a hook 0.050, an
-uppercut 0.060 and a successful block 0.040. Each cost adds twice its value
-to recent exertion load. Holding guard is free. Only accepted punches cost
+uppercut 0.060 and a successful block 0.040 to 0.080 depending on the
+forearm. Each cost adds twice its value to recent exertion load.
+Holding guard is free. Only accepted punches cost
 stamina, including ones that miss. If the pool cannot cover the action,
 the punch fails or the incoming hit deals full damage. Normal recovery,
 posture, attributes and strain still determine how quickly stamina returns.
+
+### Arm injuries
+
+The [arm rules](../src/player_injury_arms.hpp) use the higher of each
+wound's current weakness and its pain after subtracting one fifth of pain
+tolerance. Each side is independent. A score of zero gives normal function.
+
+| Location | Effect at a score of 1 | How wounds combine |
+| --- | --- | --- |
+| Hand or wrist | 50% less punch impulse and target speed, 40% less grip strength | Use the largest penalty |
+| Forearm | Blocking costs 0.080 stamina | Add penalties on that forearm up to 1 |
+| Elbow, upper arm or shoulder | Twice the time to retract the arm | Use the largest penalty |
+
+Effects scale linearly. At zero pain tolerance, blocking a 10% hit leaves
+a forearm wound with a score of 0.09. A second block on that side costs
+0.0436 stamina before healing. The other forearm still costs 0.040.
+Holding **B** can raise the guard while either forearm is affordable.
+If the nearer forearm costs too much, the attack lands at its original
+location for full damage and spends no stamina.
+
+The game samples the punching arm when it accepts the strike. Healing
+affects the next punch. The shared 0.5 s cooldown stays the same, so the
+other hand can strike while the injured arm is still returning.
+
+### Punch physics
 
 The camera ray chooses the nearest surface within the estimated maximum
 fist-center reach (about 0.745 m at the reference standing size). A miss or
@@ -3138,15 +3169,17 @@ distant background uses the endpoint at that reach on the same camera ray.
 At level aim this point is at eye height; looking up or down moves it with
 the crosshair. The estimate scales with anatomy and guides aim; actual reach
 depends on joints and torso motion. The ray itself causes no damage.
-On a straight punch the initial impulse is 12 N·s. A velocity-based force at the fist sustains an 8.8 m/s target
-speed along the original world-space aim line, carrying only player walking
+With a healthy hand, a straight punch starts with a 12 N·s impulse.
+A velocity-based force at the fist sustains an 8.8 m/s target speed
+along the original world-space aim line, carrying only player walking
 translation. It corrects lateral/downward drift and excludes chest rotational
 velocity so torso follow-through does not redirect the punch. The selected
 surface or fallback endpoint remains the saved world-space aim point. The fist
 pulls the upper arm forward around the shoulder. This force
-is capped at 480 N at reference size and stops as soon as the strike ends;
-tracking starts on the first physics step to prevent an initial downward swing;
-the arm joints remain spring-free.
+is capped at 480 N at reference size and full strength. The force cap scales
+with the square of the speed multiplier. Tracking starts on the first physics
+step to prevent an initial downward swing and stops when the strike ends.
+The arm joints remain spring-free.
 
 Standalone movement, input acceptance, zombie movement and rigid-body physics
 advance together at 60 Hz. A punch uses the solved eye/fist pair at the start
@@ -3194,16 +3227,17 @@ Contact from an arm held in guard never ragdolls a zombie, including while the
 other arm is punching. A collision, full elbow extension, or the strike safety
 timeout immediately ends the strike. In every case the arm holds zero relative
 joint velocities for 0.1 s before beginning a gradual return to guard.
-Shoulder, elbow, and wrist velocity
-motors retract the arm over three times its outbound duration, then lock it in
-its base guard pose. Returning arms cannot damage zombies. A hand normally
-becomes ready on reaching guard; if contact blocks exact alignment, it can punch
-again after its normal return duration plus 0.25 s of settling. The return
+Shoulder, elbow and wrist motors normally retract the arm over three times
+its outbound duration, then lock it in its base guard pose. Returning arms
+cannot damage zombies. A hand becomes ready on reaching guard. If contact
+blocks exact alignment, it can punch again after its injury-adjusted
+return duration plus 0.25 s of settling. The return
 motors keep working until guard is reached or another accepted punch starts
-from the current physical pose. A straight punch has at most nine fixed
-steps (0.15 s) to make contact. Hooks and uppercuts steer the physical fist
-along a curved path toward the same aim point and have up to ten steps. All
-styles use the same contact, pause and recovery rules.
+from the current physical pose. A full-strength straight punch has at most
+nine fixed steps (0.15 s) to make contact. The time limit increases as speed
+falls to preserve reach, up to 18 steps at half speed. Hooks and uppercuts
+steer the physical fist along a curved path toward the same aim point and
+get one extra step. All styles use the same contact, pause and recovery rules.
 Retraction motors are capped at
 48 rad/s, with increased torque to support the faster return.
 
@@ -4771,6 +4805,10 @@ combined modifiers and normalized score validation.
 `viewer_player_injury_movement` checks all body-part filters, independent maximum
 scores, pain tolerance, the strongest-penalty rule, opposite-leg lateral force,
 mixed-axis effort and retention across movement restores and camera changes.
+`viewer_player_injury_arms` checks arm locations, healing, punch impulses,
+physical impacts, recovery and guard costs. `viewer_object_interaction`
+checks lifting and turning with injured hands. `multiplayer_melee` compares
+local prediction with server readiness and motion through healing.
 `multiplayer_core` covers injury multiplier snapshots and predicted movement replay.
 
 `viewer_character_step` runs both controllers against raised road sheets,

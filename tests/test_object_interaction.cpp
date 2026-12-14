@@ -3,6 +3,7 @@
 #include "collision_world.hpp"
 #include "object_interaction.hpp"
 #include "player_interaction.hpp"
+#include "player_health.hpp"
 #include "physics_scene.hpp"
 #include "physics_world.hpp"
 
@@ -200,6 +201,51 @@ void freehandTranslation() {
     require(glm::distance(f.boxes.pose(0).center, start) < .05f,
         "Reversing vertical freehand motion must lower the prop back to its starting height");
 }
+void injuredGrip() {
+    using viewer::InjuryBodyPart;
+    const auto trial = [](InjuryBodyPart part) {
+        Fixture f;
+        viewer::BoxSpawnMotion motion;
+        motion.mass = 14; // Between the injured and healthy lift limits.
+        f.boxes.add({0, .3f, 0}, glm::vec3(.6f), motion);
+        f.camera = cameraAt({0, .3f, 0});
+        viewer::PlayerHealth health;
+        health.addInjury({part, viewer::InjuryType::Sprain, .01f, 1});
+        require(f.input.grip(f.camera, f.boxes, f.boxes.prop(0)), "Injury prevented a grip attempt");
+        f.input.moveMouse(0, 250);
+        f.input.updateGripStrength(health);
+        f.advance(90);
+        const auto raised = f.boxes.pose(0).center.y;
+        f.input.updateGripStrength(health);
+        health.advance(1200, {12, 1200}, true);
+        f.input.updateGripStrength(health);
+        f.advance(90);
+        require(f.input.grabbing() && f.boxes.pose(0).center.y > 1, "Healing must restore lift without regrabbing");
+        return raised;
+    };
+    require(trial(InjuryBodyPart::LeftWrist) < .35f && trial(InjuryBodyPart::RightWrist) > 1,
+            "The primary hand must set lift strength independently of the turning hand");
+
+    const auto turn = [](InjuryBodyPart part) {
+        Fixture f;
+        viewer::BoxSpawnMotion motion;
+        motion.mass = 10;
+        f.boxes.add({0, 1.5f, 0}, glm::vec3(.8f), motion);
+        f.camera = cameraAt({0, 1.5f, 0});
+        viewer::PlayerHealth health;
+        health.addInjury({part, viewer::InjuryType::Bruise, .01f, 0, 1});
+        require(f.input.grip(f.camera, f.boxes, f.boxes.prop(0)) && f.input.beginRotation(f.camera),
+                "Rotation fixture failed to grip");
+        f.input.rotateMouse(200, 0);
+        f.input.updateGripStrength(health);
+        f.advance(6);
+        return (f.boxes.pose(0).rotation * glm::vec3(0, 0, 1)).x;
+    };
+    const float weak = turn(InjuryBodyPart::RightHand);
+    require(weak > 0 && weak < .8f * turn(InjuryBodyPart::LeftHand),
+            "Right hand weakness must reduce turning torque on an active grip");
+}
+
 void heldRotation() {
     Fixture f;
     f.boxes.add({0, 1.5f, 0}, glm::vec3(.4f));
@@ -477,7 +523,7 @@ void rotationSelection() {
 int main() {
     try {
         reselectParkedProp();
-        picking(); throws(); automaticThrows(); heldGripAndLook(); freehandTranslation(); heldRotation(); pushReachAndOcclusion(); heldMovementAndDrop(); liftingDraggingAndCollisions(); routingAndCancellation(); craftingSuspension(); dragDistance(); rotationSelection();
+        picking(); throws(); automaticThrows(); heldGripAndLook(); freehandTranslation(); injuredGrip(); heldRotation(); pushReachAndOcclusion(); heldMovementAndDrop(); liftingDraggingAndCollisions(); routingAndCancellation(); craftingSuspension(); dragDistance(); rotationSelection();
         std::cout << "Object picking, hands, throw directions, strength, movement and collision tests passed\n";
         return 0;
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

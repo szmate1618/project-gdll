@@ -24,6 +24,7 @@ void PunchPrediction::reconcile(const PlayerState& p, std::uint64_t tick, double
     lastTick_ = tick;
     resolved_ = p.resolved;
     stamina_ = p.movement.exertion.stamina;
+    injuries_ = p.medical ? playerInjuryArms(*p.medical) : PlayerInjuryArms{};
     const bool equipped = p.slot == punchSlot && p.vehicle == noVehicle && p.health > 0 &&
         !p.movement.vault && p.weaponSwitchRemaining <= 0 && p.melee.enabled;
     const bool reset = !equipped || !confirmed_.enabled || glm::distance(lastEye_, p.melee.eye) > 2.f;
@@ -90,10 +91,11 @@ void PunchPrediction::advance(const Command& c, double now, glm::vec3 eye, const
     const auto direction = camera.direction();
     arm.follow({}, direction, true);
     const auto target = direction * arm.estimatedPunchReach();
-    if (!arm.punch(direction, &target, style)) return;
+    if (!arm.punch(direction, &target, style, injuries_)) return;
     preview_.clear();
     preview_.push_back(arm.pose());
-    for (int step = 0; step < 12 && preview_.back().striking; ++step) {
+    // A weak hand can still be extending beyond the healthy ten steps.
+    while (preview_.back().striking && preview_.size() * PhysicsWorld::fixedStepSeconds < punchCooldown) {
         sandbox_->step(PhysicsWorld::fixedStepSeconds, [&](float dt) { arm.beforeStep(dt); },
                        [&](float) { arm.afterStep(); });
         if (!scene.lineOfSight(eye, eye + arm.fistPosition(right))) break;
@@ -109,15 +111,21 @@ viewer::PlayerBodyPose PunchPrediction::relativePose(double now) const {
     auto pose = confirmed_;
     if (blendSeconds_ > 0 && now < received_ + blendSeconds_)
         pose = interpolatePlayerBodyPose(previous_, confirmed_, std::clamp(float(now - received_) / blendSeconds_, 0.f, 1.f));
-    if (preview_.empty() || now >= start_ + .32) return pose;
+    if (preview_.empty()) return pose;
     const float age = std::max(0.f, float(now - start_));
-    const float frame = std::min(age * 60.f, float(preview_.size() - 1));
+    // When the server reply is late, finish even the slowest extension
+    // before fading back to the last confirmed arms.
+    const float lastFrame = float(preview_.size() - 1);
+    const float fadeStart = std::max(.24f, lastFrame * PhysicsWorld::fixedStepSeconds);
+    const float fadeEnd = fadeStart + .08f;
+    if (age >= fadeEnd) return pose;
+    const float frame = std::min(age / PhysicsWorld::fixedStepSeconds, lastFrame);
     const auto i = std::size_t(frame);
     auto predicted = interpolatePlayerBodyPose(preview_[i], preview_[std::min(i + 1, preview_.size() - 1)], frame - i);
     // Keep an opposite arm's blocked return attached to its confirmed pose.
     const std::size_t other = std::size_t(rightHand_ ? PlayerBodyPart::leftUpperArm : PlayerBodyPart::rightUpperArm);
     for (int part = 0; part < 3; ++part) predicted.parts[other + part] = pose.parts[other + part];
-    const float weight = 1.f - glm::smoothstep(.24f, .32f, age);
+    const float weight = 1.f - glm::smoothstep(fadeStart, fadeEnd, age);
     return interpolatePlayerBodyPose(pose, predicted, weight);
 }
 

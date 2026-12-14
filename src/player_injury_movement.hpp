@@ -25,14 +25,8 @@ struct PlayerInjuryMovement {
 };
 
 inline PlayerInjuryMovement playerInjuryMovement(const PlayerHealth& health) {
-    struct Leg {
-        float pain = 0, weakness = 0;
-        float penalty(float tolerance) const { return std::max(weakness, std::max(0.f, pain - tolerance / 5)); }
-        void include(const PlayerInjury& injury) {
-            pain = std::max(pain, injury.pain());
-            weakness = std::max(weakness, injury.weakness());
-        }
-    } left, right;
+    const float tolerance = health.attributes().baseStats().painTolerance;
+    float leftPenalty = 0, rightPenalty = 0;
     for (const auto& injury : health.injuries()) {
         switch (injury.bodyPart()) {
         case InjuryBodyPart::LeftFoot:
@@ -41,7 +35,7 @@ inline PlayerInjuryMovement playerInjuryMovement(const PlayerHealth& health) {
         case InjuryBodyPart::LeftAnkle:
         case InjuryBodyPart::LeftKnee:
         case InjuryBodyPart::LeftHip:
-            left.include(injury);
+            leftPenalty = std::max(leftPenalty, injury.limbPenalty(tolerance));
             break;
         case InjuryBodyPart::RightFoot:
         case InjuryBodyPart::RightLowerLeg:
@@ -49,14 +43,11 @@ inline PlayerInjuryMovement playerInjuryMovement(const PlayerHealth& health) {
         case InjuryBodyPart::RightAnkle:
         case InjuryBodyPart::RightKnee:
         case InjuryBodyPart::RightHip:
-            right.include(injury);
+            rightPenalty = std::max(rightPenalty, injury.limbPenalty(tolerance));
             break;
         default: break;
         }
     }
-    const float tolerance = health.attributes().baseStats().painTolerance;
-    const float leftPenalty = left.penalty(tolerance);
-    const float rightPenalty = right.penalty(tolerance);
     const float both = std::max(leftPenalty, rightPenalty);
     return {1 - both / 4, 1 - both / 2, 1 - rightPenalty / 2, 1 - leftPenalty / 2};
 }

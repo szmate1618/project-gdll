@@ -9,7 +9,7 @@
 
 namespace viewer {
 PhysicsGrab::PhysicsGrab(const PhysicsProp& prop, glm::vec3 localPoint, float maxForce, bool crafting)
-    : world_(prop.world_), prop_(prop.body()), maxTorque_(maxForce * .2f), localPoint_(localPoint) {
+    : world_(prop.world_), prop_(prop.body()), baseForce_(maxForce), maxTorque_(maxForce * .2f), localPoint_(localPoint) {
     world_->resumeCraftingProp(prop_);
     const auto initialRotation = b3Body_GetRotation(prop_);
     rotation_ = {initialRotation.s, initialRotation.v.x, initialRotation.v.y, initialRotation.v.z};
@@ -56,6 +56,22 @@ PhysicsGrab::~PhysicsGrab() {
     if (b3Body_IsValid(anchor_)) b3DestroyBody(anchor_);
 }
 bool PhysicsGrab::valid() const { return b3Joint_IsValid(joint_); }
+void PhysicsGrab::setStrength(float lift, float turn) {
+    if (!(lift > 0 && lift <= 1 && turn > 0 && turn <= 1)) throw std::invalid_argument("Invalid grip strength");
+    if (!valid() || crafting_) return;
+    const float force = baseForce_ * lift;
+    const float torque = baseForce_ * .2f * turn;
+    if (force == b3MotorJoint_GetMaxSpringForce(joint_) && torque == maxTorque_) return;
+    b3MotorJoint_SetMaxSpringForce(joint_, force);
+    b3MotorJoint_SetMaxVelocityTorque(joint_, force * .02f);
+    maxTorque_ = torque;
+    if (rotating_) {
+        b3MotorJoint_SetMaxSpringTorque(joint_, torque);
+        for (const auto& entry : rotationJoints_)
+            if (b3Joint_IsValid(entry.joint)) b3MotorJoint_SetMaxSpringTorque(entry.joint, torque);
+    }
+    b3Joint_WakeBodies(joint_);
+}
 std::vector<b3BodyId> PhysicsGrab::connectedBodies() const {
     if (!b3Body_IsValid(prop_)) return {};
     std::vector<b3BodyId> bodies{prop_};

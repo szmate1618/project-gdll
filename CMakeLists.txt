@@ -1836,6 +1836,11 @@ if(BUILD_TESTING AND GD_VIEWER)
     viewer_warnings(test_player_injury_movement)
     add_test(NAME viewer_player_injury_movement COMMAND test_player_injury_movement)
 
+    add_executable(test_player_injury_arms tests/test_player_injury_arms.cpp)
+    target_link_libraries(test_player_injury_arms PRIVATE viewer_fps viewer_zombies)
+    viewer_warnings(test_player_injury_arms)
+    add_test(NAME viewer_player_injury_arms COMMAND test_player_injury_arms)
+
     add_executable(test_player_hit_location tests/test_player_hit_location.cpp)
     target_link_libraries(test_player_hit_location PRIVATE viewer_fps)
     viewer_warnings(test_player_hit_location)

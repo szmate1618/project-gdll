@@ -659,7 +659,7 @@ void World::step() {
             const auto& config = player.weapons.equipped().config;
             player.body.follow(player.camera.position(),player.camera.direction(),
                 player.weapons.slot() == viewer::punchSlot && !fistsBlocked && !handlingMode && !player.weaponSwitch.pending());
-            player.body.setGuard(guarding && player.controller.exertion().stamina >= viewer::blockCost);
+            viewer::setPlayerGuard(player.body, guarding, player.controller.exertion().stamina, player.vitals.healthState());
             const bool canThrow = !config.grenade || scene_.grenades->canThrow(player.camera.position(), *scene_.collision, config.grenade->kind);
             if (!canThrow) {
                 player.weapons.cancelTrigger();
@@ -694,7 +694,7 @@ void World::step() {
                     // the body. Refresh shared aim surfaces before accepting.
                     melee_.prepare(bodies.data(), bodies.size(), &scene_.zombies, now);
                     return viewer::startPlayerPunch(player.controller, player.body, melee_, player.camera.direction(),
-                                                    *scene_.collision, style);
+                                                    *scene_.collision, style, player.vitals.healthState());
                 }) == viewer::WeaponFireResult::fired) {
                 ++player.shots;
                 if (player.weapons.slot() == viewer::punchSlot) {
@@ -716,6 +716,7 @@ void World::step() {
             }
             player.held = command;
         }
+        player.interaction.updateGripStrength(player.vitals.healthState());
         scene_.doors->activateNear(player.controller.feet());
         player.velocity = (player.controller.feet() - movementOrigin) / tickSeconds;
     }

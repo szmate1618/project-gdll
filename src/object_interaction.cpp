@@ -3,6 +3,7 @@
 #include "nail_interaction.hpp"
 #include "binding_interaction.hpp"
 #include "grip_interaction.hpp"
+#include "player_injury_arms.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -34,6 +35,12 @@ void ObjectInteraction::setCraftingPoint(glm::vec3 localPoint) {
     grab_->localPoint = localPoint;
     grab_->joint->setGripPoint(localPoint);
     grab_->target = grab_->prop.pointState(localPoint).point;
+}
+void ObjectInteraction::updateGripStrength(const PlayerHealth& health) {
+    if (!grab_ || crafting_) return;
+    // The primary (left) hand holds the point. The right controls rotation.
+    const auto arms = playerInjuryArms(health);
+    grab_->joint->setStrength(arms.left.gripStrength(), arms.right.gripStrength());
 }
 bool ObjectInteraction::press(const Camera& camera, BoxLayer& boxes, const CollisionWorld& world) {
     if (settingGrip()) { dragging_=true; gripRotation_.reset(); grips_->move(gripEditor_,camera); return true; }

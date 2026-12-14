@@ -1148,7 +1148,7 @@ bool updateWeapons(AppState& app, double seconds) {
     if (app.weapons.slot() == viewer::punchSlot) {
         app.weapons.fireAttempt(seconds, [&] {
             return app.body && app.melee && viewer::startPlayerPunch(app.rig, *app.body, *app.melee,
-                app.rig.camera().direction(), app.world, app.weapons.punchStyle());
+                app.rig.camera().direction(), app.world, app.weapons.punchStyle(), app.vitals.healthState());
         });
         return false; // Fists do not create muzzle lights or firearm recoil.
     }
@@ -2590,7 +2590,7 @@ int run(const Options& options) {
             const bool guarding = playerBody.enabled() && app.keys[GLFW_KEY_B] && app.capture &&
                 viewer::hudShowsGameplay(app.hudScreen) && !app.actionSelection.open() && app.rig.walking() &&
                 app.rig.player().grounded() && app.rig.player().stance() != viewer::PlayerStance::Prone;
-            playerBody.setGuard(guarding && app.rig.exertion().stamina >= viewer::blockCost);
+            viewer::setPlayerGuard(playerBody, guarding, app.rig.exertion().stamina, app.vitals.healthState());
             if (guarding) app.weapons.cancelTrigger();
             melee.prepare(playerBody, zombies ? &*zombies : nullptr, app.displayedAnimationSeconds);
             if (app.weapons.slot() == viewer::punchSlot) fireWeapons();
@@ -2599,6 +2599,7 @@ int run(const Options& options) {
             const viewer::UndergrowthMotion shrubBefore{movingPlayer.feet(), movingPlayer.bodyHeight(),
                 movingPlayer.config().radius, movingPlayer.grounded(), false};
             moveCamera(app, step);
+            app.interaction.updateGripStrength(app.vitals.healthState());
             // Throws need this step's measured velocity; firearm origins also
             // retain their existing post-movement camera position.
             if (app.weapons.slot() != viewer::punchSlot) fireWeapons();

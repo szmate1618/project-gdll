@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocol.hpp"
+#include "player_injury_arms.hpp"
 #include <memory>
 
 namespace viewer { class PhysicsWorld; class CollisionWorld; }
@@ -24,6 +25,7 @@ private:
     double start_ = 0, received_ = 0, readyAt_ = 0;
     float blendSeconds_ = 0;
     float stamina_ = 0;
+    viewer::PlayerInjuryArms injuries_;
     bool left_ = false, right_ = false, rightHand_ = true;
     viewer::PunchDrag drag_;
 };

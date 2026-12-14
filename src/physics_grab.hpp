@@ -23,6 +23,8 @@ public:
     PhysicsGrab& operator=(const PhysicsGrab&) = delete;
     bool valid() const;
     void setTarget(glm::vec3 point); // World metres.
+    // Fractions of the original lift/drag force and explicit rotation torque.
+    void setStrength(float lift, float turn);
     glm::quat rotation() const; // Current prop orientation in world space.
     void setRotationTarget(glm::quat rotation);
     void setCraftingMode(bool enabled);
@@ -37,6 +39,7 @@ private:
     b3BodyId prop_, anchor_{};
     b3JointId joint_{};
     glm::quat rotation_{1, 0, 0, 0};
+    const float baseForce_;
     float maxTorque_;
     glm::vec3 localPoint_{0};
     bool crafting_ = false;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
@@ -79,6 +80,11 @@ public:
     float originalDamage() const { return static_cast<float>(originalDamage_); }
     float pain() const { return static_cast<float>(pain_); }
     float weakness() const { return static_cast<float>(weakness_); }
+    // Both limbs use current scores. Tolerance offsets pain only, so even
+    // complete pain relief leaves the wound's weakness in effect.
+    float limbPenalty(float painTolerance) const {
+        return std::max(weakness(), pain() - painTolerance / 5);
+    }
     std::uint64_t id() const { return id_; }
     const InjuryModifiers& modifiers() const { return modifiers_; }
 

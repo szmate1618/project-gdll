@@ -649,6 +649,87 @@ void combatStamina(const Options& options) {
     require(p.shots==1 && p.body.pose().guard==0,"A press during guard fired on release");
 }
 
+void injuredFists(const Options& options) {
+    using viewer::InjuryBodyPart;
+    using viewer::InjuryType;
+    Scene scene(options); openScene(scene);
+    scene.dayNight.dayLengthSeconds = 0;
+    scene.zombies.instances.clear(); scene.zombies.rebuildSpatialIndex();
+    World world(scene);
+    const auto id = world.join(), observer = world.join();
+    auto& player = const_cast<ServerPlayer&>(world.players().at(id));
+    world.submit(id, Commands{{fists(1)}});
+    for (int n = 0; n < 600 && !player.body.enabled(); ++n) world.step();
+    auto& health = player.vitals.healthState();
+    health.addInjury({InjuryBodyPart::RightHand, InjuryType::Bruise, .05f, 1});
+    health.addInjury({InjuryBodyPart::RightShoulder, InjuryType::Bruise, .05f, 0, 1});
+    const auto injured = wire(world.snapshot(id)).players.front();
+    const auto tick = world.tick();
+    require(injured.medical && injured.medical->injuries().size() == 2 &&
+            !wire(world.snapshot(observer)).players.front().medical,
+            "Arm prediction must use the owner's private wounds");
+    const auto eye = injured.melee.eye;
+    const auto right = [](const viewer::PlayerBodyPose& pose) {
+        return glm::vec3(pose.parts[std::size_t(viewer::PlayerBodyPart::rightFist)][3]);
+    };
+    // Simulate a delayed reply through the longest weak hook. Falling back
+    // to the old idle pose here would retract the hand before contact.
+    PunchPrediction delayed;
+    delayed.reconcile(injured, tick, 0);
+    auto slowHook = fists(2); slowHook.right = true; slowHook.drag = {-20, 0};
+    delayed.advance(slowHook, 0, eye, *scene.collision);
+    require(glm::distance(right(delayed.sample(.30, eye)), right(injured.melee)) > .45f &&
+            glm::distance(right(delayed.sample(.41, eye)), right(injured.melee)) < .00001f,
+            "Delayed hook must extend fully, then expire without inventing a server hit");
+    PunchPrediction local;
+    local.reconcile(injured, tick, 0);
+    const auto send = [&](const Command& command, double now) {
+        local.advance(command, now, eye, *scene.collision);
+        world.submit(id, Commands{{command}});
+        world.step();
+    };
+    send(fists(2, true), 0);
+    send(fists(3), 1./60);
+    for (int n = 2; n < 13; ++n) world.step();
+    const auto preview = local.sample(13./60, eye);
+    const auto solved = wire(world.snapshot(id)).players.front();
+    require(solved.melee.striking == 2 && preview.striking == 2 &&
+            glm::distance(right(solved.melee), right(preview)) < .005f,
+            "Weak hand preview must follow the server past the normal extension timeout");
+    local.reconcile(solved, world.tick(), 13./60);
+    for (int n = 13; n < 50; ++n) world.step();
+    const auto recovering = wire(world.snapshot(id)).players.front();
+    require(recovering.melee.ready == 1 && recovering.melee.returning == 2 && !recovering.weaponCoolingDown,
+            "Global cooldown must expire while only the injured arm is recovering");
+    local.reconcile(recovering, world.tick(), 50./60);
+    auto hook = fists(4); hook.right = true; hook.drag = {-20, 0};
+    send(hook, 51./60);
+    require(!local.sample(52./60, eye).striking && player.shots == 1 && !player.body.pose().nextRight,
+            "Busy right hook must be rejected without spending the next left");
+    send(fists(5, true), 52./60);
+    require(local.sample(53./60, eye).striking == 1 && player.body.pose().striking == 1 && player.shots == 2,
+            "Healthy left must remain usable during the right arm's long recovery");
+    send(fists(6), 53./60);
+    health.advance(1200, {12, 1200}, true);
+    for (int n = 0; n < 150; ++n) world.step();
+    const auto healed = wire(world.snapshot(id)).players.front();
+    require(healed.medical && healed.medical->injuries().empty() && healed.melee.ready == 3 && healed.melee.nextRight,
+            "Healing must restore the injured hand without changing hand order");
+    local.reconcile(healed, world.tick(), 4);
+    local.reconcile(injured, tick, 4.01);
+    // Compare with a fresh preview at the same tick. The live torso can
+    // retain some motion from the previous punch even at rest.
+    PunchPrediction fresh;
+    fresh.reconcile(healed, world.tick(), 4);
+    fresh.advance(fists(7, true), 4.1, eye, *scene.collision);
+    send(fists(7, true), 4.1);
+    require(glm::distance(right(local.sample(4.2, eye)), right(fresh.sample(4.2, eye))) < .00001f,
+            "A stale medical snapshot weakened the healed hand");
+    for (int n = 1; n < 13; ++n) world.step();
+    require(player.shots == 3 && player.body.pose().returning == 2 && local.sample(4.1 + 13./60, eye).returning == 2,
+            "The healed right hand must finish its extension on both client and server");
+}
+
 void directionalFists(const Options& options) {
     using viewer::PunchStyle;
     Scene scene(options); openScene(scene);
@@ -793,6 +874,7 @@ int main(int argc,char** argv) {
         runningPunchStartsAtSolvedEye(options); simultaneousSharedImpact(options); seatedFists(options); interpolation(options);
         directionalFists(options);
         combatStamina(options);
+        injuredFists(options);
         std::cout<<"Multiplayer melee authority, shared contacts, replication and cleanup passed\n";
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }

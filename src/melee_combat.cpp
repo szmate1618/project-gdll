@@ -249,7 +249,8 @@ void MeleeCombat::finish(PlayerBody* const* players, std::size_t count, ZombieLa
         else ++it;
     }
 }
-bool MeleeCombat::punch(PlayerBody& player, glm::vec3 eye, glm::vec3 direction, const CollisionWorld& scene, PunchStyle style) {
+bool MeleeCombat::punch(PlayerBody& player, glm::vec3 eye, glm::vec3 direction, const CollisionWorld& scene,
+                        PunchStyle style, const PlayerInjuryArms& injuries) {
     if (!player.canPunch(style) || !std::isfinite(glm::length(direction)) || glm::length(direction) < .0001f) return false;
     direction = glm::normalize(direction);
     // Misses and distant scenery converge on the same finite eye-ray point.
@@ -273,6 +274,6 @@ bool MeleeCombat::punch(PlayerBody& player, glm::vec3 eye, glm::vec3 direction, 
         {direction.x * range, direction.y * range, direction.z * range}, filter);
     if (ray.hit && ray.fraction * range < distance) distance = ray.fraction * range;
     const auto target = eye + direction * distance;
-    return player.punch(direction, &target, style);
+    return player.punch(direction, &target, style, injuries);
 }
 } // namespace viewer

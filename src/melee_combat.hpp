@@ -1,5 +1,5 @@
 #pragma once
-#include "player_punch.hpp"
+#include "player_injury_arms.hpp"
 #include <memory>
 #include <cstddef>
 #include <glm/glm.hpp>
@@ -28,7 +28,7 @@ public:
     void finish(PlayerBody& player, ZombieLayer* zombies, double animationSeconds);
     // True only when a physical arm accepts the strike.
     bool punch(PlayerBody& player, glm::vec3 eye, glm::vec3 direction, const CollisionWorld& scene,
-               PunchStyle style = PunchStyle::straight);
+               PunchStyle style = PunchStyle::straight, const PlayerInjuryArms& injuries = {});
     // Shared proxies for all participating players; collect every solved hit
     // before changing any zombie ownership/contact surface. Borrows the array.
     void prepare(PlayerBody* const* players, std::size_t count, ZombieLayer* zombies, double animationSeconds);

@@ -14,16 +14,22 @@ namespace viewer {
 // trigger checks cooldown first. Charge only when a physical hand accepts.
 template<class Movement>
 bool startPlayerPunch(Movement& movement, PlayerBody& body, MeleeCombat& combat,
-                      glm::vec3 direction, const CollisionWorld& scene, PunchStyle style) {
+                      glm::vec3 direction, const CollisionWorld& scene, PunchStyle style,
+                      const PlayerHealth& health) {
     const float cost = punchCost(style);
     if (movement.exertion().stamina < cost ||
-        !combat.punch(body, body.eyePosition(), direction, scene, style)) return false;
+        !combat.punch(body, body.eyePosition(), direction, scene, style, playerInjuryArms(health))) return false;
     movement.spendCombatStamina(cost);
     return true;
 }
 
 inline constexpr float guardedDamageFraction = .30f;
 enum class PlayerHitResult { ignored, hit, blocked };
+
+// Until the contact is known, either affordable arm can justify raising guard.
+inline void setPlayerGuard(PlayerBody& body, bool held, float stamina, const PlayerHealth& health) {
+    body.setGuard(held && playerInjuryArms(health).canGuard(stamina));
+}
 
 // Resolve against the same start-of-step pose used for targeting. Read the
 // raised arms before block() applies recoil. Only an accepted guard redirects.
@@ -32,13 +38,20 @@ PlayerHitResult receivePlayerHit(PlayerVitals& vitals, Movement& movement, Playe
                                  const PlayerHitPose& player, const Hit& hit) {
     if (!(hit.damage > 0) || !std::isfinite(hit.damage) || vitals.health() <= 0) return PlayerHitResult::ignored;
     const auto pose = body ? body->pose() : PlayerBodyPose{};
-    const bool blocked = body && movement.exertion().stamina >= blockCost && body->block(hit.direction);
-    const auto part = blocked ? guardingForearm(pose, hit.contact) : playerHitLocation(player, hit.contact, pose);
-    if (vitals.applyDamage(hit.damage * (blocked ? guardedDamageFraction : 1.f), part) <= 0)
-        return PlayerHitResult::ignored;
-    if (!blocked) return PlayerHitResult::hit;
-    movement.spendCombatStamina(blockCost);
-    return PlayerHitResult::blocked;
+    // Check affordability before block() emits feedback, and before the
+    // incoming wound changes the cost of the next hit on this forearm.
+    if (body && pose.guard > 0) {
+        const auto forearm = guardingForearm(pose, hit.contact);
+        const auto arms = playerInjuryArms(vitals.healthState());
+        const float cost = arms.arm(forearm == InjuryBodyPart::RightForearm).blockStamina();
+        if (movement.exertion().stamina >= cost && body->block(hit.direction)) {
+            if (vitals.applyDamage(hit.damage * guardedDamageFraction, forearm) <= 0) return PlayerHitResult::ignored;
+            movement.spendCombatStamina(cost);
+            return PlayerHitResult::blocked;
+        }
+    }
+    const auto part = playerHitLocation(player, hit.contact, pose);
+    return vitals.applyDamage(hit.damage, part) > 0 ? PlayerHitResult::hit : PlayerHitResult::ignored;
 }
 
 // Bird passes occur after movement and are not guardable. Keep every contact
