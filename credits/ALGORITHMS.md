@@ -118,6 +118,14 @@ is a local heuristic. A newly exposed surface can still be missing.
 
 ### Rendering studies
 
+- **Temporal ambient occlusion.** Oliver Mattausch, Daniel Scherzer and
+  Michael Wimmer, [High-Quality Screen-Space Ambient Occlusion using Temporal Coherence](https://www.cg.tuwien.ac.at/research/publications/2010/mattausch-2010-tao/)
+  (2010), inspired our [experiment](../docs/benchmarks/temporal-ao-2026-12-14.md)
+  with reprojecting previous estimates to reduce sampling per frame.
+  Our prototype split the existing spiral across frames, checked depth
+  and capped the contribution from history. We kept four current-frame
+  samples in the [shader](../shaders/ambient_occlusion.frag) for their
+  lower cost in most matched blocks and stable shading at rest.
 - **Independent scenery layers.** Jed Lengyel and John Snyder's
   [Rendering with Coherent Layers](https://www.microsoft.com/en-us/research/publication/rendering-with-coherent-layers/)
   (1997) was a design reference for the [two-band trial](../docs/benchmarks/scenery-layers-2026-12-12.md#related-work).
@@ -193,7 +201,7 @@ reused source code.
 - **Interleaved gradient noise.** Jorge Jimenez presented this sampling
   technique in [Next Generation Post Processing](https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/)
   (2014). The [ambient occlusion shader](../shaders/ambient_occlusion.frag)
-  uses a variant with a multiplier of `52.982` to rotate an eight-sample spiral
+  uses a variant with a multiplier of `52.982` to rotate a four-sample spiral
   by a stable angle per pixel.
 
 ### Hashing and simulation

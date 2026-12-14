@@ -538,9 +538,10 @@ effect immediately and leave distant scenery and the atlas setting alone.
 
 **Ambient occlusion** adds soft contact shading where visible surfaces meet,
 such as along walls and under furniture. It defaults off, including for older
-saves without `graphics.ambient_occlusion`. When enabled, it estimates shading from eight
-nearby samples at half width and half height, then uses scene depth to smooth
-the result while preserving edges. Shading fades from 20 to 35 m of camera depth.
+saves without `graphics.ambient_occlusion`. When enabled, it takes four nearby
+depth samples per pixel at half width and half height each frame, then uses
+scene depth to smooth the result while preserving edges. Shading fades from
+20 to 35 m of camera depth.
 Only visible geometry contributes, so shading can change near the screen edges.
 The effect runs before glass, rain and the HUD. Switching it off releases the
 extra render targets and skips both passes.

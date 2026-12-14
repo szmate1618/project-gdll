@@ -81,6 +81,11 @@ void check(GLFWwindow* window) {
         if (mode == SceneDepthMode::Reversed32 && !renderer.reversedDepthSupported()) continue;
         renderer.setSceneDepthMode(mode);
         const auto shaded = draw(renderer, camera);
+        require(draw(renderer, camera).color == shaded.color, "A stationary view must have stable contact shading");
+        Camera moved = camera;
+        moved.setOrientation(-90, -3);
+        require(draw(renderer, moved).color != shaded.color, "The contact shadow must move with the corner");
+        require(draw(renderer, camera).color == shaded.color, "Contact shading must be independent of prior views");
         GLint texture;
         glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
             GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &texture);

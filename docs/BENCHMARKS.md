@@ -857,6 +857,14 @@ timed frame count. To measure small GPU differences during the same walk, add
 starts with it off and order 1 starts with it on. The frame profile numbers
 frames from one, while the walk numbers them from zero.
 
+### Ambient occlusion
+
+The [ambient occlusion study](benchmarks/temporal-ao-2026-12-14.md) compared
+spatial sampling and temporal reprojection in two 1080p gameplay walks,
+the standard map views and the open crowd. Both applications now use four
+spatial samples whenever AO is enabled. For walk comparisons, set
+`graphics.ambient_occlusion` in the benchmark executable's saved settings.
+
 ### Crowded street rendering trials
 
 The viewer and multiplayer client enable center overlay clipping, adaptive

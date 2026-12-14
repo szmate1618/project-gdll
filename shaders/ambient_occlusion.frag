@@ -34,7 +34,7 @@ void main() {
     vec2 direction = vec2(cos(angle), sin(angle));
     float radius = clamp(0.65 / (2.0 * pixel.y * projection.y * z), 3.0, 80.0);
     float sum = 0.0;
-    const int taps = 8;
+    const int taps = 4;
     for (int i = 0; i < taps; ++i) {
         vec2 offset = round(direction * radius * (float(i) + 0.7) / float(taps));
         vec3 delta = positionAt(center + offset * pixel, pixel) - p;
