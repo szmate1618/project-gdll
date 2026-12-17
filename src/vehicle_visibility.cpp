@@ -1,5 +1,6 @@
 #include "renderer.hpp"
 #include "vehicle_layer.hpp"
+#include "vehicle_paint.hpp"
 #include "vehicle_patch_renderer.hpp"
 #include <algorithm>
 #include <cmath>
@@ -40,6 +41,8 @@ void Renderer::syncVehicleInstances() {
             const auto& id = config.id;
             loadVehicleRenderAsset(config);
             instance.lods = &vehicleAssets_.at(id);
+            if (!instance.lods->empty())
+                instance.finish = glm::vec4(vehiclePaintTint(i,id,instance.lods->front().paintLuminance),0);
             for (const auto& lod : *instance.lods) instance.radius = std::max(instance.radius,lod.radius);
         }
         const auto revision = vehicleSource_->poseRevision(i);
@@ -49,7 +52,7 @@ void Renderer::syncVehicleInstances() {
         instance.center = pose.chassis.center;
         instance.chassis = glm::translate(glm::mat4(1),instance.center) * glm::mat4_cast(pose.chassis.rotation);
         instance.wheels = pose.wheels;
-        instance.lights = {pose.brakeLights ? 1.f : 0.f, pose.reverseLights ? 1.f : 0.f};
+        instance.finish.w = (pose.brakeLights ? 1.f : 0.f) + (pose.reverseLights ? 2.f : 0.f);
         if (!instance.lods->empty() && instance.lods->front().wheels)
             instance.wheelsAtRest = wheelsAtRestPose(instance.chassis,pose.wheels,config);
         VisibilityBounds bounds{instance.center-glm::vec3(instance.radius),instance.center+glm::vec3(instance.radius)};

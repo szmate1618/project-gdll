@@ -132,6 +132,32 @@ non-color maps, authored texture coordinates and fitted geometry.
   the body finish. A local tint gives the rims the same muted alloy color
   as the rest of the fleet.
 
+### Paint variants
+
+The viewer and multiplayer client use [per-car paint](../../src/vehicle_paint.cpp)
+by default. Every fifth vehicle retains its original muted finish. The others
+use a stable selection from eight civilian swatches or four subdued military
+colors for the Ural. Vehicle index determines the selection, so movement,
+visibility, wheel animation and camera distance do not change it. Clients
+use the same replicated indices without sending extra appearance data.
+
+At model load, the renderer samples the roof, hood and doors of LOD0. Projected
+triangle area determines the dominant opaque material and the median color
+of its textured panels. This avoids counting unused background, wheel detail
+or other cars in a shared texture. A solid material needs only a material
+mask. Textured models use soft color matching plus per-atlas exclusions for
+similar-looking parts such as windows, lamps, plates, wheels and canvas.
+These fits are approximate on photographic textures. Review the exclusion
+regions and the [asset checks](../../tests/test_vehicle_lod_renderer.cpp)
+when replacing an atlas or changing UVs.
+
+The renderer stores coverage in the unused alpha of opaque base colors and
+downsamples it for each LoD. An atlas shared with a masked or transparent
+material keeps its original appearance. The [shader](../../shaders/basic.frag)
+applies the selected color using the original panel luminance before lighting.
+Variants share geometry, textures and instanced draws. No asset rebuild is
+needed for the current LoD publication.
+
 ### Swift lamp texture
 
 The [lamp layer](swift-lamps.png) contains the projected headlights, fog lights,

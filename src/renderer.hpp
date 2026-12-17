@@ -556,7 +556,7 @@ private:
         glm::mat4 transform;
         float distance;
         const VehicleAppearance* appearance;
-        glm::vec2 lights;
+        glm::vec4 finish;
     };
     void drawVehicles(const glm::mat4& projectionView, bool shadowPass = false,
                       std::vector<VehicleGlass>* deferredGlass = nullptr);
@@ -757,7 +757,7 @@ private:
     std::unique_ptr<VehiclePatchRenderer> vehiclePatches_;
     struct VehicleBodyInstance {
         glm::mat4 transform{1};
-        glm::vec2 lights{0};
+        glm::vec4 finish{0}; // Linear paint multiplier and brake/reverse bits.
     };
     struct CloseVehicleWheels {
         RollingWheels rolling;
@@ -769,6 +769,7 @@ private:
     struct VehicleLodGPU {
         ModelGPU model;
         const VehicleAppearance* appearance = nullptr;
+        float paintLuminance = 0;
         std::vector<DrawInstance> draws;
         std::unique_ptr<CloseVehicleWheels> wheels;
         float radius = 2.6f;
@@ -780,7 +781,7 @@ private:
         std::uint64_t revision = 0;
         glm::vec3 center{0};
         glm::mat4 chassis{1};
-        glm::vec2 lights{0};
+        glm::vec4 finish{0};
         std::array<glm::mat4,4> wheels;
         VehicleDetail detail;
         bool closeWheels = false, wheelsAtRest = true;

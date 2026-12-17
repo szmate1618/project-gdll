@@ -33,7 +33,7 @@ in vec3 vWorldPosition;
 #ifdef VEHICLE_BODY
 in vec3 vChassisPosition;
 uniform vec4 uWheelWell;
-flat in vec2 vVehicleLights;
+flat in vec4 vVehicleFinish;
 uniform vec4 uVehicleWindows; // Y and Z bounds, zero outside vehicle bodies.
 uniform vec4 uBrakeLens, uReverseLens;
 uniform vec2 uRearPanel; // Lateral center and minimum Z of the rear lenses.
@@ -624,8 +624,14 @@ float lensMask(vec2 p, vec4 lens) {
     return 1.0 - smoothstep(.32, 1.25, dot(d*d, d*d));
 }
 
-vec2 vehicleFinish(inout vec3 albedo, vec3 normal, float distanceFromEye) {
+vec2 vehicleFinish(inout vec3 albedo, float paint, vec3 normal, float distanceFromEye) {
     vec3 p = vChassisPosition;
+    // Opaque body alpha holds coverage. Keep the original panel shading
+    // and a small black floor so very dark photos retain their detail.
+    if (vVehicleFinish.x > 0.0 && paint > 0.0) {
+        float value = dot(albedo, vec3(.2126,.7152,.0722));
+        albedo = mix(albedo, vVehicleFinish.rgb * (value + .018), paint);
+    } else paint = 0.0;
     if (p.y > uVehicleWindows.x && p.y < uVehicleWindows.y &&
         p.z > uVehicleWindows.z && p.z < uVehicleWindows.w && distanceFromEye < 42.0) {
         // The muted textures and separate glass materials share the Mk1's
@@ -638,11 +644,13 @@ vec2 vehicleFinish(inout vec3 albedo, vec3 normal, float distanceFromEye) {
         float grazing = 1.0 - abs(dot(view, normal));
         vec3 tint = mix(albedo, vec3(.084,.144,.220), .30);
         tint += vec3(.062,.084,.103) * (sky * .75 + grazing*grazing);
-        albedo = mix(albedo, tint, glass * (1.0 - smoothstep(22.0, 42.0, distanceFromEye)));
+        albedo = mix(albedo, tint, (1.0 - paint) * glass * (1.0 - smoothstep(22.0, 42.0, distanceFromEye)));
     }
-    if (p.z <= uRearPanel.y || vVehicleLights == vec2(0)) return vec2(0);
+    if (p.z <= uRearPanel.y || vVehicleFinish.w == 0.0) return vec2(0);
+    int flags = int(vVehicleFinish.w);
+    vec2 lights = vec2(flags & 1, (flags >> 1) & 1);
     vec2 point = vec2(abs(p.x-uRearPanel.x), p.y);
-    vec2 signal = vVehicleLights * vec2(lensMask(point, uBrakeLens), lensMask(point, uReverseLens));
+    vec2 signal = lights * vec2(lensMask(point, uBrakeLens), lensMask(point, uReverseLens));
     signal.x *= 1.0 - signal.y;
     return signal;
 }
@@ -757,7 +765,7 @@ void main() {
 #endif
 #ifdef VEHICLE_BODY
     vec2 lamps = vec2(0);
-    if (uVehicleWindows.y > 0.0) lamps = vehicleFinish(color.rgb, normal, distanceFromEye);
+    if (uVehicleWindows.y > 0.0) lamps = vehicleFinish(color.rgb, uAlphaMode == 0 ? color.a : 0.0, normal, distanceFromEye);
 #endif
 #if !TOWN_GEOMETRY && !defined(TREE_CARDS) && !defined(OPAQUE_CROWD)
     if (vBodyStain.w > .001 && distanceFromEye < 50.0) {

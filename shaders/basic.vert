@@ -29,7 +29,7 @@ uniform samplerBuffer uTreeRecords;
 layout(location = 4) in mat4 aInstanceModel;
 // Zombie VAOs: phase, clip first frame, clip frame count (xyz).
 // Tree VAOs: foot Y, inverse visible height, lower light, upper light.
-// Vehicle bodies: brake and reverse switches (xy).
+// Vehicle bodies: linear paint multiplier (xyz), brake and reverse bits (w).
 layout(location = 8) in vec4 aInstanceInfo;
 #endif
 layout(location = 9) in float aAnimationFrame;
@@ -92,8 +92,8 @@ out vec4 vColor;
 out vec3 vWorldPosition;
 #ifdef VEHICLE_BODY
 out vec3 vChassisPosition;
-uniform vec2 uVehicleLights;
-flat out vec2 vVehicleLights;
+uniform vec4 uVehicleFinish;
+flat out vec4 vVehicleFinish;
 #endif
 #if TOWN_GEOMETRY && defined(PACKED_BUILDINGS) && !defined(OPAQUE_TERRAIN)
 #define WALL_FINISHES
@@ -243,7 +243,7 @@ void main() {
     vWorldPosition = worldPosition.xyz;
 #ifdef VEHICLE_BODY
     vChassisPosition = aPosition;
-    vVehicleLights = uInstanced ? aInstanceInfo.xy : uVehicleLights;
+    vVehicleFinish = uInstanced ? aInstanceInfo : uVehicleFinish;
 #endif
 #if !TOWN_GEOMETRY
     vBodyStain = vec4(0.0);

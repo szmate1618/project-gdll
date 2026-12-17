@@ -1,6 +1,7 @@
 #include "renderer.hpp"
 #include "vehicle_layer.hpp"
 #include "vehicle_appearance.hpp"
+#include "vehicle_paint.hpp"
 #include "vehicle_patch_renderer.hpp"
 #include <algorithm>
 #include <cstddef>
@@ -25,8 +26,8 @@ void Renderer::initializeVehicleInstances(ModelGPU& model, GLuint& buffer, bool 
         }
         if (body) {
             glEnableVertexAttribArray(8);
-            glVertexAttribPointer(8,2,GL_FLOAT,GL_FALSE,stride,
-                                  reinterpret_cast<const void*>(offsetof(VehicleBodyInstance,lights)));
+            glVertexAttribPointer(8,4,GL_FLOAT,GL_FALSE,stride,
+                                  reinterpret_cast<const void*>(offsetof(VehicleBodyInstance,finish)));
             glVertexAttribDivisor(8,1);
         }
     }
@@ -55,6 +56,7 @@ void Renderer::loadVehicleRenderAsset(const VehicleConfig& config) {
     auto& levels = vehicleAssets_[id];
     if (vehicleAssetDirectory_.empty()) return;
     auto sources = loadVehicleLods(vehicleAssetDirectory_,id,&config);
+    const float paint = prepareVehiclePaint(sources,config);
     levels.reserve(sources.size());
     try {
         for (auto& source : sources) {
@@ -68,6 +70,7 @@ void Renderer::loadVehicleRenderAsset(const VehicleConfig& config) {
             }
             uploadModel(source,level.model);
             level.appearance = vehicleAppearance(id);
+            level.paintLuminance = paint;
             initializeVehicleInstances(level.model,level.instanceBuffer,true);
             level.draws = source.draws;
             if (level.wheels && level.wheels->rolling.rounded) {
@@ -141,7 +144,7 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
             const float radius = instance.closeWheels ? 22.f : 18.f;
             instance.closeWheels = lod.wheels && distance < radius;
             if (!instance.closeWheels || (instance.wheelsAtRest && !lod.wheels->rolling.rounded)) {
-                lod.transforms.push_back({instance.chassis,instance.lights});
+                lod.transforms.push_back({instance.chassis,instance.finish});
                 continue;
             }
             auto& wheels = *lod.wheels;
@@ -164,7 +167,7 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
                 if (!instance.wheelsAtRest) ++vehicleStats_.posedWheelCars;
             }
             wheels.used = true;
-            wheels.transforms.push_back({instance.chassis,instance.lights});
+            wheels.transforms.push_back({instance.chassis,instance.finish});
         } else {
             vehicleChassisTransforms_.push_back(instance.chassis);
             vehicleWheelTransforms_.insert(vehicleWheelTransforms_.end(),instance.wheels.begin(),instance.wheels.end());
@@ -212,7 +215,7 @@ void Renderer::drawVehicleGlass(std::vector<VehicleGlass>& glass) {
             active = draw.appearance;
             setVehicleAppearance(active);
         }
-        glUniform2fv(vehicleLights_,1,glm::value_ptr(draw.lights));
+        glUniform4fv(vehicleFinish_,1,glm::value_ptr(draw.finish));
         drawVehicleMesh(*draw.model,draw.model->meshes[draw.primitive],draw.transform,false);
     }
     setVehicleAppearance(nullptr);
@@ -237,7 +240,7 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
         if (!vehicleInstancing_) {
             for (const auto& transform : transforms) {
                 if constexpr (std::is_same_v<std::decay_t<decltype(transform)>,VehicleBodyInstance>) {
-                    if (!shadowPass) glUniform2fv(vehicleLights_,1,glm::value_ptr(transform.lights));
+                    if (!shadowPass) glUniform4fv(vehicleFinish_,1,glm::value_ptr(transform.finish));
                     drawVehicleMesh(model,mesh,transform.transform*local,shadowPass);
                 } else drawVehicleMesh(model,mesh,transform*local,shadowPass);
             }
@@ -272,7 +275,7 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
                     const auto world = transform.transform*draw.transform;
                     const auto center = glm::vec3(world*glm::vec4(mesh.center,1));
                     transparent.push_back({&lod.model,draw.primitive,world,glm::dot(center-vehicleEye_,center-vehicleEye_),
-                                           lod.appearance,transform.lights});
+                                           lod.appearance,transform.finish});
                 }
             } else batch(lod.model,mesh,draw.transform,transforms);
         }

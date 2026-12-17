@@ -1,6 +1,7 @@
 #include "renderer.hpp"
 #include "collision_world.hpp"
 #include "vehicle_layer.hpp"
+#include "vehicle_paint.hpp"
 #include "physics_world.hpp"
 #include "interior_fixture.hpp"
 #include <GLFW/glfw3.h>
@@ -34,9 +35,64 @@ void move(viewer::VehicleLayer& cars,std::size_t id,glm::vec3 delta) {
     for(auto& wheel:pose.wheels) wheel[3]+=glm::vec4(delta,0);
     cars.setPose(id,pose,{});
 }
+void paintChecks(std::vector<viewer::Model>& levels,const viewer::VehicleConfig& type) {
+    if (type.id=="toyota_corolla_1999") {
+        // A custom pack may use a single image for both body and cutout glass.
+        // Do not repurpose its alpha channel, even on the opaque draws.
+        std::vector<viewer::Model> shared{levels.front()};
+        auto glass = shared[0].materials.front();
+        glass.alphaMode = "MASK";
+        shared[0].materials.push_back(glass);
+        require(viewer::prepareVehiclePaint(shared,type)==0 &&
+                shared[0].images.front().rgba==levels.front().images.front().rgba,
+                "Paint masks must not overwrite shared opacity");
+    }
+    const auto materials = levels.front().materials;
+    const float luma = viewer::prepareVehiclePaint(levels,type);
+    require(luma>0 && luma<1,"No body paint detected");
+    const auto tint = [&](std::size_t id){ return viewer::vehiclePaintTint(id,type.id,luma); };
+    require(tint(0)==glm::vec3(0) && tint(1)!=glm::vec3(0) && tint(1)!=tint(2),
+            "The original and distinct paint variants must be available");
+    int body = -1;
+    for (const auto& model : levels) {
+        int selected = -1;
+        for (std::size_t i=0; i<materials.size(); ++i) {
+            const auto& m = model.materials[i];
+            if (m.alphaMode!="OPAQUE") {
+                require(m.baseColor==materials[i].baseColor,"Glass opacity changed during paint detection");
+            } else if (m.baseColor.a>0) {
+                require(selected<0,"Body paint spread to another material");
+                selected = static_cast<int>(i);
+            }
+        }
+        require(selected>=0 && (body<0 || selected==body),"Paint material changed between LoDs");
+        body = selected;
+        const auto texture = model.materials[body].baseColorTexture;
+        if (texture<0) continue;
+        const auto& atlas = model.images.at(model.textures.at(texture).image);
+        const auto mask = [&](int x,int y) {
+            return atlas.rgba.at(4*((y*atlas.height/256)*atlas.width+x*atlas.width/256)+3);
+        };
+        if (type.id=="toyota_corolla_1999")
+            require(mask(207,118)>220 && mask(60,138)<10 && mask(204,182)<10 && mask(142,92)<10,
+                    "Corolla paint must spare the glass, alloy and front lamp");
+        if (type.id=="volkswagen_golf_v_2006")
+            require(mask(197,57)>220 && mask(86,233)<10,"Golf blue glass was mistaken for blue paint");
+        if (type.id=="suzuki_swift_2024")
+            require(mask(5,5)>240 && mask(207,92)<10,"Swift brake lens took on body paint");
+        if (type.id=="skoda_octavia_2001")
+            require(mask(45,50)>220 && mask(8,38)<10,"Octavia rear plate took on body paint");
+        if (type.id=="fiat_126p_maluch_tuned")
+            require(mask(60,63)>220 && mask(194,27)<10,"The racing stripes must keep their color");
+        if (type.id=="ural_4320")
+            require(mask(158,205)>200 && mask(202,98)<10 && mask(230,228)<10,
+                    "Truck paint must spare the canvas and wheels");
+    }
+}
 bool validateAssets(const std::filesystem::path& models,const viewer::VehicleConfig& type) {
     auto levels=viewer::loadVehicleLods(models,type.id,&type);
     require(levels.size()==4,"Prepared asset type failed validation");
+    paintChecks(levels,type);
     if(type.id=="ural_4320") for(const auto& level:levels) {
         std::size_t triangles=0;
         for(const auto& primitive:level.primitives) triangles+=primitive.indices.size()/3;
@@ -255,6 +311,29 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         require(stats.boundsUpdated==1 && stats.drawCalls==0 && stats.triangles==0,
                 "Loading an offscreen car must only count its new bounds");
         require(pixels()==emptyStreet,"First vehicle upload changed the street behind the camera");
+    }
+    {
+        viewer::VehicleLayer cars(physics,{types.front()});
+        cars.add({0,viewer::vehiclePivotHeight,0});
+        cars.add({200,viewer::vehiclePivotHeight,0});
+        viewer::Camera camera;
+        lookAt(camera,{5,2,-4},{0,1,0});
+        renderer.updateVehicles(cars);
+        renderer.render(camera);
+        const auto original = pixels();
+        const auto draws = renderer.vehicleStats().drawCalls;
+        move(cars,0,{200,0,0}); move(cars,1,{-200,0,0});
+        renderer.render(camera);
+        const auto painted = pixels();
+        std::size_t changed=0;
+        for (std::size_t i=0; i<painted.size(); i+=4)
+            changed += std::abs(int(painted[i])-int(original[i]))>12;
+        require(changed>1000 && renderer.vehicleStats().drawCalls==draws,
+                "A second car at the same pose must change paint without extra draws");
+        move(cars,1,{200,0,0}); renderer.render(camera);
+        move(cars,1,{-200,0,0}); renderer.render(camera); equivalent(painted,pixels());
+        renderer.setVehicleInstancing(false); renderer.render(camera); equivalent(painted,pixels());
+        renderer.setVehicleInstancing(true);
     }
     for(const auto& type:types) {
         const auto detailedWheels=validateAssets(models,type);

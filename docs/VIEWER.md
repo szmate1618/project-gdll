@@ -2600,7 +2600,12 @@ One instanced draw covers nearby cars. Patches follow the static ground
 slope, fade as the wheels lift and disappear between 14 and 22 m from the
 camera. These short-range shadows remain available with sun shadows off.
 
-All 18 prepared bodies use [fitted window and rear lens bounds](../src/vehicle_appearance.cpp).
+All 18 prepared bodies use [paint variants](../assets/vehicles/README.md#paint-variants).
+Each vehicle keeps a consistent color across detail levels and multiplayer
+clients. The original muted colors remain in the mix, with a separate
+military palette for the Ural.
+
+The bodies use [fitted window and rear lens bounds](../src/vehicle_appearance.cpp).
 Blue-grey glass picks up a subtle, view-dependent sky gradient that fades by
 42 m. The existing surface colors and transparency still supply pane detail.
 The Ural has open cab frames. Its exterior reflections share the contact
