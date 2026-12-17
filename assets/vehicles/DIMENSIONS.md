@@ -3,12 +3,12 @@
 Vehicle TOMLs are the runtime fitting inputs. `dimensions.length_m` is the chosen
 real-car overall length. The preparation command initially applies **one uniform scale**
 to the selected mesh after its reviewed yaw correction and scene transforms.
-`width_m` and `height_m` record the resulting mesh bounds, including mirrors and
-other protrusions; they are not claims about factory body width or roof height.
-The generator checks these measurements against the TOML before publication.
-The kei truck then receives an explicit Acty component refit: body and mirrors
-are adjusted separately from the four tires, so increasing cab height does not
-stretch the tires. This correction is baked once into its runtime LoDs.
+The kei truck and Ural then receive component adjustments before LoD reduction.
+The Acty fit adjusts the body and mirrors separately from the four tires so the
+taller cab keeps the tire profile. The [Ural fit](#ural-4320-cargo-truck)
+also adjusts the covered bed, tandem axles and spare.
+`width_m` and `height_m` record the final mesh bounds, including mirrors and
+other protrusions. The generator checks both against the TOML before publication.
 Optional `body_width_m` distinguishes a centered chassis collision/inertia
 envelope from the full visual width when mirrors protrude beyond the body.
 
@@ -41,7 +41,7 @@ selected mesh; simplification can slightly change its original bounds.
 | suzuki-swift-2024 | 3.8269 | 3.8600 | 1.8694 | 1.5196 | 1.009339 |
 | skoda-octavia-2001 | 3.0378 | 4.5070 | 2.0331 | 1.4367 | 1.484909 |
 | japanese-kei-truck-1990s | 3.9991 | 3.2550 | 1.7045 | 1.7150 | 0.813940 + component refit |
-| ural-4320 | 7.5784 | 7.3660 | 2.9713 | 3.1829 | 0.971974 |
+| ural-4320 | 7.5784 | 7.3660 | 2.8200 | 3.0050 | 0.971974 + component refit |
 
 ## Reference lengths and assumptions
 
@@ -99,20 +99,40 @@ selected mesh; simplification can slightly change its original bounds.
   of placing a sedan roof over the bed. Single-sided runtime materials provide
   visibility from inside the opaque exterior shell; it has no detailed interior.
 
-## Physics and occupants
+## Ural-4320 cargo truck
 
-The Ural-4320 uses the **7.366 m** length and **8,020 kg** empty mass documented
-for the Hungarian Ural-4320A in the [2001 military logistics report](https://epa.oszk.hu/02700/02735/00036/pdf/EPA02735_katonai_logisztika_2001_1_068-077.pdf).
-Its 2.9713 m fitted width and 3.1829 m height preserve the source mesh, including
-the canvas-covered cargo bed; the report's 2.500 m width and 2.580 m height are
-reference-vehicle measurements, rather than fitted asset bounds. A 2.800 m body
-collision width excludes the outer protrusions. Tire sizes, headlights, cabin
-box and occupants are approximate fits to the imported geometry. The source has
-one front axle and two rear axles; the 180-degree yaw correction puts the front
-axle at local Z=-2.234 m. Its two physical rear contacts use local Z=1.883 m,
-midway between the visible rear axles, under the existing four-wheel physics.
-There are two usable cab seats and no cargo-bed seats. This is a gameplay
-approximation of the reference truck's three-person cab and 6×6 suspension.
+The selected model depicts a short-nose truck with a covered platform.
+The **7.366 m** length and **8,020 kg** empty mass follow the Hungarian
+Ural-4320A in the [2001 military logistics report](https://epa.oszk.hu/02700/02735/00036/pdf/EPA02735_katonai_logisztika_2001_1_068-077.pdf#page=7).
+The [4320 specification table](https://shron.org/server/api/core/bitstreams/cf1a966e-c81f-410b-9e74-37f8430b4b09/content#page=43)
+lists the same length with a **2.715 m** cab roof and **3.005 m** canvas ridge.
+Those are the height references for the covered model.
+
+- [Factory manual, Figure 5](https://shop.uralaz.ru/upload/iblock/100/uej69u7h1gr8bqbip16f8azv7y37t910.pdf#page=28)
+  shows the 4320-31 and 4320-10 cargo variants. The shorter one measures
+  7.380 m. Use its shared **2.500 m** body width including latches, **2.820 m**
+  mirror span, **2.000 m** track, **3.525 + 1.400 m** axle spacing and **0.400 m**
+  clearance. The rear wall of the cab sits **1.625 m** behind the front axle.
+  Figures 8 and 9 show the 4420 and 44202 tractor units.
+- The [earlier 7.366 m drawing, Figure 2.1](https://elib.sfu-kras.ru/bitstream/handle/2311/157856/shkerinva_hti.pdf?isAllowed=y&sequence=1#page=40)
+  gives a **1.247 m** front overhang. The [NIIAT handbook](https://djvu.online/file/E7JLHe1SqQfoa)
+  gives a **3.900 × 2.378 m** inside floor, **0.885 m** sides and **1.420 m**
+  loading height. The bed floor ends at the inner face of the tailgate.
+- The [factory tire table](https://shop.uralaz.ru/upload/iblock/100/uej69u7h1gr8bqbip16f8azv7y37t910.pdf#page=23)
+  includes the 14.00-20 OI-25. [Nortec's data sheet](https://nortec-tyres.ru/files/catalogues/catalog_2024.pdf#page=135)
+  gives **1.260 m** unloaded diameter, **0.390 m** maximum width and a
+  **0.583 m** static loaded radius. The spare stays round. The six road tires
+  use the loaded axle height and flatten at the road. Their top is 1.213 m
+  above ground.
+
+[`src/ural_fit.py`](../../src/ural_fit.py) fits the selected mesh in the
+yaw-corrected frame. The axle centers are at local Z = −2.436, 1.089 and
+2.489 m. Four-contact physics places the rear pair at Z = 1.789 m, midway
+between the two rear axles. The tire cylinders use the loaded radius. Cab
+collision, headlights, driver and passenger positions follow the refitted cab.
+The mirrors sit outside the body collider. There are no cargo-bed seats.
+
+## Physics and occupants
 
 Every type retains the common chassis pivot 0.68 m above its neutral tire support
 plane. This preserves ground placement and tilt without changing map sidecars.

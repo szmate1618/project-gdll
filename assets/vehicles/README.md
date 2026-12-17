@@ -271,10 +271,10 @@ triangles. For nearby cars the viewer replaces the tagged triangles with
 ### Fitting and runtime behavior
 
 `lod-settings.json` records reviewed source yaw corrections. Each vehicle TOML
-provides its real-car reference length and measured uniformly fitted bounds;
-see [dimensions, original scale and variant assumptions](DIMENSIONS.md).
-The kei truck additionally receives an Acty component refit before LoD
-reduction, adjusting body/mirrors and the four tires independently.
+provides its real-car reference length and final fitted bounds. See
+[dimensions, original scale and variant assumptions](DIMENSIONS.md).
+Before LoD reduction the kei truck and Ural receive separate body and tire
+adjustments in `src/kei_truck_fit.py` and `src/ural_fit.py`, respectively.
 Tire bottoms remain 0.68 m below the chassis origin, X right, Y up, -Z forward.
 Settings and runtime LoD manifests use version 2; old or differently fitted
 publications fall back as a whole. Parent transforms and reflections are
@@ -314,11 +314,13 @@ mesh reduction or predict performance in the generated town.
 
 ## Ural-4320 military truck
 
-Brout's complete textured model is reduced from 8,492 to **2,996 triangles** before
-generating the four runtime LoDs. Its 180-degree yaw correction puts the hood and
-single front axle along runtime -Z. The 7.366 m length and 8,020 kg empty mass use
-the Hungarian Ural-4320A reference in [DIMENSIONS.md](DIMENSIONS.md). Width and
-height retain the source's proportions, including the canvas-covered cargo bed.
+Brout's complete textured model is reduced from 8,492 to **2,996 triangles**.
+Its 180-degree yaw correction puts the hood and single front axle along runtime
+−Z. The [cargo truck fit](DIMENSIONS.md#ural-4320-cargo-truck) retains the
+7.366 m length and adjusts the cab, platform, canvas and mirror span. Four
+triangles connect the outboard mirrors to the cab, bringing LOD0 to **3,000
+triangles**. The six road tires and their separate hub parts follow the three
+axles. The transverse spare behind the cab keeps its unloaded diameter.
 Two cab positions, side entry/exit points, headlights, diesel gearing, suspension
 and service brakes are defined in `vehicles/ural_4320.toml`.
 

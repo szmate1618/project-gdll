@@ -3,34 +3,34 @@ seat_count = 2
 # Empty Ural-4320A reference from the Hungarian military logistics report.
 weight_kg = 8020.0
 
-# Reference length with the model's uniformly fitted width/height.
-# See assets/vehicles/DIMENSIONS.md; the canvas and mirrors retain authored proportions.
+# 2.50 m body including the tie-downs, 2.82 m across the mirrors.
+# Height is to the canvas ridge. See assets/vehicles/DIMENSIONS.md.
 [dimensions]
 length_m = 7.3660
-width_m = 2.9713
-body_width_m = 2.8000
-height_m = 3.1829
+width_m = 2.8200
+body_width_m = 2.5000
+height_m = 3.0050
 
 # Dynamic lower hull: retain 0.40 m neutral clearance beneath the tall cargo bed.
 [chassis]
 half_height_m = 0.28
 
-# Cab behind the hood; no passenger seats in the covered cargo bed.
+# Cab roof 2.715 m above the road, excluding marker lights.
 [cabin]
-center = [0.0000, 1.2640, -1.2930]
-half_extents = [1.0550, 0.8400, 0.5880]
+center = [0.0000, 1.2295, -1.4766]
+half_extents = [0.9092, 0.8055, 0.5994]
 
 # Chassis-local meters: X right, Y up, -Z forward; ground is Y=-0.68.
-# Four-contact proxy: rear contacts sit midway between the two visible rear axles.
-# The imported model retains all six visible wheels, as static geometry.
+# OI-25 loaded radius and maximum section width. The two rear contacts sit
+# midway between the two visible rear axles (3.525 + 1.400 m wheelbase).
 [wheels]
 mass_kg = 150.0
-radius_m = 0.5805
-width_m = 0.4750
-front_left = [-1.1560, -0.0995, -2.2340]
-front_right = [1.1560, -0.0995, -2.2340]
-rear_left = [-1.1560, -0.0995, 1.8830]
-rear_right = [1.1560, -0.0995, 1.8830]
+radius_m = 0.5830
+width_m = 0.3900
+front_left = [-1.0000, -0.0970, -2.4360]
+front_right = [1.0000, -0.0970, -2.4360]
+rear_left = [-1.0000, -0.0970, 1.7890]
+rear_right = [1.0000, -0.0970, 1.7890]
 
 [drivetrain]
 layout = "awd"
@@ -73,18 +73,18 @@ center_of_mass_height_m = 1.05
 front_weight_fraction = 0.52
 
 [headlights]
-left = [-0.9100, 0.6650, -3.1980]
-right = [0.9100, 0.6650, -3.1980]
+left = [-0.7842, 0.6650, -3.2656]
+right = [0.7842, 0.6650, -3.2656]
 
 # Two usable cab positions under the shared front-left/front-right seat convention.
 [[seats]]
-eye_position = [-0.5200, 1.6500, -1.2500]
-entry_position = [-1.6000, 1.2500, -1.2930]
+eye_position = [-0.4481, 1.6014, -1.4328]
+entry_position = [-1.4500, 1.2211, -1.4766]
 entry_radius = 1.8
-exit_position = [-2.0000, 0.4000, -1.2930]
+exit_position = [-1.8500, 0.4000, -1.4766]
 
 [[seats]]
-eye_position = [0.5200, 1.6500, -1.2500]
-entry_position = [1.6000, 1.2500, -1.2930]
+eye_position = [0.4481, 1.6014, -1.4328]
+entry_position = [1.4500, 1.2211, -1.4766]
 entry_radius = 1.8
-exit_position = [2.0000, 0.4000, -1.2930]
+exit_position = [1.8500, 0.4000, -1.4766]

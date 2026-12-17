@@ -2622,7 +2622,7 @@ wheel/chassis torques. Limited-slip/locking differentials are not simulated.
 
 The [Ural-4320 military truck](../vehicles/README.md#ural-4320-military-truck)
 joins the seeded vehicle catalog with an 8,020 kg empty mass, two usable cab seats,
-diesel gearing and stronger per-wheel brakes. Its complete mesh has 2,996 near
+diesel gearing and stronger per-wheel brakes. Its complete mesh has 3,000 near
 triangles and six visible static tires. Physics uses four contacts, with the rear
 pair at the rear-bogie midpoint. A separate active chassis height keeps the tall
 canvas body from lowering the collision hull onto the road; wheel mass and

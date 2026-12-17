@@ -138,12 +138,13 @@ def wheel_finish(slug, material, positions, faces):
         _solid_parts(slug, material, positions, faces, tint, tires)
     elif any(key[0] == slug for key in _FACES):
         # Shade the upper and inner surfaces of each detached wheel only,
-        # including both rear axles of the Ural. Imported wheels are static.
+        # including both rear axles of the Ural. Its loaded OI-25 is 1.213 m high.
+        max_height = 1.27 if slug == 'ural-4320' else 1.2
         for indices in components(positions, faces):
             part = positions[indices]
             low, high = part.min(axis=0), part.max(axis=0)
             width, height, length = high - low
-            if low[1] > -.52 or width < .05 or height < .46 or height > 1.2 or abs(length - height) > .12:
+            if low[1] > -.52 or width < .05 or not .46 <= height <= max_height or abs(length - height) > .12:
                 continue
             x, y, _ = part.T
             up = (y - low[1]) / height

@@ -123,7 +123,8 @@ This work is based on "Ural 4320" (https://sketchfab.com/3d-models/ural-4320-f95
 
 Modifications: packed the official glTF into GLB, reduced the complete mesh from
 8,492 to 2,996 triangles with meshoptimizer, applied a 180-degree yaw correction
-and a uniform 7.366 m length fit, generated four mesh/texture LoDs, and made the
-runtime exterior single-sided for visibility from the seated camera. The original
-archive, textures and license notice are retained unchanged. No detailed interior
-or separate wheel animation was added.
+and a uniform 7.366 m length fit, then adjusted the cab, covered bed, axles,
+tires and spare. Added two mirror brackets using the original artwork, generated
+four mesh/texture LoDs and made the runtime exterior single-sided for visibility
+from the seated camera. The original archive, textures and license notice are
+retained unchanged. No detailed interior or separate wheel animation was added.

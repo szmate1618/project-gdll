@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 from src.glb import read_glb
 from src.vehicle_lod import chassis_model, generate_levels, texture_inventory
 from src.kei_truck_fit import fit_kei_truck
+from src.ural_fit import fit_ural
 from src.vehicle_asset_render import geometry, render, reference_for
 from tools.download_vehicle_models import atomic, json_bytes
 from tools.prepare_vehicle_models import image_bytes, font
@@ -91,6 +92,8 @@ def main():
         doc, binary = chassis_model(doc, binary, settings['yaw_degrees'][row['slug']], dimensions['length_m'], settings['bottom_m'])
         if row['slug'] in settings.get('refit_kei_truck', []):
             doc, binary = fit_kei_truck(doc, binary, config)
+        elif row['slug'] == 'ural-4320':
+            doc, binary = fit_ural(doc, binary, config)
         if row['slug'] in settings.get('single_sided', []):
             # An opaque exterior shell must not obscure the seated camera from
             # inside. Preserve downloaded originals and the outward-facing art.

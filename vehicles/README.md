@@ -254,8 +254,10 @@ Engine, gearing, drag and suspension remain gameplay estimates.
 Two usable cab seats follow the game's left-driver/right-passenger convention;
 the reference truck's three-person bench and cargo passengers are not simulated.
 
-The mesh retains six visible wheels, while the existing four-contact physics uses
-the midpoint of the rear bogie for its rear contacts. Imported tires remain static
-visual geometry. The covered bed has no entry points. See the
+The 2.50 m body collider excludes the mirrors, which span 2.82 m. The six
+visible wheels use a 2.00 m track and 3.525 + 1.400 m axle spacing. The four
+physical contacts use a 0.583 m loaded tire radius, with the rear pair at the
+midpoint of the rear bogie. Imported tires remain static visual geometry.
+The covered bed has no entry points. See the
 [asset preparation notes](../assets/vehicles/README.md#ural-4320-military-truck)
 and [reference dimensions](../assets/vehicles/DIMENSIONS.md).

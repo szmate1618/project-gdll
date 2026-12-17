@@ -12,7 +12,7 @@
   "suzuki_grand_vitara_2000":  {"floorDepth":1.145, "wheelCenter":[0.012,-0.330,-0.410], "wheelRadius":0.182, "tiltDegrees":22},
   "suzuki_swift_2024":         {"floorDepth":1.097, "wheelCenter":[0.006,-0.313,-0.405], "wheelRadius":0.170, "tiltDegrees":18},
   "toyota_corolla_1999":       {"floorDepth":1.070, "wheelCenter":[0.008,-0.310,-0.410], "wheelRadius":0.178, "tiltDegrees":18},
-  "ural_4320":                 {"floorDepth":1.185, "wheelCenter":[0.018,-0.356,-0.358], "wheelRadius":0.215, "tiltDegrees":35},
+  "ural_4320":                 {"floorDepth":1.136, "wheelCenter":[0.016,-0.338,-0.350], "wheelRadius":0.215, "tiltDegrees":35},
   "volkswagen_golf_mk1_1983":  {"floorDepth":1.005, "wheelCenter":[0.018,-0.298,-0.405], "wheelRadius":0.180, "tiltDegrees":20},
   "volkswagen_golf_v_2006":    {"floorDepth":1.190, "wheelCenter":[0.006,-0.316,-0.420], "wheelRadius":0.178, "tiltDegrees":17},
   "volkswagen_passat_b8":      {"floorDepth":1.100, "wheelCenter":[0.004,-0.308,-0.432], "wheelRadius":0.178, "tiltDegrees":14},
