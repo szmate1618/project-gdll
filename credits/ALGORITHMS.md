@@ -6,8 +6,9 @@ for third-party code and licenses.
 
 - Sources cited during development cover [zombie visibility](#adaptive-simd-byte-array-scan-for-zombie-visibility),
   [opaque draws](#opaque-building-and-scene-draw-ordering),
-  [crowd collisions](#reusing-crowd-collision-lookups) and
-  [distant scenery](#dynamic-impostors-for-distant-scenery).
+  [crowd collisions](#reusing-crowd-collision-lookups),
+  [distant scenery](#dynamic-impostors-for-distant-scenery) and
+  [vehicle texture filtering](#vehicle-texture-filtering).
 - [Optimization experiments](#optimization-experiments) include trials
   that stayed on experimental branches.
 - [Published methods identified later](#published-methods-identified-later)
@@ -113,6 +114,16 @@ uses a single inverse depth per occupied texel to correct the sample position.
 The [refresh policy](../docs/DISTANT_SCENE_CACHE.md#texture-atlas) estimates
 displacement at both ends of the group's depth range. Its six-pixel trigger
 is a local heuristic. A newly exposed surface can still be missing.
+
+## Vehicle texture filtering
+
+Carlo Tomasi and Roberto Manduchi's
+[Bilateral Filtering for Gray and Color Images](https://users.cs.duke.edu/~tomasi/papers/tomasi/tomasiIccv98.pdf)
+(ICCV 1998) describes weighting neighbors by both color similarity and spatial
+distance to smooth images while retaining edges. Our independent
+[vehicle texture filter](../src/vehicle_texture.py) uses a 7×7 neighborhood
+and one weight across the three sRGB channels. The color curves and limits
+on sharpening were tuned locally for the small vehicle textures.
 
 ## Optimization experiments
 

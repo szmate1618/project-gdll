@@ -2571,7 +2571,9 @@ sun and flashlight frustums; motion and replicated poses invalidate cached bound
 `--no-vehicle-instancing` enables individual draws for comparison.
 
 Prepared [vehicle LoDs](../assets/vehicles/README.md#vehicle-lods) replace the
-procedural body when available. Four zoom-aware levels switch near 20/50/100 m
+procedural body when available. The [muted vehicle palette](../assets/vehicles/README.md#default-vehicle-colors)
+is baked into all four levels for both the viewer and multiplayer client.
+The zoom-aware levels switch near 20/50/100 m
 with hysteresis; `--no-vehicle-lod` retains the near level. Missing or stale
 assets use one blue box and four dark 12-sided tires. Imported complete-car meshes
 have static wheel visuals. Driven cars retain independent wheel bodies and suspension.

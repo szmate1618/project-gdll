@@ -102,6 +102,66 @@ interruption. Scene, image and triangle-budget validation precede publication.
 manifests, credits, license evidence and comparison PNGs are trackable inputs for
 review. Source PNGs elsewhere in the repository are unaffected.
 
+## Default vehicle colors
+
+The [LoD builder](../../tools/prepare_vehicle_lods.py) bakes the muted town
+palette into the runtime assets for the viewer and multiplayer client. The
+Golf Mk1 retains its original colors and provides the blue-grey glass reference.
+The [offline filter](../../src/vehicle_texture.py) works from each selected
+source GLB once. All four levels use the same result. It preserves transparency,
+non-color maps, authored texture coordinates and fitted geometry.
+
+- The Corolla, Golf V, S 500, Grand Vitara and V70 use the full-strength
+  photographic filter. It enlarges the 128×128 images to 512×512, compresses
+  baked lighting and smooths nearby colors while preserving edges.
+- Other textured vehicles retain the authored graphics. Color and neighborhood
+  filters distinguish glass from paint where the atlas allows it.
+- Untextured parts use named material swatches converted from sRGB to linear
+  glTF factors.
+- The [Swift material pass](../../src/swift_materials.py) runs after each
+  level is simplified. It identifies six windows by their fitted openings
+  and four tire shells by connectivity. Three index lists share the original
+  positions and normals and preserve every triangle and its winding. The windows
+  use opaque blue-grey glass and the tires use dark rubber. The pillars and
+  rims retain the body finish.
+
+### Swift lamp texture
+
+The [lamp layer](swift-lamps.png) contains the projected headlights, fog lights,
+taillights and center lamps. The [projection](../../src/swift_lamps.py) mirrors
+each corner across the car and keeps the inner shell on plain paint. After
+mesh reduction the builder replaces the body's empty UVs and composites the
+layer over the existing paint. The glass and tires keep their own materials
+and UVs. The lamps are static surface colors with no emitted light.
+
+The regular LoD build uses the editable layer directly. To recreate it from
+the original white lens and reflector meshes, run
+`.venv/bin/python tools/bake_swift_lamps.py` before rebuilding the LoDs.
+Use `--output build/swift-lamps.png` to preview a new bake without replacing
+the artwork. Only this optional step needs the original Swift GLB.
+
+### Applying the palette
+
+Run the [vehicle LoD build](#vehicle-lods) to update an older cache. Existing
+packaged clients pick up the colors when their asset pack is rebuilt and
+replaced. The downloaded and selected GLBs retain their original materials.
+
+### Standalone photo previews
+
+The [preview command](../../tools/filter_vehicle_textures.py) reads the five
+original photographic textures after source extraction. Omit `--vehicle` to
+process all five.
+
+```bash
+.venv/bin/python tools/filter_vehicle_textures.py --vehicle toyota-corolla-1999 --strength 0.5 --output build/vehicle-textures/light
+.venv/bin/python tools/filter_vehicle_textures.py --strength 1 --output build/vehicle-textures/muted
+```
+
+This command exports PNGs named by vehicle slug without changing the active
+publication. Strength blends from bicubic enlargement alone (0) to the default
+runtime treatment (1). Keep the [asset credits](CREDITS.md) and identify the
+color filtering and enlargement when sharing the PNGs.
+
 ## Verification
 
 The CMake `vehicle_mesh_simplify` target was configured and built offline using
@@ -122,9 +182,9 @@ LOD1/2/3 request 65%/35%/15%, with geometric error limits of 1%/2.5%/4%.
 Material borders and texture-atlas discontinuities are protected. Redundant
 hard-normal splits can collapse within the error limit. Measured counts
 can exceed the requested budget; a 144-triangle car needs little simplification.
-Images are capped, preserving aspect ratio, at 1024/512/256/128 pixels. Small
-textures are never enlarged. The original downloaded and selected files remain
-available with their original texture resolutions.
+After the [color treatment](#default-vehicle-colors), images are capped at
+1024/512/256/128 pixels, preserving aspect ratio. Only the five photographic
+atlases are enlarged. Their four runtime sizes are 512/512/256/128 pixels.
 
 ```bash
 cmake --build build/vehicle-asset-check --target vehicle_mesh_simplify -j4

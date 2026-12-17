@@ -11,7 +11,10 @@ import math
 import numpy as np
 from PIL import Image
 from .glb import read_glb
-from .vehicle_assets import mesh_transforms, simplify_vehicle, triangle_count, validated_glb
+from .swift_lamps import SWIFT, swift_body_texture, swift_body_uv
+from .swift_materials import swift_material_groups
+from .vehicle_assets import compact_document, mesh_transforms, simplify_vehicle, triangle_count, validated_glb
+from .vehicle_texture import REFERENCE, filter_base_color, solid_base_color
 from .zombie_lod import accessor_array, numeric_attribute
 
 LEVELS = ((1., 1024), (.65, 512), (.35, 256), (.15, 128))
@@ -120,24 +123,79 @@ def chassis_model(document, source_binary, yaw_degrees, length=3.6, bottom=-.68)
     return read_glb(packed)
 
 
+def _open_image(document, binary, spec):
+    view = document['bufferViews'][spec['bufferView']]
+    start = view.get('byteOffset', 0)
+    return Image.open(io.BytesIO(binary[start:start + view['byteLength']]))
+
+
+def _store_png(document, binary, spec, image):
+    encoded = io.BytesIO()
+    image.save(encoded, format='PNG', optimize=True)
+    binary.extend(b'\0' * (-len(binary) % 4))
+    spec['bufferView'] = len(document['bufferViews'])
+    spec['mimeType'] = 'image/png'
+    document['bufferViews'].append({'buffer': 0, 'byteOffset': len(binary), 'byteLength': encoded.tell()})
+    binary.extend(encoded.getvalue())
+
+
+def _thumbnail(image, maximum):
+    if max(image.size) > maximum:
+        image = image.convert('RGBA')
+        image.thumbnail((maximum, maximum), Image.Resampling.LANCZOS)
+    return image
+
+
+def _set_solid_color(material, slug):
+    rgb = solid_base_color(slug, material.get('name', ''))
+    if rgb is not None:
+        pbr = material.setdefault('pbrMetallicRoughness', {})
+        alpha = pbr.get('baseColorFactor', [1, 1, 1, 1])[3]
+        pbr['baseColorFactor'] = [*rgb, alpha]
+
+
+def muted_appearance(document, source_binary, slug):
+    """Prepare a shared color source for all four levels, after legacy material conversion."""
+    if slug == REFERENCE:
+        return document, source_binary
+    result = copy.deepcopy(document)
+    binary = bytearray(source_binary)
+    images, textures = {}, {}
+    for material in result.get('materials', []):
+        pbr = material.get('pbrMetallicRoughness', {})
+        color = pbr.get('baseColorTexture')
+        if color is None:
+            _set_solid_color(material, slug)
+            continue
+
+        # A texture can also supply non-color data, or share its source with
+        # another sampler. Redirect only base-color uses and compact unused data.
+        index = color['index']
+        texture = document['textures'][index]
+        source = texture['source']
+        if source not in images:
+            spec = document['images'][source].copy()
+            with _open_image(document, source_binary, spec) as image:
+                # Bound the filter's working set even for the 4096² Octavia.
+                filtered = filter_base_color(slug, _thumbnail(image, LEVELS[0][1]))
+            _store_png(result, binary, spec, filtered)
+            images[source] = len(result['images'])
+            result['images'].append(spec)
+        if index not in textures:
+            textures[index] = len(result['textures'])
+            result['textures'].append({**texture, 'source': images[source]})
+        color['index'] = textures[index]
+    return compact_document(result, bytes(binary))
+
+
 def resize_textures(document, source_binary, maximum):
     result = copy.deepcopy(document)
     binary = bytearray(source_binary)
     for spec in result.get('images', []):
-        view = document['bufferViews'][spec['bufferView']]
-        start = view.get('byteOffset', 0)
-        with Image.open(io.BytesIO(source_binary[start:start + view['byteLength']])) as image:
+        with _open_image(document, source_binary, spec) as image:
             if max(image.size) <= maximum:
                 continue
-            image = image.convert('RGBA')
-            image.thumbnail((maximum, maximum), Image.Resampling.LANCZOS)
-            encoded = io.BytesIO()
-            image.save(encoded, format='PNG', optimize=True)
-        binary.extend(b'\0' * (-len(binary) % 4))
-        spec['bufferView'] = len(result['bufferViews'])
-        spec['mimeType'] = 'image/png'
-        result['bufferViews'].append({'buffer': 0, 'byteOffset': len(binary), 'byteLength': len(encoded.getvalue())})
-        binary.extend(encoded.getvalue())
+            _store_png(result, binary, spec, _thumbnail(image, maximum))
     result['buffers'][0]['byteLength'] = len(binary)
     return result, bytes(binary)
 
@@ -169,7 +227,50 @@ def texture_inventory(document, binary):
             'gpu_bytes': sum(images[t['source']]['rgba8_mip_bytes'] for t in textures)}
 
 
-def generate_levels(document, binary, helper):
+def _split_swift_materials(document, source_binary, body_texture):
+    """Share geometry between material groups and map lamps only on the body."""
+    if (len(document['meshes']) != 1 or len(document['meshes'][0]['primitives']) != 1
+            or len(document.get('materials', [])) != 1 or document.get('textures')
+            or document['materials'][0].get('name') != 'Color_A05'):
+        raise ValueError('Expected the merged, solid-color Suzuki Swift')
+    primitive = document['meshes'][0]['primitives'][0]
+    if numeric_attribute(document, source_binary, primitive['attributes']['TEXCOORD_0']).any():
+        raise ValueError('Expected empty Swift texture coordinates')
+    positions = numeric_attribute(document, source_binary, primitive['attributes']['POSITION'])
+    faces = accessor_array(document, source_binary, primitive['indices']).reshape((-1, 3))
+    groups = swift_material_groups(positions, faces)
+    for name in ('Window glass', 'Tire rubber'):
+        material = copy.deepcopy(document['materials'][0])
+        material['name'] = name
+        _set_solid_color(material, SWIFT)
+        document['materials'].append(material)
+
+    binary = bytearray(source_binary)
+    primitives = []
+    for material, group in enumerate(groups):
+        indices = append_array(document, binary, group.ravel(), 'SCALAR', 5125)
+        primitives.append({**primitive, 'indices': indices, 'material': material})
+    document['meshes'][0]['primitives'] = primitives
+
+    uv = append_array(document, binary, swift_body_uv(positions, faces), 'VEC2')
+    primitives[0]['attributes'] = {**primitive['attributes'], 'TEXCOORD_0': uv}
+    image = {'name': 'Swift body and lamps'}
+    _store_png(document, binary, image, body_texture)
+    document['images'] = [image]
+    document['samplers'] = [{'wrapS': 33071, 'wrapT': 33071, 'minFilter': 9987, 'magFilter': 9729}]
+    document['textures'] = [{'source': 0, 'sampler': 0}]
+    # The opaque sRGB map already contains the muted paint underneath the lamps.
+    pbr = document['materials'][0]['pbrMetallicRoughness']
+    pbr['baseColorFactor'] = [1, 1, 1, 1]
+    pbr['baseColorTexture'] = {'index': 0}
+    document['buffers'][0]['byteLength'] = len(binary)
+    return document, bytes(binary)
+
+
+def generate_levels(document, binary, helper, *, slug=None):
+    if slug is not None:
+        document, binary = muted_appearance(document, binary, slug)
+    swift_texture = swift_body_texture() if slug == SWIFT else None
     count = triangle_count(document)
     floor = sum(min(6, document['accessors'][p['indices']]['count'] // 3)
                 for m in document['meshes'] for p in m['primitives'])
@@ -180,6 +281,9 @@ def generate_levels(document, binary, helper):
         # over the requested count; LoDs must not tear a texture atlas apart.
         reduced, data, _ = simplify_vehicle(document, binary, helper, maximum=target, strict_budget=False, lock_borders=True,
                                              error_limit=(0., .01, .025, .04)[level])
+        if swift_texture is not None:
+            # Splitting before reduction would change the simplifier's budgets and seams.
+            reduced, data = _split_swift_materials(reduced, data, swift_texture)
         reduced, data = resize_textures(reduced, data, texture_size)
         packed = validated_glb(reduced, data)
         doc, data = read_glb(packed)

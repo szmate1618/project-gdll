@@ -42,7 +42,9 @@ def write_report(report, root):
         "have separate allocations even for identical image content. Source JPEG/PNG file size is not GPU memory size.", '',
         "LOD0 keeps the selected geometry and caps images at 1024 px; LOD1/2/3 cap them at 512/256/128 px. "
         "The Octavia source's 4096² map alone costs 85.33 MiB with mips; its 1024² runtime map costs 5.33 MiB. "
-        "For a roughly 1000-triangle car this is the clearest avoidable texture cost. The five 128² cars are already small.", '',
+        "The five 128² photographic atlases use the muted 512² treatment at LOD0 and LOD1, then 256² and 128². "
+        "The untextured Swift source gains a 512×256 body map with projected lamps before those size limits. "
+        "All levels share the same color treatment. The Golf Mk1 retains its original palette.", '',
         "The current uploader generates mipmaps. Distant cars already sample smaller mip levels, so shrinking the "
         "source mainly saves resident memory, decoding and upload work; it does not imply a proportional FPS increase. "
         "Mipmap filtering can improve texture cache use and bandwidth, as described by the "
@@ -96,7 +98,7 @@ def main():
         expected = [dimensions['width_m'], dimensions['height_m'], dimensions['length_m']]
         if not np.allclose(frame['dimensions'], expected, atol=.0002, rtol=0):
             raise ValueError('Fitted bounds disagree with vehicle TOML: ' + row['slug'])
-        generated = generate_levels(doc, binary, args.helper.resolve())
+        generated = generate_levels(doc, binary, args.helper.resolve(), slug=row['slug'])
         entry = {'source': source.name, 'source_sha256': source_hash, 'frame': frame, 'levels': []}
         reference = reference_for(geometry(generated[0][0]))
         canvas = Image.new('RGB', (1280, 680), '#131923')

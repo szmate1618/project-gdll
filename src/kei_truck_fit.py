@@ -8,29 +8,9 @@ import copy
 import numpy as np
 
 from .glb import read_glb
-from .vehicle_assets import validated_glb
+from .vehicle_assets import components, validated_glb
 from .vehicle_lod import append_array
 from .zombie_lod import accessor_array, numeric_attribute
-
-
-def components(positions, faces):
-    # Join topology across UV/normal seams without merging render attributes.
-    _, unique = np.unique(np.round(positions, 6), axis=0, return_inverse=True)
-    parent = np.arange(int(unique.max()) + 1)
-
-    def root(index):
-        while parent[index] != index:
-            parent[index] = parent[parent[index]]
-            index = parent[index]
-        return index
-
-    for face in faces:
-        a, b, c = (root(int(unique[i])) for i in face)
-        parent[b] = parent[c] = a
-    groups = {}
-    for i, value in enumerate(unique):
-        groups.setdefault(root(int(value)), []).append(i)
-    return [np.asarray(indices) for indices in groups.values()]
 
 
 def fit_kei_truck(document, source_binary, config):

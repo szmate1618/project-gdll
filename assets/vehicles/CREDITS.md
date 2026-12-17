@@ -9,6 +9,14 @@ Modification notice: source glTF files were packed into self-contained GLBs.
 Variants were separated, unused binary data was removed, and selected meshes were
 reduced with meshoptimizer 1.3 as recorded in `preparation.json`. The Swift selected
 output also joins identical solid-material parts and bakes their transforms.
+Runtime LoDs use filtered base-color textures and adjusted material colors
+for the town palette, with the Golf Mk1 as the unchanged color reference.
+The Swift's runtime levels assign separate glass and rubber materials to the
+existing window and tire triangles after simplification.
+Its [lamp artwork](swift-lamps.png) projects and colors the original lamp meshes
+by tonielpro520, credited below. The body uses newly generated texture coordinates.
+The Corolla, Golf V, S 500, V70 and Grand Vitara textures were enlarged
+from 128×128 to 512×512 before preparing the smaller levels.
 Original source archives and their notices are retained without modification.
 
 ## Toyota Corolla 1999

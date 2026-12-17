@@ -195,6 +195,26 @@ def triangle_count(document):
     return count
 
 
+def components(positions, faces):
+    """Group connected vertices across UV/normal seams without merging render attributes."""
+    _, unique = np.unique(np.round(positions, 6), axis=0, return_inverse=True)
+    parent = np.arange(int(unique.max()) + 1)
+
+    def root(index):
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    for face in faces:
+        a, b, c = (root(int(unique[i])) for i in face)
+        parent[b] = parent[c] = a
+    groups = {}
+    for i, value in enumerate(unique):
+        groups.setdefault(root(int(value)), []).append(i)
+    return [np.asarray(indices) for indices in groups.values()]
+
+
 def merge_identical_solid_materials(document, binary):
     """Join equivalent static parts so reduction cannot tear their shared edges.
 
