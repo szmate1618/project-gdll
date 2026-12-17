@@ -2578,8 +2578,10 @@ with hysteresis; `--no-vehicle-lod` retains the near level. Missing or stale
 assets use one blue box and four dark 12-sided tires. On 13 imported variants
 the viewer builds [rounded wheel meshes](../assets/vehicles/README.md#close-wheel-meshes)
 for nearby LOD0 cars. They appear within 18 m and switch back at 22 m,
-even when zooming. Imported wheel visuals remain fixed to the chassis.
-Driven cars retain independent wheel bodies and suspension.
+even when zooming. The [Golf Mk1 and Ural](../assets/vehicles/README.md#moving-wheels-on-the-golf-mk1-and-ural)
+use the same range for steering, spin and suspension animation. Cars with
+neutral wheels keep their original draw. All other imported wheel visuals
+follow the chassis. Driven cars retain independent wheel bodies and suspension.
 Vehicle definitions set per-type length, fitted bounds, tire dimensions and
 approximate seats/lights; see [source scale and fitting](../assets/vehicles/DIMENSIONS.md).
 The configured total mass defaults to a 1,000 kg chassis plus
@@ -2623,9 +2625,10 @@ wheel/chassis torques. Limited-slip/locking differentials are not simulated.
 The [Ural-4320 military truck](../vehicles/README.md#ural-4320-military-truck)
 joins the seeded vehicle catalog with an 8,020 kg empty mass, two usable cab seats,
 diesel gearing and stronger per-wheel brakes. Its complete mesh has 3,000 near
-triangles and six visible static tires. Physics uses four contacts, with the rear
-pair at the rear-bogie midpoint. A separate active chassis height keeps the tall
-canvas body from lowering the collision hull onto the road; wheel mass and
+triangles, increasing to 3,791 with all six road wheels animated. Physics uses
+four contacts, with the rear pair at the rear-bogie midpoint. A separate active
+chassis height keeps the tall canvas body from lowering the collision hull
+onto the road. Wheel mass and
 load-scaled steering torque support its larger tires.
 
 Each wheel independently samples its rotating contact-point velocity relative

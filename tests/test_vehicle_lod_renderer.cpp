@@ -3,6 +3,7 @@
 #include "physics_world.hpp"
 #include "interior_fixture.hpp"
 #include <GLFW/glfw3.h>
+#include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -33,7 +34,7 @@ void move(viewer::VehicleLayer& cars,std::size_t id,glm::vec3 delta) {
     cars.setPose(id,pose,{});
 }
 bool validateAssets(const std::filesystem::path& models,const viewer::VehicleConfig& type) {
-    const auto levels=viewer::loadVehicleLods(models,type.id,&type);
+    auto levels=viewer::loadVehicleLods(models,type.id,&type);
     require(levels.size()==4,"Prepared asset type failed validation");
     if(type.id=="ural_4320") for(const auto& level:levels) {
         std::size_t triangles=0;
@@ -43,6 +44,26 @@ bool validateAssets(const std::filesystem::path& models,const viewer::VehicleCon
     for (std::size_t i=1;i<levels.size();++i)
         require(std::none_of(levels[i].draws.begin(),levels[i].draws.end(),viewer::isVehicleWheelDraw),
                 "A distant vehicle has separate wheel draws");
+    if (type.id=="ural_4320" || type.id=="volkswagen_golf_mk1_1983") {
+        require(levels[0].draws.size()==2,"Rebuild vehicle LoDs to include the rolling wheels");
+        const auto rolling=viewer::prepareRollingWheels(levels[0],type);
+        const bool truck=type.id=="ural_4320";
+        require(rolling && rolling->offsets.size()==(truck ? 6u : 4u),"Missing road wheel or invalid shared atlas");
+        require(levels[0].draws.size()==1 && levels[0].primitives.size()==1 &&
+                levels[0].primitives[0].indices.size()==(truck ? 3000u : 904u)*3,
+                "Stationary wheels must rejoin their original chassis batch");
+        const auto mesh=viewer::rollingWheelMesh(*rolling);
+        const auto triangles=(rolling->bodyIndices+rolling->offsets.size()*mesh.indices.size())/3;
+        require(truck ? triangles<=3800 : triangles==904,"Unexpected triangle budget for a rolling car");
+        if (truck) {
+            require(std::abs(rolling->offsets[2].z+.7f)<.001f && std::abs(rolling->offsets[4].z-.7f)<.001f,
+                    "Rear wheels are not centered about the bogie");
+        } else {
+            require(std::abs(type.wheels[2].z+rolling->offsets[2].z-1.3207f)<.001f,
+                    "Golf wheel lost its original arch alignment");
+        }
+        return false;
+    }
     const bool separated = std::any_of(levels[0].draws.begin(),levels[0].draws.end(),viewer::isVehicleWheelDraw);
     const auto profile = viewer::vehicleWheelProfile(levels[0]);
     require(separated==profile.has_value(),"Incomplete LOD0 wheel profile");
@@ -54,6 +75,61 @@ bool validateAssets(const std::filesystem::path& models,const viewer::VehicleCon
             require(profile->caps.size()==4*5*3,"The Lada must retain all four five-triangle hubcaps");
     }
     return separated;
+}
+void rollingChecks(viewer::Renderer& renderer,viewer::VehicleLayer& cars,const std::filesystem::path& output) {
+    const auto& type=cars.config(0);
+    viewer::Camera camera;
+    lookAt(camera,{6,2,-4},{0,1,0});
+    renderer.render(camera);
+    const auto parked=pixels();
+    require(renderer.vehicleStats().drawCalls==1 && !renderer.vehicleStats().residentWheelSets,
+            "A resting car must keep a single draw and no close wheel allocation");
+    const auto poseCar=[&](std::size_t id,float angle) {
+        auto pose=cars.pose(id);
+        for (int i=0;i<4;++i) {
+            auto& wheel=pose.wheels[i];
+            // A replicated wheel-only update, including independent suspension.
+            if (i<2) wheel=glm::rotate(wheel,angle,glm::vec3(-1,0,0));
+            wheel=glm::rotate(wheel,.72f,glm::vec3(0,1,0));
+            if (i==1) wheel[3].y+=.035f;
+        }
+        cars.setPose(id,pose,{});
+    };
+    poseCar(0,.35f);
+    renderer.render(camera);
+    const auto moving=pixels();
+    require(moving!=parked && renderer.vehicleStats().posedWheelCars==1 &&
+            renderer.vehicleStats().wheelUploads==1 && renderer.vehicleStats().drawCalls==2,
+            "Wheel-only update must change the image in one extra draw");
+    renderer.writeScreenshot(output/(type.id+"-rolling.ppm"));
+    renderer.setVehicleInstancing(false);renderer.render(camera);equivalent(moving,pixels());
+    renderer.setVehicleInstancing(true);
+    renderer.setSurfaceBuffer(true);renderer.render(camera);
+    require(renderer.sceneStats().surfaces.vehicleDraws==2 && renderer.vehicleStats().posedWheelCars==1,
+            "Surface buffer lost animated wheels");
+    renderer.setSurfaceBuffer(false);
+    renderer.setSkipHighestDetail(true); renderer.render(camera); renderer.render(camera);
+    require(!renderer.vehicleStats().posedWheelCars && !renderer.vehicleStats().residentWheelSets,
+            "LOD1 must release animated wheels");
+    renderer.setSkipHighestDetail(false); renderer.render(camera);
+    require(renderer.vehicleStats().wheelUploads==1,"Returning to LOD0 must restore one wheel mesh");
+    cars.add({-4,.8f,0});poseCar(1,-.28f);
+    lookAt(camera,{0,4,-10},{-2,1,0});
+    renderer.setShadows(true);renderer.render(camera);
+    require(renderer.vehicleStats().drawCalls==2 && renderer.vehicleStats().posedWheelCars==2 &&
+            renderer.vehicleStats().wheelUploads==0,"Wheel calls or uploads grew with the number of cars");
+    const auto two=pixels();
+    renderer.setVehicleInstancing(false);renderer.render(camera);equivalent(two,pixels());
+    renderer.setVehicleInstancing(true);renderer.setShadows(false);
+    renderer.setVehicleDistanceDetail(false);
+    cars.add({4,.8f,0});
+    renderer.render(camera);
+    require(renderer.vehicleStats().drawCalls==3 && renderer.vehicleStats().posedWheelCars==2,
+            "Mixed parked and moving cars duplicated or lost the original tires");
+    lookAt(camera,{0,3,-30},{0,1,0});renderer.render(camera);renderer.render(camera);
+    require(!renderer.vehicleStats().residentWheelSets && !renderer.vehicleStats().posedWheelCars &&
+            renderer.vehicleStats().drawCalls==1,"Forced LOD0 kept distant wheels active");
+    renderer.setVehicleDistanceDetail(true);
 }
 void run(const std::filesystem::path& models,const std::filesystem::path& configs,const std::filesystem::path& output) {
     std::filesystem::create_directories(output);
@@ -160,6 +236,8 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         GLboolean depth=GL_FALSE; glGetBooleanv(GL_DEPTH_WRITEMASK,&depth);
         require(depth==GL_TRUE && glIsEnabled(GL_BLEND)==GL_FALSE,"Vehicle material draws leaked GL state");
         viewer::Renderer::checkErrors("vehicle LoD material and shadow passes");
+        if (type.id=="ural_4320" || type.id=="volkswagen_golf_mk1_1983")
+            rollingChecks(renderer,car,output);
         if (detailedWheels && type.id=="toyota_corolla_1999") {
             // Same type and level, two instances sharing the close wheels
             // and one physically distant instance retaining its original set.

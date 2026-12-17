@@ -21,6 +21,7 @@
 #include "presentation_viewport.hpp"
 #include "vehicle_lod.hpp"
 #include "vehicle_wheel_detail.hpp"
+#include "vehicle_rolling_wheels.hpp"
 #include <map>
 #include "model.hpp"
 #include "model_visibility.hpp"
@@ -291,7 +292,7 @@ public:
         std::array<std::size_t, 4> levels{};
         std::size_t triangles = 0, drawCalls = 0, distanceCulled = 0;
         std::size_t instancedDrawCalls = 0, transparentDrawCalls = 0;
-        std::size_t roundedWheelCars = 0, wheelUploads = 0, residentWheelSets = 0;
+        std::size_t roundedWheelCars = 0, posedWheelCars = 0, wheelUploads = 0, residentWheelSets = 0;
         std::size_t rangeCandidates = 0, testedNodes = 0, testedInstances = 0, boundsUpdated = 0;
     };
     const VehicleStats& vehicleStats() const { return vehicleStats_; }
@@ -749,8 +750,9 @@ private:
     ModelGPU vehicleModel_; // Procedural fallback retains independently posed wheels.
     struct CloseVehicleWheels {
         VehicleWheelProfile profile;
+        std::optional<RollingWheels> rolling;
         ModelGPU geometry; // Uses LOD0 materials, textures and instance buffer.
-        std::vector<glm::mat4> transforms;
+        std::vector<glm::mat4> transforms, wheelPoses;
         bool used = false;
     };
     struct VehicleLodGPU {
@@ -768,7 +770,7 @@ private:
         glm::mat4 chassis{1};
         std::array<glm::mat4,4> wheels;
         VehicleDetail detail;
-        bool closeWheels = false;
+        bool closeWheels = false, wheelsAtRest = true;
         float radius = 2.6f;
     };
     std::filesystem::path vehicleAssetDirectory_;

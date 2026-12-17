@@ -1,6 +1,8 @@
 #include "vehicle_lod.hpp"
 #include "vehicle_wheel_detail.hpp"
+#include "vehicle_rolling_wheels.hpp"
 #include "file_fingerprint.hpp"
+#include <glm/gtc/matrix_transform.hpp>
 #include <json.hpp>
 #include <fstream>
 #include <iostream>
@@ -9,6 +11,58 @@
 #include <stdexcept>
 using nlohmann::json;
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
+void rollingWheelPoses() {
+    using V = glm::vec3;
+    viewer::VehicleConfig config;
+    const auto chassis = glm::rotate(glm::translate(glm::mat4(1),V(8,3,-7)),.72f,glm::normalize(V(1,3,2)));
+    std::array<glm::mat4,4> physics;
+    const auto axle = glm::rotate(glm::mat4(1),-glm::half_pi<float>(),V(0,0,1));
+    for (int i=0; i<4; ++i) physics[i] = glm::translate(chassis,config.wheels[i])*axle;
+    require(viewer::wheelsAtRestPose(chassis,physics,config),"Parked car must retain one draw even on a slope");
+    viewer::RollingWheels profile;
+    profile.offsets = {{.04f,.02f,0},{-.04f,.02f,0},{0,0,-.7f},{0,0,-.7f},{0,0,.7f},{0,0,.7f}};
+    const auto steer = glm::rotate(glm::mat4(1),.43f,V(0,1,0));
+    const auto roll = glm::rotate(glm::mat4(1),glm::half_pi<float>(),V(1,0,0));
+    physics[2] = glm::translate(chassis,config.wheels[2])*roll*axle;
+    require(!viewer::wheelsAtRestPose(chassis,physics,config),"Spin alone did not activate wheel rendering");
+    physics[0] = glm::translate(chassis,config.wheels[0]+V(0,.08f,0))*steer*roll*axle;
+    std::vector<glm::mat4> instances;
+    viewer::appendRollingWheels(profile,chassis,physics,instances);
+    require(instances.size()==6,"Both rear axles must be drawn");
+    for (int i=0; i<6; ++i) {
+        const auto local = glm::inverse(chassis)*instances[i];
+        const V center = config.wheels[i%2+(i<2 ? 0 : 2)] + profile.offsets[i] + V(0,i==0 ? .08f : 0,0);
+        require(glm::distance(V(local[3]),center)<.00001f,"Steering or spin moved the hub off its suspension anchor");
+        require(glm::determinant(glm::mat3(local))>.999f,"A left wheel reversed winding");
+        const V out(i%2 ? 1.f : -1.f,0,0);
+        const V up = i%2 ? V(0,1,0) : V(0,0,1);
+        const auto turn = i==0 ? glm::mat3(steer) : glm::mat3(1);
+        require(glm::distance(V(local[0]),turn*out)<.00001f && glm::distance(V(local[1]),turn*up)<.00001f,
+                "Wheel basis lost steering, roll or side orientation");
+    }
+    const auto tire = viewer::rollingWheelMesh(profile);
+    require(tire.indices.size()<=250*3,"Truck tire exceeded the close tread budget");
+    std::map<std::pair<std::array<float,3>,std::array<float,3>>,int> edges;
+    float radius=0;
+    for (std::size_t i=0; i<tire.indices.size(); i+=3) {
+        const auto* triangle = tire.indices.data()+i;
+        const auto& a = tire.vertices.at(triangle[0]);
+        const auto& b = tire.vertices.at(triangle[1]);
+        const auto& c = tire.vertices.at(triangle[2]);
+        require(glm::dot(glm::cross(b.position-a.position,c.position-a.position),a.normal+b.normal+c.normal)>0,
+                "Truck tire has an inverted or degenerate face");
+        for (int k=0; k<3; ++k) {
+            const auto v = tire.vertices.at(triangle[k]).position;
+            const auto w = tire.vertices.at(triangle[(k+1)%3]).position;
+            std::array<float,3> from{v.x,v.y,v.z},to{w.x,w.y,w.z};
+            if (from>to) std::swap(from,to);
+            ++edges[{from,to}];
+            radius = std::max(radius,std::hypot(v.y,v.z));
+        }
+    }
+    require(std::abs(radius-.63f)<.00001f,"Truck tire changed diameter");
+    for (const auto& edge : edges) require(edge.second==2,"Hole in rolling tire across a UV seam");
+}
 void wheelDetail() {
     viewer::Model model;
     model.materials.emplace_back().baseColorTexture = 0;
@@ -98,6 +152,7 @@ int main(int argc, char** argv) {
     try {
         require(argc == 2,"Expected scratch path");
         wheelDetail();
+        rollingWheelPoses();
         const std::filesystem::path root(argv[1]); std::filesystem::create_directories(root);
         require(viewer::loadVehicleLods(root/"missing","car").empty(),"Missing cache must fall back");
         constexpr float p=1.7320508f;

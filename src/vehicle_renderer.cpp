@@ -45,13 +45,19 @@ void Renderer::loadVehicleRenderAsset(const VehicleConfig& config) {
     auto sources = loadVehicleLods(vehicleAssetDirectory_,id,&config);
     levels.reserve(sources.size());
     try {
-        for (const auto& source : sources) {
+        for (auto& source : sources) {
             levels.emplace_back();
             auto& level = levels.back();
+            if (levels.size()==1) {
+                if (auto rolling = prepareRollingWheels(source,config)) {
+                    level.wheels = std::make_unique<CloseVehicleWheels>();
+                    level.wheels->rolling = std::move(rolling);
+                }
+            }
             uploadModel(source,level.model);
             initializeVehicleInstances(level.model,level.instanceBuffer);
             level.draws = source.draws;
-            if (levels.size() == 1) {
+            if (levels.size() == 1 && !level.wheels) {
                 if (auto profile = vehicleWheelProfile(source)) {
                     level.wheels = std::make_unique<CloseVehicleWheels>();
                     level.wheels->profile = *profile;
@@ -97,7 +103,10 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
     }
     for (auto& asset : vehicleAssets_) for (auto& level : asset.second) {
         level.transforms.clear();
-        if (level.wheels) level.wheels->transforms.clear();
+        if (level.wheels) {
+            level.wheels->transforms.clear();
+            level.wheels->wheelPoses.clear();
+        }
     }
     vehicleChassisTransforms_.clear(); vehicleWheelTransforms_.clear();
     for (auto id : visibleVehicles_) {
@@ -113,20 +122,28 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
             // Physical range is independent of scope zoom and forced LOD0.
             const float radius = instance.closeWheels ? 22.f : 18.f;
             instance.closeWheels = lod.wheels && glm::distance(instance.center,vehicleEye_) < radius;
-            if (!instance.closeWheels) {
+            if (!instance.closeWheels || (lod.wheels->rolling && instance.wheelsAtRest)) {
                 lod.transforms.push_back(instance.chassis);
                 continue;
             }
             auto& wheels = *lod.wheels;
             if (wheels.geometry.meshes.empty()) {
-                auto geometry = roundedVehicleWheels(wheels.profile);
-                geometry.front().material = static_cast<int>(lod.model.materials.size()-1);
+                std::vector<Primitive> geometry;
+                if (wheels.rolling) {
+                    geometry.push_back(rollingWheelMesh(*wheels.rolling));
+                } else {
+                    geometry = roundedVehicleWheels(wheels.profile);
+                    geometry.front().material = static_cast<int>(lod.model.materials.size()-1);
+                }
                 uploadMeshes(geometry,wheels.geometry);
                 initializeVehicleInstances(wheels.geometry,lod.instanceBuffer);
                 ++vehicleStats_.wheelUploads;
                 ++vehicleStats_.residentWheelSets;
             }
-            if (!shadowPass) ++vehicleStats_.roundedWheelCars;
+            if (wheels.rolling) {
+                appendRollingWheels(*wheels.rolling,instance.chassis,instance.wheels,wheels.wheelPoses);
+                if (!shadowPass) ++vehicleStats_.posedWheelCars;
+            } else if (!shadowPass) ++vehicleStats_.roundedWheelCars;
             wheels.used = true;
             wheels.transforms.push_back(instance.chassis);
         } else {
@@ -189,11 +206,21 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
     };
     std::vector<VehicleGlass> immediate;
     auto& transparent = deferredGlass ? *deferredGlass : immediate;
-    const auto submit = [&](VehicleLodGPU& lod, const std::vector<glm::mat4>& transforms, bool rounded) {
+    const auto submit = [&](VehicleLodGPU& lod, const std::vector<glm::mat4>& transforms, bool close) {
         if (transforms.empty()) return;
         upload(lod.instanceBuffer,transforms);
+        if (close && lod.wheels->rolling) {
+            // Same static VAO, omitting its trailing wheel indices. One more
+            // instanced draw covers every moving wheel of this vehicle type.
+            auto body = lod.model.meshes.front();
+            body.count = static_cast<GLsizei>(lod.wheels->rolling->bodyIndices);
+            batch(lod.model,body,glm::mat4(1),transforms);
+            upload(lod.instanceBuffer,lod.wheels->wheelPoses);
+            batch(lod.model,lod.wheels->geometry.meshes.front(),glm::mat4(1),lod.wheels->wheelPoses);
+            return;
+        }
         for (const auto& draw : lod.draws) {
-            if (rounded && isVehicleWheelDraw(draw)) continue;
+            if (close && isVehicleWheelDraw(draw)) continue;
             const auto& mesh = lod.model.meshes[draw.primitive];
             if (material(lod.model,mesh.material).alphaMode == "BLEND") {
                 if (!shadowPass) for (const auto& transform : transforms) {
@@ -203,7 +230,7 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
                 }
             } else batch(lod.model,mesh,draw.transform,transforms);
         }
-        if (rounded) for (const auto& mesh : lod.wheels->geometry.meshes)
+        if (close) for (const auto& mesh : lod.wheels->geometry.meshes)
             batch(lod.model,mesh,glm::mat4(1),transforms);
     };
     for (auto& asset : vehicleAssets_) for (auto& lod : asset.second) {

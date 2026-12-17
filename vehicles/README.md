@@ -58,7 +58,8 @@ are approximate per-type fits. [Dimensions and reference assumptions](../assets/
 describe the original source scales and the uniform real-length fit. Collision
 boxes and tire cylinders follow the per-type configuration. The runtime renders fitted
 car LoDs when their cache is available, otherwise the box-and-wheel prototype.
-Imported wheels are static visual geometry. Parked cars use two static box
+The Golf Mk1 and Ural animate their road wheels on nearby LOD0 vehicles.
+Other imported wheels follow the chassis. Parked cars use two static box
 colliders. Driver entry enables all four physical wheels; driver exit/disconnect
 returns to boxes after the car brakes and settles. Passenger-only occupancy does
 not activate suspension. See [vehicle LoDs and fitting](../assets/vehicles/README.md#vehicle-lods).
@@ -257,7 +258,8 @@ the reference truck's three-person bench and cargo passengers are not simulated.
 The 2.50 m body collider excludes the mirrors, which span 2.82 m. The six
 visible wheels use a 2.00 m track and 3.525 + 1.400 m axle spacing. The four
 physical contacts use a 0.583 m loaded tire radius, with the rear pair at the
-midpoint of the rear bogie. Imported tires remain static visual geometry.
+midpoint of the rear bogie. Each side's rear pair shares spin and suspension
+travel, with both hubs offset along the chassis. The spare remains fixed.
 The covered bed has no entry points. See the
 [asset preparation notes](../assets/vehicles/README.md#ural-4320-military-truck)
 and [reference dimensions](../assets/vehicles/DIMENSIONS.md).

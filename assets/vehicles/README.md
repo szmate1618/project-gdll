@@ -231,8 +231,8 @@ scans every car for every pass. Refits preserve the original tree partition.
 
 `Renderer::vehicleStats()` reports selected levels, camera triangles/draws,
 instanced and transparent draw counts, range candidates, BVH node/instance tests,
-changed spatial bounds, cars with rounded tires, wheel uploads and resident
-wheel sets.
+changed spatial bounds, cars with rounded tires, cars with independently
+posed wheels, wheel uploads and resident wheel sets.
 
 ### Close wheel meshes
 
@@ -262,11 +262,43 @@ LODs 1–3 keep their original draw grouping. Older assets without the named
 meshes continue to work with their original wheel shapes.
 Run `tools/prepare_vehicle_lods.py` again to update an older cache.
 
-The separate meshes follow the chassis. They have no independent wheel
-animation. The static GLB counts and offline previews show the original
-triangles. For nearby cars the viewer replaces the tagged triangles with
+These 13 sets follow the chassis. The static GLB counts and offline previews
+show the original triangles. For nearby cars the viewer replaces the tagged triangles with
 1,536 triangles per photographic set or 1,920 per solid set. The Lada uses
 1,920 triangles plus the 20 original hubcap triangles. All reuse LOD0 textures.
+
+### Moving wheels on the Golf Mk1 and Ural
+
+The [offline selection](../../src/vehicle_wheels.py) separates complete road
+wheels on these two single-atlas models. LOD0 retains the original vertex
+attributes and triangles. The [wheel loader](../../src/vehicle_rolling_wheels.cpp)
+rejoins both index ranges in one buffer, with the body first. Parked cars in
+the neutral wheel pose and distant cars draw the entire buffer in one call.
+Older publications continue to use the static model until regenerated.
+
+The same 18/22 m range and LOD0 requirement apply to motion. A changed
+wheel pose selects the body range and one additional instanced draw per
+type and pass for all its nearby moving wheels. Mixed groups also draw
+their neutral cars separately. The viewer uploads a single right-facing
+wheel on first use and rotates it 180° for the left side. After a full unused
+frame the GPU mesh is released. Textures, shaders, physics and network
+messages are shared with the existing paths.
+
+- `vehicle-wheel-rolling` uses the Golf Mk1's original 16-sided tire and
+  textured rim. Its hub offsets from the suspension anchors stay fixed in
+  chassis space, keeping the tires centered in the wheel arches. The car
+  still draws 904 triangles.
+- `vehicle-wheel-oi25` keeps the Ural's hub fittings and rebuilds the rotating
+  tire with 20 sides using the original tread and sidewall atlas. Its unloaded
+  630 mm radius and loaded 583 mm axle height put the lowest 47 mm below
+  the road on level ground. This avoids spinning the baked flat contact patch
+  up the side of the wheel. The active close model draws 3,791 triangles.
+  The spare stays on the chassis. Both rear axles share the rear wheel pose
+  on their respective side, with the 1.4 m spacing preserved.
+
+Spin, steering and suspension come from the existing four wheel transforms,
+including replicated poses. The same geometry is used in the camera,
+surface buffer and shadow passes.
 
 ### Fitting and runtime behavior
 
@@ -280,12 +312,10 @@ Settings and runtime LoD manifests use version 2; old or differently fitted
 publications fall back as a whole. Parent transforms and reflections are
 baked once; equivalent material draws are joined. Focus/Astra legacy diffuse
 materials are converted to base-color input for this shader; imported PBR effects
-are not reproduced. The imported meshes include **static wheels**: wheel spin,
-steering and suspension are simulated physically but are not separately animated
-on these complete-car meshes. The procedural fallback still animates its wheels.
+are not reproduced. The Golf Mk1, Ural and procedural fallback animate wheels.
+Other imported vehicles keep the wheels attached to the chassis.
 Collision boxes, tire cylinders, seats and lights use per-model definitions.
-These remain approximate fits; detailed interiors and independently animated
-imported wheels need later work.
+These remain approximate fits with limited interior detail.
 
 Portable asset ZIPs include only the active LoD publication, its source checksums
 and required credit files. The basic Linux/Windows application packages continue
@@ -297,8 +327,8 @@ a forward cabin collider that leaves the bed open above the lower body. Its
 height is 1.715 m and wheelbase is 1.900 m. Its source has an opaque, double-sided exterior
 and no authored interior. The `single_sided` setting enables backface culling on
 its runtime derivatives so seated players can see out through the painted windows;
-the downloaded source and selected source GLB remain unchanged. Imported wheels
-retain the same static visual treatment as the other cars.
+the downloaded source and selected source GLB remain unchanged. The kei truck's
+rounded wheels follow its chassis.
 
 `viewer_vehicle_lod` tests policy and stale/invalid publications without a GPU.
 `viewer_vehicle_lod_renderer` loads all 18 types when the local cache exists,
@@ -324,9 +354,9 @@ axles. The transverse spare behind the cab keeps its unloaded diameter.
 Two cab positions, side entry/exit points, headlights, diesel gearing, suspension
 and service brakes are defined in `vehicles/ural_4320.toml`.
 
-All six visible tires remain in the imported static mesh. The shared four-wheel
-physics represents the rear bogie with a contact pair at the midpoint of its two
-axles; this is an approximation rather than an independently articulated 6×6.
+All six road wheels [move at close range](#moving-wheels-on-the-golf-mk1-and-ural).
+The shared four-wheel physics represents the rear bogie with a contact pair at
+the midpoint of its two axles.
 There are no cargo-bed seats or separate low-range/differential-lock controls.
 The exterior is single-sided in runtime LoDs so the seated camera can see out;
 the asset has no detailed cab interior. Source archives and selected source GLBs

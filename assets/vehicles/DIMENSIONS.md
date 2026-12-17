@@ -148,8 +148,10 @@ TOMLs also specify per-type tire radius/width, approximate axle centers using th
 corresponding wheelbase, lights, and per-seat entry/exit positions. These are
 initial fitting estimates, not measurements of detailed interiors or separate
 wheel meshes. Eye positions stay below fitted roofs, and exits clear the sides.
-Imported wheels remain static visual geometry; physical wheels have per-type
-cylinder shapes. The procedural fallback scales its tires and body to the config.
+The [Golf Mk1 and Ural](README.md#moving-wheels-on-the-golf-mk1-and-ural)
+use the four physical wheel poses at close range. Other imported wheels follow
+the chassis. Physical wheels have per-type cylinder shapes. The procedural
+fallback scales its tires and body to the config.
 Masses remain the existing gameplay values, with the kei truck using the 710 kg
 empty reference and the Ural using the 8,020 kg empty reference.
 

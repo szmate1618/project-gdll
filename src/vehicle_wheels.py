@@ -1,4 +1,4 @@
-"""Offline wheel finishes for the static vehicle fleet."""
+"""Offline wheel finishes and component selection for the vehicle fleet."""
 import numpy as np
 
 from .vehicle_assets import components
@@ -6,6 +6,46 @@ from .vehicle_assets import components
 
 RUBBER = (33, 35, 40)
 ALLOY = (146, 150, 154)
+
+
+def rolling_wheel_faces(slug, positions, faces):
+    """Isolate complete LOD0 road wheels, including the Ural's detached fittings.
+
+    Both selected sources use a single atlas. Select whole connected parts
+    across UV seams so the axle ends, fenders and transverse spare stay put.
+    """
+    truck = slug == 'ural-4320'
+    if not truck and slug != 'volkswagen-golf-mk1-1983':
+        raise ValueError('No rolling wheel fit for ' + slug)
+    selected = np.zeros(len(positions), dtype=bool)
+    wheels = {}
+    size = [.390, 1.213, 1.260] if truck else [.195, .606, .606]
+    groups = components(positions, faces)
+    for group in groups:
+        part = positions[group]
+        low, high = part.min(axis=0), part.max(axis=0)
+        if low[1] > -.679 or (low[0] < .55 and high[0] > -.55):
+            continue
+        center = (low + high) / 2
+        axle = np.searchsorted([0., 1.789] if truck else [0.], center[2])
+        key = (axle, center[0] > 0)
+        if key in wheels or not np.allclose(high - low, size, atol=.002):
+            raise ValueError('Unexpected road wheel in ' + slug)
+        wheels[key] = center
+        selected[group] = True
+    if len(wheels) != (6 if truck else 4):
+        raise ValueError('Incomplete road wheels in ' + slug)
+    if truck:
+        # The hub and inflation line are separate islands on each outer face.
+        # Measure from the loaded axle height, below the tire's bounds center.
+        for group in groups:
+            part = positions[group]
+            if part[:, 0].min() < 1.13 and part[:, 0].max() > -1.13:
+                continue
+            if any(np.all(np.hypot(part[:, 1] + .097, part[:, 2] - center[2]) < .25)
+                   for center in wheels.values()):
+                selected[group] = True
+    return selected[faces].all(axis=1)
 
 # Footprints of the wheel faces in the graded base-color atlases, in pixels
 # from top left. One patch often feeds all wheels. Some UVs squash the face.

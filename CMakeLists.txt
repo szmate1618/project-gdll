@@ -239,7 +239,8 @@ if(BUILD_TESTING)
     set_tests_properties(viewer_zombie_navmesh_merge PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
-add_library(viewer_vehicle_lods STATIC src/vehicle_lod.cpp src/vehicle_wheel_detail.cpp)
+add_library(viewer_vehicle_lods STATIC src/vehicle_lod.cpp src/vehicle_wheel_detail.cpp
+    src/vehicle_rolling_wheels.cpp)
 target_link_libraries(viewer_vehicle_lods PUBLIC viewer_model viewer_fingerprints)
 target_include_directories(viewer_vehicle_lods SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_vehicle_lods)

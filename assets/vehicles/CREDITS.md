@@ -65,6 +65,9 @@ This work is based on "Volkswagen Golf Mk1 (1983) — Low Poly 3D Model" (https:
 
 Current listing credit: [Yuriy Melnikov](https://sketchfab.com/melnikov.yuriy).
 
+The viewer separates the road wheels at the closest detail level and instances
+the original front-right wheel with steering, suspension and spin.
+
 ## Lada 2107
 
 This work is based on "Lada-2107 (Zhiguli) Low-Poly" (https://sketchfab.com/3d-models/lada-2107-zhiguli-low-poly-2496c57dce2e47d59fe6f5a2adf516c9) by AnonimProdaction228 (https://sketchfab.com/AnonimuProdaction) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
@@ -127,4 +130,5 @@ and a uniform 7.366 m length fit, then adjusted the cab, covered bed, axles,
 tires and spare. Added two mirror brackets using the original artwork, generated
 four mesh/texture LoDs and made the runtime exterior single-sided for visibility
 from the seated camera. The original archive, textures and license notice are
-retained unchanged. No detailed interior or separate wheel animation was added.
+retained unchanged. The viewer instances the original hub fittings with a
+rounded tire mapped to the source atlas for close wheel animation.

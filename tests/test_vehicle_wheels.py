@@ -11,13 +11,35 @@ import trimesh
 from src.glb import read_glb
 from src.vehicle_lod import chassis_model, generate_levels
 from src.vehicle_texture import filter_photo_texture
-from src.vehicle_wheels import grade_wheel_atlas, wheel_finish
+from src.vehicle_wheels import grade_wheel_atlas, rolling_wheel_faces, wheel_finish
 from src.zombie_lod import accessor_array
 
 HELPER = Path(os.environ.get('VEHICLE_SIMPLIFIER', 'build/vehicle_mesh_simplify')).resolve()
 
 
 class VehicleWheelTests(unittest.TestCase):
+    def test_rolling_parts_follow_their_hubs_but_leave_the_spare_and_axle(self):
+        for truck in (False, True):
+            slug = 'ural-4320' if truck else 'volkswagen-golf-mk1-1983'
+            wheels = []
+            fixed = [trimesh.creation.box([2.4, .1, .1]).apply_translation([0, -.10, -2.436]),
+                     trimesh.creation.box([1.26, 1.26, .39]).apply_translation([.61, 1.14, -.596])]
+            for x in (-1, 1):
+                for z in ((-2.436, 1.089, 2.489) if truck else (-1.196, 1.321)):
+                    size = [.39, 1.213, 1.26] if truck else [.195, .606, .606]
+                    wheels.append(trimesh.creation.box(size).apply_translation(
+                        [x if truck else .716*x, -.68 + size[1]/2, z]))
+                    if truck:
+                        wheels.append(trimesh.creation.box([.06, .12, .12]).apply_translation([1.19*x, -.097, z]))
+            parts = trimesh.util.concatenate(fixed + wheels)
+            mask = rolling_wheel_faces(slug, parts.vertices, parts.faces)
+            split = sum(len(mesh.faces) for mesh in fixed)
+            self.assertFalse(mask[:split].any())
+            self.assertTrue(mask[split:].all())
+            incomplete = trimesh.util.concatenate(fixed + wheels[1:])
+            with self.assertRaisesRegex(ValueError, 'Incomplete road wheels'):
+                rolling_wheel_faces(slug, incomplete.vertices, incomplete.faces)
+
     def test_only_the_wheel_patch_changes_and_spokes_stay_in_place(self):
         image = np.full((512, 512, 3), [117, 153, 183], dtype=np.float32)
         image[350:423, 88:164] = 87
