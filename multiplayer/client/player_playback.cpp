@@ -20,7 +20,7 @@ bool continuous(const PlayerState& before, const PlayerState& after, double tick
     const auto& a = before.movement;
     const auto& b = after.movement;
     // A missing posture transition could otherwise create a prone vault.
-    if (b.vault && a.posture > 1) return false;
+    if (b.vault && a.posture > 1 && b.vault->style() != viewer::PlayerVault::Style::tailgate) return false;
     // Keep an actual correction visible to the foot solver in a single
     // update. Spreading a teleport across plausible strides leaves stale feet.
     const float span = float(ticks / 60.);

@@ -356,9 +356,9 @@ int main(int argc, char** argv) {
             const auto center = glm::vec3(float(i%4)*8-12,viewer::vehiclePivotHeight,float(i/4)*8-12);
             fleet.add(center,0,i);
             const auto halfLength = types[i].dimensions.z/2;
-            require(fleet.overlaps(center+glm::vec3(-.05f,0,halfLength-.02f),center+glm::vec3(.05f,.1f,halfLength+.02f)),
+            require(fleet.overlaps(center+glm::vec3(-.05f,0,halfLength-.02f),center+glm::vec3(.05f,1,halfLength+.02f)),
                     "Parked collision still uses the prototype length");
-            require(!fleet.overlaps(center+glm::vec3(-.05f,0,halfLength+.1f),center+glm::vec3(.05f,.1f,halfLength+.2f)),
+            require(!fleet.overlaps(center+glm::vec3(-.05f,0,halfLength+.1f),center+glm::vec3(.05f,1,halfLength+.2f)),
                     "Parked collision extends beyond the configured length");
             fleet.setDriven(i,true);
             require(std::abs(fleet.pose(i).chassis.halfExtents.z-halfLength)<.0001f,

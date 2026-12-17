@@ -703,7 +703,7 @@ void PlayerLocomotion::solveLegs(float yaw, float dt, const FPSState& player, Pl
     pose_.reachBalance += std::clamp(support - pose_.reachBalance, -change, change);
     if (player.vault || pose_.vaultSupport > 0) pose_.reachBalance = 0;
     result_ = pose_;
-    if (const auto& path = player.vault) {
+    if (const auto& path = player.vault; path && path->style() != PlayerVault::Style::tailgate) {
         if (path->climb) {
             for (int i = 0; i < 2; ++i) {
                 const auto foot = home(path->landing, player.bodyYawDegrees, i);

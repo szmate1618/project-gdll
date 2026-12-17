@@ -1,5 +1,6 @@
 #include "fps_controller.hpp"
 #include "collision_world.hpp"
+#include "vehicle_layer.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -12,6 +13,8 @@ constexpr vec3 up{0, 1, 0};
 constexpr float reach = .85f, maxHeight = .95f, maxDepth = .65f;
 constexpr float minClimb = .55f, maxClimb = 1.55f, maxLedge = 2.25f;
 constexpr float platformInset = .60f;
+// Cross far enough for the trailing end of a prone body to clear the board.
+constexpr float gateInset = 1.15f;
 constexpr float maxLandingChange = .18f;
 constexpr float runOutDistance = .24f, runOutStart = .60f;
 constexpr int pathSamples = 72;
@@ -26,6 +29,16 @@ VaultSample sample(const PlayerVault& path, float t, float radius, float tuckHei
     // Cover any open approach during the lift. Delay crossing the near face
     // until the capsule clears it, and keep moving through touchdown.
     const auto travel = horizontal(path.landing - path.start);
+    if (path.style() == PlayerVault::Style::tailgate) {
+        // The narrow opening only fits a prone torso. Fold before lifting
+        // into the opening and stay flat until fully clear of the board.
+        const float fold = glm::smoothstep(0.f,.22f,t) - glm::smoothstep(.78f,1.f,t);
+        const float lift = glm::smoothstep(.06f,.33f,t);
+        const float lower = glm::smoothstep(.67f,.94f,t);
+        auto feet = path.start + travel * glm::smoothstep(.33f,.67f,t);
+        feet.y = glm::mix(glm::mix(path.start.y,path.ledge.y+.02f,lift),path.landing.y,lower);
+        return {feet,1.f+fold};
+    }
     const float distance = glm::length(travel);
     const float runUp = std::max(0.f, glm::length(horizontal(path.ledge - path.start)) - radius - .045f);
     if (path.climb) {
@@ -58,15 +71,17 @@ VaultSample sample(const PlayerVault& path, float t, float radius, float tuckHei
     return {feet, lift * std::clamp(.83f * rise / tuckHeight, 0.f, 1.f)};
 }
 
-bool clear(const CollisionWorld& world, vec3 feet, float radius, float height) {
-    for (const auto& c : world.contacts(feet, radius, height, 0, 0, ContactPolicy::player))
+} // namespace
+
+bool FPSController::vaultPoseClear(const CollisionWorld& world, vec3 feet, float posture) const {
+    for (const auto& c : contactsAt(feet, posture, world))
         if (c.depth > .0001f) return false;
     return true;
 }
-} // namespace
 
 PlayerVault::Style PlayerVault::style() const {
     const float rise = ledge.y - start.y;
+    if (climb && ledge.y - landing.y > .5f) return Style::tailgate;
     if (climb) return rise > maxClimb ? Style::ledge : Style::climb;
     return rise < .55f ? Style::hurdle : rise < .72f ? Style::speed : Style::twoHand;
 }
@@ -82,6 +97,11 @@ bool PlayerVault::valid() const {
           glm::length(offset - approach * axis) < .005f)) return false;
     const float rise = ledge.y - start.y;
     const float beyond = distance - approach;
+    if (style() == Style::tailgate) {
+        const float drop = ledge.y - landing.y;
+        return std::abs(beyond - gateInset) < .005f && rise >= minClimb && rise <= 2.45f &&
+               drop >= minClimb && drop <= 2.45f && std::min(rise,drop) <= 1.1f;
+    }
     if (climb)
         return rise >= minClimb && rise <= maxLedge && std::abs(beyond - platformInset) < .005f &&
             std::abs(landing.y - ledge.y) <= .045f;
@@ -93,12 +113,24 @@ std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const
                                                     float jumpVelocity, bool allowClimb) const {
     // Prediction and authority each find a route from ordinary movement input.
     const float tuckHeight = config_.height - stanceHeight(PlayerStance::Crouched);
-    if (posture_ != 0 || proneRequested_ || input.crouch || input.forward < .5f ||
+    if (proneRequested_ || input.forward < .5f ||
         std::abs(input.right) > .35f || std::abs(lean_) > .05f || input.swingMovementScale < 1 ||
         config_.gravity <= 0 || jumpVelocity <= 0 || tuckHeight < .3f ||
         movementSpeed(input.run) < 1.f || groundNormal_.y < .96f) return {};
     const float angle = glm::radians(bodyYawDegrees_);
     const vec3 forward{std::cos(angle), 0, std::sin(angle)};
+    if (input.crouch && posture_ == 1 && allowClimb && world.vehicles()) {
+        const auto gate = world.vehicles()->tailgate(feet_, forward, reach);
+        if (!gate || gate->y - feet_.y > jumpVelocity * jumpVelocity / (2 * config_.gravity) + 1.7f) return {};
+        auto end = *gate + gateInset * forward;
+        const auto floor = world.walkingGroundAt(end.x, end.z, gate->y-2.45f, gate->y-minClimb);
+        if (!floor || !walkable(floor->normal)) return {};
+        end.y = floor->height + (config_.radius + config_.skin) / floor->normal.y - config_.radius;
+        PlayerVault path{feet_, *gate, end, 0, true};
+        if (path.valid() && vaultClear(path, world)) return path;
+        return {};
+    }
+    if (posture_ != 0 || input.crouch) return {};
     const auto right = glm::cross(forward, up);
     const auto speed = glm::length(horizontalVelocity_);
     if (speed > .5f && glm::dot(horizontalVelocity_, glm::vec2(forward.x, forward.z)) < .8f * speed)
@@ -165,7 +197,7 @@ bool FPSController::vaultClear(const PlayerVault& path, const CollisionWorld& wo
     const float tuck = config_.height - stanceHeight(PlayerStance::Crouched);
     for (int i = int(path.progress * pathSamples) + 1; i <= pathSamples; ++i) {
         const auto p = sample(path, float(i) / pathSamples, config_.radius, tuck);
-        if (!clear(world, p.feet, config_.radius, postureHeight(p.posture))) return false;
+        if (!vaultPoseClear(world, p.feet, p.posture)) return false;
     }
     return true;
 }
@@ -179,7 +211,7 @@ bool FPSController::advanceVault(float dt, const CollisionWorld& world, const FP
         return false;
     };
     if (path.hanging()) {
-        if (input.crouch || input.forward < -.5f || !clear(world, feet_, config_.radius, bodyHeight()))
+        if (input.crouch || input.forward < -.5f || !vaultPoseClear(world, feet_, posture_))
             return release();
         // A fresh jump is required. If the landing filled up while hanging,
         // keep the grip and let the player retry or drop.
@@ -188,7 +220,8 @@ bool FPSController::advanceVault(float dt, const CollisionWorld& world, const FP
     const auto style = path.style();
     const float crossing = style == PlayerVault::Style::hurdle ? .46f :
                            style == PlayerVault::Style::speed ? .54f : .62f;
-    const float duration = style == PlayerVault::Style::ledge ? 1.95f :
+    const float duration = style == PlayerVault::Style::tailgate ? 2.2f :
+        style == PlayerVault::Style::ledge ? 1.95f :
         path.climb ? .93f + .30f * (path.ledge.y - path.start.y) :
         crossing + .12f * glm::length(horizontal(path.landing - path.start));
     const float end = style == PlayerVault::Style::ledge && path.progress < PlayerVault::hangProgress
@@ -199,7 +232,7 @@ bool FPSController::advanceVault(float dt, const CollisionWorld& world, const FP
     const auto previous = feet_;
     for (int i = 1; i <= steps; ++i) {
         const auto p = sample(path, glm::mix(path.progress, next, float(i) / steps), config_.radius, tuck);
-        if (!clear(world, p.feet, config_.radius, postureHeight(p.posture))) {
+        if (!vaultPoseClear(world, p.feet, p.posture)) {
             // A moving body entered the route. Drop from the last clear
             // position and let ordinary collision and gravity take over.
             return release();
@@ -214,7 +247,7 @@ bool FPSController::advanceVault(float dt, const CollisionWorld& world, const FP
         glm::normalize(horizontal(path.landing - path.start)) * exitSpeed;
     horizontalVelocity_ = {velocity.x, velocity.z};
     verticalVelocity_ = velocity.y;
-    stance_ = posture_ > 0 ? PlayerStance::Crouched : PlayerStance::Standing;
+    stance_ = posture_ > 1 ? PlayerStance::Prone : posture_ > 0 ? PlayerStance::Crouched : PlayerStance::Standing;
     path.progress = next;
     if (path.hanging()) {
         horizontalVelocity_ = {};

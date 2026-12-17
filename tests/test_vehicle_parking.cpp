@@ -30,8 +30,8 @@ void parkedFleet() {
     for (int i=0;i<1000;++i) cars.add({float(i%40)*5,.68f,float(i/40)*6});
     collision.setVehicles(&cars);
     const auto initial=b3World_GetCounters(world->id());
-    require(initial.bodyCount==1000 && initial.shapeCount==2000 && initial.jointCount==0,
-            "Parked fleet must contain exactly one body and two boxes per car, with no wheel joints");
+    require(initial.bodyCount==1000 && initial.shapeCount==6000 && initial.jointCount==0,
+            "Each parked car needs a body, cabin and four tires on one static body, with no joints");
     require(cars.simulatedCars().empty(),"Parked fleet entered detailed simulation");
     const auto pose=cars.pose(0); const auto revision=cars.poseRevision(0);
     const auto start=std::chrono::steady_clock::now();
@@ -63,7 +63,7 @@ void parkedFleet() {
             "Kinematic zombie crossed a parked car or activated its suspension");
     const auto roof=cars.groundAt(0,0,1.1f,2);
     require(roof && std::abs(roof->height-1.56f)<.002f,"Parked cabin is missing from ground queries");
-    std::cout<<"1000 parked cars: "<<after.bodyCount<<" bodies, "<<after.shapeCount<<" boxes, "<<after.jointCount
+    std::cout<<"1000 parked cars: "<<after.bodyCount<<" bodies, "<<after.shapeCount<<" shapes, "<<after.jointCount
              <<" joints; fixed simulation ms/frame="
              <<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()/120<<'\n';
 }
@@ -130,7 +130,7 @@ void replicationAndAir() {
     for(auto& wheel:pose.wheels) wheel[3].x+=3;
     cars.setPose(0,pose,{0,0,-5});
     const auto count=b3World_GetCounters(world->id());
-    require(count.bodyCount==2 && count.shapeCount==4 && count.jointCount==0 && !cars.simulating(0),
+    require(count.bodyCount==2 && count.shapeCount==12 && count.jointCount==0 && !cars.simulating(0),
             "Replicated car pose allocated local suspension physics");
     require(cars.pose(0).wheels==pose.wheels && cars.velocity(0).z==-5,"Replication lost wheel poses or velocity");
     auto filter=b3DefaultQueryFilter(); filter.maskBits=viewer::vehicleBodyCategory;

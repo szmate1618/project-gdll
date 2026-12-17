@@ -49,7 +49,7 @@ struct VehicleConfig {
     glm::vec3 dimensions{1.7f, 1.56f, 3.6f}; // width, height, length
     // Optional body width excluding mirrors, for chassis collision and inertia.
     std::optional<float> bodyWidth;
-    // Active chassis half-height in meters; tall cargo must not lower the frame into the ground.
+    // Chassis inertia half-height in meters. Contact hulls follow the body profile.
     std::optional<float> chassisHalfHeight;
     // Cab-over trucks need a forward cabin; absent preserves the sedan fit.
     std::optional<VehicleCabinConfig> cabin;

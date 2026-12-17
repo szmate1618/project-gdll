@@ -1,5 +1,6 @@
 #include "vehicle_layer.hpp"
 #include "vehicle_physics.hpp"
+#include "vehicle_collision.hpp"
 #include "vehicle_steering.hpp"
 #include "vehicle_drivetrain.hpp"
 #include "vehicle_braking.hpp"
@@ -26,19 +27,15 @@ glm::quat rotation(b3BodyId b) { const auto q = b3Body_GetRotation(b); return {q
 struct VehicleLayer::Impl {
     const std::uint64_t identity = nextLayerId.fetch_add(1);
     std::shared_ptr<PhysicsWorld> world;
-    std::vector<std::unique_ptr<VehiclePhysics>> cars;
     std::vector<VehicleConfig> types;
     std::vector<std::size_t> simulated;
     std::unordered_map<std::uint64_t,std::size_t> owners;
-    std::vector<b3HullData*> tires;
-    ~Impl() { cars.clear(); for (auto* tire : tires) if(tire) b3DestroyHull(tire); }
+    std::vector<VehicleCollision> collisions;
+    std::vector<std::unique_ptr<VehiclePhysics>> cars;
     void activate(std::size_t index) {
         auto& car=*cars.at(index);
         if(car.detailed) return;
-        auto*& tire = tires.at(car.type);
-        if(!tire) tire=b3CreateCylinder(car.config.tireWidth,car.config.tireRadius,-car.config.tireWidth/2,24);
-        if(!tire) throw std::runtime_error("Cannot build tire cylinder");
-        car.activate(tire);
+        car.activate();
         for(auto wheel:car.wheels) owners.emplace(b3StoreBodyId(wheel),index);
         simulated.push_back(index);
     }
@@ -68,7 +65,7 @@ struct VehicleLayer::Impl {
             }, &query);
         }
         // Changing body types/shapes during a broad-phase callback invalidates
-        // its traversal. Deduplicate two-box hits and mutate only after queries.
+        // its traversal. Deduplicate multiple shape hits and mutate only after queries.
         auto& candidates = query.candidates;
         std::sort(candidates.begin(), candidates.end());
         candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
@@ -85,7 +82,8 @@ VehicleLayer::VehicleLayer(std::shared_ptr<PhysicsWorld> world, std::vector<Vehi
     if (types.empty() || types.size() > maxVehicleTypes) throw std::invalid_argument("Invalid vehicle type count");
     for (const auto& config : types) validateVehicleConfig(config);
     impl_->types = std::move(types);
-    impl_->tires.resize(impl_->types.size(),nullptr);
+    impl_->collisions.reserve(impl_->types.size());
+    for (const auto& type : impl_->types) impl_->collisions.emplace_back(type);
     impl_->world = std::move(world);
 }
 VehicleLayer::~VehicleLayer() = default;
@@ -94,6 +92,7 @@ std::uint64_t VehicleLayer::poseRevision(std::size_t car) const { return impl_->
 std::size_t VehicleLayer::count() const { return impl_->cars.size(); }
 std::size_t VehicleLayer::type(std::size_t car) const { return impl_->cars.at(car)->type; }
 const VehicleConfig& VehicleLayer::config(std::size_t car) const { return impl_->types.at(type(car)); }
+const VehicleCollision& VehicleLayer::collision(std::size_t car) const { return impl_->cars.at(car)->collision; }
 const VehicleConfig& VehicleLayer::typeConfig(std::size_t type) const { return impl_->types.at(type); }
 std::size_t VehicleLayer::typeCount() const { return impl_->types.size(); }
 std::size_t VehicleLayer::add(glm::vec3 center, float yaw, std::size_t type) {
@@ -106,7 +105,7 @@ std::size_t VehicleLayer::add(glm::vec3 center, glm::quat orientation, std::size
     if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z) ||
         !std::isfinite(glm::length(orientation)) || std::abs(glm::length(orientation)-1) > .001f)
         throw std::invalid_argument("Vehicle pose must be finite with a unit rotation");
-    auto car = std::make_unique<VehiclePhysics>(*impl_->world,config,center,orientation);
+    auto car = std::make_unique<VehiclePhysics>(*impl_->world,config,impl_->collisions[type],center,orientation);
     car->type=type;
     const auto id=impl_->cars.size();
     impl_->owners.emplace(b3StoreBodyId(car->body),id);
@@ -278,14 +277,9 @@ void VehicleLayer::appendContacts(glm::vec3 feet, float radius, float height, fl
     b3World_OverlapAABB(impl_->world->id(), {{feet.x-r, feet.y-skin, feet.z-r}, {feet.x+r, feet.y+height+skin, feet.z+r}}, filter,
         [](b3ShapeId s, void* context) {
             auto& query = *static_cast<Query*>(context);
-            const auto body = b3Shape_GetBody(s);
-            const auto owner=query.layer->carForBody(body);
-            if(!owner) return true;
-            const auto& car=*query.layer->impl_->cars[*owner];
-            for(std::size_t part=0;part<car.boxes.size();++part) {
-                if(!B3_ID_EQUALS(s,car.boxes[part])) continue;
-                const auto hits=boxContacts(car.collider(*owner,part),query.feet,query.radius,query.height,query.skin);
-                query.out->insert(query.out->end(),hits.begin(),hits.end());
+            if (query.layer->carForBody(b3Shape_GetBody(s))) {
+                const auto hit = vehicleContact(s,query.feet,query.radius,query.height,query.skin);
+                if (hit) query.out->push_back(*hit);
             }
             return true;
         }, &q);
@@ -299,27 +293,29 @@ void VehicleLayer::appendContacts(const CollisionBox& box, float skin, std::vect
     b3World_OverlapAABB(impl_->world->id(), {vector(bounds.first), vector(bounds.second)}, filter,
         [](b3ShapeId shape, void* context) {
             auto& query = *static_cast<Query*>(context);
-            const auto owner = query.layer->carForBody(b3Shape_GetBody(shape));
-            if (!owner) return true;
-            const auto& car = *query.layer->impl_->cars[*owner];
-            for (std::size_t part = 0; part < car.boxes.size(); ++part) {
-                if (!B3_ID_EQUALS(shape, car.boxes[part])) continue;
-                const auto obstacle = car.collider(*owner, part);
-                const auto contact = collisionBoxContact(*query.box,
-                    {obstacle.center, obstacle.halfExtents, obstacle.rotation}, query.skin);
+            if (query.layer->carForBody(b3Shape_GetBody(shape))) {
+                const auto contact = vehicleContact(shape,*query.box,query.skin);
                 if (contact) query.out->push_back(*contact);
             }
             return true;
         }, &q);
 }
-std::optional<GroundHit> VehicleLayer::groundAt(float x, float z, float minY, float maxY) const {
+std::optional<GroundHit> VehicleLayer::groundAt(float x, float z, float minY, float maxY,
+                                                std::size_t* supportingCar) const {
     if (!std::isfinite(x) || !std::isfinite(z) || !std::isfinite(minY) || !std::isfinite(maxY) || minY > maxY)
         return {};
-    struct Query { float x, z, minY, maxY; std::optional<GroundHit> hit; } query{x, z, minY, maxY, {}};
+    struct Query {
+        const VehicleLayer* layer;
+        float x, z, minY, maxY;
+        std::optional<GroundHit> hit;
+        std::size_t car = 0;
+    } query{this, x, z, minY, maxY, {}};
     auto filter = b3DefaultQueryFilter(); filter.maskBits = vehicleBodyCategory;
     b3World_OverlapAABB(impl_->world->id(), {{x, minY, z}, {x, maxY, z}}, filter,
         [](b3ShapeId shape, void* context) {
             auto& query = *static_cast<Query*>(context);
+            const auto car = query.layer->carForBody(b3Shape_GetBody(shape));
+            if (!car) return true;
             const auto bounds = b3Shape_GetAABB(shape);
             // Ground callers use +/-FLT_MAX for unbounded searches. Clip each
             // ray to its candidate shape so rotation cannot overflow the ray
@@ -328,10 +324,39 @@ std::optional<GroundHit> VehicleLayer::groundAt(float x, float z, float minY, fl
             const float bottom = std::max(query.minY, bounds.lowerBound.y) - .001f;
             const auto hit = b3Shape_RayCast(shape, {query.x, top, query.z}, {0, bottom - top, 0});
             if (hit.hit && hit.normal.y >= .001f && hit.point.y >= query.minY && hit.point.y <= query.maxY &&
-                (!query.hit || hit.point.y > query.hit->height))
+                (!query.hit || hit.point.y > query.hit->height)) {
                 query.hit = GroundHit{hit.point.y, vector(hit.normal)};
+                query.car = *car;
+            }
             return true;
         }, &query);
+    if (query.hit && supportingCar) *supportingCar = query.car;
     return query.hit;
+}
+
+std::optional<glm::vec3> VehicleLayer::tailgate(glm::vec3 feet, glm::vec3 forward, float reach) const {
+    // One of the two foot positions is under the cover. Use the same spatial
+    // query as walking, even if the player is still outside the truck.
+    for (const auto probe : {feet, feet + forward * reach}) {
+        std::size_t car = 0;
+        if (!groundAt(probe.x, probe.z, feet.y, feet.y+3.5f, &car)) continue;
+        const auto& gate = collision(car).coveredTailgate;
+        if (!gate || glm::length(velocity(car)) > .2f) continue;
+        const auto box = pose(car).chassis;
+        const auto inverse = glm::conjugate(box.rotation);
+        const auto direction = inverse * forward;
+        if (std::abs(direction.z) < .96f) continue;
+        auto p = inverse * (feet - box.center);
+        const float z = direction.z < 0 ? gate->upperBound.z : gate->lowerBound.z;
+        const float distance = (z - p.z) / direction.z;
+        if (distance <= 0 || distance > reach) continue;
+        p += direction * distance;
+        if (p.x < gate->lowerBound.x || p.x > gate->upperBound.x) continue;
+        p.y = gate->upperBound.y;
+        auto edge = feet + forward * distance;
+        edge.y = (box.center + box.rotation * p).y;
+        return edge;
+    }
+    return {};
 }
 } // namespace viewer

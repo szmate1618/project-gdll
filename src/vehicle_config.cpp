@@ -38,7 +38,7 @@ void validateVehicleConfig(const VehicleConfig& c) {
         throw std::runtime_error("Body width must be positive and fit inside the full vehicle width");
     if (c.chassisHalfHeight && (!std::isfinite(*c.chassisHalfHeight) || *c.chassisHalfHeight <= 0 ||
         *c.chassisHalfHeight > vehiclePivotHeight || *c.chassisHalfHeight > c.dimensions.y - vehiclePivotHeight))
-        throw std::runtime_error("Active chassis half-height must fit inside the vehicle dimensions");
+        throw std::runtime_error("Chassis inertia half-height must fit inside the vehicle dimensions");
     if (c.cabin) {
         const auto minimum = c.cabin->center - c.cabin->halfExtents;
         const auto maximum = c.cabin->center + c.cabin->halfExtents;

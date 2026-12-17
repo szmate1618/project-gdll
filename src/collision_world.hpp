@@ -198,6 +198,7 @@ public:
     // alongside ordinary interior boxes. A null source detaches it.
     void setItemBoxes(BoxLayer* boxes);
     void setVehicles(const VehicleLayer* vehicles);
+    const VehicleLayer* vehicles() const;
     void setCharacterContacts(CharacterContactSource source);
     // Replace a small streamed static layer without rebuilding the town BVH.
     // Invalidates walking/contact caches, including cached door-free regions.

@@ -1,4 +1,5 @@
 #include "vehicle_physics.hpp"
+#include "vehicle_collision.hpp"
 #include "vehicle_steering.hpp"
 #include "vehicle_suspension.hpp"
 #include <glm/gtc/matrix_transform.hpp>
@@ -17,40 +18,37 @@ glm::quat rotation(b3BodyId body) {
     return {q.s, q.v.x, q.v.y, q.v.z};
 }
 b3Vec3 vector(glm::vec3 v) { return {v.x, v.y, v.z}; }
-// Chassis-local meters. The lower box reaches the neutral tire support plane;
-// the narrower cabin leaves the hood and trunk below the roof line.
-constexpr glm::vec3 lowerCenter(0, -.18f, 0), lowerHalf(.85f, .5f, 1.8f);
-constexpr glm::vec3 cabinCenter(0, .60f, .10f), cabinHalf(.72f, .28f, 1.05f);
+// Retain the original tuned mass distribution independently of contact geometry.
 glm::vec3 bodyScale(const VehicleConfig& config) {
     auto dimensions = config.dimensions;
     dimensions.x = config.bodyWidth.value_or(dimensions.x);
     return dimensions / glm::vec3(1.7f, 1.56f, 3.6f);
 }
-glm::vec3 fittedCenter(glm::vec3 center, const VehicleConfig& config) {
-    // Scale about the tire support plane so every type keeps the same pivot.
-    return (center + glm::vec3(0, vehiclePivotHeight, 0)) * bodyScale(config) - glm::vec3(0, vehiclePivotHeight, 0);
-}
-glm::vec3 activeHalf(const VehicleConfig& config) {
+glm::vec3 inertiaHalfExtents(const VehicleConfig& config) {
     auto half = glm::vec3(.85f, .325f, 1.8f) * bodyScale(config);
     if (config.chassisHalfHeight) half.y = *config.chassisHalfHeight;
     return half;
 }
-glm::vec3 cabinPosition(const VehicleConfig& config) {
-    return config.cabin ? config.cabin->center : fittedCenter(cabinCenter, config);
+
 }
-glm::vec3 cabinSize(const VehicleConfig& config) {
-    return config.cabin ? config.cabin->halfExtents : cabinHalf * bodyScale(config);
-}
-}
-VehiclePhysics::VehiclePhysics(PhysicsWorld& w, const VehicleConfig& c, glm::vec3 center, glm::quat orientation)
-    : world(w), config(c) {
+VehiclePhysics::VehiclePhysics(PhysicsWorld& w, const VehicleConfig& c, const VehicleCollision& fit,
+                               glm::vec3 center, glm::quat orientation)
+    : world(w), config(c), collision(fit) {
     const auto q = glm::normalize(orientation);
     auto definition = b3DefaultBodyDef();
     definition.position = {center.x, center.y, center.z};
     definition.rotation = {{q.x, q.y, q.z}, q.w};
     body = b3CreateBody(world.id(), &definition);
     world.trackBodyMotion(body, revision);
-    replaceBoxes(false);
+    auto shape = b3DefaultShapeDef();
+    shape.filter.categoryBits = vehicleBodyCategory;
+    shape.filter.maskBits = ~ragdollFloorCategory;
+    shape.filter.groupIndex = world.allocateCollisionGroup();
+    filter = shape.filter;
+    shape.baseMaterial.friction = .4f;
+    shape.density = 0.f;
+    for (const auto& part : collision.body) b3CreateHullShape(body,&shape,part.hull.get());
+    attachParkedTires();
     const auto axle = glm::angleAxis(-glm::half_pi<float>(), glm::vec3(0, 0, 1));
     for (std::size_t i = 0; i < 4; ++i)
         storedWheels[i] = glm::translate(glm::mat4(1), center + q * config.wheels[i]) * glm::mat4_cast(q * axle);
@@ -71,49 +69,32 @@ void VehiclePhysics::destroyWheels() {
     }
     joints = {}; tireShapes = {}; traction = {};
 }
-void VehiclePhysics::replaceBoxes(bool active) {
-    for (auto& box : boxes) if (b3Shape_IsValid(box)) {
-        b3DestroyShape(box, false);
-        box = {};
-    }
+void VehiclePhysics::attachParkedTires() {
     auto shape = b3DefaultShapeDef();
-    shape.filter.categoryBits = vehicleBodyCategory;
-    shape.filter.maskBits = ~ragdollFloorCategory;
-    shape.filter.groupIndex = world.allocateCollisionGroup();
-    shape.baseMaterial.friction = .4f;
-    const auto scale = bodyScale(config);
-    if (active) {
-        const auto half = activeHalf(config);
-        shape.density = (config.weightKg - 4 * config.wheelMassKg) / (8 * half.x * half.y * half.z);
-        const auto hull = b3MakeBoxHull(half.x, half.y, half.z);
-        boxes[0] = b3CreateHullShape(body, &shape, &hull.base);
-        // The cabin participates in contacts without changing the tuned chassis
-        // mass/inertia or the suspension's weight budget.
-        shape.density = 0;
-        const auto size = cabinSize(config);
-        const auto cabin = b3MakeOffsetBoxHull(size.x, size.y, size.z, vector(cabinPosition(config)));
-        boxes[1] = b3CreateHullShape(body, &shape, &cabin.base);
-        // COM controls physical weight transfer; keep all chassis tilt unconstrained.
-        auto mass = b3Body_GetMassData(body);
-        mass.center = vector(vehicleChassisCenterOfMass(config));
-        b3Body_SetMassData(body, mass);
-    } else {
-        const auto lowerSize = lowerHalf * scale, size = cabinSize(config);
-        const auto lower = b3MakeOffsetBoxHull(lowerSize.x, lowerSize.y, lowerSize.z, vector(fittedCenter(lowerCenter,config)));
-        const auto cabin = b3MakeOffsetBoxHull(size.x, size.y, size.z, vector(cabinPosition(config)));
-        boxes[0] = b3CreateHullShape(body, &shape, &lower.base);
-        boxes[1] = b3CreateHullShape(body, &shape, &cabin.base);
-    }
+    shape.filter = filter;
+    shape.density = 0.f;
+    shape.baseMaterial.friction = rollingTireFriction;
+    for (std::size_t i=0; i<collision.parkedTires.size(); ++i)
+        parkedTires[i] = b3CreateHullShape(body,&shape,collision.parkedTires[i].get());
 }
-void VehiclePhysics::activate(const b3HullData* tire) {
+void VehiclePhysics::activate() {
     if (detailed) return;
+    for (auto& shape : parkedTires) if (b3Shape_IsValid(shape)) {
+        b3DestroyShape(shape,false);
+        shape = {};
+    }
     b3Body_SetType(body, b3_dynamicBody);
     b3Body_SetBullet(body, true);
     b3Body_SetAngularDamping(body, .15f);
     b3Body_SetLinearDamping(body, 0);
-    replaceBoxes(true);
+    const auto half = inertiaHalfExtents(config);
+    const auto inertiaHull = b3MakeBoxHull(half.x,half.y,half.z);
+    const float density = (config.weightKg - 4*config.wheelMassKg)/(8*half.x*half.y*half.z);
+    auto mass = b3ComputeHullMass(&inertiaHull.base,density);
+    mass.center = vector(vehicleChassisCenterOfMass(config));
+    b3Body_SetMassData(body,mass);
     auto shape = b3DefaultShapeDef();
-    shape.filter = b3Shape_GetFilter(boxes[0]);
+    shape.filter = filter;
     shape.density = config.wheelMassKg / (3.14159265f * config.tireRadius * config.tireRadius * config.tireWidth);
     shape.baseMaterial.friction = rollingTireFriction;
     auto wheelDefinition = b3DefaultBodyDef();
@@ -131,7 +112,7 @@ void VehiclePhysics::activate(const b3HullData* tire) {
         wheelDefinition.rotation = {{wheelQ.x, wheelQ.y, wheelQ.z}, wheelQ.w};
         wheels[i] = b3CreateBody(world.id(), &wheelDefinition);
         world.trackBodyMotion(wheels[i], revision);
-        tireShapes[i] = b3CreateHullShape(wheels[i], &shape, tire);
+        tireShapes[i] = b3CreateHullShape(wheels[i], &shape, collision.tire.get());
         b3Shape_SetTireAxle(tireShapes[i], {0, 1, 0});
         auto joint = b3DefaultWheelJointDef();
         joint.base.bodyIdA = body;
@@ -168,7 +149,7 @@ void VehiclePhysics::park() {
     b3Body_SetAngularVelocity(body, b3Vec3_zero);
     b3Body_SetType(body, b3_staticBody);
     b3Body_SetBullet(body, false);
-    replaceBoxes(false);
+    attachParkedTires();
     detailed = false;
     replicatedVelocity = {};
     throttle = steering = steeringAngle = 0;
@@ -178,17 +159,11 @@ void VehiclePhysics::park() {
     ++revision;
 }
 VehiclePose VehiclePhysics::pose(std::size_t index) const {
-    VehiclePose result{{index, position(body), activeHalf(config), rotation(body)}, storedWheels,
+    VehiclePose result{{index, position(body), inertiaHalfExtents(config), rotation(body)}, storedWheels,
                        brakeLights, reverseLights};
     if (detailed) for (std::size_t i = 0; i < 4; ++i)
         result.wheels[i] = glm::translate(glm::mat4(1), position(wheels[i])) * glm::mat4_cast(rotation(wheels[i]));
     return result;
-}
-BoxPose VehiclePhysics::collider(std::size_t index, std::size_t part) const {
-    const auto q = rotation(body);
-    if (detailed && part == 0) return {index, position(body), activeHalf(config), q};
-    return {index, position(body) + q * (part == 0 ? fittedCenter(lowerCenter,config) : cabinPosition(config)),
-            part == 0 ? lowerHalf * bodyScale(config) : cabinSize(config), q};
 }
 void VehiclePhysics::setLights(bool braking, bool reversing) {
     if (brakeLights == braking && reverseLights == reversing) return;

@@ -1179,6 +1179,7 @@ void CollisionWorld::setRuntimeGeometry(const Model& model) {
 const CollisionWorld* CollisionWorld::runtimeGeometry() const { return impl_->runtime.get(); }
 std::uint64_t CollisionWorld::runtimeRevision() const { return impl_->runtimeRevision; }
 void CollisionWorld::setVehicles(const VehicleLayer* vehicles) { impl_->vehicles=vehicles; }
+const VehicleLayer* CollisionWorld::vehicles() const { return impl_->vehicles; }
 void CollisionWorld::setCharacterContacts(CharacterContactSource source) { impl_->characters = source; }
 void CollisionWorld::setBoxes(BoxLayer* boxes) { impl_->boxes = boxes; }
 void CollisionWorld::setItemBoxes(BoxLayer* boxes) { impl_->itemBoxes = boxes; }

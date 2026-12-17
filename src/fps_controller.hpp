@@ -8,6 +8,7 @@
 #include "player_attributes.hpp"
 
 #include <glm/glm.hpp>
+#include <cstdint>
 #include <optional>
 
 namespace viewer {
@@ -57,11 +58,11 @@ struct FPSInput {
 // near face, midway between the palms. Only the controller chooses a path.
 struct PlayerVault {
     // Both prediction and playback derive the motion from the same route.
-    enum class Style { hurdle, speed, twoHand, climb, ledge };
+    enum class Style { hurdle, speed, twoHand, climb, ledge, tailgate };
     static constexpr float hangProgress = .25f;
     glm::vec3 start{}, ledge{}, landing{};
     float progress = 0; // 0 at takeoff, 1 at touchdown.
-    bool climb = false; // Finish standing on the platform instead of beyond it.
+    bool climb = false; // Pull up onto a platform or through a covered cargo gate.
     Style style() const;
     bool hanging() const { return progress == hangProgress && style() == Style::ledge; }
     bool valid() const;
@@ -147,6 +148,7 @@ private:
                                          float jumpVelocity, bool allowClimb) const;
     bool advanceVault(float dt, const CollisionWorld& world, const FPSInput& input, bool jump);
     bool vaultClear(const PlayerVault& path, const CollisionWorld& world) const;
+    bool vaultPoseClear(const CollisionWorld& world, glm::vec3 feet, float posture) const;
     void turnBody(float yawDegrees, const CollisionWorld& world);
     [[nodiscard]] CollisionBox proneBox(glm::vec3 feet, float yawDegrees, float posture) const;
     [[nodiscard]] std::vector<Contact> contactsAt(glm::vec3 feet, float posture,
@@ -184,6 +186,15 @@ private:
     float posture_ = 0;
     float lean_ = 0;
     std::optional<PlayerVault> vault_;
+    // Transient contact with a moving surface, rebuilt after a pose correction.
+    struct VehicleSupport {
+        std::uint64_t layer;
+        std::size_t car;
+        glm::vec3 localFeet;
+    };
+    std::optional<VehicleSupport> vehicleSupport_;
+    void followVehicle(const CollisionWorld& world);
+    void rememberVehicle(const CollisionWorld& world);
     float vaultRunUp_ = 0;
     PlayerNoiseEmitter noiseEmitter_;
     std::vector<NoiseEvent> noises_;

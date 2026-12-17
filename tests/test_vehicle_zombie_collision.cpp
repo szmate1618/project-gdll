@@ -76,6 +76,33 @@ void normalDrivingKnocksDown() {
     for(int n=0;n<240 && !f.zombies.instances[0].ragdoll;++n) f.tick(1);
     require(f.zombies.ragdollCount()==1,"A normally accelerating car failed to ragdoll its victim");
 }
+void fleetImpacts() {
+    for (const auto& type : viewer::loadVehicleConfigs(TEST_VEHICLE_CONFIGS)) {
+        for (float direction : {-1.f,1.f}) {
+            Fixture f(false,true,type);
+            f.add({0,0,direction*(type.dimensions.z*.5f+.36f)});
+            f.zombies.rebuildSpatialIndex();
+            f.impacts.capture(f.cars);
+            f.move({0,0,direction*.18f},{0,0,direction*10.8f});
+            f.impacts.resolve(f.cars,f.zombies,f.world,1.f/60,0);
+            if (!f.zombies.instances[0].vehicleImpactRagdoll)
+                throw std::runtime_error(type.id + " missed a moving bumper impact");
+        }
+    }
+}
+void raisedTruckBody() {
+    Fixture f(false,true,viewer::loadVehicleConfig(std::filesystem::path(TEST_VEHICLE_CONFIGS) / "ural_4320.toml"));
+    // Both feet are above the old lower chassis. Only the zombie in the
+    // tailgate's path should be knocked down when the truck reverses.
+    f.add({0,1.6f,4.05f});
+    f.add({0,3.005f+.8f-viewer::vehiclePivotHeight,1.5f});
+    f.zombies.rebuildSpatialIndex();
+    f.impacts.capture(f.cars);
+    f.move({0,0,.2f},{0,0,12});
+    f.impacts.resolve(f.cars,f.zombies,f.world,1.f/60,0);
+    require(f.zombies.instances[0].vehicleImpactRagdoll && !f.zombies.instances[1].ragdoll,
+            "The raised gate should strike a zombie without sweeping a rider off the roof");
+}
 void sweptRotatedAndOccluded() {
     Fixture sweep; sweep.add({0,0,-3}); sweep.zombies.rebuildSpatialIndex();
     sweep.impacts.capture(sweep.cars); sweep.move({0,0,-7},{0,0,-20});
@@ -126,7 +153,7 @@ void scenarioKeepsNormalMovement() {
 }
 int main() {
     try {
-        thresholdAndPublication(); normalDrivingKnocksDown(); sweptRotatedAndOccluded();
+        thresholdAndPublication(); normalDrivingKnocksDown(); fleetImpacts(); raisedTruckBody(); sweptRotatedAndOccluded();
         livingCrowdStaysKinematic(); scenarioKeepsNormalMovement();
         std::cout<<"Restored swept vehicle/zombie contacts passed\n";
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

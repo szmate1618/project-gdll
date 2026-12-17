@@ -7,11 +7,12 @@
 #include <array>
 
 namespace viewer {
+struct VehicleCollision;
 // Runtime meters, Y up; the car's local forward is -Z, wheel axle is X.
-// Parked cars use two static boxes. Active cars own a chassis and four wheels.
+// Parked cars use one static compound. Active cars add four suspended wheels.
 // The shared physics world must outlive this layer.
 struct VehiclePose {
-    BoxPose chassis;
+    BoxPose chassis; // Pivot and inertia bounds. Use the collision profile for contacts.
     std::array<glm::mat4, 4> wheels;
     bool brakeLights = false, reverseLights = false;
 };
@@ -25,6 +26,7 @@ public:
     std::size_t add(glm::vec3 center, glm::quat rotation, std::size_t type = 0);
     std::size_t type(std::size_t car) const;
     const VehicleConfig& config(std::size_t car) const;
+    const VehicleCollision& collision(std::size_t car) const;
     const VehicleConfig& typeConfig(std::size_t type) const;
     std::size_t typeCount() const;
     // Lifetime identity survives address reuse. Revisions also cover wheels,
@@ -33,7 +35,7 @@ public:
     std::uint64_t poseRevision(std::size_t car) const;
     std::size_t count() const;
     // Driver occupancy keeps detailed physics active. After release, brake and
-    // settle before returning to static boxes; passengers do not activate it.
+    // settle before returning to static contacts; passengers do not activate it.
     void setDriven(std::size_t car, bool driven);
     bool simulating(std::size_t car) const;
     const std::vector<std::size_t>& simulatedCars() const;
@@ -60,7 +62,10 @@ public:
     void appendContacts(glm::vec3 feet, float radius, float height, float skin,
                         std::vector<Contact>& contacts) const;
     void appendContacts(const CollisionBox& box, float skin, std::vector<Contact>& contacts) const;
-    std::optional<GroundHit> groundAt(float x, float z, float minY, float maxY) const;
+    std::optional<GroundHit> groundAt(float x, float z, float minY, float maxY,
+                                      std::size_t* supportingCar = nullptr) const;
+    // Top edge of a covered cargo gate approached from the road or deck.
+    std::optional<glm::vec3> tailgate(glm::vec3 feet, glm::vec3 forward, float reach) const;
     static Model geometry(); // Exactly one box and one 12-sided tire mesh.
     static constexpr float wheelRadius = .36f, wheelWidth = .24f;
 private:

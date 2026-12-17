@@ -2542,12 +2542,23 @@ Enter exits only below 1.5 m/s and only when a clear, supported standing positio
 is available beside the car. Free-fly/walking mode switching, weapon firing,
 grabbing and weapon selection are suspended while seated.
 
-Parked cars use one static physics body with two box colliders (lower body and
-cabin), with no wheels, joints, traction sampling or surrounding terrain-mesh
-preparation. They remain solid obstacles to players, zombies and moving bodies.
-Entering the driver's seat retains a separate cabin collision box and activates
-the original chassis, four cylindrical
-wheels and suspension; passengers alone leave the parked representation intact.
+Each [vehicle collision profile](../src/vehicle_collision.cpp) follows the
+fitted model. Small objects can pass beneath the raised body between the tires.
+Bonnet, sloping glass and roof contacts follow the same shapes used by loose
+objects and the player. A grounded player follows the vehicle's translation
+and rotation until jumping, stepping off or encountering an obstruction.
+
+The kei truck has a 0.65 m open deck with low rails. The Ural has a 1.42 m deck
+under a solid canvas roof. To get in or out, face the rear board squarely at
+close range while the truck is stopped. Hold Ctrl until crouched, hold W and
+press Space. The player pulls through the narrow opening prone and lands in
+a crouch. A blocked crossing cannot start. There is room to crouch or crawl
+inside, and loose objects can rest on the deck or on the cover.
+
+Parked cars use one static body with fixed tire contacts. They need no wheel
+joints, traction sampling or surrounding terrain-mesh preparation. Entering
+the driver's seat replaces the tire contacts with four suspended wheels while
+retaining the body shapes. Passengers alone leave the parked representation intact.
 Before each fixed physics step, moving cars query the physics spatial index over
 their chassis/wheel bounds swept by one step's velocity, with a rotation allowance
 and a 10 cm margin. Parked cars in those bounds activate before contact is solved;
@@ -2559,7 +2570,7 @@ outward impulse per car using its total configured mass. Throwing a grenade
 against a car without detonating it leaves the parked representation intact.
 Unoccupied cars brake after driver exit, disconnect, or environmental activation
 and retain detailed physics until supported and settled for half a second, then
-return to the two static boxes without changing their poses. Explicit gameplay
+return to static contacts without changing their poses. Explicit gameplay
 impulses can also activate detailed physics temporarily.
 Only detailed vehicles trigger nearby terrain/door preparation and physical
 zombie group activation. Replicated client cars retain server wheel poses and
@@ -2643,9 +2654,9 @@ The [Ural-4320 military truck](../vehicles/README.md#ural-4320-military-truck)
 joins the seeded vehicle catalog with an 8,020 kg empty mass, two usable cab seats,
 diesel gearing and stronger per-wheel brakes. Its complete mesh has 3,000 near
 triangles, increasing to 3,791 with all six road wheels animated. Physics uses
-four contacts, with the rear pair at the rear-bogie midpoint. A separate active
-chassis height keeps the tall canvas body from lowering the collision hull
-onto the road. Wheel mass and
+four suspended contacts, with the rear pair at the rear-bogie midpoint. The
+parked profile covers all six tires. The central frame clears the road by
+0.40 m at rest. Wheel mass and
 load-scaled steering torque support its larger tires.
 
 Each wheel independently samples its rotating contact-point velocity relative
@@ -2735,9 +2746,9 @@ look.
 Nearby published scene triangles and indexed tree-trunk capsules provide
 collision, independently of foliage visibility. Cars also contact doors, boxes
 and existing ragdolls in the shared physics world. Living zombies use the normal
-indexed crowd controller. After each fixed physics step, chassis poses are swept
-in translation and rotation against nearby living capsules, using each car's
-fitted dimensions. Low-speed contacts request a scene/crowd-constrained push
+indexed crowd controller. After each fixed physics step, the fitted body hulls
+are swept in translation and rotation against nearby living capsules. Vertical
+support alone does not count as a strike. Low-speed contacts request a scene/crowd-constrained push
 and apply resistance to the car; blocked crowds resist more strongly. At least
 5 m/s of approach along the contact normal creates a loose ragdoll and transfers
 an impact impulse back to the car. Approach considers chassis point velocity

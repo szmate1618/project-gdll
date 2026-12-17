@@ -316,7 +316,8 @@ publications fall back as a whole. Parent transforms and reflections are
 baked once; equivalent material draws are joined. Focus/Astra legacy diffuse
 materials are converted to base-color input for this shader; imported PBR effects
 are not reproduced. The procedural fallback also animates its wheels.
-Collision boxes, tire cylinders, seats and lights use per-model definitions.
+The [collision profiles](../../src/vehicle_collision.cpp), tire cylinders, seats
+and lights use per-model fits independent of the displayed LoD.
 These remain approximate fits with limited interior detail.
 
 Portable asset ZIPs include only the active LoD publication, its source checksums
@@ -357,8 +358,10 @@ Two cab positions, side entry/exit points, headlights, diesel gearing, suspensio
 and service brakes are defined in `vehicles/ural_4320.toml`.
 
 All six road wheels [move at close range](#moving-wheels).
-The shared four-wheel physics represents the rear bogie with a contact pair at
-the midpoint of its two axles.
+The parked profile has six tire contacts. The shared four-wheel suspension
+represents the rear bogie with a contact pair at the midpoint of its two axles.
+The [covered deck](../../docs/VIEWER.md#prototype-vehicles) supports crouched
+players and loose cargo.
 There are no cargo-bed seats or separate low-range/differential-lock controls.
 The exterior is single-sided in runtime LoDs so the seated camera can see out;
 the asset has no detailed cab interior. Source archives and selected source GLBs

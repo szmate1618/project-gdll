@@ -736,7 +736,8 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 104. Rebuild both client and server together.
+The current wire protocol is version 105. Rebuild both client and server together.
+Earlier clients reject the prone phase of a covered tailgate crossing.
 Sword, Axe, and gripped crafted items use left click and drag for swings and
 right click for one forward thrust per press. The server owns contacts and
 damage; snapshots publish attack kind, stopped contact pose, and latched
@@ -1031,11 +1032,11 @@ them on exit or disconnect. Clients share optional [vehicle LoD assets](../asset
 with a procedural fallback when the local cache is unavailable. See [vehicle definitions](../vehicles/README.md)
 for names, masses, seat entry/exit points, wheels and headlights. Definitions are
 loaded once per scene, fingerprinted, and shipped with client and asset packages.
-Parked server cars use two static boxes; only driver entry (or an explicit
-gameplay impulse) enables wheel/suspension physics. After the driver leaves or
-disconnects, the car brakes and returns to boxes once settled. Passengers do not
-activate it. Client replicas retain poses and velocity using static colliders
-without local suspension bodies.
+Parked server cars and client replicas use the same fitted body and fixed tire
+contacts. Driver entry and impacts activate suspension on the server. After
+the driver leaves or disconnects, the car brakes and returns to static contacts
+once settled. Passengers do not activate it. Walking players can ride on roofs
+and cargo decks and [climb through the Ural's rear opening](../docs/VIEWER.md#prototype-vehicles).
 Each updated vehicle carries one byte for the server's brake and reverse
 lamp switches. A switch change alone triggers replication, even at rest.
 Clients keep the last confirmed signals during pose extrapolation.
@@ -1090,7 +1091,7 @@ tick regardless of input traffic. Input timeout applies brakes while preserving
 the driver's seat; disconnect releases the seat and applies brakes. Parked cars
 remain available, including to late joiners.
 Living zombies retain the normal indexed crowd and scene movement. The server
-sweeps each actively simulated car's chassis between fixed-step poses, pushes
+sweeps each actively simulated car's fitted body hulls between fixed-step poses, pushes
 living zombies at low speed, and creates loose ragdolls on approach speeds of
 at least 5 m/s. Pushes respect scene/crowd constraints and apply a reaction impulse
 to the car. Parked fleets never activate native living-zombie capsules. The same

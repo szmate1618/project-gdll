@@ -104,6 +104,17 @@ void protocol() {
     require(copy.boxes.at(0).removed, "Snapshot round trip lost retired box state");
     require(copy.players[0].movement.bodyYawDegrees == 37.f, "Snapshot lost prone collision orientation");
     require(copy.players[0].movement.posture == 1.375f, "Snapshot lost partial posture progress");
+    {
+        auto crossing = s;
+        auto& m = crossing.players.front().movement;
+        m.vault = viewer::PlayerVault{{0,.002f,4.1f},{0,2.305f,3.683f},{0,1.422f,2.533f},.5f,true};
+        const auto packet = encode(crossing);
+        const auto received = std::get<Snapshot>(decode(packet.data(),packet.size())).players.front().movement;
+        require(received.vault && received.vault->style()==viewer::PlayerVault::Style::tailgate &&
+                received.posture==m.posture, "Snapshot lost the prone tailgate crossing");
+        m.vault = viewer::PlayerVault{{0,0,1},{0,1,.5f},{0,1,-.1f},.5f,true};
+        rejects([&] { encode(crossing); }, "Ordinary platform climb accepted a prone pose");
+    }
     require(copy.players[0].movement.horizontalVelocity == player.movement.horizontalVelocity,
             "Snapshot lost acceleration velocity");
     require(copy.players[0].movement.exertion.stamina == .125f && copy.players[0].movement.exertion.strain == .7f &&

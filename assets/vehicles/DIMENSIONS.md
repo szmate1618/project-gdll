@@ -136,11 +136,11 @@ The mirrors sit outside the body collider. There are no cargo-bed seats.
 
 Every type retains the common chassis pivot 0.68 m above its neutral tire support
 plane. This preserves ground placement and tilt without changing map sidecars.
-Collision boxes use fitted height/length and `body_width_m` where supplied,
-otherwise the full fitted width; they remain coarse body/cabin
-approximations. Active suspension uses a lower body box plus the cabin. The Ural's
-explicit 0.28 m active chassis half-height gives 0.40 m neutral ground clearance;
-its canvas roof does not enlarge the lower hull down to the road surface.
+[Collision profiles](../../src/vehicle_collision.cpp) approximate the fitted
+bodies with raised boxes, sloping passenger cabins and separate truck beds.
+Parked and active vehicles share the same body shapes. The Ural's 0.28 m
+chassis half-height sets its inertia. The physical frame leaves 0.40 m neutral
+ground clearance and the canvas underside sits 1.505 m above the cargo floor.
 Its four proxy wheels use a 150 kg mass estimate each, shared by rigid-body mass,
 suspension support and powertrain inertia; ordinary car wheels retain 25 kg.
 

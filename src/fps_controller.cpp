@@ -3,6 +3,7 @@
 #include "collision_world.hpp"
 #include "character_step.hpp"
 #include "player_equipment_load.hpp"
+#include "vehicle_layer.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -84,6 +85,7 @@ void FPSController::teleport(glm::vec3 feet) {
     bodyYawDegrees_ = -90;
     posture_ = 0;
     vault_.reset();
+    vehicleSupport_.reset();
     vaultRunUp_ = 0;
     noiseEmitter_.reset();
     noises_.clear();
@@ -345,7 +347,8 @@ void FPSController::restoreMovement(const FPSState& state) {
     };
     if (!finiteVector(state.feet) || !finiteVector(state.groundNormal) ||
         !std::isfinite(state.verticalVelocity) || !std::isfinite(state.accumulator) ||
-        (state.vault && (!state.vault->valid() || state.grounded || state.posture > 1)) ||
+        (state.vault && (!state.vault->valid() || state.grounded ||
+                         (state.posture > 1 && state.vault->style() != PlayerVault::Style::tailgate))) ||
         !(state.vaultRunUp >= 0 && state.vaultRunUp <= 1) ||
         !std::isfinite(state.bodyYawDegrees) || !std::isfinite(state.lean) || std::abs(state.lean) > 1 ||
         !std::isfinite(state.horizontalVelocity.x) || !std::isfinite(state.horizontalVelocity.y) ||
@@ -359,6 +362,7 @@ void FPSController::restoreMovement(const FPSState& state) {
         state.takeoffStance < PlayerStance::Standing || state.takeoffStance > PlayerStance::Prone)
         throw std::invalid_argument("Invalid movement state");
     feet_ = state.feet;
+    vehicleSupport_.reset();
     groundNormal_ = state.groundNormal;
     verticalVelocity_ = state.verticalVelocity;
     horizontalVelocity_ = state.horizontalVelocity;
@@ -399,6 +403,7 @@ void FPSController::restSeated(float dt) {
     noises_.clear();
     if (!std::isfinite(dt) || dt <= 0) return;
     vault_.reset();
+    vehicleSupport_.reset();
     vaultRunUp_ = 0;
     movementIntent_ = {0, 0};
     accumulator_ += std::min(dt, 1.f);
@@ -439,6 +444,43 @@ void FPSController::restSleeping(float dt) {
         attributes_.baseStats(), config_.exertion.sleepingStrainRecoveryMultiplier);
 }
 
+void FPSController::followVehicle(const CollisionWorld& world) {
+    const auto* cars = world.vehicles();
+    if (!vehicleSupport_ || !cars || vehicleSupport_->layer != cars->instanceId()) return;
+    const auto pose = cars->pose(vehicleSupport_->car).chassis;
+    const auto start = feet_;
+    const auto target = pose.center + pose.rotation * vehicleSupport_->localFeet;
+    const float distance = glm::distance(start, target);
+    // Drop support on a teleport. Check the intervening space too, so a fast
+    // platform cannot carry a rider through a wall or under a low bridge.
+    if (distance < .00001f || distance > 3.f) return;
+    const int steps = int(std::ceil(distance / config_.radius));
+    for (int i = 1; i <= steps; ++i) {
+        const auto candidate = glm::mix(start, target, float(i) / steps);
+        // The vehicle is already at its final pose. Testing its new tailgate
+        // against an earlier rider position would push the rider off the deck.
+        // Check scenery along the way and all contacts at the destination.
+        const auto hits = i == steps ? contactsAt(candidate, posture_, world) :
+            posture_ > 1 ? world.contacts(proneBox(candidate, bodyYawDegrees_, posture_), 0, ContactPolicy::seatedLean) :
+            world.contacts(candidate, config_.radius, bodyHeight(), 0, 0, ContactPolicy::seatedLean);
+        for (const auto& hit : hits)
+            if (hit.depth > config_.skin && !walkable(hit.normal)) return;
+        feet_ = candidate;
+    }
+}
+
+void FPSController::rememberVehicle(const CollisionWorld& world) {
+    vehicleSupport_.reset();
+    const auto* cars = world.vehicles();
+    if (!grounded_ || !cars || !cars->count() || !walkable(groundNormal_)) return;
+    const float base = feet_.y + config_.radius - (config_.radius + config_.skin) / groundNormal_.y;
+    std::size_t car = 0;
+    const auto floor = cars->groundAt(feet_.x, feet_.z, base - .01f, base + .01f, &car);
+    if (!floor || !walkable(floor->normal)) return;
+    const auto pose = cars->pose(car).chassis;
+    vehicleSupport_ = VehicleSupport{cars->instanceId(), car, glm::conjugate(pose.rotation) * (feet_ - pose.center)};
+}
+
 PlayerLanding FPSController::update(float dt, const FPSInput& input, const CollisionWorld& world) {
     PlayerLanding landing;
     noises_.clear();
@@ -451,6 +493,9 @@ PlayerLanding FPSController::update(float dt, const FPSInput& input, const Colli
     }
     jumpHeld_ = input.jump;
     if (input.toggleProne) proneQueued_ = !proneQueued_;
+    // Platform motion happens once per world update, outside footstep and
+    // exertion accounting, even when multiple walking substeps follow.
+    followVehicle(world);
 
     // One second already covers unusually stalled interactive frames. Dropping
     // excess time after a debugger pause avoids an unbounded catch-up loop.
@@ -466,6 +511,7 @@ PlayerLanding FPSController::update(float dt, const FPSInput& input, const Colli
         jumpQueued_ = false;
         accumulator_ -= config_.fixedDt;
     }
+    rememberVehicle(world);
     return landing;
 }
 

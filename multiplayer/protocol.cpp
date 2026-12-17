@@ -232,7 +232,7 @@ void movement(Wire& w, viewer::FPSState& s) {
         auto& path = *s.vault;
         w.vector(path.start); w.vector(path.ledge); w.vector(path.landing); w.number(path.progress);
         w.flag(path.climb);
-        if (!path.valid() || s.grounded || s.posture > 1)
+        if (!path.valid() || s.grounded || (s.posture > 1 && path.style() != viewer::PlayerVault::Style::tailgate))
             throw std::runtime_error("Invalid player vault");
     } else if (w.reading) s.vault.reset();
     w.number(s.horizontalVelocity.x); w.number(s.horizontalVelocity.y);

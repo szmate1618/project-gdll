@@ -12,7 +12,7 @@ at startup; the default spawned car uses `toyota_corolla_1999.toml`.
 | `weight_kg` | Total gameplay mass; the chassis uses this minus the four physical wheels |
 | `[dimensions]` | `length_m` real-car fitting target; `width_m` and `height_m` measured fitted mesh bounds, including mirrors |
 | `[dimensions].body_width_m` (optional) | Body width excluding mirrors, used for chassis collision and inertia; absent uses `width_m` |
-| `[chassis].half_height_m` (optional) | Half-height of the dynamic lower body about the shared pivot; absent uses the scaled car hull |
+| `[chassis].half_height_m` (optional) | Half-height of the inertia box about the shared pivot. Defaults to the scaled car fit |
 | `[cabin]` (optional) | Chassis-local `center` and `half_extents` in meters for a cab-over vehicle; absent preserves the scaled sedan fit |
 | `[suspension]` (optional) | Body ride frequencies, damping, loaded travel, chassis center of mass and axle weight distribution; see below |
 | `[drivetrain].layout` (optional table) | `fwd`, `rwd`, or `awd`; absent table preserves the legacy `awd` default |
@@ -55,13 +55,16 @@ applies the brakes. Passenger departures never take over the driver controls.
 
 The initial masses are gameplay tuning values. Seat, wheel and light positions
 are approximate per-type fits. [Dimensions and reference assumptions](../assets/vehicles/DIMENSIONS.md)
-describe the original source scales and the uniform real-length fit. Collision
-boxes and tire cylinders follow the per-type configuration. The runtime renders fitted
+describe the original source scales and the uniform real-length fit. The runtime renders fitted
 car LoDs when their cache is available, otherwise the box-and-wheel prototype.
 All 18 models [animate their road wheels](../assets/vehicles/README.md#moving-wheels)
-on nearby LOD0 vehicles. Parked cars use two static box
-colliders. Driver entry enables all four physical wheels; driver exit/disconnect
-returns to boxes after the car brakes and settles. Passenger-only occupancy does
+on nearby LOD0 vehicles. [Collision profiles](../src/vehicle_collision.cpp)
+use a raised body and a tapered cabin with a flat roof for passenger cars,
+and individual cab and deck parts for the trucks. Heights are measured from
+the neutral road plane. Custom types get a raised body and a box cabin.
+All body shapes persist through activation. Parked tire cylinders share the
+static car body. Driver entry activates four suspended wheels which return to
+fixed tire contacts after braking and settling. Passenger-only occupancy does
 not activate suspension. See [vehicle LoDs and fitting](../assets/vehicles/README.md#vehicle-lods).
 
 ## Driven wheels and differential
@@ -238,7 +241,8 @@ reference length and weighs 710 kg empty; these are 1990 Acty 4WD SDX assumption
 not an identification of the model. The mesh retains its stylized width/height.
 It has exactly two cab seats and two side entry/exit points, with no cargo-bed
 seats. Seat 0 remains the front-left driver under the shared game convention.
-The explicit forward `[cabin]` moves its collider away from the open bed. Enter,
+The forward `[cabin]` leaves the open cargo floor at 0.649 m above the road.
+Side rails and the rear board reach 0.882 m. Enter,
 WASD, Space braking and the existing third-person camera work as for other cars.
 
 ## Ural-4320 military truck
@@ -246,8 +250,8 @@ WASD, Space braking and the existing third-person camera work as for other cars.
 `ural_4320.toml` joins the normal seeded vehicle population in standalone and
 multiplayer. It uses a 7.366 m length and 8,020 kg empty mass reference, a diesel
 torque curve, five automatically shifted gears and 6,500 N·m service-brake torque
-per physical wheel. A 0.28 m dynamic chassis half-height retains 0.40 m neutral
-ground clearance independently of the tall canvas roof. Steering torque scales
+per physical wheel. The 0.28 m inertia half-height retains the driving tune.
+The physical frame has 0.40 m neutral ground clearance. Steering torque scales
 with supported tire load and radius above the existing car baseline.
 Each physical wheel weighs 150 kg, a gameplay estimate for the large truck tires
 and four-contact representation of the rear bogie.
@@ -260,6 +264,10 @@ visible wheels use a 2.00 m track and 3.525 + 1.400 m axle spacing. The four
 physical contacts use a 0.583 m loaded tire radius, with the rear pair at the
 midpoint of the rear bogie. Each side's rear pair shares spin and suspension
 travel, with both hubs offset along the chassis. The spare remains fixed.
-The covered bed has no entry points. See the
+The parked truck has six tire contacts. The 3.90 × 2.378 m cargo floor at
+1.42 m is enclosed by side walls, a 0.885 m tailgate and a solid cover with
+1.505 m interior headroom. The lower rear curtain leaves a 0.49 m opening
+above the gate. Players can [climb through the back](../docs/VIEWER.md#prototype-vehicles)
+and move in a crouch. See the
 [asset preparation notes](../assets/vehicles/README.md#ural-4320-military-truck)
 and [reference dimensions](../assets/vehicles/DIMENSIONS.md).
