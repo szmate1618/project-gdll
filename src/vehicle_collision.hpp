@@ -18,7 +18,13 @@ struct VehicleCollision {
     explicit VehicleCollision(const VehicleConfig& config);
     std::vector<Part> body;
     std::optional<b3AABB> coveredTailgate; // Chassis-local bounds of the rear board.
-    std::vector<Hull> parkedTires;
+    struct Tire {
+        std::size_t suspension; // FL, FR, RL, RR. Tandem axles share the rear stations.
+        float offsetZ;         // From the suspension center, in chassis meters.
+        Hull parked;
+        float share() const { return offsetZ == 0 ? 1.f : .5f; }
+    };
+    std::vector<Tire> tires;
     Hull tire;
     float radius = 0;
 

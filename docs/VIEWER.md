@@ -2557,7 +2557,7 @@ inside, and loose objects can rest on the deck or on the cover.
 
 Parked cars use one static body with fixed tire contacts. They need no wheel
 joints, traction sampling or surrounding terrain-mesh preparation. Entering
-the driver's seat replaces the tire contacts with four suspended wheels while
+the driver's seat activates rolling tires on four suspension points while
 retaining the body shapes. Passengers alone leave the parked representation intact.
 Before each fixed physics step, moving cars query the physics spatial index over
 their chassis/wheel bounds swept by one step's velocity, with a rotation allowance
@@ -2613,9 +2613,10 @@ the road. Leaving the driver's seat switches them off.
 Vehicle definitions set per-type length, fitted bounds, tire dimensions and
 approximate seats/lights; see [source scale and fitting](../assets/vehicles/DIMENSIONS.md).
 The configured total mass defaults to a 1,000 kg chassis plus
-four 25 kg wheels; wheel mass is configurable per type. Tires use centered
-24-sided convex cylinder colliders, independent damped suspension
-springs and travel limits. [Vehicle definitions](../vehicles/README.md#suspension-and-tire-grip)
+four 25 kg wheel assemblies. Wheel mass is configurable per type. Tires use
+24-sided cylinders, except for extra-wide tires such as the Corolla's, which
+use a 16-sided hull with beveled shoulders. Each of the four suspension points
+has a damped spring and travel limits. [Vehicle definitions](../vehicles/README.md#suspension-and-tire-grip)
 set front/rear body ride frequencies and damping, compression/droop travel,
 center-of-mass height and front axle weight fraction. Springs use each corner's
 sprung mass and preload to preserve the loaded ride height. The body can squat,
@@ -2654,8 +2655,8 @@ The [Ural-4320 military truck](../vehicles/README.md#ural-4320-military-truck)
 joins the seeded vehicle catalog with an 8,020 kg empty mass, two usable cab seats,
 diesel gearing and stronger per-wheel brakes. Its complete mesh has 3,000 near
 triangles, increasing to 3,791 with all six road wheels animated. Physics uses
-four suspended contacts, with the rear pair at the rear-bogie midpoint. The
-parked profile covers all six tires. The central frame clears the road by
+six tire contacts while parked and driving. Each rear pair shares a suspension
+point and rolls on two separate hinges. The central frame clears the road by
 0.40 m at rest. Wheel mass and
 load-scaled steering torque support its larger tires.
 

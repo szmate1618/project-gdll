@@ -103,7 +103,8 @@ struct Road {
         require(mesh != nullptr, "Cannot create powertrain road mesh");
         b3CreateMeshShape(floor, &shape, mesh, {1, 1, 1});
         cars.add(rotation * glm::vec3(0, .8f, 0), rotation); cars.setDriven(0, true); tick(120);
-        require(cars.groundedWheels(0) == 4, "Powertrain road fixture needs four supported tires");
+        require(cars.groundedWheels(0) == (config.id=="ural_4320" ? 6 : 4),
+                "Powertrain road fixture needs all tires supported");
     }
     ~Road() { b3DestroyBody(floor); b3DestroyMesh(mesh); }
     void tick(int frames) {
@@ -143,8 +144,9 @@ void accelerationAndHills() {
 void catalogLaunchAndTerminalSpeed() {
     for (const auto& config : viewer::loadVehicleConfigs(TEST_VEHICLE_CONFIGS)) {
         Road road(config); road.cars.drive(0, 1, 0, false); road.tick(180);
-        require(road.speed() > 2 && road.speed() < 18 && road.cars.groundedWheels(0) == 4,
-                "Every catalog engine must launch usefully and keep its four tires supported");
+        require(road.speed() > 2 && road.speed() < 18 &&
+                road.cars.groundedWheels(0) == (config.id=="ural_4320" ? 6 : 4),
+                "Every catalog engine must launch usefully and keep its tires supported");
     }
     Road small(load("fiat_126p_maluch_basic.toml"));
     small.cars.drive(0, 1, 0, false); small.tick(4800);

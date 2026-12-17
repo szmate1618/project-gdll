@@ -198,7 +198,7 @@ void militaryTruckEntryAndDriving(const viewer::VehicleConfig& config) {
         require(std::abs(angle + targets[wheel]) < .15f,
                 "Military truck front tires cannot reach useful loaded steering lock");
     }
-    require(cars.groundedWheels(0) == 4 && glm::length(cars.velocity(0)) < .3f,
+    require(cars.groundedWheels(0) == 6 && glm::length(cars.velocity(0)) < .3f,
             "Military truck stationary steering must retain supported, stationary tires");
     cars.drive(0,0,0,false); tick(90);
     const auto start = cars.pose(0).chassis.center;
@@ -210,7 +210,7 @@ void militaryTruckEntryAndDriving(const viewer::VehicleConfig& config) {
     const auto brakeStart = cars.pose(0).chassis.center;
     cars.drive(0,0,0,true); tick(240);
     require(glm::length(cars.velocity(0)) < .3f &&
-            glm::distance(cars.pose(0).chassis.center,brakeStart) < 12 && cars.groundedWheels(0) == 4,
+            glm::distance(cars.pose(0).chassis.center,brakeStart) < 12 && cars.groundedWheels(0) == 6,
             "Military truck must stop from 8 m/s using its configured heavy-vehicle brakes");
     std::cout << "Military truck road speed=" << roadSpeed
               << " braking distance=" << glm::distance(cars.pose(0).chassis.center,brakeStart) << '\n';
@@ -285,7 +285,7 @@ int main(int argc, char** argv) {
         for (const auto& change : {std::pair<std::string,std::string>{"seat_count = 4","seat_count = 5"},
                  {"seat_count = 4","seat_count = 3"}, {"entry_radius = 2.0","entry_radius = -1.0"},
                  {"weight_kg = 1100.0","weight_kg = nan"}, {"length_m = 4.1000","length_m = -4.1000"},
-                 {"radius_m = 0.2930","radius_m = nan"}}) {
+                 {"radius_m = ","radius_m = nan # "}}) {
             auto text = valid;
             const auto pos = text.find(change.first);
             require(pos != std::string::npos, "Expected field missing from config fixture");
@@ -368,7 +368,8 @@ int main(int argc, char** argv) {
             viewer::prepareVehicleScene(fleet,fleetScene); fleet.beforeStep(seconds);
         });
         for (std::size_t i=0;i<types.size();++i) {
-            require(fleet.groundedWheels(i)==4,"Per-type tire sizes failed to support the car");
+            require(fleet.groundedWheels(i)==(types[i].id=="ural_4320" ? 6 : 4),
+                    "Per-type tire sizes failed to support the car");
             require(std::abs(fleet.pose(i).chassis.center.y-viewer::vehiclePivotHeight)<.18f,
                     "Vehicle settled away from its visual ground plane");
         }

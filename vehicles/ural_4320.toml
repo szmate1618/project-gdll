@@ -21,8 +21,8 @@ center = [0.0000, 1.2295, -1.4766]
 half_extents = [0.9092, 0.8055, 0.5994]
 
 # Chassis-local meters: X right, Y up, -Z forward; ground is Y=-0.68.
-# OI-25 loaded radius and maximum section width. The two rear contacts sit
-# midway between the two visible rear axles (3.525 + 1.400 m wheelbase).
+# OI-25 loaded radius and maximum section width. The rear suspension centers
+# carry two tires each, 0.700 m ahead and behind (3.525 + 1.400 m wheelbase).
 [wheels]
 mass_kg = 150.0
 radius_m = 0.5830
@@ -57,7 +57,7 @@ reverse_max_rpm = 1400.0
 drag_area_m2 = 4.50
 rolling_coefficient = 0.018
 
-# Per proxy wheel, sufficient for the empty truck; existing slip control applies.
+# Per suspension point, split equally between the tires of each rear pair.
 [brakes]
 torque_nm = 6500.0
 

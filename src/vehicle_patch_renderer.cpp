@@ -60,7 +60,7 @@ void VehiclePatchRenderer::add(std::size_t id, std::uint64_t revision, float dis
         place(chassis[3],chassis[0],vehiclePivotHeight,config.dimensions.x*.68f,config.dimensions.z*.60f,.32f);
         const auto count = rolling ? rolling->mounts.size() : wheels.size();
         for (std::size_t i=0; i<count; ++i) {
-            // Both Ural rear axles share the two physical rear contacts.
+            // Both Ural rear axles use the same two rear suspension poses.
             const auto index = i<4 ? i : i-2;
             const auto offset = rolling ? rolling->mounts[i].offset : glm::vec3(0);
             const auto& wheel = wheels[index];

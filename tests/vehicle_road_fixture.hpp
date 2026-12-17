@@ -43,7 +43,8 @@ struct Road {
         b3CreateMeshShape(floor, &shape, mesh, {1, 1, 1});
         cars.add({0, .8f, 0}); cars.setDriven(0, true);
         tick(120);
-        require(cars.groundedWheels(0) == 4, config.name + ": fixture must load all four tires");
+        require(cars.groundedWheels(0) == (config.id=="ural_4320" ? 6 : 4),
+                config.name + ": fixture must load all tires");
     }
     ~Road() {
         b3DestroyBody(floor);

@@ -13,7 +13,7 @@ from .vehicle_lod import append_array
 from .zombie_lod import accessor_array, numeric_attribute
 
 _FREE_RADIUS = .630  # OI-25 unloaded, in metres
-_HALF_BOGIE = .700   # the physics proxy sits midway between the two rear axles
+_HALF_BOGIE = .700   # each rear suspension point sits midway between its two tires
 _CAB_BACK = 1.625    # behind the front axle, factory drawing Fig. 5
 
 

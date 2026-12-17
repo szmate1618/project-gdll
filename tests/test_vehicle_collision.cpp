@@ -2,7 +2,10 @@
 #include "interior_fixture.hpp"
 #include "physics_scene.hpp"
 #include "physics_world.hpp"
+#include "vehicle_collision.hpp"
+#include "vehicle_physics.hpp"
 #include "vehicle_player.hpp"
+#include <box3d/box3d.h>
 #include <iostream>
 #include <stdexcept>
 
@@ -74,6 +77,11 @@ void fleet(const VehicleConfig& type) {
         for (float a : {-.48f,-.2f,0.f,.2f,.48f})
             require(!f.intersects({0,.06f,a*type.dimensions.z}), "Small box obstructed underneath");
         require(f.intersects(type.wheels[0]+vec3(0,vehiclePivotHeight,0)), "Missing front tire contact");
+        // Check the full sidewall below the body, even on a beveled tire.
+        const auto& hub = type.wheels[0];
+        const float outside = hub.x - type.tireWidth*.5f;
+        require(f.intersects({outside-.02f,.10f,hub.z}) && !f.intersects({outside-.06f,.10f,hub.z}),
+                "Front tire sidewall missed its fitted width");
         require(f.blocked({0,roof->height-.05f,z},1.8f) && !f.blocked({0,roof->height+.003f,z},1.8f),
                 "Walking and ground queries disagree on the roof");
     }
@@ -146,6 +154,80 @@ void underneath(const VehicleConfig& type) {
     const auto box = f.boxes.add({0,.055f,-3},vec3(.1f),motion);
     f.tick(60);
     require(f.boxes.pose(box).center.z>2.5f && f.boxes.pose(box).center.y>.04f, "Loose object could not slide under the car");
+}
+
+void replicaTires(const VehicleConfig& type) {
+    Fixture f(type);
+    auto pose = f.cars.pose(0);
+    // At hub height the body overlaps the tire, so probe the bottom edge.
+    const auto p = type.wheels[0];
+    const vec3 bottom{p.x,.06f,p.z};
+    require(f.intersects(bottom), "Replica is missing its neutral tire");
+    pose.wheels[0][3].y += .14f;
+    f.cars.setPose(0,pose,{});
+    require(!f.intersects(bottom), "Replica tire ignored suspension compression");
+    pose.wheels[0][3].y -= .14f;
+    f.cars.setPose(0,pose,{});
+    const auto edge = bottom+vec3(0,0,.25f);
+    require(f.intersects(edge), "Straight replica tire missed the edge of its contact shape");
+    pose.wheels[0] = glm::translate(glm::mat4(1),vec3(pose.wheels[0][3])) *
+        glm::rotate(glm::mat4(1),.7f,vec3(0,1,0)) * glm::mat4(glm::mat3(pose.wheels[0]));
+    f.cars.setPose(0,pose,{});
+    require(f.intersects(bottom) && !f.intersects(edge),
+            "Replica steering left a straight tire behind");
+    const auto count = b3World_GetCounters(f.physics->id());
+    require(count.bodyCount==1 && count.jointCount==0, "Replica created local wheel bodies");
+}
+
+void tandemMass(const VehicleConfig& type) {
+    PhysicsWorld world;
+    VehicleCollision fit(type);
+    VehiclePhysics truck(world,type,fit,{0,vehiclePivotHeight,0},glm::quat(1,0,0,0));
+    truck.activate();
+    float mass = b3Body_GetMass(truck.body);
+    for (auto wheel : truck.wheels) mass += b3Body_GetMass(wheel);
+    for (auto carrier : truck.bogies) mass += b3Body_GetMass(carrier);
+    const auto spinInertia = [&](int i) { return b3Body_GetMassData(truck.wheels[i]).inertia.cy.y; };
+    std::cout << "Truck mass=" << mass << " front inertia=" << spinInertia(0)
+              << " tandem inertia=" << spinInertia(2)+spinInertia(4) << '\n';
+    require(std::abs(mass-type.weightKg)<.01f, "Tandem carriers changed the truck mass");
+    for (int i : {0,1})
+        require(std::abs(spinInertia(i)-spinInertia(i+2)-spinInertia(i+4))<.001f,
+                "Tandem tires changed the spin inertia per suspension point");
+}
+
+void tandemTires(const VehicleConfig& type) {
+    Fixture f(type);
+    const auto check = [&] {
+        const auto pose = f.cars.pose(0);
+        for (int i : {2,3}) {
+            const auto center = vec3(pose.wheels[i][3]);
+            const auto offset = pose.chassis.rotation * vec3(0,0,.7f);
+            require(f.intersects(center-offset) && f.intersects(center+offset),
+                    "Rear tires missed a tandem axle");
+            require(!f.intersects(center), "Invisible wheel between the tandem axles");
+        }
+    };
+    check();
+    f.cars.setDriven(0,true);
+    check();
+    f.tick(120);
+    require(f.cars.groundedWheels(0)==6, "All six tires should touch a level road");
+    f.cars.drive(0,.65f,.2f,false);
+    for (int i=0; i<20; ++i) {
+        f.tick(10);
+        check();
+    }
+    require(glm::length(f.cars.velocity(0))>2, "Tandem contact test never accelerated");
+    f.cars.setDriven(0,false);
+    f.tick(480);
+    require(!f.cars.simulating(0) && b3World_GetCounters(f.physics->id()).jointCount==0,
+            "Settled truck retained its running gear");
+    check();
+    f.cars.setDriven(0,true);
+    f.tick(60);
+    check();
+    require(f.cars.groundedWheels(0)==6, "Reactivating the truck lost a tire");
 }
 
 void blockedRider(const VehicleConfig& type) {
@@ -245,6 +327,8 @@ int main() {
             std::cout << type.id << '\n';
             fleet(type);
             if (type.id=="ural_4320") {
+                tandemMass(type);
+                tandemTires(type);
                 payload(type,1.420f,1.3f);
                 rider(type,1.420f,1.3f,true);
                 rider(type,1.420f,3.26f,true); // Tight against a moving rear board.
@@ -255,6 +339,7 @@ int main() {
                 rider(type,.649f,.6f,false);
                 openBedRide(type);
             } else if (type.id=="volkswagen_golf_mk1_1983") {
+                replicaTires(type);
                 underneath(type);
                 blockedRider(type);
                 payload(type,1.36f,.3f);

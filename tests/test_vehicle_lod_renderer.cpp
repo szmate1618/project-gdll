@@ -53,6 +53,19 @@ bool validateAssets(const std::filesystem::path& models,const viewer::VehicleCon
     const bool truck=type.id=="ural_4320";
     require(rolling && rolling->mounts.size()==(truck ? 6u : 4u),
             "Missing road wheel or invalid fit. Rebuild the vehicle LoDs");
+    // Measure against the indexed LOD0 tires even if physics and rendering
+    // run separately. Allow small size differences on asymmetric models.
+    for (std::size_t i=0; i<rolling->mounts.size(); ++i) {
+        const auto offset = rolling->mounts[i].offset;
+        const float dz = truck && i>=2 ? (i<4 ? -.7f : .7f) : 0.f;
+        require(std::abs(offset.x)<.001f && std::abs(offset.z-dz)<.001f && std::abs(offset.y)<.016f,
+                "Tire contact missed a visible hub");
+        if (rolling->rounded) {
+            const auto& tire = rolling->rounded->tires[i];
+            require(std::abs(type.tireRadius-tire.radius)<.016f &&
+                    std::abs(type.tireWidth-2*tire.halfWidth)<.005f, "Tire missed the visible tread");
+        }
+    }
     if (rolling->rounded) {
         const auto& profile = *rolling->rounded;
         for (std::size_t i=0; i<profile.tires.size(); ++i) {
@@ -74,6 +87,18 @@ bool validateAssets(const std::filesystem::path& models,const viewer::VehicleCon
         return true;
     }
     const auto mesh=viewer::rollingWheelMesh(*rolling);
+    if (!truck) {
+        glm::vec3 low(10), high(-10);
+        for (auto index : mesh.indices) {
+            const auto p = mesh.vertices.at(index).position;
+            low = glm::min(low,p);
+            high = glm::max(high,p);
+        }
+        for (const auto& mount : rolling->mounts)
+            require(std::abs(type.tireRadius-(high.y-low.y)*mount.radiusScale*.5f)<.016f &&
+                    std::abs(type.tireWidth-(high.x-low.x)*mount.widthScale)<.005f,
+                    "Atlas tire contact missed the visible tread");
+    }
     std::size_t rejoined = 0;
     for (const auto& part : near.primitives) rejoined += part.indices.size();
     require(near.draws.size()+1==draws && near.primitives.size()==near.draws.size() && rejoined==indices,

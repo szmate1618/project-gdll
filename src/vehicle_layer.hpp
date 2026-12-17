@@ -9,11 +9,12 @@
 namespace viewer {
 struct VehicleCollision;
 // Runtime meters, Y up; the car's local forward is -Z, wheel axle is X.
-// Parked cars use one static compound. Active cars add four suspended wheels.
+// Parked cars use one static compound. Four suspension points carry four
+// rolling tires, or six on the Ural with a tandem pair on each rear point.
 // The shared physics world must outlive this layer.
 struct VehiclePose {
     BoxPose chassis; // Pivot and inertia bounds. Use the collision profile for contacts.
-    std::array<glm::mat4, 4> wheels;
+    std::array<glm::mat4, 4> wheels; // Suspension centers and spin, FL/FR/RL/RR.
     bool brakeLights = false, reverseLights = false;
 };
 class VehicleLayer {
@@ -56,8 +57,8 @@ public:
     // Wake parked cars in moving vehicles' swept bounds, then update controls.
     // Run before nearby scene/door preparation and each shared fixed solve.
     void beforeStep(float seconds);
-    std::array<WheelTraction, 4> wheelTraction(std::size_t car) const; // Last fixed-step sample, FL/FR/RL/RR.
-    int groundedWheels(std::size_t car) const;
+    std::array<WheelTraction, 4> wheelTraction(std::size_t car) const; // Per suspension point, combined on tandems.
+    int groundedWheels(std::size_t car) const; // Actual supported tires, 0 to 6.
     bool overlaps(glm::vec3 minimum, glm::vec3 maximum) const;
     void appendContacts(glm::vec3 feet, float radius, float height, float skin,
                         std::vector<Contact>& contacts) const;

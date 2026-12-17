@@ -18,6 +18,12 @@ glm::quat rotation(b3BodyId body) {
     return {q.s, q.v.x, q.v.y, q.v.z};
 }
 b3Vec3 vector(glm::vec3 v) { return {v.x, v.y, v.z}; }
+b3Quat quaternion(glm::quat q) { return {{q.x,q.y,q.z},q.w}; }
+// Joint X is suspension up and Z is the spin axis across the chassis.
+const auto jointFrame = glm::quat_cast(glm::mat3({0,1,0}, {0,0,1}, {1,0,0}));
+// Split the rear station's original unsprung mass between the sliding carrier
+// and its two rotating wheels. Neither payload nor chassis mass changes.
+constexpr float carrierFraction = 1.f / 3.f;
 // Retain the original tuned mass distribution independently of contact geometry.
 glm::vec3 bodyScale(const VehicleConfig& config) {
     auto dimensions = config.dimensions;
@@ -61,12 +67,15 @@ VehiclePhysics::~VehiclePhysics() {
     }
 }
 void VehiclePhysics::destroyWheels() {
-    // Destroying a wheel also destroys its suspension joint.
-    for (auto& wheel : wheels) if (b3Body_IsValid(wheel)) {
-        world.untrackBodyMotion(wheel);
-        b3DestroyBody(wheel);
-        wheel = {};
-    }
+    // Removing the rolling bodies and any carriers removes their joints.
+    const auto destroy = [&](b3BodyId& id) {
+        if (!b3Body_IsValid(id)) return;
+        world.untrackBodyMotion(id);
+        b3DestroyBody(id);
+        id = {};
+    };
+    for (auto& wheel : wheels) destroy(wheel);
+    for (auto& bogie : bogies) destroy(bogie);
     joints = {}; tireShapes = {}; traction = {};
 }
 void VehiclePhysics::attachParkedTires() {
@@ -74,8 +83,61 @@ void VehiclePhysics::attachParkedTires() {
     shape.filter = filter;
     shape.density = 0.f;
     shape.baseMaterial.friction = rollingTireFriction;
-    for (std::size_t i=0; i<collision.parkedTires.size(); ++i)
-        parkedTires[i] = b3CreateHullShape(body,&shape,collision.parkedTires[i].get());
+    parkedAxles.fill({1,0,0});
+    for (std::size_t i=0; i<collision.tires.size(); ++i)
+        parkedTires[i] = b3CreateHullShape(body,&shape,collision.tires[i].parked.get());
+}
+
+void VehiclePhysics::fitParkedTires(glm::vec3 center, glm::quat orientation) {
+    // Replicas and settled cars keep one compound body. Follow compression
+    // and steering in chassis space, ignoring spin and sub-centimeter jitter.
+    const auto inverse = glm::conjugate(orientation);
+    for (std::size_t i=0; i<collision.tires.size(); ++i) {
+        const auto& tire = collision.tires[i];
+        const auto& pose = storedWheels[tire.suspension];
+        const auto p = inverse * (glm::vec3(pose[3])-center) + glm::vec3(0,0,tire.offsetZ);
+        const auto axis = (inverse * glm::normalize(glm::quat_cast(glm::mat3(pose)))) * glm::vec3(0,1,0);
+        const auto old = b3Shape_GetHull(parkedTires[i])->center;
+        if (glm::distance(p,glm::vec3(old.x,old.y,old.z)) < .005f &&
+            glm::distance(axis,parkedAxles[i]) * config.tireRadius < .005f) continue;
+        const glm::quat q(glm::vec3(0,1,0),axis);
+        auto* hull = b3CloneAndTransformHull(collision.tire.get(),{vector(p),quaternion(q)},{1,1,1});
+        if (!hull) throw std::runtime_error("Cannot fit parked tire");
+        b3Shape_SetHull(parkedTires[i],hull);
+        b3DestroyHull(hull);
+        parkedAxles[i] = axis;
+    }
+}
+
+void VehiclePhysics::createBogie(std::size_t station, float gravity) {
+    // Keep the two hubs separated along chassis Z as the tires spin. The
+    // carrier only moves vertically and has no solid between the two wheels.
+    auto def = b3DefaultBodyDef();
+    def.type = b3_dynamicBody;
+    def.position = vector(glm::vec3(storedWheels[station][3]));
+    def.rotation = b3Body_GetRotation(body);
+    auto& carrier = bogies[station-2];
+    carrier = b3CreateBody(world.id(), &def);
+    world.trackBodyMotion(carrier, revision);
+    const float mass = config.wheelMassKg * carrierFraction;
+    const float span = std::abs(collision.tires[station].offsetZ);
+    const auto beam = b3MakeBoxHull(.5f*config.tireWidth,.15f,span);
+    b3Body_SetMassData(carrier,b3ComputeHullMass(&beam.base,mass/beam.base.volume));
+
+    auto suspension = b3DefaultWheelJointDef();
+    configureVehicleSuspension(suspension, config, b3Body_GetMassData(body), station, gravity, mass);
+    auto slide = b3DefaultPrismaticJointDef();
+    slide.base.bodyIdA = body;
+    slide.base.bodyIdB = carrier;
+    slide.base.localFrameA.p = suspension.base.localFrameA.p;
+    slide.base.localFrameA.q = slide.base.localFrameB.q = quaternion(jointFrame);
+    slide.enableSpring = true;
+    slide.hertz = suspension.suspensionHertz;
+    slide.dampingRatio = suspension.suspensionDampingRatio;
+    slide.enableLimit = true;
+    slide.lowerTranslation = suspension.lowerSuspensionLimit;
+    slide.upperTranslation = suspension.upperSuspensionLimit;
+    b3CreatePrismaticJoint(world.id(), &slide);
 }
 void VehiclePhysics::activate() {
     if (detailed) return;
@@ -95,7 +157,7 @@ void VehiclePhysics::activate() {
     b3Body_SetMassData(body,mass);
     auto shape = b3DefaultShapeDef();
     shape.filter = filter;
-    shape.density = config.wheelMassKg / (3.14159265f * config.tireRadius * config.tireRadius * config.tireWidth);
+    const float densityPerWheel = config.wheelMassKg / collision.tire->volume;
     shape.baseMaterial.friction = rollingTireFriction;
     auto wheelDefinition = b3DefaultBodyDef();
     wheelDefinition.type = b3_dynamicBody;
@@ -105,24 +167,44 @@ void VehiclePhysics::activate() {
     wheelDefinition.angularDamping = 0;
     const auto axle = glm::angleAxis(-glm::half_pi<float>(), glm::vec3(0, 0, 1));
     const float gravity = std::abs(b3World_GetGravity(world.id()).y);
-    for (std::size_t i = 0; i < 4; ++i) {
-        const auto p = glm::vec3(storedWheels[i][3]);
-        const auto wheelQ = glm::quat_cast(glm::mat3(storedWheels[i]));
+    const auto localB = glm::conjugate(axle) * jointFrame;
+    const auto orientation = rotation(body);
+    for (std::size_t i = 0; i < collision.tires.size(); ++i) {
+        const auto& tire = collision.tires[i];
+        const auto& mount = storedWheels[tire.suspension];
+        const auto p = glm::vec3(mount[3]) + orientation * glm::vec3(0,0,tire.offsetZ);
+        const auto wheelQ = glm::quat_cast(glm::mat3(mount));
         wheelDefinition.position = {p.x, p.y, p.z};
         wheelDefinition.rotation = {{wheelQ.x, wheelQ.y, wheelQ.z}, wheelQ.w};
         wheels[i] = b3CreateBody(world.id(), &wheelDefinition);
         world.trackBodyMotion(wheels[i], revision);
+        shape.density = densityPerWheel * tire.share() * (tire.offsetZ == 0 ? 1.f : 1-carrierFraction);
         tireShapes[i] = b3CreateHullShape(wheels[i], &shape, collision.tire.get());
         b3Shape_SetTireAxle(tireShapes[i], {0, 1, 0});
+        if (tire.offsetZ != 0) {
+            // The powertrain limits torque using one wheel's inertia per
+            // station. Keep that inertia split between the two spinning
+            // tires even though the carrier holds part of the linear mass.
+            auto rolling = b3Body_GetMassData(wheels[i]);
+            rolling.inertia = b3MulSM(1.f/(1-carrierFraction), rolling.inertia);
+            b3Body_SetMassData(wheels[i], rolling);
+            if (i == tire.suspension) createBogie(tire.suspension, gravity);
+            auto hinge = b3DefaultRevoluteJointDef();
+            hinge.base.bodyIdA = bogies[tire.suspension-2];
+            hinge.base.bodyIdB = wheels[i];
+            hinge.base.localFrameA.p = {0,0,tire.offsetZ};
+            hinge.base.localFrameA.q = quaternion(jointFrame);
+            hinge.base.localFrameB.q = quaternion(localB);
+            hinge.enableMotor = true;
+            joints[i] = b3CreateRevoluteJoint(world.id(), &hinge);
+            continue;
+        }
         auto joint = b3DefaultWheelJointDef();
         joint.base.bodyIdA = body;
         joint.base.bodyIdB = wheels[i];
-        configureVehicleSuspension(joint, config, b3Body_GetMassData(body), i, gravity);
-        // Joint X = suspension up, Z = axle right, Y = car forward (+Z).
-        const auto frame = glm::quat_cast(glm::mat3({0, 1, 0}, {0, 0, 1}, {1, 0, 0}));
-        const auto localB = glm::conjugate(axle) * frame;
-        joint.base.localFrameA.q = {{frame.x, frame.y, frame.z}, frame.w};
-        joint.base.localFrameB.q = {{localB.x, localB.y, localB.z}, localB.w};
+        configureVehicleSuspension(joint, config, b3Body_GetMassData(body), i, gravity, config.wheelMassKg);
+        joint.base.localFrameA.q = quaternion(jointFrame);
+        joint.base.localFrameB.q = quaternion(localB);
         joint.enableSteering = i < 2;
         // A compliant steering joint and rigid tire contacts can feed yaw
         // oscillation back into each other. Hold the commanded lock firmly
@@ -150,6 +232,7 @@ void VehiclePhysics::park() {
     b3Body_SetType(body, b3_staticBody);
     b3Body_SetBullet(body, false);
     attachParkedTires();
+    fitParkedTires(position(body),rotation(body));
     detailed = false;
     replicatedVelocity = {};
     throttle = steering = steeringAngle = 0;
@@ -161,8 +244,12 @@ void VehiclePhysics::park() {
 VehiclePose VehiclePhysics::pose(std::size_t index) const {
     VehiclePose result{{index, position(body), inertiaHalfExtents(config), rotation(body)}, storedWheels,
                        brakeLights, reverseLights};
-    if (detailed) for (std::size_t i = 0; i < 4; ++i)
-        result.wheels[i] = glm::translate(glm::mat4(1), position(wheels[i])) * glm::mat4_cast(rotation(wheels[i]));
+    if (detailed) for (std::size_t i = 0; i < 4; ++i) {
+        // The four published poses use the carrier center and the leading
+        // tire's rotation for each tandem pair, as expected by the renderer.
+        const auto anchor = collision.tires[i].offsetZ != 0 ? bogies[i-2] : wheels[i];
+        result.wheels[i] = glm::translate(glm::mat4(1), position(anchor)) * glm::mat4_cast(rotation(wheels[i]));
+    }
     return result;
 }
 void VehiclePhysics::setLights(bool braking, bool reversing) {
@@ -191,11 +278,21 @@ void VehiclePhysics::setPose(const VehiclePose& pose, glm::vec3 velocity) {
         }
     };
     set(body, pose.chassis.center, pose.chassis.rotation);
-    for (std::size_t i = 0; i < 4; ++i) {
-        if (detailed) set(wheels[i], glm::vec3(pose.wheels[i][3]), glm::quat_cast(glm::mat3(pose.wheels[i])));
-        else if (storedWheels[i] != pose.wheels[i]) ++revision;
+    if (detailed) {
+        for (std::size_t i = 0; i < collision.tires.size(); ++i) {
+            const auto& tire = collision.tires[i];
+            const auto& mount = pose.wheels[tire.suspension];
+            const auto center = glm::vec3(mount[3]);
+            if (tire.offsetZ != 0 && i == tire.suspension)
+                set(bogies[i-2], center, pose.chassis.rotation);
+            set(wheels[i], center + pose.chassis.rotation * glm::vec3(0,0,tire.offsetZ),
+                glm::quat_cast(glm::mat3(mount)));
+        }
+    } else if (storedWheels != pose.wheels) {
+        ++revision;
     }
     storedWheels = pose.wheels;
+    if (!detailed) fitParkedTires(pose.chassis.center,pose.chassis.rotation);
     replicatedVelocity = velocity;
     setLights(pose.brakeLights, pose.reverseLights);
 }
@@ -207,7 +304,8 @@ std::optional<b3AABB> VehiclePhysics::sweptBounds(float seconds) const {
     const glm::vec3 travel = glm::vec3(velocity.x, velocity.y, velocity.z) * seconds;
     auto lowerTravel = glm::min(travel, glm::vec3(0));
     auto upperTravel = glm::max(travel, glm::vec3(0));
-    for (const auto wheel : wheels) {
+    for (std::size_t i=0; i<collision.tires.size(); ++i) {
+        const auto wheel = wheels[i];
         const auto box = b3Body_ComputeAABB(wheel);
         minimum = glm::min(minimum, glm::vec3(box.lowerBound.x, box.lowerBound.y, box.lowerBound.z));
         maximum = glm::max(maximum, glm::vec3(box.upperBound.x, box.upperBound.y, box.upperBound.z));
@@ -229,6 +327,27 @@ std::optional<b3AABB> VehiclePhysics::sweptBounds(float seconds) const {
     const glm::vec3 padding(.1f + angularTravel);
     return b3AABB{vector(minimum + lowerTravel - padding), vector(maximum + upperTravel + padding)};
 }
+std::array<WheelTraction, 4> VehiclePhysics::suspensionTraction() const {
+    std::array<WheelTraction, 4> result{traction[0],traction[1],traction[2],traction[3]};
+    for (std::size_t i = 4; i < collision.tires.size(); ++i) {
+        auto& a = result[collision.tires[i].suspension];
+        const auto& b = traction[i];
+        if (b.motion == WheelMotion::Airborne) continue;
+        if (a.motion == WheelMotion::Airborne) { a = b; continue; }
+        a.normalForce += b.normalForce;
+        const float weight = a.normalForce > 0 ? b.normalForce / a.normalForce : .5f;
+        a.forwardSpeed = glm::mix(a.forwardSpeed,b.forwardSpeed,weight);
+        a.longitudinalSlip = glm::mix(a.longitudinalSlip,b.longitudinalSlip,weight);
+        a.lateralSlip = glm::mix(a.lateralSlip,b.lateralSlip,weight);
+        a.friction = glm::mix(a.friction,b.friction,weight);
+        a.lateralFriction = glm::mix(a.lateralFriction,b.lateralFriction,weight);
+        a.longitudinalSliding |= b.longitudinalSliding;
+        a.lateralSliding |= b.lateralSliding;
+        if (b.motion == WheelMotion::Sliding) a.motion = b.motion;
+    }
+    return result;
+}
+
 bool VehiclePhysics::canPark(float seconds) {
     if (driven) { settlingSeconds = 0; return false; }
     const auto v = b3Body_GetLinearVelocity(body), w = b3Body_GetAngularVelocity(body);
@@ -236,7 +355,7 @@ bool VehiclePhysics::canPark(float seconds) {
     bool supported = !b3Body_IsAwake(body);
     if (quiet && !supported) {
         int grounded = 0;
-        for (const auto& wheel : traction) grounded += wheel.motion != WheelMotion::Airborne;
+        for (const auto& wheel : suspensionTraction()) grounded += wheel.motion != WheelMotion::Airborne;
         supported = grounded >= 2;
     }
     settlingSeconds = quiet && supported ? settlingSeconds + seconds : 0;

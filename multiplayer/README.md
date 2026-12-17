@@ -1193,8 +1193,10 @@ arc for yaw, pitch and roll. A first sample, gaps exceeding 250 ms, and turns
 faster than 360 degrees/second reset angular prediction. A car omitted from a
 newer complete snapshot holds its confirmed orientation.
 
-All four wheels follow the predicted chassis translation and rotation while
-retaining their latest confirmed relative steering, spin and suspension poses.
+Four wheel assembly poses follow the predicted chassis translation and rotation
+while retaining their latest confirmed relative steering, spin and suspension.
+Replica tire colliders follow changes in steering and suspension. Each rear
+pose on the Ural positions two tire contacts at the actual rear axles.
 Driver and passenger cameras follow their seats on the same displayed car,
 including the driver's third-person view, with local mouse look and world-up
 camera orientation. Position and orientation extrapolation hold at 250 ms of

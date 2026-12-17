@@ -9,7 +9,7 @@ at startup; the default spawned car uses `toyota_corolla_1999.toml`.
 | --- | --- |
 | `name` | Display name used by the entry action |
 | `seat_count` | Number of seats, from 1 to 4; must match the `[[seats]]` tables |
-| `weight_kg` | Total gameplay mass; the chassis uses this minus the four physical wheels |
+| `weight_kg` | Total gameplay mass including four wheel assemblies |
 | `[dimensions]` | `length_m` real-car fitting target; `width_m` and `height_m` measured fitted mesh bounds, including mirrors |
 | `[dimensions].body_width_m` (optional) | Body width excluding mirrors, used for chassis collision and inertia; absent uses `width_m` |
 | `[chassis].half_height_m` (optional) | Half-height of the inertia box about the shared pivot. Defaults to the scaled car fit |
@@ -19,10 +19,10 @@ at startup; the default spawned car uses `toyota_corolla_1999.toml`.
 | `[engine]` (optional) | RPM limits, launch RPM, torque curve in N·m and throttle-release engine braking |
 | `[transmission]` (optional) | Forward/reverse ratios, final drive, automatic shift thresholds/delay and reverse RPM limit |
 | `[resistance]` (optional) | Aerodynamic `drag_area_m2` (Cd × frontal area) and dimensionless `rolling_coefficient` |
-| `[brakes].torque_nm` (optional) | Maximum service-brake torque per physical wheel; defaults to 1,400 N·m; shared slip control still applies |
-| `[wheels].radius_m`, `width_m` | Per-type physical tire cylinder dimensions in meters |
-| `[wheels].mass_kg` (optional) | Mass per physical wheel, default 25 kg; also used for wheel inertia and suspension tuning |
-| `[wheels]` | `front_left`, `front_right`, `rear_left`, `rear_right` wheel centers |
+| `[brakes].torque_nm` (optional) | Maximum service-brake torque per suspension point, default 1,400 N·m |
+| `[wheels].radius_m`, `width_m` | Loaded tire radius and full sidewall width in meters |
+| `[wheels].mass_kg` (optional) | Unsprung mass per suspension point, default 25 kg |
+| `[wheels]` | `front_left`, `front_right`, `rear_left`, `rear_right` loaded suspension centers |
 | `[headlights]` | `left` and `right` light-emitter positions |
 | `[[seats]].eye_position` | Seated player's eye/camera position |
 | `[[seats]].entry_position` | Center of the entry action's interaction region |
@@ -31,9 +31,14 @@ at startup; the default spawned car uses `toyota_corolla_1999.toml`.
 
 All coordinates are chassis-local meters: **X right, Y up, -Z forward**, with
 origin at a common pivot 0.68 m above the neutral tire support plane. Wheel
-centers are suspension anchors at rest; tire bottoms lie at local Y=-0.68.
-Headlight beams
-follow chassis rotation and point forward with the existing downward tilt.
+centers are suspension anchors at rest. Tire bottoms lie at local Y=-0.68.
+Passenger car hubs use the indexed LOD0 tire positions. Where tire sizes
+differ slightly, the common radius and width are midway between the smallest
+and largest measurements. Tires wider than their radius, such as the Corolla's,
+use beveled shoulders so the full sidewall can hit a curb while the narrower
+tread contacts the road. The physics server only needs the TOML data.
+Headlight beams follow chassis rotation and point forward with the existing
+downward tilt.
 
 Seat order is fixed: **0 front-left driver, 1 front-right, 2 rear-left, 3 rear-right**.
 For fewer seats, omit seats from the end and update `seat_count`. Only seat 0
@@ -62,8 +67,8 @@ on nearby LOD0 vehicles. [Collision profiles](../src/vehicle_collision.cpp)
 use a raised body and a tapered cabin with a flat roof for passenger cars,
 and individual cab and deck parts for the trucks. Heights are measured from
 the neutral road plane. Custom types get a raised body and a box cabin.
-All body shapes persist through activation. Parked tire cylinders share the
-static car body. Driver entry activates four suspended wheels which return to
+All body shapes persist through activation. Parked tire hulls share the
+static car body. Driver entry activates four or six rolling tires which return to
 fixed tire contacts after braking and settling. Passenger-only occupancy does
 not activate suspension. See [vehicle LoDs and fitting](../assets/vehicles/README.md#vehicle-lods).
 
@@ -89,7 +94,7 @@ inside/outside wheel speeds. One slipping tire can raise engine RPM to fuel cut
 and limit the torque available to its partners, including through the open AWD
 center differential. Wheel torques have equal and opposite chassis reactions;
 airborne tires can spin without supplying horizontal propulsion. Service brakes
-act on all four wheels, including undriven and airborne tires.
+act on every wheel, including undriven and airborne tires.
 Above 3 m/s, per-wheel braking slip control releases excessive brake pressure
 and reserves tire grip for steering. At parking speeds and on airborne wheels,
 the brakes retain their full holding torque.
@@ -183,7 +188,7 @@ the shared road-car default:
 | `center_of_mass_height_m` | 0.52 | Chassis COM above the neutral tire support plane; 0.2–1.2 m, within vehicle height |
 | `front_weight_fraction` | 0.55 | Fraction of sprung chassis mass supported by the front axle; 0.25–0.75 |
 
-Each wheel supports half its axle's sprung mass plus its configured wheel mass
+Each suspension point supports its share of the sprung mass plus the wheel assembly
 (25 kg by default). The chassis
 COM lies between the axle midpoints according to the configured weight fraction.
 Spring stiffness and damping are derived from each corner's sprung mass, then
@@ -250,21 +255,24 @@ WASD, Space braking and the existing third-person camera work as for other cars.
 `ural_4320.toml` joins the normal seeded vehicle population in standalone and
 multiplayer. It uses a 7.366 m length and 8,020 kg empty mass reference, a diesel
 torque curve, five automatically shifted gears and 6,500 N·m service-brake torque
-per physical wheel. The 0.28 m inertia half-height retains the driving tune.
+per suspension point. The 0.28 m inertia half-height retains the driving tune.
 The physical frame has 0.40 m neutral ground clearance. Steering torque scales
 with supported tire load and radius above the existing car baseline.
-Each physical wheel weighs 150 kg, a gameplay estimate for the large truck tires
-and four-contact representation of the rear bogie.
+Each front wheel and each rear assembly weighs 150 kg. Each rear assembly splits
+that mass equally between its sliding carrier and the two wheels. The pair
+retains the same combined spin inertia as one front wheel.
 Engine, gearing, drag and suspension remain gameplay estimates.
 Two usable cab seats follow the game's left-driver/right-passenger convention;
 the reference truck's three-person bench and cargo passengers are not simulated.
 
 The 2.50 m body collider excludes the mirrors, which span 2.82 m. The six
-visible wheels use a 2.00 m track and 3.525 + 1.400 m axle spacing. The four
-physical contacts use a 0.583 m loaded tire radius, with the rear pair at the
-midpoint of the rear bogie. Each side's rear pair shares spin and suspension
-travel, with both hubs offset along the chassis. The spare remains fixed.
-The parked truck has six tire contacts. The 3.90 × 2.378 m cargo floor at
+visible wheels use a 2.00 m track and 3.525 + 1.400 m axle spacing. All six
+tire contacts use a 0.583 m loaded radius, both parked and driving. Each rear
+pair shares vertical suspension travel. Its wheels spin on separate hinges
+0.70 m ahead of and behind the carrier center. Each gets half the pair's
+drive and brake torque with independent slip control. Powertrain input uses
+the pair's mean spin. The spare remains fixed.
+The 3.90 × 2.378 m cargo floor at
 1.42 m is enclosed by side walls, a 0.885 m tailgate and a solid cover with
 1.505 m interior headroom. The lower rear curtain leaves a 0.49 m opening
 above the gate. Players can [climb through the back](../docs/VIEWER.md#prototype-vehicles)

@@ -204,7 +204,7 @@ void appendRollingWheels(const RollingWheels& wheels, const glm::mat4& chassis,
     for (std::size_t i=0; i<wheels.mounts.size(); ++i) {
         // Box3D's cylinder axle is +Y. Undo its neutral -90 degree Z turn,
         // then turn the left wheels 180 degrees about local up (no reflection).
-        // Both tandem hubs follow the same rear contact. Offset them in the
+        // Both tandem hubs follow the same carrier. Offset them in the
         // chassis frame so spinning the wheel cannot orbit the axle center.
         const auto& w = poses[i<4 ? i : i-2];
         const auto& mount = wheels.mounts[i];

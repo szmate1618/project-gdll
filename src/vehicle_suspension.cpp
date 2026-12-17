@@ -20,7 +20,7 @@ float vehicleWheelSupportMass(const VehicleConfig& config, std::size_t wheel) {
     return sprungMass(config, wheel) + config.wheelMassKg;
 }
 void configureVehicleSuspension(b3WheelJointDef& joint, const VehicleConfig& config,
-                               const b3MassData& chassis, std::size_t wheel, float gravity) {
+                               const b3MassData& chassis, std::size_t wheel, float gravity, float attachedMass) {
     const auto& s = config.suspension;
     const float frequency = wheel < 2 ? s.frontFrequencyHz : s.rearFrequencyHz;
     const float damping = wheel < 2 ? s.frontDampingRatio : s.rearDampingRatio;
@@ -34,7 +34,7 @@ void configureVehicleSuspension(b3WheelJointDef& joint, const VehicleConfig& con
     const auto lever = glm::cross(anchor - glm::vec3(chassis.center.x, chassis.center.y, chassis.center.z), glm::vec3(0, 1, 0));
     const auto& i = chassis.inertia;
     const glm::mat3 inertia({i.cx.x, i.cx.y, i.cx.z}, {i.cy.x, i.cy.y, i.cy.z}, {i.cz.x, i.cz.y, i.cz.z});
-    const float inverseMass = 1 / chassis.mass + 1 / config.wheelMassKg + glm::dot(lever, glm::inverse(inertia) * lever);
+    const float inverseMass = 1 / chassis.mass + 1 / attachedMass + glm::dot(lever, glm::inverse(inertia) * lever);
     // Box3D derives stiffness/damping from the two-body joint effective mass.
     // Convert body ride settings so k=m_sprung*omega^2 and c=2*zeta*m_sprung*omega.
     const float massRatio = std::sqrt(mass * inverseMass);

@@ -36,12 +36,14 @@ struct VehicleLayer::Impl {
         auto& car=*cars.at(index);
         if(car.detailed) return;
         car.activate();
-        for(auto wheel:car.wheels) owners.emplace(b3StoreBodyId(wheel),index);
+        for (std::size_t i=0; i<car.collision.tires.size(); ++i)
+            owners.emplace(b3StoreBodyId(car.wheels[i]),index);
         simulated.push_back(index);
     }
     void park(std::size_t index) {
         auto& car=*cars[index];
-        for(auto wheel:car.wheels) owners.erase(b3StoreBodyId(wheel));
+        for (std::size_t i=0; i<car.collision.tires.size(); ++i)
+            owners.erase(b3StoreBodyId(car.wheels[i]));
         car.park();
     }
     void activateInTravel(float seconds) {
@@ -184,11 +186,13 @@ void VehicleLayer::beforeStep(float seconds) {
         const float speed = glm::length(velocity);
         const auto forward = rotation(c->body) * glm::vec3(0, 0, -1);
         const auto chassisAngularVelocity = vector(b3Body_GetAngularVelocity(c->body));
-        std::array<glm::vec3, 4> axles;
-        std::array<float, 4> spinRates;
-        for (int i = 0; i < 4; ++i) {
+        std::array<glm::vec3, 6> axles;
+        std::array<float, 4> spinRates{};
+        const auto& tires = c->collision.tires;
+        for (std::size_t i = 0; i < tires.size(); ++i) {
             axles[i] = vector(b3Body_GetWorldVector(c->wheels[i], {0, 1, 0}));
-            spinRates[i] = glm::dot(vector(b3Body_GetAngularVelocity(c->wheels[i])) - chassisAngularVelocity, axles[i]);
+            const auto spin = glm::dot(vector(b3Body_GetAngularVelocity(c->wheels[i])) - chassisAngularVelocity, axles[i]);
+            spinRates[tires[i].suspension] += tires[i].share() * spin;
         }
         const auto drive = advanceVehiclePowertrain(c->config, c->powertrain, vehicleDrivenSpinRate(c->config, spinRates),
             c->throttle, c->brake, glm::dot(velocity, forward), seconds);
@@ -201,24 +205,32 @@ void VehicleLayer::beforeStep(float seconds) {
         const auto frontAngles = vehicleFrontSteeringAngles(c->config, c->steeringAngle);
         const auto driveTorques = vehicleDriveTorques(c->config, drive.wheelTorque);
         float normalLoad = 0;
-        for (int i = 0; i < 4; ++i) {
+        for (std::size_t i = 0; i < tires.size(); ++i) {
             const auto j = c->joints[i];
             if (i < 2) b3WheelJoint_SetTargetSteeringAngle(j, frontAngles[i]);
+            const auto station = tires[i].suspension;
+            const float share = tires[i].share();
             auto& traction = c->traction[i];
-            traction = sampleWheelTraction(c->wheels[i], traction, seconds, vehicleWheelSupportMass(c->config, i) * gravity);
+            traction = sampleWheelTraction(c->wheels[i], traction, seconds,
+                vehicleWheelSupportMass(c->config, station) * gravity * share);
             normalLoad += traction.normalForce;
             b3Shape_SetFriction(c->tireShapes[i], traction.friction);
             // Cylinder-local Y is its axle. Spinning preserves this axis;
             // steering and chassis tilt rotate it into the current contact frame.
             b3Shape_SetFrictionAxle(c->tireShapes[i], {0, 1, 0}, traction.lateralFriction);
-            // Service brakes still act on all four wheels. Drive torque is
-            // independent of support: a lifted driven tire can freely spin.
-            b3WheelJoint_EnableSpinMotor(j, drive.brake);
-            b3WheelJoint_SetMaxSpinTorque(j, drive.brake ?
-                vehicleBrakeTorque(traction, c->config.tireRadius, c->config.serviceBrakeTorqueNm) : 0);
-            b3WheelJoint_SetSpinMotorSpeed(j, 0);
-            if (driveTorques[i] != 0) {
-                const auto torque = axles[i] * driveTorques[i];
+            // Each tandem keeps one drive and brake budget, with separate
+            // slip control on each of its two contact patches.
+            const float brakeTorque = drive.brake ?
+                vehicleBrakeTorque(traction, c->config.tireRadius, c->config.serviceBrakeTorqueNm * share) : 0;
+            if (tires[i].offsetZ != 0) {
+                b3RevoluteJoint_EnableMotor(j, drive.brake);
+                b3RevoluteJoint_SetMaxMotorTorque(j, brakeTorque);
+            } else {
+                b3WheelJoint_EnableSpinMotor(j, drive.brake);
+                b3WheelJoint_SetMaxSpinTorque(j, brakeTorque);
+            }
+            if (driveTorques[station] != 0) {
+                const auto torque = axles[i] * (driveTorques[station] * share);
                 b3Body_ApplyTorque(c->wheels[i], vector(torque), true);
                 b3Body_ApplyTorque(c->body, vector(-torque), true);
             }
@@ -230,7 +242,7 @@ void VehicleLayer::beforeStep(float seconds) {
         const auto orientation = rotation(c->body);
         if ((orientation * glm::vec3(0, 1, 0)).y > .75f) {
             const auto assistance = vehicleCorneringAssist(c->config, c->steeringAngle,
-                glm::conjugate(orientation) * velocity, chassisAngularVelocity.y, drive.brake, c->traction);
+                glm::conjugate(orientation) * velocity, chassisAngularVelocity.y, drive.brake, c->suspensionTraction());
             const auto inverseInertia = b3Body_GetWorldInverseRotationalInertia(c->body);
             const float inverseYawInertia = b3Dot({0, 1, 0}, b3MulMV(inverseInertia, {0, 1, 0}));
             if (assistance.yawAcceleration != 0 && inverseYawInertia > 0)
@@ -248,13 +260,14 @@ void VehicleLayer::beforeStep(float seconds) {
     }
 }
 std::array<WheelTraction, 4> VehicleLayer::wheelTraction(std::size_t index) const {
-    return impl_->cars.at(index)->traction;
+    return impl_->cars.at(index)->suspensionTraction();
 }
 int VehicleLayer::groundedWheels(std::size_t index) const {
     if(!simulating(index)) return 0;
     int count = 0;
-    for (auto w : impl_->cars.at(index)->wheels)
-        if (sampleWheelTraction(w, WheelMotion::Rolling).motion != WheelMotion::Airborne) ++count;
+    const auto& car = *impl_->cars.at(index);
+    for (std::size_t i=0; i<car.collision.tires.size(); ++i)
+        if (sampleWheelTraction(car.wheels[i], WheelMotion::Rolling).motion != WheelMotion::Airborne) ++count;
     return count;
 }
 bool VehicleLayer::overlaps(glm::vec3 minimum,glm::vec3 maximum) const {

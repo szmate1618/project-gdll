@@ -7,7 +7,7 @@
 
 namespace viewer {
 // Internal representation owned by VehicleLayer. Parked cars have one static
-// compound body; detailed cars additionally own four wheels and joints.
+// compound body. Detailed cars have four suspension points and four or six tires.
 // The world, config and shared collision profile must outlive this object.
 struct VehiclePhysics {
     VehiclePhysics(PhysicsWorld& world, const VehicleConfig& config, const VehicleCollision& collision,
@@ -18,6 +18,7 @@ struct VehiclePhysics {
     void activate();
     void park();
     VehiclePose pose(std::size_t index) const;
+    std::array<WheelTraction, 4> suspensionTraction() const;
     void setPose(const VehiclePose& pose, glm::vec3 velocity);
     void setLights(bool braking, bool reversing);
     // Conservative chassis/wheel bounds over the next step, including rotation.
@@ -31,12 +32,14 @@ struct VehiclePhysics {
     std::size_t type = 0;
     std::uint64_t revision = 1;
     b3BodyId body{};
-    std::array<b3BodyId, 4> wheels{};
-    std::array<b3JointId, 4> joints{};
-    std::array<b3ShapeId, 4> tireShapes{};
+    std::array<b3BodyId, 6> wheels{};
+    std::array<b3JointId, 6> joints{}; // Wheel joint, or spin hinge on a tandem carrier.
+    std::array<b3ShapeId, 6> tireShapes{};
+    std::array<b3BodyId, 2> bogies{}; // Ural only, one sliding carrier on each side.
     b3Filter filter{};
     std::array<b3ShapeId, 6> parkedTires{};
-    std::array<WheelTraction, 4> traction{};
+    std::array<glm::vec3, 6> parkedAxles{};
+    std::array<WheelTraction, 6> traction{};
     std::array<glm::mat4, 4> storedWheels{};
     glm::vec3 replicatedVelocity{0};
     VehiclePowertrainState powertrain;
@@ -46,6 +49,8 @@ struct VehiclePhysics {
 private:
     bool brakeLights = false, reverseLights = false;
     void attachParkedTires();
+    void fitParkedTires(glm::vec3 center, glm::quat orientation);
+    void createBogie(std::size_t station, float gravity);
     void destroyWheels();
 };
 } // namespace viewer

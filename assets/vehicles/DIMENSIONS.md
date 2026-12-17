@@ -127,8 +127,8 @@ Those are the height references for the covered model.
 
 [`src/ural_fit.py`](../../src/ural_fit.py) fits the selected mesh in the
 yaw-corrected frame. The axle centers are at local Z = −2.436, 1.089 and
-2.489 m. Four-contact physics places the rear pair at Z = 1.789 m, midway
-between the two rear axles. The tire cylinders use the loaded radius. Cab
+2.489 m. Six physical tires follow these axles. The rear suspension centers
+sit at Z = 1.789 m. The tire cylinders use the loaded radius. Cab
 collision, headlights, driver and passenger positions follow the refitted cab.
 The mirrors sit outside the body collider. There are no cargo-bed seats.
 
@@ -141,15 +141,17 @@ bodies with raised boxes, sloping passenger cabins and separate truck beds.
 Parked and active vehicles share the same body shapes. The Ural's 0.28 m
 chassis half-height sets its inertia. The physical frame leaves 0.40 m neutral
 ground clearance and the canvas underside sits 1.505 m above the cargo floor.
-Its four proxy wheels use a 150 kg mass estimate each, shared by rigid-body mass,
-suspension support and powertrain inertia; ordinary car wheels retain 25 kg.
+Its four suspension points use a 150 kg unsprung mass estimate each. Each rear
+pair shares a carrier and spring. Ordinary car wheels retain 25 kg.
 
-TOMLs also specify per-type tire radius/width, approximate axle centers using the
-corresponding wheelbase, lights, and per-seat entry/exit positions. These are
-initial fitting estimates, not measurements of detailed interiors or separate
-wheel meshes. Eye positions stay below fitted roofs, and exits clear the sides.
-All 18 models [use the four physical wheel poses](README.md#moving-wheels)
-at close range. Physical wheels have per-type cylinder shapes. The procedural
+Passenger car TOMLs use the wheel centers and tire dimensions of the fitted
+models. The resulting wheelbases follow the visible arches and may differ from
+factory specifications. [Asset checks](../../tests/test_vehicle_lod_renderer.cpp)
+compare each horizontal center to the LOD0 hub within 1 mm and allow 16 mm
+of radius variation and 5 mm of width variation for asymmetric tires. Lights
+and seats remain approximate. Eye positions stay below fitted roofs.
+All 18 models [use four suspension poses](README.md#moving-wheels) at close
+range. Physical wheels have per-type convex hulls. The procedural
 fallback scales its tires and body to the config.
 Masses remain the existing gameplay values, with the kei truck using the 710 kg
 empty reference and the Ural using the 8,020 kg empty reference.

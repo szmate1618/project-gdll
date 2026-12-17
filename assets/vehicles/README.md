@@ -276,8 +276,8 @@ the front wheel openings keeps flat body panels from covering a turned rim.
 
 ### Moving wheels
 
-All 18 variants use steering, spin and suspension from the four physical
-wheel transforms, including replicated poses. The 18/22 m range and LOD0
+All 18 variants use steering, spin and suspension from four wheel assembly
+transforms, including replicated poses. The 18/22 m range and LOD0
 requirement apply to motion. The renderer rotates the right-facing wheel
 180° for the left side, scales it to each tire's width and radius, and keeps
 offsets from suspension anchors fixed in chassis space. This keeps the hubs
@@ -316,7 +316,7 @@ publications fall back as a whole. Parent transforms and reflections are
 baked once; equivalent material draws are joined. Focus/Astra legacy diffuse
 materials are converted to base-color input for this shader; imported PBR effects
 are not reproduced. The procedural fallback also animates its wheels.
-The [collision profiles](../../src/vehicle_collision.cpp), tire cylinders, seats
+The [collision profiles](../../src/vehicle_collision.cpp), tire hulls, seats
 and lights use per-model fits independent of the displayed LoD.
 These remain approximate fits with limited interior detail.
 
@@ -358,8 +358,9 @@ Two cab positions, side entry/exit points, headlights, diesel gearing, suspensio
 and service brakes are defined in `vehicles/ural_4320.toml`.
 
 All six road wheels [move at close range](#moving-wheels).
-The parked profile has six tire contacts. The shared four-wheel suspension
-represents the rear bogie with a contact pair at the midpoint of its two axles.
+All six tires have contacts while parked and driving. Each rear pair shares
+a suspension carrier. The two tires spin independently in physics and share
+the leading tire's displayed spin in the four replicated wheel transforms.
 The [covered deck](../../docs/VIEWER.md#prototype-vehicles) supports crouched
 players and loose cargo.
 There are no cargo-bed seats or separate low-range/differential-lock controls.

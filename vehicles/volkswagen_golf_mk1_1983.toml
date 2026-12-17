@@ -12,12 +12,12 @@ height_m = 1.3719
 
 # Chassis-local meters: X right, Y up, -Z forward; ground is Y=-0.68.
 [wheels]
-radius_m = 0.2870
-width_m = 0.1750
-front_left = [-0.7574, -0.3930, -1.1875]
-front_right = [0.7574, -0.3930, -1.1875]
-rear_left = [-0.7574, -0.3930, 1.2125]
-rear_right = [0.7574, -0.3930, 1.2125]
+radius_m = 0.3028
+width_m = 0.1948
+front_left = [-0.7070, -0.3772, -1.1958]
+front_right = [0.7161, -0.3772, -1.1958]
+rear_left = [-0.7070, -0.3772, 1.3207]
+rear_right = [0.7161, -0.3772, 1.3207]
 
 # Selected drivetrain variant; see vehicles/README.md.
 [drivetrain]

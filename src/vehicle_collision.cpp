@@ -19,6 +19,28 @@ VehicleCollision::Hull own(b3HullData* hull) {
     return {hull,b3DestroyHull};
 }
 
+VehicleCollision::Hull tireHull(const VehicleConfig& c) {
+    const float r = c.tireRadius, w = c.tireWidth;
+    if (w <= r) return own(b3CreateCylinder(w,r,-w*.5f,24));
+
+    // On extra-wide models such as the Corolla, a flat tread spanning the
+    // full mesh width resists steering. Bevel both shoulders while retaining
+    // the sidewalls for curb and object contacts. Four rings of 16 points
+    // keep the single convex hull within Box3D's edge limit.
+    const float tread = r*.60f;
+    constexpr int sides = 16;
+    std::array<b3Vec3, 4*sides> points;
+    for (int i=0; i<sides; ++i) {
+        const float angle = 2*B3_PI*i/sides;
+        const float x = r*std::cos(angle), z = r*std::sin(angle);
+        points[4*i]   = {x*.93f, -w*.5f, z*.93f};
+        points[4*i+1] = {x, -tread*.5f, z};
+        points[4*i+2] = {x,  tread*.5f, z};
+        points[4*i+3] = {x*.93f,  w*.5f, z*.93f};
+    }
+    return own(b3CreateHull(points.data(),points.size(),points.size()));
+}
+
 // LOD0 body landmarks in metres. The two widths exclude mirrors. Vertical
 // heights are above the neutral road, longitudinal coordinates increase aft.
 // A flat bonnet and roof support small props. Sloping glass joins the two.
@@ -81,8 +103,7 @@ std::optional<Contact> capsuleContact(const Frame& frame, const b3HullData* hull
 }
 } // namespace
 
-VehicleCollision::VehicleCollision(const VehicleConfig& c)
-    : tire(own(b3CreateCylinder(c.tireWidth,c.tireRadius,-c.tireWidth/2,24))) {
+VehicleCollision::VehicleCollision(const VehicleConfig& c) : tire(tireHull(c)) {
     const auto add = [&](Hull hull) {
         const auto bounds = b3ComputeHullAABB(hull.get(),b3Transform_identity);
         const auto extent = glm::max(glm::abs(vector(bounds.lowerBound)),glm::abs(vector(bounds.upperBound)));
@@ -156,16 +177,14 @@ VehicleCollision::VehicleCollision(const VehicleConfig& c)
     }
 
     // Static cars need tire contacts, but no wheel bodies, joints or per-frame
-    // rebuild. Bake each neutral cylinder into the chassis frame once per type.
-    const auto wheel = [&](V center) {
-        const auto axle = glm::angleAxis(-glm::half_pi<float>(),V(0,0,1));
-        parkedTires.push_back(own(b3CloneAndTransformHull(tire.get(),{vector(center),quaternion(axle)},{1,1,1})));
-    };
-    for (std::size_t i=0; i<c.wheels.size(); ++i) {
-        if (ural && i>=2) {
-            wheel(c.wheels[i]-V(0,0,.7f));
-            wheel(c.wheels[i]+V(0,0,.7f));
-        } else wheel(c.wheels[i]);
+    // rebuild. Bake each neutral tire into the chassis frame once per type.
+    const auto axle = glm::angleAxis(-glm::half_pi<float>(),V(0,0,1));
+    for (std::size_t i=0; i<(ural ? 6u : 4u); ++i) {
+        const auto station = i < 4 ? i : i-2;
+        const float dz = ural && i>=2 ? (i<4 ? -.7f : .7f) : 0.f;
+        const auto center = c.wheels[station]+V(0,0,dz);
+        tires.push_back({station,dz,own(b3CloneAndTransformHull(tire.get(),
+                                      {vector(center),quaternion(axle)},{1,1,1}))});
     }
 }
 
