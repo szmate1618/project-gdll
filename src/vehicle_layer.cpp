@@ -119,7 +119,11 @@ void VehicleLayer::setDriven(std::size_t index,bool driven) {
     auto& car=*impl_->cars.at(index);
     if(driven) impl_->activate(index);
     car.driven=driven;
-    if(!driven) { car.throttle=car.steering=0; car.brake=true; }
+    if(!driven) {
+        car.throttle=car.steering=0;
+        car.brake=true;
+        car.setLights(false,false);
+    }
 }
 VehiclePose VehicleLayer::pose(std::size_t index) const { return impl_->cars.at(index)->pose(index); }
 glm::vec3 VehicleLayer::velocity(std::size_t index) const {
@@ -189,6 +193,9 @@ void VehicleLayer::beforeStep(float seconds) {
         }
         const auto drive = advanceVehiclePowertrain(c->config, c->powertrain, vehicleDrivenSpinRate(c->config, spinRates),
             c->throttle, c->brake, glm::dot(velocity, forward), seconds);
+        // Include automatic braking during direction changes. A parked or
+        // collision-woken car uses the holding brake with its lights off.
+        c->setLights(c->driven && drive.brake, c->driven && c->powertrain.gear < 0);
         // Short corrections turn in gently at speed; held input retains full lock.
         const float targetAngle = vehicleSteeringTarget(c->steering);
         c->steeringAngle = advanceVehicleSteering(c->steeringAngle, targetAngle, seconds, speed, drive.brake);

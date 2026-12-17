@@ -633,7 +633,7 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src
     src/dropped_weapon_renderer.cpp
     src/liquid_renderer.cpp
     src/grenade_renderer.cpp
-    src/vehicle_renderer.cpp src/vehicle_visibility.cpp
+    src/vehicle_renderer.cpp src/vehicle_visibility.cpp src/vehicle_appearance.cpp src/vehicle_patch_renderer.cpp
     src/weapon_overlay.cpp src/player_body_renderer.cpp
     src/building_renderer.cpp
     src/tree_renderer.cpp src/forest_renderer.cpp

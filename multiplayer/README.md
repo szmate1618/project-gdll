@@ -736,7 +736,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 103. Rebuild both client and server together.
+The current wire protocol is version 104. Rebuild both client and server together.
 Sword, Axe, and gripped crafted items use left click and drag for swings and
 right click for one forward thrust per press. The server owns contacts and
 damage; snapshots publish attack kind, stopped contact pose, and latched
@@ -1036,6 +1036,9 @@ gameplay impulse) enables wheel/suspension physics. After the driver leaves or
 disconnects, the car brakes and returns to boxes once settled. Passengers do not
 activate it. Client replicas retain poses and velocity using static colliders
 without local suspension bodies.
+Each updated vehicle carries one byte for the server's brake and reverse
+lamp switches. A switch change alone triggers replication, even at rest.
+Clients keep the last confirmed signals during pose extrapolation.
 The car has the same suspension, directional grip, steering response, reduced
 reverse performance and zombie push/ragdoll impacts as [single-player](../docs/VIEWER.md#prototype-vehicles).
 

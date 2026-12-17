@@ -13,6 +13,7 @@ namespace viewer {
 struct VehiclePose {
     BoxPose chassis;
     std::array<glm::mat4, 4> wheels;
+    bool brakeLights = false, reverseLights = false;
 };
 class VehicleLayer {
 public:
@@ -26,8 +27,8 @@ public:
     const VehicleConfig& config(std::size_t car) const;
     const VehicleConfig& typeConfig(std::size_t type) const;
     std::size_t typeCount() const;
-    // Lifetime identity survives address reuse; pose revisions also cover wheels
-    // and explicit multiplayer poses, including while physics is not stepped.
+    // Lifetime identity survives address reuse. Revisions also cover wheels,
+    // rear lights and explicit multiplayer poses while physics is not stepped.
     std::uint64_t instanceId() const;
     std::uint64_t poseRevision(std::size_t car) const;
     std::size_t count() const;

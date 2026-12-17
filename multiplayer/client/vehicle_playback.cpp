@@ -97,6 +97,8 @@ void VehiclePlayback::apply(viewer::VehicleLayer& vehicles, double serverTick) {
         const auto turn = turning ? glm::angleAxis(turnSpeed * static_cast<float>(age),
                                                    replica.angularVelocity / turnSpeed) : glm::quat(1, 0, 0, 0);
         auto pose = vehicles.pose(id);
+        pose.brakeLights = state.brakeLights;
+        pose.reverseLights = state.reverseLights;
         pose.chassis.center = state.chassis.center + state.velocity * static_cast<float>(age);
         pose.chassis.rotation = glm::normalize(turn * state.chassis.rotation);
         for (std::size_t wheel = 0; wheel < pose.wheels.size(); ++wheel)

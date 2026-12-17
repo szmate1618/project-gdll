@@ -30,9 +30,13 @@ in vec3 vNormal;
 in vec2 vUV;
 in vec4 vColor;
 in vec3 vWorldPosition;
-#ifdef VEHICLE_WELLS
+#ifdef VEHICLE_BODY
 in vec3 vChassisPosition;
 uniform vec4 uWheelWell;
+flat in vec2 vVehicleLights;
+uniform vec4 uVehicleWindows; // Y and Z bounds, zero outside vehicle bodies.
+uniform vec4 uBrakeLens, uReverseLens;
+uniform vec2 uRearPanel; // Lateral center and minimum Z of the rear lenses.
 #endif
 #ifdef ACTOR_EYESIGHT
 flat in float vActorOpacity;
@@ -168,7 +172,7 @@ uniform float uExplosionRanges[8];
 #ifdef SURFACE_WRITE
 // RG32UI. The first word stores three 10-bit square-root encoded color
 // channels, unlit and prelit. The second stores the octahedral normal,
-// actor saturation and two flags. Camera depth remains at scene precision.
+// actor saturation (or two 5-bit lamp intensities) and two flags.
 layout(location = 0) out uvec2 packedSurface;
 vec4 fragColor;
 void storeSurface(vec3 albedo, vec3 normal, bool grass, bool prelit) {
@@ -614,6 +618,36 @@ vec3 waterReflection(vec3 body, vec3 normal, float distanceFromEye, float sunVis
 }
 #endif
 
+#ifdef VEHICLE_BODY
+float lensMask(vec2 p, vec4 lens) {
+    vec2 d = (p - lens.xy) / lens.zw;
+    return 1.0 - smoothstep(.32, 1.25, dot(d*d, d*d));
+}
+
+vec2 vehicleFinish(inout vec3 albedo, vec3 normal, float distanceFromEye) {
+    vec3 p = vChassisPosition;
+    if (p.y > uVehicleWindows.x && p.y < uVehicleWindows.y &&
+        p.z > uVehicleWindows.z && p.z < uVehicleWindows.w && distanceFromEye < 42.0) {
+        // The muted textures and separate glass materials share the Mk1's
+        // blue-grey palette. Exclude neutral pillars, black trim and paint.
+        float glass = smoothstep(.018, .080, albedo.b - albedo.r)
+                    * smoothstep(.003, .036, albedo.b - albedo.g)
+                    * (1.0 - smoothstep(.24, .36, albedo.b));
+        vec3 view = (vWorldPosition - uEye) / max(distanceFromEye, .001);
+        float sky = smoothstep(-.08, .55, reflect(view, normal).y);
+        float grazing = 1.0 - abs(dot(view, normal));
+        vec3 tint = mix(albedo, vec3(.084,.144,.220), .30);
+        tint += vec3(.062,.084,.103) * (sky * .75 + grazing*grazing);
+        albedo = mix(albedo, tint, glass * (1.0 - smoothstep(22.0, 42.0, distanceFromEye)));
+    }
+    if (p.z <= uRearPanel.y || vVehicleLights == vec2(0)) return vec2(0);
+    vec2 point = vec2(abs(p.x-uRearPanel.x), p.y);
+    vec2 signal = vVehicleLights * vec2(lensMask(point, uBrakeLens), lensMask(point, uReverseLens));
+    signal.x *= 1.0 - signal.y;
+    return signal;
+}
+#endif
+
 void main() {
 #ifdef SURFACE_RESOLVE
     ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -634,6 +668,7 @@ void main() {
     }
     uUnlit = (data.x & 0x40000000u) != 0u;
     bool actor = (data.y & 0x80000000u) != 0u;
+    vec2 lamps = actor ? vec2(0) : vec2((data.y >> 20u) & 31u, (data.y >> 25u) & 31u) / 31.0;
     bool grass = (data.y & 0x40000000u) != 0u;
     vActorSaturation = actor ? float((data.y >> 20u) & 1023u)/255.0 : 1.0;
     vec2 oct = vec2(data.y & 1023u, (data.y >> 10u) & 1023u)/511.5 - 1.0;
@@ -684,7 +719,7 @@ void main() {
         if (dot(offset, offset) > uForestVisibility.z * uForestVisibility.z) discard;
     }
 #endif
-#ifdef VEHICLE_WELLS
+#ifdef VEHICLE_BODY
     // Close body only. Let the steered tire show through the flat panels
     // painted behind it, using the same opening on both sides.
     if (uWheelWell.w > 0.0) {
@@ -720,6 +755,10 @@ void main() {
 #if !defined(GRASS_TUFTS) && !defined(VISIBILITY_RESOLVE) && !defined(SURFACE_RESOLVE) && !defined(WORLD_BAKE)
     if (!gl_FrontFacing) normal = -normal;
 #endif
+#ifdef VEHICLE_BODY
+    vec2 lamps = vec2(0);
+    if (uVehicleWindows.y > 0.0) lamps = vehicleFinish(color.rgb, normal, distanceFromEye);
+#endif
 #if !TOWN_GEOMETRY && !defined(TREE_CARDS) && !defined(OPAQUE_CROWD)
     if (vBodyStain.w > .001 && distanceFromEye < 50.0) {
         float coverage = .54 * vBodyStain.w;
@@ -751,6 +790,10 @@ void main() {
     }
 #else
     storeSurface(color.rgb, normal, false, false);
+#ifdef VEHICLE_BODY
+    uvec2 glow = uvec2(round(lamps * 31.0));
+    packedSurface.y |= (glow.x << 20u) | (glow.y << 25u);
+#endif
     return;
 #endif
 #elif defined(SURFACE_RESOLVE)
@@ -793,6 +836,9 @@ void main() {
     light += vec3(1.15, 0.62, 0.21) * vStreetlight;
 #endif
     vec3 linearColor = max(color.rgb * light, vec3(0.0));
+#if defined(VEHICLE_BODY) || defined(SURFACE_RESOLVE)
+    linearColor += vec3(1.0,.012,.004) * lamps.x + vec3(1.0,.94,.82) * lamps.y;
+#endif
 #ifdef WET_ASPHALT
     // A wet road looks darker head-on and picks up more of the horizon
     // at shallow angles. Use the same linear sky color as fog and lightning.

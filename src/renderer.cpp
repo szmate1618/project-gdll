@@ -17,6 +17,7 @@
 #include "streetlight_renderer.hpp"
 #include "fog_patch_renderer.hpp"
 #include "wind_debris_renderer.hpp"
+#include "vehicle_patch_renderer.hpp"
 #include "blood_mist_renderer.hpp"
 #include "liquid_renderer.hpp"
 #include "binding_renderer.hpp"
@@ -96,7 +97,7 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
         // actor, tree and effect programs never receive packed building data.
         const std::string buildingDefines = "#define PACKED_BUILDINGS 1";
         program_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag",
-                                       buildingDefines + "\n#define VEHICLE_WELLS");
+                                       buildingDefines + "\n#define VEHICLE_BODY");
         woundUniforms_ = BasicShaderUniforms(program_);
         static_cast<BasicShaderUniforms&>(*this) = woundUniforms_;
         // Compile during loading, keeping first-use compilation out of gameplay.
@@ -339,6 +340,7 @@ void Renderer::release() noexcept {
     releaseModel(vehicleModel_);
     glDeleteBuffers(1, &vehicleInstanceBuffer_);
     releaseVehicleAssets();
+    vehiclePatches_.reset();
     if (boxInstanceBuffer_) glDeleteBuffers(1, &boxInstanceBuffer_);
     boxInstanceBuffer_ = 0;
     releaseModel(buildingModel_);
@@ -1154,6 +1156,17 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     }
     streetlightFrame_ = nullptr;
     streetBinding.reset();
+    if (vehiclePatches_) {
+        vehiclePatches_->draw(gpuProjection * view, backgroundSrgb_);
+        vehicleStats_.contactPatches = vehiclePatches_->contacts();
+        vehicleStats_.cabReflections = vehiclePatches_->reflections();
+        const auto patches = vehicleStats_.contactPatches + vehicleStats_.cabReflections;
+        if (patches) {
+            ++vehicleStats_.drawCalls;
+            ++vehicleStats_.instancedDrawCalls;
+            vehicleStats_.triangles += 2 * patches;
+        }
+    }
     if (ambientOcclusion_) ambientOcclusion_->draw(gpuProjection, sceneReversedDepth, framebuffer_);
     if (groundSource_ && !groundSource_->bindingLines().empty()) {
         if (!bindings_) bindings_ = std::make_unique<BindingRenderer>(shaderDirectory_);

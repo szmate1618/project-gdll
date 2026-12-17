@@ -1,22 +1,33 @@
 #include "renderer.hpp"
 #include "vehicle_layer.hpp"
+#include "vehicle_appearance.hpp"
+#include "vehicle_patch_renderer.hpp"
 #include <algorithm>
+#include <cstddef>
+#include <type_traits>
 #include <glm/gtc/type_ptr.hpp>
 
 namespace viewer {
-void Renderer::initializeVehicleInstances(ModelGPU& model, GLuint& buffer) {
+void Renderer::initializeVehicleInstances(ModelGPU& model, GLuint& buffer, bool body) {
     if (!buffer) glGenBuffers(1,&buffer);
     glBindBuffer(GL_ARRAY_BUFFER,buffer);
-    const glm::mat4 identity(1);
-    glBufferData(GL_ARRAY_BUFFER,sizeof(identity),glm::value_ptr(identity),GL_STREAM_DRAW);
+    const VehicleBodyInstance identity;
+    const GLsizei stride = body ? sizeof(VehicleBodyInstance) : sizeof(glm::mat4);
+    glBufferData(GL_ARRAY_BUFFER,stride,&identity,GL_STREAM_DRAW);
     for (const auto& mesh : model.meshes) {
         glBindVertexArray(mesh.vao);
         for (GLuint column = 0; column < 4; ++column) {
             const GLuint location = 4+column;
             glEnableVertexAttribArray(location);
-            glVertexAttribPointer(location,4,GL_FLOAT,GL_FALSE,sizeof(glm::mat4),
+            glVertexAttribPointer(location,4,GL_FLOAT,GL_FALSE,stride,
                                   reinterpret_cast<const void*>(column*sizeof(glm::vec4)));
             glVertexAttribDivisor(location,1);
+        }
+        if (body) {
+            glEnableVertexAttribArray(8);
+            glVertexAttribPointer(8,2,GL_FLOAT,GL_FALSE,stride,
+                                  reinterpret_cast<const void*>(offsetof(VehicleBodyInstance,lights)));
+            glVertexAttribDivisor(8,1);
         }
     }
     glBindVertexArray(0); glBindBuffer(GL_ARRAY_BUFFER,0);
@@ -29,9 +40,10 @@ void Renderer::releaseVehicleAssets() noexcept {
     }
     vehicleAssets_.clear();
 }
-void Renderer::setVehicleAssets(const std::filesystem::path& directory) {
+void Renderer::setVehicleAssets(const std::filesystem::path& directory, const CollisionWorld* ground) {
     releaseVehicleAssets();
     vehicleAssetDirectory_ = directory;
+    vehiclePatches_ = ground ? std::make_unique<VehiclePatchRenderer>(shaderDirectory_,*ground) : nullptr;
 }
 void Renderer::loadVehicleRenderAsset(const VehicleConfig& config) {
     const auto& id = config.id;
@@ -55,7 +67,8 @@ void Renderer::loadVehicleRenderAsset(const VehicleConfig& config) {
                 }
             }
             uploadModel(source,level.model);
-            initializeVehicleInstances(level.model,level.instanceBuffer);
+            level.appearance = vehicleAppearance(id);
+            initializeVehicleInstances(level.model,level.instanceBuffer,true);
             level.draws = source.draws;
             if (level.wheels && level.wheels->rolling.rounded) {
                 // White factor for linear rubber colors. Solid rims share
@@ -76,7 +89,7 @@ void Renderer::warmVehicleDraws() {
     // either the light or the camera sets its matrices and clears its target.
     const auto stats = vehicleStats_;
     for (auto& asset : vehicleAssets_) for (auto& lod : asset.second)
-        lod.transforms.emplace_back(1.f);
+        lod.transforms.emplace_back();
     vehicleChassisTransforms_.clear();
     vehicleWheelTransforms_.clear();
     glBindFramebuffer(GL_FRAMEBUFFER,framebuffer_);
@@ -116,13 +129,19 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
         const auto minimumLevel = skipHighestDetail_ ? std::size_t(1) : std::size_t(0);
         const auto level = prepared ? std::min(std::max(detail.level, minimumLevel), instance.lods->size()-1) : 0;
         if (!shadowPass) ++vehicleStats_.levels[level];
+        const float distance = glm::distance(instance.center,vehicleEye_);
+        if (!shadowPass && vehiclePatches_ && prepared && distance < VehiclePatchRenderer::range) {
+            const auto* close = instance.lods->front().wheels.get();
+            vehiclePatches_->add(id,instance.revision,distance,vehicleSource_->config(id),
+                                  instance.chassis,instance.wheels,close ? &close->rolling : nullptr);
+        }
         if (prepared) {
             auto& lod = (*instance.lods)[level];
             // Physical range is independent of scope zoom and forced LOD0.
             const float radius = instance.closeWheels ? 22.f : 18.f;
-            instance.closeWheels = lod.wheels && glm::distance(instance.center,vehicleEye_) < radius;
+            instance.closeWheels = lod.wheels && distance < radius;
             if (!instance.closeWheels || (instance.wheelsAtRest && !lod.wheels->rolling.rounded)) {
-                lod.transforms.push_back(instance.chassis);
+                lod.transforms.push_back({instance.chassis,instance.lights});
                 continue;
             }
             auto& wheels = *lod.wheels;
@@ -145,7 +164,7 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
                 if (!instance.wheelsAtRest) ++vehicleStats_.posedWheelCars;
             }
             wheels.used = true;
-            wheels.transforms.push_back(instance.chassis);
+            wheels.transforms.push_back({instance.chassis,instance.lights});
         } else {
             vehicleChassisTransforms_.push_back(instance.chassis);
             vehicleWheelTransforms_.insert(vehicleWheelTransforms_.end(),instance.wheels.begin(),instance.wheels.end());
@@ -168,13 +187,35 @@ void Renderer::drawVehicleMesh(const ModelGPU& model, const MeshGPU& mesh, const
     }
 }
 
+void Renderer::setVehicleAppearance(const VehicleAppearance* fit) {
+    if (!fit) {
+        glUniform4f(vehicleWindows_,0,0,0,0);
+        return;
+    }
+    glUniform4fv(vehicleWindows_,1,glm::value_ptr(fit->windows));
+    glUniform4fv(brakeLens_,1,glm::value_ptr(fit->brake));
+    glUniform4fv(reverseLens_,1,glm::value_ptr(fit->reverse));
+    glUniform2f(rearPanel_,fit->centerX,fit->rearZ);
+}
+
 void Renderer::drawVehicleGlass(std::vector<VehicleGlass>& glass) {
     if (glass.empty()) return;
     std::stable_sort(glass.begin(),glass.end(),[](const auto& a,const auto& b) {return a.distance > b.distance;});
     glUniform1i(animatedLocation_,GL_FALSE);
     glUniform1i(treeCanopyLocation_,GL_FALSE);
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA); glDepthMask(GL_FALSE);
-    for (const auto& draw : glass) drawVehicleMesh(*draw.model,draw.model->meshes[draw.primitive],draw.transform,false);
+    // The Passat includes transparent covers over its rear lights. Restore
+    // their own switches after sorting glass from different cars together.
+    const VehicleAppearance* active = nullptr;
+    for (const auto& draw : glass) {
+        if (active != draw.appearance) {
+            active = draw.appearance;
+            setVehicleAppearance(active);
+        }
+        glUniform2fv(vehicleLights_,1,glm::value_ptr(draw.lights));
+        drawVehicleMesh(*draw.model,draw.model->meshes[draw.primitive],draw.transform,false);
+    }
+    setVehicleAppearance(nullptr);
     vehicleStats_.transparentDrawCalls += glass.size();
     glDepthMask(GL_TRUE); glDisable(GL_BLEND); glFrontFace(GL_CCW);
 }
@@ -182,18 +223,26 @@ void Renderer::drawVehicleGlass(std::vector<VehicleGlass>& glass) {
 void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* deferredGlass) {
     glUniform1i(animatedLocation_,GL_FALSE); glUniform1i(treeCanopyLocation_,GL_FALSE);
     glDisable(GL_BLEND); glDepthMask(GL_TRUE);
-    const auto upload = [&](GLuint buffer,const std::vector<glm::mat4>& transforms) {
+    const auto upload = [&](GLuint buffer,const auto& transforms) {
         if (!vehicleInstancing_ || transforms.empty()) return;
         glBindBuffer(GL_ARRAY_BUFFER,buffer);
-        const auto size = static_cast<GLsizeiptr>(transforms.size()*sizeof(glm::mat4));
+        const auto size = static_cast<GLsizeiptr>(transforms.size()*sizeof(transforms.front()));
         // Orphan so a new pass/frame does not wait for an earlier GPU draw.
         glBufferData(GL_ARRAY_BUFFER,size,nullptr,GL_STREAM_DRAW);
         glBufferSubData(GL_ARRAY_BUFFER,0,size,transforms.data());
     };
     const auto batch = [&](const ModelGPU& model,const MeshGPU& mesh,const glm::mat4& local,
-                           const std::vector<glm::mat4>& transforms) {
+                           const auto& transforms) {
         if (transforms.empty()) return;
-        if (!vehicleInstancing_) { for (const auto& transform : transforms) drawVehicleMesh(model,mesh,transform*local,shadowPass); return; }
+        if (!vehicleInstancing_) {
+            for (const auto& transform : transforms) {
+                if constexpr (std::is_same_v<std::decay_t<decltype(transform)>,VehicleBodyInstance>) {
+                    if (!shadowPass) glUniform2fv(vehicleLights_,1,glm::value_ptr(transform.lights));
+                    drawVehicleMesh(model,mesh,transform.transform*local,shadowPass);
+                } else drawVehicleMesh(model,mesh,transform*local,shadowPass);
+            }
+            return;
+        }
         glUniform1i(instancedLocation_,GL_TRUE);
         applyMaterial(model,mesh.material,glm::determinant(glm::mat3(local)) < 0);
         glUniformMatrix4fv(modelLocation_,1,GL_FALSE,glm::value_ptr(local));
@@ -206,9 +255,10 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
     };
     std::vector<VehicleGlass> immediate;
     auto& transparent = deferredGlass ? *deferredGlass : immediate;
-    const auto submit = [&](VehicleLodGPU& lod, const std::vector<glm::mat4>& transforms, bool close) {
+    const auto submit = [&](VehicleLodGPU& lod, const std::vector<VehicleBodyInstance>& transforms, bool close) {
         if (transforms.empty()) return;
         upload(lod.instanceBuffer,transforms);
+        if (!shadowPass && lod.appearance) setVehicleAppearance(lod.appearance);
         const bool mask = close && lod.wheels->rolling.frontWheelWell.w>0;
         if (mask) glUniform4fv(wheelWellLocation_,1,glm::value_ptr(lod.wheels->rolling.frontWheelWell));
         for (const auto& draw : lod.draws) {
@@ -219,12 +269,14 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
                 mesh.count = static_cast<GLsizei>(lod.wheels->rolling.bodyIndices);
             if (material(lod.model,mesh.material).alphaMode == "BLEND") {
                 if (!shadowPass) for (const auto& transform : transforms) {
-                    const auto world = transform*draw.transform;
+                    const auto world = transform.transform*draw.transform;
                     const auto center = glm::vec3(world*glm::vec4(mesh.center,1));
-                    transparent.push_back({&lod.model,draw.primitive,world,glm::dot(center-vehicleEye_,center-vehicleEye_)});
+                    transparent.push_back({&lod.model,draw.primitive,world,glm::dot(center-vehicleEye_,center-vehicleEye_),
+                                           lod.appearance,transform.lights});
                 }
             } else batch(lod.model,mesh,draw.transform,transforms);
         }
+        if (!shadowPass && lod.appearance) setVehicleAppearance(nullptr);
         if (close) {
             if (mask) glUniform4f(wheelWellLocation_,0,0,0,0);
             const auto& wheels = *lod.wheels;

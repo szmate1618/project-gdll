@@ -2582,6 +2582,23 @@ even when zooming. [All 18 vehicles](../assets/vehicles/README.md#moving-wheels)
 use the same range for steering, spin and suspension animation. Nearby cars
 of the same type share one wheel mesh. Distant wheels follow the chassis.
 Driven cars retain independent wheel bodies and suspension.
+
+The viewer and multiplayer client draw soft contact shadows beneath the
+chassis and each visible road wheel, including both rear axles of the Ural.
+One instanced draw covers nearby cars. Patches follow the static ground
+slope, fade as the wheels lift and disappear between 14 and 22 m from the
+camera. These short-range shadows remain available with sun shadows off.
+
+All 18 prepared bodies use [fitted window and rear lens bounds](../src/vehicle_appearance.cpp).
+Blue-grey glass picks up a subtle, view-dependent sky gradient that fades by
+42 m. The existing surface colors and transparency still supply pane detail.
+The Ural has open cab frames. Its exterior reflections share the contact
+draw and 22 m cutoff, leaving the view from inside the cab unobstructed.
+The red brake lights follow braking, including automatic braking during a
+direction change. White lights follow the engaged reverse gear. Both can
+light together. Rear lamps brighten the lenses without casting light onto
+the road. Leaving the driver's seat switches them off.
+
 Vehicle definitions set per-type length, fitted bounds, tire dimensions and
 approximate seats/lights; see [source scale and fitting](../assets/vehicles/DIMENSIONS.md).
 The configured total mass defaults to a 1,000 kg chassis plus

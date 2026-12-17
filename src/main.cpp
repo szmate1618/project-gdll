@@ -2309,7 +2309,7 @@ int run(const Options& options) {
     }
     renderer.setGroundItems(groundItems,droppedModels);
     renderer.setGripModel(viewer::loadModel(VIEWER_GRIP_MODEL));
-    renderer.setVehicleAssets(std::filesystem::path(VIEWER_VEHICLES).parent_path() / "assets/vehicles/models");
+    renderer.setVehicleAssets(std::filesystem::path(VIEWER_VEHICLES).parent_path() / "assets/vehicles/models", &collision);
     renderer.setVehicleDistanceDetail(options.vehicleDistanceDetail);
     renderer.setVehicleInstancing(options.vehicleInstancing);
     viewer::ReticleOverlay reticle(options.shaders);

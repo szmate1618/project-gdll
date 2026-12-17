@@ -222,6 +222,32 @@ void settlingTarget() {
     cars.beforeStep(viewer::PhysicsWorld::fixedStepSeconds);
     require(cars.simulating(1),"An incoming vehicle's target turned static immediately before collision");
 }
+void rearLights() {
+    auto world = std::make_shared<viewer::PhysicsWorld>();
+    viewer::VehicleLayer cars(world);
+    cars.add({0,viewer::vehiclePivotHeight,0});
+    const auto check = [&](bool brake, bool reverse) {
+        const auto pose = cars.pose(0);
+        require(pose.brakeLights == brake && pose.reverseLights == reverse, "Unexpected rear lamp state");
+    };
+    const auto tick = [&] { cars.beforeStep(viewer::PhysicsWorld::fixedStepSeconds); };
+    check(false,false);
+    cars.drive(0,0,0,true);
+    tick();
+    check(true,false);
+    cars.drive(0,-1,0,false);
+    tick();
+    check(true,false); // Automatic brake during the shift delay.
+    for (int i=0; i<60; ++i) tick();
+    check(false,true);
+    cars.drive(0,0,0,true);
+    tick();
+    check(true,true);
+    cars.setDriven(0,false);
+    check(false,false);
+    tick();
+    check(false,false);
+}
 void startingAgainstBumper() {
     auto world = std::make_shared<viewer::PhysicsWorld>();
     viewer::VehicleLayer cars(world);
@@ -232,6 +258,6 @@ void startingAgainstBumper() {
 }
 }
 int main() {
-    try { parkedFleet(); transitions(); grenadeCategoryContact(); replicationAndAir(); sweptActivation(); pileupAndSettling(); settlingTarget(); startingAgainstBumper(); }
+    try { parkedFleet(); transitions(); grenadeCategoryContact(); replicationAndAir(); sweptActivation(); pileupAndSettling(); settlingTarget(); startingAgainstBumper(); rearLights(); }
     catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}
 }

@@ -116,6 +116,15 @@ void velocityAndWheelChanges() {
     replication.acknowledge(12);
     vehicles.setPose(0, pose, {});
     require(snapshot(replication, vehicles, 15).empty(), "Identical explicit poses resent a parked car");
+    pose.brakeLights = true;
+    vehicles.setPose(0, pose, {});
+    for (auto tick : {18u, 21u}) {
+        const auto lamps = snapshot(replication, vehicles, tick);
+        require(lamps.size() == 1 && lamps[0].brakeLights && !lamps[0].reverseLights,
+                "An unacknowledged stationary brake change was omitted");
+    }
+    replication.acknowledge(21);
+    require(snapshot(replication, vehicles, 24).empty(), "Stationary brake was resent after acknowledgement");
 }
 
 void layerReplacement() {

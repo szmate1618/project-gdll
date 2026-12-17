@@ -1,5 +1,6 @@
 #include "renderer.hpp"
 #include "vehicle_layer.hpp"
+#include "vehicle_patch_renderer.hpp"
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
@@ -7,6 +8,7 @@
 
 namespace viewer {
 void Renderer::resetVehicleVisibility() {
+    if (vehiclePatches_) vehiclePatches_->reset();
     vehicleInstances_.clear(); vehicleBounds_.clear();
     vehicleVisibility_ = {};
     vehicleRangeCandidates_.clear(); visibleVehicles_.clear();
@@ -47,6 +49,7 @@ void Renderer::syncVehicleInstances() {
         instance.center = pose.chassis.center;
         instance.chassis = glm::translate(glm::mat4(1),instance.center) * glm::mat4_cast(pose.chassis.rotation);
         instance.wheels = pose.wheels;
+        instance.lights = {pose.brakeLights ? 1.f : 0.f, pose.reverseLights ? 1.f : 0.f};
         if (!instance.lods->empty() && instance.lods->front().wheels)
             instance.wheelsAtRest = wheelsAtRestPose(instance.chassis,pose.wheels,config);
         VisibilityBounds bounds{instance.center-glm::vec3(instance.radius),instance.center+glm::vec3(instance.radius)};
@@ -75,6 +78,7 @@ void Renderer::prepareVehicleDraws(const Camera& camera, const glm::mat4& projec
     vehicleEye_ = camera.position();
     vehicleProjectionScale_ = projection[1][1];
     vehicleStats_ = {};
+    if (vehiclePatches_) vehiclePatches_->beginFrame(vehicleEye_);
     // Retire the shared geometry after one full frame without a user in
     // any pass. Camera and shadow passes may need different sets of cars.
     for (auto& asset : vehicleAssets_) {

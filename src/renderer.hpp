@@ -80,6 +80,8 @@ class SceneryAtlas;
 enum class SceneryStage;
 class BoxLayer;
 class VehicleLayer;
+class VehiclePatchRenderer;
+struct VehicleAppearance;
 class DoodadLayer;
 struct GroundDetail;
 enum class GroundSurface;
@@ -283,7 +285,7 @@ public:
     Atmosphere cameraAtmosphere() const;
     const VisibilityIndex& cameraBuildingIndex() const { return buildingVisibility_.cameraIndex(); }
     const SceneRenderStats& sceneStats() const { return sceneStats_; }
-    void setVehicleAssets(const std::filesystem::path& directory);
+    void setVehicleAssets(const std::filesystem::path& directory, const CollisionWorld* ground = nullptr);
     void setVehicleInstancing(bool enabled) { vehicleInstancing_ = enabled; }
     void setVehicleDistanceDetail(bool enabled) { vehicleDistanceDetail_ = enabled; }
     // Draw/query counters describe the camera pass. Bounds update counts are
@@ -293,6 +295,7 @@ public:
         std::size_t triangles = 0, drawCalls = 0, distanceCulled = 0;
         std::size_t instancedDrawCalls = 0, transparentDrawCalls = 0;
         std::size_t roundedWheelCars = 0, posedWheelCars = 0, wheelUploads = 0, residentWheelSets = 0;
+        std::size_t contactPatches = 0, cabReflections = 0;
         std::size_t rangeCandidates = 0, testedNodes = 0, testedInstances = 0, boundsUpdated = 0;
     };
     const VehicleStats& vehicleStats() const { return vehicleStats_; }
@@ -552,11 +555,14 @@ private:
         std::size_t primitive;
         glm::mat4 transform;
         float distance;
+        const VehicleAppearance* appearance;
+        glm::vec2 lights;
     };
     void drawVehicles(const glm::mat4& projectionView, bool shadowPass = false,
                       std::vector<VehicleGlass>* deferredGlass = nullptr);
     void submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* deferredGlass = nullptr);
     void drawVehicleGlass(std::vector<VehicleGlass>& glass);
+    void setVehicleAppearance(const VehicleAppearance* fit);
     void drawVehicleMesh(const ModelGPU& model, const MeshGPU& mesh, const glm::mat4& transform,
                          bool shadowPass);
     void warmVehicleDraws();
@@ -565,7 +571,7 @@ private:
     void resetVehicleVisibility();
     void syncVehicleInstances();
     void loadVehicleRenderAsset(const VehicleConfig& config);
-    void initializeVehicleInstances(ModelGPU& model, GLuint& buffer);
+    void initializeVehicleInstances(ModelGPU& model, GLuint& buffer, bool body = false);
     struct Headlights {
         std::array<glm::vec3, 2> positions;
         glm::vec3 direction;
@@ -748,25 +754,33 @@ private:
     std::vector<std::size_t> shadowScene_;
     ModelGPU model_;
     ModelGPU vehicleModel_; // Procedural fallback retains independently posed wheels.
+    std::unique_ptr<VehiclePatchRenderer> vehiclePatches_;
+    struct VehicleBodyInstance {
+        glm::mat4 transform{1};
+        glm::vec2 lights{0};
+    };
     struct CloseVehicleWheels {
         RollingWheels rolling;
         ModelGPU geometry; // Uses LOD0 materials, textures and instance buffer.
-        std::vector<glm::mat4> transforms, wheelPoses;
+        std::vector<VehicleBodyInstance> transforms;
+        std::vector<glm::mat4> wheelPoses;
         bool used = false;
     };
     struct VehicleLodGPU {
         ModelGPU model;
+        const VehicleAppearance* appearance = nullptr;
         std::vector<DrawInstance> draws;
         std::unique_ptr<CloseVehicleWheels> wheels;
         float radius = 2.6f;
         GLuint instanceBuffer = 0;
-        std::vector<glm::mat4> transforms;
+        std::vector<VehicleBodyInstance> transforms;
     };
     struct VehicleRenderInstance {
         std::vector<VehicleLodGPU>* lods = nullptr;
         std::uint64_t revision = 0;
         glm::vec3 center{0};
         glm::mat4 chassis{1};
+        glm::vec2 lights{0};
         std::array<glm::mat4,4> wheels;
         VehicleDetail detail;
         bool closeWheels = false, wheelsAtRest = true;

@@ -45,6 +45,14 @@ void protocolChecks() {
     Snapshot s; s.vehicles.push_back({});
     s.vehicles[0].chassis.center = {2, .8f, -5};
     s.vehicles[0].wheels[0].rotation = glm::angleAxis(.7f, glm::vec3(1, 0, 0));
+    for (unsigned flags = 0; flags < 4; ++flags) {
+        auto& car = s.vehicles[0];
+        car.brakeLights = (flags & 1) != 0;
+        car.reverseLights = (flags & 2) != 0;
+        const auto received = wire(s).vehicles.at(0);
+        require(received.brakeLights == car.brakeLights && received.reverseLights == car.reverseLights,
+                "Vehicle lamp switches did not survive the wire");
+    }
     PlayerState p; p.id = 1; p.vehicle = 0; p.seat = 0; s.players.push_back(p);
     const auto copy = wire(s);
     require(copy.players[0].vehicle == 0 && copy.vehicles[0].chassis.center == s.vehicles[0].chassis.center &&

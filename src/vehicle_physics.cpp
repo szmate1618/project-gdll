@@ -178,7 +178,8 @@ void VehiclePhysics::park() {
     ++revision;
 }
 VehiclePose VehiclePhysics::pose(std::size_t index) const {
-    VehiclePose result{{index, position(body), activeHalf(config), rotation(body)}, storedWheels};
+    VehiclePose result{{index, position(body), activeHalf(config), rotation(body)}, storedWheels,
+                       brakeLights, reverseLights};
     if (detailed) for (std::size_t i = 0; i < 4; ++i)
         result.wheels[i] = glm::translate(glm::mat4(1), position(wheels[i])) * glm::mat4_cast(rotation(wheels[i]));
     return result;
@@ -188,6 +189,12 @@ BoxPose VehiclePhysics::collider(std::size_t index, std::size_t part) const {
     if (detailed && part == 0) return {index, position(body), activeHalf(config), q};
     return {index, position(body) + q * (part == 0 ? fittedCenter(lowerCenter,config) : cabinPosition(config)),
             part == 0 ? lowerHalf * bodyScale(config) : cabinSize(config), q};
+}
+void VehiclePhysics::setLights(bool braking, bool reversing) {
+    if (brakeLights == braking && reverseLights == reversing) return;
+    brakeLights = braking;
+    reverseLights = reversing;
+    ++revision;
 }
 void VehiclePhysics::setPose(const VehiclePose& pose, glm::vec3 velocity) {
     const auto valid = [](glm::vec3 p, glm::quat q) {
@@ -215,6 +222,7 @@ void VehiclePhysics::setPose(const VehiclePose& pose, glm::vec3 velocity) {
     }
     storedWheels = pose.wheels;
     replicatedVelocity = velocity;
+    setLights(pose.brakeLights, pose.reverseLights);
 }
 std::optional<b3AABB> VehiclePhysics::sweptBounds(float seconds) const {
     const auto bounds = b3Body_ComputeAABB(body);

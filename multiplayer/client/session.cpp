@@ -589,7 +589,7 @@ struct Graphics {
         renderer->setGroundItems(*scene.groundItems, scene.groundModels);
         renderer->setGripModel(viewer::loadModel(multiplayer::gripModelPath()));
         gpuTimer = std::make_unique<viewer::GpuTimer>();
-        renderer->setVehicleAssets(multiplayer::resourceRoot() / "assets/vehicles/models");
+        renderer->setVehicleAssets(multiplayer::resourceRoot() / "assets/vehicles/models", scene.collision.get());
         reticle = std::make_unique<viewer::ReticleOverlay>(shaders);
         reticle->setClipping(true);
         hud = std::make_unique<viewer::Hud>(multiplayer::resourceRoot() / "ui", inventory, multiplayer::weaponModelDirectory());

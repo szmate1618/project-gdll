@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "collision_world.hpp"
 #include "vehicle_layer.hpp"
 #include "physics_world.hpp"
 #include "interior_fixture.hpp"
@@ -102,6 +103,7 @@ void rollingChecks(viewer::Renderer& renderer,viewer::VehicleLayer& cars,const s
     require(!idle.posedWheelCars && idle.residentWheelSets==std::size_t(rounded),
             "Neutral cars must allocate only the existing rounded tires");
     const auto activeDraws=idle.drawCalls+(rounded ? 0u : 1u);
+    const auto parkedBodyDraws=idle.drawCalls-1; // One shared patch draw, independent of car count.
     const auto glass=idle.transparentDrawCalls;
     const auto poseCar=[&](std::size_t id,float angle) {
         auto pose=cars.pose(id);
@@ -124,7 +126,7 @@ void rollingChecks(viewer::Renderer& renderer,viewer::VehicleLayer& cars,const s
     renderer.setVehicleInstancing(false);renderer.render(camera);equivalent(moving,pixels());
     renderer.setVehicleInstancing(true);
     renderer.setSurfaceBuffer(true);renderer.render(camera);
-    require(renderer.sceneStats().surfaces.vehicleDraws+glass==activeDraws && renderer.vehicleStats().posedWheelCars==1,
+    require(renderer.sceneStats().surfaces.vehicleDraws+glass+1==activeDraws && renderer.vehicleStats().posedWheelCars==1,
             "Surface buffer lost animated wheels");
     renderer.setSurfaceBuffer(false);
     auto spun=cars.pose(0);
@@ -149,7 +151,7 @@ void rollingChecks(viewer::Renderer& renderer,viewer::VehicleLayer& cars,const s
     renderer.setVehicleDistanceDetail(false);
     cars.add({4,.8f,0});
     renderer.render(camera);
-    const auto mixedDraws = activeDraws+glass+(rounded ? glass : idle.drawCalls);
+    const auto mixedDraws = activeDraws+glass+(rounded ? glass : parkedBodyDraws);
     require(renderer.vehicleStats().drawCalls==mixedDraws && renderer.vehicleStats().posedWheelCars==2,
             "Mixed parked and moving cars duplicated or lost the original tires");
     lookAt(camera,{0,3,-30},{0,1,0});renderer.render(camera);renderer.render(camera);
@@ -157,8 +159,52 @@ void rollingChecks(viewer::Renderer& renderer,viewer::VehicleLayer& cars,const s
             !renderer.vehicleStats().roundedWheelCars && !renderer.vehicleStats().wheelUploads,
             "Forced LOD0 kept distant wheels active");
     if (!rounded)
-        require(renderer.vehicleStats().drawCalls==idle.drawCalls+2*glass,"Distant atlas lost its shared draw");
+        require(renderer.vehicleStats().drawCalls==parkedBodyDraws+2*glass,"Distant atlas lost its shared draw");
     renderer.setVehicleDistanceDetail(true);
+}
+void rearLights(viewer::Renderer& renderer,viewer::VehicleLayer& car,const std::filesystem::path& output) {
+    const auto& type = car.config(0);
+    viewer::Camera camera;
+    lookAt(camera,{0,1.3f,type.dimensions.z*.5f+3.1f},{0,1,0});
+    const auto show = [&](bool brake, bool reverse) {
+        auto pose = car.pose(0);
+        pose.brakeLights = brake;
+        pose.reverseLights = reverse;
+        car.setPose(0,pose,{});
+        renderer.render(camera);
+        return pixels();
+    };
+    const auto off = show(false,false);
+    const auto draws = renderer.vehicleStats().drawCalls;
+    const auto red = show(true,false);
+    renderer.setVehicleInstancing(false);
+    equivalent(red,show(true,false));
+    renderer.setVehicleInstancing(true);
+    const auto white = show(false,true);
+    require(renderer.vehicleStats().drawCalls==draws,"Rear lights split the body batch");
+    std::array<int,2> stops{}, reversing{};
+    for (std::size_t i=0; i<off.size(); i+=4) {
+        const auto side = (i/4)%960 < 480 ? 0 : 1;
+        if (red[i]>off[i]+50 && red[i]>red[i+1]+90) ++stops[side];
+        if (white[i+1]>off[i+1]+50 && white[i+2]>off[i+2]+50) ++reversing[side];
+    }
+    for (int side : {0,1})
+        require(stops[side]>10 && reversing[side]>10,"Missing brake or reverse light on a fitted body");
+    renderer.setFlashlight(false);
+    renderer.setNight(true);
+    const auto both = show(true,true);
+    renderer.writeScreenshot(output/(type.id+"-lights.ppm"));
+    renderer.setSurfaceBuffer(true);
+    const auto compact = show(true,true);
+    for (std::size_t i=0; i<off.size(); i+=4) {
+        if ((red[i]>220 && red[i]>off[i]+90) || (white[i+1]>220 && white[i+1]>off[i+1]+90))
+            require(both[i]>160 && std::abs(int(compact[i])-both[i])<15,
+                    "Night lighting or surface storage lost lamp emission");
+    }
+    renderer.setSurfaceBuffer(false);
+    renderer.setNight(false);
+    renderer.setFlashlight(true);
+    show(false,false);
 }
 void run(const std::filesystem::path& models,const std::filesystem::path& configs,const std::filesystem::path& output) {
     std::filesystem::create_directories(output);
@@ -166,9 +212,10 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
     interior_fixture::quad(scene,{-400,0,-400},{-400,0,400},{400,0,400},{400,0,-400},"terrain");
     interior_fixture::bounds(scene);
     auto physics=std::make_shared<viewer::PhysicsWorld>();
+    viewer::CollisionWorld ground(scene);
     viewer::Renderer renderer(scene,VIEWER_SHADER_DIR);
     renderer.resize(960,640); renderer.setHaze(false); renderer.setGroundFog(false); renderer.setShadows(false);
-    renderer.setVehicleAssets(models);
+    renderer.setVehicleAssets(models,&ground);
     const auto types=viewer::loadVehicleConfigs(configs);
     {
         viewer::Camera camera;
@@ -191,7 +238,8 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         renderer.updateVehicles(car);
         viewer::Camera camera;
         lookAt(camera,{0,2,-40},{0,1,0}); renderer.render(camera);
-        require(renderer.vehicleStats().wheelUploads==0 && renderer.vehicleStats().roundedWheelCars==0,
+        require(renderer.vehicleStats().wheelUploads==0 && renderer.vehicleStats().roundedWheelCars==0 &&
+                renderer.vehicleStats().contactPatches==0,
                 "Distant cars generated detailed tires");
         lookAt(camera,{5,3,-6},{0,1,0}); renderer.render(camera);
         require(renderer.vehicleStats().wheelUploads==std::size_t(detailedWheels),
@@ -201,13 +249,15 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         equivalent(reference,pixels());
         require(renderer.vehicleStats().boundsUpdated==0,"Unchanged car unnecessarily refitted its bounds");
         const auto near=renderer.vehicleStats();
+        require(near.contactPatches==(type.id=="ural_4320" ? 7u : 5u),"Wrong number of ground contacts");
+        require(near.cabReflections==(type.id=="ural_4320" ? 3u : 0u),"Unexpected exterior cab reflection");
         require(near.levels[0]==1 && near.drawCalls>0,"Near car did not draw LOD0");
         require(near.roundedWheelCars==std::size_t(detailedWheels) && near.wheelUploads==0,
                 "Instancing dropped or re-uploaded close wheels");
         renderer.setSurfaceBuffer(true);
         renderer.render(camera);
         const auto& compact=renderer.vehicleStats();
-        require(renderer.sceneStats().surfaces.vehicleDraws+near.transparentDrawCalls==near.drawCalls &&
+        require(renderer.sceneStats().surfaces.vehicleDraws+near.transparentDrawCalls+1==near.drawCalls &&
                 compact.transparentDrawCalls==near.transparentDrawCalls && compact.triangles==near.triangles,
                 "The surface pass dropped or duplicated an opaque or glass vehicle draw");
         const auto shaded=pixels();
@@ -222,10 +272,24 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         renderer.setSkipHighestDetail(false); renderer.render(camera);
         require(renderer.vehicleStats().levels[0]==1,"Disabling the restriction must restore car LOD0");
         renderer.writeScreenshot(output/(type.id+".ppm"));
+        rearLights(renderer,car,output);
+        const auto rest = car.pose(0);
+        auto raised = rest;
+        raised.wheels[0][3].y += .5f;
+        car.setPose(0,raised,{});
+        renderer.render(camera);
+        require(renderer.vehicleStats().contactPatches+1==near.contactPatches,
+                "Lifting a front wheel must remove only its own contact");
+        car.setPose(0,rest,{});
+        move(car,0,{0,1,0});
+        renderer.render(camera);
+        require(renderer.vehicleStats().contactPatches==0,"Airborne car retained contact shadows");
+        move(car,0,{0,-1,0});
         if (type.id == "japanese_kei_truck_1990s" || type.id == "ural_4320") {
             const auto eye = car.pose(0).chassis.center + type.seats[0].eyePosition;
             lookAt(camera,eye,eye+glm::vec3(0,0,-10));
             renderer.updateVehicles(car,0); renderer.render(camera);
+            require(renderer.vehicleStats().cabReflections==0,"Exterior reflection visible from the driver's seat");
             renderer.writeScreenshot(output/(type.id=="ural_4320" ? "ural-4320-driver.ppm" : "kei-truck-driver.ppm"));
             renderer.updateVehicles(car);
         }
@@ -270,6 +334,12 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
             // and one physically distant instance retaining its original set.
             car.add({-3,.8f,0});
             car.add({6,.8f,-28});
+            auto pose = car.pose(0);
+            pose.brakeLights = true;
+            car.setPose(0,pose,{});
+            pose = car.pose(1);
+            pose.reverseLights = true;
+            car.setPose(1,pose,{});
             renderer.setVehicleDistanceDetail(false);
             viewer::Camera street;
             lookAt(street,{0,2,10},{0,1,0});

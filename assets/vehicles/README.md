@@ -139,7 +139,9 @@ taillights and center lamps. The [projection](../../src/swift_lamps.py) mirrors
 each corner across the car and keeps the inner shell on plain paint. After
 mesh reduction the builder replaces the body's empty UVs and composites the
 layer over the existing paint. The glass and tires keep their own materials
-and UVs. The lamps are static surface colors with no emitted light.
+and UVs. The bake supplies the unlit lens colors. The [runtime vehicle
+shader](../../shaders/basic.frag) adds brake and reverse emission over
+the rear lenses using [chassis-local fits](../../src/vehicle_appearance.cpp).
 
 The regular LoD build uses the editable layer directly. To recreate it from
 the original white lens and reflector meshes, run

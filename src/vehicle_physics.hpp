@@ -18,6 +18,7 @@ struct VehiclePhysics {
     void park();
     VehiclePose pose(std::size_t index) const;
     void setPose(const VehiclePose& pose, glm::vec3 velocity);
+    void setLights(bool braking, bool reversing);
     BoxPose collider(std::size_t index, std::size_t part) const;
     // Conservative chassis/wheel bounds over the next step, including rotation.
     // Quiet cars return no query so suspension jitter cannot wake a parked fleet.
@@ -41,6 +42,7 @@ struct VehiclePhysics {
     float settlingSeconds = 0;
     bool detailed = false, driven = false, brake = true;
 private:
+    bool brakeLights = false, reverseLights = false;
     void replaceBoxes(bool detailed);
     void destroyWheels();
 };

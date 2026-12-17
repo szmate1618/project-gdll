@@ -99,7 +99,7 @@ StreetlightRenderer::Surface::Surface(const StreetlightRenderer& lights, const s
                                       bool wounds, bool actor)
     : program(lights, shaders / "basic.vert", shaders / "basic.frag",
               std::string(wounds ? "" : "#define ZOMBIE_WOUNDS 0\n") +
-              (actor ? "#define ACTOR_EYESIGHT 1" : "#define VEHICLE_WELLS")),
+              (actor ? "#define ACTOR_EYESIGHT 1" : "#define VEHICLE_BODY")),
       uniforms(program.id()), eyesight(glGetUniformLocation(program.id(), "uActorEyesight")) {}
 
 const StreetlightRenderer::Surface& StreetlightRenderer::surface(const std::filesystem::path& shaders,

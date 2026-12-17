@@ -20,6 +20,11 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     wallFloorLocation_ = glGetUniformLocation(program, "uWallFloor");
     instancedLocation_ = glGetUniformLocation(program, "uInstanced");
     wheelWellLocation_ = glGetUniformLocation(program, "uWheelWell");
+    vehicleWindows_ = glGetUniformLocation(program, "uVehicleWindows");
+    vehicleLights_ = glGetUniformLocation(program, "uVehicleLights");
+    brakeLens_ = glGetUniformLocation(program, "uBrakeLens");
+    reverseLens_ = glGetUniformLocation(program, "uReverseLens");
+    rearPanel_ = glGetUniformLocation(program, "uRearPanel");
     treeCanopyLocation_ = glGetUniformLocation(program, "uTreeCanopyShading");
     treeBillboardModeLocation_ = glGetUniformLocation(program, "uTreeBillboardMode");
     treeBillboardPivotLocation_ = glGetUniformLocation(program, "uTreeBillboardPivot");

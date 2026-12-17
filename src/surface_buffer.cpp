@@ -45,7 +45,7 @@ SurfaceBuffer::SurfaceBuffer(const std::filesystem::path& directory)
     : town(directory, "#define TOWN_GEOMETRY 1\n#define PACKED_BUILDINGS"),
       terrain(directory, "#define TOWN_GEOMETRY 1\n#define OPAQUE_TERRAIN"),
       buildings(directory, "#define TOWN_GEOMETRY 1\n#define PACKED_BUILDINGS\n#define TOWN_BUILDINGS"),
-      vehicles(directory, "#define VEHICLE_WELLS"),
+      vehicles(directory, "#define VEHICLE_BODY"),
       actors(directory, "#define ACTOR_EYESIGHT 1"),
       lighting(directory, "#define TOWN_GEOMETRY 1\n#define ACTOR_EYESIGHT 1", true) {
     eyesight = glGetUniformLocation(actors.id, "uActorEyesight");
