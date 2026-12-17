@@ -19,6 +19,7 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     wallFinishLocation_ = glGetUniformLocation(program, "uWallFinish");
     wallFloorLocation_ = glGetUniformLocation(program, "uWallFloor");
     instancedLocation_ = glGetUniformLocation(program, "uInstanced");
+    wheelWellLocation_ = glGetUniformLocation(program, "uWheelWell");
     treeCanopyLocation_ = glGetUniformLocation(program, "uTreeCanopyShading");
     treeBillboardModeLocation_ = glGetUniformLocation(program, "uTreeBillboardMode");
     treeBillboardPivotLocation_ = glGetUniformLocation(program, "uTreeBillboardPivot");

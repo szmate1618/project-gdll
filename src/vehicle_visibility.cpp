@@ -47,11 +47,8 @@ void Renderer::syncVehicleInstances() {
         instance.center = pose.chassis.center;
         instance.chassis = glm::translate(glm::mat4(1),instance.center) * glm::mat4_cast(pose.chassis.rotation);
         instance.wheels = pose.wheels;
-        if (!instance.lods->empty()) {
-            const auto& detail = instance.lods->front().wheels;
-            if (detail && detail->rolling)
-                instance.wheelsAtRest = wheelsAtRestPose(instance.chassis,pose.wheels,config);
-        }
+        if (!instance.lods->empty() && instance.lods->front().wheels)
+            instance.wheelsAtRest = wheelsAtRestPose(instance.chassis,pose.wheels,config);
         VisibilityBounds bounds{instance.center-glm::vec3(instance.radius),instance.center+glm::vec3(instance.radius)};
         if (instance.lods->empty()) {
             instance.radius = std::max(instance.radius,glm::length(config.dimensions)+vehiclePivotHeight);

@@ -2578,10 +2578,10 @@ with hysteresis; `--no-vehicle-lod` retains the near level. Missing or stale
 assets use one blue box and four dark 12-sided tires. On 13 imported variants
 the viewer builds [rounded wheel meshes](../assets/vehicles/README.md#close-wheel-meshes)
 for nearby LOD0 cars. They appear within 18 m and switch back at 22 m,
-even when zooming. The [Golf Mk1 and Ural](../assets/vehicles/README.md#moving-wheels-on-the-golf-mk1-and-ural)
-use the same range for steering, spin and suspension animation. Cars with
-neutral wheels keep their original draw. All other imported wheel visuals
-follow the chassis. Driven cars retain independent wheel bodies and suspension.
+even when zooming. [All 18 vehicles](../assets/vehicles/README.md#moving-wheels)
+use the same range for steering, spin and suspension animation. Nearby cars
+of the same type share one wheel mesh. Distant wheels follow the chassis.
+Driven cars retain independent wheel bodies and suspension.
 Vehicle definitions set per-type length, fitted bounds, tire dimensions and
 approximate seats/lights; see [source scale and fitting](../assets/vehicles/DIMENSIONS.md).
 The configured total mass defaults to a 1,000 kg chassis plus

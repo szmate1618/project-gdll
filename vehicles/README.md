@@ -58,8 +58,8 @@ are approximate per-type fits. [Dimensions and reference assumptions](../assets/
 describe the original source scales and the uniform real-length fit. Collision
 boxes and tire cylinders follow the per-type configuration. The runtime renders fitted
 car LoDs when their cache is available, otherwise the box-and-wheel prototype.
-The Golf Mk1 and Ural animate their road wheels on nearby LOD0 vehicles.
-Other imported wheels follow the chassis. Parked cars use two static box
+All 18 models [animate their road wheels](../assets/vehicles/README.md#moving-wheels)
+on nearby LOD0 vehicles. Parked cars use two static box
 colliders. Driver entry enables all four physical wheels; driver exit/disconnect
 returns to boxes after the car brakes and settles. Passenger-only occupancy does
 not activate suspension. See [vehicle LoDs and fitting](../assets/vehicles/README.md#vehicle-lods).

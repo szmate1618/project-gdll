@@ -8,12 +8,13 @@
 namespace viewer {
 bool isVehicleWheelDraw(const DrawInstance& draw) {
     return draw.name == "vehicle-wheel-photo" || draw.name == "vehicle-wheel-rubber" ||
-           draw.name == "vehicle-wheel-capped";
+           draw.name == "vehicle-wheel-capped" || draw.name == "vehicle-wheel-rim";
 }
 
 std::optional<VehicleWheelProfile> vehicleWheelProfile(const Model& model) {
     VehicleWheelProfile profile;
     bool capped = false;
+    const Primitive* rim = nullptr;
     std::array<std::vector<const Vertex*>,4> corners;
     // The wheel primitives can share vertex arrays with the body. Only
     // indexed vertices belong to the tire, including across material seams.
@@ -21,6 +22,12 @@ std::optional<VehicleWheelProfile> vehicleWheelProfile(const Model& model) {
         if (!isVehicleWheelDraw(draw)) continue;
         const auto& mesh = model.primitives.at(draw.primitive);
         if (draw.transform != glm::mat4(1)) return std::nullopt;
+        if (draw.name == "vehicle-wheel-rim") {
+            if (rim || mesh.material < 0 || mesh.indices.size()%3 ||
+                model.materials.at(mesh.material).alphaMode != "OPAQUE") return std::nullopt;
+            rim = &mesh;
+            continue; // Metal must not influence the measured tire width.
+        }
         if (draw.name != "vehicle-wheel-rubber") {
             if (mesh.material < 0 || model.materials.at(mesh.material).baseColorTexture < 0)
                 return std::nullopt;
@@ -33,6 +40,10 @@ std::optional<VehicleWheelProfile> vehicleWheelProfile(const Model& model) {
             corners[corner].push_back(&v);
         }
     }
+    // Older rubber-only files still have the rims attached to the body.
+    // Leave those wheels intact until their near model is regenerated.
+    const bool texturedShell = profile.faceMaterial >= 0;
+    if (texturedShell == (rim != nullptr)) return std::nullopt;
     for (std::size_t i = 0; i < corners.size(); ++i) {
         const auto& points = corners[i];
         if (points.empty()) return std::nullopt;
@@ -69,25 +80,26 @@ std::optional<VehicleWheelProfile> vehicleWheelProfile(const Model& model) {
         const float gap = low.y + vehiclePivotHeight;
         if (capped) {
             if (points.size()%3 || std::abs(gap) > .06f) return std::nullopt;
-            const auto before = profile.caps.size();
+            bool found = false;
             for (std::size_t j=0; j<points.size(); j+=3) {
                 const auto cap = [&](const Vertex* v) {
                     const auto d = v->position - wheel.center;
                     return d.x*side > 0 && std::hypot(d.y,d.z) < .8f*wheel.radius;
                 };
                 if (!cap(points[j]) || !cap(points[j+1]) || !cap(points[j+2])) continue;
-                for (std::size_t k=j; k<j+3; ++k) {
-                    profile.caps.push_back(*points[k]);
-                    profile.caps.back().position.y -= gap;
+                found = true;
+                if (i==1) for (std::size_t k=j; k<j+3; ++k) {
+                    profile.cap.push_back(*points[k]);
+                    profile.cap.back().position -= wheel.center;
                 }
             }
-            if (profile.caps.size() == before) return std::nullopt;
+            if (!found) return std::nullopt;
             wheel.center.y -= gap;
         } else if (gap > 0 && gap < .03f) {
             // Small gaps can be closed by the rubber around the original hub.
             wheel.radius += gap;
         }
-        if (profile.faceMaterial >= 0 && !capped) {
+        if (texturedShell && !capped) {
             if (!top || !bottom || !front || !back) return std::nullopt;
             wheel.uvCenter = (top->uv+bottom->uv+front->uv+back->uv)*.25f;
             wheel.uvUp = (top->uv-bottom->uv)*.5f;
@@ -96,17 +108,37 @@ std::optional<VehicleWheelProfile> vehicleWheelProfile(const Model& model) {
             wheel.rimFraction = std::clamp(opening/wheel.radius,.60f,.71f);
         }
     }
+    if (rim) {
+        // Bake flat alloy into the vertex colors so it shares the rubber draw.
+        // The Swift instead samples the original paint map on the rim.
+        const auto& material = model.materials.at(rim->material);
+        if (material.baseColorTexture >= 0) profile.faceMaterial = rim->material;
+        std::array<bool,4> found{};
+        for (std::size_t i=0; i<rim->indices.size(); i+=3) {
+            const auto& p = rim->vertices.at(rim->indices[i]).position;
+            const int corner = (p.x < 0 ? 0 : 1) + (p.z < 0 ? 0 : 2);
+            found[corner] = true;
+            for (std::size_t j=i; j<i+3; ++j) {
+                const auto& v = rim->vertices.at(rim->indices[j]);
+                if ((v.position.x<0)!=(p.x<0) || (v.position.z<0)!=(p.z<0)) return std::nullopt;
+                if (corner != 1) continue;
+                profile.cap.push_back(v);
+                profile.cap.back().position -= profile.tires[1].center;
+                if (profile.faceMaterial < 0) profile.cap.back().color *= material.baseColor;
+            }
+        }
+        if (std::find(found.begin(),found.end(),false)!=found.end()) return std::nullopt;
+    }
     return profile;
 }
 
 namespace {
-// Revolve the cross-section from the outer face to the inner face. Adjacent
-// rings share vertices. Reverse the winding for the opposite side of the car.
+// A single right-facing wheel in hub space. The instance transform turns
+// it around for the left side, preserving its winding and outward normals.
 constexpr unsigned segments = 24;
 struct WheelSurface {
     Primitive& mesh;
     const VehicleWheelFit& wheel;
-    float side;
     unsigned previous = 0;
     bool started = false, previousCenter = false;
 
@@ -118,17 +150,15 @@ struct WheelSurface {
             const float angle = glm::two_pi<float>()*i/segments;
             const float y = std::cos(angle), z = std::sin(angle);
             Vertex v;
-            v.position = wheel.center + glm::vec3(side*lateral*wheel.halfWidth,
-                                                  y*radius*wheel.radius,z*radius*wheel.radius);
-            v.normal = glm::normalize(glm::vec3(side*axialNormal,y*radialNormal,z*radialNormal));
+            v.position = glm::vec3(lateral*wheel.halfWidth, y*radius*wheel.radius, z*radius*wheel.radius);
+            v.normal = glm::normalize(glm::vec3(axialNormal,y*radialNormal,z*radialNormal));
             v.uv = wheel.uvCenter + uvRadius*(y*wheel.uvUp + z*wheel.uvBack);
-            const float arch = 1.f - .42f*glm::smoothstep(.35f,1.f,y*radius);
-            v.color = glm::vec4(color*arch,1);
+            // Keep occlusion radial. A baked arch shadow would revolve with the tire.
+            v.color = glm::vec4(color,1);
             mesh.vertices.push_back(v);
         }
         if (started) {
             const auto triangle = [&](unsigned a, unsigned b, unsigned c) {
-                if (side < 0) std::swap(b,c);
                 mesh.indices.insert(mesh.indices.end(),{a,b,c});
             };
             for (unsigned i = 0; i < segments; ++i) {
@@ -144,46 +174,43 @@ struct WheelSurface {
 };
 }
 
-std::vector<Primitive> roundedVehicleWheels(const VehicleWheelProfile& profile) {
-    const bool photo = profile.faceMaterial >= 0 && profile.caps.empty();
+std::vector<Primitive> roundedVehicleWheel(const VehicleWheelProfile& profile) {
+    const bool photo = profile.faceMaterial >= 0 && profile.cap.empty();
     std::vector<Primitive> result(profile.faceMaterial >= 0 ? 2 : 1);
-    if (profile.faceMaterial >= 0) {
-        result[1].material = profile.faceMaterial;
-        for (const auto& v : profile.caps) {
-            result[1].indices.push_back(static_cast<unsigned>(result[1].vertices.size()));
-            result[1].vertices.push_back(v);
-        }
+    auto& faceMesh = result.back();
+    faceMesh.material = profile.faceMaterial;
+    faceMesh.vertices = profile.cap;
+    for (std::size_t i=0; i<profile.cap.size(); ++i) {
+        faceMesh.indices.push_back(static_cast<unsigned>(i));
     }
     const glm::vec3 rubber(.015f,.017f,.021f); // Linear charcoal, sRGB (33,35,40).
-    for (const auto& wheel : profile.tires) {
-        const float side = wheel.center.x < 0 ? -1.f : 1.f;
-        WheelSurface tire{result[0],wheel,side};
-        if (photo) {
-            WheelSurface face{result[1],wheel,side};
-            // Some photographic shells have just 8 mm of clearance between
-            // the wheel face and the painted side panel behind it.
-            face.ring(0, .99f, 1, 0, glm::vec3(1));
-            face.ring(.70f, .99f, 1, 0, glm::vec3(1), .74f);
-            face.ring(.81f, 1, 1, -.06f, glm::vec3(.86f), .85f);
-            face.ring(.87f, 1, 1, 0, glm::vec3(.93f), .91f);
-        } else {
-            // Keep the original spokes. A dark disk behind them closes the
-            // gaps and a narrow lip seats the rim in the new sidewall.
-            const float rim = wheel.rimFraction;
-            tire.ring(0, -.34f, 1, 0, rubber*.38f);
-            tire.ring(rim-.04f, -.34f, 1, 0, rubber*.38f);
-            tire.ring(rim, .92f, .2f, -1, rubber*.56f);
-            tire.ring(rim+.025f, .97f, 1, -.15f, glm::vec3(.14f,.15f,.17f));
-            tire.ring(rim+.048f, .97f, 1, 0, rubber*.64f);
-        }
-        tire.ring(.87f, 1, 1, 0, rubber*1.25f);
-        tire.ring(.89f, 1, 1, .10f, rubber*1.96f);
-        tire.ring(.95f, .97f, .80f, .60f, rubber*1.17f);
-        tire.ring(1, .76f, .23f, 1, rubber*.87f);
-        tire.ring(1, -.76f, -.23f, 1, rubber*.87f);
-        tire.ring(.93f, -1, -1, .38f, rubber*.70f);
-        tire.ring(0, -1, -1, 0, rubber*.44f);
+    const auto& wheel = profile.tires[1];
+    WheelSurface tire{result[0],wheel};
+    if (photo) {
+        WheelSurface face{result[1],wheel};
+        // Some photographic shells have just 8 mm of clearance between
+        // the wheel face and the painted side panel behind it.
+        face.ring(0, .99f, 1, 0, glm::vec3(1));
+        face.ring(.70f, .99f, 1, 0, glm::vec3(1), .74f);
+        face.ring(.81f, 1, 1, -.06f, glm::vec3(.86f), .85f);
+        face.ring(.87f, 1, 1, 0, glm::vec3(.93f), .91f);
+    } else {
+        // Keep the original spokes. A dark disk behind them closes the
+        // gaps and a narrow lip seats the rim in the new sidewall.
+        const float rim = wheel.rimFraction;
+        tire.ring(0, -.34f, 1, 0, rubber*.38f);
+        tire.ring(rim-.04f, -.34f, 1, 0, rubber*.38f);
+        tire.ring(rim, .92f, .2f, -1, rubber*.56f);
+        tire.ring(rim+.025f, .97f, 1, -.15f, glm::vec3(.14f,.15f,.17f));
+        tire.ring(rim+.048f, .97f, 1, 0, rubber*.64f);
     }
+    tire.ring(.87f, 1, 1, 0, rubber*1.25f);
+    tire.ring(.89f, 1, 1, .10f, rubber*1.96f);
+    tire.ring(.95f, .97f, .80f, .60f, rubber*1.17f);
+    tire.ring(1, .76f, .23f, 1, rubber*.87f);
+    tire.ring(1, -.76f, -.23f, 1, rubber*.87f);
+    tire.ring(.93f, -1, -1, .38f, rubber*.70f);
+    tire.ring(0, -1, -1, 0, rubber*.44f);
     return result;
 }
 } // namespace viewer

@@ -11,10 +11,12 @@ reduced with meshoptimizer 1.3 as recorded in `preparation.json`. The Swift sele
 output also joins identical solid-material parts and bakes their transforms.
 Runtime LoDs use filtered base-color textures and adjusted material colors
 for the town palette, with the Golf Mk1 as the unchanged color reference.
-Wheel finishes use local texture filtering and vertex shading. On
-[selected vehicles](README.md#close-wheel-meshes) the nearest level groups
-the original tire triangles separately. The viewer fits rounded tires
-to those wheels and reuses the credited rim textures or modeled spokes.
+Wheel finishes use local texture filtering and vertex shading. The nearest
+level groups road wheels separately for [animation](README.md#moving-wheels).
+The viewer instances one fitted wheel per model, reuses the credited rim
+textures or modeled spokes and masks flat panels behind the front tires
+where necessary. [Thirteen variants](README.md#close-wheel-meshes) use
+rounded replacement tires.
 The Swift's runtime levels assign separate glass and rubber materials to the
 existing window and tire triangles after simplification.
 Its [lamp artwork](swift-lamps.png) projects and colors the original lamp meshes

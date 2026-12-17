@@ -12,10 +12,10 @@ struct VehicleWheelFit {
 };
 struct VehicleWheelProfile {
     std::array<VehicleWheelFit,4> tires;
-    int faceMaterial = -1; // Solid wheels retain their authored metal in the chassis.
-    std::vector<Vertex> caps; // Original textured hubcap triangles, if present.
+    int faceMaterial = -1;
+    std::vector<Vertex> cap; // Front-right hubcap or modeled rim, relative to the hub.
 };
 bool isVehicleWheelDraw(const DrawInstance& draw);
 std::optional<VehicleWheelProfile> vehicleWheelProfile(const Model& nearModel);
-std::vector<Primitive> roundedVehicleWheels(const VehicleWheelProfile& profile);
+std::vector<Primitive> roundedVehicleWheel(const VehicleWheelProfile& profile);
 }

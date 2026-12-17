@@ -89,6 +89,9 @@ out vec4 recordPosition, recordNormal, recordColor;
 out vec2 vUV;
 out vec4 vColor;
 out vec3 vWorldPosition;
+#ifdef VEHICLE_WELLS
+out vec3 vChassisPosition;
+#endif
 #if TOWN_GEOMETRY && defined(PACKED_BUILDINGS) && !defined(OPAQUE_TERRAIN)
 #define WALL_FINISHES
 uniform int uWallFinish;
@@ -235,6 +238,9 @@ void main() {
 #endif
     gl_Position = uProjection * uView * worldPosition;
     vWorldPosition = worldPosition.xyz;
+#ifdef VEHICLE_WELLS
+    vChassisPosition = aPosition;
+#endif
 #if !TOWN_GEOMETRY
     vBodyStain = vec4(0.0);
     if (uAnimated && !uShadowPass && aBoneAndStains.y > 0.0) {

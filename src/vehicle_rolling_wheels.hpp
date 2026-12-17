@@ -1,18 +1,25 @@
 #pragma once
-#include "model.hpp"
 #include "vehicle_config.hpp"
+#include "vehicle_wheel_detail.hpp"
 
 namespace viewer {
-// The static index buffer is [chassis, all road wheels]. A posed car draws
-// only the prefix, then shares one right-facing wheel with other nearby cars.
+struct WheelMount {
+    glm::vec3 offset; // Visual hub minus physical anchor in chassis metres.
+    float widthScale = 1, radiusScale = 1;
+};
+
+// Each type shares one right-facing wheel. Atlas cars keep a static
+// [chassis, road wheels] buffer. Rounded cars replace tagged draws instead.
 struct RollingWheels {
+    std::vector<WheelMount> mounts;
+    std::optional<VehicleWheelProfile> rounded;
+    glm::vec4 frontWheelWell{0}; // Inner X, center YZ, squared radius. Zero disables masking.
     std::size_t bodyIndices = 0;
-    std::vector<glm::vec3> offsets; // Visual hub minus physical anchor in chassis metres.
     Primitive prototype;
 };
 
-// Rejoin the two atlas draws for parked and distant cars. Leave untagged
-// or incompatible models intact. The optional round tread is built on demand.
+// Measure the mount points and rejoin split atlas draws when applicable.
+// Leave untagged or incompatible models intact. Build tread on demand.
 std::optional<RollingWheels> prepareRollingWheels(Model& model, const VehicleConfig& config);
 Primitive rollingWheelMesh(const RollingWheels& wheels);
 bool wheelsAtRestPose(const glm::mat4& chassis, const std::array<glm::mat4,4>& poses,

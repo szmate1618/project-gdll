@@ -68,10 +68,22 @@ class VehicleWheelTests(unittest.TestCase):
         positions = np.array([[.75, -.36, 1.24], [.71, -.40, 1.28], [.70, -.45, 1.2],
                               [.41, -.46, 1.36], [.18, -.4, 1.8], [.21, -.42, .2]])
         faces = np.arange(6).reshape(2, 3)
-        tint, tires = wheel_finish('opel-corsa-b', 'Chrome', positions, faces)
+        tint, tires, rims = wheel_finish('opel-corsa-b', 'Chrome', positions, faces)
         self.assertFalse(tires.any())
+        np.testing.assert_array_equal(rims, [True, False])
         self.assertTrue(np.all(tint[0] > tint[2]))
         np.testing.assert_array_equal(tint[3:], np.ones((3, 3)))
+
+    def test_atlas_tread_keeps_its_inset_shade_without_a_rotating_arch_shadow(self):
+        tire = trimesh.creation.cylinder(radius=.30, height=.2, sections=12)
+        tire.apply_transform(trimesh.transformations.rotation_matrix(np.pi/2, [0, 1, 0]))
+        tire.apply_translation([.65, -.38, -1.3])
+        for slug in ('ford-focus-2005', 'opel-astra-2008', 'skoda-octavia-2001'):
+            tint, tires, rims = wheel_finish(slug, 'Paint', tire.vertices, tire.faces, near=True)
+            self.assertTrue(tires.all())
+            self.assertFalse(rims.any())
+            np.testing.assert_allclose(tint[tire.vertices[:, 0] > .65], 1)
+            np.testing.assert_allclose(tint[tire.vertices[:, 0] < .65], .5)
 
     @unittest.skipUnless(HELPER.is_file(), 'Build vehicle_mesh_simplify first')
     def test_only_lod_zero_separates_tires_and_keeps_all_original_triangles(self):

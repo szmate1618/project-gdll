@@ -95,7 +95,8 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
         // The general program also draws building shadow casters. Dedicated
         // actor, tree and effect programs never receive packed building data.
         const std::string buildingDefines = "#define PACKED_BUILDINGS 1";
-        program_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag", buildingDefines);
+        program_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag",
+                                       buildingDefines + "\n#define VEHICLE_WELLS");
         woundUniforms_ = BasicShaderUniforms(program_);
         static_cast<BasicShaderUniforms&>(*this) = woundUniforms_;
         // Compile during loading, keeping first-use compilation out of gameplay.

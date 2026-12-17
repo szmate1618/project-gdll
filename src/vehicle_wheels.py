@@ -130,15 +130,18 @@ PHOTO_WHEELS = frozenset({
     'volvo-v70', 'suzuki-grand-vitara-2000', 'japanese-kei-truck-1990s',
 })
 
+# These already have complete textured wheel shells. Keep their tread and
+# rim together instead of projecting the face onto a replacement tire.
+ATLAS_WHEELS = frozenset({'ford-focus-2005', 'opel-astra-2008', 'skoda-octavia-2001'})
 
-def _solid_parts(slug, material, positions, faces, tint, tires):
+
+def _solid_parts(slug, material, positions, faces, tint, tires, metal):
     y0, front, rear, radius, rim = _SOLID[slug]
     if material not in (rim, 'Ruber_Tires', 'tire.002', 'material_9', 'black.004', 'black.006'):
         return
     x, y, z = positions.T
     height = (y - y0) / radius
     distance = np.hypot(height, (z - np.where(z < 0, front, rear)) / radius)
-    metal = np.zeros(len(x), dtype=bool)
     # Test whole connected parts. The exhaust, seats and inner shell share
     # wheel colors and can extend partway into a wheel's bounding cylinder.
     for part in components(positions, faces):
@@ -170,12 +173,13 @@ def _solid_parts(slug, material, positions, faces, tint, tires):
         tint[metal] *= [.89, .82, .77]
 
 
-def wheel_finish(slug, material, positions, faces):
-    """Return linear RGB multipliers and the replaceable tire triangles."""
+def wheel_finish(slug, material, positions, faces, *, near=False):
+    """Return linear RGB multipliers, tire triangles and separate rim triangles."""
     tint = np.ones_like(positions)
     tires = np.zeros(len(positions), dtype=bool)
+    metal = np.zeros(len(positions), dtype=bool)
     if slug in _SOLID:
-        _solid_parts(slug, material, positions, faces, tint, tires)
+        _solid_parts(slug, material, positions, faces, tint, tires, metal)
     elif any(key[0] == slug for key in _FACES):
         # Shade the upper and inner surfaces of each detached wheel only,
         # including both rear axles of the Ural. Its loaded OI-25 is 1.213 m high.
@@ -189,8 +193,11 @@ def wheel_finish(slug, material, positions, faces):
             x, y, _ = part.T
             up = (y - low[1]) / height
             inset = (np.abs(x).max() - np.abs(x)) / width
-            shade = (1 - .38 * _ramp(up, .68, 1)) * (1 - .5 * _ramp(inset, .35, 1))
+            shade = 1 - .5 * _ramp(inset, .35, 1)
+            # On rotating shells the upper arch shadow would orbit the axle.
+            if not (near and slug in ATLAS_WHEELS):
+                shade *= 1 - .38 * _ramp(up, .68, 1)
             tint[indices] *= shade[:, None]
-            if slug in PHOTO_WHEELS or slug == 'lada-2107':
+            if slug in PHOTO_WHEELS or slug in ATLAS_WHEELS or slug == 'lada-2107':
                 tires[indices] = True
-    return tint, tires[faces].all(axis=1)
+    return tint, tires[faces].all(axis=1), metal[faces].all(axis=1)

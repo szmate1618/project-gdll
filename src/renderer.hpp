@@ -749,8 +749,7 @@ private:
     ModelGPU model_;
     ModelGPU vehicleModel_; // Procedural fallback retains independently posed wheels.
     struct CloseVehicleWheels {
-        VehicleWheelProfile profile;
-        std::optional<RollingWheels> rolling;
+        RollingWheels rolling;
         ModelGPU geometry; // Uses LOD0 materials, textures and instance buffer.
         std::vector<glm::mat4> transforms, wheelPoses;
         bool used = false;

@@ -125,8 +125,9 @@ non-color maps, authored texture coordinates and fitted geometry.
   reduction so the simplifier makes the same choices at every level.
 - The [Swift material pass](../../src/swift_materials.py) runs after each
   level is simplified. It identifies six windows by their fitted openings
-  and four tire shells by connectivity. Three index lists share the original
-  positions and normals and preserve every triangle and its winding. The windows
+  and four tire shells by connectivity. LOD0 also groups the rim triangles
+  separately. All groups share the original positions and normals and
+  preserve every triangle and its winding. The windows
   use opaque blue-grey glass and the tires use dark rubber. The pillars keep
   the body finish. A local tint gives the rims the same muted alloy color
   as the rest of the fleet.
@@ -244,8 +245,9 @@ widths and radii from the indexed vertices. It uses three wheel layouts.
 - `vehicle-wheel-photo` uses the original face texture on the Corolla, Golf V,
   S 500, V70, Grand Vitara and kei truck. The face orientation comes from the
   outer cap's UVs, including any reflection.
-- `vehicle-wheel-rubber` keeps the modeled rims on the Swift, Corsa, Passat
-  and three Fiats. The rounded tire surrounds the original metal.
+- `vehicle-wheel-rubber` pairs with `vehicle-wheel-rim` on the Swift, Corsa,
+  Passat and three Fiats. The rim selector takes complete metal components
+  so the exhaust, trim and wheel well liners stay on the body.
 - `vehicle-wheel-capped` keeps the Lada's textured hubcaps. Its wheels sit
   up to 6 cm above the fitted ground plane. The viewer lowers each affected
   wheel and its cap together so the tire clears the fender. On the other
@@ -262,32 +264,35 @@ LODs 1–3 keep their original draw grouping. Older assets without the named
 meshes continue to work with their original wheel shapes.
 Run `tools/prepare_vehicle_lods.py` again to update an older cache.
 
-These 13 sets follow the chassis. The static GLB counts and offline previews
-show the original triangles. For nearby cars the viewer replaces the tagged triangles with
-1,536 triangles per photographic set or 1,920 per solid set. The Lada uses
-1,920 triangles plus the 20 original hubcap triangles. All reuse LOD0 textures.
+The static GLB counts and offline previews show the original wheels. For these
+13 variants the viewer instances one rounded front-right wheel at all four
+measured hubs, including on parked cars. A photographic set uses 1,536 triangles.
+The other sets use 1,920 plus the original rim or hubcap detail. Solid alloy
+colors share the rubber draw. Textured faces use a second draw with an existing
+LOD0 texture. On the five photographic cars and the Swift, a shader mask inside
+the front wheel openings keeps flat body panels from covering a turned rim.
 
-### Moving wheels on the Golf Mk1 and Ural
+### Moving wheels
 
-The [offline selection](../../src/vehicle_wheels.py) separates complete road
-wheels on these two single-atlas models. LOD0 retains the original vertex
-attributes and triangles. The [wheel loader](../../src/vehicle_rolling_wheels.cpp)
-rejoins both index ranges in one buffer, with the body first. Parked cars in
-the neutral wheel pose and distant cars draw the entire buffer in one call.
-Older publications continue to use the static model until regenerated.
+All 18 variants use steering, spin and suspension from the four physical
+wheel transforms, including replicated poses. The 18/22 m range and LOD0
+requirement apply to motion. The renderer rotates the right-facing wheel
+180° for the left side, scales it to each tire's width and radius, and keeps
+offsets from suspension anchors fixed in chassis space. This keeps the hubs
+in the arches as the wheels spin. The camera, surface buffer and shadow passes
+use the same geometry. No additional physics or network messages are needed.
 
-The same 18/22 m range and LOD0 requirement apply to motion. A changed
-wheel pose selects the body range and one additional instanced draw per
-type and pass for all its nearby moving wheels. Mixed groups also draw
-their neutral cars separately. The viewer uploads a single right-facing
-wheel on first use and rotates it 180° for the left side. After a full unused
-frame the GPU mesh is released. Textures, shaders, physics and network
-messages are shared with the existing paths.
+On five variants, [offline selection](../../src/vehicle_wheels.py) groups
+complete wheels that share a texture atlas with the chassis. The
+[loader](../../src/vehicle_rolling_wheels.cpp) joins both index ranges in one
+buffer, body first. Neutral and distant cars draw the entire buffer. A changed
+pose selects the body range and one additional instanced draw per type and
+pass for all its nearby moving wheels. Other body materials stay separate.
 
-- `vehicle-wheel-rolling` uses the Golf Mk1's original 16-sided tire and
-  textured rim. Its hub offsets from the suspension anchors stay fixed in
-  chassis space, keeping the tires centered in the wheel arches. The car
-  still draws 904 triangles.
+- `vehicle-wheel-rolling` keeps the original tire and textured rim on the
+  Golf Mk1, Focus, Astra and Octavia. The moving wheel's outer tread is
+  fitted to a circle so an oval scan cannot lift the tire off the ground.
+  The Golf still draws 904 triangles.
 - `vehicle-wheel-oi25` keeps the Ural's hub fittings and rebuilds the rotating
   tire with 20 sides using the original tread and sidewall atlas. Its unloaded
   630 mm radius and loaded 583 mm axle height put the lowest 47 mm below
@@ -295,10 +300,6 @@ messages are shared with the existing paths.
   up the side of the wheel. The active close model draws 3,791 triangles.
   The spare stays on the chassis. Both rear axles share the rear wheel pose
   on their respective side, with the 1.4 m spacing preserved.
-
-Spin, steering and suspension come from the existing four wheel transforms,
-including replicated poses. The same geometry is used in the camera,
-surface buffer and shadow passes.
 
 ### Fitting and runtime behavior
 
@@ -312,8 +313,7 @@ Settings and runtime LoD manifests use version 2; old or differently fitted
 publications fall back as a whole. Parent transforms and reflections are
 baked once; equivalent material draws are joined. Focus/Astra legacy diffuse
 materials are converted to base-color input for this shader; imported PBR effects
-are not reproduced. The Golf Mk1, Ural and procedural fallback animate wheels.
-Other imported vehicles keep the wheels attached to the chassis.
+are not reproduced. The procedural fallback also animates its wheels.
 Collision boxes, tire cylinders, seats and lights use per-model definitions.
 These remain approximate fits with limited interior detail.
 
@@ -327,13 +327,13 @@ a forward cabin collider that leaves the bed open above the lower body. Its
 height is 1.715 m and wheelbase is 1.900 m. Its source has an opaque, double-sided exterior
 and no authored interior. The `single_sided` setting enables backface culling on
 its runtime derivatives so seated players can see out through the painted windows;
-the downloaded source and selected source GLB remain unchanged. The kei truck's
-rounded wheels follow its chassis.
+the downloaded source and selected source GLB remain unchanged.
 
 `viewer_vehicle_lod` tests policy and stale/invalid publications without a GPU.
 `viewer_vehicle_lod_renderer` loads all 18 types when the local cache exists,
-checks distance/zoom/occupied selection and GL state, writes per-type captures,
-and checks moving/parked spatial bounds in a 1,000-car population. It also records
+checks wheel poses, draw batching, distance/zoom/occupied selection and GL state,
+writes per-type captures, and checks moving and parked spatial bounds in a
+1,000-car population. It also records
 a 192-car diagnostic in `build/vehicle-asset-check/vehicle-lod-renderer/`.
 The latter returns CTest skip code 77 when assets or a graphics context are absent.
 The diagnostic times complete 960×640 render calls with shadows off, six warmup
@@ -354,7 +354,7 @@ axles. The transverse spare behind the cab keeps its unloaded diameter.
 Two cab positions, side entry/exit points, headlights, diesel gearing, suspension
 and service brakes are defined in `vehicles/ural_4320.toml`.
 
-All six road wheels [move at close range](#moving-wheels-on-the-golf-mk1-and-ural).
+All six road wheels [move at close range](#moving-wheels).
 The shared four-wheel physics represents the rear bogie with a contact pair at
 the midpoint of its two axles.
 There are no cargo-bed seats or separate low-range/differential-lock controls.

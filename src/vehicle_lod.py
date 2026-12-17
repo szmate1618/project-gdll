@@ -15,7 +15,7 @@ from .swift_lamps import SWIFT, swift_body_texture, swift_body_uv
 from .swift_materials import swift_material_groups
 from .vehicle_assets import compact_document, mesh_transforms, simplify_vehicle, triangle_count, validated_glb
 from .vehicle_texture import REFERENCE, filter_base_color, solid_base_color
-from .vehicle_wheels import PHOTO_WHEELS, rolling_wheel_faces, wheel_finish
+from .vehicle_wheels import ATLAS_WHEELS, PHOTO_WHEELS, rolling_wheel_faces, wheel_finish
 from .zombie_lod import accessor_array, numeric_attribute
 
 LEVELS = ((1., 1024), (.65, 512), (.35, 256), (.15, 128))
@@ -228,26 +228,29 @@ def texture_inventory(document, binary):
             'gpu_bytes': sum(images[t['source']]['rgba8_mip_bytes'] for t in textures)}
 
 
-def _wheel_mesh(document, wheels, slug):
+def _wheel_name(slug):
+    if slug == 'lada-2107':
+        return 'vehicle-wheel-capped'
+    if slug == REFERENCE or slug in ATLAS_WHEELS:
+        return 'vehicle-wheel-rolling'
+    if slug == 'ural-4320':
+        return 'vehicle-wheel-oi25'
+    return 'vehicle-wheel-photo' if slug in PHOTO_WHEELS else 'vehicle-wheel-rubber'
+
+
+def _wheel_mesh(document, wheels, name):
     """Keep the original wheels available for distant zoom and older viewers."""
     if not wheels:
         return
-    name = 'vehicle-wheel-photo' if slug in PHOTO_WHEELS else 'vehicle-wheel-rubber'
-    if slug == 'lada-2107':
-        name = 'vehicle-wheel-capped'
-    elif slug == REFERENCE:
-        name = 'vehicle-wheel-rolling'
-    elif slug == 'ural-4320':
-        name = 'vehicle-wheel-oi25'
     document['scenes'][0]['nodes'].append(len(document['nodes']))
     document['nodes'].append({'mesh': len(document['meshes']), 'name': name})
     document['meshes'].append({'primitives': wheels})
 
 
-def _shade_wheels(document, source_binary, slug, near):
+def _shade_wheels(document, source_binary, slug, near, swift_texture):
     """Split only the near-level wheel draws, keeping every oriented triangle."""
     binary = bytearray(source_binary)
-    body, wheels = [], []
+    body, wheels, rims = [], [], []
     for primitive in document['meshes'][0]['primitives']:
         body.append(primitive)
         if 'material' not in primitive:
@@ -256,24 +259,39 @@ def _shade_wheels(document, source_binary, slug, near):
         attrs = primitive['attributes']
         positions = numeric_attribute(document, source_binary, attrs['POSITION'])
         faces = accessor_array(document, source_binary, primitive['indices']).reshape((-1, 3))
-        tint, tires = wheel_finish(slug, name, positions, faces)
+        tint, tires, metal = wheel_finish(slug, name, positions, faces, near=near)
         if np.any(tint != 1):
             colors = numeric_attribute(document, source_binary, attrs['COLOR_0'])
             colors[:, :3] *= tint
             attrs['COLOR_0'] = append_array(document, binary, colors, 'VEC4')
-        if near and slug in (REFERENCE, 'ural-4320'):
+        if not near:
+            continue
+        if slug in (REFERENCE, 'ural-4320'):
             tires = rolling_wheel_faces(slug, positions, faces)
-        # The Swift's existing split already produces a tire primitive.
-        if near and slug != SWIFT and tires.any():
-            if tires.all():
-                wheels.append(body.pop())
-            else:
-                indices = append_array(document, binary, faces[tires].ravel(), 'SCALAR', 5125)
-                wheels.append({**primitive, 'indices': indices})
-                primitive['indices'] = append_array(document, binary, faces[~tires].ravel(), 'SCALAR', 5125)
+        # The Swift's glass split handles its tires. Its rims share the paint
+        # slot and keep their original UVs at the blank corner of the map.
+        if metal.any():
+            target, selected = rims, metal
+        elif slug != SWIFT and tires.any():
+            target, selected = wheels, tires
+        else:
+            continue
+        if selected.all():
+            target.append(body.pop())
+        else:
+            indices = append_array(document, binary, faces[selected].ravel(), 'SCALAR', 5125)
+            target.append({**primitive, 'indices': indices})
+            primitive['indices'] = append_array(document, binary, faces[~selected].ravel(), 'SCALAR', 5125)
     document['meshes'][0]['primitives'] = body
-    _wheel_mesh(document, wheels, slug)
     document['buffers'][0]['byteLength'] = len(binary)
+    if swift_texture is not None:
+        document, binary = _split_swift_materials(document, binary, swift_texture)
+        if near:
+            wheels.append(document['meshes'][0]['primitives'].pop())
+            for rim in rims:
+                rim['attributes'] = document['meshes'][0]['primitives'][0]['attributes']
+    _wheel_mesh(document, wheels, _wheel_name(slug))
+    _wheel_mesh(document, rims, 'vehicle-wheel-rim')
     return bytes(binary)
 
 
@@ -333,12 +351,7 @@ def generate_levels(document, binary, helper, *, slug=None):
                                              error_limit=(0., .01, .025, .04)[level])
         if slug is not None and (slug != REFERENCE or level == 0):
             # COLOR_0 participates in mesh reduction. Tint only the result.
-            data = _shade_wheels(reduced, data, slug, level == 0)
-        if swift_texture is not None:
-            # Splitting before reduction would change the simplifier's budgets and seams.
-            reduced, data = _split_swift_materials(reduced, data, swift_texture)
-            if level == 0:
-                _wheel_mesh(reduced, [reduced['meshes'][0]['primitives'].pop()], slug)
+            data = _shade_wheels(reduced, data, slug, level == 0, swift_texture)
         reduced, data = resize_textures(reduced, data, texture_size)
         packed = validated_glb(reduced, data)
         doc, data = read_glb(packed)

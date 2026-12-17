@@ -99,7 +99,8 @@ class SwiftMaterialTests(unittest.TestCase):
             self.assertEqual(new_stats['triangles'], stats['triangles'])
             self.assertEqual(new_stats['texture_limit'], stats['texture_limit'])
             self.assertEqual(new_stats['textures']['texture_objects'], 1)
-            body, windows, tires = geometry(after)
+            body, windows, tires, *rims = geometry(after)
+            self.assertEqual(len(rims), int(level == 0))
             width = (512, 512, 256, 128)[level]
             self.assertEqual(body['texture'].shape, (width // 2, width, 4))
             self.assertIsNone(windows['texture'])
@@ -112,12 +113,19 @@ class SwiftMaterialTests(unittest.TestCase):
             self.assertEqual(result['extras'], source['extras'])
             old = source['meshes'][0]['primitives'][0]
             groups = [p for mesh in result['meshes'] for p in mesh['primitives']]
-            self.assertEqual(len(result['meshes']), 2 if level == 0 else 1)
+            self.assertEqual(len(result['meshes']), 3 if level == 0 else 1)
             if level == 0:
                 self.assertEqual(result['nodes'][1]['name'], 'vehicle-wheel-rubber')
                 self.assertEqual(result['meshes'][1]['primitives'], [groups[2]])
+                self.assertEqual(result['nodes'][2]['name'], 'vehicle-wheel-rim')
+                self.assertEqual(result['meshes'][2]['primitives'], [groups[3]])
+                self.assertEqual(groups[3]['attributes'], groups[0]['attributes'])
+                rim_indices = accessor_array(result, data, groups[3]['indices']).ravel()
+                self.assertEqual(len(rim_indices), 370 * 3)
+                uv = accessor_array(result, data, groups[3]['attributes']['TEXCOORD_0'])
+                self.assertFalse(uv[rim_indices].any())
             names = [result['materials'][p['material']]['name'] for p in groups]
-            self.assertEqual(names, ['Color_A05', 'Window glass', 'Tire rubber'])
+            self.assertEqual(names, ['Color_A05', 'Window glass', 'Tire rubber'] + ['Color_A05'] * (level == 0))
             colors = [m['pbrMetallicRoughness']['baseColorFactor'] for m in result['materials']]
             self.assertGreater(colors[1][2], colors[1][0])
             self.assertLess(max(colors[2][:3]), min(colors[1][:3]))
@@ -127,7 +135,7 @@ class SwiftMaterialTests(unittest.TestCase):
                 for name, index in old['attributes'].items():
                     actual = group['attributes'][name]
                     expected = accessor_array(source, src, index)
-                    if i == 0 and name == 'TEXCOORD_0':
+                    if i in (0, 3) and name == 'TEXCOORD_0':
                         self.assertFalse(expected.any())
                         self.assertNotEqual(actual, index)
                     elif name == 'COLOR_0':
@@ -136,7 +144,7 @@ class SwiftMaterialTests(unittest.TestCase):
                         np.testing.assert_array_equal(colored[:, 3], expected[:, 3])
                         changed = np.any(colored != expected, axis=1)
                         used = accessor_array(result, data, group['indices']).ravel()
-                        self.assertEqual(changed[used].any(), i != 1)
+                        self.assertEqual(changed[used].any(), i in (2, 3) or (level != 0 and i == 0))
                         points = accessor_array(source, src, old['attributes']['POSITION'])
                         x, y, z = points[changed].T
                         self.assertTrue(np.all((np.abs(x) > .55) & (y < .05)))

@@ -63,13 +63,36 @@ void addTruckTire(Primitive& mesh) {
 }
 
 std::optional<RollingWheels> prepareRollingWheels(Model& model, const VehicleConfig& config) {
-    if (model.draws.size()!=2 || model.primitives.size()!=2) return std::nullopt;
-    const auto& draw = model.draws[1];
+    if (model.draws.size()<2 || model.primitives.size()!=model.draws.size()) return std::nullopt;
+    RollingWheels result;
+    const auto& draw = model.draws.back();
     const bool truck = draw.name=="vehicle-wheel-oi25";
-    if (!truck && draw.name!="vehicle-wheel-rolling") return std::nullopt;
+    if (!truck && draw.name!="vehicle-wheel-rolling") {
+        result.rounded = vehicleWheelProfile(model);
+        if (!result.rounded) return std::nullopt;
+        const auto& tires = result.rounded->tires;
+        for (std::size_t i=0; i<tires.size(); ++i) {
+            const auto& tire = tires[i];
+            result.mounts.push_back({tire.center-config.wheels[i],
+                                     tire.halfWidth/tires[1].halfWidth, tire.radius/tires[1].radius});
+        }
+        // The five photographic car bodies and the Swift run a flat panel
+        // through the front hubs. Mask the panel only inside the wheel well.
+        // The kei truck already has open arches.
+        if ((result.rounded->cap.empty() && config.id!="japanese_kei_truck_1990s") ||
+            config.id=="suzuki_swift_2024") {
+            const auto& front = tires[1];
+            result.frontWheelWell = {front.center.x-front.halfWidth,front.center.y,front.center.z,
+                                     front.radius*front.radius};
+        }
+        return result;
+    }
     auto& body = model.primitives[0];
-    const auto& tires = model.primitives[1];
-    if (model.draws[0].primitive!=0 || draw.primitive!=1 || draw.transform!=glm::mat4(1) ||
+    const auto& tires = model.primitives.back();
+    // Removing the final primitive is safe only when each draw owns its slot.
+    for (std::size_t i=0; i<model.draws.size(); ++i)
+        if (model.draws[i].primitive!=i) return std::nullopt;
+    if (draw.transform!=glm::mat4(1) ||
         model.draws[0].transform!=glm::mat4(1) || body.material<0 || body.material!=tires.material ||
         body.vertices.size()!=tires.vertices.size() || tires.indices.size()%3 ||
         model.materials.at(body.material).alphaMode!="OPAQUE") return std::nullopt;
@@ -91,27 +114,35 @@ std::optional<RollingWheels> prepareRollingWheels(Model& model, const VehicleCon
         b.low = glm::min(b.low,v.position);
         b.high = glm::max(b.high,v.position);
     }
-    RollingWheels result;
-    result.bodyIndices = body.indices.size();
-    result.prototype.material = body.material;
-    for (std::size_t i=0; i<bounds.size(); ++i) {
-        const auto& b = bounds[i];
+    for (const auto& b : bounds) {
         const auto size = b.high-b.low;
         if (size.x<.1f || size.x>.5f || size.y<.4f || size.y>1.3f ||
-            std::abs(size.y-size.z)>.06f || std::abs(b.low.y+vehiclePivotHeight)>.001f)
+            std::abs(size.y-size.z)>.06f || std::abs(b.low.y+vehiclePivotHeight)>.01f)
             return std::nullopt;
+    }
+    result.bodyIndices = body.indices.size();
+    result.prototype.material = body.material;
+    const auto sourceSize = bounds[1].high-bounds[1].low;
+    const auto center = (bounds[1].high+bounds[1].low)*.5f;
+    for (std::size_t i=0; i<bounds.size(); ++i) {
+        const auto& b = bounds[i];
         const auto anchor = config.wheels[i<4 ? i : i-2];
         auto offset = (b.low+b.high)*.5f-anchor;
         // The OI-25 hub projects beyond the tire and its center is below
         // mid-height. The lateral and vertical anchors are already fitted.
-        if (truck) offset.x = offset.y = 0;
-        result.offsets.push_back(offset);
+        if (truck) {
+            offset.x = offset.y = 0;
+            result.mounts.push_back({offset});
+        } else {
+            const auto size = b.high-b.low;
+            offset.y -= b.low.y+vehiclePivotHeight;
+            result.mounts.push_back({offset,size.x/sourceSize.x,size.y/sourceSize.y});
+        }
     }
 
-    // One front-right source per type. The Golf already has a circular,
-    // textured 16-sided tire. For the truck retain the separate hub details
-    // within the rim and replace only the loaded shell.
-    const auto center = config.wheels[1]+result.offsets[1];
+    // Keep the original front-right texture and rim. For the truck retain
+    // the separate hub details and replace only the loaded shell.
+    const auto hubCenter = truck ? config.wheels[1]+result.mounts[1].offset : center;
     auto& mesh = result.prototype;
     std::vector<int> remap(tires.vertices.size(),-1);
     for (std::size_t i=0; i<tires.indices.size(); i+=3) {
@@ -121,7 +152,7 @@ std::optional<RollingWheels> prepareRollingWheels(Model& model, const VehicleCon
         for (int j=0; j<3; ++j) {
             const auto p = tires.vertices[face[j]].position;
             if (corner(p)!=1) return std::nullopt;
-            const auto d = p-center;
+            const auto d = p-hubCenter;
             if (d.y*d.y+d.z*d.z > .25f*.25f) hub = false;
         }
         if (truck && !hub) continue;
@@ -130,21 +161,30 @@ std::optional<RollingWheels> prepareRollingWheels(Model& model, const VehicleCon
             if (index<0) {
                 index = static_cast<int>(mesh.vertices.size());
                 mesh.vertices.push_back(tires.vertices[face[j]]);
-                mesh.vertices.back().position -= center;
+                auto& v = mesh.vertices.back();
+                v.position -= hubCenter;
+                // Some scanned tires are oval. Seat just the outer tread on
+                // a circle so the contact height stays steady as it turns.
+                const float r = std::hypot(v.position.y,v.position.z);
+                if (!truck && r > .45f*sourceSize.y) {
+                    v.position.y *= .5f*sourceSize.y/r;
+                    v.position.z *= .5f*sourceSize.y/r;
+                }
             }
             mesh.indices.push_back(static_cast<unsigned>(index));
         }
     }
     if (mesh.indices.empty()) return std::nullopt;
     body.indices.insert(body.indices.end(),tires.indices.begin(),tires.indices.end());
-    model.primitives.resize(1);
-    model.draws.resize(1);
+    // The Octavia has a second body material between the two shared draws.
+    model.primitives.pop_back();
+    model.draws.pop_back();
     return result;
 }
 
 Primitive rollingWheelMesh(const RollingWheels& wheels) {
     auto mesh = wheels.prototype;
-    if (wheels.offsets.size()==6) addTruckTire(mesh);
+    if (wheels.mounts.size()==6) addTruckTire(mesh);
     return mesh;
 }
 
@@ -161,14 +201,16 @@ bool wheelsAtRestPose(const glm::mat4& chassis, const std::array<glm::mat4,4>& p
 
 void appendRollingWheels(const RollingWheels& wheels, const glm::mat4& chassis,
                          const std::array<glm::mat4,4>& poses, std::vector<glm::mat4>& instances) {
-    for (std::size_t i=0; i<wheels.offsets.size(); ++i) {
+    for (std::size_t i=0; i<wheels.mounts.size(); ++i) {
         // Box3D's cylinder axle is +Y. Undo its neutral -90 degree Z turn,
         // then turn the left wheels 180 degrees about local up (no reflection).
         // Both tandem hubs follow the same rear contact. Offset them in the
         // chassis frame so spinning the wheel cannot orbit the axle center.
         const auto& w = poses[i<4 ? i : i-2];
+        const auto& mount = wheels.mounts[i];
         const float side = i%2 ? 1.f : -1.f;
-        instances.emplace_back(side*w[1],-w[0],side*w[2],w[3]+chassis*glm::vec4(wheels.offsets[i],0));
+        instances.emplace_back((side*mount.widthScale)*w[1],-mount.radiusScale*w[0],
+                               (side*mount.radiusScale)*w[2],w[3]+chassis*glm::vec4(mount.offset,0));
     }
 }
 }

@@ -20,7 +20,7 @@ void rollingWheelPoses() {
     for (int i=0; i<4; ++i) physics[i] = glm::translate(chassis,config.wheels[i])*axle;
     require(viewer::wheelsAtRestPose(chassis,physics,config),"Parked car must retain one draw even on a slope");
     viewer::RollingWheels profile;
-    profile.offsets = {{.04f,.02f,0},{-.04f,.02f,0},{0,0,-.7f},{0,0,-.7f},{0,0,.7f},{0,0,.7f}};
+    profile.mounts = {{{.04f,.02f,0}},{{-.04f,.02f,0}},{{0,0,-.7f}},{{0,0,-.7f}},{{0,0,.7f}},{{0,0,.7f}}};
     const auto steer = glm::rotate(glm::mat4(1),.43f,V(0,1,0));
     const auto roll = glm::rotate(glm::mat4(1),glm::half_pi<float>(),V(1,0,0));
     physics[2] = glm::translate(chassis,config.wheels[2])*roll*axle;
@@ -31,7 +31,7 @@ void rollingWheelPoses() {
     require(instances.size()==6,"Both rear axles must be drawn");
     for (int i=0; i<6; ++i) {
         const auto local = glm::inverse(chassis)*instances[i];
-        const V center = config.wheels[i%2+(i<2 ? 0 : 2)] + profile.offsets[i] + V(0,i==0 ? .08f : 0,0);
+        const V center = config.wheels[i%2+(i<2 ? 0 : 2)] + profile.mounts[i].offset + V(0,i==0 ? .08f : 0,0);
         require(glm::distance(V(local[3]),center)<.00001f,"Steering or spin moved the hub off its suspension anchor");
         require(glm::determinant(glm::mat3(local))>.999f,"A left wheel reversed winding");
         const V out(i%2 ? 1.f : -1.f,0,0);
@@ -95,7 +95,7 @@ void wheelDetail() {
         auto profile = *fit;
         profile.faceMaterial = material;
         for (auto& wheel : profile.tires) wheel.rimFraction = .68f;
-        const auto meshes = viewer::roundedVehicleWheels(profile);
+        const auto meshes = viewer::roundedVehicleWheel(profile);
         require(meshes.size()==(material<0 ? 1u : 2u),"Wheels must batch by material");
         std::size_t triangles = 0;
         using Point = std::array<float,3>;
@@ -109,10 +109,10 @@ void wheelDetail() {
             float bottom = 0;
             for (const auto& v : mesh.vertices) {
                 bottom = std::min(bottom,v.position.y);
-                require(std::abs(v.position.x)<=.80001f && std::abs(glm::length(v.normal)-1)<1e-5f,
+                require(std::abs(v.position.x)<=.10001f && std::abs(glm::length(v.normal)-1)<1e-5f,
                         "Rounded tire changed the track width or produced an invalid normal");
             }
-            if (mesh.material<0) require(std::abs(bottom+.68f)<1e-5f,"Tire lost ground contact");
+            if (mesh.material<0) require(std::abs(bottom+.3f)<1e-5f,"Tire lost ground contact");
             for (std::size_t i=0;i<mesh.indices.size();i+=3) {
                 const auto& a = mesh.vertices.at(mesh.indices.at(i));
                 const auto& b = mesh.vertices.at(mesh.indices.at(i+1));
@@ -125,10 +125,13 @@ void wheelDetail() {
                 ++triangles;
             }
         }
-        require(triangles>0 && triangles<=2000,"Unexpected close wheel budget");
+        require(triangles>0 && triangles<=500,"Unexpected close wheel budget");
         for (const auto& item : edges)
             require(item.second==2,"Hole or overlapping faces at a tire seam");
     }
+    model.draws[0].name = "vehicle-wheel-rubber";
+    require(!viewer::vehicleWheelProfile(model),"Legacy tires cannot leave static rims behind");
+    model.draws[0].name = "vehicle-wheel-photo";
     shell.indices.resize(27);
     require(!viewer::vehicleWheelProfile(model),"An incomplete set must keep the original wheels");
 }

@@ -30,6 +30,10 @@ in vec3 vNormal;
 in vec2 vUV;
 in vec4 vColor;
 in vec3 vWorldPosition;
+#ifdef VEHICLE_WELLS
+in vec3 vChassisPosition;
+uniform vec4 uWheelWell;
+#endif
 #ifdef ACTOR_EYESIGHT
 flat in float vActorOpacity;
 flat in float vActorSaturation;
@@ -678,6 +682,14 @@ void main() {
     if (uForestVisibility.z > 0.0) {
         vec2 offset = vWorldPosition.xz - uForestVisibility.xy;
         if (dot(offset, offset) > uForestVisibility.z * uForestVisibility.z) discard;
+    }
+#endif
+#ifdef VEHICLE_WELLS
+    // Close body only. Let the steered tire show through the flat panels
+    // painted behind it, using the same opening on both sides.
+    if (uWheelWell.w > 0.0) {
+        vec2 d = vChassisPosition.yz - uWheelWell.yz;
+        if (dot(d,d) < uWheelWell.w && abs(vChassisPosition.x) > uWheelWell.x) discard;
     }
 #endif
 #ifdef PACKED_BUILDINGS
