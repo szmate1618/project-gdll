@@ -7,6 +7,8 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import binary_opening, gaussian_filter, label, maximum_filter, minimum_filter
 
+from .vehicle_wheels import ALLOY, RUBBER, grade_wheel_atlas
+
 
 REFERENCE = 'volkswagen-golf-mk1-1983'
 PHOTO_TEXTURES = {
@@ -21,8 +23,6 @@ PHOTO_TEXTURES = {
 # to the source vehicle, since several authors used numbered defaults.
 GLASS = (82, 106, 129)
 TRIM = (43, 46, 53)
-RUBBER = (33, 35, 40)
-ALLOY = (146, 150, 154)
 LAMP = (207, 204, 185)
 STOP = (151, 59, 57)
 AMBER = (195, 122, 59)
@@ -125,7 +125,7 @@ def _bilateral(rgb):
     return total / weights
 
 
-def filter_photo_texture(image: Image.Image, strength: float = 1.0) -> Image.Image:
+def filter_photo_texture(image: Image.Image, strength: float = 1.0, *, slug=None) -> Image.Image:
     """Return a separate 4× PNG-ready image. Zero strength gives bicubic scaling alone."""
     if image.size != (128, 128) or image.mode != 'RGB' or 'transparency' in image.info:
         raise ValueError('Expected an opaque 128×128 RGB vehicle texture')
@@ -142,7 +142,9 @@ def filter_photo_texture(image: Image.Image, strength: float = 1.0) -> Image.Ima
     sharpened = smooth + 1.5 * (smooth - _blur(smooth, 2.4))
     low = minimum_filter(smooth, size=(9, 9, 1))
     high = maximum_filter(smooth, size=(9, 9, 1))
-    filtered = _mix(source, np.clip(sharpened, low, high), strength)
+    graded = np.clip(sharpened, low, high)
+    grade_wheel_atlas(slug, graded)
+    filtered = _mix(source, graded, strength)
     return Image.fromarray(np.rint(filtered).clip(0, 255).astype(np.uint8))
 
 
@@ -181,7 +183,7 @@ def _glass_weight(slug, red, green, blue, luma):
 def filter_base_color(slug: str, image: Image.Image) -> Image.Image:
     """Grade one diffuse map, including its original glass and paint detail."""
     if slug in PHOTO_TEXTURES:
-        return filter_photo_texture(image)
+        return filter_photo_texture(image, slug=slug)
     rgba = image.convert('RGBA')
     rgb = np.asarray(rgba, dtype=np.float32)[:, :, :3]
     red, green, blue = np.split(rgb, 3, axis=2)
@@ -194,6 +196,7 @@ def filter_base_color(slug: str, image: Image.Image) -> Image.Image:
     if glass is not None:
         reflection = np.clip(0.19 * (luma - 120), -16, 12)
         result = _mix(result, GLASS + reflection, glass)
+    grade_wheel_atlas(slug, result)
     filtered = Image.fromarray(np.rint(result).clip(0, 255).astype(np.uint8))
     if 'A' in image.getbands() or 'transparency' in image.info:
         filtered.putalpha(rgba.getchannel('A'))

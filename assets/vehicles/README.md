@@ -118,12 +118,18 @@ non-color maps, authored texture coordinates and fitted geometry.
   filters distinguish glass from paint where the atlas allows it.
 - Untextured parts use named material swatches converted from sRGB to linear
   glTF factors.
+- The [wheel filter](../../src/vehicle_wheels.py) adjusts the original rim
+  and rubber pixels within measured areas of each texture atlas. It also
+  shades recessed metal, the upper tire surface and separate Fiat wheel well
+  liners through vertex colors. The builder applies those colors after mesh
+  reduction so the simplifier makes the same choices at every level.
 - The [Swift material pass](../../src/swift_materials.py) runs after each
   level is simplified. It identifies six windows by their fitted openings
   and four tire shells by connectivity. Three index lists share the original
   positions and normals and preserve every triangle and its winding. The windows
-  use opaque blue-grey glass and the tires use dark rubber. The pillars and
-  rims retain the body finish.
+  use opaque blue-grey glass and the tires use dark rubber. The pillars keep
+  the body finish. A local tint gives the rims the same muted alloy color
+  as the rest of the fleet.
 
 ### Swift lamp texture
 
@@ -159,7 +165,8 @@ process all five.
 
 This command exports PNGs named by vehicle slug without changing the active
 publication. Strength blends from bicubic enlargement alone (0) to the default
-runtime treatment (1). Keep the [asset credits](CREDITS.md) and identify the
+texture treatment (1), including the wheel faces. Keep the
+[asset credits](CREDITS.md) and identify the
 color filtering and enlargement when sharing the PNGs.
 
 ## Verification
@@ -224,7 +231,44 @@ scans every car for every pass. Refits preserve the original tree partition.
 
 `Renderer::vehicleStats()` reports selected levels, camera triangles/draws,
 instanced and transparent draw counts, range candidates, BVH node/instance tests,
-and changed spatial bounds.
+changed spatial bounds, cars with rounded tires, wheel uploads and resident
+wheel sets.
+
+### Close wheel meshes
+
+The [builder](../../src/vehicle_lod.py) groups the existing tire triangles
+in a separate LOD0 mesh on 13 variants. Each mesh contains all four wheels.
+The [viewer](../../src/vehicle_wheel_detail.cpp) measures their fitted centers,
+widths and radii from the indexed vertices. It uses three wheel layouts.
+
+- `vehicle-wheel-photo` uses the original face texture on the Corolla, Golf V,
+  S 500, V70, Grand Vitara and kei truck. The face orientation comes from the
+  outer cap's UVs, including any reflection.
+- `vehicle-wheel-rubber` keeps the modeled rims on the Swift, Corsa, Passat
+  and three Fiats. The rounded tire surrounds the original metal.
+- `vehicle-wheel-capped` keeps the Lada's textured hubcaps. Its wheels sit
+  up to 6 cm above the fitted ground plane. The viewer lowers each affected
+  wheel and its cap together so the tire clears the fender. On the other
+  variants the viewer closes gaps under 3 cm by extending the rubber around
+  the original hub.
+
+The [renderer](../../src/vehicle_renderer.cpp) builds 24-sided tires on the
+first camera or shadow draw of a qualifying LOD0 car within 18 actual meters.
+The car switches back at 22 m or on leaving LOD0. Zoom, occupancy and
+`--no-vehicle-lod` cannot extend this physical range. Cars of the same type
+share the extra GPU geometry. It is released after a full unused frame.
+The original wheels remain available for any car outside this range.
+LODs 1–3 keep their original draw grouping. Older assets without the named
+meshes continue to work with their original wheel shapes.
+Run `tools/prepare_vehicle_lods.py` again to update an older cache.
+
+The separate meshes follow the chassis. They have no independent wheel
+animation. The static GLB counts and offline previews show the original
+triangles. For nearby cars the viewer replaces the tagged triangles with
+1,536 triangles per photographic set or 1,920 per solid set. The Lada uses
+1,920 triangles plus the 20 original hubcap triangles. All reuse LOD0 textures.
+
+### Fitting and runtime behavior
 
 `lod-settings.json` records reviewed source yaw corrections. Each vehicle TOML
 provides its real-car reference length and measured uniformly fitted bounds;

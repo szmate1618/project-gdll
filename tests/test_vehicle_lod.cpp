@@ -1,12 +1,83 @@
 #include "vehicle_lod.hpp"
+#include "vehicle_wheel_detail.hpp"
 #include "file_fingerprint.hpp"
 #include <json.hpp>
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <stdexcept>
 using nlohmann::json;
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
+void wheelDetail() {
+    viewer::Model model;
+    model.materials.emplace_back().baseColorTexture = 0;
+    auto& shell = model.primitives.emplace_back();
+    shell.material = 0;
+    shell.vertices.push_back({{2,2,2}}); // Unreferenced body vertex in a shared accessor.
+    for (float x : {-.7f,.7f}) for (float z : {-1.f,1.f}) {
+        const float side = x < 0 ? -1.f : 1.f;
+        const auto start = static_cast<unsigned>(shell.vertices.size());
+        for (auto v : {glm::vec2(1,0),glm::vec2(0,1),glm::vec2(-1,0),glm::vec2(0,-1)}) {
+            shell.vertices.push_back({{x+.10f*side,-.38f+.3f*v.x,z+.3f*v.y},
+                                      {side,0,0},{.4f-.1f*v.y,.5f+.2f*v.x}});
+        }
+        shell.vertices.push_back({{x-.10f*side,-.38f,z}});
+        shell.indices.insert(shell.indices.end(),{start,start+1,start+2,start,start+2,start+3,start,start+4,start+1});
+    }
+    model.draws.emplace_back();
+    require(!viewer::vehicleWheelProfile(model),"Untagged original must stay intact");
+    model.draws[0].name = "vehicle-wheel-photo";
+    const auto fit = viewer::vehicleWheelProfile(model);
+    require(fit && fit->faceMaterial==0,"Missing wheel fit");
+    for (const auto& wheel : fit->tires) {
+        require(std::abs(wheel.radius-.3f)<1e-5f && std::abs(wheel.halfWidth-.1f)<1e-5f,
+                "Wheel fit included body or changed scale");
+        require(glm::distance(wheel.uvCenter,glm::vec2(.4f,.5f))<1e-5f &&
+                glm::distance(wheel.uvUp,glm::vec2(0,.2f))<1e-5f &&
+                glm::distance(wheel.uvBack,glm::vec2(-.1f,0))<1e-5f,"Rotated UV patch lost orientation");
+    }
+    for (const int material : {-1,0}) {
+        auto profile = *fit;
+        profile.faceMaterial = material;
+        for (auto& wheel : profile.tires) wheel.rimFraction = .68f;
+        const auto meshes = viewer::roundedVehicleWheels(profile);
+        require(meshes.size()==(material<0 ? 1u : 2u),"Wheels must batch by material");
+        std::size_t triangles = 0;
+        using Point = std::array<float,3>;
+        std::map<std::pair<Point,Point>,unsigned> edges;
+        const auto edge = [&](glm::vec3 a, glm::vec3 b) {
+            Point from{a.x,a.y,a.z}, to{b.x,b.y,b.z};
+            if (from>to) std::swap(from,to);
+            ++edges[{from,to}];
+        };
+        for (const auto& mesh : meshes) {
+            float bottom = 0;
+            for (const auto& v : mesh.vertices) {
+                bottom = std::min(bottom,v.position.y);
+                require(std::abs(v.position.x)<=.80001f && std::abs(glm::length(v.normal)-1)<1e-5f,
+                        "Rounded tire changed the track width or produced an invalid normal");
+            }
+            if (mesh.material<0) require(std::abs(bottom+.68f)<1e-5f,"Tire lost ground contact");
+            for (std::size_t i=0;i<mesh.indices.size();i+=3) {
+                const auto& a = mesh.vertices.at(mesh.indices.at(i));
+                const auto& b = mesh.vertices.at(mesh.indices.at(i+1));
+                const auto& c = mesh.vertices.at(mesh.indices.at(i+2));
+                const auto cross = glm::cross(b.position-a.position,c.position-a.position);
+                require(glm::dot(cross,a.normal+b.normal+c.normal)>0,"Inverted or degenerate wheel triangle");
+                edge(a.position,b.position);
+                edge(b.position,c.position);
+                edge(c.position,a.position);
+                ++triangles;
+            }
+        }
+        require(triangles>0 && triangles<=2000,"Unexpected close wheel budget");
+        for (const auto& item : edges)
+            require(item.second==2,"Hole or overlapping faces at a tire seam");
+    }
+    shell.indices.resize(27);
+    require(!viewer::vehicleWheelProfile(model),"An incomplete set must keep the original wheels");
+}
 void fixture(const std::filesystem::path& path) {
     const float vertices[]{-1,-.68f,-2, 1,-.68f,2, 0,.32f,0};
     json d = {{"asset",{{"version","2.0"}}}, {"buffers", {{{"byteLength",36}}}},
@@ -26,6 +97,7 @@ void fixture(const std::filesystem::path& path) {
 int main(int argc, char** argv) {
     try {
         require(argc == 2,"Expected scratch path");
+        wheelDetail();
         const std::filesystem::path root(argv[1]); std::filesystem::create_directories(root);
         require(viewer::loadVehicleLods(root/"missing","car").empty(),"Missing cache must fall back");
         constexpr float p=1.7320508f;

@@ -30,7 +30,7 @@ def main():
         if not source.is_file():
             parser.error(f'Missing original vehicle texture {source}')
         with Image.open(source) as image:
-            filtered = filter_photo_texture(image, args.strength)
+            filtered = filter_photo_texture(image, args.strength, slug=slug)
         destination = args.output / f'{slug}.png'
         atomic(destination, image_bytes(filtered))
         print(destination)

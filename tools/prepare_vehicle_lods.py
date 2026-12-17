@@ -45,6 +45,8 @@ def write_report(report, root):
         "The five 128² photographic atlases use the muted 512² treatment at LOD0 and LOD1, then 256² and 128². "
         "The untextured Swift source gains a 512×256 body map with projected lamps before those size limits. "
         "All levels share the same color treatment. The Golf Mk1 retains its original palette.", '',
+        "The table and CPU previews use the original wheel triangles. The viewer builds rounded tires "
+        "for nearby vehicles with separate LOD0 wheel meshes. They reuse the existing texture allocations.", '',
         "The current uploader generates mipmaps. Distant cars already sample smaller mip levels, so shrinking the "
         "source mainly saves resident memory, decoding and upload work; it does not imply a proportional FPS increase. "
         "Mipmap filtering can improve texture cache use and bandwidth, as described by the "

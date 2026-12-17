@@ -2575,8 +2575,11 @@ procedural body when available. The [muted vehicle palette](../assets/vehicles/R
 is baked into all four levels for both the viewer and multiplayer client.
 The zoom-aware levels switch near 20/50/100 m
 with hysteresis; `--no-vehicle-lod` retains the near level. Missing or stale
-assets use one blue box and four dark 12-sided tires. Imported complete-car meshes
-have static wheel visuals. Driven cars retain independent wheel bodies and suspension.
+assets use one blue box and four dark 12-sided tires. On 13 imported variants
+the viewer builds [rounded wheel meshes](../assets/vehicles/README.md#close-wheel-meshes)
+for nearby LOD0 cars. They appear within 18 m and switch back at 22 m,
+even when zooming. Imported wheel visuals remain fixed to the chassis.
+Driven cars retain independent wheel bodies and suspension.
 Vehicle definitions set per-type length, fitted bounds, tire dimensions and
 approximate seats/lights; see [source scale and fitting](../assets/vehicles/DIMENSIONS.md).
 The configured total mass defaults to a 1,000 kg chassis plus

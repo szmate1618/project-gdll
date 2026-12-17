@@ -90,7 +90,7 @@ class SwiftMaterialTests(unittest.TestCase):
             self.assertEqual(alpha.getpixel(point), 0)
 
     @unittest.skipUnless(SWIFT.is_file() and HELPER.is_file(), 'Requires the selected Swift and simplifier')
-    def test_only_body_uvs_change_and_all_oriented_triangles_survive(self):
+    def test_only_body_uvs_and_wheel_colors_change_and_all_oriented_triangles_survive(self):
         doc, binary = chassis_model(*read_glb(SWIFT.read_bytes()), 180, 3.86)
         original = generate_levels(doc, binary, HELPER)
         muted = generate_levels(doc, binary, HELPER, slug='suzuki-swift-2024')
@@ -111,7 +111,11 @@ class SwiftMaterialTests(unittest.TestCase):
             result, data = read_glb(after)
             self.assertEqual(result['extras'], source['extras'])
             old = source['meshes'][0]['primitives'][0]
-            groups = result['meshes'][0]['primitives']
+            groups = [p for mesh in result['meshes'] for p in mesh['primitives']]
+            self.assertEqual(len(result['meshes']), 2 if level == 0 else 1)
+            if level == 0:
+                self.assertEqual(result['nodes'][1]['name'], 'vehicle-wheel-rubber')
+                self.assertEqual(result['meshes'][1]['primitives'], [groups[2]])
             names = [result['materials'][p['material']]['name'] for p in groups]
             self.assertEqual(names, ['Color_A05', 'Window glass', 'Tire rubber'])
             colors = [m['pbrMetallicRoughness']['baseColorFactor'] for m in result['materials']]
@@ -126,6 +130,17 @@ class SwiftMaterialTests(unittest.TestCase):
                     if i == 0 and name == 'TEXCOORD_0':
                         self.assertFalse(expected.any())
                         self.assertNotEqual(actual, index)
+                    elif name == 'COLOR_0':
+                        self.assertEqual(actual, groups[0]['attributes'][name])
+                        colored = accessor_array(result, data, actual)
+                        np.testing.assert_array_equal(colored[:, 3], expected[:, 3])
+                        changed = np.any(colored != expected, axis=1)
+                        used = accessor_array(result, data, group['indices']).ravel()
+                        self.assertEqual(changed[used].any(), i != 1)
+                        points = accessor_array(source, src, old['attributes']['POSITION'])
+                        x, y, z = points[changed].T
+                        self.assertTrue(np.all((np.abs(x) > .55) & (y < .05)))
+                        self.assertTrue(np.all(np.hypot(y+.35, z-np.where(z<0, -1.16, 1.30)) < .4))
                     else:
                         self.assertEqual(actual, index)
                         self.assertEqual(accessor_array(result, data, actual).tobytes(), expected.tobytes())

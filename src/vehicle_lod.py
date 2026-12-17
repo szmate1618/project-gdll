@@ -15,6 +15,7 @@ from .swift_lamps import SWIFT, swift_body_texture, swift_body_uv
 from .swift_materials import swift_material_groups
 from .vehicle_assets import compact_document, mesh_transforms, simplify_vehicle, triangle_count, validated_glb
 from .vehicle_texture import REFERENCE, filter_base_color, solid_base_color
+from .vehicle_wheels import PHOTO_WHEELS, wheel_finish
 from .zombie_lod import accessor_array, numeric_attribute
 
 LEVELS = ((1., 1024), (.65, 512), (.35, 256), (.15, 128))
@@ -227,6 +228,49 @@ def texture_inventory(document, binary):
             'gpu_bytes': sum(images[t['source']]['rgba8_mip_bytes'] for t in textures)}
 
 
+def _wheel_mesh(document, wheels, slug):
+    """Keep the original wheels available for distant zoom and older viewers."""
+    if not wheels:
+        return
+    name = 'vehicle-wheel-photo' if slug in PHOTO_WHEELS else 'vehicle-wheel-rubber'
+    if slug == 'lada-2107':
+        name = 'vehicle-wheel-capped'
+    document['scenes'][0]['nodes'].append(len(document['nodes']))
+    document['nodes'].append({'mesh': len(document['meshes']), 'name': name})
+    document['meshes'].append({'primitives': wheels})
+
+
+def _shade_wheels(document, source_binary, slug, near):
+    """Split only the near-level wheel draws, keeping every oriented triangle."""
+    binary = bytearray(source_binary)
+    body, wheels = [], []
+    for primitive in document['meshes'][0]['primitives']:
+        body.append(primitive)
+        if 'material' not in primitive:
+            continue
+        name = document['materials'][primitive['material']].get('name')
+        attrs = primitive['attributes']
+        positions = numeric_attribute(document, source_binary, attrs['POSITION'])
+        faces = accessor_array(document, source_binary, primitive['indices']).reshape((-1, 3))
+        tint, tires = wheel_finish(slug, name, positions, faces)
+        if np.any(tint != 1):
+            colors = numeric_attribute(document, source_binary, attrs['COLOR_0'])
+            colors[:, :3] *= tint
+            attrs['COLOR_0'] = append_array(document, binary, colors, 'VEC4')
+        # The Swift's existing split already produces a tire primitive.
+        if near and slug != SWIFT and tires.any():
+            if tires.all():
+                wheels.append(body.pop())
+            else:
+                indices = append_array(document, binary, faces[tires].ravel(), 'SCALAR', 5125)
+                wheels.append({**primitive, 'indices': indices})
+                primitive['indices'] = append_array(document, binary, faces[~tires].ravel(), 'SCALAR', 5125)
+    document['meshes'][0]['primitives'] = body
+    _wheel_mesh(document, wheels, slug)
+    document['buffers'][0]['byteLength'] = len(binary)
+    return bytes(binary)
+
+
 def _split_swift_materials(document, source_binary, body_texture):
     """Share geometry between material groups and map lamps only on the body."""
     if (len(document['meshes']) != 1 or len(document['meshes'][0]['primitives']) != 1
@@ -281,9 +325,14 @@ def generate_levels(document, binary, helper, *, slug=None):
         # over the requested count; LoDs must not tear a texture atlas apart.
         reduced, data, _ = simplify_vehicle(document, binary, helper, maximum=target, strict_budget=False, lock_borders=True,
                                              error_limit=(0., .01, .025, .04)[level])
+        if slug is not None and slug != REFERENCE:
+            # COLOR_0 participates in mesh reduction. Tint only the result.
+            data = _shade_wheels(reduced, data, slug, level == 0)
         if swift_texture is not None:
             # Splitting before reduction would change the simplifier's budgets and seams.
             reduced, data = _split_swift_materials(reduced, data, swift_texture)
+            if level == 0:
+                _wheel_mesh(reduced, [reduced['meshes'][0]['primitives'].pop()], slug)
         reduced, data = resize_textures(reduced, data, texture_size)
         packed = validated_glb(reduced, data)
         doc, data = read_glb(packed)

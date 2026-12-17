@@ -20,6 +20,7 @@
 #include "camera.hpp"
 #include "presentation_viewport.hpp"
 #include "vehicle_lod.hpp"
+#include "vehicle_wheel_detail.hpp"
 #include <map>
 #include "model.hpp"
 #include "model_visibility.hpp"
@@ -290,6 +291,7 @@ public:
         std::array<std::size_t, 4> levels{};
         std::size_t triangles = 0, drawCalls = 0, distanceCulled = 0;
         std::size_t instancedDrawCalls = 0, transparentDrawCalls = 0;
+        std::size_t roundedWheelCars = 0, wheelUploads = 0, residentWheelSets = 0;
         std::size_t rangeCandidates = 0, testedNodes = 0, testedInstances = 0, boundsUpdated = 0;
     };
     const VehicleStats& vehicleStats() const { return vehicleStats_; }
@@ -554,7 +556,7 @@ private:
                       std::vector<VehicleGlass>* deferredGlass = nullptr);
     void submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* deferredGlass = nullptr);
     void drawVehicleGlass(std::vector<VehicleGlass>& glass);
-    void drawVehicleMesh(const ModelGPU& model, std::size_t primitive, const glm::mat4& transform,
+    void drawVehicleMesh(const ModelGPU& model, const MeshGPU& mesh, const glm::mat4& transform,
                          bool shadowPass);
     void warmVehicleDraws();
     void prepareVehicleDraws(const Camera& camera, const glm::mat4& projection);
@@ -745,9 +747,16 @@ private:
     std::vector<std::size_t> shadowScene_;
     ModelGPU model_;
     ModelGPU vehicleModel_; // Procedural fallback retains independently posed wheels.
+    struct CloseVehicleWheels {
+        VehicleWheelProfile profile;
+        ModelGPU geometry; // Uses LOD0 materials, textures and instance buffer.
+        std::vector<glm::mat4> transforms;
+        bool used = false;
+    };
     struct VehicleLodGPU {
         ModelGPU model;
         std::vector<DrawInstance> draws;
+        std::unique_ptr<CloseVehicleWheels> wheels;
         float radius = 2.6f;
         GLuint instanceBuffer = 0;
         std::vector<glm::mat4> transforms;
@@ -759,6 +768,7 @@ private:
         glm::mat4 chassis{1};
         std::array<glm::mat4,4> wheels;
         VehicleDetail detail;
+        bool closeWheels = false;
         float radius = 2.6f;
     };
     std::filesystem::path vehicleAssetDirectory_;

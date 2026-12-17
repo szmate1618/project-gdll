@@ -32,7 +32,7 @@ void move(viewer::VehicleLayer& cars,std::size_t id,glm::vec3 delta) {
     for(auto& wheel:pose.wheels) wheel[3]+=glm::vec4(delta,0);
     cars.setPose(id,pose,{});
 }
-void validateAssets(const std::filesystem::path& models,const viewer::VehicleConfig& type) {
+bool validateAssets(const std::filesystem::path& models,const viewer::VehicleConfig& type) {
     const auto levels=viewer::loadVehicleLods(models,type.id,&type);
     require(levels.size()==4,"Prepared asset type failed validation");
     if(type.id=="ural_4320") for(const auto& level:levels) {
@@ -40,6 +40,20 @@ void validateAssets(const std::filesystem::path& models,const viewer::VehicleCon
         for(const auto& primitive:level.primitives) triangles+=primitive.indices.size()/3;
         require(triangles>0 && triangles<=3000,"Ural mesh exceeds its 3000-triangle budget");
     }
+    for (std::size_t i=1;i<levels.size();++i)
+        require(std::none_of(levels[i].draws.begin(),levels[i].draws.end(),viewer::isVehicleWheelDraw),
+                "A distant vehicle has separate wheel draws");
+    const bool separated = std::any_of(levels[0].draws.begin(),levels[0].draws.end(),viewer::isVehicleWheelDraw);
+    const auto profile = viewer::vehicleWheelProfile(levels[0]);
+    require(separated==profile.has_value(),"Incomplete LOD0 wheel profile");
+    if (profile) {
+        for (const auto& wheel : profile->tires)
+            require(std::abs(wheel.center.y-wheel.radius+viewer::vehiclePivotHeight)<.0002f,
+                    "Close tire lost contact with the fitted ground plane");
+        if (type.id=="lada_2107")
+            require(profile->caps.size()==4*5*3,"The Lada must retain all four five-triangle hubcaps");
+    }
+    return separated;
 }
 void run(const std::filesystem::path& models,const std::filesystem::path& configs,const std::filesystem::path& output) {
     std::filesystem::create_directories(output);
@@ -66,18 +80,25 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         require(pixels()==emptyStreet,"First vehicle upload changed the street behind the camera");
     }
     for(const auto& type:types) {
-        validateAssets(models,type);
+        const auto detailedWheels=validateAssets(models,type);
         viewer::VehicleLayer car(physics,{type}); car.add({0,.8f,0});
         renderer.setVehicleInstancing(false);
         renderer.updateVehicles(car);
         viewer::Camera camera;
+        lookAt(camera,{0,2,-40},{0,1,0}); renderer.render(camera);
+        require(renderer.vehicleStats().wheelUploads==0 && renderer.vehicleStats().roundedWheelCars==0,
+                "Distant cars generated detailed tires");
         lookAt(camera,{5,3,-6},{0,1,0}); renderer.render(camera);
+        require(renderer.vehicleStats().wheelUploads==std::size_t(detailedWheels),
+                "Wheel mesh must upload on the first close draw");
         const auto reference=pixels();
         renderer.setVehicleInstancing(true);renderer.render(camera);
         equivalent(reference,pixels());
         require(renderer.vehicleStats().boundsUpdated==0,"Unchanged car unnecessarily refitted its bounds");
         const auto near=renderer.vehicleStats();
         require(near.levels[0]==1 && near.drawCalls>0,"Near car did not draw LOD0");
+        require(near.roundedWheelCars==std::size_t(detailedWheels) && near.wheelUploads==0,
+                "Instancing dropped or re-uploaded close wheels");
         renderer.setSurfaceBuffer(true);
         renderer.render(camera);
         const auto& compact=renderer.vehicleStats();
@@ -90,7 +111,8 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         require(error/reference.size()<1.0,"Excessive vehicle color error after surface lighting and glass");
         renderer.setSurfaceBuffer(false);
         renderer.setSkipHighestDetail(true); renderer.render(camera);
-        require(renderer.vehicleStats().levels[0]==0 && renderer.vehicleStats().levels[1]==1,
+        require(renderer.vehicleStats().levels[0]==0 && renderer.vehicleStats().levels[1]==1 &&
+                renderer.vehicleStats().roundedWheelCars==0,
                 "Highest-detail restriction must use LOD1 for close cars");
         renderer.setSkipHighestDetail(false); renderer.render(camera);
         require(renderer.vehicleStats().levels[0]==1,"Disabling the restriction must restore car LOD0");
@@ -115,12 +137,16 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         camera.cycleViewMode(); camera.cycleViewMode();
         renderer.render(camera);
         require(renderer.vehicleStats().levels[0]==1,"Scope failed to restore full mesh");
+        require(renderer.vehicleStats().roundedWheelCars==0 && renderer.vehicleStats().residentWheelSets==0,
+                "Zoom at a distance must not retain or generate close wheels");
         lookAt(camera,{0,2,-350},{0,1,0});
         // New camera at normal FOV, to test distance removal.
         viewer::Camera far; lookAt(far,{0,2,-350},{0,1,0}); renderer.render(far);
         require(renderer.vehicleStats().distanceCulled==1 && renderer.vehicleStats().drawCalls==0,"Distant car was not culled");
         renderer.setVehicleDistanceDetail(false); renderer.render(far);
         require(renderer.vehicleStats().levels[0]==1,"Disabled detail did not retain full car");
+        require(renderer.vehicleStats().wheelUploads==0 && renderer.vehicleStats().roundedWheelCars==0,
+                "Forced LOD0 loaded close wheels at a distance");
         renderer.setVehicleDistanceDetail(true);
         renderer.updateVehicles(car,0); renderer.render(far);
         require(renderer.vehicleStats().levels[0]==1,"Occupied car lost near detail");
@@ -134,6 +160,32 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         GLboolean depth=GL_FALSE; glGetBooleanv(GL_DEPTH_WRITEMASK,&depth);
         require(depth==GL_TRUE && glIsEnabled(GL_BLEND)==GL_FALSE,"Vehicle material draws leaked GL state");
         viewer::Renderer::checkErrors("vehicle LoD material and shadow passes");
+        if (detailedWheels && type.id=="toyota_corolla_1999") {
+            // Same type and level, two instances sharing the close wheels
+            // and one physically distant instance retaining its original set.
+            car.add({-3,.8f,0});
+            car.add({6,.8f,-28});
+            renderer.setVehicleDistanceDetail(false);
+            viewer::Camera street;
+            lookAt(street,{0,2,10},{0,1,0});
+            renderer.render(street);
+            const auto stats = renderer.vehicleStats();
+            require(stats.levels[0]==3,"The mixed-distance check must see all three cars");
+            require(stats.roundedWheelCars==2 && stats.residentWheelSets==1 && stats.wheelUploads==0,
+                    "Close and distant instances did not share the correct wheel sets");
+            const auto batched = pixels();
+            renderer.setVehicleInstancing(false);
+            renderer.render(street);
+            equivalent(batched,pixels());
+            for (const auto& [distance,count] : std::array<std::pair<float,std::size_t>,4>{
+                    {{20.f,2},{23.f,0},{20.f,0},{17.f,2}}}) {
+                lookAt(street,{0,2,distance},{0,1,0});
+                renderer.render(street);
+                require(renderer.vehicleStats().roundedWheelCars==count,"Physical wheel range lost hysteresis");
+            }
+            renderer.setVehicleInstancing(true);
+            renderer.setVehicleDistanceDetail(true);
+        }
     }
     // Repeated types reuse uploaded geometry/textures. Isolated diagnostics time
     // complete render calls with a blocking query, never production render timing.

@@ -73,6 +73,20 @@ void Renderer::prepareVehicleDraws(const Camera& camera, const glm::mat4& projec
     vehicleEye_ = camera.position();
     vehicleProjectionScale_ = projection[1][1];
     vehicleStats_ = {};
+    // Retire the shared geometry after one full frame without a user in
+    // any pass. Camera and shadow passes may need different sets of cars.
+    for (auto& asset : vehicleAssets_) {
+        if (asset.second.empty()) continue;
+        auto& wheels = asset.second.front().wheels;
+        if (!wheels || wheels->geometry.meshes.empty()) continue;
+        if (!wheels->used) {
+            releaseModel(wheels->geometry);
+            wheels->geometry = {};
+        } else {
+            ++vehicleStats_.residentWheelSets;
+            wheels->used = false;
+        }
+    }
     if (!vehicleSource_) return;
     syncVehicleInstances();
     vehicleRangeLimited_ = vehicleDistanceDetail_ && std::isfinite(vehicleProjectionScale_) && vehicleProjectionScale_ > 0;
