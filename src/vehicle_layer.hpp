@@ -3,6 +3,7 @@
 #include "box_layer.hpp"
 #include "vehicle_traction.hpp"
 #include "vehicle_config.hpp"
+#include "vehicle_damage.hpp"
 #include "vehicle_powertrain.hpp"
 #include <array>
 
@@ -16,6 +17,7 @@ struct VehiclePose {
     BoxPose chassis; // Pivot and inertia bounds. Use the collision profile for contacts.
     std::array<glm::mat4, 4> wheels; // Suspension centers and spin, FL/FR/RL/RR.
     bool brakeLights = false, reverseLights = false;
+    VehicleDamage damage{};
 };
 class VehicleLayer {
 public:
@@ -31,7 +33,7 @@ public:
     const VehicleConfig& typeConfig(std::size_t type) const;
     std::size_t typeCount() const;
     // Lifetime identity survives address reuse. Revisions also cover wheels,
-    // rear lights and explicit multiplayer poses while physics is not stepped.
+    // damage, rear lights and explicit multiplayer poses while physics is not stepped.
     std::uint64_t instanceId() const;
     std::uint64_t poseRevision(std::size_t car) const;
     std::size_t count() const;
@@ -45,6 +47,8 @@ public:
     void setPose(std::size_t car, const VehiclePose& pose, glm::vec3 velocity);
     glm::vec3 velocity(std::size_t car) const;
     glm::vec3 pointVelocity(std::size_t car, glm::vec3 point) const;
+    // Authority only. Local metres relative to the chassis at the time of contact.
+    void damageAt(std::size_t car, glm::vec3 local, float closingSpeed, float otherKg = 0);
     void applyImpulse(std::size_t car, glm::vec3 impulse, glm::vec3 point);
     // Passive contact reaction, opposite a unit normal. Stops closing motion at
     // the contact point without reversing it, including angular response.
@@ -70,6 +74,7 @@ public:
     static Model geometry(); // Exactly one box and one 12-sided tire mesh.
     static constexpr float wheelRadius = .36f, wheelWidth = .24f;
 private:
+    void captureDamage();
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

@@ -5,6 +5,7 @@
 #include "vehicle_rolling_wheels.hpp"
 #include <glm/gtc/type_ptr.hpp>
 #include <cstddef>
+#include <cmath>
 
 namespace viewer {
 VehiclePatchRenderer::VehiclePatchRenderer(const std::filesystem::path& shaders, const CollisionWorld& ground)
@@ -35,7 +36,13 @@ VehiclePatchRenderer::~VehiclePatchRenderer() {
 
 void VehiclePatchRenderer::add(std::size_t id, std::uint64_t revision, float distance,
                               const VehicleConfig& config, const glm::mat4& chassis,
-                              const std::array<glm::mat4,4>& wheels, const RollingWheels* rolling) {
+                              const std::array<glm::mat4,4>& wheels, const RollingWheels* rolling, bool engineSmoke) {
+    // At most eight plumes share the existing nearby contact draw.
+    if (engineSmoke && smoke_.size() < 8) {
+        const auto origin = chassis * glm::vec4(-.1f * config.dimensions.x,
+            .54f * config.dimensions.y - vehiclePivotHeight, -.35f * config.dimensions.z, 1);
+        smoke_.push_back({glm::vec3(origin), 1.f-glm::smoothstep(14.f,range,distance), float(id)*.413f});
+    }
     if (chassis[1].y < .55f) return;
     auto& fit = cache_[id];
     if (fit.revision != revision) {
@@ -99,7 +106,19 @@ void VehiclePatchRenderer::reflectCabWindows(const glm::mat4& chassis, float fad
     }
 }
 
-void VehiclePatchRenderer::draw(const glm::mat4& projectionView, glm::vec3 sky) {
+void VehiclePatchRenderer::draw(const glm::mat4& projectionView, glm::vec3 sky, const glm::mat4& view, double seconds) {
+    const auto camera = glm::transpose(glm::mat3(view));
+    for (const auto& source : smoke_) {
+        for (int i = 0; i < 9; ++i) {
+            const float age = glm::fract(float(std::fmod(seconds * .43, 1.0)) + source.phase + i / 9.f);
+            const float size = .16f + .44f * age;
+            const float opacity = source.fade * .31f * glm::smoothstep(0.f,.13f,age) * (1-age);
+            const auto center = source.origin + glm::vec3(.55f*age*age + .08f*std::sin(12*age + i),
+                                                          1.95f*age, .14f*std::cos(6*age + i));
+            instances_.push_back({{center,opacity}, camera[0]*size, {camera[1]*size,-1.f-age}});
+            ++smokePuffs_;
+        }
+    }
     if (instances_.empty()) return;
     ParticleDrawState state;
     glEnable(GL_DEPTH_TEST);

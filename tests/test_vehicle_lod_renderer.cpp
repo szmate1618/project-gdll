@@ -28,7 +28,7 @@ std::vector<unsigned char> pixels() {
 void equivalent(const std::vector<unsigned char>& a,const std::vector<unsigned char>& b) {
     std::size_t different=0;
     for(std::size_t i=0;i<a.size();++i) if(std::abs(int(a[i])-int(b[i]))>3) ++different;
-    require(different<a.size()/1000,"Instanced image differs from individual draws beyond rasterization tolerance");
+    require(different<a.size()/1000,"Vehicle images differ beyond rasterization tolerance");
 }
 void move(viewer::VehicleLayer& cars,std::size_t id,glm::vec3 delta) {
     auto pose=cars.pose(id);pose.chassis.center+=delta;
@@ -378,6 +378,37 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         renderer.writeScreenshot(output/(type.id+".ppm"));
         rearLights(renderer,car,output);
         const auto rest = car.pose(0);
+        lookAt(camera,{-3,2,-4},{0,.8f,0});
+        renderer.render(camera,1);
+        const auto intact=pixels();
+        const auto before=renderer.vehicleStats();
+        car.damageAt(0,{-.4f*type.dimensions.x,0,-.5f*type.dimensions.z},17);
+        renderer.render(camera,1);
+        const auto dented=pixels();
+        const auto after=renderer.vehicleStats();
+        require(after.drawCalls==before.drawCalls && after.smokePuffs==9 && after.triangles==before.triangles+18 &&
+                after.contactPatches==before.contactPatches,"Damage split the vehicle batch or dropped contacts");
+        std::size_t changed=0;
+        for(std::size_t i=0;i<dented.size();i+=4) changed+=std::abs(int(intact[i])-int(dented[i]))>12;
+        require(changed>600,"Damage had no visible effect");
+        // A distant light selects the general program without lighting this car.
+        // Match the daylight path, including wheel cutouts and sorted glass.
+        renderer.setMuzzleFlash({{0,500,0},{1,1,1},1.f});
+        renderer.render(camera,1);
+        equivalent(dented,pixels());
+        renderer.setMuzzleFlash({});
+        renderer.setVehicleInstancing(false); renderer.render(camera,1); equivalent(dented,pixels());
+        renderer.setVehicleInstancing(true);
+        renderer.setSurfaceBuffer(true); renderer.render(camera,1);
+        const auto packedDamage=pixels();
+        double damageError=0;
+        for (std::size_t i=0;i<dented.size();++i) damageError+=std::abs(int(dented[i])-int(packedDamage[i]));
+        require(damageError/dented.size()<1.0,"Surface lighting lost the damage state");
+        renderer.setSurfaceBuffer(false);
+        car.setPose(0,rest,{});
+        renderer.render(camera,1);
+        equivalent(intact,pixels());
+        require(!renderer.vehicleStats().smokePuffs,"Repair left stale engine smoke");
         auto raised = rest;
         raised.wheels[0][3].y += .5f;
         car.setPose(0,raised,{});
@@ -443,6 +474,7 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
             car.setPose(0,pose,{});
             pose = car.pose(1);
             pose.reverseLights = true;
+            pose.damage.bits = 0xc800;
             car.setPose(1,pose,{});
             renderer.setVehicleDistanceDetail(false);
             viewer::Camera street;

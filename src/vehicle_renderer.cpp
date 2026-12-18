@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "shader_program.hpp"
 #include "vehicle_layer.hpp"
 #include "vehicle_appearance.hpp"
 #include "vehicle_paint.hpp"
@@ -9,6 +10,29 @@
 #include <glm/gtc/type_ptr.hpp>
 
 namespace viewer {
+namespace {
+// Cache the same lattice as stainNoise in basic.frag. The entire fleet
+// shares one 512 KiB texture. The grid covers the fitted panel coordinates
+// at both the chip and scratch frequencies, including the Ural.
+GLuint createVehicleNoise() {
+    constexpr int width = 256, height = 1024;
+    std::vector<float> noise(width * height);
+    for (int y = 0; y < height; ++y) for (int x = 0; x < width; ++x) {
+        const int cell = (x - width/2) * 37 + (y - height/2) * 113;
+        float h = glm::fract(float(cell) * .1031f);
+        h *= h + 33.33f;
+        noise[y*width + x] = glm::fract(h * (h + h));
+    }
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R16, width, height, 0, GL_RED, GL_FLOAT, noise.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    return texture;
+}
+}
+
 void Renderer::initializeVehicleInstances(ModelGPU& model, GLuint& buffer, bool body) {
     if (!buffer) glGenBuffers(1,&buffer);
     glBindBuffer(GL_ARRAY_BUFFER,buffer);
@@ -56,6 +80,12 @@ void Renderer::loadVehicleRenderAsset(const VehicleConfig& config) {
     auto& levels = vehicleAssets_[id];
     if (vehicleAssetDirectory_.empty()) return;
     auto sources = loadVehicleLods(vehicleAssetDirectory_,id,&config);
+    if (!sources.empty() && !daylightVehicleProgram_) {
+        daylightVehicleProgram_ = createShaderProgram(shaderDirectory_ / "basic.vert", shaderDirectory_ / "basic.frag",
+            "#define VEHICLE_BODY 1\n#define SOLID_VEHICLE 1\n#define TOWN_DAYLIGHT 1\n#define ZOMBIE_WOUNDS 0");
+        daylightVehicleUniforms_ = BasicShaderUniforms(daylightVehicleProgram_);
+        vehicleNoise_ = createVehicleNoise();
+    }
     const float paint = prepareVehiclePaint(sources,config);
     levels.reserve(sources.size());
     try {
@@ -70,7 +100,11 @@ void Renderer::loadVehicleRenderAsset(const VehicleConfig& config) {
             }
             uploadModel(source,level.model);
             level.appearance = vehicleAppearance(id);
+            level.damageFit = {.5f * config.bodyWidth.value_or(config.dimensions.x), .5f * config.dimensions.z,
+                               2 * config.tireRadius - vehiclePivotHeight, float(levels.size() - 1)};
             level.paintLuminance = paint;
+            level.masked = std::any_of(source.materials.begin(), source.materials.end(),
+                [](const auto& material) { return material.alphaMode == "MASK"; });
             initializeVehicleInstances(level.model,level.instanceBuffer,true);
             level.draws = source.draws;
             if (level.wheels && level.wheels->rolling.rounded) {
@@ -136,7 +170,7 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
         if (!shadowPass && vehiclePatches_ && prepared && distance < VehiclePatchRenderer::range) {
             const auto* close = instance.lods->front().wheels.get();
             vehiclePatches_->add(id,instance.revision,distance,vehicleSource_->config(id),
-                                  instance.chassis,instance.wheels,close ? &close->rolling : nullptr);
+                                  instance.chassis,instance.wheels,close ? &close->rolling : nullptr,instance.engineSmoke);
         }
         if (prepared) {
             auto& lod = (*instance.lods)[level];
@@ -190,12 +224,13 @@ void Renderer::drawVehicleMesh(const ModelGPU& model, const MeshGPU& mesh, const
     }
 }
 
-void Renderer::setVehicleAppearance(const VehicleAppearance* fit) {
+void Renderer::setVehicleAppearance(const VehicleAppearance* fit, glm::vec4 damageFit) {
     if (!fit) {
         glUniform4f(vehicleWindows_,0,0,0,0);
         return;
     }
     glUniform4fv(vehicleWindows_,1,glm::value_ptr(fit->windows));
+    glUniform4fv(vehicleDamageFit_,1,glm::value_ptr(damageFit));
     glUniform4fv(brakeLens_,1,glm::value_ptr(fit->brake));
     glUniform4fv(reverseLens_,1,glm::value_ptr(fit->reverse));
     glUniform2f(rearPanel_,fit->centerX,fit->rearZ);
@@ -209,11 +244,12 @@ void Renderer::drawVehicleGlass(std::vector<VehicleGlass>& glass) {
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA); glDepthMask(GL_FALSE);
     // The Passat includes transparent covers over its rear lights. Restore
     // their own switches after sorting glass from different cars together.
-    const VehicleAppearance* active = nullptr;
+    const VehicleGlass* active = nullptr;
     for (const auto& draw : glass) {
-        if (active != draw.appearance) {
-            active = draw.appearance;
-            setVehicleAppearance(active);
+        // Consecutive panes may share a model but use different deformation LoDs.
+        if (!active || active->appearance != draw.appearance || active->damageFit != draw.damageFit) {
+            active = &draw;
+            setVehicleAppearance(draw.appearance,draw.damageFit);
         }
         glUniform4fv(vehicleFinish_,1,glm::value_ptr(draw.finish));
         drawVehicleMesh(*draw.model,draw.model->meshes[draw.primitive],draw.transform,false);
@@ -240,7 +276,7 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
         if (!vehicleInstancing_) {
             for (const auto& transform : transforms) {
                 if constexpr (std::is_same_v<std::decay_t<decltype(transform)>,VehicleBodyInstance>) {
-                    if (!shadowPass) glUniform4fv(vehicleFinish_,1,glm::value_ptr(transform.finish));
+                    glUniform4fv(vehicleFinish_,1,glm::value_ptr(transform.finish));
                     drawVehicleMesh(model,mesh,transform.transform*local,shadowPass);
                 } else drawVehicleMesh(model,mesh,transform*local,shadowPass);
             }
@@ -261,8 +297,15 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
     const auto submit = [&](VehicleLodGPU& lod, const std::vector<VehicleBodyInstance>& transforms, bool close) {
         if (transforms.empty()) return;
         upload(lod.instanceBuffer,transforms);
-        if (!shadowPass && lod.appearance) setVehicleAppearance(lod.appearance);
         const bool mask = close && lod.wheels->rolling.frontWheelWell.w>0;
+        // A wheel cutout or alpha mask must still reject pixels before they write depth.
+        const bool cutout = (mask || lod.masked) && activeBasicProgram_ == daylightVehicleProgram_;
+        if (cutout) {
+            selectBasicShader(true);
+            glUniform1i(animatedLocation_,GL_FALSE);
+            glUniform1i(treeCanopyLocation_,GL_FALSE);
+        }
+        if (lod.appearance) setVehicleAppearance(lod.appearance,lod.damageFit);
         if (mask) glUniform4fv(wheelWellLocation_,1,glm::value_ptr(lod.wheels->rolling.frontWheelWell));
         for (const auto& draw : lod.draws) {
             if (close && isVehicleWheelDraw(draw)) continue;
@@ -275,17 +318,21 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
                     const auto world = transform.transform*draw.transform;
                     const auto center = glm::vec3(world*glm::vec4(mesh.center,1));
                     transparent.push_back({&lod.model,draw.primitive,world,glm::dot(center-vehicleEye_,center-vehicleEye_),
-                                           lod.appearance,transform.finish});
+                                           lod.appearance,transform.finish,lod.damageFit});
                 }
             } else batch(lod.model,mesh,draw.transform,transforms);
         }
-        if (!shadowPass && lod.appearance) setVehicleAppearance(nullptr);
+        if (lod.appearance) setVehicleAppearance(nullptr);
+        if (mask) glUniform4f(wheelWellLocation_,0,0,0,0);
         if (close) {
-            if (mask) glUniform4f(wheelWellLocation_,0,0,0,0);
             const auto& wheels = *lod.wheels;
             upload(lod.instanceBuffer,wheels.wheelPoses);
             for (const auto& mesh : wheels.geometry.meshes)
                 batch(lod.model,mesh,glm::mat4(1),wheels.wheelPoses);
+        }
+        if (cutout) {
+            glUniform1i(instancedLocation_,GL_FALSE);
+            bindBasicProgram(daylightVehicleProgram_, daylightVehicleUniforms_);
         }
     };
     for (auto& asset : vehicleAssets_) for (auto& lod : asset.second) {
@@ -302,22 +349,28 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
 }
 
 Renderer::Headlights Renderer::vehicleHeadlights(std::size_t car) const {
-    const auto box = vehicleSource_->pose(car).chassis;
+    const auto pose = vehicleSource_->pose(car);
+    const auto& box = pose.chassis;
     const auto& emitters = vehicleSource_->config(car).headlights;
     Headlights lights;
     lights.direction = box.rotation * glm::normalize(glm::vec3(0, -.055f, -1));
-    for (std::size_t i = 0; i < emitters.size(); ++i)
+    for (std::size_t i = 0; i < emitters.size(); ++i) {
         lights.positions[i] = box.center + box.rotation * emitters[i];
+        const auto corner = emitters[i].x < 0 ? VehicleDamage::FrontLeft : VehicleDamage::FrontRight;
+        lights.enabled[i] = !pose.damage.wrecked() && pose.damage.level(corner) < 3;
+    }
     return lights;
 }
 
 void Renderer::applyVehicleLights() {
+    if (headlightCountLocation_ < 0) return;
     glUniform1i(headlightCountLocation_, static_cast<GLint>(headlightVehicles_.size()));
     for (std::size_t i = 0; i < headlightVehicles_.size(); ++i) {
         const auto lights = vehicleHeadlights(headlightVehicles_[i]);
         glUniform3fv(headlightDirections_[i], 1, glm::value_ptr(lights.direction));
         for (std::size_t lamp = 0; lamp < lights.positions.size(); ++lamp)
-            glUniform3fv(headlightPositions_[i * 2 + lamp], 1, glm::value_ptr(lights.positions[lamp]));
+            glUniform4fv(headlightPositions_[i * 2 + lamp], 1,
+                         glm::value_ptr(glm::vec4(lights.positions[lamp], lights.enabled[lamp] ? 1.f : 0.f)));
     }
 }
 } // namespace viewer

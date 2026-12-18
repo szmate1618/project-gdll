@@ -141,12 +141,14 @@ void angularExtrapolation() {
     auto next = car(0, .3f);
     next.velocity = {6, 0, 0};
     next.reverseLights = true;
+    next.damage = 0xd812;
     next.chassis.rotation = -atAngle(3); // Quaternion sign must not change the inferred turn.
     next.wheels[0].rotation = glm::angleAxis(.7f, glm::vec3(1, 0, 0));
     playback.push(63, {next});
     playback.apply(vehicles, 64.5);
     const auto pose = vehicles.pose(0);
     require(pose.reverseLights && !pose.brakeLights, "Playback lost the selected reverse gear");
+    require(pose.damage.bits == next.damage, "Playback lost vehicle damage");
     rotationNear(pose.chassis.rotation, atAngle(4.5f), "Driver did not extrapolate full chassis orientation");
     near(pose.chassis.center.x, .45f, "Angular prediction changed the chassis translation");
     const auto extraTurn = glm::angleAxis(glm::radians(1.5f), axis);

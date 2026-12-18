@@ -124,8 +124,13 @@ void blastBodies(PhysicsWorld& physics, const CollisionWorld& world, glm::vec3 c
     // Activation replaces shapes and creates wheels. Finish the spatial query
     // first, and apply one total-mass impulse per car, regardless of body count.
     for (const auto& hit : blast.hits) {
-        if (hit.car) vehicles->applyImpulse(*hit.car, hit.impulse, hit.point);
-        else b3Body_ApplyLinearImpulse(hit.body, vec(hit.impulse), vec(hit.point), true);
+        if (hit.car) {
+            const auto chassis = vehicles->pose(*hit.car).chassis;
+            const auto local = glm::conjugate(chassis.rotation) * (center - chassis.center);
+            // Give the exposed face a local blast hit using the same falloff as the impulse.
+            vehicles->damageAt(*hit.car, local, 24.f * (1 - glm::length(local) / radius));
+            vehicles->applyImpulse(*hit.car, hit.impulse, hit.point);
+        } else b3Body_ApplyLinearImpulse(hit.body, vec(hit.impulse), vec(hit.point), true);
     }
 }
 }

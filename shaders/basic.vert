@@ -29,7 +29,7 @@ uniform samplerBuffer uTreeRecords;
 layout(location = 4) in mat4 aInstanceModel;
 // Zombie VAOs: phase, clip first frame, clip frame count (xyz).
 // Tree VAOs: foot Y, inverse visible height, lower light, upper light.
-// Vehicle bodies: linear paint multiplier (xyz), brake and reverse bits (w).
+// Vehicle bodies: paint (xyz), brake/reverse then eight two-bit panels (w).
 layout(location = 8) in vec4 aInstanceInfo;
 #endif
 layout(location = 9) in float aAnimationFrame;
@@ -57,14 +57,22 @@ uniform bool uShadowPass;
 #ifdef TREE_CARDS
 const bool uInstanced = true;
 const bool uUnlit = true;
-const bool uAnimated = false;
 #else
 uniform bool uInstanced;
 uniform bool uUnlit;
+#endif
+#if defined(TREE_CARDS) || defined(SOLID_VEHICLE)
+const bool uAnimated = false;
+#else
 uniform bool uAnimated;
 #endif
+#ifdef SOLID_VEHICLE
+const bool uTreeCanopyShading = false;
+const int uTreeBillboardMode = 0;
+#else
 uniform bool uTreeCanopyShading;
 uniform int uTreeBillboardMode; // 0 authored, 1 root-yaw side card, 2 eye-facing top card.
+#endif
 uniform vec3 uTreeBillboardPivot;
 uniform vec3 uEye;
 uniform samplerBuffer uAnimation;
@@ -94,6 +102,46 @@ out vec3 vWorldPosition;
 out vec3 vChassisPosition;
 uniform vec4 uVehicleFinish;
 flat out vec4 vVehicleFinish;
+uniform vec4 uVehicleWindows;
+uniform vec4 uVehicleDamageFit; // Half width/length, tire top and LoD.
+out float vPanelDamage;
+
+// Work in the fitted chassis frame. All duplicated seam vertices get the
+// same displacement, including the separately sorted transparent panels.
+float damageRow(int bits, int row, float right) {
+    int pair = bits >> (4 * row);
+    return mix(float(pair & 3), float((pair >> 2) & 3), right);
+}
+
+float crushVehicle(inout vec3 p, int bits) {
+    if (uVehicleDamageFit.w >= 3.0) return 1.0; // Distant tint only.
+    vec2 q = p.xz / uVehicleDamageFit.xy;
+    float right = smoothstep(-.42, .42, q.x);
+    float end = damageRow(bits, q.y < 0.0 ? 0 : 3, right);
+    float door = mix(damageRow(bits, 1, right), damageRow(bits, 2, right), smoothstep(-.22,.22,q.y));
+    float z = abs(q.y);
+    float atEnd = smoothstep(.36, .86, z);
+    float atSide = smoothstep(.42, .86, abs(q.x));
+    float panel = mix(door * atSide, end, atEnd);
+    // Keep an untouched arch under a side crease even on coarse atlas cars.
+    float arch = smoothstep(.33,.56,z) * (1.0-smoothstep(.70,.89,z)) * atSide;
+    // Keep wheels embedded in the coarser LoDs round. Fold above the
+    // wheel arches, fading to zero at the roof and the cabin center.
+    float clearTire = mix(1.0, smoothstep(uVehicleDamageFit.z+.015,uVehicleDamageFit.z+.22,p.y),arch);
+    float belt = 1.0 - smoothstep(uVehicleWindows.x-.04,uVehicleWindows.y,p.y);
+    float strength = max(panel - 1.0, 0.0) * .5 * belt * clearTire;
+    if (strength > 0.0) {
+        float fold = 1.0 - abs(2.0 * smoothstep(.38,1.0,z) - 1.0);
+        float wrinkle = 0.0;
+        if (uVehicleDamageFit.w < 1.5)
+            wrinkle = .026 * sin(18.0*p.x + 7.0*p.z + 11.0*p.y) + .018 * sin(32.0*p.z - 23.0*p.y);
+        float compression = smoothstep(.51,.99,z);
+        p.z -= sign(p.z) * strength * compression * (min(.35,.17*uVehicleDamageFit.y) + wrinkle);
+        p.x -= sign(p.x) * strength * atSide * (.145 - .078*atEnd + wrinkle);
+        p.y += strength * (atEnd * (.008 + .195*fold) + wrinkle);
+    }
+    return panel * clearTire * belt;
+}
 #endif
 #if TOWN_GEOMETRY && defined(PACKED_BUILDINGS) && !defined(OPAQUE_TERRAIN)
 #define WALL_FINISHES
@@ -189,6 +237,13 @@ void main() {
 #else
     mat4 model = uModel;
 #endif
+#ifdef VEHICLE_BODY
+    vChassisPosition = aPosition;
+    vVehicleFinish = uInstanced ? aInstanceInfo : uVehicleFinish;
+    vPanelDamage = 0.0;
+    if (uVehicleWindows.y > 0.0 && vVehicleFinish.w >= 4.0)
+        vPanelDamage = crushVehicle(position, int(vVehicleFinish.w) >> 2);
+#endif
     vec4 worldPosition = model * vec4(position, 1.0);
 #ifdef ACTOR_EYESIGHT
     // The model translation is the actor root. All of its surfaces share one
@@ -241,10 +296,6 @@ void main() {
 #endif
     gl_Position = uProjection * uView * worldPosition;
     vWorldPosition = worldPosition.xyz;
-#ifdef VEHICLE_BODY
-    vChassisPosition = aPosition;
-    vVehicleFinish = uInstanced ? aInstanceInfo : uVehicleFinish;
-#endif
 #if !TOWN_GEOMETRY
     vBodyStain = vec4(0.0);
     if (uAnimated && !uShadowPass && aBoneAndStains.y > 0.0) {

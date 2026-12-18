@@ -43,6 +43,8 @@ struct VehiclePhysics {
     std::array<glm::mat4, 4> storedWheels{};
     glm::vec3 replicatedVelocity{0};
     VehiclePowertrainState powertrain;
+    VehicleDamage damage;
+    float hotSeconds = 0; // Accumulated time under power with a crushed radiator.
     float throttle = 0, steering = 0, steeringAngle = 0;
     float settlingSeconds = 0;
     bool detailed = false, driven = false, brake = true;

@@ -87,8 +87,36 @@ VehicleLayer::VehicleLayer(std::shared_ptr<PhysicsWorld> world, std::vector<Vehi
     impl_->collisions.reserve(impl_->types.size());
     for (const auto& type : impl_->types) impl_->collisions.emplace_back(type);
     impl_->world = std::move(world);
+    impl_->world->registerStepCallbacks(this, [] {}, [this] { captureDamage(); });
 }
-VehicleLayer::~VehicleLayer() = default;
+VehicleLayer::~VehicleLayer() { impl_->world->unregisterStepCallbacks(this); }
+
+void VehicleLayer::captureDamage() {
+    if (impl_->simulated.empty()) return;
+    const auto events = b3World_GetContactEvents(impl_->world->id());
+    for (int i = 0; i < events.hitCount; ++i) {
+        const auto& hit = events.hitEvents[i];
+        if (hit.approachSpeed < 8.f / 3.6f || !b3Shape_IsValid(hit.shapeIdA) || !b3Shape_IsValid(hit.shapeIdB)) continue;
+        const auto a = b3Shape_GetBody(hit.shapeIdA), b = b3Shape_GetBody(hit.shapeIdB);
+        const auto apply = [&](b3BodyId body, b3BodyId other) {
+            const auto id = carForBody(body);
+            if (!id || !simulating(*id) || !B3_ID_EQUALS(body, impl_->cars[*id]->body)) return;
+            // Underbody scrapes and vertical landings are outside the eight panels.
+            if (std::abs(b3Body_GetLocalVector(body, hit.normal).y) > .75f) return;
+            const float kg = b3Body_GetType(other) == b3_dynamicBody ? b3Body_GetMass(other) : 0;
+            damageAt(*id, vector(b3Body_GetLocalPoint(body, hit.point)), hit.approachSpeed, kg);
+        };
+        apply(a, b);
+        apply(b, a);
+    }
+}
+
+void VehicleLayer::damageAt(std::size_t index, glm::vec3 local, float closingSpeed, float otherKg) {
+    auto& car = *impl_->cars.at(index);
+    const auto before = car.damage.bits;
+    car.damage.impact(car.config, local, closingSpeed, otherKg);
+    if (before != car.damage.bits) ++car.revision;
+}
 std::uint64_t VehicleLayer::instanceId() const { return impl_->identity; }
 std::uint64_t VehicleLayer::poseRevision(std::size_t car) const { return impl_->cars.at(car)->revision; }
 std::size_t VehicleLayer::count() const { return impl_->cars.size(); }
@@ -194,16 +222,29 @@ void VehicleLayer::beforeStep(float seconds) {
             const auto spin = glm::dot(vector(b3Body_GetAngularVelocity(c->wheels[i])) - chassisAngularVelocity, axles[i]);
             spinRates[tires[i].suspension] += tires[i].share() * spin;
         }
-        const auto drive = advanceVehiclePowertrain(c->config, c->powertrain, vehicleDrivenSpinRate(c->config, spinRates),
-            c->throttle, c->brake, glm::dot(velocity, forward), seconds);
+        const auto effects = vehicleDamageEffects(c->damage);
+        // Accumulate throttle-equivalent seconds on the authority. Overheating
+        // stops the engine without crushing the opposite corner or its lens.
+        constexpr float overheatSeconds = 45;
+        if (c->damage.leaking() && c->driven && !c->brake && c->hotSeconds < overheatSeconds)
+            c->hotSeconds += seconds * std::abs(c->throttle);
+        const bool disabled = effects.power == 0 || c->hotSeconds >= overheatSeconds;
+        VehiclePowertrainOutput drive;
+        if (disabled) {
+            c->powertrain = {};
+            drive.brake = true;
+        } else {
+            drive = advanceVehiclePowertrain(c->config, c->powertrain, vehicleDrivenSpinRate(c->config, spinRates),
+                c->throttle, c->brake, glm::dot(velocity, forward), seconds);
+        }
         // Include automatic braking during direction changes. A parked or
         // collision-woken car uses the holding brake with its lights off.
-        c->setLights(c->driven && drive.brake, c->driven && c->powertrain.gear < 0);
+        c->setLights(!disabled && c->driven && drive.brake, !disabled && c->driven && c->powertrain.gear < 0);
         // Short corrections turn in gently at speed; held input retains full lock.
-        const float targetAngle = vehicleSteeringTarget(c->steering);
+        const float targetAngle = vehicleSteeringTarget(std::clamp(c->steering + effects.steeringBias, -1.f, 1.f));
         c->steeringAngle = advanceVehicleSteering(c->steeringAngle, targetAngle, seconds, speed, drive.brake);
         const auto frontAngles = vehicleFrontSteeringAngles(c->config, c->steeringAngle);
-        const auto driveTorques = vehicleDriveTorques(c->config, drive.wheelTorque);
+        const auto driveTorques = vehicleDriveTorques(c->config, drive.wheelTorque * effects.power);
         float normalLoad = 0;
         for (std::size_t i = 0; i < tires.size(); ++i) {
             const auto j = c->joints[i];
@@ -213,6 +254,8 @@ void VehicleLayer::beforeStep(float seconds) {
             auto& traction = c->traction[i];
             traction = sampleWheelTraction(c->wheels[i], traction, seconds,
                 vehicleWheelSupportMass(c->config, station) * gravity * share);
+            traction.friction *= effects.grip[station];
+            traction.lateralFriction *= effects.grip[station];
             normalLoad += traction.normalForce;
             b3Shape_SetFriction(c->tireShapes[i], traction.friction);
             // Cylinder-local Y is its axle. Spinning preserves this axis;

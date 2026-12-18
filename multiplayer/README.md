@@ -736,8 +736,8 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 105. Rebuild both client and server together.
-Earlier clients reject the prone phase of a covered tailgate crossing.
+The current wire protocol is version 106. Rebuild both client and server together.
+Vehicle snapshots now include two bytes of panel damage.
 Sword, Axe, and gripped crafted items use left click and drag for swings and
 right click for one forward thrust per press. The server owns contacts and
 damage; snapshots publish attack kind, stopped contact pose, and latched
@@ -1037,9 +1037,11 @@ contacts. Driver entry and impacts activate suspension on the server. After
 the driver leaves or disconnects, the car brakes and returns to static contacts
 once settled. Passengers do not activate it. Walking players can ride on roofs
 and cargo decks and [climb through the Ural's rear opening](../docs/VIEWER.md#prototype-vehicles).
-Each updated vehicle carries one byte for the server's brake and reverse
-lamp switches. A switch change alone triggers replication, even at rest.
-Clients keep the last confirmed signals during pose extrapolation.
+Each updated vehicle carries one byte for the brake and reverse switches
+and two bytes for [eight damage zones](../docs/VIEWER.md#vehicle-damage-prototype).
+Changes to either trigger replication even at rest. Clients retain confirmed
+damage and lamp states during extrapolation. The server simulates the radiator,
+engine power, steering and grip.
 The car has the same suspension, directional grip, steering response, reduced
 reverse performance and zombie push/ragdoll impacts as [single-player](../docs/VIEWER.md#prototype-vehicles).
 

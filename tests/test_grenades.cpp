@@ -314,6 +314,8 @@ void vehicleBlast() {
         require(cars.simulating(0) && glm::distance(cars.velocity(0),expected) < .001f,
                 "Blast did not wake an exposed car with exactly one total-mass impulse");
         require(!cars.simulating(1) && !cars.simulating(2),"Blast activated a shielded or out-of-range car");
+        require(cars.pose(0).damage.bits && !cars.pose(1).damage.bits && !cars.pose(2).damage.bits,
+                "Blast damage ignored vehicle exposure");
         const auto velocity = cars.velocity(0);
         f.grenades.update(.3,f.world,nullptr,0,&cars);
         require(cars.velocity(0) == velocity,"An expired grenade applied its vehicle impulse twice");

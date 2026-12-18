@@ -109,13 +109,14 @@ void Renderer::drawRain(const Camera& camera, double seconds, float nightBlend, 
         NearbySources<Headlights, RainBeams::nearbyCars> cars;
         for (const auto car : headlightVehicles_) {
             const auto lights = vehicleHeadlights(car);
+            if (!lights.enabled[0] && !lights.enabled[1]) continue;
             const auto center = .5f * (lights.positions[0] + lights.positions[1]);
             cars.offer(car == vehicleDriver_ ? 0.f : glm::distance(camera.position(), center), lights);
         }
         for (const auto& entry : cars.entries) {
             if (entry.distance >= rainLightCutoff) break;
-            for (const auto position : entry.source.positions)
-                add(position, entry.source.direction, entry.distance, true);
+            for (std::size_t i = 0; i < entry.source.positions.size(); ++i)
+                if (entry.source.enabled[i]) add(entry.source.positions[i], entry.source.direction, entry.distance, true);
         }
     }
     TireSpray spray;

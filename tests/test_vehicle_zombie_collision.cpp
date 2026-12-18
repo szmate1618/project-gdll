@@ -108,6 +108,15 @@ void sweptRotatedAndOccluded() {
     sweep.impacts.capture(sweep.cars); sweep.move({0,0,-7},{0,0,-20});
     sweep.impacts.resolve(sweep.cars,sweep.zombies,sweep.world,.1f,0);
     require(sweep.zombies.ragdollCount()==1,"Fast travel skipped a zombie between chassis poses");
+    // The sweep covered seven metres in 0.1 s even though the final speed was only 20 m/s.
+    require(sweep.cars.pose(0).damage.level(viewer::VehicleDamage::FrontLeft)==3,
+            "An extreme swept hit must retain the pre-stop closing speed");
+    Fixture ordinary;
+    ordinary.add({0,0,-2.34f}); ordinary.zombies.rebuildSpatialIndex();
+    ordinary.impacts.capture(ordinary.cars); ordinary.move({0,0,-.3f},{0,0,-18});
+    ordinary.impacts.resolve(ordinary.cars,ordinary.zombies,ordinary.world,1.f/60,0);
+    require(ordinary.cars.pose(0).damage.level(viewer::VehicleDamage::FrontLeft)==1,
+            "A road-speed zombie impact should only scuff the bumper");
     viewer::VehicleConfig config; config.dimensions={2.4f,1.9f,5.8f};
     Fixture rotated(false,true,config,glm::half_pi<float>()); rotated.add({-3.22f,0,0}); rotated.zombies.rebuildSpatialIndex();
     rotated.impacts.capture(rotated.cars); rotated.move({-.08f,0,0},{-6,0,0});

@@ -22,6 +22,8 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     wheelWellLocation_ = glGetUniformLocation(program, "uWheelWell");
     vehicleWindows_ = glGetUniformLocation(program, "uVehicleWindows");
     vehicleFinish_ = glGetUniformLocation(program, "uVehicleFinish");
+    vehicleDamageFit_ = glGetUniformLocation(program, "uVehicleDamageFit");
+    vehicleNoiseLocation_ = glGetUniformLocation(program, "uVehicleNoise");
     brakeLens_ = glGetUniformLocation(program, "uBrakeLens");
     reverseLens_ = glGetUniformLocation(program, "uReverseLens");
     rearPanel_ = glGetUniformLocation(program, "uRearPanel");

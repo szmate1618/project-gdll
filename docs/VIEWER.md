@@ -2849,6 +2849,60 @@ allocating native bodies for the living crowd. `viewer_vehicle_renderer` checks
 the body, tires, headlights and GL state and writes day/night captures under the
 build directory when run by CTest.
 
+### Vehicle damage prototype
+
+The viewer and multiplayer server apply damage after a fixed physics step.
+Try the same collision and rendering code in the small crash yard with
+`cmake --build build --target vehicle_damage_demo -j4` followed by
+`./build/vehicle_damage_demo`. It uses the existing prepared vehicle assets.
+
+| Crash yard control | Action |
+| --- | --- |
+| Enter | Launch a fresh car at the offset barrier at 75.6 km/h |
+| W / S, A / D, Space | Drive forward or reverse, steer and brake |
+| Left drag, Up / Down | Orbit and zoom |
+| 1 / 2 / 3 / 4 | Preview a scrape, dent, crushed corner or wreck |
+| Shift + 1–4 | Preview a side impact |
+| 0, R, Tab | Repair in place, reset the run or cycle models |
+| N, Esc | Toggle night or close the yard |
+
+The [damage model](../src/vehicle_damage.cpp) stores four levels for eight
+panels in two bytes. It measures closing speed along the contact normal and
+reduces the speed for lighter movable targets. A rigid wall causes scuffs at
+8 km/h, dents at 25, crushing at 50 and a disabling hit at 80. Center hits can
+affect both adjacent panels. Each panel keeps its worst hit for this session.
+Tire contacts and vertical landings are excluded. Swept zombie hits use 75 kg.
+Exposed cars receive a blast hit using the existing grenade falloff.
+
+A dented front cuts available torque to 82%. A crushed front corner disables
+that lamp, emits smoke, cuts torque to 52% and starts a radiator leak. After
+45 cumulative seconds at full throttle, or the equivalent at part throttle,
+the engine stops. A crushed wheel area weakens grip, with a steering pull
+at the front. Two crushed front corners or three crushed panels anywhere
+disable driving immediately. Unoccupied wrecks return to static contacts
+when settled. Parking preserves damage and the authority's radiator timer.
+
+The vertex shader bends the fitted shell, including shadows and glass.
+The original rigid hulls, walking surfaces and wheel joints stay in place.
+At a severe dent the collider can project past the visible panel. Window
+cracks use the fitted glass colors, so individual assets vary. The farthest
+LoD uses a tint. Up to eight nearby engines contribute nine smoke quads
+each to the existing vehicle contact draw. There are no loose body parts.
+
+The fleet shares a 512 KiB noise texture for chipped paint, scratches and
+glass cracks. The renderer builds it once when loading prepared cars. In
+daylight, solid panels can skip the pixel rejection tests so the GPU can
+discard hidden surfaces before shading them. Cars that need wheel cutouts
+or alpha masks retain those tests. Night lighting, interior sun occlusion,
+forest clipping and shadow passes keep their existing rendering paths.
+
+Run `./build/vehicle_damage_demo --capture build/yard` for preset stills and
+a real crash, or replace `--capture` with `--replay` for 180 frames at 30 fps
+with slow motion around impact. Both accept an optional vehicle ID after the
+output directory. `--benchmark` cycles through 0, 9 and 96 damaged cars in a 96-car yard at
+1280×800 with shadows disabled and reports GPU time and draw counts. It
+measures the cost of showing damage within this build.
+
 ## Camera and coordinates
 
 Leaning tilts the upper body about the waist, moving the head and one shoulder

@@ -63,6 +63,17 @@ void remoteHeadlights(const viewer::Model& model) {
     renderer.updateVehicles(cars, {}, {1}); renderer.render(camera);
     require(glm::length(pixel(camera, turnedRoad)) > glm::length(beforeTurn) + 30,
             "Remote beams must translate and rotate with the displayed car rather than the observer");
+    const auto both = glm::length(pixel(camera, turnedRoad));
+    cars.damageAt(1, {-.7f,0,-1.7f}, 17);
+    renderer.render(camera);
+    const auto one = glm::length(pixel(camera, turnedRoad));
+    cars.damageAt(1, {.7f,0,-1.7f}, 17);
+    renderer.render(camera);
+    const auto none = glm::length(pixel(camera, turnedRoad));
+    require(one < both-4 && one > none+4 && std::abs(none-glm::length(beforeTurn))<3,
+            "An individual crushed front corner must disable just its own headlight");
+    cars.setPose(1,pose,{});
+    renderer.render(camera);
     renderer.writeScreenshot("vehicle-remote-headlights-turned.ppm");
     viewer::Renderer::checkErrors("remote vehicle headlights");
 }

@@ -313,7 +313,7 @@ public:
         std::size_t triangles = 0, drawCalls = 0, distanceCulled = 0;
         std::size_t instancedDrawCalls = 0, transparentDrawCalls = 0;
         std::size_t roundedWheelCars = 0, posedWheelCars = 0, wheelUploads = 0, residentWheelSets = 0;
-        std::size_t contactPatches = 0, cabReflections = 0;
+        std::size_t contactPatches = 0, cabReflections = 0, smokePuffs = 0;
         std::size_t rangeCandidates = 0, testedNodes = 0, testedInstances = 0, boundsUpdated = 0;
     };
     const VehicleStats& vehicleStats() const { return vehicleStats_; }
@@ -581,13 +581,13 @@ private:
         glm::mat4 transform;
         float distance;
         const VehicleAppearance* appearance;
-        glm::vec4 finish;
+        glm::vec4 finish, damageFit;
     };
     void drawVehicles(const glm::mat4& projectionView, bool shadowPass = false,
                       std::vector<VehicleGlass>* deferredGlass = nullptr);
     void submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* deferredGlass = nullptr);
     void drawVehicleGlass(std::vector<VehicleGlass>& glass);
-    void setVehicleAppearance(const VehicleAppearance* fit);
+    void setVehicleAppearance(const VehicleAppearance* fit, glm::vec4 damageFit = {});
     void drawVehicleMesh(const ModelGPU& model, const MeshGPU& mesh, const glm::mat4& transform,
                          bool shadowPass);
     void warmVehicleDraws();
@@ -599,6 +599,7 @@ private:
     void initializeVehicleInstances(ModelGPU& model, GLuint& buffer, bool body = false);
     struct Headlights {
         std::array<glm::vec3, 2> positions;
+        std::array<bool, 2> enabled;
         glm::vec3 direction;
     };
     Headlights vehicleHeadlights(std::size_t car) const;
@@ -783,9 +784,11 @@ private:
     ModelGPU model_;
     ModelGPU vehicleModel_; // Procedural fallback retains independently posed wheels.
     std::unique_ptr<VehiclePatchRenderer> vehiclePatches_;
+    GLuint daylightVehicleProgram_ = 0, vehicleNoise_ = 0;
+    BasicShaderUniforms daylightVehicleUniforms_;
     struct VehicleBodyInstance {
         glm::mat4 transform{1};
-        glm::vec4 finish{0}; // Linear paint multiplier and brake/reverse bits.
+        glm::vec4 finish{0}; // Linear paint multiplier, 2 lamp bits and 16 panel bits.
     };
     struct CloseVehicleWheels {
         RollingWheels rolling;
@@ -797,7 +800,9 @@ private:
     struct VehicleLodGPU {
         ModelGPU model;
         const VehicleAppearance* appearance = nullptr;
+        glm::vec4 damageFit{0}; // Half width and length, tire top and LoD.
         float paintLuminance = 0;
+        bool masked = false;
         std::vector<DrawInstance> draws;
         std::unique_ptr<CloseVehicleWheels> wheels;
         float radius = 2.6f;
@@ -813,6 +818,7 @@ private:
         std::array<glm::mat4,4> wheels;
         VehicleDetail detail;
         bool closeWheels = false, wheelsAtRest = true;
+        bool engineSmoke = false;
         float radius = 2.6f;
     };
     std::filesystem::path vehicleAssetDirectory_;

@@ -46,6 +46,7 @@ void collideVehicleZombies(VehicleLayer& cars, std::size_t car, const BoxPose& p
                 const auto launch = normal * (approach * .8f) + glm::vec3(0, .8f, 0);
                 if (zombies.knockDown(id, launch, animationSeconds)) {
                     zombies.instances[id].vehicleImpactRagdoll = true;
+                    cars.damageAt(car, glm::conjugate(box.rotation) * (hit.point - box.center), approach, 75.f);
                     cars.applyImpulse(car, -normal * (75.f * approach * .8f), hit.point);
                 }
             } else {

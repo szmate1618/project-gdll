@@ -125,6 +125,16 @@ void velocityAndWheelChanges() {
     }
     replication.acknowledge(21);
     require(snapshot(replication, vehicles, 24).empty(), "Stationary brake was resent after acknowledgement");
+    vehicles.damageAt(0, {-.7f,0,-1.8f}, 10);
+    for (auto tick : {27u, 30u}) {
+        const auto damaged = snapshot(replication, vehicles, tick);
+        require(damaged.size() == 1 && damaged.front().damage == 2 && damaged.front().brakeLights,
+                "Unacknowledged stationary damage was lost");
+    }
+    replication.acknowledge(30);
+    require(snapshot(replication, vehicles, 33).empty(), "Acknowledged damage kept sending");
+    VehicleReplication late;
+    require(snapshot(late, vehicles, 33).front().damage == 2, "Late join lost damage");
 }
 
 void layerReplacement() {

@@ -366,7 +366,7 @@ add_custom_command(
 add_custom_target(viewer_audio_assets DEPENDS ${VIEWER_AUDIO_FILES})
 endif()
 
-add_library(viewer_physics STATIC src/vehicle_config.cpp src/door_config.cpp src/physics_world.cpp src/physics_impacts.cpp src/player_body.cpp src/player_body_pose.cpp src/player_presentation.cpp src/physics_prop.cpp src/prop_item_geometry.cpp src/physics_grab.cpp src/physics_attachment.cpp src/door_geometry.cpp src/door_layer.cpp src/box_layer.cpp src/vehicle_layer.cpp src/vehicle_collision.cpp src/vehicle_physics.cpp src/vehicle_geometry.cpp src/vehicle_traction.cpp src/vehicle_steering.cpp src/vehicle_suspension.cpp src/vehicle_drivetrain.cpp src/vehicle_powertrain.cpp src/vehicle_braking.cpp src/vehicle_cornering.cpp)
+add_library(viewer_physics STATIC src/vehicle_config.cpp src/door_config.cpp src/physics_world.cpp src/physics_impacts.cpp src/player_body.cpp src/player_body_pose.cpp src/player_presentation.cpp src/physics_prop.cpp src/prop_item_geometry.cpp src/physics_grab.cpp src/physics_attachment.cpp src/door_geometry.cpp src/door_layer.cpp src/box_layer.cpp src/vehicle_layer.cpp src/vehicle_damage.cpp src/vehicle_collision.cpp src/vehicle_physics.cpp src/vehicle_geometry.cpp src/vehicle_traction.cpp src/vehicle_steering.cpp src/vehicle_suspension.cpp src/vehicle_drivetrain.cpp src/vehicle_powertrain.cpp src/vehicle_braking.cpp src/vehicle_cornering.cpp)
 target_sources(viewer_physics PRIVATE src/physics_mount.cpp)
 target_link_libraries(viewer_physics PUBLIC viewer_model viewer_acoustics viewer_noise box3d::box3d PRIVATE tomlplusplus::tomlplusplus)
 target_sources(viewer_physics PRIVATE src/collision_box.cpp src/melee_sweep.cpp src/physics_mesh_adjacency.cpp src/corpse_settling.cpp)
@@ -667,6 +667,13 @@ if(GD_VIEWER)
 add_library(viewer_scene_audio STATIC src/scene_audio.cpp)
 target_link_libraries(viewer_scene_audio PUBLIC viewer_audio viewer_audio_cues viewer_fps viewer_zombies viewer_undergrowth_audio)
 viewer_warnings(viewer_scene_audio)
+
+add_executable(vehicle_damage_demo EXCLUDE_FROM_ALL tools/vehicle_damage_demo.cpp)
+target_link_libraries(vehicle_damage_demo PRIVATE viewer_renderer viewer_vehicles glfw)
+target_include_directories(vehicle_damage_demo PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+target_compile_definitions(vehicle_damage_demo PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
+    DEMO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
+viewer_warnings(vehicle_damage_demo)
 
 add_executable(godollo_viewer src/main.cpp src/collision_debug.cpp src/frame_profile.cpp
     src/reticle_overlay.cpp)
@@ -1440,6 +1447,11 @@ if(BUILD_TESTING AND GD_VIEWER)
         "${CMAKE_CURRENT_SOURCE_DIR}/assets/vehicles/models" "${CMAKE_CURRENT_SOURCE_DIR}/vehicles"
         "${CMAKE_CURRENT_BINARY_DIR}/vehicle-lod-assets" --cpu-only)
     set_tests_properties(viewer_vehicle_lod_assets PROPERTIES SKIP_RETURN_CODE 77)
+
+    add_executable(test_vehicle_damage tests/test_vehicle_damage.cpp)
+    target_link_libraries(test_vehicle_damage PRIVATE viewer_physics)
+    viewer_warnings(test_vehicle_damage)
+    add_test(NAME viewer_vehicle_damage COMMAND test_vehicle_damage)
 
     add_executable(test_vehicle_rolling tests/test_vehicle_rolling.cpp)
     target_link_libraries(test_vehicle_rolling PRIVATE viewer_physics)

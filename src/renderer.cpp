@@ -52,6 +52,8 @@ struct TownVertex {
     glm::u8vec4 color;
 };
 
+constexpr GLint vehicleNoiseUnit = 11; // World shading uses unit 10.
+
 bool uploadTownVertices(const std::vector<Vertex>& vertices) {
     std::vector<TownVertex> packed;
     packed.reserve(vertices.size());
@@ -355,6 +357,9 @@ void Renderer::release() noexcept {
     releaseModel(vehicleModel_);
     glDeleteBuffers(1, &vehicleInstanceBuffer_);
     releaseVehicleAssets();
+    glDeleteTextures(1, &vehicleNoise_);
+    if (daylightVehicleProgram_) glDeleteProgram(daylightVehicleProgram_);
+    vehicleNoise_ = daylightVehicleProgram_ = 0;
     vehiclePatches_.reset();
     if (boxInstanceBuffer_) glDeleteBuffers(1, &boxInstanceBuffer_);
     boxInstanceBuffer_ = 0;
@@ -695,6 +700,7 @@ void Renderer::applyBasicSamplersAndVisibility() {
     glUniform1i(shadowMapLocation_, 3);
     glUniform1i(flashlightShadowMapLocation_, 4);
     glUniform1i(zombieWoundsLocation_, 5);
+    if (vehicleNoiseLocation_ >= 0) glUniform1i(vehicleNoiseLocation_, vehicleNoiseUnit);
     glUniform1i(instancedLocation_, GL_FALSE);
     glUniform1i(animatedLocation_, GL_FALSE);
     glUniform1i(treeCanopyLocation_, GL_FALSE);
@@ -749,6 +755,11 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     if (groundDetail_ && groundDetailEnabled_) updateGroundField(camera.position());
     const bool firstVehicleUpload = vehicleAssets_.empty() && !vehicleAssetDirectory_.empty();
     prepareVehicleDraws(camera, projection);
+    if (vehicleSource_ && vehicleNoise_) {
+        glActiveTexture(GL_TEXTURE0 + vehicleNoiseUnit);
+        glBindTexture(GL_TEXTURE_2D, vehicleNoise_);
+        glActiveTexture(GL_TEXTURE0);
+    }
     if (firstVehicleUpload && !vehicleAssets_.empty()) warmVehicleDraws();
     const bool sunlight = glm::any(glm::greaterThan(lighting.sun.color, glm::vec3(0)));
     if (sunlight) shadowView = sunShadowView(camera.position(), lighting.sun.direction,shadowMap_->resolution());
@@ -1240,9 +1251,14 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         drawGrenades(projectionView);
 
         if (streetlightFrame_ && vehicleSource_) selectReceiverShader(false, false);
+        else if (vehicleSource_ && daylightVehicleProgram_ && daylightTown_ && !insideSunShell_ &&
+                 !forestViewRange_ && (!surfaces || !deferredGlass.empty())) {
+            bindBasicProgram(daylightVehicleProgram_, daylightVehicleUniforms_);
+            prepareCameraProgram();
+        }
         if (surfaces) drawVehicleGlass(deferredGlass);
         else drawVehicles(projectionView);
-        if (streetlightFrame_ && vehicleSource_) selectBasicShader(true);
+        if (activeBasicProgram_ != program_) selectBasicShader(true);
     }
     if (drawOpaque) drawOpaque();
     // Actor eyesight blends over all opaque scenery using existing batches.
@@ -1261,10 +1277,11 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     streetlightFrame_ = nullptr;
     streetBinding.reset();
     if (vehiclePatches_) {
-        vehiclePatches_->draw(gpuProjection * view, backgroundSrgb_);
+        vehiclePatches_->draw(gpuProjection * view, backgroundSrgb_, view, animationSeconds);
         vehicleStats_.contactPatches = vehiclePatches_->contacts();
         vehicleStats_.cabReflections = vehiclePatches_->reflections();
-        const auto patches = vehicleStats_.contactPatches + vehicleStats_.cabReflections;
+        vehicleStats_.smokePuffs = vehiclePatches_->smokePuffs();
+        const auto patches = vehicleStats_.contactPatches + vehicleStats_.cabReflections + vehicleStats_.smokePuffs;
         if (patches) {
             ++vehicleStats_.drawCalls;
             ++vehicleStats_.instancedDrawCalls;

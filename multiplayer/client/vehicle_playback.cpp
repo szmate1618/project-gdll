@@ -99,6 +99,7 @@ void VehiclePlayback::apply(viewer::VehicleLayer& vehicles, double serverTick) {
         auto pose = vehicles.pose(id);
         pose.brakeLights = state.brakeLights;
         pose.reverseLights = state.reverseLights;
+        pose.damage.bits = state.damage;
         pose.chassis.center = state.chassis.center + state.velocity * static_cast<float>(age);
         pose.chassis.rotation = glm::normalize(turn * state.chassis.rotation);
         for (std::size_t wheel = 0; wheel < pose.wheels.size(); ++wheel)

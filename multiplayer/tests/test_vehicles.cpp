@@ -49,7 +49,9 @@ void protocolChecks() {
         auto& car = s.vehicles[0];
         car.brakeLights = (flags & 1) != 0;
         car.reverseLights = (flags & 2) != 0;
+        car.damage = static_cast<std::uint16_t>(0xe4b1u + flags);
         const auto received = wire(s).vehicles.at(0);
+        require(received.damage == car.damage, "Vehicle panel damage did not survive the wire");
         require(received.brakeLights == car.brakeLights && received.reverseLights == car.reverseLights,
                 "Vehicle lamp switches did not survive the wire");
     }

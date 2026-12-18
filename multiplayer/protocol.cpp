@@ -1164,6 +1164,7 @@ void payload(Wire& w, Snapshot& s) {
         if (lamps > 3) throw std::runtime_error("Invalid vehicle lights");
         v.brakeLights = (lamps & 1) != 0;
         v.reverseLights = (lamps & 2) != 0;
+        w.integer(v.damage);
         const auto pose = [&](RigidPose& p) {
             w.vector(p.center);
             w.number(p.rotation.w); w.number(p.rotation.x); w.number(p.rotation.y); w.number(p.rotation.z);

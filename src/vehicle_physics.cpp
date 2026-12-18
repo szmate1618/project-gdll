@@ -147,6 +147,8 @@ void VehiclePhysics::activate() {
     }
     b3Body_SetType(body, b3_dynamicBody);
     b3Body_SetBullet(body, true);
+    // Only the chassis has shapes here. Wheel and suspension hits are excluded.
+    b3Body_EnableHitEvents(body, true);
     b3Body_SetAngularDamping(body, .15f);
     b3Body_SetLinearDamping(body, 0);
     const auto half = inertiaHalfExtents(config);
@@ -231,6 +233,7 @@ void VehiclePhysics::park() {
     b3Body_SetAngularVelocity(body, b3Vec3_zero);
     b3Body_SetType(body, b3_staticBody);
     b3Body_SetBullet(body, false);
+    b3Body_EnableHitEvents(body, false);
     attachParkedTires();
     fitParkedTires(position(body),rotation(body));
     detailed = false;
@@ -243,7 +246,7 @@ void VehiclePhysics::park() {
 }
 VehiclePose VehiclePhysics::pose(std::size_t index) const {
     VehiclePose result{{index, position(body), inertiaHalfExtents(config), rotation(body)}, storedWheels,
-                       brakeLights, reverseLights};
+                       brakeLights, reverseLights, damage};
     if (detailed) for (std::size_t i = 0; i < 4; ++i) {
         // The four published poses use the carrier center and the leading
         // tire's rotation for each tandem pair, as expected by the renderer.
@@ -295,6 +298,11 @@ void VehiclePhysics::setPose(const VehiclePose& pose, glm::vec3 velocity) {
     if (!detailed) fitParkedTires(pose.chassis.center,pose.chassis.rotation);
     replicatedVelocity = velocity;
     setLights(pose.brakeLights, pose.reverseLights);
+    if (damage.bits != pose.damage.bits) {
+        damage = pose.damage;
+        hotSeconds = 0;
+        ++revision;
+    }
 }
 std::optional<b3AABB> VehiclePhysics::sweptBounds(float seconds) const {
     const auto bounds = b3Body_ComputeAABB(body);
