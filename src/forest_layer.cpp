@@ -47,17 +47,6 @@ std::filesystem::path assetPath(const Json& settings,const char* key,const char*
     if (path.is_relative()) path=parent/path;
     return std::filesystem::weakly_canonical(path);
 }
-ImageData image(const std::filesystem::path& path) {
-    ImageData result; int channels=0;
-    if (!stbi_info(path.u8string().c_str(),&result.width,&result.height,&channels) ||
-        result.width<1||result.height<1||result.width>4096||result.height>4096)
-        throw std::runtime_error("Invalid forest texture: "+path.string());
-    std::unique_ptr<unsigned char,decltype(&stbi_image_free)> pixels(
-        stbi_load(path.u8string().c_str(),&result.width,&result.height,&channels,4),stbi_image_free);
-    if (!pixels) throw std::runtime_error("Cannot decode forest texture: "+path.string());
-    result.rgba.assign(pixels.get(),pixels.get()+static_cast<std::size_t>(result.width)*result.height*4);
-    return result;
-}
 float assetHeight(const std::filesystem::path& path) {
     // Calibrated tree GLBs record visible height, distinct from padded bounds.
     std::ifstream stream(path,std::ios::binary);
@@ -111,6 +100,44 @@ TreeInstance enlargedTree(TreeInstance tree) {
     tree.boundsMax=feet+(tree.boundsMax-feet)*1.2f;
     return tree;
 }
+}
+
+ImageData loadVegetationTexture(const std::filesystem::path& path) {
+    ImageData result; int channels=0;
+    if (!stbi_info(path.u8string().c_str(),&result.width,&result.height,&channels) ||
+        result.width<1||result.height<1||result.width>4096||result.height>4096)
+        throw std::runtime_error("Invalid vegetation texture: "+path.string());
+    std::unique_ptr<unsigned char,decltype(&stbi_image_free)> pixels(
+        stbi_load(path.u8string().c_str(),&result.width,&result.height,&channels,4),stbi_image_free);
+    if (!pixels) throw std::runtime_error("Cannot decode vegetation texture: "+path.string());
+    result.rgba.assign(pixels.get(),pixels.get()+static_cast<std::size_t>(result.width)*result.height*4);
+    return result;
+}
+
+ForestGround vegetationGround(const Model& scene) {
+    // Sample exactly the rendered terrain triangles. Roads, buildings and
+    // vegetation are excluded from this independent ground-only BVH.
+    Model terrain;
+    terrain.boundsMin=scene.boundsMin; terrain.boundsMax=scene.boundsMax;
+    glm::vec3 terrainLo(std::numeric_limits<float>::max()),terrainHi(std::numeric_limits<float>::lowest());
+    for (const auto& draw:scene.draws) if (draw.name.rfind("terrain",0)==0) {
+        auto copy=draw; copy.primitive=terrain.primitives.size();
+        terrain.primitives.push_back(scene.primitives.at(draw.primitive)); terrain.draws.push_back(copy);
+        for (const auto& v:terrain.primitives.back().vertices) {
+            const auto p=glm::vec3(draw.transform*glm::vec4(v.position,1));
+            terrainLo=glm::min(terrainLo,p); terrainHi=glm::max(terrainHi,p);
+        }
+    }
+    if (terrain.draws.empty()) throw std::runtime_error("Forest placement requires published terrain");
+    auto groundWorld=std::make_shared<CollisionWorld>(terrain);
+    return [groundWorld,terrainLo,terrainHi](glm::dvec2 p)->std::optional<float> {
+        // The config rounds edge positions to millimetres.
+        if (p.x<terrainLo.x-.002||p.x>terrainHi.x+.002||-p.y<terrainLo.z-.002||-p.y>terrainHi.z+.002)
+            return std::nullopt;
+        const auto hit=groundWorld->groundAt(glm::clamp(static_cast<float>(p.x),terrainLo.x,terrainHi.x),
+            glm::clamp(static_cast<float>(-p.y),terrainLo.z,terrainHi.z),terrainLo.y-1,terrainHi.y+1,true);
+        return hit?std::optional<float>(hit->height):std::nullopt;
+    };
 }
 
 bool forestUsesTrees(const ForestPatch& patch,glm::vec3 eye,bool scoped,float distance) {
@@ -175,7 +202,7 @@ ForestLayer loadForestLayer(const std::filesystem::path& path,const std::filesys
         for (std::size_t i=0;i<trees.assets.size();++i)
             if (std::filesystem::weakly_canonical(trees.assets[i].path)==shrubPath) {shrubAsset=i;break;}
         if (shrubAsset>=trees.assets.size())
-            newShrubAsset=TreeAsset{"forest_shrub",shrubPath,forestShrubModel(image(shrubPath))};
+            newShrubAsset=TreeAsset{"forest_shrub",shrubPath,forestShrubModel(loadVegetationTexture(shrubPath))};
         const Model& shrubModel=newShrubAsset?newShrubAsset->model:trees.assets[shrubAsset].model;
         const auto defaultDryPath=(treePath.parent_path()/"dry_tree_impostor.glb").u8string();
         const auto dryPath=assetPath(settings,"dry_tree_asset",defaultDryPath.c_str(),parent);
@@ -190,35 +217,13 @@ ForestLayer loadForestLayer(const std::filesystem::path& path,const std::filesys
         validateTreeMaterials(dryModel);
         for (const auto& texturePath:{sidePath,
                                     assetPath(settings,"top_texture","assets/forests/top.png",parent)}) {
-            layer.volumes.images.push_back(image(texturePath));
+            layer.volumes.images.push_back(loadVegetationTexture(texturePath));
             Texture texture; texture.image=static_cast<int>(layer.volumes.textures.size());
             layer.volumes.textures.push_back(texture); // GL_REPEAT and mipmaps.
             Material material; material.baseColorTexture=texture.image; material.unlit=true;
             layer.volumes.materials.push_back(material);
         }
-        // Sample exactly the rendered terrain triangles. Roads, buildings and
-        // vegetation are excluded from this independent ground-only BVH.
-        Model terrain;
-        terrain.boundsMin=scene.boundsMin; terrain.boundsMax=scene.boundsMax;
-        glm::vec3 terrainLo(std::numeric_limits<float>::max()),terrainHi(std::numeric_limits<float>::lowest());
-        for (const auto& draw:scene.draws) if (draw.name.rfind("terrain",0)==0) {
-            auto copy=draw; copy.primitive=terrain.primitives.size();
-            terrain.primitives.push_back(scene.primitives.at(draw.primitive)); terrain.draws.push_back(copy);
-            for (const auto& v:terrain.primitives.back().vertices) {
-                const auto p=glm::vec3(draw.transform*glm::vec4(v.position,1));
-                terrainLo=glm::min(terrainLo,p); terrainHi=glm::max(terrainHi,p);
-            }
-        }
-        if (terrain.draws.empty()) throw std::runtime_error("Forest placement requires published terrain");
-        const CollisionWorld groundWorld(terrain);
-        const ForestGround ground=[&](glm::dvec2 p)->std::optional<float> {
-            // The config rounds edge positions to millimetres.
-            if (p.x<terrainLo.x-.002||p.x>terrainHi.x+.002||-p.y<terrainLo.z-.002||-p.y>terrainHi.z+.002)
-                return std::nullopt;
-            const auto hit=groundWorld.groundAt(glm::clamp(static_cast<float>(p.x),terrainLo.x,terrainHi.x),
-                glm::clamp(static_cast<float>(-p.y),terrainLo.z,terrainHi.z),terrainLo.y-1,terrainHi.y+1,true);
-            return hit?std::optional<float>(hit->height):std::nullopt;
-        };
+        const auto ground=vegetationGround(scene);
         // Avoid adding a second tree next to existing detector placements.
         std::map<std::pair<int,int>,std::vector<glm::vec2>> detected;
         for (const auto& t:trees.instances) {

@@ -23,6 +23,13 @@ For renderer optimizations, retain the applicable map views (forest interiors,
 case below**. A claim about typical gameplay should additionally use a repeatable
 gameplay route, with the same AI/physics/audio workload before and after.
 
+## Crop field cost
+
+`benchmark_render_wins --compare-crops` alternates the optional layer off
+and on at the same poses. The [field cameras](../tests/crop_views.txt)
+cover the rows, field edge, distant columns and overhead view. See the
+[commands, walk and measurements](benchmarks/crop-fields-2026-12-18.md).
+
 ## Ground detail cost
 
 `benchmark_terrain_grass` compares all [ground detail](../assets/terrain/README.md)

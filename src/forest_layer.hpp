@@ -5,6 +5,10 @@
 
 namespace viewer {
 class CollisionWorld;
+// Both crop rows and trees must use the published terrain, even under a road.
+ForestGround vegetationGround(const Model& scene);
+ImageData loadVegetationTexture(const std::filesystem::path& path);
+
 struct ForestPatch {
     std::string id;
     VisibilityBounds bounds;

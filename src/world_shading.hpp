@@ -36,6 +36,7 @@ public:
     void prepare(Renderer& renderer, const Camera& camera, const glm::mat4& projectionView, bool allowGround);
     void bind(const Program& program) const;
     void bindWall(std::size_t draw) const;
+    void invalidateGround() { groundLayers_ = 0; }
 
 private:
     static constexpr int wallCount = 4, groundCount = 2, resolution = 768;

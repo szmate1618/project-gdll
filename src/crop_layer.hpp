@@ -1,0 +1,47 @@
+#pragma once
+
+#include "forest_geometry.hpp"
+#include "visibility.hpp"
+#include <array>
+#include <filesystem>
+
+namespace viewer {
+
+enum class Crop : unsigned { Maize, Sunflower, Wheat, Count };
+inline constexpr std::size_t cropCount = static_cast<std::size_t>(Crop::Count);
+inline constexpr double cropCellMeters = 8.0;
+inline constexpr float cropRowRadius = 12.f;
+struct CropRange { std::size_t first = 0, count = 0; };
+struct CropCell {
+    glm::ivec2 grid; // East/north in 8 m steps
+    bool full = false;
+    ForestPolygon footprint;
+    std::array<CropRange, 2> volume; // canopy and exterior sides
+};
+struct CropBlock {
+    Crop crop{};
+    glm::dvec2 axis{1, 0}; // Row direction in east/north metres
+    VisibilityBounds bounds;
+    std::vector<CropCell> cells;
+    std::array<CropRange, 2> volume;
+};
+struct CropLayer {
+    std::vector<CropBlock> blocks;
+    VisibilityIndex index;
+    ForestGround ground;
+    Model columns; // Two primitives per crop, released after static upload.
+};
+
+CropLayer loadCropLayer(const std::filesystem::path& map, const std::filesystem::path& textures,
+                        const Model& scene);
+
+// Instance endpoints are world XYZ with a continuous texture coordinate along the row.
+// The third vector holds midpoint elevation, height, brightness and lateral bow.
+struct CropStrip { glm::vec4 from, to, shape; };
+using CropRows = std::array<std::vector<CropStrip>, cropCount>;
+bool cropDetail(glm::ivec2 grid, glm::vec2 eye);
+void appendCropRows(const CropCell& cell, const CropBlock& block, glm::vec2 eye,
+                    const ForestGround& ground, std::vector<CropStrip>& strips);
+float cropHeight(Crop crop);
+float cropCanopy(Crop crop);
+} // namespace viewer

@@ -170,6 +170,7 @@ int positive(const char* text) {
 } // namespace
 
 int main(int argc, char** argv) {
+    bool crops = false;
     bool outdoor = false, turn = false, scenery = false;
     std::optional<std::filesystem::path> cacheProfile;
     bool compareDepth = false, throughput = false, distantCache = false, surfaces = false;
@@ -178,6 +179,7 @@ int main(int argc, char** argv) {
     for (int i=1;i<argc;++i) {
         const std::string arg(argv[i]);
         if (arg == "--compare-depth") compareDepth = true;
+        else if (arg == "--compare-crops") crops = true;
         else if (arg == "--compare-outdoor") outdoor = true;
         else if ((arg == "--compare-cached-horizon" || arg == "--compare-scenery-occlusion") && i+1 < argc) {
             scenery = arg == "--compare-scenery-occlusion";
@@ -194,10 +196,12 @@ int main(int argc, char** argv) {
     }
     argc = int(positional.size()); argv = positional.data();
     if (argc < 7 || argc > 11) {
-        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-depth | --compare-outdoor | --compare-cached-horizon SETTINGS | --compare-scenery-occlusion SETTINGS] [--turn] [--1080p] [--throughput] [--distant-cache] [--surface-buffer] [--building-appearance] [--world-shading-cache]\n";
+        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-depth | --compare-crops | --compare-outdoor | --compare-cached-horizon SETTINGS | --compare-scenery-occlusion SETTINGS] [--turn] [--1080p] [--throughput] [--distant-cache] [--surface-buffer] [--building-appearance] [--world-shading-cache]\n";
         return 1;
     }
     try {
+        if (crops && (outdoor || compareDepth || cacheProfile))
+            throw std::runtime_error("--compare-crops is a separate A/B test");
         if (worldShading && surfaces) throw std::runtime_error("--world-shading-cache requires forward town shading");
         if ((outdoor && compareDepth) || (turn && (!(outdoor || cacheProfile) || !throughput)))
             throw std::runtime_error("Turning requires an outdoor or cached horizon throughput comparison");
@@ -244,6 +248,11 @@ int main(int argc, char** argv) {
         // queries. Keep the original raw-map benchmark comparable by default.
         if (buildingAppearance) viewer::prepareBuildingAppearance(scene);
         viewer::Renderer renderer(scene, shaders, &trees, nullptr, &forest);
+        if (crops) {
+            renderer.loadCrops(argv[1], shaders.parent_path() / "assets/crops", scene);
+            renderer.setGroundFog(false);
+            renderer.setSky(true);
+        }
         renderer.setWorldShadingCache(worldShading, scene);
         renderer.resize(width, height);
         renderer.setDistantSceneCache(distantCache);
@@ -298,8 +307,12 @@ int main(int argc, char** argv) {
             if (!comparisons) throw std::runtime_error("Cannot write outdoor comparisons");
             comparisons << "view,mode,pose,hidden_batches,sun_trees,deferred,color_differences,depth_differences\n";
         }
+        if (crops) settings << "compare_crops=1\nground_fog=0\nsky=1\ncrop_roofs=trilinear\ncrops_sha256="
+                            << viewer::fileSha256(std::filesystem::path(argv[1]).parent_path() / "osm/crops.json") << '\n';
         std::ofstream counters(output / "geometry.csv");
-        counters << "view,round,trees,tree_calls,tree_triangles,town_visible,town_calls,forest_calls,vehicle_calls,cache_capture_calls\n";
+        counters << "view,round,trees,tree_calls,tree_triangles,town_visible,town_calls,forest_calls,vehicle_calls,cache_capture_calls";
+        if (crops) counters << ",crop_cells,crop_strips,crop_calls";
+        counters << '\n';
         std::ofstream stageOutput;
         if (profileStages) {
             stageOutput.open(output / "opaque-sort-stages.csv");
@@ -325,11 +338,17 @@ int main(int argc, char** argv) {
                 return camera;
             };
             std::array<Capture,2> cacheReference;
-            const int modes = scenery ? 2 : cacheProfile ? 4 : outdoor ? 6 : compareDepth ? 3 : 1;
+            const int modes = (crops || scenery) ? 2 : cacheProfile ? 4 : outdoor ? 6 : compareDepth ? 3 : 1;
             for (int round = 0; round < rounds; ++round) for (int variant=0;variant<modes;++variant) {
                 const int mode=(round+variant)%3;
                 if (compareDepth) renderer.setSceneDepthMode(depthModes[std::size_t(mode)]);
                 auto caseName = view.name + (compareDepth ? std::string("-")+depthNames[std::size_t(mode)] : "");
+                if (crops) {
+                    const bool enabled = (round+variant)%2 != 0;
+                    caseName += enabled ? "-crops" : "-bare";
+                    renderer.setCropsEnabled(enabled);
+                    renderer.setDistantSceneCache(distantCache); // Identical refresh phase.
+                }
                 if (outdoor) {
                     const auto& trial = viewer::trial::outdoorMode(round,variant);
                     trial.apply(renderer,*ridge);
@@ -401,7 +420,12 @@ int main(int argc, char** argv) {
                 const auto stats = renderer.treeStats();
                 counters << caseName << ',' << round << ',' << stats.visible << ',' << stats.drawCalls << ',' << stats.triangles << ','
                          << renderer.sceneStats().visible << ',' << renderer.sceneStats().drawCalls << ',' << renderer.forestStats().drawCalls << ','
-                         << renderer.vehicleStats().drawCalls << ',' << renderer.distantCacheStats().drawCalls << '\n' << std::flush;
+                         << renderer.vehicleStats().drawCalls << ',' << renderer.distantCacheStats().drawCalls;
+                if (crops) {
+                    const auto& plants = renderer.cropStats();
+                    counters << ',' << plants.columns << ',' << plants.strips << ',' << plants.drawCalls;
+                }
+                counters << '\n' << std::flush;
                 viewer::Renderer::checkErrors("Renderer optimization benchmark");
                 std::cout << "view=" << caseName << " round=" << round << " trees=" << stats.visible
                           << " town_draws=" << renderer.sceneStats().drawCalls << '\n' << std::flush;
@@ -428,7 +452,7 @@ int main(int argc, char** argv) {
                 comparisons.flush();
                 if (!comparisons) throw std::runtime_error("Cannot save outdoor comparisons");
                 viewer::Renderer::checkErrors("Outdoor comparisons");
-            } else {
+            } else if (!crops) {
                 renderer.render(view.camera, 0, {}, 0);
                 renderer.writeScreenshot(output / (view.name + ".ppm"));
             }

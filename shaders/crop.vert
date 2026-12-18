@@ -1,0 +1,56 @@
+#version 330 core
+uniform mat4 uView;
+uniform mat4 uProjection;
+out vec3 vNormal;
+out vec2 vUV;
+out vec4 vColor;
+out vec3 vWorldPosition;
+#ifdef CROP_COLUMN
+layout(location=0) in vec3 aPosition;
+layout(location=1) in vec3 aNormal;
+layout(location=2) in vec2 aUV;
+layout(location=3) in vec4 aColor;
+void main() {
+    vWorldPosition = aPosition;
+    vNormal = aNormal;
+    vUV = aUV;
+    vColor = aColor;
+    gl_Position = uProjection*uView*vec4(vWorldPosition,1);
+}
+#else
+layout(location=0) in vec4 aFrom;
+layout(location=1) in vec4 aTo;
+layout(location=2) in vec4 aShape;
+uniform vec2 uCropWind;
+void main() {
+    float t = float(gl_VertexID / 2)*.5;
+    float high = float(gl_VertexID % 2);
+    vec4 p = mix(aFrom,aTo,t);
+    vec2 tangent = normalize(aTo.xz-aFrom.xz);
+    // Across in local east/north projects to (dz,-dx) in viewer XZ.
+    vec2 across = vec2(tangent.y,-tangent.x);
+    if (t==.5) {
+        p.y = aShape.x;
+        p.xz += across*aShape.w;
+    }
+    bool seal = aShape.z < 0.;
+    // The short cereal keeps its opaque base. Only its seed heads
+    // protrude through the roof, cutting the shaded area per strip.
+    if (aShape.y<1.3) high = mix(.49,1.,high);
+    if (!seal && high>0.) {
+        float lean = sin(dot(p.xz,vec2(1.81,2.77)));
+        p.xz += across*(.15*aShape.y*high*lean);
+        p.y += .06*high*aShape.y*sin(dot(p.xz,vec2(.92,-2.62)));
+        float gust = sin(1.48*uCropWind.x-dot(p.xz,vec2(.155,.071)));
+        float flutter = sin(2.93*uCropWind.x+dot(p.xz,vec2(1.27,-.83)));
+        p.xz += vec2(.85,.38)*uCropWind.y*aShape.y*(.033*gust+.012*flutter);
+    }
+    p.y += high*aShape.y;
+    vWorldPosition = p.xyz;
+    vNormal = vec3(across.x,0,across.y);
+    vUV = vec2(p.w,1.-high);
+    float shade = seal ? mix(.23,.94,high) : aShape.z*mix(.17,1.16,high);
+    vColor = vec4(vec3(shade),seal ? -1. : 1.);
+    gl_Position = uProjection*uView*vec4(p.xyz,1);
+}
+#endif

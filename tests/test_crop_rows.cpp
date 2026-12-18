@@ -1,0 +1,80 @@
+#include "crop_layer.hpp"
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+
+namespace {
+using namespace viewer;
+void require(bool condition, const char* message) {
+    if (!condition) throw std::runtime_error(message);
+}
+
+std::vector<CropStrip> rows(const CropCell& cell, glm::vec2 eye, Crop crop = Crop::Maize) {
+    CropBlock block;
+    block.crop = crop;
+    std::vector<CropStrip> strips;
+    appendCropRows(cell,block,eye,[](glm::dvec2 p){return float(p.x*.25+p.y*.125);},strips);
+    return strips;
+}
+
+void clippedRows() {
+    CropCell field;
+    field.grid = {0,0};
+    field.footprint = {{{0,0},{8,0},{8,8},{0,8},{0,0}},
+                       {{{2,2},{2,6},{6,6},{6,2},{2,2}}}};
+    auto strips = rows(field,{4,4});
+    bool split = false, longStrip = false;
+    for (const auto& s : strips) {
+        require(s.shape.z>0,"Interior cell has a backing wall");
+        require(s.from.z<=0 && s.from.z>=-8,"North must map to negative Z");
+        for (auto v : {s.from,s.to})
+            require(std::abs(v.y+.07f-(v.x*.25f-v.z*.125f))<.001f,"Roots miss the slope");
+        const auto length = s.to.x-s.from.x;
+        longStrip |= length>=3;
+        require(length>0 && length<=4.21f,"Broken strip length");
+        if (s.from.z < -2 && s.from.z > -6) {
+            require(s.to.x<=2 || s.from.x>=6,"Row bridges an excluded hole");
+            split = true;
+        }
+    }
+    require(split && longStrip,"Expected split and uninterrupted rows");
+}
+
+void detailBoundary() {
+    CropCell left;
+    left.grid = {-1,0};
+    left.full = true;
+    left.footprint.exterior = {{-8,0},{0,0},{0,8},{-8,8},{-8,0}};
+    CropCell right;
+    right.grid = {0,0};
+    right.full = true;
+    right.footprint.exterior = {{0,0},{8,0},{8,8},{0,8},{0,0}};
+    const glm::vec2 eye{0,4};
+    const auto a = rows(left,eye), b = rows(right,eye);
+    int joined = 0;
+    for (const auto& s : a) if (s.shape.z>0 && s.to.x==0) {
+        bool match = false;
+        for (const auto& next : b) if (s.to == next.from && s.shape.y == next.shape.y) match = true;
+        require(match,"Discontinuous UV, row height or thinning at cell boundary");
+        ++joined;
+    }
+    require(joined>3,"Expected multiple joined rows");
+    const glm::vec2 outside{-10,4};
+    require(cropDetail(left.grid,outside) && !cropDetail(right.grid,outside),"Wrong local opening");
+    int sealed = 0;
+    for (const auto& s : rows(left,outside))
+        sealed += s.shape.z<0 && s.from.x==0 && s.to.x==0;
+    require(sealed==1,"Expected one backing where detailed rows meet the next column");
+    for (const auto& s : rows(left,outside,Crop::Wheat))
+        require(s.shape.z>0,"Short wheat already has an opaque base");
+}
+} // namespace
+
+int main() try {
+    clippedRows();
+    detailBoundary();
+    return 0;
+} catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+}

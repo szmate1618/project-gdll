@@ -14,6 +14,10 @@ Forest volume textures:
   for runtime old-forest shrubs. Its generation and layout-edit prompts are
   saved in assets/forests/shrub.prompt.txt.
 
+The optional standalone crop fields use six original imagegen textures for
+maize, sunflower and wheat. See assets/crops/README.md for the separate
+OpenStreetMap outlines and the evidence used to estimate crop types.
+
 Railway texture:
   assets/railways/track.png is generated deterministically by this project's
   Python script using Pillow/NumPy, then embedded in the town GLB. No source

@@ -1,4 +1,5 @@
 #include "forest_layer.hpp"
+#include "crop_layer.hpp"
 #include "forest_placement.hpp"
 #include "forest_shrub.hpp"
 #include "vegetation_blast.hpp"
@@ -279,6 +280,39 @@ viewer::Model terrainScene() {
     model.draws.push_back({0,root,"terrain"});
     return model;
 }
+void checkCropColumns() {
+    const Fixtures files;
+    const auto scene = terrainScene();
+    for (auto crop : {"maize","sunflower","wheat"})
+        for (auto suffix : {".png","_top.png"})
+            std::filesystem::copy_file(files.directory/"tile.png",files.directory/(std::string(crop)+suffix));
+    std::filesystem::create_directory(files.directory/"osm");
+    const auto path = files.directory/"osm/crops.json";
+    Json doc = {{"schema","godollo.crop-fields"},{"version",1},{"map_sha256",viewer::fileSha256(files.map)},
+                {"crs","EPSG:32634"},{"origin_projected_m",{100000,200000}},{"cell_m",8},
+                {"fields",Json::array({{{"crop","maize"},{"row_radians",0},{"cells",{{1,1},{2,1}}}}})}};
+    std::ofstream(path)<<doc.dump();
+    const auto layer = viewer::loadCropLayer(files.map,files.directory,scene);
+    const auto& roof = layer.columns.primitives.at(0);
+    const auto& sides = layer.columns.primitives.at(1);
+    require(roof.indices.size()==12 && sides.indices.size()==36,
+            "Adjacent square crop columns must retain six outside walls and no common wall");
+    for (const auto& v : roof.vertices) {
+        const auto p = v.position;
+        require(std::abs(p.y-(p.x*.1f-p.z*.2f)-viewer::cropCanopy(viewer::Crop::Maize))<.001f,
+                "Crop canopy lost the terrain transform");
+    }
+    for (auto key : {"map_sha256","origin_projected_m"}) {
+        auto stale = doc;
+        if (key==std::string("map_sha256")) stale[key] = std::string(64,'0');
+        else stale[key][0] = 100001;
+        std::ofstream(path)<<stale.dump();
+        bool rejected = false;
+        try { (void)viewer::loadCropLayer(files.map,files.directory,scene); }
+        catch (const std::runtime_error&) { rejected = true; }
+        require(rejected,"Stale crop placement accepted");
+    }
+}
 void checkShrubConfigurationCompatibility() {
     const Fixtures files;
     const auto scene=terrainScene(); const viewer::CollisionWorld world(scene);
@@ -473,6 +507,6 @@ void checkDryTreeDenominator() {
 }
 }
 int main() {
-    try {checkGeometry(); checkPlacement(); checkOldForest(); checkShrubs(); checkDryTrees(); checkShrubConfigurationCompatibility(); checkLoader(); checkDetectedOldTrees(); checkDryTreeDenominator(); std::cout<<"Forest geometry, old growth, shrubs, dry trees, placement and loader tests passed\n";}
+    try {checkGeometry(); checkPlacement(); checkOldForest(); checkShrubs(); checkDryTrees(); checkCropColumns(); checkShrubConfigurationCompatibility(); checkLoader(); checkDetectedOldTrees(); checkDryTreeDenominator(); std::cout<<"Forest and crop geometry, old growth, shrubs, dry trees, placement and loader tests passed\n";}
     catch (const std::exception& e) {std::cerr<<e.what()<<'\n'; return 1;}
 }

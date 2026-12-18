@@ -1,0 +1,9 @@
+0 field-wheat-along eye -799.211 -5.1217 2367.334 yaw -148.493 pitch -9
+1 field-sunflower-along eye -817.742 6.6823 1657.241 yaw -15.947 pitch -9
+2 field-corn-along eye 1743.107 18.6635 1625.182 yaw -149.983 pitch -9
+3 field-corn-across eye 1743.107 18.6635 1625.182 yaw -59.983 pitch 1
+4 field-corn-overview eye 1742.962 110.7830 1490.433 yaw 90.000 pitch -32
+5 field-corn-edge45 eye 1889.435 6.8588 1478.960 yaw 135.000 pitch -2
+6 field-corn-outside45 eye 1917.719 5.1766 1450.676 yaw 135.000 pitch -4
+7 field-corn-edge225 eye 1601.868 24.3067 1766.527 yaw -45.000 pitch -2
+8 field-corn-edge270 eye 1742.962 22.8402 1847.465 yaw -90.000 pitch -2

@@ -373,7 +373,8 @@ target_sources(viewer_physics PRIVATE src/collision_box.cpp src/melee_sweep.cpp 
 viewer_warnings(viewer_physics)
 target_link_libraries(viewer_collision PUBLIC viewer_physics)
 
-add_library(viewer_forests STATIC src/forest_layer.cpp src/forest_geometry.cpp src/forest_placement.cpp
+add_library(viewer_forests STATIC src/crop_layer.cpp src/crop_rows.cpp
+    src/forest_layer.cpp src/forest_geometry.cpp src/forest_placement.cpp
     src/forest_shrub.cpp src/forest_tree_visibility.cpp src/forest_volume_batch.cpp src/forest_visibility.cpp)
 target_link_libraries(viewer_forests PUBLIC viewer_trees viewer_collision)
 target_include_directories(viewer_forests SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
@@ -636,7 +637,7 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src
     src/vehicle_renderer.cpp src/vehicle_visibility.cpp src/vehicle_appearance.cpp src/vehicle_paint.cpp src/vehicle_patch_renderer.cpp
     src/weapon_overlay.cpp src/player_body_renderer.cpp
     src/building_renderer.cpp
-    src/tree_renderer.cpp src/forest_renderer.cpp
+    src/tree_renderer.cpp src/forest_renderer.cpp src/crop_renderer.cpp
     src/dog_renderer.cpp src/zombie_renderer.cpp src/zombie_animation_transition.cpp src/zombie_wound_renderer.cpp src/zombie_palette_cache.cpp src/shadow_map.cpp
     src/ambient_occlusion.cpp src/renderer_weather.cpp src/fog_patch_renderer.cpp src/wind_debris_renderer.cpp
     src/sky_renderer.cpp src/cloud_renderer.cpp
@@ -1700,6 +1701,11 @@ if(BUILD_TESTING AND GD_VIEWER)
     target_link_libraries(test_door_interaction PRIVATE viewer_interaction)
     viewer_warnings(test_door_interaction)
     add_test(NAME viewer_door_interaction COMMAND test_door_interaction)
+    add_executable(test_crop_rows tests/test_crop_rows.cpp)
+    target_link_libraries(test_crop_rows PRIVATE viewer_forests)
+    viewer_warnings(test_crop_rows)
+    add_test(NAME viewer_crop_rows COMMAND test_crop_rows)
+
     add_executable(test_forests tests/test_forests.cpp)
     target_link_libraries(test_forests PRIVATE viewer_forests)
     target_include_directories(test_forests SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")

@@ -1,4 +1,5 @@
 #include "ground_detail.hpp"
+#include "crop_renderer.hpp"
 #include "particle_draw_state.hpp"
 #include "renderer.hpp"
 #include "shader_program.hpp"
@@ -133,6 +134,21 @@ void Renderer::updateGroundField(glm::vec3 eye) {
             glUniform1i(map.captureKind, 2);
         else continue;
         drawSurfaceRegion(index, area, map.captureModel);
+    }
+
+    if (map.nearbyTerrain && cropsEnabled_) {
+        // Project the same clipped canopy into the soil channel, even
+        // where the live pass opens a cell for close rows.
+        glUniform1i(map.captureKind, 4);
+        glUniformMatrix4fv(map.captureModel, 1, GL_FALSE, glm::value_ptr(glm::mat4(1)));
+        crops_->layer.index.query(area,crops_->visible);
+        for (auto id : crops_->visible) {
+            const auto& block = crops_->layer.blocks[id];
+            const auto range = block.volume[0];
+            glBindVertexArray(cropModel_.meshes[2*static_cast<std::size_t>(block.crop)].vao);
+            glDrawElements(GL_TRIANGLES,GLsizei(range.count),GL_UNSIGNED_INT,
+                           reinterpret_cast<const void*>(range.first*sizeof(std::uint32_t)));
+        }
     }
 
     if (map.nearbyTerrain && !treeInstances_.empty()) {

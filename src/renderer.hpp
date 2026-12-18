@@ -84,6 +84,7 @@ class VehiclePatchRenderer;
 struct VehicleAppearance;
 class DoodadLayer;
 struct GroundDetail;
+struct CropRenderer;
 enum class GroundSurface;
 
 struct TreeRenderStats {
@@ -122,6 +123,7 @@ struct SceneRenderStats {
     } surfaces;
 };
 
+struct CropRenderStats { std::size_t columns = 0, strips = 0, drawCalls = 0; };
 struct ForestRenderStats { std::size_t patches = 0, volumes = 0, detailedPatches = 0, drawCalls = 0; };
 
 // The private base is the active program's location snapshot. It keeps shared
@@ -278,6 +280,11 @@ public:
     void setHaze(bool enabled) { haze_ = enabled; }
     // The existing grass comparison switch covers all decorative ground detail.
     void setTerrainGrass(bool enabled);
+    // Optional visual layer with its own immutable terrain query.
+    void loadCrops(const std::filesystem::path& map, const std::filesystem::path& textures,
+                   const Model& scene);
+    void setCropsEnabled(bool enabled);
+    const CropRenderStats& cropStats() const { return cropStats_; }
     void setGroundFog(bool enabled) { groundFog_ = enabled; }
     void setAtmosphere(const Atmosphere& atmosphere) { atmosphere_ = atmosphere; }
     // Effective fog for the current render camera, including submersion,
@@ -590,6 +597,8 @@ private:
     void selectTreeShader();
     void drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal,
                    const OcclusionView* occlusion = nullptr, bool reuseCaptureSelection = false);
+    void drawCropRows(glm::vec3 eye);
+    void drawCropColumns(const glm::mat4& projectionView, const OcclusionView* occlusion);
     void uploadForests(const ForestLayer& forests);
     void prepareForestView(const Camera& camera);
     void drawForests(const glm::mat4& projectionView, bool shadowPass, VisibilityQueryState& temporal,
@@ -880,6 +889,10 @@ private:
     bool treeCulling_ = true;
     bool treeShadows_ = true;
     bool treeCanopyShading_ = true;
+    std::unique_ptr<CropRenderer> crops_;
+    ModelGPU cropModel_;
+    CropRenderStats cropStats_;
+    bool cropsEnabled_ = false;
     ModelGPU forestModel_;
     std::vector<ForestVolumeBatchGPU> forestBatches_;
     std::vector<ForestPatch> forestPatches_;

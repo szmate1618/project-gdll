@@ -771,6 +771,13 @@ combinations with `--trees` overrides are errors. `--forests` was removed. See
 [vegetation selection](FORESTS.md#select-one-vegetation-source) and
 [OSM preparation](FORESTS.md#optional-openstreetmap-vegetation).
 
+For the optional [crop field prototype](../assets/crops/README.md), run
+`.venv/bin/python tools/prepare_crops.py` against the published map, then
+`./build/godollo_viewer output/godollo.glb --crops --spawn 1743.107 1625.182`
+to walk in the southeast maize. The standalone viewer draws the fields
+with any active vegetation preset. Both `--vegetation none` and `--no-trees`
+suppress crops. Crop cover is visual only.
+
 Trees use GPU instancing: visible instances share geometry and textures. Nearby
 trees use four draw calls per species for the current four-card assets. A static
 spatial index and per-instance bounds cull trees outside the camera frustum. Bounds include

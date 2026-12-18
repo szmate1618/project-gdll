@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "crop_renderer.hpp"
 #include "ambient_occlusion.hpp"
 #include "visibility_buffer.hpp"
 #include "surface_buffer.hpp"
@@ -344,6 +345,8 @@ void Renderer::release() noexcept {
     if (boxInstanceBuffer_) glDeleteBuffers(1, &boxInstanceBuffer_);
     boxInstanceBuffer_ = 0;
     releaseModel(buildingModel_);
+    crops_.reset();
+    releaseModel(cropModel_);
     releaseModel(forestModel_);
     for (auto& batch : treeBatches_) {
         for (auto vao : batch.indexedVaos) glDeleteVertexArrays(1, &vao);
@@ -774,6 +777,15 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
         glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));
     };
+    cropStats_ = {};
+    if (cropsEnabled_) {
+        bindBasicProgram(crops_->columnProgram, crops_->columns);
+        prepareCameraProgram();
+        const auto& program = daylightTown_ ? crops_->daylightRows : crops_->rows;
+        bindBasicProgram(program.id, program.uniforms);
+        prepareCameraProgram();
+        glUniform2f(program.wind, float(std::fmod(animationSeconds, 4096.)), weather_.wind);
+    }
     if (treeProgram_) {
         selectTreeShader();
         prepareCameraProgram();
@@ -904,7 +916,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                     distantCache_->stats.hiddenNodes=stats.nodes;
                     distantCache_->stats.hiddenRanges=stats.ranges;
                 }
-                distantCache_->stats.drawCalls += sceneStats_.drawCalls + treeStats_.drawCalls + forestStats_.drawCalls;
+                distantCache_->stats.drawCalls += sceneStats_.drawCalls + treeStats_.drawCalls + forestStats_.drawCalls + cropStats_.drawCalls;
             });
         distantStats_ = distantCache_->stats;
         if (deferTown && !distantStats_.refreshed) {
@@ -981,6 +993,13 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             }
         } else drawZombies(animationSeconds, ZombiePass::EarlyCamera);
         selectBasicShader(true);
+    }
+    // Give the closest cutouts depth ownership before shading the terrain
+    // and buildings behind them. The optional surface buffer owns its own
+    // depth until resolve, so it needs the regular vegetation pass below.
+    if (cropsEnabled_ && !surfaces) {
+        frame_stage_profile::Timer timer(frame_stage_profile::Stage::vegetation);
+        drawCropRows(camera.position());
     }
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::town);
@@ -1095,6 +1114,10 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         const auto* vegetationOcclusion = treeCulling_ && occlusion && occlusion->coneCount ? occlusion : nullptr;
         // A refresh used this same camera. Portal and indoor queries can have
         // a different frustum and must still select their own foreground.
+        if (cropsEnabled_) {
+            if (surfaces) drawCropRows(camera.position());
+            drawCropColumns(nearQuery, vegetationOcclusion);
+        }
         drawTrees(nearQuery, false, cameraVisibility_, vegetationOcclusion, cache && distantStats_.refreshed && !restrictedView);
         drawForests(nearQuery, false, cameraVisibility_.forests, vegetationOcclusion);
     }

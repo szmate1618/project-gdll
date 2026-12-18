@@ -81,7 +81,7 @@ uniform float uWallFloor;
 #else
 const int uWallFinish = 0;
 #endif
-#if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(TOWN_BUILDINGS) && !defined(VISIBILITY_RESOLVE)
+#if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(TOWN_BUILDINGS) && !defined(VISIBILITY_RESOLVE) && !defined(CROP_SURFACE)
 #define GROUND_SURFACES
 uniform int uGroundSurface; // 0 off, 1 grass, 2 asphalt, 3 dirt, 4 gravel, 5 water
 #if !defined(OPAQUE_TERRAIN) && !defined(SURFACE_RESOLVE)
@@ -578,7 +578,11 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
         float local = 1.0 - smoothstep(16.0,24.0,distanceFromEye);
         if (grass) {
             float soil = local * smoothstep(.04,.94,mask.y + .18*(fine.r-.5)*mask.y);
-            color = mix(color, vec3(.66,.44,.28)*color.g, .8*soil);
+            vec3 earth = vec3(.66,.44,.28)*color.g;
+            // Formerly bare brown satellite pixels get the same local
+            // soil grain as grass beneath dense vegetation.
+            earth *= 1. + (1.-strength)*(fine.r-.5)*1.6;
+            color = mix(color, earth, .8*soil);
         }
         // Filtered union coverage finds the outer shoulder, including where
         // strips overlap at intersections. Break it up with grain and dust.
@@ -749,7 +753,18 @@ void main() {
 #if ZOMBIE_WOUNDS
     if (cavityInterior) color = vec4(0.231, 0.00792, 0.0132, 1.0);
 #endif
+#ifdef CROP_SURFACE
+    // Negative alpha marks closed walls. Leave a cutout fringe above
+    // their roof, and fill gaps below it with leaves in deep shadow.
+    if (vColor.a > 0. || vUV.y < .15) {
+        if (abs(color.a) < uAlphaCutoff) discard;
+    } else {
+        color.rgb = mix(vec3(.019,.024,.006),color.rgb,abs(color.a));
+    }
+    color.a = 1.;
+#else
     if (uAlphaMode == 1 && color.a < alphaMaskCutoff()) discard;
+#endif
 #endif
     if (uShadowPass) {
         fragColor = vec4(0.0);

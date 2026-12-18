@@ -208,6 +208,7 @@ void Renderer::drawStaticScene(const glm::mat4& view, const glm::mat4& projectio
     selectBasicShader(true);
     glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
     glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));
+    if (cropsEnabled_) drawCropColumns(projectionView, nullptr);
     drawTrees(projectionView, false, cameraVisibility_);
     drawForests(projectionView, false, cameraVisibility_.forests);
 }

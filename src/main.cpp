@@ -143,6 +143,7 @@ struct Options {
     viewer::AudioOptions audio{VIEWER_AUDIO_DIR};
     viewer::VoiceSettings voice; // Preserve shared multiplayer preferences when the viewer saves settings.
     bool noForests = false;
+    bool crops = false;
     viewer::VegetationSelection vegetation;
     bool noFences = false;
     bool noPoles = false;
@@ -352,6 +353,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--vegetation") options.vegetation.select(value());
         else if (argument == "--osm-vegetation")
             throw std::runtime_error("--osm-vegetation was replaced by --vegetation osm");
+        else if (argument == "--crops") options.crops = true;
         else if (argument == "--no-forests") options.noForests = true;
         else if (argument == "--no-doodads") options.noDoodads = true;
         else if (argument == "--doodad-save") options.doodadSave = value();
@@ -575,6 +577,7 @@ void printHelp() {
               << "  --trees FILE        Load a tree instance JSON explicitly\n"
               << "  --no-trees          Disable individual trees and runtime forests\n"
               << "  --vegetation MODE  Select osm-tuned2 (default), orthophoto, osm, sentinel-astra or none\n"
+              << "  --crops             Draw prepared OSM crop fields (tools/prepare_crops.py)\n"
               << "  --no-forests        Disable runtime forests, keep individual trees\n"
               << "  --no-doodads        Disable streamed forest branches, stones and bottles\n"
               << "  --doodad-save FILE  Moved doodad poses (default beside map: .doodads.json)\n"
@@ -2300,6 +2303,9 @@ int run(const Options& options) {
     viewer::Renderer renderer(model, options.shaders, trees ? &*trees : nullptr,
                               zombies ? &*zombies : nullptr, forests ? &*forests : nullptr, &dogs,
                               options.weather.treeWind || options.weather.changing);
+    if (options.crops && !options.noTrees && options.vegetation.source != viewer::VegetationSource::None)
+        renderer.loadCrops(options.model, std::filesystem::path(VIEWER_FOREST_CONFIG).parent_path() / "assets/crops",
+                           model);
     app.renderer = &renderer;
     if (zombies) zombies->releaseAnimationVertices();
     dogs.releaseAnimationVertices();
