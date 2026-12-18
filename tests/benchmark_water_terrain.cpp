@@ -43,6 +43,7 @@ struct Scene {
         viewer::initializeOpenGL();
         glfwSwapInterval(0);
         renderer = std::make_unique<viewer::Renderer>(model,shaders,&trees,nullptr,&forest);
+        renderer->setTerrainMaterial(viewer::TerrainMaterial::Full); // Compare draw order at identical resolution.
         renderer->resize(width,height);
         renderer->setSky(true);
         renderer->setShadows(true);

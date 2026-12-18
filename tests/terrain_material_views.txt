@@ -1,0 +1,11 @@
+0 grass-road eye -725 4.3 255.2 yaw -20 pitch -34
+1 grass-clearing eye 2991.82 39.254 -507.753 yaw -135 pitch 1.11082
+2 grass-close eye 2991.82 39.254 -507.753 yaw -135 pitch -39
+3 field-open eye -817.742 6.6823 1657.241 yaw -15.947 pitch -9
+4 grove eye 1778.721 -21.882 -2855.117 yaw -60 pitch -14.931
+5 field-overhead eye 1742.962 110.7830 1490.433 yaw 90 pitch -32
+6 forest-east eye 2354.35 30.0287 -1250.22 yaw 180 pitch 0
+7 forest-west eye -2715.12 79.0499 2366.71 yaw -105 pitch 0
+8 forest-aerial eye 2249.35 241.585 -1250.22 yaw 0 pitch -89
+9 town-street eye -526.465 0.127522 296.095 yaw -90 pitch 0
+10 town-oblique eye -656.325 95 350.86 yaw -90 pitch -32

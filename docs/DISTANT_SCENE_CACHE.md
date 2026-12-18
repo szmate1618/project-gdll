@@ -102,12 +102,18 @@ Forest clipping, interior sun occlusion and local lighting keep the
 general path.
 
 The foreground can write terrain depth first, draw the opaque town and
-tree cards, then shade only terrain samples whose depth still matches.
+tree cards, then apply colour only to terrain samples whose depth still matches.
 This [default tree order](benchmarks/terrain-order-2026-12-18.md) leaves
-forest columns after terrain. Both terrain draws use
+forest columns after terrain. Both full-resolution terrain draws use
 the same program, index buffer and selected ranges. The second draw
 skips the visibility search. This preserves the first draw's priority at
 equal depth, including where pavement touches the ground.
+
+[Adaptive shading](benchmarks/adaptive-terrain-2026-12-19.md) counts the
+samples that pass this second depth test. With enough visible ground,
+the next frames shade the selected triangles in a separate half-size
+target before writing foreground depth. The second camera draw then
+reads filtered terrain colour. The distant capture stays unchanged.
 
 This order is automatic with ground detail, scene culling and other
 opaque draws when the single-image cache bounds the live terrain. It

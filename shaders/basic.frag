@@ -94,6 +94,10 @@ in vec4 vWaterAxes;
 #endif
 uniform sampler2D uGroundTexture;
 uniform sampler2D uGroundField;
+#ifdef TERRAIN_UPSAMPLE
+uniform sampler2D uTerrainColor;
+uniform vec2 uScreenTexel;
+#endif
 uniform vec4 uGroundCenter;
 #endif
 #ifdef OPAQUE_TERRAIN
@@ -743,6 +747,20 @@ vec2 vehicleFinish(inout vec3 albedo, float paint, vec3 normal, float distanceFr
 #endif
 
 void main() {
+#ifdef TERRAIN_UPSAMPLE
+    // The full-size camera depth test owns exact silhouettes. Normalise
+    // bilinear samples that straddle the transparent edge of the terrain.
+    vec4 sampleColor = texture(uTerrainColor, gl_FragCoord.xy * uScreenTexel);
+    if (sampleColor.a > 0.) {
+        fragColor = vec4(sampleColor.rgb / sampleColor.a, 1.);
+        return;
+    }
+    // A subpixel ridge can miss every half-size sample.
+    vec3 base = uBaseColor.rgb * vColor.rgb;
+    if (uHasTexture) base *= textureLod(uBaseTexture, vUV, 0.).rgb;
+    fragColor = vec4(sqrt(clamp(base, 0., 1.)), 1.);
+    return;
+#endif
 #ifdef SURFACE_RESOLVE
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     float depth = texelFetch(uSurfaceDepth, pixel, 0).r;

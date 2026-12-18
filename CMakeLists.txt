@@ -625,7 +625,7 @@ if(GD_VIEWER)
 add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src/binding_renderer.cpp src/grip_renderer.cpp src/basic_shader_uniforms.cpp src/graphics_settings.cpp
     src/distant_scene_cache.cpp src/renderer_distant.cpp src/scenery_atlas.cpp src/renderer_atlas.cpp
     src/renderer_chunks.cpp src/renderer_water.cpp src/camera_occlusion.cpp src/visibility_buffer.cpp src/surface_buffer.cpp
-    src/ground_textures.cpp src/ground_detail.cpp src/world_shading.cpp
+    src/ground_textures.cpp src/ground_detail.cpp src/world_shading.cpp src/terrain_shading.cpp
     src/renderer_presentation.cpp src/window_mode.cpp
     src/tunnel_vision.cpp
     src/boid/bird_renderer.cpp
@@ -1195,7 +1195,7 @@ if(BUILD_TESTING AND GD_VIEWER)
     viewer_warnings(benchmark_distant_scene)
 
     add_executable(benchmark_render_wins EXCLUDE_FROM_ALL tests/benchmark_render_wins.cpp src/frame_profile.cpp)
-    target_link_libraries(benchmark_render_wins PRIVATE viewer_renderer glfw)
+    target_link_libraries(benchmark_render_wins PRIVATE viewer_renderer viewer_water glfw)
     target_compile_definitions(benchmark_render_wins PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES)
     viewer_warnings(benchmark_render_wins)
 

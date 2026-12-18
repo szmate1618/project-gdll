@@ -90,6 +90,8 @@ class DoodadLayer;
 struct GroundDetail;
 struct CropRenderer;
 class VegetationCache;
+class TerrainShading;
+enum class TerrainMaterial { Full, Half, Adaptive };
 enum class GroundSurface;
 
 struct TreeRenderStats {
@@ -117,6 +119,10 @@ struct SceneRenderStats {
     bool fullyCovered = false, portalVisibility = false;
     std::size_t horizonBatches = 0, sunTrees = 0;
     bool deferredTerrain = false;
+    bool halfResolutionTerrain = false;
+    float terrainCoverage = -1.f; // Last usable fraction of camera samples, or unknown.
+    int terrainQueryLag = 0;      // Frames for a newly received result, zero otherwise.
+    bool terrainQueryIssued = false;
     TreeCardOrder treeCardOrder = TreeCardOrder::Normal;
     std::size_t earlyBuildingDraws = 0;
     std::size_t specializedCrowdTriangles = 0;
@@ -212,6 +218,7 @@ public:
     void setSunReceiverCulling(bool enabled) { sunReceiverCulling_ = enabled; }
     // An empty override restores automatic selection for live terrain and open water.
     void setDeferredTerrain(std::optional<bool> enabled) { deferredTerrainOverride_ = enabled; }
+    void setTerrainMaterial(TerrainMaterial mode) { terrainMaterial_ = mode; }
     void setBeforeTerrain(BeforeTerrain order) { beforeTerrain_ = order; }
     void setAdaptiveScenery(bool enabled);
     void setSceneryOcclusion(SceneryOcclusion* occlusion, SceneryStage stage);
@@ -709,6 +716,8 @@ private:
     std::unique_ptr<SurfaceBuffer> surfaceBuffer_;
     friend class WorldShadingCache;
     std::unique_ptr<WorldShadingCache> worldShading_;
+    TerrainMaterial terrainMaterial_ = TerrainMaterial::Adaptive;
+    std::unique_ptr<TerrainShading> terrainShading_;
     GLuint healthyZombieProgram_ = 0, townProgram_ = 0, activeBasicProgram_ = 0;
     BasicShaderUniforms woundUniforms_, healthyZombieUniforms_, townUniforms_;
     GLuint daylightTownProgram_ = 0;

@@ -116,6 +116,18 @@ cache is active. The [report and commands](benchmarks/terrain-order-2026-12-18.m
 the [outdoor cameras](../tests/outdoor_views.txt) with [overhead and
 angled views](../tests/terrain_order_views.txt).
 
+## Adaptive terrain shading
+
+`benchmark_render_wins --compare-adaptive-terrain` rotates full, half and
+adaptive ground colour across the [daylight cameras](../tests/terrain_material_views.txt).
+Use three rounds with `--distant-cache` to exercise the live pass.
+`--water` loads the published water companion. Add `--terrain-walk` to move
+east at 4 m/s or `--terrain-sweep` to tilt up and back. The benchmark
+records visible terrain and shading decisions in `coverage.csv` and checks
+full-resolution depth at the starting pose on two frames per view.
+Other comparison modes in this harness hold terrain at full resolution
+to isolate their changes. See the [commands and results](benchmarks/adaptive-terrain-2026-12-19.md).
+
 ## Ground detail cost
 
 `benchmark_terrain_grass` compares all [ground detail](../assets/terrain/README.md)

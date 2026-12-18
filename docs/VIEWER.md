@@ -1310,6 +1310,14 @@ without changing the horizon or sunlight settings. See the
   `--deferred-terrain` and `--no-deferred-terrain` force the order on or
   off for eligible terrain. A separate daylight building shader keeps wall
   finishes and cutouts while omitting ground textures and water effects.
+- Both clients default to [adaptive terrain shading](benchmarks/adaptive-terrain-2026-12-19.md).
+  Deferred ground starts at full resolution. When visible terrain reaches
+  20% of the screen, its colour switches to half width and height. It returns
+  to full resolution below 12%. Grass can look softer and change sharpness
+  during a turn. Depth, road detail, vegetation and distant captures keep
+  their usual resolution. In the standalone viewer, use `--terrain-material full`
+  for consistent sharpness, `half` for constant reduced shading on eligible
+  frames or `adaptive` to select the default explicitly.
 - The viewer and multiplayer client default to [`shading`](benchmarks/terrain-order-2026-12-18.md).
   They draw tree cards after opaque buildings and roads but before deferred
   terrain colour. Hills and walls can hide trees, and visible leaves can

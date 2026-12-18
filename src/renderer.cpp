@@ -5,6 +5,7 @@
 #include "visibility_buffer.hpp"
 #include "surface_buffer.hpp"
 #include "world_shading.hpp"
+#include "terrain_shading.hpp"
 #include "camera_occlusion.hpp"
 #include "terrain_horizon.hpp"
 #include "scenery_occlusion.hpp"
@@ -155,9 +156,10 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
             daylightBuildingUniforms_ = BasicShaderUniforms(daylightBuildingProgram_);
         }
         if (groundDetail_ && groundDetail_->textures[static_cast<int>(GroundSurface::Grass)]) {
-            daylightTerrainProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag",
-                townDefines + "\n#define TOWN_DAYLIGHT 1\n#define OPAQUE_TERRAIN 1");
+            const auto defines = townDefines + "\n#define TOWN_DAYLIGHT 1\n#define OPAQUE_TERRAIN 1";
+            daylightTerrainProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag", defines);
             daylightTerrainUniforms_ = BasicShaderUniforms(daylightTerrainProgram_);
+            terrainShading_ = std::make_unique<TerrainShading>(shaderDirectory, defines);
         }
         visibleScene_.reserve(sceneDraws_.size());
         opaqueScene_.reserve(sceneDraws_.size());
@@ -327,6 +329,7 @@ void Renderer::releaseModel(ModelGPU& model) noexcept {
 
 void Renderer::release() noexcept {
     vegetationCache_.reset();
+    terrainShading_.reset();
     worldShading_.reset();
     surfaceBuffer_.reset();
     opaqueCrowd_.reset();
@@ -725,6 +728,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     sunShadowCpuMs_ = 0;
     sceneStats_ = {};
     sceneStats_.total = sceneDraws_.size();
+    if (terrainShading_) terrainShading_->beginFrame(camera, width_, height_);
     if (width_ <= 0 || height_ <= 0) return;
     materialState_.reset(); // Other renderers and callers can change GL state between frames.
     treeViewEye_ = camera.position();
@@ -1144,10 +1148,23 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             else if (world.ground) prepareWorld(worldShading_->terrain);
             else if (cacheRequested && !occlusion) bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
             else prepareTownShader(true);
-            // Keep the index ranges and vertex executable identical on both terrain draws.
+            // Keep the index ranges and vertex executable identical on both camera draws.
             selectStaticChunks(index, nearQuery, sceneCulling_);
             if (!surfaces && index == 0 && !staticChunks_[index]->counts.empty() &&
                 shouldDeferTerrain(view, projection, occlusion, cacheRequested)) {
+                auto& shading = *terrainShading_;
+                if (groundDetailEnabled_ && shading.chooseHalf(terrainMaterial_, sceneStats_)) {
+                    // Shade into a private colour and depth target. Use the same
+                    // resolve program for camera depth and the later GL_EQUAL draw.
+                    shading.beginTarget();
+                    sceneStats_.drawCalls += drawSelectedChunks(index);
+                    sceneStats_.halfResolutionTerrain = true;
+                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_);
+                    glViewport(0, 0, width_, height_);
+                    bindBasicProgram(shading.program, shading.uniforms);
+                    prepareCameraProgram();
+                    shading.bindColor();
+                }
                 glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
                 sceneStats_.deferredTerrain = true;
             }
@@ -1185,11 +1202,15 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             if (early.cards == TreeCardOrder::BeforeShading) drawEarlyVegetation(true, false);
             // The first pass owned exact depth ties. Roads and opaque town
             // surfaces have since replaced strictly closer samples only.
-            if (world.ground) bindBasicProgram(worldShading_->terrain.id, worldShading_->terrain.uniforms);
+            auto& shading = *terrainShading_;
+            if (sceneStats_.halfResolutionTerrain) bindBasicProgram(shading.program, shading.uniforms);
+            else if (world.ground) bindBasicProgram(worldShading_->terrain.id, worldShading_->terrain.uniforms);
             else bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
             glDepthFunc(GL_EQUAL);
             glDepthMask(GL_FALSE);
+            sceneStats_.terrainQueryIssued = shading.beginCoverage(camera);
             sceneStats_.drawCalls += drawSelectedChunks(0);
+            if (sceneStats_.terrainQueryIssued) glEndQuery(GL_SAMPLES_PASSED);
             glDepthMask(GL_TRUE);
             glDepthFunc(sceneReversedDepth ? GL_GREATER : GL_LESS);
             selectTownShader();

@@ -280,6 +280,7 @@ int main(int argc,char** argv) {
             names[0]="current"; names[1]="portals"; names[2]="street";
         }
         renderer.resize(width,height); renderer.setHaze(false); renderer.setGroundFog(false);
+        renderer.setTerrainMaterial(viewer::TerrainMaterial::Full); // Compare exact pixels across culling modes.
         if(cache) renderer.setDistantSceneDistance(float(cache));
         std::ofstream times(out/"blocks.csv"), images(out/"images.csv"), poses(out/"views.csv"), metadata(out/"metadata.txt");
         metadata<<glGetString(GL_RENDERER)<<"\n"<<glGetString(GL_VERSION)<<"\nresolution=1280x720\ncache="<<cache<<"\nrounds="<<rounds<<"\nframes="<<frames<<"\n";

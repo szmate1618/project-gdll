@@ -177,20 +177,72 @@ void checkDeferredTerrain() {
     model.primitives.push_back(plane(-2,2,1));
     model.draws.push_back({2,glm::translate(glm::mat4(1),{-4,.001f,0}),"roads_asphalt"});
     model.draws.push_back({2,glm::mat4(1),"coplanar"});
-    viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
-    renderer.resize(width,height);
     viewer::Camera camera;
     camera.setPosition({0,11,0});
     camera.setOrientation(-90,-80);
     for (auto mode : {viewer::SceneDepthMode::Conventional24, viewer::SceneDepthMode::Conventional32,
                       viewer::SceneDepthMode::Reversed32}) {
+        viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+        renderer.resize(width,height);
         if (mode == viewer::SceneDepthMode::Reversed32 && !renderer.reversedDepthSupported()) continue;
         renderer.setSceneDepthMode(mode);
         renderer.setDeferredTerrain(false);
         const auto reference = capture(renderer,camera,true);
         const auto originalDepth = depth();
         renderer.setDeferredTerrain(true);
-        require(capture(renderer,camera,true)==reference && depth()==originalDepth,
+        // Exercise the shared renderer default before using a forced resolution.
+        GLuint outer = 0;
+        glGenQueries(1,&outer);
+        glBeginQuery(GL_SAMPLES_PASSED,outer);
+        renderer.render(camera);
+        glEndQuery(GL_SAMPLES_PASSED);
+        glDeleteQueries(1,&outer);
+        require(!renderer.sceneStats().terrainQueryIssued,
+                "Adaptive terrain interfered with a caller's visibility measurement");
+        require(capture(renderer,camera,true)==reference && renderer.sceneStats().terrainQueryIssued &&
+                renderer.sceneStats().terrainCoverage < 0, "Adaptive terrain needs an initial native sample");
+        // The capture readback above completes the asynchronous query.
+        const auto half = capture(renderer,camera,true);
+        require(half != reference && renderer.sceneStats().halfResolutionTerrain &&
+                renderer.sceneStats().terrainQueryLag==1 &&
+                renderer.sceneStats().terrainCoverage > .2f && depth()==originalDepth,
+                "Visible terrain did not select half resolution with exact depth");
+        require(difference(reference,half,camera,-4)==0, "Reduced terrain colour changed opaque paving");
+        require(capture(renderer,camera,true)==half && !renderer.sceneStats().terrainQueryIssued,
+                "Adaptive terrain repeated its query too early");
+        int samples = 0;
+        for (int i=0; i<24; ++i) {
+            renderer.render(camera);
+            samples += renderer.sceneStats().terrainQueryIssued;
+            require(renderer.sceneStats().halfResolutionTerrain,
+                    "A steady camera lost its valid terrain measurement");
+        }
+        require(samples == 1, "A stationary camera should sample coverage less often");
+        renderer.resize(width+1,height+1);
+        renderer.render(camera);
+        require(renderer.sceneStats().terrainCoverage < 0 && !renderer.sceneStats().halfResolutionTerrain,
+                "A resized target inherited the old coverage fraction");
+        renderer.resize(width,height);
+        capture(renderer,camera,true);
+        capture(renderer,camera,true);
+        require(capture(renderer,camera,true)==half && renderer.sceneStats().terrainCoverage > .2f,
+                "Adaptive terrain failed to resample after resizing");
+        auto cut = camera;
+        cut.setPosition({0,11,12});
+        capture(renderer,cut,true);
+        require(!renderer.sceneStats().halfResolutionTerrain &&
+                renderer.sceneStats().terrainCoverage < 0, "Camera cut reused stale terrain visibility");
+        renderer.setDeferredTerrain(false);
+        renderer.render(camera);
+        renderer.setDeferredTerrain(true);
+        require(capture(renderer,camera,true)==reference && renderer.sceneStats().terrainCoverage < 0,
+                "Resumed terrain accepted a result from before a skipped pass");
+        renderer.setTerrainMaterial(viewer::TerrainMaterial::Half);
+        require(capture(renderer,camera,true)==half && depth()==originalDepth &&
+                !renderer.sceneStats().terrainQueryIssued, "Forced half resolution changed colour or depth");
+        renderer.setTerrainMaterial(viewer::TerrainMaterial::Full);
+        require(capture(renderer,camera,true)==reference && depth()==originalDepth &&
+                !renderer.sceneStats().terrainQueryIssued,
                 "Late terrain shading changed road coverage or depth ties");
         require(renderer.sceneStats().deferredTerrain, "Terrain depth pass was bypassed");
         renderer.setDistantSceneCache(true);
@@ -200,12 +252,42 @@ void checkDeferredTerrain() {
         require(!renderer.distantCacheStats().active && renderer.sceneStats().deferredTerrain,
                 "Nearby road coverage should still reject hidden terrain when the cache is bypassed");
         renderer.setDistantSceneCache(false);
+        renderer.setTerrainMaterial(viewer::TerrainMaterial::Adaptive);
+        renderer.setDeferredTerrain(true);
+        renderer.setNight(true);
+        renderer.render(camera);
+        require(!renderer.sceneStats().deferredTerrain && !renderer.sceneStats().terrainQueryIssued,
+                "Deferred terrain bypassed night lighting");
     }
-    renderer.setDeferredTerrain(true);
-    renderer.setNight(true);
-    renderer.render(camera);
-    require(!renderer.sceneStats().deferredTerrain, "Deferred terrain bypassed night lighting");
     viewer::Renderer::checkErrors("deferred terrain");
+}
+
+void checkAdaptiveCoverage() {
+    viewer::Renderer renderer(scene(),VIEWER_SHADER_DIR);
+    renderer.resize(321,181); // Exercise rounding of the half-size target.
+    renderer.setDistantSceneCache(true);
+    viewer::Camera camera;
+    camera.setOrientation(-90,-89);
+    // Slide across the edge of the terrain. Each step stays within a camera
+    // cut, so the middle view should retain the resolution we arrived with.
+    const auto sample = [&](float x, bool half) {
+        camera.setPosition({x,11,0});
+        for (int i=0; i<10; ++i) {
+            renderer.render(camera);
+            const auto& stats = renderer.sceneStats();
+            if (stats.terrainQueryIssued) glFinish(); // Complete this test's measurement.
+            if (!stats.terrainQueryLag) continue;
+            require(stats.halfResolutionTerrain == half, "Wrong resolution approaching the terrain edge");
+            return stats.terrainCoverage;
+        }
+        throw std::runtime_error("Moving camera did not get a fresh coverage result");
+    };
+    require(sample(13.f,true) > .2f, "Expected exposed terrain");
+    const float middle = sample(15.7f,true);
+    require(middle > .12f && middle < .2f, "Expected partial terrain coverage");
+    require(sample(18.f,false) < .12f, "Expected little visible terrain");
+    require(sample(15.7f,false)==middle, "Terrain coverage changed with shading resolution");
+    viewer::Renderer::checkErrors("adaptive terrain coverage");
 }
 
 void checkLakeTerrain() {
@@ -286,6 +368,7 @@ int main(int argc, char** argv) {
         check(output);
         checkGround(output);
         checkDeferredTerrain();
+        checkAdaptiveCoverage();
         checkLakeTerrain();
         std::cout << "Terrain grass tests passed (" << glGetString(GL_RENDERER) << ")\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }

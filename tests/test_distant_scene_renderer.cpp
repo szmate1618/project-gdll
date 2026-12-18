@@ -198,7 +198,8 @@ void checkLiveTown(viewer::SceneDepthMode mode) {
     camera.setOrientation(-90,-13);
     std::array<std::vector<unsigned char>,2> color;
     std::array<std::vector<float>,2> depth;
-    // Compare the default to both single-pass terrain and the general town shader.
+    // Isolate draw order and cache coverage from adaptive colour resolution.
+    renderer.setTerrainMaterial(viewer::TerrainMaterial::Full);
     for (int pass = 0; pass < 3; ++pass) {
         renderer.setDistantSceneCache(true);
         if (pass == 1) renderer.setDeferredTerrain(false);
@@ -257,6 +258,7 @@ void checkTerrainOrder(viewer::SceneDepthMode mode) {
         require(renderer.sceneStats().treeCardOrder == expected && !renderer.sceneStats().earlyBuildingDraws,
                 "Default tree order must follow deferred terrain shading");
     }
+    renderer.setTerrainMaterial(viewer::TerrainMaterial::Full);
     for (bool cached : {false,true}) {
         std::vector<unsigned char> reference;
         std::vector<float> depth(320*180), z(depth.size());
@@ -297,6 +299,7 @@ void checkSparseCapture(viewer::SceneDepthMode mode) {
     viewer::TerrainHorizon ridge(model);
     viewer::SceneryOcclusion mask(model);
     viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+    renderer.setTerrainMaterial(viewer::TerrainMaterial::Full);
     renderer.setTerrainHorizon(&ridge);
     renderer.setDistantSceneDistance(250);
     renderer.setSceneDepthMode(mode);
@@ -400,6 +403,7 @@ void checkCachedRidge(viewer::SceneDepthMode mode, Ground ground) {
             "Unexpected terrain grid eligibility");
     viewer::SceneryOcclusion mask(model);
     viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+    renderer.setTerrainMaterial(viewer::TerrainMaterial::Full);
     renderer.setSceneDepthMode(mode);
     renderer.resize(320,180);
     renderer.setShadows(false);

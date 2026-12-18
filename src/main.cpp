@@ -154,6 +154,7 @@ struct Options {
     bool noGuardrails = false;
     bool terrainHorizon = true, sunReceiverCulling = true;
     std::optional<bool> deferredTerrain;
+    std::optional<viewer::TerrainMaterial> terrainMaterial;
     std::optional<viewer::BeforeTerrain> beforeTerrain;
     bool roofBatching = true;
     bool wallBatching = true;
@@ -393,6 +394,13 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--no-sun-receiver-culling") options.sunReceiverCulling = false;
         else if (argument == "--deferred-terrain") options.deferredTerrain = true;
         else if (argument == "--no-deferred-terrain") options.deferredTerrain = false;
+        else if (argument == "--terrain-material") {
+            const auto name = value();
+            if (name == "full") options.terrainMaterial = viewer::TerrainMaterial::Full;
+            else if (name == "half") options.terrainMaterial = viewer::TerrainMaterial::Half;
+            else if (name == "adaptive") options.terrainMaterial = viewer::TerrainMaterial::Adaptive;
+            else throw std::runtime_error("--terrain-material requires full, half or adaptive");
+        }
         else if (argument == "--before-terrain") {
             const auto name = value();
             const auto& modes = viewer::terrainOrderModes;
@@ -639,6 +647,7 @@ void printHelp() {
               << "  --no-terrain-horizon Disable default terrain ridge culling of buildings\n"
               << "  --no-sun-receiver-culling Disable default sunlight receiver culling\n"
               << "  --deferred-terrain / --no-deferred-terrain  Force late terrain shading on or off (default: automatic)\n"
+              << "  --terrain-material MODE  Deferred terrain colour resolution (adaptive by default, full or half)\n"
               << "  --before-terrain MODE  shading (default) draws trees just before deferred terrain colour\n"
               << "                         normal draws trees after terrain. Other modes are buildings, columns, trees, forest and both\n"
               << "  --benchmark-terrain-order 0|1  Alternate terrain modes every 12 walk frames, starting off or on\n"
@@ -2426,6 +2435,7 @@ int run(const Options& options) {
     }
     renderer.setSunReceiverCulling(options.sunReceiverCulling);
     renderer.setDeferredTerrain(options.deferredTerrain);
+    if (options.terrainMaterial) renderer.setTerrainMaterial(*options.terrainMaterial);
     if (options.beforeTerrain) renderer.setBeforeTerrain(*options.beforeTerrain);
     renderer.setRoofBatching(options.roofBatching);
     app.distantSceneCache = options.distantSceneCache;
