@@ -85,6 +85,7 @@ struct VehicleAppearance;
 class DoodadLayer;
 struct GroundDetail;
 struct CropRenderer;
+class VegetationCache;
 enum class GroundSurface;
 
 struct TreeRenderStats {
@@ -224,6 +225,9 @@ public:
     void setDistantSceneDistance(float meters);
     float distantSceneDistance() const { return distantSceneDistance_; }
     const DistantCacheStats& distantCacheStats() const { return distantStats_; }
+    // Optional stationary colour and depth cache for dense daylight views.
+    void setVegetationCacheDistance(int metres);
+    const DistantCacheStats& vegetationCacheStats() const { return vegetationStats_; }
     void setShadows(bool enabled) { shadows_ = enabled; }
     void setShadowCasters(ShadowCasters level);
     ShadowCasters shadowCasters() const;
@@ -249,7 +253,10 @@ public:
     // Already aged on the local presentation clock; server mist keeps its own timeline.
     void setLocalBloodMist(const std::vector<BloodMistBurst>& bursts) { localBloodMist_ = bursts; }
     void setTreeShadows(bool enabled) { treeShadows_ = enabled; }
-    void setTreeCanopyShading(bool enabled) { treeCanopyShading_ = enabled; }
+    void setTreeCanopyShading(bool enabled) {
+        if (treeCanopyShading_ != enabled) invalidateVegetationCache();
+        treeCanopyShading_ = enabled;
+    }
     // Three-dimensional root distance in meters; zero keeps authored cards.
     void setTreeBillboardDistance(float meters);
     void setTreeDepthOrdering(bool enabled) { treeDepthOrdering_ = enabled; }
@@ -331,6 +338,7 @@ private:
     void prepareDistantScene(const Model& model);
     void releaseDistantScene() noexcept;
     bool keepStaticBounds(const VisibilityBounds& bounds) const;
+    bool keepVegetationBounds(const VisibilityBounds& bounds) const;
     bool keepStaticDraw(std::size_t index) const;
     bool hiddenScenery(const VisibilityBounds& bounds) const;
     void partitionSceneryDraws(glm::vec3 eye, const glm::mat4& projection);
@@ -353,6 +361,12 @@ private:
     bool useAtlas_ = false, atlasActive_ = false;
     std::unique_ptr<SceneryAtlas> atlas_;
     std::unique_ptr<DistantSceneCache> distantCache_;
+    std::unique_ptr<VegetationCache> vegetationCache_;
+    void invalidateVegetationCache();
+    void drawCachedVegetation(const glm::mat4& projectionView, bool reuseSelection);
+    DistantCacheStats vegetationStats_;
+    bool capturingVegetation_ = false;
+    std::optional<HorizontalVisibilityRange> liveVegetation_;
     bool adaptiveScenery_ = false, cachedTerrainShader_ = true;
     bool canSpecializeTerrain() const;
     DistantCacheStats distantStats_;
@@ -597,7 +611,7 @@ private:
     void selectTreeShader();
     void drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal,
                    const OcclusionView* occlusion = nullptr, bool reuseCaptureSelection = false);
-    void drawCropRows(glm::vec3 eye);
+    void drawCropRows();
     void drawCropColumns(const glm::mat4& projectionView, const OcclusionView* occlusion);
     void uploadForests(const ForestLayer& forests);
     void prepareForestView(const Camera& camera);

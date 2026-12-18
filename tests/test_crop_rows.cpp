@@ -13,7 +13,8 @@ std::vector<CropStrip> rows(const CropCell& cell, glm::vec2 eye, Crop crop = Cro
     CropBlock block;
     block.crop = crop;
     std::vector<CropStrip> strips;
-    appendCropRows(cell,block,eye,[](glm::dvec2 p){return float(p.x*.25+p.y*.125);},strips);
+    auto planting = plantCropCell(cell,block,[](glm::dvec2 p){return float(p.x*.25+p.y*.125);});
+    appendCropRows(planting,block,eye,false,strips);
     return strips;
 }
 
@@ -38,6 +39,37 @@ void clippedRows() {
         }
     }
     require(split && longStrip,"Expected split and uninterrupted rows");
+}
+
+void interiorRows() {
+    CropCell field;
+    field.grid = {0,0};
+    field.full = true;
+    field.footprint.exterior = {{0,0},{8,0},{8,8},{0,8},{0,0}};
+    for (auto crop : {Crop::Maize,Crop::Sunflower,Crop::Wheat}) {
+        CropBlock block;
+        block.crop = crop;
+        const auto planting = plantCropCell(field,block,[](glm::dvec2 p){return float(p.y*.2);});
+        std::vector<CropStrip> interior, edge, moved;
+        appendCropRows(planting,block,{4,4},true,interior);
+        appendCropRows(planting,block,{4,4},false,edge);
+        appendCropRows(planting,block,{4,5},true,moved);
+        if (crop==Crop::Wheat) {
+            require(interior.size()==edge.size(),"Tall crop limit removed wheat seed heads");
+            continue;
+        }
+        require(interior.size()<edge.size(),"Field edges should keep their extra cover");
+        int north=0, south=0, unchanged=0;
+        for (const auto& s : interior) {
+            if (s.from.x!=0) continue;
+            if (s.from.z < -4) ++north;
+            else ++south;
+            for (const auto& other : moved)
+                if (s.from==other.from && s.to==other.to && s.shape==other.shape) ++unchanged;
+        }
+        require(north==3 && south==3,"Expected three rows each side of the aisle");
+        require(unchanged==5,"Moving one row should retain the other planted strips");
+    }
 }
 
 void detailBoundary() {
@@ -72,6 +104,7 @@ void detailBoundary() {
 
 int main() try {
     clippedRows();
+    interiorRows();
     detailBoundary();
     return 0;
 } catch (const std::exception& e) {

@@ -39,9 +39,18 @@ CropLayer loadCropLayer(const std::filesystem::path& map, const std::filesystem:
 // The third vector holds midpoint elevation, height, brightness and lateral bow.
 struct CropStrip { glm::vec4 from, to, shape; };
 using CropRows = std::array<std::vector<CropStrip>, cropCount>;
+// Camera-independent placement. Only the small set of cells under the
+// current opening needs to keep these sampled elevations in memory.
+struct CropPlanting {
+    struct Row { CropStrip strip; int row; double offset; };
+    struct Edge { CropStrip strip; glm::ivec2 neighbour; };
+    std::vector<Row> plants;
+    std::vector<Edge> edges;
+};
 bool cropDetail(glm::ivec2 grid, glm::vec2 eye);
-void appendCropRows(const CropCell& cell, const CropBlock& block, glm::vec2 eye,
-                    const ForestGround& ground, std::vector<CropStrip>& strips);
+CropPlanting plantCropCell(const CropCell& cell, const CropBlock& block, const ForestGround& ground);
+void appendCropRows(const CropPlanting& planting, const CropBlock& block, glm::vec2 eye,
+                    bool interior, std::vector<CropStrip>& strips);
 float cropHeight(Crop crop);
 float cropCanopy(Crop crop);
 } // namespace viewer

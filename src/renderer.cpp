@@ -1,5 +1,6 @@
 #include "renderer.hpp"
 #include "crop_renderer.hpp"
+#include "vegetation_cache.hpp"
 #include "ambient_occlusion.hpp"
 #include "visibility_buffer.hpp"
 #include "surface_buffer.hpp"
@@ -36,6 +37,7 @@
 #include <numeric>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -64,19 +66,22 @@ bool uploadTownVertices(const std::vector<Vertex>& vertices) {
     return true;
 }
 
-float fenceAnisotropy() {
+bool hasTextureExtension(std::string_view extension) {
     GLint count = 0;
     glGetIntegerv(GL_NUM_EXTENSIONS, &count);
     for (GLint index = 0; index < count; ++index) {
         const auto* name = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, index));
-        if (std::string(name) == "GL_EXT_texture_filter_anisotropic" ||
-            std::string(name) == "GL_ARB_texture_filter_anisotropic") {
-            GLfloat maximum = 1;
-            glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &maximum);
-            return std::min(4.0f, maximum);
-        }
+        if (name == extension) return true;
     }
-    return 1;
+    return false;
+}
+
+float fenceAnisotropy() {
+    if (!hasTextureExtension("GL_EXT_texture_filter_anisotropic") &&
+        !hasTextureExtension("GL_ARB_texture_filter_anisotropic")) return 1;
+    GLfloat maximum = 1;
+    glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &maximum);
+    return std::min(4.0f, maximum);
 }
 } // namespace
 
@@ -235,6 +240,7 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination, const std:
     }
     const float anisotropy = std::any_of(fenceTextures.begin(), fenceTextures.end(),
                                        [](bool fence) { return fence; }) ? fenceAnisotropy() : 1;
+    const bool compressCrops = &destination == &cropModel_ && hasTextureExtension("GL_EXT_texture_compression_s3tc");
     for (std::size_t i = 0; i < model.textures.size(); ++i) {
         const auto& texture = model.textures[i];
         if (texture.image < 0 || static_cast<std::size_t>(texture.image) >= model.images.size()) continue;
@@ -245,7 +251,14 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination, const std:
         glGenTextures(1, &destination.textures[i]);
         glBindTexture(GL_TEXTURE_2D, destination.textures[i]);
         // The procedural wall channels store linear masks, not sRGB paint.
-        glTexImage2D(GL_TEXTURE_2D, 0, wallPatterns[i] ? GL_RGBA8 : GL_SRGB8_ALPHA8, image.width, image.height,
+        GLint format = wallPatterns[i] ? GL_RGBA8 : GL_SRGB8_ALPHA8;
+        if (compressCrops) {
+            // glcorearb.h omits the sRGB S3TC tokens. Each pair is an
+            // opaque BC1 canopy followed by a BC3 row with an alpha mask.
+            constexpr GLint srgbDxt1 = 0x8C4C, srgbAlphaDxt5 = 0x8C4F;
+            format = i%2 ? srgbAlphaDxt5 : srgbDxt1;
+        }
+        glTexImage2D(GL_TEXTURE_2D, 0, format, image.width, image.height,
                      0, GL_RGBA, GL_UNSIGNED_BYTE, image.rgba.data());
         // glTF UVs have their origin at the image's first row. Do not flip.
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, texture.minFilter);
@@ -311,6 +324,7 @@ void Renderer::releaseModel(ModelGPU& model) noexcept {
 }
 
 void Renderer::release() noexcept {
+    vegetationCache_.reset();
     worldShading_.reset();
     surfaceBuffer_.reset();
     opaqueCrowd_.reset();
@@ -692,6 +706,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                       std::optional<double> presentationSeconds,
                       const std::function<void(const glm::mat4&)>& drawNpcSunShadows) {
     staticPass_ = StaticPass::All;
+    vegetationStats_ = {};
+    liveVegetation_.reset();
     atlasActive_ = false;
     partitionedScenery_ = false;
     shareChunkSelection_ = false;
@@ -781,10 +797,16 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     if (cropsEnabled_) {
         bindBasicProgram(crops_->columnProgram, crops_->columns);
         prepareCameraProgram();
-        const auto& program = daylightTown_ ? crops_->daylightRows : crops_->rows;
-        bindBasicProgram(program.id, program.uniforms);
-        prepareCameraProgram();
-        glUniform2f(program.wind, float(std::fmod(animationSeconds, 4096.)), weather_.wind);
+        const auto prepareCrop = [&](const auto& program) {
+            bindBasicProgram(program.id, program.uniforms);
+            prepareCameraProgram();
+            glUniform2f(program.wind, float(std::fmod(animationSeconds, 4096.)), weather_.wind);
+        };
+        prepareCrop(daylightTown_ ? crops_->daylightRows : crops_->rows);
+        if (daylightTown_ && !forestViewRange_) {
+            prepareCrop(crops_->solidRows);
+            prepareCrop(crops_->roofs);
+        }
     }
     if (treeProgram_) {
         selectTreeShader();
@@ -876,12 +898,13 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     };
     if (cacheRequested && !deferTown) gatherCachedTown(nullptr, nullptr);
     const bool cache = cacheRequested && (deferTown || hasDistantStatic(camera, projection));
+    const auto previousTrees = treeStats_.visible; // A wide capture replaces these counters.
+    const double cacheSeconds = presentationSeconds ? *presentationSeconds :
+        std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     if (cache) {
         if (!distantCache_) distantCache_ = std::make_unique<DistantSceneCache>(shaderDirectory_);
         distantCache_->setAdaptive(adaptiveScenery_);
         distantCache_->setDistance(distantSceneDistance_);
-        const double cacheSeconds = presentationSeconds ? *presentationSeconds :
-            std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         // An incomplete background is safe only while the same foreground
         // proof applies. This also handles entering a portal or a restricted view.
         if (sparseCapture_ && (!canMask || !sceneryOcclusion_->reusable(camera.position(),projection)))
@@ -928,11 +951,30 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         sceneStats_.drawCalls = 0;
         forestStats_.volumes = forestStats_.drawCalls = 0;
     } else if (distantCache_) distantCache_->invalidate();
+    if (cropsEnabled_) {
+        frame_stage_profile::Timer timer(frame_stage_profile::Stage::vegetation);
+        crops_->updateRows(camera.position());
+    }
+    if (vegetationCache_) {
+        // Close cutouts hide much of the view. Capturing behind them
+        // would shade even the leaves already covered by the first rows.
+        const bool closeRows = cropsEnabled_ && !crops_->plantings.empty();
+        if (!closeRows && camera.viewMode() == Camera::ViewMode::original && !surfaces && !useAtlas_ &&
+            !occlusion && !forestViewRange_ && treeCulling_ && daylightTown_ &&
+            vegetationBends_.empty() && waterImmersion_ == 0 && lighting.lightning.brightness == 0) {
+            const auto background = cache ? glm::vec4(distantCache_->origin(),distantSceneDistance_) : glm::vec4(0);
+            const auto action = vegetationCache_->update(projectionView,background,width_,height_,sceneDepthMode_,
+                cacheSeconds,previousTrees,treeWindLocation_>=0 && weather_.wind>0.f);
+            vegetationStats_.active = action != VegetationCache::Action::Live;
+            vegetationStats_.refreshed = action == VegetationCache::Action::Capture;
+        } else vegetationCache_->invalidate();
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
     glViewport(0, 0, width_, height_);
     glClearColor(backgroundSrgb_.r, backgroundSrgb_.g, backgroundSrgb_.b, 1.0f);
     glDepthMask(GL_TRUE);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (!vegetationStats_.active || vegetationStats_.refreshed)
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     selectBasicShader(true);
     // Filter indoor occlusion after the near/far split to preserve far captures.
     const auto* cachedVisibility=cache && occlusion && (occlusion->hiddenItems || occlusion->portalVisibility)
@@ -958,6 +1000,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     } else if (atlas_) {
         atlas_->invalidate();
     }
+    if (vegetationStats_.active)
+        drawCachedVegetation(projectionView,cache && distantStats_.refreshed);
     std::vector<VehicleGlass> deferredGlass;
     const auto prepareSurface = [&](const SurfaceBuffer::Program& program) {
         bindBasicProgram(program.id, program.uniforms);
@@ -994,12 +1038,13 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         } else drawZombies(animationSeconds, ZombiePass::EarlyCamera);
         selectBasicShader(true);
     }
-    // Give the closest cutouts depth ownership before shading the terrain
-    // and buildings behind them. The optional surface buffer owns its own
-    // depth until resolve, so it needs the regular vegetation pass below.
+    // Write row and canopy depth before shading the terrain they hide.
+    // The optional surface buffer owns its own depth until resolve.
+    const auto* vegetationOcclusion = treeCulling_ && occlusion && occlusion->coneCount ? occlusion : nullptr;
     if (cropsEnabled_ && !surfaces) {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::vegetation);
-        drawCropRows(camera.position());
+        drawCropRows();
+        drawCropColumns(nearQuery, vegetationOcclusion);
     }
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::town);
@@ -1111,11 +1156,10 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     selectBasicShader(true);
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::vegetation);
-        const auto* vegetationOcclusion = treeCulling_ && occlusion && occlusion->coneCount ? occlusion : nullptr;
         // A refresh used this same camera. Portal and indoor queries can have
         // a different frustum and must still select their own foreground.
-        if (cropsEnabled_) {
-            if (surfaces) drawCropRows(camera.position());
+        if (cropsEnabled_ && surfaces) {
+            drawCropRows();
             drawCropColumns(nearQuery, vegetationOcclusion);
         }
         drawTrees(nearQuery, false, cameraVisibility_, vegetationOcclusion, cache && distantStats_.refreshed && !restrictedView);
@@ -1123,6 +1167,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     }
     staticPass_ = StaticPass::All;
     atlasActive_ = false;
+    liveVegetation_.reset();
     const bool bolt = rain_ && weather_.rain > 0 && lighting.lightning.brightness > 0.f;
     if (sky_ || cache || bolt) {
         // Only fill untouched pixels. Pin the depth range to the exact clear

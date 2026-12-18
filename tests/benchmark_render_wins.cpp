@@ -170,7 +170,7 @@ int positive(const char* text) {
 } // namespace
 
 int main(int argc, char** argv) {
-    bool crops = false;
+    bool crops = false, vegetationCache = false;
     bool outdoor = false, turn = false, scenery = false;
     std::optional<std::filesystem::path> cacheProfile;
     bool compareDepth = false, throughput = false, distantCache = false, surfaces = false;
@@ -180,6 +180,7 @@ int main(int argc, char** argv) {
         const std::string arg(argv[i]);
         if (arg == "--compare-depth") compareDepth = true;
         else if (arg == "--compare-crops") crops = true;
+        else if (arg == "--compare-vegetation-cache") vegetationCache = true;
         else if (arg == "--compare-outdoor") outdoor = true;
         else if ((arg == "--compare-cached-horizon" || arg == "--compare-scenery-occlusion") && i+1 < argc) {
             scenery = arg == "--compare-scenery-occlusion";
@@ -196,15 +197,16 @@ int main(int argc, char** argv) {
     }
     argc = int(positional.size()); argv = positional.data();
     if (argc < 7 || argc > 11) {
-        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-depth | --compare-crops | --compare-outdoor | --compare-cached-horizon SETTINGS | --compare-scenery-occlusion SETTINGS] [--turn] [--1080p] [--throughput] [--distant-cache] [--surface-buffer] [--building-appearance] [--world-shading-cache]\n";
+        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-depth | --compare-crops | --compare-vegetation-cache | --compare-outdoor | --compare-cached-horizon SETTINGS | --compare-scenery-occlusion SETTINGS] [--turn] [--1080p] [--throughput] [--distant-cache] [--surface-buffer] [--building-appearance] [--world-shading-cache]\n";
         return 1;
     }
     try {
-        if (crops && (outdoor || compareDepth || cacheProfile))
-            throw std::runtime_error("--compare-crops is a separate A/B test");
+        const bool fields = crops || vegetationCache;
+        if ((fields && (outdoor || compareDepth || cacheProfile)) || (crops && vegetationCache))
+            throw std::runtime_error("Run crop and vegetation comparisons separately");
         if (worldShading && surfaces) throw std::runtime_error("--world-shading-cache requires forward town shading");
-        if ((outdoor && compareDepth) || (turn && (!(outdoor || cacheProfile) || !throughput)))
-            throw std::runtime_error("Turning requires an outdoor or cached horizon throughput comparison");
+        if ((outdoor && compareDepth) || (turn && (!(outdoor || cacheProfile || vegetationCache) || !throughput)))
+            throw std::runtime_error("Turning requires an outdoor, vegetation or cached horizon throughput comparison");
         viewer::GraphicsSettings graphics;
         if (cacheProfile) {
             if (outdoor || compareDepth || !throughput || width == 1920)
@@ -248,7 +250,7 @@ int main(int argc, char** argv) {
         // queries. Keep the original raw-map benchmark comparable by default.
         if (buildingAppearance) viewer::prepareBuildingAppearance(scene);
         viewer::Renderer renderer(scene, shaders, &trees, nullptr, &forest);
-        if (crops) {
+        if (fields) {
             renderer.loadCrops(argv[1], shaders.parent_path() / "assets/crops", scene);
             renderer.setGroundFog(false);
             renderer.setSky(true);
@@ -307,11 +309,13 @@ int main(int argc, char** argv) {
             if (!comparisons) throw std::runtime_error("Cannot write outdoor comparisons");
             comparisons << "view,mode,pose,hidden_batches,sun_trees,deferred,color_differences,depth_differences\n";
         }
-        if (crops) settings << "compare_crops=1\nground_fog=0\nsky=1\ncrop_roofs=trilinear\ncrops_sha256="
+        if (fields) settings << "compare_crops=" << crops << "\ncompare_vegetation_cache=" << vegetationCache
+                            << "\nground_fog=0\nsky=1\ncrop_roofs=trilinear\ncrops_sha256="
                             << viewer::fileSha256(std::filesystem::path(argv[1]).parent_path() / "osm/crops.json") << '\n';
         std::ofstream counters(output / "geometry.csv");
         counters << "view,round,trees,tree_calls,tree_triangles,town_visible,town_calls,forest_calls,vehicle_calls,cache_capture_calls";
-        if (crops) counters << ",crop_cells,crop_strips,crop_calls";
+        if (fields) counters << ",crop_cells,crop_strips,crop_calls";
+        if (vegetationCache) counters << ",vegetation_cached,vegetation_refreshed,vegetation_capture_calls";
         counters << '\n';
         std::ofstream stageOutput;
         if (profileStages) {
@@ -338,7 +342,7 @@ int main(int argc, char** argv) {
                 return camera;
             };
             std::array<Capture,2> cacheReference;
-            const int modes = (crops || scenery) ? 2 : cacheProfile ? 4 : outdoor ? 6 : compareDepth ? 3 : 1;
+            const int modes = (crops || scenery) ? 2 : (cacheProfile || vegetationCache) ? 4 : outdoor ? 6 : compareDepth ? 3 : 1;
             for (int round = 0; round < rounds; ++round) for (int variant=0;variant<modes;++variant) {
                 const int mode=(round+variant)%3;
                 if (compareDepth) renderer.setSceneDepthMode(depthModes[std::size_t(mode)]);
@@ -348,6 +352,13 @@ int main(int argc, char** argv) {
                     caseName += enabled ? "-crops" : "-bare";
                     renderer.setCropsEnabled(enabled);
                     renderer.setDistantSceneCache(distantCache); // Identical refresh phase.
+                }
+                if (vegetationCache) {
+                    constexpr int distances[]{0,10,15,20};
+                    const int distance = distances[(round+variant)%modes];
+                    caseName += "-veg"+std::to_string(distance);
+                    renderer.setVegetationCacheDistance(distance);
+                    renderer.setDistantSceneCache(distantCache);
                 }
                 if (outdoor) {
                     const auto& trial = viewer::trial::outdoorMode(round,variant);
@@ -402,11 +413,13 @@ int main(int argc, char** argv) {
                         << " terrain=" << renderer.sceneStats().surfaces.terrainDraws
                         << " buildings=" << renderer.sceneStats().surfaces.buildingDraws << '\n';
                     renderer.writeScreenshot(output / (caseName + ".ppm"));
-                    if (cacheProfile) {
+                    if (cacheProfile || vegetationCache) {
+                        // Rewinding forces a refresh in eligible fixed views.
+                        // Verify its colour and depth as well as a reuse frame.
                         for (int i=0; i<2; ++i) {
-                            if (i) renderFrame(3);
+                            if (i) renderFrame(vegetationCache ? 1 : 3);
                             auto& reference = cacheReference[i];
-                            if (phases == 0) reference.read();
+                            if (variant == 0) reference.read();
                             else {
                                 Capture current;
                                 current.read();
@@ -421,9 +434,13 @@ int main(int argc, char** argv) {
                 counters << caseName << ',' << round << ',' << stats.visible << ',' << stats.drawCalls << ',' << stats.triangles << ','
                          << renderer.sceneStats().visible << ',' << renderer.sceneStats().drawCalls << ',' << renderer.forestStats().drawCalls << ','
                          << renderer.vehicleStats().drawCalls << ',' << renderer.distantCacheStats().drawCalls;
-                if (crops) {
+                if (fields) {
                     const auto& plants = renderer.cropStats();
                     counters << ',' << plants.columns << ',' << plants.strips << ',' << plants.drawCalls;
+                }
+                if (vegetationCache) {
+                    const auto& layer = renderer.vegetationCacheStats();
+                    counters << ',' << layer.active << ',' << layer.refreshed << ',' << layer.drawCalls;
                 }
                 counters << '\n' << std::flush;
                 viewer::Renderer::checkErrors("Renderer optimization benchmark");
@@ -452,7 +469,7 @@ int main(int argc, char** argv) {
                 comparisons.flush();
                 if (!comparisons) throw std::runtime_error("Cannot save outdoor comparisons");
                 viewer::Renderer::checkErrors("Outdoor comparisons");
-            } else if (!crops) {
+            } else if (!fields) {
                 renderer.render(view.camera, 0, {}, 0);
                 renderer.writeScreenshot(output / (view.name + ".ppm"));
             }

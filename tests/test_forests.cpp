@@ -293,6 +293,9 @@ void checkCropColumns() {
                 {"fields",Json::array({{{"crop","maize"},{"row_radians",0},{"cells",{{1,1},{2,1}}}}})}};
     std::ofstream(path)<<doc.dump();
     const auto layer = viewer::loadCropLayer(files.map,files.directory,scene);
+    for (const auto& image : layer.columns.images)
+        require(image.width==1 && image.height==1 && image.rgba.size()==4 &&
+                image.rgba[1]==80 && image.rgba[3]==255,"Crop mip lost colour or coverage");
     const auto& roof = layer.columns.primitives.at(0);
     const auto& sides = layer.columns.primitives.at(1);
     require(roof.indices.size()==12 && sides.indices.size()==36,

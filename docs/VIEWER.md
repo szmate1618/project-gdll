@@ -778,6 +778,11 @@ to walk in the southeast maize. The standalone viewer draws the fields
 with any active vegetation preset. Both `--vegetation none` and `--no-trees`
 suppress crops. Crop cover is visual only.
 
+For dense woodland, try `--vegetation-cache 10` in the standalone viewer.
+It reuses colour and depth beyond 10 m while the camera is still. The other
+distances are 15 and 20 m. The default is off. This works independently of
+`--crops` and the F7 setting. See [eligibility and costs](DISTANT_SCENE_CACHE.md#stationary-vegetation).
+
 Trees use GPU instancing: visible instances share geometry and textures. Nearby
 trees use four draw calls per species for the current four-card assets. A static
 spatial index and per-instance bounds cull trees outside the camera frustum. Bounds include

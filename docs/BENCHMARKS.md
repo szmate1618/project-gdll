@@ -29,6 +29,10 @@ gameplay route, with the same AI/physics/audio workload before and after.
 and on at the same poses. The [field cameras](../tests/crop_views.txt)
 cover the rows, field edge, distant columns and overhead view. See the
 [commands, walk and measurements](benchmarks/crop-fields-2026-12-18.md).
+With the same inputs, `--compare-vegetation-cache` keeps crops enabled and
+cycles live rendering and 10, 15 and 20 m vegetation caches. It checks full
+colour and depth on both refresh and reuse in the first round. See the
+[overdraw and cache trials](benchmarks/crop-overdraw-2026-12-18.md).
 
 ## Ground detail cost
 

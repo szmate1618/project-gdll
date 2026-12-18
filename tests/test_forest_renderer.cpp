@@ -153,6 +153,63 @@ void checkMultipleVolumes() {
     viewer::Renderer::checkErrors("batched forest volumes");
 }
 
+void checkVegetationCache() {
+    viewer::TreeLayer trees;
+    trees.assets.push_back({"tree",{},treeAsset()});
+    const auto plant = [&](glm::vec3 root, float scale) {
+        viewer::TreeInstance tree;
+        tree.transform=glm::scale(glm::translate(glm::mat4(1),root),glm::vec3(scale));
+        tree.boundsMin=root+glm::vec3(-5*scale,0,-.01f);
+        tree.boundsMax=root+glm::vec3(5*scale,10*scale,.01f);
+        trees.instances.push_back(tree);
+    };
+    plant({0,0,-30},1); // The centre pixel belongs to a cached card.
+    plant({2,4,-6},.2f); // This one must remain live.
+    for (int i=0;i<2100;++i) plant({float(i%50-25),0,-60.f-i/50},.1f);
+    viewer::Renderer renderer({},VIEWER_SHADER_DIR,&trees);
+    renderer.setShadows(false);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    renderer.resize(640,480);
+    viewer::Camera camera;
+    camera.setPosition({0,5,0});
+    camera.setOrientation(-90,0);
+    const auto draw = [&](double t) {
+        renderer.render(camera,t,{},t);
+        float depth = 0;
+        glReadPixels(320,240,1,1,GL_DEPTH_COMPONENT,GL_FLOAT,&depth);
+        return std::make_pair(center(),depth);
+    };
+    renderer.setVegetationCacheDistance(10);
+    for (auto mode : {viewer::SceneDepthMode::Conventional24,viewer::SceneDepthMode::Conventional32,
+                      viewer::SceneDepthMode::Reversed32}) {
+        if (mode==viewer::SceneDepthMode::Reversed32 && !renderer.reversedDepthSupported()) continue;
+        renderer.setSceneDepthMode(mode);
+        const auto live = draw(0);
+        require(!renderer.vegetationCacheStats().active && live.first[1]>250 && live.second>0 && live.second<1,
+                "Expected a live depth sample before capture");
+        require(draw(.01)==live && renderer.vegetationCacheStats().refreshed,"Vegetation capture changed the card");
+        require(draw(.02)==live && renderer.vegetationCacheStats().active && !renderer.vegetationCacheStats().refreshed &&
+                renderer.treeStats().visible==1,"Vegetation reuse lost depth or redrew distant cards");
+        require(draw(.22)==live && renderer.vegetationCacheStats().refreshed,"Vegetation refresh stalled");
+    }
+    camera.setPosition({0,5,-1});
+    draw(.23);
+    require(!renderer.vegetationCacheStats().active,"Reused a translated view");
+    camera.setOrientation(90,0);
+    draw(.24);
+    draw(.25);
+    require(!renderer.vegetationCacheStats().active && !renderer.treeStats().visible,"Cached an empty view");
+    camera.setOrientation(-90,0);
+    draw(.26);
+    draw(.27);
+    require(renderer.vegetationCacheStats().active,"Cache did not resume after turning");
+    camera.cycleViewMode();
+    draw(.28);
+    require(!renderer.vegetationCacheStats().active,"Scope reused the wide field of view");
+    viewer::Renderer::checkErrors("stationary vegetation cache");
+}
+
 void checkBlastMotion() {
     viewer::TreeLayer trees;
     trees.assets.push_back({"shrub", {}, viewer::forestShrubModel({2, 1, {40,180,30,255,40,180,30,255}})});
@@ -235,7 +292,7 @@ int main() {
     if (!window) {glfwTerminate(); return 77;}
     glfwMakeContextCurrent(window);
     int code=0;
-    try {checkSwitching(); checkSwitching(true); checkSwitching(true,false); checkMultipleVolumes(); checkBlastMotion(); std::cout<<"Forest GPU LoD, color matching, batching and vegetation blast regressions passed\n";}
+    try {checkSwitching(); checkSwitching(true); checkSwitching(true,false); checkMultipleVolumes(); checkVegetationCache(); checkBlastMotion(); std::cout<<"Forest GPU LoD, color matching, batching, cache and vegetation blast regressions passed\n";}
     catch (const std::exception& e) {std::cerr<<e.what()<<'\n'; code=1;}
     glfwDestroyWindow(window); glfwTerminate(); return code;
 }

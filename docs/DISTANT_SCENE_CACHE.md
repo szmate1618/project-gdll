@@ -60,6 +60,39 @@ within a horizontal radius of the capture origin and checks each candidate
 in 3D. A moving player can therefore cross the distance threshold without a
 chunk disappearing between captures. See the [visibility study](benchmarks/cached-visibility-2026-12-12.md).
 
+## Stationary vegetation
+
+The standalone viewer has a separate experiment for dense woodland. Pass
+`--vegetation-cache 10`, `15` or `20` to choose the foreground radius in
+metres. Zero or omission disables it. It can coexist with the wide single
+image. F7 and the graphics settings continue to control the wide cache.
+
+At 10 m, a single rectangle would slide across nearby branches when walking
+and would leave no depth to hide actors behind them. Instead the
+[vegetation cache](../src/vegetation_cache.cpp) waits for an unchanged
+camera and projection. The first frame always draws live. If at least
+2,000 trees were submitted in that view, the next frame draws distant
+trees, forest volumes and crop columns first. Each object's nearest point
+on its bounding box must clear the radius. The wide cache keeps ownership
+of everything beyond its own split.
+
+A framebuffer blit saves the scene's RGBA8 colour and matching depth before
+the foreground is drawn. Reuse restores both attachments. A 1920 × 1080
+capture costs approximately 16 MiB. The ordinary depth test orders nearby
+branches, terrain, moving actors and buildings against the saved vegetation.
+The foreground tree query uses the smaller radius on reuse. A refresh
+updates the image at 5 Hz or 15 Hz with active tree wind. The latter can
+still make distant wind look stepped. The camera, wide cache origin and
+radius, resolution and depth convention have to match for reuse.
+
+Moving or turning returns to live drawing immediately. Close crop rows
+already hide much of the view and suppress this extra pass. Scopes, night,
+transient lights, blast bends, immersion, restricted forest range, camera
+occlusion, the atlas, the active surface buffer and disabled tree culling
+also bypass it. It is an opt-in experiment because copying two full-screen
+attachments can cost more than drawing the plants, especially in open
+fields. See [measurements and reproduction](benchmarks/crop-overdraw-2026-12-18.md).
+
 ## Live terrain and buildings
 
 The viewer and multiplayer client use the opaque daylight terrain shader

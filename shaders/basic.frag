@@ -725,7 +725,7 @@ void main() {
     bool cavityInterior = !gl_FrontFacing && (wound & 2u) != 0u;
     if (!gl_FrontFacing && uZombieCullBackfaces && !cavityInterior) discard;
 #endif
-#if !defined(OPAQUE_TERRAIN) && !defined(OPAQUE_CROWD) && !defined(SURFACE_WRITE)
+#if !defined(OPAQUE_TERRAIN) && !defined(OPAQUE_CROWD) && !defined(SURFACE_WRITE) && !defined(CROP_OPAQUE)
     if (uForestVisibility.z > 0.0) {
         vec2 offset = vWorldPosition.xz - uForestVisibility.xy;
         if (dot(offset, offset) > uForestVisibility.z * uForestVisibility.z) discard;
@@ -753,7 +753,16 @@ void main() {
 #if ZOMBIE_WOUNDS
     if (cavityInterior) color = vec4(0.231, 0.00792, 0.0132, 1.0);
 #endif
-#ifdef CROP_SURFACE
+#ifdef CROP_OPAQUE
+    // Opaque daylight batches can use early depth tests. Fill small
+    // holes in the middle of a row with shaded leaves.
+#ifndef CROP_COLUMN
+    vec4 leaves = texture(uBaseTexture,vec2(vUV.x+.43,.42+.23*vUV.y));
+    vec3 fill = mix(vec3(.019,.024,.006),.58*leaves.rgb*vColor.rgb*uBaseColor.rgb,leaves.a);
+    color.rgb = mix(fill,color.rgb,abs(color.a));
+#endif
+    color.a = 1.;
+#elif defined(CROP_SURFACE)
     // Negative alpha marks closed walls. Leave a cutout fringe above
     // their roof, and fill gaps below it with leaves in deep shadow.
     if (vColor.a > 0. || vUV.y < .15) {

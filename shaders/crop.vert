@@ -22,13 +22,27 @@ layout(location=0) in vec4 aFrom;
 layout(location=1) in vec4 aTo;
 layout(location=2) in vec4 aShape;
 uniform vec2 uCropWind;
+uniform vec3 uEye;
 void main() {
-    float t = float(gl_VertexID / 2)*.5;
+    float t = float((gl_VertexID % 6) / 2)*.5;
     float high = float(gl_VertexID % 2);
+    int band = gl_VertexID / 6;
     vec4 p = mix(aFrom,aTo,t);
     vec2 tangent = normalize(aTo.xz-aFrom.xz);
     // Across in local east/north projects to (dz,-dx) in viewer XZ.
     vec2 across = vec2(tangent.y,-tangent.x);
+    // Keep the closest leaves fully open. The top pass draws the whole
+    // strip here, and the other two passes emit no triangles.
+    bool close = abs(dot(uEye.xz-aFrom.xz,across)) < 1.10 && aShape.y>1.3;
+    if (close && (band==1 || band==2)) {
+        gl_Position = vec4(2.,2.,2.,1.);
+        return;
+    }
+    if (!close) {
+        if (band==1) high = mix(.27,.72,high);
+        if (band==2) high *= .27;
+        if (band==3) high = mix(.72,1.,high);
+    }
     if (t==.5) {
         p.y = aShape.x;
         p.xz += across*aShape.w;

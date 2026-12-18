@@ -15,6 +15,28 @@ namespace {
 using Json = nlohmann::json;
 constexpr std::array<const char*, cropCount> names{"maize", "sunflower", "wheat"};
 
+// Start the mip chain one level down. Weight by coverage so transparent
+// texels around the leaves don't darken the edges of the cutout.
+ImageData cropTexture(const std::filesystem::path& path) {
+    auto source = loadVegetationTexture(path);
+    if (source.width < 2 || source.height < 2) return source;
+    ImageData result{source.width/2, source.height/2, {}};
+    result.rgba.reserve(result.width*result.height*4);
+    for (int y=0; y<result.height; ++y) {
+        for (int x=0; x<result.width; ++x) {
+            const auto* p = source.rgba.data()+8*(y*source.width+x);
+            const auto* q = p+4*source.width;
+            const int a = p[3]+p[7]+q[3]+q[7];
+            for (int c=0; c<3; ++c) {
+                const int sum = p[c]*p[3]+p[c+4]*p[7]+q[c]*q[3]+q[c+4]*q[7];
+                result.rgba.push_back(a ? (sum+a/2)/a : 0);
+            }
+            result.rgba.push_back((a+2)/4);
+        }
+    }
+    return result;
+}
+
 glm::dvec2 point(const Json& p) {
     if (!p.is_array() || p.size() != 2 || !p[0].is_number() || !p[1].is_number())
         throw std::runtime_error("Expected an east/north crop coordinate");
@@ -148,7 +170,7 @@ CropLayer loadCropLayer(const std::filesystem::path& map, const std::filesystem:
     for (const auto* name : names) {
         for (const auto* suffix : {"_top.png", ".png"}) {
             const auto idx = static_cast<int>(model.images.size());
-            model.images.push_back(loadVegetationTexture(textures / (std::string(name)+suffix)));
+            model.images.push_back(cropTexture(textures / (std::string(name)+suffix)));
             Texture texture;
             texture.image = idx;
             if (idx%2) {

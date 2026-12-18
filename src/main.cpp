@@ -144,6 +144,7 @@ struct Options {
     viewer::VoiceSettings voice; // Preserve shared multiplayer preferences when the viewer saves settings.
     bool noForests = false;
     bool crops = false;
+    int vegetationCacheDistance = 0;
     viewer::VegetationSelection vegetation;
     bool noFences = false;
     bool noPoles = false;
@@ -354,6 +355,12 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--osm-vegetation")
             throw std::runtime_error("--osm-vegetation was replaced by --vegetation osm");
         else if (argument == "--crops") options.crops = true;
+        else if (argument == "--vegetation-cache") {
+            const auto distance = value();
+            if (distance!="0" && distance!="10" && distance!="15" && distance!="20")
+                throw std::runtime_error("--vegetation-cache requires 0, 10, 15 or 20 metres");
+            options.vegetationCacheDistance = std::stoi(distance);
+        }
         else if (argument == "--no-forests") options.noForests = true;
         else if (argument == "--no-doodads") options.noDoodads = true;
         else if (argument == "--doodad-save") options.doodadSave = value();
@@ -578,6 +585,7 @@ void printHelp() {
               << "  --no-trees          Disable individual trees and runtime forests\n"
               << "  --vegetation MODE  Select osm-tuned2 (default), orthophoto, osm, sentinel-astra or none\n"
               << "  --crops             Draw prepared OSM crop fields (tools/prepare_crops.py)\n"
+              << "  --vegetation-cache M  Cache dense vegetation beyond 10, 15 or 20 m while still (default 0, off)\n"
               << "  --no-forests        Disable runtime forests, keep individual trees\n"
               << "  --no-doodads        Disable streamed forest branches, stones and bottles\n"
               << "  --doodad-save FILE  Moved doodad poses (default beside map: .doodads.json)\n"
@@ -2332,6 +2340,7 @@ int run(const Options& options) {
     else setStreetTrial(options.streetTrial);
     renderer.setCrowdShading(options.crowdShading);
     std::uint64_t trialFrames = 0, trialTriangles = 0;
+    std::uint64_t vegetationCaptures = 0, vegetationReuses = 0;
     std::uint64_t surfaceFrames = 0, allGroups = 0;
     std::uint64_t candidates = 0, wallFrames = 0, groundFrames = 0, wallFills = 0, groundFills = 0;
     std::uint64_t terrainDraws = 0, buildingDraws = 0, vehicleDraws = 0, actorTriangles = 0;
@@ -2400,6 +2409,7 @@ int run(const Options& options) {
     app.distantSceneCache = options.distantSceneCache;
     renderer.setSceneryAtlas(options.graphics.sceneryAtlas);
     renderer.setDistantSceneCache(app.distantSceneCache);
+    renderer.setVegetationCacheDistance(options.vegetationCacheDistance);
     renderer.setDistantSceneDistance(viewer::distantSceneryDistances[options.graphics.distantScenery]);
     renderer.setSkipHighestDetail(options.graphics.skipHighestDetail);
     renderer.setAmbientOcclusion(options.graphics.ambientOcclusion);
@@ -2828,6 +2838,10 @@ int run(const Options& options) {
             if (birdRenderer) birdRenderer->drawDiveShadows(light, app.displayedAnimationSeconds,
                 birds->birds(), birds->simulation().state());
         });
+        if (const auto& stats = renderer.vegetationCacheStats(); stats.active && !sleepPlan.state().asleep(1)) {
+            if (stats.refreshed) ++vegetationCaptures;
+            else ++vegetationReuses;
+        }
         if (const auto triangles = renderer.sceneStats().specializedCrowdTriangles) {
             ++trialFrames;
             trialTriangles += triangles;
@@ -3125,6 +3139,9 @@ int run(const Options& options) {
                   << doodadState->changes().size() << " saved poses\n";
     }
     if (!options.screenshot.empty()) renderer.writeScreenshot(options.screenshot);
+    if (options.vegetationCacheDistance)
+        std::cout << "Vegetation cache at " << options.vegetationCacheDistance << " m over " << frameCount
+                  << " frames, " << vegetationCaptures << " captures, " << vegetationReuses << " reuses\n";
     if (renderer.worldShadingCacheEnabled() && (walk || options.profile || !options.frameProfile.empty()))
         std::cout << "World shading over " << frameCount << " frames, " << candidates << " wall candidates, "
                   << wallFrames << " wall frames, " << wallFills << " wall fills, "

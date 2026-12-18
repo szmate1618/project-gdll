@@ -147,11 +147,15 @@ void Renderer::selectTreeShader() {
 
 void Renderer::setTreeBillboardDistance(float meters) {
     if (!std::isfinite(meters) || meters < 0) throw std::invalid_argument("Tree billboard distance must be finite and nonnegative");
-    if (meters != treeBillboardDistance_) atlas_.reset();
+    if (meters != treeBillboardDistance_) {
+        atlas_.reset();
+        invalidateVegetationCache();
+    }
     treeBillboardDistance_ = meters;
 }
 
 void Renderer::setTreeNearestFiltering(bool enabled) {
+    invalidateVegetationCache();
     GLint previous = 0;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
     for (const auto& batch : treeBatches_)
@@ -197,7 +201,9 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
         // as the exact 3D split below. Authored bounds can be smaller.
         HorizontalVisibilityRange foreground;
         const auto* queryRange = range;
-        if (staticPass_ == StaticPass::Near && billboards && !range) {
+        if (!shadowPass && liveVegetation_ && billboards && !range) {
+            queryRange = &*liveVegetation_;
+        } else if (staticPass_ == StaticPass::Near && billboards && !range) {
             const auto origin = distantCache_->origin();
             foreground = {{origin.x, origin.z}, distantSceneDistance_};
             queryRange = &foreground;
@@ -219,7 +225,7 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
     const Frustum frustum(projectionView);
     std::size_t drawn = 0;
     for (const auto index : selected) {
-        if (!shadowPass && !keepStaticBounds(treeCacheBounds_[index])) continue;
+        if (!shadowPass && !keepVegetationBounds(treeCacheBounds_[index])) continue;
         if (occlusion && occlusion->hides(treeCacheBounds_[index])) continue;
         const auto& instance = treeInstances_[index];
         auto& batch = treeBatches_[instance.asset];

@@ -27,8 +27,9 @@ building any render geometry. Removing `--crops` skips the entire layer.
 | Southern wheat | `-799.211 2367.334` |
 
 Use `--no-ground-fog` for a clear view of the low ground. The
-[benchmark](../../docs/benchmarks/crop-fields-2026-12-18.md) includes fixed
-angles and an in-game walk.
+[original benchmark](../../docs/benchmarks/crop-fields-2026-12-18.md) and
+[optimization results](../../docs/benchmarks/crop-overdraw-2026-12-18.md)
+include fixed angles and an in-game walk.
 
 ## Boundaries and crop choices
 
@@ -79,6 +80,10 @@ several plants per repeat. Separate opaque overhead textures tile across the
 canopy. Like the [tree and shrub cards](../forests/README.md), the sides use
 nearest texels, mipmaps, depth-writing cutouts and the game's unlit foliage
 lighting. Overhead textures use trilinear filtering to limit aliasing.
+The loader halves both dimensions with an alpha-weighted box filter. This
+leaves visible pixels on leaves at arm's length. On S3TC hardware the
+renderer uploads BC1 canopies and BC3 cutouts. Other devices use sRGB RGBA8.
+Both paths leave the original PNGs untouched.
 
 * **At a distance** the [loader](../../src/crop_layer.cpp) uses the forest
   volume triangulator on 8 m cells with clipped boundaries and holes.
@@ -87,14 +92,21 @@ lighting. Overhead textures use trilinear filtering to limit aliasing.
   positions per field block for culling and batched index ranges.
 * **At ground level** the [row builder](../../src/crop_rows.cpp) opens cells
   whose centres lie within 12 m of the eye snapped to metres. It clips lines
-  along the field's long axis. Each instance has two joined quads covering
-  up to 4.2 m of plants. Wheat retains a lower solid canopy under its ears.
+  along the field's long axis. Each bowed strip covers up to 4.2 m of plants.
+  Cells keep their clipped rows and sampled elevations until they leave the
+  opening. Each crop has a separate instance buffer. Turning in place reuses
+  the uploaded strips. Wheat retains a lower solid canopy under its ears.
   Short wind motion and a slight lean break the parallel silhouettes.
-* **Overdraw** is limited by thinning whole rows beyond 3.5 and 7 m across
-  the planting direction. A textured backing closes the opening at the next
-  solid cell. [Near rows](../../src/crop_renderer.cpp) draw front to back
-  before the forward town pass, so hidden surfaces can fail depth early.
-  The optional surface buffer draws rows after resolve. Canopies stamp the
+* **Overdraw** is limited to three rows per side of an aisle inside tall
+  fields at ground level. Near boundaries, gaps and roads, above the plants
+  and in wheat, thinning starts at 3.5 and 7 m across the planting direction.
+  A textured backing closes the opening at the next solid cell. In ordinary
+  daylight [near rows](../../src/crop_renderer.cpp) draw opaque middles first,
+  then cutout roots and tips. Each band is two joined quads. Tall rows within
+  1.1 m laterally keep their full cutouts. The night and restricted forest
+  shaders use one cutout band per strip. The forward renderer draws rows and
+  canopies before the terrain to reject hidden fragments early.
+  The optional surface buffer draws crops after resolve. Canopies stamp the
   nearby soil mask and suppress grass tufts. The prototype casts no crop
   shadows. The moving boundary can still show a straight edge or pop, and
   the overhead pattern repeats across large parcels.
