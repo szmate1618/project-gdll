@@ -536,14 +536,21 @@ void groundGrain(inout vec3 color, inout vec3 normal, vec4 fine, bool grass, flo
 
 void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, vec2 dx, vec2 dy) {
     vec2 p = vWorldPosition.xz;
-    if (distanceFromEye >= 65.0) return;
+#ifdef OPAQUE_TERRAIN
+    // The daylight terrain draw only uses grass. Sample before pixels diverge
+    // so hardware mip selection works for both cached and uncached ground.
+    const bool grass = true;
+    vec4 fine = texture(uGroundTexture, p/1.4);
+#else
     bool grass = uGroundSurface == 1;
+    float scale = grass ? 1.4 : (uGroundSurface == 2 ? 4.7 : 2.15);
+#endif
+    if (distanceFromEye >= 65.0) return;
     float strength = 1.0 - smoothstep(25.0, 65.0, distanceFromEye);
     if (grass) {
         float green = (color.g - max(color.r,color.b)) / max(color.g,.0001);
         strength *= smoothstep(.02,.22,green);
     }
-    float scale = grass ? 1.4 : (uGroundSurface == 2 ? 4.7 : 2.15);
 #if defined(WORLD_GROUND) && !defined(WORLD_BAKE)
     if (!uUnlit && uAlphaMode == 0 && float(uGroundSurface) <= uGroundPage.w && distanceFromEye > 1.5 &&
         all(lessThan(abs(vPageUV - .5), vec2(.499)))) {
@@ -552,7 +559,10 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
         // Reject empty texels and roads on a different level at this XZ.
         if (page.a > .001 && abs(16.0 * (page.a - .5) - (vWorldPosition.y - uGroundPage.y)) < .08) {
             color = page.rgb * page.rgb;
-            groundGrain(color, normal, textureGrad(uGroundTexture, p/scale, dx/scale, dy/scale), grass, strength, 0.0);
+#ifndef OPAQUE_TERRAIN
+            vec4 fine = textureGrad(uGroundTexture, p/scale, dx/scale, dy/scale);
+#endif
+            groundGrain(color, normal, fine, grass, strength, 0.0);
             return;
         }
     }
@@ -565,7 +575,9 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
     // The town draws terrain before its fitted overlays. Skip the
     // expensive detail lookups beneath continuous road coverage.
     if (grass && (mask.x == 1.0 || (strength == 0.0 && mask == vec2(0.0)))) return;
+#ifndef OPAQUE_TERRAIN
     vec4 fine = textureGrad(uGroundTexture, p/scale, dx/scale, dy/scale);
+#endif
     // Broad variation is band-limited at bake time. Roads can reuse the
     // sub-metre pattern already packed with their grit.
     float patchiness = grass ? textureLod(uGroundTexture, p/28.0, 2.0).a : fine.a;

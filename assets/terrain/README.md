@@ -25,6 +25,10 @@ normal offsets and a broad noise pattern. [The town shader](../../shaders/basic.
 uses world X/Z metres so the detail crosses mesh boundaries. The grass tile
 repeats every 1.4 m, asphalt every 4.7 m, and dirt and gravel every 2.15 m.
 Grass also samples the noise pattern across 28 m for irregular dry patches.
+The opaque daylight terrain pass reads the fine grass tile before its
+distance and coverage checks. This lets the GPU select the mip level from
+neighbouring pixels and reuse the sample with either live or cached ground
+colour. Mixed surfaces still use explicit texture gradients.
 The original terrain colour controls grass coverage. The asphalt treatment
 also runs before wet sheen and puddles during rain.
 
