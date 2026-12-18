@@ -106,6 +106,12 @@ void ZombieLayer::visitReplicationNear(glm::vec3 center, float radius,
     replicationIndex_.visitCellsNear(center, double(radius) + replicationPadding_, visitor);
 }
 
+void ZombieLayer::visitReplicationBuckets(glm::vec3 center, float radius,
+        const std::function<bool(const std::vector<std::size_t>&)>& visitor) {
+    ensureSpatialIndex();
+    replicationIndex_.visitBucketsNear(center, double(radius) + replicationPadding_, visitor);
+}
+
 std::optional<ZombieShotHit> ZombieLayer::findShotTarget(glm::vec3 origin, glm::vec3 direction, double animationSeconds,
                                                        std::vector<glm::mat4>& selectedPose) {
     ensureSpatialIndex();

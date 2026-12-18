@@ -29,19 +29,65 @@ void cellOrder() {
     require(result == std::vector<std::size_t>({0, 3, 1}), "Cell order retained removed or stale moved members");
 }
 
-void placements(Scene& scene, const std::vector<glm::vec3>& feet) {
-    scene.zombies = viewer::ZombieLayer{};
-    scene.zombies.assets.emplace_back();
-    scene.zombies.instances.resize(feet.size());
+void placements(viewer::ZombieLayer& zombies, const std::vector<glm::vec3>& feet) {
+    zombies = viewer::ZombieLayer{};
+    zombies.assets.emplace_back();
+    zombies.instances.resize(feet.size());
     for (std::size_t id = 0; id < feet.size(); ++id) {
-        auto& z = scene.zombies.instances[id];
+        auto& z = zombies.instances[id];
         z.restRoot = z.restTransform = z.transform = glm::translate(glm::mat4(1), feet[id]);
     }
-    scene.zombies.rebuildSpatialIndex();
+    zombies.rebuildSpatialIndex();
+}
+
+void groupedVisibility(Scene& scene) {
+    // Split each dense bucket among layers with one actor per cell. Those
+    // use only the individual tests and supply an independent reference.
+    constexpr std::size_t copies = 6;
+    std::vector<viewer::ZombieLayer> sparse(copies);
+    std::vector<std::vector<glm::vec3>> samples(copies);
+    std::vector<glm::vec3> dense;
+    for (int x = -14; x <= 14; ++x) for (int z = -14; z <= 14; ++z) {
+        for (std::size_t i = 0; i < copies; ++i) {
+            const glm::vec3 p{20.f*x + 1 + 3*i, float(i*2), 20.f*z + 18 - 3*i};
+            dense.push_back(p);
+            samples[i].push_back(p);
+        }
+    }
+    placements(scene.zombies, dense);
+    for (std::size_t i = 0; i < copies; ++i) placements(sparse[i], samples[i]);
+    std::vector<std::uint8_t> previous(dense.size());
+    for (int step = 0; step < 16; ++step) {
+        const glm::vec3 feet{step % 2 ? 11.f : 0.f, 0, 3};
+        ReplicationView view;
+        view.eye = feet + glm::vec3(0, 1.7f, 0);
+        view.yaw = step * 31.f;
+        view.pitch = step % 2 ? -13 : 7;
+        view.verticalFov = step % 3 ? 60 : 12;
+        view.maxDistance = step % 5 ? 200 : 90;
+        std::optional<glm::vec3> sun;
+        if (step % 4 < 2) sun = glm::normalize(glm::vec3(1, 2, .5f));
+        const auto camera = step == 15 ? std::nullopt : std::optional<ReplicationView>(view);
+        std::vector<std::size_t> actual, expected, individual;
+        selectZombieInterest(scene.zombies, feet, camera, previous, actual, sun);
+        std::vector<std::uint8_t> included(dense.size());
+        for (std::size_t i = 0; i < copies; ++i) {
+            std::vector<std::uint8_t> known(samples[i].size());
+            for (std::size_t j = 0; j < known.size(); ++j) known[j] = previous[j*copies+i];
+            selectZombieInterest(sparse[i], feet, camera, known, individual, sun);
+            for (const auto id : individual) included[id*copies+i] = 1;
+        }
+        scene.zombies.visitReplicationNear(feet, 1000, [&](auto id) {
+            if (included[id]) expected.push_back(id);
+            return true;
+        });
+        require(actual == expected, "Cell culling changed actor visibility, hysteresis or rank order");
+        previous.swap(included);
+    }
 }
 
 void visibility(Scene& scene) {
-    placements(scene, {{0, 0, -100}, {0, 0, 100}, {0, 0, 20}, {0, 0, -500}, {200, 0, -100}});
+    placements(scene.zombies, {{0, 0, -100}, {0, 0, 100}, {0, 0, 20}, {0, 0, -500}, {200, 0, -100}});
     ReplicationView view; view.eye = {0, 1.7f, 0};
     std::vector<std::size_t> selected;
     selectZombieInterest(scene.zombies, {}, view, {}, selected);
@@ -65,7 +111,7 @@ void visibility(Scene& scene) {
 }
 
 void boundsAcrossCells(Scene& scene) {
-    placements(scene, {{45, 0, 45}});
+    placements(scene.zombies, {{45, 0, 45}});
     auto& model = scene.zombies.assets[0].model;
     model.boundsMin = {-30, 0, -30}; model.boundsMax = {30, 2, 30};
     scene.zombies.rebuildSpatialIndex();
@@ -83,7 +129,7 @@ void acknowledge(Replication& replication, const ZombieSetups& batch) {
 }
 
 void affineSetup(Scene& scene) {
-    placements(scene, {{3, 2, -7}});
+    placements(scene.zombies, {{3, 2, -7}});
     auto& zombie = scene.zombies.instances[0];
     zombie.restRoot = glm::rotate(zombie.restRoot, glm::radians(37.f), glm::vec3(0, 1, 0));
     auto normalization = glm::scale(glm::mat4(1), glm::vec3(-2, 3, 4));
@@ -120,7 +166,7 @@ void affineSetup(Scene& scene) {
 }
 
 void interestReentry(Scene& scene) {
-    placements(scene, {{230, 0, 0}, {1000, 0, 0}, {2000, 0, 0}});
+    placements(scene.zombies, {{230, 0, 0}, {1000, 0, 0}, {2000, 0, 0}});
     Replication replication;
     Snapshot frame; frame.tick = 3;
     replication.snapshot(scene, {20, 0, 0}, frame);
@@ -162,7 +208,7 @@ void capacityAndCadence(Scene& scene) {
     std::vector<glm::vec3> feet(maxZombies);
     for (std::size_t id = 0; id < feet.size(); ++id)
         feet[id] = {.01f * float(id % 10), 0, .01f * float((id / 10) % 10)};
-    placements(scene, feet);
+    placements(scene.zombies, feet);
     Replication replication;
     Snapshot initial; initial.tick = 3;
     require(replication.snapshot(scene, {}, initial).zombies.empty(), "Motion arrived before its initial setup acknowledgement");
@@ -251,7 +297,7 @@ int main(int argc, char** argv) {
         Options options; options.map = argv[1]; options.zombieCount = 0;
         options.trees = options.forests = false;
         Scene scene(options);
-        cellOrder(); visibility(scene); boundsAcrossCells(scene); affineSetup(scene); interestReentry(scene);
+        cellOrder(); groupedVisibility(scene); visibility(scene); boundsAcrossCells(scene); affineSetup(scene); interestReentry(scene);
         capacityAndCadence(scene); adversarialIds(scene);
         std::cout << "Cell ordering, visibility, 100k/10k capacity and idle update tiers passed\n";
         return 0;

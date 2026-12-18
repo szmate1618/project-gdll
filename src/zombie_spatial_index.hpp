@@ -27,6 +27,10 @@ public:
     // exact bounds/range tests remain the caller's responsibility.
     void visitCellsNear(glm::vec3 center, double radius,
                         const std::function<bool(std::size_t)>& visitor) const;
+    // Same order and cutoff, with each occupied cell available for a
+    // conservative group test. Membership is read live on every visit.
+    void visitBucketsNear(glm::vec3 center, double radius,
+                          const std::function<bool(const std::vector<std::size_t>&)>& visitor) const;
     // Unbounded forward ray through X/Z occupied cells, expanded by the maximum
     // horizontal hit-region reach from indexed feet. Walks intersected grid
     // strips inside occupied bounds; sparse/extreme queries scan occupied cells
@@ -42,6 +46,19 @@ private:
     };
     struct Hash { std::size_t operator()(const Cell& cell) const; };
     struct Location { Cell cell; std::size_t slot = 0; bool present = false; };
+    struct Candidate { Cell cell; double distance; };
+    struct Neighborhood {
+        glm::vec2 center;
+        double radius;
+        std::vector<Candidate> cells;
+    };
+    static double distanceSquared(glm::vec2 center, Cell cell);
+    static bool nearer(const Candidate& a, const Candidate& b);
+    void occupancyChanged(Cell cell);
+    const Neighborhood& neighborhood(glm::vec2 center, double radius) const;
+    // Only the ordered replication query populates this small shared cache.
+    // Store keys, never iterators, bucket pointers or copies of actor state.
+    mutable std::vector<Neighborhood> neighborhoods_;
     std::unordered_map<Cell, std::vector<std::size_t>, Hash> cells_;
     std::vector<Location> locations_;
     // Counts of occupied cells per axis, maintained only as buckets appear or

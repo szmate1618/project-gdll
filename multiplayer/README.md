@@ -1118,8 +1118,17 @@ collision module runs in the standalone viewer; clients only consume the
 authoritative movement and corpse poses.
 
 The server runs at 60 Hz, including two existing 120 Hz player substeps. It
-sends essential world snapshots at 20 Hz. One peer cannot advance the world by
-sending more commands. Sequence numbers, bounded queues, redundant input
+targets 20 essential world snapshots per second per player. The
+[snapshot schedule](server/snapshot_schedule.hpp) assigns each new connection
+to the least populated of three slots, about 16.7 ms apart. A join or
+reconnection gets an immediate update. Existing players keep their slots.
+The schedule uses wall time during accelerated sleep. Starting or ending
+sleep sends the time change to everyone immediately. After a stall, several
+slots can be due together. Each player gets at most one current update
+instead of a backlog of old states.
+
+One peer cannot advance the world by sending more commands.
+Sequence numbers, bounded queues, redundant input
 transmission, timeouts and rejection of malformed messages handle late,
 duplicated and reordered traffic. Missing input is held briefly, then neutralized;
 already queued commands still execute even after packets stop arriving.
@@ -1237,9 +1246,15 @@ held-flashlight toggles. Driver-seat occupancy selects the additional remote
 lights.
 
 Zombie replication uses a persistent client population with partial updates.
-The server visits occupied 20 m spatial cells in approximate distance order,
-then tests full animated bounds against the client's camera and zoom-dependent
-draw distance. A view margin retains actors during turns; nearby offscreen
+The server caches occupied 20 m cell coordinates around observers. Nearby
+players can share a search across snapshots. Each player still gets a
+separate distance order and [visibility check](server/zombie_selection.cpp).
+The server tests groups using their current combined bounds. Groups crossing
+an eligibility boundary receive individual tests for nearby threats, camera
+visibility, zoom range and potential sun or flashlight shadows.
+The [100,000-zombie benchmark](../docs/benchmarks/snapshot-scheduling-2026-12-18.md)
+measures the work per update and per server tick.
+A view margin retains actors during turns. Nearby offscreen
 threats within 30 m remain eligible. At most 10,000 actors enter one client's
 selected set. The first 256 update at 20 Hz, the next 768 at 5 Hz, and the
 remainder at 1 Hz, with slower records staggered across send passes. Idle actors

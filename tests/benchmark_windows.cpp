@@ -1,6 +1,7 @@
 // Gödöllő window stress case. See docs/BENCHMARKS.md for the matching viewer walk.
 #include "ragdoll_pose_codec.hpp"
 #include "server/world.hpp"
+#include "server/snapshot_schedule.hpp"
 #include "ground_items.hpp"
 #include "window_layer.hpp"
 #include "window_save.hpp"
@@ -81,6 +82,7 @@ void fixtures(const fs::path& map, const fs::path& output) {
 struct Peer {
     std::uint32_t id;
     std::uint64_t received = 0;
+    std::size_t phase = 0;
 };
 struct Traffic {
     std::size_t bytes = 0, windows = 0, largest = 0;
@@ -115,14 +117,15 @@ double ms(Clock::time_point from, Clock::time_point to) {
     return std::chrono::duration<double, std::milli>(to-from).count();
 }
 
-void server(const fs::path& map, const fs::path& savePath, const std::string& population, const fs::path& csv) {
+void server(const fs::path& map, const fs::path& savePath, const std::string& population, const fs::path& csv,
+            bool batched) {
     if (population != "100" && population != "100000") throw std::runtime_error("Expected 100 or 100000 zombies");
     if (!fs::is_regular_file(savePath)) throw std::runtime_error("Missing window fixture");
     if (fs::exists(csv)) throw std::runtime_error("Choose a new output file");
     std::ofstream out(csv);
     out.exceptions(std::ios::badbit | std::ios::failbit);
     out << "tick,input_ms,simulation_ms,replication_ms,total_ms,bytes,window_updates,largest_window_batch,"
-           "interiors,boxes,ground_items\n"
+           "interiors,boxes,ground_items,peers_sent\n"
         << std::setprecision(9);
     Options options;
     options.map = map;
@@ -133,7 +136,13 @@ void server(const fs::path& map, const fs::path& savePath, const std::string& po
     viewer::WindowSave save(scene.collision->windows(), savePath, scene.mapPath);
     World world(scene);
     std::array<Peer, clients> peers{};
-    for (auto& peer : peers) peer.id = world.join();
+    SnapshotSchedule schedule(Clock::time_point{});
+    SnapshotSchedule::Loads loads{};
+    for (auto& peer : peers) {
+        peer.id = world.join();
+        peer.phase = SnapshotSchedule::leastLoaded(loads);
+        ++loads[peer.phase];
+    }
     double total = 0;
     for (int tick = 1; tick <= warmup + measured; ++tick) {
         Traffic traffic;
@@ -155,14 +164,20 @@ void server(const fs::path& map, const fs::path& savePath, const std::string& po
         const auto simulation = Clock::now();
         world.step();
         const auto replication = Clock::now();
-        if (tick % 3 == 0)
-            for (auto& peer : peers) sendState(world, scene, peer, traffic);
+        // Use the runtime schedule with a fixed clock, independent of CPU speed.
+        const auto due = schedule.poll(Clock::time_point{} + SnapshotSchedule::slot * (tick - 1), false);
+        int sent = 0;
+        for (auto& peer : peers) {
+            if (batched ? tick % 3 != 0 : !due[peer.phase]) continue;
+            sendState(world, scene, peer, traffic);
+            ++sent;
+        }
         const auto end = Clock::now();
         if (tick > warmup) total += ms(start, end);
         out << tick << ',' << ms(start, simulation) << ',' << ms(simulation, replication) << ','
             << ms(replication, end) << ',' << ms(start, end) << ',' << traffic.bytes << ','
             << traffic.windows << ',' << traffic.largest << ',' << scene.floorplans->residentCount()
-            << ',' << scene.boxes->count() << ',' << scene.groundItems->count() << '\n';
+            << ',' << scene.boxes->count() << ',' << scene.groundItems->count() << ',' << sent << '\n';
     }
     out.close();
     std::cout << "Mean server ms/tick after " << warmup << " warmup ticks = " << total/measured << '\n';
@@ -172,9 +187,10 @@ void server(const fs::path& map, const fs::path& savePath, const std::string& po
 int main(int argc, char** argv) {
     try {
         if (argc == 4 && std::string(argv[1]) == "fixtures") fixtures(argv[2], argv[3]);
-        else if (argc == 6 && std::string(argv[1]) == "server") server(argv[2], argv[3], argv[4], argv[5]);
+        else if (argc == 6 && (std::string(argv[1]) == "server" || std::string(argv[1]) == "server-batched"))
+            server(argv[2], argv[3], argv[4], argv[5], std::string(argv[1]) == "server-batched");
         else throw std::runtime_error("Usage: benchmark_windows fixtures MAP NEW_DIR\n"
-                                      "       benchmark_windows server MAP SAVE 100|100000 NEW_CSV");
+                                      "       benchmark_windows server|server-batched MAP SAVE 100|100000 NEW_CSV");
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

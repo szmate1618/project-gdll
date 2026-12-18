@@ -56,6 +56,10 @@ each other to measure the change when a building receives furniture.
 
 ## Multiplayer
 
+These runs sent all four players' updates together every third tick.
+The [snapshot follow-up](snapshot-scheduling-2026-12-18.md) repeats this
+baseline alongside grouped zombie visibility and staggered updates.
+
 | Four simulated players | Mean ms/tick | Simulation ms | Replication ms | p95 ms | First tick ms | kB/peer per snapshot |
 |---|---:|---:|---:|---:|---:|---:|
 | Intact street | 13.38 | 6.35 | 7.01 | 28.02 | 17 | 49.7 |

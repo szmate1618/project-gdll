@@ -1,6 +1,7 @@
 #include "outgoing_snapshots.hpp"
 #include "fragments.hpp"
 #include "server/replication.hpp"
+#include "server/snapshot_schedule.hpp"
 #include "server/world.hpp"
 #include "client/snapshots.hpp"
 #include "zombie_replication_fixture.hpp"
@@ -16,6 +17,40 @@
 namespace {
 using namespace multiplayer;
 void require(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
+void staggeredSnapshots() {
+    using Schedule = SnapshotSchedule;
+    const auto start = Schedule::Clock::time_point{};
+    Schedule schedule(start);
+    Schedule::Loads loads{};
+    std::array<std::size_t, 4> phase{};
+    for (auto& index : phase) {
+        index = Schedule::leastLoaded(loads);
+        ++loads[index];
+    }
+    require(loads == Schedule::Loads{2, 1, 1}, "Four players must share three send slots");
+    std::array<unsigned, 4> sends{};
+    for (int tick = 0; tick < 60; ++tick) {
+        const auto now = start + tick * Schedule::slot;
+        const auto due = schedule.poll(now, false);
+        require(std::count(due.begin(), due.end(), true) == 1, "Normal slots must have one group due");
+        for (std::size_t i = 0; i < phase.size(); ++i)
+            if (due[phase[i]]) ++sends[i];
+        require(schedule.poll(now + std::chrono::milliseconds(1), false) == Schedule::Due{},
+                "Polling between ticks repeated a snapshot");
+    }
+    require(sends == std::array<unsigned, 4>{20, 20, 20, 20}, "Staggering changed a player's send rate");
+    --loads[phase[1]];
+    require(Schedule::leastLoaded(loads) == phase[1], "A new peer should fill the vacated slot");
+    const Schedule::Due everyone{true, true, true};
+    const auto late = start + std::chrono::seconds(3);
+    require(schedule.poll(late, false) == everyone && schedule.poll(late, false) == Schedule::Due{},
+            "A stall must coalesce old sends into one current update per peer");
+    require(schedule.poll(late, true) == everyone, "Starting sleep must notify all players immediately");
+    for (int step = 1; step < 30; ++step)
+        require(schedule.poll(late + step * Schedule::slot / 30, true) == Schedule::Due{},
+                "Accelerated physics steps must not accelerate network sends");
+    require(schedule.poll(late + Schedule::slot, false) == everyone, "Waking must notify all players immediately");
+}
 void pacedSnapshots() {
     OutgoingSnapshots outgoing;
     // A valid large snapshot at the protocol's maximum prop/door capacities.
@@ -375,7 +410,7 @@ void turning(Scene& scene) {
 int main(int argc, char** argv) {
     try {
         if (argc != 2) throw std::runtime_error("Test asset argument missing");
-        pacedSnapshots(); poseProtocol();
+        staggeredSnapshots(); pacedSnapshots(); poseProtocol();
         Options options; options.map = argv[1]; options.trees = options.forests = false; options.zombieCount = 0;
         windowCommands(options); windows(options);
         Scene scene(options); retiredBoxes(scene, options);

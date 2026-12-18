@@ -51,6 +51,25 @@ float volumeRadius(const glm::mat4& projectionView, glm::vec3 center) {
     }
     return radius + 4; // Enclose the 2 m per-axis snap/time padding below.
 }
+
+// Use the actors' live full bounds, including moving limbs and ragdolls.
+// A cell's nominal X/Z limits do not enclose geometry across its edges.
+viewer::VisibilityBounds envelope(const viewer::ZombieLayer& zombies, const std::vector<std::size_t>& ids) {
+    auto box = zombies.replicationBounds(ids.front());
+    for (std::size_t i = 1; i < ids.size(); ++i) {
+        const auto& bounds = zombies.replicationBounds(ids[i]);
+        box.minimum = glm::min(box.minimum, bounds.minimum);
+        box.maximum = glm::max(box.maximum, bounds.maximum);
+    }
+    // Leave boundary decisions to the original per-actor arithmetic.
+    const auto margin = glm::max(glm::abs(box.minimum), glm::abs(box.maximum)) * 1e-5f + .02f;
+    return {box.minimum - margin, box.maximum + margin};
+}
+
+float farDistance(const viewer::VisibilityBounds& box, glm::vec3 point) {
+    return glm::length(glm::max(glm::abs(point - box.minimum), glm::abs(point - box.maximum)));
+}
+
 }
 
 void selectZombieInterest(viewer::ZombieLayer& zombies, glm::vec3 feet,
@@ -82,9 +101,33 @@ void selectZombieInterest(viewer::ZombieLayer& zombies, glm::vec3 feet,
         shadows.emplace_back(flashlight);
         radius = std::max(radius, volumeRadius(flashlight, feet));
     }
-    zombies.visitReplicationNear(feet, radius, [&](std::size_t id) {
-        const auto& instance = zombies.instances[id];
-        if (instance.removed || instance.asset >= zombies.assets.size()) return true;
+    using Relation = viewer::Frustum::Relation;
+    const auto classify = [&](const viewer::VisibilityBounds& box) {
+        const float distance = boxDistanceSquared(box, feet);
+        if (!view) {
+            if (distance > 240 * 240) return Relation::Outside;
+            return farDistance(box, feet) <= 220 ? Relation::Inside : Relation::Intersecting;
+        }
+        // Every member is eligible if the whole group lies in the near
+        // volume, a shadow volume, or both camera hysteresis bands.
+        if (farDistance(box, feet) <= nearbyThreatRadius) return Relation::Inside;
+        bool overlaps = distance <= nearbyThreatRadius * nearbyThreatRadius;
+        for (const auto& shadow : shadows) {
+            const auto relation = shadow.classify(box.minimum - 2.f, box.maximum + 2.f);
+            if (relation == Relation::Inside) return Relation::Inside;
+            overlaps |= relation != Relation::Outside;
+        }
+        const auto enters = entering->classify(box.minimum, box.maximum);
+        const auto stays = retained->classify(box.minimum, box.maximum);
+        if (enters == Relation::Inside && stays == Relation::Inside &&
+            viewer::zombieCameraDetail(farDistance(box, center), projectionScale, true, view->maxDistance * 1.05f).visible)
+            return Relation::Inside;
+        const bool camera = (enters != Relation::Outside || stays != Relation::Outside) &&
+            viewer::zombieCameraDetail(std::sqrt(boxDistanceSquared(box, center)), projectionScale,
+                                       true, view->maxDistance * 1.15f).visible;
+        return overlaps || camera ? Relation::Intersecting : Relation::Outside;
+    };
+    const auto visible = [&](std::size_t id) {
         const auto& bounds = zombies.replicationBounds(id);
         const bool known = id < previous.size() && previous[id] != 0;
         bool include;
@@ -106,8 +149,21 @@ void selectZombieInterest(viewer::ZombieLayer& zombies, glm::vec3 feet,
                     if (shadow.intersects(minimum, maximum)) { include = true; break; }
             }
         }
-        if (include) selected.push_back(id);
-        return selected.size() < maxVisibleZombies;
+        return include;
+    };
+    zombies.visitReplicationBuckets(feet, radius, [&](const std::vector<std::size_t>& ids) {
+        // Sparse cells cost less to test directly. Keep live bucket order
+        // through the cap, even when accepting the whole group.
+        const auto relation = ids.size() < 4 ? Relation::Intersecting : classify(envelope(zombies, ids));
+        if (relation == Relation::Outside) return true;
+        for (const auto id : ids) {
+            if (relation == Relation::Intersecting && !visible(id)) continue;
+            const auto& instance = zombies.instances[id];
+            if (instance.removed || instance.asset >= zombies.assets.size()) continue;
+            selected.push_back(id);
+            if (selected.size() == maxVisibleZombies) return false;
+        }
+        return true;
     });
 }
 

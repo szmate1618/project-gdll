@@ -32,7 +32,9 @@ apartment street. They also cover the open 100,000-zombie control,
 four simulated multiplayer clients and the cost of loading the same
 interiors through doors or windows. The [interior loading follow-up](benchmarks/interior-loading-2026-12-18.md)
 measures the current placement distance and initial settling sounds with
-100,000 zombies on the same street.
+100,000 zombies on the same street. The [snapshot comparison](benchmarks/snapshot-scheduling-2026-12-18.md)
+separates the cost of selecting zombies from the effect of spreading
+four players' updates across three ticks.
 The optional target requires `GD_MULTIPLAYER`.
 Use a fresh output directory for each fixture set. Copying the viewer there
 keeps graphics preferences beside the regular executable out of the comparison.
@@ -61,6 +63,12 @@ the third field of the two `WALK_BLOCK` lines for completed ms/frame, then
 divide 1,000 by that mean for FPS. On the server, keep the first 120 ticks
 separate for loading and initial replication. Average `total_ms` over ticks
 121–360. The CSV counts encoded bytes across all four peers before transport.
+The `server` mode uses the live three-slot snapshot schedule with a fixed
+clock. Use `server-batched` with the same arguments and a new CSV path to
+send all four updates every third tick with the same visibility code.
+The `peers_sent` column records the number of snapshots built on each tick.
+Both modes send 320 snapshots during the measured 240 ticks. Compare mean
+and p95 tick costs, and count ticks over 16.67 ms.
 The `boxes` column counts ordinary crates. `ground_items` includes furniture,
 loose objects and the initial items already present on an intact street.
 Compare it with the intact run to isolate the items added by furnishing.

@@ -1,6 +1,7 @@
 #include "zombie_spatial_index.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -10,6 +11,34 @@
 namespace {
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
+}
+
+void sharedNeighborhoods() {
+    viewer::ZombieSpatialIndex index;
+    index.reset(7);
+    const std::array<float, 6> initial{5, 25, 45, -15, 65, 26};
+    for (std::size_t i = 0; i < initial.size(); ++i) index.update(i, {initial[i], 0, 5});
+    const auto visit = [&](float x, double radius) {
+        std::vector<std::size_t> ids;
+        index.visitCellsNear({x, 0, 5}, radius, [&](auto id) { ids.push_back(id); return true; });
+        return ids;
+    };
+    using Ids = std::vector<std::size_t>;
+    require(visit(7, 25) == Ids{0, 3, 1, 5}, "Initial candidate order or radius changed");
+    require(visit(24, 25) == Ids{1, 5, 0, 2, 3}, "Nearby player reused another player's ordering or cutoff");
+    require(visit(7, 8) == Ids{0, 3}, "Narrowing the radius leaked the cached outer ring");
+    index.update(1, {6, 0, 5}); // Both cells remain occupied. ID 5 changes slot.
+    require(visit(7, 25) == Ids{0, 1, 3, 5}, "Cached search retained stale membership");
+    index.erase(3);
+    index.update(6, {6, 0, 22});
+    require(visit(7, 25) == Ids{0, 1, 5, 6}, "New or vacated cell was missed");
+    require(visit(7, 65) == Ids{0, 1, 5, 6, 2, 4}, "Expanding the search missed distant members");
+    for (int i = 1; i < 12; ++i)
+        require(visit(i * 500, 60).empty(), "A distant observer inherited earlier candidates");
+    require(visit(24, 25) == Ids{5, 0, 1, 6, 2}, "Returning to an evicted neighborhood changed order");
+    index.reset(1);
+    index.update(0, {30, 0, 5});
+    require(visit(24, 25) == Ids{0}, "A rebuilt population retained previous candidates");
 }
 
 void candidatesAndMovement() {
@@ -160,6 +189,6 @@ void rayWalkMatchesFullScan() {
 }
 
 int main() {
-    try { candidatesAndMovement(); populationGrowthPreservesMembership(); rayCandidates(); rayWalkMatchesFullScan(); std::cout << "Zombie spatial index tests passed\n"; return 0; }
+    try { sharedNeighborhoods(); candidatesAndMovement(); populationGrowthPreservesMembership(); rayCandidates(); rayWalkMatchesFullScan(); std::cout << "Zombie spatial index tests passed\n"; return 0; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

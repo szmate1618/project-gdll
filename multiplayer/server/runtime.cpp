@@ -1,5 +1,6 @@
 #include "runtime.hpp"
 #include "player_sessions.hpp"
+#include "snapshot_schedule.hpp"
 #include "ragdoll_pose_codec.hpp"
 #include "network.hpp"
 #include "world.hpp"
@@ -90,6 +91,8 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
     using Clock = std::chrono::steady_clock;
     struct Peer {
         std::uint32_t id = 0;
+        std::size_t snapshotPhase = 0;
+        std::optional<std::uint64_t> lastSnapshot;
         bool settingsRequested = false;
         VoiceRelay voice;
         std::string name;
@@ -144,6 +147,7 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         // Either can exceed the limit. Keep the complete previous update in flight.
         try {
             if (!network.send(c, world.snapshot(id), false)) return;
+            peer.lastSnapshot = world.tick();
         } catch (const OutgoingMessageTooLarge& error) {
             const auto now = Clock::now();
             if (!peer.oversizedSince) {
@@ -179,10 +183,9 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
     auto timingStart = start;
     double simulationSeconds = 0;
     std::size_t simulationTicks = 0;
-    const auto step = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / 60));
-    auto nextSnapshot = start;
+    const auto step = SnapshotSchedule::slot;
+    SnapshotSchedule snapshots(start);
     auto nextBriefing = start;
-    bool sentSleeping = false;
     std::cout << "Listening on UDP " << network.listeningPort() << " (maximum " << settings.capacity << " players)" << std::endl;
     while (!shouldStop() && (!options.seconds || std::chrono::duration<double>(Clock::now() - start).count() < options.seconds)) {
         const auto messages = network.receive();
@@ -248,6 +251,10 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
                         continue;
                     }
                     sendVoiceRoster();
+                    SnapshotSchedule::Loads loads{};
+                    for (const auto& [other, recipient] : peers)
+                        if (other != c && recipient.id) ++loads[recipient.snapshotPhase];
+                    peer.snapshotPhase = SnapshotSchedule::leastLoaded(loads);
                     sendState(c, peer);
                     std::cout << (hello->attempt ? "Reconnected player " : "Joined player ") << peer.id << std::endl;
                 } else if (const auto* commands = std::get_if<multiplayer::Commands>(&message); commands && peer.id) {
@@ -305,12 +312,9 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
             }
         }
         windowSave.update(std::chrono::duration<double>(now-start).count());
-        const bool sleeping = world.simulationRate() > 1;
-        if (Clock::now() >= nextSnapshot || sleeping != sentSleeping) {
-            for (auto& [c, peer] : peers) if (peer.id) sendState(c, peer);
-            nextSnapshot = Clock::now() + std::chrono::milliseconds(50);
-            sentSleeping = sleeping;
-        }
+        const auto due = snapshots.poll(now, world.simulationRate() > 1);
+        for (auto& [c, peer] : peers)
+            if (peer.id && due[peer.snapshotPhase] && peer.lastSnapshot != world.tick()) sendState(c, peer);
         if (simulationMilliseconds && simulationTicks && now - timingStart >= std::chrono::seconds(1)) {
             simulationMilliseconds(simulationSeconds * 1000 / static_cast<double>(simulationTicks));
             simulationSeconds = 0;

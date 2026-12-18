@@ -201,6 +201,10 @@ struct ZombieLayer {
     // are maintained by owning mutations, independently of camera visibility.
     void visitReplicationNear(glm::vec3 center, float radius,
                               const std::function<bool(std::size_t)>& visitor);
+    // Same conservative search and rank order, exposing the current bucket
+    // for per-view culling before individual actor checks.
+    void visitReplicationBuckets(glm::vec3 center, float radius,
+                                 const std::function<bool(const std::vector<std::size_t>&)>& visitor);
     const VisibilityBounds& replicationBounds(std::size_t id) const { return replicationWorldBounds_.at(id); }
     // Living zombies plus spring-held ragdolls; both use spatial acceleration.
     void queryMeleeNear(glm::vec3 center, float radius, std::vector<std::size_t>& ids);
