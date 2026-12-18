@@ -1047,16 +1047,15 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         drawCropColumns(nearQuery, vegetationOcclusion);
     }
     BeforeTerrain early;
-    bool treesDrawn = false;
     const auto drawVegetation = [&](bool trees, bool volumes) {
         if (trees) drawTrees(nearQuery, false, cameraVisibility_, vegetationOcclusion,
                              cache && distantStats_.refreshed && !restrictedView);
         if (volumes) drawForests(nearQuery, false, cameraVisibility_.forests, vegetationOcclusion);
-        treesDrawn |= trees;
     };
     const auto drawEarlyVegetation = [&](bool trees, bool volumes) {
         frame_stage_profile::Timer vegetation(frame_stage_profile::Stage::vegetation);
         selectBasicShader(true);
+        if (trees) sceneStats_.treeCardOrder = early.cards;
         drawVegetation(trees, volumes);
     };
     {
@@ -1200,7 +1199,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             drawCropRows();
             drawCropColumns(nearQuery, vegetationOcclusion);
         }
-        drawVegetation(!treesDrawn, !early.forestVolumes);
+        drawVegetation(sceneStats_.treeCardOrder == TreeCardOrder::Normal, !early.forestVolumes);
     }
     staticPass_ = StaticPass::All;
     atlasActive_ = false;

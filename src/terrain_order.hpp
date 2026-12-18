@@ -10,6 +10,8 @@ struct BeforeTerrain {
     TreeCardOrder cards = TreeCardOrder::Normal;
 };
 
+inline constexpr BeforeTerrain treesBeforeShading{false, false, TreeCardOrder::BeforeShading};
+
 struct TerrainOrderMode {
     const char* name;
     BeforeTerrain order;
@@ -22,7 +24,7 @@ inline constexpr TerrainOrderMode terrainOrderModes[]{
     {"trees", {false,false,TreeCardOrder::BeforeDepth}},
     {"forest", {false,true,TreeCardOrder::BeforeDepth}},
     {"both", {true,true,TreeCardOrder::BeforeDepth}},
-    {"shading", {false,false,TreeCardOrder::BeforeShading}}
+    {"shading", treesBeforeShading}
 };
 
 } // namespace viewer

@@ -249,6 +249,14 @@ void checkTerrainOrder(viewer::SceneDepthMode mode) {
     viewer::Camera camera;
     camera.setPosition({0,4,0});
     camera.setOrientation(-90,-13);
+    // Both clients inherit the renderer default unless explicitly overridden.
+    for (bool cached : {true,false}) {
+        renderer.setDistantSceneCache(cached);
+        renderer.render(camera, 0, {}, 0);
+        const auto expected = cached ? viewer::TreeCardOrder::BeforeShading : viewer::TreeCardOrder::Normal;
+        require(renderer.sceneStats().treeCardOrder == expected && !renderer.sceneStats().earlyBuildingDraws,
+                "Default tree order must follow deferred terrain shading");
+    }
     for (bool cached : {false,true}) {
         std::vector<unsigned char> reference;
         std::vector<float> depth(320*180), z(depth.size());
@@ -265,6 +273,9 @@ void checkTerrainOrder(viewer::SceneDepthMode mode) {
                         renderer.treeStats().visible==1 && renderer.forestStats().volumes==1,
                         "Draw order omitted the building, tree or forest volume");
                 require(renderer.sceneStats().deferredTerrain==cached,"Draw order changed terrain shading policy");
+                if (trial.order.cards == viewer::TreeCardOrder::Normal)
+                    require(renderer.sceneStats().treeCardOrder == viewer::TreeCardOrder::Normal,
+                            "Explicit late trees must override the default");
             }
         }
     }

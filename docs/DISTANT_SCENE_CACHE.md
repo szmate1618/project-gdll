@@ -101,8 +101,10 @@ opaque draw must be chunked, lit terrain without wall finishes or masks.
 Forest clipping, interior sun occlusion and local lighting keep the
 general path.
 
-The foreground can write terrain depth first, draw the opaque town, then
-shade only terrain samples whose depth still matches. Both draws use
+The foreground can write terrain depth first, draw the opaque town and
+tree cards, then shade only terrain samples whose depth still matches.
+This [default tree order](benchmarks/terrain-order-2026-12-18.md) leaves
+forest columns after terrain. Both terrain draws use
 the same program, index buffer and selected ranges. The second draw
 skips the visibility search. This preserves the first draw's priority at
 equal depth, including where pavement touches the ground.

@@ -1310,17 +1310,17 @@ without changing the horizon or sunlight settings. See the
   `--deferred-terrain` and `--no-deferred-terrain` force the order on or
   off for eligible terrain. A separate daylight building shader keeps wall
   finishes and cutouts while omitting ground textures and water effects.
-- Use `--before-terrain MODE` to test [early forest and building draws](benchmarks/terrain-order-2026-12-18.md)
-  in the standalone viewer. `trees` moves the tree cards, including street
-  trees and shrubs, and `columns` moves the forest volumes. `forest` moves
-  both vegetation passes. `buildings` moves opaque building batches and
-  cutouts. `both` draws buildings, trees and columns before the ground.
-  `shading` moves only tree cards between the depth and colour passes
-  for terrain, so walls and hills can hide them. It keeps the usual order
-  when the renderer shades terrain in one pass.
-  The default is `normal`. This affects the live forward pass on maps
-  with terrain first. Glass, shadows, background captures and the optional
-  surface buffer keep their existing order.
+- The viewer and multiplayer client default to [`shading`](benchmarks/terrain-order-2026-12-18.md).
+  They draw tree cards after opaque buildings and roads but before deferred
+  terrain colour. Hills and walls can hide trees, and visible leaves can
+  hide ground. With single-pass terrain, tree cards still follow the ground.
+- The standalone viewer accepts `--before-terrain normal` to restore the
+  previous order. To draw objects before terrain depth, use `trees` for
+  cards including street trees and shrubs, `columns` for forest volumes,
+  `forest` for both vegetation passes, `buildings` for opaque buildings and
+  cutouts, or `both` for buildings and forests. These modes affect the live
+  forward pass on maps with terrain first. Glass, shadows, background
+  captures and the optional surface buffer keep their existing order.
 
 The [outdoor benchmark](BENCHMARKS.md#outdoor-rendering-experiments) compares
 terrain horizon culling, sun receiver culling and deferred terrain shading

@@ -36,15 +36,14 @@ colour and depth on both refresh and reuse in the first round. See the
 
 ## Forests and buildings before terrain
 
-`benchmark_render_wins --compare-terrain-order` rotates through the usual
-order and five ways to draw objects before terrain. Use six rounds to
+`benchmark_render_wins --compare-terrain-order` rotates through the previous
+`normal` order and five ways to draw objects before terrain. Use six rounds to
 sample each order in every timing slot. In a separate run, use
 `--compare-terrain-shading --distant-cache` to alternate between the
-normal order and tree cards immediately before deferred ground shading.
+original `normal` baseline and the current `shading` default.
 The benchmark writes colour and depth comparisons to `terrain-order.csv`
-for two frames of each view,
-including capture and reuse when the scenery cache is active. The
-[report and commands](benchmarks/terrain-order-2026-12-18.md) combine
+for two frames of each view, including capture and reuse when the scenery
+cache is active. The [report and commands](benchmarks/terrain-order-2026-12-18.md) combine
 the [outdoor cameras](../tests/outdoor_views.txt) with [overhead and
 angled views](../tests/terrain_order_views.txt).
 

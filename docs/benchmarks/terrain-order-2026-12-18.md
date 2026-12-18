@@ -1,16 +1,17 @@
 # Drawing forests and buildings before terrain
 
-Try **`--before-terrain shading`** for a route through woods and town.
+The viewer and multiplayer client now default to **`shading`**.
 It saved 0.40–0.81 ms of GPU time inside two forests and 1.22–1.58 ms
 above the canopy at 1080p. Moving both buildings and forests ahead of
 all terrain work also helped those views, but it cost 0.32 ms in a
-clearing and 0.21 ms on a street. The usual order remains the default.
+clearing and 0.21 ms on a street. The tables use the previous `normal`
+order as their baseline.
 The standalone viewer accepts `--before-terrain` with these
 [mode names](../../src/terrain_order.hpp).
 
 ## What moves
 
-The [live forward pass](../../src/renderer.cpp) normally draws terrain
+In the baseline, the [live forward pass](../../src/renderer.cpp) draws terrain
 before the town, then tree cards and forest columns. In all twelve daytime
 views with the wide scenery cache enabled, the [terrain policy](../../src/renderer_water.cpp)
 already wrote terrain depth, drew buildings and roads, then shaded ground
@@ -18,13 +19,13 @@ only where its depth still matched. Moving buildings ahead of that first
 depth pass gives them little extra ground shading to save. Buildings
 hidden by hills can also cost more to draw.
 
-Trees normally arrive after ground shading. Where the canopy covers much of
-the view, the solid parts of the cards can reject ground pixels early.
+Drawing trees before ground shading lets the opaque parts of the canopy
+reject ground pixels early.
 On a hillside or behind walls, the opposite order can save tree work.
 These are explanations consistent with the timings. The benchmark measures
 whole renders and does not count rejected fragments.
 
-* `normal` keeps the existing order.
+* `normal` restores the previous order.
 * `buildings` advances the opaque and cutout building batches immediately
   following terrain, stopping before paving or water.
 * `columns` advances just the textured forest volumes.

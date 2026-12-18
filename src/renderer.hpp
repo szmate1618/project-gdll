@@ -114,6 +114,7 @@ struct SceneRenderStats {
     bool fullyCovered = false, portalVisibility = false;
     std::size_t horizonBatches = 0, sunTrees = 0;
     bool deferredTerrain = false;
+    TreeCardOrder treeCardOrder = TreeCardOrder::Normal;
     std::size_t earlyBuildingDraws = 0;
     std::size_t specializedCrowdTriangles = 0;
     struct {
@@ -716,7 +717,7 @@ private:
     TerrainHorizon* terrainHorizon_ = nullptr;
     bool sunReceiverCulling_ = false;
     std::optional<bool> deferredTerrainOverride_;
-    BeforeTerrain beforeTerrain_;
+    BeforeTerrain beforeTerrain_ = treesBeforeShading;
     struct WaterFace {
         std::size_t triangle;
         bool doubleSided;

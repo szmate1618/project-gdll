@@ -152,7 +152,7 @@ struct Options {
     bool noGuardrails = false;
     bool terrainHorizon = true, sunReceiverCulling = true;
     std::optional<bool> deferredTerrain;
-    viewer::BeforeTerrain beforeTerrain;
+    std::optional<viewer::BeforeTerrain> beforeTerrain;
     bool roofBatching = true;
     bool wallBatching = true;
     bool distantSceneCache = true;
@@ -635,8 +635,8 @@ void printHelp() {
               << "  --no-terrain-horizon Disable default terrain ridge culling of buildings\n"
               << "  --no-sun-receiver-culling Disable default sunlight receiver culling\n"
               << "  --deferred-terrain / --no-deferred-terrain  Force late terrain shading on or off (default: automatic)\n"
-              << "  --before-terrain MODE  Draw buildings, columns, trees, forest or both early (default normal)\n"
-              << "                         shading moves trees just before deferred terrain colour\n"
+              << "  --before-terrain MODE  shading (default) draws trees just before deferred terrain colour\n"
+              << "                         normal draws trees after terrain. Other modes are buildings, columns, trees, forest and both\n"
               << "  --benchmark-terrain-order 0|1  Alternate terrain modes every 12 walk frames, starting off or on\n"
               << "  --street-trial NAME  Override combined defaults with control or one isolated trial:\n"
               << "                       clip-overlay, adaptive-scenery, early-crowd, cached-terrain or cache-hud\n"
@@ -2418,7 +2418,7 @@ int run(const Options& options) {
     }
     renderer.setSunReceiverCulling(options.sunReceiverCulling);
     renderer.setDeferredTerrain(options.deferredTerrain);
-    renderer.setBeforeTerrain(options.beforeTerrain);
+    if (options.beforeTerrain) renderer.setBeforeTerrain(*options.beforeTerrain);
     renderer.setRoofBatching(options.roofBatching);
     app.distantSceneCache = options.distantSceneCache;
     renderer.setSceneryAtlas(options.graphics.sceneryAtlas);
