@@ -77,6 +77,7 @@ struct MissionOptions {
     std::string title = "Scenario briefing", description = "Prepare your team, then begin the mission.";
     std::string campaignRun;
     std::filesystem::path campaignDirectory;
+    bool persistentWindows = false;
 };
 class World {
 public:

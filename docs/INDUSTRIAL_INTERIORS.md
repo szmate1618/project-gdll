@@ -2,8 +2,8 @@
 
 These profiles use the normal runtime floorplan and ground-item systems. They
 do not require map regeneration or a saved demonstration room. Opening an
-eligible building streams its supported layout; its first furnishing attempt
-creates native physical props for the session.
+eligible building streams its supported layout. Approaching within 3 m or
+entering triggers the first furnishing attempt for the session.
 
 ## Source evidence and layouts
 

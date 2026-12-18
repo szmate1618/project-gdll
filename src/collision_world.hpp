@@ -12,6 +12,7 @@
 
 namespace viewer {
 class DoorLayer;
+class WindowLayer;
 class BoxLayer;
 class VehicleLayer;
 struct TreeLayer;
@@ -21,6 +22,7 @@ struct StaticCollisionFace {
     std::array<glm::vec3, 3> vertices;
     bool hardSurface = false; // Walls/floors/ceilings; unclassified static geometry defaults soft.
     bool terrain = false; // Rendered terrain/roads; excludes buildings and vegetation.
+    std::size_t windowWall = SIZE_MAX; // Original wall draw for locally replaceable masonry.
 };
 
 struct Contact {
@@ -40,7 +42,9 @@ struct ContactVisitor {
     bool operator()(const Contact& contact) const { return receive(context, contact); }
 };
 
-enum class ContactPolicy { complete, walking, player, zombie, seatedLean };
+// Both zombie movement policies use solid walls at windows too short to walk
+// through. Clearance probes and lunging movement omit player body contacts.
+enum class ContactPolicy { complete, walking, player, zombie, zombieEnvironment, seatedLean };
 
 // Borrowed, synchronous character obstacles. Player queries see living NPC
 // bodies; zombie queries see players. Complete scene queries stay separate
@@ -136,6 +140,14 @@ public:
     CollisionWorld(const CollisionWorld&) = delete;
     CollisionWorld& operator=(const CollisionWorld&) = delete;
 
+    // Install once, after door splitting and before constructing visibility or physics meshes.
+    void enableWindows(Model& model);
+    WindowLayer* windows() const;
+    // Cast one otherwise unclaimed pellet. Stop at the first opaque obstruction.
+    bool shootWindow(glm::vec3 origin, glm::vec3 direction, float projectionY,
+                     std::uint32_t tick, float range = 10000.f) const;
+    // Test the same projection-specific wall alternatives as firearm traces.
+    bool lineOfSight(glm::vec3 origin, glm::vec3 target, float projectionY) const;
     // Optional extra clearance (meters) against steep building wall faces only.
     // Does not inflate floors, props, door panels, trunks or rendered geometry.
     std::vector<Contact> contacts(glm::vec3 feet, float radius, float height,

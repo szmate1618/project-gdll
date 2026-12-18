@@ -22,9 +22,9 @@ public:
     InteriorObjects& operator=(const InteriorObjects&) = delete;
     std::size_t populate(std::size_t door, const CollisionWorld& collision,
                          PhysicsScene& scene, BoxLayer& boxes);
-    // Called after floorplan streaming, including pinned mission interiors.
-    // Apartment attempts persist through streaming and are independent of the
-    // floorplan revision. Buildings without household furnishings retain boxes.
+    // Call after streaming, including on steps with no floorplan changes.
+    // Only approaching players request contents. A pin or a support point
+    // can keep the structure resident without spawning any physical objects.
     std::size_t furnish(const FloorplanLayer& floorplans, const CollisionWorld& collision,
                         PhysicsScene& scene, BoxLayer& boxes, GroundItems& items,
                         std::size_t maximumBoxes = std::numeric_limits<std::size_t>::max(),

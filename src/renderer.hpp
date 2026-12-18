@@ -1,6 +1,7 @@
 #pragma once
 
 #include "opengl.hpp"
+#include "window_shards.hpp"
 #include "graphics_settings.hpp"
 #include "rain_effects.hpp"
 #include "weather.hpp"
@@ -77,6 +78,8 @@ class GpuTimer;
 class DoorLayer;
 class FloorplanLayer;
 class CameraOcclusion;
+class WindowLayer;
+class CollisionWorld;
 class SceneryAtlas;
 enum class SceneryStage;
 class BoxLayer;
@@ -166,6 +169,7 @@ public:
     std::optional<ZombieShotTrace> traceZombieShot(glm::vec3 origin, glm::vec3 direction,
                                                  const CollisionWorld& world);
     void updateDoors(const DoorLayer& doors);
+    void updateWindows(const CollisionWorld& collision, double seconds);
     void updateFloorplans(const FloorplanLayer& layer);
     // Refresh cached poses after physics or spawning. The source must outlive
     // this renderer; unchanged revisions retain meshes and visibility bounds.
@@ -425,6 +429,17 @@ private:
         std::vector<GLuint> textures;
         std::vector<Material> materials;
     };
+    bool drawWindowBuilding(std::size_t draw);
+    void drawWindowShards(glm::vec3 eye);
+    struct WindowMesh { ModelGPU gpu; std::uint64_t revision=0; bool visible=false; };
+    std::unordered_map<std::size_t,WindowMesh> windowMeshes_;
+    const CollisionWorld* windowWorld_=nullptr;
+    double windowSeconds_=0;
+    WindowShards shards_;
+    ModelGPU shardMesh_;
+    std::size_t shardCapacity_=0;
+    MeshGPU& bindWindowMesh(ModelGPU& gpu);
+    void streamWindowMesh(ModelGPU& gpu, const Primitive& mesh);
     struct TreeGPUInstance {
         glm::mat4 transform;
         TreeCanopyShade canopy;

@@ -1,8 +1,11 @@
 #include "outgoing_snapshots.hpp"
 #include "fragments.hpp"
 #include "server/replication.hpp"
+#include "server/world.hpp"
 #include "client/snapshots.hpp"
 #include "zombie_replication_fixture.hpp"
+#include "../../tests/window_fixture.hpp"
+#include "window_layer.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <array>
 #include <cmath>
@@ -204,6 +207,142 @@ void retiredBoxes(Scene& scene, const Options& options) {
     require(client.boxes->count() == 3 && client.boxes->active(2) && !client.boxes->active(0),
             "Later snapshots must not resurrect retired bodies or shift IDs");
 }
+void windowCommands(Options options) {
+    options.cars=false;
+    Scene scene(options);
+    scene.floorplans.reset();
+    scene.collision.reset();
+    scene.model=window_fixture::house();
+    scene.doors=std::make_unique<viewer::DoorLayer>(viewer::prepareDoorPanels(scene.model),scene.physics);
+    scene.collision=std::make_unique<viewer::CollisionWorld>(scene.model,std::vector<viewer::TrunkCollider>{},scene.doors.get());
+    scene.collision->enableWindows(scene.model);
+    scene.floorplans=std::make_unique<viewer::FloorplanLayer>(scene.model,*scene.doors,*scene.collision);
+    const auto& layer=*scene.collision->windows();
+    scene.spawnEye=layer.leaf(4).center+glm::vec3(0,.2f,1);
+    World world(scene);
+    auto id=world.join();
+    for (int i=0;i<5;++i) world.step(); // Let the startup input buffer expire.
+    Command command;
+    command.movement.yawDegrees=-90;
+    command.left=true;
+    command.firearmShot=FirearmShot{0,{}};
+    const auto send=[&] {
+        ++command.sequence;
+        const auto packet=encode(Commands{{command}});
+        world.submit(id,std::get<Commands>(decode(packet.data(),packet.size())));
+        world.step();
+    };
+    send();
+    require(layer.state(4).broken() && !layer.state(5).broken(),"server missed first glass on explicit actor miss");
+    command.firearmShot.reset();
+    command.objectHandling=true;
+    command.left=false;
+    command.movement.yawDegrees=-58;
+    send();
+    command.left=true; command.drag.y=60;
+    send();
+    require(!world.players().at(id).interaction.grabbedWindow() && !layer.state(5).angle,
+            "server let an outside player open the closed neighboring leaf");
+    // Normal spawn selection deliberately excludes building interiors.
+    id=world.join();
+    const auto right=layer.leaf(5).center;
+    auto& indoor=const_cast<ServerPlayer&>(world.players().at(id));
+    indoor.controller.teleport({right.x,.05f,right.z-.8f});
+    for (int i=0;i<5;++i) world.step();
+    require(indoor.camera.position().z<right.z,"window test player did not stay inside");
+    command={};
+    command.objectHandling=true;
+    command.movement.yawDegrees=90;
+    send();
+    command.left=true; command.drag.y=-60;
+    send();
+    require(world.players().at(id).interaction.grabbedWindow()==5 && layer.state(5).angle &&
+            !layer.state(4).angle && layer.leaf(5).center.z<layer.opening(5).center.z,
+            "server grip did not swing the neighboring sash inward");
+    const auto snapshot=world.snapshot(id);
+    require(snapshot.windows.size()==2,"command changes missing from world snapshot");
+}
+void windows(const Options& options) {
+    Scene host(options), client(options);
+    auto model=window_fixture::house();
+    // Replication only needs the same opening catalog at both ends.
+    // Extend it beyond a full snapshot to exercise prefix acknowledgements.
+    for (const auto& draw:model.draws) if (draw.name=="building_house_windows") {
+        auto& mesh=model.primitives[draw.primitive];
+        const auto source=mesh;
+        for (std::size_t row=1;row<=maxWindowUpdates/8;++row) {
+            for (auto index:source.indices) mesh.indices.push_back(index+mesh.vertices.size());
+            for (auto v:source.vertices) {
+                v.position.y+=row*6.f;
+                mesh.vertices.push_back(v);
+            }
+        }
+    }
+    host.collision->enableWindows(model);
+    client.collision->enableWindows(model);
+    auto& glass=*host.collision->windows();
+    auto& copy=*client.collision->windows();
+    Replication peer;
+    Snapshot base; base.tick=60;
+    glass.setAngle(4,31);
+    require(peer.snapshot(host,{},base).windows.size()==1,"missing first sash change");
+    glass.setAngle(5,67);
+    const auto left=glass.leaf(4);
+    glass.shatter({4,left.point(-.12f,.1f),1,true},-left.outward,60);
+    glass.setAngle(4,0);
+    peer.acknowledgeSnapshot(61); // No such offer, first packet dropped.
+    base.tick=63;
+    const auto retry=peer.snapshot(host,{},base);
+    require(retry.windows.size()==2,"lost window changes must retry with latest pose");
+    const auto bytes=encode(retry);
+    Snapshots playback;
+    require(playback.push(std::get<Snapshot>(decode(bytes.data(),bytes.size())),1),"window packet rejected");
+    peer.acknowledgeSnapshot(63);
+    base.tick=66;
+    require(peer.snapshot(host,{},base).windows.empty(),"acknowledged windows repeated");
+    glass.setAngle(5,55);
+    base.tick=69;
+    const auto next=peer.snapshot(host,{},base);
+    require(next.windows.size()==1 && next.windows.front().id==5,"unrelated window resent");
+    require(playback.push(next,1.1) && !playback.push(retry,1.2),"stale packet accepted");
+    playback.apply(client,1.2);
+    const auto state=copy.state(4);
+    require(state.broken() && state.breakAngle==3100 && !state.angle && state.u==glass.state(4).u &&
+            state.v==glass.state(4).v && state.breakTick==60 && !state.outward &&
+            !copy.state(5).broken() && copy.state(5).angle==5500,"lost independent sash or impact data");
+    require(copy.leaf(5).center==glass.leaf(5).center && copy.leaf(5).center.z<copy.opening(5).center.z &&
+            copy.leaf(4,state.breakAngle).center==left.center && left.center.z<copy.opening(4).center.z,
+            "client lost the inward pose of the moving or shattered leaf");
+    playback.resetConnection(client);
+    require(!copy.hasCutouts(),"connection retained old glass");
+    Replication late;
+    const auto join=late.snapshot(host,{},base);
+    playback.push(join,2); playback.apply(client,2);
+    require(copy.state(4).broken() && copy.state(5).angle==5500,"late join lost changed windows");
+    auto invalid=join;
+    invalid.windows.front().angle=9001;
+    bool rejected=false;
+    try { encode(invalid); } catch (const std::runtime_error&) { rejected=true; }
+    require(rejected,"impossible window angle encoded");
+    base.tick=72; ++base.missionAttempt;
+    glass.reset();
+    playback.push(late.snapshot(host,{},base),2.1); playback.apply(client,2.1);
+    require(!copy.hasCutouts(),"new attempt kept old glass");
+    for (std::uint32_t id=0;id<maxWindowUpdates+2;++id) glass.setAngle(id,10);
+    late.resetWindows();
+    base.tick+=3;
+    auto first=late.snapshot(host,{},base);
+    require(first.windows.size()==maxWindowUpdates,"window snapshot cap");
+    glass.setAngle(0,0); // Closed while the earlier open state was in flight.
+    late.acknowledgeSnapshot(base.tick);
+    base.tick+=3;
+    auto rest=late.snapshot(host,{},base);
+    require(rest.windows.size()==3 && rest.windows.back().id==0 && !rest.windows.back().angle,
+            "acknowledging a full batch swallowed pending leaves or newer close");
+    playback.push(std::move(first),3); playback.push(std::move(rest),3.1); playback.apply(client,3.1);
+    require(!copy.state(0).angle && copy.state(1).angle==1000 && copy.state(maxWindowUpdates+1).angle==1000,
+            "late join did not combine multiple batches");
+}
 void turning(Scene& scene) {
     scene.zombies = viewer::ZombieLayer{};
     scene.zombies.assets.emplace_back(); scene.zombies.instances.emplace_back();
@@ -238,6 +377,7 @@ int main(int argc, char** argv) {
         if (argc != 2) throw std::runtime_error("Test asset argument missing");
         pacedSnapshots(); poseProtocol();
         Options options; options.map = argv[1]; options.trees = options.forests = false; options.zombieCount = 0;
+        windowCommands(options); windows(options);
         Scene scene(options); retiredBoxes(scene, options);
         for (const auto kind : {PhysicalPose::corpse, PhysicalPose::blast, PhysicalPose::vehicle, PhysicalPose::attack})
             poseCadence(scene, kind);

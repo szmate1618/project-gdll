@@ -244,6 +244,16 @@ with the material/surface and sound parameters; replicas never infer hits from
 snapshot pose corrections. Acoustic sidecars participate in content fingerprints
 and retain LF line endings.
 
+Newly generated [interior furnishings and crates](FURNITURE.md) can bump
+into the floor and one another while the physics simulation settles them.
+For each new body, passive contact with static scenery or another untouched
+body placed in the same step produces no playback, AI noise or multiplayer
+sound event. A grab, push, impulse, repositioning or collision with an outside
+moving body restores normal impact processing immediately. The quiet period
+ends at first sleep or after three simulated seconds, whichever comes first.
+Ordinary dropped items remain audible throughout. Suppressed contacts consume
+neither the per-body cooldown nor a playback slot.
+
 See [credits and source crops](../assets/audio/CREDITS.md#material-impact-recordings).
 The source pairs represent different objects and were selected from their stated
 surface descriptions; they still need listening/timbre review on an audio device.

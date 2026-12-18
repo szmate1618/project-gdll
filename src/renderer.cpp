@@ -351,6 +351,9 @@ void Renderer::release() noexcept {
     releaseModel(model_);
     releaseModel(boxModel_);
     releaseModel(floorplanModel_);
+    for (auto& entry:windowMeshes_) releaseModel(entry.second.gpu);
+    windowMeshes_.clear();
+    releaseModel(shardMesh_);
     for (auto& model : grenadeModels_) releaseModel(model);
     releaseWoundContents();
 
@@ -1322,7 +1325,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                        groundSource_->liquidDrops(),groundSource_->liquidStains());
         selectBasicShader(true);
     }
-    if (!transparentScene_.empty()) {
+    if (!transparentScene_.empty() || windowWorld_) {
         // A ground page can replace the program normally prepared with opaque town geometry.
         if (sceneStats_.world.ground) prepareTownShader();
         else selectTownShader();
@@ -1331,9 +1334,10 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
         for (const auto index : transparentScene_) {
-            draw(sceneDraws_[index]);
+            if (!drawWindowBuilding(index)) draw(sceneDraws_[index]);
             ++sceneStats_.drawCalls;
         }
+        drawWindowShards(camera.position());
         glDepthMask(GL_TRUE);
         selectBasicShader(true);
     }

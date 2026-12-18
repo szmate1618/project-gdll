@@ -349,6 +349,7 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     }
     if (trees) undergrowth = viewer::UndergrowthIndex(*trees);
     collision = std::make_unique<viewer::CollisionWorld>(model, trunks, doors.get(), o.collideTerrainOverlays);
+    collision->enableWindows(model);
     if (trees && role == SceneRole::Authority) collision->setShrubCover(*trees);
     collision->setBoxes(boxes.get());
     collision->setItemBoxes(&groundItems->collisionBodies());

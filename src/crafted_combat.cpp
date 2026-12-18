@@ -2,6 +2,8 @@
 #include "crafted_melee_geometry.hpp"
 #include "crafted_swing.hpp"
 #include "melee_swing.hpp"
+#include "melee_windows.hpp"
+#include "window_layer.hpp"
 #include "melee_thrust.hpp"
 #include "collision_world.hpp"
 #include "dog_hit_query.hpp"
@@ -54,10 +56,8 @@ void CraftedCombat::update(SwordMelee& swing,const Item& item,const ItemGrip& gr
     if (zombies) zombies->queryLivingNear(camera.position(),reach + 2.f,candidates);
     ZombieMeleeQuery zombieContacts(zombies,candidates,animationSeconds);
     DogMeleeQuery dogContacts(dogs,camera.position(),reach,animationSeconds);
-    std::vector<MeleeCollider> solids;
     const auto minimum=camera.position()-glm::vec3(reach),maximum=camera.position()+glm::vec3(reach);
-    for (const auto& face:world.staticFaces(minimum,maximum))
-        solids.push_back(meleeCollider(face.vertices.data(),3,0,glm::dmat4(1)));
+    auto solids=meleeSceneFaces(world,minimum,maximum);
     for (const auto& [id,trunk]:world.staticTrunks(minimum,maximum)) {
         (void)id;
         const std::array<glm::vec3,2> points{{trunk.base+glm::vec3(0,trunk.radius,0),
@@ -111,6 +111,11 @@ void CraftedCombat::update(SwordMelee& swing,const Item& item,const ItemGrip& gr
             auto pose=swing.pose(startedAt_); pose.elapsed=sampled_;
             const auto motion=sampleMeleeAttack(pose,swing.playbackRate()).transformed(eyeToWorld);
             const auto velocity=playerVelocity+motion.velocityAt(hit.point);
+            if (hit.type==ContactType::World && world.windows()) {
+                const auto normal=glm::dot(hit.normal,velocity)>0?hit.normal:-hit.normal;
+                world.windows()->impact(hit.point,normal,glm::dot(velocity,normal),properties.massKg,
+                                        std::uint32_t(std::llround(seconds*60)));
+            }
             const auto targetVelocity=hit.type==ContactType::Zombie ? zombies->instances[hit.id].locomotionVelocity :
                 hit.type==ContactType::Dog ? dogs->instances[hit.id].locomotionVelocity : glm::vec3(0);
             const auto impact=pose.attack==MeleeAttack::Thrust ?

@@ -7,6 +7,7 @@
 #include "zombie_melee_query.hpp"
 #include "crafted_swing.hpp"
 #include "melee_swing.hpp"
+#include "melee_windows.hpp"
 #include "inventory/item.hpp"
 #include <algorithm>
 #include <cmath>
@@ -102,7 +103,8 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
             meleeSweep(edge.data(), edge.size(), previous, previous)}, zombieContacts, dogContacts);
     }
     initialOverlaps_.excludeDogs(dogContacts);
-    if (candidates.empty() && dogContacts.empty()) { sampled_ = end; return; }
+    const MeleeWindows glass(world,camera.position());
+    if (candidates.empty() && dogContacts.empty() && glass.empty()) { sampled_ = end; return; }
     // Sub-centimetre angular steps keep the 5 cm leading edge independent of
     // input/frame cadence. Resolve all contacts in time order before mutating.
     while (sampled_ < end) {
@@ -118,6 +120,11 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
         auto cuts = explicitDamage && *explicitDamage == 0 ? std::vector<AxeContact>{} : contacts(edgeSweep, true, sampled_, next);
         std::sort(cuts.begin(), cuts.end(), order);
         const float stop = main.empty() ? next : main.front().elapsed;
+        if (!glass.empty()) {
+            const auto motion=sampleMeleeSwing(axe.pose(startedAt_).direction,next,axe.playbackRate()).transformed(eyeToWorld);
+            glass.strike(headSweep,motion,playerVelocity,item?item->inventory().model.massKg:1.5f,
+                         seconds,(stop-sampled_)/(next-sampled_));
+        }
         if (zombies) for (const auto& hit : cuts) {
             if (hit.elapsed > stop) break;
             if (severed_.count(hit.id)) continue;

@@ -1,4 +1,5 @@
 #include "session.hpp"
+#include "window_layer.hpp"
 #include "building_appearance.hpp"
 #include "connection.hpp"
 #include "combat_camera_feedback.hpp"
@@ -1331,6 +1332,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                             }, &frameFirearmImpacts, [&](glm::vec3 origin, glm::vec3 direction) {
                                 return graphics.renderer->traceDogShot(origin,direction,*scene.collision);
                             }, in.shotInaccuracy.sample(hipFireSpread()));
+                    frameFirearmShot->scope=std::uint8_t(aim.viewMode());
                     nextCommand.firearmShot = frameFirearmShot;
                 }
                 // Predict presentation before enqueueing so its mist marker is
@@ -1422,6 +1424,10 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 network.send(connection, outgoing, false);
                 accumulator -= 1.0 / 60;
             }
+        }
+        if (auto* windows=scene.collision->windows()) {
+            const auto eye=prediction.ready()?prediction.eye():scene.spawnEye;
+            windows->setObservers({{eye,in.camera.projection(1)[1][1]}});
         }
         scene.floorplans->update({prediction.ready() ? prediction.eye() : scene.spawnEye});
         snapshots.apply(scene, now);
@@ -1522,6 +1528,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 graphics.gpuTimer->begin();
                 const auto renderStart = Clock::now();
                 renderer.updateFloorplans(*scene.floorplans);
+                renderer.updateWindows(*scene.collision,snapshots.animationSeconds());
                 const auto& birdPoses = birds.sample(snapshots.animationSeconds());
                 if (in.inSleepSession) renderer.renderBlack();
                 else renderer.render(viewCamera, snapshots.animationSeconds(), [&] {

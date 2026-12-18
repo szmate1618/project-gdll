@@ -1172,10 +1172,10 @@ patterns fade between 48 and 100 m. Foundation, corner and roofline shading
 remain through the facade detail range (normally 120 m, extended by zoom).
 The foundation band follows the main floor on sloped sites.
 
-All finishes use one repeating 512 × 512 texture for surface detail. Frames,
-crossbars, sills and inset shading still use the two shared 128 × 128 window
-textures, with 40% opacity at pane centers. The finishes add no geometry,
-draw calls or shadow passes. Map files, collision and openings stay unchanged.
+All finishes use one repeating 512 × 512 texture for surface detail. Single
+and paired windows share four 128 × 128 textures (light and dark frames for
+each layout), with 40% opacity at pane centers. The building identity selects
+the layout consistently because most generated openings have the same size.
 
 At load time the renderer merges fixed roofs, entrance ramps and landings, and
 balcony railings by material and 128 m world X/Z cell. Roofs and entrances use
@@ -2976,6 +2976,28 @@ A click that misses all reachable objects keeps normal mouse look. Skill
 clicks never shoot. Switching actions or camera, opening a menu, releasing the
 cursor with Home, or losing window focus cancels the grip and any charged throw.
 
+**Windows** use the same 1.5 m reach and left-button grip. Aim at the
+glass or the movable frame of one leaf. From inside, pull down to swing
+it into the room (up to 90°) and push up to close it. From outside, you
+can grip only an already open leaf. Push up to open it further or pull
+down to close it. Closing it releases the outside grip and latches it.
+Grab the remaining frame to move a broken leaf. Each half of a double
+window has its own hinge, latch and glass.
+
+A bullet shatters the entire pane it hits and stops there. Fast rigid bodies,
+axe and sword swings, and crafted tools can also break glass at a normal
+speed of at least 2.5 m/s and an impact energy of at least 8 J. Frames stay
+solid. Eight large fragments spread from the hit and settle on nearby surfaces,
+including streamed upper floors. They are visual debris with no pickup or
+collision. Nearby debris is reconstructed from the impact when you return.
+The viewer keeps settled fragments for openings within 40 m of the camera.
+It updates individual panes as you move or as their supporting floors load
+and unload.
+
+Changes last for the session. Use `--window-save FILE` to keep them across
+viewer runs. The viewer saves changes every five seconds and at normal exit.
+Use a separate file for each map. A save from a different map is rejected.
+
 You can also **hold either Alt key** for temporary Object handling on foot.
 The equipped weapon stays selected and is lowered while Alt is held; firing,
 punching, reloading and scope clicks are disabled during this gesture. Releasing
@@ -3096,9 +3118,12 @@ crowd spacing. Ordinary travel and perception resume on waking. Guard positions
 are excluded from this unoccluded sleeper tripwire; their zombie alerts use the
 bounded head-visibility scans instead.
 
-Opening a building loads its floorplan and populates its interior for the
-session. Residential rooms receive household furniture first. Buildings without
-usable household furnishings retain untextured brown boxes, with a random target of 12–36 props:
+An open door or window, or a broken pane, can load a building's structure
+at 20 m. Furniture and crates appear when you enter or come within 3 m of
+the building. Apartment blocks [furnish individual flats](FURNITURE.md)
+as you approach on the same storey. Residential rooms receive household
+furniture first. Buildings without usable household furnishings receive
+untextured brown boxes. The game attempts to place 12–36 props, with
 75% small crates (25–65 cm per side), 18% medium boxes, and 7% tall cabinet-sized
 boxes (1.65–2.15 m high). Placement may yield fewer in cramped buildings. Boxes
 stay inside the roof footprint, avoid courtyards and walls, clear all door hinge
@@ -3106,7 +3131,7 @@ sweeps and approaches, and rest on the published terrain. Grabbing another door
 in the same building preserves the existing objects; populations last for the
 current viewer session.
 
-Once the opened building's floorplan is resident, residential rooms receive
+When furnished, residential rooms receive
 a sofa, dining table and chairs, beds with separate pillows, and kitchen
 cupboards where they fit. Wardrobes, refrigerators, cookers, washing machines,
 toilets and freestanding shelving units extend the household set. Mugs, plates,
@@ -4083,8 +4108,21 @@ openings and flush brown doors and blue glass with 60% transparency. Within
 120 m by default, the original opaque walls are replaced by the detailed walls
 and panels together. Both scope views extend this range and retain frustum
 culling. Walking collision cuts the doorways out of the original wall triangles
-and queries the door panels at their current Box3D poses. Windows remain solid.
-Building shadows continue to use the original closed shell.
+and queries the door panels at their current Box3D poses. Closed intact glass
+uses the solid wall. An open or broken leaf cuts only its own opening and
+retains collision on the moving frame and any intact glass. Player movement,
+melee and rigid bodies share the cut wall triangles. Moving an already open
+sash leaves the cut unchanged. Beyond the building's current detail range the
+solid wall returns. Shots cannot break distant glass there. Returning restores
+the previous state. Building shadows continue to use the original closed shell.
+
+Standing zombies cannot walk through the standard 1.2 m windows. Movement
+and passing-space checks use the wall with its doorways already cut, skipping
+flush window frames. They still test panels and rails swung into rooms.
+If any open or broken window is tall enough for the body, these queries fall
+back to detailed collision. Sight, shots and hand attacks still use the real
+openings in either case.
+
 Family houses receive streamed runtime floorplans; other buildings retain their
 empty shells. Eligible footprints can have approximately perpendicular/parallel
 walls, including modest recesses and extensions. Walls may deviate by up to
@@ -4096,7 +4134,8 @@ The standalone `godollo_viewer` enables the same deterministic
 room and staircase generator as multiplayer, with no extra option or map
 regeneration. Walk near an eligible house (F9 enters walking mode), select
 **Object handling** in slot **0**, then grab and pull an exterior door open.
-Within 20 metres of the open door, the house receives its entry-area rolls,
+The house loads when you come within 20 metres of an open door, an open
+window or a broken pane. It receives its entry-area rolls,
 1–3 living rooms, optional side rooms preferably about 2 metres wide, and any
 staircases with floor openings. The [visible steps](FLOORPLANS.md#stair-treads)
 share a continuous collision ramp for smooth camera movement. The interior

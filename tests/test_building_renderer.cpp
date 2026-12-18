@@ -2,6 +2,9 @@
 #include "building_appearance.hpp"
 #include "door_layer.hpp"
 #include "physics_world.hpp"
+#include "window_fixture.hpp"
+#include "collision_world.hpp"
+#include "window_layer.hpp"
 
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -441,7 +444,7 @@ void checkBuildingAppearance() {
     }
     const auto textures = model.textures.size();
     viewer::prepareBuildingAppearance(model);
-    require(textures <= 3 && model.textures.size() == textures, "Facade textures must be shared and reusable");
+    require(textures == 3 && model.textures.size() == textures, "Facade textures must be shared and reusable");
 
     viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
     renderer.setShadows(false);
@@ -472,8 +475,8 @@ void checkBuildingAppearance() {
             "The main floor must anchor the foundation band and the roof must shade the upper wall");
     const auto pane = pixel(camera, {.7f, 2, -6});
     const auto bar = pixel(camera, {1, 2, -6});
-    require(pane.g > pane.r + 100 && std::abs(bar.g - bar.r) < 30,
-            "Window panes must reveal the background while the center bar remains opaque");
+    require(pane.g > pane.r + 100 && bar.g > bar.r + 100,
+            "Single window must reveal the background across its full width");
     camera.setPosition({0, 2, 6});
     renderer.render(camera);
     require(glm::length(pixel(camera, {1, 2, -6}) - wall) < 3,
@@ -639,6 +642,60 @@ void checkSceneOrdering() {
     }
 }
 
+void checkWindowLeaves(const std::filesystem::path& capture) {
+    auto model=window_fixture::house();
+    viewer::DoorLayer doors(viewer::prepareDoorPanels(model),std::make_shared<viewer::PhysicsWorld>());
+    viewer::CollisionWorld world(model,{},&doors);
+    world.enableWindows(model);
+    viewer::prepareBuildingAppearance(model);
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+    renderer.setShadows(false);
+    renderer.setGroundFog(false);
+    renderer.setHaze(false);
+    renderer.resize(width,height);
+    viewer::Camera camera;
+    camera.setPosition({2.6f,1.56f,8.2f});
+    camera.setOrientation(-90,-8);
+    auto& glass=*world.windows();
+    glass.setObservers({{camera.position()}});
+    const auto left=glass.leaf(4).center, right=glass.leaf(5).center;
+    const auto draw=[&](double time) {
+        renderer.updateWindows(world,time);
+        renderer.render(camera);
+        viewer::Renderer::checkErrors("window rendering");
+    };
+    draw(0);
+    const auto a=pixel(camera,left), b=pixel(camera,right);
+    require(glm::length(pixel(camera,glass.opening(4).center)-a)>10,"double window center post");
+    require(world.shootWindow(camera.position(),left-camera.position(),1.732f,60),"shoot rendered pane");
+    draw(1.15);
+    if (!capture.empty()) renderer.writeScreenshot(capture.string()+".breaking.ppm");
+    draw(5);
+    require(glm::length(pixel(camera,left)-a)>10 && glm::length(pixel(camera,right)-b)<4,
+            "shattered pane must reveal room without changing neighboring glass");
+    const auto broken=pixel(camera,left);
+    glass.setAngle(5,75);
+    draw(6);
+    require(glm::length(pixel(camera,right)-b)>10 && glm::length(pixel(camera,left)-broken)<4,
+            "swing other pane independently");
+    if (!capture.empty()) {
+        // Look past the latch edge. The right jamb hides an inward swing
+        // when viewed from the hinge side outside.
+        camera.setPosition({1.3f,1.8f,8.35f});
+        camera.setOrientation(-61,-18);
+        draw(6);
+        renderer.writeScreenshot(capture.string()+".windows.ppm");
+        camera.setPosition({1.45f,1.8f,4.35f});
+        camera.setOrientation(55,-16);
+        draw(6);
+        renderer.writeScreenshot(capture.string()+".inside.ppm");
+        camera.setPosition({2.6f,1.56f,8.2f});
+        camera.setOrientation(-90,-8);
+    }
+    glass.reset();
+    draw(7);
+    require(pixel(camera,left)==a && pixel(camera,right)==b,"reset must discard dynamic window mesh");
+}
 void checkHingedDoor(const std::filesystem::path& capture = {}) {
     viewer::Model model;
     viewer::Material door, background;
@@ -704,6 +761,7 @@ int main(int argc, char** argv) {
         checkCrossCellDraws();
         checkBuildingAppearance();
         checkSceneOrdering();
+        checkWindowLeaves(argc >= 2 ? std::filesystem::path(argv[argc-1]) : std::filesystem::path{});
         checkHingedDoor(argc == 3 ? std::filesystem::path(std::string(argv[2]) + ".hinge.ppm") : std::filesystem::path{});
         for (const bool culling : {true, false}) {
             check(20, 0, true, culling);

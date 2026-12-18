@@ -6,6 +6,7 @@
 #include "dog_hit_query.hpp"
 #include "crafted_swing.hpp"
 #include "melee_swing.hpp"
+#include "melee_windows.hpp"
 #include "zombie_melee_query.hpp"
 #include "inventory/item.hpp"
 #include <algorithm>
@@ -104,8 +105,9 @@ void SwordCombat::update(SwordMelee& sword, const Camera& camera, double seconds
         }
     };
     auto previous = frame(sampled_);
+    const MeleeWindows glass(world,camera.position());
+    const std::array<glm::vec3, 2> blade{{{0, swordBladeBase, 0}, {0, swordBladeTip, 0}}};
     if (!initialOverlaps_.captured()) {
-        const std::array<glm::vec3, 2> blade{{{0, swordBladeBase, 0}, {0, swordBladeTip, 0}}};
         ZombieMeleeQuery zombieContacts(zombies, candidates, animationSeconds);
         initialOverlaps_.capture({meleeSweep(blade.data(), blade.size(), previous, previous)}, zombieContacts, dogContacts);
     }
@@ -115,6 +117,8 @@ void SwordCombat::update(SwordMelee& sword, const Camera& camera, double seconds
         const float next = std::min(end, sampled_ + 1.f / 180);
         const auto current = frame(next);
         const auto motion = sampleMeleeSwing(sword.pose(startedAt_).direction, next, sword.playbackRate()).transformed(eyeToWorld);
+        if (!glass.empty()) glass.strike(meleeSweep(blade.data(),blade.size(),previous,current),motion,
+                                         playerVelocity,item?item->inventory().model.massKg:1.25f,seconds);
         segment(glm::vec3(current * glm::vec4(0, swordBladeBase, 0, 1)),
                 glm::vec3(current * glm::vec4(0, swordBladeTip, 0, 1)), motion);
         // Connect previous and current blade positions to catch thin limbs.

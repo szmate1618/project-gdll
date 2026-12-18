@@ -172,7 +172,7 @@ std::optional<Contact> orientedBoxContact(const CollisionBox& box,const BoxPose&
     if (!deepest) return {};
     return Contact{-(box.rotation*vector(manifold.normal)),box.center+box.rotation*vector(deepest->point),-deepest->separation};
 }
-void pushContact(b3BodyId body,const Contact& contact,glm::vec3 velocity,float dt) {
+void pushContact(PhysicsImpacts& impacts,b3BodyId body,const Contact& contact,glm::vec3 velocity,float dt) {
     if (std::abs(contact.normal.y)>.6f) return;
     const auto normal=glm::normalize(glm::vec3(contact.normal.x,0,contact.normal.z));
     const auto bodyVelocity=vector(b3Body_GetWorldPointVelocity(body,vector(contact.point)));
@@ -180,6 +180,7 @@ void pushContact(b3BodyId body,const Contact& contact,glm::vec3 velocity,float d
     if (approach<=0) return;
     const float mass=b3Body_GetMass(body);
     const float strength=std::min(approach*mass,std::min(approach*500.f,900.f)*std::min(dt,.05f));
+    if (strength>0) impacts.endSettling(body);
     b3Body_ApplyLinearImpulse(body,vector(-normal*strength),vector(contact.point),true);
 }
 
@@ -291,6 +292,9 @@ std::size_t BoxLayer::addCompound(glm::vec3 center,const std::vector<PropCollide
     ++impl_->revision;
     return index;
 }
+void BoxLayer::markInitialSettling(std::size_t first) {
+    for (auto i=first;i<count();++i) impl_->world->impacts().beginSettling(impl_->entries[i]->body);
+}
 void BoxLayer::replaceColliders(std::size_t index,const std::vector<PropCollider>& parts,std::optional<float> massKg) {
     const auto half=colliderEnvelope(parts);
     (void)colliderVolume(parts);
@@ -358,6 +362,7 @@ void BoxLayer::setPose(std::size_t index, glm::vec3 center, glm::quat q) {
     if (!finite(center) || !std::isfinite(glm::length(q)) || std::abs(glm::length(q) - 1) > .001f)
         throw std::invalid_argument("Invalid replicated box pose");
     if (!active(index)) throw std::logic_error("Cannot move a retired box");
+    impl_->world->impacts().endSettling(impl_->entries.at(index)->body);
     b3Body_SetTransform(impl_->entries.at(index)->body, {center.x, center.y, center.z}, {{q.x, q.y, q.z}, q.w});
     b3Body_SetLinearVelocity(impl_->entries.at(index)->body, b3Vec3_zero);
     b3Body_SetAngularVelocity(impl_->entries.at(index)->body, b3Vec3_zero);
@@ -505,7 +510,7 @@ void BoxLayer::push(glm::vec3 feet,float radius,float height,glm::vec3 velocity,
             return true;
         });
     }
-    for (const auto& [index,contact]:deepest) pushContact(impl_->entries[index]->body,contact,velocity,dt);
+    for (const auto& [index,contact]:deepest) pushContact(impl_->world->impacts(),impl_->entries[index]->body,contact,velocity,dt);
 }
 void BoxLayer::push(const CollisionBox& box,glm::vec3 velocity,float dt) {
     if (!validCollisionBox(box) || !finite(velocity) || !std::isfinite(dt) || dt<=0) return;
@@ -517,7 +522,7 @@ void BoxLayer::push(const CollisionBox& box,glm::vec3 velocity,float dt) {
         const auto found=deepest.find(collider.pose.index);
         if (found==deepest.end() || found->second.depth<contact->depth) deepest.insert_or_assign(collider.pose.index,*contact);
     }
-    for (const auto& [index,contact]:deepest) pushContact(impl_->entries[index]->body,contact,velocity,dt);
+    for (const auto& [index,contact]:deepest) pushContact(impl_->world->impacts(),impl_->entries[index]->body,contact,velocity,dt);
 }
 std::vector<glm::vec3> BoxLayer::debugLines(glm::vec3 minimum,glm::vec3 maximum) const {
     std::vector<glm::vec3> result;

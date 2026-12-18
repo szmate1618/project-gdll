@@ -3,6 +3,7 @@
 #include "collision_world.hpp"
 #include "door_interaction.hpp"
 #include "physics_scene.hpp"
+#include "physics_impacts.hpp"
 #include "physics_world.hpp"
 #include "interior_objects.hpp"
 #include "floorplan_layer.hpp"
@@ -91,11 +92,23 @@ void furnitureLifecycle() {
         "Furniture must wait for streamed rooms instead of using an empty floorplan");
     floorplans.pinBuildings({"building_test"});
     floorplans.update({{0,1,0}});
-    const auto added = interiors.furnish(floorplans, collision, scene, boxes, items, 0);
+    const auto revision=floorplans.revision();
+    const auto approach=[&](glm::vec3 observer) {
+        floorplans.update({observer});
+        return interiors.furnish(floorplans,collision,scene,boxes,items,0,{observer});
+    };
+    require(interiors.furnish(floorplans,collision,scene,boxes,items)==0 &&
+            approach({0,1,12})==0 && approach({9.5f,1,8.5f})==0 && approach({0,12,0})==0 &&
+            items.count()==0 && boxes.count()==0,"Distant observers and mission pins must only load structure");
+    const auto added=approach({0,1,9});
+    require(floorplans.revision()==revision,"Approach must activate furnishings without regenerating the floorplan");
     require(added > 0 && items.count() == added && boxes.count() == 0,
         "A resident house must receive furniture before crates, even without crate capacity");
-    require(interiors.furnish(floorplans, collision, scene, boxes, items) == 0 && items.count() == added,
+    require(approach({0,1,0}) == 0 && items.count() == added,
         "Repeated updates must preserve furniture without duplicating it");
+    for (int step=0;step<60;++step) physics->step(viewer::PhysicsWorld::fixedStepSeconds);
+    require(physics->impacts().takeNoises().empty() && physics->impacts().take().empty(),
+        "New furniture must settle without alerting zombies or playing impact sounds");
     floorplans.pinBuildings({});
     std::vector<glm::vec3> supports;
     items.appendPhysicsSupportPositions(supports);
@@ -107,10 +120,10 @@ void furnitureLifecycle() {
     require(floorplans.residentCount() == 0, "Removing furniture must release otherwise unused streamed floors");
     floorplans.pinBuildings({"building_test"});
     floorplans.update({{0,1,0}});
-    require(interiors.furnish(floorplans, collision, scene, boxes, items) == 0 && items.count() == 0,
+    require(approach({0,1,0}) == 0 && items.count() == 0,
         "Regenerating a floorplan must not respawn furniture that was removed");
     interiors.resetFurniture();
-    require(interiors.furnish(floorplans, collision, scene, boxes, items) > 0,
+    require(approach({0,1,0}) > 0,
         "Mission resets must allow cleared furniture to repopulate resident houses");
 }
 void realMap(const std::filesystem::path& path) {

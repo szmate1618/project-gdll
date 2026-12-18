@@ -3,6 +3,7 @@
 #include "ragdoll_pose_codec.hpp"
 #include "network.hpp"
 #include "world.hpp"
+#include "window_save.hpp"
 #include "character_appearances.hpp"
 #include "voice_relay.hpp"
 #include "session_settings.hpp"
@@ -72,8 +73,10 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         selectedScenario ? selectedScenario->race : std::nullopt);
     const auto configuration = sessionSettings(options, scene);
     if (shouldStop()) return;
+    viewer::WindowSave windowSave(scene.collision->windows(),serverOptions.windowSave,scene.mapPath);
     multiplayer::World world(scene,{true,serverOptions.briefingTitle,serverOptions.briefingDescription,
-        serverOptions.campaignRun,serverOptions.campaignDirectory.empty()?campaignSaveDirectory():serverOptions.campaignDirectory});
+        serverOptions.campaignRun,serverOptions.campaignDirectory.empty()?campaignSaveDirectory():serverOptions.campaignDirectory,
+        !serverOptions.windowSave.empty()});
     if (const auto* navigation = scene.zombies.navigation()) {
         std::cout << "Server zombie navigation: " << navmesh
                   << "; g+8h, 50000 nodes, " << navigation->pathArenaBytes() << " path bytes"
@@ -301,6 +304,7 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
                 ++simulationTicks;
             }
         }
+        windowSave.update(std::chrono::duration<double>(now-start).count());
         const bool sleeping = world.simulationRate() > 1;
         if (Clock::now() >= nextSnapshot || sleeping != sentSleeping) {
             for (auto& [c, peer] : peers) if (peer.id) sendState(c, peer);
@@ -318,6 +322,7 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         if (world.simulationRate() == 1) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         else if (next > Clock::now()) std::this_thread::sleep_until(next);
     }
+    windowSave.flush();
     std::cout << "SERVER ticks=" << world.tick() << " players=" << world.players().size() << '\n';
 }
 

@@ -271,6 +271,8 @@ void playerAttributes(Wire& w, viewer::PlayerAttributes& attributes) {
 }
 void firearmShot(Wire& w, FirearmShot& shot) {
     w.integer(shot.slot);
+    w.integer(shot.scope);
+    if (shot.scope > 2) throw std::runtime_error("Invalid shot scope");
     w.number(shot.aimOffsetDegrees.x); w.number(shot.aimOffsetDegrees.y);
     w.flag(shot.predictedMist);
     const auto validMuzzle = [](glm::vec3 point) {
@@ -1050,6 +1052,12 @@ void payload(Wire& w, Snapshot& s) {
     });
     dogStates(w,s.dogs);
     w.list(s.zombies, maxZombieUpdatesPerSnapshot, [&](ZombieState& z) { zombieMotion(w, z); });
+    w.list(s.windows, maxWindowUpdates, [&](viewer::WindowState& state) {
+        w.integer(state.id); w.integer(state.angle); w.integer(state.breakAngle);
+        w.integer(state.u); w.integer(state.v); w.flag(state.outward); w.integer(state.breakTick);
+        if (!state.valid()) throw std::runtime_error("Invalid window snapshot");
+    });
+    uniqueIds(s.windows);
     w.list(s.doors, maxDoors, [&](DoorState& d) {
         // Keep ordinary door records at eight bytes for the full-fleet/player
         // snapshot budget: 1/8191-radian angles and 0.1 mm permanent stretch.

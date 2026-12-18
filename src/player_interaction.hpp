@@ -14,6 +14,7 @@ public:
     bool grabbing() const { return doors_.grabbing() || objects_.grabbing(); }
     bool charging() const { return chargeStarted_.has_value(); }
     bool rotating() const { return objects_.rotating(); }
+    std::optional<std::uint32_t> grabbedWindow() const { return doors_.grabbedWindow(); }
     std::optional<std::size_t> grabbedDoor() const { return doors_.grabbedDoor(); }
     std::optional<std::size_t> heldBox() const { return objects_.heldBox(); }
     std::optional<PhysicsProp> heldProp() const { return objects_.heldProp(); }

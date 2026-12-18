@@ -1,5 +1,6 @@
 #include "physics_prop.hpp"
 #include "physics_world.hpp"
+#include "physics_impacts.hpp"
 #include <box3d/box3d.h>
 #include <glm/geometric.hpp>
 #include <cmath>
@@ -34,7 +35,9 @@ PropPointState PhysicsProp::pointState(glm::vec3 localPoint) const {
 }
 void PhysicsProp::applyImpulse(glm::vec3 impulse, glm::vec3 point) const {
     if (!finite(impulse) || !finite(point)) throw std::invalid_argument("Invalid prop impulse or point");
-    b3Body_ApplyLinearImpulse(body(),vector(impulse),{point.x,point.y,point.z},true);
+    const auto id=body();
+    if (impulse!=glm::vec3(0)) world_->impacts().endSettling(id);
+    b3Body_ApplyLinearImpulse(id,vector(impulse),{point.x,point.y,point.z},true);
 }
 std::optional<PropRayHit> raycastPhysicsProp(std::shared_ptr<PhysicsWorld> world,
         glm::vec3 origin, glm::vec3 direction, float reach) {

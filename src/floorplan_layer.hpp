@@ -11,7 +11,8 @@ class DoorLayer;
 class BuildingFootprints;
 class HouseNavigationGraph;
 // Immutable map and shared doors/collision must outlive this layer. Only source
-// draw references and an entrance grid exist until a nearby exterior door opens.
+// draw references and an entrance grid exist until a door or window opens.
+// Install any interactive windows before constructing this layer.
 class FloorplanLayer {
 public:
     FloorplanLayer(const Model& model, DoorLayer& doors, CollisionWorld& collision);

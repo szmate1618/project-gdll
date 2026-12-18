@@ -3,6 +3,7 @@
 #include "vehicle_replication.hpp"
 #include "dog_replication.hpp"
 #include <map>
+#include <deque>
 #include <list>
 #include <optional>
 
@@ -22,7 +23,8 @@ public:
                       const std::optional<ReplicationView>& view = {});
     std::optional<DogFrame> nextDogs(const Scene& scene, std::uint64_t tick) const { return dogs_.nextFrame(scene.dogs,tick); }
     void dogsSent(const DogFrame& frame) { dogs_.frameSent(frame); }
-    void acknowledgeSnapshot(std::uint64_t tick) { vehicles_.acknowledge(tick); }
+    void acknowledgeSnapshot(std::uint64_t tick);
+    void resetWindows() { acknowledgedWindows_=0; windowReceipts_.clear(); }
     std::optional<ZombieSetups> nextSetups(const Scene& scene) const;
     void setupsSent(const ZombieSetups& setups);
     void acknowledgeSetups(const ZombieSetupAck& ack);
@@ -32,6 +34,9 @@ public:
     std::size_t interestedCount() const { return interestedIds_.size(); }
 private:
     VehicleReplication vehicles_;
+    // A receipt confirms exactly the revision prefix sent in that snapshot.
+    std::uint64_t acknowledgedWindows_=0;
+    std::deque<std::pair<std::uint64_t,std::uint64_t>> windowReceipts_;
     DogReplication dogs_;
     struct SetupState {
         ZombieSetup current;

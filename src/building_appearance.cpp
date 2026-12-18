@@ -1,5 +1,6 @@
 #include "building_appearance.hpp"
 #include "wall_finish.hpp"
+#include "window_state.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -25,13 +26,13 @@ std::uint32_t buildingSeed(std::string_view name) {
 
 // The pane remains translucent. A narrow reveal, bevels, meeting rail and
 // projecting sill are painted into the same mipmapped image as the glass.
-glm::u8vec4 window(float u, float v, bool dark) {
+glm::u8vec4 window(float u, float v, bool dark, bool paired) {
     const float x = std::min(u, 1.f - u);
     const float edge = std::min(x, std::min(v, 1.f - v));
     const auto paint = dark ? glm::vec3(92, 82, 72) : glm::vec3(227, 222, 207);
     if (edge < .017f) return {65, 59, 52, 255};
     if (v < .071f) return v < .04f ? glm::u8vec4(139,133,122,255) : glm::u8vec4(232,227,212,255);
-    const float bar = std::min(std::abs(u - .5f) - .019f, std::abs(v - .68f) - .016f);
+    const float bar = paired ? std::abs(u - .5f) - .0465f : 1.f;
     const float pane = std::min(edge - .066f, bar);
     if (pane < 0.f) {
         const float bevel = pane > -.009f ? .68f : (v > .962f || x < .032f) ? .83f : 1.f;
@@ -100,7 +101,8 @@ void mapWindows(Primitive& mesh, const glm::mat4& world) {
 }
 
 struct Building {
-    DrawInstance *walls = nullptr, *roof = nullptr, *detail = nullptr, *glass = nullptr;
+    DrawInstance *walls = nullptr, *roof = nullptr, *detail = nullptr;
+    std::vector<DrawInstance*> glass;
 };
 
 void shadeWalls(Primitive& mesh, DrawInstance& draw, const Primitive& shell,
@@ -163,28 +165,29 @@ void prepareBuildingAppearance(Model& model) {
     for (const auto& draw : model.draws) ++users.at(draw.primitive);
     for (auto& draw : model.draws) {
         const auto& name = draw.name;
-        if (name.rfind("building_", 0) != 0 || users[draw.primitive] != 1 || draw.horizontalMotionRadius > 0) continue;
+        if (name.rfind("building_", 0) != 0 || users[draw.primitive] != 1) continue;
         const auto& mesh = model.primitives[draw.primitive];
         if (mesh.material < 0 || mesh.vertices.empty()) continue;
         const auto& mat = model.materials.at(mesh.material);
         if (mat.baseColorTexture >= 0 || mat.unlit) continue;
-        const auto assign = [&](std::string_view suffix, DrawInstance* Building::* member) {
+        const auto owner = [&](std::string_view suffix) -> Building* {
             if (name.size() <= suffix.size() || name.compare(name.size() - suffix.size(), suffix.size(), suffix))
-                return false;
-            if (std::all_of(mesh.vertices.begin(), mesh.vertices.end(),
-                            [](const Vertex& v) { return v.color == glm::vec4(1); }))
-                buildings[name.substr(0, name.size() - suffix.size())].*member = &draw;
-            return true;
+                return nullptr;
+            if (std::any_of(mesh.vertices.begin(), mesh.vertices.end(),
+                            [](const Vertex& v) { return v.color != glm::vec4(1); })) return nullptr;
+            return &buildings[name.substr(0, name.size() - suffix.size())];
         };
-        if (mat.alphaMode == "BLEND") assign("_windows", &Building::glass);
-        if (mat.alphaMode != "OPAQUE") continue;
-        if (assign("_detailed_walls", &Building::detail)) continue;
-        if (assign("_walls", &Building::walls)) continue;
-        assign("_roof", &Building::roof);
+        if (mat.alphaMode == "BLEND") {
+            if (auto* b = owner("_windows")) b->glass.push_back(&draw);
+        } else if (mat.alphaMode == "OPAQUE" && !draw.horizontalMotionRadius) {
+            if (auto* b = owner("_detailed_walls")) b->detail = &draw;
+            else if (auto* b = owner("_walls")) b->walls = &draw;
+            else if (auto* b = owner("_roof")) b->roof = &draw;
+        }
     }
 
     int wallTexture = -1;
-    int frames[2] = {-1, -1};
+    int frames[4] = {-1, -1, -1, -1};
     std::map<std::tuple<int, int, WallFinish>, int> materials;
     const auto finish = [&](const DrawInstance& draw, glm::vec4 color, int texture = -1,
                             WallFinish surface = WallFinish::None) -> Primitive& {
@@ -202,10 +205,22 @@ void prepareBuildingAppearance(Model& model) {
         return mesh;
     };
     for (const auto& [name, b] : buildings) {
-        if (!b.walls || !b.roof || model.authoredFloorplans.count(name)) continue;
+        if (!b.walls || !b.roof) continue;
         const auto use = model.buildingUses.find(name);
         if (b.walls->detailGroup != name && use == model.buildingUses.end()) continue;
         const auto seed = buildingSeed(name);
+        const bool authored=model.authoredFloorplans.count(name);
+        // Keep authored finishes. Only generated glass with enabled hinges
+        // needs the frame mask on an otherwise authored shell.
+        for (const auto* glass : b.glass) {
+            if (!b.detail || (authored && !glass->horizontalMotionRadius)) continue;
+            const bool dark = ((seed >> 16) % 3) == 0;
+            const bool paired = doubleWindows(name);
+            auto& texture = frames[2*paired + dark];
+            if (texture < 0) texture = addTexture(model, [dark,paired](float u, float v) { return window(u, v, dark, paired); });
+            mapWindows(finish(*glass, glm::vec4(1), texture), glass->transform);
+        }
+        if (authored) continue;
         const auto paint = wallPaint(use == model.buildingUses.end() ? std::string_view{} : use->second.type, seed);
         // Opaque vertex alpha stores wear, leaving material sharing and the
         // compact byte upload intact. Distant packed solids reuse it for culling.
@@ -228,12 +243,6 @@ void prepareBuildingAppearance(Model& model) {
             }
             auto& detail = finish(*b.detail, color, wallTexture, paint.finish);
             shadeWalls(detail, *b.detail, shell, *b.walls, eaves, color);
-        }
-        if (b.glass && b.detail) {
-            const bool dark = ((seed >> 16) % 3) == 0;
-            auto& texture = frames[dark];
-            if (texture < 0) texture = addTexture(model, [dark](float u, float v) { return window(u, v, dark); });
-            mapWindows(finish(*b.glass, glm::vec4(1), texture), b.glass->transform);
         }
     }
 }

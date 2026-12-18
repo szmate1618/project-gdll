@@ -19,12 +19,22 @@ public:
     void track(b3BodyId body, std::string_view profile, float scale = 1);
     void trackZombieImpact(b3BodyId body); // Living attack hands; player-only material impacts.
     void untrack(b3BodyId body);
+    // Only procedurally placed contents start quiet. A grab, push, external
+    // hit or first sleep restores ordinary acoustics for the body's lifetime.
+    void beginSettling(b3BodyId body);
+    void endSettling(b3BodyId body);
     void capture();
     std::vector<PhysicsImpact> take();
     // Gameplay events are independent of the 64-event playback budget.
     std::vector<NoiseEvent> takeNoises();
 private:
-    struct Body { AcousticConfig config; float scale; std::uint64_t lastHit = 0; bool zombie = false; };
+    struct Body {
+        AcousticConfig config;
+        float scale;
+        std::uint64_t lastHit = 0;
+        bool zombie = false;
+        std::uint64_t settlingThrough = 0;
+    };
     b3WorldId world_;
     std::map<std::string, AcousticConfig, std::less<>> profiles_;
     std::unordered_map<std::uint64_t, Body> bodies_;

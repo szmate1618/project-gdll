@@ -1,11 +1,13 @@
 #include "acoustics.hpp"
 #include "physics_impacts.hpp"
+#include "physics_grab.hpp"
 #include "physics_scene.hpp"
 #include "physics_world.hpp"
 #include "box_layer.hpp"
 #include "collision_world.hpp"
 #include "inventory/inventory_config.hpp"
 #include <box3d/box3d.h>
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -61,12 +63,99 @@ void drops(bool terrain, bool tree, bool unclassified = false) {
     }
     require(stone,"A recycled body must use its new acoustic profile");
 }
+void initialSettling() {
+    auto world=std::make_shared<viewer::PhysicsWorld>();
+    auto model=ground(true);
+    viewer::CollisionWorld collision(model);
+    viewer::PhysicsScene scene(world,collision,model.boundsMin,model.boundsMax);
+    scene.ensureNear(model.boundsMin,model.boundsMax);
+    viewer::BoxLayer boxes(world);
+    const auto drop=[&](float x,float height=.5f) { return boxes.add({x,height,0},glm::vec3(.2f)); };
+    const auto advance=[&](int steps) {
+        for (int i=0;i<steps;++i) world->step(viewer::PhysicsWorld::fixedStepSeconds);
+    };
+    const auto untouched=drop(-3);
+    drop(-3,1.1f); // A second generated item lands on the first.
+    const auto grabbed=drop(-1), pushed=drop(1);
+    boxes.markInitialSettling(untouched);
+    drop(3); // A normal player drop during exactly the same physics steps.
+    { viewer::PhysicsGrab grab(boxes.prop(grabbed),{},100.f); }
+    boxes.applyImpulse(pushed,{0,-3,0},boxes.pose(pushed).center);
+    advance(29);
+    const auto heard=world->impacts().takeNoises();
+    const auto audible=world->impacts().take();
+    for (const float x:{-3.f,-1.f,1.f,3.f}) {
+        const auto expected=x!=-3.f;
+        require(std::any_of(heard.begin(),heard.end(),[&](const auto& e){return std::abs(e.position.x-x)<.25f;})==expected,
+            "Only passive placement should be quiet to AI");
+        require(std::any_of(audible.begin(),audible.end(),[&](const auto& e){return std::abs(e.sound.position.x-x)<.25f;})==expected,
+            "Player drop, grab and push must be audible during initial settling");
+    }
+
+    // An outside moving body must immediately restore both participants'
+    // impacts. Use different masses to exercise the real dynamic contact path.
+    const auto placed=drop(0,.11f);
+    boxes.markInitialSettling(placed);
+    viewer::BoxSpawnMotion motion;
+    motion.velocity={0,-3,0}; motion.mass=1;
+    boxes.add({0,.6f,0},glm::vec3(.2f),motion);
+    advance(10);
+    const auto hits=world->impacts().takeNoises();
+    require(std::count_if(hits.begin(),hits.end(),[](const auto& e){return std::abs(e.position.x)<.2f;})>=2,
+            "External collision during settling must still produce impacts on both bodies");
+    world->impacts().take();
+
+    const auto recycled=drop(2);
+    boxes.markInitialSettling(recycled);
+    boxes.remove(recycled);
+    drop(2);
+    const auto slow=drop(-2,6.f); // First passive impact after more than one second.
+    drop(4,55.f); // Artificially long fall to exercise the upper bound.
+    boxes.markInitialSettling(slow);
+    advance(230);
+    const auto later=world->impacts().takeNoises();
+    require(std::none_of(later.begin(),later.end(),[](const auto& e){return std::abs(e.position.x+2)<.25f;}),
+            "An untouched item still settling after one second should remain quiet");
+    for (const float x:{2.f,4.f})
+        require(std::any_of(later.begin(),later.end(),[&](const auto& e){return std::abs(e.position.x-x)<.25f;}),
+                "A reused body or a long fall must not inherit quiet placement");
+}
+void sleepEndsSettling() {
+    auto world=std::make_shared<viewer::PhysicsWorld>();
+    auto definition=b3DefaultBodyDef();
+    auto shape=b3DefaultShapeDef();
+    shape.filter.categoryBits=viewer::ordinaryBodyCategory;
+    const auto hull=b3MakeBoxHull(1,.05f,1);
+    const auto ground=b3CreateBody(world->id(),&definition);
+    b3CreateHullShape(ground,&shape,&hull.base);
+    definition.position.y=.4f;
+    const auto shelf=b3CreateBody(world->id(),&definition);
+    b3CreateHullShape(shelf,&shape,&hull.base);
+    viewer::BoxLayer boxes(world);
+    const auto item=boxes.add({0,.55f,0},glm::vec3(.2f));
+    boxes.markInitialSettling(item);
+    for (int step=0;step<36;++step) world->step(viewer::PhysicsWorld::fixedStepSeconds);
+    require(!boxes.prop(item).awake() && world->impacts().takeNoises().empty() && world->impacts().take().empty(),
+            "The item must sleep quietly on the shelf");
+    // Drop the support without touching the item. Its first sleep should
+    // already have restored impacts, even within the first second.
+    b3DestroyBody(shelf);
+    boxes.wake();
+    for (int step=0;step<23;++step) world->step(viewer::PhysicsWorld::fixedStepSeconds);
+    require(!world->impacts().takeNoises().empty() && !world->impacts().take().empty(),
+            "A new fall after first sleep must be audible immediately");
+    b3DestroyBody(ground);
+}
 void gameplayBypassesPlaybackBudget() {
     auto world = std::make_shared<viewer::PhysicsWorld>();
     const auto definition = b3DefaultBodyDef();
     const auto floor = b3CreateBody(world->id(),&definition);
     const auto hull = b3MakeBoxHull(100,.1f,2);
-    const auto shape = b3DefaultShapeDef(); b3CreateHullShape(floor,&shape,&hull.base);
+    auto shape = b3DefaultShapeDef();
+    // The Box3D default includes the private ragdoll floor bit, which
+    // excludes ordinary props from contact in the shared world.
+    shape.filter.categoryBits=viewer::ordinaryBodyCategory;
+    b3CreateHullShape(floor,&shape,&hull.base);
     viewer::BoxLayer boxes(world);
     viewer::BoxSpawnMotion motion; motion.velocity = {0,-3,0};
     for (int i = 0; i < 80; ++i) boxes.add({float(i-40),1,0},{.1f,.1f,.1f},motion);
@@ -76,7 +165,7 @@ void gameplayBypassesPlaybackBudget() {
         const auto playback = world->impacts().take();
         const auto gameplay = world->impacts().takeNoises();
         if (gameplay.size() == 80) {
-            require(playback.size() < gameplay.size(),"Fixture did not exceed the bounded playback budget");
+            require(playback.size()==64,"The full playback budget should be used for simultaneous impacts");
             overflow = true;
         }
     }
@@ -140,6 +229,8 @@ int main() {
         drops(true,false); drops(false,false); drops(true,true); drops(false,false,true);
         category(viewer::ordinaryBodyCategory); category(viewer::doorBodyCategory); category(viewer::vehicleBodyCategory);
         category(viewer::zombieAttackBodyCategory);
+        initialSettling();
+        sleepEndsSettling();
         gameplayBypassesPlaybackBudget();
         std::cout << "Acoustic profiles, physical hit events, surface selection and stack identity passed\n";
     } catch(const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

@@ -1,4 +1,5 @@
 #include "snapshots.hpp"
+#include "window_layer.hpp"
 #include "ragdoll_pose_codec.hpp"
 #include <algorithm>
 #include <array>
@@ -21,6 +22,8 @@ void Snapshots::resetConnection(Scene& scene) {
     renderTick_ = propRenderTick_ = 0;
     playerPlayback_ = {};
     vehicles_ = {};
+    pendingWindows_.clear(); resetWindows_=false;
+    if (auto* windows=scene.collision->windows()) windows->reset();
     dogs_ = {};
     zombieClock_ = {};
 }
@@ -84,7 +87,7 @@ bool Snapshots::push(Snapshot snapshot, double receivedSeconds, double transitSe
     if (!frames_.empty() && snapshot.missionRevision<frames_.back().missionRevision) return false;
     if (!frames_.empty() && snapshot.missionAttempt!=frames_.back().missionAttempt) {
         for (const auto id:trackedZombieIds_) forgetZombie(id);
-        trackedZombieIds_.clear(); frames_.clear(); zombieClock_={};
+        trackedZombieIds_.clear(); frames_.clear(); zombieClock_={}; pendingWindows_.clear(); resetWindows_=true;
         renderTick_=propRenderTick_=static_cast<double>(snapshot.tick);
     }
     if (!std::isfinite(receivedSeconds) || !std::isfinite(transitSeconds) || transitSeconds < 0 ||
@@ -102,6 +105,7 @@ bool Snapshots::push(Snapshot snapshot, double receivedSeconds, double transitSe
     }
     dogs_.push(snapshot.tick, snapshot.dogs, receivedSeconds);
     vehicles_.push(snapshot.tick, snapshot.vehicles);
+    for (const auto& state:snapshot.windows) pendingWindows_[state.id]=state;
     trackZombies(snapshot, receivedSeconds);
     if (frames_.empty()) playerPlayback_ = {};
     frames_.push_back(std::move(snapshot));
@@ -179,6 +183,16 @@ std::vector<viewer::MuzzleFlashLight> Snapshots::explosionLights(double now) con
 }
 void Snapshots::apply(Scene& scene, double now) {
     if (frames_.empty()) return;
+    if (resetWindows_ || !pendingWindows_.empty()) {
+        auto* windows=scene.collision->windows();
+        if (resetWindows_ && windows) windows->reset();
+        resetWindows_=false;
+        for (const auto& [id,state]:pendingWindows_) {
+            if (!windows || !windows->present(id)) throw std::runtime_error("Server supplied unknown window ID");
+            windows->apply(state);
+        }
+        pendingWindows_.clear();
+    }
     const double latestTick = static_cast<double>(frames_.back().tick);
     // RTT/2 estimates incoming transit for unbuffered presentation.
     const double estimatedServerTick = latestTick + (std::max(0.0, now - received_) + transitSeconds_) * 60;

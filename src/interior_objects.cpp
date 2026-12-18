@@ -4,6 +4,7 @@
 #include "door_layer.hpp"
 #include "physics_scene.hpp"
 #include "floorplan_layer.hpp"
+#include "ground_items.hpp"
 #include "interior_furniture.hpp"
 #include "shop_furnishing.hpp"
 #include "industrial_furnishing.hpp"
@@ -86,7 +87,6 @@ struct InteriorObjects::Impl {
     std::vector<std::string> doorBuildings;
     std::mt19937 random;
     std::uint32_t furnitureSeed = 0;
-    std::uint64_t furnishedRevision = 0;
     std::set<std::string> furnishedApartments;
     float sample(float low, float high) { return std::uniform_real_distribution<float>(low, high)(random); }
     glm::vec3 size() {
@@ -185,13 +185,14 @@ std::size_t InteriorObjects::populate(std::size_t door, const CollisionWorld& co
         }
     }
     building.populated = true;
+    boxes.markInitialSettling(initialCount);
     return boxes.count() - initialCount;
 }
 std::size_t InteriorObjects::furnish(const FloorplanLayer& floorplans, const CollisionWorld& collision,
                                     PhysicsScene& scene, BoxLayer& boxes, GroundItems& items,
                                     std::size_t maximumBoxes, const std::vector<glm::vec3>& observers) {
-    const bool changed=impl_->furnishedRevision!=floorplans.revision();
-    impl_->furnishedRevision = floorplans.revision();
+    if (observers.empty()) return 0;
+    const auto firstItem=items.collisionBodies().count();
     std::size_t added = 0;
     std::size_t activated = 0;
     for (const auto& [name, plan] : floorplans.resident()) {
@@ -210,7 +211,14 @@ std::size_t InteriorObjects::furnish(const FloorplanLayer& floorplans, const Col
             }
             continue;
         }
-        if (!changed || found->second.furnished) continue;
+        if (found->second.furnished) continue;
+        // A door or window can expose the structure well before a player
+        // reaches it. Recheck distance even if the same floors remain loaded.
+        constexpr float furnishDistance=3.f;
+        if (std::none_of(observers.begin(),observers.end(),[&](glm::vec3 p) {
+            return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z) &&
+                plan.distanceSquared(p)<=furnishDistance*furnishDistance;
+        })) continue;
         if (plan.industrial!=HouseFloorplan::IndustrialKind::None) {
             added+=populateIndustrialFurniture(plan,*impl_->doors,collision,scene,items,impl_->furnitureSeed);
             found->second.furnished=true;
@@ -227,11 +235,11 @@ std::size_t InteriorObjects::furnish(const FloorplanLayer& floorplans, const Col
             added += populate(found->second.doors.front(), collision, scene, boxes);
         found->second.furnished = true;
     }
+    items.collisionBodies().markInitialSettling(firstItem);
     return added;
 }
 void InteriorObjects::resetFurniture() {
     for (auto& entry : impl_->buildings) entry.second.furnished = false;
-    impl_->furnishedRevision = 0;
     impl_->furnishedApartments.clear();
 }
 } // namespace viewer

@@ -4,6 +4,7 @@
 #include "shrub_cover.hpp"
 #include "collision_box.hpp"
 #include "door_collision.hpp"
+#include "window_layer.hpp"
 #include "box_layer.hpp"
 #include "vehicle_layer.hpp"
 
@@ -307,7 +308,46 @@ struct CollisionWorld::Impl {
         Bounds bounds;
         std::uint32_t first = 0, count = 0, left = 0, right = 0;
     };
-    struct Group { Bounds bounds; bool namedBuilding = false; };
+    struct Group { Bounds bounds; bool namedBuilding = false; std::size_t wall=SIZE_MAX; };
+    std::unique_ptr<WindowLayer> windows;
+    std::size_t wall(const Triangle& t) const { return t.wall ? groups[t.group].wall : SIZE_MAX; }
+    StaticCollisionFace staticFace(const Triangle& t) const {
+        const auto draw=wall(t);
+        return {static_cast<std::size_t>(&t-triangles.data()),{t.a,t.b,t.c},t.hardSurface,t.terrain,
+                windows && windows->forDraw(draw) ? draw : SIZE_MAX};
+    }
+    template<class Visitor>
+    bool visitMasonry(const Triangle& t,const Bounds& region,Visitor visit) const {
+        if (t.wall && windows && windows->hasCutouts()) {
+            if (const auto* faces=windows->masonry(staticFace(t))) {
+                for (const auto& face:*faces) {
+                    if (!region.intersects({face.low,face.high})) continue;
+                    auto part=t;
+                    part.a=face.vertices[0]; part.b=face.vertices[1]; part.c=face.vertices[2];
+                    if (!visit(part)) return false;
+                }
+                return true;
+            }
+        }
+        return visit(t);
+    }
+    template<class Visitor>
+    bool visitSashes(const Bounds& region, Visitor visit, bool swungOnly=false) const {
+        if (windows && windows->hasCutouts()) {
+            const auto ids=swungOnly ? windows->nearbySwung(region.low,region.high)
+                                     : windows->nearby(region.low,region.high);
+            for (auto id:ids) {
+                if (!windows->active(windows->building(id))) continue;
+                for (const auto& box:windows->colliders(id)) {
+                    // The grid covers the whole swing. Test each actual rail
+                    // before sending it to the convex contact solver.
+                    const auto [low,high]=collisionBoxBounds(box,.001f);
+                    if (region.intersects({low,high}) && !visit(box)) return false;
+                }
+            }
+        }
+        return true;
+    }
     std::vector<Triangle> triangles;
     std::vector<std::uint32_t> order;
     std::vector<Node> nodes;
@@ -541,6 +581,7 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
                 data.groups.push_back({{}, false});
             }
         }
+        if (wallBase && draw.lowDetail) data.groups.at(group).wall=drawIndex;
         for (std::size_t i = 0; i + 2 < primitive.indices.size(); i += 3) {
             const auto ia = primitive.indices[i], ib = primitive.indices[i + 1], ic = primitive.indices[i + 2];
             if (ia >= primitive.vertices.size() || ib >= primitive.vertices.size() || ic >= primitive.vertices.size()) continue;
@@ -590,6 +631,70 @@ CollisionWorld::~CollisionWorld() = default;
 CollisionWorld::CollisionWorld(CollisionWorld&&) noexcept = default;
 CollisionWorld& CollisionWorld::operator=(CollisionWorld&&) noexcept = default;
 
+void CollisionWorld::enableWindows(Model& model) {
+    auto layer=std::make_unique<WindowLayer>(model);
+    if (layer->size()) impl_->windows=std::move(layer);
+}
+WindowLayer* CollisionWorld::windows() const { return impl_->windows.get(); }
+
+bool CollisionWorld::shootWindow(glm::vec3 origin,glm::vec3 direction,float projectionY,
+                                  std::uint32_t tick,float range) const {
+    auto* layer=windows();
+    if (!layer || !finite(origin) || !finite(direction) || glm::length(direction)<epsilon ||
+        !(range>0 && std::isfinite(range)) || !std::isfinite(projectionY)) return false;
+    direction=glm::normalize(direction);
+    const WindowView view{origin,projectionY};
+    const auto end=origin+direction*range;
+    // Visit the nearer child first and shorten the search at every blocker.
+    // Long scoped misses must not enumerate the AABB of a town-wide ray.
+    struct Visit { std::uint32_t node; double enter; };
+    const auto delta=glm::dvec3(end)-glm::dvec3(origin);
+    double nearest=1;
+    const auto entry=[&](std::uint32_t id) {
+        const auto& bounds=impl_->nodes[id].bounds;
+        double low=0, high=nearest;
+        for (int d=0;d<3;++d) {
+            if (std::abs(delta[d])<1e-12) {
+                if (origin[d]<bounds.low[d]-epsilon || origin[d]>bounds.high[d]+epsilon) return 2.;
+                continue;
+            }
+            const double a=(double(bounds.low[d])-epsilon-origin[d])/delta[d];
+            const double b=(double(bounds.high[d])+epsilon-origin[d])/delta[d];
+            low=std::max(low,std::min(a,b)); high=std::min(high,std::max(a,b));
+            if (low>high) return 2.;
+        }
+        return low;
+    };
+    std::array<Visit,64> stack{};
+    unsigned count=impl_->nodes.empty()?0:1;
+    std::size_t wall=SIZE_MAX;
+    while (count) {
+        const auto v=stack[--count];
+        if (v.enter>nearest) continue;
+        const auto& node=impl_->nodes[v.node];
+        if (!node.count) {
+            Visit a{node.left,entry(node.left)},b{node.right,entry(node.right)};
+            if (a.enter>b.enter) std::swap(a,b);
+            if (b.enter<=nearest) stack[count++]=b;
+            if (a.enter<=nearest) stack[count++]=a;
+            continue;
+        }
+        for (auto i=node.first;i<node.first+node.count;++i) {
+            const auto& t=impl_->triangles[impl_->order[i]];
+            double f;
+            if (!segmentTriangle(origin,end,t,&f) || f>nearest) continue;
+            const auto draw=impl_->wall(t);
+            if (t.wall && layer->aperture(draw,glm::vec3(glm::dvec3(origin)+delta*f),view)) continue;
+            nearest=f; wall=draw;
+        }
+    }
+    auto hit=layer->movedHit(view,direction,float(nearest*range));
+    if (!hit && wall!=SIZE_MAX)
+        hit=layer->wallHit(wall,glm::vec3(glm::dvec3(origin)+delta*nearest),view);
+    // Also reject nearer streamed partitions, trunks, doors and props.
+    return hit && hit->glass && lineOfSight(origin,hit->point,projectionY) && layer->shatter(*hit,direction,tick);
+}
+
 std::optional<Contact> CollisionWorld::staticSurface(glm::vec3 start, glm::vec3 end) const {
     if (!finite(start) || !finite(end)) return {};
     std::optional<Contact> result;
@@ -600,12 +705,23 @@ std::optional<Contact> CollisionWorld::staticSurface(glm::vec3 start, glm::vec3 
     impl_->visitTriangles(region, [&](const Triangle& triangle) {
         double fraction;
         if (segmentTriangle(start, end, triangle, &fraction) && fraction <= nearest) {
+            if (triangle.wall && windows() && windows()->aperture(impl_->wall(triangle),
+                start+(end-start)*float(fraction),{start,windows()->projectionAt(start)})) return true;
             nearest = fraction;
             const auto normal = glm::dot(end - start, triangle.normal) > 0 ? -triangle.normal : triangle.normal;
             result = Contact{normal, start + (end - start) * float(nearest), 0, triangle.terrain};
         }
         return true;
     });
+    if (windows() && windows()->hasCutouts() && glm::length(end-start)>epsilon) {
+        const auto hit=windows()->movedHit({start,windows()->projectionAt(start)},glm::normalize(end-start),
+                                           float(nearest)*glm::length(end-start));
+        if (hit) {
+            auto n=windows()->leaf(hit->id).outward;
+            if (glm::dot(n,end-start)>0) n=-n;
+            result=Contact{n,hit->point,0};
+        }
+    }
     if (impl_->runtime) {
         const auto other = impl_->runtime->staticSurface(start, result ? result->point : end);
         if (other) return other;
@@ -614,6 +730,9 @@ std::optional<Contact> CollisionWorld::staticSurface(glm::vec3 start, glm::vec3 
 }
 
 bool CollisionWorld::lineOfSight(glm::vec3 origin, glm::vec3 target) const {
+    return lineOfSight(origin,target,windows()?windows()->projectionAt(origin):1.7320508f);
+}
+bool CollisionWorld::lineOfSight(glm::vec3 origin, glm::vec3 target,float projectionY) const {
     if (!finite(origin) || !finite(target)) return false;
     if (impl_->runtime && !impl_->runtime->lineOfSight(origin, target)) return false;
     const auto delta = target - origin;
@@ -626,7 +745,9 @@ bool CollisionWorld::lineOfSight(glm::vec3 origin, glm::vec3 target) const {
     if (impl_->segmentBlocked(impl_->nodes, impl_->order, origin, target, [&](std::uint32_t i) {
         const auto& t = impl_->triangles[i];
         if (!segmentBounds(origin, target, t.bounds)) return false;
-        if (segmentTriangle(origin, target, t)) return true;
+        double f;
+        if (segmentTriangle(origin,target,t,&f))
+            return !t.wall || !windows() || !windows()->aperture(impl_->wall(t),origin+(target-origin)*float(f),{origin,projectionY});
         // Coplanar segments can still cross or lie inside an opaque surface.
         // Avoid the more expensive distance test for ordinary ray misses.
         if (std::abs(glm::dot(origin - t.a, t.normal)) > epsilon ||
@@ -642,6 +763,8 @@ bool CollisionWorld::lineOfSight(glm::vec3 origin, glm::vec3 target) const {
                                           c.base + glm::vec3(0, c.height - c.radius, 0));
         return squareLength(pair.segment - pair.triangle) <= c.radius * c.radius;
     })) return false;
+    if (windows() && windows()->hasCutouts() &&
+        windows()->movedHit({origin,projectionY},delta/length,length-.002f)) return false;
     // Door queries materialize current panel boxes over the segment's AABB.
     // Long diagonal rays can span much of town: let the segment-indexed wall
     // and trunk tests reject blocked sight before paying that broad-phase cost.
@@ -674,7 +797,7 @@ std::vector<Contact> CollisionWorld::contacts(const CollisionBox& box, float ski
     if (!validCollisionBox(box) || !std::isfinite(skin) || skin < 0) return result;
     const auto bounds = collisionBoxBounds(box, skin);
     Bounds region; region.include(bounds.first); region.include(bounds.second);
-    impl_->visitTriangles(region, [&](const Triangle& triangle) {
+    const auto contactTriangle=[&](const Triangle& triangle) {
         auto contact = collisionBoxTriangleContact(box, {triangle.a, triangle.b, triangle.c}, skin);
         if (!contact) return true;
         const auto groundNormal = triangle.normal.y < 0 ? -triangle.normal : triangle.normal;
@@ -682,6 +805,11 @@ std::vector<Contact> CollisionWorld::contacts(const CollisionBox& box, float ski
         contact->terrainSupport = triangle.terrain && groundNormal.y > epsilon &&
             (!triangle.road || glm::dot(groundNormal, box.center - contact->point) >= -epsilon);
         result.push_back(*contact);
+        return true;
+    };
+    impl_->visitTriangles(region,[&](const Triangle& t){ return impl_->visitMasonry(t,region,contactTriangle); });
+    impl_->visitSashes(region,[&](const CollisionBox& obstacle) {
+        if (auto c=collisionBoxContact(box,obstacle,skin)) result.push_back(*c);
         return true;
     });
     impl_->visitTrunksIndexed(region, [&](std::uint32_t, const TrunkCollider& trunk) {
@@ -796,7 +924,9 @@ bool CollisionWorld::simpleTravelerClear(glm::vec3 start,glm::vec3 end,float rad
     region.include(glm::max(start,end)+glm::vec3(reach+wallClearance,height+skin+wallClearance,reach+wallClearance));
     prepareContactCandidates(region.low,region.high,cache);
     // Geometry close to live interactions keeps the existing full solver.
-    if (!cache.doorFree_) return reject(Reject::door);
+    if (!cache.doorFree_ || !impl_->visitSashes(region,[](const CollisionBox&){return false;},
+                                                impl_->windows && impl_->windows->blocksWalkingHeight(height)))
+        return reject(Reject::door);
     if (!cache.trianglesComplete_) return reject(Reject::triangleCapacity);
     if (!cache.trunksComplete_) return reject(Reject::trunkCapacity);
     for (const auto* boxes : impl_->boxLayers()) if (boxes) {
@@ -867,7 +997,11 @@ void CollisionWorld::visitContacts(glm::vec3 feet,float radius,float height,floa
     wallRegion.low -= glm::vec3(wallClearance);
     wallRegion.high += glm::vec3(wallClearance);
     if (cache) prepareContactCandidates(wallRegion.low,wallRegion.high,*cache);
-    const auto visitTriangle=[&](const Triangle& t) {
+    // The static triangles already have doorways. A standing zombie cannot
+    // traverse standard windows, but can touch a leaf swung into the room.
+    const bool zombieWalk=policy==ContactPolicy::zombie || policy==ContactPolicy::zombieEnvironment;
+    const bool solidWindows=zombieWalk && impl_->windows && impl_->windows->blocksWalkingHeight(height);
+    const auto contactTriangle=[&](const Triangle& t) {
         const float triangleReach = reach + (t.wall ? wallClearance : 0.f);
         if (capsuleProjectionMiss(p, q, t, triangleReach)) return true;
         const auto pair = closestSegmentTriangle(p, q, t);
@@ -885,8 +1019,11 @@ void CollisionWorld::visitContacts(glm::vec3 feet,float radius,float height,floa
     };
     {
     zombie_profile::Timer triangleTimer(zombie_profile::Stage::contactTriangles);
+    const auto visitTriangle=[&](const Triangle& t) {
+        return solidWindows ? contactTriangle(t) : impl_->visitMasonry(t,wallRegion,contactTriangle);
+    };
     bool supportOnly=false;
-    if ((policy==ContactPolicy::walking || policy==ContactPolicy::zombie) && cache && cache->trianglesComplete_) {
+    if ((policy==ContactPolicy::walking || zombieWalk) && cache && cache->trianglesComplete_) {
         supportOnly=walkingRegionClear(feet.y,radius,skin,wallClearance,*cache);
         if (supportOnly && zombie_profile::activeProfile) ++zombie_profile::activeProfile->walkingRegionReuses;
     }
@@ -899,6 +1036,12 @@ void CollisionWorld::visitContacts(glm::vec3 feet,float radius,float height,floa
     } else if (!impl_->visitTriangles(wallRegion,visitTriangle)) return;
     }
     }
+    if (!impl_->visitSashes(region,[&](const CollisionBox& box) {
+        auto contact=collisionBoxCapsuleContact(box,p,q,reach);
+        if (!contact) return true;
+        contact->normal=-contact->normal;
+        return visitor(*contact);
+    },solidWindows)) return;
     const auto visitTrunk=[&](std::uint32_t,const TrunkCollider& trunk) {
         const float low = trunk.base.y + trunk.radius;
         const float high = trunk.base.y + trunk.height - trunk.radius;
@@ -1196,7 +1339,7 @@ std::vector<StaticCollisionFace> CollisionWorld::staticFaces(glm::vec3 minimum, 
     if (!finite(minimum) || !finite(maximum) || glm::any(glm::greaterThan(minimum, maximum))) return result;
     Bounds region; region.include(minimum); region.include(maximum);
     impl_->query(region, [&](const Triangle& t) {
-        result.push_back({static_cast<std::size_t>(&t - impl_->triangles.data()), {t.a, t.b, t.c}, t.hardSurface, t.terrain});
+        result.push_back(impl_->staticFace(t));
     });
     if (includeRuntime && impl_->runtime) {
         for (auto face : impl_->runtime->staticFaces(minimum, maximum)) {

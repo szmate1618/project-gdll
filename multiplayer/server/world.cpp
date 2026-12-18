@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include "window_layer.hpp"
 #include "player_medical.hpp"
 #include "player_fighting.hpp"
 #include "sleep_threat.hpp"
@@ -55,6 +56,7 @@ bool validFirearmReport(const Scene& scene, const ServerPlayer& player, const Co
     if (!command.firearmShot || command.firearmShot->slot != player.weapons.slot()) return false;
     if (!std::isfinite(command.firearmShot->aimOffsetDegrees.x) ||
         !std::isfinite(command.firearmShot->aimOffsetDegrees.y)) return false;
+    if (command.firearmShot->scope>2 || (command.firearmShot->scope && !player.weapons.equipped().config.hasScope)) return false;
     const auto& reports = command.firearmShot->hits;
     const auto pellets = static_cast<std::size_t>(player.weapons.equipped().config.pellets);
     if (reports.size()+command.firearmShot->dogHits.size() > pellets || pellets > maxFirearmHits) return false;
@@ -361,6 +363,15 @@ void World::step() {
         interiorObservers.push_back(player.controller.feet());
         player.vitals.advance(tickSeconds, scene_.dayNight, sleepPlan_.state().asleep(id));
     }
+    if (auto* windows=scene_.collision->windows()) {
+        std::vector<viewer::WindowView> views;
+        for (const auto& [id,p]:players_) if (p.deployed) {
+            const float fov=p.replicationView && p.weapons.equipped().config.hasScope ?
+                p.replicationView->verticalFov:60.f;
+            views.push_back({p.camera.position(),1.f/std::tan(glm::radians(fov*.5f))});
+        }
+        windows->setObservers(std::move(views));
+    }
     auto interiorSupports = scene_.zombies.physicsSupportPositions();
     scene_.groundItems->appendPhysicsSupportPositions(interiorSupports);
     scene_.floorplans->update(interiorObservers, interiorSupports);
@@ -382,6 +393,7 @@ void World::step() {
         std::vector<FirearmHit> hits;
         std::vector<DogFirearmHit> dogHits;
         std::uint32_t excludedMistObserver = 0;
+        std::uint8_t scope = 0;
     };
     std::vector<Shot> shots;
     std::vector<viewer::PlayerBody*> bodies;
@@ -616,6 +628,8 @@ void World::step() {
                             const auto door = player.interaction.grabbedDoor();
                             conflict |= prop && prop == other.interaction.heldProp();
                             conflict |= door && door == other.interaction.grabbedDoor();
+                            const auto window=player.interaction.grabbedWindow();
+                            conflict |= window && window==other.interaction.grabbedWindow();
                         }
                         if (conflict) player.interaction.cancel();
                         if (hand == viewer::Hand::Left) grabDoorFeedback(id, player, {});
@@ -715,7 +729,7 @@ void World::step() {
                 } else if (player.weapons.slot() != viewer::punchSlot)
                     shots.push_back({player.camera.position(), viewer::weaponShotDirections(config,
                         viewer::inaccurateShotDirection(player.camera.direction(), command.firearmShot->aimOffsetDegrees)),
-                        config.caliber, command.firearmShot->hits, command.firearmShot->dogHits, command.firearmShot->predictedMist ? id : 0});
+                        config.caliber, command.firearmShot->hits, command.firearmShot->dogHits, command.firearmShot->predictedMist ? id : 0,command.firearmShot->scope});
             }
             player.held = command;
         }
@@ -794,6 +808,17 @@ void World::step() {
         // Intersection comes from the displayed client pose. Weapon identity,
         // origin, pellet directions and caliber were captured when this command
         // fired, before any later input could switch weapons or change aim.
+        // Actor intersections come from the displayed pose. Trace unclaimed
+        // pellets against the authoritative geometry, including explicit misses.
+        if (scene_.collision->windows()) {
+            std::array<bool,maxFirearmHits> claimed{};
+            for (const auto& h:shot.hits) claimed[h.pellet]=true;
+            for (const auto& h:shot.dogHits) claimed[h.pellet]=true;
+            const float fov=shot.scope==2?1.f:shot.scope==1?10.f:60.f;
+            const float projectionY=1.f/std::tan(glm::radians(fov*.5f));
+            for (std::size_t i=0;i<shot.directions.size();++i)
+                if (!claimed[i]) scene_.collision->shootWindow(shot.origin,shot.directions[i],projectionY,std::uint32_t(tick_));
+        }
         for (const auto& report : shot.hits)
             scene_.zombies.applyReportedShot(report.hit, shot.origin, shot.directions[report.pellet],
                                             now, *scene_.collision, shot.caliber, shot.excludedMistObserver);

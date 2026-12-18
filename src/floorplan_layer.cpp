@@ -1,5 +1,6 @@
 #include "floorplan_layer.hpp"
 #include "collision_world.hpp"
+#include "window_layer.hpp"
 #include "door_layer.hpp"
 #include "model_merge.hpp"
 #include "house_layout.hpp"
@@ -30,25 +31,6 @@ std::string key(const std::string& name, const std::string& suffix) {
         name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0) return {};
     return name.substr(0, name.size() - suffix.size());
 }
-float distanceSquared(const HouseFloorplan& plan, glm::vec3 position) {
-    const glm::vec2 p(position.x, position.z);
-    float nearest = std::numeric_limits<float>::max();
-    for (std::size_t i = 0; i < plan.footprint.size(); ++i) {
-        const auto a = plan.footprint[i], b = plan.footprint[(i + 1) % plan.footprint.size()];
-        const auto edge = b - a, delta = p - a;
-        const auto d = delta - edge * glm::clamp(glm::dot(delta, edge) / glm::dot(edge, edge), 0.f, 1.f);
-        nearest = std::min(nearest, glm::dot(d, d));
-    }
-    const float dy = std::max({plan.basementFloor.value_or(plan.floor) - position.y, position.y - plan.ceiling, 0.f});
-    for (const auto& court : plan.courtyards) for (std::size_t i = 0; i < court.size(); ++i) {
-        const auto a = court[i], b = court[(i + 1) % court.size()];
-        const auto edge = b - a;
-        const float t = glm::clamp(glm::dot(p - a, edge) / glm::dot(edge, edge), 0.f, 1.f);
-        const auto d = p - (a + edge * t);
-        nearest = std::min(nearest, glm::dot(d, d));
-    }
-    return (plan.contains(p) ? 0.f : nearest) + dy * dy;
-}
 int cell(float p) { return static_cast<int>(std::floor(p / cellSize)); }
 bool finite(glm::vec3 p) { return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z) && glm::all(glm::lessThan(glm::abs(p), glm::vec3(1e8f))); }
 } // namespace
@@ -56,6 +38,7 @@ struct FloorplanLayer::Impl {
     const Model* source;
     DoorLayer* doors;
     CollisionWorld* collision;
+    const WindowLayer* windows;
     std::vector<DoorPanel> entrances;
     std::vector<std::string> doorBuildings;
     std::map<std::string, HouseSource> sources;
@@ -115,7 +98,7 @@ struct FloorplanLayer::Impl {
 FloorplanLayer::FloorplanLayer(const Model& model, DoorLayer& doors, CollisionWorld& collision)
     : impl_(std::make_unique<Impl>()) {
     auto& data = *impl_;
-    data.source = &model; data.doors = &doors; data.collision = &collision;
+    data.source = &model; data.doors = &doors; data.collision = &collision; data.windows = collision.windows();
     data.footprints = std::make_unique<BuildingFootprints>(model);
     const auto exteriorCount = doors.count();
     data.entrances.reserve(exteriorCount);
@@ -205,7 +188,7 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
         // Query the footprint index rather than scan all corpses per building.
         for (const auto& name : data.footprints->near(p, 1.f)) {
             const auto plan = data.resident.find(name);
-            if (plan != data.resident.end() && distanceSquared(plan->second, p) <= 1.f)
+            if (plan != data.resident.end() && plan->second.distanceSquared(p) <= 1.f)
                 supportedBuildings.insert(name);
         }
     }
@@ -213,7 +196,7 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
         const auto& plan = it->second;
         const bool keep = std::any_of(observers.begin(), observers.end(), [&](glm::vec3 p) {
             if (!finite(p)) return false;
-            return distanceSquared(plan, p) <= 30 * 30 + .001f;
+            return plan.distanceSquared(p) <= 30 * 30 + .001f;
         });
         if (keep || data.pinned.count(it->first) || supportedBuildings.count(it->first)) { ++it; continue; }
         for (const auto& door : plan.doors) data.doors->evictRuntimeDoor(door.id);
@@ -223,6 +206,17 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
     std::set<std::string> candidates = data.pinned;
     for (const auto p : observers) {
         if (!finite(p)) continue;
+        // A changed window is also an entrance for visibility and debris.
+        // Do not generate remote buildings on a shot, including scoped hits.
+        if (const auto* windows=data.windows) {
+            const glm::vec3 extent(20,1000,20);
+            for (auto id:windows->nearby(p-extent,p+extent)) {
+                const auto state=windows->state(id);
+                const auto d=windows->opening(id).center-p;
+                if ((state.broken() || state.angle) && d.x*d.x+d.z*d.z<=20*20)
+                    candidates.insert(windows->building(id).name);
+            }
+        }
         for (const auto& name : data.footprints->near(p, 20)) {
             const auto found = data.sources.find(name);
             if (found != data.sources.end() && found->second.doors.empty()) candidates.insert(name);
@@ -292,7 +286,7 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
     std::set<std::string> rendered;
     for (const auto& [name, plan] : data.resident)
         if (std::any_of(observers.begin(), observers.end(), [&](glm::vec3 p) {
-                return finite(p) && distanceSquared(plan, p) <= 30 * 30 + .001f;
+                return finite(p) && plan.distanceSquared(p) <= 30 * 30 + .001f;
             })) rendered.insert(name);
     const bool renderChanged = data.rendered != rendered;
     data.rendered = std::move(rendered);

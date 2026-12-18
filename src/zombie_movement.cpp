@@ -51,7 +51,7 @@ std::optional<Contact> blockingContact(glm::vec3 feet,const CollisionWorld& worl
         if (!blocking(contact,selected.feet)) return true;
         if (!selected.deepest || key(contact)>key(*selected.deepest)) selected.deepest=contact;
         return !selected.any;
-    }},cache,collidePlayers ? ContactPolicy::zombie : ContactPolicy::walking);
+    }},cache,collidePlayers ? ContactPolicy::zombie : ContactPolicy::zombieEnvironment);
     return selection.deepest;
 }
 
@@ -126,7 +126,7 @@ bool zombieHasPassingClearance(glm::vec3 feet, const CollisionWorld& world) {
                 return false;
             }
             return true;
-        }});
+        }},nullptr,ContactPolicy::zombieEnvironment);
     return space.clear;
 }
 
@@ -156,7 +156,7 @@ ZombieMovement moveZombieBody(glm::vec3 start, glm::vec3 desired, const Collisio
         auto accepted = resolve(result.feet, proposed, world, groundCache,contactCache,&result.doorContact,collidePlayers);
         if (horizontalDistance(accepted, proposed) > tolerance) {
             const CharacterStepConfig config{radius, height, stepHeight, minNormalY, skin, wallClearance,
-                collidePlayers ? ContactPolicy::zombie : ContactPolicy::walking};
+                collidePlayers ? ContactPolicy::zombie : ContactPolicy::zombieEnvironment};
             if (const auto stepped = tryCharacterStep(result.feet, proposed, world, config)) {
                 const auto progress = [&](glm::vec3 feet) {
                     return glm::dot(glm::vec2(feet.x - result.feet.x, feet.z - result.feet.z), direction);

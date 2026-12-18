@@ -23,6 +23,67 @@ For renderer optimizations, retain the applicable map views (forest interiors,
 case below**. A claim about typical gameplay should additionally use a repeatable
 gameplay route, with the same AI/physics/audio workload before and after.
 
+## Breakable windows and settled glass
+
+The [window benchmarks](benchmarks/window-caches-2026-12-18.md) compare
+the [original window implementation](benchmarks/window-cost-2026-12-18.md)
+with cached collision, settled glass and simpler zombie movement on a dense
+apartment street. They also cover the open 100,000-zombie control,
+four simulated multiplayer clients and the cost of loading the same
+interiors through doors or windows. The [interior loading follow-up](benchmarks/interior-loading-2026-12-18.md)
+measures the current placement distance and initial settling sounds with
+100,000 zombies on the same street.
+The optional target requires `GD_MULTIPLAYER`.
+Use a fresh output directory for each fixture set. Copying the viewer there
+keeps graphics preferences beside the regular executable out of the comparison.
+
+```bash
+cmake -S . -B build
+cmake --build build --target benchmark_windows godollo_viewer -j4
+dir=build/benchmarks/window-cost
+./build/multiplayer/benchmark_windows fixtures output/godollo.glb "$dir"
+cp build/godollo_viewer "$dir/"
+"$dir/godollo_viewer" output/godollo.glb --hidden --fixed-step --frames 360 \
+  --resolution 1280x720 --no-audio --no-birds --time-of-day 13 --day-length 0 \
+  --spawn -681 -357 --benchmark-walk -50 --zombie-count 100 --zombie-radius 100 \
+  --doodad-save "$dir/doodads.json" --window-save "$dir/5000.sav" \
+  --frame-profile "$dir/walk.csv"
+./build/multiplayer/benchmark_windows server output/godollo.glb \
+  "$dir/5000.sav" 100 "$dir/server.csv"
+```
+
+Swap in `0.sav`, `1.sav`, `50.sav`, `500.sav` or `far.sav` (5,000 distant
+leaves). For the large town population, pass `--zombie-count 100000` and
+`--zombie-radius 1000` to the viewer and `100000` to the server benchmark.
+For a clear walk, replace both viewer zombie arguments with `--no-zombies`.
+Use distinct CSV paths. The walk fixes the furnishing seed to match the server. Average
+the third field of the two `WALK_BLOCK` lines for completed ms/frame, then
+divide 1,000 by that mean for FPS. On the server, keep the first 120 ticks
+separate for loading and initial replication. Average `total_ms` over ticks
+121–360. The CSV counts encoded bytes across all four peers before transport.
+The `boxes` column counts ordinary crates. `ground_items` includes furniture,
+loose objects and the initial items already present on an intact street.
+Compare it with the intact run to isolate the items added by furnishing.
+In the current build, the street spawn loads structures through the broken
+windows but stays beyond the 3 m furnishing distance. Repeat the walk with
+`--spawn -687 -357` to test a closer approach. Give each run its own copy
+of the window save if changing the state of any panes.
+
+Radial placement fills the nearest safe positions first. Raising
+`--zombie-radius` alone can leave those positions unchanged. To spread the
+same population across the map, use the same viewer command and replace
+both zombie arguments with `--scenario "$dir/spread.toml"`. Keep the player
+spawn and walk arguments. Repeat with `count = 10000` for the smaller case.
+
+```toml
+version = 4
+seed = 42
+
+[zombies.residents]
+count = 100000
+movement = "idle"
+```
+
 ## Crop field cost
 
 `benchmark_render_wins --compare-crops` alternates the optional layer off

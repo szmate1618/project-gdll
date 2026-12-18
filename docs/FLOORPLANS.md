@@ -25,8 +25,8 @@ layout still receive a walkable ground floor through
 [`basic_floorplan.cpp`](../src/basic_floorplan.cpp). The slab projects the
 published roof triangles to the main-floor datum, retaining concave boundaries
 and courtyard holes. It adds no partitions or upper storeys. Buildings with
-entrances use the normal open-door streaming trigger; buildings without doors
-stream through the footprint spatial index within 20 m of an observer. Both
+entrances stream when a nearby door or window opens or glass breaks. Buildings
+without doors stream through the footprint spatial index within 20 m of an observer. Both
 use the existing 30 m eviction distance and shared rendering/collision geometry.
 
 ## Stair treads
@@ -606,24 +606,37 @@ inside that house. This does not add a scan of town buildings per pixel.
 ## Streaming and multiplayer
 
 An entrance grid selects open exterior doors within 20 metres of an observer.
-Open means more than 0.1 radians away from closed, avoiding hinge-stop jitter.
-The complete building interior is then generated, including its other entries.
+An open door is more than 0.1 radians away from closed to avoid hinge-stop jitter.
+An open or broken window within 20 horizontal metres also triggers streaming.
+This generates the interior structure, including the other entries. A distant
+shot leaves a compact break record. It does not generate or pin rooms. On
+approach the renderer reconstructs the glass against the resident collision
+floors, so fragments on an upper storey stay upstairs after eviction and return.
 Before this trigger, map draw references, exterior panel descriptors and grid
 membership are indexed. Apartment-block shell metadata is classified and cached
 to reserve stable door IDs; rooms, ramps, partitions and meshes are generated
 only on demand. Family-house layout generation remains lazy.
 
 The interior stays resident while an observer is within 30 metres of the
-building's oriented footprint and vertical interior interval, even if the
-exterior doors close. Standalone and client observers are the local player;
-the server considers all connected players. Invalid observer positions are
+building's footprint and vertical interior interval, even if the
+exterior doors close. Standalone and client observers are the local player.
+The server considers all deployed players. Invalid observer positions are
 ignored. The viewer and authoritative server also retain an existing interior
-when a physical corpse part is within one metre of its footprint and vertical
-interior interval, including sleeping or carried parts. These support points
-do not generate new interiors. Distant rendering still streams out, while the
-supporting geometry and doors remain available to physics. Unchanged runtime
-collision chunks keep their bodies across changes elsewhere.
-With no observers or physical support, interiors are evicted. Plans, room polygons,
+when a physical corpse part or ground item is within one metre of its footprint
+and vertical interior interval. This includes sleeping furniture. Glass shards
+provide no support points. Distant rendering still streams out while the
+supporting geometry and doors remain available to physics. Support points
+cannot generate new interiors. Unchanged runtime collision chunks keep their
+bodies across changes elsewhere.
+
+After each floorplan update, the viewer and server [furnish](FURNITURE.md)
+houses, shops and industrial buildings when a player enters or comes within
+3 metres of the footprint and vertical interval. The distance check continues
+while the structure stays loaded. A mission pin alone never creates contents.
+Apartment blocks activate individual flats as players approach on the same
+storey. The server sends physical items to clients.
+
+With no observers, physical support or mission pins, interiors are evicted. Plans, room polygons,
 CPU/GPU meshes, generated collision and interior door bodies are released.
 Reentry regenerates the same topology, coordinates, polygons and door IDs.
 The server resets generated door movement after a complete eviction, preserving

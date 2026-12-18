@@ -16,6 +16,8 @@
 #include "gameplay_walk.hpp"
 #include "frame_stage_profile.hpp"
 #include "door_layer.hpp"
+#include "window_layer.hpp"
+#include "window_save.hpp"
 #include "player_interaction.hpp"
 #include "interaction_camera.hpp"
 #include "hand_inventory.hpp"
@@ -103,7 +105,7 @@ struct Options {
     std::filesystem::path model = VIEWER_DEFAULT_ASSET;
     std::filesystem::path shaders = VIEWER_SHADER_DIR;
     std::filesystem::path screenshot;
-    std::filesystem::path doodadSave;
+    std::filesystem::path doodadSave, windowSave;
     bool noDoodads = false;
     viewer::HudScreen hudScreen = viewer::HudScreen::Gameplay;
     std::filesystem::path trees;
@@ -366,6 +368,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--no-forests") options.noForests = true;
         else if (argument == "--no-doodads") options.noDoodads = true;
         else if (argument == "--doodad-save") options.doodadSave = value();
+        else if (argument == "--window-save") options.windowSave = value();
         else if (argument == "--no-fences") options.noFences = true;
         else if (argument == "--no-roof-batching") options.roofBatching = false;
         else if (argument == "--distant-scene-cache") { options.distantSceneCache = true; options.graphics.distantScenery = viewer::distantSceneryShortcutIndex; }
@@ -599,6 +602,7 @@ void printHelp() {
               << "  --vegetation-cache M  Cache dense vegetation beyond 10, 15 or 20 m while still (default 0, off)\n"
               << "  --no-forests        Disable runtime forests, keep individual trees\n"
               << "  --no-doodads        Disable streamed forest branches, stones and bottles\n"
+              << "  --window-save FILE  Keep opened and broken windows across runs\n"
               << "  --doodad-save FILE  Moved doodad poses (default beside map: .doodads.json)\n"
               << "  --no-fences         Disable fence panels, shadows and collisions\n"
               << "  --poles FILE        Load a mapped pole column JSON explicitly\n"
@@ -1210,7 +1214,8 @@ bool updateWeapons(AppState& app, double seconds) {
             }
             if (dog && !nearerZombie) app.dogs->damage(dog->dog,config.caliber == viewer::ShotCaliber::high ? .2f : .1f,
                 direction*(config.caliber == viewer::ShotCaliber::high ? 6.f : 3.f));
-            else if (app.zombies) app.zombies->shootWithOcclusion(origin,direction,app.displayedAnimationSeconds,app.world,config.caliber);
+            else if (!app.zombies || !app.zombies->shootWithOcclusion(origin,direction,app.displayedAnimationSeconds,app.world,config.caliber))
+                app.world.shootWindow(origin,direction,aim.projection(1)[1][1],std::uint32_t(std::llround(seconds*60)));
         }
     }
     if (!config.grenade) app.weaponMotion.fire(app.weapons.slot(), seconds);
@@ -2076,12 +2081,15 @@ int run(const Options& options) {
     viewer::Grenades grenades(physics);
     viewer::FireEffects fireEffects;
     viewer::CollisionWorld collision(model, trunks, &doors);
+    collision.enableWindows(model);
+    viewer::WindowSave windowSave(collision.windows(),options.windowSave,options.model);
     if (trees) collision.setShrubCover(*trees);
     const auto undergrowth = trees ? viewer::UndergrowthIndex(*trees) : viewer::UndergrowthIndex{};
     viewer::UndergrowthEmitter undergrowthEmitter;
     collision.setBoxes(&boxes);
     viewer::PhysicsScene physicsScene(physics, collision, model.boundsMin, model.boundsMax);
-    viewer::InteriorObjects interiors(model, doors, std::random_device{}());
+    // Match the server's furnishing seed across repeated benchmark walks.
+    viewer::InteriorObjects interiors(model, doors, options.benchmarkWalkYaw ? 1u : std::random_device{}());
     viewer::FloorplanLayer floorplans(model, doors, collision);
     const auto& collisionStats = collision.stats();
     std::cout << "Collision world: " << collisionStats.triangles << " triangles, "
@@ -2562,6 +2570,8 @@ int run(const Options& options) {
         viewer::frame_stage_profile::Capture frameStageCapture(options.profile ? &frameStages : nullptr);
         auto interiorSupports = zombies ? zombies->physicsSupportPositions() : std::vector<glm::vec3>{};
         groundItems.appendPhysicsSupportPositions(interiorSupports);
+        if (auto* windows=collision.windows())
+            windows->setObservers({{app.rig.camera().position(),app.rig.camera().projection(1)[1][1]}});
         floorplans.update({app.rig.camera().position()}, interiorSupports);
         interiors.furnish(floorplans, collision, physicsScene, boxes, groundItems,
                          std::numeric_limits<std::size_t>::max(), {app.rig.camera().position()});
@@ -2744,6 +2754,7 @@ int run(const Options& options) {
             physics->step(dt, beforePhysics, afterPhysics);
         }
         if (zombies) zombies->setSleepTravel(sleepPlan.state().rate() > 1, collision);
+        windowSave.update(now);
         if (doodads) {
             doodads->captureChanges();
             if (now >= nextDoodadSave) {
@@ -2804,6 +2815,7 @@ int run(const Options& options) {
         const double preparationStart = glfwGetTime();
         intervalSimulationSeconds += preparationStart - simulationStart;
         renderer.updateDoors(doors);
+        renderer.updateWindows(collision,simulationClock.seconds());
         renderer.updateBoxes(boxes);
         if (doodads) renderer.updateDoodads(*doodads);
         renderer.updateVehicles(cars, app.driver.car());
@@ -2942,6 +2954,7 @@ int run(const Options& options) {
         hudState.reloadDuration = app.weaponReload.duration();
         if (app.driver.occupied()) hudState.prompt = "Enter: exit vehicle";
         else if (app.interaction.charging()) hudState.prompt = "Release F: throw / push";
+        else if (app.interaction.grabbedWindow()) hudState.prompt = "Drag up to push or down to pull the window";
         else if (app.interaction.grabbing()) hudState.prompt = "Right-drag: rotate; F: throw; G: backpack; H: equip";
         else if (app.handling()) hudState.prompt = "Hold left: drag; F: push; G: backpack; H: equip";
         if (birds && app.rig.walking() && !app.driver.occupied() && app.vitals.health() > 0) {
@@ -3144,6 +3157,7 @@ int run(const Options& options) {
         zombieProfile.print(std::cout);
     }
     app.handInventory.release(app.interaction, groundItems, app.weapons);
+    windowSave.flush();
     if (doodads) {
         doodads->captureChanges();
         if (savedDoodadRevision != doodadState->revision()) doodadState->save(doodadSave);

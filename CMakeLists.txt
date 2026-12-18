@@ -274,9 +274,9 @@ target_include_directories(viewer_camera PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src
 target_link_libraries(viewer_camera PUBLIC glm::glm)
 viewer_warnings(viewer_camera)
 
-add_library(viewer_collision STATIC src/collision_world.cpp src/door_collision.cpp src/character_step.cpp src/doorway_guidance.cpp
+add_library(viewer_collision STATIC src/collision_world.cpp src/window_layer.cpp src/window_collision.cpp src/door_collision.cpp src/character_step.cpp src/doorway_guidance.cpp
     src/shrub_cover.cpp)
-target_link_libraries(viewer_collision PUBLIC viewer_model)
+target_link_libraries(viewer_collision PUBLIC viewer_model viewer_visibility)
 viewer_warnings(viewer_collision)
 
 add_library(viewer_race_generator STATIC src/race_scenario_generator.cpp)
@@ -530,6 +530,8 @@ if(BUILD_TESTING)
 endif()
 
 add_library(viewer_objects STATIC src/building_shell.cpp src/building_use.cpp src/building_activity.cpp src/utility_floorplan.cpp src/building_sections.cpp src/building_storeys.cpp src/building_footprints.cpp src/player_house.cpp src/house_navigation.cpp src/house_navigation_geometry.cpp src/house_navigation_space.cpp src/prefab_floorplan.cpp src/apartment_layout.cpp src/house_polygon.cpp src/house_floorplan.cpp src/basic_floorplan.cpp src/small_building_floorplan.cpp src/low_rise_floorplan.cpp src/complex_floorplan.cpp src/open_building_layout.cpp src/authored_floorplan.cpp src/house_basement.cpp src/house_layout.cpp src/house_layout_rules.cpp src/house_upper_layout.cpp src/house_layout_geometry.cpp src/floorplan_layer.cpp src/interior_objects.cpp src/physics_scene.cpp src/dropped_weapons.cpp src/ground_items.cpp src/ground_item_acquisition.cpp src/canopy.cpp src/hand_inventory.cpp src/nail_placement.cpp src/binding_geometry.cpp src/binding_placement.cpp src/grip_placement.cpp src/crafting_interaction.cpp)
+target_sources(viewer_objects PRIVATE src/window_shards.cpp src/window_save.cpp)
+target_link_libraries(viewer_objects PRIVATE viewer_fingerprints)
 target_sources(viewer_objects PRIVATE src/interior_furniture.cpp src/interior_wall_mount.cpp src/ground_item_mount.cpp)
 target_sources(viewer_objects PRIVATE src/apartment_rooms.cpp src/apartment_common.cpp)
 target_sources(viewer_objects PRIVATE src/shop_floorplan.cpp src/shop_furnishing.cpp)
@@ -607,7 +609,7 @@ target_include_directories(viewer_sun_lighting PUBLIC "${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(viewer_sun_lighting PUBLIC glm::glm viewer_camera viewer_day_night_clock)
 viewer_warnings(viewer_sun_lighting)
 
-add_library(viewer_sword_combat STATIC src/sword_combat.cpp src/axe_combat.cpp src/crafted_combat.cpp src/melee_initial_overlaps.cpp)
+add_library(viewer_sword_combat STATIC src/sword_combat.cpp src/axe_combat.cpp src/crafted_combat.cpp src/melee_initial_overlaps.cpp src/melee_windows.cpp)
 target_link_libraries(viewer_sword_combat PUBLIC viewer_weapons viewer_zombies viewer_dogs viewer_item_models)
 viewer_warnings(viewer_sword_combat)
 
@@ -629,7 +631,7 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src
     src/boid/bird_renderer.cpp
     src/gpu_timer.cpp
     src/box_renderer.cpp
-    src/floorplan_renderer.cpp
+    src/floorplan_renderer.cpp src/window_renderer.cpp
     src/doodad_renderer.cpp
     src/dropped_weapon_renderer.cpp
     src/liquid_renderer.cpp
@@ -1794,6 +1796,11 @@ if(BUILD_TESTING AND GD_VIEWER)
     viewer_warnings(test_forest_visibility_renderer)
     add_test(NAME viewer_forest_visibility_renderer COMMAND test_forest_visibility_renderer)
     set_tests_properties(viewer_forest_visibility_renderer PROPERTIES SKIP_RETURN_CODE 77)
+
+    add_executable(test_windows tests/test_windows.cpp)
+    target_link_libraries(test_windows PRIVATE viewer_objects viewer_fps viewer_sword_combat)
+    viewer_warnings(test_windows)
+    add_test(NAME viewer_windows COMMAND test_windows)
 
     add_executable(test_doors tests/test_doors.cpp)
     target_link_libraries(test_doors PRIVATE viewer_physics viewer_visibility viewer_zombies)

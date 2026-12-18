@@ -5,6 +5,8 @@
 #include "session_settings.hpp"
 #include "inventory_state.hpp"
 #include "house_navigation.hpp"
+#include "window_layer.hpp"
+#include "../../tests/window_fixture.hpp"
 #include "../../tests/house_fixture.hpp"
 #include "../../tests/apartment_fixture.hpp"
 #include "../../tests/section_fixture.hpp"
@@ -28,6 +30,53 @@ void house(multiplayer::Scene& scene, const std::string& name = "building_render
     scene.collision = std::make_unique<viewer::CollisionWorld>(scene.model, std::vector<viewer::TrunkCollider>{}, scene.doors.get());
     scene.floorplans = std::make_unique<viewer::FloorplanLayer>(scene.model, *scene.doors, *scene.collision);
     scene.spawnEye = {0, 1.7f, 8};
+}
+void deferredContents(multiplayer::Scene& server, multiplayer::Scene& client) {
+    for (auto* scene:{&server,&client}) {
+        resetGeometry(*scene);
+        scene->model=window_fixture::house();
+        scene->doors=std::make_unique<viewer::DoorLayer>(viewer::prepareDoorPanels(scene->model),scene->physics);
+        scene->collision=std::make_unique<viewer::CollisionWorld>(scene->model,std::vector<viewer::TrunkCollider>{},scene->doors.get());
+        scene->collision->enableWindows(scene->model);
+        scene->collision->setItemBoxes(&scene->groundItems->collisionBodies());
+        scene->floorplans=std::make_unique<viewer::FloorplanLayer>(scene->model,*scene->doors,*scene->collision);
+        scene->spawnEye={0,1.7f,17};
+    }
+    multiplayer::World world(server);
+    const auto first=world.join(), second=world.join();
+    server.collision->windows()->apply({4,0,0,120,105,true});
+    world.step();
+    require(server.floorplans->residentCount()==1 && server.groundItems->count()==0 &&
+            world.snapshot(first).groundItems.empty(),"A distant broken pane should expose only the structure");
+    const auto revision=server.floorplans->revision();
+    auto& approaching=const_cast<multiplayer::ServerPlayer&>(world.players().at(second));
+    approaching.controller.teleport({2,.01f,8});
+    world.step();
+    const auto count=server.groundItems->count();
+    require(count>0 && server.floorplans->revision()==revision,
+            "A second player approaching an existing floorplan should activate its contents");
+    const auto bytes=multiplayer::encode(world.snapshot(first));
+    const auto contents=std::get<multiplayer::Snapshot>(multiplayer::decode(bytes.data(),bytes.size()));
+    multiplayer::applyGround(*client.groundItems,client.initialInventory,contents.groundItems);
+    require(client.groundItems->count()==count && world.snapshot(second).groundItems.size()==count,
+            "Both players must receive the same authoritative furnishings");
+    // Drop an unrelated crate outside while the furniture is settling inside.
+    viewer::BoxSpawnMotion motion;
+    motion.velocity={0,-3,0};
+    server.boxes->add({-2,.6f,11},glm::vec3(.25f),motion);
+    for (int i=0;i<20;++i) world.step();
+    require(server.groundItems->count()==count,"Two observers must not duplicate the contents");
+    for (auto id:{first,second}) {
+        const auto snapshot=world.snapshot(id);
+        bool audible=false;
+        for (const auto& event:snapshot.sounds) if (event.kind==multiplayer::SoundKind::impact) {
+            require(event.position.z>6,"The server must suppress initial indoor settling sounds");
+            if (glm::distance(event.position,glm::vec3(-2,0,11))<.5f) audible=true;
+        }
+        require(audible,"Real impacts must still reach both listeners during placement");
+    }
+    world.leave(first);
+    world.leave(second);
 }
 void irregular(multiplayer::Scene& server, multiplayer::Scene& client) {
     house(server, "building_irregular", true); house(client, "building_irregular", true);
@@ -426,6 +475,7 @@ int main(int argc, char** argv) {
         multiplayer::Options options; options.map = argv[1]; options.zombieCount = 0;
         options.trees = options.forests = options.cars = false;
         multiplayer::Scene server(options), client(options, {}, std::nullopt, multiplayer::SceneRole::Replica);
+        deferredContents(server,client);
         house(server); house(client);
         multiplayer::World world(server);
         const auto player = world.join();

@@ -57,7 +57,8 @@ select the initial arrangement. Native prototypes retain the ordinary
 grabbing, dragging, inventory and multiplayer behavior, including lift limits.
 `furnitureCatalogVersion` is bumped when compiled models change.
 
-`InteriorObjects` furnishes a resident shop once per session. Moving or
+`InteriorObjects` furnishes a resident shop once per session when a player
+enters or comes within 3 m of the building. Moving or
 collecting merchandise does not refill the store, including after geometry
 eviction and reentry. Ground items retain their supporting floors; mission
 resets permit fresh population after the previous contents are cleared.

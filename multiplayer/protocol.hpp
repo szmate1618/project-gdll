@@ -1,4 +1,5 @@
 #pragma once
+#include "window_state.hpp"
 #include "inventory/inventory_action.hpp"
 #include "inventory/player_inventory.hpp"
 #include "inventory/crafted_item.hpp"
@@ -50,7 +51,8 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 106; // Two-bit damage levels on eight vehicle panels.
+constexpr std::uint32_t protocolVersion = 107; // Independent sash poses and glass damage.
+constexpr std::size_t maxWindowUpdates = 128;
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
 constexpr std::uint64_t signalLifetimeTicks = 6 * 60, signalCooldownTicks = 60;
@@ -114,11 +116,12 @@ struct FirearmHit {
 struct DogFirearmHit { std::uint8_t pellet = 0; std::uint16_t dog = 0; };
 struct FirearmShot {
     std::uint8_t slot = 0; // Expected equipped slot; server owns its actual configuration.
-    std::vector<FirearmHit> hits; // Empty is an explicit miss, never a server ray-test request.
+    std::vector<FirearmHit> hits; // Empty reports miss actors. Authority still traces window impacts.
     bool predictedMist = false; // This input already emitted local hit mist; suppress its owner copy only.
     std::optional<glm::vec3> muzzlePosition{}; // Cosmetic world position; damage still uses the authoritative eye/ray.
     std::vector<DogFirearmHit> dogHits{};
     glm::vec2 aimOffsetDegrees{0}; // One camera-local normal sample for every pellet in the shot.
+    std::uint8_t scope = 0; // 0, 1, 2 = normal, 10 degrees, 1 degree at this command.
 };
 struct Command {
     std::uint64_t sequence = 0;
@@ -349,6 +352,7 @@ struct Snapshot {
     std::vector<viewer::LiquidDropPose> liquidDrops;
     std::vector<viewer::LiquidStain> liquidStains;
     std::uint32_t missionRevision = 0, missionAttempt = 0;
+    std::vector<viewer::WindowState> windows{}; // Sparse, retained until superseded or world reset.
 };
 using Message = std::variant<Hello, Welcome, Commands, Snapshot, Goodbye, Fragment, CorpsePose, PoseAck, BirdFrame, BirdResync,
                              ZombieSetups, ZombieSetupAck, CharacterAppearanceChunk, RequestSessionSettings, SessionSettings, DogFrame, VoicePacket, VoiceRoster,

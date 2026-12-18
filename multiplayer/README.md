@@ -736,7 +736,16 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 106. Rebuild both client and server together.
+The current wire protocol is version 107. Rebuild both client and server together.
+The server resolves window grips, physical impacts and shots. The shooter's
+view mode sets the building detail range for each shot. A nearby player
+cannot extend another player's range. A double window has separate IDs for
+its two leaves. Snapshots carry up to 128 changed leaves and retry until
+acknowledged. Late joiners get the same angles, breaks and impact locations.
+Clients animate and reconstruct the shards locally, including on indoor floors.
+By default a new mission attempt starts with intact closed windows. Pass
+`--window-save FILE` to the dedicated server to retain changes across attempts
+and restarts. Only the server reads and writes this map-specific file.
 Vehicle snapshots now include two bytes of panel damage.
 Sword, Axe, and gripped crafted items use left click and drag for swings and
 right click for one forward thrust per press. The server owns contacts and
@@ -749,6 +758,11 @@ new custom TOML saves use schema 3 and still load schema 1/2 definitions.
 Runtime [family-house floorplans](../docs/FLOORPLANS.md) are generated separately
 by each peer. Geometry is neither saved nor replicated; stable generated door
 IDs use the existing authoritative door-angle snapshots.
+The server places [physical contents](../docs/FURNITURE.md) once a deployed
+player reaches a loaded building or comes within 3 m. Apartments retain
+their per-flat activation rules. Clients receive the same authoritative
+objects. Initial settling stays quiet for listeners and AI. Grabs, pushes
+and external impacts restore normal sounds immediately.
 Default player, zombie and dog health is 1.0 (100%). Authoritative player health
 is base health multiplied by the remaining undamaged fraction, clamped at zero.
 The server maps each damaging contact to a
@@ -858,7 +872,9 @@ grip/charge and restores weapon controls; held mouse buttons must be released
 before firing again. In any vehicle seat, Alt toggles first/third-person view.
 
 **Object handling** is the default skill in hotbar slot **0**. Hold left mouse to grab
-one nearby door or prop; mouse motion and walking manipulate it. The grip
+one nearby door, window leaf or prop. Only someone indoors can unlatch a
+closed window. Pull down to open it inward or push up to close it. Outside,
+you can push an ajar leaf further open or pull it shut until it latches. The grip
 ends when left mouse is released. Hold right mouse and drag to turn or tilt a
 held prop like the character editor; the camera stays still during rotation.
 Tap **F** to drop, or keep left held and hold **F** and release to throw (full
@@ -952,7 +968,8 @@ displayed animation frames, including predicted movement and animation LoD.
 The ray query reuses the renderer's two-level zombie visibility grid and checks
 client scene occlusion; it adds no spatial index or historical pose buffer.
 Reports contain pellet IDs, zombie IDs, hit classifications and bone-local
-contact points. A present report with no hits records a miss.
+contact points. The report also includes scope mode. The server traces any
+pellet that missed actors against window glass and intervening geometry.
 
 Reports travel inside numbered input commands, so retransmission cannot apply
 a hit twice. The server accepts shots using its equipped weapon, switching and

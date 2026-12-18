@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include "window_layer.hpp"
 #include "simulation_clock.hpp"
 #include <algorithm>
 
@@ -52,6 +53,7 @@ void World::prepareMission() {
         player.started=false; player.triggerNeedsRelease=true;
         if (!player.pending.empty()) player.resolved=player.pending.rbegin()->first;
         player.pending.clear(); player.held={};
+        player.replication.resetWindows();
         player.signals.clear(); player.campaignSlot.reset();
     }
     sleepPlan_=viewer::SleepPlan{};
@@ -59,6 +61,7 @@ void World::prepareMission() {
     scene_.dogs.instances=startingDogs_; scene_.dogs.rebuildSpatialIndex();
     scene_.grenades=std::make_unique<viewer::Grenades>(scene_.physics);
     scene_.doors->reset();
+    if (auto* windows=scene_.collision->windows(); windows && !missionOptions_.persistentWindows) windows->reset();
     for (std::size_t box=0;box<scene_.boxes->count();++box) scene_.boxes->retire(box);
     if (campaign_) campaign_->prepare(campaignRun_->completed,maxPlayers);
     else if (missionStarted_) {

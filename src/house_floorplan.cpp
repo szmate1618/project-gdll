@@ -23,6 +23,24 @@ bool HouseFloorplan::containsInterior(glm::vec3 p) const {
         return p.y>=volume.floor && p.y<=volume.ceiling && house_polygon::contains(volume.footprint,{p.x,p.z});
     });
 }
+float HouseFloorplan::distanceSquared(glm::vec3 position) const {
+    const glm::vec2 p(position.x,position.z);
+    const float dy=std::max({basementFloor.value_or(floor)-position.y,position.y-ceiling,0.f});
+    if (contains(p)) return dy*dy;
+    float nearest=std::numeric_limits<float>::max();
+    const auto visit=[&](const house_polygon::Polygon& ring) {
+        for (std::size_t i=0;i<ring.size();++i) {
+            const auto edge=ring[(i+1)%ring.size()]-ring[i], delta=p-ring[i];
+            const float lengthSquared=glm::dot(edge,edge);
+            if (lengthSquared==0) continue;
+            const auto d=delta-edge*glm::clamp(glm::dot(delta,edge)/lengthSquared,0.f,1.f);
+            nearest=std::min(nearest,glm::dot(d,d));
+        }
+    };
+    visit(footprint);
+    for (const auto& court:courtyards) visit(court);
+    return nearest+dy*dy;
+}
 using building_shell::faces;
 using building_shell::windowHeads;
 std::size_t houseUpperStoreyCount(const Model& model, const HouseSource& source) {

@@ -1,5 +1,6 @@
 #include "player_interaction.hpp"
 #include "collision_world.hpp"
+#include "window_layer.hpp"
 #include "object_throw.hpp"
 #include "weapon_config.hpp"
 #include "throw_charge.hpp"
@@ -34,6 +35,8 @@ void PlayerInteraction::release(Hand hand, const Camera& camera, DoorLayer& door
         objects_.drop(); // Remove the constraint before applying momentum.
         if (glm::distance(center, camera.position()) <= 5)
             prop->applyImpulse(objectThrowImpulse(camera.direction(), prop->mass(), strength), center);
+    } else if (doors_.grabbedWindow()) {
+        doors_.release();
     } else if (const auto heldDoor = doors_.grabbedDoor()) {
         const auto hit = doors.raycast(camera.position(), camera.direction(), 1.5f);
         doors_.release();
@@ -64,6 +67,14 @@ bool PlayerInteraction::press(Hand hand, const Camera& camera, DoorLayer& doors,
     if (objects_.settingGrip()) return objects_.press(camera,boxes,world);
     const auto prop = raycastPhysicsProp(boxes.physicsWorld(),camera.position(),camera.direction(),ObjectInteraction::rayReach(camera.direction()));
     const auto door = doors.raycast(camera.position(), camera.direction(), 1.5f);
+    if (auto* windows=world.windows()) {
+        const auto hit=windows->pick(camera.position(),camera.direction(),1.5f,true);
+        if (hit && (!door || hit->distance<door->distance) && (!prop || hit->distance<prop->distance) &&
+            world.lineOfSight(camera.position(),hit->point)) {
+            doors_.pressWindow(camera,*windows,hit->id);
+            return true;
+        }
+    }
     if (door && (!prop || door->distance <= prop->distance)) return doors_.press(camera, doors, world);
     return objects_.press(camera, boxes, world);
 }

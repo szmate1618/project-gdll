@@ -1,4 +1,5 @@
 #include "replication.hpp"
+#include "window_layer.hpp"
 #include "zombie_selection.hpp"
 #include <algorithm>
 #include <limits>
@@ -8,6 +9,16 @@ namespace multiplayer {
 Replication::SetupState* Replication::findSetup(std::size_t id) {
     if (id >= setupSlots_.size() || !setupSlots_[id]) return nullptr;
     return &setups_[setupSlots_[id] - 1];
+}
+
+void Replication::acknowledgeSnapshot(std::uint64_t tick) {
+    vehicles_.acknowledge(tick);
+    if (!tick || windowReceipts_.empty() || tick>windowReceipts_.back().first) return;
+    while (!windowReceipts_.empty() && windowReceipts_.front().first<=tick) {
+        const auto [sent,revision]=windowReceipts_.front();
+        if (sent==tick) acknowledgedWindows_=std::max(acknowledgedWindows_,revision);
+        windowReceipts_.pop_front();
+    }
 }
 
 Snapshot Replication::snapshot(Scene& scene, glm::vec3 feet, Snapshot s,
@@ -40,7 +51,24 @@ Snapshot Replication::snapshot(Scene& scene, glm::vec3 feet, Snapshot s,
     // Reserve for the largest (float-position escape) ordinary record. The
     // complete player/door/box lists and pending vehicle updates share the budget.
     const auto baseBytes = encode(s).size();
-    const auto available = maxMessageBytes - baseBytes;
+    auto available = maxMessageBytes - baseBytes;
+    if (const auto* windows=scene.collision->windows()) {
+        // Coalescing by leaf preserves the latest pose even if an earlier
+        // change was lost. New peers replay the same stream starting at zero.
+        constexpr std::size_t bytesPerWindow=15;
+        const auto& changes=windows->changes();
+        auto revision=acknowledgedWindows_;
+        for (auto it=changes.upper_bound(acknowledgedWindows_);it!=changes.end();++it) {
+            if (s.windows.size()==maxWindowUpdates || available<bytesPerWindow) break;
+            s.windows.push_back(windows->state(it->second));
+            available-=bytesPerWindow;
+            revision=it->first;
+        }
+        if (s.tick && (windowReceipts_.empty() || windowReceipts_.back().first<s.tick)) {
+            windowReceipts_.emplace_back(s.tick,revision);
+            if (windowReceipts_.size()>256) windowReceipts_.pop_front();
+        }
+    }
     const auto sampleLimit = std::min(maxZombieUpdatesPerSnapshot, available / 30);
     const std::vector<std::uint8_t> emptyMask;
     auto* setupSlots = setupSlots_.data();

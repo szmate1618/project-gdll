@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 #include "scene.hpp"
 #include "ragdoll_playback.hpp"
 #include "vehicle_playback.hpp"
@@ -51,6 +52,8 @@ private:
     PlayerPlayback playerPlayback_;
     std::vector<viewer::GrenadePose> grenades_;
     VehiclePlayback vehicles_;
+    bool resetWindows_=false;
+    std::map<std::uint32_t,viewer::WindowState> pendingWindows_;
     DogPlayback dogs_;
     BloodPlayback blood_;
     viewer::FireEffects fire_;

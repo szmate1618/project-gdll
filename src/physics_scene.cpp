@@ -3,6 +3,8 @@
 #include "collision_world.hpp"
 #include "physics_world.hpp"
 #include "physics_mesh_adjacency.hpp"
+#include "window_layer.hpp"
+#include "simulation_clock.hpp"
 
 #include <box3d/box3d.h>
 #include <algorithm>
@@ -16,6 +18,10 @@
 namespace viewer {
 namespace {
 constexpr float cellSize = 16;
+constexpr std::uint64_t windowSurface = 1ull << 30;
+constexpr auto sceneMask = interiorBoxCategory | grenadeBodyCategory | zombieContentsCategory |
+    vehicleBodyCategory | playerBodyCategory | zombieAttackBodyCategory | detachedLimbCategory |
+    ragdollBodyCategory | liquidDropCategory;
 using Cell = std::pair<int, int>;
 
 bool finite(glm::vec3 value) {
@@ -55,7 +61,7 @@ struct StaticBody {
 };
 std::vector<std::unique_ptr<StaticBody>> meshBodies(const std::shared_ptr<PhysicsWorld>& simulation,
         std::vector<b3Vec3> vertices, std::vector<int32_t> indices, glm::vec3 origin, bool hard = true,
-        const std::vector<StaticCollisionFace>* adjacencyContext = nullptr) {
+        const std::vector<StaticCollisionFace>* adjacencyContext = nullptr, bool windowWall = false) {
     std::vector<std::unique_ptr<StaticBody>> result;
     if (indices.empty()) return result;
     // Mesh contacts are one-sided. Two separately built windings preserve
@@ -84,7 +90,11 @@ std::vector<std::unique_ptr<StaticBody>> meshBodies(const std::shared_ptr<Physic
         // as another door contact would jam them at the jamb. These meshes
         // support props, corpses, detached limbs and living physical attacks.
         // Door hinge behavior remains independent of these meshes.
-        shape.filter.maskBits = interiorBoxCategory | grenadeBodyCategory | zombieContentsCategory | vehicleBodyCategory | playerBodyCategory | zombieAttackBodyCategory | detachedLimbCategory | ragdollBodyCategory | liquidDropCategory;
+        shape.filter.maskBits = sceneMask;
+        if (windowWall) {
+            shape.filter.categoryBits |= windowSurface;
+            shape.enableHitEvents = true;
+        }
         if (!b3Shape_IsValid(b3CreateMeshShape(mesh->body, &shape, mesh->mesh, {1, 1, 1})))
             throw std::runtime_error("Cannot create scene physics shape");
         result.push_back(std::move(mesh));
@@ -107,6 +117,91 @@ struct PhysicsScene::Impl {
     std::vector<std::unique_ptr<StaticBody>> bodies;
     std::map<Cell, RuntimeChunk> runtimeChunks;
     std::uint64_t runtimeRevision = 0;
+    // Keep ownership of wall triangles by draw. Recut only the affected
+    // resident wall when a sash first moves or breaks, never while dragging.
+    struct Wall {
+        std::vector<StaticCollisionFace> source;
+        std::vector<std::unique_ptr<StaticBody>> masonry, leaves;
+        std::uint64_t cutRevision=0, pose=0;
+    };
+    std::map<std::size_t,Wall> walls;
+    std::set<std::size_t> changedWalls;
+    std::uint64_t windowRevision=0;
+    void updateWall(std::size_t id,bool expanded=false) {
+        auto& wall=walls.at(id);
+        const auto& layer=*collision->windows();
+        const auto& b=*layer.forDraw(id);
+        const auto cutRevision=!b.modified.empty() && layer.active(b)?b.cutRevision:0;
+        if (expanded || wall.cutRevision!=cutRevision) {
+            const auto origin=wall.source.front().vertices.front();
+            std::vector<b3Vec3> vertices;
+            std::vector<int32_t> indices;
+            const auto append=[&](const auto& face) {
+                for (auto p:face) {
+                    const auto v=p-origin;
+                    indices.push_back(static_cast<int32_t>(vertices.size()));
+                    vertices.push_back({v.x,v.y,v.z});
+                }
+            };
+            for (const auto& face:wall.source) {
+                if (const auto* parts=cutRevision ? layer.masonry(face) : nullptr) {
+                    for (const auto& part:*parts) append(part.vertices);
+                } else append(face.vertices);
+            }
+            wall.masonry=meshBodies(simulation,std::move(vertices),std::move(indices),origin,true,nullptr,true);
+            wall.cutRevision=cutRevision;
+            wall.pose=0;
+            wall.leaves.clear();
+        }
+        if (!cutRevision || wall.pose==b.revision) return;
+        wall.leaves.clear();
+        for (auto leaf:b.modified) for (const auto& part:layer.colliders(leaf)) {
+            auto body=std::make_unique<StaticBody>();
+            auto def=b3DefaultBodyDef();
+            def.position={part.center.x,part.center.y,part.center.z};
+            const auto q=part.rotation;
+            def.rotation={{q.x,q.y,q.z},q.w};
+            body->body=b3CreateBody(simulation->id(),&def);
+            auto shape=b3DefaultShapeDef();
+            shape.filter.categoryBits=ordinaryBodyCategory | hardImpactCategory | windowSurface;
+            shape.filter.maskBits=sceneMask;
+            shape.enableHitEvents=true;
+            const auto h=part.halfExtents;
+            const auto box=b3MakeBoxHull(h.x,h.y,h.z);
+            if (!b3Shape_IsValid(b3CreateHullShape(body->body,&shape,&box.base)))
+                throw std::runtime_error("Cannot create window sash collider");
+            wall.leaves.push_back(std::move(body));
+        }
+        wall.pose=b.revision;
+    }
+    void syncWindows() {
+        const auto& layer=*collision->windows();
+        const auto& changes=layer.changes();
+        for (auto it=changes.upper_bound(windowRevision);it!=changes.end();++it) {
+            const auto id=layer.building(it->second).wall;
+            if (walls.count(id)) changedWalls.insert(id);
+        }
+        windowRevision=layer.revision();
+        for (auto it=changedWalls.begin();it!=changedWalls.end();) {
+            updateWall(*it);
+            if (layer.forDraw(*it)->modified.empty()) it=changedWalls.erase(it);
+            else ++it;
+        }
+    }
+    void windowImpacts() {
+        const auto contacts=b3World_GetContactEvents(simulation->id());
+        for (int i=0;i<contacts.hitCount;++i) {
+            const auto& h=contacts.hitEvents[i];
+            if (h.approachSpeed<2.5f || !b3Shape_IsValid(h.shapeIdA) || !b3Shape_IsValid(h.shapeIdB)) continue;
+            const bool first=b3Shape_GetFilter(h.shapeIdA).categoryBits & windowSurface;
+            if (!first && !(b3Shape_GetFilter(h.shapeIdB).categoryBits & windowSurface)) continue;
+            const auto other=b3Shape_GetBody(first?h.shapeIdB:h.shapeIdA);
+            const auto normal=glm::vec3(h.normal.x,h.normal.y,h.normal.z);
+            collision->windows()->impact({float(h.point.x),float(h.point.y),float(h.point.z)},
+                first?-normal:normal,h.approachSpeed,b3Body_GetMass(other),
+                std::uint32_t(std::llround(SimulationClock::instance().seconds()*60)));
+        }
+    }
     static RuntimeFace faceKey(const StaticCollisionFace& face) {
         RuntimeFace result;
         for (std::size_t i = 0; i < face.vertices.size(); ++i)
@@ -178,8 +273,13 @@ PhysicsScene::PhysicsScene(std::shared_ptr<PhysicsWorld> simulation, const Colli
     impl_->simulation = std::move(simulation);
     impl_->collision = &collision;
     impl_->minimum = minimum; impl_->maximum = maximum;
+    if (collision.windows())
+        impl_->simulation->registerStepCallbacks(impl_.get(),[p=impl_.get()]{p->syncWindows();},
+                                                [p=impl_.get()]{p->windowImpacts();});
 }
-PhysicsScene::~PhysicsScene() = default;
+PhysicsScene::~PhysicsScene() {
+    impl_->simulation->unregisterStepCallbacks(impl_.get());
+}
 void PhysicsScene::ensureGroundNear(glm::vec3 minimum, glm::vec3 maximum) {
     CellRange range;
     if (!horizontalRange(minimum, maximum, impl_->minimum, impl_->maximum, groundSectionSize, range)) return;
@@ -248,13 +348,18 @@ void PhysicsScene::ensureNear(glm::vec3 minimum, glm::vec3 maximum) {
         const glm::vec3 origin(x * cellSize, 0, z * cellSize);
         std::array<std::vector<b3Vec3>,2> vertices;
         std::array<std::vector<int32_t>,2> indices;
-        std::set<std::size_t> newTriangles, newTrunks;
+        std::set<std::size_t> newTriangles, newTrunks, expandedWalls;
         std::vector<std::unique_ptr<StaticBody>> newBodies;
         glm::vec3 meshMinimum(std::numeric_limits<float>::max());
         glm::vec3 meshMaximum(std::numeric_limits<float>::lowest());
         for (const auto& face : faces) {
             if (face.terrain || impl_->triangles.count(face.index)) continue;
             newTriangles.insert(face.index);
+            if (face.windowWall!=SIZE_MAX) {
+                impl_->walls[face.windowWall].source.push_back(face);
+                expandedWalls.insert(face.windowWall);
+                continue;
+            }
             const auto surface = face.hardSurface ? 1u : 0u;
             for (const auto p : face.vertices) {
                 meshMinimum = glm::min(meshMinimum, p);
@@ -284,7 +389,11 @@ void PhysicsScene::ensureNear(glm::vec3 minimum, glm::vec3 maximum) {
             newBodies.push_back(std::move(trunk));
         }
         std::vector<StaticCollisionFace> context;
-        if (!newTriangles.empty()) {
+        for (auto id:expandedWalls) {
+            impl_->updateWall(id,true);
+            if (!impl_->collision->windows()->forDraw(id)->modified.empty()) impl_->changedWalls.insert(id);
+        }
+        if (!vertices[0].empty() || !vertices[1].empty()) {
             const glm::vec3 halo(.001f);
             context = impl_->collision->staticFaces(meshMinimum - halo, meshMaximum + halo, false);
             context.erase(std::remove_if(context.begin(), context.end(),

@@ -57,6 +57,8 @@ public:
     std::size_t add(glm::vec3 center, glm::vec3 size, const BoxSpawnMotion& motion = {});
     std::size_t addCompound(glm::vec3 center, const std::vector<PropCollider>& parts,
         const BoxSpawnMotion& motion = {});
+    // Call once after appending procedural contents, before their first step.
+    void markInitialSettling(std::size_t first);
     // Replaces shapes on the same body, preserving its identity. An omitted
     // mass keeps the existing total; an authored mass also updates its inertia.
     void replaceColliders(std::size_t index, const std::vector<PropCollider>& parts,

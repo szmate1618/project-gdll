@@ -31,6 +31,16 @@ void PhysicsImpacts::trackZombieImpact(b3BodyId body) {
     b3Body_EnableHitEvents(body, true);
 }
 void PhysicsImpacts::untrack(b3BodyId body) { bodies_.erase(b3StoreBodyId(body)); }
+void PhysicsImpacts::beginSettling(b3BodyId body) {
+    // A generated crate can keep bouncing for almost three seconds. Allow
+    // those passive contacts, but bound the wait if a body never sleeps.
+    constexpr auto maxSteps=std::uint64_t(3.f/PhysicsWorld::fixedStepSeconds+.5f);
+    bodies_.at(b3StoreBodyId(body)).settlingThrough=tick_+maxSteps;
+}
+void PhysicsImpacts::endSettling(b3BodyId body) {
+    const auto found=bodies_.find(b3StoreBodyId(body));
+    if (found!=bodies_.end()) found->second.settlingThrough=0;
+}
 void PhysicsImpacts::capture() {
     ++tick_;
     const auto hits = b3World_GetContactEvents(world_);
@@ -45,8 +55,19 @@ void PhysicsImpacts::capture() {
             const auto body = b3Shape_GetBody(shape);
             const auto key = b3StoreBodyId(body);
             const auto tracked = bodies_.find(key);
-            if (tracked == bodies_.end() || (tracked->second.lastHit && tick_-tracked->second.lastHit < 8) ||
-                hit.approachSpeed < tracked->second.config.minSpeed) continue;
+            if (tracked==bodies_.end()) continue;
+            auto& state=tracked->second;
+            if (state.settlingThrough>=tick_) {
+                // Allow only passive placement contacts with scenery or
+                // another untouched item created in this same physics step.
+                // Do this before candidate selection and the sound cooldown.
+                const auto obstacle=b3Shape_GetBody(other);
+                if (b3Body_GetType(obstacle)==b3_staticBody) continue;
+                const auto peer=bodies_.find(b3StoreBodyId(obstacle));
+                if (peer!=bodies_.end() && peer->second.settlingThrough==state.settlingThrough) continue;
+                state.settlingThrough=0;
+            }
+            if ((state.lastHit && tick_-state.lastHit < 8) || hit.approachSpeed < state.config.minSpeed) continue;
             const auto found = candidates.find(key);
             if (found == candidates.end() || found->second.speed < hit.approachSpeed)
                 candidates.insert_or_assign(key, Candidate{body, other,

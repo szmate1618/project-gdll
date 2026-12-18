@@ -305,7 +305,7 @@ std::optional<glm::vec2> localBypass(std::size_t id,glm::vec3 feet,const Collisi
             auto& edge=*static_cast<LowEdge*>(context);
             edge.found=c.normal.y>.1f && c.normal.y<.85f && c.point.y<=edge.top;
             return !edge.found;
-        }});
+        }},nullptr,ContactPolicy::zombieEnvironment);
         if (!edge.found) return {};
     }
 

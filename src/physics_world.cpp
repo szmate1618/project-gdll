@@ -63,6 +63,7 @@ void PhysicsWorld::step(float seconds, const std::function<void(float)>& before,
         corpseSettling_->finish();
         const auto events = b3World_GetBodyEvents(world_);
         for (int i = 0; i < events.moveCount; ++i) {
+            if (events.moveEvents[i].fellAsleep) impacts_->endSettling(events.moveEvents[i].bodyId);
             const auto found = motionOwners_.find(b3StoreBodyId(events.moveEvents[i].bodyId));
             if (found != motionOwners_.end()) ++*found->second;
         }
@@ -98,6 +99,7 @@ bool PhysicsWorld::isGrabbed(b3BodyId body) const { return grabCounts_.count(b3S
 bool PhysicsWorld::isCraftingHeld(b3BodyId body) const { return craftingHolds_.count(b3StoreBodyId(body)) != 0; }
 void PhysicsWorld::beginCraftingHold(b3BodyId body) {
     if (!b3Body_IsValid(body)) throw std::invalid_argument("Cannot hold an invalid crafting prop");
+    impacts_->endSettling(body);
     auto [found, inserted] = craftingHolds_.try_emplace(b3StoreBodyId(body),
         CraftingHold{0, b3Body_GetType(body), b3Body_GetGravityScale(body)});
     ++found->second.count;
@@ -124,6 +126,7 @@ void PhysicsWorld::resumeCraftingProp(b3BodyId body) {
     if (parkedProps_.erase(b3StoreBodyId(body))) endCraftingHold(body);
 }
 void PhysicsWorld::beginGrab(b3BodyId body, bool crafting) {
+    impacts_->endSettling(body);
     for (const auto& callback : grabCallbacks_) callback.second(body,crafting);
     ++grabCounts_[b3StoreBodyId(body)];
     corpseSettling_->invalidate(body);

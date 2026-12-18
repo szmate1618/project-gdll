@@ -45,9 +45,16 @@ collider. No textures or downloaded models are required. Coordinates are local
 Y-up metres, with the floor at Y=0 and the front toward +Z. Components have
 explicit masses; gaps beneath and between components remain open to collision.
 
-`src/interior_furniture.cpp` fits furniture to residential rooms once their
-floorplan is resident, including pinned campaign homes. Furniture takes priority
-over the earlier generic crate population. `InteriorObjects` tracks population for the session,
+The viewer and multiplayer server check for nearby players separately from
+[floorplan streaming](FLOORPLANS.md#streaming-and-multiplayer). For a house,
+shop or industrial building with a loaded floorplan, the first player inside
+or within 3 m of its footprint and vertical extent triggers placement. The
+distance follows the walls around recesses and courtyards. A distant opening,
+campaign pin or supporting object alone leaves the structure unfurnished.
+Apartment blocks use the per-flat rules below.
+
+`src/interior_furniture.cpp` fits furniture to residential rooms. Furniture
+takes priority over generic crates. `InteriorObjects` tracks population for the session,
 including after items are moved or removed. Placement checks room boundaries,
 floor support, existing objects, stairs and door clearance. Furniture uses the
 same ground-item ownership, rendering and physics as other equippable items.
@@ -57,7 +64,8 @@ open living rooms do not receive exposed toilet or laundry fixtures.
 Mugs, plates, plants and photographs rest on physical table, counter or shelf
 boards; slippers appear as two independent bodies beside beds. Shelf bays, mug
 interiors and handles, plate recesses and toilet bowls remain physically open.
-Its body positions retain streamed supporting floors while needed.
+The [initial settling contacts](AUDIO.md) of newly placed items and crates
+are quiet. Body positions retain streamed supporting floors while needed.
 Mission retries reset this population after clearing the previous ground items.
 Heavy pieces can be dragged with the existing force limit; furniture exceeding
 the lift limit cannot be transferred directly into a backpack.

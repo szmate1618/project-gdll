@@ -89,6 +89,8 @@ struct HouseFloorplan {
     std::vector<std::vector<glm::vec2>> courtyards; // Open voids within authored shells.
     bool contains(glm::vec2 p) const; // Horizontal shell membership, excluding courtyards.
     bool containsInterior(glm::vec3 p) const;
+    // Streaming distance to the footprint and full vertical interval, in metres squared.
+    float distanceSquared(glm::vec3 position) const;
     std::array<glm::vec2, 4> envelope{}; // Oriented rectangle: low, low/high, high, high/low.
     std::vector<HouseRoom> rooms;
     Model structure; // Floors/ceilings and the simplest partition wall quads.

@@ -8,7 +8,7 @@ namespace multiplayer {
 // definitions or navigation routes.
 struct ServerOptions {
     Options scene;
-    std::filesystem::path scenario;
+    std::filesystem::path scenario, windowSave;
     // Generated races stay in memory; installing or starting one never rewrites a scenario file.
     std::optional<viewer::ZombieScenarioConfig> generatedScenario{};
     // Paths and run IDs stay on the host; only mission text/progress is published.
