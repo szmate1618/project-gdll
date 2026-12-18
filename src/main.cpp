@@ -88,6 +88,7 @@
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -151,6 +152,7 @@ struct Options {
     bool noGuardrails = false;
     bool terrainHorizon = true, sunReceiverCulling = true;
     std::optional<bool> deferredTerrain;
+    viewer::BeforeTerrain beforeTerrain;
     bool roofBatching = true;
     bool wallBatching = true;
     bool distantSceneCache = true;
@@ -388,6 +390,15 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--no-sun-receiver-culling") options.sunReceiverCulling = false;
         else if (argument == "--deferred-terrain") options.deferredTerrain = true;
         else if (argument == "--no-deferred-terrain") options.deferredTerrain = false;
+        else if (argument == "--before-terrain") {
+            const auto name = value();
+            const auto& modes = viewer::terrainOrderModes;
+            const auto found = std::find_if(std::begin(modes), std::end(modes),
+                                            [&](const auto& mode) { return name == mode.name; });
+            if (found == std::end(modes))
+                throw std::runtime_error("--before-terrain requires normal, buildings, columns, trees, forest, both or shading");
+            options.beforeTerrain = found->order;
+        }
         else if (argument == "--general-occlusion") options.cameraOcclusion = viewer::CameraOcclusionMode::General;
         else if (argument == "--no-tree-collisions") options.treeCollisions = false;
         else if (argument == "--zombies") { options.zombies = value(); options.explicitZombies = true; }
@@ -624,6 +635,8 @@ void printHelp() {
               << "  --no-terrain-horizon Disable default terrain ridge culling of buildings\n"
               << "  --no-sun-receiver-culling Disable default sunlight receiver culling\n"
               << "  --deferred-terrain / --no-deferred-terrain  Force late terrain shading on or off (default: automatic)\n"
+              << "  --before-terrain MODE  Draw buildings, columns, trees, forest or both early (default normal)\n"
+              << "                         shading moves trees just before deferred terrain colour\n"
               << "  --benchmark-terrain-order 0|1  Alternate terrain modes every 12 walk frames, starting off or on\n"
               << "  --street-trial NAME  Override combined defaults with control or one isolated trial:\n"
               << "                       clip-overlay, adaptive-scenery, early-crowd, cached-terrain or cache-hud\n"
@@ -2405,6 +2418,7 @@ int run(const Options& options) {
     }
     renderer.setSunReceiverCulling(options.sunReceiverCulling);
     renderer.setDeferredTerrain(options.deferredTerrain);
+    renderer.setBeforeTerrain(options.beforeTerrain);
     renderer.setRoofBatching(options.roofBatching);
     app.distantSceneCache = options.distantSceneCache;
     renderer.setSceneryAtlas(options.graphics.sceneryAtlas);

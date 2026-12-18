@@ -225,6 +225,52 @@ void checkLiveTown(viewer::SceneDepthMode mode) {
     }
     viewer::Renderer::checkErrors("live town");
 }
+void checkTerrainOrder(viewer::SceneDepthMode mode) {
+    auto model = ridgeModel();
+    quad(model, {-4,2,-14}, {2,0,0}, {0,2,0}, {.8f,.3f,.1f,1});
+    model.draws.back().name = "building_test_walls";
+    // A foundation ties the ground, while the paving is just above it.
+    quad(model, {-4,0,-12}, {2,0,0}, {0,0,-3}, {1,0,1,1});
+    model.draws.back().name = "building_test_floor";
+    quad(model, {0,.01f,-13}, {1,0,0}, {0,0,-6}, {.2f,.2f,.2f,1});
+    model.draws.back().name = "roads_asphalt";
+    viewer::TreeLayer trees;
+    trees.assets.push_back({"tree",{},billboard_test::asset()});
+    trees.instances.push_back(billboard_test::instance(trees.assets.front().model,
+        glm::translate(glm::mat4(1),{3,0,-11})));
+    viewer::ForestLayer forest;
+    forest.detailDistance = 10;
+    quad(forest.volumes, {0,3,-23}, {10,0,0}, {0,3,0}, {0,.5f,0,1});
+    forest.patches.push_back({"distant",{{-10,0,-24},{10,6,-23}},0,0,0,1,{}});
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR,&trees,nullptr,&forest);
+    renderer.setSceneDepthMode(mode);
+    renderer.setDistantSceneDistance(250);
+    renderer.resize(320,180);
+    viewer::Camera camera;
+    camera.setPosition({0,4,0});
+    camera.setOrientation(-90,-13);
+    for (bool cached : {false,true}) {
+        std::vector<unsigned char> reference;
+        std::vector<float> depth(320*180), z(depth.size());
+        for (const auto& trial : viewer::terrainOrderModes) {
+            renderer.setBeforeTerrain(trial.order);
+            renderer.setDistantSceneCache(cached);
+            for (int i=0; i<2; ++i) {
+                renderer.render(camera, i/60., [&]{ depthState(mode); }, i/60.);
+                const auto color = pixels(320,180);
+                glReadPixels(0,0,320,180,GL_DEPTH_COMPONENT,GL_FLOAT,z.data());
+                if (reference.empty()) { reference = color; depth = z; }
+                require(reference==color && depth==z,"Early draws changed terrain ties, colour or depth");
+                require((renderer.sceneStats().earlyBuildingDraws>0)==trial.order.buildings &&
+                        renderer.treeStats().visible==1 && renderer.forestStats().volumes==1,
+                        "Draw order omitted the building, tree or forest volume");
+                require(renderer.sceneStats().deferredTerrain==cached,"Draw order changed terrain shading policy");
+            }
+        }
+    }
+    viewer::Renderer::checkErrors("early forest and building draws");
+}
+
 void checkSparseCapture(viewer::SceneDepthMode mode) {
     auto model=ridgeModel();
     // A window leaves the green far surface visible. The red one is wholly
@@ -656,6 +702,7 @@ int main() {
             run(mode);
             checkBatchedTown(mode);
             checkLiveTown(mode);
+            checkTerrainOrder(mode);
             checkAtlas(mode);
             checkAtlasOverlap(mode);
             for (const auto ground : {Ground::Grid, Ground::Water, Ground::Unknown})

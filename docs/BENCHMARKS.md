@@ -34,6 +34,20 @@ cycles live rendering and 10, 15 and 20 m vegetation caches. It checks full
 colour and depth on both refresh and reuse in the first round. See the
 [overdraw and cache trials](benchmarks/crop-overdraw-2026-12-18.md).
 
+## Forests and buildings before terrain
+
+`benchmark_render_wins --compare-terrain-order` rotates through the usual
+order and five ways to draw objects before terrain. Use six rounds to
+sample each order in every timing slot. In a separate run, use
+`--compare-terrain-shading --distant-cache` to alternate between the
+normal order and tree cards immediately before deferred ground shading.
+The benchmark writes colour and depth comparisons to `terrain-order.csv`
+for two frames of each view,
+including capture and reuse when the scenery cache is active. The
+[report and commands](benchmarks/terrain-order-2026-12-18.md) combine
+the [outdoor cameras](../tests/outdoor_views.txt) with [overhead and
+angled views](../tests/terrain_order_views.txt).
+
 ## Ground detail cost
 
 `benchmark_terrain_grass` compares all [ground detail](../assets/terrain/README.md)

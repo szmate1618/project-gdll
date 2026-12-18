@@ -5,6 +5,7 @@
 #include "rain_effects.hpp"
 #include "weather.hpp"
 #include "scene_depth.hpp"
+#include "terrain_order.hpp"
 #include "building_visibility.hpp"
 #include "opaque_scene_order.hpp"
 #include "basic_shader_uniforms.hpp"
@@ -113,6 +114,7 @@ struct SceneRenderStats {
     bool fullyCovered = false, portalVisibility = false;
     std::size_t horizonBatches = 0, sunTrees = 0;
     bool deferredTerrain = false;
+    std::size_t earlyBuildingDraws = 0;
     std::size_t specializedCrowdTriangles = 0;
     struct {
         std::size_t candidates = 0, wallPages = 0;
@@ -205,6 +207,7 @@ public:
     void setSunReceiverCulling(bool enabled) { sunReceiverCulling_ = enabled; }
     // An empty override restores automatic selection for live terrain and open water.
     void setDeferredTerrain(std::optional<bool> enabled) { deferredTerrainOverride_ = enabled; }
+    void setBeforeTerrain(BeforeTerrain order) { beforeTerrain_ = order; }
     void setAdaptiveScenery(bool enabled);
     void setSceneryOcclusion(SceneryOcclusion* occlusion, SceneryStage stage);
     void setEarlyCrowd(bool enabled) { earlyCrowd_ = enabled; }
@@ -713,6 +716,7 @@ private:
     TerrainHorizon* terrainHorizon_ = nullptr;
     bool sunReceiverCulling_ = false;
     std::optional<bool> deferredTerrainOverride_;
+    BeforeTerrain beforeTerrain_;
     struct WaterFace {
         std::size_t triangle;
         bool doubleSided;

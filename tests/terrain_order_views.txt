@@ -1,0 +1,3 @@
+9 trial-town-overhead eye -526.465 148 296.095 yaw -90 pitch -89
+10 trial-town-oblique eye -656.325 95 350.86 yaw -90 pitch -32
+11 trial-forest-oblique eye 2249.35 126 -1250.22 yaw 180 pitch -30

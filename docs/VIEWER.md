@@ -1310,9 +1310,21 @@ without changing the horizon or sunlight settings. See the
   `--deferred-terrain` and `--no-deferred-terrain` force the order on or
   off for eligible terrain. A separate daylight building shader keeps wall
   finishes and cutouts while omitting ground textures and water effects.
+- Use `--before-terrain MODE` to test [early forest and building draws](benchmarks/terrain-order-2026-12-18.md)
+  in the standalone viewer. `trees` moves the tree cards, including street
+  trees and shrubs, and `columns` moves the forest volumes. `forest` moves
+  both vegetation passes. `buildings` moves opaque building batches and
+  cutouts. `both` draws buildings, trees and columns before the ground.
+  `shading` moves only tree cards between the depth and colour passes
+  for terrain, so walls and hills can hide them. It keeps the usual order
+  when the renderer shades terrain in one pass.
+  The default is `normal`. This affects the live forward pass on maps
+  with terrain first. Glass, shadows, background captures and the optional
+  surface buffer keep their existing order.
 
 The [outdoor benchmark](BENCHMARKS.md#outdoor-rendering-experiments) compares
-the three individually and in combination. The [gameplay walk](BENCHMARKS.md#first-person-gameplay-walk)
+terrain horizon culling, sun receiver culling and deferred terrain shading
+individually and in combination. The [gameplay walk](BENCHMARKS.md#first-person-gameplay-walk)
 measures the complete game loop with the normal walking controller.
 
 ## Forest ground doodads

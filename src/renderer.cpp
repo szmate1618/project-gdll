@@ -1046,10 +1046,22 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         drawCropRows();
         drawCropColumns(nearQuery, vegetationOcclusion);
     }
+    BeforeTerrain early;
+    bool treesDrawn = false;
+    const auto drawVegetation = [&](bool trees, bool volumes) {
+        if (trees) drawTrees(nearQuery, false, cameraVisibility_, vegetationOcclusion,
+                             cache && distantStats_.refreshed && !restrictedView);
+        if (volumes) drawForests(nearQuery, false, cameraVisibility_.forests, vegetationOcclusion);
+        treesDrawn |= trees;
+    };
+    const auto drawEarlyVegetation = [&](bool trees, bool volumes) {
+        frame_stage_profile::Timer vegetation(frame_stage_profile::Stage::vegetation);
+        selectBasicShader(true);
+        drawVegetation(trees, volumes);
+    };
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::town);
         beginTownPass(camera.position(), projection);
-        std::size_t first = 0;
         if (!cacheRequested) {
             // The horizon eye guard covers the normal 10 cm near plane
             // through 3:1 aspect. Other projections keep ordinary visibility.
@@ -1077,8 +1089,43 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             worldShading_->bind(program);
         };
         const auto& world = sceneStats_.world;
-        // Preserve source order across terrain, buildings and the remaining town draws.
-        if ((!cacheRequested || cachedTerrainShader_) && canSpecializeTerrain()) {
+        const auto prepareGeneralTown = [&] {
+            if (surfaces) prepareSurface(surfaces->town);
+            else if (world.ground) prepareWorld(worldShading_->town);
+            else if (cacheRequested) selectTownShader();
+            else prepareTownShader();
+        };
+        // Only move draws across a leading terrain source. The surface buffer
+        // needs to resolve its own depth before any forward vegetation draws.
+        if (!surfaces && !opaqueScene_.empty() && sceneDraws_[opaqueScene_.front()].terrain)
+            early = beforeTerrain_;
+        const bool specialized = (!cacheRequested || cachedTerrainShader_) && canSpecializeTerrain();
+        const bool moveBuildings = early.buildings && opaqueScene_.size() > 1 &&
+                                   sceneDraws_[opaqueScene_[1]].surface == GroundSurface::None;
+        const bool moveTrees = early.cards == TreeCardOrder::BeforeDepth;
+        const bool reordered = moveBuildings || moveTrees || early.forestVolumes;
+        std::size_t first = specialized || reordered ? 1 : 0;
+        const bool buildingShader = (daylightBuildingProgram_ || surfaces || world.wallPages) &&
+                                    daylightTown_ && !insideSunShell_;
+        const auto drawBuildings = [&] {
+            if (!buildingShader) prepareGeneralTown();
+            else if (surfaces) prepareSurface(surfaces->buildings);
+            else if (world.wallPages) prepareWorld(worldShading_->buildings);
+            else {
+                bindBasicProgram(daylightBuildingProgram_, daylightBuildingUniforms_);
+                prepareCameraProgram();
+            }
+            const auto before = sceneStats_.drawCalls;
+            first = drawBuildingPrefix(first, nearQuery, cachedVisibility);
+            if (surfaces) sceneStats_.surfaces.buildingDraws = sceneStats_.drawCalls - before;
+            if (moveBuildings) sceneStats_.earlyBuildingDraws = sceneStats_.drawCalls - before;
+        };
+        if (moveBuildings) drawBuildings();
+        if (moveTrees || early.forestVolumes) drawEarlyVegetation(moveTrees, early.forestVolumes);
+        // Terrain originally won ties with building foundations and tree roots.
+        // Keep strict comparisons between all other layers, including roads.
+        if (reordered) glDepthFunc(sceneReversedDepth ? GL_GEQUAL : GL_LEQUAL);
+        if (specialized) {
             const auto index = opaqueScene_.front();
             if (surfaces) prepareSurface(surfaces->terrain);
             else if (world.ground) prepareWorld(worldShading_->terrain);
@@ -1095,26 +1142,14 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             sceneStats_.drawCalls += drewTerrain;
             if (surfaces) sceneStats_.surfaces.terrainDraws += drewTerrain;
             if (sceneStats_.deferredTerrain) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-            ++first;
+        } else if (reordered) {
+            prepareGeneralTown();
+            sceneStats_.drawCalls += drawTownSource(opaqueScene_.front(), nearQuery, sceneCulling_, cachedVisibility);
         }
-        if ((daylightBuildingProgram_ || surfaces || world.wallPages) && daylightTown_ && !insideSunShell_ && first < opaqueScene_.size() &&
-            sceneDraws_[opaqueScene_[first]].surface == GroundSurface::None) {
-            if (surfaces) prepareSurface(surfaces->buildings);
-            else if (world.wallPages) prepareWorld(worldShading_->buildings);
-            else {
-                bindBasicProgram(daylightBuildingProgram_, daylightBuildingUniforms_);
-                prepareCameraProgram();
-            }
-            const auto before = sceneStats_.drawCalls;
-            first = drawBuildingPrefix(first, nearQuery, cachedVisibility);
-            if (surfaces) sceneStats_.surfaces.buildingDraws = sceneStats_.drawCalls - before;
-        }
-        if (first < opaqueScene_.size() || !transparentScene_.empty()) {
-            if (surfaces) prepareSurface(surfaces->town);
-            else if (world.ground) prepareWorld(worldShading_->town);
-            else if (cacheRequested) selectTownShader();
-            else prepareTownShader();
-        }
+        if (reordered) glDepthFunc(sceneReversedDepth ? GL_GREATER : GL_LESS);
+        if (!moveBuildings && buildingShader && first < opaqueScene_.size() &&
+            sceneDraws_[opaqueScene_[first]].surface == GroundSurface::None) drawBuildings();
+        if (first < opaqueScene_.size() || !transparentScene_.empty()) prepareGeneralTown();
         drawOpaqueTown(first, nearQuery, cachedVisibility);
         if (surfaces) {
             if (vehicleSource_) {
@@ -1132,6 +1167,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             if (!transparentScene_.empty()) prepareTownShader();
         }
         if (sceneStats_.deferredTerrain) {
+            // Hills and walls can reject hidden tree cards. The cards that
+            // remain still cover ground before its material is evaluated.
+            if (early.cards == TreeCardOrder::BeforeShading) drawEarlyVegetation(true, false);
             // The first pass owned exact depth ties. Roads and opaque town
             // surfaces have since replaced strictly closer samples only.
             if (world.ground) bindBasicProgram(worldShading_->terrain.id, worldShading_->terrain.uniforms);
@@ -1162,8 +1200,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             drawCropRows();
             drawCropColumns(nearQuery, vegetationOcclusion);
         }
-        drawTrees(nearQuery, false, cameraVisibility_, vegetationOcclusion, cache && distantStats_.refreshed && !restrictedView);
-        drawForests(nearQuery, false, cameraVisibility_.forests, vegetationOcclusion);
+        drawVegetation(!treesDrawn, !early.forestVolumes);
     }
     staticPass_ = StaticPass::All;
     atlasActive_ = false;

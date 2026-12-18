@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 
 namespace {
@@ -162,6 +163,34 @@ struct Capture {
     }
 };
 
+bool compareTerrainOrder(std::ostream& out, const std::string& name, int frame, const viewer::Renderer& renderer,
+                         const Capture& current, const Capture& reference) {
+    int changed = 0, depth = 0, largest = 0;
+    if (&current != &reference) {
+        for (std::size_t p=0; p<current.depth.size(); ++p) {
+            int delta = 0;
+            for (int c=0; c<3; ++c)
+                delta = std::max(delta,std::abs(current.rgb[3*p+c]-reference.rgb[3*p+c]));
+            changed += delta!=0;
+            largest = std::max(largest,delta);
+            depth += current.depth[p]!=reference.depth[p];
+        }
+    }
+    const auto& stats = renderer.sceneStats();
+    out << name << ',' << frame << ',' << renderer.distantCacheStats().refreshed
+        << ',' << stats.deferredTerrain << ',' << stats.earlyBuildingDraws << ','
+        << renderer.forestStats().volumes << ',' << changed << ',' << largest << ',' << depth << '\n' << std::flush;
+    if (!out) throw std::runtime_error("Cannot save terrain order comparisons");
+    return !changed && !depth;
+}
+
+// Balance all six draw orders. Compare the deferred shading option separately
+// so that it runs against normal at the same camera in alternating order.
+constexpr int terrainSequence[]{0,1,5,2,4,3};
+constexpr int shadingIndex = std::size(terrainSequence);
+static_assert(std::size(viewer::terrainOrderModes) == shadingIndex+1 &&
+              viewer::terrainOrderModes[shadingIndex].order.cards == viewer::TreeCardOrder::BeforeShading);
+
 int positive(const char* text) {
     const auto result = std::stoi(text);
     if (result < 1) throw std::runtime_error("Rounds and frames must be positive");
@@ -172,6 +201,7 @@ int positive(const char* text) {
 int main(int argc, char** argv) {
     bool crops = false, vegetationCache = false;
     bool outdoor = false, turn = false, scenery = false;
+    bool terrainOrder = false, terrainShading = false;
     std::optional<std::filesystem::path> cacheProfile;
     bool compareDepth = false, throughput = false, distantCache = false, surfaces = false;
     bool buildingAppearance = false, worldShading = false;
@@ -181,6 +211,14 @@ int main(int argc, char** argv) {
         if (arg == "--compare-depth") compareDepth = true;
         else if (arg == "--compare-crops") crops = true;
         else if (arg == "--compare-vegetation-cache") vegetationCache = true;
+        else if (arg == "--compare-terrain-order" || arg == "--compare-terrain-shading") {
+            if (terrainOrder) {
+                std::cerr << "Choose one terrain comparison at a time\n";
+                return 1;
+            }
+            terrainOrder = true;
+            terrainShading = arg == "--compare-terrain-shading";
+        }
         else if (arg == "--compare-outdoor") outdoor = true;
         else if ((arg == "--compare-cached-horizon" || arg == "--compare-scenery-occlusion") && i+1 < argc) {
             scenery = arg == "--compare-scenery-occlusion";
@@ -197,16 +235,18 @@ int main(int argc, char** argv) {
     }
     argc = int(positional.size()); argv = positional.data();
     if (argc < 7 || argc > 11) {
-        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-depth | --compare-crops | --compare-vegetation-cache | --compare-outdoor | --compare-cached-horizon SETTINGS | --compare-scenery-occlusion SETTINGS] [--turn] [--1080p] [--throughput] [--distant-cache] [--surface-buffer] [--building-appearance] [--world-shading-cache]\n";
+        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-depth | --compare-crops | --compare-vegetation-cache | --compare-terrain-order | --compare-terrain-shading | --compare-outdoor | --compare-cached-horizon SETTINGS | --compare-scenery-occlusion SETTINGS] [--turn] [--1080p] [--throughput] [--distant-cache] [--surface-buffer] [--building-appearance] [--world-shading-cache]\n";
         return 1;
     }
     try {
         const bool fields = crops || vegetationCache;
+        if (terrainOrder && (fields || outdoor || compareDepth || cacheProfile || surfaces))
+            throw std::runtime_error("Terrain order requires a separate forward render comparison");
         if ((fields && (outdoor || compareDepth || cacheProfile)) || (crops && vegetationCache))
             throw std::runtime_error("Run crop and vegetation comparisons separately");
         if (worldShading && surfaces) throw std::runtime_error("--world-shading-cache requires forward town shading");
-        if ((outdoor && compareDepth) || (turn && (!(outdoor || cacheProfile || vegetationCache) || !throughput)))
-            throw std::runtime_error("Turning requires an outdoor, vegetation or cached horizon throughput comparison");
+        if ((outdoor && compareDepth) || (turn && (!(outdoor || cacheProfile || vegetationCache || terrainOrder) || !throughput)))
+            throw std::runtime_error("Turning requires an outdoor, terrain, vegetation or cached horizon throughput comparison");
         viewer::GraphicsSettings graphics;
         if (cacheProfile) {
             if (outdoor || compareDepth || !throughput || width == 1920)
@@ -243,7 +283,7 @@ int main(int argc, char** argv) {
         auto physics = std::make_shared<viewer::PhysicsWorld>();
         viewer::VehicleLayer emptyCars(physics);
         std::optional<viewer::TerrainHorizon> ridge;
-        if (outdoor || cacheProfile) ridge.emplace(scene);
+        if (outdoor || cacheProfile || terrainOrder) ridge.emplace(scene);
         std::optional<viewer::SceneryOcclusion> mask;
         if (scenery) mask.emplace(scene);
         // Match the viewer's render-only finishing step after the geometry
@@ -259,6 +299,11 @@ int main(int argc, char** argv) {
         renderer.resize(width, height);
         renderer.setDistantSceneCache(distantCache);
         renderer.setSurfaceBuffer(surfaces);
+        if (terrainOrder) {
+            renderer.setTerrainHorizon(&*ridge);
+            renderer.setSunReceiverCulling(true);
+            renderer.setAdaptiveScenery(true);
+        }
         if (cacheProfile) {
             renderer.setDistantSceneDistance(viewer::distantSceneryDistances[graphics.distantScenery]);
             renderer.setShadowCasters(graphics.shadowCasters);
@@ -309,6 +354,13 @@ int main(int argc, char** argv) {
             if (!comparisons) throw std::runtime_error("Cannot write outdoor comparisons");
             comparisons << "view,mode,pose,hidden_batches,sun_trees,deferred,color_differences,depth_differences\n";
         }
+        if (terrainOrder) {
+            settings << "compare_terrain_order=1\ncompare_terrain_shading=" << terrainShading
+                     << "\nterrain_horizon=1\nsun_receiver_culling=1\nadaptive_scenery=1\n";
+            comparisons.open(output/"terrain-order.csv");
+            if (!comparisons) throw std::runtime_error("Cannot write terrain order comparisons");
+            comparisons << "view,frame,cache_refresh,deferred,building_calls_before_terrain,forest_volumes,rgb_pixels,max_channel_change,depth_pixels\n";
+        }
         if (fields) settings << "compare_crops=" << crops << "\ncompare_vegetation_cache=" << vegetationCache
                             << "\nground_fog=0\nsky=1\ncrop_roofs=trilinear\ncrops_sha256="
                             << viewer::fileSha256(std::filesystem::path(argv[1]).parent_path() / "osm/crops.json") << '\n';
@@ -342,7 +394,8 @@ int main(int argc, char** argv) {
                 return camera;
             };
             std::array<Capture,2> cacheReference;
-            const int modes = (crops || scenery) ? 2 : (cacheProfile || vegetationCache) ? 4 : outdoor ? 6 : compareDepth ? 3 : 1;
+            const int modes = terrainOrder ? (terrainShading ? 2 : int(std::size(terrainSequence))) :
+                (crops || scenery) ? 2 : (cacheProfile || vegetationCache) ? 4 : outdoor ? 6 : compareDepth ? 3 : 1;
             for (int round = 0; round < rounds; ++round) for (int variant=0;variant<modes;++variant) {
                 const int mode=(round+variant)%3;
                 if (compareDepth) renderer.setSceneDepthMode(depthModes[std::size_t(mode)]);
@@ -364,6 +417,14 @@ int main(int argc, char** argv) {
                     const auto& trial = viewer::trial::outdoorMode(round,variant);
                     trial.apply(renderer,*ridge);
                     caseName += std::string("-")+trial.name;
+                }
+                if (terrainOrder) {
+                    const int index = terrainShading ? ((round+variant)%2)*shadingIndex :
+                                      (round+terrainSequence[variant])%modes;
+                    const auto& trial = viewer::terrainOrderModes[index];
+                    caseName += std::string("-")+trial.name;
+                    renderer.setBeforeTerrain(trial.order);
+                    renderer.setDistantSceneCache(distantCache);
                 }
                 // At a fixed 60 Hz each 15 Hz refresh has three reuse frames.
                 // Isolate both phases without introducing test switches in the renderer.
@@ -413,19 +474,20 @@ int main(int argc, char** argv) {
                         << " terrain=" << renderer.sceneStats().surfaces.terrainDraws
                         << " buildings=" << renderer.sceneStats().surfaces.buildingDraws << '\n';
                     renderer.writeScreenshot(output / (caseName + ".ppm"));
-                    if (cacheProfile || vegetationCache) {
+                    if (cacheProfile || vegetationCache || terrainOrder) {
                         // Rewinding forces a refresh in eligible fixed views.
                         // Verify its colour and depth as well as a reuse frame.
                         for (int i=0; i<2; ++i) {
                             if (i) renderFrame(vegetationCache ? 1 : 3);
                             auto& reference = cacheReference[i];
-                            if (variant == 0) reference.read();
-                            else {
-                                Capture current;
-                                current.read();
-                                if (current.rgb != reference.rgb || current.depth != reference.depth)
-                                    throw std::runtime_error("Cached color/depth mismatch in " + caseName +
-                                                             (i ? " on reuse" : " on refresh"));
+                            Capture sample;
+                            auto& current = variant == 0 ? reference : sample;
+                            current.read();
+                            if (terrainOrder) {
+                                mismatch |= !compareTerrainOrder(comparisons, caseName, 3*i, renderer, current, reference);
+                            } else if (variant && (current.rgb != reference.rgb || current.depth != reference.depth)) {
+                                throw std::runtime_error("Cached color/depth mismatch in " + caseName +
+                                                         (i ? " on reuse" : " on refresh"));
                             }
                         }
                     }
@@ -469,13 +531,14 @@ int main(int argc, char** argv) {
                 comparisons.flush();
                 if (!comparisons) throw std::runtime_error("Cannot save outdoor comparisons");
                 viewer::Renderer::checkErrors("Outdoor comparisons");
-            } else if (!fields) {
+            } else if (!fields && !terrainOrder) {
                 renderer.render(view.camera, 0, {}, 0);
                 renderer.writeScreenshot(output / (view.name + ".ppm"));
             }
             // Clear the borrowed pointer before destroying this view's car.
             renderer.updateVehicles(emptyCars);
         }
-        if (mismatch) throw std::runtime_error("Outdoor color/depth differences, see outdoor.csv");
+        if (mismatch) throw std::runtime_error(terrainOrder ? "Color/depth differences, see terrain-order.csv" :
+                                              "Outdoor color/depth differences, see outdoor.csv");
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }
