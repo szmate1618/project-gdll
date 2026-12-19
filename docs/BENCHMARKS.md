@@ -194,6 +194,14 @@ outside activation range. CPU preparation times `Renderer::updateZombies()`;
 CPU rendering includes visibility, LOD selection, instance streaming and draw
 submission. Audio, player movement and dynamic rigid-body physics are absent.
 
+The [water gameplay comparison](benchmarks/water-crowd-2026-12-19.md) shows
+how changing the placement of compiled code affected this case, even with
+identical captures and draw counts. A [code page experiment](benchmarks/crowd-code-pages-2026-12-19.md)
+also reproduced the slowdown at fixed addresses. [Grouping the pose
+fields](benchmarks/crowd-code-pages-2026-12-19.md#keeping-the-pose-fields-together)
+reduced the worst selection times on the test machine. When evaluating
+small CPU changes, compare several independently placed copies of each build.
+
 ```bash
 cmake -S . -B build
 cmake --build build --target benchmark_zombie_crowd -j4

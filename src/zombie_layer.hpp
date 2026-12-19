@@ -36,27 +36,32 @@ class VehicleLayer;
 struct ZombieAnimationBlend;
 
 struct ZombieInstance {
+    // Group the fields updateZombies reads for moving actors. The alignment below
+    // keeps the first 96 bytes within two 64-byte cache lines.
     std::size_t asset = 0;
-    glm::mat4 transform{1};
-    // Live placement until death; then frozen as the ragdoll handoff basis.
-    glm::mat4 restTransform{1};
-    glm::mat4 restRoot{1};
-    // Last camera pose, published by rendering for exact hit/ragdoll handoff.
-    // Derived display state only; the simulation remains single-threaded.
-    mutable float displayedAnimationFrame = -1;
-    mutable int displayedAnimationClip = 0; // 0 idle, 1 walk, 2 run, 3/4 left/right attack.
-    mutable std::shared_ptr<const ZombieAnimationBlend> displayedAnimationBlend;
     std::uint8_t attackClip = 0; // 0 none, 1 left, 2 right; simulation-owned presentation.
-    double attackSeconds = 0; // Non-looping clip clock, independent of random idle phase.
     bool activeRagdoll = false; // Living attack driven by physics; never a corpse/death flag.
-    std::uint32_t attackRevision = 0; // Distinguishes repeated physical attacks on the wire.
-    float phase = 0; // Fraction of the idle cycle, independent of frame rate.
     bool walking = false;
     bool running = false; // Select the authored run clip during pursuit.
-    glm::mat4 chaseNormalization{1}; // Captured on activation; preserve asset scale/offset.
+    std::uint32_t attackRevision = 0; // Distinguishes repeated physical attacks on the wire.
+    glm::mat4 transform{1};
     double walkSeconds = 0; // Locomotion clip time; advances only while travelling.
     // Presentation-only idle clock override in seconds; negative uses the shared render clock.
     double idleSeconds = -1;
+
+    // Live placement until death; then frozen as the ragdoll handoff basis.
+    glm::mat4 restTransform{1};
+    glm::mat4 restRoot{1};
+
+    // Last camera pose, published by rendering for exact hit/ragdoll handoff.
+    // Derived display state only; the simulation remains single-threaded.
+    // Keep the frame, clip and blend pointer on the line prefetched by prepareZombieDraws.
+    alignas(32) mutable float displayedAnimationFrame = -1;
+    mutable int displayedAnimationClip = 0; // 0 idle, 1 walk, 2 run, 3/4 left/right attack.
+    mutable std::shared_ptr<const ZombieAnimationBlend> displayedAnimationBlend;
+    double attackSeconds = 0; // Non-looping clip clock, independent of random idle phase.
+    float phase = 0; // Fraction of the idle cycle, independent of frame rate.
+    glm::mat4 chaseNormalization{1}; // Captured on activation; preserve asset scale/offset.
     // Actual world-space feet displacement per second after scene/crowd collision.
     // Carried into every physics body at death, independently of clip motion.
     glm::vec3 locomotionVelocity{0};

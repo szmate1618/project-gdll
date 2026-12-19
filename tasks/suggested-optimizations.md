@@ -304,6 +304,34 @@ Start in [zombie_palette_cache.cpp](../src/zombie_palette_cache.cpp),
 [blood_mist_renderer.cpp](../src/blood_mist_renderer.cpp), and
 [tree_depth_order.cpp](../src/tree_depth_order.cpp).
 
+## 10. Reduce water effect and physics costs
+
+The measurements below are from `2201542` at 1280 × 720 on a Radeon 660M.
+Use fixed steps and compare the same camera path and water depth for each
+change. Report first-use latency separately from steady frame times.
+
+- [ ] **Warm the shared particle renderer during loading.** The first swim
+  stroke triggered a 17 ms GPU timing spike. A startup draw removed it in a
+  trial. Exercise the [particle shader and texture](../src/blood_mist_renderer.cpp)
+  before play, then check first splash and first blood effect in separate fresh
+  sessions. Measure the loading cost and verify that no effect appears on screen
+  or changes the live particle history.
+- [ ] **Limit physics work from underwater spills.** Reproduce with
+  `--spawn 376 2470 --benchmark-walk 0 --no-zombies`. The two
+  [starter containers](../src/ground_item_liquids.cpp) spilled up to 128
+  physical drops. Omitting the containers in both builds reduced the extra
+  simulation cost from 0.359 to 0.008 ms per tick. Test dry placement for
+  starter items and profile [liquid drops](../src/liquid_effects.cpp) entering
+  open water. Preserve deliberate pours, liquid volume accounting, absorption
+  and multiplayer behavior. Check awake body counts through settling.
+- [ ] **Reduce overdraw from underwater blood clouds.** In an isolated draw,
+  16 overlapping medium clouds cost 0.30 ms and 128 cost 1.88 ms. Measure
+  covered samples and GPU time at several distances. Compare captures for one,
+  16 and 128 clouds, keeping nearby wounds readable, underwater drift and
+  fading intact, and dry mist and splash rendering unchanged. Start in
+  [the particle renderer](../src/blood_mist_renderer.cpp) and
+  [fragment shader](../shaders/blood_mist.frag).
+
 ## Conditional follow-up: parallel physics
 
 **Priority:** only if awake ragdoll/door physics is a measured bottleneck.
