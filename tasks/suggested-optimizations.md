@@ -354,14 +354,24 @@ Measure startup, first-frame work and steady frames separately.
   [source edge tables](../src/physics_mesh_adjacency.cpp) once per mesh pair
   and test hash lookup. Compute each side's flags separately and compare
   them byte for byte. The shared physics update saved about 2 ms.
-- [ ] **Load parked vehicle models during startup.** Decode and verify the
-  [vehicle levels of detail](../src/vehicle_lod.cpp) on a worker. Keep uploads
-  and warmup on the GL thread. Bound peak memory and handle shutdown and map
-  changes. The vehicle-only trial saved 0.32 s through first submission.
-- [ ] **Trace remaining graphics stalls.** Separate driver waits from draw
-  work in the remaining 1.05 s of CPU rendering. Check whether the 107 ms
-  wait near [GPU query collection](../src/frame_profile.cpp) on frame three
-  persists with profiling disabled. Check for stalls on later camera turns.
+- [ ] **Load parked vehicle models during startup.** [Verify and decode](../src/vehicle_lod.cpp)
+  the 18 vehicle types on a worker while the renderer initializes. Keep
+  uploads on the GL thread, bound peak memory and handle shutdown and map
+  changes. Measure time from launch to first submission against the control.
+  The earlier prototype saved 0.32 s.
+- [ ] **Reduce vehicle warmup stalls.** The [first-render measurements](../docs/benchmarks/crowd-and-interiors-2026-12-19.md#why-the-first-render-takes-over-a-second)
+  found a 479 ms wait after [vehicle warmup draws](../src/vehicle_renderer.cpp).
+  Compare warming all four detail levels with warming only those needed
+  at spawn. Check later camera turns, newly visible models and detail
+  transitions for delayed hitches. Keep diagnostic GPU waits out of gameplay.
+- [ ] **Find the cause of the frame-three wait.** With CSV profiling off,
+  the 107 ms wait moved to [GpuTimer::begin](../src/gpu_timer.cpp). Trace
+  earlier draws with and without cars and repeat with both GPU timers off.
+  Compare full frame times to catch waits that move to a later call.
+- [ ] **Account for the remaining car-free render time.** Repeat the
+  381 ms [first render without cars](../docs/benchmarks/crowd-and-interiors-2026-12-19.md#why-the-first-render-takes-over-a-second).
+  Measure main-thread work and waits around shadows, the town pass and the
+  HUD. Compare the first two frames and verify scene samples against the control.
 - [ ] **Profile initial zombie perception.** Of the 14 ms spent in
   [zombie behavior](../src/zombie_behavior.cpp), measure the cost of the
   2,849 sight rays across 3,403 initial checks. Preserve first observations
