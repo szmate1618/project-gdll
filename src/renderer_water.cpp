@@ -49,20 +49,24 @@ void Renderer::updateWaterImmersion(glm::vec3 eye) {
     waterImmersion_ = immersion;
 }
 
-bool Renderer::shouldDeferTerrain(const glm::mat4& view, const glm::mat4& projection,
-                                  const OcclusionView* occlusion, bool cacheRequested) const {
-    if (deferredTerrainOverride_) return *deferredTerrainOverride_;
-    if (occlusion || !groundDetailEnabled_) return false;
+Renderer::TerrainPass Renderer::terrainPass(const glm::mat4& view, const glm::mat4& projection,
+                                             const OcclusionView* occlusion, bool cacheRequested) const {
+    if (deferredTerrainOverride_) return *deferredTerrainOverride_ ? TerrainPass::Deferred : TerrainPass::Direct;
+    if (occlusion || !groundDetailEnabled_) return TerrainPass::Direct;
     // With a single-image cache the live draw is bounded even when looking
     // down a road and no chunk is far enough to require a capture. Let walls
     // and pavement reject the ground they cover before shading it.
-    // Early actors have already rejected covered ground. Keep their depth
-    // ties and avoid a second submission in crowded views.
-    if (cacheRequested) return sceneCulling_ && !hasEarlyCrowd_ && opaqueScene_.size() > 1;
-    if (waterFaces_.empty()) return false;
+    if (cacheRequested) {
+        if (!sceneCulling_ || opaqueScene_.size() < 2) return TerrainPass::Direct;
+        if (!hasEarlyCrowd_) return TerrainPass::Deferred;
+        // Keep the original depth test against actors, including ties. A few
+        // distant bodies still leave enough ground to justify sampling it.
+        return earlyCrowdCoverage_ < .10f ? TerrainPass::AdaptiveDirect : TerrainPass::Direct;
+    }
+    if (waterFaces_.empty()) return TerrainPass::Direct;
     auto draw = std::lower_bound(opaqueScene_.begin(), opaqueScene_.end(), waterFaces_.begin()->first);
     const auto last = waterFaces_.rbegin()->first;
-    if (draw == opaqueScene_.end() || *draw > last) return false;
+    if (draw == opaqueScene_.end() || *draw > last) return TerrainPass::Direct;
 
     // Test the central half of each screen axis, within the 65 m ground-detail
     // range. This only selects when to shade terrain, never what to draw.
@@ -75,9 +79,9 @@ bool Renderer::shouldDeferTerrain(const glm::mat4& view, const glm::mat4& projec
         if (water == waterFaces_.end()) continue;
         const auto& face = water->second;
         coverage.add(waterTriangles_[face.triangle].data(), 3, face.doubleSided, view);
-        if (coverage.fullViewCovered()) return true;
+        if (coverage.fullViewCovered()) return TerrainPass::Deferred;
     }
-    return false;
+    return TerrainPass::Direct;
 }
 
 } // namespace viewer

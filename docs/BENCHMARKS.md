@@ -204,6 +204,10 @@ full-resolution depth at the starting pose on two frames per view.
 Other comparison modes in this harness hold terrain at full resolution
 to isolate their changes. See the [commands and results](benchmarks/adaptive-terrain-2026-12-19.md).
 
+The [gameplay rendering trials](benchmarks/gameplay-rendering-2026-12-19.md)
+measure adaptive ground colour with early actors, a masked tree depth pass,
+crowd depth, wider scenery captures and simpler wall shading on moving routes.
+
 ## Ground detail cost
 
 `benchmark_terrain_grass` compares all [ground detail](../assets/terrain/README.md)

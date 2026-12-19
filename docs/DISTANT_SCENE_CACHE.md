@@ -119,8 +119,15 @@ This order is automatic with ground detail, scene culling and other
 opaque draws when the single-image cache bounds the live terrain. It
 also applies when all visible chunks are already close enough to skip
 the capture. A restricted view or an early opaque crowd keeps a single
-terrain draw. With the cache disabled or the atlas selected, the existing
-large-water test still decides whether the extra draw is worthwhile.
+full-size ground draw. With the cache disabled or the atlas selected, the
+existing large-water test still decides whether to defer terrain.
+
+When early zombies cover an estimated fraction below 10%, that single
+camera draw can still use [adaptive colour](benchmarks/gameplay-rendering-2026-12-19.md).
+The query counts ground passing the actor depth test before later roads
+and buildings. This measures the work of the direct draw. At higher actor
+coverage the renderer skips the query and uses full resolution. Explicit
+terrain order overrides still take precedence.
 
 Generated maps group most buildings before the roads. The live daylight
 pass shades this run without ground detail or water calculations. The

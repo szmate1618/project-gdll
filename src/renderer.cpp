@@ -176,8 +176,6 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
             uploadTreeRecords(defines);
             if (treeWind) {
                 treeWindLocation_ = glGetUniformLocation(treeProgram_, "uTreeWind");
-                if (indexedTreeProgram_)
-                    indexedTreeWindLocation_ = glGetUniformLocation(indexedTreeProgram_, "uTreeWind");
                 // Include the maximum shear in both full-card and billboard visibility.
                 const glm::vec3 margin(maxTreeBend, 0, maxTreeBend);
                 for (auto* bounds : {&treeBounds, &treeAuthoredBounds_}) {
@@ -380,7 +378,8 @@ void Renderer::release() noexcept {
     }
     glDeleteTextures(1, &treeRecordTexture_);
     glDeleteBuffers(1, &treeRecordBuffer_);
-    if (indexedTreeProgram_) glDeleteProgram(indexedTreeProgram_);
+    glDeleteProgram(indexedTreeDepth_.program);
+    glDeleteProgram(indexedTreeColor_.program);
     glDeleteFramebuffers(1, &framebuffer_);
     glDeleteTextures(1, &colorBuffer_);
     glDeleteRenderbuffers(1, &depthBuffer_);
@@ -752,7 +751,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     auto* surfaces = daylightTown_ && !forestViewRange_ && !(distantEnabled_ && useAtlas_) &&
                      !(wetAsphalt_ && weather_.roadWetness > 0) ? surfaceBuffer_.get() : nullptr;
     sceneStats_.surfaces.active = surfaces != nullptr;
-    indexedTrees_ = indexedTreeProgram_ && daylightTown_ && vegetationBends_.empty();
+    indexedTrees_ = indexedTreeColor_.program && daylightTown_ && vegetationBends_.empty();
     insideSunShell_ = false;
     const auto view = camera.view();
     const auto projection = camera.projection(static_cast<float>(width_) / static_cast<float>(height_));
@@ -829,11 +828,17 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             }
         }
     }
-    if (treeProgram_) {
+    if (indexedTrees_) {
+        for (const auto* shader : {&indexedTreeDepth_, &indexedTreeColor_}) {
+            bindBasicProgram(shader->program, shader->uniforms);
+            prepareCameraProgram();
+            glUniform1i(shader->records, 1);
+            if (shader->wind >= 0) glUniform3f(shader->wind, float(animationSeconds), maxTreeBend, weather_.wind);
+        }
+    } else if (treeProgram_) {
         selectTreeShader();
         prepareCameraProgram();
-        const GLint wind = indexedTrees_ ? indexedTreeWindLocation_ : treeWindLocation_;
-        if (wind >= 0) glUniform3f(wind, float(animationSeconds), maxTreeBend, weather_.wind);
+        if (treeWindLocation_ >= 0) glUniform3f(treeWindLocation_, float(animationSeconds), maxTreeBend, weather_.wind);
     }
     const bool lamps = lighting.nightBlend > 0.f && lighting.sun.direction.y < 0.f && !streetlightPoles_.empty();
     if (lamps && !streetlights_)
@@ -1153,12 +1158,13 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             else prepareTownShader(true);
             // Keep the index ranges and vertex executable identical on both camera draws.
             selectStaticChunks(index, nearQuery, sceneCulling_);
-            if (!surfaces && index == 0 && !staticChunks_[index]->counts.empty() &&
-                shouldDeferTerrain(view, projection, occlusion, cacheRequested)) {
+            const auto pass = !surfaces && index == 0 && !staticChunks_[index]->counts.empty()
+                ? terrainPass(view, projection, occlusion, cacheRequested) : TerrainPass::Direct;
+            if (pass != TerrainPass::Direct) {
                 auto& shading = *terrainShading_;
                 if (groundDetailEnabled_ && shading.chooseHalf(terrainMaterial_, sceneStats_)) {
-                    // Shade into a private colour and depth target. Use the same
-                    // resolve program for camera depth and the later GL_EQUAL draw.
+                    // Only material colour uses the smaller target. The resolve
+                    // still rasterizes the original geometry at camera resolution.
                     shading.beginTarget();
                     sceneStats_.drawCalls += drawSelectedChunks(index);
                     sceneStats_.halfResolutionTerrain = true;
@@ -1168,10 +1174,15 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                     prepareCameraProgram();
                     shading.bindColor();
                 }
-                glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-                sceneStats_.deferredTerrain = true;
+                if (pass == TerrainPass::Deferred) {
+                    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+                    sceneStats_.deferredTerrain = true;
+                } else {
+                    sceneStats_.terrainQueryIssued = shading.beginCoverage(camera);
+                }
             }
             const auto drewTerrain = drawSelectedChunks(index);
+            if (sceneStats_.terrainQueryIssued) glEndQuery(GL_SAMPLES_PASSED);
             sceneStats_.drawCalls += drewTerrain;
             if (surfaces) sceneStats_.surfaces.terrainDraws += drewTerrain;
             if (sceneStats_.deferredTerrain) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);

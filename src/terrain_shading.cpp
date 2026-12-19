@@ -47,7 +47,7 @@ void TerrainShading::beginFrame(const Camera& camera, int width, int height) {
     // Measure against the last sampled camera. A stationary view can still
     // use an old result even after many frames queued during loading.
     moving_ = distance > .2f || alignment < .9999f;
-    // Drop history on cuts, resolution changes or a gap in deferred shading.
+    // Drop history on cuts, resolution changes or a gap in adaptive shading.
     // Let an obsolete query finish without waiting for it.
     if (!eligible_ || viewport != viewport_ || distance > 8.f || alignment < .7071f) {
         half_ = false;

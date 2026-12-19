@@ -79,7 +79,61 @@ void check(viewer::Model model, glm::mat4 far, glm::mat4 near, viewer::Camera ca
     viewer::Renderer::checkErrors("near-first tree depth ordering");
     glDeleteQueries(1,&query);
 }
+void checkDenseCards() {
+    // Two differently coloured cards occupy the same plane. Repeating a
+    // farther card behind their alpha holes must leave the image unchanged.
+    viewer::TreeLayer trees;
+    trees.assets.push_back({"red",{},maskCard()});
+    trees.assets.push_back({"green",{},maskCard()});
+    trees.assets[0].model.materials[0].baseColor = {1,.1f,.1f,1};
+    trees.assets[1].model.materials[0].baseColor = {.1f,1,.1f,1};
+    const auto near = glm::translate(glm::mat4(1),{0,0,-8});
+    auto card = billboard_test::instance(trees.assets[0].model,near);
+    trees.instances.push_back(card);
+    card.asset = 1;
+    trees.instances.push_back(card);
+    const auto far = glm::translate(glm::mat4(1),{-3,0,-40});
+    const auto background = billboard_test::instance(trees.assets[0].model,far);
+    trees.instances.push_back(background);
+    auto sparseTrees = trees;
+    trees.instances.insert(trees.instances.end(),2100,background);
+    viewer::Renderer sparse({},VIEWER_SHADER_DIR,&sparseTrees,nullptr,nullptr,nullptr,true);
+    viewer::Renderer dense({},VIEWER_SHADER_DIR,&trees,nullptr,nullptr,nullptr,true);
+    viewer::Camera camera;
+    camera.setPosition({0,3,0});
+    camera.setOrientation(-90,0);
+    for (auto* renderer : {&sparse,&dense}) {
+        renderer->resize(width,height);
+        renderer->setTreeCanopyShading(false);
+        renderer->setShadows(false);
+    }
+    for (auto mode : {viewer::SceneDepthMode::Conventional24,viewer::SceneDepthMode::Conventional32,
+                      viewer::SceneDepthMode::Reversed32}) {
+        if (mode==viewer::SceneDepthMode::Reversed32 && !dense.reversedDepthSupported()) continue;
+        const auto capture = [&](viewer::Renderer& renderer) {
+            renderer.setSceneDepthMode(mode);
+            renderer.render(camera,2);
+            std::vector<float> depth(width*height);
+            glReadPixels(0,0,width,height,GL_DEPTH_COMPONENT,GL_FLOAT,depth.data());
+            return std::make_pair(pixels(),std::move(depth));
+        };
+        const auto reference = capture(sparse);
+        require(capture(dense)==reference, "Dense cards changed a depth tie, alpha hole or wind displacement");
+        require(dense.treeStats().visible==trees.instances.size() &&
+                dense.treeStats().drawCalls==2*sparse.treeStats().drawCalls, "Missing dense tree depth pass");
+        GLboolean color[4];
+        glGetBooleanv(GL_COLOR_WRITEMASK,color);
+        require(color[0] && color[1] && color[2] && color[3] && !glIsEnabled(GL_POLYGON_OFFSET_FILL),
+                "Tree prepass leaked colour mask or polygon offset");
+    }
+    camera.setPosition({0,3,200});
+    dense.render(camera,2);
+    require(dense.treeStats().fullDetail==trees.instances.size() && dense.treeStats().drawCalls==2,
+            "Distant authored cards alone triggered the extra depth pass");
+    viewer::Renderer::checkErrors("dense tree depth pass");
+}
 void checks() {
+    checkDenseCards();
     viewer::Camera camera; camera.setPosition({0,3,0}); camera.setOrientation(-90,0);
     check(maskCard(),glm::translate(glm::mat4(1),{0,0,-40}),
           glm::scale(glm::translate(glm::mat4(1),{0,0,-8}),{-1,1,1}), camera,viewer::TreeBillboardMode::Full);

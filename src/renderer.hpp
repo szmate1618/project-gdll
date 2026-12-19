@@ -654,6 +654,7 @@ private:
     void selectTreeShader();
     void drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal,
                    const OcclusionView* occlusion = nullptr, bool reuseCaptureSelection = false);
+    void submitTreeBatches(bool indexed, bool shadowPass);
     void drawCropRows();
     void drawCropColumns(const glm::mat4& projectionView, const OcclusionView* occlusion);
     void uploadForests(const ForestLayer& forests);
@@ -675,6 +676,7 @@ private:
     void prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* lightFrustum,
                             const Camera& camera, const glm::mat4& projection, double seconds, const Frustum* flashlightFrustum);
     bool earlyCrowd_ = false, hasEarlyCrowd_ = false, earlyCrowdStained_ = false;
+    float earlyCrowdCoverage_ = 0.f;
     std::size_t visibilityCaptureTriangles() const;
     std::unique_ptr<OpaqueCrowdPass> opaqueCrowd_;
     enum class ZombiePass { Camera, EarlyCamera, OpaqueCrowd, Surface, SunShadow, FlashlightShadow };
@@ -772,19 +774,24 @@ private:
     void recordWaterFaces(std::size_t source, const Primitive& mesh, const DrawGPU& draw,
                           std::vector<VisibilityBounds>& bounds);
     void updateWaterImmersion(glm::vec3 eye);
-    bool shouldDeferTerrain(const glm::mat4& view, const glm::mat4& projection,
+    enum class TerrainPass { Direct, AdaptiveDirect, Deferred };
+    TerrainPass terrainPass(const glm::mat4& view, const glm::mat4& projection,
                             const OcclusionView* occlusion, bool cacheRequested) const;
     GLuint daylightTerrainProgram_ = 0;
     BasicShaderUniforms daylightTerrainUniforms_;
     bool daylightTown_ = false;
     bool insideSunShell_ = false;
     static constexpr float maxTreeBend = .4f;
-    GLint treeWindLocation_ = -1, indexedTreeWindLocation_ = -1;
+    GLint treeWindLocation_ = -1;
     GLuint treeProgram_ = 0;
     BasicShaderUniforms treeUniforms_;
-    GLuint indexedTreeProgram_ = 0, treeRecordBuffer_ = 0, treeRecordTexture_ = 0;
-    BasicShaderUniforms indexedTreeUniforms_;
-    GLint treeRecordsLocation_ = -1;
+    struct IndexedTreeShader {
+        GLuint program = 0;
+        BasicShaderUniforms uniforms;
+        GLint records = -1, wind = -1;
+    };
+    IndexedTreeShader indexedTreeColor_, indexedTreeDepth_;
+    GLuint treeRecordBuffer_ = 0, treeRecordTexture_ = 0;
     bool indexedTrees_ = false;
     std::unique_ptr<GroundDetail> groundDetail_;
     bool groundDetailEnabled_ = true;

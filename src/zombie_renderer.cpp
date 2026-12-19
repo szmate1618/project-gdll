@@ -489,6 +489,7 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
     zombieVisibilityStats_ = {};
     zombieDrawCalls_ = zombieVisibleCount_ = 0;
     hasEarlyCrowd_ = false;
+    earlyCrowdCoverage_ = 0.f;
     earlyCrowdStained_ = false;
     if (!zombieSource_) return;
     if (!std::isfinite(seconds) || seconds < 0) seconds = 0;
@@ -649,6 +650,11 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
                 }
                 if (render.wounded) cameraGeometry.woundedCameraInstances.push_back(instance);
                 else if (early) {
+                    // Project roughly one square metre per opaque actor. Overlap
+                    // counts twice, so use this only to select rendering work.
+                    if (earlyCrowdCoverage_ < 1.f)
+                        earlyCrowdCoverage_ += .25f * projection[0][0] * projection[1][1] /
+                                               std::max(.01f, distance * distance);
                     hasEarlyCrowd_ = true;
                     earlyCrowdStained_ |= instance.bodyStains != 0;
                 }

@@ -456,7 +456,7 @@ void checkVisibilityBuffer(viewer::SceneDepthMode mode) {
             "Opaque forward shader failed to preserve separate textures and actor eyesight");
 }
 
-void checkSurfaceBuffer(viewer::SceneDepthMode mode) {
+viewer::Model actorGroundScene() {
     viewer::Model model;
     model.materials.resize(2);
     model.materials[0].baseColor = {.07f,.4f,.12f,1};
@@ -465,6 +465,56 @@ void checkSurfaceBuffer(viewer::SceneDepthMode mode) {
     interior_fixture::quad(model,{-10,0,-13},{10,0,-13},{10,5,-13},{-10,5,-13},"building_test_walls");
     model.primitives.back().material = 1;
     interior_fixture::bounds(model);
+    return model;
+}
+
+void checkEarlyActorTerrain(viewer::SceneDepthMode mode) {
+    auto model = actorGroundScene();
+    viewer::ZombieLayer zombies;
+    zombies.assets.push_back(actorAsset(0,{.8f,.2f,.1f,1}));
+    auto& actor = zombies.instances.emplace_back();
+    actor.transform = actor.restTransform = actor.restRoot =
+        glm::scale(glm::translate(glm::mat4(1),{0,1,-8}),glm::vec3(.25f));
+    zombies.rebuildSpatialIndex();
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR,nullptr,&zombies);
+    renderer.resize(width,height);
+    renderer.setSceneDepthMode(mode);
+    renderer.setShadows(false);
+    renderer.setDistantSceneCache(true);
+    renderer.setEarlyCrowd(true);
+    renderer.setPlayerAttributes(viewer::PlayerAttributes{});
+    viewer::Camera camera;
+    camera.setPosition({0,2.2f,0});
+    camera.setOrientation(-90,-12);
+    const auto renderDepth = [&] {
+        renderer.render(camera,.5);
+        std::vector<float> depth(width*height);
+        glReadPixels(0,0,width,height,GL_DEPTH_COMPONENT,GL_FLOAT,depth.data());
+        return depth;
+    };
+    renderer.setDeferredTerrain(false);
+    const auto reference = renderDepth();
+    const auto actorColor = pixel();
+    require(renderer.zombieVisibleCount()==1 && actorColor[0]>actorColor[1] &&
+            !renderer.sceneStats().terrainQueryIssued, "Expected the actor in front of full-resolution ground");
+    renderer.setDeferredTerrain(std::nullopt);
+    for (int i=0; i<10 && !renderer.sceneStats().halfResolutionTerrain; ++i) {
+        require(renderDepth()==reference && pixel()==actorColor && !renderer.sceneStats().deferredTerrain,
+                "Adaptive terrain changed early actor colour, depth or draw order");
+    }
+    require(renderer.sceneStats().halfResolutionTerrain, "A small early actor disabled adaptive terrain");
+    camera.setPosition({0,1,-7});
+    renderDepth();
+    require(!renderer.sceneStats().halfResolutionTerrain && !renderer.sceneStats().terrainQueryIssued &&
+            !renderer.sceneStats().deferredTerrain, "Foreground actor should keep the direct terrain draw");
+    camera.setPosition({0,2.2f,0});
+    require(renderDepth()==reference && renderer.sceneStats().terrainCoverage < 0,
+            "Ground coverage survived a gap in adaptive shading");
+    viewer::Renderer::checkErrors("early actors and adaptive terrain");
+}
+
+void checkSurfaceBuffer(viewer::SceneDepthMode mode) {
+    auto model = actorGroundScene();
     viewer::VehicleLayer cars(std::make_shared<viewer::PhysicsWorld>());
     cars.add({-1,.8f,-6});
     viewer::ZombieLayer zombies;
@@ -630,6 +680,7 @@ int main() {
             checkMixedCrowd(mode);
             checkCrowdShaderBatches(mode);
             checkVisibilityBuffer(mode);
+            checkEarlyActorTerrain(mode);
             checkSurfaceBuffer(mode);
             for (const bool canine : {false,true}) {
                 for (const auto& setting : {std::pair<float,float>{1,100}, {1,150}, {1,200},

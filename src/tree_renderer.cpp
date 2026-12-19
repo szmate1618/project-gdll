@@ -110,10 +110,15 @@ void Renderer::uploadTreeRecords(const std::string& treeDefines) {
     GLint limit = 0;
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &limit);
     if (treeInstances_.size() > static_cast<std::size_t>(limit / 5)) return;
-    indexedTreeProgram_ = createShaderProgram(shaderDirectory_ / "basic.vert", shaderDirectory_ / "basic.frag",
-        treeDefines + "\n#define INDEXED_TREES 1\n#define TOWN_DAYLIGHT 1");
-    indexedTreeUniforms_ = BasicShaderUniforms(indexedTreeProgram_);
-    treeRecordsLocation_ = glGetUniformLocation(indexedTreeProgram_, "uTreeRecords");
+    const auto defines = treeDefines + "\n#define INDEXED_TREES 1\n#define TOWN_DAYLIGHT 1";
+    const auto compile = [&](IndexedTreeShader& shader, const std::string& flags) {
+        shader.program = createShaderProgram(shaderDirectory_ / "basic.vert", shaderDirectory_ / "basic.frag", flags);
+        shader.uniforms = BasicShaderUniforms(shader.program);
+        shader.records = glGetUniformLocation(shader.program, "uTreeRecords");
+        shader.wind = glGetUniformLocation(shader.program, "uTreeWind");
+    };
+    compile(indexedTreeColor_, defines);
+    compile(indexedTreeDepth_, defines + "\n#define TREE_DEPTH 1");
     glGenBuffers(1, &treeRecordBuffer_);
     glBindBuffer(GL_TEXTURE_BUFFER, treeRecordBuffer_);
     glBufferData(GL_TEXTURE_BUFFER, static_cast<GLsizeiptr>(treeRecords_.size() * sizeof(TreeGPUInstance)),
@@ -141,7 +146,7 @@ void Renderer::uploadTreeRecords(const std::string& treeDefines) {
 }
 
 void Renderer::selectTreeShader() {
-    if (indexedTrees_) bindBasicProgram(indexedTreeProgram_, indexedTreeUniforms_);
+    if (indexedTrees_) bindBasicProgram(indexedTreeColor_.program, indexedTreeColor_.uniforms);
     else bindBasicProgram(treeProgram_, treeUniforms_);
 }
 
@@ -223,7 +228,7 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
         else for (auto& instances : batch.visibleInstances) instances.clear();
     }
     const Frustum frustum(projectionView);
-    std::size_t drawn = 0;
+    std::size_t drawn = 0, nearby = 0;
     for (const auto index : selected) {
         if (!shadowPass && !keepVegetationBounds(treeCacheBounds_[index])) continue;
         if (occlusion && occlusion->hides(treeCacheBounds_[index])) continue;
@@ -245,20 +250,56 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
         else batch.visibleInstances[level].push_back(treeRecords_[index]);
         if (mode == TreeBillboardMode::Side) ++treeStats_.sideBillboards;
         else if (mode == TreeBillboardMode::Top) ++treeStats_.topBillboards;
-        else if (!shadowPass) ++treeStats_.fullDetail;
+        else if (!shadowPass) {
+            ++treeStats_.fullDetail;
+            // Shrubs without a billboard also use full detail from high above.
+            const auto offset = instance.root - treeViewEye_;
+            if (glm::dot(offset, offset) < 80.f * 80.f) ++nearby;
+        }
     }
     if (!shadowPass) {
         treeStats_.visible = drawn;
-        selectTreeShader();
         if (indexed) {
-            glUniform1i(treeRecordsLocation_, 1);
             glActiveTexture(GL_TEXTURE1);
             glBindTexture(GL_TEXTURE_BUFFER, treeRecordTexture_);
             glActiveTexture(GL_TEXTURE0);
         }
     }
+    // Dense forests have many overlapping cards. A distant skyline alone
+    // rarely covers enough pixels to repay a second geometry submission.
+    if (indexed && drawn >= 2048 && nearby >= 32 &&
+        staticPass_ != StaticPass::Far && !useAtlas_ && !vegetationStats_.active && !range && !occlusion) {
+        // Use the same vertex and alpha tests for both draws. Bias the depth
+        // away from the camera so the normal strict test still resolves ties
+        // in source order and writes the original depth at every leaf.
+        bindBasicProgram(indexedTreeDepth_.program, indexedTreeDepth_.uniforms);
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(0, sceneReversedDepth ? -8.f : 8.f);
+        submitTreeBatches(indexed, shadowPass);
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(0, 0);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    }
+    if (!shadowPass) selectTreeShader();
     glUniform1i(instancedLocation_, GL_TRUE);
     glUniform1i(treeCanopyLocation_, !shadowPass && treeCanopyShading_);
+    submitTreeBatches(indexed, shadowPass);
+    glUniform1i(treeBillboardModeLocation_, 0);
+    glUniform1i(instancedLocation_, GL_FALSE);
+    glUniform1i(treeCanopyLocation_, GL_FALSE);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    if (indexed) {
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_BUFFER, 0);
+        glActiveTexture(GL_TEXTURE0);
+    }
+    glFrontFace(GL_CCW);
+    glDisable(GL_CULL_FACE);
+    if (!shadowPass) selectBasicShader(true);
+}
+
+void Renderer::submitTreeBatches(bool indexed, bool shadowPass) {
     for (const auto& batch : treeBatches_) {
         const auto submit = [&](const DrawGPU* single, int mode) {
             const auto& instances = batch.visibleInstances[mode];
@@ -299,18 +340,6 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
             submit(&batch.draws[batch.billboard->topDraw], 2);
         }
     }
-    glUniform1i(treeBillboardModeLocation_, 0);
-    glUniform1i(instancedLocation_, GL_FALSE);
-    glUniform1i(treeCanopyLocation_, GL_FALSE);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    if (indexed) {
-        glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_BUFFER, 0);
-        glActiveTexture(GL_TEXTURE0);
-    }
-    glFrontFace(GL_CCW);
-    glDisable(GL_CULL_FACE);
-    if (!shadowPass) selectBasicShader(true);
 }
 
 } // namespace viewer

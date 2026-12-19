@@ -117,7 +117,10 @@ uniform bool uShadowPass;
 // uploadTrees requires unlit, alpha-masked materials for every card.
 const bool uUnlit = true;
 const int uAlphaMode = 1;
-#if defined(TREE_WIND) && !defined(INDEXED_TREES)
+#ifdef TREE_DEPTH
+// Use the shadow mask test without adding a branch to the colour shader.
+const bool uShadowPass = true;
+#elif defined(TREE_WIND) && !defined(INDEXED_TREES)
 uniform bool uShadowPass;
 #else
 const bool uShadowPass = false;

@@ -873,8 +873,8 @@ It reuses colour and depth beyond 10 m while the camera is still. The other
 distances are 15 and 20 m. The default is off. This works independently of
 `--crops` and the F7 setting. See [eligibility and costs](DISTANT_SCENE_CACHE.md#stationary-vegetation).
 
-Trees use GPU instancing: visible instances share geometry and textures. Nearby
-trees use four draw calls per species for the current four-card assets. A static
+Trees use GPU instancing to share geometry and textures. Nearby trees use
+four draw calls per species per pass for the current four-card assets. A static
 spatial index and per-instance bounds cull trees outside the camera frustum. Bounds include
 the complete transformed cards, so a tree can remain visible when its trunk is
 outside the view. Materials remain alpha-masked and unlit; opaque
@@ -920,6 +920,12 @@ calculation throughout. Both visit only selected trees each frame, reuse about
 within a band. Shadows retain their light-query order, and collision and
 placement data remain unchanged. Use
 `--no-tree-depth-ordering` to compare CPU and GPU time with ordering disabled.
+
+In [dense daylight views](benchmarks/gameplay-rendering-2026-12-19.md), the
+renderer first draws tree depth through the leaf masks. This lets the GPU skip
+shading leaves hidden behind nearer branches. Both passes share the same
+visible instances, wind, card rotations and masks. The colour pass writes
+the final depth. Distant captures and shadow maps keep their original draws.
 
 Healthy broadleaf and pine upright cards are analyzed once during upload. A
 strong-green foliage test and row-width test locate the start of the narrow
@@ -1508,7 +1514,8 @@ without changing the horizon or sunlight settings. See the
   off for eligible terrain. A separate daylight building shader keeps wall
   finishes and cutouts while omitting ground textures and water effects.
 - Both clients default to [adaptive terrain shading](benchmarks/adaptive-terrain-2026-12-19.md).
-  Deferred ground starts at full resolution. When visible terrain reaches
+  Eligible ground starts at full resolution, including when a few distant
+  zombies draw first. When visible terrain reaches
   20% of the screen, its colour switches to half width and height. It returns
   to full resolution below 12%. Grass can look softer and change sharpness
   during a turn. Depth, road detail, vegetation and distant captures keep
