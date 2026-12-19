@@ -87,9 +87,23 @@ void check(const glm::mat4& transform) {
         interior_fixture::quad(missing,{2,.01f,0},{2,.01f,6},{6,.01f,6},{6,.01f,0},"terrain",transform);
         viewer::CollisionWorld unsupported(missing);
         require(!fringe.center({},unsupported),"A missing floor in an occupiable region must not be hidden by a representative in another room");
+        viewer::HouseNavigationRoom partial;
+        partial.polygon=rectangle(0,0,3,6);
+        partial.floor=fringe.floor;
+        const auto ideal=partial.center({point(2.4f,3)},support);
+        require(ideal && glm::distance(glm::vec2(ideal->x,ideal->z),point(1.5f,3))<.001f,
+            "The supported ideal center must take precedence over a valid anchor");
+        const auto fallback=partial.center({point(2.4f,3)},unsupported);
+        require(fallback && unsupported.staticGroundAt(fallback->x,fallback->z,partial.floor-.05f,partial.floor+.05f),
+            "A clear ideal point without ground must fall back to another supported point in the room");
         plan.rooms[0].entrances={0};
-        viewer::HouseNavigationGraph missingGraph(plan,doors,unsupported,0);
-        require(!missingGraph.reachesAllRooms({0}),"An unsupported room center must not acquire navigation edges from a geometric fallback point");
+        const viewer::HouseNavigationGraph validated(plan,doors,support,0,spaces);
+        require(validated.reachesAllRooms({0}),"The validation world must support both rooms");
+        const viewer::HouseNavigationGraph missingGraph(plan,doors,unsupported,1,spaces);
+        require(!missingGraph.reachesAllRooms({0}),"Reusing walking spaces must recheck support in the live world");
+        viewer::DoorLayer noDoors({},physics);
+        const viewer::HouseNavigationGraph noEntry(plan,noDoors,support,2,spaces);
+        require(!noEntry.reachesAllRooms({0}),"Reusing walking spaces must recheck live entrance availability");
     }
     plan.rooms={room(rectangle(0,0,3,6)),room(rectangle(3,0,6,6))};
     plan.passages={{0,1,point(3,4),point(3,6)}};

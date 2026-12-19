@@ -352,6 +352,144 @@ with 100,000 idle zombies averaged 5.05 ms/frame before and 5.08 after.
 The ranges overlapped across two launches per build. All four captures
 matched byte for byte, with 10 draws and six million camera triangles.
 
+### Reusing walking spaces during streaming
+
+The next change targets the moment an interior becomes resident. On this
+street, nearby broken windows cause six buildings to load on the first
+frame. Approaching a newly opened building or returning after eviction can
+trigger the same work later. Buildings that stay resident keep their graph.
+The outdoor zombie navmesh is independent of these changes.
+
+We compared isolated Release builds based on `702423a`, with default GCC
+settings and both ThinLTO and PGO off. Each ran the same
+[`benchmark_windows interiors` command](../BENCHMARKS.md#breakable-windows-and-settled-glass)
+on logical CPU 2 with a fresh copy of the 5,000-window fixture. The timer
+covers the entire `FloorplanLayer::update` call. Each launch loaded the six
+buildings once and then evicted and reloaded them five times. We ran all
+five variants in forward and reverse order, then repeated the control
+and combined builds in ABBA order.
+
+| Variant | Loads | Mean ms per six buildings | Time saved |
+|---|---:|---:|---:|
+| Control | 24 | 36.57 | — |
+| Try the ideal room center before sorting alternatives | 12 | 33.19 | 9.3% |
+| Reuse validated walking spaces alone | 12 | 30.44 | 16.8% |
+| Center change plus fewer path checks and waypoint copies | 12 | 32.22 | 11.9% |
+| All changes | 24 | 26.05 | 28.8% |
+
+The first load averaged 36.76 ms before and 26.19 ms after. Returns after
+full eviction averaged 36.54 and 26.03 ms. All 84 loads produced the same
+fingerprint for room-center assignments, nodes, edges, lengths and ordered
+waypoints. The [streaming tests](../../tests/test_building_sections.cpp)
+also compare resident graphs with freshly constructed graphs. The
+[walking-space tests](../../tests/test_house_navigation_space.cpp) check
+that changing the floor support or removing the entrance still changes
+reachability when the same geometry is reused.
+
+We added the one- and 50-window fixtures and then repeated all three
+cases under low background load (2–3% system CPU use before launch).
+Each repeat used ABBA order with two launches per build. All graph
+fingerprints matched the original for the corresponding fixture.
+The table gives mean times for the ten returns after eviction per build
+in the quieter series. Layouts differ, so the savings vary by building.
+
+| Broken windows | Buildings loaded | Before, ms | After, ms | Time saved |
+|---:|---:|---:|---:|---:|
+| 1 | 1 | 2.72 | 1.85 | 32.1% |
+| 50 | 3 | 25.45 | 17.73 | 30.3% |
+| 5,000 | 6 | 36.60 | 26.09 | 28.7% |
+
+Including initial loads, the quieter six-building runs averaged 37.48
+and 26.97 ms. Both builds had one initial load about 10 ms slower than
+the other. The 10.51 ms mean saving agrees with the original 10.52 ms.
+
+We also timed individual `HouseNavigationRoom::path` calls in a synthetic
+14 × 9 m room with two rectangular obstructions. Each build ran four times
+on logical CPU 2 in ABBA then BAAB order. After one warmup batch per case,
+the median cost per query was as follows.
+
+| Route | Calls per batch | Before, µs | After, µs |
+|---|---:|---:|---:|
+| Clear straight line | 65,536 | 0.24 | 0.24 |
+| Detour with room-local obstructions | 4,096 | 24.15 | 12.13 |
+| Same detour with precomputed links across an open seam | 4,096 | 2.54 | 2.40 |
+
+These are individual room queries. The cost of a full zombie update also
+depends on how often it needs a route. A separate comparison across 48
+synthetic layouts returned identical paths for all 24,384 queries,
+including 5,788 detours. Each segment passed the public clearance check.
+
+#### Effect on the first gameplay frame
+
+We ran the damaged street walk at 1280 × 720 with 100,000 zombies in a
+1,000 m radius, 1,000 parked cars and 5,000 broken windows. Each build
+ran four times in ABBA then BAAB order. Each launch used a fresh save
+copy and 240 fixed steps. The walk time covers the last 96 frames,
+including GPU completion. The first frame excludes startup and map loading.
+
+An initial series overlapped other work on the machine. First-frame
+simulation ranged from 77.91 to 96.87 ms before and 66.68 to 67.55 ms
+after, with medians of 80.66 and 67.18 ms. Both builds averaged 9.87 ms
+per completed walk frame. We repeated the full series with the same
+executables after a pause. System CPU utilization immediately before
+each repeat was 2.2–3.5%. The table covers only the quieter series.
+
+| Time in ms | Before, mean | After, mean | Before, median | After, median |
+|---|---:|---:|---:|---:|
+| First-frame simulation | 78.56 | 65.23 | 78.99 | 65.15 |
+| First-frame CPU rendering | 1,468.06 | 1,463.33 | 1,466.93 | 1,460.80 |
+| First-frame total CPU work | 1,546.72 | 1,528.66 | 1,545.16 | 1,526.61 |
+| Completed walk frame | 7.66 | 7.57 | 7.64 | 7.58 |
+
+First-frame simulation fell **17.0%**. Individual launches took 76.29–79.98
+ms before and 64.17–66.47 ms after. Rendering still dominated the hitch,
+so total first-frame CPU work fell only 1.2% on average. Walk times
+overlapped at 7.59–7.77 and 7.42–7.71 ms/frame. These runs give no clear
+evidence of an ongoing frame rate improvement. All 16 walks matched on
+the route, scene counts and pre-HUD color and depth samples at frames
+120 and 123. Final captures with the HUD differed from the first control
+by at most one level per 8-bit channel, including between controls.
+
+The Release viewer, client and server built successfully. All 35 focused
+tests passed, including multiplayer floorplans, furnishing, room navigation
+and zombie investigation. The published map generated eight interiors from
+21 entrance probes.
+
+#### Why the first render takes over a second
+
+We timed the render interval in [the viewer](../../src/main.cpp) in an
+isolated diagnostic build. Each row represents one launch with the
+optimized navigation code. The elapsed time includes graphics waits.
+The thread column counts only CPU time spent running on the main thread.
+
+| First render | Elapsed ms | Main thread CPU ms |
+|---|---:|---:|
+| Standard street, 1,000 cars | 1,496 | 619 |
+| Same settings with `--no-cars` | 381 | 36 |
+| Cars with explicit GPU waits around their warmup | 1,467 | 609 |
+| Cars without `--frame-profile`, 720 frames | 1,460 | 604 |
+
+On the first frame, [vehicle preparation](../../src/vehicle_visibility.cpp)
+visits every new instance. The [vehicle renderer](../../src/vehicle_renderer.cpp)
+loads each distinct model once. The standard run spent 596 ms in setup,
+including 433 ms [verifying and loading](../../src/vehicle_lod.cpp) four
+levels of detail for each of 18 models. Setup took 0.03 ms on frame two.
+The [first render](../../src/renderer.cpp) also exercises the newly
+uploaded meshes in a 1 × 1 viewport. Calling `glFinish` immediately before
+and after these warmup draws took 2 and 479 ms respectively. That moved
+waiting time out of later passes. These timings overlap the effect of
+removing cars and do not identify individual driver operations.
+
+With CSV profiling off, the next 719 frames had a median CPU render time
+of 3.15 ms and a maximum of 17.47 ms during a benchmark image readback.
+There was a separate **107 ms preparation wait on frame three** in
+[`GpuTimer::begin`](../../src/gpu_timer.cpp). With profiling on, the
+wait occurred in [`FrameProfile::beginGpu`](../../src/frame_profile.cpp)
+immediately before it. The wait disappeared in the car-free run. The
+timings locate where the thread blocked without identifying which earlier
+draw caused it. These tests cover repeated camera turns on one street.
+A new renderer or previously unseen vehicle model can incur setup again.
+
 ## Verification scope
 
 The crowd changes passed 51 focused tests,

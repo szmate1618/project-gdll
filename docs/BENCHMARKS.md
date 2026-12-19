@@ -88,6 +88,22 @@ windows but stays beyond the 3 m furnishing distance. Repeat the walk with
 `--spawn -687 -357` to test a closer approach. Give each run its own copy
 of the window save if changing the state of any panes.
 
+To [measure interior loading](benchmarks/crowd-and-interiors-2026-12-19.md#reusing-walking-spaces-during-streaming)
+without rendering or simulating a crowd, copy the freshly generated fixture
+and run the CPU benchmark from the same directory as the commands above.
+
+```bash
+cp "$dir/5000.sav" "$dir/interiors.sav"
+./build/multiplayer/benchmark_windows interiors output/godollo.glb \
+  "$dir/interiors.sav" "$dir/interiors.csv"
+```
+
+Each launch times one initial `FloorplanLayer::update` and five returns
+after full eviction. Map loading, eviction and graph fingerprinting are
+outside the timer. Compare `interiors` and `graph_sha256` between builds
+before comparing `update_ms`. The benchmark also checks that the graph
+stays identical across reloads within each run.
+
 Radial placement fills the nearest safe positions first. Raising
 `--zombie-radius` alone can leave those positions unchanged. To spread the
 same population across the map, use the same viewer command and replace

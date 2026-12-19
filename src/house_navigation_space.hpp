@@ -20,7 +20,9 @@ struct HouseNavigationSpace {
     std::vector<glm::vec2> waypoints;
     std::vector<std::vector<Link>> links;
 };
-std::vector<std::shared_ptr<const HouseNavigationSpace>> prepareHouseNavigationSpaces(const HouseFloorplan& plan);
+// Indexed by logical room. Rooms joined across open seams share immutable geometry.
+using HouseNavigationSpaces = std::vector<std::shared_ptr<const HouseNavigationSpace>>;
+HouseNavigationSpaces prepareHouseNavigationSpaces(const HouseFloorplan& plan);
 // Prepared synchronously before the shared immutable space is published.
 void prepareHouseNavigationVisibility(const std::shared_ptr<HouseNavigationSpace>& space);
 }

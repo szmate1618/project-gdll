@@ -342,15 +342,14 @@ submission from 16.41 to 16.07 s on a Radeon 660M. These averages cover two
 control and two prototype runs in ABBA order using the same Release binary.
 Measure startup, first-frame work and steady frames separately.
 
-- [ ] **Reuse validated walking spaces.** Carry immutable geometry from each
-  accepted plan into [resident graph construction](../src/floorplan_layer.cpp)
-  within the same update. Recheck support and door connections in the live
-  world. Compare graph nodes, edges and waypoints after full eviction.
-- [ ] **Avoid unnecessary room and route searches.** In
-  [navigation geometry](../src/house_navigation_geometry.cpp), try the ideal
-  room center before sorting fallback points. Skip segment checks when a
-  path cannot improve the current cost. Together with walking-space reuse,
-  this reduced the six-building CPU probe from 36.3 to 26.0 ms.
+- [x] **Reuse validated walking spaces.** [Resident graph construction](../src/floorplan_layer.cpp)
+  reuses immutable geometry within the same update and rechecks support and
+  door connections in the live world. Graphs matched after full eviction.
+- [x] **Avoid unnecessary room and route searches.** [Navigation geometry](../src/house_navigation_geometry.cpp)
+  tries the ideal center before sorting fallback points and skips segment
+  checks when a path cannot improve the current cost. Together with
+  walking-space reuse, this cut [six-building load time](../docs/benchmarks/crowd-and-interiors-2026-12-19.md#reusing-walking-spaces-during-streaming)
+  from 36.57 to 26.05 ms.
 - [ ] **Share mesh adjacency across windings.** Build the
   [source edge tables](../src/physics_mesh_adjacency.cpp) once per mesh pair
   and test hash lookup. Compute each side's flags separately and compare

@@ -33,8 +33,8 @@ std::vector<HousePassage> commonRoomPassages(const HouseFloorplan& plan) {
     return result;
 }
 
-std::vector<std::shared_ptr<const HouseNavigationSpace>> prepareHouseNavigationSpaces(const HouseFloorplan& plan) {
-    std::vector<std::shared_ptr<const HouseNavigationSpace>> result(plan.rooms.size());
+HouseNavigationSpaces prepareHouseNavigationSpaces(const HouseFloorplan& plan) {
+    HouseNavigationSpaces result(plan.rooms.size());
     if (plan.passages.empty()) return result;
     std::vector<std::size_t> parent(plan.rooms.size()); std::iota(parent.begin(),parent.end(),0);
     const auto root=[&](std::size_t node) { while (parent[node]!=node) node=parent[node]; return node; };

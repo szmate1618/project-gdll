@@ -30,6 +30,11 @@ public:
     struct Edge { std::size_t to; float length; std::vector<glm::vec3> points; };
     HouseNavigationGraph(const HouseFloorplan& plan, const DoorLayer& doors,
                          const CollisionWorld& world, std::uint64_t generation);
+    // Spaces must come from this same layout. Support and doors are always
+    // resolved against the supplied world, even after candidate validation.
+    HouseNavigationGraph(const HouseFloorplan& plan, const DoorLayer& doors,
+                         const CollisionWorld& world, std::uint64_t generation,
+                         const HouseNavigationSpaces& spaces);
     // During generation the exterior descriptors are available before live doors.
     HouseNavigationGraph(const HouseFloorplan& plan, const std::vector<DoorPanel>& exterior,
                          const CollisionWorld& support);
@@ -45,7 +50,8 @@ public:
     // reachable from an exterior entrance through supported graph edges.
     bool reachesAllRooms(const std::vector<std::size_t>& exteriorDoors) const;
 private:
-    template<class Exterior> void build(const HouseFloorplan& plan, const CollisionWorld& world, Exterior exterior);
+    template<class Exterior> void build(const HouseFloorplan& plan, const CollisionWorld& world,
+                                        const HouseNavigationSpaces& spaces, Exterior exterior);
     struct Member { std::size_t node; glm::vec3 anchor; };
     struct Room { HouseNavigationRoom geometry; std::size_t center; std::vector<Member> members; };
     struct Ramp { std::size_t bottom, top; std::vector<glm::vec2> polygon; };

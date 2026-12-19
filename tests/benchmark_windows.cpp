@@ -2,7 +2,10 @@
 #include "ragdoll_pose_codec.hpp"
 #include "server/world.hpp"
 #include "server/snapshot_schedule.hpp"
+#include "file_fingerprint.hpp"
+#include "floorplan_layer.hpp"
 #include "ground_items.hpp"
+#include "house_navigation.hpp"
 #include "window_layer.hpp"
 #include "window_save.hpp"
 #include "window_shards.hpp"
@@ -18,6 +21,7 @@
 #include <iostream>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -117,6 +121,61 @@ double ms(Clock::time_point from, Clock::time_point to) {
     return std::chrono::duration<double, std::milli>(to-from).count();
 }
 
+// Record complete, ordered paths outside the timed interval. Graph generation
+// numbers change intentionally on every reload and are excluded.
+std::string navigationFingerprint(const viewer::FloorplanLayer& floors) {
+    std::ostringstream data;
+    data << std::hexfloat;
+    for (const auto& [name, plan] : floors.resident()) {
+        const auto* graph = floors.navigationGraph(name);
+        if (!graph) throw std::runtime_error("Missing navigation graph for " + name);
+        data << name << ' ' << plan.rooms.size() << ' ' << plan.doors.size() << '\n';
+        for (std::size_t room = 0; room < plan.rooms.size(); ++room) data << graph->roomCenterNode(room) << ' ';
+        data << '\n';
+        for (std::size_t i = 0; i < graph->nodes().size(); ++i) {
+            const auto& node = graph->nodes()[i];
+            data << "n " << int(node.kind) << ' ' << node.point.x << ' ' << node.point.y << ' ' << node.point.z
+                 << ' ' << node.storey << ' ' << node.door.value_or(SIZE_MAX) << '\n';
+            for (const auto& edge : graph->edges()[i]) {
+                data << "e " << edge.to << ' ' << edge.length;
+                for (const auto p : edge.points) data << ' ' << p.x << ' ' << p.y << ' ' << p.z;
+                data << '\n';
+            }
+        }
+    }
+    return viewer::dataSha256(data.str());
+}
+
+void interiors(const fs::path& map, const fs::path& savePath, const fs::path& csv) {
+    if (!fs::is_regular_file(savePath)) throw std::runtime_error("Missing window fixture");
+    if (fs::exists(csv)) throw std::runtime_error("Choose a new output file");
+    auto model = viewer::loadModel(map);
+    viewer::DoorLayer doors(viewer::prepareDoorPanels(model), std::make_shared<viewer::PhysicsWorld>());
+    viewer::CollisionWorld collision(model, {}, &doors);
+    collision.enableWindows(model);
+    auto* windows = collision.windows();
+    if (!windows) throw std::runtime_error("Map has no interactive windows");
+    windows->setObservers({{eye}});
+    viewer::WindowSave save(windows, savePath, map);
+    viewer::FloorplanLayer floors(model, doors, collision);
+    std::ofstream out(csv);
+    out.exceptions(std::ios::badbit | std::ios::failbit);
+    out << "load,interiors,update_ms,graph_sha256\n" << std::setprecision(9);
+    std::string first;
+    for (int load = 0; load < 6; ++load) {
+        const auto start = Clock::now();
+        floors.update({eye});
+        const double elapsed = ms(start, Clock::now());
+        if (!floors.residentCount()) throw std::runtime_error("Use a fixture with broken windows near the observer");
+        const auto fingerprint = navigationFingerprint(floors);
+        if (load == 0) first = fingerprint;
+        if (first != fingerprint) throw std::runtime_error("Navigation changed after eviction");
+        out << load << ',' << floors.residentCount() << ',' << elapsed << ',' << fingerprint << '\n';
+        floors.update({});
+        if (floors.residentCount()) throw std::runtime_error("Incomplete floorplan eviction");
+    }
+}
+
 void server(const fs::path& map, const fs::path& savePath, const std::string& population, const fs::path& csv,
             bool batched) {
     if (population != "100" && population != "100000") throw std::runtime_error("Expected 100 or 100000 zombies");
@@ -187,9 +246,11 @@ void server(const fs::path& map, const fs::path& savePath, const std::string& po
 int main(int argc, char** argv) {
     try {
         if (argc == 4 && std::string(argv[1]) == "fixtures") fixtures(argv[2], argv[3]);
+        else if (argc == 5 && std::string(argv[1]) == "interiors") interiors(argv[2], argv[3], argv[4]);
         else if (argc == 6 && (std::string(argv[1]) == "server" || std::string(argv[1]) == "server-batched"))
             server(argv[2], argv[3], argv[4], argv[5], std::string(argv[1]) == "server-batched");
         else throw std::runtime_error("Usage: benchmark_windows fixtures MAP NEW_DIR\n"
+                                      "       benchmark_windows interiors MAP SAVE NEW_CSV\n"
                                       "       benchmark_windows server|server-batched MAP SAVE 100|100000 NEW_CSV");
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

@@ -48,23 +48,29 @@ void HouseNavigationGraph::connect(std::size_t from, std::size_t to, std::vector
 }
 
 HouseNavigationGraph::HouseNavigationGraph(const HouseFloorplan& plan, const DoorLayer& doors,
-        const CollisionWorld& world, std::uint64_t generation) : generation_(generation) {
-    build(plan, world, [&](std::size_t id) { return doors.present(id) ? &doors.panel(id) : nullptr; });
+        const CollisionWorld& world, std::uint64_t generation)
+    : HouseNavigationGraph(plan, doors, world, generation, prepareHouseNavigationSpaces(plan)) {}
+
+HouseNavigationGraph::HouseNavigationGraph(const HouseFloorplan& plan, const DoorLayer& doors,
+        const CollisionWorld& world, std::uint64_t generation, const HouseNavigationSpaces& spaces)
+    : generation_(generation) {
+    build(plan, world, spaces, [&](std::size_t id) { return doors.present(id) ? &doors.panel(id) : nullptr; });
 }
 
 HouseNavigationGraph::HouseNavigationGraph(const HouseFloorplan& plan, const std::vector<DoorPanel>& exterior,
         const CollisionWorld& support) : generation_(0) {
-    build(plan, support, [&](std::size_t id) { return id < exterior.size() ? &exterior[id] : nullptr; });
+    build(plan, support, prepareHouseNavigationSpaces(plan),
+          [&](std::size_t id) { return id < exterior.size() ? &exterior[id] : nullptr; });
 }
 
 template<class Exterior>
-void HouseNavigationGraph::build(const HouseFloorplan& plan, const CollisionWorld& world, Exterior exterior) {
+void HouseNavigationGraph::build(const HouseFloorplan& plan, const CollisionWorld& world,
+        const HouseNavigationSpaces& spaces, Exterior exterior) {
     rooms_.resize(plan.rooms.size());
-    const auto spaces=prepareHouseNavigationSpaces(plan);
     for (std::size_t room = 0; room < rooms_.size(); ++room) {
         auto& geometry = rooms_[room].geometry;
         geometry.polygon = plan.rooms[room].polygon; geometry.floor = plan.roomFloor(plan.rooms[room]);
-        geometry.space=spaces[room];
+        geometry.space = spaces.at(room);
         if (!geometry.space) for (const auto& stair : plan.stairs) {
             if (std::abs(stair.bottom.y - geometry.floor) < .08f) geometry.blocked.push_back(stair.ramp);
             if (std::abs(stair.top.y - geometry.floor) < .08f) geometry.blocked.push_back(stair.opening);

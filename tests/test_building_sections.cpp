@@ -13,6 +13,21 @@
 
 namespace {
 void require(bool ok,const char* message) { if (!ok) throw std::runtime_error(message); }
+void sameNavigation(const viewer::HouseNavigationGraph& expected, const viewer::HouseNavigationGraph& actual) {
+    require(expected.nodes().size() == actual.nodes().size(), "Different node count after streaming");
+    for (std::size_t i = 0; i < expected.nodes().size(); ++i) {
+        const auto& a = expected.nodes()[i];
+        const auto& b = actual.nodes()[i];
+        require(a.kind == b.kind && a.point == b.point && a.storey == b.storey && a.door == b.door,
+                "Streaming changed a navigation node");
+        const auto& from = expected.edges()[i];
+        const auto& to = actual.edges()[i];
+        require(from.size() == to.size(), "Streaming changed the number of outgoing edges");
+        for (std::size_t j = 0; j < from.size(); ++j)
+            require(from[j].to == to[j].to && from[j].length == to[j].length && from[j].points == to[j].points,
+                    "Streaming changed a route or its ordered clearance waypoints");
+    }
+}
 bool inside(const section_fixture::Polygon& p,glm::vec2 point) {
     int crossings=0;
     for (std::size_t i=0;i<p.size();++i) {
@@ -75,6 +90,9 @@ void check(viewer::Model model,bool courtyard,bool mixed) {
     require(std::abs(groundRooms-expected)<.06f,"Ground rooms must tile the whole exact footprint without overlaps or missing sections");
     const auto* graph=floors.navigationGraph(plan.name);
     require(graph && graph->reachesAllRooms(source.doors),"Every complex room and upper floor must be reachable from the exterior entrance");
+    const viewer::HouseNavigationGraph fresh(plan,doors,collision,0);
+    sameNavigation(fresh,*graph);
+    const auto generation=graph->generation();
     for (const auto& node:graph->nodes()) if (node.kind==viewer::HouseNavigationGraph::Kind::RoomCenter) {
         require(collision.walkingGroundAt(node.point.x,node.point.z,node.point.y-.05f,node.point.y+.05f).has_value(),
             "Complex navigation centers must stand on generated floors");
@@ -151,6 +169,9 @@ void check(viewer::Model model,bool courtyard,bool mixed) {
     floors.update({}); require(floors.residentCount()==0,"Complex interiors must evict after observers leave");
     floors.update({doors.panel(0).center});
     const auto& repeated=floors.resident().begin()->second;
+    const auto* reloaded=floors.navigationGraph(plan.name);
+    require(reloaded && reloaded->generation()!=generation,"Full eviction must publish a new graph on reentry");
+    sameNavigation(fresh,*reloaded);
     require(plan.rooms.size()==repeated.rooms.size() && plan.doors.size()==repeated.doors.size() &&
             plan.passages.size()==repeated.passages.size(),"Complex topology and door IDs must regenerate deterministically");
     for (std::size_t i=0;i<plan.structure.primitives.size();++i) {

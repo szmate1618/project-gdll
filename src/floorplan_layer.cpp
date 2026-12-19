@@ -231,53 +231,54 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
             }
         }
     }
+    // Keep only the accepted layout's immutable walking spaces until publish()
+    // installs the floors. Live door anchors and floor support are checked again.
+    std::map<std::string, HouseNavigationSpaces> validatedSpaces;
     for (const auto& name : candidates) {
         if (!data.sources.count(name) || data.resident.count(name) || data.rejected.count(name)) continue;
+        const auto& source = data.sources.at(name);
+        const auto supported = [&](std::optional<HouseFloorplan> candidate) -> std::optional<HouseFloorplan> {
+            if (!candidate) return std::nullopt;
+            CollisionWorld support(candidate->structure);
+            auto spaces = prepareHouseNavigationSpaces(*candidate);
+            const HouseNavigationGraph navigation(*candidate, *data.doors, support, 0, spaces);
+            if (!navigation.reachesAllRooms(source.doors)) return std::nullopt;
+            validatedSpaces.emplace(name, std::move(spaces));
+            return candidate;
+        };
         const auto block = data.blocks.find(name);
         const auto authored = data.source->authoredFloorplans.find(name);
         const auto& use=buildingUse(*data.source,name);
         const bool heuristic=!utilityBuilding(use) && buildingUsePolicy(use)!=BuildingUsePolicy::OpenShelter;
         std::optional<HouseFloorplan> plan;
         if (authored!=data.source->authoredFloorplans.end())
-            plan=generateAuthoredFloorplan(*authored->second,data.sources.at(name),data.entrances);
+            plan=generateAuthoredFloorplan(*authored->second,source,data.entrances);
         else if (utilityBuilding(use)) {
             const auto sections=data.complex.find(name);
             const auto* building=sections==data.complex.end() ? nullptr : &sections->second;
-            const auto supported=[&](std::optional<HouseFloorplan> candidate) {
-                if (candidate) {
-                    CollisionWorld support(candidate->structure);
-                    HouseNavigationGraph navigation(*candidate,*data.doors,support,0);
-                    if (!navigation.reachesAllRooms(data.sources.at(name).doors)) candidate.reset();
-                }
-                return candidate;
-            };
-            plan=supported(generateShopFloorplan(*data.source,data.sources.at(name),data.entrances,building));
-            if (!plan) plan=supported(generateIndustrialFloorplan(*data.source,data.sources.at(name),data.entrances,building));
+            plan=supported(generateShopFloorplan(*data.source,source,data.entrances,building));
+            if (!plan) plan=supported(generateIndustrialFloorplan(*data.source,source,data.entrances,building));
             // A service strip may fail whole-building navigation. Retry the
             // original open utility geometry while retaining its operational use.
-            if (!plan) plan=supported(generateIndustrialFloorplan(*data.source,data.sources.at(name),data.entrances,building,false));
-            if (!plan) plan=supported(generateUtilityFloorplan(*data.source,data.sources.at(name),data.entrances,building));
+            if (!plan) plan=supported(generateIndustrialFloorplan(*data.source,source,data.entrances,building,false));
+            if (!plan) plan=supported(generateUtilityFloorplan(*data.source,source,data.entrances,building));
         } else if (heuristic) plan=block==data.blocks.end() ?
-            generateHouseFloorplan(*data.source,data.sources.at(name),data.entrances) :
-            generatePrefabFloorplan(*data.source,data.sources.at(name),data.entrances,block->second);
-        if (!plan && heuristic) plan = generateSmallBuildingFloorplan(*data.source, data.sources.at(name), data.entrances);
+            generateHouseFloorplan(*data.source,source,data.entrances) :
+            generatePrefabFloorplan(*data.source,source,data.entrances,block->second);
+        if (!plan && heuristic) plan = generateSmallBuildingFloorplan(*data.source, source, data.entrances);
         if (!plan && heuristic) {
             const auto building = data.lowRise.find(name);
             if (building != data.lowRise.end())
-                plan = generateLowRiseFloorplan(*data.source, data.sources.at(name), data.entrances, building->second);
+                plan = generateLowRiseFloorplan(*data.source, source, data.entrances, building->second);
         }
         if (!plan && heuristic) {
             const auto building=data.complex.find(name);
             if (building!=data.complex.end()) for (const auto mode:{ComplexLayout::Rooms,ComplexLayout::OpenSections}) {
-                auto candidate=generateComplexFloorplan(*data.source,data.sources.at(name),data.entrances,building->second,mode);
-                if (!candidate) continue;
-                CollisionWorld support(candidate->structure);
-                HouseNavigationGraph navigation(*candidate,*data.doors,support,0);
-                if (!navigation.reachesAllRooms(data.sources.at(name).doors)) continue;
-                plan=std::move(candidate); break;
+                plan = supported(generateComplexFloorplan(*data.source, source, data.entrances, building->second, mode));
+                if (plan) break;
             }
         }
-        if (!plan) plan = generateBasicFloorplan(*data.source, data.sources.at(name), data.entrances, *data.footprints);
+        if (!plan) plan = generateBasicFloorplan(*data.source, source, data.entrances, *data.footprints);
         if (!plan) { data.rejected.insert(name); continue; }
         applyBuildingUse(*plan,use);
         for (const auto& door : plan->doors) data.doors->installRuntimeDoor(door.id, door.panel);
@@ -292,8 +293,12 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
     data.rendered = std::move(rendered);
     if (changed || renderChanged) data.publish(changed);
     if (changed) {
-        for (const auto& [name, plan] : data.resident)
-            if (!data.graphs.count(name)) data.graphs.try_emplace(name, plan, *data.doors, *data.collision, ++data.graphGeneration);
+        for (const auto& [name, plan] : data.resident) {
+            if (data.graphs.count(name)) continue;
+            const auto checked = validatedSpaces.find(name);
+            auto spaces = checked == validatedSpaces.end() ? prepareHouseNavigationSpaces(plan) : std::move(checked->second);
+            data.graphs.try_emplace(name, plan, *data.doors, *data.collision, ++data.graphGeneration, spaces);
+        }
     }
 }
 void FloorplanLayer::pinBuildings(const std::vector<std::string>& buildings) {

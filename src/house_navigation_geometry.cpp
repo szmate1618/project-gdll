@@ -128,8 +128,22 @@ void prepareHouseNavigationVisibility(const std::shared_ptr<HouseNavigationSpace
 std::optional<glm::vec3> HouseNavigationRoom::center(const std::vector<glm::vec2>& anchors, const CollisionWorld& world) const {
     glm::vec2 ideal(0), low(std::numeric_limits<float>::max()), high(-low);
     for (const auto p : polygon) { ideal += p / float(polygon.size()); low = glm::min(low, p); high = glm::max(high, p); }
-    std::vector<glm::vec2> candidates{ideal};
-    candidates.insert(candidates.end(), anchors.begin(), anchors.end());
+    const auto supported = [&](glm::vec2 p) -> std::optional<glm::vec3> {
+        const auto ground = world.staticGroundAt(p.x, p.y, floor - .05f, floor + .05f);
+        if (ground && ground->normal.y > .99f) return glm::vec3(p.x, ground->height + .004f, p.y);
+        return std::nullopt;
+    };
+    bool ownClearance = false;
+    const auto inRoom = [&](glm::vec2 p) -> std::optional<glm::vec3> {
+        // walkable() accepts the entire connected space across open seams.
+        if ((space && !house_polygon::contains(polygon, p)) || !walkable(p)) return std::nullopt;
+        ownClearance = true;
+        return supported(p);
+    };
+    // The ideal point always won the stable sort at distance zero.
+    if (auto center = inRoom(ideal)) return center;
+
+    std::vector<glm::vec2> candidates(anchors);
     for (int x = 1; x < 17; ++x) for (int z = 1; z < 17; ++z)
         candidates.push_back(glm::mix(low, high, glm::vec2(x / 17.f, z / 17.f)));
     cornerCandidates(polygon, candidates);
@@ -138,13 +152,7 @@ std::optional<glm::vec3> HouseNavigationRoom::center(const std::vector<glm::vec2
     std::stable_sort(candidates.begin(), candidates.end(), [&](auto a, auto b) {
         return glm::dot(a - ideal, a - ideal) < glm::dot(b - ideal, b - ideal);
     });
-    bool ownClearance=false;
-    for (const auto p : candidates) {
-        if (!house_polygon::contains(polygon,p) || !walkable(p)) continue;
-        ownClearance=true;
-        const auto ground = world.staticGroundAt(p.x, p.y, floor - .05f, floor + .05f);
-        if (ground && ground->normal.y > .99f) return glm::vec3(p.x, ground->height + .004f, p.y);
-    }
+    for (const auto p : candidates) if (auto center = inRoom(p)) return center;
     // A shallow construction fringe need not have its own body-sized center:
     // it is part of the adjoining open room. Use a supported representative
     // in that same walking space. Never conceal a missing floor where the
@@ -158,9 +166,8 @@ std::optional<glm::vec3> HouseNavigationRoom::center(const std::vector<glm::vec2
         for (float radius:{.4f,.55f,.8f,1.2f}) for (int x=-1;x<=1;++x) for (int z=-1;z<=1;++z)
             if (x || z) candidates.push_back(ideal+glm::vec2(x,z)*radius);
         std::stable_sort(candidates.begin(),candidates.end(),[&](auto a,auto b) { return glm::dot(a-ideal,a-ideal)<glm::dot(b-ideal,b-ideal); });
-        for (const auto p:candidates) if (walkable(p)) {
-            const auto ground=world.staticGroundAt(p.x,p.y,floor-.05f,floor+.05f);
-            if (ground && ground->normal.y>.99f) return glm::vec3(p.x,ground->height+.004f,p.y);
+        for (const auto p : candidates) if (walkable(p)) {
+            if (auto center = supported(p)) return center;
         }
     }
     return std::nullopt;
@@ -169,17 +176,20 @@ std::vector<glm::vec3> HouseNavigationRoom::path(glm::vec2 from, glm::vec2 to) c
     const auto world = [&](glm::vec2 p) { return glm::vec3(p.x, floor + .004f, p.y); };
     if (!walkable(from) || !walkable(to)) return {};
     if (clearBetweenWalkablePoints(*this, from, to)) return {world(from), world(to)};
-    std::vector<glm::vec2> corners;
-    const bool shared=space && blocked.empty();
-    if (shared) corners=space->waypoints;
-    else if (space) for (const auto& region:space->regions) cornerCandidates(region,corners);
-    else cornerCandidates(polygon, corners);
-    for (const auto& ring : blocked) cornerCandidates(ring, corners);
-    if (space && !shared) for (const auto& ring:space->blocked) cornerCandidates(ring,corners);
     std::vector<glm::vec2> points{from, to};
     // Shared waypoints already passed walkable() before linking. Extra
     // room-local exclusions force fresh points and fresh validation.
-    for (const auto p : corners) if (shared || walkable(p)) points.push_back(p);
+    const bool shared = space && blocked.empty();
+    if (shared) {
+        points.insert(points.end(), space->waypoints.begin(), space->waypoints.end());
+    } else {
+        std::vector<glm::vec2> corners;
+        if (space) for (const auto& region : space->regions) cornerCandidates(region, corners);
+        else cornerCandidates(polygon, corners);
+        for (const auto& ring : blocked) cornerCandidates(ring, corners);
+        if (space) for (const auto& ring : space->blocked) cornerCandidates(ring, corners);
+        for (const auto p : corners) if (walkable(p)) points.push_back(p);
+    }
     const auto none = points.size();
     std::vector<float> distance(points.size(), std::numeric_limits<float>::infinity());
     std::vector<std::size_t> previous(points.size(), none);
@@ -190,18 +200,23 @@ std::vector<glm::vec3> HouseNavigationRoom::path(glm::vec2 from, glm::vec2 to) c
         const auto [cost, node] = pending.top(); pending.pop();
         if (cost != distance[node]) continue;
         if (node == 1) break;
-        const auto visit=[&](std::size_t next,float length) {
-            const float candidate=cost+length;
-            if (candidate < distance[next]) {
-                distance[next] = candidate; previous[next] = node; pending.emplace(candidate, next);
-            }
+        const auto visit = [&](std::size_t next, float length, bool knownClear) {
+            const float candidate = cost + length;
+            // All remaining legs have nonnegative length. Only check clearance
+            // when this leg can improve both the waypoint and the final route.
+            if (candidate >= distance[next] || candidate >= distance[1]) return;
+            if (!knownClear && !clearBetweenWalkablePoints(*this, points[node], points[next])) return;
+            distance[next] = candidate; previous[next] = node; pending.emplace(candidate, next);
         };
-        if (shared && node>=2) {
-            for (const auto& link:space->links[node-2]) visit(link.to+2,link.length);
-            if (clearBetweenWalkablePoints(*this, points[node], to)) visit(1,glm::distance(points[node],to));
-        } else for (std::size_t next = 0; next < points.size(); ++next) {
-            if (next == node || !clearBetweenWalkablePoints(*this, points[node], points[next])) continue;
-            visit(next,glm::distance(points[node],points[next]));
+        if (shared && node >= 2) {
+            for (const auto& link : space->links[node - 2]) visit(link.to + 2, link.length, true);
+            visit(1, glm::distance(points[node], to), false);
+        } else {
+            // The direct leg from the start to the goal already failed above.
+            for (std::size_t next = node == 0 ? 2 : 1; next < points.size(); ++next) {
+                if (cost >= distance[next]) continue;
+                visit(next, glm::distance(points[node], points[next]), false);
+            }
         }
     }
     if (!std::isfinite(distance[1])) return {};

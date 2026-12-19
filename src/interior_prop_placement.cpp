@@ -132,7 +132,7 @@ void InteriorPropPlacement::prepareRoutes(const DoorLayer& doors) {
     // Reserve the runtime graph itself, including its component hubs and
     // real doorway anchors, so furnishings cannot block an AI edge that a
     // separate room-center approximation happened to miss.
-    const HouseNavigationGraph graph(plan_,doors,collision_,0);
+    const HouseNavigationGraph graph(plan_,doors,collision_,0,spaces);
     std::set<std::size_t> storeys;
     for (const auto room : rooms_) storeys.insert(plan_.rooms[room].storey);
     for (const auto& node : graph.nodes()) if (storeys.count(node.storey))

@@ -701,8 +701,19 @@ openings use shared portal nodes without a physical panel ID. Same-level edge
 paths keep body clearance around concave boundaries, ramps and floor cutouts;
 ramp edges follow the actual centerline. Complex wing seams share continuous
 floor spaces while retaining logical room identities and real door nodes.
-Graphs are released with their
-interiors and acquire a fresh generation when rebuilt.
+
+When a complex, shop, industrial or utility layout passes its connectivity
+check, the resident graph reuses the layout's immutable walking spaces and
+waypoint links within that streaming update. It checks floor support and
+door connections again after the collision world receives the new geometry.
+When placing shop and industrial furniture, the placement code also shares
+walking spaces between its clearance checks and the graph used to reserve
+routes around props.
+
+Room centers try the ideal point first and search the remaining candidates
+only if that point lacks clearance or support. Indoor detours skip segment
+tests when the proposed path cannot improve the best known cost. Graphs
+are released with their interiors and acquire a fresh generation when rebuilt.
 
 A zombie investigating a sound checks the player's cached house and its own
 footprint membership. If they share a house, its target belongs there and the
