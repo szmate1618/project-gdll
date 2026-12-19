@@ -104,6 +104,18 @@ void attachments() {
     actor.removed = true;
     playback.apply(starts,0,0,100.2,zombies,world);
     require(emitters[0].end==0,"Removed actor retained an attached emitter");
+
+    auto pool = floorModel();
+    pool.draws.push_back({0,glm::mat4(1),"water_surface_test"});
+    pool.draws.back().transform[3].y = 2;
+    viewer::CollisionWorld water(pool);
+    actor.removed = false;
+    zombies.startBloodSpurt(starts.front(),102,&water);
+    require(emitters[0].end==0,"Submerged hit created airborne blood droplets");
+    zombies.startBloodSpurt(starts.front(),102,&world);
+    require(emitters[0].end>102,"Dry wound failed to start an emitter");
+    zombies.updateBloodEffects(102.1,&water);
+    require(emitters[0].end==0,"Wound kept spraying droplets after the body sank");
 }
 void surfaceMarks() {
     auto model = floorModel();

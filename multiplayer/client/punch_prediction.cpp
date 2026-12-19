@@ -1,6 +1,7 @@
 #include "punch_prediction.hpp"
 #include "camera.hpp"
 #include "collision_world.hpp"
+#include "water_interaction.hpp"
 #include "physics_world.hpp"
 #include "player_body.hpp"
 #include "weapons.hpp"
@@ -91,7 +92,7 @@ void PunchPrediction::advance(const Command& c, double now, glm::vec3 eye, const
     const auto direction = camera.direction();
     arm.follow({}, direction, true);
     const auto target = direction * arm.estimatedPunchReach();
-    if (!arm.punch(direction, &target, style, injuries_)) return;
+    if (!arm.punch(direction, &target, style, injuries_, viewer::waterExposure(scene,eye).meleeSpeed())) return;
     preview_.clear();
     preview_.push_back(arm.pose());
     // A weak hand can still be extending beyond the healthy ten steps.

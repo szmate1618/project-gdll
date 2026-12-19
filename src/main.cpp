@@ -29,6 +29,7 @@
 #include "file_fingerprint.hpp"
 #include "physics_impacts.hpp"
 #include "vehicle_player.hpp"
+#include "water_interaction.hpp"
 #include "vehicle_zombie_collision.hpp"
 #include "vehicle_placement.hpp"
 #include <random>
@@ -788,6 +789,11 @@ struct AppState {
     }
 };
 
+viewer::WaterExposure playerWater(const AppState& app) {
+    const auto eye = app.driver.occupied() ? app.driver.eyePosition(*app.cars) : app.rig.camera().position();
+    return viewer::waterExposure(app.world, eye, app.driver.car());
+}
+
 void emitNoise(AppState& app, const viewer::NoiseEvent& noise) {
     if (app.audio) if (const auto sound = viewer::noiseImpactSound(noise)) app.audio->impact(*sound);
     if (app.zombies) app.zombies->makeNoise(noise);
@@ -947,7 +953,8 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int) {
         app.actionSelection.highlight((key == GLFW_KEY_0 || key == GLFW_KEY_GRAVE_ACCENT) ? 0 : key - GLFW_KEY_1 + 1);
         app.weapons.cancelPrimaryTrigger();
     } else if (key == GLFW_KEY_R) {
-        if (app.temporaryHandling() || app.weaponSwitch.pending() || app.actionSelection.open()) return;
+        if (app.temporaryHandling() || app.weaponSwitch.pending() || app.actionSelection.open() ||
+            playerWater(app).submerged()) return;
         if (app.weaponReload.begin(app.weapons, app.inventory, viewer::SimulationClock::instance().seconds()) && app.audio)
             app.audio->reload(app.weapons.slot());
         std::cout << app.weapons.status() << '\n';
@@ -1165,24 +1172,29 @@ bool updateWeapons(AppState& app, double seconds) {
         return false;
     }
     const auto& config = app.weapons.equipped().config;
+    const auto water = playerWater(app);
+    if (water.submerged() && !viewer::directionalMeleeSlot(app.weapons.slot()) && app.weapons.slot() != viewer::punchSlot) {
+        app.weapons.cancelTrigger();
+        return false;
+    }
     if (config.grenade && (!app.grenades || !app.grenades->canThrow(app.rig.camera().position(), app.world, config.grenade->kind))) {
         app.weapons.cancelTrigger();
         return false;
     }
     if (app.weapons.slot() == viewer::craftedSlot && app.weapons.craftedItem()) {
-        app.weapons.craftedMelee().update(seconds);
+        app.weapons.craftedMelee().update(seconds,water.meleeSpeed());
         app.craftedCombat.update(app.weapons.craftedMelee(), *app.weapons.craftedItem(), app.rig.camera(),
             seconds, app.displayedAnimationSeconds, app.world, app.zombies, app.dogs, app.playerVelocity);
         return false;
     }
     if (app.weapons.slot() == viewer::axeSlot) {
-        app.weapons.axe().update(seconds);
+        app.weapons.axe().update(seconds,water.meleeSpeed());
         app.axeCombat.update(app.weapons.axe(), app.rig.camera(), seconds, app.displayedAnimationSeconds,
             app.world, app.zombies, app.dogs, app.weapons.meleeItem(), app.playerVelocity);
         return false;
     }
     if (app.weapons.slot() == viewer::swordSlot) {
-        app.weapons.sword().update(seconds);
+        app.weapons.sword().update(seconds,water.meleeSpeed());
         app.swordCombat.update(app.weapons.sword(), app.rig.camera(), seconds, app.displayedAnimationSeconds,
             app.world, app.zombies, app.dogs, app.weapons.meleeItem(), app.playerVelocity);
         return false;
@@ -2625,6 +2637,10 @@ int run(const Options& options) {
                 app.weapons.cancelTrigger(); app.interaction.cancel();
             }
             app.displayedAnimationSeconds = options.animationTime.value_or(simulationClock.seconds());
+            const auto exposure = playerWater(app);
+            if ((app.rig.walking() || app.driver.occupied()) && exposure.wetChest())
+                viewer::soakCarriedCloth(app.inventory);
+            if (exposure.submerged()) app.weaponReload.cancel(app.weapons);
             app.weaponReload.update(app.weapons, app.inventory, simulationClock.seconds());
             app.weapons.syncAmmo(app.inventory);
             if (app.weaponSwitch.update(app.weapons, simulationClock.seconds())) {
@@ -2679,7 +2695,11 @@ int run(const Options& options) {
                     emitNoise(app, event->noise);
                     audio.rustle(*event);
                 }
-                for (const auto& noise : movingPlayer.noises()) emitNoise(app, noise);
+                for (const auto& noise : movingPlayer.noises()) {
+                    emitNoise(app, noise);
+                    if (noise.kind == viewer::NoiseEvent::Kind::splash)
+                        renderer.splash(noise.position, simulationClock.seconds(), noise.decibels > 60 ? 1.5f : 1.f);
+                }
             } else undergrowthEmitter.reset();
             anchorGroundFog();
             followPlayerBody();
@@ -2749,6 +2769,7 @@ int run(const Options& options) {
             for (const auto& noise : physics->impacts().takeNoises()) emitNoise(app, noise);
             {
                 viewer::frame_stage_profile::Timer timer(viewer::frame_stage_profile::Stage::audio);
+                audio.setUnderwater(playerWater(app).submerged());
                 audio.update(app.rig, zombies ? &*zombies : nullptr, step, &doors);
                 for (const auto& impact : impactEvents) audio.impact(impact.sound);
             }
@@ -2840,6 +2861,7 @@ int run(const Options& options) {
         intervalSimulationSeconds += preparationStart - simulationStart;
         renderer.updateDoors(doors);
         renderer.updateWindows(collision,simulationClock.seconds());
+        renderer.setWaterEffects(collision.water(),simulationClock.seconds());
         renderer.updateBoxes(boxes);
         if (doodads) renderer.updateDoodads(*doodads);
         renderer.updateVehicles(cars, app.driver.car());

@@ -16,6 +16,7 @@ public:
     explicit ClientAudio(const viewer::AudioOptions& options) : system_(options) {}
     void bird(const viewer::BirdAlert& alert) { alert.play(system_); }
     void damage(const PlayerState& before, const PlayerState& after);
+    void setUnderwater(bool underwater) { system_.setUnderwater(underwater); }
     void setGain(float gain) { system_.setGain(gain); }
     void setWeather(const viewer::WeatherState& weather) { system_.setWeather(weather); }
     void lightning(const viewer::LightningStrike& strike) { system_.lightning(strike); }

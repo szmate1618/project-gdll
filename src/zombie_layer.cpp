@@ -252,7 +252,8 @@ bool ZombieLayer::shootImpl(glm::vec3 origin, glm::vec3 direction, double animat
     std::vector<glm::mat4> selectedPose;
     const auto hit = findShotTarget(origin, direction, animationSeconds, selectedPose);
     if (!hit) return false;
-    if (occlusion && !occlusion->lineOfSight(origin, origin + direction * hit->distance)) return false;
+    const auto point = origin + direction * hit->distance;
+    if (occlusion && (!occlusion->lineOfSight(origin, point) || occlusion->water().stopsShot(origin,point))) return false;
     return applyShotHit(*hit, std::move(selectedPose), origin + direction * hit->distance,
                         direction, animationSeconds, occlusion, caliber);
 }
@@ -293,7 +294,7 @@ bool ZombieLayer::applyReportedShot(const ZombieHitClaim& claim, glm::vec3 origi
     if (glm::any(glm::lessThan(point, bounds.minimum - glm::vec3(margin))) ||
         glm::any(glm::greaterThan(point, bounds.maximum + glm::vec3(margin)))) return false;
     const float distance = glm::length(point - origin);
-    if (!std::isfinite(distance)) return false;
+    if (!std::isfinite(distance) || (!damageOverride && world.water().stopsShot(origin,point))) return false;
     const ZombieShotHit hit{claim.zombie, distance, claim.headshot, claim.joint, claim.woundRegion, claim.bone};
     return applyShotHit(hit, std::move(pose), point, direction, seconds, &world, caliber, excludedMistObserver, damageOverride);
 }

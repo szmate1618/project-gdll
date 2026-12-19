@@ -60,6 +60,26 @@ void submergedThrow() {
     grenades.update(6,world);
     physics->step(1.f/60);
     require(grenades.poses().empty(),"Expired grenade kept a submerged body");
+    // Give the bottle a short, fast impact. A long descent under drag can
+    // settle below the rigid body's hit-event speed threshold.
+    require(grenades.throwFrom({0,.6f,0},{0,-1,0},{},6,{30,0,14,viewer::GrenadeKind::molotov},world),
+            "Failed to drop a bottle in water");
+    for (int i=1; i<=300 && !grenades.poses().empty(); ++i) {
+        physics->step(1.f/60);
+        grenades.update(6+i/60.,world);
+        require(grenades.molotovImpacts(6+i/60.).empty(),"Submerged bottle generated a fire event");
+    }
+    require(grenades.poses().empty(),"Doused bottle did not break on the bottom");
+    viewer::FireEffects fire;
+    viewer::FireScene wet{world,physics};
+    const viewer::MolotovImpact impact{1,{0,.2f,0},{0,-1,0},0};
+    fire.receive({impact},0,0,0,wet);
+    require(!fire.hasEffects(0),"Remote impact ignited a submerged surface");
+    Fixture dry;
+    fire.receive({{2,impact.position,impact.direction,0}},1,1,1,{dry.world,dry.physics});
+    require(fire.hasEffects(1),"Dry floor did not ignite");
+    fire.update(1.1,wet);
+    require(!fire.hasEffects(1.1),"Existing fire patches survived immersion");
 }
 
 void molotovImpacts() {

@@ -47,7 +47,9 @@ void ZombieLayer::startBloodSpurt(const BloodSpurtStart& start, double seconds, 
     BloodFloor floor;
     if (world) {
         const auto point = start.position;
-        if (const auto ground = world->staticGroundAt(point.x,point.z,point.y-20,point.y+.02f))
+        if (world->water().immersion(point) > 0) return;
+        if (const auto ground = world->staticGroundAt(point.x,point.z,point.y-20,point.y+.02f);
+            ground && world->water().immersion({point.x,ground->height,point.z}) == 0)
             floor = {{point.x,ground->height,point.z},ground->normal,true};
         const auto speed = glm::length(start.direction);
         if (speed > .001f && std::isfinite(speed)) {
@@ -55,7 +57,8 @@ void ZombieLayer::startBloodSpurt(const BloodSpurtStart& start, double seconds, 
             // Project the forward splash and shorter back spray onto the
             // first solid face on each side. Never project through a floor.
             for (float reach : {-2.4f, 1.2f})
-                if (auto surface = world->staticSurface(point, point + axis * reach))
+                if (auto surface = world->staticSurface(point, point + axis * reach);
+                    surface && world->water().immersion(surface->point) == 0)
                     bloodParticles_.splatter(surface->point, surface->normal, seconds);
         }
     }
@@ -85,8 +88,10 @@ void ZombieLayer::updateBloodEffects(double seconds, const CollisionWorld* world
                 std::size_t(bone) >= asset.skeleton.size()) return;
             const auto frame = actor.transform * actor.ragdollBones[bone] * glm::inverse(asset.skeleton[bone].inverseBind);
             const auto p = glm::vec3(frame[3]);
+            if (world->water().immersion(p) > 0) { trail = {}; return; }
             BloodFloor floor;
-            if (const auto g = world->staticGroundAt(p.x, p.z, p.y - 2.5f, p.y + .055f))
+            if (const auto g = world->staticGroundAt(p.x, p.z, p.y - 2.5f, p.y + .055f);
+                g && world->water().immersion({p.x,g->height,p.z}) == 0)
                 floor = {{p.x, g->height, p.z}, g->normal, true};
             bloodParticles_.trail(trail, p, floor, seconds, limb);
         };
@@ -116,7 +121,9 @@ void ZombieLayer::updateBloodEffects(double seconds, const CollisionWorld* world
         const auto& asset = assets[instance.asset];
         const auto frame = instance.transform*instance.ragdollBones[std::size_t(a.bone)]*
                            glm::inverse(asset.skeleton[std::size_t(a.bone)].inverseBind);
-        bloodParticles_.moveEmitter(i,glm::vec3(frame*glm::vec4(a.point,1)),glm::mat3(frame)*a.direction);
+        const auto point = glm::vec3(frame*glm::vec4(a.point,1));
+        if (world && world->water().immersion(point) > 0) bloodParticles_.stopEmitter(i);
+        else bloodParticles_.moveEmitter(i,point,glm::mat3(frame)*a.direction);
     }
     bloodParticles_.update(seconds);
 }

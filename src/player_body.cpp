@@ -567,8 +567,9 @@ float PlayerBody::estimatedPunchReach() const {
     return fullPunchTravel * d.scale - d.centers[index(PlayerBodyPart::rightFist)].z;
 }
 bool PlayerBody::punch(glm::vec3 direction, const glm::vec3* target, PunchStyle style,
-                       const PlayerInjuryArms& injuries) {
-    auto& d = *impl_; if (!canPunch(style)) return false;
+                       const PlayerInjuryArms& injuries, float speedScale) {
+    auto& d = *impl_;
+    if (!canPunch(style) || !std::isfinite(speedScale) || speedScale <= 0) return false;
     const bool right = punchRight(style, d.right);
     const auto fist = right ? PlayerBodyPart::rightFist : PlayerBodyPart::leftFist;
     if (target) direction = *target - fistPosition(right);
@@ -580,7 +581,7 @@ bool PlayerBody::punch(glm::vec3 direction, const glm::vec3* target, PunchStyle 
     arm.style = style;
     // Sample the selected arm once. Later wounds and healing affect the
     // next strike without changing a return already under way.
-    arm.strength = injuries.arm(right).punchStrength();
+    arm.strength = injuries.arm(right).punchStrength() * speedScale;
     arm.returnTimeScale = injuries.arm(right).returnTimeScale();
     arm.punchDirection = glm::normalize(direction);
     arm.punchOrigin = fistPosition(right);

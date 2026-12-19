@@ -15,7 +15,7 @@ inline constexpr float doorBreakDecibels = 75.0f;
 enum class NoiseAudience { everyone, playersOnly };
 
 struct NoiseEvent {
-    enum class Kind { generic, footstep, landing, rustle, dryRustle, twigSnap, doorSlam, doorBreak, zombieImpact };
+    enum class Kind { generic, footstep, landing, rustle, dryRustle, twigSnap, doorSlam, doorBreak, zombieImpact, splash };
     glm::vec3 position{0}; // X east, Y up, Z south, in meters.
     float decibels = 0;    // Level at one meter from the source.
     Kind kind = Kind::generic; // Action metadata; never affects AI propagation.

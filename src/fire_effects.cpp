@@ -1,5 +1,6 @@
 #include "fire_effects.hpp"
 #include "fire_surfaces.hpp"
+#include "collision_world.hpp"
 #include "zombie_layer.hpp"
 #include "zombie_animation.hpp"
 #include "dog_layer.hpp"
@@ -49,6 +50,7 @@ void FireEffects::receive(const std::vector<MolotovImpact>& impacts, double snap
         if (!impact.id || age<0 || age>=molotovFireSeconds || count==retained.size()) continue;
         retained[count++] = impact.id;
         if (std::find(seen_.begin(),seen_.end(),impact.id)!=seen_.end()) continue;
+        if (scene.collision.water().immersion(impact.position) > 0) continue;
         FireSurfaceQuery query(scene,impact.position);
         ignite(impact,now-age,[&](auto origin,auto direction,float reach) { return query.cast(origin,direction,reach); });
     }
@@ -94,6 +96,7 @@ void FireEffects::update(double seconds, const FireScene& scene) {
             else patch = {};
             break;
         }
+        if (patch.active && scene.collision.water().immersion(c.point) > 0) patch = {};
     }
 }
 } // namespace viewer

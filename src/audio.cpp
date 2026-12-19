@@ -6,6 +6,7 @@
 #include "weather_shelter.hpp"
 #include "weather.hpp"
 
+#define AL_ALEXT_PROTOTYPES
 #include <AL/al.h>
 #include <AL/alc.h>
 #include <AL/alext.h>
@@ -105,7 +106,9 @@ struct AudioSystem::Impl {
     ALCdevice* device = nullptr;
     ALCcontext* context = nullptr;
     ALCcontext* previousContext = nullptr;
-    bool ready = false, hrtf = false;
+    bool ready = false, hrtf = false, underwater = false;
+    float masterGain = 1;
+    ALuint waterFilter = 0;
     glm::vec3 listener{0};
     std::array<Sound, effectCount> sounds{};
     std::vector<Voice> effects, zombies;
@@ -117,6 +120,40 @@ struct AudioSystem::Impl {
     float rainIntensity = 0, windStrength = -1;
     std::unique_ptr<ImpactAudio> impacts;
 
+    void loadSplash() {
+        // A short wash of filtered noise with a trailing scatter of rising
+        // bubble tones. Reuse a single mono buffer at different pitches.
+        constexpr int rate = 24000;
+        std::array<std::int16_t,rate/2> samples{};
+        std::uint32_t seed = 0x46a9123u;
+        const auto random = [&] {
+            seed = 1664525u*seed + 1013904223u;
+            return float(seed >> 8)/16777216.f;
+        };
+        float low = 0, high = 0;
+        for (std::size_t i=0; i<samples.size(); ++i) {
+            const float t = float(i)/rate, noise = random()*2-1;
+            low += .24f*(noise-low);
+            high += .035f*(noise-high);
+            const float wash = (1-std::exp(-250*t))*std::exp(-12*t);
+            samples[i] = std::int16_t((low+.4f*high)*19500*wash);
+        }
+        for (int j=0; j<55; ++j) {
+            const int start = int(rate*.3f*random());
+            const float frequency = 250+1700*random();
+            for (int i=0; i<rate/10; ++i) {
+                const float t = float(i)/rate;
+                const float tone = std::sin(6.283185f*frequency*t*(1+4*t))*std::exp(-70*t);
+                samples[start+i] = std::int16_t(std::clamp(samples[start+i]+tone*1700,-32767.f,32767.f));
+            }
+        }
+        auto& sound = sounds[static_cast<std::size_t>(AudioEffect::splash)];
+        alGenBuffers(1,&sound.buffer);
+        alBufferData(sound.buffer,AL_FORMAT_MONO16,samples.data(),sizeof(samples),rate);
+        checkAudio("Create splash effect");
+        sound.seconds = .5;
+    }
+
     ~Impl() {
         if (context) {
             alcMakeContextCurrent(context);
@@ -126,6 +163,7 @@ struct AudioSystem::Impl {
             for (const auto& voice : effects) if (voice.source) alDeleteSources(1, &voice.source);
             for (const auto& voice : zombies) if (voice.source) alDeleteSources(1, &voice.source);
             for (const auto& sound : sounds) if (sound.buffer) alDeleteBuffers(1, &sound.buffer);
+            if (waterFilter) alDeleteFilters(1,&waterFilter);
             impacts.reset(); // Sources must release their cached buffers first.
             alcMakeContextCurrent(previousContext);
             alcDestroyContext(context);
@@ -242,9 +280,22 @@ struct AudioSystem::Impl {
         }
         alDistanceModel(AL_INVERSE_DISTANCE_CLAMPED);
         alDopplerFactor(0); // Camera teleports/mode switches never create pitch spikes.
-        alListenerf(AL_GAIN, options.gain);
+        masterGain = options.gain;
+        alListenerf(AL_GAIN, masterGain);
+        if (alcIsExtensionPresent(device,ALC_EXT_EFX_NAME)) {
+            alGenFilters(1,&waterFilter);
+            if (waterFilter) {
+                alFilteri(waterFilter,AL_FILTER_TYPE,AL_FILTER_LOWPASS);
+                alFilterf(waterFilter,AL_LOWPASS_GAINHF,.06f);
+            }
+            if (alGetError() != AL_NO_ERROR) {
+                if (waterFilter) alDeleteFilters(1,&waterFilter);
+                waterFilter = 0;
+            }
+        }
         for (std::size_t i = 0; i < effectFiles.size(); ++i) loadEffect(i, options.directory / effectFiles[i]);
         loadPunchAir();
+        loadSplash();
         for (auto effect : {AudioEffect::birdCall, AudioEffect::birdWings, AudioEffect::birdPass, AudioEffect::birdImpact}) {
             const auto samples = birdSound(effect);
             auto& sound = sounds[static_cast<std::size_t>(effect)];
@@ -370,10 +421,24 @@ void AudioSystem::lightning(const LightningStrike& strike) {
     impl_->thunder->strike(strike, ThunderAudio::Clock::now());
 }
 
+void AudioSystem::setUnderwater(bool underwater) {
+    if (!enabled() || underwater == impl_->underwater) return;
+    impl_->underwater = underwater;
+    setGain(impl_->masterGain);
+    if (!impl_->waterFilter) return;
+    const ALint filter = underwater ? ALint(impl_->waterFilter) : AL_FILTER_NULL;
+    for (const auto* pool : {&impl_->effects,&impl_->zombies})
+        for (const auto& voice : *pool) alSourcei(voice.source,AL_DIRECT_FILTER,filter);
+    if (impl_->wind) alSourcei(impl_->wind->source,AL_DIRECT_FILTER,filter);
+    // Rain and thunder keep their independent shelter filters.
+}
+
 void AudioSystem::setGain(float gain) {
     if (!std::isfinite(gain) || gain < 0 || gain > 1)
         throw std::invalid_argument("Audio gain must be between 0 and 1");
-    if (enabled()) alListenerf(AL_GAIN, gain);
+    if (!enabled()) return;
+    impl_->masterGain = gain;
+    alListenerf(AL_GAIN, gain * (impl_->underwater ? .48f : 1.f));
 }
 
 void AudioSystem::setListener(glm::vec3 eye, glm::vec3 forward, glm::vec3 up) {

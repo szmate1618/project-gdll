@@ -31,6 +31,7 @@
 #include "player_eyesight.hpp"
 
 #include "vehicle_player.hpp"
+#include "water_interaction.hpp"
 #include "race_progress.hpp"
 #include "inventory/inventory_config.hpp"
 #ifdef MP_GRAPHICS
@@ -1284,6 +1285,17 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #endif
                 const auto firingCamera = in.driver.firingCamera(*scene.vehicles, in.camera, *scene.collision, targetDistance);
                 auto nextCommand = command(in, graphics.window, options.bot, now, swayScale(), &firingCamera);
+                const auto water = viewer::waterExposure(*scene.collision,
+                    in.driver.occupied() ? in.driver.eyePosition(*scene.vehicles) : prediction.eye(),in.driver.car());
+                if (water.submerged()) {
+                    nextCommand.reload = false;
+                    if (!nextCommand.objectHandling && !nextCommand.crafting && nextCommand.slot != viewer::handlingSlot &&
+                        !viewer::directionalMeleeSlot(in.equippedSlot) && in.equippedSlot != viewer::punchSlot) {
+                        in.suppressLeftUntilRelease |= in.leftHeld;
+                        in.suppressRightUntilRelease |= in.rightHeld;
+                        nextCommand.left = nextCommand.right = false;
+                    }
+                }
                 if (!prediction.controller().grounded() || prediction.controller().stance() == viewer::PlayerStance::Prone)
                     nextCommand.guard = false;
 #ifdef MP_GRAPHICS
@@ -1315,7 +1327,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     in.sword.cancel(); localMeleeCommand = prediction.nextSequence();
                 } else if (localMeleeCommand || confirmedSwing.elapsed < 0) {
                     in.sword.drag(nextCommand.drag);
-                    if (in.sword.update(now)) localMeleeCommand = prediction.nextSequence();
+                    if (in.sword.update(now,water.meleeSpeed())) localMeleeCommand = prediction.nextSequence();
                 }
 #ifdef MP_GRAPHICS
                 const auto& equipped = weaponDefinitions.equipped();
@@ -1383,6 +1395,10 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         in.groundSlotRequest = {{predicted.sequence, predicted.slot}};
 #ifdef MP_GRAPHICS
                 graphics.speedMetersPerSecond = playerSpeed;
+                if (graphics.renderer && !in.driver.occupied())
+                    for (const auto& noise : controller.noises())
+                        if (noise.kind == viewer::NoiseEvent::Kind::splash)
+                            graphics.renderer->splash(noise.position, now, noise.decibels > 60 ? 1.5f : 1.f);
                 // Fresh prediction only: reconciliation replays must stay silent.
                 if (graphics.audio) {
                     const bool running = nextCommand.movement.run && controller.stance() == viewer::PlayerStance::Standing;
@@ -1442,6 +1458,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             const auto cues = graphics.remoteEvents.receive(snapshots.latest(), self, &shots,
                                                             snapshots.animationSeconds());
             graphics.audio->queueRemote(cues);
+            for (const auto& cue : cues)
+                if (cue.effect == viewer::AudioEffect::splash) graphics.renderer->splash(cue.position, now);
             graphics.players->receiveShots(shots, snapshots.players(), snapshots.animationSeconds());
         }
 #endif
@@ -1472,6 +1490,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 graphics.audio->setWeather(weather);
             }
             if (lighting.lightning.brightness > 0) graphics.audio->lightning(lighting.lightning);
+            const auto listener = in.driver.occupied() ? in.driver.eyePosition(*scene.vehicles) : prediction.eye();
+            graphics.audio->setUnderwater(viewer::waterExposure(*scene.collision,listener,in.driver.car()).submerged());
             graphics.audio->update(in.camera, scene, snapshots, self, static_cast<float>(dt), now);
             int width = 0, height = 0; glfwGetFramebufferSize(graphics.window, &width, &height);
             if (width > 0 && height > 0) {
@@ -1484,8 +1504,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 graphics.birds->setPlayerAttributes(ownState.attributes);
                 renderer.setFlashlight(in.flashlight);
                 renderer.setRemoteFlashlights(multiplayer::remoteFlashlights(snapshots.players(), self));
-                renderer.setLocalBloodMist(graphics.localBloodMist.sample(now));
+                renderer.setLocalBloodMist(graphics.localBloodMist.sample(now, &scene.collision->water()));
                 renderer.setBloodEffectSeconds(now);
+                renderer.setWaterEffects(scene.collision->water(), now);
                 renderer.setFireEffects(snapshots.fireEffects(),now);
                 renderer.updateGrenades(snapshots.grenades());
                 renderer.updateVegetationBlasts(snapshots.explosions(now));

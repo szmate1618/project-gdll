@@ -130,6 +130,21 @@ updates, including while minimized; a completely drained queue restarts after
 a stall. Reads run on the app thread, so use local files. Disk stalls can cause
 an audible gap. OpenAL mixes asynchronously.
 
+### Water
+
+A hard entry produces a 68 dB splash at one metre. Walking into water makes
+a 51 dB splash. Wading and swim strokes use their own cadence and replace
+footsteps. Sprinting increases both the cadence and level. Passive drifting
+produces no stroke events. The same events drive zombie hearing, a short
+generated mono splash and a local spray effect near the surface. Other
+players receive the server's splash events once through the sound history.
+
+When the listener's mouth goes under, the game reduces the master gain to
+48% of the selected volume. On devices with OpenAL EFX, a low-pass filter
+also softens effects, zombie voices and wind. Rain and thunder keep their
+indoor filters. Surfacing restores the current volume setting, including
+changes made while submerged.
+
 ### Indoor rain
 
 By default, wind volume follows gust strength and rain volume follows

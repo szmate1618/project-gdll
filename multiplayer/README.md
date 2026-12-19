@@ -736,11 +736,15 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 109. Rebuild both client and server together.
+The current wire protocol is version 110. Rebuild both client and server together.
 Movement checkpoints carry swimming state, breath, time toward the next
 hypoxia injury, arm strength for strokes and whether a climb started in water.
 The client replays dives using the command's camera pitch. The server owns
 drowning damage and sends the resulting injury in the player's medical records.
+The server checks water depth for firing, reloading, melee timing and cloth
+soaking. It also checks the submerged travel of reported shots. Local strokes
+play immediately. Nearby players receive deduplicated splash events in the
+sound history. Submerged blood clouds retain their age across snapshots.
 The server resolves window grips, physical impacts and shots. The shooter's
 view mode sets the building detail range for each shot. A nearby player
 cannot extend another player's range. A double window has separate IDs for

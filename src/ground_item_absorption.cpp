@@ -1,6 +1,6 @@
 #include "ground_items.hpp"
 #include "inventory/item_mass.hpp"
-#include "water_world.hpp"
+#include "water_interaction.hpp"
 #include <box3d/box3d.h>
 #include <algorithm>
 #include <stdexcept>
@@ -21,6 +21,23 @@ bool soak(Item& item, std::size_t part, const std::string& tag) {
     return true;
 }
 }
+bool soakCarriedCloth(PlayerInventory& inventory) {
+    bool changed = false;
+    for (const auto& [id, item] : inventory.items()) {
+        if (item.inventory().stackable && !inventory.quantity(id)) continue;
+        const auto& parts = item.inventory().model.parts;
+        std::optional<Item> wet;
+        for (std::size_t part=0; part<parts.size(); ++part) {
+            const auto& tags = parts[part].tags;
+            if (!absorbent(item,part) || std::find(tags.begin(),tags.end(),"soaked_water") != tags.end()) continue;
+            if (!wet) wet = item;
+            soak(*wet,part,"soaked_water");
+        }
+        if (wet && wet->hasTag("soaked_water")) changed |= inventory.setItemTags(*wet);
+    }
+    return changed;
+}
+
 void GroundItems::refreshAbsorbentShapes(std::size_t index) {
     const auto& item=entries_.at(index).item;
     bool cloth = false;

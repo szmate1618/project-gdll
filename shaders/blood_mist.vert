@@ -21,7 +21,7 @@ void main() {
     float c = cos(aRotationOpacity.x), s = sin(aRotationOpacity.x);
     vec2 rotated = vec2(c*corner.x-s*corner.y,s*corner.x+c*corner.y);
     vec3 point = aCenterSize.xyz;
-    if (vKind>=2.0) {
+    if (vKind>=2.0 || vKind==-2.0) {
         vec3 n = aNormalKind.xyz;
         vec3 tangent = normalize(cross(n,abs(n.y)>.9 ? vec3(1,0,0) : vec3(0,1,0)));
         vec3 bitangent = cross(n,tangent);
@@ -32,7 +32,7 @@ void main() {
     float age = aVelocityAge.w;
     point += aVelocityAge.xyz*age-vec3(0,4.905*age*age,0);
     vec4 center = uView*vec4(point,1);
-    if (vKind==1.0) {
+    if (abs(vKind)==1.0) {
         vec2 velocity = (mat3(uView)*(aVelocityAge.xyz-vec3(0,9.81*age,0))).xy;
         vec2 axis = length(velocity)>.001 ? normalize(velocity) : vec2(0,1);
         rotated = vec2(-axis.y,axis.x)*corner.x+axis*corner.y*2.5;

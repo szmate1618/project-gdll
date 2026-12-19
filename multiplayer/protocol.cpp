@@ -1141,7 +1141,7 @@ void payload(Wire& w, Snapshot& s) {
         w.integer(burst.id); w.vector(burst.position); w.number(burst.age);
         auto size = static_cast<std::uint8_t>(burst.size);
         w.integer(size);
-        if (!burst.id || size > 2 || burst.age < 0 || burst.age > viewer::BloodMist::historySeconds)
+        if (!burst.id || size > 2 || burst.age < 0 || burst.age > viewer::BloodMist::cloudHistorySeconds)
             throw std::runtime_error("Invalid blood mist event");
         burst.size = static_cast<viewer::BloodMistSize>(size);
     });
@@ -1213,7 +1213,7 @@ void payload(Wire& w, Snapshot& s) {
         w.integer(sound.id); w.integer(sound.tick);
         auto kind = static_cast<std::uint8_t>(sound.kind); w.integer(kind);
         w.integer(sound.source); w.integer(sound.weapon); w.vector(sound.position);
-        if (kind > static_cast<std::uint8_t>(SoundKind::punchAir)) throw std::runtime_error("Invalid sound kind");
+        if (kind > static_cast<std::uint8_t>(SoundKind::splash)) throw std::runtime_error("Invalid sound kind");
         sound.kind = static_cast<SoundKind>(kind);
         if (sound.kind == SoundKind::impact) {
             if (!w.reading && !viewer::validImpactSound(sound.impact))

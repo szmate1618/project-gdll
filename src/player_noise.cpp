@@ -6,10 +6,36 @@
 namespace viewer {
 
 std::vector<NoiseEvent> PlayerNoiseEmitter::update(float seconds, const PlayerNoiseMotion& before,
-                                                  const PlayerNoiseMotion& after, bool running) {
+                                                  const PlayerNoiseMotion& after, bool running,
+                                                  float depth, bool stroking) {
     std::vector<NoiseEvent> noises;
     const auto delta = after.feet - before.feet;
     if (!std::isfinite(seconds) || seconds <= 0 || !std::isfinite(glm::length(delta))) return noises;
+    const bool wet = depth > .04f;
+    const bool entering = wet && !wet_;
+    wet_ = wet;
+    if (wet) {
+        const auto point = after.feet + glm::vec3(0,std::min(depth,1.f),0);
+        const bool moving = glm::length(glm::vec2(delta.x,delta.z)) > .1f*seconds;
+        const bool falling = delta.y < -2*seconds;
+        if ((entering && (falling || moving)) || (!before.grounded && after.grounded && falling)) {
+            noises.push_back({point,falling ? 68.f : 51.f,NoiseEvent::Kind::splash});
+            footstepPhase_ = 0;
+            return noises;
+        }
+        // Passive flotation and drifting with the current make no stroke noise.
+        if (after.swimming ? !stroking : (!after.grounded || !moving)) {
+            footstepPhase_ = 0;
+            return noises;
+        }
+        footstepPhase_ += seconds * (after.swimming ? (running ? 1.8 : 1.1) : (running ? 3. : 1.5));
+        if (footstepPhase_ >= 1) {
+            footstepPhase_ -= 1;
+            const float level = (after.swimming ? 54.f : 49.f) + (running ? 7.f : 0) - (depth > 1.25f ? 12.f : 0);
+            noises.push_back({point,level,NoiseEvent::Kind::splash});
+        }
+        return noises;
+    }
     if (!before.grounded && after.grounded) {
         noises.push_back({after.feet, landingDecibels, NoiseEvent::Kind::landing});
         reset();

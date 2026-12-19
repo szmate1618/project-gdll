@@ -1320,16 +1320,17 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         if (!bindings_) bindings_ = std::make_unique<BindingRenderer>(shaderDirectory_);
         bindings_->draw(camera, float(width_) / float(height_), groundSource_->bindingLines());
     }
-    if (zombieSource_ || !localBloodMist_.empty()) {
+    const bool spraying = particleWater_ && splashes_.until > waterSeconds_;
+    if (zombieSource_ || !localBloodMist_.empty() || spraying) {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::bloodDraws);
-        auto bursts = zombieSource_ ? zombieSource_->bloodMist().sample(animationSeconds) : std::vector<BloodMistBurst>{};
+        auto bursts = zombieSource_ ? zombieSource_->bloodMist().sample(animationSeconds,particleWater_) : std::vector<BloodMistBurst>{};
         bursts.insert(bursts.end(), localBloodMist_.begin(), localBloodMist_.end());
         const auto* particles = zombieSource_ ? &zombieSource_->bloodParticles() : nullptr;
         const double bloodSeconds = bloodEffectSeconds_.value_or(animationSeconds);
-        if (!bursts.empty() || (particles && particles->hasEffects(bloodSeconds))) {
+        if (spraying || !bursts.empty() || (particles && particles->hasEffects(bloodSeconds))) {
             if (!bloodMist_) bloodMist_ = std::make_unique<BloodMistRenderer>(shaderDirectory_);
             bloodMist_->draw(camera,float(width_)/float(height_),bursts,lighting.unlitColor,
-                             particles,bloodSeconds);
+                             particles,bloodSeconds,particleWater_,spraying ? &splashes_ : nullptr,waterSeconds_);
         }
     }
     if (fireSource_ && fireSource_->hasEffects(fireSeconds_)) {

@@ -19,8 +19,8 @@ void SwordMelee::drag(glm::vec2 pixels) {
     if (held_ && armed_ && std::isfinite(pixels.x) && std::isfinite(pixels.y))
         drag_ = glm::clamp(drag_ + pixels, glm::vec2(-2000), glm::vec2(2000));
 }
-bool SwordMelee::update(double seconds) {
-    if (!std::isfinite(seconds)) return false;
+bool SwordMelee::update(double seconds, float speedScale) {
+    if (!std::isfinite(seconds) || !std::isfinite(speedScale) || speedScale <= 0) return false;
     const bool thrust = thrustPressed_;
     thrustPressed_ = false; // Presses during recovery are consumed, never queued.
     if (elapsed(seconds) < swordDurationSeconds) {
@@ -33,7 +33,7 @@ bool SwordMelee::update(double seconds) {
     drag_ = {}; // Another cut needs fresh movement, even while the button stays held.
     startedAt_ = seconds;
     stoppedElapsed_ = -1;
-    playbackRate_ = thrust ? nextThrustPlaybackRate_ : nextPlaybackRate_;
+    playbackRate_ = (thrust ? nextThrustPlaybackRate_ : nextPlaybackRate_) * speedScale;
     return true;
 }
 void SwordMelee::cancel() {

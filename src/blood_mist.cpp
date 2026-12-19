@@ -1,7 +1,7 @@
 #include "blood_mist.hpp"
+#include "water_world.hpp"
 
 #include <cmath>
-#include <algorithm>
 #include <stdexcept>
 
 namespace viewer {
@@ -11,19 +11,20 @@ void BloodMist::emit(glm::vec3 point, BloodMistSize size, double seconds, std::u
     if (!nextId_) nextId_ = 1;
     slot_ = (slot_+1)%capacity;
 }
-std::vector<BloodMistBurst> BloodMist::sample(double seconds) const {
-    auto result = recent(seconds);
-    result.erase(std::remove_if(result.begin(),result.end(),[](const auto& burst) {
-        return burst.age>=duration;
-    }),result.end());
-    return result;
+std::vector<BloodMistBurst> BloodMist::sample(double seconds, const WaterWorld* water) const {
+    return collect(seconds, 0, water, duration, cloudSeconds);
 }
-std::vector<BloodMistBurst> BloodMist::recent(double seconds, std::uint32_t observer) const {
+std::vector<BloodMistBurst> BloodMist::recent(double seconds, std::uint32_t observer, const WaterWorld* water) const {
+    return collect(seconds, observer, water, historySeconds, cloudHistorySeconds);
+}
+std::vector<BloodMistBurst> BloodMist::collect(double seconds, std::uint32_t observer, const WaterWorld* water,
+                                               float dryLimit, float wetLimit) const {
     std::vector<BloodMistBurst> result;
     for (const auto& entry : entries_) {
         if (observer && entry.excludedObserver == observer) continue;
         const double age = seconds-entry.seconds;
-        if (!entry.burst.id || !std::isfinite(age) || age < 0 || age >= historySeconds) continue;
+        if (!entry.burst.id || !std::isfinite(age) || age < 0 || age >= wetLimit) continue;
+        if (age >= dryLimit && (!water || water->immersion(entry.burst.position) <= 0)) continue;
         auto burst = entry.burst;
         burst.age = static_cast<float>(age);
         result.push_back(burst);

@@ -14,6 +14,8 @@ bool fuel(const std::vector<std::string>& tags) {
         tagged(tags,"soaked_ethanol") || tagged(tags,"soaked_isopropyl_alcohol");
 }
 bool burningPart(const Item& item,const ItemModelPart& part) {
+    if (tagged(part.tags,"soaked_water") ||
+        (item.inventory().model.parts.size()==1 && item.hasTag("soaked_water"))) return false;
     const bool cloth=tagged(part.tags,"absorbent") || tagged(part.tags,"rag") || tagged(part.tags,"bandage");
     if (cloth && fuel(part.tags)) return true;
     // Legacy single-piece cloth items may carry only whole-item metadata.

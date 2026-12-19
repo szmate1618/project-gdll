@@ -72,6 +72,8 @@ int main(int argc, char** argv) {
             auto dry = options;
             dry.rain = false;
             viewer::AudioSystem audio(dry);
+            audio.play(viewer::AudioEffect::splash, {0,0,1}, .6f);
+            require(audio.stats().effects == 1, "A splash must have a generated positional sound");
             audio.update();
             require(audio.stats().playingStreams == 1 && indoorChecks == 0,
                     "Dry weather must play wind without sampling rain shelter");
@@ -151,6 +153,15 @@ int main(int argc, char** argv) {
                 require(audio.stats().effects == 2 && audio.stats().playingStreams == 2,
                         "Muting and changing volume must preserve active effects and ambience");
             }
+            audio.setUnderwater(true);
+            audio.setGain(.7f);
+            ALfloat submerged = 0, surfaced = 0;
+            alGetListenerf(AL_GAIN, &submerged);
+            audio.setUnderwater(false);
+            alGetListenerf(AL_GAIN, &surfaced);
+            require(submerged > 0 && submerged < .5f && surfaced == .7f,
+                    "Surfacing must restore the latest master gain");
+            audio.setGain(1);
             for (const float gain : {-1.f, 1.01f, std::numeric_limits<float>::quiet_NaN()}) {
                 bool rejected = false;
                 try { audio.setGain(gain); } catch (const std::invalid_argument&) { rejected = true; }

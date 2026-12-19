@@ -37,7 +37,7 @@ public:
     // standing anatomy. Used for aim convergence; actual joint/torso motion varies.
     float estimatedPunchReach() const;
     bool punch(glm::vec3 direction, const glm::vec3* target = nullptr, PunchStyle style = PunchStyle::straight,
-               const PlayerInjuryArms& injuries = {});
+               const PlayerInjuryArms& injuries = {}, float speedScale = 1);
     bool punching(PlayerBodyPart part) const;
     // Includes the non-damaging 0.1 s pause before every motor retraction.
     // Blocked arms keep retracting after becoming ready for their next punch.

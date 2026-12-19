@@ -20,6 +20,7 @@ class WeaponReload {
 public:
     bool begin(Weapons& weapons, const PlayerInventory& inventory, double seconds);
     int update(Weapons& weapons, PlayerInventory& inventory, double seconds);
+    void cancel(Weapons& weapons);
     bool pending() const { return pending_.has_value(); }
     double remaining(double seconds) const;
     double duration() const { return pending_ ? pending_->duration : 0; }

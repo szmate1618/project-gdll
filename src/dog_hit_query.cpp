@@ -92,6 +92,7 @@ std::optional<DogShotTrace> DogLayer::traceShot(glm::vec3 origin, glm::vec3 dire
             }
         }
     }
+    if (nearest && world.water().stopsShot(origin,origin+direction*nearest->distance)) return {};
     return nearest;
 }
 void DogLayer::queryMeleeNear(glm::vec3 center, float radius, std::vector<std::size_t>& ids) const {

@@ -137,6 +137,33 @@ void mistObserverExclusion() {
         "Replacing replicated bursts retained server-only observer exclusions");
 }
 
+void submergedShots(const Options& options) {
+    for (bool immersed : {false,true}) {
+        Scene scene(options); openScene(scene);
+        auto water = scene.model.primitives.front();
+        for (auto& vertex : water.vertices) {
+            vertex.position.y = 4;
+            if (vertex.position.z > 0) vertex.position.z = immersed ? 3 : -3;
+        }
+        scene.model.primitives.push_back(water);
+        scene.model.draws.push_back({1,glm::mat4(1),"water_surface_test"});
+        scene.collision = std::make_unique<viewer::CollisionWorld>(scene.model);
+        World world(scene);
+        const auto id = world.join();
+        advance(world,4);
+        const int rounds = world.players().at(id).weapons.equipped().loaded;
+        send(world,id,fire(1));
+        require(world.players().at(id).weapons.equipped().loaded == rounds-(immersed ? 0 : 1),
+                "Server used the wrong firing rule for a submerged muzzle or a shot into water");
+        require(!scene.zombies.damage().injury(0) && world.snapshot(id).bloodMist.empty(),
+                "Reported shot bypassed water protection");
+        if (immersed) {
+            const auto& player = world.players().at(id);
+            require(player.inventory.find("rags")->hasTag("soaked_water"),"Authority did not soak carried cloth");
+        }
+    }
+}
+
 void predictedMistPublication(const Options& options) {
     Scene scene(options); openScene(scene);
     World world(scene);
@@ -446,7 +473,7 @@ int main(int argc, char** argv) {
         require(argc == 2, "Expected synthetic map asset");
         Options options; options.map = argv[1]; options.zombieCount = 0;
         options.trees = options.forests = options.cars = false;
-        protocolReports(); mistObserverExclusion(); predictedMistPublication(options); remoteMuzzlePublication(options);
+        protocolReports(); mistObserverExclusion(); submergedShots(options); predictedMistPublication(options); remoteMuzzlePublication(options);
         cosmeticMuzzleWireFallback(options);
         movedTargetsAndCommandOrder(options); weaponRulesAndMisses(options); regionalFirearmDamage(options);
         sniperWeaponBinding(options);

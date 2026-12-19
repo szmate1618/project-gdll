@@ -705,7 +705,8 @@ bool CollisionWorld::shootWindow(glm::vec3 origin,glm::vec3 direction,float proj
     if (!hit && wall!=SIZE_MAX)
         hit=layer->wallHit(wall,glm::vec3(glm::dvec3(origin)+delta*nearest),view);
     // Also reject nearer streamed partitions, trunks, doors and props.
-    return hit && hit->glass && lineOfSight(origin,hit->point,projectionY) && layer->shatter(*hit,direction,tick);
+    return hit && hit->glass && lineOfSight(origin,hit->point,projectionY) &&
+           !water().stopsShot(origin,hit->point) && layer->shatter(*hit,direction,tick);
 }
 
 std::optional<Contact> CollisionWorld::staticSurface(glm::vec3 start, glm::vec3 end) const {

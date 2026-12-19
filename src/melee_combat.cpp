@@ -3,6 +3,7 @@
 #include "player_body.hpp"
 #include "physics_world.hpp"
 #include "collision_world.hpp"
+#include "water_interaction.hpp"
 #include "zombie_layer.hpp"
 #include "zombie_animation.hpp"
 #include "zombie_bone_collision.hpp"
@@ -274,6 +275,6 @@ bool MeleeCombat::punch(PlayerBody& player, glm::vec3 eye, glm::vec3 direction, 
         {direction.x * range, direction.y * range, direction.z * range}, filter);
     if (ray.hit && ray.fraction * range < distance) distance = ray.fraction * range;
     const auto target = eye + direction * distance;
-    return player.punch(direction, &target, style, injuries);
+    return player.punch(direction, &target, style, injuries, waterExposure(scene,eye).meleeSpeed());
 }
 } // namespace viewer

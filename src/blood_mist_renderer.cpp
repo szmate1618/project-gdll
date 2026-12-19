@@ -1,5 +1,6 @@
 #include "scene_depth.hpp"
 #include "blood_mist_renderer.hpp"
+#include "water_world.hpp"
 #include "shader_program.hpp"
 #include "visibility.hpp"
 #include "particle_draw_state.hpp"
@@ -104,7 +105,8 @@ void BloodMistRenderer::release() noexcept {
     if (program_) glDeleteProgram(program_);
 }
 void BloodMistRenderer::draw(const Camera& camera, float aspect, const std::vector<BloodMistBurst>& bursts, glm::vec3 ambient,
-                             const BloodParticles* particles, double seconds) {
+                             const BloodParticles* particles, double seconds, const WaterWorld* water,
+                             const WaterSplashes* splashes, double waterSeconds) {
     const auto view=camera.view(), projection=camera.projection(aspect);
     const Frustum frustum(projection*view);
     const auto eye=camera.position();
@@ -115,12 +117,47 @@ void BloodMistRenderer::draw(const Camera& camera, float aspect, const std::vect
         scratch_[count++] = {glm::vec4(point,size),appearance,motion,normalKind,glm::dot(current-eye,current-eye)};
     };
     for (const auto& burst : bursts) {
-        if (burst.age<0 || burst.age>=BloodMist::duration) continue;
-        const float t=burst.age/BloodMist::duration;
+        if (burst.age<0 || burst.age>=BloodMist::cloudSeconds) continue;
         const float width=burst.size==BloodMistSize::small ? .36f : burst.size==BloodMistSize::medium ? .70f : 1.10f;
-        const float size=width*(.7f+.45f*t);
         const float angle=float((burst.id*2654435761u)%65536)*(6.28318530718f/65536);
-        append(burst.position,size,{angle,.85f*(1-t)*(1-t)},glm::vec4(0),glm::vec4(0),burst.position);
+        const auto surface = water ? water->surface(burst.position.x,burst.position.z) : std::nullopt;
+        if (surface && surface->height > burst.position.y) {
+            // Suspended blood diffuses as the current carries it downstream.
+            const float t = burst.age/BloodMist::cloudSeconds;
+            const float size = width*(.55f+1.6f*std::sqrt(t));
+            const auto center = burst.position + burst.age*glm::vec3(surface->current.x,.085f,surface->current.y);
+            for (int i=0; i<3; ++i) {
+                const float phase = angle + 2.0944f*i + t;
+                auto p = center + size*.18f*glm::vec3(std::cos(phase),std::sin(phase*2),std::sin(phase));
+                const auto local = water->surface(p.x,p.z);
+                if (!local) continue;
+                p.y = std::min(p.y, local->height-.04f);
+                append(p,size,{phase,.55f*(1-t)},glm::vec4(0),glm::vec4(0),p);
+            }
+        } else if (burst.age < BloodMist::duration) {
+            const float t = burst.age/BloodMist::duration;
+            const float size = width*(.7f+.45f*t);
+            append(burst.position,size,{angle,.85f*(1-t)*(1-t)},glm::vec4(0),glm::vec4(0),burst.position);
+        }
+    }
+    if (splashes && water) for (const auto& splash : splashes->entries) {
+        const float age = float(waterSeconds-splash.born);
+        if (!splash.scale || age < 0 || age >= WaterSplashes::duration) continue;
+        const auto surface = water->surface(splash.point.x,splash.point.z);
+        if (!surface || std::abs(surface->height-splash.point.y) > .25f) continue;
+        const float fade = 1-age/float(WaterSplashes::duration);
+        const glm::vec3 start{splash.point.x,surface->height+.012f,splash.point.z};
+        const glm::vec3 current{surface->current.x,0,surface->current.y};
+        const auto ring = start + age*current;
+        append(ring,splash.scale*(.2f+age*2.4f),{0,.62f*fade},{},{0,1,0,-2},ring);
+        for (int i=0; i<12; ++i) {
+            const float a = i*2.4f + float(std::fmod(splash.born,6.28));
+            const float speed = (.42f+.11f*(i*7%11))*splash.scale;
+            const auto velocity = current + glm::vec3(speed*std::cos(a), (1.1f+.14f*i)*splash.scale, speed*std::sin(a));
+            const auto point = start + velocity*age - glm::vec3(0,4.905f*age*age,0);
+            if (point.y < surface->height) continue;
+            append(start,.05f*splash.scale,{0,.85f*fade},{velocity,age},{0,0,0,-1},point);
+        }
     }
     if (particles) {
         for (const auto& p : particles->particles()) {

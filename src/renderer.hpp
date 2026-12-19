@@ -41,6 +41,7 @@
 #include "torch_item.hpp"
 #include "muzzle_flash.hpp"
 #include "blood_mist.hpp"
+#include "water_splash.hpp"
 #include "grenades.hpp"
 #include "dropped_weapons.hpp"
 #include "ground_items.hpp"
@@ -274,6 +275,11 @@ public:
     void setTorchFlames(const std::vector<TorchFlame>& flames,double seconds) { torchFlames_=flames; torchSeconds_=seconds; }
     void setBloodEffectSeconds(double seconds) { bloodEffectSeconds_ = seconds; }
     // Already aged on the local presentation clock; server mist keeps its own timeline.
+    void setWaterEffects(const WaterWorld& water, double seconds) {
+        particleWater_ = &water;
+        waterSeconds_ = seconds;
+    }
+    void splash(glm::vec3 point, double seconds, float scale = 1) { splashes_.emit(point,seconds,scale); }
     void setLocalBloodMist(const std::vector<BloodMistBurst>& bursts) { localBloodMist_ = bursts; }
     void setTreeShadows(bool enabled) { treeShadows_ = enabled; }
     void setTreeCanopyShading(bool enabled) {
@@ -794,6 +800,9 @@ private:
     bool overlayActive_ = false; // Reset by render(); other callers can present the scene directly.
     std::unique_ptr<TunnelVisionRenderer> tunnelVision_;
     MuzzleFlashLight muzzleFlash_;
+    const WaterWorld* particleWater_ = nullptr;
+    WaterSplashes splashes_;
+    double waterSeconds_ = 0;
     std::vector<BloodMistBurst> localBloodMist_;
     std::optional<double> bloodEffectSeconds_;
     std::array<MuzzleFlashLight, maxExplosionLights> explosionLights_{};

@@ -51,7 +51,9 @@ void ClientAudio::movementSounds(const std::vector<viewer::NoiseEvent>& noises) 
     constexpr std::array<viewer::AudioEffect, 4> clips{viewer::AudioEffect::footstep, viewer::AudioEffect::footstep2,
         viewer::AudioEffect::footstep3, viewer::AudioEffect::footstep4};
     for (const auto& noise : noises) {
-        if (noise.kind == viewer::NoiseEvent::Kind::landing) system_.play(viewer::AudioEffect::landing, noise.position, .65f);
+        if (noise.kind == viewer::NoiseEvent::Kind::splash)
+            system_.play(viewer::AudioEffect::splash,noise.position,noise.decibels/75.f,noise.decibels > 60 ? .8f : 1.f);
+        else if (noise.kind == viewer::NoiseEvent::Kind::landing) system_.play(viewer::AudioEffect::landing, noise.position, .65f);
         else if (noise.kind == viewer::NoiseEvent::Kind::footstep) {
             const auto variation = step_++;
             system_.play(clips[variation % clips.size()], noise.position, .4f, .97f + .02f * (variation % 4));
@@ -93,8 +95,10 @@ void ClientAudio::remoteMovement(const Scene& scene, const Snapshots& snapshots,
             // Range is checked by the backend; player count is capped at eight.
             const bool running = state.stance == viewer::PlayerStance::Standing &&
                 glm::length(glm::vec2(delta.x, delta.z)) / seconds > 4;
-            movementSounds(audio.steps.update(seconds, {audio.previous.feet, audio.previous.grounded},
-                                               {state.feet, state.grounded}, running));
+            // Water strokes and entries arrive as authoritative, deduplicated sound events.
+            if (scene.collision->water().immersion(state.feet) > .04f) audio.steps.reset();
+            else movementSounds(audio.steps.update(seconds, {audio.previous.feet, audio.previous.grounded},
+                                                     {state.feet, state.grounded}, running));
             if (const auto event = audio.shrubs.update(seconds,
                     shrubMotion(audio.previous, false), shrubMotion(state, running), scene.undergrowth))
                 viewer::playUndergrowth(system_, *event);

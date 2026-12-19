@@ -5,7 +5,7 @@
 #include <cstdint>
 
 namespace multiplayer {
-enum class SoundKind : std::uint8_t { shot, reload, doorLatch, heard, chase, impact, punchAir };
+enum class SoundKind : std::uint8_t { shot, reload, doorLatch, heard, chase, impact, punchAir, splash };
 struct SoundEvent {
     std::uint64_t id = 0, tick = 0;
     SoundKind kind = SoundKind::shot;
@@ -18,6 +18,6 @@ inline constexpr std::size_t maxSoundEvents = 128;
 inline constexpr std::uint64_t soundHistoryTicks = 30; // Repeat across snapshots for up to 0.5 s.
 inline constexpr float soundRange = 40;
 inline bool playerSound(SoundKind kind) {
-    return kind == SoundKind::shot || kind == SoundKind::reload || kind == SoundKind::doorLatch;
+    return kind == SoundKind::shot || kind == SoundKind::reload || kind == SoundKind::doorLatch || kind == SoundKind::splash;
 }
 } // namespace multiplayer

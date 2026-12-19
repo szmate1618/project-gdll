@@ -145,6 +145,7 @@ struct Grenades::Impl {
         glm::mat4 stepStart{1};
         struct Flight { glm::mat4 from, to; glm::vec3 incoming; };
         std::vector<Flight> flight{};
+        bool quenched = false;
     };
     struct Event { std::uint32_t id; glm::vec3 position; double seconds; };
     std::shared_ptr<PhysicsWorld> physics;
@@ -283,6 +284,7 @@ std::vector<NoiseEvent> Grenades::update(double seconds, const CollisionWorld& w
     for (auto it = active.begin(); it != active.end();) {
         if (it->kind==GrenadeKind::molotov) {
             const auto position = vec(b3Body_GetPosition(it->body));
+            if (world.water().immersion(position) > 0) it->quenched = true;
             if (zombies) for (const auto& flight : it->flight) {
                 if (const auto hit = bottleZombieContact(*zombies,flight.from,flight.to,animationSeconds,world)) {
                     it->impact = MolotovImpact{it->id,*hit,flight.incoming,0};
@@ -293,7 +295,7 @@ std::vector<NoiseEvent> Grenades::update(double seconds, const CollisionWorld& w
             if (!it->impact && world.trunkContact(position,.16f))
                 it->impact = MolotovImpact{it->id,position,it->incoming,0};
             if (!it->impact && seconds<it->explodeAt) { ++it; continue; }
-            if (it->impact) {
+            if (it->impact && !it->quenched && world.water().immersion(it->impact->position) == 0) {
                 bottleEvents.push_back({*it->impact,seconds});
                 if (bottleEvents.size()>maxEvents) bottleEvents.erase(bottleEvents.begin());
             }

@@ -1,5 +1,8 @@
 #include "ground_items.hpp"
 #include "collision_world.hpp"
+#include "inventory/inventory_config.hpp"
+#include "water_interaction.hpp"
+#include "torch_item.hpp"
 #include "inventory/item_config.hpp"
 #include "physics_scene.hpp"
 #include <box3d/box3d.h>
@@ -82,6 +85,18 @@ void mappedWater() {
     require(items.find(wet)->item.hasTag("soaked_water") && !items.find(dry)->item.hasTag("soaked_water") &&
             std::abs(wet.mass()-2*dry.mass())<.001f,"Mapped water must soak loose cloth exactly once");
 }
+void carriedCloth() {
+    auto inventory = viewer::loadPlayerInventory(root);
+    const auto torch = inventory.find("rags")->withTag("soaked_gasoline").withPartTag(0,"soaked_gasoline");
+    require(inventory.setItemTags(torch) && viewer::itemHasTorchParts(*inventory.find("rags")),
+            "Fuel-soaked rag fixture did not burn");
+    const auto mass = inventory.carriedMassKg();
+    require(viewer::soakCarriedCloth(inventory) && !viewer::soakCarriedCloth(inventory),
+            "Immersion must soak each carried absorbent part exactly once");
+    require(inventory.find("rags")->hasTag("soaked_water") && inventory.quantity("rags")==4 &&
+            !viewer::itemHasTorchParts(*inventory.find("rags")) && !inventory.find("pistol")->hasTag("soaked_water") &&
+            inventory.carriedMassKg()>mass, "Water should douse the torch, preserve stacks and add cloth mass");
+}
 void nativeClothAbsorption() {
     for (const auto* liquid: {"gasoline","water","alcohol"}) for (const auto* definition: {"rag","bandage"}) {
         Fixture fixture;
@@ -159,6 +174,6 @@ void colliderIdentity() {
 }
 }
 int main() {
-    try { mappedWater(); nativeClothAbsorption(); exactCraftedPart(); colliderIdentity(); std::cout<<"Liquid absorption checks passed\n"; return 0; }
+    try { mappedWater(); carriedCloth(); nativeClothAbsorption(); exactCraftedPart(); colliderIdentity(); std::cout<<"Liquid absorption checks passed\n"; return 0; }
     catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }
 }

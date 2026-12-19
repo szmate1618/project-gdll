@@ -77,6 +77,54 @@ void remoteHeadlights(const viewer::Model& model) {
     renderer.writeScreenshot("vehicle-remote-headlights-turned.ppm");
     viewer::Renderer::checkErrors("remote vehicle headlights");
 }
+void waterParticles() {
+    viewer::Model model; model.materials.push_back({});
+    interior_fixture::quad(model, {-30,0,-30},{-30,0,30},{30,0,30},{30,0,-30}, "terrain");
+    interior_fixture::quad(model, {-20,2,-20},{-20,2,20},{20,2,20},{20,2,-20}, "water_surface_test");
+    // Match the mapped lake tint so the capture shows contrast against the water.
+    model.materials[0].baseColor = {.28f,.22f,.13f,1};
+    model.materials.emplace_back().baseColor = {20/255.f,53/255.f,46/255.f,1};
+    model.primitives.back().material = 1;
+    interior_fixture::bounds(model);
+    viewer::CollisionWorld world(model);
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.resize(width,height);
+    renderer.setShadows(false);
+    renderer.setHaze(false);
+    viewer::Camera camera;
+    camera.setPosition({0,3.3f,2});
+    camera.setOrientation(-90,-32);
+    const auto frame = [&] {
+        renderer.render(camera);
+        std::vector<unsigned char> image(width*height*3);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glReadPixels(0,0,width,height,GL_RGB,GL_UNSIGNED_BYTE,image.data());
+        return image;
+    };
+    const auto differences = [](const auto& a, const auto& b) {
+        int changed = 0;
+        for (std::size_t i=0; i<a.size(); i+=3)
+            if (std::abs(a[i+1]-b[i+1])>10 || std::abs(a[i]-b[i])>10) ++changed;
+        return changed;
+    };
+    const auto still = frame();
+    renderer.splash({0,2,0},0,1.5f);
+    renderer.setWaterEffects(world.water(),.16);
+    const auto spray = frame();
+    renderer.writeScreenshot("water-splash.ppm");
+    renderer.setWaterEffects(world.water(),1);
+    require(differences(still,spray)>100 && differences(still,frame())<20,
+            "Surface spray and ripple did not appear and clear");
+    camera.setPosition({0,1,2});
+    camera.setOrientation(-90,0);
+    const auto clear = frame();
+    renderer.setLocalBloodMist({{1,{0,1,0},1.4f,viewer::BloodMistSize::large}});
+    const auto cloud = frame();
+    renderer.writeScreenshot("water-cloud.ppm");
+    require(differences(clear,cloud)>1000,"Underwater cloud did not persist past the dry mist lifetime");
+    viewer::Renderer::checkErrors("water splash and suspended blood");
+}
+
 void floodedCabin() {
     viewer::Model model; model.materials.push_back({});
     interior_fixture::quad(model, {-30,0,-30},{-30,0,30},{30,0,30},{30,0,-30}, "terrain");
@@ -191,6 +239,7 @@ void run() {
     viewer::Renderer::checkErrors("vehicle box, tires, lights and shadow passes");
     remoteHeadlights(model);
     floodedCabin();
+    waterParticles();
 }
 }
 int main() {

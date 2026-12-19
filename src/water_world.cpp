@@ -87,6 +87,53 @@ float WaterWorld::immersion(glm::vec3 point) const {
     return sample ? sample->immersion(point.y) : 0;
 }
 
+bool WaterWorld::stopsShot(glm::vec3 from, glm::vec3 to) const {
+    constexpr double range = 2;
+    if (empty()) return false;
+    const auto distance = glm::length(glm::dvec3(to)-glm::dvec3(from));
+    if (distance < range) return false;
+    // Clip the segment against each candidate triangle extruded downwards.
+    // Even a grazing shot can cross a channel with both endpoints on land.
+    thread_local std::vector<std::size_t> candidates;
+    auto high = glm::max(from,to);
+    high.y = limit;
+    index_.query({glm::min(from,to),high}, candidates);
+    if (candidates.empty()) return false;
+    thread_local std::vector<std::pair<double,double>> intervals;
+    intervals.clear();
+    for (const auto i : candidates) {
+        const auto& p = faces_[i].points;
+        auto normal = glm::cross(glm::dvec3(p[1]-p[0]),glm::dvec3(p[2]-p[0]));
+        if (normal.y == 0) continue;
+        const double sign = normal.y > 0 ? 1 : -1;
+        double enter = 0, leave = 1;
+        const auto clip = [&](glm::dvec3 inward, glm::vec3 point, bool surface = false) {
+            const double a = glm::dot(inward,glm::dvec3(from-point));
+            const double b = glm::dot(inward,glm::dvec3(to-point));
+            if ((a < 0 && b < 0) || (surface && a == 0 && b == 0)) return false;
+            if (a < 0) enter = std::max(enter,a/(a-b));
+            if (b < 0) leave = std::min(leave,a/(a-b));
+            return leave > enter;
+        };
+        if (!clip(-sign*normal,p[0],true)) continue;
+        bool inside = true;
+        for (int j=0; j<3; ++j) {
+            const auto edge = p[(j+1)%3]-p[j];
+            if (!clip(sign*glm::dvec3(edge.z,0,-edge.x),p[j])) { inside=false; break; }
+        }
+        if (inside) intervals.emplace_back(enter,leave);
+    }
+    // Shared edges and overlapping mapped surfaces count only once.
+    std::sort(intervals.begin(),intervals.end());
+    double through = 0, last = 0;
+    for (const auto& interval : intervals) {
+        through += std::max(0.,interval.second-std::max(last,interval.first));
+        last = std::max(last,interval.second);
+        if (through*distance >= range) return true;
+    }
+    return false;
+}
+
 bool WaterWorld::obscures(glm::vec3 eyes, glm::vec3 target) const {
     // At four metres the underwater haze has removed about 90% of contrast.
     // Keep near encounters possible and the heads of surface swimmers visible.

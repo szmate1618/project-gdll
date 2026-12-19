@@ -431,10 +431,13 @@ or `soaked_alcohol`. Liquid containers declare their material using
 Dry and soaked cloth stacks remain separate so merging cannot erase their state.
 
 Dropping absorbent cloth into [mapped water](VIEWER.md#water-queries-and-floating-objects)
-also adds `soaked_water` to the item and the submerged part. Loose absorbent
-stacks such as rags and bandages weigh twice their dry mass on the ground and
-after pickup. Repeated contact keeps that same weight. Cloth attached to a
-crafted object receives the tag and retains its configured component mass.
+also adds `soaked_water` to the item and the submerged part. Chest-deep
+water soaks all carried absorbent parts, including stored items and equipped
+bindings. Water takes precedence over fuel tags on the same cloth, so a
+doused torch stays out when you surface. Loose absorbent stacks such as
+rags and bandages weigh twice their dry mass on the ground and after pickup.
+Repeated contact keeps that same weight. Cloth attached to a crafted object
+receives the tag and retains its configured component mass.
 
 An equipped item containing gasoline- or alcohol-soaked cloth uses the affected
 part as a torch flame and light source in place of the flashlight. Water-soaked

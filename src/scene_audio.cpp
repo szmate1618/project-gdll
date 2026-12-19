@@ -37,7 +37,9 @@ void SceneAudio::update(const CameraRig& rig, ZombieLayer* zombies, float second
                                                          AudioEffect::footstep3, AudioEffect::footstep4};
                 const auto step = footstep_++;
                 audio_.play(steps[step % steps.size()], event.position, .4f, .97f + .02f * (step % 4));
-            } else if (event.kind == NoiseEvent::Kind::landing)
+            } else if (event.kind == NoiseEvent::Kind::splash)
+                audio_.play(AudioEffect::splash,event.position,event.decibels/75.f,event.decibels > 60 ? .8f : 1.f);
+            else if (event.kind == NoiseEvent::Kind::landing)
                 audio_.play(AudioEffect::landing, event.position, 0.65f);
         }
     }

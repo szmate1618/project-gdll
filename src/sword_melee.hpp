@@ -30,7 +30,7 @@ public:
     void trigger(bool held);
     void thrust(bool held); // One forward thrust per secondary-button press.
     void drag(glm::vec2 pixels);
-    bool update(double seconds); // True once when a fresh gesture starts an attack.
+    bool update(double seconds, float speedScale = 1); // True once when a fresh gesture starts an attack.
     void cancel();
     void stopAt(float elapsed);
     // Apply to the next cut; an active cut retains its speed through recovery.

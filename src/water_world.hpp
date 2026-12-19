@@ -28,6 +28,8 @@ public:
     bool empty() const { return faces_.empty(); }
     std::optional<WaterSurface> surface(float x, float z) const;
     float immersion(glm::vec3 point) const;
+    // Hitscan abstraction: stop after two cumulative metres below the surface.
+    bool stopsShot(glm::vec3 from, glm::vec3 to) const;
     bool obscures(glm::vec3 eyes, glm::vec3 target) const;
     bool overlaps(glm::vec3 minimum, glm::vec3 maximum) const;
 private:

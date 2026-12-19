@@ -1146,6 +1146,26 @@ mass. Weapon displacement accounts for the empty space inside the pickup
 bounds. [Loose cloth](INVENTORY.md#cloth-bindings-and-soaking) takes up water.
 Zombie and dog ragdolls receive forces on individual body segments.
 
+### Sound, combat and equipment in water
+
+Water entry, wading and active swim strokes make [splashes](AUDIO.md#water)
+that nearby zombies can hear. Drifting is quiet. A fast fall makes a louder
+splash than walking in. Surface splashes throw up spray and leave a brief
+ripple. Submerged listeners hear muffled sound.
+
+Once the water reaches the chest, punches, swings and thrusts start at 55%
+of their usual speed. A submerged mouth prevents firing and throwing
+grenades, and interrupts reloading without consuming ammunition. You can
+still grab objects. Inside a vehicle these checks use the cabin water level.
+A shot fired from air can reach a shallow target. The game traces the ray
+through the mapped water and stops it after two metres of total underwater
+travel, even across separate channels. Thrown grenades slow through fluid drag.
+
+Blood from a submerged wound spreads into a cloud that follows the current
+and fades over three seconds. Water douses Molotov flames. Chest-deep water
+[soaks carried cloth](INVENTORY.md#cloth-bindings-and-soaking), including
+absorbent torch bindings. Wet bindings stop burning.
+
 ### Driving and escaping in water
 
 Shallow water adds resistance at each wheel and reduces grip. As the body

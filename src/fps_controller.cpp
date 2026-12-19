@@ -536,14 +536,15 @@ PlayerLanding FPSController::update(float dt, const FPSInput& input, const Colli
     // excess time after a debugger pause avoids an unbounded catch-up loop.
     accumulator_ += std::min(dt, 1.0F);
     while (accumulator_ + 1.0e-9 >= static_cast<double>(config_.fixedDt)) {
-        const PlayerNoiseMotion before{feet_, grounded_};
+        const PlayerNoiseMotion before{feet_, grounded_, water_.swimming};
         step(config_.fixedDt, input, world, jumpQueued_, landing);
         lean_ = posture_ > 1 || vault_ ? 0 : updatePlayerLean(lean_, input.lean, config_.fixedDt,
             feet_ + glm::vec3(0, eyeHeight(), 0), eyeHeight(), bodyYawDegrees_, world);
         const bool effort = input.run && (input.forward || input.right || input.jump || input.crouch);
         breathe(config_.fixedDt, mouthSubmerged(world), effort);
-        const auto emitted = noiseEmitter_.update(config_.fixedDt, before, {feet_, grounded_},
-            input.run && stance_ == PlayerStance::Standing);
+        const auto emitted = noiseEmitter_.update(config_.fixedDt, before, {feet_, grounded_, water_.swimming},
+            input.run && (water_.swimming || stance_ == PlayerStance::Standing), world.water().immersion(feet_),
+            input.forward || input.right || input.jump || input.crouch);
         noises_.insert(noises_.end(), emitted.begin(), emitted.end());
         jumpQueued_ = false;
         accumulator_ -= config_.fixedDt;

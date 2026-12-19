@@ -75,6 +75,15 @@ void playback() {
     require(cues.size() == 1 && cues[0].effect == viewer::AudioEffect::explosion,
             "Stale reactions/reloads/explosions played after a stall");
     require(client.receive(next, 1).empty(), "Explosion replayed from a repeated snapshot");
+    Snapshot wet; wet.tick = 130;
+    wet.sounds = {{6,129,SoundKind::splash,1,0,{}}, {7,129,SoundKind::splash,2,0,{1,2,3}}};
+    wet.bloodMist.push_back({1,{1,2,3},2.1f,viewer::BloodMistSize::small});
+    const auto bytes = encode(wet);
+    const auto decoded = std::get<Snapshot>(decode(bytes.data(),bytes.size()));
+    const auto splashes = client.receive(decoded,1);
+    require(splashes.size()==1 && splashes.front().effect==viewer::AudioEffect::splash &&
+            splashes.front().position==glm::vec3(1,2,3) && client.receive(decoded,1).empty() &&
+            decoded.bloodMist.front().age > 2, "Splash echoed, repeated, or lost its associated water effects");
 }
 void impactPlayback() {
     {

@@ -81,6 +81,11 @@ void timingAndInteraction() {
     require(gun.equipped().reserve == 63, "Reserve display must sum inventory stacks");
     viewer::WeaponReload reload;
     require(!reload.begin(gun, ammo, std::numeric_limits<double>::quiet_NaN()), "Invalid reload start times must be rejected");
+    require(reload.begin(gun, ammo, 1), "Could not start the interrupted reload");
+    reload.cancel(gun);
+    require(!reload.pending() && !gun.reloading() && reload.update(gun, ammo, 9)==0 &&
+            gun.equipped().loaded==7 && ammo.quantity("exact")==5,
+            "An interrupted reload must unlock the gun and leave both ammunition counts intact");
     require(reload.begin(gun, ammo, 10) && reload.pending() && gun.reloading(), "A stored matching stack must start a reload");
     const double duration = gun.equipped().config.reloadTimeSeconds + .5;
     near(reload.duration(), duration, "Reload must combine configured weapon and compartment times");

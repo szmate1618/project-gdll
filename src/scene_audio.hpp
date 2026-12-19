@@ -26,6 +26,7 @@ public:
     void reload(std::size_t weaponSlot = 0);
     void emptyClick() { audio_.playLocal(AudioEffect::emptyClick, 1.0f); }
     void grabDoor(const DoorLayer& doors, std::size_t id);
+    void setUnderwater(bool underwater) { audio_.setUnderwater(underwater); }
     void setGain(float gain) { audio_.setGain(gain); }
     void setWeather(const WeatherState& weather) { audio_.setWeather(weather); }
     void lightning(const LightningStrike& strike) { audio_.lightning(strike); }

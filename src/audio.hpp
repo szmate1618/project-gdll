@@ -19,7 +19,7 @@ enum class AudioEffect {
     footstep2, footstep3, footstep4, zombie2, zombie3,
     huh, intrigued, chase, chase2, doorLatch, doorSlam, emptyClick,
     reloadRifle, reloadShotgun, explosion, rustle, rustle2, rustle3, dryRustle, dryRustle2, twigSnap, punchAir,
-    birdCall, birdWings, birdPass, birdImpact, count
+    birdCall, birdWings, birdPass, birdImpact, splash, count
 };
 
 struct AudioOptions {
@@ -63,6 +63,7 @@ public:
     AudioSystem& operator=(const AudioSystem&) = delete;
     bool enabled() const;
     bool hrtfEnabled() const;
+    void setUnderwater(bool underwater);
     void setGain(float gain); // Master gain in [0, 1]; applies to all current and future playback.
     void setWeather(const WeatherState& weather);
     void lightning(const LightningStrike& strike);

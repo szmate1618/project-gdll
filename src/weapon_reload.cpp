@@ -42,6 +42,12 @@ bool WeaponReload::begin(Weapons& weapons, const PlayerInventory& inventory, dou
     return true;
 }
 
+void WeaponReload::cancel(Weapons& weapons) {
+    if (!pending_) return;
+    weapons.reloading_ = false;
+    pending_.reset();
+}
+
 int WeaponReload::update(Weapons& weapons, PlayerInventory& inventory, double seconds) {
     if (!pending_) return 0;
     weapons.cancelTrigger(); // Clicks held during loading cannot fire at completion.

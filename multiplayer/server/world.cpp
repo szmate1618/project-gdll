@@ -9,6 +9,7 @@
 #include "simulation_clock.hpp"
 #include "zombie_animation.hpp"
 #include "vehicle_player.hpp"
+#include "water_interaction.hpp"
 #include "weapon_accuracy.hpp"
 #include "interaction_camera.hpp"
 #include "grip_placement.hpp"
@@ -450,6 +451,12 @@ void World::step() {
         player.weapons.setMeleeStrength(player.vitals.attributes().upperBodyMuscleMass());
         player.signals.erase(std::remove_if(player.signals.begin(), player.signals.end(),
             [&](const SignalState& signal) { return signal.expires <= tick_; }), player.signals.end());
+        const auto playerWater = [&] {
+            const auto car = vehicleSeats_.car(id);
+            return viewer::waterExposure(*scene_.collision,player.controller.eyePosition(),
+                car == noVehicle ? std::nullopt : std::optional<std::size_t>(car));
+        };
+        if (player.weaponReload.pending() && playerWater().submerged()) player.weaponReload.cancel(player.weapons);
         player.weaponReload.update(player.weapons, player.inventory, now);
         player.weapons.syncAmmo(player.inventory);
         const bool completedSwitch = player.weaponSwitch.update(player.weapons, now);
@@ -562,7 +569,11 @@ void World::step() {
                         scene_.undergrowth))
                     noises.push_back(event->noise);
                 playerVelocity = (player.controller.feet() - previousFeet) / (tickSeconds / inputs);
-                noises.insert(noises.end(), player.controller.noises().begin(), player.controller.noises().end());
+                for (const auto& noise : player.controller.noises()) {
+                    noises.push_back(noise);
+                    if (noise.kind == viewer::NoiseEvent::Kind::splash)
+                        sounds_.emit(tick_,SoundKind::splash,id,noise.position);
+                }
             }
             player.camera.setPosition(player.controller.eyePosition());
             player.camera.setRollDegrees(8.f * player.controller.lean());
@@ -587,6 +598,17 @@ void World::step() {
             const bool switchedWeapon = player.weaponSwitch.begin(player.weapons, player.inventory, *scene_.groundItems, player.camera, *scene_.collision, command.slot, now);
             if (switchedWeapon) player.controller.setEquipmentMassKg(player.inventory.carriedMassKg());
             const bool handlingMode = command.crafting || command.objectHandling || player.weapons.slot() == viewer::handlingSlot;
+            const auto water = playerWater();
+            if (water.wetChest() && viewer::soakCarriedCloth(player.inventory)) {
+                player.controller.setEquipmentMassKg(player.inventory.carriedMassKg());
+                player.weapons.syncAmmo(player.inventory);
+            }
+            if (water.submerged()) {
+                player.weaponReload.cancel(player.weapons);
+                command.reload = player.reloadRequested = false;
+            }
+            const bool weaponSubmerged = water.submerged() && !viewer::directionalMeleeSlot(player.weapons.slot()) &&
+                player.weapons.slot() != viewer::punchSlot;
             const bool handling = !command.cancelInteraction && handlingMode && command.slot == player.weapons.slot() &&
                 !player.weaponSwitch.pending() && !player.weaponReload.pending();
             player.interaction.setCraftingMode(command.crafting,scene_.groundItems.get());
@@ -666,15 +688,15 @@ void World::step() {
                 player.triggerNeedsRelease = true;
             if (consumed && !command.left) player.triggerNeedsRelease = false;
             if ((switchedWeapon || command.reload) && command.left && player.held.left) player.triggerNeedsRelease = true;
-            if ((fistsBlocked || guarding || player.weaponSwitch.pending() || player.weaponReload.pending() || player.reloadRequested) && command.left) player.triggerNeedsRelease = true;
+            if ((weaponSubmerged || fistsBlocked || guarding || player.weaponSwitch.pending() || player.weaponReload.pending() || player.reloadRequested) && command.left) player.triggerNeedsRelease = true;
             player.weapons.trigger(command.left && !handlingMode && !player.triggerNeedsRelease &&
                 !player.weaponSwitch.pending() && !player.weaponReload.pending() && !player.reloadRequested);
             if (consumed && !command.right) player.secondaryNeedsRelease = false;
-            if ((fistsBlocked || guarding || handlingMode || command.cancelInteraction || player.weaponSwitch.pending() ||
+            if ((weaponSubmerged || fistsBlocked || guarding || handlingMode || command.cancelInteraction || player.weaponSwitch.pending() ||
                  player.weaponReload.pending() || player.reloadRequested) && command.right)
                 player.secondaryNeedsRelease = true;
             player.weapons.secondaryTrigger(command.right && !handlingMode && !player.secondaryNeedsRelease, now);
-            if (fistsBlocked || guarding || command.cancelInteraction || handlingMode || player.weaponSwitch.pending() ||
+            if (weaponSubmerged || fistsBlocked || guarding || command.cancelInteraction || handlingMode || player.weaponSwitch.pending() ||
                 player.weaponReload.pending() || player.reloadRequested)
                 player.weapons.cancelTrigger();
             // Accept before the next input can reload/switch weapons or change aim.
@@ -689,19 +711,19 @@ void World::step() {
             }
             if (!seated && player.weapons.slot() == viewer::craftedSlot && player.weapons.craftedItem()) {
                 if (consumed) player.weapons.craftedMelee().drag(command.drag);
-                if (player.weapons.craftedMelee().update(now)) ++player.shots;
+                if (player.weapons.craftedMelee().update(now,water.meleeSpeed())) ++player.shots;
                 player.craftedCombat.update(player.weapons.craftedMelee(), *player.weapons.craftedItem(), player.camera,
                     now, now, *scene_.collision, &scene_.zombies, &scene_.dogs, playerVelocity);
             }
             if (!seated && player.weapons.slot() == viewer::axeSlot) {
                 if (consumed) player.weapons.axe().drag(command.drag);
-                if (player.weapons.axe().update(now)) ++player.shots;
+                if (player.weapons.axe().update(now,water.meleeSpeed())) ++player.shots;
                 player.axeCombat.update(player.weapons.axe(), player.camera, now, now,
                     *scene_.collision, &scene_.zombies, &scene_.dogs, player.weapons.meleeItem(), playerVelocity);
             }
             if (!seated && player.weapons.slot() == viewer::swordSlot) {
                 if (consumed) player.weapons.sword().drag(command.drag);
-                if (player.weapons.sword().update(now)) ++player.shots;
+                if (player.weapons.sword().update(now,water.meleeSpeed())) ++player.shots;
                 player.swordCombat.update(player.weapons.sword(), player.camera, now, now,
                     *scene_.collision, &scene_.zombies, &scene_.dogs, player.weapons.meleeItem(), playerVelocity);
             }
@@ -827,9 +849,13 @@ void World::step() {
         for (const auto& report : shot.hits)
             scene_.zombies.applyReportedShot(report.hit, shot.origin, shot.directions[report.pellet],
                                             now, *scene_.collision, shot.caliber, shot.excludedMistObserver);
-        for (const auto& report : shot.dogHits)
-            scene_.dogs.damage(report.dog, shot.caliber == viewer::ShotCaliber::high ? .2f : .1f,
-                shot.directions[report.pellet]*(shot.caliber == viewer::ShotCaliber::high ? 6.f : 3.f));
+        for (const auto& report : shot.dogHits) {
+            // Dog reports contain an ID only. Use the authoritative torso height.
+            const auto point = glm::vec3(scene_.dogs.instances[report.dog].root[3]) + glm::vec3(0,.4f,0);
+            if (!scene_.collision->water().stopsShot(shot.origin,point))
+                scene_.dogs.damage(report.dog, shot.caliber == viewer::ShotCaliber::high ? .2f : .1f,
+                    shot.directions[report.pellet]*(shot.caliber == viewer::ShotCaliber::high ? 6.f : 3.f));
+        }
     }
     for (const auto& reaction : scene_.zombies.takeReactionEvents())
         sounds_.emit(tick_, reaction.chase ? SoundKind::chase : SoundKind::heard,
@@ -902,7 +928,8 @@ Snapshot World::snapshot(std::uint32_t id) {
     s.grenades = scene_.grenades->poses();
     s.explosions = scene_.grenades->explosions(viewer::SimulationClock::instance().seconds());
     s.molotovImpacts = scene_.grenades->molotovImpacts(viewer::SimulationClock::instance().seconds());
-    s.bloodMist = scene_.zombies.bloodMist().recent(viewer::SimulationClock::instance().seconds(), id);
+    s.bloodMist = scene_.zombies.bloodMist().recent(viewer::SimulationClock::instance().seconds(), id,
+                                                     &scene_.collision->water());
     s.bloodSpurts = scene_.zombies.bloodSpurts().recent(viewer::SimulationClock::instance().seconds());
     for (const auto& [playerId, player] : players_) {
         if (!player.deployed && playerId!=id) continue;
