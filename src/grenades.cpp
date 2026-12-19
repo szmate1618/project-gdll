@@ -1,5 +1,6 @@
 #include "grenades.hpp"
 #include "physics_world.hpp"
+#include "water_forces.hpp"
 #include "physics_impacts.hpp"
 #include "physics_scene.hpp"
 #include "collision_world.hpp"
@@ -174,12 +175,14 @@ struct Grenades::Impl {
                 g.impact = MolotovImpact{g.id,{float(hit.point.x),float(hit.point.y),float(hit.point.z)},g.incoming,0};
         }
     }
+    void destroyBody(b3BodyId body) {
+        physics->waterForces().remove(body);
+        physics->impacts().untrack(body);
+        b3DestroyBody(body);
+    }
     ~Impl() {
         physics->unregisterStepCallbacks(this);
-        for (const auto& grenade : active) {
-            physics->impacts().untrack(grenade.body);
-            b3DestroyBody(grenade.body);
-        }
+        for (const auto& grenade : active) destroyBody(grenade.body);
         if (hull) b3DestroyHull(hull);
         if (bottleHull) b3DestroyHull(bottleHull);
     }
@@ -245,8 +248,14 @@ bool Grenades::throwFrom(glm::vec3 eyes, glm::vec3 direction, glm::vec3 playerVe
     b3CreateHullShape(body, &shape, hull);
     try { impl_->physics->impacts().track(body, config.kind==GrenadeKind::he ? "he_grenade" : "molotov"); }
     catch (...) { b3DestroyBody(body); throw; }
-    try { impl_->active.push_back({impl_->nextId++, body, seconds + config.fuseSeconds, config.blastRadius,config.kind,glm::normalize(direction),{}}); }
-    catch (...) { impl_->physics->impacts().untrack(body); b3DestroyBody(body); throw; }
+    try {
+        const bool he = config.kind == GrenadeKind::he;
+        const glm::vec3 half(radius,he ? halfHeight : 2*halfHeight,radius);
+        // Keep the oversize continuous collision hull for impacts. The metal
+        // casing and filled bottle displace less than that full envelope.
+        impl_->physics->waterForces().prop(body,{{PropColliderShape::Box,{},half}},he ? .00015f : .00068f);
+        impl_->active.push_back({impl_->nextId++, body, seconds + config.fuseSeconds, config.blastRadius,config.kind,glm::normalize(direction),{}});
+    } catch (...) { impl_->destroyBody(body); throw; }
     return true;
 }
 void Grenades::prepare(PhysicsScene& scene, DoorLayer& doors) {
@@ -288,8 +297,7 @@ std::vector<NoiseEvent> Grenades::update(double seconds, const CollisionWorld& w
                 bottleEvents.push_back({*it->impact,seconds});
                 if (bottleEvents.size()>maxEvents) bottleEvents.erase(bottleEvents.begin());
             }
-            impl_->physics->impacts().untrack(it->body);
-            b3DestroyBody(it->body);
+            impl_->destroyBody(it->body);
             it = active.erase(it);
             continue;
         }
@@ -300,8 +308,7 @@ std::vector<NoiseEvent> Grenades::update(double seconds, const CollisionWorld& w
         events.push_back({it->id, position, seconds});
         if (events.size() > maxEvents) events.erase(events.begin());
         const float blastRadius = it->blastRadius;
-        impl_->physics->impacts().untrack(it->body);
-        b3DestroyBody(it->body);
+        impl_->destroyBody(it->body);
         it = active.erase(it);
         if (zombies) {
             zombies->explode(position, blastRadius, animationSeconds, world);

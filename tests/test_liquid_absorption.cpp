@@ -65,6 +65,23 @@ struct Fixture {
         b3Body_SetLinearVelocity(query.body,{0,-200,0});
     }
 };
+void mappedWater() {
+    auto model = floorModel();
+    model.draws.push_back({0,glm::translate(glm::mat4(1),{0,.5f,0}),"water_surface_test"});
+    auto simulation = std::make_shared<viewer::PhysicsWorld>();
+    viewer::GroundItems items(simulation);
+    viewer::CollisionWorld collision(model);
+    viewer::PhysicsScene scene(simulation,collision,{-10,-1,-10},{10,10,10});
+    const auto rag=viewer::loadItem(root/"storage/items","rag");
+    const auto removed=items.add(rag,1,{}, {-2,.75f,0});
+    const auto dry=*items.prop(items.add(rag,1,{}, {2,.75f,0}));
+    const auto wet=*items.prop(items.add(rag,1,{}, {0,.75f,0}));
+    require(items.erase(removed),"Could not compact ground cloth slots");
+    items.prepare(scene);
+    items.prepare(scene);
+    require(items.find(wet)->item.hasTag("soaked_water") && !items.find(dry)->item.hasTag("soaked_water") &&
+            std::abs(wet.mass()-2*dry.mass())<.001f,"Mapped water must soak loose cloth exactly once");
+}
 void nativeClothAbsorption() {
     for (const auto* liquid: {"gasoline","water","alcohol"}) for (const auto* definition: {"rag","bandage"}) {
         Fixture fixture;
@@ -142,6 +159,6 @@ void colliderIdentity() {
 }
 }
 int main() {
-    try { nativeClothAbsorption(); exactCraftedPart(); colliderIdentity(); std::cout<<"Liquid absorption checks passed\n"; return 0; }
+    try { mappedWater(); nativeClothAbsorption(); exactCraftedPart(); colliderIdentity(); std::cout<<"Liquid absorption checks passed\n"; return 0; }
     catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }
 }

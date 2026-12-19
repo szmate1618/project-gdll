@@ -7,6 +7,7 @@ namespace viewer {
 class CollisionWorld;
 class PhysicsWorld;
 class BoxLayer;
+class WaterWorld;
 
 // Shared scene collision in runtime meters. Ground uses resident 100 m sections;
 // other static geometry uses smaller tiles, with doorways cut by CollisionWorld.
@@ -19,6 +20,7 @@ public:
     ~PhysicsScene();
     PhysicsScene(const PhysicsScene&) = delete;
     PhysicsScene& operator=(const PhysicsScene&) = delete;
+    const WaterWorld& water() const;
     // Preconstruct shared terrain/road colliders. Selection uses only X/Z;
     // request Y still must be finite and ordered. No vegetation is imported.
     void ensureGroundNear(glm::vec3 minimum, glm::vec3 maximum);

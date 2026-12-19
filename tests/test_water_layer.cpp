@@ -171,6 +171,10 @@ int main(int argc, char** argv) try {
     checkBarriers(model, world);
     struct Deck { float z, thickness, halfWidth; };
     for (const auto& [z, thickness, halfWidth] : {Deck{0, .60f, 3.30f}, Deck{-22, .30f, 1.15f}}) {
+        const auto column = world.waterColumn(0,z);
+        require(column && std::abs(column->depth()-.35f) < .02f && glm::length(column->surface.current) > .4f,
+                "Missing mapped current or bed under a crossing");
+        require(world.water().immersion({0,0,z}) == 0, "Dry bridge registered as submerged");
         const auto bed = world.walkingGroundAt(0, z, -10, -1);
         require(bed && bed->terrain && bed->height < -2.9f, "Original terrain or water blocks the creek bed");
         const auto top = world.groundAt(0, z, -1, 1, true);

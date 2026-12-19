@@ -62,7 +62,8 @@ public:
         : bodyPart_(bodyPart), type_(type), cause_(cause), damage_(damage),
           originalDamage_(originalDamage == -1 ? damage : originalDamage),
           pain_(pain), weakness_(weakness), modifiers_(modifiers), id_(id) {
-        const bool systemic = type == InjuryType::BloodLoss || type == InjuryType::MinorBruises;
+        const bool systemic = type == InjuryType::BloodLoss || type == InjuryType::MinorBruises ||
+                              type == InjuryType::Hypoxia;
         if (bodyPart < InjuryBodyPart::LeftHand || bodyPart >= InjuryBodyPart::Count ||
             type < InjuryType::Cut || type >= InjuryType::Count ||
             systemic != (bodyPart == InjuryBodyPart::None))

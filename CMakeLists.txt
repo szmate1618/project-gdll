@@ -367,7 +367,8 @@ add_custom_target(viewer_audio_assets DEPENDS ${VIEWER_AUDIO_FILES})
 endif()
 
 add_library(viewer_physics STATIC src/vehicle_config.cpp src/door_config.cpp src/physics_world.cpp src/physics_impacts.cpp src/player_body.cpp src/player_body_pose.cpp src/player_presentation.cpp src/physics_prop.cpp src/prop_item_geometry.cpp src/physics_grab.cpp src/physics_attachment.cpp src/door_geometry.cpp src/door_layer.cpp src/box_layer.cpp src/vehicle_layer.cpp src/vehicle_damage.cpp src/vehicle_collision.cpp src/vehicle_physics.cpp src/vehicle_geometry.cpp src/vehicle_traction.cpp src/vehicle_steering.cpp src/vehicle_suspension.cpp src/vehicle_drivetrain.cpp src/vehicle_powertrain.cpp src/vehicle_braking.cpp src/vehicle_cornering.cpp)
-target_sources(viewer_physics PRIVATE src/physics_mount.cpp)
+target_sources(viewer_physics PRIVATE src/physics_mount.cpp src/water_world.cpp src/water_forces.cpp)
+target_link_libraries(viewer_physics PRIVATE viewer_visibility)
 target_link_libraries(viewer_physics PUBLIC viewer_model viewer_acoustics viewer_noise box3d::box3d PRIVATE tomlplusplus::tomlplusplus)
 target_sources(viewer_physics PRIVATE src/collision_box.cpp src/melee_sweep.cpp src/physics_mesh_adjacency.cpp src/corpse_settling.cpp)
 viewer_warnings(viewer_physics)
@@ -456,7 +457,7 @@ target_link_libraries(benchmark_melee_collision PRIVATE viewer_zombies)
 target_compile_definitions(benchmark_melee_collision PRIVATE MELEE_BENCH_RIGID_STATS)
 viewer_warnings(benchmark_melee_collision)
 
-add_library(viewer_fps STATIC src/fps_controller.cpp src/player_lean.cpp src/player_movement.cpp src/player_stance.cpp
+add_library(viewer_fps STATIC src/fps_controller.cpp src/player_water.cpp src/player_lean.cpp src/player_movement.cpp src/player_stance.cpp
     src/player_collision.cpp src/player_vault.cpp src/player_hit_location.cpp src/camera_rig.cpp)
 target_link_libraries(viewer_fps PUBLIC viewer_collision viewer_camera viewer_noise)
 viewer_warnings(viewer_fps)
@@ -1612,6 +1613,11 @@ if(BUILD_TESTING AND GD_VIEWER)
             src/fences.py src/guardrails.py src/terrain_profile.py src/crossing_pavement.py assets/guardrails/guardrail.png
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     add_custom_target(water_fixture DEPENDS "${WATER_FIXTURE}/town.glb" "${WATER_FIXTURE}/water.glb" "${WATER_FIXTURE}/guardrails.glb")
+    add_executable(test_water_dynamics tests/test_water_dynamics.cpp)
+    target_link_libraries(test_water_dynamics PRIVATE viewer_dogs viewer_fps viewer_objects)
+    viewer_warnings(test_water_dynamics)
+    add_test(NAME viewer_water_dynamics COMMAND test_water_dynamics)
+
     add_executable(test_water_layer tests/test_water_layer.cpp)
     target_link_libraries(test_water_layer PRIVATE viewer_water viewer_guardrails viewer_zombies viewer_fps)
     add_dependencies(test_water_layer water_fixture)

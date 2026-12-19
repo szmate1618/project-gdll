@@ -303,6 +303,8 @@ void appendTrunk(std::vector<glm::vec3>& lines, const TrunkCollider& trunk) {
 }  // namespace
 
 struct CollisionWorld::Impl {
+    explicit Impl(const Model& model) : water(model) {}
+    WaterWorld water;
     std::uint64_t worldId = nextWorldId.fetch_add(1, std::memory_order_relaxed);
     struct Node {
         Bounds bounds;
@@ -545,7 +547,7 @@ struct CollisionWorld::Impl {
 
 CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollider>& trunks, const DoorLayer* doors,
                                bool collideTerrainOverlays)
-    : impl_(std::make_unique<Impl>()) {
+    : impl_(std::make_unique<Impl>(model)) {
     auto& data = *impl_;
     data.doors = doors;
     const auto openings = doors ? collisionDoorOpenings(model, *doors) : std::vector<std::vector<DoorOpening>>(model.draws.size());
@@ -625,6 +627,17 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
         data.order.capacity()*sizeof(std::uint32_t) + data.nodes.capacity()*sizeof(Impl::Node) +
         data.groups.capacity()*sizeof(Impl::Group) + data.trunks.capacity()*sizeof(Impl::Trunk) +
         data.trunkOrder.capacity()*sizeof(std::uint32_t) + data.trunkNodes.capacity()*sizeof(Impl::Node);
+}
+
+const WaterWorld& CollisionWorld::water() const { return impl_->water; }
+
+std::optional<WaterColumn> CollisionWorld::waterColumn(float x, float z) const {
+    const auto surface = water().surface(x,z);
+    if (!surface) return {};
+    // Exclude decks above the sheet, props, and the buried shoreline margin.
+    const auto bed = groundAt(x,z,std::numeric_limits<float>::lowest(),surface->height,true);
+    if (!bed || bed->height >= surface->height) return {};
+    return WaterColumn{*surface,bed->height};
 }
 
 CollisionWorld::~CollisionWorld() = default;

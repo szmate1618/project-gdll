@@ -1262,7 +1262,8 @@ void moveCamera(AppState& app, float dt) {
                    app.keys[GLFW_KEY_LEFT_SHIFT] || app.keys[GLFW_KEY_RIGHT_SHIFT], app.keys[GLFW_KEY_SPACE],
                    app.keys[GLFW_KEY_LEFT_CONTROL] || app.keys[GLFW_KEY_RIGHT_CONTROL], app.proneToggleQueued,
                    app.weapons.swingMovementScale(viewer::SimulationClock::instance().seconds()), lean);
-    if (viewer::receivePlayerLanding(app.vitals, landing)) {
+    const bool drowning = app.rig.walking() && app.vitals.drown(app.rig.player().drowningDamage());
+    if (viewer::receivePlayerLanding(app.vitals, landing) || drowning) {
         app.rig.setMovementHealth(app.vitals.healthState());
         app.lastDamageSeconds = viewer::SimulationClock::instance().seconds();
     }
@@ -2759,7 +2760,8 @@ int run(const Options& options) {
             if (sleepPlan.state().asleep(1)) {
                 if (app.vitals.damageEvents() != sleepDamageEvents || app.vitals.health() <= 0)
                     sleepPlan.wake(viewer::SleepWakeReason::Damage, simulationClock.seconds());
-                else if (viewer::sleepThreatNearby(zombies ? &*zombies : nullptr, app.rig.player().feet(), sleepThreatCandidates))
+                else if (app.rig.player().water().swimming || app.rig.player().mouthSubmerged(collision) ||
+                         viewer::sleepThreatNearby(zombies ? &*zombies : nullptr, app.rig.player().feet(), sleepThreatCandidates))
                     sleepPlan.wake(viewer::SleepWakeReason::Threat, simulationClock.seconds());
             }
         };
@@ -2945,8 +2947,7 @@ int run(const Options& options) {
         hudState.position = app.driver.occupied() ? app.driver.eyePosition(cars) : app.rig.camera().position();
         hudState.yawDegrees = viewCamera.yawDegrees();
         hudState.movement = app.driver.occupied() ? (app.driver.driving() ? "DRIVING" : "PASSENGER") :
-            !app.rig.walking() ? "FREE FLY" : app.rig.player().stance() == viewer::PlayerStance::Prone ? "PRONE" :
-            app.rig.player().stance() == viewer::PlayerStance::Crouched ? "CROUCH" : "STAND";
+            !app.rig.walking() ? "FREE FLY" : viewer::movementStatus(app.rig.player());
         hudState.mode = app.handling() ? "OBJECT HANDLING" : app.weapons.slot() >= viewer::punchSlot ? "SKILL" : "ITEM";
         const auto velocity = app.driver.car() ? cars.velocity(*app.driver.car()) : app.playerVelocity;
         hudState.speedMetersPerSecond = !app.driver.occupied() && !app.rig.walking() && dt > 0 ?

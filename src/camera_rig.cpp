@@ -54,7 +54,7 @@ PlayerLanding CameraRig::update(float dt, float forward, float right, float up, 
                                 bool crouch, bool toggleProne, float swingMovementScale, float lean) {
     if (walking()) {
         const auto landing = player_.update(dt, {forward, right, camera_.yawDegrees(), run, jump,
-            crouch, toggleProne, swingMovementScale, lean}, world_);
+            crouch, toggleProne, swingMovementScale, lean, camera_.pitchDegrees()}, world_);
         camera_.setPosition(player_.eyePosition());
         camera_.setRollDegrees(8.f * player_.lean());
         return landing;

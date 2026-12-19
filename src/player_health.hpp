@@ -53,6 +53,15 @@ public:
         injuries_.push_back(injury);
         return injury.id_;
     }
+    void addHypoxia(float fraction) {
+        if (!(fraction > 0 && fraction <= 1)) throw std::invalid_argument("Invalid hypoxia damage");
+        for (auto& injury : injuries_) if (injury.type_ == InjuryType::Hypoxia) {
+            injury.damage_ = std::min(1., injury.damage_ + fraction);
+            injury.originalDamage_ = std::min(1., injury.originalDamage_ + fraction);
+            return;
+        }
+        addInjury({InjuryBodyPart::None, InjuryType::Hypoxia, fraction});
+    }
     // Consecutive contacts in one fly-through share the first abrasion.
     // Preserve healing already earned and any treatment applied mid-pass.
     std::uint64_t addBirdAbrasion(InjuryBodyPart part, float fraction, std::uint64_t previous) {

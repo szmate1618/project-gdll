@@ -1,4 +1,5 @@
 #include "hud.hpp"
+#include "fps_controller.hpp"
 #include "hud_render_interface.hpp"
 #include "hud_backdrop.hpp"
 #include "ui_runtime.hpp"
@@ -33,6 +34,15 @@
 #include <utility>
 
 namespace viewer {
+std::string movementStatus(const FPSController& player) {
+    const auto& water = player.water();
+    if (water.breath < PlayerWater::fullBreath)
+        return "AIR " + std::to_string(int(100*water.breath/PlayerWater::fullBreath)) + "%";
+    if (water.swimming) return "SWIM";
+    return player.stance() == PlayerStance::Prone ? "PRONE" :
+           player.stance() == PlayerStance::Crouched ? "CROUCH" : "STAND";
+}
+
 namespace {
 bool hudActive = false; // One gameplay HUD at a time, sharing the application UI runtime.
 

@@ -1582,9 +1582,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     hudState.mapPlayers.push_back({{position.x, position.z}, player.yaw,
                         "PLAYER " + std::to_string(player.id), false});
                 }
-                const auto stance = prediction.controller().stance();
                 hudState.movement = in.driver.occupied() ? (in.driver.driving() ? "DRIVING" : "PASSENGER") :
-                    stance == viewer::PlayerStance::Prone ? "PRONE" : stance == viewer::PlayerStance::Crouched ? "CROUCH" : "STAND";
+                    viewer::movementStatus(prediction.controller());
                 hudState.mode = in.handling() ? "OBJECT HANDLING" : in.equippedSlot >= viewer::punchSlot ? "SKILL" : "ITEM";
                 if (const auto car = in.driver.car()) {
                     const auto velocity = scene.vehicles->velocity(*car);

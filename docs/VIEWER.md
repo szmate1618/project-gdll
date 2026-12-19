@@ -1085,6 +1085,68 @@ first and shade the visible banks after the water. A nearby opaque water
 triangle must cover the middle half of the screen in both dimensions.
 This saves shading the bed beneath the lake and adds one terrain draw.
 
+### Wading, swimming and diving
+
+Walk into a creek to wade. Deeper water slows each step, reduces jump height
+and takes more stamina to cross. Walking upstream is slower than walking
+downstream. At about 1.2 m of immersion the player tucks
+their legs and starts swimming. Moving back up a sloping bank restores walking.
+A fall into deep water loses speed over the submerged distance, so a shallow
+creek can still leave you with a landing injury.
+
+To try swimming on the prepared Gödöllő map, start in the lake at X 528.404,
+Z 2845.81. With the default loadout, you start on the bed in about 2.2 m of
+water and rise to the surface within a few seconds.
+
+```bash
+./build/godollo_viewer output/godollo.glb --spawn 528.404 2845.81
+```
+
+| Input while swimming | Action |
+| --- | --- |
+| W / A / S / D | Swim relative to the camera. Look steeply down and press W to dive. |
+| Ctrl | Swim down without changing the view. |
+| Space | Swim up. At the surface, face a reachable bank, hold W and press Space to climb. |
+| Shift | Swim faster at a higher stamina cost. |
+
+An unladen swimmer moves at about 1.2 m/s on the surface and 0.9 m/s
+underwater. Release the controls to drift and rise. Equipment weight reduces
+flotation and swimming speed. A heavy load can pull you under. Arm and leg
+injuries and exhaustion weaken strokes. The bed, bridge slabs and walls
+still block movement.
+
+The HUD shows **SWIM** at full breath and **AIR** with the remaining
+percentage when breathing is limited or recovering. The mouth sits 9 cm below
+the eyes, so lying prone in shallow water can cut off air while you can still
+see above the surface. Resting breath lasts 25 seconds. Sprinting and
+exhaustion shorten it. Each second without air after that costs 10% of base
+health through a non-bleeding hypoxia injury. Breathing restores four seconds
+of reserve per second. The server applies damage in multiplayer.
+
+Zombies follow the bed and slow to about a third of their usual speed when
+fully submerged in still water. [Dogs](DOGS.md#runtime-ownership) paddle near
+the surface. Both lose direct sight beyond 4 m when either set of eyes is
+underwater. They can still pursue a remembered position or investigate noise.
+These changes affect movement on existing routes. Route planning uses the
+existing navigation mesh.
+
+### Water queries and floating objects
+
+The standalone game, server and predicting client read the mapped surface
+triangles in scene coordinates. The water sheet supplies elevation and flow.
+The carved terrain supplies the bed. The surface has no solid collision, and
+standing on a bridge keeps you dry. Mapped creeks use a nominal 0.46 m/s
+current along the baked downstream direction. Lakes and older maps without
+flow data have still water.
+
+Each moving prop receives buoyancy and drag at points across its submerged
+parts. The forces can roll a partly submerged object and carry it downstream.
+Light crates float, dense gear sinks and the fill level changes a container's
+mass. Weapon displacement accounts for the empty space inside the pickup
+bounds. [Loose cloth](INVENTORY.md#cloth-bindings-and-soaking) takes up water.
+Zombie and dog ragdolls receive forces on individual body segments. Vehicles
+retain their existing driving and collision rules.
+
 ## Mapped guardrails
 
 Add only explicitly mapped OSM `barrier=guard_rail` ways without rebuilding the
@@ -2955,6 +3017,7 @@ fires. Seated lean ignores vehicle hull collision.
 | F8 | Switch to free-fly mode |
 | F9 | Switch to walking mode at the camera position. [Hard landings](#injury-types-and-recovery) can injure a leg. An invalid position falls back to safe ground |
 | Space | Jump, vault a low barrier, climb onto a platform, pull up from a hang, get up from prone or brake while driving |
+| [While swimming](#wading-swimming-and-diving) | Hold Ctrl to descend, Space to rise or Shift for faster strokes. At a bank, press W + Space to climb. |
 | Shift + W + Space | Catch a [high ledge](../tasks/player-locomotion.md#ledge-grabs) |
 | S or Left Ctrl while hanging | Let go and fall |
 | Enter | Enter a nearby stopped car from walking mode; exit beside it when stopped and clear |
@@ -4355,8 +4418,8 @@ For arbitrary unnamed glTF geometry, closed surfaces within one draw can be
 recognized as solid interiors for spawning. A solid split across unrelated
 draws may only receive surface collision; named generated buildings are grouped
 across their wall and roof draws.
-The controller is a lightweight walking controller with no swimming,
-moving platforms, or navigation system. Terrain gaps in the source geometry
+The controller handles walking and [swimming](#wading-swimming-and-diving)
+without a navigation system. Terrain gaps in the source geometry
 remain gaps, and walking beyond the generated terrain causes falling. The
 interactive viewer clamps frame time to 0.1 seconds after stalls; the standalone
 controller also caps accumulated catch-up time at one second.

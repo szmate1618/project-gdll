@@ -151,7 +151,7 @@ bool ZombieHouseInvestigation::move(ZombieBehavior& behavior, ZombieInstance& in
         // Slow the run on a flight so the leader can turn at the landing.
         const float speed = behavior.state != ZombieState::chasing ? 1.2f :
                             route.path.points[next].stair ? 2.f : 3.f;
-        const auto velocity = offset / distance * std::min(speed, distance / seconds);
+        const auto velocity = offset / distance * std::min(speed*zombieWaterSpeed(start,world,offset/distance), distance / seconds);
         const auto movement = moveZombieBody(start, start + glm::vec3(velocity.x, 0, velocity.y) * seconds, world, &crowd, behavior.zombie,
                                             &behavior.groundCache, &behavior.contactCache);
         if (doorContact) *doorContact = movement.doorContact;

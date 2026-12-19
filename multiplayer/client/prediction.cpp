@@ -6,6 +6,7 @@ namespace multiplayer {
 Command Prediction::advance(Command command, const viewer::CollisionWorld& collision) {
     if (!ready_) throw std::logic_error("Cannot predict before receiving spawn state");
     if (pending_.size() >= commandLimit) throw std::logic_error("Prediction command window is full");
+    command.movement.pitchDegrees = command.pitch;
     command.sequence = ++sequence_;
     pending_.push_back(command);
     previousEye_ = eye();

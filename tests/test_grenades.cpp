@@ -39,6 +39,29 @@ struct Fixture {
     }
 };
 
+void submergedThrow() {
+    auto model = room();
+    interior_fixture::quad(model, {-20,3,-20}, {-20,3,20}, {20,3,20}, {20,3,-20}, "water_surface_test");
+    interior_fixture::bounds(model);
+    viewer::CollisionWorld world(model);
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::PhysicsScene scene(physics,world,model.boundsMin,model.boundsMax);
+    scene.ensureNear(model.boundsMin,model.boundsMax);
+    viewer::Grenades grenades(physics);
+    require(grenades.throwFrom({0,2,0},{1,0,0},{},0,{5,2,14,viewer::GrenadeKind::he},world),
+            "Failed to drop a grenade in water");
+    for (int i=0; i<120; ++i) physics->step(1.f/60);
+    const auto sinking = grenades.poses().front().center;
+    require(sinking.x>.1f && sinking.x<4 && sinking.y>.3f && sinking.y<1.6f,
+            "Immersed grenade did not lose forward speed and sink gradually");
+    for (int i=120; i<285; ++i) physics->step(1.f/60);
+    const auto center = grenades.poses().front().center;
+    require(center.x>.1f && center.x<4 && center.y>.02f && center.y<.15f,"Water did not slow and sink the thrown grenade");
+    grenades.update(6,world);
+    physics->step(1.f/60);
+    require(grenades.poses().empty(),"Expired grenade kept a submerged body");
+}
+
 void molotovImpacts() {
     for (const float power : {0.f,1.f}) {
         Fixture f;
@@ -330,7 +353,7 @@ void vehicleBlast() {
 }
 int main() {
     try {
-        molotovImpacts(); molotovZombieImpacts(); molotovZombieCover(); launchPower(); collisionAndFuse(); propCollisionAndBlast(); treeRebounds(); treeReflection(); zombieBlast(); vehicleBlast();
+        submergedThrow(); molotovImpacts(); molotovZombieImpacts(); molotovZombieCover(); launchPower(); collisionAndFuse(); propCollisionAndBlast(); treeRebounds(); treeReflection(); zombieBlast(); vehicleBlast();
         std::cout << "Grenade CCD, wall/floor/prop/trunk collision, fuse, blast cover and light tests passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

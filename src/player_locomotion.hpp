@@ -69,6 +69,8 @@ private:
     void balance(float dt, const FPSState& player, bool stairs);
     void solveLegs(float yaw, float dt, const FPSState& player, PlayerGround ground);
     void crouch(float weight);
+    void swim(float dt);
+    float swimPhase_ = 0, swimDrive_ = 0;
     void vault(const PlayerVault& path);
     void climb(const PlayerVault& path, glm::vec3 forward, glm::vec3 right);
     void crawl(float dt, const FPSState& player, const CollisionWorld& world, float prone);

@@ -22,6 +22,8 @@ struct Model;
 class GroundItems;
 class Weapons;
 class CollisionWorld;
+class FPSController;
+std::string movementStatus(const FPSController& player);
 
 // Presentation snapshot only; callers retain simulation/network ownership.
 struct HudState {

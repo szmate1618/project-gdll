@@ -55,6 +55,7 @@ ZombieSight sampleZombieSight(const ZombieInstance& instance, const ZombiePlayer
     const auto eyes = feet + glm::vec3(0, 1.65f, 0);
     int clear = 0, blocked = 0;
     const auto points = player.sightPoints();
+    if (world.water().obscures(eyes,points[0])) return ZombieSight::none;
     for (std::size_t i = 0; i < player.sightPointCount(); ++i) {
         const auto point = points[i];
         ++rayCount;

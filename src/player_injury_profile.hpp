@@ -19,6 +19,7 @@ enum class InjuryType {
     Burn,
     BloodLoss,
     MinorBruises,
+    Hypoxia,
     Count
 };
 
@@ -68,6 +69,7 @@ constexpr InjuryProfile injuryProfile(InjuryType type) {
     case InjuryType::Fracture:    return {3, 5, .5, 0, true, .4f, .6f};
     case InjuryType::Crush:       return {4, 5, .5, .01, true};
     case InjuryType::Burn:        return {5, 1, .75, 0};
+    case InjuryType::Hypoxia:
     case InjuryType::BloodLoss:
     case InjuryType::MinorBruises: return {0, 0, 1, 0};
     case InjuryType::Count: break;

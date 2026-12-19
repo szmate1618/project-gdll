@@ -40,6 +40,7 @@ constexpr std::uint64_t liquidOpeningCategory = 1ull << 28;
 // Classification on individual cloth shapes; it preserves their normal prop category.
 constexpr std::uint64_t absorbentBodyCategory = 1ull << 29;
 class PhysicsImpacts;
+class WaterForces;
 class CorpseSettling;
 
 // Shared Box3D simulation in runtime meters (X east, Y up, Z south).
@@ -59,6 +60,7 @@ public:
     // Fraction of the next fixed step accrued since the last solved pose.
     float interpolationAlpha() const;
     b3WorldId id() const { return world_; }
+    WaterForces& waterForces() { return *waterForces_; }
     PhysicsImpacts& impacts() { return *impacts_; }
     CorpseSettling& corpseSettling() { return *corpseSettling_; }
     int allocateCollisionGroup(); // Negative groups suppress ragdoll self-contact.
@@ -92,6 +94,7 @@ private:
     void endGrab(b3BodyId body);
     b3WorldId world_{};
     std::unique_ptr<PhysicsImpacts> impacts_;
+    std::unique_ptr<WaterForces> waterForces_;
     std::unique_ptr<CorpseSettling> corpseSettling_;
     float accumulator_ = 0;
     int nextCollisionGroup_ = -1;

@@ -21,7 +21,9 @@ bool followScenarioRoute(ZombieInstance& instance, glm::vec3 destination, float 
     if (glm::length(glm::vec2(destination.x-start.x,destination.z-start.z)) <= 1e-4f) {
         return true;
     }
-    const auto step=moveScenarioTraveler(id,start,seconds,world,navigation,crowd,groundCache,contacts,travel,distant);
+    // Spend a shorter travel budget on submerged segments, including cached
+    // distant routes. Record actual velocity against the full elapsed time.
+    const auto step=moveScenarioTraveler(id,start,seconds*zombieWaterSpeed(start,world),world,navigation,crowd,groundCache,contacts,travel,distant);
     const auto& movement=step.movement;
     navigation.recordMovement(id,start,movement.feet,seconds);
     applyZombieLocomotion(instance,step.velocity,movement,walkSpeed,seconds);
@@ -37,8 +39,10 @@ void ZombieLayer::setSleepTravel(bool enabled, const CollisionWorld& world) {
         if (enabled || route.overridden || instances[id].removed || instances[id].ragdoll) continue;
         auto& instance = instances[id];
         auto feet = glm::vec3(instance.restRoot[3]);
-        if (const auto ground = world.groundAt(feet.x, feet.z, std::numeric_limits<float>::lowest(),
-                std::numeric_limits<float>::max(), true)) {
+        // A sleeper's route may finish under a bridge. Retain the lower
+        // support layer instead of snapping an immersed walker onto the deck.
+        const float ceiling = world.water().immersion(feet) > 0 ? feet.y + .4f : std::numeric_limits<float>::max();
+        if (const auto ground = world.groundAt(feet.x, feet.z, std::numeric_limits<float>::lowest(), ceiling, true)) {
             feet.y = ground->height;
             applyZombieLocomotion(instance, {}, {feet}, 1.2f, 0);
             publishMovement(id, true);
@@ -69,9 +73,13 @@ void ZombieLayer::updateScenarioRoutes(float seconds, const CollisionWorld& worl
             auto& instance = instances[id];
             if (route.finished || route.overridden || instance.removed || instance.ragdoll) continue;
             const auto start = glm::vec3(instance.restRoot[3]);
-            const auto step = navigation_->advanceSleep(id, start, elapsed, sleepers, sleepWakeDistanceMeters);
+            const auto step = navigation_->advanceSleep(id, start, elapsed*zombieWaterSpeed(start,world), sleepers, sleepWakeDistanceMeters);
             if (step.nearSleeper) { sleepTravelThreat_ = true; continue; }
-            const glm::vec3 feet{step.position.x, start.y, step.position.y};
+            glm::vec3 feet{step.position.x, start.y, step.position.y};
+            if (world.water().surface(feet.x,feet.z)) {
+                if (const auto ground = world.groundAt(feet.x,feet.z,std::numeric_limits<float>::lowest(),start.y+.4f,true))
+                    feet.y = ground->height;
+            }
             applyZombieLocomotion(instance, (step.position - glm::vec2(start.x,start.z)) / elapsed,
                 {feet,step.travel}, walkSpeed, elapsed);
             if (step.arrived) { route.finished = true; navigation_->reset(id); stopZombieLocomotion(instance); }

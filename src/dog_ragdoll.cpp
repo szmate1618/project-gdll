@@ -2,6 +2,7 @@
 #include "dog_ragdoll.hpp"
 #include "dog_layer.hpp"
 #include "physics_world.hpp"
+#include "water_forces.hpp"
 #include "physics_scene.hpp"
 #include "corpse_settling.hpp"
 #include "door_layer.hpp"
@@ -125,6 +126,7 @@ struct DogRagdoll::Impl {
             if (speed > 6) animatedVelocity *= 6/speed;
             b3Body_SetLinearVelocity(bodies[p],vector(dog.locomotionVelocity+animatedVelocity));
             world->trackBodyMotion(bodies[p],revision);
+            world->waterForces().limb(bodies[p],radius,half,p < 2 ? 880.f : 1080.f);
             world->corpseSettling().track(bodies[p]);
         }
         for (std::size_t p = 1; p < partCount; ++p) {

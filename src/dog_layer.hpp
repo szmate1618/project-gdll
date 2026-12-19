@@ -18,6 +18,7 @@
 namespace viewer {
 constexpr std::size_t maxDogs = 1500;
 constexpr float dogRadius = .25f, dogHeight = .9f;
+constexpr float dogSwimmingDepth = .41f; // Eyes sit 55 cm above the paw plane.
 // Meters per animation second. Actual travel / reference speed keeps playback
 // proportional when gameplay movement speeds change.
 constexpr float dogWalkAnimationSpeed = 1.2f, dogRunAnimationSpeed = 3.f;
@@ -120,6 +121,7 @@ private:
     bool prepareWanderStep(std::size_t id, const CollisionWorld& world, double now);
     void findFetchPart(std::size_t id, ZombieDetachedParts& parts, const CollisionWorld& world, double now);
     bool prepareFetchStep(std::size_t id, ZombieDetachedParts* parts, const CollisionWorld& world, double now);
+    void surfaceDog(std::size_t id, float dt, float waterHeight, const CollisionWorld& world);
     glm::vec3 move(std::size_t id, glm::vec3 desired, const CollisionWorld& world);
     glm::vec2 steeringDirection(std::size_t id, glm::vec2 targetOffset, const CollisionWorld& world);
 };

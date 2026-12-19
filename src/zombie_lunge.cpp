@@ -210,9 +210,10 @@ void stepZombieLunge(ZombieLunge& lunge, ZombieInstance& instance,
         if (lunge.phase == ZombieLunge::Phase::striking) {
             const float duration = std::min(remaining, std::max(0.f, zombieLungeSeconds - lunge.elapsed));
             if (!lunge.strikeStopped) {
+                const float speed = zombieLungeSpeed*zombieWaterSpeed(feet,world,{lunge.direction.x,lunge.direction.z});
                 const float distance = std::min(std::max(0.f, zombieLungeDistance - lunge.forwardTravel),
-                    zombieLungeSpeed * duration);
-                const auto movement = move(feet, feet + lunge.direction * distance, zombieLungeSpeed,
+                    speed * duration);
+                const auto movement = move(feet, feet + lunge.direction * distance, speed,
                     world, crowd, zombie, players, playerCount);
                 lunge.forwardTravel += movement.travel;
                 commit(instance, movement.feet, duration);
@@ -223,7 +224,7 @@ void stepZombieLunge(ZombieLunge& lunge, ZombieInstance& instance,
                         for (const auto& contact : world.contacts(movement.feet, ZombieCrowd::bodyRadius,
                                 ZombieCrowd::bodyHeight, .02f, zombieWallClearanceMeters))
                             if (std::abs(contact.normal.y) < .7f) { impact = contact.point; break; }
-                    if (impact) if (const auto noise = zombieImpactNoise(*impact,zombieLungeSpeed)) noises->push_back(*noise);
+                    if (impact) if (const auto noise = zombieImpactNoise(*impact,speed)) noises->push_back(*noise);
                 }
                 if (movement.contact && canZombieAttack(instance, *movement.contact, world, hitRays)) {
                     // This fallback has no hand animation. The cylinders touch

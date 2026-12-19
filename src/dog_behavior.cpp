@@ -25,6 +25,7 @@ int sight(const DogInstance& dog, const ZombiePlayer& player, const CollisionWor
          !zombiePlayerInFov(feet, glm::vec3(dog.root[2]), player.sightPoints()[0]))) return 0;
     int clear = 0;
     const auto points = player.sightPoints();
+    if (world.water().obscures(feet+glm::vec3(0,.55f,0),points[0])) return 0;
     for (std::size_t i = 0; i < player.sightPointCount(); ++i)
         if (world.lineOfSight(feet+glm::vec3(0,.55f,0), points[i])) ++clear;
     return clear == static_cast<int>(player.sightPointCount()) ? 2 : clear ? 1 : 0;
@@ -70,6 +71,15 @@ void DogLayer::updateBehavior(float dt, const std::vector<ZombiePlayer>& players
         }
         dog.walking = dog.running = false;
         auto feet = glm::vec3(dog.root[3]);
+        const auto water = world.water().surface(feet.x,feet.z);
+        const float depth = water ? water->immersion(feet.y) : 0;
+        const bool paddling = depth >= dogSwimmingDepth - .001f;
+        if (paddling) {
+            surfaceDog(id,dt,water->height,world);
+            feet = glm::vec3(dog.root[3]);
+            dog.walking = true;
+            dog.walkSeconds += dt;
+        }
         const ZombiePlayer* nearest = nullptr;
         float closest = std::numeric_limits<float>::max();
         for (const auto& player : players) {
@@ -157,7 +167,10 @@ void DogLayer::updateBehavior(float dt, const std::vector<ZombiePlayer>& players
         const auto horizontal = glm::vec2(destination.x-feet.x,destination.z-feet.z);
         const float distance = glm::length(horizontal);
         const bool strongTrail = hunting && behavior.hunt->phase == DogHunting::Phase::travel && behavior.hunt->strongScent;
-        const float speed = behavior.state == DogState::chasing || strongTrail ? 3.f : 1.2f;
+        const bool chasing = behavior.state == DogState::chasing || strongTrail;
+        const float flow = paddling && distance > .001f ? glm::dot(horizontal/distance,water->current) : 0;
+        const float speed = paddling ? (chasing ? 1.55f : 1.f) + flow :
+            (chasing ? 3.f : 1.2f)*(1-.35f*glm::smoothstep(.05f,dogSwimmingDepth,depth));
         float travel = std::min(speed*dt,distance);
         glm::vec2 routeVelocity(0);
         if (hunting) {
@@ -179,7 +192,7 @@ void DogLayer::updateBehavior(float dt, const std::vector<ZombiePlayer>& players
             if (hunting && !huntingNavigation_->movementClear(id,feet,next)) next = feet;
             const auto moved = glm::vec2(next.x-feet.x,next.z-feet.z);
             if (next != feet) {
-                dog.locomotionVelocity = (next-feet)/dt;
+                dog.locomotionVelocity += (next-feet)/dt;
                 // Physical progress is independent of the animation speed gate.
                 dog.root[3] = glm::vec4(next,1);
                 dog.transform = dog.root;
@@ -187,8 +200,8 @@ void DogLayer::updateBehavior(float dt, const std::vector<ZombiePlayer>& players
             }
             if (glm::length(moved) >= .1f*dt) {
                 face(dog,moved,dt,pi);
-                dog.walking = true; dog.running = speed > 1.2f;
-                dog.walkSeconds += glm::length(moved)/(dog.running ? dogRunAnimationSpeed : dogWalkAnimationSpeed);
+                dog.walking = true; dog.running = !paddling && speed > 1.2f;
+                if (!paddling) dog.walkSeconds += glm::length(moved)/(dog.running ? dogRunAnimationSpeed : dogWalkAnimationSpeed);
             }
         } else if (!roaming(behavior.state) && !behavior.sight && goalDistance <= 1e-4f) {
             behavior.state = DogState::idle; behavior.idleSince = now;

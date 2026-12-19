@@ -1,4 +1,5 @@
 #include "physics_scene.hpp"
+#include "water_forces.hpp"
 #include "box_layer.hpp"
 #include "collision_world.hpp"
 #include "physics_world.hpp"
@@ -273,13 +274,19 @@ PhysicsScene::PhysicsScene(std::shared_ptr<PhysicsWorld> simulation, const Colli
     impl_->simulation = std::move(simulation);
     impl_->collision = &collision;
     impl_->minimum = minimum; impl_->maximum = maximum;
-    if (collision.windows())
-        impl_->simulation->registerStepCallbacks(impl_.get(),[p=impl_.get()]{p->syncWindows();},
-                                                [p=impl_.get()]{p->windowImpacts();});
+    if (collision.windows() || !collision.water().empty())
+        impl_->simulation->registerStepCallbacks(impl_.get(), [p=impl_.get()] {
+            if (p->collision->windows()) p->syncWindows();
+            if (!p->collision->water().empty())
+                p->simulation->waterForces().apply(p->collision->water(), PhysicsWorld::fixedStepSeconds);
+        }, [p=impl_.get()] {
+            if (p->collision->windows()) p->windowImpacts();
+        });
 }
 PhysicsScene::~PhysicsScene() {
     impl_->simulation->unregisterStepCallbacks(impl_.get());
 }
+const WaterWorld& PhysicsScene::water() const { return impl_->collision->water(); }
 void PhysicsScene::ensureGroundNear(glm::vec3 minimum, glm::vec3 maximum) {
     CellRange range;
     if (!horizontalRange(minimum, maximum, impl_->minimum, impl_->maximum, groundSectionSize, range)) return;

@@ -546,8 +546,10 @@ void World::step() {
                     player.controller.config().radius, player.controller.grounded(), false};
                 // Derive this from server-owned equipment and swing timing, never
                 // from the client's movement request.
+                command.movement.pitchDegrees = command.pitch;
                 command.movement.swingMovementScale = player.weapons.swingMovementScale(now);
                 const auto landing = player.controller.update(tickSeconds / inputs, command.movement, *scene_.collision);
+                player.vitals.drown(player.controller.drowningDamage());
                 if (viewer::receivePlayerLanding(player.vitals, landing))
                     player.controller.setMovementHealth(player.vitals.healthState());
                 const auto& controller = player.controller;
@@ -862,8 +864,9 @@ void World::step() {
         if (!sleepPlan_.state().inSleepSession(id)) continue;
         if (player.vitals.health() <= 0 || player.vitals.damageEvents() != player.sleepDamageEvents)
             sleepPlan_.wake(viewer::SleepWakeReason::Damage, now);
-        else if (sleepPlan_.state().asleep(id) &&
-            viewer::sleepThreatNearby(&scene_.zombies, player.controller.feet(), sleepThreatCandidates_))
+        else if (player.controller.water().swimming || player.controller.mouthSubmerged(*scene_.collision) ||
+                 (sleepPlan_.state().asleep(id) &&
+                  viewer::sleepThreatNearby(&scene_.zombies, player.controller.feet(), sleepThreatCandidates_)))
             sleepPlan_.wake(viewer::SleepWakeReason::Threat, now);
     }
     if (arena_) {

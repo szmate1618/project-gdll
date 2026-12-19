@@ -107,6 +107,13 @@ glm::vec3 resolve(glm::vec3 start, glm::vec3 desired, const CollisionWorld& worl
 }
 }
 
+float zombieWaterSpeed(glm::vec3 feet, const CollisionWorld& world, glm::vec2 heading) {
+    const auto sample = world.water().surface(feet.x,feet.z);
+    if (!sample) return 1;
+    const float immersed = std::clamp(sample->immersion(feet.y)/height,0.f,1.f);
+    return 1 - immersed*(.67f - .24f*glm::dot(heading,sample->current));
+}
+
 bool zombieHasPassingClearance(glm::vec3 feet, const CollisionWorld& world) {
     if (world.empty()) return true;
     struct Space { glm::vec3 feet; bool clear = true; } space{feet};

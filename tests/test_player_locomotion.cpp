@@ -25,6 +25,32 @@ glm::vec3 elbowDirection(const PlayerGaitPose& pose, int side) {
     return pose.hips * pose.chest * pose.sides[side].arm * glm::vec3(0, -1, 0);
 }
 
+void swimmingPose(const CollisionWorld& world) {
+    PlayerLocomotion motion(clips());
+    FPSState state;
+    state.water.swimming = true;
+    state.posture = 1;
+    state.feet = {0,4,0};
+    motion.reset(state,world);
+    glm::vec3 previous{};
+    float range = 0;
+    for (int i=0; i<120; ++i) {
+        if (i>=60) state.feet.z -= .02f;
+        motion.update(1.f/60,state,world);
+        const auto& pose = motion.pose();
+        const auto skin = playerSkinMatrices(pose,{});
+        const auto head = glm::vec3(skin[playerRig::head]*glm::vec4(0,1.7f,.04f,1));
+        require(std::abs(head.y-state.feet.y-1)<.12f, "Swim head left the controller waterline");
+        for (const auto& leg : pose.legs)
+            require(!leg.planted && std::abs(glm::distance(leg.knee,leg.ankle)-.43f)<.001f &&
+                    std::abs(glm::distance(leg.knee,leg.hip)-.43f)<.001f, "Swimmer planted or stretched a leg");
+        const auto elbow = elbowDirection(pose.gait,0);
+        if (i==60) previous=elbow;
+        if (i>60) range=std::max(range,glm::distance(elbow,previous));
+    }
+    require(range>.5f, "Swimming arm stroke was frozen");
+}
+
 void gaitSampling() {
     const auto& library = clips();
     const auto idle = library.sample(0, 0, 0);
@@ -1213,6 +1239,7 @@ void independentPlayers(const CollisionWorld& world) {
 int main() try {
     const viewer::CollisionWorld world(locomotion::course());
     const viewer::CollisionWorld visible(locomotion::course(true));
+    swimmingPose(world);
     gaitSampling();
     postureSampling();
     directionalSampling();

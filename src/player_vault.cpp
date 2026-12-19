@@ -54,7 +54,7 @@ VaultSample sample(const PlayerVault& path, float t, float radius, float tuckHei
         const float hold = ledge ? glm::mix(path.start.y, path.ledge.y - 1.50f, approach) : path.start.y;
         feet.y = glm::mix(hold, path.landing.y, lift) + .065f * lift * (1 - stand);
         const float tuck = std::min(1.f, (path.landing.y - path.start.y) / tuckHeight);
-        return {feet, tuck * lift * (1 - stand)};
+        return {feet, (path.fromWater ? 1.f : tuck * lift) * (1 - stand)};
     }
     const float approach = std::min(1.f, t / .52f);
     // Leave some forward velocity for the first stride on landing. Releasing
@@ -87,6 +87,7 @@ PlayerVault::Style PlayerVault::style() const {
 }
 
 bool PlayerVault::valid() const {
+    if (fromWater && (!climb || style() == Style::tailgate)) return false;
     const auto travel = horizontal(landing - start);
     const float distance = glm::length(travel);
     if (!(distance > .4f && distance < 2.4f)) return false;
@@ -119,7 +120,7 @@ std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const
         movementSpeed(input.run) < 1.f || groundNormal_.y < .96f) return {};
     const float angle = glm::radians(bodyYawDegrees_);
     const vec3 forward{std::cos(angle), 0, std::sin(angle)};
-    if (input.crouch && posture_ == 1 && allowClimb && world.vehicles()) {
+    if (!water_.swimming && input.crouch && posture_ == 1 && allowClimb && world.vehicles()) {
         const auto gate = world.vehicles()->tailgate(feet_, forward, reach);
         if (!gate || gate->y - feet_.y > jumpVelocity * jumpVelocity / (2 * config_.gravity) + 1.7f) return {};
         auto end = *gate + gateInset * forward;
@@ -130,7 +131,7 @@ std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const
         if (path.valid() && vaultClear(path, world)) return path;
         return {};
     }
-    if (posture_ != 0 || input.crouch) return {};
+    if ((posture_ != 0 && !water_.swimming) || input.crouch) return {};
     const auto right = glm::cross(forward, up);
     const auto speed = glm::length(horizontalVelocity_);
     if (speed > .5f && glm::dot(horizontalVelocity_, glm::vec2(forward.x, forward.z)) < .8f * speed)
@@ -143,7 +144,7 @@ std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const
     if (!near || glm::dot(near->normal, forward) > -.95f) return {};
     const auto far = world.staticSurface(near->point + (maxDepth + .01f) * forward, near->point + .03f * forward);
     const bool climb = !far;
-    if (climb && !allowClimb) return {};
+    if ((climb && !allowClimb) || (!climb && water_.swimming)) return {};
     const float depth = climb ? platformInset + config_.radius + .10f : glm::distance(near->point, far->point);
     if (!climb && (glm::dot(far->normal, forward) < .95f || depth < .14f || depth > maxDepth)) return {};
 
@@ -187,7 +188,7 @@ std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const
         if (!hit || !walkable(hit->normal) || std::abs(hit->height - floor->height) > .065f) return {};
     }
     end.y = floor->height + (config_.radius + config_.skin) / floor->normal.y - config_.radius;
-    PlayerVault path{feet_, {near->point.x, support->height, near->point.z}, end, 0, climb};
+    PlayerVault path{feet_, {near->point.x, support->height, near->point.z}, end, 0, climb, water_.swimming};
     if (!path.valid()) return {};
     if (!vaultClear(path, world)) return {};
     return path;

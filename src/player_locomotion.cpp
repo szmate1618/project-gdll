@@ -84,9 +84,10 @@ void PlayerLocomotion::reset(const FPSState& player, PlayerGround ground) {
     pose_ = {};
     legInjury_ = playerLegInjury(player.injuryMovement);
     elapsed_ = 0;
+    swimPhase_ = swimDrive_ = 0;
     unsupportedTime_ = landingAge_ = landingStrength_ = 0;
     initialized_ = true;
-    pose_.airborne = !player.grounded;
+    pose_.airborne = player.water.swimming || !player.grounded;
     root_ = player.feet;
     crawlPhase_ = crawlWeight_ = 0;
     lastYaw_ = player.bodyYawDegrees;
@@ -131,7 +132,7 @@ bool PlayerLocomotion::update(float dt, const FPSState& player, PlayerGround gro
     }
     root_ = player.feet;
     elapsed_ += dt;
-    if (pose_.airborne && player.grounded) {
+    if (pose_.airborne && player.grounded && !player.water.swimming) {
         // Reacquire support immediately, retaining the airborne upper body
         // for the landing blend. Small drops need much less compression.
         pose_.airborne = false;
@@ -157,7 +158,7 @@ bool PlayerLocomotion::update(float dt, const FPSState& player, PlayerGround gro
         if (below && below->normal.y >= .7071f && (pose_.legs[0].planted || pose_.legs[1].planted))
             falling = false;
     }
-    if (player.vault || falling || (!player.grounded && player.verticalVelocity > 0))
+    if (player.water.swimming || player.vault || falling || (!player.grounded && player.verticalVelocity > 0))
         pose_.airborne = true;
     const auto velocity = glm::vec3(travel.x, 0, travel.z) / dt;
     pose_.speed = glm::length(velocity);
@@ -712,7 +713,8 @@ void PlayerLocomotion::solveLegs(float yaw, float dt, const FPSState& player, Pl
             }
         }
         vault(*path);
-    } else if (pose_.posture > 0) crouch(std::min(pose_.posture, 1.f));
+    } else if (player.water.swimming) swim(dt);
+    else if (pose_.posture > 0) crouch(std::min(pose_.posture, 1.f));
     if (pose_.posture > 1) crawl(dt, player, ground.world, pose_.posture - 1.f);
     else crawlPhase_ = crawlWeight_ = 0;
     const bool adjusted = result_.posture > 0 || player.vault || result_.vaultSupport > 0;

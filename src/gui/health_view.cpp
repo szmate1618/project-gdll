@@ -58,7 +58,7 @@ constexpr std::array<BodyRegion, 29> body{{
 static_assert(body.size() == static_cast<std::size_t>(InjuryBodyPart::None));
 constexpr std::array<const char*, static_cast<std::size_t>(InjuryType::Count)> injuryNames{
     "Cut", "Abrasion", "Puncture", "Bruise", "Blunt trauma", "Sprain", "Strain",
-    "Dislocation", "Fracture", "Crush", "Burn", "Blood loss", "Minor bruises"
+    "Dislocation", "Fracture", "Crush", "Burn", "Blood loss", "Minor bruises", "Oxygen deprivation"
 };
 
 std::string encode(const std::string& text) { return Rml::StringUtilities::EncodeRml(text); }

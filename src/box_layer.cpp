@@ -1,4 +1,5 @@
 #include "box_layer.hpp"
+#include "water_forces.hpp"
 #include "collision_world.hpp"
 #include "collision_box.hpp"
 #include "physics_world.hpp"
@@ -37,10 +38,6 @@ glm::vec3 colliderEnvelope(const std::vector<PropCollider>& parts) {
     }
     if (glm::any(glm::greaterThan(half,glm::vec3(2)))) throw std::invalid_argument("Prop colliders exceed the 4 metre body limit");
     return half;
-}
-double colliderVolume(const PropCollider& part) {
-    const auto h=glm::dvec3(part.halfExtents);
-    return part.shape==PropColliderShape::Sphere ? 4.1887902047863905*h.x*h.x*h.x : 8*h.x*h.y*h.z;
 }
 float colliderVolume(const std::vector<PropCollider>& parts) {
     double volume=0;
@@ -209,7 +206,7 @@ struct BoxLayer::Impl {
         BoxPose retiredPose{};
         std::vector<PropCollider> parts;
         std::vector<b3ShapeId> shapes;
-        float mass = 0;
+        float mass = 0, displacement = 0;
     };
     std::shared_ptr<PhysicsWorld> world;
     std::vector<std::unique_ptr<Entry>> entries;
@@ -262,6 +259,7 @@ std::size_t BoxLayer::addCompound(glm::vec3 center,const std::vector<PropCollide
     const float volume=colliderVolume(parts);
     if (!finite(center) || !finite(motion.velocity) || !finite(motion.angularVelocity) ||
         !std::isfinite(glm::length(motion.rotation)) || std::abs(glm::length(motion.rotation)-1)>.001f ||
+        !std::isfinite(motion.displacement) || motion.displacement<0 ||
         !std::isfinite(motion.mass) || motion.mass<0 || !std::isfinite(motion.friction) || motion.friction<0 ||
         !std::isfinite(motion.linearDamping) || motion.linearDamping<0 ||
         !std::isfinite(motion.angularDamping) || motion.angularDamping<0)
@@ -272,6 +270,7 @@ std::size_t BoxLayer::addCompound(glm::vec3 center,const std::vector<PropCollide
     entry->owner=impl_.get(); entry->halfExtents=half; entry->index=index;
     entry->damping={motion.linearDamping,motion.angularDamping};
     entry->mass=motion.mass>0 ? motion.mass : glm::clamp(volume*70.f,8.f,55.f);
+    entry->displacement=motion.displacement;
     entry->parts=massedColliders(parts,entry->mass);
     auto definition=b3DefaultBodyDef();
     definition.type=b3_dynamicBody; definition.position={center.x,center.y,center.z};
@@ -289,6 +288,7 @@ std::size_t BoxLayer::addCompound(glm::vec3 center,const std::vector<PropCollide
     impl_->entries.push_back(std::move(entry));
     impl_->categories|=motion.filter.categoryBits;
     impl_->world->trackBodyMotion(body,impl_->revision);
+    impl_->world->waterForces().prop(body,parts,motion.displacement);
     ++impl_->revision;
     return index;
 }
@@ -317,6 +317,7 @@ void BoxLayer::replaceColliders(std::size_t index,const std::vector<PropCollider
     b3Body_ApplyMassFromShapes(entry.body);
     entry.parts=std::move(replacement); entry.halfExtents=half; entry.mass=mass;
     entry.shapes=std::move(replacementShapes);
+    impl_->world->waterForces().prop(entry.body,entry.parts,entry.displacement);
     b3Body_SetAwake(entry.body,true);
     ++impl_->revision;
 }

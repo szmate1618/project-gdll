@@ -15,6 +15,7 @@ namespace viewer {
 class Camera;
 class DoorLayer;
 class CollisionWorld;
+class WaterWorld;
 class PhysicsScene;
 class Canopy;
 class NailPlacement;
@@ -129,6 +130,7 @@ private:
     bool grabbed(std::size_t index) const;
     void remove(std::size_t index);
     void prepareLiquids();
+    void wetCloth(const WaterWorld& water);
     void attachLiquidOpening(std::size_t index);
     void refreshAbsorbentShapes(std::size_t index);
     static Item withoutWallMount(const Item& item);
@@ -137,6 +139,7 @@ private:
     bool absorbLiquid(const PhysicsProp& prop, b3ShapeId shape, std::string_view liquidId);
     BoxLayer bodies_;
     std::vector<GroundItem> entries_;
+    std::set<std::size_t> absorbentItems_; // Body indices with at least one cloth collider.
     std::map<std::uint64_t, std::unique_ptr<PhysicsMount>> mounts_;
     std::map<std::uint64_t,std::unique_ptr<Canopy>> canopies_;
     std::uint64_t nextId_ = 1;

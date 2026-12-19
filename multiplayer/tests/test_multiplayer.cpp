@@ -685,6 +685,78 @@ void swingMovementPrediction() {
         client.outstanding() == 70,
         "Reconciliation must replay the captured swing caps through braking, a full stop, and recovery");
 }
+void swimPrediction() {
+    using namespace multiplayer;
+    auto model = ground();
+    auto water = model.draws.front();
+    water.name = "water_surface_test";
+    water.transform[3].y = 3;
+    model.draws.push_back(water);
+    viewer::CollisionWorld collision(model);
+    viewer::FPSController server;
+    server.teleport({0,1.5f,0});
+    auto initial = server.movementState();
+    initial.injuryMovement.stroke = .65f;
+    server.restoreMovement(initial);
+    PlayerState state; state.id = 1; state.movement = initial;
+    Prediction client; client.reconcile(state,collision);
+    for (int tick=0; tick<60; ++tick) {
+        Command command;
+        command.movement.forward = 1;
+        command.pitch = -55;
+        client.advance(command,collision);
+        if (tick < 30) {
+            command.movement.pitchDegrees = command.pitch;
+            server.update(tickSeconds,command.movement,collision);
+        }
+    }
+    const auto expected = client.controller().movementState();
+    require(expected.water.swimming && expected.water.breath < viewer::PlayerWater::fullBreath &&
+            client.eye().y < 2.8f, "Looking down did not initiate a dive");
+    state.resolved = 30; state.movement = server.movementState();
+    Snapshot snapshot; snapshot.players.push_back(state);
+    const auto bytes = encode(snapshot);
+    client.reconcile(std::get<Snapshot>(decode(bytes.data(),bytes.size())).players.front(),collision);
+    const auto actual = client.controller().movementState();
+    require(glm::distance(actual.feet,expected.feet)<1e-5f && actual.water.breath == expected.water.breath &&
+            actual.injuryMovement.stroke == .65f, "Swim prediction diverged on replay");
+    snapshot.players.front().movement.injuryMovement.stroke = .1f;
+    rejects([&] { encode(snapshot); }, "Invalid stroke strength accepted");
+    snapshot.players.front().movement = state.movement;
+    snapshot.players.front().movement.water.breath = -1;
+    rejects([&] { encode(snapshot); }, "Negative breath accepted");
+    snapshot.players.front().movement.water = {};
+    snapshot.players.front().movement.water.distress = 1;
+    rejects([&] { encode(snapshot); }, "Invalid drowning timer accepted");
+}
+void serverDrowning(const std::filesystem::path& asset) {
+    using namespace multiplayer;
+    Options options; options.map = asset; options.trees = options.forests = false; options.zombieCount = 0;
+    Scene scene(options);
+    scene.model = ground();
+    auto water = scene.model.draws.front();
+    water.name = "water_surface_test";
+    water.transform[3].y = 4;
+    scene.model.draws.push_back(water);
+    scene.collision = std::make_unique<viewer::CollisionWorld>(scene.model, std::vector<viewer::TrunkCollider>{}, scene.doors.get());
+    scene.spawnEye = {0,1.7f,0};
+    World world(scene);
+    const auto id = world.join();
+    auto& player = const_cast<ServerPlayer&>(world.players().at(id));
+    auto movement = player.controller.movementState();
+    movement.water.breath = 0;
+    movement.water.distress = .98f;
+    player.controller.restoreMovement(movement);
+    for (int i=0; i<10; ++i) world.step();
+    const auto bytes = encode(world.snapshot(id));
+    const auto snapshot = std::get<Snapshot>(decode(bytes.data(),bytes.size()));
+    const auto& state = snapshot.players.front();
+    require(state.movement.water.swimming && state.movement.water.breath == 0 &&
+            state.health > .89f && state.health < .91f && state.medical &&
+            state.medical->injuries().size() == 1 && state.medical->injuries().front().type() == viewer::InjuryType::Hypoxia,
+            "The server must apply and replicate one hypoxia injury as air runs out");
+}
+
 void leanPrediction() {
     using namespace multiplayer;
     const auto model = ground(); viewer::CollisionWorld collision(model);
@@ -2342,11 +2414,12 @@ void inputRecovery(const std::filesystem::path& asset) {
 }
 int main(int argc, char** argv) {
     try {
-        protocol(); bindingLineProtocol(); playerHealthProtocol(); playerAttributesProtocol(); fragments(); prediction(); muscleMassPrediction(); injuryPrediction(); seatedExertionPrediction(); leanPrediction(); swingMovementPrediction(); partialPosturePrediction(); predictionPresentation(); physicsPoses(); multiplayerPerception(); occludedShooting();
+        protocol(); bindingLineProtocol(); playerHealthProtocol(); playerAttributesProtocol(); fragments(); prediction(); muscleMassPrediction(); injuryPrediction(); seatedExertionPrediction(); swimPrediction(); leanPrediction(); swingMovementPrediction(); partialPosturePrediction(); predictionPresentation(); physicsPoses(); multiplayerPerception(); occludedShooting();
         if (argc != 2) throw std::runtime_error("Test asset argument missing");
         for (auto crossing : {Crossing::jump, Crossing::run, Crossing::climb, Crossing::ledge})
             vaultPrediction(argv[1], crossing);
         remotePostureInterpolation(argv[1]); bindingPreviewMatchesDisplayedProps(argv[1]); triggerResets(argv[1]); serverCommands(argv[1]); replicationViewOrdering(argv[1]); catchUpWeapons(argv[1]); queuedInputTimeout(argv[1]); inputRecovery(argv[1]); serverObjectHandling(argv[1]); serverCraftingGestures(argv[1]); serverBindingSnapshots(argv[1]); serverAutomaticObjectThrows(argv[1]); temporaryObjectHandling(argv[1]); serverGrenades(argv[1]); serverMolotov(argv[1]); serverMolotov(argv[1],true); serverChargedGrenades(argv[1]); serverUndergrowth(argv[1]); serverMedical(argv[1]); serverInventoryAmmo(argv[1]); serverGroundInventory(argv[1]); serverGroundShortcuts(argv[1]); serverHandInventory(argv[1]);
+        serverDrowning(argv[1]);
         serverEditableHotbar(argv[1]);
         std::cout << "Multiplayer core checks passed\n"; return 0;
     }

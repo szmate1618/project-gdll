@@ -44,6 +44,7 @@ struct BoxSpawnMotion {
     std::string acoustics = "crate";
     float acousticScale = 1; // Uniform instance scale, independent of mass.
     std::uint64_t materialId = 0; // Explicit surface classification; unknown by default.
+    float displacement = 0; // Cubic metres. Zero uses the solid collider volume.
 };
 
 // Owns box-shaped dynamic props in the shared Y-up, meter-based simulation.

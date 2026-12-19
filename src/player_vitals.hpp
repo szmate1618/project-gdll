@@ -19,6 +19,13 @@ public:
     bool bleeding() const { return health_.bleeding(); }
     void advance(double seconds, const DayNightCycle& cycle, bool sleeping) { health_.advance(seconds, cycle, sleeping); }
 
+    bool drown(float fraction) {
+        if (!(fraction > 0) || health() <= 0) return false;
+        health_.addHypoxia(std::min(fraction, health() / attributes().baseStats().health));
+        ++damageEvents_;
+        return true;
+    }
+
     void birdContact(std::uint64_t pass, InjuryBodyPart part) {
         const auto fraction = std::min(health() / attributes().baseStats().health, .01f);
         if (fraction <= 0) return;

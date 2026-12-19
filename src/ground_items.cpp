@@ -122,6 +122,12 @@ std::uint64_t GroundItems::add(const Item& item, int quantity, std::optional<Wea
     motion.angularVelocity = angularVelocity;
     motion.acoustics = item.inventory().acoustics.empty() ? "crate" : item.inventory().acoustics;
     motion.mass = itemMassKg(item,quantity);
+    // A weapon's broad pickup box is mostly air. A bottle displaces its shell
+    // and enclosed volume even as pouring changes its mass.
+    if (item.hasTag("stake")) motion.displacement = motion.mass / 650.f;
+    else if (weapon) motion.displacement = motion.mass / 3200.f;
+    if (const auto& container = item.inventory().liquidContainer)
+        motion.displacement = .001f * container->capacityLitres;
     if (motion.mass<=0) throw std::invalid_argument("Cannot spawn an empty item stack");
     motion.friction = 1;
     motion.continuous = true;
@@ -238,7 +244,14 @@ void GroundItems::remove(std::size_t index) {
     liquidOpenings_.erase(entries_[index].id);
     canopies_.erase(entries_[index].id);
     bodies_.remove(index);
-    if (index + 1 < entries_.size()) entries_[index] = std::move(entries_.back());
+    absorbentItems_.erase(index);
+    if (index + 1 < entries_.size()) {
+        entries_[index] = std::move(entries_.back());
+        if (auto last = absorbentItems_.extract(entries_.size()-1)) {
+            last.value() = index;
+            absorbentItems_.insert(std::move(last));
+        }
+    }
     entries_.pop_back();
 }
 void GroundItems::reserve(std::uint64_t id, bool reserved) {
@@ -457,6 +470,7 @@ void GroundItems::removeBelow(float cutoffY) {
         if (bodies_.belowHeight(i, cutoffY)) remove(i); else ++i;
 }
 void GroundItems::prepare(PhysicsScene& scene, DoorLayer* doors) {
+    if (!replica_) wetCloth(scene.water());
     scene.prepare(bodies_);
     liquidEffects_->prepare(scene);
     bodies_.dampOnGroundContact(12, 14);

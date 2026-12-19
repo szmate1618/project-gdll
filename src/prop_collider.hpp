@@ -28,4 +28,8 @@ struct PropCollider {
     glm::quat rotation{1,0,0,0};
     float massKg = 0; // Component kg, scaled to the body total; zero uses legacy volume weighting.
 };
+inline double colliderVolume(const PropCollider& part) {
+    const auto h=glm::dvec3(part.halfExtents);
+    return part.shape==PropColliderShape::Sphere ? 4.1887902047863905*h.x*h.x*h.x : 8*h.x*h.y*h.z;
+}
 } // namespace viewer

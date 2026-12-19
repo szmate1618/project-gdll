@@ -26,6 +26,46 @@ vec3 floorPoint(const CollisionWorld& world, vec3 point, bool airborne) {
 
 } // namespace
 
+void PlayerLocomotion::swim(float dt) {
+    auto& pose = result_;
+    const auto weight = glm::smoothstep(0.f,1.f,pose.posture);
+    // Drive the stroke from solved travel so a swimmer pressing against a
+    // wall treads in place. Phase stays continuous through a change in pace.
+    const float drive = glm::smoothstep(.15f,1.35f,pose.speed);
+    swimDrive_ += (drive-swimDrive_)*(1-std::exp(-6.f*dt));
+    swimPhase_ = std::fmod(swimPhase_ + dt*(4.f+3.f*swimDrive_),6.2831853f);
+    const auto forward = facing(pose.torsoYaw)*front;
+    const auto across = facing(pose.torsoYaw)*left;
+    const float tilt = 18.f + 36.f*swimDrive_;
+    const auto hips = root_ - (.19f+.32f*swimDrive_)*forward +
+        (.27f+.21f*swimDrive_+.016f*std::sin(2*swimPhase_))*up;
+    pose.pelvis = glm::mix(pose.pelvis,hips,weight);
+    pose.pelvisYaw = pose.torsoYaw;
+    PlayerGaitPose stroke;
+    stroke.hips = pitch(tilt+6);
+    stroke.chest = pitch(-6) * glm::angleAxis(.11f*std::sin(swimPhase_),up);
+    stroke.head = pitch(-tilt*.9f);
+    for (int i=0; i<2; ++i) {
+        const float side = i ? -1.f : 1.f;
+        const float pull = side*std::sin(swimPhase_);
+        const float spread = side*std::cos(swimPhase_);
+        auto& arm = stroke.sides[i];
+        arm.arm = pitch(-tilt-44.f-(18.f+25.f*swimDrive_)*pull) *
+                  glm::angleAxis(side*(.72f-.32f*spread),front);
+        arm.forearm = pitch(-42.f-24.f*spread);
+        // Keep the kick behind the hips and the leg lengths in the same IK
+        // solve as other stances. Neither foot has a terrain contact lock.
+        auto& leg = pose.legs[i];
+        leg.planted = false;
+        const auto ankle = hips - (.23f+.45f*swimDrive_+.12f*spread)*forward +
+            side*(.19f+.06f*spread)*across - (.14f+.10f*pull)*up;
+        leg.ankle = glm::mix(leg.ankle,ankle,weight);
+        leg.foot.normal = glm::normalize(glm::mix(leg.foot.normal,up+1.6f*forward,weight));
+        leg.foot.yawDegrees = pose.torsoYaw;
+    }
+    pose.gait = blendGait(pose.gait,stroke,weight);
+}
+
 void PlayerLocomotion::crouch(float weight) {
     auto& pose = result_;
     auto& gait = pose.gait;

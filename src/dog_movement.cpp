@@ -56,6 +56,10 @@ Support support(glm::vec3& feet, const CollisionWorld& world, float ceiling, Wal
     auto supported = feet;
     supported.y = hit->height;
     if (!hit->terrain) supported.y += radius * (1 / hit->normal.y - 1) + skin / hit->normal.y;
+    // A swimmer tracks the surface over the bed. Never promote a submerged
+    // dog through an overhead slab or pull one down from a dry bridge.
+    if (const auto water = world.water().surface(feet.x,feet.z))
+        supported.y = std::max(supported.y,std::min(feet.y,water->height-dogSwimmingDepth));
     // Keep rounded-foot edge support until the entire capsule can descend.
     // Dropping to the ground under its center too early reenters the ledge.
     const bool descending=supported.y<feet.y;
@@ -94,6 +98,24 @@ glm::vec3 resolve(glm::vec3 start, glm::vec3 desired, const CollisionWorld& worl
     if (support(feet,world,start.y+stepHeight,cache,contacts) == Support::unavailable) return start;
     return clear(feet, world,0,contacts) ? feet : start;
 }
+}
+
+void DogLayer::surfaceDog(std::size_t id, float dt, float waterHeight, const CollisionWorld& world) {
+    auto& dog = instances[id];
+    const auto start = glm::vec3(dog.root[3]);
+    const float target = std::min(start.y+1.5f*dt,waterHeight-dogSwimmingDepth);
+    auto next = start;
+    // A dog can spawn on a submerged bed. Check the full ascent for clearance.
+    while (next.y < target) {
+        const float y = std::min(next.y+.08f,target);
+        if (y <= next.y || !clear({next.x,y,next.z},world,skin)) break;
+        next.y = y;
+    }
+    if (next.y == start.y) return;
+    dog.locomotionVelocity = (next-start)/dt;
+    dog.root[3] = glm::vec4(next,1);
+    dog.transform = dog.root;
+    spatial_.update(id,next);
 }
 
 glm::vec3 DogLayer::move(std::size_t id, glm::vec3 desired, const CollisionWorld& world) {

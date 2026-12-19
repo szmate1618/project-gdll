@@ -470,6 +470,26 @@ void riggedPlayers(const std::filesystem::path& screenshot) {
     scene.setNight(true);
     scene.setStreetlights(lamp.poles);
     render(1);
+    if (!screenshot.empty()) {
+        scene.setNight(false);
+        camera.setPosition({.55f,1,4.2f});
+        for (int i=0; i<3; ++i) {
+            auto& p = players[i];
+            p.vehicle = noVehicle;
+            p.movement = {};
+            p.movement.feet = {1.1f*(i-1),.3f,0};
+            p.yaw = p.movement.bodyYawDegrees = 90.f-45.f*i;
+            p.movement.water.swimming = true;
+            p.movement.posture = 1;
+            p.movement.stance = viewer::PlayerStance::Crouched;
+        }
+        for (int i=0; i<48; ++i) {
+            players[1].movement.feet.z += .012f;
+            players[2].movement.feet.x += .018f;
+            render(1.5+i/60.);
+        }
+        scene.writeScreenshot(screenshot.string()+"-swim.ppm");
+    }
     viewer::Renderer::checkErrors("rigged players, fallbacks and streetlights");
 }
 

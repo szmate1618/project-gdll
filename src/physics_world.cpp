@@ -1,4 +1,5 @@
 #include "physics_world.hpp"
+#include "water_forces.hpp"
 #include "frame_stage_profile.hpp"
 #include "physics_impacts.hpp"
 #include "corpse_settling.hpp"
@@ -41,6 +42,7 @@ PhysicsWorld::PhysicsWorld(const std::filesystem::path& acousticStorage) {
     if (!b3World_IsValid(world_)) throw std::runtime_error("Unable to create Box3D world");
     b3World_SetCustomFilterCallback(world_, allowShapeContact, this);
     try {
+        waterForces_ = std::make_unique<WaterForces>();
         impacts_ = std::make_unique<PhysicsImpacts>(world_, acousticStorage);
         corpseSettling_ = std::make_unique<CorpseSettling>(*this);
     }
@@ -82,6 +84,7 @@ void PhysicsWorld::trackBodyMotion(b3BodyId body, std::uint64_t& ownerRevision) 
     if (!result.second) throw std::logic_error("Physics body already has a motion owner");
 }
 void PhysicsWorld::untrackBodyMotion(b3BodyId body) {
+    waterForces_->remove(body);
     motionOwners_.erase(b3StoreBodyId(body));
     // Body owners call this before destruction, while its generation is valid.
     parkedProps_.erase(b3StoreBodyId(body));

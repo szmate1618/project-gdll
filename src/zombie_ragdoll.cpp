@@ -1,5 +1,6 @@
 #include "zombie_ragdoll.hpp"
 #include "corpse_settling.hpp"
+#include "water_forces.hpp"
 #include "physics_impacts.hpp"
 #include "physics_scene.hpp"
 #include "physics_world.hpp"
@@ -151,6 +152,8 @@ public:
             if (verticalAxis > 1e-5f)
                 halfLength = std::min(halfLength, std::max(0.0f, (clearance - radius) / verticalAxis));
             bodies_[part] = addBody(center, liveRotation, radius, halfLength, masses[part], collisionGroup);
+            simulation_.waterForces().limb(bodies_[part], radius, halfLength,
+                                           part == torso || part == pelvis ? 880.f : 1080.f);
             if (part == lowerArmLeft || part == lowerArmRight)
                 handPoints_[part == lowerArmRight] = b3Body_GetLocalPoint(bodies_[part], toB3Pos(current.tips[part]));
         }
@@ -304,6 +307,7 @@ public:
         poseHeld_ = true;
         for (const auto body : bodies_) {
             simulation_.corpseSettling().setEnabled(body, false);
+            simulation_.waterForces().enable(body, false);
         }
         // Stiffness scales with frequency squared: sqrt(5) times the original
         // 3 Hz makes these pose springs five times stiffer at the same inertia.
@@ -466,6 +470,7 @@ public:
         poseHeld_ = false;
         for (const auto body : bodies_) {
             simulation_.corpseSettling().setEnabled(body, true);
+            simulation_.waterForces().enable(body, true);
         }
         ++revision_;
     }

@@ -27,7 +27,7 @@ float FPSController::movementSpeed(bool run, float forward, float right) const {
     return baseMovementSpeed(run, forward, right) * attributes_.movementSpeedMultiplier() * multiplier;
 }
 
-glm::vec3 FPSController::updateHorizontalMovement(float dt, const FPSInput& input) {
+glm::vec3 FPSController::updateHorizontalMovement(float dt, const FPSInput& input, float wading, glm::vec2 current) {
     const float yaw = glm::radians(input.yawDegrees);
     const glm::vec2 forward(std::cos(yaw), std::sin(yaw));
     const glm::vec2 right(-forward.y, forward.x);
@@ -48,7 +48,10 @@ glm::vec3 FPSController::updateHorizontalMovement(float dt, const FPSInput& inpu
     movementIntent_ = intent;
     const float swingScale = std::isfinite(input.swingMovementScale) ?
         std::clamp(input.swingMovementScale, 0.f, 1.f) : 1.f;
-    const float targetSpeed = movementSpeed(input.run, input.forward, input.right) * swingScale;
+    // Footing holds a stationary wader in place. Walking upstream costs
+    // more of the available speed than moving with the same current.
+    const float resistance = wading * (.68f - .22f * glm::dot(intent, current));
+    const float targetSpeed = movementSpeed(input.run, input.forward, input.right) * swingScale * (1 - resistance);
     target *= targetSpeed;
     const float equipmentPenalty = playerEquipmentPenalties(equipmentMassKg_, attributes_.lowerBodyMuscleMass()).movement;
 

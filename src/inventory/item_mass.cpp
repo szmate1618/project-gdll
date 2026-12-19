@@ -30,7 +30,10 @@ float itemMassKg(const Item& item, int quantity) {
     if (quantity < 0 || ((inventory.stackable || inventory.liquidContainer) && quantity > inventory.maxStack))
         throw std::invalid_argument("Invalid item mass quantity");
     const double units = inventory.stackable ? double(quantity) / itemQuantityScale(inventory) : 1;
-    const double mass = inventory.model.massKg * units + (inventory.liquidContainer ?
+    // A soaked stack of loose cloth retains its dry weight again in water.
+    // Assembled props already store their measured component masses.
+    const bool wetCloth = inventory.stackable && item.hasTag("soaked_water") && item.hasTag("absorbent");
+    const double mass = inventory.model.massKg * units * (wetCloth ? 2 : 1) + (inventory.liquidContainer ?
         double(item.liquidFillLitres())*inventory.liquidContainer->densityKgPerLitre : 0);
     if (!std::isfinite(inventory.model.massKg) || inventory.model.massKg <= 0 ||
         !std::isfinite(mass) || mass > std::numeric_limits<float>::max())

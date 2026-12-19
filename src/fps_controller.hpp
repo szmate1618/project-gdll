@@ -52,6 +52,7 @@ struct FPSInput {
     bool toggleProne = false; // One press event, not the held key state.
     float swingMovementScale = 1; // Derived per update; scales the ordinary stance/direction speed cap.
     float lean = 0; // Held Q/E axis: -1 left, +1 right.
+    float pitchDegrees = 0; // From the same camera as yaw, used while swimming.
 };
 
 // One approved crossing in world metres. The ledge is the top of the
@@ -63,9 +64,21 @@ struct PlayerVault {
     glm::vec3 start{}, ledge{}, landing{};
     float progress = 0; // 0 at takeoff, 1 at touchdown.
     bool climb = false; // Pull up onto a platform or through a covered cargo gate.
+    bool fromWater = false; // Start a bank climb with legs tucked.
     Style style() const;
     bool hanging() const { return progress == hangProgress && style() == Style::ledge; }
     bool valid() const;
+};
+
+struct PlayerWater {
+    static constexpr float fullBreath = 25.f; // Resting seconds.
+    float breath = fullBreath;
+    float distress = 0; // Seconds toward the next oxygen deprivation damage event.
+    bool swimming = false;
+
+    bool valid() const {
+        return breath >= 0 && breath <= fullBreath && distress >= 0 && distress < 1;
+    }
 };
 
 // Complete movement state for network reconciliation; positions denote feet.
@@ -87,6 +100,7 @@ struct FPSState {
     float lean = 0; // Collision-limited upper body pose, [-1,1].
     std::optional<PlayerVault> vault;
     float vaultRunUp = 0; // Actual uninterrupted forward running distance, capped at one metre.
+    PlayerWater water;
 };
 
 // The strongest unsupported touchdown during a single update. Presentation
@@ -118,6 +132,10 @@ public:
     void setMovementHealth(const PlayerHealth& health) { injuryMovement_ = playerInjuryMovement(health); }
     void setMovementAttributes(const PlayerAttributes& attributes);
     void setEquipmentMassKg(float kilograms);
+    [[nodiscard]] const PlayerWater& water() const { return water_; }
+    [[nodiscard]] bool mouthSubmerged(const CollisionWorld& world) const;
+    // Fraction of base health lost during the latest update. Only authority applies it.
+    [[nodiscard]] float drowningDamage() const { return drowningDamage_; }
     [[nodiscard]] float maximumStamina() const { return exertion_.maximumStamina(attributes_.baseStats()); }
 
     [[nodiscard]] glm::vec3 feet() const { return feet_; }
@@ -162,7 +180,9 @@ private:
     [[nodiscard]] glm::vec2 groundSlope() const;
     bool changePosture(float posture, const CollisionWorld& world);
     void updateStance(float dt, bool crouch, const CollisionWorld& world);
-    glm::vec3 updateHorizontalMovement(float dt, const FPSInput& input);
+    glm::vec3 updateHorizontalMovement(float dt, const FPSInput& input, float wading, glm::vec2 current);
+    glm::vec3 swim(float dt, const FPSInput& input, float surface, glm::vec2 current);
+    void breathe(float dt, const FPSInput& input, const CollisionWorld& world);
     float baseMovementSpeed(bool run, float forward, float right) const;
 
     FPSConfig config_;
@@ -171,6 +191,8 @@ private:
     float verticalVelocity_ = 0.0F;
     glm::vec2 horizontalVelocity_{0};
     PlayerExertion exertion_;
+    PlayerWater water_;
+    float drowningDamage_ = 0;
     PlayerInjuryMovement injuryMovement_;
     PlayerAttributes attributes_;
     float equipmentMassKg_ = 0;

@@ -231,7 +231,7 @@ void movement(Wire& w, viewer::FPSState& s) {
         if (w.reading) s.vault.emplace();
         auto& path = *s.vault;
         w.vector(path.start); w.vector(path.ledge); w.vector(path.landing); w.number(path.progress);
-        w.flag(path.climb);
+        w.flag(path.climb); w.flag(path.fromWater);
         if (!path.valid() || s.grounded || (s.posture > 1 && path.style() != viewer::PlayerVault::Style::tailgate))
             throw std::runtime_error("Invalid player vault");
     } else if (w.reading) s.vault.reset();
@@ -240,7 +240,10 @@ void movement(Wire& w, viewer::FPSState& s) {
     w.number(s.movementIntent.x); w.number(s.movementIntent.y);
     w.number(s.injuryMovement.speed); w.number(s.injuryMovement.forwardAcceleration);
     w.number(s.injuryMovement.leftAcceleration); w.number(s.injuryMovement.rightAcceleration);
+    w.number(s.injuryMovement.stroke);
     if (!s.injuryMovement.valid()) throw std::runtime_error("Invalid player injury movement state");
+    w.flag(s.water.swimming); w.number(s.water.breath); w.number(s.water.distress);
+    if (!s.water.valid() || (s.water.swimming && s.vault)) throw std::runtime_error("Invalid player water state");
     w.number(s.equipmentMassKg);
     if (s.equipmentMassKg < 0) throw std::runtime_error("Invalid player equipment mass");
     if (!s.exertion.valid(s.attributes.baseStats()) || glm::length(s.movementIntent) > 1.001f)

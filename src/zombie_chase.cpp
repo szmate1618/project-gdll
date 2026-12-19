@@ -109,7 +109,7 @@ bool moveZombieToward(ZombieInstance& instance, const AnimatedModel& /*asset*/,
     // followers side by side into a narrow opening. This is a contact query,
     // never a new line-of-sight observation or a change to target memory.
     if (direction != forward && !zombieHasPassingClearance(start, world)) direction = forward;
-    const float step = std::min(speed * seconds, distance);
+    const float step = std::min(speed * zombieWaterSpeed(start,world,direction) * seconds, distance);
     const auto movement = moveZombieBody(start,
         start + glm::vec3(direction.x * step, 0, direction.y * step), world, crowd, id, groundCache, contactCache);
     if (doorContact) *doorContact = movement.doorContact;

@@ -19,6 +19,9 @@ struct ZombieMovement {
     std::optional<glm::vec3> doorContact = std::nullopt;
 };
 
+// Scale intentional locomotion, leaving geometric movement probes unchanged.
+float zombieWaterSpeed(glm::vec3 feet, const CollisionWorld& world, glm::vec2 heading = {});
+
 // Local spreading needs 3 m of extra horizontal scene clearance. Query nearby
 // contacts, ignoring floors/ceilings; no visibility tests or crowd mutation.
 bool zombieHasPassingClearance(glm::vec3 feet, const CollisionWorld& world);

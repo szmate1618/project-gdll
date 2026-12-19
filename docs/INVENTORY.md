@@ -430,6 +430,12 @@ or `soaked_alcohol`. Liquid containers declare their material using
 `[liquid_container].liquid_id`; omitted IDs retain the gasoline default.
 Dry and soaked cloth stacks remain separate so merging cannot erase their state.
 
+Dropping absorbent cloth into [mapped water](VIEWER.md#water-queries-and-floating-objects)
+also adds `soaked_water` to the item and the submerged part. Loose absorbent
+stacks such as rags and bandages weigh twice their dry mass on the ground and
+after pickup. Repeated contact keeps that same weight. Cloth attached to a
+crafted object receives the tag and retains its configured component mass.
+
 An equipped item containing gasoline- or alcohol-soaked cloth uses the affected
 part as a torch flame and light source in place of the flashlight. Water-soaked
 cloth retains its tag without igniting. Switching items restores the player's

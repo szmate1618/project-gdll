@@ -67,6 +67,13 @@ speed (1.2 m/s walk, 3 m/s run), so later gameplay speed changes proportionally
 change playback without rebaking. Pursuit and investigation stop when players
 leave; wandering and fetching continue independently of player presence.
 
+In [mapped water](VIEWER.md#wading-swimming-and-diving), dogs slow in the
+shallows and paddle once the water reaches 41 cm above the paws. They rise
+toward the surface where there is headroom, keeping the eyes about 14 cm
+above still water. Paddling uses the walk cycle at a steady cadence. Speed
+is 1 m/s while investigating and 1.55 m/s in pursuit, adjusted for flow along
+the route. A submerged observer or target limits sight to 4 m.
+
 The run is an offline, automatically retargeted CC0 motion from
 [Petrov_the_blind's PSX dog](https://petrov-the-blind.itch.io/3d-running-dog-low-res-psx).
 Blender fits its paw trajectories to our existing leg chains with a two-link IK

@@ -2,6 +2,7 @@
 
 #include "model.hpp"
 #include "doorway.hpp"
+#include "water_world.hpp"
 
 #include <array>
 #include <cstddef>
@@ -139,6 +140,9 @@ public:
     CollisionWorld& operator=(CollisionWorld&&) noexcept;
     CollisionWorld(const CollisionWorld&) = delete;
     CollisionWorld& operator=(const CollisionWorld&) = delete;
+
+    const WaterWorld& water() const;
+    std::optional<WaterColumn> waterColumn(float x, float z) const;
 
     // Install once, after door splitting and before constructing visibility or physics meshes.
     void enableWindows(Model& model);
