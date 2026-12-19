@@ -1,7 +1,7 @@
-# Gödöllő crop fields
+# Gödöllő fields, hedges, reedbeds and scrub
 
 This optional standalone viewer layer depicts a summer landscape. The field
-boundaries are mapped. **Every crop choice in this snapshot is an estimate.**
+boundaries are mapped. **Every crop choice in this dataset is an estimate.**
 Walking, collision, AI vision, projectiles, and the multiplayer map are unchanged.
 
 ```sh
@@ -12,9 +12,13 @@ cmake --build build --target godollo_viewer -j4
 
 Preparation reads the published GLB and the cached OSM extract named by that
 map. It only writes `osm/crops.json` beside the GLB. Rerun after changing the
-map or the source outlines. Use `--map`, `--config` and `--input` for alternate
-inputs. The loader checks the map SHA-256, CRS and projected origin before
-building any render geometry. Removing `--crops` skips the entire layer.
+map, the adjacent `water.glb` or the source outlines. Use `--map`, `--config`,
+`--input` (farmland) and `--cover` (other plants) for alternate inputs.
+The loader checks the map SHA-256, CRS and projected origin before building
+any render geometry. Version 2 also checks the water companion's presence
+and SHA-256. Use `--fields-only` during preparation to reproduce the original
+version 1 layer. Both formats work with `--crops`. The viewer skips the layer
+unless you pass `--crops` or `--scrub-clumps`.
 
 | Place | Viewer spawn X Z in metres |
 | --- | --- |
@@ -25,11 +29,74 @@ building any render geometry. Removing `--crops` skips the entire layer.
 | Southwest sunflowers | `-817.742 1657.241` |
 | Tree line beside sunflowers | `-999.986 1341.475` |
 | Southern wheat | `-799.211 2367.334` |
+| Hedge beside the street | `1818.780 575.473` |
+| Úrréti-nád reedbed | `-1734 -2329` |
+| Scrub beside the stream | `299.300 1875.430` |
 
 Use `--no-ground-fog` for a clear view of the low ground. The
 [original benchmark](../../docs/benchmarks/crop-fields-2026-12-18.md) and
 [optimization results](../../docs/benchmarks/crop-overdraw-2026-12-18.md)
 include fixed angles and an in-game walk.
+
+## Mapped plant cover
+
+[cover.geojson](cover.geojson) contains the nine `barrier=hedge` ways,
+three `wetland=reedbed` polygons and seven `natural=scrub` areas intersecting
+the town in the cached October 2026 vegetation API tiles. It retains WGS84
+coordinates, OSM identifiers, relevant tags and multipolygon holes. The
+extract uses the same source and license as the farmland below. ©
+[OpenStreetMap contributors](https://www.openstreetmap.org/copyright),
+[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+
+Preparation clips around buildings, roads and railways. When `water.glb` is
+present, it projects the published water surfaces to exclude the full width
+of each stream and lake. The priority on overlaps is hedges, reeds, scrub,
+explicit crop tags and finally estimated crops. Only farmland marks tilled
+soil. Hedge dimensions, reed height, shrub spacing and individual species
+are visual estimates.
+
+* **Hedges** follow the mapped lines (754 m before clipping). A 1.1 m wide
+  buffer forms a continuous prism. Closed ways retain their open centres.
+  The top sits at 1.44 m and the leafy fringe reaches 1.72 m. Both persist
+  at close range. No internal walls divide adjacent cells.
+* **Reeds** cover 8.30 ha after exclusions. Two irregular sets of bowed strips
+  cross each other at ground level. Each strip spans up to 4.2 m and uses
+  the crop renderer's wind and near depth passes. Tall plumes extend above
+  a 1.27 m opaque canopy. The canopy remains visible from above and outside
+  the 12 m detail opening.
+* **Scrub** occupies 22.28 ha after exclusions. OSM IDs seed scattered
+  clumps of 11,414 shrubs in total. The [forest shrub atlas](../forests/README.md)
+  supplies two upright cards and a horizontal crown per bush. Blocks use
+  all three within 35 m of their bounds and just the dominant viewing axis
+  beyond that. A block can visibly change shape at the transition.
+
+The optional `--scrub-clumps` flag includes `--crops`. Beyond the same
+35 m cutoff it replaces groups of three or more overlapping shrubs with
+low, eight-triangle mounds textured with a warmer version of the forest
+canopy. Each member must overlap the central bush in the same 64 m block
+and mapped patch. If the outline misses a root or a corner has no terrain
+support, that group is skipped. Ungrouped bushes keep one card. This
+uses the opaque daytime shader. Night, dynamic lights and the short
+old-forest view use the original cards. See the [timings and visual
+tradeoffs](../../docs/benchmarks/scrub-clumps-2026-12-19.md).
+
+Daylight scrub uses a simpler lighting program by default, with or
+without distant clumps. If a visible block uses all three cards, the
+live shrub batch first writes
+the depth of leaves that pass the [alpha test](../../shaders/scrub_depth.frag).
+The colour pass draws the same geometry with an equal-depth test. It
+keeps the mask so overlapping cards still have holes. Distant-only
+batches skip the extra draw. Night, dynamic lights and restricted
+old-forest views keep the original shader. Use `--crops --no-fast-scrub`
+to force that shader in daylight too. See the [close scrub
+comparison](../../docs/benchmarks/near-scrub-2026-12-19.md).
+
+Hedges, reeds and scrub share the optional layer's culling, vegetation cache and draw
+order. The new plants cast no shadows and do not participate in collision,
+AI sight or foliage sounds. At shallow angles the reedbed can show straight
+edges and the top texture can repeat. The [eight cameras](../../tests/cover_views.txt)
+and [benchmark](../../docs/benchmarks/plant-cover-2026-12-18.md) cover the
+bank, dense interior, streets and scrubland.
 
 ## Boundaries and crop choices
 
@@ -75,7 +142,7 @@ estimates in the source to change the scene. See the [data notices](../../ATTRIB
 
 ## Rendering
 
-The six PNGs are original imagegen artwork. Transparent side views show
+The ten PNGs are original Imagegen artwork. Transparent side views show
 several plants per repeat. Separate opaque overhead textures tile across the
 canopy. Like the [tree and shrub cards](../forests/README.md), the sides use
 nearest texels, mipmaps, depth-writing cutouts and the game's unlit foliage
@@ -106,7 +173,7 @@ Both paths leave the original PNGs untouched.
   1.1 m laterally keep their full cutouts. The night and restricted forest
   shaders use one cutout band per strip. The forward renderer draws rows and
   canopies before the terrain to reject hidden fragments early.
-  The optional surface buffer draws crops after resolve. Canopies stamp the
+  The optional surface buffer draws crops after resolve. Farm canopies stamp the
   nearby soil mask and suppress grass tufts. The prototype casts no crop
   shadows. The moving boundary can still show a straight edge or pop, and
   the overhead pattern repeats across large parcels.

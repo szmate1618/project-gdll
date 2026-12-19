@@ -771,12 +771,19 @@ combinations with `--trees` overrides are errors. `--forests` was removed. See
 [vegetation selection](FORESTS.md#select-one-vegetation-source) and
 [OSM preparation](FORESTS.md#optional-openstreetmap-vegetation).
 
-For the optional [crop field prototype](../assets/crops/README.md), run
+For the optional [fields, hedges, reedbeds and scrub](../assets/crops/README.md), run
 `.venv/bin/python tools/prepare_crops.py` against the published map, then
 `./build/godollo_viewer output/godollo.glb --crops --spawn 1743.107 1625.182`
-to walk in the southeast maize. The standalone viewer draws the fields
-with any active vegetation preset. Both `--vegetation none` and `--no-trees`
-suppress crops. Crop cover is visual only.
+to walk in the southeast maize. Try `--spawn -1734 -2329` for Úrréti-nád
+or `--spawn 1818.780 575.473` for a roadside hedge. Rebuild the layer
+after adding or replacing `water.glb` so stream widths match the map.
+The standalone viewer draws this visual-only layer with any active
+vegetation preset. Both `--vegetation none` and `--no-trees` suppress it.
+Try `--spawn 303.76 1873.19` for scrub along the stream. In daylight the
+renderer draws nearby shrub depth before colour by default. Add
+`--no-fast-scrub` to compare with the original shader. The optional
+`--scrub-clumps` enables the layer and replaces overlapping bushes in
+distant blocks with low textured mounds. Gaps between groups stay open.
 
 For dense woodland, try `--vegetation-cache 10` in the standalone viewer.
 It reuses colour and depth beyond 10 m while the camera is still. The other

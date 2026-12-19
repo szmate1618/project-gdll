@@ -9,38 +9,42 @@
 #include <stdexcept>
 
 namespace viewer {
+namespace {
+const std::string cropFlags = "#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0\n#define TREE_CARDS 1\n#define CROP_SURFACE 1";
+const std::string dayFlags = cropFlags+"\n#define TOWN_DAYLIGHT 1";
+}
+
+void CropRenderer::Program::load(const std::filesystem::path& directory, const std::string& flags,
+                                 const char* fragment) {
+    if (id) return;
+    id = createShaderProgram(directory/"crop.vert",directory/fragment,flags);
+    uniforms = BasicShaderUniforms(id);
+    wind = glGetUniformLocation(id,"uCropWind");
+}
+
 CropRenderer::~CropRenderer() {
-    glDeleteProgram(columnProgram);
-    glDeleteProgram(rows.id);
-    glDeleteProgram(daylightRows.id);
-    glDeleteProgram(solidRows.id);
-    glDeleteProgram(roofs.id);
+    for (auto program : {columns.id,rows.id,daylightRows.id,solidRows.id,roofs.id,daylightScrub.id,scrubDepth.id})
+        glDeleteProgram(program);
     glDeleteVertexArrays(cropCount,vao.data());
     glDeleteBuffers(cropCount,instances.data());
 }
 
 void Renderer::loadCrops(const std::filesystem::path& map, const std::filesystem::path& textures,
-                         const Model& scene) {
+                         const Model& scene, CropRenderOptions options) {
     if (crops_) throw std::logic_error("Crop layer already loaded");
     crops_ = std::make_unique<CropRenderer>();
     auto& data = *crops_;
-    data.layer = loadCropLayer(map,textures,scene);
+    data.layer = loadCropLayer(map,textures,scene,options.scrubClumps);
+    data.useScrubClumps = options.scrubClumps;
+    if (!data.layer.columns.primitives[2*std::size_t(Crop::Scrub)+1].indices.empty())
+        setFastScrub(options.fastScrub);
     uploadModel(data.layer.columns,cropModel_);
     data.layer.columns = {};
-    const std::string defs = "#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0\n#define TREE_CARDS 1\n#define CROP_SURFACE 1";
-    const auto vertex = shaderDirectory_/"crop.vert", fragment = shaderDirectory_/"basic.frag";
-    data.columnProgram = createShaderProgram(vertex,fragment,defs+"\n#define CROP_COLUMN 1");
-    data.columns = BasicShaderUniforms(data.columnProgram);
-    const auto make = [&](CropRenderer::RowProgram& program,const std::string& flags) {
-        program.id = createShaderProgram(vertex,fragment,flags);
-        program.uniforms = BasicShaderUniforms(program.id);
-        program.wind = glGetUniformLocation(program.id,"uCropWind");
-    };
-    const auto day = defs+"\n#define TOWN_DAYLIGHT 1";
-    make(data.rows,defs);
-    make(data.daylightRows,day);
-    make(data.solidRows,day+"\n#define CROP_OPAQUE 1");
-    make(data.roofs,day+"\n#define CROP_COLUMN 1\n#define CROP_OPAQUE 1");
+    data.columns.load(shaderDirectory_,cropFlags+"\n#define CROP_COLUMN 1");
+    data.rows.load(shaderDirectory_,cropFlags);
+    data.daylightRows.load(shaderDirectory_,dayFlags);
+    data.solidRows.load(shaderDirectory_,dayFlags+"\n#define CROP_OPAQUE 1");
+    data.roofs.load(shaderDirectory_,dayFlags+"\n#define CROP_COLUMN 1\n#define CROP_OPAQUE 1");
 
     glGenVertexArrays(cropCount,data.vao.data());
     glGenBuffers(cropCount,data.instances.data());
@@ -70,6 +74,26 @@ void Renderer::setCropsEnabled(bool enabled) {
     if (worldShading_) worldShading_->invalidateGround();
 }
 
+void Renderer::setScrubClumps(bool enabled) {
+    if (!crops_) throw std::logic_error("No crop layer loaded");
+    if (enabled == crops_->useScrubClumps) return;
+    crops_->useScrubClumps = enabled;
+    if (distantCache_) distantCache_->invalidate();
+    invalidateVegetationCache();
+}
+
+void Renderer::setFastScrub(bool enabled) {
+    if (!crops_) throw std::logic_error("No crop layer loaded");
+    if (enabled == crops_->fastScrub) return;
+    if (enabled) {
+        crops_->daylightScrub.load(shaderDirectory_,dayFlags+"\n#define CROP_COLUMN 1");
+        crops_->scrubDepth.load(shaderDirectory_,"#define CROP_COLUMN 1","scrub_depth.frag");
+    }
+    crops_->fastScrub = enabled;
+    if (distantCache_) distantCache_->invalidate();
+    invalidateVegetationCache();
+}
+
 void CropRenderer::Batch::append(CropRange range) {
     if (!range.count) return;
     const auto bytes = range.first*sizeof(std::uint32_t);
@@ -85,7 +109,7 @@ namespace {
 // A boundary fragment can be up to half a diagonal from its cell centre.
 constexpr float queryRadius = cropRowRadius + .71f*cropCellMeters;
 bool overlapsRows(const CropBlock& block, glm::vec2 eye) {
-    return HorizontalVisibilityRange{{eye.x,-eye.y},queryRadius}.intersects(block.bounds);
+    return hasCropRows(block.crop) && HorizontalVisibilityRange{{eye.x,-eye.y},queryRadius}.intersects(block.bounds);
 }
 }
 
@@ -104,6 +128,9 @@ void CropRenderer::updateRows(glm::vec3 eye) {
         plantings.clear();
         return;
     }
+    // At elevated viewpoints the gaps between cutouts expose a square
+    // opening. Keep the reed canopy beneath the plumes when looking down.
+    aboveReeds = snap.y-*height > cropHeight(Crop::Reedbed)+.25f;
     // Keep only the handful of cells under the opening. The layer never
     // moves after load, so clipped fragments can use the cell as their key.
     for (auto it=plantings.begin(); it!=plantings.end();) {
@@ -117,9 +144,12 @@ void CropRenderer::updateRows(glm::vec3 eye) {
     const glm::ivec2 hi(glm::floor((en+cropRowRadius)/float(cropCellMeters)));
     for (int y=lo.y; y<=hi.y; ++y)
         for (int x=lo.x; x<=hi.x; ++x) missing += cropDetail({x,y},en);
-    for (auto id : visible)
-        for (const auto& cell : layer.blocks[id].cells)
+    for (auto id : visible) {
+        const auto& block = layer.blocks[id];
+        if (!hasCropRows(block.crop)) continue;
+        for (const auto& cell : block.cells)
             if (cell.full && cropDetail(cell.grid,en)) --missing;
+    }
     for (const auto id : visible) {
         const auto& block = layer.blocks[id];
         if (!overlapsRows(block,en)) continue;
@@ -181,6 +211,7 @@ void Renderer::drawCropRows() {
 void Renderer::drawCropColumns(const glm::mat4& projectionView, const OcclusionView* occlusion) {
     auto& data = *crops_;
     const bool live = staticPass_!=StaticPass::Far;
+    bool nearScrub = false;
     const glm::vec2 en = live ? glm::vec2(data.center->x,-data.center->z) : glm::vec2(0);
     data.layer.index.query(projectionView,data.visible,forestVisibilityRange(),treeCulling_);
     for (auto& batch : data.batches) {
@@ -190,9 +221,25 @@ void Renderer::drawCropColumns(const glm::mat4& projectionView, const OcclusionV
     for (const auto id : data.visible) {
         const auto& block = data.layer.blocks[id];
         if (!keepVegetationBounds(block.bounds) || (occlusion && occlusion->hides(block.bounds))) continue;
-        const bool local = live && !data.plantings.empty() && overlapsRows(block,en);
+        const bool local = live && !data.plantings.empty() && overlapsRows(block,en) &&
+                           !(block.crop==Crop::Reedbed && data.aboveReeds);
         auto* batch = &data.batches[2*static_cast<std::size_t>(block.crop)];
-        if (local) {
+        if (block.crop==Crop::Scrub) {
+            const bool merge = data.useScrubClumps && daylightTown_ && !forestViewRange_;
+            const auto draw = selectScrub(block,treeViewEye_,merge);
+            batch[0].append(draw.clumps);
+            batch[1].append(draw.cards);
+            const auto total = block.volume[1].count/18;
+            if (draw.cards.count == block.volume[1].count) {
+                nearScrub = true;
+                cropStats_.scrubNear += total;
+            } else {
+                cropStats_.scrubFar += draw.cards.count/6;
+                cropStats_.scrubMerged += total-draw.cards.count/6;
+                if (draw.clumps.count) cropStats_.scrubClumps += block.clumps;
+            }
+            cropStats_.scrubTriangles += (draw.cards.count+draw.clumps.count)/3;
+        } else if (local) {
             for (const auto& cell : block.cells) {
                 if (cropDetail(cell.grid,en) && block.crop!=Crop::Wheat) continue;
                 for (int i=0;i<2;++i) batch[i].append(cell.volume[i]);
@@ -207,15 +254,32 @@ void Renderer::drawCropColumns(const glm::mat4& projectionView, const OcclusionV
     for (std::size_t i=0;i<data.batches.size();++i) {
         auto& batch = data.batches[i];
         if (batch.counts.empty()) continue;
-        if (daylightTown_ && !forestViewRange_ && i%2==0)
-            bindBasicProgram(data.roofs.id,data.roofs.uniforms);
-        else bindBasicProgram(data.columnProgram,data.columns);
         const auto& mesh = cropModel_.meshes[i];
-        applyMaterial(cropModel_,mesh.material,false);
         glBindVertexArray(mesh.vao);
-        glMultiDrawElements(GL_TRIANGLES,batch.counts.data(),GL_UNSIGNED_INT,batch.offsets.data(),
-                            static_cast<GLsizei>(batch.counts.size()));
-        ++cropStats_.drawCalls;
+        const auto draw = [&](const CropRenderer::Program& program) {
+            bindBasicProgram(program.id,program.uniforms);
+            applyMaterial(cropModel_,mesh.material,false);
+            glMultiDrawElements(GL_TRIANGLES,batch.counts.data(),GL_UNSIGNED_INT,batch.offsets.data(),
+                                static_cast<GLsizei>(batch.counts.size()));
+            ++cropStats_.drawCalls;
+        };
+        const bool day = daylightTown_ && !forestViewRange_;
+        const bool scrub = day && data.fastScrub && i==2*std::size_t(Crop::Scrub)+1;
+        if (scrub && nearScrub && live) {
+            // Write the nearest leaf at each pixel before running the
+            // colour shader. Reuse exactly the same geometry and camera.
+            glColorMask(GL_FALSE,GL_FALSE,GL_FALSE,GL_FALSE);
+            draw(data.scrubDepth);
+            glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+            for (const auto count : batch.counts) cropStats_.scrubTriangles += count/3;
+            glDepthFunc(GL_EQUAL);
+            glDepthMask(GL_FALSE);
+            draw(data.daylightScrub);
+            glDepthMask(GL_TRUE);
+            glDepthFunc(sceneReversedDepth ? GL_GREATER : GL_LESS);
+        } else if (scrub) draw(data.daylightScrub);
+        else if (day && i%2==0) draw(data.roofs);
+        else draw(data.columns);
     }
     selectBasicShader(true);
 }

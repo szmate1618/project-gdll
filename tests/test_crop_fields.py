@@ -6,11 +6,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import trimesh
 from pyproj import Transformer
 from shapely import box, union_all
-from shapely.geometry import Polygon, mapping
+from shapely.geometry import LineString, Point, Polygon, mapping
 
-from src.crop_fields import fields, prepare_crops, render_cells
+from src.crop_fields import fields, prepare_crops, render_cells, scrub_clusters, water_footprint
 
 
 def feature(identifier, polygon, **tags):
@@ -50,6 +51,58 @@ class CropFieldsTest(unittest.TestCase):
         self.assertIn([-1, -1], cells)
         self.assertTrue(rebuild(cells).equals(land))
         self.assertEqual(len([c for c in cells if c[:2] == [1, 0]]), 2)
+
+    def test_closed_hedge_keeps_courtyard_and_crossing_clear(self):
+        line = LineString([(100, 200), (116, 200), (116, 212), (100, 212), (100, 200)])
+        cover = {"features": [feature("way/9", line, barrier="hedge")]}
+        road = box(6, -8, 8, 16)
+        hedge, = fields({"features": []}, frame(), road, cover)
+        self.assertEqual(hedge["crop"], "hedge")
+        shape = rebuild(hedge["cells"])
+        self.assertFalse(shape.covers(Point(10, 4)))
+        self.assertTrue(shape.covers(Point(16, 8)))
+        self.assertTrue(shape.covers(Point(-.5, 0)))
+        self.assertAlmostEqual(shape.intersection(road).area, 0)
+        self.assertAlmostEqual(shape.area, (2*(16+12)-4)*1.1)
+
+    def test_reedbed_excludes_pond_and_reserves_ground_before_farming(self):
+        pond = box(102, 202, 106, 206)
+        reeds = box(100, 200, 116, 216).difference(pond)
+        cover = {"features": [feature("relation/3", reeds, natural="wetland", wetland="reedbed"),
+                              feature("way/4", pond, natural="wetland", wetland="marsh")]}
+        farmland = {"features": [feature("way/5", box(112, 200, 124, 216), estimated_crop="maize")]}
+        bed, maize = fields(farmland, frame(), box(-8, -8, -4, -4), cover)
+        self.assertEqual(bed["crop"], "reedbed")
+        self.assertTrue(rebuild(bed["cells"]).equals(box(0, 0, 16, 16).difference(box(2, 2, 6, 6))))
+        self.assertTrue(rebuild(maize["cells"]).equals(box(16, 0, 24, 16)))
+
+    def test_scrub_clumps_are_stable_and_clear_exclusions(self):
+        area = box(-25, -25, 25, 25).difference(box(-8, -8, 8, 8))
+        bushes = list(scrub_clusters(area, "way/2"))
+        self.assertGreater(len(bushes), 20)
+        self.assertEqual(bushes, list(scrub_clusters(area, "way/2")))
+        self.assertNotEqual(bushes, list(scrub_clusters(area, "way/1")))
+        for x, y, scale, height, angle in bushes:
+            self.assertTrue(area.covers(Point(x, y).buffer(2.83*scale)))
+            self.assertTrue(0 < scale <= 1 and scale < height < 2)
+
+    def test_published_stream_width_excluded_in_east_north_metres(self):
+        scene = trimesh.Scene()
+        scene.metadata.update(schema="godollo.water", map_sha256="map")
+        # Local sheet in the viewer's X/Z plane, shifted by its scene node.
+        mesh = trimesh.Trimesh([[0, 0, 0], [4, 0, 0], [4, 0, -16], [0, 0, -16]],
+                               [[0, 1, 2], [0, 2, 3]], process=False)
+        scene.add_geometry(mesh, node_name="water_surface_1_0",
+                           transform=trimesh.transformations.translation_matrix([6, 12, 0]))
+        scene.add_geometry(mesh.copy(), node_name="bridge_slab_1_0")
+        data = scene.export(file_type="glb")
+        with self.assertRaisesRegex(ValueError, "match"):
+            water_footprint(data, "other")
+        water = water_footprint(data, "map")
+        self.assertTrue(water.equals(box(6, 0, 10, 16)))
+        cover = {"features": [feature("way/9", box(100, 200, 116, 216), wetland="reedbed")]}
+        bed, = fields({"features": []}, frame(), box(-8, -8, -4, -4), cover, water)
+        self.assertTrue(rebuild(bed["cells"]).equals(box(0, 0, 16, 16).difference(water)))
 
     def test_map_change_does_not_replace_published_layer(self):
         with tempfile.TemporaryDirectory() as temp:

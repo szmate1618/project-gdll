@@ -9,11 +9,14 @@ float cropHeight(Crop crop) {
     case Crop::Maize: return 2.30f;
     case Crop::Sunflower: return 1.86f;
     case Crop::Wheat: return .92f;
+    case Crop::Reedbed: return 2.12f;
+    case Crop::Hedge: return 1.72f;
     default: throw std::invalid_argument("Unknown crop");
     }
 }
 
 float cropCanopy(Crop crop) {
+    if (crop == Crop::Reedbed) return cropHeight(crop)*.6f;
     return cropHeight(crop)*(crop==Crop::Wheat ? .68f : .84f);
 }
 
@@ -39,7 +42,7 @@ glm::vec4 endpoint(glm::dvec2 p, float u, const ForestGround& ground) {
 
 // An opaque strip seals the cut between the local rows and the next column.
 // The same grid test on both sides of a block keeps internal walls hidden.
-void backing(const CropCell& cell, float height, const ForestGround& ground, CropPlanting& planting) {
+void backing(const CropCell& cell, Crop crop, const ForestGround& ground, CropPlanting& planting) {
     const auto& ring = cell.footprint.exterior;
     const auto lo = glm::dvec2(cell.grid)*cropCellMeters;
     for (std::size_t i=1;i<ring.size();++i) {
@@ -51,28 +54,26 @@ void backing(const CropCell& cell, float height, const ForestGround& ground, Cro
             if (a[d]==lo[d]+cropCellMeters) ++neighbour[d];
         }
         if (neighbour==cell.grid) continue;
-        const auto start = endpoint(a,0,ground), end = endpoint(b,float(glm::length(b-a)/4),ground);
+        const auto start = endpoint(a,0,ground);
+        const auto end = endpoint(b,float(glm::length(b-a)/(crop==Crop::Reedbed ? 5.9 : 4.)),ground);
         // Same texture as rows. Fill the gaps below the roof, leaving
         // a cutout fringe above it to break the straight silhouette.
-        planting.edges.push_back({{start,end,{(start.y+end.y)*.5f,height+.07f,-1,0}},neighbour});
+        const float mask = crop==Crop::Reedbed ? 0.f : -1.f;
+        planting.edges.push_back({{start,end,{(start.y+end.y)*.5f,cropHeight(crop)+.07f,mask,0}},neighbour});
     }
 }
-} // namespace
-
-CropPlanting plantCropCell(const CropCell& cell, const CropBlock& block, const ForestGround& ground) {
-    CropPlanting planting;
-    const float h = cropHeight(block.crop);
-    if (block.crop!=Crop::Wheat) backing(cell,h,ground,planting);
-    const auto axis = block.axis;
+void plantStrips(CropPlanting& planting, const CropCell& cell, Crop crop, glm::dvec2 axis,
+                 double spacing, const ForestGround& ground) {
+    const float h = cropHeight(crop);
+    const bool reeds = crop == Crop::Reedbed;
     const glm::dvec2 across(-axis.y,axis.x);
-    const double spacing = block.crop==Crop::Wheat ? .46 : tallRowSpacing;
     const auto center = (glm::dvec2(cell.grid)+.5)*cropCellMeters;
     const double offset = glm::dot(center,across);
     const int first = int(std::floor((offset-6)/spacing)), last = int(std::ceil((offset+6)/spacing));
     std::vector<double> cuts;
     for (int row=first;row<=last;++row) {
         const float variant = randomUnit(row);
-        const double line = (row+.38+.24*variant)*spacing;
+        const double line = (row+.5+(reeds ? .76 : .24)*(variant-.5))*spacing;
         cuts.clear();
         // Half-open scanline crossings pair up across holes and concave edges.
         const auto intersect = [&](const auto& ring) {
@@ -86,7 +87,7 @@ CropPlanting plantCropCell(const CropCell& cell, const CropBlock& block, const F
         intersect(cell.footprint.exterior);
         for (const auto& hole : cell.footprint.holes) intersect(hole);
         std::sort(cuts.begin(), cuts.end());
-        const float scale = (variant<.5f ? -1.f : 1.f) / (block.crop==Crop::Wheat ? 2.9f : 4.2f);
+        const float scale = (variant<.5f ? -1.f : 1.f) / (crop==Crop::Wheat ? 2.9f : reeds ? 5.9f : 4.2f);
         const auto position = [&](double u) { return axis*u + across*line; };
         for (std::size_t i=1;i<cuts.size();i+=2) {
             const double start=cuts[i-1], end=cuts[i];
@@ -98,15 +99,33 @@ CropPlanting plantCropCell(const CropCell& cell, const CropBlock& block, const F
                 // Keep the bases and UV phase fixed as the camera moves. One
                 // strip covers many plants, with a gentle kink in the middle.
                 // Keep roots on the clipped line at field edges and holes.
-                const float bow = (randomUnit(row+37)-.5f)*.4f;
+                const float bow = (randomUnit(row+37)-.5f)*(reeds ? 1.f : .4f);
                 const float bend = cell.full && forestContains(cell.footprint,mid+across*double(bow)) ? bow : 0.f;
                 const auto middle = endpoint(mid+across*double(bend),0,ground);
                 const auto a = endpoint(position(u),float(u)*scale+variant,ground);
                 const auto b = endpoint(position(v),float(v)*scale+variant,ground);
-                planting.plants.push_back({{a,b,{middle.y,h*(.93f+.13f*variant)+.07f,
+                const float height = h*(reeds ? .84f+.29f*variant : .93f+.13f*variant);
+                planting.plants.push_back({{a,b,{middle.y,height+.07f,
                                                .76f+.24f*randomUnit(row+7),bend}},row,line});
             }
         }
+    }
+}
+} // namespace
+
+CropPlanting plantCropCell(const CropCell& cell, const CropBlock& block, const ForestGround& ground) {
+    CropPlanting planting;
+    if (!hasCropRows(block.crop)) return planting;
+    if (block.crop!=Crop::Wheat) backing(cell,block.crop,ground,planting);
+    if (block.crop==Crop::Reedbed) {
+        // Two irregular families break the sight lines down planted aisles.
+        // Both directions use field coordinates so strips meet at cell seams.
+        const auto axis = block.axis;
+        const glm::dvec2 other(-axis.y, axis.x);
+        plantStrips(planting,cell,block.crop,axis,1.08,ground);
+        plantStrips(planting,cell,block.crop,.6*axis+.8*other,2.4,ground);
+    } else {
+        plantStrips(planting,cell,block.crop,block.axis,block.crop==Crop::Wheat ? .46 : tallRowSpacing,ground);
     }
     return planting;
 }
@@ -119,7 +138,17 @@ void appendCropRows(const CropPlanting& planting, const CropBlock& block, glm::v
     const int split = int(std::round(offset/tallRowSpacing));
     for (const auto& plant : planting.plants) {
         // A whole row shares a decision, even across a block boundary.
-        if (interior && block.crop!=Crop::Wheat) {
+        if (block.crop==Crop::Reedbed) {
+            // Thin both directions by distance to each strip. Keep all
+            // plumes at the camera and leave a sparse fringe near the seal.
+            const auto& s = plant.strip;
+            const glm::vec2 a(s.from.x,-s.from.z), b(s.to.x,-s.to.z);
+            const auto d = b-a;
+            const auto closest = a+d*glm::clamp(glm::dot(eye-a,d)/glm::dot(d,d),0.f,1.f);
+            const float distance = glm::length(eye-closest);
+            if ((interior && distance>3.7f) || (distance>4 && plant.row%2) || (distance>7 && plant.row%4))
+                continue;
+        } else if (interior && block.crop!=Crop::Wheat) {
             // Three rows either side leave the aisle open at eye height.
             if (plant.row < split-3 || plant.row >= split+3) continue;
         } else {

@@ -6,6 +6,7 @@
 #include "collision_world.hpp"
 #include "file_fingerprint.hpp"
 #include <json.hpp>
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstring>
@@ -315,6 +316,103 @@ void checkCropColumns() {
         catch (const std::runtime_error&) { rejected = true; }
         require(rejected,"Stale crop placement accepted");
     }
+
+    // Cover-only layers must not require unused farm textures. The side
+    // and canopy material slots stay fixed even when loaded out of order.
+    const auto assets = files.directory/"crops";
+    std::filesystem::create_directory(assets);
+    std::filesystem::create_directory(files.directory/"forests");
+    std::filesystem::copy_file(files.directory/"tile.png",files.directory/"forests/shrub.png");
+    for (auto name : {"hedge","reedbed"})
+        for (auto suffix : {".png","_top.png"})
+            std::filesystem::copy_file(files.directory/"tile.png",assets/(std::string(name)+suffix));
+    doc["version"] = 2;
+    doc["fields"] = Json::array({
+        {{"crop","scrub"},{"shrubs",{{12,18,.8,1.3,1.5}}}},
+        {{"crop","hedge"},{"row_radians",0},{"cells",{{2,1},{3,1}}}},
+        {{"crop","reedbed"},{"row_radians",1},{"cells",{{4,1}}}}});
+    std::ofstream(path)<<doc.dump();
+    const auto cover = viewer::loadCropLayer(files.map,assets,scene);
+    const auto& plants = cover.columns;
+    require(cover.blocks.size()==3 && plants.images.size()==5,"Unexpected plant batches or textures");
+    const auto& bush = plants.primitives.at(2*std::size_t(viewer::Crop::Scrub)+1);
+    require(bush.vertices.size()==12 && bush.indices.size()==18 && cover.blocks[0].volume[1].count==18,
+            "Scrub must use the three forest cards in one cutout batch");
+    const auto& bounds = cover.blocks[0].bounds;
+    require(std::abs(bounds.minimum.y-4.72f)<.001f && std::abs(bounds.maximum.y-6.02f)<.001f &&
+            std::abs(bounds.minimum.z+bounds.maximum.z+36.f)<.001f,"Scrub placement missed the slope or flipped north");
+    require(cover.blocks[1].volume[1].count==36,"Hedge retained internal tile walls");
+    require(cover.blocks[2].volume[0].count==6,"Reedbed lost its opaque canopy");
+    const auto& scrub = cover.blocks.front();
+    require(viewer::selectScrub(scrub,{12,6,-18},true).cards.count==18,"Lost nearby shrub cards");
+    for (int axis=0; axis<3; ++axis) {
+        glm::vec3 eye(0);
+        eye[axis] = 200;
+        const auto range = viewer::selectScrub(scrub,eye,true).cards;
+        require(range.count==6 && std::abs(bush.vertices.at(bush.indices.at(range.first)).normal[axis])>.7f,
+                "Distant scrub did not retain the best-facing card");
+    }
+    // Two groups and a solitary shrub share the same visibility block.
+    // The empty strip between the two groups must remain open.
+    auto clustered = doc;
+    clustered["fields"][0]["shrubs"] = {
+        {10,18,.8,1,0},{12,18,.8,1,0},{14,18,.8,1,0},
+        {28,18,.8,1,0},{30,18,.8,1,0},{32,18,.8,1,0},{45,18,.8,1,0}};
+    std::ofstream(path)<<clustered.dump();
+    std::filesystem::copy_file(files.directory/"tile.png",files.directory/"forests/top.png");
+    const auto trial = viewer::loadCropLayer(files.map,assets,scene,true);
+    const auto& group = trial.blocks.front();
+    const auto& volume = trial.columns.primitives.at(2*std::size_t(viewer::Crop::Scrub));
+    const auto& cards = trial.columns.primitives.at(2*std::size_t(viewer::Crop::Scrub)+1);
+    require(group.clumps==2 && !volume.indices.empty(),"Failed to separate overlapping shrub groups");
+    const auto close = viewer::selectScrub(group,{12,6,-18},true);
+    require(close.cards.count==7*18 && close.clumps.count==0,"Clumping changed nearby shrubs");
+    for (int axis=0; axis<3; ++axis) {
+        glm::vec3 eye(0);
+        eye[axis] = 200;
+        const auto control = viewer::selectScrub(group,eye,false);
+        const auto far = viewer::selectScrub(group,eye,true);
+        require(control.cards.count==7*6 && !control.clumps.count,"Scrub control lost individual bushes");
+        require(far.clumps.count==volume.indices.size() && far.cards.count==6,"Missing or duplicate distant scrub");
+        const auto& single = cards.vertices.at(cards.indices.at(far.cards.first));
+        require(single.position.x>42 && std::abs(single.normal[axis])>.7f,
+                "Isolated shrub lost its original facing card");
+    }
+    for (std::size_t i=0; i<volume.indices.size(); i+=3) {
+        const auto a = volume.vertices.at(volume.indices[i]).position;
+        const auto b = volume.vertices.at(volume.indices[i+1]).position;
+        const auto c = volume.vertices.at(volume.indices[i+2]).position;
+        require(glm::cross(b-a,c-a).y>0,"Clump would be culled from above");
+        const float left = std::min({a.x,b.x,c.x}), right = std::max({a.x,b.x,c.x});
+        require((left>=8 && right<=16) || (left>=26 && right<=34),"Clump filled a clearing");
+        for (auto v : {a,b,c}) {
+            const auto height = v.y-(.1f*v.x-.2f*v.z);
+            require(height>-.2f && height<=1.01f,"Clump missed the terrain slope");
+            require(glm::all(glm::greaterThanEqual(v,group.bounds.minimum)) &&
+                    glm::all(glm::lessThanEqual(v,group.bounds.maximum)),"Clump escaped block culling bounds");
+        }
+    }
+    // The small eastern neighbour overlaps but sits between two spokes
+    // outside the outline. None of the three bushes may disappear.
+    clustered["fields"][0]["shrubs"] = {
+        {10,18,.8,1,0},{12,18,1,1,0},{14.402,18.995,.53,1,0}};
+    std::ofstream(path)<<clustered.dump();
+    const auto missed = viewer::loadCropLayer(files.map,assets,scene,true);
+    const auto loose = viewer::selectScrub(missed.blocks.front(),{12,6,150},true);
+    require(loose.clumps.count==0 && loose.cards.count==18,"Clump dropped an outlying shrub");
+    doc["water_sha256"] = "missing";
+    std::ofstream(path)<<doc.dump();
+    bool staleWater = false;
+    try { (void)viewer::loadCropLayer(files.map,assets,scene); }
+    catch (const std::runtime_error&) { staleWater = true; }
+    require(staleWater,"Stale water clearance mask accepted");
+    doc.erase("water_sha256");
+    doc["fields"][0]["shrubs"][0][2] = -1;
+    std::ofstream(path)<<doc.dump();
+    bool invalid = false;
+    try { (void)viewer::loadCropLayer(files.map,assets,scene); }
+    catch (const std::runtime_error&) { invalid = true; }
+    require(invalid,"Negative shrub size accepted");
 }
 void checkShrubConfigurationCompatibility() {
     const Fixtures files;

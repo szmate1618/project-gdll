@@ -47,7 +47,9 @@ void main() {
         p.y = aShape.x;
         p.xz += across*aShape.w;
     }
-    bool seal = aShape.z < 0.;
+    // Both backings stay fixed. Reeds (zero) have dense bases and can
+    // keep the full plume cutout, farmland (negative) needs gap filling.
+    bool seal = aShape.z <= 0.;
     // The short cereal keeps its opaque base. Only its seed heads
     // protrude through the roof, cutting the shaded area per strip.
     if (aShape.y<1.3) high = mix(.49,1.,high);
@@ -64,7 +66,7 @@ void main() {
     vNormal = vec3(across.x,0,across.y);
     vUV = vec2(p.w,1.-high);
     float shade = seal ? mix(.23,.94,high) : aShape.z*mix(.17,1.16,high);
-    vColor = vec4(vec3(shade),seal ? -1. : 1.);
+    vColor = vec4(vec3(shade),aShape.z < 0. ? -1. : 1.);
     gl_Position = uProjection*uView*vec4(p.xyz,1);
 }
 #endif

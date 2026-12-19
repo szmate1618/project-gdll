@@ -147,6 +147,7 @@ struct Options {
     viewer::VoiceSettings voice; // Preserve shared multiplayer preferences when the viewer saves settings.
     bool noForests = false;
     bool crops = false;
+    viewer::CropRenderOptions cropOptions;
     int vegetationCacheDistance = 0;
     viewer::VegetationSelection vegetation;
     bool noFences = false;
@@ -360,6 +361,8 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--osm-vegetation")
             throw std::runtime_error("--osm-vegetation was replaced by --vegetation osm");
         else if (argument == "--crops") options.crops = true;
+        else if (argument == "--scrub-clumps") options.crops = options.cropOptions.scrubClumps = true;
+        else if (argument == "--no-fast-scrub") options.cropOptions.fastScrub = false;
         else if (argument == "--vegetation-cache") {
             const auto distance = value();
             if (distance!="0" && distance!="10" && distance!="15" && distance!="20")
@@ -606,7 +609,9 @@ void printHelp() {
               << "  --trees FILE        Load a tree instance JSON explicitly\n"
               << "  --no-trees          Disable individual trees and runtime forests\n"
               << "  --vegetation MODE  Select osm-tuned2 (default), orthophoto, osm, sentinel-astra or none\n"
-              << "  --crops             Draw prepared OSM crop fields (tools/prepare_crops.py)\n"
+              << "  --crops             Draw prepared OSM fields, reeds, hedges and scrub (tools/prepare_crops.py)\n"
+              << "  --scrub-clumps      Enable crops and merge dense distant scrub in daylight\n"
+              << "  --no-fast-scrub     Use the original single-pass shrub shader with --crops\n"
               << "  --vegetation-cache M  Cache dense vegetation beyond 10, 15 or 20 m while still (default 0, off)\n"
               << "  --no-forests        Disable runtime forests, keep individual trees\n"
               << "  --no-doodads        Disable streamed forest branches, stones and bottles\n"
@@ -2343,7 +2348,7 @@ int run(const Options& options) {
                               options.weather.treeWind || options.weather.changing);
     if (options.crops && !options.noTrees && options.vegetation.source != viewer::VegetationSource::None)
         renderer.loadCrops(options.model, std::filesystem::path(VIEWER_FOREST_CONFIG).parent_path() / "assets/crops",
-                           model);
+                           model, options.cropOptions);
     app.renderer = &renderer;
     if (zombies) zombies->releaseAnimationVertices();
     dogs.releaseAnimationVertices();

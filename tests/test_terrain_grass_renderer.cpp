@@ -1,10 +1,13 @@
 #include "renderer.hpp"
+#include "file_fingerprint.hpp"
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <vector>
@@ -73,6 +76,65 @@ std::vector<float> depth() {
     std::vector<float> values(width*height);
     glReadPixels(0,0,width,height,GL_DEPTH_COMPONENT,GL_FLOAT,values.data());
     return values;
+}
+
+void checkScrubDepth() {
+    // Two overlapping shrubs on a swatch of grass. Use the actual atlas so
+    // both the solid centres and the gaps between leaves exercise depth.
+    const auto dir = std::filesystem::current_path() /
+        ("scrub-depth-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    require(std::filesystem::create_directory(dir),"Cannot create scrub fixture");
+    struct Cleanup {
+        std::filesystem::path dir;
+        ~Cleanup() { std::error_code ec; std::filesystem::remove_all(dir,ec); }
+    } cleanup{dir};
+    std::filesystem::create_directory(dir/"osm");
+    const auto map = dir/"map.glb";
+    std::ofstream(map) << "scrub test scene";
+    std::ofstream(dir/"osm/crops.json")
+        << R"({"schema":"godollo.crop-fields","version":2,"map_sha256":")" << viewer::fileSha256(map)
+        << R"(","crs":"EPSG:32634","origin_projected_m":[0,0],"cell_m":8,)"
+        << R"("fields":[{"crop":"scrub","shrubs":[[0,2,0.8,1.3,0.1],[0.8,3,1,1.6,0.7]]}]})";
+    auto model = scene();
+    model.geographicFrame = viewer::Model::GeographicFrame{"EPSG:32634",{0,0}};
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+    renderer.loadCrops(map,std::filesystem::path(VIEWER_SHADER_DIR).parent_path()/"assets/crops",model);
+    renderer.resize(width,height);
+    renderer.setShadows(false);
+    viewer::Camera camera;
+    camera.setOrientation(-90,-12);
+    const auto compare = [&](std::size_t draws) {
+        renderer.setFastScrub(false);
+        const auto color = capture(renderer,camera,false);
+        const auto z = depth();
+        const auto triangles = renderer.cropStats().scrubTriangles;
+        require(renderer.cropStats().drawCalls==1,"Missing shrub reference");
+        renderer.setFastScrub(true);
+        require(color==capture(renderer,camera,false) && z==depth(),"Scrub changed colour or depth");
+        require(renderer.cropStats().drawCalls==draws && renderer.cropStats().scrubTriangles==draws*triangles,
+                "Unexpected shrub depth pass");
+        viewer::Renderer::checkErrors("shrub depth and colour");
+    };
+    for (auto mode : {viewer::SceneDepthMode::Conventional24, viewer::SceneDepthMode::Conventional32,
+                      viewer::SceneDepthMode::Reversed32}) {
+        if (mode==viewer::SceneDepthMode::Reversed32 && !renderer.reversedDepthSupported()) continue;
+        renderer.setSceneDepthMode(mode);
+        camera.setPosition({0,1.65f,3});
+        renderer.setCropsEnabled(false);
+        const auto bare = capture(renderer,camera,false);
+        renderer.setCropsEnabled(true);
+        require(bare!=capture(renderer,camera,false) && renderer.cropStats().drawCalls==2,
+                "Expected depth-first daytime shrubs by default");
+        compare(2);
+        renderer.setNight(true);
+        compare(1);
+        renderer.setNight(false);
+        renderer.setExplosionLights({{{0,2,-1},glm::vec3(1),5}});
+        compare(1);
+        renderer.setExplosionLights({});
+        camera.setPosition({0,10,50});
+        compare(1);
+    }
 }
 
 void checkGround(const std::filesystem::path& output) {
@@ -369,6 +431,7 @@ int main(int argc, char** argv) {
         checkGround(output);
         checkDeferredTerrain();
         checkAdaptiveCoverage();
+        checkScrubDepth();
         checkLakeTerrain();
         std::cout << "Terrain grass tests passed (" << glGetString(GL_RENDERER) << ")\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }

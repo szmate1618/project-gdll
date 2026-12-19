@@ -1,0 +1,8 @@
+0 cover-reeds-inside eye -1734 18.25 -2329 yaw -90 pitch -1
+1 cover-reeds-bank eye -1708 16.4 -2327 yaw -121 pitch -5
+2 cover-reeds-above eye -1673.928 43.062 -2331.514 yaw 180 pitch -21.801
+3 cover-hedge-near eye 1818.780 28.057 575.473 yaw 66.045 pitch -20.973
+4 cover-hedge-road eye 1826.244 29.757 567.890 yaw 111.045 pitch -15.945
+5 cover-scrub-near eye 1778.721 -21.882 -2855.117 yaw -60 pitch -14.931
+6 cover-scrub-stream eye 299.300 -14.770 1875.430 yaw 135 pitch -11.310
+7 cover-scrub-above eye 231.623 1.230 1893.108 yaw 0 pitch -22.782

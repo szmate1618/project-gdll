@@ -136,7 +136,14 @@ struct SceneRenderStats {
     } surfaces;
 };
 
-struct CropRenderStats { std::size_t columns = 0, strips = 0, drawCalls = 0; };
+struct CropRenderOptions {
+    bool scrubClumps = false;
+    bool fastScrub = true;
+};
+struct CropRenderStats {
+    std::size_t columns = 0, strips = 0, drawCalls = 0;
+    std::size_t scrubNear = 0, scrubFar = 0, scrubMerged = 0, scrubClumps = 0, scrubTriangles = 0;
+};
 struct ForestRenderStats { std::size_t patches = 0, volumes = 0, detailedPatches = 0, drawCalls = 0; };
 
 // The private base is the active program's location snapshot. It keeps shared
@@ -304,8 +311,10 @@ public:
     void setTerrainGrass(bool enabled);
     // Optional visual layer with its own immutable terrain query.
     void loadCrops(const std::filesystem::path& map, const std::filesystem::path& textures,
-                   const Model& scene);
+                   const Model& scene, CropRenderOptions options = {});
     void setCropsEnabled(bool enabled);
+    void setScrubClumps(bool enabled);
+    void setFastScrub(bool enabled);
     const CropRenderStats& cropStats() const { return cropStats_; }
     void setGroundFog(bool enabled) { groundFog_ = enabled; }
     void setAtmosphere(const Atmosphere& atmosphere) { atmosphere_ = atmosphere; }

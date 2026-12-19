@@ -373,7 +373,7 @@ target_sources(viewer_physics PRIVATE src/collision_box.cpp src/melee_sweep.cpp 
 viewer_warnings(viewer_physics)
 target_link_libraries(viewer_collision PUBLIC viewer_physics)
 
-add_library(viewer_forests STATIC src/crop_layer.cpp src/crop_rows.cpp
+add_library(viewer_forests STATIC src/crop_layer.cpp src/crop_rows.cpp src/scrub_clumps.cpp
     src/forest_layer.cpp src/forest_geometry.cpp src/forest_placement.cpp
     src/forest_shrub.cpp src/forest_tree_visibility.cpp src/forest_volume_batch.cpp src/forest_visibility.cpp)
 target_link_libraries(viewer_forests PUBLIC viewer_trees viewer_collision)

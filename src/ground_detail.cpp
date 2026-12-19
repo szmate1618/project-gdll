@@ -144,6 +144,7 @@ void Renderer::updateGroundField(glm::vec3 eye) {
         crops_->layer.index.query(area,crops_->visible);
         for (auto id : crops_->visible) {
             const auto& block = crops_->layer.blocks[id];
+            if (!hasCropRows(block.crop) || block.crop==Crop::Reedbed) continue; // Only farmland has tilled soil.
             const auto range = block.volume[0];
             glBindVertexArray(cropModel_.meshes[2*static_cast<std::size_t>(block.crop)].vao);
             glDrawElements(GL_TRIANGLES,GLsizei(range.count),GL_UNSIGNED_INT,

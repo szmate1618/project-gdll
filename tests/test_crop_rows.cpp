@@ -72,6 +72,26 @@ void interiorRows() {
     }
 }
 
+void reedClumps() {
+    CropCell cell;
+    cell.grid = {0,0};
+    cell.footprint = {{{0,0},{8,0},{8,8},{0,8},{0,0}},
+                      {{{2,2},{2,6},{6,6},{6,2},{2,2}}}};
+    const auto strips = rows(cell,{4,4},Crop::Reedbed);
+    bool diagonal = false, horizontal = false;
+    for (const auto& s : strips) {
+        require(s.shape.z>0,"Unexpected reed backing inside the opening");
+        diagonal |= std::abs(s.from.z-s.to.z)>.1f;
+        horizontal |= s.from.z==s.to.z;
+        const auto mid = .5f*(s.from+s.to);
+        require(forestContains(cell.footprint,{mid.x,-mid.z}),"Reeds bridge the pond");
+    }
+    require(diagonal && horizontal,"Reeds need crossing directions");
+    require(rows(cell,{4,4},Crop::Hedge).empty(),"Hedge opened into rows");
+    require(rows(cell,{4,4},Crop::Scrub).empty(),"Scrub opened into rows");
+    require(cropCanopy(Crop::Hedge)<cropHeight(Crop::Hedge),"Hedge lost its leafy fringe");
+}
+
 void detailBoundary() {
     CropCell left;
     left.grid = {-1,0};
@@ -105,6 +125,7 @@ void detailBoundary() {
 int main() try {
     clippedRows();
     interiorRows();
+    reedClumps();
     detailBoundary();
     return 0;
 } catch (const std::exception& e) {

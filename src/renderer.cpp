@@ -813,17 +813,20 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     };
     cropStats_ = {};
     if (cropsEnabled_) {
-        bindBasicProgram(crops_->columnProgram, crops_->columns);
-        prepareCameraProgram();
         const auto prepareCrop = [&](const auto& program) {
             bindBasicProgram(program.id, program.uniforms);
             prepareCameraProgram();
-            glUniform2f(program.wind, float(std::fmod(animationSeconds, 4096.)), weather_.wind);
+            if (program.wind>=0) glUniform2f(program.wind, float(std::fmod(animationSeconds, 4096.)), weather_.wind);
         };
+        prepareCrop(crops_->columns);
         prepareCrop(daylightTown_ ? crops_->daylightRows : crops_->rows);
         if (daylightTown_ && !forestViewRange_) {
             prepareCrop(crops_->solidRows);
             prepareCrop(crops_->roofs);
+            if (crops_->fastScrub) {
+                prepareCrop(crops_->daylightScrub);
+                prepareCrop(crops_->scrubDepth);
+            }
         }
     }
     if (treeProgram_) {

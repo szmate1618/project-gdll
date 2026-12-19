@@ -94,6 +94,22 @@ movement = "idle"
 
 ## Crop field cost
 
+The [mapped cover comparison](benchmarks/plant-cover-2026-12-18.md) uses
+[reed, hedge and shrub cameras](../tests/cover_views.txt). Pass `--water` to
+load the published water surfaces and graded banks before vegetation.
+
+`--compare-scrub-clumps` rotates three modes through the same cameras with
+adaptive terrain shading. It compares the bare scene, individual shrubs
+and distant clumps. Both shrub modes use the default daylight shader.
+The [scrub comparison](benchmarks/scrub-clumps-2026-12-19.md)
+adds [three distant views](../tests/scrub_views.txt) and a moving pass.
+
+`--compare-scrub-near` alternates the original and default daylight shaders
+over [five close views](../tests/scrub_near_views.txt). Adding
+`--compare-scrub-clumps` to that command holds the distant clumps on
+for both modes. The [near scrub measurements](benchmarks/near-scrub-2026-12-19.md)
+include fixed views, movement and the standalone viewer.
+
 `benchmark_render_wins --compare-crops` alternates the optional layer off
 and on at the same poses. The [field cameras](../tests/crop_views.txt)
 cover the rows, field edge, distant columns and overhead view. See the

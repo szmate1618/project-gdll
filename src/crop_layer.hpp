@@ -7,10 +7,13 @@
 
 namespace viewer {
 
-enum class Crop : unsigned { Maize, Sunflower, Wheat, Count };
+enum class Crop : unsigned { Maize, Sunflower, Wheat, Reedbed, Hedge, Scrub, Count };
 inline constexpr std::size_t cropCount = static_cast<std::size_t>(Crop::Count);
 inline constexpr double cropCellMeters = 8.0;
 inline constexpr float cropRowRadius = 12.f;
+constexpr bool hasCropRows(Crop crop) {
+    return crop == Crop::Maize || crop == Crop::Sunflower || crop == Crop::Wheat || crop == Crop::Reedbed;
+}
 struct CropRange { std::size_t first = 0, count = 0; };
 struct CropCell {
     glm::ivec2 grid; // East/north in 8 m steps
@@ -23,7 +26,9 @@ struct CropBlock {
     glm::dvec2 axis{1, 0}; // Row direction in east/north metres
     VisibilityBounds bounds;
     std::vector<CropCell> cells;
-    std::array<CropRange, 2> volume;
+    std::array<CropRange, 2> volume; // Scrub has opaque clumps and the original cutout cards.
+    CropRange looseCards; // Same three axes, excluding bushes replaced by the clumps.
+    std::size_t clumps = 0;
 };
 struct CropLayer {
     std::vector<CropBlock> blocks;
@@ -33,7 +38,9 @@ struct CropLayer {
 };
 
 CropLayer loadCropLayer(const std::filesystem::path& map, const std::filesystem::path& textures,
-                        const Model& scene);
+                        const Model& scene, bool prepareClumps = false);
+struct ScrubDraw { CropRange cards, clumps; };
+ScrubDraw selectScrub(const CropBlock& block, glm::vec3 eye, bool useClumps);
 
 // Instance endpoints are world XYZ with a continuous texture coordinate along the row.
 // The third vector holds midpoint elevation, height, brightness and lateral bow.

@@ -1,0 +1,5 @@
+0 close-near eye 1778.721 -21.882 -2855.117 yaw -60 pitch -14.931
+1 close-down eye 1778.721 -21.882 -2855.117 yaw -60 pitch -44
+2 close-interior eye 1778.17 -21.2951 -2855.72 yaw -5 pitch -23
+3 close-bank eye 303.76 -18.5218 1873.19 yaw 35 pitch -21
+4 close-level eye 1778.721 -21.882 -2855.117 yaw 145 pitch 0
