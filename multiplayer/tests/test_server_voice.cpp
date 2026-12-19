@@ -45,6 +45,9 @@ bool Network::send(HSteamNetConnection c, const Message& message, bool reliable)
     }
     return true;
 }
+bool Network::sendPose(HSteamNetConnection c, const CorpsePose& pose, RagdollPosePackets&) {
+    return send(c, pose, true);
+}
 void Network::close(HSteamNetConnection c, const std::string&, int) { if (c == unjoined) rejectedUnjoined = true; }
 }
 int main(int argc, char** argv) {

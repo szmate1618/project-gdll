@@ -45,6 +45,9 @@ bool Network::send(HSteamNetConnection c, const Message& message, bool reliable)
     }
     return true;
 }
+bool Network::sendPose(HSteamNetConnection c, const CorpsePose& pose, RagdollPosePackets&) {
+    return send(c, pose, true);
+}
 void Network::close(HSteamNetConnection, const std::string& reason, int) { ++closes; closeReason = reason; }
 }
 
