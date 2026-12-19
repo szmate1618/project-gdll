@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <set>
 #include <limits>
 
@@ -181,24 +182,29 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
                            const std::vector<glm::vec3>& physicsSupport) {
     auto& data = *impl_;
     bool changed = false;
-    std::set<std::string> supportedBuildings;
-    for (const auto p : physicsSupport) {
-        if (!finite(p)) continue;
-        // Part centers can sit just outside a supporting slab at a doorway.
-        // Query the footprint index rather than scan all corpses per building.
-        for (const auto& name : data.footprints->near(p, 1.f)) {
-            const auto plan = data.resident.find(name);
-            if (plan != data.resident.end() && plan->second.distanceSquared(p) <= 1.f)
-                supportedBuildings.insert(name);
-        }
-    }
+    // Physics support matters only when an interior would otherwise be evicted.
+    // Resolve all support points once, on the first such candidate.
+    std::optional<std::set<std::string>> supportedBuildings;
     for (auto it = data.resident.begin(); it != data.resident.end();) {
         const auto& plan = it->second;
         const bool keep = std::any_of(observers.begin(), observers.end(), [&](glm::vec3 p) {
             if (!finite(p)) return false;
             return plan.distanceSquared(p) <= 30 * 30 + .001f;
         });
-        if (keep || data.pinned.count(it->first) || supportedBuildings.count(it->first)) { ++it; continue; }
+        if (keep || data.pinned.count(it->first)) { ++it; continue; }
+        if (!supportedBuildings) {
+            supportedBuildings.emplace();
+            for (const auto p : physicsSupport) {
+                if (!finite(p)) continue;
+                // Part centers can sit just outside a supporting slab at a doorway.
+                for (const auto& name : data.footprints->near(p, 1.f)) {
+                    const auto resident = data.resident.find(name);
+                    if (resident != data.resident.end() && resident->second.distanceSquared(p) <= 1.f)
+                        supportedBuildings->insert(name);
+                }
+            }
+        }
+        if (supportedBuildings->count(it->first)) { ++it; continue; }
         for (const auto& door : plan.doors) data.doors->evictRuntimeDoor(door.id);
         data.graphs.erase(it->first);
         it = data.resident.erase(it); changed = true;

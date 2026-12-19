@@ -19,6 +19,7 @@ include(FetchContent)
 include(CTest)
 option(GD_MULTIPLAYER "Build the experimental multiplayer client and server" OFF)
 option(GD_VIEWER "Build OpenGL clients and the original single-player viewer" ON)
+option(GD_BOX3D_DETAILED_PROFILE "Collect individual Box3D solver stage timings as well as total step time" OFF)
 include(cmake/ReleaseOptimizations.cmake)
 if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)
@@ -118,6 +119,9 @@ execute_process(
 if(NOT box3d_patch_result EQUAL 0)
     message(FATAL_ERROR "Cannot apply the pinned Box3D physics patches")
 endif()
+if(NOT GD_BOX3D_DETAILED_PROFILE)
+    target_compile_definitions(box3d PRIVATE B3_DISABLE_PROFILE_DETAILS)
+endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-directional-friction.patch"
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-mesh-refit.patch"
@@ -126,6 +130,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-mesh-seams.patch"
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-tire-rolling.patch"
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-ccd-stall-timers.patch"
+    "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-optional-profiling.patch"
     "${CMAKE_CURRENT_SOURCE_DIR}/tools/patch_box3d_directional_friction.py")
 if(GD_VIEWER)
     FetchContent_MakeAvailable(glfw openal_soft)

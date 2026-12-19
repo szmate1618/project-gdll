@@ -315,8 +315,12 @@ void workersPreserveRagdollMotion() {
         serial.step(viewer::PhysicsWorld::fixedStepSeconds);
         parallel.step(viewer::PhysicsWorld::fixedStepSeconds);
         for (auto handle : handles) {
-            require(serial.bodyTransforms(handle) == parallel.bodyTransforms(handle),
+            const auto transforms = serial.bodyTransforms(handle);
+            require(transforms == parallel.bodyTransforms(handle),
                     "Worker count changed a ragdoll transform");
+            const auto positions = parallel.bodyPositions(handle);
+            for (std::size_t i = 0; i < positions.size(); ++i)
+                require(positions[i] == glm::vec3(transforms[i][3]), "Support points must follow the body origins");
             require(serial.poseRevision(handle) == parallel.poseRevision(handle) &&
                     serial.sleeping(handle) == parallel.sleeping(handle),
                     "Worker count changed movement or sleep notifications");

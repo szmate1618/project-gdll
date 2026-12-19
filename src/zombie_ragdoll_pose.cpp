@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <functional>
 #include <stdexcept>
 
 namespace viewer {
@@ -123,8 +122,10 @@ void updateZombieRagdollSkin(ZombieInstance& instance, const AnimatedModel& asse
     const auto currentBodies = world.bodyTransforms(instance.ragdollHandle);
     const auto initialBodies = world.restBodyTransforms(instance.ragdollHandle);
     const auto inverseInstance = glm::inverse(instance.transform);
-    std::vector<glm::mat4> current(count);
-    std::vector<bool> ready(count, false);
+    // Resolve world transforms in the output buffer. Children still need
+    // their parents' unskinned matrices until the whole hierarchy is ready.
+    auto& current = instance.ragdollBones;
+    std::vector<unsigned char> ready(count);
     for (std::size_t part = 0; part < ragdollPartCount; ++part) {
         const int bone = asset.ragdollBones[part];
         if (bone < 0 || static_cast<std::size_t>(bone) >= count) continue;
@@ -135,20 +136,18 @@ void updateZombieRagdollSkin(ZombieInstance& instance, const AnimatedModel& asse
     }
     // Parents need not precede their children in glTF node order. Resolve each
     // once, preserving the captured local pose of fingers, feet and other joints.
-    std::function<void(std::size_t)> resolve = [&](std::size_t b) {
+    const auto resolve = [&](const auto& self, std::size_t b) -> void {
         if (ready[b]) return;
         const int parent = asset.skeleton[b].parent;
         if (parent >= 0) {
             const auto p = static_cast<std::size_t>(parent);
-            resolve(p);
+            self(self, p);
             current[b] = current[p] * glm::inverse(instance.activationPose[p]) * instance.activationPose[b];
         } else current[b] = instance.activationPose[b];
         ready[b] = true;
     };
-    for (std::size_t b = 0; b < count; ++b) {
-        resolve(b);
-        instance.ragdollBones[b] = current[b] * asset.skeleton[b].inverseBind;
-    }
+    for (std::size_t b = 0; b < count; ++b) resolve(resolve, b);
+    for (std::size_t b = 0; b < count; ++b) current[b] = current[b] * asset.skeleton[b].inverseBind;
 }
 
 } // namespace viewer

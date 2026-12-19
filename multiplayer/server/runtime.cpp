@@ -104,6 +104,7 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
     std::map<HSteamNetConnection, Peer> peers;
     PlayerSessions sessions;
     ServerCharacterAppearances appearances;
+    RagdollPosePackets posePackets(scene.zombies.assets);
     const auto sendMessage = [&](HSteamNetConnection c, const Message& message, bool reliable) {
         try {
             return network.send(c, message, reliable);
@@ -174,8 +175,12 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         for (std::size_t i = 0; i < multiplayer::Replication::maxPoseTransfers; ++i) {
             auto pose = world.nextPose(id);
             if (!pose) break;
-            pose->compact = compactRagdollPose(scene.zombies.assets.at(pose->asset), *pose);
-            if (!sendMessage(c, *pose, true)) break;
+            try {
+                if (!network.sendPose(c, *pose, posePackets)) break;
+            } catch (const OutgoingMessageTooLarge& error) {
+                network.close(c, error.what(), outgoingSizeLimit);
+                return;
+            }
             world.poseSent(id, *pose);
         }
     };

@@ -7,6 +7,7 @@
 #include <utility>
 
 namespace multiplayer {
+class RagdollPosePackets;
 // GameNetworkingSockets reserves 1000–1999 for application end reasons.
 constexpr int interruptedConnection = k_ESteamNetConnectionEnd_App_Min + 1;
 constexpr int resumeUnavailable = k_ESteamNetConnectionEnd_App_Min + 2;
@@ -35,8 +36,10 @@ public:
     // CorpsePose, zombie setups and character appearances require reliable bulk delivery.
     // BirdFrame must be reliable: its watermark completes an ordered tick range.
     bool send(HSteamNetConnection connection, const Message& message, bool reliable);
+    bool sendPose(HSteamNetConnection connection, const CorpsePose& pose, RagdollPosePackets& packets);
     void close(HSteamNetConnection connection, const std::string& reason, int endReason = k_ESteamNetConnectionEnd_App_Generic);
 private:
+    bool sendBulk(HSteamNetConnection connection, const std::vector<std::uint8_t>& bytes);
     static void status(SteamNetConnectionStatusChangedCallback_t* info);
     bool configureLanes(HSteamNetConnection connection);
     void pump(HSteamNetConnection connection);

@@ -350,10 +350,10 @@ Measure startup, first-frame work and steady frames separately.
   checks when a path cannot improve the current cost. Together with
   walking-space reuse, this cut [six-building load time](../docs/benchmarks/crowd-and-interiors-2026-12-19.md#reusing-walking-spaces-during-streaming)
   from 36.57 to 26.05 ms.
-- [ ] **Share mesh adjacency across windings.** Build the
-  [source edge tables](../src/physics_mesh_adjacency.cpp) once per mesh pair
-  and test hash lookup. Compute each side's flags separately and compare
-  them byte for byte. The shared physics update saved about 2 ms.
+- [x] **Share mesh adjacency across windings.** Build the
+  [source edge tables](../src/physics_mesh_adjacency.cpp) once per mesh pair.
+  Each side keeps its own flags. All flags and mesh hashes matched in a
+  [39-pair comparison](../docs/benchmarks/ragdoll-followup-2026-12-19.md#mesh-preparation).
 - [ ] **Load parked vehicle models during startup.** [Verify and decode](../src/vehicle_lod.cpp)
   the 18 vehicle types on a worker while the renderer initializes. Keep
   uploads on the GL thread, bound peak memory and handle shutdown and map
@@ -387,6 +387,16 @@ Measure startup, first-frame work and steady frames separately.
   The solver retains four substeps and the game consumes movement events
   after each step. Zombie AI runs separately. See the [server tick comparison](../docs/benchmarks/box3d-server-2026-12-19.md)
   for the effects of workers and disabled stall timers under light and heavy loads.
+
+## Active ragdoll settling
+
+- [ ] **Reduce contact and joint scans for awake ragdoll parts.** Sleeping
+  parts already leave the [active set](../src/corpse_settling.cpp) until
+  they wake. At [800 active ragdolls with six workers](../docs/benchmarks/ragdoll-followup-2026-12-19.md#where-the-time-went),
+  scanning connections and checking support together took 3.33 ms per tick.
+  Measure contact and joint costs separately. Preserve the two-second quiet
+  period when a joint or support changes, including transient connections.
+  Compare 60 Hz deadline misses and pose hashes against the same workload.
 
 ## Conditional follow-up: parallel behavior and CPU preparation
 

@@ -48,16 +48,18 @@ int main(int argc, char** argv) {
         }
         viewer::boid::Simulation birdSimulation(checkpoint); viewer::boid::Replica birds;
         bool sentBirdCheckpoint=false; std::size_t birdFrames=0;
-        // The payload is identical across transfers. Keep codec work outside the
-        // timed transport loop, especially in Debug builds.
+        // Send one ID through the server's shared encoder. Prepack the rest
+        // to keep the transport stress test affordable in Debug builds.
         multiplayer::CorpsePose bulkPose;
+        std::vector<viewer::AnimatedModel> assets;
         if (server && !large) {
-            viewer::AnimatedModel poseAsset;
+            auto& poseAsset = assets.emplace_back();
             poseAsset.skeleton.resize(multiplayer::maxBones);
             bulkPose.bones.resize(multiplayer::maxBones, glm::mat4(1));
             bulkPose.compact = multiplayer::compactRagdollPose(poseAsset, bulkPose);
             if (!bulkPose.compact) throw std::runtime_error("Transport fixture failed compact pose encoding");
         }
+        multiplayer::RagdollPosePackets posePackets(assets);
         using Clock = std::chrono::steady_clock;
         const auto start = Clock::now(); auto next = start;
         std::size_t snapshots = 0, poses = 0;
@@ -86,6 +88,8 @@ int main(int argc, char** argv) {
                             throw std::runtime_error("Transport lost or corrupted a physical punch pose");
                 }
                 if (const auto* pose = std::get_if<multiplayer::CorpsePose>(&message)) {
+                    if (!pose->compact || pose->tick != pose->version)
+                        throw std::runtime_error("Reliable bulk pose lost its encoded payload or send tick");
                     ++poses;
                     if (!network.send(peer, multiplayer::PoseAck{pose->id, pose->version}, true))
                         throw std::runtime_error("Cannot acknowledge bulk transfer");
@@ -126,8 +130,10 @@ int main(int argc, char** argv) {
                 const auto poseLimit = std::min<std::size_t>(multiplayer::Replication::maxPoseTransfers, corpseCount);
                 if (!large) for (std::size_t i = inFlight.size(); i < poseLimit; ++i) {
                     while (inFlight.count(nextPose)) nextPose = (nextPose + 1) % corpseCount;
-                    bulkPose.id = nextPose; bulkPose.version = state.tick;
-                    if (!network.send(peer, bulkPose, true)) break;
+                    bulkPose.id = nextPose; bulkPose.version = bulkPose.tick = state.tick;
+                    const bool sent = nextPose == 0 ? network.sendPose(peer, bulkPose, posePackets)
+                                                    : network.send(peer, bulkPose, true);
+                    if (!sent) break;
                     inFlight.emplace(bulkPose.id, bulkPose.version); nextPose = (nextPose + 1) % corpseCount;
                 }
             }

@@ -72,6 +72,7 @@ public:
     bool ownsBody(std::size_t handle, b3BodyId body) const;
     void destroy(std::size_t handle);
     [[nodiscard]] glm::mat4 rootTransform(std::size_t handle) const;
+    [[nodiscard]] std::array<glm::vec3, ragdollPartCount> bodyPositions(std::size_t handle) const;
     [[nodiscard]] std::array<glm::mat4, ragdollPartCount> bodyTransforms(std::size_t handle) const;
     // Body transforms at activation, for applying subsequent physics deltas
     // to the exact animation pose captured by the caller.

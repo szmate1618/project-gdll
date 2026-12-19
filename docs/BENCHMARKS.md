@@ -37,14 +37,16 @@ isolates the effect of waypoint and wall checks on first entry.
 ## Server ticks with active ragdolls
 
 The [Box3D comparison](benchmarks/box3d-server-2026-12-19.md) measures the
-authority with four stationary players and sustained ragdoll motion. Build
-with `GD_MULTIPLAYER` and `BUILD_TESTING` enabled. Use a fresh CSV per run.
+authority with four stationary players and sustained ragdoll motion. The
+[follow-up](benchmarks/ragdoll-followup-2026-12-19.md) compares four and
+six workers with up to 800 active ragdolls, including shared pose encoding.
+Build with `GD_MULTIPLAYER` and `BUILD_TESTING` enabled. Use a fresh CSV per run.
 
 ```bash
 cmake --build build --target benchmark_server_ragdolls -j4
 mkdir -p build/benchmarks
 dir=$(mktemp -d build/benchmarks/ragdolls-XXXXXXXX)
-for workers in 1 2 4; do
+for workers in 1 2 4 6; do
   GD_PHYSICS_WORKERS=$workers ./build/multiplayer/benchmark_server_ragdolls \
     output/godollo.glb 200 "$dir/200-$workers.csv"
 done
@@ -61,6 +63,9 @@ Use ticks 121–360 for timing. `total_ms` covers command submission,
 `World::step` and scheduled snapshot and pose encoding with immediate
 receipts. `box3d_ms` is part of `simulation_ms`. The benchmark excludes
 map loading, setup, fixture impulses, pose hashing, sockets and pacing.
+For Box3D's individual stage timers, configure with
+`-DGD_BOX3D_DETAILED_PROFILE=ON` and rebuild. The default `OFF` retains
+`box3d_ms`. Use the same setting when comparing worker counts.
 
 ## Breakable windows and settled glass
 

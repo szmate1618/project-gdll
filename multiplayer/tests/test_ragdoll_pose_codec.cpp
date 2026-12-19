@@ -70,6 +70,38 @@ void distantFetchedLimbUsesRawPose() {
     require(copy.bones == pose.bones,"Raw fallback must preserve a distant fetched limb exactly");
 }
 
+void packetsShareOnlyTheSameAuthoritativePose() {
+    std::vector<viewer::AnimatedModel> assets(3);
+    assets[2] = rig();
+    RagdollPosePackets packets(assets);
+    auto pose = posed(assets[2]);
+    const auto expected = [&] {
+        auto copy = pose;
+        copy.compact = compactRagdollPose(assets.at(pose.asset), pose);
+        return encode(copy);
+    };
+    const auto& first = packets.packet(pose);
+    require(first == expected(), "Prepared skeleton changed compact pose bytes");
+    const auto* storage = first.data();
+    auto other = pose;
+    ++other.id;
+    packets.packet(other);
+    require(packets.packet(pose).data() == storage, "Peers requesting one revision must share its packet");
+    ++pose.tick;
+    require(packets.packet(pose) == expected(), "A new send tick must refresh the wire timestamp");
+    ++pose.version;
+    pose.bones[0][0] *= 1.1f;
+    require(packets.packet(pose) == encode(pose), "A new version must replace compact data with raw matrices");
+    pose.sleeping = true;
+    require(packets.packet(pose) == encode(pose), "Sleep state must be part of the shared packet");
+    pose.severedJoint = -1;
+    pose.sleeping = false;
+    pose.activeAttackRevision = 42;
+    require(packets.packet(pose) == encode(pose), "A living attack must retain its revision");
+    ++pose.activeAttackRevision;
+    require(packets.packet(pose) == encode(pose), "An attack epoch cannot reuse the previous packet");
+}
+
 void hierarchyAndDetachedOffsets() {
     const auto asset = rig();
     const auto pose = posed(asset);
@@ -200,6 +232,7 @@ void authoredAssets(const std::filesystem::path& directory) {
 int main(int argc, char** argv) {
     try {
         hierarchyAndDetachedOffsets(); distantFetchedLimbUsesRawPose(); rotationRangeAndAffineShape(); malformedAndFallback();
+        packetsShareOnlyTheSameAuthoritativePose();
         if (argc > 1) authoredAssets(argv[1]);
         std::cout << "Compact ragdoll codec tests passed\n";
         return 0;

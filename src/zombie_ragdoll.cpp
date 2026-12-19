@@ -488,12 +488,20 @@ public:
     }
 
     glm::mat4 bodyTransform(Part part) const {
-        const auto position = fromB3(b3Body_GetPosition(bodies_[part]));
-        const auto rotation = fromB3(b3Body_GetRotation(bodies_[part]));
-        return glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(rotation);
+        const auto transform = b3Body_GetTransform(bodies_[part]);
+        auto matrix = glm::mat4_cast(fromB3(transform.q));
+        matrix[3] = glm::vec4(fromB3(transform.p), 1);
+        return matrix;
     }
 
     const std::array<glm::mat4, partCount>& restBodyTransforms() const { return restBodies_; }
+
+    std::array<glm::vec3, partCount> bodyPositions() const {
+        std::array<glm::vec3, partCount> positions;
+        for (std::size_t i = 0; i < bodies_.size(); ++i)
+            positions[i] = fromB3(b3Body_GetPosition(bodies_[i]));
+        return positions;
+    }
 
     std::array<glm::mat4, partCount> bodyTransforms() const {
         std::array<glm::mat4, partCount> result{};
@@ -773,6 +781,11 @@ bool ZombieRagdollWorld::ownsBody(std::size_t handle, b3BodyId body) const {
 glm::mat4 ZombieRagdollWorld::rootTransform(std::size_t handle) const {
     if (!valid(handle)) return glm::mat4(1.0f);
     return impl_->entries[handle].ragdoll->rootTransform();
+}
+
+std::array<glm::vec3, ragdollPartCount> ZombieRagdollWorld::bodyPositions(std::size_t handle) const {
+    if (!valid(handle)) return {};
+    return impl_->entries[handle].ragdoll->bodyPositions();
 }
 
 std::array<glm::mat4, ragdollPartCount> ZombieRagdollWorld::bodyTransforms(std::size_t handle) const {

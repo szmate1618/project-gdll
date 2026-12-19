@@ -1142,6 +1142,9 @@ thread. Set `GD_PHYSICS_WORKERS=1` for serial physics or choose an integer
 from 1 to 32 at launch. This controls the shared simulation world. Replica
 and prediction worlds stay serial. The 60 Hz physics step still uses four
 substeps. See the [active ragdoll benchmark](../docs/BENCHMARKS.md#server-ticks-with-active-ragdolls).
+For a dedicated server with six physical cores, the
+[six-worker measurements](../docs/benchmarks/ragdoll-followup-2026-12-19.md)
+show the effect of running with `GD_PHYSICS_WORKERS=6`.
 
 One peer cannot advance the world by sending more commands.
 Sequence numbers, bounded queues, redundant input
@@ -1360,6 +1363,11 @@ Protocol 28 requires matching rebuilt applications.
 Unchanged settled poses stop sending after confirmation. Slow car pushes
 retain living behavior. The uniform cadence needs no additional wire fields
 or protocol version.
+
+The server prepares skeleton transforms once per asset. Peers requesting
+the same authoritative pose on the same tick share the encoded packet.
+The next tick discards the packet cache so the pose timestamp stays current.
+Each connection retains its own selection order, send budget and receipts.
 
 Each peer has at most 100 unacknowledged poses and a
 32 KiB bulk transport budget shared with zombie setup messages. Changes while

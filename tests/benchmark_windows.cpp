@@ -154,7 +154,7 @@ void server(const fs::path& map, const fs::path& savePath, const std::string& po
     Scene scene(options);
     viewer::WindowSave save(scene.collision->windows(), savePath, scene.mapPath);
     World world(scene);
-    benchmark::ServerPeers peers(world);
+    benchmark::ServerPeers peers(world, scene);
     double total = 0;
     for (int tick = 1; tick <= warmup + measured; ++tick) {
         const auto result = peers.step(world, scene, batched);

@@ -1,4 +1,5 @@
 #include "network.hpp"
+#include "ragdoll_pose_codec.hpp"
 #include <steam/isteamnetworkingutils.h>
 #include <stdexcept>
 #include <algorithm>
@@ -156,6 +157,27 @@ double Network::estimatedOneWaySeconds(HSteamNetConnection c) const {
         return 0;
     return std::min(.5, double(status.m_nPing) / 2000);
 }
+bool Network::sendPose(HSteamNetConnection c, const CorpsePose& pose, RagdollPosePackets& packets) {
+    const auto& bytes = packets.packet(pose);
+    std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+    return connections_.count(c) && sendBulk(c, bytes);
+}
+
+bool Network::sendBulk(HSteamNetConnection c, const std::vector<std::uint8_t>& bytes) {
+    SteamNetConnectionRealTimeStatus_t status{};
+    SteamNetConnectionRealTimeLaneStatus_t lanes[2]{};
+    if (sockets_->GetConnectionRealTimeStatus(c, &status, 2, lanes) != k_EResultOK ||
+        lanes[1].m_cbPendingReliable + lanes[1].m_cbSentUnackedReliable + bytes.size() > 32 * 1024)
+        return false;
+    auto* packet = SteamNetworkingUtils()->AllocateMessage(static_cast<int>(bytes.size()));
+    if (!packet) return false;
+    std::memcpy(packet->m_pData, bytes.data(), bytes.size());
+    packet->m_conn = c; packet->m_nFlags = k_nSteamNetworkingSend_Reliable; packet->m_idxLane = 1;
+    int64 result = 0;
+    sockets_->SendMessages(1, &packet, &result);
+    return result > 0;
+}
+
 bool Network::send(HSteamNetConnection c, const Message& message, bool reliable) {
     std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
     if (!connections_.count(c)) return false;
@@ -178,18 +200,7 @@ bool Network::send(HSteamNetConnection c, const Message& message, bool reliable)
     if (std::holds_alternative<CorpsePose>(message) || std::holds_alternative<ZombieSetups>(message) ||
         std::holds_alternative<CharacterAppearanceChunk>(message) || std::holds_alternative<DogFrame>(message)) {
         if (!reliable) throw std::invalid_argument("Appearance, zombie setup and physics poses require reliable bulk delivery");
-        SteamNetConnectionRealTimeStatus_t status{};
-        SteamNetConnectionRealTimeLaneStatus_t lanes[2]{};
-        if (sockets_->GetConnectionRealTimeStatus(c, &status, 2, lanes) != k_EResultOK ||
-            lanes[1].m_cbPendingReliable + lanes[1].m_cbSentUnackedReliable + bytes.size() > 32 * 1024)
-            return false;
-        auto* packet = SteamNetworkingUtils()->AllocateMessage(static_cast<int>(bytes.size()));
-        if (!packet) return false;
-        std::memcpy(packet->m_pData, bytes.data(), bytes.size());
-        packet->m_conn = c; packet->m_nFlags = k_nSteamNetworkingSend_Reliable; packet->m_idxLane = 1;
-        int64 result = 0;
-        sockets_->SendMessages(1, &packet, &result);
-        return result > 0;
+        return sendBulk(c, bytes);
     }
     if (!reliable && (bytes.size() > fragmentBytes || std::holds_alternative<Snapshot>(message))) {
         outgoing_[c].enqueue(std::move(bytes)); pump(c); return true;

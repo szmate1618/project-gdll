@@ -19,7 +19,7 @@ struct ServerTick {
 // immediate and each command acknowledges the last snapshot. No socket or sleep.
 class ServerPeers {
 public:
-    explicit ServerPeers(World& world) {
+    ServerPeers(World& world, const Scene& scene) : posePackets_(scene.zombies.assets) {
         SnapshotSchedule::Loads loads{};
         for (auto& peer : peers_) {
             peer.id = world.join();
@@ -53,7 +53,7 @@ public:
         const auto due = schedule_.poll(Clock::time_point{} + SnapshotSchedule::slot * (tick - 1), false);
         for (auto& peer : peers_) {
             if (batched ? tick % 3 != 0 : !due[peer.phase]) continue;
-            sendState(world, scene, peer, result);
+            sendState(world, peer, result);
             ++result.peers;
         }
         const auto end = Clock::now();
@@ -74,8 +74,9 @@ private:
     };
     std::array<Peer, 4> peers_{};
     SnapshotSchedule schedule_{Clock::time_point{}};
+    RagdollPosePackets posePackets_;
 
-    static void sendState(World& world, const Scene& scene, Peer& peer, ServerTick& result) {
+    void sendState(World& world, Peer& peer, ServerTick& result) {
         const auto id = peer.id;
         const auto snapshot = world.snapshot(id);
         peer.received = snapshot.tick;
@@ -94,8 +95,8 @@ private:
         for (std::size_t i = 0; i < Replication::maxPoseTransfers; ++i) {
             auto pose = world.nextPose(id);
             if (!pose) break;
-            pose->compact = compactRagdollPose(scene.zombies.assets.at(pose->asset), *pose);
-            result.bytes += encode(*pose).size();
+            const auto& packet = posePackets_.packet(*pose);
+            result.bytes += packet.size();
             ++result.poses;
             world.poseSent(id, *pose);
             world.acknowledgePose(id, {pose->id, pose->version});

@@ -129,9 +129,10 @@ void CorpseSettling::prepare() {
         }
         entry.start = b3Body_GetTransform(entry.body);
         const bool awake = b3Body_IsAwake(entry.body);
-        if (!awake || !entry.awake || !equal(entry.pose, entry.start) ||
+        // External edits can only invalidate a quiet interval already in progress.
+        if (entry.quietTime > 0 && (!awake || !entry.awake || !equal(entry.pose, entry.start) ||
             !equal(entry.velocity, b3Body_GetLinearVelocity(entry.body)) ||
-            !equal(entry.angularVelocity, b3Body_GetAngularVelocity(entry.body)) || !data.eligible(entry))
+            !equal(entry.angularVelocity, b3Body_GetAngularVelocity(entry.body)) || !data.eligible(entry)))
             entry.quietTime = 0;
         entry.awake = awake;
         entry.prepared = awake;
@@ -146,6 +147,7 @@ void CorpseSettling::finish() {
     auto& data = *impl_;
     if (data.entries.empty()) return;
     ++data.step;
+    bool checkGroups = false;
     const auto events = b3World_GetBodyEvents(data.world.id());
     for (int i = 0; i < events.moveCount; ++i) {
         const auto& event = events.moveEvents[i];
@@ -153,30 +155,33 @@ void CorpseSettling::finish() {
         if (found == data.entries.end()) continue;
         auto& entry = found->second;
         if (!entry.prepared) { entry.start = entry.pose; entry.quietTime = 0; }
-        entry.blocked = !data.eligible(entry);
-        if (event.fellAsleep || entry.blocked ||
-            pointMotion(entry.start, event.transform, entry.radius) > quietSpeed * PhysicsWorld::fixedStepSeconds)
-            entry.quietTime = 0;
+        entry.blocked = event.fellAsleep ||
+            pointMotion(entry.start, event.transform, entry.radius) > quietSpeed * PhysicsWorld::fixedStepSeconds ||
+            !data.eligible(entry);
+        if (entry.blocked) entry.quietTime = 0;
         else entry.quietTime += PhysicsWorld::fixedStepSeconds;
+        if (entry.quietTime > 0) {
+            entry.velocity = b3Body_GetLinearVelocity(entry.body);
+            entry.angularVelocity = b3Body_GetAngularVelocity(entry.body);
+            if (entry.quietTime + 1e-5f >= quietSeconds) checkGroups = true;
+        }
         entry.pose = event.transform;
-        entry.velocity = b3Body_GetLinearVelocity(entry.body);
-        entry.angularVelocity = b3Body_GetAngularVelocity(entry.body);
         entry.awake = !event.fellAsleep;
+        if (!entry.awake) data.active.erase(found->first);
+        else if (!entry.prepared) data.active.insert(found->first);
         entry.prepared = false;
         entry.updated = data.step;
-        if (entry.awake) data.active.insert(found->first);
-        else data.active.erase(found->first);
     }
 
     if (!b3World_IsSleepingEnabled(data.world.id())) return;
 
-    // Work scales with awake corpse parts. Sleeping populations are visited only
-    // when native movement events wake them; terrain never joins separate piles.
-    const std::vector<std::uint64_t> seeds(data.active.begin(), data.active.end());
+    // Always track the exact contact and joint IDs. Even the first quiet tick
+    // must detect changed connections. Only build the support graph if some
+    // body has reached the sleep window. No group can sleep before then.
     std::vector<b3ContactData> contacts;
     std::vector<b3JointId> joints;
     std::vector<std::pair<bool, std::uint64_t>> connections;
-    for (const auto key : seeds) {
+    for (const auto key : data.active) {
         auto& entry = data.entries.at(key);
         entry.neighbors.clear(); entry.supported = false; connections.clear();
         // Even ineligible registered bodies need their edges: skipping their
@@ -188,14 +193,17 @@ void CorpseSettling::finish() {
             if (!data.entries.count(neighbor)) entry.blocked = true;
             else entry.neighbors.push_back(neighbor);
         };
-        contacts.resize(b3Body_GetContactCapacity(entry.body));
-        const int contactCount = b3Body_GetContactData(entry.body, contacts.data(), static_cast<int>(contacts.size()));
+        const auto capacity = b3Body_GetContactCapacity(entry.body);
+        if (capacity > static_cast<int>(contacts.size())) contacts.resize(capacity);
+        const int contactCount = capacity ? b3Body_GetContactData(entry.body, contacts.data(), capacity) : 0;
         for (int c = 0; c < contactCount; ++c) {
             const auto& contact = contacts[c];
-            const bool isA = B3_ID_EQUALS(b3Shape_GetBody(contact.shapeIdA), entry.body);
+            const auto bodyA = b3Shape_GetBody(contact.shapeIdA);
+            const bool isA = B3_ID_EQUALS(bodyA, entry.body);
             const auto otherShape = isA ? contact.shapeIdB : contact.shapeIdA;
-            const auto other = b3Shape_GetBody(otherShape);
             connections.emplace_back(false, b3StoreShapeId(otherShape));
+            if (!checkGroups) continue;
+            const auto other = isA ? b3Shape_GetBody(otherShape) : bodyA;
             connect(other);
             if (b3Body_GetType(other) != b3_staticBody) continue;
             for (int m = 0; m < contact.manifoldCount; ++m) {
@@ -208,9 +216,10 @@ void CorpseSettling::finish() {
         joints.resize(b3Body_GetJointCount(entry.body));
         const int jointCount = b3Body_GetJoints(entry.body, joints.data(), static_cast<int>(joints.size()));
         for (int j = 0; j < jointCount; ++j) {
+            connections.emplace_back(true, b3StoreJointId(joints[j]));
+            if (!checkGroups) continue;
             const auto a = b3Joint_GetBodyA(joints[j]), b = b3Joint_GetBodyB(joints[j]);
             const auto other = B3_ID_EQUALS(a, entry.body) ? b : a;
-            connections.emplace_back(true, b3StoreJointId(joints[j]));
             // Static joints are external anchors, not ground support. In
             // particular a hand/carry anchor must never authorize sleeping.
             if (b3Body_GetType(other) == b3_staticBody) entry.blocked = true;
@@ -223,6 +232,9 @@ void CorpseSettling::finish() {
         }
     }
 
+    if (!checkGroups) return;
+    // Sleeping a component can remove several active entries at once.
+    const std::vector<std::uint64_t> seeds(data.active.begin(), data.active.end());
     std::vector<Impl::Entry*> group;
     for (const auto seed : seeds) {
         auto& first = data.entries.at(seed);

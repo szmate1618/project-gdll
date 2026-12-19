@@ -50,7 +50,7 @@ def apply(source: Path) -> None:
         'box3d-directional-friction.patch', 'box3d-mesh-refit.patch',
         'box3d-spring-torque.patch', 'box3d-wheel-motor.patch',
         'box3d-mesh-seams.patch', 'box3d-tire-rolling.patch',
-        'box3d-ccd-stall-timers.patch')]
+        'box3d-ccd-stall-timers.patch', 'box3d-optional-profiling.patch')]
     # A cached tree may have an older complete series whose patches overlap.
     # Verify that prefix as a unit before applying any new patches.
     applied = len(patches)

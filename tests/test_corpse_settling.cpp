@@ -273,6 +273,28 @@ void supportChangesRestartQualification() {
     require(!b3Body_IsAwake(body), "Replacement support must permit ordinary policy sleep after qualifying again");
 }
 
+void transientJointRestartsQuietWindow() {
+    Fixture f;
+    const auto a = f.sphere(-.5f), b = f.sphere(.5f);
+    f.tick(90);
+    f.slowSlide(a);
+    f.slowSlide(b);
+    f.tick(80);
+    // Both bodies are quiet but still too early for a support-graph check.
+    // A joint can appear and disappear entirely within that interval.
+    auto joint = b3DefaultDistanceJointDef();
+    joint.base.bodyIdA = a;
+    joint.base.bodyIdB = b;
+    joint.length = 1.f;
+    const auto link = b3CreateDistanceJoint(f.world->id(), &joint);
+    f.tick(10);
+    b3DestroyJoint(link, true);
+    f.tick(90);
+    require(b3Body_IsAwake(a) && b3Body_IsAwake(b), "A temporary connection must restart both quiet windows");
+    f.tick(60);
+    require(!b3Body_IsAwake(a) && !b3Body_IsAwake(b), "Both supported bodies must still settle independently");
+}
+
 void nativeWakeAndBodyReuseRemainSafe() {
     Fixture f;
     const auto body = f.sphere();
@@ -329,6 +351,7 @@ int main() {
         blockedBridgeMembersDoNotSplitQualification();
         aGrabResetsTheQuietWindow();
         supportChangesRestartQualification();
+        transientJointRestartsQuietWindow();
         nativeWakeAndBodyReuseRemainSafe();
         std::cout << "Corpse settling tests passed\n";
     } catch (const std::exception& error) {

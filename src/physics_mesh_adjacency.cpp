@@ -59,11 +59,8 @@ Adjacency sourceAdjacency(const std::vector<StaticCollisionFace>& faces, glm::ve
     }
     return result;
 }
-} // namespace
 
-void applyMeshSourceAdjacency(b3MeshData* mesh, const std::vector<StaticCollisionFace>& context,
-                              glm::vec3 origin) {
-    const auto adjacency = sourceAdjacency(context, origin);
+void applyAdjacency(b3MeshData* mesh, const Adjacency& adjacency) {
     const auto* positions = b3GetMeshVertices(mesh);
     const auto* triangles = b3GetMeshTriangles(mesh);
     const auto* oldFlags = b3GetMeshFlags(mesh);
@@ -115,5 +112,13 @@ void applyMeshSourceAdjacency(b3MeshData* mesh, const std::vector<StaticCollisio
     }
     if (!b3SetMeshEdgeFlags(mesh, flags.data(), mesh->triangleCount))
         throw std::runtime_error("Cannot restore scene mesh adjacency");
+}
+} // namespace
+
+void applyMeshSourceAdjacency(b3MeshData* front, b3MeshData* back,
+                              const std::vector<StaticCollisionFace>& context, glm::vec3 origin) {
+    const auto adjacency = sourceAdjacency(context, origin);
+    applyAdjacency(front, adjacency);
+    applyAdjacency(back, adjacency);
 }
 } // namespace viewer

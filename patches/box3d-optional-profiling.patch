@@ -1,0 +1,266 @@
+--- a/src/core.h
++++ b/src/core.h
+@@ -120,4 +120,11 @@
+ #define B3_ARRAY_COUNT( A ) (int)( sizeof( A ) / sizeof( A[0] ) )
+ 
++// Keep the total step time and explicit stall diagnostics in either mode.
++#if defined( B3_DISABLE_PROFILE_DETAILS )
++    #define B3_PROFILE_DETAIL( statement )
++#else
++    #define B3_PROFILE_DETAIL( statement ) statement
++#endif
++
+ // Used to prevent the compiler from warning about unused variables
+ #define B3_UNUSED( ... ) (void)sizeof( ( __VA_ARGS__, 0 ) )
+--- a/src/island.c
++++ b/src/island.c
+@@ -660,5 +660,5 @@
+ 	b3TracyCZoneNC( split, "Split Island", b3_colorOlive, true );
+ 
+-	uint64_t ticks = b3GetTicks();
++	B3_PROFILE_DETAIL( uint64_t ticks = b3GetTicks() );
+ 	b3World* world = context;
+ 
+@@ -668,5 +668,5 @@
+ 
+ 	world->splitIslandId = B3_NULL_INDEX;
+-	world->profile.splitIslands += b3GetMilliseconds( ticks );
++	B3_PROFILE_DETAIL( world->profile.splitIslands += b3GetMilliseconds( ticks ) );
+ 	b3TracyCZoneEnd( split );
+ }
+--- a/src/physics_world.c
++++ b/src/physics_world.c
+@@ -1090,7 +1090,7 @@
+ 	// Update collision pairs and create contacts
+ 	{
+-		uint64_t pairTicks = b3GetTicks();
++		B3_PROFILE_DETAIL( uint64_t pairTicks = b3GetTicks() );
+ 		b3UpdateBroadPhasePairs( world );
+-		world->profile.pairs = b3GetMilliseconds( pairTicks );
++		B3_PROFILE_DETAIL( world->profile.pairs = b3GetMilliseconds( pairTicks ) );
+ 	}
+ 
+@@ -1130,7 +1130,7 @@
+ 	// Narrow phase : update contacts
+ 	{
+-		uint64_t collideTicks = b3GetTicks();
++		B3_PROFILE_DETAIL( uint64_t collideTicks = b3GetTicks() );
+ 		b3Collide( &context );
+-		world->profile.collide = b3GetMilliseconds( collideTicks );
++		B3_PROFILE_DETAIL( world->profile.collide = b3GetMilliseconds( collideTicks ) );
+ 	}
+ 
+@@ -1138,7 +1138,7 @@
+ 	if ( timeStep > 0.0f )
+ 	{
+-		uint64_t solveTicks = b3GetTicks();
++		B3_PROFILE_DETAIL( uint64_t solveTicks = b3GetTicks() );
+ 		b3Solve( world, &context );
+-		world->profile.solve = b3GetMilliseconds( solveTicks );
++		B3_PROFILE_DETAIL( world->profile.solve = b3GetMilliseconds( solveTicks ) );
+ 	}
+ 
+@@ -1154,7 +1154,7 @@
+ 	// Update sensors
+ 	{
+-		uint64_t sensorTicks = b3GetTicks();
++		B3_PROFILE_DETAIL( uint64_t sensorTicks = b3GetTicks() );
+ 		b3OverlapSensors( world );
+-		world->profile.sensors = b3GetMilliseconds( sensorTicks );
++		B3_PROFILE_DETAIL( world->profile.sensors = b3GetMilliseconds( sensorTicks ) );
+ 	}
+ 
+--- a/src/solver.c
++++ b/src/solver.c
+@@ -1158,5 +1158,5 @@
+ 	int activeColorCount = context->activeColorCount;
+ 	b3SolverStage* stages = context->stages;
+-	b3Profile* profile = &context->world->profile;
++	B3_PROFILE_DETAIL( b3Profile* profile = &context->world->profile );
+ 
+ 	if ( workerIndex == 0 )
+@@ -1196,5 +1196,5 @@
+ 		*/
+ 
+-		uint64_t ticks = b3GetTicks();
++		B3_PROFILE_DETAIL( uint64_t ticks = b3GetTicks() );
+ 
+ 		int bodySyncIndex = 1;
+@@ -1229,5 +1229,5 @@
+ 		b3PrepareContacts_Overflow( context );
+ 
+-		profile->prepareConstraints += b3GetMillisecondsAndReset( &ticks );
++		B3_PROFILE_DETAIL( profile->prepareConstraints += b3GetMillisecondsAndReset( &ticks ) );
+ 
+ 		int graphSyncIndex = 1;
+@@ -1246,5 +1246,5 @@
+ 			bodySyncIndex += 1;
+ 
+-			profile->integrateVelocities += b3GetMillisecondsAndReset( &ticks );
++			B3_PROFILE_DETAIL( profile->integrateVelocities += b3GetMillisecondsAndReset( &ticks ) );
+ 
+ 			// Warm start constraints
+@@ -1261,5 +1261,5 @@
+ 			graphSyncIndex += 1;
+ 
+-			profile->warmStart += b3GetMillisecondsAndReset( &ticks );
++			B3_PROFILE_DETAIL( profile->warmStart += b3GetMillisecondsAndReset( &ticks ) );
+ 
+ 			// Solve constraints
+@@ -1281,5 +1281,5 @@
+ 			}
+ 
+-			profile->solveImpulses += b3GetMillisecondsAndReset( &ticks );
++			B3_PROFILE_DETAIL( profile->solveImpulses += b3GetMillisecondsAndReset( &ticks ) );
+ 
+ 			// Integrate positions
+@@ -1290,5 +1290,5 @@
+ 			bodySyncIndex += 1;
+ 
+-			profile->integratePositions += b3GetMillisecondsAndReset( &ticks );
++			B3_PROFILE_DETAIL( profile->integratePositions += b3GetMillisecondsAndReset( &ticks ) );
+ 
+ 			// Relax constraints
+@@ -1309,5 +1309,5 @@
+ 			}
+ 
+-			profile->relaxImpulses += b3GetMillisecondsAndReset( &ticks );
++			B3_PROFILE_DETAIL( profile->relaxImpulses += b3GetMillisecondsAndReset( &ticks ) );
+ 		}
+ 
+@@ -1333,5 +1333,5 @@
+ 		}
+ 
+-		profile->applyRestitution += b3GetMillisecondsAndReset( &ticks );
++		B3_PROFILE_DETAIL( profile->applyRestitution += b3GetMillisecondsAndReset( &ticks ) );
+ 
+ 		// Store impulses
+@@ -1348,5 +1348,5 @@
+ 		stageIndex += 1;
+ 
+-		profile->storeImpulses += b3GetMillisecondsAndReset( &ticks );
++		B3_PROFILE_DETAIL( profile->storeImpulses += b3GetMillisecondsAndReset( &ticks ) );
+ 
+ 		// Signal workers to finish
+@@ -1452,5 +1452,5 @@
+ 	{
+ 		b3TracyCZoneNC( solver_setup, "Solver Setup", b3_colorDarkOrange, true );
+-		uint64_t setupTicks = b3GetTicks();
++		B3_PROFILE_DETAIL( uint64_t setupTicks = b3GetTicks() );
+ 
+ 		// Prepare buffers for continuous collision (fast bodies)
+@@ -1805,9 +1805,9 @@
+ 		b3AtomicStoreInt( &stepContext->mainClaimed, 0 );
+ 
+-		world->profile.solverSetup = b3GetMillisecondsAndReset( &setupTicks );
++		B3_PROFILE_DETAIL( world->profile.solverSetup = b3GetMillisecondsAndReset( &setupTicks ) );
+ 		b3TracyCZoneEnd( solver_setup );
+ 
+ 		b3TracyCZoneNC( solve_constraints, "Solve Constraints", b3_colorIndigo, true );
+-		uint64_t constraintTicks = b3GetTicks();
++		B3_PROFILE_DETAIL( uint64_t constraintTicks = b3GetTicks() );
+ 
+ 		int jointIdCapacity = b3GetIdCapacity( &world->jointIdPool );
+@@ -1866,9 +1866,9 @@
+ 		world->splitIslandId = B3_NULL_INDEX;
+ 
+-		world->profile.constraints = b3GetMillisecondsAndReset( &constraintTicks );
++		B3_PROFILE_DETAIL( world->profile.constraints = b3GetMillisecondsAndReset( &constraintTicks ) );
+ 		b3TracyCZoneEnd( solve_constraints );
+ 
+ 		b3TracyCZoneNC( update_transforms, "Update Transforms", b3_colorMediumSeaGreen, true );
+-		uint64_t transformTicks = b3GetTicks();
++		B3_PROFILE_DETAIL( uint64_t transformTicks = b3GetTicks() );
+ 
+ 		// Prepare the island bit set used in body finalization.
+@@ -1910,5 +1910,5 @@
+ 		b3StackFree( &world->stack, wideConstraints );
+ 
+-		world->profile.transforms = b3GetMilliseconds( transformTicks );
++		B3_PROFILE_DETAIL( world->profile.transforms = b3GetMilliseconds( transformTicks ) );
+ 		b3TracyCZoneEnd( update_transforms );
+ 	}
+@@ -1917,5 +1917,5 @@
+ 	{
+ 		b3TracyCZoneNC( joint_events, "Joint Events", b3_colorPeru, true );
+-		uint64_t jointEventTicks = b3GetTicks();
++		B3_PROFILE_DETAIL( uint64_t jointEventTicks = b3GetTicks() );
+ 
+ 		// Gather bits for all joints that have force/torque events
+@@ -1965,5 +1965,5 @@
+ 		}
+ 
+-		world->profile.jointEvents = b3GetMilliseconds( jointEventTicks );
++		B3_PROFILE_DETAIL( world->profile.jointEvents = b3GetMilliseconds( jointEventTicks ) );
+ 		b3TracyCZoneEnd( joint_events );
+ 	}
+@@ -1972,5 +1972,5 @@
+ 	{
+ 		b3TracyCZoneNC( hit_events, "Hit Events", b3_colorRosyBrown, true );
+-		uint64_t hitTicks = b3GetTicks();
++		B3_PROFILE_DETAIL( uint64_t hitTicks = b3GetTicks() );
+ 
+ 		B3_ASSERT( world->contactHitEvents.count == 0 );
+@@ -2077,5 +2077,5 @@
+ 		}
+ 
+-		world->profile.hitEvents = b3GetMilliseconds( hitTicks );
++		B3_PROFILE_DETAIL( world->profile.hitEvents = b3GetMilliseconds( hitTicks ) );
+ 		b3TracyCZoneEnd( hit_events );
+ 	}
+@@ -2083,5 +2083,5 @@
+ 	{
+ 		b3TracyCZoneNC( refit_bvh, "Refit BVH", b3_colorFireBrick, true );
+-		uint64_t refitTicks = b3GetTicks();
++		B3_PROFILE_DETAIL( uint64_t refitTicks = b3GetTicks() );
+ 
+ 		b3DynamicTree_Refit( world->broadPhase.trees + b3_kinematicBody );
+@@ -2090,5 +2090,5 @@
+ 		b3ValidateBroadPhase( &world->broadPhase );
+ 
+-		world->profile.refit = b3GetMilliseconds( refitTicks );
++		B3_PROFILE_DETAIL( world->profile.refit = b3GetMilliseconds( refitTicks ) );
+ 		b3TracyCZoneEnd( refit_bvh );
+ 	}
+@@ -2098,5 +2098,5 @@
+ 	{
+ 		b3TracyCZoneNC( bullets, "Bullets", b3_colorDarkGoldenRod, true );
+-		uint64_t bulletTicks = b3GetTicks();
++		B3_PROFILE_DETAIL( uint64_t bulletTicks = b3GetTicks() );
+ 
+ 		// Fast bullet bodies
+@@ -2153,5 +2153,5 @@
+ 		}
+ 
+-		world->profile.bullets = b3GetMilliseconds( bulletTicks );
++		B3_PROFILE_DETAIL( world->profile.bullets = b3GetMilliseconds( bulletTicks ) );
+ 		b3TracyCZoneEnd( bullets );
+ 	}
+@@ -2164,5 +2164,5 @@
+ 	{
+ 		b3TracyCZoneNC( sensor_hits, "Sensor Hits", b3_colorPowderBlue, true );
+-		uint64_t sensorHitTicks = b3GetTicks();
++		B3_PROFILE_DETAIL( uint64_t sensorHitTicks = b3GetTicks() );
+ 
+ 		int workerCount = world->workerCount;
+@@ -2190,5 +2190,5 @@
+ 		}
+ 
+-		world->profile.sensorHits = b3GetMilliseconds( sensorHitTicks );
++		B3_PROFILE_DETAIL( world->profile.sensorHits = b3GetMilliseconds( sensorHitTicks ) );
+ 		b3TracyCZoneEnd( sensor_hits );
+ 	}
+@@ -2200,5 +2200,5 @@
+ 	{
+ 		b3TracyCZoneNC( sleep_islands, "Island Sleep", b3_colorLightSlateGray, true );
+-		uint64_t sleepTicks = b3GetTicks();
++		B3_PROFILE_DETAIL( uint64_t sleepTicks = b3GetTicks() );
+ 
+ 		// Collect split island candidate for the next time step. No need to split if sleeping is disabled.
+@@ -2248,5 +2248,5 @@
+ 		b3ValidateSolverSets( world );
+ 
+-		world->profile.sleepIslands = b3GetMilliseconds( sleepTicks );
++		B3_PROFILE_DETAIL( world->profile.sleepIslands = b3GetMilliseconds( sleepTicks ) );
+ 		b3TracyCZoneEnd( sleep_islands );
+ 	}

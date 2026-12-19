@@ -136,7 +136,20 @@ version-6 dependencies receive the tire patch directly.
 `box3d-ccd-stall-timers.patch` skips the paired clock reads for fast bodies,
 candidate pairs and mesh or height-field sweeps while Box3D's stall threshold
 has its default value of `FLT_MAX`. Calling `b3SetStallThreshold` with a
-smaller positive value enables the original timing and warnings. Continuous
-collision detection, solver substeps and all `b3Profile` fields stay enabled.
+smaller positive value enables the original timing and warnings. This patch
+leaves continuous collision detection, substeps and `b3Profile` intact.
 The patch helper verifies an already installed prefix of the series before
 applying the remaining patches, including on cached FetchContent trees.
+
+## Optional Box3D stage profiling
+
+`box3d-optional-profiling.patch` guards individual stage timers in the
+world, solver and island splitting code. The default game build defines
+`B3_DISABLE_PROFILE_DETAILS` privately on Box3D. `b3World_GetProfile`
+still returns total step time in milliseconds. Other timing fields are
+zero. The profile layout, stall diagnostics and game frame timers are
+unchanged.
+
+Configure with `-DGD_BOX3D_DETAILED_PROFILE=ON` and rebuild the target
+being profiled to restore the individual timings. Set it back to `OFF`
+and rebuild for ordinary gameplay measurements.

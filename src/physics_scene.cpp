@@ -65,6 +65,7 @@ std::vector<std::unique_ptr<StaticBody>> meshBodies(const std::shared_ptr<Physic
         const std::vector<StaticCollisionFace>* adjacencyContext = nullptr, bool windowWall = false) {
     std::vector<std::unique_ptr<StaticBody>> result;
     if (indices.empty()) return result;
+    result.reserve(2);
     // Mesh contacts are one-sided. Two separately built windings preserve
     // both indoor and outdoor collision without changing the scene winding.
     for (int side = 0; side < 2; ++side) {
@@ -78,7 +79,11 @@ std::vector<std::unique_ptr<StaticBody>> meshBodies(const std::shared_ptr<Physic
         definition.identifyEdges = true;
         mesh->mesh = b3CreateMesh(&definition, nullptr, 0);
         if (!mesh->mesh) throw std::runtime_error("Cannot build scene physics mesh");
-        if (adjacencyContext) applyMeshSourceAdjacency(mesh->mesh, *adjacencyContext, origin);
+        result.push_back(std::move(mesh));
+    }
+    if (adjacencyContext)
+        applyMeshSourceAdjacency(result[0]->mesh, result[1]->mesh, *adjacencyContext, origin);
+    for (const auto& mesh : result) {
         auto body = b3DefaultBodyDef();
         body.position = {origin.x, origin.y, origin.z};
         mesh->body = b3CreateBody(simulation->id(), &body);
@@ -98,7 +103,6 @@ std::vector<std::unique_ptr<StaticBody>> meshBodies(const std::shared_ptr<Physic
         }
         if (!b3Shape_IsValid(b3CreateMeshShape(mesh->body, &shape, mesh->mesh, {1, 1, 1})))
             throw std::runtime_error("Cannot create scene physics shape");
-        result.push_back(std::move(mesh));
     }
     return result;
 }

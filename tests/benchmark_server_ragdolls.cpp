@@ -45,7 +45,7 @@ void run(const std::filesystem::path& map, std::size_t count, const std::filesys
     options.zombieCount = count;
     Scene scene(options);
     World world(scene);
-    benchmark::ServerPeers peers(world);
+    benchmark::ServerPeers peers(world, scene);
     for (std::size_t id = 0; id < count; ++id) {
         if (!scene.zombies.knockDown(id, {1.5f, .25f, -1.7f}, 0))
             throw std::runtime_error("Could not activate the requested ragdolls");

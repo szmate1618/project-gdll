@@ -19,8 +19,8 @@ std::vector<glm::vec3> ZombieLayer::physicsSupportPositions() const {
     for (const auto id : ragdollIds_) {
         const auto& instance = instances[id];
         if (instance.removed || !instance.physicsRagdoll) continue;
-        for (const auto& body : physics_->world.bodyTransforms(instance.ragdollHandle))
-            positions.emplace_back(body[3]);
+        const auto parts = physics_->world.bodyPositions(instance.ragdollHandle);
+        positions.insert(positions.end(), parts.begin(), parts.end());
     }
     return positions;
 }
