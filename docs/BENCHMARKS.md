@@ -9,7 +9,7 @@ The CMake targets require `GD_VIEWER` and `BUILD_TESTING` (enabled by default).
 The [Clang, ThinLTO and profile-guided optimization measurements](benchmarks/clang-thinlto-2026-12-19.md)
 cover the street walks, first frame, open crowd, CPU visibility, multiplayer
 ticks and viewer link times. See [the build instructions](VIEWER.md#optional-cached-thinlto-on-linux)
-to enable cached ThinLTO.
+to enable cached ThinLTO or [train a Linux distribution profile](VIEWER.md#linux-distribution-with-thinlto-and-pgo).
 
 Vegetation now defaults to nearest texels and nearest mip levels, including
 shadow alpha masks. Record the filtering mode when comparing new runs with

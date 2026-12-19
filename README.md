@@ -9,7 +9,9 @@ renderer or Blender.
 The repository also includes a **C++17 Linux desktop viewer** with GLFW,
 OpenGL 3.3 Core, textures, free-fly and first-person walking cameras. See
 [desktop viewer setup and controls](docs/VIEWER.md) for Linux packages and details.
-Clang Release builds can [enable cached ThinLTO](docs/VIEWER.md#optional-cached-thinlto-on-linux).
+Ordinary builds leave ThinLTO and profile-guided optimization (PGO) off.
+On Linux, Clang Release builds can [enable cached ThinLTO](docs/VIEWER.md#optional-cached-thinlto-on-linux)
+or [train and package a distribution with both optimizations](docs/VIEWER.md#linux-distribution-with-thinlto-and-pgo).
 
 An optional [game application and authoritative server](multiplayer/README.md)
 live under `multiplayer/` and build with `-DGD_MULTIPLAYER=ON`. The game

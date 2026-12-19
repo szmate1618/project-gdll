@@ -9,8 +9,8 @@ moving zombies.
 Adding [profile-guided optimization](#profile-guided-optimization-with-thinlto)
 to a fresh ThinLTO build saved about 1 ms per four-player server tick.
 The profile helped the street walks but slowed the dense visibility
-microbenchmark. Training remains a separate experiment. Enabling
-`GD_THINLTO` requires no profile.
+microbenchmark. The [Linux distribution build](../VIEWER.md#linux-distribution-with-thinlto-and-pgo)
+also trains on visibility. Enabling `GD_THINLTO` alone requires no profile.
 
 ## Compiler comparison
 
@@ -135,14 +135,14 @@ on visibility checksums, server counts and packet sizes, walk routes,
 scene counts, all sampled colors and depths, and open-field captures
 including the final moving frame.
 
-### Training procedure
+### Original three-workload training procedure
 
 1. Save a copy of the Release viewer and the `benchmark_windows`,
    `benchmark_zombie_crowd` and `benchmark_zombie_visibility` executables as
    the ThinLTO control. Keep the build tree available for assets and libraries.
 2. Rebuild the same project targets with `-fprofile-generate` on compilation
    and executable links. Apply the flag to the same targets as
-   [ThinLTO](../../cmake/ThinLTO.cmake), leaving dependencies unchanged.
+   [ThinLTO](../../cmake/ReleaseOptimizations.cmake), leaving dependencies unchanged.
    On this machine GNU gold rejected references from the instrumented
    viewer's counters to discarded C++ sections. For the training viewer
    only, we replayed its CMake link command with `-fuse-ld=bfd` in place
@@ -166,3 +166,32 @@ different entry points from the training programs. There were no such
 warnings for the viewer, server benchmark or shared game code. The audio,
 navigation, floorplan and visibility tests passed on both timed builds,
 including an additional real-map floorplan run.
+
+### Adding visibility to training
+
+We compared the same three training inputs with one additional run of
+either the dense case alone or the complete `benchmark_zombie_visibility`.
+All profiles had unit weight. Each timed build used Clang 19.1.1 and
+ThinLTO. We rotated and reversed launch order across eight launches per
+build on CPU 2. Each launch averaged four rounds of 30 warmup and 120
+measured frames. All visibility counts and checksums matched.
+
+| Mean µs per update and query | ThinLTO | Original PGO | Add dense | Add all four |
+|---|---:|---:|---:|---:|
+| Dense, 100,000 visible | 180.08 | 191.34 | 182.63 | 183.49 |
+| Spread, 53,000 idle | 48.62 | 48.08 | 47.35 | 45.71 |
+| Spread, 53,000 with 1,000 movers | 133.05 | 134.66 | 133.01 | 129.75 |
+| Separated, 1,000 | 20.42 | 19.72 | 20.32 | 18.57 |
+
+Dense-only training recovered 77% of the original dense regression.
+Separate phase measurements placed most of the saving in the pass that
+writes visible actors in ID order. Training on all four cost another
+0.86 µs on dense visibility and gave the lowest means in the other three
+cases. The [distribution builder](../../tools/build_linux_distribution.py)
+uses the complete benchmark.
+
+These are in-training workloads. In the dense-only follow-up, the two
+PGO builds averaged 8.43 and 8.29 ms per server tick with overlapping
+launch ranges. System load varied enough that the street and open-field
+comparisons did not establish a frame-time benefit. The all-four comparison
+above measured CPU visibility only.

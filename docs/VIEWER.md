@@ -749,7 +749,7 @@ For the [multiplayer builds](../multiplayer/README.md#build), add
 `godollo_client` and `godollo_server` targets. Use `--config Release`
 when building with a multi-configuration generator.
 
-The [CMake option](../cmake/ThinLTO.cmake) applies only to Release targets
+The [CMake option](../cmake/ReleaseOptimizations.cmake) applies only to Release targets
 in the project and multiplayer directories. Dependencies keep their own
 settings. The first link compiles the optimized modules. Subsequent links
 reuse matching objects in `build-thinlto/thinlto-cache/`. Keep using the same
@@ -757,8 +757,60 @@ build directory to benefit from the cache. To compare plain Clang, set
 `-DGD_THINLTO=OFF` in a second Clang build directory.
 
 ThinLTO needs no training run. See the [runtime and link measurements](benchmarks/clang-thinlto-2026-12-19.md)
-for the separate profile-guided optimization experiment and the cost of a
-cold link.
+for the cost of a cold link and the effect of profile-guided optimization (PGO).
+
+### Linux distribution with ThinLTO and PGO
+
+Ordinary Release builds and the GitHub **Build apps** workflow leave both
+optimizations off. For a Linux distribution from a prepared checkout, run
+the [distribution builder](../tools/build_linux_distribution.py) from the
+repository root. It builds the viewer, dedicated server and client and
+creates the [Linux client package](../multiplayer/linux/README.md).
+
+Use the [multiplayer dependencies](../multiplayer/README.md#build), the
+ThinLTO tools above, GNU BFD (`ld.bfd`), Clang's profile runtime and a
+matching `llvm-profdata`. The client packager expects a Debian-compatible
+x86-64 system. Prepare the [HUD icons](../gui/README.md) and the standard
+Gödöllő town with its runtime assets first. The training walks need a
+working OpenGL display even though their windows are hidden.
+
+```bash
+python3 tools/build_linux_distribution.py --llvm-version 19 -j 4
+```
+
+Omit `--llvm-version` for unsuffixed LLVM tools. Use `--map` for another
+path to the prepared town and `--build-dir` to change the output root.
+For a custom Protobuf build pass `--protobuf-license /path/to/LICENSE`.
+
+1. The script instruments project code in `build-distribution/training/`.
+   It links with BFD because gold can discard sections that profile
+   counters still reference.
+2. It creates fresh window fixtures, runs the regular and damaged street
+   walks, simulates four clients on the server and runs all four CPU
+   visibility cases. Each run has isolated saves and settings. Only these
+   four profiles enter `build-distribution/game.profdata`. A failed run
+   stops the build before the optimized stage.
+3. The script builds with the new profile and cached ThinLTO using gold
+   in `build-distribution/release/`. That directory contains
+   `godollo_viewer`, `multiplayer/godollo_server`, `multiplayer/godollo_client`
+   and `godollo-client-linux-x86_64.tar.gz`. The town asset pack remains
+   separate.
+
+Clang can report a hash mismatch for `main` in the multiplayer client and
+server. Training uses the viewer and benchmark entry points, so Clang
+discards the mismatched counters for those two functions. Matching shared
+game code still uses the profile. Investigate mismatches in that shared
+code and ensure the sources stay fixed between the two builds.
+
+Rerun the command after changing compiler versions or important workloads.
+To reuse a merged profile manually, add
+`-DGD_PGO_PROFILE=/absolute/path/to/game.profdata` to a Clang Release
+configuration. To instrument a separate build, use `-DGD_PGO_GENERATE=ON`
+instead and set `LLVM_PROFILE_FILE` for each training run. The two PGO
+options are mutually exclusive and work independently of `GD_THINLTO`.
+Clear the profile with `-DGD_PGO_PROFILE=` and disable instrumentation
+with `-DGD_PGO_GENERATE=OFF`. These settings affect project Release
+targets only.
 
 ## Trees
 
