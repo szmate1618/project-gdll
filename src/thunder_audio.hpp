@@ -25,6 +25,8 @@ private:
         float gain, pitch;
     };
     struct Voice {
+        // Keep this nested type default-constructible for optional::emplace on Clang.
+        Voice() noexcept = default;
         std::uint32_t source = 0, buffer = 0;
         std::optional<WeatherShelter> shelter;
         ~Voice();

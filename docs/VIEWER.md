@@ -729,6 +729,37 @@ source paths at configure time, so the executable can be launched from another
 directory. Reconfigure if you move the checkout. The executable is intended to
 run from the checkout; it is not a standalone install bundle.
 
+### Optional cached ThinLTO on Linux
+
+For a Release build with cross-file optimization, use a separate build
+directory and set `GD_THINLTO=ON`. The option defaults to off. This path
+requires Clang, GNU gold (`ld.gold`), the matching LLVMgold plugin,
+`llvm-ar` and `llvm-ranlib`. The example uses LLVM 19.
+
+```bash
+cmake -S . -B build-thinlto -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19 \
+  -DGD_THINLTO=ON
+cmake --build build-thinlto --target godollo_viewer -j4
+./build-thinlto/godollo_viewer output/godollo.glb
+```
+
+For the [multiplayer builds](../multiplayer/README.md#build), add
+`-DGD_MULTIPLAYER=ON` to the configure command and build the
+`godollo_client` and `godollo_server` targets. Use `--config Release`
+when building with a multi-configuration generator.
+
+The [CMake option](../cmake/ThinLTO.cmake) applies only to Release targets
+in the project and multiplayer directories. Dependencies keep their own
+settings. The first link compiles the optimized modules. Subsequent links
+reuse matching objects in `build-thinlto/thinlto-cache/`. Keep using the same
+build directory to benefit from the cache. To compare plain Clang, set
+`-DGD_THINLTO=OFF` in a second Clang build directory.
+
+ThinLTO needs no training run. See the [runtime and link measurements](benchmarks/clang-thinlto-2026-12-19.md)
+for the separate profile-guided optimization experiment and the cost of a
+cold link.
+
 ## Trees
 
 After [preparing tree placements](TREES.md), open the map normally:
