@@ -24,6 +24,15 @@ void PhysicsImpacts::track(b3BodyId body, std::string_view profile, float scale)
     bodies_[b3StoreBodyId(body)] = {found == profiles_.end() ? AcousticConfig{} : found->second, scale, 0};
     b3Body_EnableHitEvents(body, true);
 }
+void PhysicsImpacts::setLiquidFill(b3BodyId body, float fraction) {
+    if (!(fraction>=0 && fraction<=1)) throw std::invalid_argument("Invalid acoustic fill fraction");
+    bodies_.at(b3StoreBodyId(body)).fillFraction=fraction;
+}
+void PhysicsImpacts::shareImpactsWith(b3BodyId panel, b3BodyId root) {
+    const auto key = b3StoreBodyId(root);
+    if (!bodies_.count(key)) throw std::invalid_argument("Untracked impact root");
+    bodies_.at(b3StoreBodyId(panel)).impactRoot = key;
+}
 void PhysicsImpacts::trackZombieImpact(b3BodyId body) {
     if (!b3Body_IsValid(body)) throw std::invalid_argument("Invalid zombie impact body");
     AcousticConfig config; config.material = AcousticMaterial::soft; config.minSpeed = .8f;
@@ -53,9 +62,15 @@ void PhysicsImpacts::capture() {
             const auto other = side ? hit.shapeIdA : hit.shapeIdB;
             if (!b3Shape_IsValid(shape) || !b3Shape_IsValid(other)) continue;
             const auto body = b3Shape_GetBody(shape);
-            const auto key = b3StoreBodyId(body);
-            const auto tracked = bodies_.find(key);
+            auto tracked = bodies_.find(b3StoreBodyId(body));
             if (tracked==bodies_.end()) continue;
+            // Select the strongest hit anywhere on a sheet. The candidate
+            // still carries the actual contacting panel, position and surface.
+            if (tracked->second.impactRoot) {
+                tracked = bodies_.find(tracked->second.impactRoot);
+                if (tracked==bodies_.end()) continue;
+            }
+            const auto key=tracked->first;
             auto& state=tracked->second;
             if (state.settlingThrough>=tick_) {
                 // Allow only passive placement contacts with scenery or
@@ -85,7 +100,7 @@ void PhysicsImpacts::capture() {
         }
         const auto categories = b3Shape_GetFilter(hit.other).categoryBits;
         const bool hard = (categories & (hardImpactCategory | doorBodyCategory | vehicleBodyCategory)) != 0;
-        PhysicsImpact event{makeImpactSound(body.config, mass, hit.speed, body.scale, hard, hit.position),
+        PhysicsImpact event{makeImpactSound(body.config, mass, hit.speed, body.scale, hard, hit.position, body.fillFraction),
                             impactNoiseDb(body.config, mass, hit.speed)};
         if (body.zombie) {
             const auto noise = zombieImpactNoise(hit.position,hit.speed);

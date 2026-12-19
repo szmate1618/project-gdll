@@ -1,7 +1,7 @@
 schema_version = 1
-material = "metal"
-hollowness = 0.85
-size = 0.40
-gain = 0.50
+material = "appliance"
+hollowness = 0.16
+size = 0.47
+gain = 0.41
 min_speed = 0.70
 noise_db = 42.0

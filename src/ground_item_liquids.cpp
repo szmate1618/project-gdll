@@ -2,6 +2,7 @@
 #include "liquid_geometry.hpp"
 #include "item_model_geometry.hpp"
 #include "inventory/item_mass.hpp"
+#include "physics_impacts.hpp"
 #include "collision_world.hpp"
 #include <box3d/box3d.h>
 #include <algorithm>
@@ -22,6 +23,9 @@ void GroundItems::attachLiquidOpening(std::size_t index) {
     if (!config) return;
     auto& opening=liquidOpenings_[entry.id];
     if (b3Shape_IsValid(opening.sensor)) return;
+    // The opening is created at spawn and rebuilt with every fill change.
+    const auto body=bodies_.prop(index).body();
+    bodies_.physicsWorld()->impacts().setLiquidFill(body,entry.item.liquidFillLitres()/config->capacityLitres);
     const auto center=modelCenter(entry.item);
     std::vector<b3Vec3> points;
     for (const float height:{config->top-config->openingDepth,config->top+config->rimHeight})
@@ -31,7 +35,7 @@ void GroundItems::attachLiquidOpening(std::size_t index) {
     auto definition=b3DefaultShapeDef();
     definition.isSensor=true; definition.density=0;
     definition.filter={liquidOpeningCategory,0,0};
-    opening.sensor=b3CreateHullShape(bodies_.prop(index).body(),&definition,hull);
+    opening.sensor=b3CreateHullShape(body,&definition,hull);
     b3DestroyHull(hull);
     if (!b3Shape_IsValid(opening.sensor)) throw std::runtime_error("Cannot attach liquid opening collider");
 }

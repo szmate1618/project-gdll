@@ -1,4 +1,5 @@
 #include "home_fixtures.hpp"
+#include "furniture.hpp"
 
 #include <glm/gtc/constants.hpp>
 #include <cmath>
@@ -20,14 +21,6 @@ void box(ItemModelConfig& model, std::string name, const char* material,
     part.center = center; part.size = size; part.color = color;
     part.massKg = mass; part.rotation = rotation;
     model.parts.push_back(std::move(part)); model.massKg += mass;
-}
-
-Item item(const char* id, const char* name, int width, int height, ItemModelConfig model) {
-    ItemInventoryConfig inventory;
-    inventory.name = name; inventory.type = "equipment";
-    inventory.width = width; inventory.height = height;
-    inventory.model = std::move(model);
-    return Item(id,std::move(inventory),{}, {"furniture"});
 }
 
 // A square-section tap keeps the visual spout and its physical obstruction in
@@ -70,7 +63,7 @@ Item kitchenSink() {
     box(model,"rim_rear","steel",{-.22f,.90f,-.19f},{.52f,.015f,.025f},metal,.12f);
     box(model,"drain","steel",{-.22f,.711f,0},{.045f,.002f,.045f},darkMetal,.06f);
     faucet(model,-.22f,.91f,-.255f,.22f,.215f);
-    return item("furniture_kitchen_sink","Kitchen sink cabinet",6,6,std::move(model));
+    return makeFurnitureItem("furniture_kitchen_sink","Kitchen sink cabinet",6,6,std::move(model));
 }
 
 Item washbasin() {
@@ -89,7 +82,7 @@ Item washbasin() {
     box(model,"rim_rear","ceramic",{0,.85f,-.20f},{.49f,.025f,.025f},ceramic,.4f);
     box(model,"drain","steel",{0,.711f,0},{.045f,.002f,.045f},darkMetal,.06f);
     faucet(model,0,.86f,-.215f,.18f,.175f);
-    return item("furniture_washbasin","Pedestal washbasin",3,6,std::move(model));
+    return makeFurnitureItem("furniture_washbasin","Pedestal washbasin",3,6,std::move(model));
 }
 
 Item bedsideCabinet() {
@@ -106,7 +99,7 @@ Item bedsideCabinet() {
     box(model,"lower_door","wood",{0,.245f,.1975f},{.42f,.235f,.035f},oak,.9f);
     box(model,"drawer_handle","steel",{0,.455f,.228f},{.10f,.015f,.025f},metal,.05f);
     box(model,"door_knob","steel",{.13f,.255f,.228f},{.025f,.025f,.025f},metal,.03f);
-    return item("furniture_bedside_cabinet","Bedside cabinet",3,3,std::move(model));
+    return makeFurnitureItem("furniture_bedside_cabinet","Bedside cabinet",3,3,std::move(model));
 }
 
 Item radiator() {
@@ -124,7 +117,7 @@ Item radiator() {
         box(model,name+"inlet","steel",{side*.425f,.04f,-.025f},{.025f,.08f,.03f},metal,.20f);
     }
     box(model,"valve","polymer",{.45f,.12f,-.025f},{.07f,.06f,.055f},ceramic,.12f);
-    return item("furniture_radiator","Sectional radiator",3,5,std::move(model));
+    return makeFurnitureItem("furniture_radiator","Sectional radiator",3,5,std::move(model));
 }
 
 Item wallClock() {
@@ -152,6 +145,6 @@ Item wallClock() {
             glm::angleAxis(-angle,glm::vec3(0,0,1)));
     }
     box(model,"hand_pin","steel",{0,.17f,.027f},{.018f,.018f,.008f},metal,.005f);
-    return item("furniture_wall_clock","Wall clock",2,2,std::move(model));
+    return makeFurnitureItem("furniture_wall_clock","Wall clock",2,2,std::move(model));
 }
 }

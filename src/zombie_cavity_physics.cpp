@@ -17,6 +17,7 @@
 namespace viewer {
 namespace {
 const glm::vec3 contentsSize{.075f,.09f,.075f}; // Full dimensions in metres.
+constexpr auto contentsAcoustics = "zombie_contents";
 b3Vec3 vec(glm::vec3 p) { return {p.x,p.y,p.z}; }
 b3WorldTransform transform(const glm::mat4& matrix) {
     auto x = glm::normalize(glm::vec3(matrix[0]));
@@ -139,6 +140,7 @@ void ZombieCavityPhysics::wound(std::size_t id, const AnimatedModel& asset, cons
     if (fresh) {
         const auto localCenter=glm::vec3(glm::inverse(geometry.referenceFrame)*glm::vec4(geometry.center,1));
         BoxSpawnMotion motion;
+        motion.acoustics=contentsAcoustics;
         motion.velocity=velocity; motion.continuous=true;
         motion.mass=700*contentsSize.x*contentsSize.y*contentsSize.z;
         motion.friction=.6f; motion.linearDamping=.2f; motion.angularDamping=.4f;
@@ -199,6 +201,7 @@ std::optional<PropItemGeometry> ZombieCavityPhysics::captureItem(const PhysicsPr
         (void)id;
         for (const auto& entry:regions) if (entry)
             if (auto result=captureBoxPropItem(entry->objects,prop,"Zombie contents",{.5f,.025f,.035f})) {
+                result->acoustics=contentsAcoustics;
                 const auto dimensions = contentsSize * entry->proportions[result->pose.index];
                 result->model.mesh = propItemVisual(zombieCavityContents(), glm::scale(glm::mat4(1), dimensions));
                 return result;

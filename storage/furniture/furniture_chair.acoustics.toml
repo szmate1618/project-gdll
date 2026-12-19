@@ -1,0 +1,7 @@
+schema_version = 1
+material = "wood"
+hollowness = 0.12
+size = 1.15
+gain = 0.47
+min_speed = 0.80
+noise_db = 45.0

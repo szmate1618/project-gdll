@@ -5,12 +5,17 @@
 #include "physics_world.hpp"
 #include "box_layer.hpp"
 #include "collision_world.hpp"
+#include "furniture.hpp"
+#include "ground_items.hpp"
 #include "inventory/inventory_config.hpp"
+#include "inventory/item_config.hpp"
+#include "item_model_geometry.hpp"
 #include <box3d/box3d.h>
 #include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 
 namespace {
@@ -62,6 +67,107 @@ void drops(bool terrain, bool tree, bool unclassified = false) {
         for (const auto& event : physics->impacts().take()) stone |= event.sound.material==viewer::AcousticMaterial::rock;
     }
     require(stone,"A recycled body must use its new acoustic profile");
+}
+void groundItemDrops(const std::filesystem::path& storage) {
+    using viewer::AcousticMaterial;
+    using viewer::FurnitureKind;
+    auto world=std::make_shared<viewer::PhysicsWorld>(storage);
+    auto model=ground(false);
+    viewer::CollisionWorld collision(model);
+    viewer::PhysicsScene scene(world,collision,model.boundsMin,model.boundsMax);
+    scene.ensureNear(model.boundsMin,model.boundsMax);
+    viewer::GroundItems items(world);
+    const auto drop=[&](const viewer::Item& item, std::optional<float> fillLitres={}) {
+        const auto& model=item.inventory().model;
+        float halfHeight=.04f;
+        if (!model.parts.empty()) {
+            const auto bounds=viewer::itemModelBounds(model);
+            halfHeight=(bounds.maximum.y-bounds.minimum.y)*.5f;
+        }
+        // Weapon IDs must match their gameplay definitions. Stacks and
+        // furnishings retain their acoustic ID across inventory renames.
+        const auto id=items.add(item.inventory().type=="weapon" ? item : item.renamed("ground_17"),
+                                1,{}, {0,.65f+halfHeight,0});
+        if (fillLitres)
+            require(items.setLiquidFill(id,*fillLitres),"Changing the fill must rebuild the bottle colliders");
+        for (int step=0;step<60;++step) {
+            world->step(viewer::PhysicsWorld::fixedStepSeconds);
+            const auto hits=world->impacts().take();
+            if (hits.empty()) continue;
+            const auto& sound=hits.front().sound;
+            require(sound.hardSurface && sound.gain>0 && !world->impacts().takeNoises().empty(),
+                    "A floor drop must produce both playback and hearing events");
+            items.erase(id);
+            return sound;
+        }
+        throw std::runtime_error("Silent ground item drop: "+item.id());
+    };
+    const auto bottle=viewer::loadItem(storage/"items","bottle");
+    const auto empty=drop(bottle), filled=drop(bottle,.5f);
+    const auto drained=drop(bottle.withLiquidFill(.5f),0.f);
+    require(filled.material==AcousticMaterial::plastic && filled.hollowness<empty.hollowness &&
+            filled.size>empty.size && drained.size==empty.size && drained.hollowness==empty.hollowness,
+            "Filling a plastic bottle must lower and damp its knock until emptied");
+    const auto can=viewer::loadItem(storage/"items","gasoline_can");
+    require(drop(can).hollowness<drop(can.withLiquidFill(0)).hollowness,
+            "A can's starting liquid must damp the shell before any pour");
+    require(drop(viewer::loadItem(storage/"items","plastic_dustpan")).material==AcousticMaterial::plastic &&
+            drop(viewer::furnitureItem(FurnitureKind::LaundryBasket)).material==AcousticMaterial::plastic &&
+            drop(viewer::furnitureItem(FurnitureKind::PartsBin)).material==AcousticMaterial::plastic,
+            "Thin polymer shells should use plastic contacts");
+    require(drop(viewer::loadItem(storage/"items","knife")).material==AcousticMaterial::blade &&
+            drop(viewer::loadItem(storage/"items","hammer")).material==AcousticMaterial::tool &&
+            drop(viewer::loadItem(storage/"weapons","pistol")).material==AcousticMaterial::mechanical &&
+            drop(viewer::loadItem(storage/"medical","painkiller")).material==AcousticMaterial::rattle,
+            "Blades, heavy tools, firearms and loose pills need distinct recordings");
+    for (const auto* name:{"pistol_rounds","smg_rounds","sniper_rounds","shotgun_shells"})
+        require(drop(viewer::loadItem(storage/"ammo",name)).material==AcousticMaterial::brass,
+                "Dropped ammunition should use cartridge sounds");
+    const auto reserve=drop(viewer::loadItem(storage/"ammo","he_grenades"));
+    const auto equipped=drop(viewer::loadItem(storage/"weapons","he_grenade"));
+    require(reserve.material==AcousticMaterial::metal && reserve.material==equipped.material &&
+            reserve.size==equipped.size && reserve.hollowness==equipped.hollowness && reserve.gain==equipped.gain,
+            "A single reserve grenade should sound like the equipped grenade");
+    require(drop(viewer::furnitureItem(FurnitureKind::Television)).material==AcousticMaterial::electronics &&
+            drop(viewer::furnitureItem(FurnitureKind::Refrigerator)).material==AcousticMaterial::appliance,
+            "Electronics and heavy appliances need distinct impact recordings");
+    const auto pillow=drop(viewer::furnitureItem(FurnitureKind::Pillow));
+    const auto mug=drop(viewer::furnitureItem(FurnitureKind::Mug));
+    const auto plate=drop(viewer::furnitureItem(FurnitureKind::Plate));
+    const auto chair=drop(viewer::furnitureItem(FurnitureKind::Chair));
+    const auto toolbox=drop(viewer::furnitureItem(FurnitureKind::Toolbox));
+    const auto plant=drop(viewer::furnitureItem(FurnitureKind::PottedPlant));
+    require(pillow.material==AcousticMaterial::padded && pillow.hollowness==0 && pillow.gain<mug.gain &&
+            mug.material==AcousticMaterial::ceramic && plate.material==mug.material &&
+            chair.material==AcousticMaterial::wood && toolbox.material==AcousticMaterial::mechanical &&
+            plant.material==AcousticMaterial::ceramic,
+            "Renamed furnishings must sound like their materials when dropped");
+    require(mug.size<plate.size && mug.hollowness>plate.hollowness,
+            "The mug should be smaller and more resonant than a flat plate");
+    for (const auto kind:viewer::furnitureKinds) {
+        const auto& item=viewer::furnitureItem(kind);
+        if (item.inventory().acoustics!=item.id() ||
+            !std::filesystem::is_regular_file(storage/"furniture"/(item.id()+".acoustics.toml")))
+            throw std::runtime_error("Missing native furniture acoustics: "+item.id());
+    }
+}
+void canopyDrops(const std::filesystem::path& storage) {
+    auto world=std::make_shared<viewer::PhysicsWorld>(storage);
+    auto model=ground(false);
+    viewer::CollisionWorld collision(model);
+    viewer::PhysicsScene scene(world,collision,model.boundsMin,model.boundsMax);
+    scene.ensureNear(model.boundsMin,model.boundsMax);
+    viewer::GroundItems items(world);
+    const auto canopy=viewer::loadItem(storage/"items","canopy");
+    for (float x:{-2.f,2.f}) items.add(canopy,0,{}, {x,.65f,0});
+    for (int step=0;step<40;++step) world->step(viewer::PhysicsWorld::fixedStepSeconds);
+    const auto hits=world->impacts().take();
+    require(hits.size()==2 && world->impacts().takeNoises().size()==2 &&
+            hits[0].sound.position.x*hits[1].sound.position.x<0,
+            "Two flat canopies must each emit one contact and one hearing event");
+    for (const auto& hit:hits)
+        require(hit.sound.material==viewer::AcousticMaterial::fabric && hit.sound.hardSurface,
+                "Canopy panels should play the fabric landing on the contacted surface");
 }
 void initialSettling() {
     auto world=std::make_shared<viewer::PhysicsWorld>();
@@ -204,7 +310,7 @@ int main() {
     try {
         const auto storage=std::filesystem::path(VIEWER_ITEM_ROOT)/"storage";
         for(const auto& file:viewer::acousticConfigFiles(storage)) viewer::loadAcousticConfig(file);
-        for(const auto& directory:{"weapons","ammo"})
+        for(const auto& directory:{"weapons","ammo","items","medical"})
             for(const auto& entry:std::filesystem::directory_iterator(storage/directory)) {
                 const auto name=entry.path().filename().string();
                 const std::string suffix=".inventory.toml";
@@ -227,6 +333,8 @@ int main() {
         auto bad=low; bad.size=std::numeric_limits<float>::quiet_NaN();
         require(!viewer::validImpactSound(bad),"Nonfinite acoustic parameters must be rejected");
         drops(true,false); drops(false,false); drops(true,true); drops(false,false,true);
+        groundItemDrops(storage);
+        canopyDrops(storage);
         category(viewer::ordinaryBodyCategory); category(viewer::doorBodyCategory); category(viewer::vehicleBodyCategory);
         category(viewer::zombieAttackBodyCategory);
         initialSettling();

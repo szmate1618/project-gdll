@@ -43,9 +43,9 @@ AcousticConfig loadAcousticConfig(const std::filesystem::path& path) {
         if (!table["schema_version"].is_integer() || table["schema_version"].value<int>() != 1)
             throw std::runtime_error("schema_version must be integer 1");
         const auto material = table["material"].value<std::string>();
-        const std::vector<std::string> names{"metal", "wood", "glass", "rock", "soft"};
+        const auto& names = acousticMaterialNames;
         const auto found = material ? std::find(names.begin(), names.end(), *material) : names.end();
-        if (found == names.end()) throw std::runtime_error("material must be metal, wood, glass, rock or soft");
+        if (found == names.end()) throw std::runtime_error("Unknown impact material: " + material.value_or(""));
         AcousticConfig c;
         c.material = static_cast<AcousticMaterial>(found-names.begin());
         const auto number = [&](const char* key, float low, float high) {
@@ -68,10 +68,15 @@ AcousticConfig loadAcousticConfig(const std::filesystem::path& path) {
         return c;
     } catch (const std::exception& e) { throw std::runtime_error(path.string() + ": " + e.what()); }
 }
-ImpactSound makeImpactSound(const AcousticConfig& c, float mass, float speed, float scale, bool hard, glm::vec3 p) {
+ImpactSound makeImpactSound(const AcousticConfig& c, float mass, float speed, float scale, bool hard,
+                            glm::vec3 p, float fillFraction) {
     const float e = std::clamp(energy(mass, speed), 0.f, 10000.f);
-    return {p, c.material, hard, std::clamp(std::log1p(e)/std::log(41.f), 0.f, 1.f), c.hollowness,
-            std::clamp(c.size*scale, .25f, 4.f), std::clamp(c.gain*.6f*std::pow(e, .25f), 0.f, 1.f)};
+    // The catalog describes the empty shell. Liquid lowers its pitch and
+    // damps the attack and ring. Total mass already accounts for the liquid.
+    const float sharpness = std::clamp(std::log1p(e)/std::log(41.f), 0.f, 1.f);
+    return {p, c.material, hard, sharpness*(1-.65f*fillFraction), c.hollowness*(1-fillFraction),
+            std::clamp(c.size*scale*(1+.65f*fillFraction), .25f, 4.f),
+            std::clamp(c.gain*.6f*std::pow(e, .25f), 0.f, 1.f)};
 }
 float impactNoiseDb(const AcousticConfig& c, float mass, float speed) {
     return std::clamp(c.noiseDb + 10*std::log10(std::max(energy(mass, speed), .0001f)), 0.f, 100.f);

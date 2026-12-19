@@ -65,11 +65,12 @@ std::vector<PropCollider> massedColliders(const std::vector<PropCollider>& parts
     return result;
 }
 std::vector<b3ShapeId> createColliders(b3BodyId body, const std::vector<PropCollider>& parts,
-    b3Filter filter, float friction, void* owner) {
+    b3Filter filter, float friction, void* owner, bool hitEvents=false) {
     auto definition=b3DefaultShapeDef();
     definition.filter=filter; definition.baseMaterial.friction=friction;
     definition.userData=owner; definition.updateBodyMass=false;
     definition.enableCustomFiltering=true;
+    definition.enableHitEvents=hitEvents;
     std::vector<b3ShapeId> shapes;
     shapes.reserve(parts.size());
     try {
@@ -312,7 +313,10 @@ void BoxLayer::replaceColliders(std::size_t index,const std::vector<PropCollider
     const auto filter=b3Shape_GetFilter(*solid);
     const float friction=b3Shape_GetFriction(*solid);
     // Build replacements first: malformed parts cannot erase the last good shape.
-    auto replacementShapes=createColliders(entry.body,replacement,filter,friction,&entry);
+    // Box3D stores the body's hit-event setting on its current shapes. Keep
+    // it across fill/mass changes without resetting the body's impact cooldown.
+    auto replacementShapes=createColliders(entry.body,replacement,filter,friction,&entry,
+                                           b3Shape_AreHitEventsEnabled(*solid));
     for (const auto shape:oldShapes) b3DestroyShape(shape,false);
     b3Body_ApplyMassFromShapes(entry.body);
     entry.parts=std::move(replacement); entry.halfExtents=half; entry.mass=mass;

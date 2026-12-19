@@ -17,6 +17,9 @@ class PhysicsImpacts {
 public:
     explicit PhysicsImpacts(b3WorldId world, const std::filesystem::path& storage = {});
     void track(b3BodyId body, std::string_view profile, float scale = 1);
+    void setLiquidFill(b3BodyId body, float fraction);
+    // Linked panels use one contact and cooldown. The root outlives the panels.
+    void shareImpactsWith(b3BodyId panel, b3BodyId root);
     void trackZombieImpact(b3BodyId body); // Living attack hands; player-only material impacts.
     void untrack(b3BodyId body);
     // Only procedurally placed contents start quiet. A grab, push, external
@@ -33,7 +36,9 @@ private:
         float scale;
         std::uint64_t lastHit = 0;
         bool zombie = false;
+        float fillFraction = 0;
         std::uint64_t settlingThrough = 0;
+        std::uint64_t impactRoot = 0;
     };
     b3WorldId world_;
     std::map<std::string, AcousticConfig, std::less<>> profiles_;

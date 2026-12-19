@@ -64,8 +64,10 @@ open living rooms do not receive exposed toilet or laundry fixtures.
 Mugs, plates, plants and photographs rest on physical table, counter or shelf
 boards; slippers appear as two independent bodies beside beds. Shelf bays, mug
 interiors and handles, plate recesses and toilet bowls remain physically open.
-The [initial settling contacts](AUDIO.md) of newly placed items and crates
-are quiet. Body positions retain streamed supporting floors while needed.
+The [initial settling contacts](AUDIO.md#physical-impact-sounds) of newly placed
+items and crates are quiet. Each native builder uses `makeFurnitureItem` to
+bind a prototype to its `storage/furniture/<prototype>.acoustics.toml` profile
+for subsequent drops. Body positions retain streamed supporting floors while needed.
 Mission retries reset this population after clearing the previous ground items.
 Heavy pieces can be dragged with the existing force limit; furniture exceeding
 the lift limit cannot be transferred directly into a backpack.

@@ -1,7 +1,7 @@
 schema_version = 1
-material = "soft"
+material = "wood"
 hollowness = 0.05
-size = 0.35
-gain = 0.20
+size = 0.38
+gain = 0.22
 min_speed = 0.70
 noise_db = 23.0

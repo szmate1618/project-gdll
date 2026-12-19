@@ -1,10 +1,10 @@
 # Sound effect credits and licenses
 
-These 41 edited recordings are repository inputs. Keep this file with the sounds
+These 63 edited recordings are repository inputs. Keep this file with the sounds
 when distributing them. The weapon shots require attribution under CC-BY 3.0;
 the other selected recordings are CC0. Original source licenses were checked on
 2026-10-15. The shrub and twig recordings were checked on 2026-10-19, impact
-recordings on 2026-11-05 and thunder on 2026-12-10.
+recordings on 2026-11-05 and 2026-12-19, and thunder on 2026-12-10.
 Source URLs, download URLs, original SHA-256 hashes, crop parameters,
 and final WAV hashes are recorded in [sources.json](sources.json).
 
@@ -76,32 +76,92 @@ material; preprocessing extracts only the members explicitly listed for use.
 The male death/pain and female hurt packs suggested for consideration are not
 downloaded or used.
 
+The earlier hard wood effect used mitmy's CC0 wooden stick recording
+([Freesound 186909](https://freesound.org/people/mitmy/sounds/186909/)).
+The current mix uses a piece of wood and a chair. The manifest retains
+the stick's provenance as an unused source.
+
 ## Material impact recordings
 
-The following sources were checked on 2026-11-05 and are all
+All 32 impact effects use recordings released under
 [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/).
-The ten short mono PCM16 outputs are cropped from nine recordings. The Freesound
+The sources in the first table were checked on 2026-11-05. The Freesound
 inputs are public high-quality MP3 previews; the wooden-chair source is the
 original WAV. Crops, download hashes, source-page evidence and output hashes are
 recorded in `sources.json`, using the same offline preparation tool as above.
 
 | Outputs | Creator and recording | Source |
 | --- | --- | --- |
-| `impact_metal_soft.wav` | imnotdubMass — metal hanger bar dropped onto carpet | [Freesound 679994](https://freesound.org/people/imnotdubMass/sounds/679994/) |
+| `impact_metal_soft.wav`, `impact_metal_hard.wav`, `impact_tool_hard.wav` | imnotdubMass — metal hanger bar dropped onto carpet, separate takes | [Freesound 679994](https://freesound.org/people/imnotdubMass/sounds/679994/) |
 | `impact_metal_hard.wav` | rifualk — iron ring hitting concrete | [Freesound 613466](https://freesound.org/people/rifualk/sounds/613466/) |
-| `impact_wood_soft.wav` | Joseph SARDIN — wooden chair falling onto carpet | [BigSoundBank 0516](https://bigsoundbank.com/wooden-chair-falling-on-carpet-s0516.html) |
-| `impact_wood_hard.wav` | mitmy — wooden stick dropped onto concrete | [Freesound 186909](https://freesound.org/people/mitmy/sounds/186909/) |
+| `impact_wood_soft.wav`, `impact_wood_hard.wav` | Joseph SARDIN — wooden chair falling onto carpet, separate takes | [BigSoundBank 0516](https://bigsoundbank.com/wooden-chair-falling-on-carpet-s0516.html) |
 | `impact_glass_soft.wav`, `impact_glass_hard.wav` | ventousawins — glass bottle placed on cloth-covered and bare wood | [Freesound 681410](https://freesound.org/people/ventousawins/sounds/681410/) |
 | `impact_rock_soft.wav` | dichardson — stone dropped onto grass | [Freesound 570976](https://freesound.org/people/dichardson/sounds/570976/) |
 | `impact_rock_hard.wav` | Fenodyrie — brick hitting concrete | [Freesound 565914](https://freesound.org/people/Fenodyrie/sounds/565914/) |
 | `impact_soft_soft.wav` | cmorris035 — hardcover book tossed onto a bed | [Freesound 319153](https://freesound.org/people/cmorris035/sounds/319153/) |
 | `impact_soft_hard.wav` | VSokorelos — cardboard box dropped onto concrete | [Freesound 346169](https://freesound.org/people/VSokorelos/sounds/346169/) |
 
-These are representative material/surface sounds, not matched recordings of
-one object at calibrated impact energies. In particular the soft-material pair
-uses a book and a cardboard box. The glass recording describes both surfaces;
-the early muted and later bare-table takes supply the two crops. Their exact
-surface assignment and the overall timbre still merit a listening review.
+### Fabric, brass, plastic, electronics and appliance impacts
+
+The following 11 Freesound recordings were checked on 2026-12-19. All use
+[CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/).
+The outputs combine cropped recordings at the relative levels in
+[`sources.json`](sources.json). The same mono conversion, normalization and
+boundary fades apply to each finished mix.
+
+| Outputs | Creator and recording | Source |
+| --- | --- | --- |
+| `impact_fabric_soft.wav` | Wigglesworth — dropping fabric onto floor | [Freesound 768130](https://freesound.org/people/Wigglesworth/sounds/768130/) |
+| `impact_fabric_hard.wav` | zembacraftworks — Canvas Dropcloth Snap 1 | [Freesound 428337](https://freesound.org/people/zembacraftworks/sounds/428337/) |
+| `impact_fabric_hard.wav`, `impact_brass_soft.wav`, `impact_glass_soft.wav` | coldvet — plastic drop on carpet.wav | [Freesound 503204](https://freesound.org/people/coldvet/sounds/503204/) |
+| `impact_brass_soft.wav`, `impact_brass_hard.wav` | GryffDavid — Bouncing Shell Casings (Various Sizes) | [Freesound 318964](https://freesound.org/people/GryffDavid/sounds/318964/) |
+| `impact_plastic_soft.wav`, `impact_ceramic_soft.wav`, `impact_blade_soft.wav`, `impact_rattle_soft.wav` | dinoroki — Lightweight Items of Different Materials Being Dropped onto a Carpeted Floor | [Freesound 680445](https://freesound.org/people/dinoroki/sounds/680445/) |
+| `impact_plastic_soft.wav`, `impact_plastic_hard.wav`, `impact_rattle_hard.wav` | Khensi — OBJBtl-INT_Plastic Bottle Falling _Khensani_OwSFX | [Freesound 708647](https://freesound.org/people/Khensi/sounds/708647/) |
+| `impact_plastic_hard.wav` | j1987 — jug_impacts.wav | [Freesound 178840](https://freesound.org/people/j1987/sounds/178840/) |
+| `impact_electronics_soft.wav` | imnotdubMass — Controller Drop | [Freesound 679990](https://freesound.org/people/imnotdubMass/sounds/679990/) |
+| `impact_electronics_soft.wav`, `impact_electronics_hard.wav`, `impact_appliance_soft.wav` | LampEight — Desktop lifts + slam 2.wav | [Freesound 123627](https://freesound.org/people/LampEight/sounds/123627/) |
+| `impact_electronics_hard.wav`, `impact_appliance_soft.wav`, `impact_appliance_hard.wav` | craigsmith — R09-01-Metal Door Slam.wav | [Freesound 483191](https://freesound.org/people/craigsmith/sounds/483191/) |
+| `impact_appliance_hard.wav` | LampEight — Desktop life + slam.wav | [Freesound 123626](https://freesound.org/people/LampEight/sounds/123626/) |
+
+### Padding, ceramics, blades, tools, mechanical parts and loose contents
+
+These 14 additional Freesound recordings were checked on 2026-12-19 and
+are released under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/).
+The table includes layers used to retune wood, stone and packaging.
+
+| Outputs | Creator and recording | Source |
+| --- | --- | --- |
+| `impact_wood_hard.wav`, `impact_tool_hard.wav` | vibe_crc — piece_of_wood_thrown_or_dropped.wav | [Freesound 59319](https://freesound.org/people/vibe_crc/sounds/59319/) |
+| `impact_rock_soft.wav`, `impact_rock_hard.wav` | kasparsj — impact-stone-heavy.wav | [Freesound 513694](https://freesound.org/people/kasparsj/sounds/513694/) |
+| `impact_soft_hard.wav` | buzbe20 — book hits floor.wav | [Freesound 389757](https://freesound.org/people/buzbe20/sounds/389757/) |
+| `impact_padded_soft.wav`, `impact_padded_hard.wav` | lipalearning — soft impact.wav | [Freesound 427973](https://freesound.org/people/lipalearning/sounds/427973/) |
+| `impact_padded_soft.wav`, `impact_padded_hard.wav`, `impact_tool_soft.wav` | Kataoneon — Dull Thud | [Freesound 789096](https://freesound.org/people/Kataoneon/sounds/789096/) |
+| `impact_ceramic_soft.wav`, `impact_ceramic_hard.wav` | Nightflame — cup_02.wav | [Freesound 368613](https://freesound.org/people/Nightflame/sounds/368613/) |
+| `impact_ceramic_hard.wav` | kikuchiyo — ceramicCups7.wav | [Freesound 214193](https://freesound.org/people/kikuchiyo/sounds/214193/) |
+| `impact_blade_soft.wav`, `impact_blade_hard.wav` | Christopherderp — Dropping Sword 2 | [Freesound 342453](https://freesound.org/people/Christopherderp/sounds/342453/) |
+| `impact_blade_hard.wav` | dbstein — Knife dropping light | [Freesound 700855](https://freesound.org/people/dbstein/sounds/700855/) |
+| `impact_tool_soft.wav` | AwenAudio — AAD SWORD FALL ON DIRT | [Freesound 815415](https://freesound.org/people/AwenAudio/sounds/815415/) |
+| `impact_mechanical_soft.wav` | MTJohnson — GUN DROP.wav | [Freesound 426313](https://freesound.org/people/MTJohnson/sounds/426313/) |
+| `impact_mechanical_soft.wav`, `impact_mechanical_hard.wav` | serøutōnin--deprivəd — Rifle dropped on floor 3x | [Freesound 675009](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/675009/) |
+| `impact_mechanical_hard.wav` | Nox_Sound — Foley_Object_Toolbox_Metal_Drop_Mono.wav | [Freesound 556648](https://freesound.org/people/Nox_Sound/sounds/556648/) |
+| `impact_rattle_soft.wav`, `impact_rattle_hard.wav` | FOSSarts — two shakes of a pill bottle - 1 | [Freesound 762399](https://freesound.org/people/FOSSarts/sounds/762399/) |
+
+### Mixing notes
+
+For hard landings, the metal impact combines a strike from the hanger bar
+recording with the quieter ring of iron on concrete. The wood impact mixes
+a single piece of wood hitting a floor with a lower knock from a chair.
+The manifest records both start times and the relative peak level before
+normalization for each mix.
+
+These are representative material and surface sounds. The soft-material pair
+uses books and a cardboard box. Padding combines a cloth bundle with a muted
+jacket thud. Mechanical impacts combine gun and toolbox contacts. The
+glass recording describes both surfaces.
+The early muted and later bare-table takes supply the two crops. Brass uses
+different stretches of bouncing cases, with a damped carpet tap on soft
+landings. Electronics and appliances use separate mixes of controller,
+computer case and door contacts to suggest loose parts and heavy panels.
 
 ## Rebuilding the edited WAVs
 

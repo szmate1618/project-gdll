@@ -1,4 +1,5 @@
 #include "household_clutter.hpp"
+#include "furniture.hpp"
 
 #include <glm/gtc/constants.hpp>
 #include <cmath>
@@ -15,14 +16,6 @@ void box(ItemModelConfig& model, std::string name, const char* material,
     part.massKg = mass; part.rotation = rotation;
     model.parts.push_back(std::move(part)); model.massKg += mass;
 }
-
-Item item(const char* id, const char* name, int width, int height, ItemModelConfig model) {
-    ItemInventoryConfig inventory;
-    inventory.name = name; inventory.type = "equipment";
-    inventory.width = width; inventory.height = height;
-    inventory.model = std::move(model);
-    return Item(id,std::move(inventory),{}, {"furniture","household"});
-}
 }
 
 Item mug() {
@@ -36,7 +29,7 @@ Item mug() {
     box(model,"handle_top","ceramic",{.055f,.082f,0},{.040f,.012f,.014f},ceramic,.025f);
     box(model,"handle_bottom","ceramic",{.055f,.025f,0},{.040f,.012f,.014f},ceramic,.025f);
     box(model,"handle_grip","ceramic",{.074f,.054f,0},{.012f,.070f,.014f},ceramic,.03f);
-    return item("furniture_mug","Ceramic mug",1,1,std::move(model));
+    return makeFurnitureItem("furniture_mug","Ceramic mug",1,1,std::move(model),{"furniture","household"});
 }
 
 Item plate() {
@@ -54,7 +47,7 @@ Item plate() {
         box(model,"rim_"+std::to_string(side),"ceramic",radial*.113f+glm::vec3(0,.0155f,0),
             {.100f,.015f,.012f},rim,.0075f,rotation);
     }
-    return item("furniture_plate","Dinner plate",2,2,std::move(model));
+    return makeFurnitureItem("furniture_plate","Dinner plate",2,2,std::move(model),{"furniture","household"});
 }
 
 Item pottedPlant() {
@@ -80,7 +73,7 @@ Item pottedPlant() {
         glm::angleAxis(.50f,glm::vec3(1,0,0)));
     box(model,"leaf_front","fiber",{0,.355f,.045f},{.055f,.015f,.14f},lightGreen,.007f,
         glm::angleAxis(-.60f,glm::vec3(1,0,0)));
-    return item("furniture_potted_plant","Potted houseplant",1,2,std::move(model));
+    return makeFurnitureItem("furniture_potted_plant","Potted houseplant",1,2,std::move(model),{"furniture","household"});
 }
 
 Item familyPhotograph() {
@@ -103,7 +96,7 @@ Item familyPhotograph() {
     box(model,"rear_support","wood",{0,.065f,-.045f},{.025f,.14f,.012f},walnut,.025f,
         glm::angleAxis(.55f,glm::vec3(1,0,0)));
     box(model,"rear_foot","wood",{0,.005f,-.085f},{.045f,.010f,.035f},walnut,.01f);
-    return item("furniture_family_photograph","Framed family photograph",1,2,std::move(model));
+    return makeFurnitureItem("furniture_family_photograph","Framed family photograph",1,2,std::move(model),{"furniture","household"});
 }
 
 Item slipper() {
@@ -115,6 +108,6 @@ Item slipper() {
     box(model,"toe_left","fiber",{-.045f,.037f,.075f},{.012f,.030f,.115f},upper,.015f);
     box(model,"toe_right","fiber",{.045f,.037f,.075f},{.012f,.030f,.115f},upper,.015f);
     box(model,"toe_front","fiber",{0,.0375f,.126f},{.10f,.031f,.014f},upper,.015f);
-    return item("furniture_slipper","House slipper",1,2,std::move(model));
+    return makeFurnitureItem("furniture_slipper","House slipper",1,2,std::move(model),{"furniture","household"});
 }
 }

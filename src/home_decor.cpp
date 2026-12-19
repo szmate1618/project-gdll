@@ -1,4 +1,5 @@
 #include "home_decor.hpp"
+#include "furniture.hpp"
 
 #include <glm/gtc/constants.hpp>
 #include <utility>
@@ -14,14 +15,6 @@ void box(ItemModelConfig& model, std::string name, const char* material,
     part.massKg = mass; part.rotation = rotation;
     model.parts.push_back(std::move(part)); model.massKg += mass;
 }
-
-Item item(const char* id, const char* name, int width, int height, ItemModelConfig model) {
-    ItemInventoryConfig inventory;
-    inventory.name = name; inventory.type = "equipment";
-    inventory.width = width; inventory.height = height;
-    inventory.model = std::move(model);
-    return Item(id,std::move(inventory),{}, {"furniture","household"});
-}
 }
 
 Item tableLamp() {
@@ -36,7 +29,7 @@ Item tableLamp() {
     box(model,"shade_front","fiber",{0,.31f,.085f},{.20f,.16f,.01f},linen,.06f);
     box(model,"shade_back","fiber",{0,.31f,-.085f},{.20f,.16f,.01f},linen,.06f);
     box(model,"shade_top","fiber",{0,.394f,0},{.22f,.008f,.18f},linen,.04f);
-    return item("furniture_table_lamp","Table lamp",2,2,std::move(model));
+    return makeFurnitureItem("furniture_table_lamp","Table lamp",2,2,std::move(model),{"furniture","household"});
 }
 
 Item television() {
@@ -56,7 +49,7 @@ Item television() {
     for (int vent = 0; vent < 4; ++vent)
         box(model,"speaker_slot_"+std::to_string(vent),"polymer",
             {.252f,.235f+float(vent)*.025f,.193f},{.052f,.006f,.004f},dark,.0075f);
-    return item("furniture_television","Old CRT television",3,3,std::move(model));
+    return makeFurnitureItem("furniture_television","Old CRT television",3,3,std::move(model),{"furniture","household"});
 }
 
 Item rug() {
@@ -77,7 +70,7 @@ Item rug() {
     box(model,"stripe_back","fiber",{0,.013f,-.62f},{1.24f,.002f,.10f},rust,.04f);
     box(model,"center_diamond","fiber",{0,.013f,0},{.19f,.002f,.19f},cream,.025f,
         glm::angleAxis(glm::quarter_pi<float>(),glm::vec3(0,1,0)));
-    return item("furniture_rug","Patterned rug",8,11,std::move(model));
+    return makeFurnitureItem("furniture_rug","Patterned rug",8,11,std::move(model),{"furniture","household"});
 }
 
 Item laundryBasket() {
@@ -100,7 +93,7 @@ Item laundryBasket() {
         box(model,"left_slat_"+suffix,"polymer",{-.204f,y,0},{.015f,.025f,.296f},slat,.025f);
         box(model,"right_slat_"+suffix,"polymer",{.204f,y,0},{.015f,.025f,.296f},slat,.025f);
     }
-    return item("furniture_laundry_basket","Laundry basket",2,2,std::move(model));
+    return makeFurnitureItem("furniture_laundry_basket","Laundry basket",2,2,std::move(model),{"furniture","household"});
 }
 
 Item teddyBear() {
@@ -122,6 +115,6 @@ Item teddyBear() {
     box(model,"nose","fiber",{0,.237f,.087f},{.019f,.014f,.010f},{.16f,.12f,.08f},.001f);
     box(model,"left_eye","polymer",{-.032f,.265f,.062f},{.010f,.012f,.006f},{.10f,.09f,.07f},.0005f);
     box(model,"right_eye","polymer",{.032f,.265f,.062f},{.010f,.012f,.006f},{.10f,.09f,.07f},.0005f);
-    return item("furniture_teddy_bear","Teddy bear",2,2,std::move(model));
+    return makeFurnitureItem("furniture_teddy_bear","Teddy bear",2,2,std::move(model),{"furniture","household"});
 }
 }

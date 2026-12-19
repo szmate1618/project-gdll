@@ -1,0 +1,7 @@
+schema_version = 1
+material = "mechanical"
+hollowness = 0.47
+size = 1.74
+gain = 0.47
+min_speed = 0.80
+noise_db = 45.0

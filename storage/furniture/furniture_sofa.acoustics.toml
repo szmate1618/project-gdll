@@ -1,0 +1,7 @@
+schema_version = 1
+material = "padded"
+hollowness = 0.05
+size = 2.85
+gain = 0.28
+min_speed = 0.80
+noise_db = 45.0

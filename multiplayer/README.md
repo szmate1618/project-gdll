@@ -736,7 +736,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 110. Rebuild both client and server together.
+The current wire protocol is version 112. Rebuild both client and server together.
 Movement checkpoints carry swimming state, breath, time toward the next
 hypoxia injury, arm strength for strokes and whether a climb started in water.
 The client replays dives using the command's camera pitch. The server owns

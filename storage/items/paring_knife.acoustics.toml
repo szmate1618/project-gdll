@@ -1,7 +1,7 @@
 schema_version = 1
-material = "metal"
-hollowness = 0.0
-size = 0.25
-gain = 0.20
+material = "blade"
+hollowness = 0.10
+size = 0.50
+gain = 0.24
 min_speed = 0.70
 noise_db = 28.0

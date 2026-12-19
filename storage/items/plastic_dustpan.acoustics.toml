@@ -1,7 +1,7 @@
 schema_version = 1
-material = "soft"
-hollowness = 0.65
-size = 0.35
-gain = 0.28
+material = "plastic"
+hollowness = 0.26
+size = 0.62
+gain = 0.34
 min_speed = 0.70
 noise_db = 28.0

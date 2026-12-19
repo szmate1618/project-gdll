@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glm/vec3.hpp>
+#include <array>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -8,8 +9,15 @@
 
 namespace viewer {
 struct NoiseEvent;
-enum class AcousticMaterial { metal, wood, glass, rock, soft };
-inline constexpr unsigned acousticMaterialCount = 5;
+// Indices are also sent in multiplayer impact cues.
+enum class AcousticMaterial {
+    metal, wood, glass, rock, soft, fabric, brass, plastic, electronics, appliance,
+    padded, ceramic, blade, tool, mechanical, rattle
+};
+inline constexpr std::array acousticMaterialNames{
+    "metal", "wood", "glass", "rock", "soft", "fabric", "brass", "plastic", "electronics", "appliance",
+    "padded", "ceramic", "blade", "tool", "mechanical", "rattle"};
+inline constexpr unsigned acousticMaterialCount = acousticMaterialNames.size();
 
 struct AcousticConfig {
     AcousticMaterial material = AcousticMaterial::wood;
@@ -32,7 +40,7 @@ AcousticConfig loadAcousticConfig(const std::filesystem::path& path);
 std::vector<std::filesystem::path> acousticConfigFiles(const std::filesystem::path& storage);
 std::string acousticConfigId(const std::filesystem::path& path);
 ImpactSound makeImpactSound(const AcousticConfig& config, float massKg, float approachSpeed,
-                           float scale, bool hardSurface, glm::vec3 position);
+                            float scale, bool hardSurface, glm::vec3 position, float fillFraction = 0);
 float impactNoiseDb(const AcousticConfig& config, float massKg, float approachSpeed);
 // Reuse material impact playback for player-only bangs and breaking restraints.
 // This conversion never emits gameplay noise or changes its audience.

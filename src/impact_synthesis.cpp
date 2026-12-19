@@ -27,17 +27,60 @@ std::vector<std::int16_t> synthesizeImpact(const std::vector<std::int16_t>& sour
     const auto frames = dryFrames + static_cast<std::size_t>(rate * (.03f+.3f*s.hollowness));
     std::vector<float> samples(frames);
     struct Resonator { float a, b, gain, y1 = 0, y2 = 0; };
-    constexpr std::array<float,acousticMaterialCount> frequency{1100, 390, 1650, 650, 220};
-    constexpr std::array<float,acousticMaterialCount> decay{.13f, .055f, .16f, .04f, .025f};
+    // Keep each material's pitch and decay together in AcousticMaterial order.
+    struct Resonance { float frequencyHz, decaySeconds; };
+    constexpr Resonance resonances[]{
+        {1100, .045f}, // metal
+        {390,  .030f}, // wood
+        {1650, .040f}, // glass
+        {650,  .040f}, // rock
+        {220,  .025f}, // soft
+        {150,  .015f}, // fabric
+        {2600, .025f}, // brass
+        {590,  .026f}, // plastic
+        {310,  .032f}, // electronics
+        {185,  .050f}, // appliance
+        {120,  .012f}, // padded
+        {1230, .037f}, // ceramic
+        {1820, .035f}, // blade
+        {520,  .031f}, // tool
+        {360,  .024f}, // mechanical
+        {820,  .017f}, // rattle
+    };
+    static_assert(std::size(resonances)==acousticMaterialCount);
     std::array<Resonator,3> modes{};
-    const auto material = static_cast<unsigned>(s.material);
+    const auto resonance = resonances[static_cast<unsigned>(s.material)];
+    // A yielding surface excites the object's modes less and absorbs their
+    // vibration faster. Keep the recorded contact independent of this mix.
+    const float excitation = s.hardSurface ? .20f : .11f;
+    const float rolloffHz = s.hardSurface ? 800.f : 360.f;
+    const float lifetime = resonance.decaySeconds*(.5f+1.5f*s.hollowness)*(s.hardSurface ? 1.f : .4f);
+    const float r = std::exp(-1/(rate*lifetime));
     for (std::size_t i = 0; i < modes.size(); ++i) {
-        const float f = std::min(rate*.4f, frequency[material]*pitch*(1+1.37f*i));
-        const float r = std::exp(-1/(rate*decay[material]*(.5f+1.5f*s.hollowness)));
+        const float f = std::min(rate*.4f, resonance.frequencyHz*pitch*(1+1.37f*i));
         const float angle = static_cast<float>(2*pi*f/rate);
-        modes[i] = {2*r*std::cos(angle), -r*r, .22f*std::sin(angle)/float(i+1)};
+        // The first difference driving the modes emphasizes high frequencies.
+        // Roll off that boost so a high overtone cannot swamp the strike.
+        const float strength = excitation*std::min(1.f, rolloffHz/f);
+        modes[i] = {2*r*std::cos(angle), -r*r, strength*std::sin(angle)/float(i+1)};
     }
-    const float lowPass = 1-std::exp(static_cast<float>(-2*pi*1800/rate));
+    // The soft-on-hard recording is a carton. Muffle its crisp attack for
+    // padded objects, retaining more of it for hollow packaging.
+    const bool soft = s.material == AcousticMaterial::soft;
+    const float cutoff = soft ? 350 + 400*s.sharpness + 1050*s.hollowness : 1800;
+    const float lowPass = 1-std::exp(static_cast<float>(-2*pi*cutoff/rate));
+    const float treble = (.4f+s.sharpness) * (soft ? s.hollowness : 1.f);
+    // Keep the first strike. Shorten recorded ringing for solid metal and
+    // the hollow jug rattle for plastic containers as they fill up.
+    const auto attackFrames = std::size_t(rate*.012f);
+    float damping = 1;
+    if (s.material == AcousticMaterial::metal) {
+        const float metalDecay = s.hardSurface ? .065f : .045f;
+        damping = std::exp(-pitch*(1-s.hollowness)/(metalDecay*rate));
+    } else if (s.material == AcousticMaterial::plastic) {
+        damping = std::exp(-pitch/(rate*(.043f + .70f*s.hollowness)));
+    }
+    float envelope = 1;
     float low = 0, previous = 0, peak = .85f;
     for (std::size_t i = 0; i < frames; ++i) {
         float dry = 0;
@@ -47,9 +90,11 @@ std::vector<std::int16_t> synthesizeImpact(const std::vector<std::int16_t>& sour
             const auto b = std::min(a+1, source.size()-1);
             dry = (source[a]+float(read-a)*(source[b]-float(source[a])))/32768.f;
         }
+        if (i >= attackFrames) envelope *= damping;
+        dry *= envelope;
         low += lowPass*(dry-low);
-        float value = low + (.4f+s.sharpness)*(dry-low);
-        if (i < std::size_t(rate*.012f)) value *= 1+.35f*s.sharpness;
+        float value = low + treble*(dry-low);
+        if (i < attackFrames) value *= 1+.35f*s.sharpness;
         float ringing = 0;
         for (auto& mode : modes) {
             const float y = mode.a*mode.y1+mode.b*mode.y2+mode.gain*(dry-previous);

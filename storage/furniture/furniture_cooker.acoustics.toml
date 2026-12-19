@@ -1,0 +1,7 @@
+schema_version = 1
+material = "appliance"
+hollowness = 0.50
+size = 1.32
+gain = 0.38
+min_speed = 0.80
+noise_db = 45.0

@@ -77,7 +77,7 @@ jitter), `multiplayer/client/voice.*` (capture/playback),
 
 ## Sounds and replacement files
 
-The build copies 41 curated recordings from `assets/audio/` into `build/audio/`.
+The build copies 63 curated recordings from `assets/audio/` into `build/audio/`.
 Their [credits and licenses](../assets/audio/CREDITS.md) and
 [provenance manifest](../assets/audio/sources.json) record every download,
 creator, source license, input/output hash, and edit. Most recordings are CC0;
@@ -105,6 +105,7 @@ Use `--audio-dir DIR` to replace the sound directory. Supply these names:
 | `zombie.wav`, `zombie2.wav`, `zombie3.wav` | Intermittent nearby zombie moans |
 | `door_latch.wav` | Successful grab of a fully closed door |
 | `door_slam.wav` | Fast closure of a previously opened door |
+| `impact_<material>_{hard,soft}.wav` | [Physical impacts](#physical-impact-sounds) by object material and landing surface |
 | `rustle.wav`, `rustle2.wav`, `rustle3.wav` | Movement through leafy shrubs |
 | `dry_rustle.wav`, `dry_rustle2.wav`, `twig_snap.wav` | Dry shrub movement and occasional running cracks |
 | `wind.wav` | Continuous background ambience |
@@ -198,27 +199,60 @@ packets or AI noise events.
 
 ## Physical impact sounds
 
-Dropped equippable items, thrown grenades, interior crates and promoted forest
-doodads emit impact sounds from Box3D hit events. Normal approach speed and mass
-control a compressed gain and sharpness estimate. Resting contacts are excluded
-by each item's minimum speed and an eight-tick body cooldown. Each event carries
-its own world-space position; camera visibility never controls collision events.
+Dropped equippable items, thrown grenades, [interior furnishings](FURNITURE.md),
+crates and promoted forest doodads emit impact sounds from Box3D hit events.
+Normal approach speed and mass control a compressed gain and sharpness estimate.
+Each item's minimum speed and an eight-tick body cooldown exclude resting
+contacts. Each event carries its own world-space position, independent of
+camera visibility.
 
-The softer-surface recording is the default, including terrain/roads and other
-movable props. Building walls, floors and ceilings, live doors, car colliders and
-tree trunks select the hard-surface recording. Scene physics meshes preserve
-terrain/building classification. Trunk colliders also accept dropped props and
-grenades, independently of foliage or rendering visibility.
+All 36 panels of a tent canopy share one impact cooldown. The strongest
+panel hit in a physics step supplies the position and surface for one fabric
+sound and one AI hearing event. Separate canopies can land simultaneously.
 
-Each physical item definition has a `name.acoustics.toml` sidecar:
+The landing surface selects both the recording and the resonance. Terrain,
+roads and other movable props use the soft response by default. Building walls,
+floors and ceilings, live doors, car colliders and tree trunks use the hard
+response. Scene physics meshes preserve the distinction between terrain and
+buildings. Trunk colliders also accept dropped props and grenades, independently
+of foliage or rendering visibility.
 
-- Weapons and ammo: `storage/weapons/` and `storage/ammo/`, beside their inventory definitions.
-- Doodads: `storage/doodads/{branch,stone,beer_bottle}.acoustics.toml`.
-- Interior crates/cabinets: `storage/props/crate.acoustics.toml`.
+Each physical item definition selects a `name.acoustics.toml` sidecar.
+
+- Weapons, ammo, equipment and medical items keep these beside their inventory
+  definitions in `storage/weapons/`, `storage/ammo/`, `storage/items/` and `storage/medical/`.
+- Native furnishings use their prototype IDs in [storage/furniture/](../storage/furniture/).
+  A [pillow](../storage/furniture/furniture_pillow.acoustics.toml) uses a quiet,
+  nonresonant padded impact. The mug, plate, plant pot, lamp base and bathroom
+  fixtures use ceramic contacts with individual sizes and resonance.
+- Forest objects use `storage/doodads/{branch,stone,beer_bottle}.acoustics.toml`.
+- Loose zombie contents use `storage/props/zombie_contents.acoustics.toml` even after pickup.
+- Generic crates and items without a profile use `storage/props/crate.acoustics.toml`.
+
+Each material selects one pair of recordings. Size scales pitch relative
+to the pair. These examples show which sound to choose for similar objects.
+
+| Material | Representative drops |
+| --- | --- |
+| `wood`, `rock` | Chairs and crates, loose stones |
+| `glass`, `ceramic` | Beer bottles and Molotovs, crockery and porcelain |
+| `soft`, `padded`, `fabric` | Books and packaging, cushions and stuffed toys, loose cloth and canopy panels |
+| `plastic`, `rattle` | Bottles, cans and bins, pill bottles with loose tablets |
+| `metal`, `brass` | Wrenches and HE grenades (equipped or reserve), loose ammunition |
+| `blade`, `tool` | Thin steel blades and utensils, hammers and axes |
+| `mechanical`, `electronics` | Firearms and toolboxes, TV and cash register cases |
+| `appliance` | Metal cabinets, appliances and sheet metal such as a baking tray |
+
+A liquid container's profile describes its empty shell. The fraction filled
+lowers pitch, reduces sharpness and suppresses resonance as the container
+fills. The original response returns when emptied. The plastic recording's
+rattle also decays faster at low hollowness. The authority sends the adjusted
+sound parameters to clients. Mass still includes the liquid for gain and AI
+hearing.
 
 ```toml
 schema_version = 1
-material = "glass" # metal, wood, glass, rock, soft
+material = "glass"
 hollowness = 0.55  # 0 solid, 1 strongly resonant
 size = 0.80       # Relative acoustic size; larger lowers pitch, range 0.25–4
 gain = 0.65       # Playback multiplier, 0–1
@@ -226,8 +260,9 @@ min_speed = 0.60  # Normal approach speed in m/s, 0.1–20
 noise_db = 43.0   # Gameplay source dB at 1 m for a nominal 1 J impact, 0–90
 ```
 
-The catalog loads once per physics world, never during a collision. Ammo stacks
-retain their definition's acoustic ID when renamed/transferred. Uniform doodad
+The catalog loads once per physics world. Items retain their definition's
+acoustic ID through renames and transfers. Replacing collision shapes after
+a change in liquid fill or cloth mass preserves hit events. Uniform doodad
 scale also scales acoustic size. Unknown/malformed profiles fail with the file
 or profile name; bare synthetic test worlds use the crate defaults.
 
@@ -238,12 +273,21 @@ Multiplayer uses the confirmed outcome and the existing sound event history
 to avoid replaying effects from repeated snapshots.
 
 Audio processing is synchronous and on demand, with no worker or streaming DSP.
-Ten preloaded material/surface WAVs provide the bases. On a cache miss, a short
+Thirty-two preloaded material/surface WAVs provide the bases. On a cache miss, a short
 sample is resampled for size, filtered for sharpness/attack, and passed through
-three damped resonators for hollowness. The complete PCM result is uploaded to
-OpenAL and played using the existing positional effect voice pool. Gain stays
-outside the cache key; sharpness/hollowness have eight levels, and size uses
-quarter-octave levels of its size multiplier. The cache retains at most 128
+three damped resonators for hollowness. Soft landings excite a weaker ring,
+especially at high frequencies, and the ring fades faster. A mug keeps its
+initial knock without a sustained chime. Both metal recordings have a natural
+ring, so playback also shortens their tails for solid tools and retains more
+rattle for hollow objects. The hard wood sample combines a wooden floor
+contact with a chair knock. The hard packaging sample ends before the
+recorded carton bounces, leaving subsequent contacts to physics. Padded
+objects use a separate cloth bundle and jacket thud.
+
+OpenAL plays the processed PCM through the positional effect voice pool.
+The cache key includes the landing surface and material. Sharpness and
+hollowness have eight levels each, and size uses quarter-octave steps.
+Gain stays outside the cache key. The cache retains at most 128
 variants and never evicts a buffer attached to a voice, even if it is stopped.
 At most two variants are generated per audio service interval; additional misses
 immediately play the original material/surface recording. No sounds are queued

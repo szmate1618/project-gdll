@@ -86,6 +86,8 @@ void cavityOwnerCleanup() {
     const auto hit=viewer::raycastPhysicsProp(physics,{0,2,1},{0,0,-1},2);
     require(hit.has_value(),"The cavity fixture must expose a normally grabbable loose prop");
     const auto captured=cavities.captureItem(hit->prop);
+    require(captured && captured->acoustics=="zombie_contents",
+            "Acquired loose contents must retain their soft impact profile");
     require(captured && captured->model.parts.size()==1 && captured->model.parts[0].color==glm::vec3(.5f,.025f,.035f) &&
             captured->model.massKg>0 && captured->model.mesh.size()>36 && cavities.contents().size()==7,
             "Cavity capture must preserve its organic mesh and physical box without changing the wound or its contents");

@@ -1,7 +1,7 @@
 schema_version = 1
-material = "soft"
-hollowness = 0.0
-size = 0.25
-gain = 0.15
+material = "rattle"
+hollowness = 0.16
+size = 0.93
+gain = 0.36
 min_speed = 0.70
 noise_db = 22.0

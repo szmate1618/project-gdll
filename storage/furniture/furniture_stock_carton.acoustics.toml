@@ -1,0 +1,7 @@
+schema_version = 1
+material = "soft"
+hollowness = 0.30
+size = 0.90
+gain = 0.36
+min_speed = 0.80
+noise_db = 45.0

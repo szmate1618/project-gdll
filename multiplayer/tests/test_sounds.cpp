@@ -101,7 +101,7 @@ void impactPlayback() {
     }
     ServerSounds server;
     viewer::ImpactSound sound;
-    sound.position={2,3,4}; sound.material=viewer::AcousticMaterial::glass;
+    sound.position={2,3,4}; sound.material=viewer::AcousticMaterial::rattle;
     sound.hardSurface=true; sound.hollowness=.7f; sound.sharpness=.8f; sound.size=.75f; sound.gain=.6f;
     server.impact(102,sound);
     Snapshot initial; initial.tick=100;

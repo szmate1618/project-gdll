@@ -1,0 +1,7 @@
+schema_version = 1
+material = "electronics"
+hollowness = 0.30
+size = 0.95
+gain = 0.48
+min_speed = 0.80
+noise_db = 45.0

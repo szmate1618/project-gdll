@@ -14,11 +14,10 @@ void upload(ALuint buffer, int rate, const std::vector<std::int16_t>& samples) {
 }
 }
 ImpactAudio::ImpactAudio(const std::filesystem::path& directory) {
-    constexpr std::array<const char*,acousticMaterialCount> materials{"metal", "wood", "glass", "rock", "soft"};
     cache_.reserve(128);
     for (unsigned material=0; material<acousticMaterialCount; ++material) for (unsigned hard=0; hard<2; ++hard) {
         auto& base = bases_[material*2+hard];
-        const auto path = directory/(std::string("impact_")+materials[material]+(hard ? "_hard.wav" : "_soft.wav"));
+        const auto path = directory/(std::string("impact_")+acousticMaterialNames[material]+(hard ? "_hard.wav" : "_soft.wav"));
         try {
             AudioWave wave(path);
             if (wave.channels()!=1 || wave.seconds()>2) throw std::runtime_error("Expected mono impact WAV, at most 2 seconds");

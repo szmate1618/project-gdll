@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "processing": "ffmpeg decode/downmix/resample to 48 kHz mono PCM16; explicit time crops; per-clip peak normalization; 5 ms fade-in and 15 ms fade-out. No pain, injury, damage or death cues are selected.",
+  "processing": "FFmpeg decodes and mixes to mono at 48 kHz. Each edit uses explicit time crops, optional layers at the listed relative peak, peak normalization, a 5 ms fade-in and a 15 ms fade-out. Outputs use signed 16-bit PCM. No pain, injury, damage or death cues are selected.",
   "sources": {
     "huh": {
       "title": "huh.wav",
@@ -241,7 +241,7 @@
       "cache_file": "impact-wood_hard.mp3",
       "download_url": "https://cdn.freesound.org/previews/186/186909_492203-hq.mp3",
       "sha256": "195f25c81cd550ebb06c29c83fb3b87102710bc574926d78ec5f2d1c3b0a9c7a",
-      "used": true,
+      "used": false,
       "license_evidence": {
         "page_snapshot": "impact-wood_hard-page.html",
         "sha256": "d96b7761125e5282344955e56a7255613df32cf1de7e03b589c325c8590ae7df",
@@ -427,6 +427,456 @@
         "sha256": "e08ea65322a353f98ce24bae0f038bdad2f5702ee7df2c7b2854046c93e22602",
         "label": "Creative Commons 0",
         "delivery": "Public high-quality MP3 preview; original WAV download requires a Freesound login."
+      }
+    },
+    "impact-768130": {
+      "title": "dropping fabric onto floor",
+      "author": "Wigglesworth",
+      "page": "https://freesound.org/people/Wigglesworth/sounds/768130/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-768130.mp3",
+      "download_url": "https://cdn.freesound.org/previews/768/768130_6775466-hq.mp3",
+      "sha256": "6d7c3f1757963afe7ff0a4f805503fd03fc502f15c6e4745ac005708214f67e9",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-768130-page.html",
+        "sha256": "11cf4b484bd7a1acf68d1bf375f1672a2934130aabfd9bf06df556c4e294d701",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-428337": {
+      "title": "Canvas Dropcloth Snap 1",
+      "author": "zembacraftworks",
+      "page": "https://freesound.org/people/zembacraftworks/sounds/428337/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-428337.mp3",
+      "download_url": "https://cdn.freesound.org/previews/428/428337_8617763-hq.mp3",
+      "sha256": "903c1e70b51eb2e67d8ab37ddd8adf9092923574e106f0ccffd00b71e93b14c0",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-428337-page.html",
+        "sha256": "b2b4eab75b29a16ca93bd85b6aeebc819011cef252fc965e854cc954ba71cf0b",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-503204": {
+      "title": "plastic drop on carpet.wav",
+      "author": "coldvet",
+      "page": "https://freesound.org/people/coldvet/sounds/503204/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-503204.mp3",
+      "download_url": "https://cdn.freesound.org/previews/503/503204_5965692-hq.mp3",
+      "sha256": "b81b7efe3e2539318f6a2993932993bca60bf792fabbe5fd8b5529bd773e4f65",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-503204-page.html",
+        "sha256": "baefe842f25ca9e7b83ee44e7937ed55400f315107cfdd741e6735ec613f6045",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-318964": {
+      "title": "Bouncing Shell Casings (Various Sizes)",
+      "author": "GryffDavid",
+      "page": "https://freesound.org/people/GryffDavid/sounds/318964/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-318964.mp3",
+      "download_url": "https://cdn.freesound.org/previews/318/318964_5421667-hq.mp3",
+      "sha256": "d875bb3d49f9de1a80edff8472e1ca6282e069311798a7ea5babb9a1ab2be95f",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-318964-page.html",
+        "sha256": "435419f2998a19276a6f954775597ce791f48bb10e08662d04061294c17a8a67",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-680445": {
+      "title": "Lightweight Items of Different Materials Being Dropped onto a Carpeted Floor",
+      "author": "dinoroki",
+      "page": "https://freesound.org/people/dinoroki/sounds/680445/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-680445.mp3",
+      "download_url": "https://cdn.freesound.org/previews/680/680445_14816633-hq.mp3",
+      "sha256": "66950e15e026d6a05c305eeb655a874fad0e8ef7b8b146cee0854fd51bf6187a",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-680445-page.html",
+        "sha256": "05f5fed53728104c9fc9a1154f6a68464596f5503fc098443a1e1158e3f8e32f",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-708647": {
+      "title": "OBJBtl-INT_Plastic Bottle Falling _Khensani_OwSFX",
+      "author": "Khensi",
+      "page": "https://freesound.org/people/Khensi/sounds/708647/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-708647.mp3",
+      "download_url": "https://cdn.freesound.org/previews/708/708647_14710328-hq.mp3",
+      "sha256": "ed52b967ce7070ae387dae694452d4763da03f43048b6d8b2cdc3a11bf5346d5",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-708647-page.html",
+        "sha256": "b4cfec5a21371cf2e8af7d746f47ea6aa73e0c7c3052e321a74b9438a86f70ad",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-178840": {
+      "title": "jug_impacts.wav",
+      "author": "j1987",
+      "page": "https://freesound.org/people/j1987/sounds/178840/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-178840.mp3",
+      "download_url": "https://cdn.freesound.org/previews/178/178840_367313-hq.mp3",
+      "sha256": "5db9cfdcbf57825f7525b2544130377a9a314af1e89c556c2287486fdc59f518",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-178840-page.html",
+        "sha256": "2b0c6dce70deafab559f2bc537546356b588bd323457886f325fc64a068daf2e",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-679990": {
+      "title": "Controller Drop",
+      "author": "imnotdubMass",
+      "page": "https://freesound.org/people/imnotdubMass/sounds/679990/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-679990.mp3",
+      "download_url": "https://cdn.freesound.org/previews/679/679990_12524018-hq.mp3",
+      "sha256": "1ffaccb65051f31f86dc423481e300c49b2c23925c216c3305f4718a43738ad5",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-679990-page.html",
+        "sha256": "795f0de8195aa028cf0ab46d28d567d676098435003ef37cc9c51d60a0fa490a",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-123627": {
+      "title": "Desktop lifts + slam 2.wav",
+      "author": "LampEight",
+      "page": "https://freesound.org/people/LampEight/sounds/123627/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-123627.mp3",
+      "download_url": "https://cdn.freesound.org/previews/123/123627_706234-hq.mp3",
+      "sha256": "ac1967e03790a32becebebf1359da7b91e3d838608d75ee17731307620e9a025",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-123627-page.html",
+        "sha256": "4f016faecb198cd930fdbebfe6e47e8479498ab3266a2b2550b4352bc6fe9e70",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-483191": {
+      "title": "R09-01-Metal Door Slam.wav",
+      "author": "craigsmith",
+      "page": "https://freesound.org/people/craigsmith/sounds/483191/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-483191.mp3",
+      "download_url": "https://cdn.freesound.org/previews/483/483191_2524442-hq.mp3",
+      "sha256": "870bbe7ba5eee19d8971817b24bd31eb3f8abdb1f1bbaf897e3a78dab345c6f2",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-483191-page.html",
+        "sha256": "97725bba37517ede4e0a84b0702a04223736b5df9a319b0335fd38deab65a5fb",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-123626": {
+      "title": "Desktop life + slam.wav",
+      "author": "LampEight",
+      "page": "https://freesound.org/people/LampEight/sounds/123626/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-123626.mp3",
+      "download_url": "https://cdn.freesound.org/previews/123/123626_706234-hq.mp3",
+      "sha256": "8fca06808dc7976b42603d64bdaa1a96983e979f26b4a8b9cd46f2a0ddb80168",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-123626-page.html",
+        "sha256": "153f110718ed15b87ed993f4bb5a490a7909eba4c051df1d87b6ef03601e7bee",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-59319": {
+      "title": "piece_of_wood_thrown_or_dropped.wav",
+      "author": "vibe_crc",
+      "page": "https://freesound.org/people/vibe_crc/sounds/59319/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-59319.mp3",
+      "download_url": "https://cdn.freesound.org/previews/59/59319_333536-hq.mp3",
+      "sha256": "d09631381f74e249a721463d816b0a6d9af8d54105a0e59dfee9ca96028a3128",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-59319-page.html",
+        "sha256": "a1c28071beab952341aff9a44a405b1a9c9d2eb33736073bf9d3dfa0ea0f8e6a",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-513694": {
+      "title": "impact-stone-heavy.wav",
+      "author": "kasparsj",
+      "page": "https://freesound.org/people/kasparsj/sounds/513694/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-513694.mp3",
+      "download_url": "https://cdn.freesound.org/previews/513/513694_914915-hq.mp3",
+      "sha256": "adcb2d60ec1d36174e3580927c73b0118a73939c0f6883ed33e524ac0ebffb19",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-513694-page.html",
+        "sha256": "e1b3f60822929a363802e32f7ef7d78cacc8383b957fcfdb41ec4ddda2437649",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-427973": {
+      "title": "soft impact.wav",
+      "author": "lipalearning",
+      "page": "https://freesound.org/people/lipalearning/sounds/427973/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-427973.mp3",
+      "download_url": "https://cdn.freesound.org/previews/427/427973_4687265-hq.mp3",
+      "sha256": "05af3d2a73adb1000808d176f5bee9308de11efbb600e6b195a04d81fffa18cd",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-427973-page.html",
+        "sha256": "a07df789732a3ffdfec98415009e8086a8567a72179e359e8624c347583647f9",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-789096": {
+      "title": "Dull Thud",
+      "author": "Kataoneon",
+      "page": "https://freesound.org/people/Kataoneon/sounds/789096/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-789096.mp3",
+      "download_url": "https://cdn.freesound.org/previews/789/789096_16923931-hq.mp3",
+      "sha256": "b09ac0236daa9fb82d3ae02284e66f94b7d67095fd25f636674ecf0925d242a9",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-789096-page.html",
+        "sha256": "b11eb2b1534268b70e04cc923ffa7dafd80b17926996ec0fc6bf1675f5fc0642",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-368613": {
+      "title": "cup_02.wav",
+      "author": "Nightflame",
+      "page": "https://freesound.org/people/Nightflame/sounds/368613/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-368613.mp3",
+      "download_url": "https://cdn.freesound.org/previews/368/368613_3302499-hq.mp3",
+      "sha256": "cdc3feee5aabbe238b098b3c9cd266f54b97fbc86b0dfa8bd74627c30d5a8bff",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-368613-page.html",
+        "sha256": "9d91c373586bdd005ee2def61ddec84f12b5d7f23e5ab9bb88daae9788716dd1",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-214193": {
+      "title": "ceramicCups7.wav",
+      "author": "kikuchiyo",
+      "page": "https://freesound.org/people/kikuchiyo/sounds/214193/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-214193.mp3",
+      "download_url": "https://cdn.freesound.org/previews/214/214193_2528670-hq.mp3",
+      "sha256": "643f0660890239df82ffb79c63efcf070649a8894e7106e163968a6a94bde5a0",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-214193-page.html",
+        "sha256": "1d6e1da6514cfd401721f8b570e61900e71bf267f1c548d4763a4ae1be04b140",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-342453": {
+      "title": "Dropping Sword 2",
+      "author": "Christopherderp",
+      "page": "https://freesound.org/people/Christopherderp/sounds/342453/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-342453.mp3",
+      "download_url": "https://cdn.freesound.org/previews/342/342453_3908740-hq.mp3",
+      "sha256": "7c51facc0bc721079a04340394a53adb0161845eb4fa0dd1acdf91f3556e60f5",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-342453-page.html",
+        "sha256": "442fd8a4040c44db0187b83aad45da6eac61997c8d51927baffb11c6ac9e9577",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-700855": {
+      "title": "Knife dropping light",
+      "author": "dbstein",
+      "page": "https://freesound.org/people/dbstein/sounds/700855/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-700855.mp3",
+      "download_url": "https://cdn.freesound.org/previews/700/700855_7008320-hq.mp3",
+      "sha256": "138a9ee88da9d9057136e61b6ca155ee7cb3018ea6d34de7d95b72a1be7c0949",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-700855-page.html",
+        "sha256": "76d5870803733ea5917e8a32e0bf58d39cb715e20cb3fa5821ef3986c1d2c4e9",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-815415": {
+      "title": "AAD SWORD FALL ON DIRT",
+      "author": "AwenAudio",
+      "page": "https://freesound.org/people/AwenAudio/sounds/815415/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-815415.mp3",
+      "download_url": "https://cdn.freesound.org/previews/815/815415_4940561-hq.mp3",
+      "sha256": "bce886a5f4587bf72188f10833accae95d64be05d475b63ea1c10d73ad9d35a5",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-815415-page.html",
+        "sha256": "1e76973fe81645d4a56ce9f6eb7fcfbaf5bb3cfcb6ef661dbe9d14982b4523d8",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-426313": {
+      "title": "GUN DROP.wav",
+      "author": "MTJohnson",
+      "page": "https://freesound.org/people/MTJohnson/sounds/426313/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-426313.mp3",
+      "download_url": "https://cdn.freesound.org/previews/426/426313_8522109-hq.mp3",
+      "sha256": "402c33d9aaa39c21dc4293d6636a7f03cd3690f6f8499f724ec4e12a2fd2f513",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-426313-page.html",
+        "sha256": "ae9d143c7fca7081bc7714167ee46405a8f65cb088c280af2c1dad05462698ae",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-675009": {
+      "title": "Rifle dropped on floor 3x",
+      "author": "serøutōnin--deprivəd",
+      "page": "https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/675009/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-675009.mp3",
+      "download_url": "https://cdn.freesound.org/previews/675/675009_7157894-hq.mp3",
+      "sha256": "a0b43e6e80cb98bb79bb66ea9ed9cf4967fed32dbb0f1aa73558f802a8fbd865",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-675009-page.html",
+        "sha256": "37f9c2d77ebb36a101b1f7c72e56b10b79ffe8fab6167b166d083143689e9a7a",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-556648": {
+      "title": "Foley_Object_Toolbox_Metal_Drop_Mono.wav",
+      "author": "Nox_Sound",
+      "page": "https://freesound.org/people/Nox_Sound/sounds/556648/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-556648.mp3",
+      "download_url": "https://cdn.freesound.org/previews/556/556648_9250976-hq.mp3",
+      "sha256": "5d8ff98f449eddaa5a219514368d4fba9f7d74ca12ea60a7b100d0cc2f44fd6a",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-556648-page.html",
+        "sha256": "8d19be114e5556ce0c8ed1be8e89a4aa3bc242f8260c76d9e4cef3e5083467ed",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-762399": {
+      "title": "two shakes of a pill bottle - 1",
+      "author": "FOSSarts",
+      "page": "https://freesound.org/people/FOSSarts/sounds/762399/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-762399.mp3",
+      "download_url": "https://cdn.freesound.org/previews/762/762399_14631530-hq.mp3",
+      "sha256": "c630bf8c97bb26d961e268f0dac7f6fd90617c495d58e2e1537afe7830558bac",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-762399-page.html",
+        "sha256": "c98d7b4744f0cc19deca8d7b333aa3c0fa061452799bb8bc727124edb48b17b1",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
+      }
+    },
+    "impact-389757": {
+      "title": "book hits floor.wav",
+      "author": "buzbe20",
+      "page": "https://freesound.org/people/buzbe20/sounds/389757/",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_on": "2026-12-19",
+      "cache_file": "impact-389757.mp3",
+      "download_url": "https://cdn.freesound.org/previews/389/389757_5111994-hq.mp3",
+      "sha256": "6fe4d63d40b0f9615af9492c1e0a12a6f6e9f4616fde12d9cf9e36470207780b",
+      "used": true,
+      "license_evidence": {
+        "page_snapshot": "impact-389757-page.html",
+        "sha256": "af144f13099619f295f9ea5ef10be2a699436883495ec8ce3c5f2de3123d4e19",
+        "label": "Creative Commons 0",
+        "delivery": "Public high-quality MP3 preview."
       }
     }
   },
@@ -763,11 +1213,16 @@
       "file": "impact_metal_hard.wav",
       "source": "impact-metal_hard",
       "start": 4.029063,
+      "layer": {
+        "source": "impact-metal_soft",
+        "start": 20.426,
+        "relative_peak": 4.0
+      },
       "duration": 0.75,
       "peak": 0.75,
-      "selection": "Selected impact onset from the described object/surface recording.",
+      "selection": "A separate metal bar strike gives the impact body. The iron ring on concrete adds a quieter clink and bounce.",
       "frames": 36000,
-      "sha256": "385943441a0cc61f226e3d0ca352c15c23c2b2f0e87f9ce8c92e1f0d23694c65"
+      "sha256": "2228605007cd39c1065c6cc9622404a144b6ffa672ead88fdcc1bb6d78610dab"
     },
     {
       "file": "impact_wood_soft.wav",
@@ -781,23 +1236,33 @@
     },
     {
       "file": "impact_wood_hard.wav",
-      "source": "impact-wood_hard",
-      "start": 5.519854,
-      "duration": 0.65,
-      "peak": 0.75,
-      "selection": "Selected impact onset from the described object/surface recording.",
-      "frames": 31200,
-      "sha256": "496da82a01a7489cf295c6cb3840d8c7fb16782f1b74edb4228fbbdbd81cd997"
+      "source": "impact-59319",
+      "start": 4.375,
+      "layer": {
+        "source": "impact-wood_soft",
+        "start": 12.649,
+        "relative_peak": 1.1
+      },
+      "duration": 0.49,
+      "peak": 0.57,
+      "selection": "A single wooden floor contact layered with a falling chair.",
+      "frames": 23520,
+      "sha256": "bc89729d2c7850dcf001db1ac02a00736ed3594c3d6ff42f50d6243e7a5165bb"
     },
     {
       "file": "impact_glass_soft.wav",
       "source": "impact-glass_both",
       "start": 1.215479,
-      "duration": 0.55,
-      "peak": 0.75,
-      "selection": "Selected impact onset; surface identity follows source description. Glass: earlier muted take versus later bare-table take.",
-      "frames": 26400,
-      "sha256": "d2261bf4fd061bd137cef1d5c239c1aadbbf730e8eef00e69940c81bedd868fc"
+      "layer": {
+        "source": "impact-503204",
+        "start": 1.334,
+        "relative_peak": 0.61
+      },
+      "duration": 0.23,
+      "peak": 0.65,
+      "selection": "Isolate the first, cushioned bottle knock on the covered tabletop.",
+      "frames": 11040,
+      "sha256": "3595b35ca0bf99b65318a41be6def6c2e93433828deae2b96bba0a13a2796b7c"
     },
     {
       "file": "impact_glass_hard.wav",
@@ -813,41 +1278,56 @@
       "file": "impact_rock_soft.wav",
       "source": "impact-stone_soft",
       "start": 0.043083,
-      "duration": 0.46,
-      "peak": 0.75,
-      "selection": "Selected impact onset from the described object/surface recording.",
-      "frames": 22080,
-      "sha256": "01f28ee29765b0ea79e408ccaaa644d1e4371f93170fa9949f939fc144ab1f83"
+      "layer": {
+        "source": "impact-513694",
+        "start": 0.099,
+        "relative_peak": 0.19
+      },
+      "duration": 0.355,
+      "peak": 0.72,
+      "selection": "First contact of stone on grass blended with a lower stone impact.",
+      "frames": 17040,
+      "sha256": "1e6ad337898c2e56894c05263612e6c7381600ad01611bd0286e4f980662b526"
     },
     {
       "file": "impact_rock_hard.wav",
-      "source": "impact-stone_hard",
-      "start": 1.746188,
-      "duration": 0.45,
-      "peak": 0.75,
-      "selection": "Selected impact onset from the described object/surface recording.",
-      "frames": 21600,
-      "sha256": "f52b74b0f0484a08ecc3fb1d878c24d19a00bee13d89d8ee3782754b7362746e"
+      "source": "impact-513694",
+      "start": 0.101,
+      "layer": {
+        "source": "impact-stone_hard",
+        "start": 1.731,
+        "relative_peak": 0.54
+      },
+      "duration": 0.39,
+      "peak": 0.62,
+      "selection": "A close stone impact with a short knock of brick on concrete.",
+      "frames": 18720,
+      "sha256": "a192ad1f98497a00e4f76b548c0bf9a0715a3a2fecd2fbb89b5d1ee2568d3d0d"
     },
     {
       "file": "impact_soft_soft.wav",
       "source": "impact-soft_material_soft",
-      "start": 2.858,
-      "duration": 0.6,
+      "start": 16.24,
+      "duration": 0.32,
       "peak": 0.75,
-      "selection": "Selected impact onset from the described object/surface recording.",
-      "frames": 28800,
-      "sha256": "a50fd0c628ccdb1c1c3def69cd9397e6f4ba5aa85477aece652f2199d128fac6"
+      "selection": "Later toss with prompt contact and a short, muted thump.",
+      "frames": 15360,
+      "sha256": "7e6980ae56084eaef346b4d5ca60fffd3c99b4b362a261f4d6d932a1c31588c5"
     },
     {
       "file": "impact_soft_hard.wav",
       "source": "impact-soft_material_hard",
       "start": 0.559083,
-      "duration": 0.8,
+      "layer": {
+        "source": "impact-389757",
+        "start": 0.457,
+        "relative_peak": 0.54
+      },
+      "duration": 0.247,
       "peak": 0.75,
-      "selection": "Selected impact onset from the described object/surface recording.",
-      "frames": 38400,
-      "sha256": "f2a0e47a702e236f6d22e1393d1163b3768d9059b26b63cfe4678b37299eb93b"
+      "selection": "A carton landing with a quieter hardcover slap, ending before the carton rebounds.",
+      "frames": 11856,
+      "sha256": "a1e8110d75aa0c21ef1aa758002a8b289e67ffca5b8398babde70e19130f8871"
     },
     {
       "file": "thunder_close.wav",
@@ -884,6 +1364,326 @@
       "peak": 0.56,
       "frames": 379200,
       "sha256": "85588ede6515614442c74d049c443d0c5835d4798b05c61ff61a9778882e9d52"
+    },
+    {
+      "file": "impact_fabric_soft.wav",
+      "source": "impact-768130",
+      "start": 1.135,
+      "duration": 0.268,
+      "peak": 0.66,
+      "selection": "Isolated blanket landing before the background clicks.",
+      "frames": 12864,
+      "sha256": "3fff3762fe72407a3e2ae222f1a5b496babdf900021d8fa5c1707e29115ce374"
+    },
+    {
+      "file": "impact_fabric_hard.wav",
+      "source": "impact-428337",
+      "start": 0.208,
+      "layer": {
+        "source": "impact-503204",
+        "start": 1.295,
+        "relative_peak": 0.48
+      },
+      "duration": 0.36,
+      "peak": 0.91,
+      "selection": "Canvas flap over a muted carpet thump.",
+      "frames": 17280,
+      "sha256": "ae48089c48b252952ce29773cb5d5770955f3cbe1ef7d8bab51142f4a141f7a7"
+    },
+    {
+      "file": "impact_brass_soft.wav",
+      "source": "impact-318964",
+      "start": 15.256,
+      "layer": {
+        "source": "impact-503204",
+        "start": 1.342,
+        "relative_peak": 0.26
+      },
+      "duration": 0.163,
+      "peak": 0.64,
+      "selection": "A pair of light casing contacts over a carpet tap.",
+      "frames": 7824,
+      "sha256": "f0bd02e45e0d0fe4888c51d761d8d7ef79974a21455b51adb5248ae52eebdbd0"
+    },
+    {
+      "file": "impact_brass_hard.wav",
+      "source": "impact-318964",
+      "start": 2.634,
+      "duration": 0.55,
+      "peak": 0.88,
+      "selection": "Short run of diminishing casing bounces on tile.",
+      "frames": 26400,
+      "sha256": "38fa4b0e42656b4bfd2bf36b57262a20a0e50cc7dab3e6844fa6b6dd12f50362"
+    },
+    {
+      "file": "impact_plastic_soft.wav",
+      "source": "impact-680445",
+      "start": 5.724,
+      "layer": {
+        "source": "impact-708647",
+        "start": 0.528,
+        "relative_peak": 0.37
+      },
+      "duration": 0.285,
+      "peak": 0.64,
+      "selection": "A carpet tap with a quieter hollow plastic bottle contact.",
+      "frames": 13680,
+      "sha256": "781ef19155447baa0a796cb4a10bbe313ba45ead898cd22ae884996703e7092e"
+    },
+    {
+      "file": "impact_plastic_hard.wav",
+      "source": "impact-708647",
+      "start": 3.535,
+      "layer": {
+        "source": "impact-178840",
+        "start": 2.025,
+        "relative_peak": 0.62
+      },
+      "duration": 0.394,
+      "peak": 0.75,
+      "selection": "Empty plastic bottle hitting tile with a short rattle from a plastic jug.",
+      "frames": 18912,
+      "sha256": "3ec97517c44840f486623cb97b5983fffe3ad4a18a5978223715ae197e2e721e"
+    },
+    {
+      "file": "impact_electronics_soft.wav",
+      "source": "impact-679990",
+      "start": 0.335,
+      "layer": {
+        "source": "impact-123627",
+        "start": 10.49,
+        "relative_peak": 0.29
+      },
+      "duration": 0.415,
+      "peak": 0.62,
+      "selection": "Controller landing on carpet with a quieter case thump.",
+      "frames": 19920,
+      "sha256": "c808d23f0e5a85df786c50556b2d27399856b641af2f3bc33b1c3f8cdfb8b9ac"
+    },
+    {
+      "file": "impact_electronics_hard.wav",
+      "source": "impact-123627",
+      "start": 10.493,
+      "layer": {
+        "source": "impact-483191",
+        "start": 0.997,
+        "relative_peak": 0.86
+      },
+      "duration": 0.49,
+      "peak": 0.75,
+      "selection": "Desktop case impact and a lower thud from a metal door.",
+      "frames": 23520,
+      "sha256": "045ba312ac2534c6175d86ced4f705d6be0b3250475541709f02761c44bd73a7"
+    },
+    {
+      "file": "impact_appliance_soft.wav",
+      "source": "impact-483191",
+      "start": 1.0,
+      "layer": {
+        "source": "impact-123627",
+        "start": 16.016,
+        "relative_peak": 0.47
+      },
+      "duration": 0.38,
+      "peak": 0.59,
+      "selection": "Heavy metal door contact and a computer case settling.",
+      "frames": 18240,
+      "sha256": "d72e68eb900ad016887caea6ff69a8e0ff5642e631e48fedd124fc3c5c8d8490"
+    },
+    {
+      "file": "impact_appliance_hard.wav",
+      "source": "impact-123626",
+      "start": 5.341,
+      "layer": {
+        "source": "impact-483191",
+        "start": 0.97,
+        "relative_peak": 1.05
+      },
+      "duration": 0.54,
+      "peak": 0.75,
+      "selection": "Computer chassis landing with a heavier door slam.",
+      "frames": 25920,
+      "sha256": "232cfd93194cde816d55c6f32ce09f2075fc6db9c6e40b85476db4d961f929bb"
+    },
+    {
+      "file": "impact_padded_soft.wav",
+      "source": "impact-427973",
+      "start": 2.695,
+      "layer": {
+        "source": "impact-789096",
+        "start": 1.779,
+        "relative_peak": 2.2
+      },
+      "duration": 0.29,
+      "peak": 0.56,
+      "selection": "Fabric bundle landing with a muted jacket thud.",
+      "frames": 13920,
+      "sha256": "ee72ee8f8aea87e891094ae8f5c65df5d9b7b5bdeb27395b8c26559c34e4a269"
+    },
+    {
+      "file": "impact_padded_hard.wav",
+      "source": "impact-427973",
+      "start": 2.707,
+      "layer": {
+        "source": "impact-789096",
+        "start": 5.052,
+        "relative_peak": 1.08
+      },
+      "duration": 0.31,
+      "peak": 0.67,
+      "selection": "Fabric bundle with a closer, firmer thud from a padded jacket.",
+      "frames": 14880,
+      "sha256": "b31c90fb3caa41aa829ac614dab378135f42fccaad21a52d59c9b3f1131bbbc8"
+    },
+    {
+      "file": "impact_ceramic_soft.wav",
+      "source": "impact-680445",
+      "start": 2.188,
+      "layer": {
+        "source": "impact-368613",
+        "start": 0.069,
+        "relative_peak": 0.72
+      },
+      "duration": 0.288,
+      "peak": 0.53,
+      "selection": "A carpeted landing under a cup knock.",
+      "frames": 13824,
+      "sha256": "9dbb0fd44a7d92592d098b8d49da6e8b43a0a00ba93fc58e93a8025f74b4c064"
+    },
+    {
+      "file": "impact_ceramic_hard.wav",
+      "source": "impact-368613",
+      "start": 0.069,
+      "layer": {
+        "source": "impact-214193",
+        "start": 0.018,
+        "relative_peak": 0.5
+      },
+      "duration": 0.27,
+      "peak": 0.72,
+      "selection": "Mug contact on a desk with the short ring of ceramic cups.",
+      "frames": 12960,
+      "sha256": "d259a91fec305f9da604be3976faa19e2de67996acdb050e030e4dcf7f530d8b"
+    },
+    {
+      "file": "impact_blade_soft.wav",
+      "source": "impact-680445",
+      "start": 0.156,
+      "layer": {
+        "source": "impact-342453",
+        "start": 0.027,
+        "relative_peak": 0.173
+      },
+      "duration": 0.29,
+      "peak": 0.62,
+      "selection": "Muted carpet tap and a lighter blade contact.",
+      "frames": 13920,
+      "sha256": "6281df1763ccc6fd9c695c31d280f6331fdd3c828d38e864a858d3a111e75e24"
+    },
+    {
+      "file": "impact_blade_hard.wav",
+      "source": "impact-700855",
+      "start": 1.295,
+      "layer": {
+        "source": "impact-342453",
+        "start": 0.022,
+        "relative_peak": 0.265
+      },
+      "duration": 0.294,
+      "peak": 0.77,
+      "selection": "Light knife drop with a short blade rattle underneath.",
+      "frames": 14112,
+      "sha256": "8cc278d4d86e06a938fb02b9872cf55ddf97c29e4b8c279651f247d160c87ecf"
+    },
+    {
+      "file": "impact_tool_soft.wav",
+      "source": "impact-789096",
+      "start": 1.798,
+      "layer": {
+        "source": "impact-815415",
+        "start": 0.38,
+        "relative_peak": 0.2
+      },
+      "duration": 0.235,
+      "peak": 0.62,
+      "selection": "A deadened thump and the first contact of steel hitting dirt.",
+      "frames": 11280,
+      "sha256": "61a81261ee16c1bd44736cec32983d94355e48293bffd3cd6100d1a1a66d2053"
+    },
+    {
+      "file": "impact_tool_hard.wav",
+      "source": "impact-metal_soft",
+      "start": 17.519,
+      "layer": {
+        "source": "impact-59319",
+        "start": 4.37,
+        "relative_peak": 0.78
+      },
+      "duration": 0.426,
+      "peak": 0.7,
+      "selection": "A steel bar landing with the dry knock of a dropped piece of wood.",
+      "frames": 20448,
+      "sha256": "31fc5af827b43a49e3dfa6af796af968e5f113594347d3847ffd13c1858573cc"
+    },
+    {
+      "file": "impact_rattle_soft.wav",
+      "source": "impact-680445",
+      "start": 0.152,
+      "layer": {
+        "source": "impact-762399",
+        "start": 0.0,
+        "relative_peak": 0.35
+      },
+      "duration": 0.227,
+      "peak": 0.61,
+      "selection": "Small carpet tap with a brief pill rattle.",
+      "frames": 10896,
+      "sha256": "0840bcdc38b25152e9d7914f3ee7653da075acb3eeec3f5bb60cf5ffd3cba156"
+    },
+    {
+      "file": "impact_rattle_hard.wav",
+      "source": "impact-708647",
+      "start": 3.535,
+      "layer": {
+        "source": "impact-762399",
+        "start": 0.214,
+        "relative_peak": 0.5
+      },
+      "duration": 0.355,
+      "peak": 0.75,
+      "selection": "Plastic bottle contact and a short shake of a pill bottle.",
+      "frames": 17040,
+      "sha256": "33f4eea153c04906f899faf2eda600b87cedc14ffd66172f176f6bd4fda57219"
+    },
+    {
+      "file": "impact_mechanical_soft.wav",
+      "source": "impact-426313",
+      "start": 0.892,
+      "layer": {
+        "source": "impact-675009",
+        "start": 1.397,
+        "relative_peak": 0.34
+      },
+      "duration": 0.4,
+      "peak": 0.51,
+      "selection": "A gun landing with a quiet mechanical clack.",
+      "frames": 19200,
+      "sha256": "589656e4649ac8a23e27ca858361ca6103b54479c5e46d6464e6e6d16fa64f0f"
+    },
+    {
+      "file": "impact_mechanical_hard.wav",
+      "source": "impact-675009",
+      "start": 0.092,
+      "layer": {
+        "source": "impact-556648",
+        "start": 1.394,
+        "relative_peak": 1.62
+      },
+      "duration": 0.51,
+      "peak": 0.84,
+      "selection": "Rifle hitting a floor layered over a low metal toolbox impact.",
+      "frames": 24480,
+      "sha256": "d67accc630be4c7e29d07ff80be84de39945b36d447aeda36a6c7f04912be11d"
     }
   ]
 }

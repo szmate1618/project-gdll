@@ -10,6 +10,18 @@
 #include <utility>
 
 namespace viewer {
+Item makeFurnitureItem(const char* id, const char* name, int width, int height, ItemModelConfig model,
+                       std::vector<std::string> tags) {
+    ItemInventoryConfig inventory;
+    inventory.name = name;
+    inventory.type = "equipment";
+    inventory.width = width;
+    inventory.height = height;
+    inventory.acoustics = id;
+    inventory.model = std::move(model);
+    return Item(id, std::move(inventory), {}, std::move(tags));
+}
+
 namespace {
 const glm::vec3 walnut{.29f, .18f, .11f};
 const glm::vec3 oak{.50f, .34f, .19f};
@@ -30,16 +42,6 @@ void box(ItemModelConfig& model, const char* name, const char* material,
     model.massKg += mass;
 }
 
-Item item(const char* id, const char* name, int width, int height, ItemModelConfig model) {
-    ItemInventoryConfig inventory;
-    inventory.name = name;
-    inventory.type = "equipment";
-    inventory.width = width;
-    inventory.height = height;
-    inventory.model = std::move(model);
-    return Item(id, std::move(inventory), {}, {"furniture"});
-}
-
 Item sofa() {
     ItemModelConfig model;
     model.massKg = 0;
@@ -55,7 +57,7 @@ Item sofa() {
     box(model, "right_seat_cushion", "fiber", {.395f,.385f,.035f}, {.77f,.15f,.62f}, sageLight, 3);
     box(model, "left_back_cushion", "fiber", {-.395f,.64f,-.245f}, {.77f,.36f,.15f}, sage, 2);
     box(model, "right_back_cushion", "fiber", {.395f,.64f,-.245f}, {.77f,.36f,.15f}, sage, 2);
-    return item("furniture_sofa", "Two-seat sofa", 10, 5, std::move(model));
+    return makeFurnitureItem("furniture_sofa", "Two-seat sofa", 10, 5, std::move(model));
 }
 
 Item diningTable() {
@@ -70,7 +72,7 @@ Item diningTable() {
     box(model, "rear_apron", "wood", {0,.63f,-.31f}, {1.25f,.12f,.04f}, walnut, .8f);
     box(model, "left_apron", "wood", {-.625f,.63f,0}, {.04f,.12f,.62f}, walnut, .45f);
     box(model, "right_apron", "wood", {.625f,.63f,0}, {.04f,.12f,.62f}, walnut, .45f);
-    return item("furniture_dining_table", "Dining table", 8, 5, std::move(model));
+    return makeFurnitureItem("furniture_dining_table", "Dining table", 8, 5, std::move(model));
 }
 
 Item chair() {
@@ -84,7 +86,7 @@ Item chair() {
     box(model, "lower_back_slat", "wood", {0,.62f,-.1875f}, {.36f,.055f,.045f}, oak, .3f);
     box(model, "middle_back_slat", "wood", {0,.74f,-.1875f}, {.36f,.055f,.045f}, oak, .3f);
     box(model, "upper_back_slat", "wood", {0,.86f,-.1875f}, {.36f,.055f,.045f}, oak, .3f);
-    return item("furniture_chair", "Wooden dining chair", 3, 5, std::move(model));
+    return makeFurnitureItem("furniture_chair", "Wooden dining chair", 3, 5, std::move(model));
 }
 
 Item bed() {
@@ -103,7 +105,7 @@ Item bed() {
     box(model, "lower_support", "wood", {0,.34f,.25f}, {1.38f,.04f,.12f}, walnut, .45f);
     box(model, "foot_support", "wood", {0,.34f,.75f}, {1.38f,.04f,.12f}, walnut, .45f);
     box(model, "mattress", "fiber", {0,.46f,0}, {1.38f,.20f,1.96f}, cream, 14);
-    return item("furniture_bed", "Double bed", 8, 11, std::move(model));
+    return makeFurnitureItem("furniture_bed", "Double bed", 8, 11, std::move(model));
 }
 
 Item kitchenCupboard() {
@@ -123,14 +125,14 @@ Item kitchenCupboard() {
     const glm::vec3 brass{.58f,.45f,.24f};
     box(model, "left_handle", "steel", {-.055f,.63f,.32f}, {.015f,.13f,.035f}, brass, .08f);
     box(model, "right_handle", "steel", {.055f,.63f,.32f}, {.015f,.13f,.035f}, brass, .08f);
-    return item("furniture_kitchen_cupboard", "Kitchen cupboard", 6, 5, std::move(model));
+    return makeFurnitureItem("furniture_kitchen_cupboard", "Kitchen cupboard", 6, 5, std::move(model));
 }
 
 Item pillow() {
     ItemModelConfig model;
     model.massKg = 0;
     box(model, "pillow", "fiber", {0,.06f,0}, {.60f,.12f,.40f}, {.87f,.85f,.76f}, .65f);
-    return item("furniture_pillow", "Pillow", 3, 2, std::move(model));
+    return makeFurnitureItem("furniture_pillow", "Pillow", 3, 2, std::move(model));
 }
 } // namespace
 

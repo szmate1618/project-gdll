@@ -26,12 +26,17 @@ class AudioAssetsTests(unittest.TestCase):
         for asset in assets:
             with self.subTest(file=asset["file"]):
                 self.assertEqual(Path(asset["file"]).name, asset["file"])
-                source = manifest["sources"][asset["source"]]
-                self.assertTrue(source["used"])
-                self.assertIn(source["license"], ("CC0-1.0", "CC-BY-3.0"))
-                self.assertIn(source["page"], credits)
-                self.assertIn(source["license_url"], credits)
-                self.assertEqual(len(source["sha256"]), 64)
+                clips = [asset]
+                if "layer" in asset:
+                    self.assertGreater(asset["layer"]["relative_peak"], 0)
+                    clips.append(asset["layer"])
+                for clip in clips:
+                    source = manifest["sources"][clip["source"]]
+                    self.assertTrue(source["used"])
+                    self.assertIn(source["license"], ("CC0-1.0", "CC-BY-3.0"))
+                    self.assertIn(source["page"], credits)
+                    self.assertIn(source["license_url"], credits)
+                    self.assertEqual(len(source["sha256"]), 64)
                 path = DIRECTORY / asset["file"]
                 self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), asset["sha256"])
                 with wave.open(str(path), "rb") as wav:

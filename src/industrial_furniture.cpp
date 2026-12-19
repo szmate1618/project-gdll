@@ -1,4 +1,5 @@
 #include "industrial_furniture.hpp"
+#include "furniture.hpp"
 
 #include <array>
 #include <string>
@@ -19,13 +20,6 @@ void box(ItemModelConfig& model,std::string name,const char* material,
     part.center=center; part.size=size; part.color=color; part.massKg=mass;
     model.parts.push_back(std::move(part)); model.massKg+=mass;
 }
-
-Item item(const char* id,const char* name,int width,int height,ItemModelConfig model) {
-    ItemInventoryConfig inventory;
-    inventory.name=name; inventory.type="equipment";
-    inventory.width=width; inventory.height=height; inventory.model=std::move(model);
-    return Item(id,std::move(inventory),{}, {"furniture"});
-}
 }
 
 Item workbench() {
@@ -45,7 +39,7 @@ Item workbench() {
     box(model,"lower_shelf","wood",{0,.21f,0},{1.49f,.04f,.48f},timber,5);
     box(model,"lower_front_rail","steel",{0,.175f,.235f},{1.56f,.03f,.04f},blue,.7f);
     box(model,"lower_rear_rail","steel",{0,.175f,-.235f},{1.56f,.03f,.04f},blue,.7f);
-    return item("furniture_workbench","Workshop workbench",9,5,std::move(model));
+    return makeFurnitureItem("furniture_workbench","Workshop workbench",9,5,std::move(model));
 }
 
 Item toolCabinet() {
@@ -67,7 +61,7 @@ Item toolCabinet() {
         box(model,prefix+"_handle","steel",{0,y+.035f,.265f},{.34f,.025f,.03f},steel,.09f);
     }
     box(model,"lock","steel",{.325f,.93f,.246f},{.02f,.02f,.008f},charcoal,.02f);
-    return item("furniture_tool_cabinet","Freestanding tool cabinet",4,6,std::move(model));
+    return makeFurnitureItem("furniture_tool_cabinet","Freestanding tool cabinet",4,6,std::move(model));
 }
 
 Item toolbox() {
@@ -80,7 +74,7 @@ Item toolbox() {
         box(model,prefix+"clasp","steel",{side*.14f,.165f,.121f},{.025f,.06f,.008f},steel,.025f);
     }
     box(model,"handle","polymer",{0,.2425f,0},{.175f,.015f,.028f},charcoal,.07f);
-    return item("furniture_toolbox","Portable toolbox",3,2,std::move(model));
+    return makeFurnitureItem("furniture_toolbox","Portable toolbox",3,2,std::move(model));
 }
 
 Item palletRack() {
@@ -103,7 +97,7 @@ Item palletRack() {
     for (const float side:{-1.f,1.f}) for (int level=0;level<3;++level)
         box(model,std::string(side<0 ? "left_" : "right_")+"tie_"+std::to_string(level),"steel",
             {side*1.065f,.35f+float(level)*.89f,0},{.045f,.035f,1.03f},blue,.6f);
-    return item("furniture_pallet_rack","Warehouse pallet rack",11,12,std::move(model));
+    return makeFurnitureItem("furniture_pallet_rack","Warehouse pallet rack",11,12,std::move(model));
 }
 
 Item woodenPallet() {
@@ -118,7 +112,7 @@ Item woodenPallet() {
     for (const float end:{-1.f,1.f})
         box(model,end<0 ? "rear_deck" : "front_deck","wood",{0,.133f,end*.32f},
             {1.20f,.022f,.16f},lightTimber,1.2f);
-    return item("furniture_wooden_pallet","Wooden pallet",6,4,std::move(model));
+    return makeFurnitureItem("furniture_wooden_pallet","Wooden pallet",6,4,std::move(model));
 }
 
 Item partsBin() {
@@ -129,7 +123,7 @@ Item partsBin() {
     box(model,"back","polymer",{0,.1025f,-.188f},{.252f,.155f,.024f},lightBlue,.11f);
     box(model,"front","polymer",{0,.0625f,.188f},{.252f,.075f,.024f},blue,.06f);
     box(model,"label","fiber",{0,.065f,.199f},{.13f,.045f,.002f},label,.005f);
-    return item("furniture_parts_bin","Open parts bin",2,2,std::move(model));
+    return makeFurnitureItem("furniture_parts_bin","Open parts bin",2,2,std::move(model));
 }
 
 Item shippingCrate() {
@@ -147,7 +141,7 @@ Item shippingCrate() {
                 {side*.25f,.35f,end*.315f},{.06f,.66f,.02f},lightTimber,.3f);
         box(model,prefix+"shipping_label","fiber",{0,.41f,end*.3075f},{.17f,.13f,.005f},label,.01f);
     }
-    return item("furniture_shipping_crate","Wooden shipping crate",4,4,std::move(model));
+    return makeFurnitureItem("furniture_shipping_crate","Wooden shipping crate",4,4,std::move(model));
 }
 
 Item handTruck() {
@@ -166,6 +160,6 @@ Item handTruck() {
     box(model,"handle_bar","steel",{0,1.17f,-.17f},{.40f,.06f,.04f},orange,.5f);
     box(model,"lower_crossbar","steel",{0,.30f,-.17f},{.34f,.04f,.04f},orange,.4f);
     box(model,"upper_crossbar","steel",{0,.72f,-.17f},{.34f,.04f,.04f},orange,.4f);
-    return item("furniture_hand_truck","Hand truck",3,6,std::move(model));
+    return makeFurnitureItem("furniture_hand_truck","Hand truck",3,6,std::move(model));
 }
 }

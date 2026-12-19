@@ -1,4 +1,5 @@
 #include "shop_furniture.hpp"
+#include "furniture.hpp"
 
 #include <glm/gtc/constants.hpp>
 #include <array>
@@ -22,14 +23,6 @@ void box(ItemModelConfig& model,std::string name,const char* material,
     model.parts.push_back(std::move(part)); model.massKg+=mass;
 }
 
-Item item(const char* id,const char* name,int width,int height,ItemModelConfig model) {
-    ItemInventoryConfig inventory;
-    inventory.name=name; inventory.type="equipment";
-    inventory.width=width; inventory.height=height;
-    inventory.model=std::move(model);
-    return Item(id,std::move(inventory),{}, {"furniture"});
-}
-
 constexpr std::array<const char*,4> shelfNames{{"lower","middle","upper","top"}};
 }
 
@@ -49,7 +42,7 @@ Item shelf() {
     }
     box(model,"header","steel",{0,1.775f,-.17f},{1.20f,.05f,.08f},teal,1.2f);
     box(model,"header_strip","polymer",{0,1.775f,-.125f},{1.08f,.025f,.01f},ochre,.10f);
-    return item("furniture_shop_shelf","Retail wall shelf",6,10,std::move(model));
+    return makeFurnitureItem("furniture_shop_shelf","Retail wall shelf",6,10,std::move(model));
 }
 
 Item gondola() {
@@ -68,7 +61,7 @@ Item gondola() {
             {1.17f,.035f,.015f},teal,.12f);
     }
     box(model,"header","steel",{0,1.48f,0},{1.25f,.04f,.09f},teal,1.3f);
-    return item("furniture_shop_gondola","Double-sided retail shelf",7,8,std::move(model));
+    return makeFurnitureItem("furniture_shop_gondola","Double-sided retail shelf",7,8,std::move(model));
 }
 
 Item checkoutCounter() {
@@ -90,7 +83,7 @@ Item checkoutCounter() {
     box(model,"register_top","wood",{.525f,.9625f,0},{.40f,.025f,.68f},teal,1.2f);
     box(model,"front_band","polymer",{0,.725f,.31f},{1.35f,.095f,.01f},teal,.35f);
     box(model,"front_badge","polymer",{-.47f,.53f,.31f},{.115f,.115f,.012f},ochre,.06f);
-    return item("furniture_checkout_counter","Shop checkout counter",8,6,std::move(model));
+    return makeFurnitureItem("furniture_checkout_counter","Shop checkout counter",8,6,std::move(model));
 }
 
 Item cashRegister() {
@@ -113,7 +106,7 @@ Item cashRegister() {
     box(model,"display_face","polymer",{0,.285f,-.0875f},{.1875f,.073f,.005f},{.25f,.40f,.34f},.04f);
     box(model,"display_line_long","polymer",{-.015f,.296f,-.084f},{.135f,.006f,.002f},lightIvory,.003f);
     box(model,"display_line_short","polymer",{.030f,.277f,-.084f},{.045f,.006f,.002f},lightIvory,.002f);
-    return item("furniture_cash_register","Cash register",2,2,std::move(model));
+    return makeFurnitureItem("furniture_cash_register","Cash register",2,2,std::move(model));
 }
 
 Item refrigerator() {
@@ -139,7 +132,7 @@ Item refrigerator() {
     for (int i=0;i<3;++i)
         box(model,"grille_bar_"+std::to_string(i),"steel",{0,.12f+float(i)*.04f,.323f},
             {.71f,.007f,.002f},steel,.03f);
-    return item("furniture_shop_refrigerator","Open-front shop refrigerator",5,10,std::move(model));
+    return makeFurnitureItem("furniture_shop_refrigerator","Open-front shop refrigerator",5,10,std::move(model));
 }
 
 Item stockCarton() {
@@ -154,7 +147,7 @@ Item stockCarton() {
     box(model,"top_tape","fiber",{0,.255f,0},{.055f,.01f,.25f},tape,.03f);
     box(model,"shipping_label","fiber",{.085f,.14f,.129f},{.095f,.075f,.002f},lightIvory,.02f);
     box(model,"label_line","fiber",{.085f,.145f,.12975f},{.065f,.007f,.0005f},charcoal,.002f);
-    return item("furniture_stock_carton","Stock carton",2,2,std::move(model));
+    return makeFurnitureItem("furniture_stock_carton","Stock carton",2,2,std::move(model));
 }
 
 Item productPacket() {
@@ -164,6 +157,6 @@ Item productPacket() {
     box(model,"rear_label","fiber",{0,.11f,-.03675f},{.095f,.115f,.0015f},lightIvory,.015f);
     box(model,"color_band","fiber",{0,.04f,.037f},{.102f,.025f,.001f},ochre,.01f);
     box(model,"label_mark","fiber",{0,.14f,.037f},{.065f,.016f,.001f},teal,.01f);
-    return item("furniture_product_packet","Packaged shop goods",1,2,std::move(model));
+    return makeFurnitureItem("furniture_product_packet","Packaged shop goods",1,2,std::move(model));
 }
 }

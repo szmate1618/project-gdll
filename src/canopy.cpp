@@ -1,4 +1,5 @@
 #include "canopy.hpp"
+#include "physics_impacts.hpp"
 #include "physics_scene.hpp"
 #include <box3d/box3d.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -51,7 +52,8 @@ Canopy::Canopy(PhysicsProp root, bool replica) : root_(std::move(root)), panels_
     spawn.angularVelocity=vector(b3Body_GetAngularVelocity(rootBody));
     for (int p=0; p<panelCount; ++p) if (p!=rootPanel) {
         spawn.velocity=root_.pointState(panelOffset(p)-panelOffset(rootPanel)).velocity;
-        panels_.add(center+q*panelOffset(p),{panelSize,thickness,panelSize},spawn);
+        const auto index=panels_.add(center+q*panelOffset(p),{panelSize,thickness,panelSize},spawn);
+        if (!replica) root_.world_->impacts().shareImpactsWith(panels_.prop(index).body(),rootBody);
     }
     if (replica) {
         for (int p=0; p<panelCount; ++p) b3Body_SetType(prop(p).body(),b3_kinematicBody);

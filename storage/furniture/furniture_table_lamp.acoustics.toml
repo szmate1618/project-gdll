@@ -1,0 +1,7 @@
+schema_version = 1
+material = "ceramic"
+hollowness = 0.26
+size = 1.36
+gain = 0.45
+min_speed = 0.80
+noise_db = 45.0

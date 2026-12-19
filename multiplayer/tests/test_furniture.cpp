@@ -19,8 +19,9 @@ int main() {
         const auto catalog = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
         constexpr auto kinds = viewer::furnitureKinds;
         constexpr std::size_t houses = 512/kinds.size();
-        viewer::GroundItems authority(std::make_shared<viewer::PhysicsWorld>());
-        viewer::GroundItems replica(std::make_shared<viewer::PhysicsWorld>(), true);
+        const auto storage = std::filesystem::path(VIEWER_ITEM_ROOT)/"storage";
+        viewer::GroundItems authority(std::make_shared<viewer::PhysicsWorld>(storage));
+        viewer::GroundItems replica(std::make_shared<viewer::PhysicsWorld>(storage), true);
         // A nearly full interest set must leave most packet space for actors.
         for (std::size_t house = 0; house < houses; ++house) for (const auto kind : kinds) {
             const auto& definition = viewer::furnitureItem(kind);
@@ -48,6 +49,8 @@ int main() {
         for (std::size_t i = 0; i < source.size(); ++i) {
             const auto& expected = source[i];
             const auto& actual = restored[i];
+            require(actual.entry.item.inventory().acoustics == expected.entry.item.prototype(),
+                "Replicated furniture must retain its prototype's acoustic profile");
             require(actual.entry.item.id() == expected.entry.item.id() &&
                     actual.entry.item.prototype() == expected.entry.item.prototype() &&
                     actual.entry.item.hasTag("wall_mounted") == expected.entry.item.hasTag("wall_mounted") &&

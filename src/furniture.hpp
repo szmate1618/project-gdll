@@ -31,9 +31,14 @@ inline constexpr std::array furnitureKinds{
     FurnitureKind::PalletRack, FurnitureKind::WoodenPallet, FurnitureKind::PartsBin,
     FurnitureKind::ShippingCrate, FurnitureKind::HandTruck
 };
-// Native prototypes travel by ID. Increment when their geometry/physics change
+// Native prototypes travel by ID. Increment when their definitions change
 // so clients with different compiled definitions fail the content handshake.
-inline constexpr std::uint32_t furnitureCatalogVersion = 5;
+inline constexpr std::uint32_t furnitureCatalogVersion = 6;
+
+// All native builders bind the acoustic sidecar to the prototype ID before
+// placement or inventory transfers give individual items their own IDs.
+Item makeFurnitureItem(const char* id, const char* name, int width, int height, ItemModelConfig model,
+                       std::vector<std::string> tags = {"furniture"});
 
 // Immutable, complete item definitions. Models use Y-up metres, rest on Y=0,
 // and face +Z. Cushions belong to their furniture's rigid compound; the pillow

@@ -1,4 +1,5 @@
 #include "household_furniture.hpp"
+#include "furniture.hpp"
 
 #include <glm/gtc/constants.hpp>
 #include <cmath>
@@ -20,14 +21,6 @@ void box(ItemModelConfig& model, std::string name, const char* material,
     part.center = center; part.size = size; part.color = color;
     part.massKg = mass; part.rotation = rotation;
     model.parts.push_back(std::move(part)); model.massKg += mass;
-}
-
-Item item(const char* id, const char* name, int width, int height, ItemModelConfig model) {
-    ItemInventoryConfig inventory;
-    inventory.name = name; inventory.type = "equipment";
-    inventory.width = width; inventory.height = height;
-    inventory.model = std::move(model);
-    return Item(id,std::move(inventory),{}, {"furniture"});
 }
 
 void applianceFeet(ItemModelConfig& model, float x, float z) {
@@ -52,7 +45,7 @@ Item makeWardrobe() {
     box(model,"right_door","wood",{.28125f,1.065f,.2875f},{.5475f,1.89f,.035f},oak,6);
     box(model,"left_handle","steel",{-.06f,1.20f,.3225f},{.018f,.17f,.035f},metal,.12f);
     box(model,"right_handle","steel",{.06f,1.20f,.3225f},{.018f,.17f,.035f},metal,.12f);
-    return item("furniture_wardrobe","Wooden wardrobe",6,11,std::move(model));
+    return makeFurnitureItem("furniture_wardrobe","Wooden wardrobe",6,11,std::move(model));
 }
 
 Item makeRefrigerator() {
@@ -65,7 +58,7 @@ Item makeRefrigerator() {
     box(model,"lower_handle","polymer",{-.225f,.98f,.355f},{.035f,.30f,.05f},charcoal,.20f);
     box(model,"upper_handle","polymer",{-.225f,1.485f,.355f},{.035f,.20f,.05f},charcoal,.15f);
     box(model,"toe_grille","polymer",{0,.065f,.285f},{.53f,.05f,.025f},charcoal,.35f);
-    return item("furniture_refrigerator","Refrigerator",4,9,std::move(model));
+    return makeFurnitureItem("furniture_refrigerator","Refrigerator",4,9,std::move(model));
 }
 
 Item makeCooker() {
@@ -85,7 +78,7 @@ Item makeCooker() {
     for (int i = 0; i < 4; ++i)
         box(model,"control_"+std::to_string(i),"polymer",{-.195f+float(i)*.13f,.815f,.3275f},
             {.04f,.04f,.035f},charcoal,.05f);
-    return item("furniture_cooker","Freestanding cooker",4,5,std::move(model));
+    return makeFurnitureItem("furniture_cooker","Freestanding cooker",4,5,std::move(model));
 }
 
 Item makeWashingMachine() {
@@ -111,7 +104,7 @@ Item makeWashingMachine() {
     }
     box(model,"door_latch","polymer",{.215f,.425f,.325f},{.045f,.09f,.04f},charcoal,.10f);
     box(model,"toe_panel","steel",{0,.08f,.285f},{.56f,.07f,.03f},enamelLight,.8f);
-    return item("furniture_washing_machine","Washing machine",4,5,std::move(model));
+    return makeFurnitureItem("furniture_washing_machine","Washing machine",4,5,std::move(model));
 }
 
 Item makeToilet() {
@@ -132,7 +125,7 @@ Item makeToilet() {
     box(model,"cistern","ceramic",{0,.61f,-.28f},{.38f,.38f,.19f},ceramic,9);
     box(model,"cistern_lid","ceramic",{0,.8175f,-.28f},{.41f,.035f,.22f},seat,2);
     box(model,"flush_button","steel",{0,.84f,-.28f},{.055f,.01f,.035f},metal,.05f);
-    return item("furniture_toilet","Toilet",3,5,std::move(model));
+    return makeFurnitureItem("furniture_toilet","Toilet",3,5,std::move(model));
 }
 
 Item makeShelvingUnit() {
@@ -152,6 +145,6 @@ Item makeShelvingUnit() {
         box(model,direction < 0 ? "back_brace_left" : "back_brace_right","wood",
             {0,.95f,-.185f},{.035f,diagonal,.025f},walnut,.65f,
             glm::angleAxis(direction*angle,glm::vec3(0,0,1)));
-    return item("furniture_shelving_unit","Freestanding shelving unit",6,9,std::move(model));
+    return makeFurnitureItem("furniture_shelving_unit","Freestanding shelving unit",6,9,std::move(model));
 }
 }

@@ -1,7 +1,7 @@
 schema_version = 1
 material = "soft"
-hollowness = 0.0
-size = 0.25
-gain = 0.20
+hollowness = 0.12
+size = 0.81
+gain = 0.34
 min_speed = 0.70
 noise_db = 27.0
