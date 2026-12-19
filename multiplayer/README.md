@@ -1136,6 +1136,13 @@ sleep sends the time change to everyone immediately. After a stall, several
 slots can be due together. Each player gets at most one current update
 instead of a backlog of old states.
 
+The server and standalone viewer use half the reported logical CPU count
+for Box3D, rounded down and limited to 1–4 workers including the simulation
+thread. Set `GD_PHYSICS_WORKERS=1` for serial physics or choose an integer
+from 1 to 32 at launch. This controls the shared simulation world. Replica
+and prediction worlds stay serial. The 60 Hz physics step still uses four
+substeps. See the [active ragdoll benchmark](../docs/BENCHMARKS.md#server-ticks-with-active-ragdolls).
+
 One peer cannot advance the world by sending more commands.
 Sequence numbers, bounded queues, redundant input
 transmission, timeouts and rejection of malformed messages handle late,

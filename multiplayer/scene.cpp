@@ -256,7 +256,8 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
              const DogPopulationLoader& dogPopulationLoader, const std::optional<viewer::RaceScenarioConfig>& raceConfig) :
     mapPath(o.proceduralRace || o.arenaMode ? std::filesystem::path{} : o.map),
     model(o.arenaMode ? viewer::buildArenaLevel() : o.proceduralRace ? viewer::Model{} : loadSessionMap(o.map)),
-    physics(std::make_shared<viewer::PhysicsWorld>(resourceRoot() / "storage")),
+    physics(std::make_shared<viewer::PhysicsWorld>(resourceRoot() / "storage",
+        role == SceneRole::Authority ? viewer::PhysicsWorld::simulationWorkers() : 1u)),
     dayNight(o.dayNight),
     initialWeapons(o.campaignMode ? campaignWeapons(resourceRoot()) : o.arenaMode ? arenaWeapons(resourceRoot(),arenaInventory(resourceRoot())) :
         viewer::Weapons(resourceRoot() / "storage/weapons", resourceRoot() / "inventory.toml", true)),

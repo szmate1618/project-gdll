@@ -6,9 +6,14 @@
 
 #include <box3d/box3d.h>
 #include <algorithm>
+#include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
 #include <utility>
 
 namespace viewer {
@@ -33,8 +38,25 @@ bool allowShapeContact(b3ShapeId shapeA, b3ShapeId shapeB, void* context) {
 }
 } // namespace
 
-PhysicsWorld::PhysicsWorld(const std::filesystem::path& acousticStorage) {
+unsigned PhysicsWorld::simulationWorkers() {
+    if (const char* overrideValue = std::getenv("GD_PHYSICS_WORKERS"); overrideValue && *overrideValue) {
+        const std::string_view value(overrideValue);
+        unsigned workers = 0;
+        const auto end = value.data() + value.size();
+        const auto parsed = std::from_chars(value.data(), end, workers);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || workers < 1 || workers > B3_MAX_WORKERS)
+            throw std::invalid_argument("GD_PHYSICS_WORKERS must be an integer from 1 to " + std::to_string(B3_MAX_WORKERS));
+        return workers;
+    }
+    // Leave room for other game threads and avoid counting every SMT sibling.
+    return std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u);
+}
+
+PhysicsWorld::PhysicsWorld(const std::filesystem::path& acousticStorage, unsigned workers) {
+    if (workers < 1 || workers > B3_MAX_WORKERS) throw std::invalid_argument("Invalid Box3D worker count");
     auto definition = b3DefaultWorldDef();
+    // Box3D selects the scheduler at creation. Its worker count includes the caller.
+    definition.workerCount = workers;
     definition.gravity = {0, -9.8f, 0};
     definition.enableSleep = true;
     definition.enableContinuous = true;

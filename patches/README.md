@@ -130,3 +130,13 @@ substep counts. Snapshot version 7 includes the shape/contact state; the wire
 protocol is unchanged. The patch helper verifies the complete applied series in temporary scratch space,
 so overlapping patch context remains repeatable on cached sources. Existing
 version-6 dependencies receive the tire patch directly.
+
+## Continuous collision stall timers
+
+`box3d-ccd-stall-timers.patch` skips the paired clock reads for fast bodies,
+candidate pairs and mesh or height-field sweeps while Box3D's stall threshold
+has its default value of `FLT_MAX`. Calling `b3SetStallThreshold` with a
+smaller positive value enables the original timing and warnings. Continuous
+collision detection, solver substeps and all `b3Profile` fields stay enabled.
+The patch helper verifies an already installed prefix of the series before
+applying the remaining patches, including on cached FetchContent trees.

@@ -380,23 +380,13 @@ Measure startup, first-frame work and steady frames separately.
   spent in [GroundItems::prepare](../src/ground_items.cpp), including static
   collider creation. Verify support is present before the first physics step.
 
-## Conditional follow-up: parallel physics
+## Parallel physics
 
-**Priority:** only if awake ragdoll/door physics is a measured bottleneck.
-**Difficulty:** low to enable, moderate to validate and tune.
-
-The bundled Box3D supports worker threads; the current world uses its default
-single worker. Add a configurable worker count and compare one, two, and a few
-workers with substantial awake-body workloads. Keep application reads and
-mutations outside the physics step, and consume movement events after the step
-finishes. The final argument of `b3World_Step(..., 4)` is the substep count, not
-the worker count.
-
-Acceptance: correct contacts, hinges, sleep/wake events and corpse revisions;
-measured improvement under load without an unacceptable cost in light scenes.
-Living zombies are not rigid bodies, so this does not parallelize their AI.
-
-Start in [physics_world.cpp](../src/physics_world.cpp).
+- [x] [Shared simulation worlds](../src/physics_world.cpp) select the Box3D
+  scheduler at creation. `GD_PHYSICS_WORKERS` overrides the automatic count.
+  The solver retains four substeps and the game consumes movement events
+  after each step. Zombie AI runs separately. See the [server tick comparison](../docs/benchmarks/box3d-server-2026-12-19.md)
+  for the effects of workers and disabled stall timers under light and heavy loads.
 
 ## Conditional follow-up: parallel behavior and CPU preparation
 

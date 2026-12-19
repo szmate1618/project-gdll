@@ -1,7 +1,5 @@
 // Gödöllő window stress case. See docs/BENCHMARKS.md for the matching viewer walk.
-#include "ragdoll_pose_codec.hpp"
-#include "server/world.hpp"
-#include "server/snapshot_schedule.hpp"
+#include "benchmark_server_tick.hpp"
 #include "file_fingerprint.hpp"
 #include "floorplan_layer.hpp"
 #include "ground_items.hpp"
@@ -11,7 +9,6 @@
 #include "window_shards.hpp"
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -32,7 +29,6 @@ using namespace multiplayer;
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 constexpr glm::vec3 eye{-681, 2.68153429f, -357};
-constexpr int clients = 4;
 constexpr int warmup = 120, measured = 240;
 
 void fixtures(const fs::path& map, const fs::path& output) {
@@ -78,42 +74,6 @@ void fixtures(const fs::path& map, const fs::path& output) {
                   << " interiors=" << floors.residentCount()
                   << " shard_triangles=" << glass.mesh().indices.size()/3 << '\n';
         floors.update({}); // Evict the previous case, including floors inside the retention radius.
-    }
-}
-
-// Match the authority's 20 Hz send path with immediate reliable receipts and
-// snapshot acknowledgement on the next command. No sockets or pacing sleeps.
-struct Peer {
-    std::uint32_t id;
-    std::uint64_t received = 0;
-    std::size_t phase = 0;
-};
-struct Traffic {
-    std::size_t bytes = 0, windows = 0, largest = 0;
-};
-void sendState(World& world, const Scene& scene, Peer& peer, Traffic& traffic) {
-    const auto id = peer.id;
-    const auto snapshot = world.snapshot(id);
-    peer.received = snapshot.tick;
-    traffic.windows += snapshot.windows.size();
-    traffic.largest = std::max(traffic.largest, snapshot.windows.size());
-    traffic.bytes += encode(snapshot).size();
-    for (int i = 0; i < 4; ++i) {
-        const auto setups = world.nextSetups(id);
-        if (!setups) break;
-        traffic.bytes += encode(*setups).size();
-        world.setupsSent(id, *setups);
-        ZombieSetupAck ack;
-        for (const auto& z : setups->zombies) ack.zombies.push_back({z.id, z.version});
-        world.acknowledgeSetups(id, ack);
-    }
-    for (std::size_t i = 0; i < Replication::maxPoseTransfers; ++i) {
-        auto pose = world.nextPose(id);
-        if (!pose) break;
-        pose->compact = compactRagdollPose(scene.zombies.assets.at(pose->asset), *pose);
-        traffic.bytes += encode(*pose).size();
-        world.poseSent(id, *pose);
-        world.acknowledgePose(id, {pose->id, pose->version});
     }
 }
 
@@ -194,49 +154,15 @@ void server(const fs::path& map, const fs::path& savePath, const std::string& po
     Scene scene(options);
     viewer::WindowSave save(scene.collision->windows(), savePath, scene.mapPath);
     World world(scene);
-    std::array<Peer, clients> peers{};
-    SnapshotSchedule schedule(Clock::time_point{});
-    SnapshotSchedule::Loads loads{};
-    for (auto& peer : peers) {
-        peer.id = world.join();
-        peer.phase = SnapshotSchedule::leastLoaded(loads);
-        ++loads[peer.phase];
-    }
+    benchmark::ServerPeers peers(world);
     double total = 0;
     for (int tick = 1; tick <= warmup + measured; ++tick) {
-        Traffic traffic;
-        const auto start = Clock::now();
-        for (int i = 0; i < clients; ++i) {
-            const auto& peer = peers[i];
-            Command command;
-            command.sequence = tick;
-            command.slot = static_cast<std::uint8_t>(scene.initialWeapons.slot());
-            command.movement.yawDegrees = -50.f + i*90.f;
-            command.pitch = -4;
-            Commands packet;
-            packet.commands.push_back(command);
-            packet.snapshotTick = peer.received;
-            packet.view = ReplicationView{world.players().at(peer.id).controller.eyePosition(),
-                                          command.movement.yawDegrees, command.pitch};
-            world.submit(peer.id, packet);
-        }
-        const auto simulation = Clock::now();
-        world.step();
-        const auto replication = Clock::now();
-        // Use the runtime schedule with a fixed clock, independent of CPU speed.
-        const auto due = schedule.poll(Clock::time_point{} + SnapshotSchedule::slot * (tick - 1), false);
-        int sent = 0;
-        for (auto& peer : peers) {
-            if (batched ? tick % 3 != 0 : !due[peer.phase]) continue;
-            sendState(world, scene, peer, traffic);
-            ++sent;
-        }
-        const auto end = Clock::now();
-        if (tick > warmup) total += ms(start, end);
-        out << tick << ',' << ms(start, simulation) << ',' << ms(simulation, replication) << ','
-            << ms(replication, end) << ',' << ms(start, end) << ',' << traffic.bytes << ','
-            << traffic.windows << ',' << traffic.largest << ',' << scene.floorplans->residentCount()
-            << ',' << scene.boxes->count() << ',' << scene.groundItems->count() << ',' << sent << '\n';
+        const auto result = peers.step(world, scene, batched);
+        if (tick > warmup) total += result.totalMs;
+        out << tick << ',' << result.inputMs << ',' << result.simulationMs << ','
+            << result.replicationMs << ',' << result.totalMs << ',' << result.bytes << ','
+            << result.windows << ',' << result.largestWindowBatch << ',' << scene.floorplans->residentCount()
+            << ',' << scene.boxes->count() << ',' << scene.groundItems->count() << ',' << result.peers << '\n';
     }
     out.close();
     std::cout << "Mean server ms/tick after " << warmup << " warmup ticks = " << total/measured << '\n';

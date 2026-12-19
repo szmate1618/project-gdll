@@ -50,7 +50,10 @@ class PhysicsWorld {
 public:
     static constexpr float fixedStepSeconds = 1.f / 60.f;
     static constexpr int subStepCount = 4;
-    explicit PhysicsWorld(const std::filesystem::path& acousticStorage = {});
+    // Shared gameplay worlds opt into the built-in scheduler. Small auxiliary
+    // worlds and network replicas need no background threads.
+    static unsigned simulationWorkers();
+    explicit PhysicsWorld(const std::filesystem::path& acousticStorage = {}, unsigned workers = 1);
     ~PhysicsWorld();
     PhysicsWorld(const PhysicsWorld&) = delete;
     PhysicsWorld& operator=(const PhysicsWorld&) = delete;

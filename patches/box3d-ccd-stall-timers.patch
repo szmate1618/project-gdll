@@ -1,0 +1,84 @@
+--- a/src/solver.c
++++ b/src/solver.c
+@@ -20,6 +20,7 @@
+ #include "shape.h"
+ #include "solver_set.h"
+ 
++#include <float.h>
+ #include <limits.h>
+ #include <stddef.h>
+ #include <stdio.h>
+@@ -413,7 +414,8 @@
+ 		}
+ 	}
+ 
+-	uint64_t ticks = b3GetTicks();
++	const float stallThreshold = b3GetStallThreshold();
++	const uint64_t ticks = stallThreshold < FLT_MAX ? b3GetTicks() : 0;
+ 
+ 	// todo does having a sweep on shapeA help with bullets?
+ 	b3Sweep sweepA = b3MakeRelativeSweep( bodySim, continuousContext->base );
+@@ -460,8 +462,8 @@
+ 		}
+ 	}
+ 
+-	float ms = b3GetMilliseconds( ticks );
+-	if ( ms > 1000.0f * b3GetStallThreshold() )
++	const float ms = stallThreshold < FLT_MAX ? b3GetMilliseconds( ticks ) : 0.0f;
++	if ( stallThreshold < FLT_MAX && ms > 1000.0f * stallThreshold )
+ 	{
+ 		const char* nameFast = b3FindNameWithDefault( &world->names, fastBody->nameId, "NULL" );
+ 		const char* name = b3FindNameWithDefault( &world->names, body->nameId, "NULL" );
+@@ -477,7 +479,8 @@
+ {
+ 	b3TracyCZoneNC( ccd, "CCD", b3_colorDarkGoldenRod, true );
+ 
+-	uint64_t ticks = b3GetTicks();
++	const float stallThreshold = b3GetStallThreshold();
++	const uint64_t ticks = stallThreshold < FLT_MAX ? b3GetTicks() : 0;
+ 
+ 	b3SolverSet* awakeSet = b3Array_Get( world->solverSets, b3_awakeSet );
+ 	b3BodySim* fastBodySim = b3Array_Get( awakeSet->bodySims, bodySimIndex );
+@@ -653,8 +656,8 @@
+ 	taskContext->pushBackIterations = b3MaxInt( taskContext->pushBackIterations, context.pushBackIterations );
+ 	taskContext->rootIterations = b3MaxInt( taskContext->rootIterations, context.rootIterations );
+ 
+-	float ms = b3GetMilliseconds( ticks );
+-	if ( ms > 1000.0f * b3GetStallThreshold() )
++	const float ms = stallThreshold < FLT_MAX ? b3GetMilliseconds( ticks ) : 0.0f;
++	if ( stallThreshold < FLT_MAX && ms > 1000.0f * stallThreshold )
+ 	{
+ 		const char* nameFast = b3FindNameWithDefault( &world->names, fastBody->nameId, "NULL" );
+ 		b3Vec3 c1 = sweep.c1;
+--- a/src/shape.c
++++ b/src/shape.c
+@@ -15,6 +15,8 @@
+ #include "compound.h"
+ 
+ #include "box3d/box3d.h"
++
++#include <float.h>
+ 
+ static b3Shape* b3GetShape( b3World* world, b3ShapeId shapeId )
+ {
+@@ -2314,7 +2316,8 @@
+ 		// todo implement b3MeshTimeOfImpact and b3HeightFieldTimeOfImpact
+ 		// Note: assuming mesh is static
+ 
+-		uint64_t ticks = b3GetTicks();
++		const float stallThreshold = b3GetStallThreshold();
++		const uint64_t ticks = stallThreshold < FLT_MAX ? b3GetTicks() : 0;
+ 
+ 		b3MeshImpactContext context = { 0 };
+ 		context.toiInput.sweepA = *sweepA;
+@@ -2365,8 +2368,8 @@
+ 			b3QueryHeightField( shapeA->heightField, localBounds, b3MeshTimeOfImpactFcn, &context );
+ 		}
+ 
+-		float ms = b3GetMilliseconds( ticks );
+-		if ( ms > 1000.0f * b3GetStallThreshold() )
++		const float ms = stallThreshold < FLT_MAX ? b3GetMilliseconds( ticks ) : 0.0f;
++		if ( stallThreshold < FLT_MAX && ms > 1000.0f * stallThreshold )
+ 		{
+ 			b3Log( "CCD stall: visited %d triangles", context.visitCount );
+ 		}

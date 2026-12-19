@@ -34,6 +34,34 @@ pose storage and the cost of streaming six interiors. The
 [navigation comparison](benchmarks/crowd-and-interiors-2026-12-19.md#integrated-navigation)
 isolates the effect of waypoint and wall checks on first entry.
 
+## Server ticks with active ragdolls
+
+The [Box3D comparison](benchmarks/box3d-server-2026-12-19.md) measures the
+authority with four stationary players and sustained ragdoll motion. Build
+with `GD_MULTIPLAYER` and `BUILD_TESTING` enabled. Use a fresh CSV per run.
+
+```bash
+cmake --build build --target benchmark_server_ragdolls -j4
+mkdir -p build/benchmarks
+dir=$(mktemp -d build/benchmarks/ragdolls-XXXXXXXX)
+for workers in 1 2 4; do
+  GD_PHYSICS_WORKERS=$workers ./build/multiplayer/benchmark_server_ragdolls \
+    output/godollo.glb 200 "$dir/200-$workers.csv"
+done
+```
+
+Replace 200 with the desired count, including 0 for an idle control.
+Omit `GD_PHYSICS_WORKERS` to test the automatic worker count. Each run
+knocks down the outdoor population and applies a staggered torso impulse
+to each rig every 30 ticks. Sleep and continuous collision remain enabled.
+Check `awake_ragdolls` and compare `pose_sha256`, `poses` and `bytes` for
+matching ticks across runs with the same population.
+
+Use ticks 121–360 for timing. `total_ms` covers command submission,
+`World::step` and scheduled snapshot and pose encoding with immediate
+receipts. `box3d_ms` is part of `simulation_ms`. The benchmark excludes
+map loading, setup, fixture impulses, pose hashing, sockets and pacing.
+
 ## Breakable windows and settled glass
 
 The [window benchmarks](benchmarks/window-caches-2026-12-18.md) compare

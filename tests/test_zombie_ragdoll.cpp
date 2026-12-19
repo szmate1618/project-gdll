@@ -6,8 +6,11 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <filesystem>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 
@@ -295,6 +298,39 @@ void escapedDetachedPartCrossesCleanupPlane() {
     require(!world.hasBodyBelow(handle,-30), "Destroyed handles must not report escaped bodies");
 }
 
+void workersPreserveRagdollMotion() {
+    auto single = std::make_shared<viewer::PhysicsWorld>();
+    auto multiple = std::make_shared<viewer::PhysicsWorld>(std::filesystem::path{}, 4);
+    require(b3World_GetWorkerCount(single->id()) == 1 && b3World_GetWorkerCount(multiple->id()) == 4,
+            "Box3D must use the requested worker count from world creation");
+    viewer::ZombieRagdollWorld serial(single), parallel(multiple);
+    std::array<std::size_t, 16> handles{};
+    for (std::size_t i = 0; i < handles.size(); ++i) {
+        const glm::vec3 feet(4 * (i % 4), 0, 4 * (i / 4));
+        handles[i] = serial.create(feet, i * .2f, {});
+        require(parallel.create(feet, i * .2f, {}) == handles[i], "Ragdoll handles must match");
+    }
+
+    const auto step = [&] {
+        serial.step(viewer::PhysicsWorld::fixedStepSeconds);
+        parallel.step(viewer::PhysicsWorld::fixedStepSeconds);
+        for (auto handle : handles) {
+            require(serial.bodyTransforms(handle) == parallel.bodyTransforms(handle),
+                    "Worker count changed a ragdoll transform");
+            require(serial.poseRevision(handle) == parallel.poseRevision(handle) &&
+                    serial.sleeping(handle) == parallel.sleeping(handle),
+                    "Worker count changed movement or sleep notifications");
+        }
+    };
+    for (int i = 0; i < 3600 && !serial.sleeping(handles.front()); ++i) step();
+    require(serial.sleeping(handles.front()), "The first ragdoll must settle");
+    for (auto handle : handles) {
+        serial.applyImpulse(handle, RagdollPart::torso, {15, 80, -10});
+        parallel.applyImpulse(handle, RagdollPart::torso, {15, 80, -10});
+    }
+    for (int i = 0; i < 60; ++i) step();
+}
+
 void motionRevisionsSleepWakeAndRemoval() {
     auto simulation = std::make_shared<viewer::PhysicsWorld>();
     viewer::ZombieRagdollWorld world(simulation);
@@ -359,6 +395,7 @@ int main() {
         releasingHeldAndDrivenPosesRestoresPassiveHinges();
         repeatedActivationsRemainFiniteAndMoving();
         degenerateReferenceCannotCreateAnInvalidHinge();
+        workersPreserveRagdollMotion();
         motionRevisionsSleepWakeAndRemoval();
         escapedDetachedPartCrossesCleanupPlane();
         std::cout << "Zombie ragdoll tests passed\n";

@@ -125,6 +125,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-wheel-motor.patch"
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-mesh-seams.patch"
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-tire-rolling.patch"
+    "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-ccd-stall-timers.patch"
     "${CMAKE_CURRENT_SOURCE_DIR}/tools/patch_box3d_directional_friction.py")
 if(GD_VIEWER)
     FetchContent_MakeAvailable(glfw openal_soft)

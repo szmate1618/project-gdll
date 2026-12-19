@@ -2067,7 +2067,8 @@ int run(const Options& options) {
                       << "\nRun tools/prepare_water.py for this map.\n";
         }
     }
-    auto physics = std::make_shared<viewer::PhysicsWorld>(std::filesystem::path(VIEWER_WEAPON_CONFIGS).parent_path());
+    auto physics = std::make_shared<viewer::PhysicsWorld>(std::filesystem::path(VIEWER_WEAPON_CONFIGS).parent_path(),
+                                                         viewer::PhysicsWorld::simulationWorkers());
     viewer::DoorLayer doors(viewer::prepareDoorPanels(model), physics, viewer::loadDoorConfig(VIEWER_DOOR_CONFIG));
     viewer::ZombieDoorCollision zombieDoorCollision(physics);
     std::cout << "Doors: " << doors.count() << " hinged panels; nearby physics activation\n";
