@@ -7,6 +7,7 @@
 #include "vehicle_braking.hpp"
 #include "vehicle_cornering.hpp"
 #include "vehicle_suspension.hpp"
+#include "window_layer.hpp"
 #include <unordered_map>
 #include "physics_world.hpp"
 #include "collision_world.hpp"
@@ -94,7 +95,7 @@ VehicleLayer::VehicleLayer(std::shared_ptr<PhysicsWorld> world, std::vector<Vehi
 VehicleLayer::~VehicleLayer() { impl_->world->unregisterStepCallbacks(this); }
 
 void VehicleLayer::captureDamage() {
-    if (impl_->simulated.empty()) return;
+    if (impl_->cars.empty()) return;
     const auto events = b3World_GetContactEvents(impl_->world->id());
     for (int i = 0; i < events.hitCount; ++i) {
         const auto& hit = events.hitEvents[i];
@@ -102,11 +103,24 @@ void VehicleLayer::captureDamage() {
         const auto a = b3Shape_GetBody(hit.shapeIdA), b = b3Shape_GetBody(hit.shapeIdB);
         const auto apply = [&](b3BodyId body, b3BodyId other) {
             const auto id = carForBody(body);
-            if (!id || !simulating(*id) || !B3_ID_EQUALS(body, impl_->cars[*id]->body)) return;
-            // Underbody scrapes and vertical landings are outside the eight panels.
-            if (std::abs(b3Body_GetLocalVector(body, hit.normal).y) > .75f) return;
+            if (!id || !B3_ID_EQUALS(body, impl_->cars[*id]->body)) return;
+            const auto local=vector(b3Body_GetLocalPoint(body,hit.point));
+            const auto normal=vector(b3Body_GetLocalVector(body,hit.normal));
             const float kg = b3Body_GetType(other) == b3_dynamicBody ? b3Body_GetMass(other) : 0;
-            damageAt(*id, vector(b3Body_GetLocalPoint(body, hit.point)), hit.approachSpeed, kg);
+            if (WindowLayer::hardImpact(hit.approachSpeed,kg)) {
+                const auto& layout=panelLayout(*id);
+                for (const auto& a:layout.areas) {
+                    if (!vehicleGlass(a.part)) break;
+                    const auto pane=layout.posed(a,panels(*id));
+                    if (pane.contains(local,.015f) && std::abs(glm::dot(normal,pane.normal()))>.5f) {
+                        breakPane(*id,a.part);
+                        break;
+                    }
+                }
+            }
+            // Underbody scrapes and vertical landings are outside the eight panels.
+            if (!simulating(*id) || std::abs(normal.y) > .75f) return;
+            damageAt(*id,local,hit.approachSpeed,kg);
         };
         apply(a, b);
         apply(b, a);
@@ -157,6 +171,58 @@ void VehicleLayer::setDriven(std::size_t index,bool driven) {
     }
 }
 VehiclePose VehicleLayer::pose(std::size_t index) const { return impl_->cars.at(index)->pose(index); }
+const VehiclePanels& VehicleLayer::panels(std::size_t index) const { return impl_->cars.at(index)->panels; }
+const VehiclePanelLayout& VehicleLayer::panelLayout(std::size_t index) const { return collision(index).panels; }
+void VehicleLayer::movePanel(std::size_t index,VehiclePart part,std::uint8_t travel) {
+    auto& car=*impl_->cars.at(index);
+    auto state=car.panels;
+    if (partIndex(part)>=state.travel.size() || state.brokenPane(part)) return;
+    const auto& areas=car.collision.panels.areas;
+    if (std::none_of(areas.begin(),areas.end(),[&](const auto& a){return a.part==part;})) return;
+    state.travel[partIndex(part)]=travel;
+    car.setPanels(state);
+}
+bool VehicleLayer::breakPane(std::size_t index,VehiclePart part) {
+    auto& car=*impl_->cars.at(index);
+    auto state=car.panels;
+    if (!vehicleGlass(part) || state.brokenPane(part)) return false;
+    const auto& areas=car.collision.panels.areas;
+    if (std::none_of(areas.begin(),areas.end(),[&](const auto& a){return a.part==part;})) return false;
+    state.broken |= 1u << (partIndex(part)-partIndex(VehiclePart::LeftGlass));
+    car.setPanels(state);
+    return true;
+}
+std::vector<std::size_t> VehicleLayer::panelCandidates(glm::vec3 origin,glm::vec3 end,float padding) const {
+    std::vector<std::size_t> cars;
+    if (impl_->cars.empty()) return cars;
+    struct Query {
+        const VehicleLayer& layer;
+        std::vector<std::size_t>& cars;
+        void add(b3ShapeId shape) {
+            if (const auto id=layer.carForBody(b3Shape_GetBody(shape))) cars.push_back(*id);
+        }
+    } query{*this,cars};
+    auto filter=b3DefaultQueryFilter();
+    filter.maskBits=vehicleBodyCategory;
+    // Include initial overlaps, even for shots from a seat. A shape cast
+    // keeps long diagonal queries bounded to a narrow strip through town.
+    const auto delta=end-origin;
+    const bool far=glm::dot(delta,delta)>36;
+    const auto last=far?origin:end;
+    b3World_OverlapAABB(impl_->world->id(),{vector(glm::min(origin,last)-padding),vector(glm::max(origin,last)+padding)},
+        filter,[](b3ShapeId shape,void* context){ static_cast<Query*>(context)->add(shape); return true; },&query);
+    if (far) {
+        const b3Vec3 center{};
+        const b3ShapeProxy sphere{&center,1,padding};
+        b3World_CastShape(impl_->world->id(),{origin.x,origin.y,origin.z},&sphere,vector(delta),filter,
+            [](b3ShapeId shape,b3Pos,b3Vec3,float,std::uint64_t,int,int,void* context) {
+                static_cast<Query*>(context)->add(shape); return 1.f;
+            },&query);
+    }
+    std::sort(cars.begin(),cars.end());
+    cars.erase(std::unique(cars.begin(),cars.end()),cars.end());
+    return cars;
+}
 glm::vec3 VehicleLayer::velocity(std::size_t index) const {
     const auto& car=*impl_->cars.at(index);
     return car.detailed?vector(b3Body_GetLinearVelocity(car.body)):car.replicatedVelocity;

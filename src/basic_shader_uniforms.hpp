@@ -16,6 +16,7 @@ struct BasicShaderUniforms {
     GLint colorLocation_ = -1, textureLocation_ = -1, hasTextureLocation_ = -1, unlitLocation_ = -1;
     GLint alphaLocation_ = -1, cutoffLocation_ = -1, instancedLocation_ = -1;
     GLint wheelWellLocation_ = -1;
+    GLint vehicleCuts_ = -1, vehiclePass_ = -1;
     GLint vehicleWindows_ = -1, vehicleFinish_ = -1, vehicleDamageFit_ = -1, vehicleNoiseLocation_ = -1;
     GLint brakeLens_ = -1, reverseLens_ = -1, rearPanel_ = -1;
     GLint minifiedCutoffLocation_ = -1, wallFinishLocation_ = -1, wallFloorLocation_ = -1;

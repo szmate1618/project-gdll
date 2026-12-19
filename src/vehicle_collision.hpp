@@ -1,5 +1,6 @@
 #pragma once
 #include "vehicle_config.hpp"
+#include "vehicle_panels.hpp"
 #include "box_layer.hpp"
 #include <box3d/box3d.h>
 #include <memory>
@@ -16,6 +17,7 @@ struct VehicleCollision {
         b3AABB bounds;
     };
     explicit VehicleCollision(const VehicleConfig& config);
+    VehiclePanelLayout panels;
     std::vector<Part> body;
     std::optional<b3AABB> coveredTailgate; // Chassis-local bounds of the rear board.
     struct Tire {

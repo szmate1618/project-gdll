@@ -53,6 +53,7 @@ VehiclePhysics::VehiclePhysics(PhysicsWorld& w, const VehicleConfig& c, const Ve
     filter = shape.filter;
     shape.baseMaterial.friction = .4f;
     shape.density = 0.f;
+    shape.enableHitEvents=!collision.panels.areas.empty();
     for (const auto& part : collision.body) b3CreateHullShape(body,&shape,part.hull.get());
     attachParkedTires();
     const auto axle = glm::angleAxis(-glm::half_pi<float>(), glm::vec3(0, 0, 1));
@@ -233,7 +234,7 @@ void VehiclePhysics::park() {
     b3Body_SetAngularVelocity(body, b3Vec3_zero);
     b3Body_SetType(body, b3_staticBody);
     b3Body_SetBullet(body, false);
-    b3Body_EnableHitEvents(body, false);
+    b3Body_EnableHitEvents(body, !collision.panels.areas.empty());
     attachParkedTires();
     fitParkedTires(position(body),rotation(body));
     detailed = false;
@@ -246,7 +247,7 @@ void VehiclePhysics::park() {
 }
 VehiclePose VehiclePhysics::pose(std::size_t index) const {
     VehiclePose result{{index, position(body), inertiaHalfExtents(config), rotation(body)}, storedWheels,
-                       brakeLights, reverseLights, damage, water};
+                       brakeLights, reverseLights, damage, water, panels};
     if (detailed) for (std::size_t i = 0; i < 4; ++i) {
         // The four published poses use the carrier center and the leading
         // tire's rotation for each tandem pair, as expected by the renderer.
@@ -300,6 +301,7 @@ void VehiclePhysics::setPose(const VehiclePose& pose, glm::vec3 velocity) {
     if (!detailed) fitParkedTires(pose.chassis.center,pose.chassis.rotation);
     replicatedVelocity = velocity;
     setLights(pose.brakeLights, pose.reverseLights);
+    setPanels(pose.panels);
     if (water.fill != pose.water.fill || water.stalled != pose.water.stalled) {
         water = pose.water;
         ++revision;
@@ -310,6 +312,37 @@ void VehiclePhysics::setPose(const VehiclePose& pose, glm::vec3 velocity) {
         hotSeconds = 0;
         ++revision;
     }
+}
+void VehiclePhysics::setPanels(const VehiclePanels& state) {
+    if (panels==state) return;
+    // The closed shell already supports walking. Only a swung-out leaf needs
+    // a separate contact surface. Keep it on the chassis through parking,
+    // replica corrections and driving, without changing suspension mass.
+    for (std::size_t i=0;i<openPanels.size();++i) {
+        if (state.travel[i]==panels.travel[i]) continue;
+        auto& shape=openPanels[i];
+        if (b3Shape_IsValid(shape)) b3DestroyShape(shape,false);
+        shape={};
+        if (!state.travel[i]) continue;
+        const auto part=VehiclePart(i);
+        const auto& layout=collision.panels;
+        const VehiclePanelArea* leaf=nullptr;
+        for (const auto& a:layout.areas)
+            if (a.part==part && (!leaf || part==VehiclePart::Trunk)) leaf=&a;
+        if (!leaf) continue;
+        const auto area=layout.posed(*leaf,state);
+        const auto axes=glm::mat3(glm::normalize(area.across),glm::normalize(area.up),area.normal());
+        const auto hull=b3MakeTransformedBoxHull(.5f*glm::length(area.across),.5f*glm::length(area.up),.033f,
+            {vector(area.point(.5f,.5f)),quaternion(glm::quat_cast(axes))});
+        auto def=b3DefaultShapeDef();
+        def.filter=filter;
+        def.density=0;
+        def.updateBodyMass=false;
+        def.enableHitEvents=true;
+        shape=b3CreateHullShape(body,&def,&hull.base);
+    }
+    panels=state;
+    ++revision;
 }
 std::optional<b3AABB> VehiclePhysics::sweptBounds(float seconds) const {
     const auto bounds = b3Body_ComputeAABB(body);

@@ -22,6 +22,7 @@
 #include "camera.hpp"
 #include "presentation_viewport.hpp"
 #include "vehicle_lod.hpp"
+#include "vehicle_panel_draws.hpp"
 #include "vehicle_wheel_detail.hpp"
 #include "vehicle_rolling_wheels.hpp"
 #include <map>
@@ -620,14 +621,17 @@ private:
         float distance;
         const VehicleAppearance* appearance;
         glm::vec4 finish, damageFit;
+        const VehiclePanelDraws* panels = nullptr;
+        std::size_t pass = 0;
     };
     void drawVehicles(const glm::mat4& projectionView, bool shadowPass = false,
                       std::vector<VehicleGlass>* deferredGlass = nullptr);
     void submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* deferredGlass = nullptr);
     void drawVehicleGlass(std::vector<VehicleGlass>& glass);
+    void setVehiclePass(const VehiclePanelDraws* panels, std::size_t pass = 0);
     void setVehicleAppearance(const VehicleAppearance* fit, glm::vec4 damageFit = {});
     void drawVehicleMesh(const ModelGPU& model, const MeshGPU& mesh, const glm::mat4& transform,
-                         bool shadowPass);
+                         bool shadowPass, bool twoSided = false);
     void warmVehicleDraws();
     void prepareVehicleDraws(const Camera& camera, const glm::mat4& projection);
     void releaseVehicleAssets() noexcept;
@@ -859,6 +863,7 @@ private:
         float radius = 2.6f;
         GLuint instanceBuffer = 0;
         std::vector<VehicleBodyInstance> transforms;
+        std::vector<std::size_t> articulated;
     };
     struct VehicleRenderInstance {
         std::vector<VehicleLodGPU>* lods = nullptr;
@@ -868,6 +873,7 @@ private:
         glm::vec4 finish{0};
         std::array<glm::mat4,4> wheels;
         VehicleDetail detail;
+        VehiclePanelDraws panels;
         bool closeWheels = false, wheelsAtRest = true;
         bool engineSmoke = false;
         float radius = 2.6f;

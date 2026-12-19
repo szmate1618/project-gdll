@@ -4,6 +4,7 @@
 #include "vehicle_traction.hpp"
 #include "vehicle_config.hpp"
 #include "vehicle_damage.hpp"
+#include "vehicle_panels.hpp"
 #include "vehicle_powertrain.hpp"
 #include <array>
 
@@ -24,6 +25,7 @@ struct VehiclePose {
     bool brakeLights = false, reverseLights = false;
     VehicleDamage damage{};
     VehicleWaterState water{};
+    VehiclePanels panels{};
 };
 std::optional<float> vehicleCabinLevel(const VehicleConfig& config, const VehiclePose& pose);
 class VehicleLayer {
@@ -50,6 +52,12 @@ public:
     bool simulating(std::size_t car) const;
     const std::vector<std::size_t>& simulatedCars() const;
     VehiclePose pose(std::size_t car) const;
+    const VehiclePanels& panels(std::size_t car) const;
+    const VehiclePanelLayout& panelLayout(std::size_t car) const;
+    std::vector<std::size_t> panelCandidates(glm::vec3 origin, glm::vec3 end, float padding) const;
+    std::optional<VehiclePanelHit> panelHit(glm::vec3 origin, glm::vec3 direction, float reach) const;
+    void movePanel(std::size_t car, VehiclePart part, std::uint8_t travel);
+    bool breakPane(std::size_t car, VehiclePart part);
     // Replicated rigid poses for clients that do not step vehicle physics.
     void setPose(std::size_t car, const VehiclePose& pose, glm::vec3 velocity);
     glm::vec3 velocity(std::size_t car) const;

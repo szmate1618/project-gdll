@@ -40,6 +40,22 @@ uniform sampler2D uVehicleNoise;
 uniform vec4 uVehicleWindows; // Y and Z bounds, zero outside vehicle bodies.
 uniform vec4 uBrakeLens, uReverseLens;
 uniform vec2 uRearPanel; // Lateral center and minimum Z of the rear lenses.
+#ifndef SOLID_VEHICLE
+uniform vec3 uVehiclePass; // Cut row count, selected part, minimum source Y.
+uniform vec4 uVehicleCuts[80]; // Up to 10 panes, 8 door surfaces and two lid surfaces.
+bool vehiclePanelVisible() {
+    if (vChassisPosition.y < uVehiclePass.z) return false;
+    vec4 p = vec4(vChassisPosition, 1.0);
+    for (int i = 0; i < int(uVehiclePass.x); i += 4) {
+        float v = dot(uVehicleCuts[i+1], p);
+        if (v < 0.0 || v > 1.0 || abs(dot(uVehicleCuts[i+2], p)) > 1.0) continue;
+        float u = dot(uVehicleCuts[i], p);
+        vec3 cut = uVehicleCuts[i+3].xyz;
+        if (u >= v*cut.x && u <= 1.0+v*cut.y) return cut.z == uVehiclePass.y;
+    }
+    return uVehiclePass.y == 0.0;
+}
+#endif
 #endif
 #ifdef ACTOR_EYESIGHT
 flat in float vActorOpacity;
@@ -835,6 +851,7 @@ void main() {
     }
 #endif
 #if defined(VEHICLE_BODY) && !defined(SOLID_VEHICLE)
+    if (uVehiclePass.x > 0.0 && !vehiclePanelVisible()) discard;
     // Close body only. Let the steered tire show through the flat panels
     // painted behind it, using the same opening on both sides.
     if (uWheelWell.w > 0.0) {

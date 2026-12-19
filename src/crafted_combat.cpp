@@ -4,6 +4,7 @@
 #include "melee_swing.hpp"
 #include "melee_windows.hpp"
 #include "window_layer.hpp"
+#include "vehicle_layer.hpp"
 #include "melee_thrust.hpp"
 #include "collision_world.hpp"
 #include "dog_hit_query.hpp"
@@ -111,10 +112,15 @@ void CraftedCombat::update(SwordMelee& swing,const Item& item,const ItemGrip& gr
             auto pose=swing.pose(startedAt_); pose.elapsed=sampled_;
             const auto motion=sampleMeleeAttack(pose,swing.playbackRate()).transformed(eyeToWorld);
             const auto velocity=playerVelocity+motion.velocityAt(hit.point);
-            if (hit.type==ContactType::World && world.windows()) {
+            if (hit.type==ContactType::World) {
                 const auto normal=glm::dot(hit.normal,velocity)>0?hit.normal:-hit.normal;
-                world.windows()->impact(hit.point,normal,glm::dot(velocity,normal),properties.massKg,
-                                        std::uint32_t(std::llround(seconds*60)));
+                const auto speed=glm::dot(velocity,normal);
+                if (world.windows()) world.windows()->impact(hit.point,normal,speed,properties.massKg,
+                    std::uint32_t(std::llround(seconds*60)));
+                if (world.vehicles() && WindowLayer::hardImpact(speed,properties.massKg)) {
+                    if (const auto pane=world.vehicles()->panelHit(hit.point-normal*.03f,normal,.06f))
+                        world.vehicles()->breakPane(pane->car,pane->part);
+                }
             }
             const auto targetVelocity=hit.type==ContactType::Zombie ? zombies->instances[hit.id].locomotionVelocity :
                 hit.type==ContactType::Dog ? dogs->instances[hit.id].locomotionVelocity : glm::vec3(0);

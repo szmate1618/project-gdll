@@ -152,6 +152,7 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
     }
     for (auto& asset : vehicleAssets_) for (auto& level : asset.second) {
         level.transforms.clear();
+        level.articulated.clear();
         if (level.wheels) {
             level.wheels->transforms.clear();
             level.wheels->wheelPoses.clear();
@@ -170,15 +171,18 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
         if (!shadowPass && vehiclePatches_ && prepared && distance < VehiclePatchRenderer::range) {
             const auto* close = instance.lods->front().wheels.get();
             vehiclePatches_->add(id,instance.revision,distance,vehicleSource_->config(id),
-                                  instance.chassis,instance.wheels,close ? &close->rolling : nullptr,instance.engineSmoke);
+                                  instance.chassis,instance.wheels,close ? &close->rolling : nullptr,instance.engineSmoke,
+                                  vehicleSource_->panelLayout(id),instance.panels.state);
         }
         if (prepared) {
             auto& lod = (*instance.lods)[level];
             // Physical range is independent of scope zoom and forced LOD0.
             const float radius = instance.closeWheels ? 22.f : 18.f;
             instance.closeWheels = lod.wheels && distance < radius;
+            const bool articulated=!instance.panels.passes.empty();
+            if (articulated) lod.articulated.push_back(id);
             if (!instance.closeWheels || (instance.wheelsAtRest && !lod.wheels->rolling.rounded)) {
-                lod.transforms.push_back({instance.chassis,instance.finish});
+                if (!articulated) lod.transforms.push_back({instance.chassis,instance.finish});
                 continue;
             }
             auto& wheels = *lod.wheels;
@@ -201,7 +205,7 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
                 if (!instance.wheelsAtRest) ++vehicleStats_.posedWheelCars;
             }
             wheels.used = true;
-            wheels.transforms.push_back({instance.chassis,instance.finish});
+            if (!articulated) wheels.transforms.push_back({instance.chassis,instance.finish});
         } else {
             vehicleChassisTransforms_.push_back(instance.chassis);
             vehicleWheelTransforms_.insert(vehicleWheelTransforms_.end(),instance.wheels.begin(),instance.wheels.end());
@@ -210,9 +214,10 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
     submitVehicleDraws(shadowPass,deferredGlass);
 }
 void Renderer::drawVehicleMesh(const ModelGPU& model, const MeshGPU& mesh, const glm::mat4& transform,
-                               bool shadowPass) {
+                               bool shadowPass, bool twoSided) {
     glUniform1i(instancedLocation_,GL_FALSE);
     applyMaterial(model,mesh.material,glm::determinant(glm::mat3(transform)) < 0);
+    if (twoSided) glDisable(GL_CULL_FACE);
     const auto normal = glm::transpose(glm::inverse(glm::mat3(transform)));
     glUniformMatrix4fv(modelLocation_,1,GL_FALSE,glm::value_ptr(transform));
     glUniformMatrix3fv(normalLocation_,1,GL_FALSE,glm::value_ptr(normal));
@@ -236,8 +241,22 @@ void Renderer::setVehicleAppearance(const VehicleAppearance* fit, glm::vec4 dama
     glUniform2f(rearPanel_,fit->centerX,fit->rearZ);
 }
 
+void Renderer::setVehiclePass(const VehiclePanelDraws* panels,std::size_t pass) {
+    if (!panels) {
+        glUniform3f(vehiclePass_,0,0,0);
+        return;
+    }
+    const auto& p=panels->passes[pass];
+    if (!panels->cuts.empty())
+        glUniform4fv(vehicleCuts_,static_cast<GLsizei>(panels->cuts.size()),glm::value_ptr(panels->cuts.front()));
+    glUniform3f(vehiclePass_,float(panels->cuts.size()),p.id,p.minY);
+}
+
 void Renderer::drawVehicleGlass(std::vector<VehicleGlass>& glass) {
     if (glass.empty()) return;
+    const bool cutout=activeBasicProgram_==daylightVehicleProgram_ &&
+        std::any_of(glass.begin(),glass.end(),[](const auto& g){return g.panels;});
+    if (cutout) selectBasicShader(true);
     std::stable_sort(glass.begin(),glass.end(),[](const auto& a,const auto& b) {return a.distance > b.distance;});
     glUniform1i(animatedLocation_,GL_FALSE);
     glUniform1i(treeCanopyLocation_,GL_FALSE);
@@ -245,18 +264,23 @@ void Renderer::drawVehicleGlass(std::vector<VehicleGlass>& glass) {
     // The Passat includes transparent covers over its rear lights. Restore
     // their own switches after sorting glass from different cars together.
     const VehicleGlass* active = nullptr;
+    const VehiclePanelDraws* panels=nullptr;
     for (const auto& draw : glass) {
         // Consecutive panes may share a model but use different deformation LoDs.
         if (!active || active->appearance != draw.appearance || active->damageFit != draw.damageFit) {
             active = &draw;
             setVehicleAppearance(draw.appearance,draw.damageFit);
         }
+        if (draw.panels || panels) setVehiclePass(draw.panels,draw.pass);
+        panels=draw.panels;
         glUniform4fv(vehicleFinish_,1,glm::value_ptr(draw.finish));
-        drawVehicleMesh(*draw.model,draw.model->meshes[draw.primitive],draw.transform,false);
+        drawVehicleMesh(*draw.model,draw.model->meshes[draw.primitive],draw.transform,false,draw.pass!=0);
     }
+    if (panels) setVehiclePass(nullptr);
     setVehicleAppearance(nullptr);
     vehicleStats_.transparentDrawCalls += glass.size();
     glDepthMask(GL_TRUE); glDisable(GL_BLEND); glFrontFace(GL_CCW);
+    if (cutout) bindBasicProgram(daylightVehicleProgram_,daylightVehicleUniforms_);
 }
 
 void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* deferredGlass) {
@@ -295,11 +319,16 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
     std::vector<VehicleGlass> immediate;
     auto& transparent = deferredGlass ? *deferredGlass : immediate;
     const auto submit = [&](VehicleLodGPU& lod, const std::vector<VehicleBodyInstance>& transforms, bool close) {
-        if (transforms.empty()) return;
+        const auto posedWheels=[&](const VehicleRenderInstance& car) {
+            return car.closeWheels && (!car.wheelsAtRest || lod.wheels->rolling.rounded);
+        };
+        const bool panels=std::any_of(lod.articulated.begin(),lod.articulated.end(),
+            [&](auto id){return posedWheels(vehicleInstances_[id])==close;});
+        if (transforms.empty() && !panels) return;
         upload(lod.instanceBuffer,transforms);
         const bool mask = close && lod.wheels->rolling.frontWheelWell.w>0;
         // A wheel cutout or alpha mask must still reject pixels before they write depth.
-        const bool cutout = (mask || lod.masked) && activeBasicProgram_ == daylightVehicleProgram_;
+        const bool cutout = (mask || lod.masked || panels) && activeBasicProgram_ == daylightVehicleProgram_;
         if (cutout) {
             selectBasicShader(true);
             glUniform1i(animatedLocation_,GL_FALSE);
@@ -307,13 +336,22 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
         }
         if (lod.appearance) setVehicleAppearance(lod.appearance,lod.damageFit);
         if (mask) glUniform4fv(wheelWellLocation_,1,glm::value_ptr(lod.wheels->rolling.frontWheelWell));
-        for (const auto& draw : lod.draws) {
-            if (close && isVehicleWheelDraw(draw)) continue;
+        const auto drawBody=[&](const auto& draw,const VehicleRenderInstance* car,std::size_t pass) {
+            if (close && isVehicleWheelDraw(draw)) return;
             auto mesh = lod.model.meshes[draw.primitive];
             // Omit only the trailing tire indices on shared atlas draws.
             if (close && draw.primitive==0 && lod.wheels->rolling.bodyIndices)
                 mesh.count = static_cast<GLsizei>(lod.wheels->rolling.bodyIndices);
-            if (material(lod.model,mesh.material).alphaMode == "BLEND") {
+            const bool blend=material(lod.model,mesh.material).alphaMode == "BLEND";
+            if (car) {
+                const auto world=car->chassis*car->panels.passes[pass].transform*draw.transform;
+                if (!blend) drawVehicleMesh(lod.model,mesh,world,shadowPass,pass!=0);
+                else if (!shadowPass) {
+                    const auto delta=glm::vec3(world*glm::vec4(mesh.center,1))-vehicleEye_;
+                    transparent.push_back({&lod.model,draw.primitive,world,glm::dot(delta,delta),
+                        lod.appearance,car->finish,lod.damageFit,&car->panels,pass});
+                }
+            } else if (blend) {
                 if (!shadowPass) for (const auto& transform : transforms) {
                     const auto world = transform.transform*draw.transform;
                     const auto center = glm::vec3(world*glm::vec4(mesh.center,1));
@@ -321,7 +359,20 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
                                            lod.appearance,transform.finish,lod.damageFit});
                 }
             } else batch(lod.model,mesh,draw.transform,transforms);
+        };
+        if (!transforms.empty()) for (const auto& draw:lod.draws) drawBody(draw,nullptr,0);
+        // Keep the entire untouched population instanced. Only redraw the
+        // original shell for leaves that have actually moved on this car.
+        for (auto id:lod.articulated) {
+            const auto& car=vehicleInstances_[id];
+            if (posedWheels(car)!=close) continue;
+            glUniform4fv(vehicleFinish_,1,glm::value_ptr(car.finish));
+            for (std::size_t pass=0;pass<car.panels.passes.size();++pass) {
+                setVehiclePass(&car.panels,pass);
+                for (const auto& draw:lod.draws) drawBody(draw,&car,pass);
+            }
         }
+        if (panels) setVehiclePass(nullptr);
         if (lod.appearance) setVehicleAppearance(nullptr);
         if (mask) glUniform4f(wheelWellLocation_,0,0,0,0);
         if (close) {

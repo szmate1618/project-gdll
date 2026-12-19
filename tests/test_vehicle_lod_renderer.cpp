@@ -287,6 +287,66 @@ void rearLights(viewer::Renderer& renderer,viewer::VehicleLayer& car,const std::
     renderer.setFlashlight(true);
     show(false,false);
 }
+void panels(viewer::Renderer& renderer,viewer::VehicleLayer& cars,const std::filesystem::path& output) {
+    using Part=viewer::VehiclePart;
+    const auto rest=cars.pose(0);
+    const auto& id=cars.config(0).id;
+    viewer::Camera camera;
+    if (id=="ural_4320") lookAt(camera,{-5,3,-4},{0,1.3f,-1.3f});
+    else lookAt(camera,{-3.6f,2.1f,3.6f},{0,1,0});
+    renderer.render(camera);
+    const auto closed=pixels();
+    cars.movePanel(0,Part::FrontLeft,210);
+    cars.movePanel(0,Part::LeftGlass,165);
+    cars.movePanel(0,Part::Trunk,200);
+    cars.breakPane(0,Part::BackLeft);
+    cars.breakPane(0,Part::WindshieldRight);
+    renderer.render(camera);
+    const auto open=pixels();
+    std::size_t changed=0;
+    for (std::size_t i=0;i<open.size();i+=4) changed+=std::abs(int(open[i])-int(closed[i]))>8;
+    require(changed>600,"Opening a door left the rendered body unchanged");
+    renderer.writeScreenshot(output/(id+"-open.ppm"));
+    renderer.setVehicleInstancing(false);
+    renderer.render(camera);
+    equivalent(open,pixels());
+    renderer.setVehicleInstancing(true);
+    if (id=="toyota_corolla_1999") {
+        const auto checkHalf=[&](float z,Part pane,const char* file) {
+            cars.setPose(0,rest,{});
+            lookAt(camera,{0,1.8f,z},{0,1.2f,0});
+            renderer.render(camera);
+            const auto full=pixels();
+            cars.breakPane(0,pane);
+            renderer.render(camera);
+            const auto half=pixels();
+            renderer.writeScreenshot(output/file);
+            // Both selected panes are on screen left in their respective views.
+            int left=0,right=0;
+            for (std::size_t i=0;i<full.size();i+=4) {
+                if (std::abs(int(half[i])-int(full[i]))<8) continue;
+                const int x=(i/4)%960;
+                if (x<477) ++left;
+                if (x>483) ++right;
+            }
+            require(left>600 && right<50,"A broken pane must affect just its half of the glass");
+            return half;
+        };
+        checkHalf(4.5f,Part::BackLeft,"rear-window.ppm");
+        const auto half=checkHalf(-3.6f,Part::WindshieldRight,"windscreen.ppm");
+        renderer.setSurfaceBuffer(true);
+        renderer.render(camera);
+        const auto shaded=pixels();
+        double error=0;
+        for (std::size_t i=0;i<half.size();++i) error+=std::abs(int(half[i])-int(shaded[i]));
+        require(error/half.size()<1.0,"Surface lighting lost the panel cutouts");
+        renderer.setSurfaceBuffer(false);
+        lookAt(camera,{-3.6f,2.1f,3.6f},{0,1,0});
+    }
+    cars.setPose(0,rest,{});
+    renderer.render(camera);
+    equivalent(closed,pixels());
+}
 void run(const std::filesystem::path& models,const std::filesystem::path& configs,const std::filesystem::path& output) {
     std::filesystem::create_directories(output);
     viewer::Model scene; scene.materials.push_back({});
@@ -376,6 +436,7 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         renderer.setSkipHighestDetail(false); renderer.render(camera);
         require(renderer.vehicleStats().levels[0]==1,"Disabling the restriction must restore car LOD0");
         renderer.writeScreenshot(output/(type.id+".ppm"));
+        panels(renderer,car,output);
         rearLights(renderer,car,output);
         const auto rest = car.pose(0);
         lookAt(camera,{-3,2,-4},{0,.8f,0});

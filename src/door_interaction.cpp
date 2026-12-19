@@ -1,6 +1,7 @@
 #include "door_interaction.hpp"
 #include "collision_world.hpp"
 #include "window_layer.hpp"
+#include "vehicle_layer.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -21,6 +22,25 @@ void DoorInteraction::pressWindow(const Camera& camera,WindowLayer& layer,std::u
     release();
     sash_=Sash{&layer,id,camera.position(),layer.state(id).angle*.01f,0};
 }
+void DoorInteraction::pressPanel(const Camera& camera,const CollisionWorld& world,const VehiclePanelHit& hit) {
+    release();
+    auto& cars=*world.vehicles();
+    const auto& layout=cars.panelLayout(hit.car);
+    const auto& state=cars.panels(hit.car);
+    const auto chassis=cars.pose(hit.car).chassis;
+    const auto local=glm::conjugate(chassis.rotation)*(hit.point-chassis.center);
+    const auto part=hit.part;
+    if (partIndex(part)>=state.travel.size()) return;
+    const auto area=std::find_if(layout.areas.begin(),layout.areas.end(),[&](const auto& a){return a.part==part;});
+    if (area==layout.areas.end()) return;
+    const bool door=part<VehiclePart::Trunk;
+    const auto outward=chassis.rotation*glm::vec3(partIndex(part)%2 ? 1.f : -1.f,0,0);
+    const float yaw=glm::radians(camera.yawDegrees());
+    const auto right=glm::vec3(-std::sin(yaw),0,std::cos(yaw));
+    const auto anchor=glm::inverse(layout.hingeTransform(area->hinge,state))*glm::vec4(local,1);
+    vehicle_=PanelGrab{&world,hit.car,&*area,glm::vec3(anchor),camera.position(),outward,
+        float(state.travel[partIndex(part)]),door?glm::dot(right,outward):0.f,state.slide(part)};
+}
 void DoorInteraction::look(Camera& camera, float dx, float dy) {
     if (!std::isfinite(dx) || !std::isfinite(dy)) return;
     camera.look(dx, dy);
@@ -28,6 +48,13 @@ void DoorInteraction::look(Camera& camera, float dx, float dy) {
 }
 void DoorInteraction::moveMouse(float dx, float dy) {
     if (!std::isfinite(dx) || !std::isfinite(dy)) return;
+    if (vehicle_) {
+        auto& g=*vehicle_;
+        // Pull a side door towards you, lift a lid or pull the glass down.
+        const float delta=dx*g.horizontal+(g.area->part==VehiclePart::Trunk?dy:-dy);
+        g.target=std::clamp(g.target+delta*1.6f,0.f,255.f);
+        return;
+    }
     if (sash_) {
         // Push up from outside or pull down from inside to swing into the room.
         const auto& w=sash_->layer->opening(sash_->id);
@@ -43,6 +70,47 @@ void DoorInteraction::moveMouse(float dx, float dy) {
 }
 void DoorInteraction::update(const Camera& camera, float dt) {
     if (!std::isfinite(dt) || dt <= 0) return;
+    if (vehicle_) {
+        auto& g=*vehicle_;
+        auto& cars=*g.world->vehicles();
+        const auto part=g.area->part;
+        const auto& state=cars.panels(g.car);
+        const auto& layout=cars.panelLayout(g.car);
+        const auto chassis=cars.pose(g.car).chassis;
+        const auto transform=layout.hingeTransform(g.area->hinge,state);
+        const auto point=[&](const glm::mat4& m,glm::vec3 p) {
+            return chassis.center+chassis.rotation*glm::vec3(m*glm::vec4(p,1));
+        };
+        const auto grip=point(transform,g.local+(g.initialSlide-state.slide(part))*g.area->up);
+        if (state.brokenPane(part) || glm::distance(camera.position(),grip)>2.5f ||
+            glm::length(cars.velocity(g.car))>1.5f || !g.world->lineOfSight(camera.position(),grip)) {
+            release();
+            return;
+        }
+        if (part<VehiclePart::Trunk)
+            g.target=std::clamp(g.target+glm::dot(camera.position()-g.eye,g.outward)*240.f,0.f,255.f);
+        g.eye=camera.position();
+        const float current=state.travel[partIndex(part)];
+        const float step=std::max(1.f,650.f*dt);
+        const auto amount=std::uint8_t(std::lround(current+std::clamp(g.target-current,-step,step)));
+        if (amount==current) return;
+        if (!vehicleSlider(part)) {
+            // Test the free edge before moving the chassis contact. A parked
+            // car can be arbitrarily close to a wall, fence or another prop.
+            auto next=state;
+            next.travel[partIndex(part)]=amount;
+            const auto future=layout.hingeTransform(part,next);
+            for (float t:{.05f,.5f,.95f}) {
+                const auto edge=part==VehiclePart::Trunk ? g.area->point(t,0) : g.area->point(1,t);
+                if (!g.world->lineOfSight(point(transform,edge),point(future,edge))) {
+                    g.target=current;
+                    return;
+                }
+            }
+        }
+        cars.movePanel(g.car,part,amount);
+        return;
+    }
     if (sash_) {
         const auto& s=*sash_;
         const auto& w=s.layer->opening(s.id);

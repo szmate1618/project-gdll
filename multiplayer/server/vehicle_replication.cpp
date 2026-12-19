@@ -38,6 +38,7 @@ void VehicleReplication::append(const viewer::VehicleLayer& vehicles, std::uint6
             entry.state.brakeLights = pose.brakeLights;
             entry.state.reverseLights = pose.reverseLights;
             entry.state.damage = pose.damage.bits;
+            entry.state.panels = pose.panels;
             entry.state.cabinFill = pose.water.fill;
             entry.state.stalled = pose.water.stalled;
             for (std::size_t wheel = 0; wheel < pose.wheels.size(); ++wheel)

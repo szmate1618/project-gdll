@@ -367,7 +367,7 @@ struct CollisionWorld::Impl {
     std::array<BoxLayer*, 2> boxLayers() const {
         return {boxes, itemBoxes == boxes ? nullptr : itemBoxes};
     }
-    const VehicleLayer* vehicles = nullptr;
+    VehicleLayer* vehicles = nullptr;
     CharacterContactSource characters;
     std::unique_ptr<ShrubCover> shrubs;
     std::unique_ptr<CollisionWorld> runtime;
@@ -650,12 +650,22 @@ void CollisionWorld::enableWindows(Model& model) {
 }
 WindowLayer* CollisionWorld::windows() const { return impl_->windows.get(); }
 
+bool CollisionWorld::clearShot(glm::vec3 origin,glm::vec3 target) const {
+    if (!lineOfSight(origin,target) || water().stopsShot(origin,target)) return false;
+    return !vehicles() || !vehicles()->panelHit(origin,target-origin,glm::distance(origin,target));
+}
 bool CollisionWorld::shootWindow(glm::vec3 origin,glm::vec3 direction,float projectionY,
                                   std::uint32_t tick,float range) const {
     auto* layer=windows();
-    if (!layer || !finite(origin) || !finite(direction) || glm::length(direction)<epsilon ||
+    if (!finite(origin) || !finite(direction) || glm::length(direction)<epsilon ||
         !(range>0 && std::isfinite(range)) || !std::isfinite(projectionY)) return false;
     direction=glm::normalize(direction);
+    if (auto* cars=vehicles()) {
+        const auto panel=cars->panelHit(origin,direction,range);
+        if (panel && lineOfSight(origin,panel->point,projectionY))
+            return !water().stopsShot(origin,panel->point) && cars->breakPane(panel->car,panel->part);
+    }
+    if (!layer) return false;
     const WindowView view{origin,projectionY};
     const auto end=origin+direction*range;
     // Visit the nearer child first and shorten the search at every blocker.
@@ -1335,8 +1345,8 @@ void CollisionWorld::setRuntimeGeometry(const Model& model) {
 }
 const CollisionWorld* CollisionWorld::runtimeGeometry() const { return impl_->runtime.get(); }
 std::uint64_t CollisionWorld::runtimeRevision() const { return impl_->runtimeRevision; }
-void CollisionWorld::setVehicles(const VehicleLayer* vehicles) { impl_->vehicles=vehicles; }
-const VehicleLayer* CollisionWorld::vehicles() const { return impl_->vehicles; }
+void CollisionWorld::setVehicles(VehicleLayer* vehicles) { impl_->vehicles=vehicles; }
+VehicleLayer* CollisionWorld::vehicles() const { return impl_->vehicles; }
 void CollisionWorld::setCharacterContacts(CharacterContactSource source) { impl_->characters = source; }
 void CollisionWorld::setBoxes(BoxLayer* boxes) { impl_->boxes = boxes; }
 void CollisionWorld::setItemBoxes(BoxLayer* boxes) { impl_->itemBoxes = boxes; }

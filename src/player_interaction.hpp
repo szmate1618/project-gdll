@@ -16,6 +16,7 @@ public:
     bool rotating() const { return objects_.rotating(); }
     std::optional<std::uint32_t> grabbedWindow() const { return doors_.grabbedWindow(); }
     std::optional<std::size_t> grabbedDoor() const { return doors_.grabbedDoor(); }
+    std::optional<DoorInteraction::VehicleGrip> grabbedPanel() const { return doors_.grabbedPanel(); }
     std::optional<std::size_t> heldBox() const { return objects_.heldBox(); }
     std::optional<PhysicsProp> heldProp() const { return objects_.heldProp(); }
     std::optional<HeldPropGrip> heldGrip() const { return objects_.heldGrip(); }

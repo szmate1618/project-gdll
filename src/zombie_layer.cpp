@@ -253,7 +253,7 @@ bool ZombieLayer::shootImpl(glm::vec3 origin, glm::vec3 direction, double animat
     const auto hit = findShotTarget(origin, direction, animationSeconds, selectedPose);
     if (!hit) return false;
     const auto point = origin + direction * hit->distance;
-    if (occlusion && (!occlusion->lineOfSight(origin, point) || occlusion->water().stopsShot(origin,point))) return false;
+    if (occlusion && !occlusion->clearShot(origin,point)) return false;
     return applyShotHit(*hit, std::move(selectedPose), origin + direction * hit->distance,
                         direction, animationSeconds, occlusion, caliber);
 }

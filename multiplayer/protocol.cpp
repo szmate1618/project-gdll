@@ -1170,15 +1170,21 @@ void payload(Wire& w, Snapshot& s) {
 
     w.list(s.vehicles, maxVehicles, [&](VehicleState& v) {
         w.integer(v.id); w.integer(v.type); w.vector(v.velocity);
-        std::uint8_t flags = (v.brakeLights ? 1 : 0) | (v.reverseLights ? 2 : 0) | (v.stalled ? 4 : 0);
+        std::uint8_t flags = (v.brakeLights ? 1 : 0) | (v.reverseLights ? 2 : 0) | (v.stalled ? 4 : 0) |
+            (v.panels.changed() ? 8 : 0);
         w.integer(flags);
-        if (flags > 7) throw std::runtime_error("Invalid vehicle flags");
+        if (flags > 15) throw std::runtime_error("Invalid vehicle flags");
         v.brakeLights = (flags & 1) != 0;
         v.reverseLights = (flags & 2) != 0;
         v.stalled = (flags & 4) != 0;
         w.number(v.cabinFill);
         if (!(v.cabinFill >= 0 && v.cabinFill <= 1)) throw std::runtime_error("Invalid vehicle cabin fill");
         w.integer(v.damage);
+        if (flags & 8) {
+            w.integer(v.panels.broken);
+            if (v.panels.broken >= (1u<<10)) throw std::runtime_error("Invalid vehicle glass mask");
+            for (auto& amount:v.panels.travel) w.integer(amount);
+        } else v.panels={};
         const auto pose = [&](RigidPose& p) {
             w.vector(p.center);
             w.number(p.rotation.w); w.number(p.rotation.x); w.number(p.rotation.y); w.number(p.rotation.z);

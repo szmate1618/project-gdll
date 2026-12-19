@@ -103,7 +103,7 @@ std::optional<Contact> capsuleContact(const Frame& frame, const b3HullData* hull
 }
 } // namespace
 
-VehicleCollision::VehicleCollision(const VehicleConfig& c) : tire(tireHull(c)) {
+VehicleCollision::VehicleCollision(const VehicleConfig& c) : panels(c), tire(tireHull(c)) {
     const auto add = [&](Hull hull) {
         const auto bounds = b3ComputeHullAABB(hull.get(),b3Transform_identity);
         const auto extent = glm::max(glm::abs(vector(bounds.lowerBound)),glm::abs(vector(bounds.upperBound)));

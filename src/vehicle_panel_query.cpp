@@ -1,0 +1,59 @@
+#include "vehicle_layer.hpp"
+#include "vehicle_collision.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace viewer {
+std::optional<VehiclePanelHit> VehicleLayer::panelHit(glm::vec3 origin,glm::vec3 direction,float reach) const {
+    const float length=glm::length(direction);
+    if (!(length>0 && std::isfinite(length) && reach>0 && std::isfinite(reach) && std::isfinite(glm::length(origin))))
+        return {};
+    direction/=length;
+    std::optional<VehiclePanelHit> nearest;
+    for (const auto id:panelCandidates(origin,origin+direction*reach,.65f)) {
+        const auto& layout=panelLayout(id);
+        if (layout.areas.empty()) continue;
+        const auto& state=panels(id);
+        const auto chassis=pose(id).chassis;
+        const auto inverse=glm::conjugate(chassis.rotation);
+        const auto start=inverse*(origin-chassis.center), ray=inverse*direction;
+        // The standing/prop hull stays solid for walking. For hands and
+        // bullets only, let rays through its original door and glass openings.
+        // This keeps the roof, bonnet and pillars in front of far-side glass.
+        b3RayCastInput input{};
+        input.origin={start.x,start.y,start.z};
+        input.translation={ray.x*reach,ray.y*reach,ray.z*reach};
+        input.maxFraction=1;
+        const float range=reach;
+        for (const auto& body:collision(id).body) {
+            const auto hit=b3RayCastHull(body.hull.get(),&input);
+            if (!hit.hit) continue;
+            const float distance=hit.fraction*range;
+            const auto point=start+ray*distance;
+            if (std::any_of(layout.areas.begin(),layout.areas.end(),
+                    [&](const auto& a){return a.contains(point,.045f);})) continue;
+            input.maxFraction=hit.fraction;
+            reach=distance;
+            nearest=VehiclePanelHit{id,VehiclePart::None,origin+direction*reach,reach};
+        }
+        for (const auto& area:layout.areas) {
+            if (state.brokenPane(area.part)) continue;
+            const auto leaf=layout.posed(area,state);
+            const auto d=leaf.intersect(start,ray,reach);
+            if (!d || (nearest && *d>=reach)) continue;
+            if (!vehicleGlass(area.part)) {
+                // A frame must never fill a hole left by a broken or lowered
+                // pane. Test its original aperture in the closed frame.
+                const auto point=area.base+glm::transpose(glm::mat3(layout.hingeTransform(area.hinge,state)))*
+                    (start+ray*(*d)-leaf.base);
+                if (std::any_of(layout.areas.begin(),layout.areas.end(),[&](const auto& glass){
+                    return vehicleGlass(glass.part) && glass.hinge==area.hinge && glass.contains(point);
+                })) continue;
+            }
+            reach=*d;
+            nearest=VehiclePanelHit{id,area.part,origin+direction*reach,reach};
+        }
+    }
+    return nearest;
+}
+}

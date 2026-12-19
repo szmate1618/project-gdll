@@ -374,7 +374,8 @@ add_custom_target(viewer_audio_assets DEPENDS ${VIEWER_AUDIO_FILES})
 endif()
 
 add_library(viewer_physics STATIC src/vehicle_config.cpp src/door_config.cpp src/physics_world.cpp src/physics_impacts.cpp src/player_body.cpp src/player_body_pose.cpp src/player_presentation.cpp src/physics_prop.cpp src/prop_item_geometry.cpp src/physics_grab.cpp src/physics_attachment.cpp src/door_geometry.cpp src/door_layer.cpp src/box_layer.cpp src/vehicle_layer.cpp src/vehicle_damage.cpp src/vehicle_collision.cpp src/vehicle_physics.cpp src/vehicle_geometry.cpp src/vehicle_traction.cpp src/vehicle_steering.cpp src/vehicle_suspension.cpp src/vehicle_drivetrain.cpp src/vehicle_powertrain.cpp src/vehicle_braking.cpp src/vehicle_cornering.cpp)
-target_sources(viewer_physics PRIVATE src/physics_mount.cpp src/water_world.cpp src/water_forces.cpp src/vehicle_water.cpp)
+target_sources(viewer_physics PRIVATE src/physics_mount.cpp src/water_world.cpp src/water_forces.cpp src/vehicle_water.cpp
+    src/vehicle_panels.cpp src/vehicle_panel_query.cpp)
 target_link_libraries(viewer_physics PRIVATE viewer_visibility)
 target_link_libraries(viewer_physics PUBLIC viewer_model viewer_acoustics viewer_noise box3d::box3d PRIVATE tomlplusplus::tomlplusplus)
 target_sources(viewer_physics PRIVATE src/collision_box.cpp src/melee_sweep.cpp src/physics_mesh_adjacency.cpp src/corpse_settling.cpp)
@@ -645,6 +646,7 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src
     src/liquid_renderer.cpp
     src/grenade_renderer.cpp
     src/vehicle_renderer.cpp src/vehicle_visibility.cpp src/vehicle_appearance.cpp src/vehicle_paint.cpp src/vehicle_patch_renderer.cpp
+    src/vehicle_panel_draws.cpp
     src/weapon_overlay.cpp src/player_body_renderer.cpp
     src/building_renderer.cpp
     src/tree_renderer.cpp src/forest_renderer.cpp src/crop_renderer.cpp src/vegetation_cache.cpp
@@ -1462,6 +1464,11 @@ if(BUILD_TESTING AND GD_VIEWER)
     target_link_libraries(test_vehicle_damage PRIVATE viewer_physics)
     viewer_warnings(test_vehicle_damage)
     add_test(NAME viewer_vehicle_damage COMMAND test_vehicle_damage)
+
+    add_executable(test_vehicle_panels tests/test_vehicle_panels.cpp)
+    target_link_libraries(test_vehicle_panels PRIVATE viewer_interaction viewer_objects viewer_sword_combat)
+    viewer_warnings(test_vehicle_panels)
+    add_test(NAME viewer_vehicle_panels COMMAND test_vehicle_panels "${CMAKE_CURRENT_SOURCE_DIR}/vehicles")
 
     add_executable(test_vehicle_rolling tests/test_vehicle_rolling.cpp)
     target_link_libraries(test_vehicle_rolling PRIVATE viewer_physics)

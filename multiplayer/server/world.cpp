@@ -400,7 +400,15 @@ void World::step() {
     std::vector<viewer::PlayerBody*> bodies;
     bodies.reserve(players_.size());
     targets.reserve(players_.size());
-    const auto grabDoorFeedback = [&](std::uint32_t id, const ServerPlayer& player, std::optional<std::size_t> previous) {
+    const auto grabDoorFeedback = [&](std::uint32_t id, ServerPlayer& player, std::optional<std::size_t> previous) {
+        if (const auto grip=player.interaction.grabbedPanel()) {
+            // Both the HUD cursor and direct hand commands acquire grips.
+            for (const auto& [otherId,other]:players_)
+                if (id!=otherId && other.interaction.grabbedPanel()==grip) {
+                    player.interaction.cancel();
+                    return;
+                }
+        }
         const auto door = player.interaction.grabbedDoor();
         if (!door || door == previous) return;
         if (std::abs(scene_.doors->angle(*door)) <= .025f)
@@ -837,7 +845,7 @@ void World::step() {
         // fired, before any later input could switch weapons or change aim.
         // Actor intersections come from the displayed pose. Trace unclaimed
         // pellets against the authoritative geometry, including explicit misses.
-        if (scene_.collision->windows()) {
+        if (scene_.collision->windows() || scene_.vehicles->count()) {
             std::array<bool,maxFirearmHits> claimed{};
             for (const auto& h:shot.hits) claimed[h.pellet]=true;
             for (const auto& h:shot.dogHits) claimed[h.pellet]=true;

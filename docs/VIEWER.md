@@ -2763,6 +2763,31 @@ This fallback type uses the same fixed seed. For six nearby parked cars and a
 Use `--no-cars` to disable both the parked population and the fallback car
 for performance comparisons.
 
+On foot, hold **Alt** or select **Object handling** (default slot **0**).
+Stand within 1.8 m of a stopped or slow car, point at the part you want and
+hold the **left mouse button**. Release it to leave the part where it is.
+
+| Grab | Drag down | Drag up |
+| --- | --- | --- |
+| Painted side door | Pull open | Push closed |
+| Side glass | Lower | Raise |
+| Trunk lid or hatch below the glass | Close | Lift |
+
+You can also tug a door by walking. A lowered window leaves a narrow strip
+above the sill so you can grab it again. The rear glass moves with a lifting
+hatch. The Fiat 126p variants have their luggage lid at the front. The trucks
+have cab doors and no luggage lid.
+
+Bullets, hard melee strikes and fast prop impacts can break the glass.
+Each side pane, each half of the windshield and each half of the rear window
+breaks separately. The Ural has no rear cab pane. A shot stops at the first
+intact pane. Shoot again through the opening. Positions and broken panes
+stay with the vehicle for the session, including for players joining later.
+
+These controls move and mask the existing model surfaces. Cars without an
+interior remain hollow, and some cuts can cross painted trim. The chassis
+still supports players and props. Opening a door does not change seat access.
+
 Use `--fps` or `--spawn X Z`, walk near a configured seat entry point, and press
 **Enter** when its car/seat action appears in the title.
 The front-left seat drives; the other seats allow mouse look and Enter to leave.

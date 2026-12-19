@@ -3,6 +3,7 @@
 #include "particle_draw_state.hpp"
 #include "shader_program.hpp"
 #include "vehicle_rolling_wheels.hpp"
+#include "vehicle_panels.hpp"
 #include <glm/gtc/type_ptr.hpp>
 #include <cstddef>
 #include <cmath>
@@ -36,7 +37,8 @@ VehiclePatchRenderer::~VehiclePatchRenderer() {
 
 void VehiclePatchRenderer::add(std::size_t id, std::uint64_t revision, float distance,
                               const VehicleConfig& config, const glm::mat4& chassis,
-                              const std::array<glm::mat4,4>& wheels, const RollingWheels* rolling, bool engineSmoke) {
+                              const std::array<glm::mat4,4>& wheels, const RollingWheels* rolling, bool engineSmoke,
+                              const VehiclePanelLayout& layout,const VehiclePanels& state) {
     // At most eight plumes share the existing nearby contact draw.
     if (engineSmoke && smoke_.size() < 8) {
         const auto origin = chassis * glm::vec4(-.1f * config.dimensions.x,
@@ -81,10 +83,11 @@ void VehiclePatchRenderer::add(std::size_t id, std::uint64_t revision, float dis
         patch.centerOpacity.w *= fade;
         instances_.push_back(patch);
     }
-    if (config.id == "ural_4320") reflectCabWindows(chassis,fade);
+    if (config.id == "ural_4320") reflectCabWindows(chassis,fade,layout,state);
 }
 
-void VehiclePatchRenderer::reflectCabWindows(const glm::mat4& chassis, float fade) {
+void VehiclePatchRenderer::reflectCabWindows(const glm::mat4& chassis,float fade,
+                                             const VehiclePanelLayout& layout,const VehiclePanels& state) {
     // The Ural has open apertures. Place the reflection just inside the
     // frame, facing outwards, so neither the cab nor the driver view changes.
     const glm::mat3 rotation(chassis);
@@ -100,9 +103,18 @@ void VehiclePatchRenderer::reflectCabWindows(const glm::mat4& chassis, float fad
         instances_.push_back({{position,opacity},rotation*across,{rotation*up,.66f+.18f*sky}});
         ++reflections_;
     };
-    for (float side : {-1.f,1.f}) {
-        reflectPane({side*.395f,1.64f,-1.899f},{.395f,0,side*.057f},{0,.22f,-.034f});
-        reflectPane({side*.847f,1.636f,-1.423f},{side*.017f,0,side*.335f},{-side*.019f,.218f,0});
+    for (unsigned i=0;i<2;++i) {
+        const float side=i?1.f:-1.f;
+        if (!state.brokenPane(i?VehiclePart::WindshieldRight:VehiclePart::WindshieldLeft))
+            reflectPane({side*.395f,1.64f,-1.899f},{.395f,0,side*.057f},{0,.22f,-.034f});
+        const auto glass=i?VehiclePart::RightGlass:VehiclePart::LeftGlass;
+        if (state.brokenPane(glass)) continue;
+        const auto hinge=layout.hingeTransform(VehiclePart(i),state);
+        const auto up=glm::vec3(-side*.019f,.218f,0);
+        const float slide=state.slide(glass);
+        const auto center=glm::vec3(side*.847f,1.636f,-1.423f)-slide*up;
+        reflectPane(glm::vec3(hinge*glm::vec4(center,1)),
+                    glm::mat3(hinge)*glm::vec3(side*.017f,0,side*.335f),glm::mat3(hinge)*up*(1-slide));
     }
 }
 

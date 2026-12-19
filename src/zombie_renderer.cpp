@@ -785,7 +785,7 @@ std::optional<ZombieShotTrace> Renderer::traceZombieShot(glm::vec3 origin, glm::
     }
     if (nearest) {
         const auto point = origin + direction * nearest->distance;
-        if (!world.lineOfSight(origin,point) || world.water().stopsShot(origin,point)) return std::nullopt;
+        if (!world.clearShot(origin,point)) return std::nullopt;
     }
     return nearest;
 }

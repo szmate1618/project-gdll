@@ -21,6 +21,7 @@ struct VehiclePhysics {
     std::array<WheelTraction, 4> suspensionTraction() const;
     void setPose(const VehiclePose& pose, glm::vec3 velocity);
     void setLights(bool braking, bool reversing);
+    void setPanels(const VehiclePanels& state);
     // Conservative chassis/wheel bounds over the next step, including rotation.
     // Quiet cars return no query so suspension jitter cannot wake a parked fleet.
     std::optional<b3AABB> sweptBounds(float seconds) const;
@@ -49,6 +50,7 @@ struct VehiclePhysics {
     glm::vec3 replicatedVelocity{0};
     VehiclePowertrainState powertrain;
     VehicleDamage damage;
+    VehiclePanels panels;
     VehicleWaterState water;
     float intakeSeconds = 0, recoverySeconds = 0;
     float hotSeconds = 0; // Accumulated time under power with a crushed radiator.
@@ -57,6 +59,7 @@ struct VehiclePhysics {
     bool detailed = false, driven = false, brake = true;
 private:
     bool brakeLights = false, reverseLights = false;
+    std::array<b3ShapeId, 5> openPanels{};
     void attachParkedTires();
     void fitParkedTires(glm::vec3 center, glm::quat orientation);
     void createBogie(std::size_t station, float gravity);

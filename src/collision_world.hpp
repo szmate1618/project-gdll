@@ -150,6 +150,8 @@ public:
     // Cast one otherwise unclaimed pellet. Stop at the first opaque obstruction.
     bool shootWindow(glm::vec3 origin, glm::vec3 direction, float projectionY,
                      std::uint32_t tick, float range = 10000.f) const;
+    // Include vehicle panels for bullets without changing doorway, seat or camera sight tests.
+    bool clearShot(glm::vec3 origin, glm::vec3 target) const;
     // Test the same projection-specific wall alternatives as firearm traces.
     bool lineOfSight(glm::vec3 origin, glm::vec3 target, float projectionY) const;
     // Optional extra clearance (meters) against steep building wall faces only.
@@ -213,8 +215,8 @@ public:
     // Ground inventory has a separate body owner; query its compound shapes
     // alongside ordinary interior boxes. A null source detaches it.
     void setItemBoxes(BoxLayer* boxes);
-    void setVehicles(const VehicleLayer* vehicles);
-    const VehicleLayer* vehicles() const;
+    void setVehicles(VehicleLayer* vehicles);
+    VehicleLayer* vehicles() const;
     void setCharacterContacts(CharacterContactSource source);
     // Replace a small streamed static layer without rebuilding the town BVH.
     // Invalidates walking/contact caches, including cached door-free regions.

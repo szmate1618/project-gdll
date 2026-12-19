@@ -57,13 +57,19 @@ void protocolChecks() {
         car.stalled = (flags & 4) != 0;
         car.cabinFill = flags / 7.f;
         car.damage = static_cast<std::uint16_t>(0xe4b1u + flags);
+        car.panels.broken=static_cast<std::uint16_t>(flags<<7);
+        car.panels.travel[flags]=static_cast<std::uint8_t>(flags*31);
         const auto received = wire(s).vehicles.at(0);
+        require(received.panels==car.panels,"Lost independent vehicle panels");
         require(received.stalled == car.stalled && received.cabinFill == car.cabinFill,
                 "Vehicle water state did not survive the wire");
         require(received.damage == car.damage, "Vehicle panel damage did not survive the wire");
         require(received.brakeLights == car.brakeLights && received.reverseLights == car.reverseLights,
                 "Vehicle lamp switches did not survive the wire");
     }
+    s.vehicles[0].panels.broken=1024;
+    rejects([&] { encode(s); },"Nonexistent pane accepted");
+    s.vehicles[0].panels={};
     s.vehicles[0].cabinFill = 1.1f;
     rejects([&] { encode(s); }, "Impossible cabin fill accepted");
     s.vehicles[0].cabinFill = 0;
@@ -221,6 +227,69 @@ void acknowledgedUpdates(const Options& o) {
     const auto late = world.snapshot(lateObserver);
     require(late.vehicles.size() == 2 && late.vehicles[1].chassis.center.z == -6,
             "Late join lost a car moved before it connected");
+}
+void panelInteractions(const Options& o) {
+    using Part=viewer::VehiclePart;
+    Scene server(o),client(o);
+    openGround(server);
+    auto& cars=*server.vehicles;
+    std::size_t type=0;
+    while (type<cars.typeCount() && cars.typeConfig(type).id!="toyota_corolla_1999") ++type;
+    cars.add({0,viewer::vehiclePivotHeight,0},0,type);
+    server.spawnEye={-1.6f,1.7f,0};
+    World world(server);
+    const auto id=world.join();
+    const auto& player=world.players().at(id);
+    for (int i=0;i<30;++i) world.step();
+    Snapshots playback;
+    const auto receive=[&] {
+        const auto snapshot=wire(world.snapshot(id));
+        const double now=double(snapshot.tick)/60;
+        require(playback.push(snapshot,now),"Rejected vehicle panels");
+        playback.apply(client,now);
+        require(client.vehicles->panels(0)==cars.panels(0),"Panel pose lost in playback");
+        world.submit(id,Commands{{},snapshot.tick});
+    };
+    receive();
+    Command c;
+    c.objectHandling=true;
+    c.slot=static_cast<std::uint8_t>(player.weapons.slot());
+    c.movement.yawDegrees=0;
+    const auto send=[&] {
+        ++c.sequence;
+        const auto bytes=encode(Commands{{c}});
+        world.submit(id,std::get<Commands>(decode(bytes.data(),bytes.size())));
+        world.step();
+        c.inventoryActions.clear();
+        c.drag={};
+    };
+    const auto pull=[&](glm::vec3 point,Part part) {
+        c.left=true;
+        c.interactionDirection=glm::normalize(point-player.camera.position());
+        c.inventoryActions.push_back({viewer::InventoryDragActionKind::HandGrabWorld,"",""});
+        send();
+        const auto held=player.interaction.grabbedPanel();
+        require(held && held->second==part,"Server missed freehand vehicle grab");
+        c.drag.y=-74;
+        for (int i=0;i<15;++i) send();
+        c.left=false;
+        c.inventoryActions.push_back({viewer::InventoryDragActionKind::HandRelease,"",""});
+        send();
+        require(!player.interaction.grabbing() && cars.panels(0).travel[viewer::partIndex(part)]>100,
+                "Hand release lost parked panel position");
+        receive();
+    };
+    pull({-.6f,1.16f,0},Part::LeftGlass);
+    pull({-.74f,.79f,.25f},Part::FrontLeft);
+    cars.breakPane(0,Part::WindshieldRight);
+    cars.movePanel(0,Part::Trunk,150);
+    send();
+    receive();
+    send();
+    require(world.snapshot(id).vehicles.empty(),"Acknowledged parked panels kept resending");
+    server.spawnEye.x=-6;
+    const auto late=world.join();
+    require(wire(world.snapshot(late)).vehicles.at(0).panels==cars.panels(0),"Late join lost panel state");
 }
 void seatedExertion(const Options& o) {
     Scene scene(o); openGround(scene); scene.vehicles->add({0, .8f, 0});
@@ -699,7 +768,7 @@ int main(int argc, char** argv) {
             std::cout << "Multiplayer kei truck entry, two-seat limit, driving and late-join checks passed\n";
             return 0;
         }
-        protocolChecks(); floodedPassenger(o);
+        protocolChecks(); floodedPassenger(o); panelInteractions(o);
         acknowledgedUpdates(o); seatedExertion(o); leaningAndFiring(o); seatedGunSelection(o); chaseCameraAim(o); ownershipAndDriving(o); passengerOnly(o); keiTruck(o); passengers(o);
         extrapolation(o); zombieImpacts(o); physicsParity(o); environmentalActivation(o); parkedPopulation(o,argv[2]);
         std::cout << "Multiplayer vehicle ownership, physics, late join, timeout, camera and wire checks passed\n";

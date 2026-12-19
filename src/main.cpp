@@ -3004,6 +3004,10 @@ int run(const Options& options) {
         if (app.driver.occupied()) hudState.prompt = app.driver.exitPrompt(cars);
         else if (app.interaction.charging()) hudState.prompt = "Release F: throw / push";
         else if (app.interaction.grabbedWindow()) hudState.prompt = "Drag up to push or down to pull the window";
+        else if (const auto grip=app.interaction.grabbedPanel())
+            hudState.prompt = viewer::vehicleSlider(grip->second) ? "Drag down to lower the glass or up to raise it" :
+                grip->second==viewer::VehiclePart::Trunk ? "Drag up to lift the lid or down to close it" :
+                "Pull down to open the door or push up to close it";
         else if (app.interaction.grabbing()) hudState.prompt = "Right-drag: rotate; F: throw; G: backpack; H: equip";
         else if (app.handling()) hudState.prompt = "Hold left: drag; F: push; G: backpack; H: equip";
         if (birds && app.rig.walking() && !app.driver.occupied() && app.vitals.health() > 0) {

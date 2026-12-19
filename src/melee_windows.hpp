@@ -1,5 +1,6 @@
 #pragma once
 #include "melee_sweep.hpp"
+#include "vehicle_panels.hpp"
 #include <cstdint>
 #include <vector>
 
@@ -16,7 +17,12 @@ public:
     void strike(const MeleeSweep& sweep,const MeleeSwingSample& motion,glm::vec3 velocity,
                 float mass,double seconds,float limit=1) const;
 private:
-    struct Target { std::uint32_t id; std::array<MeleeCollider,2> faces; };
+    struct Target {
+        std::uint32_t id;
+        std::array<MeleeCollider,2> faces;
+        glm::vec3 normal;
+        VehiclePart pane=VehiclePart::None;
+    };
     const CollisionWorld& world_;
     glm::vec3 eye_;
     std::vector<Target> targets_;

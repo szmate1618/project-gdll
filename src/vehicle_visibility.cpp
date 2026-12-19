@@ -52,13 +52,18 @@ void Renderer::syncVehicleInstances() {
         instance.center = pose.chassis.center;
         instance.chassis = glm::translate(glm::mat4(1),instance.center) * glm::mat4_cast(pose.chassis.rotation);
         instance.wheels = pose.wheels;
+        instance.panels.update(vehicleSource_->panelLayout(i),pose.panels);
         // Integers through 18 bits are exact in the existing float attribute.
         instance.finish.w = float((unsigned(pose.damage.bits) << 2) |
                                   (pose.brakeLights ? 1u : 0u) | (pose.reverseLights ? 2u : 0u));
         instance.engineSmoke = pose.damage.leaking() || pose.damage.wrecked();
         if (!instance.lods->empty() && instance.lods->front().wheels)
             instance.wheelsAtRest = wheelsAtRestPose(instance.chassis,pose.wheels,config);
-        VisibilityBounds bounds{instance.center-glm::vec3(instance.radius),instance.center+glm::vec3(instance.radius)};
+        // Include the furthest rotated shell point, including an elevated hatch.
+        float radius=instance.radius;
+        for (const auto& pass:instance.panels.passes)
+            radius=std::max(radius,instance.radius+glm::length(glm::vec3(pass.transform[3])));
+        VisibilityBounds bounds{instance.center-glm::vec3(radius),instance.center+glm::vec3(radius)};
         if (instance.lods->empty()) {
             instance.radius = std::max(instance.radius,glm::length(config.dimensions)+vehiclePivotHeight);
             bounds = {instance.center-glm::vec3(instance.radius),instance.center+glm::vec3(instance.radius)};

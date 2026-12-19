@@ -27,6 +27,7 @@
 #include "mission.hpp"
 
 #include "vehicle_config.hpp"
+#include "vehicle_panels.hpp"
 #include "procedural_race_session.hpp"
 #include "boid/simulation.hpp"
 #include <glm/gtc/quaternion.hpp>
@@ -51,7 +52,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 112; // Additional impact materials.
+constexpr std::uint32_t protocolVersion = 113; // Vehicle doors, lids and windows.
 constexpr std::size_t maxWindowUpdates = 128;
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
@@ -326,6 +327,7 @@ struct VehicleState {
     std::uint16_t damage = 0;
     float cabinFill = 0;
     bool stalled = false;
+    viewer::VehiclePanels panels;
 };
 // Zombies and vehicles are partial updates to persistent replicas; absence means
 // no update. Other entity lists retain their complete-snapshot semantics.
