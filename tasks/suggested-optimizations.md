@@ -332,6 +332,45 @@ change. Report first-use latency separately from steady frame times.
   [the particle renderer](../src/blood_mist_renderer.cpp) and
   [fragment shader](../shaders/blood_mist.frag).
 
+## 11. Reduce first-frame stalls on the damaged street
+
+Reproduce the [damaged street walk](../docs/BENCHMARKS.md#breakable-windows-and-settled-glass)
+with 5,000 broken windows, 100,000 zombies, 1,000 parked cars and 240 fixed
+steps. In a trial based on `05a2c4f`, a combined prototype reduced first-frame
+simulation from 79.3 to 63.3 ms and startup through the first hidden frame
+submission from 16.41 to 16.07 s on a Radeon 660M. These averages cover two
+control and two prototype runs in ABBA order using the same Release binary.
+Measure startup, first-frame work and steady frames separately.
+
+- [ ] **Reuse validated walking spaces.** Carry immutable geometry from each
+  accepted plan into [resident graph construction](../src/floorplan_layer.cpp)
+  within the same update. Recheck support and door connections in the live
+  world. Compare graph nodes, edges and waypoints after full eviction.
+- [ ] **Avoid unnecessary room and route searches.** In
+  [navigation geometry](../src/house_navigation_geometry.cpp), try the ideal
+  room center before sorting fallback points. Skip segment checks when a
+  path cannot improve the current cost. Together with walking-space reuse,
+  this reduced the six-building CPU probe from 36.3 to 26.0 ms.
+- [ ] **Share mesh adjacency across windings.** Build the
+  [source edge tables](../src/physics_mesh_adjacency.cpp) once per mesh pair
+  and test hash lookup. Compute each side's flags separately and compare
+  them byte for byte. The shared physics update saved about 2 ms.
+- [ ] **Load parked vehicle models during startup.** Decode and verify the
+  [vehicle levels of detail](../src/vehicle_lod.cpp) on a worker. Keep uploads
+  and warmup on the GL thread. Bound peak memory and handle shutdown and map
+  changes. The vehicle-only trial saved 0.32 s through first submission.
+- [ ] **Trace remaining graphics stalls.** Separate driver waits from draw
+  work in the remaining 1.05 s of CPU rendering. Check whether the 107 ms
+  wait near [GPU query collection](../src/frame_profile.cpp) on frame three
+  persists with profiling disabled. Check for stalls on later camera turns.
+- [ ] **Profile initial zombie perception.** Of the 14 ms spent in
+  [zombie behavior](../src/zombie_behavior.cpp), measure the cost of the
+  2,849 sight rays across 3,403 initial checks. Preserve first observations
+  and attack timing.
+- [ ] **Break down dropped-item preparation.** Isolate the roughly 11 ms
+  spent in [GroundItems::prepare](../src/ground_items.cpp), including static
+  collider creation. Verify support is present before the first physics step.
+
 ## Conditional follow-up: parallel physics
 
 **Priority:** only if awake ragdoll/door physics is a measured bottleneck.
