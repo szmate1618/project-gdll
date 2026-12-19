@@ -124,6 +124,40 @@ void fovAndActivation() {
     require(candidates == std::vector<std::size_t>{0}, "Recreated behavior must restore exactly one spatial membership");
 }
 
+void multiplayerActivationUnion() {
+    viewer::SimulationClock::instance().reset();
+    const viewer::CollisionWorld world(viewer::Model{});
+    auto layer = crowd({});
+    layer.instances.resize(130);
+    for (auto& actor : layer.instances) actor.removed = true;
+    const auto place = [&](std::size_t id, glm::vec3 feet) {
+        auto& actor = layer.instances[id];
+        actor.removed = false;
+        actor.transform = actor.restTransform = actor.restRoot = glm::translate(glm::mat4(1), feet);
+    };
+    place(0, {-120, 0, 0}); // Exactly 100 m from the western player.
+    place(63, {300, 0, 40});
+    place(64, {-10, 0, 50});
+    place(65, {900, 0, 15});
+    place(126, {-20, 101, 0}); // In a shared bucket, above activation range.
+    place(127, {310, 0, 20});
+    place(129, {-40, 0, 60});
+    const viewer::ZombiePlayer east{{300, 0, 0}}, west{{-20, 0, 0}};
+    layer.updateBehaviorForPlayers(.01f, {east, west, {{-16, 0, 0}}, west}, world, 0);
+    require(layer.behaviorStats().activationCandidates == 6,
+            "Overlapping and repeated player searches must count each living candidate once");
+    std::vector<std::size_t> ids;
+    for (const auto& entry : layer.behaviors.entries()) ids.push_back(entry.zombie);
+    require(ids == std::vector<std::size_t>{0, 63, 64, 127, 129},
+            "Activation must retain exact 3D range and source order across player and word boundaries");
+
+    layer.updateBehaviorForPlayers(.01f, {{{900, 0, 0}}}, world, 0);
+    require(layer.behaviorStats().activationCandidates == 1 && layer.behaviors.contains(65),
+            "The next player list must see fresh membership with no stale candidates");
+    layer.updateBehaviorForPlayers(.01f, {}, world, 0);
+    require(layer.behaviorStats().activationCandidates == 0, "An empty server must skip activation");
+}
+
 void perceptionAndStates() {
     viewer::SimulationClock::instance().reset();
     for (const auto height : {1.0f, 1.5f, 2.0f}) {
@@ -713,6 +747,7 @@ int main() {
         clockAndPool();
         perceptionDisabled();
         fovAndActivation();
+        multiplayerActivationUnion();
         perceptionAndStates();
         targetMemoryAndEveryIdleTimeout();
         removalAndInvalidInputs();

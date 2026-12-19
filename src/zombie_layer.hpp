@@ -412,6 +412,7 @@ private:
     mutable std::unordered_set<std::size_t> displayedBlendSources_;
     ZombieShootingStats shootingStats_;
     std::vector<std::size_t> spatialCandidates_;
+    std::vector<std::size_t> activationBits_;
     bool staggerPerception_ = true;
     bool perceptionEnabled_ = true;
     ZombieBehaviorStats behaviorStats_;

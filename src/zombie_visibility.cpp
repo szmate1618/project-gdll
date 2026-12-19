@@ -221,20 +221,26 @@ void ZombieVisibility::refit(ZombieVisibilityStats& stats) {
     dirtyBlocks_.clear();
 }
 
-#ifdef VIEWER_ZOMBIE_SSE2
 namespace {
-void orderByPassMask(std::vector<ZombieVisibilityResult>& visible, std::vector<std::uint8_t>& passes) {
-    // Each actor belongs to exactly one cell. A zero byte is an absent ID,
-    // so the scan emits exactly as many entries as the traversal produced.
-    for (const auto& actor : visible)
-        passes[actor.instance] = actor.camera | (actor.shadow << 1) | (actor.flashlight << 2);
+bool denseUnion(std::size_t hits, std::size_t population) {
+    // Include light-only actors when deciding whether to scan every slot.
+    constexpr std::size_t minHits = 4096, slotsPerHit = 20;
+    return hits >= minHits && hits >= (population + slotsPerHit - 1) / slotsPerHit;
+}
 
+std::uint8_t passMask(bool camera, bool shadow, bool flashlight) {
+    return camera | (shadow << 1) | (flashlight << 2);
+}
+
+void emitPassMasks(const std::vector<std::uint8_t>& passes, std::vector<ZombieVisibilityResult>& visible) {
+    // Each member belongs to one group. Every nonzero byte emits one record.
     std::size_t out = 0;
     const auto emit = [&](std::size_t id) {
         const auto mask = passes[id];
         visible[out++] = {id, bool(mask & 1), bool(mask & 2), bool(mask & 4)};
     };
     std::size_t base = 0;
+#ifdef VIEWER_ZOMBIE_SSE2
     for (; base + 16 <= passes.size(); base += 16) {
         const auto bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(passes.data() + base));
         unsigned present = 0xffffu ^ _mm_movemask_epi8(_mm_cmpeq_epi8(bytes, _mm_setzero_si128()));
@@ -252,11 +258,11 @@ void orderByPassMask(std::vector<ZombieVisibilityResult>& visible, std::vector<s
             }
         }
     }
+#endif
     for (; base < passes.size(); ++base)
         if (passes[base]) emit(base);
 }
 } // namespace
-#endif
 
 void ZombieVisibility::orderVisible(std::vector<ZombieVisibilityResult>& visible) {
     // Sparse camera/light unions avoid scratch setup and counting 256 buckets
@@ -266,16 +272,14 @@ void ZombieVisibility::orderVisible(std::vector<ZombieVisibilityResult>& visible
         std::sort(visible.begin(), visible.end(), [](const auto& a, const auto& b) { return a.instance < b.instance; });
         return;
     }
-#ifdef VIEWER_ZOMBIE_SSE2
-    // Scanning every slot pays off only for sufficiently large, dense unions.
-    // Count all three passes, including actors visible only to a light.
-    constexpr std::size_t minHits = 4096, slotsPerHit = 20;
-    if (visible.size() >= minHits && visible.size() >= (locations_.size() + slotsPerHit - 1) / slotsPerHit) {
+    // First dense result after a sparse view, or a fresh output buffer.
+    if (denseUnion(visible.size(), locations_.size())) {
         passesById_.assign(locations_.size(), 0);
-        orderByPassMask(visible, passesById_);
+        for (const auto& actor : visible)
+            passesById_[actor.instance] = passMask(actor.camera, actor.shadow, actor.flashlight);
+        emitPassMasks(passesById_, visible);
         return;
     }
-#endif
     sortScratch_.resize(visible.size());
     auto* input = &visible;
     auto* output = &sortScratch_;
@@ -323,7 +327,12 @@ void ZombieVisibility::queryRay(glm::vec3 origin, glm::vec3 direction,
 ZombieVisibilityStats ZombieVisibility::query(const Frustum& camera, const Frustum* light,
                                              bool cameraCulling, std::vector<ZombieVisibilityResult>& visible,
                                              const Frustum* flashlight, const VisibilityBounds* cameraRegion) {
-    visible.clear();
+    // Reuse the previous size only to choose a traversal strategy. All flags
+    // are recomputed, even when the caller provides a different output list.
+    const bool dense = denseUnion(visible.size(), locations_.size());
+    std::size_t hits = 0;
+    if (dense) passesById_.assign(locations_.size(), 0);
+    else visible.clear();
     ZombieVisibilityStats stats;
     stats.groups = cells_.size();
     stats.blocks = blocks_.size();
@@ -368,6 +377,19 @@ ZombieVisibilityStats ZombieVisibility::query(const Frustum& camera, const Frust
                 stats.shadowGroupTests += blockShadow == Relation::Intersecting;
                 stats.flashlightGroupTests += blockFlashlight == Relation::Intersecting;
                 if (cameraRelation == Relation::Outside && shadowRelation == Relation::Outside && flashlightRelation == Relation::Outside) continue;
+                // A frustum can contain the group while the distance region
+                // clips individual camera members. Lights ignore that region.
+                if (dense && cameraRelation != Relation::Intersecting && shadowRelation != Relation::Intersecting &&
+                    flashlightRelation != Relation::Intersecting &&
+                    (cameraRelation == Relation::Outside || !cameraRegion ||
+                     (glm::all(glm::greaterThanEqual(group.bounds.minimum, cameraRegion->minimum)) &&
+                      glm::all(glm::lessThanEqual(group.bounds.maximum, cameraRegion->maximum))))) {
+                    const auto mask = passMask(cameraRelation == Relation::Inside, shadowRelation == Relation::Inside,
+                                               flashlightRelation == Relation::Inside);
+                    for (const auto id : group.members) passesById_[id] = mask;
+                    hits += group.members.size();
+                    continue;
+                }
                 for (const auto instance : group.members) {
                     const auto& bounds = *locations_[instance].bounds;
                     const bool cameraMember = cameraRelation != Relation::Outside && inRegion(bounds);
@@ -386,7 +408,11 @@ ZombieVisibilityStats ZombieVisibility::query(const Frustum& camera, const Frust
                         ++stats.flashlightInstanceTests;
                         inFlashlight = flashlight->intersects(bounds.minimum, bounds.maximum);
                     }
-                    if (inCamera || inShadow || inFlashlight) visible.push_back({instance, inCamera, inShadow, inFlashlight});
+                    if (!inCamera && !inShadow && !inFlashlight) continue;
+                    if (dense) {
+                        passesById_[instance] = passMask(inCamera, inShadow, inFlashlight);
+                        ++hits;
+                    } else visible.push_back({instance, inCamera, inShadow, inFlashlight});
                 }
             }
         }
@@ -397,7 +423,10 @@ ZombieVisibilityStats ZombieVisibility::query(const Frustum& camera, const Frust
     // and first-time GPU palette slot assignment.
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::zombieSort);
-        orderVisible(visible);
+        if (dense) {
+            visible.resize(hits);
+            emitPassMasks(passesById_, visible);
+        } else orderVisible(visible);
     }
     return stats;
 }

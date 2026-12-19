@@ -23,6 +23,12 @@ For renderer optimizations, retain the applicable map views (forest interiors,
 case below**. A claim about typical gameplay should additionally use a repeatable
 gameplay route, with the same AI/physics/audio workload before and after.
 
+The [crowd and interior experiments](benchmarks/crowd-and-interiors-2026-12-19.md)
+compare multiplayer activation, behavior lookup, visibility flags, displayed
+pose storage and the cost of streaming six interiors. The
+[navigation comparison](benchmarks/crowd-and-interiors-2026-12-19.md#integrated-navigation)
+isolates the effect of waypoint and wall checks on first entry.
+
 ## Breakable windows and settled glass
 
 The [window benchmarks](benchmarks/window-caches-2026-12-18.md) compare
@@ -537,12 +543,14 @@ The [radix comparison](benchmarks/zombie-visibility-radix-2026-10-29.txt)
 preserves the same ordered IDs and pass masks, using radix passes for larger
 result lists and comparison sorting for small ones.
 
-The default SSE2 build now scans one byte of pass flags per actor slot when
-the camera and lights together select at least 4,096 actors and at least 5%
-of the population. Smaller unions and builds without SSE2 retain the sorts.
-The `sort_ms` stage includes the scan when selected. The [adaptive ordering
-measurements](benchmarks/adaptive-zombie-ordering-2026-12-13.md) include
-the CPU fixtures and the 100,000-actor rendering control.
+When the previous result contains at least 4,096 actors and at least 5% of
+the population, traversal writes fresh camera, sun and flashlight flags into
+one byte per actor slot. Scanning the bytes emits records in source order.
+The scan uses SSE2 where available and a scalar loop elsewhere. With a small
+or fresh output buffer, traversal appends records and chooses between sorting
+and a byte scan using the current result count. The `sort_ms` stage includes
+the scan. See the [original adaptive ordering measurements](benchmarks/adaptive-zombie-ordering-2026-12-13.md)
+and the [direct flag measurements](benchmarks/crowd-and-interiors-2026-12-19.md#integrated-crowd-changes).
 
 ### Minimap road overlay
 

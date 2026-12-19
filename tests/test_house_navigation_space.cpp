@@ -29,6 +29,19 @@ void check(const glm::mat4& transform) {
     navigation.blocked={rectangle(2.5f,2,3.5f,4)};
     require(!navigation.walkable(point(3,3)) && !navigation.clearSegment(point(1,3),point(5,3)),
         "Shared space must preserve stair/ramp cutout exclusions");
+    // Two points inside a cutout can have a clear line between them. The
+    // path entry point must validate both before using the internal shortcut.
+    require(navigation.path(point(2.94f,3),point(3.06f,3)).empty() &&
+            !navigation.clearSegment(point(2.94f,3),point(3.06f,3)),
+            "Endpoints inside a stair opening must fail even far from its edges");
+    require(!navigation.clearSegment(point(1,1.66f),point(5,1.66f)) &&
+            navigation.clearSegment(point(1,1.64f),point(5,1.64f)),
+            "The 35 cm clearance must extend past the route's unexpanded bounds");
+    const auto detour = navigation.path(point(1,3),point(5,3));
+    require(detour.size() > 2, "Room-local cutouts need a detour through validated corners");
+    for (std::size_t i = 1; i < detour.size(); ++i)
+        require(navigation.clearSegment({detour[i-1].x,detour[i-1].z},{detour[i].x,detour[i].z}),
+                "Each detour segment must respect the local cutout");
     navigation.blocked.clear();
     {
         viewer::Model floor;floor.materials.resize(1);

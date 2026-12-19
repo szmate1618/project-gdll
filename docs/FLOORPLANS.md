@@ -345,7 +345,15 @@ without a body-sized standing position share a supported representative in
 their connected space; an occupiable room without floor support still fails.
 Separate walking components retain separate graph hubs and must each reach a
 real entrance. An immutable visibility graph is prepared once per shared space
-and reused for its room, door and staircase paths.
+and reused for its room, door and staircase paths. Each waypoint must pass
+the walking checks before linking. Routes validate both endpoints and can
+reuse those waypoints while the same walls and cutouts apply. Additional
+room-specific cutouts require new corner candidates and clearance checks.
+
+Segment checks skip edges outside the route segment's bounding box expanded
+by 36 cm. This includes a 1 cm rounding margin for the preliminary test.
+The exact distance check still enforces 35 cm of clearance. See the
+[interior loading measurements](benchmarks/crowd-and-interiors-2026-12-19.md#integrated-navigation).
 
 Each complex room retains its wing's actual floor elevation. Basement wings
 keep their independently prepared lower-door datums and staircase geometry;

@@ -55,20 +55,38 @@ bool HouseNavigationRoom::walkable(glm::vec2 point) const {
     if (space) for (const auto& ring:space->blocked) if (house_polygon::contains(ring,point) || nearEdge(ring)) return false;
     return true;
 }
-bool HouseNavigationRoom::clearSegment(glm::vec2 from, glm::vec2 to) const {
-    if (!walkable(from) || !walkable(to)) return false;
+
+namespace {
+// Only use for points validated against this exact walking space and its
+// local exclusions. The public query still has to check both endpoints.
+bool clearBetweenWalkablePoints(const HouseNavigationRoom& room, glm::vec2 from, glm::vec2 to) {
+    // Pad the rejection test for rounding near the clearance threshold.
+    const glm::vec2 margin(clearance + .01f);
+    const auto low = glm::min(from, to) - margin, high = glm::max(from, to) + margin;
+    const auto tooClose = [&](glm::vec2 a, glm::vec2 b) {
+        if (std::min(a.x, b.x) > high.x || std::max(a.x, b.x) < low.x ||
+            std::min(a.y, b.y) > high.y || std::max(a.y, b.y) < low.y) return false;
+        return segmentDistance(from, to, a, b) < clearance * clearance;
+    };
     const auto nearEdge = [&](const auto& ring) {
         for (std::size_t i = 0; i < ring.size(); ++i)
-            if (segmentDistance(from, to, ring[i], ring[(i + 1) % ring.size()]) < clearance * clearance) return true;
+            if (tooClose(ring[i], ring[(i + 1) % ring.size()])) return true;
         return false;
     };
-    if (space) {
-        for (const auto& wall:space->walls) if (segmentDistance(from,to,wall.first,wall.second)<clearance*clearance) return false;
-    } else if (nearEdge(polygon)) return false;
-    for (const auto& ring : blocked) if (nearEdge(ring)) return false;
-    if (space) for (const auto& ring:space->blocked) if (nearEdge(ring)) return false;
+    if (room.space) {
+        for (const auto& wall : room.space->walls)
+            if (tooClose(wall.first, wall.second)) return false;
+    } else if (nearEdge(room.polygon)) return false;
+    for (const auto& ring : room.blocked) if (nearEdge(ring)) return false;
+    if (room.space) for (const auto& ring : room.space->blocked) if (nearEdge(ring)) return false;
     return true;
 }
+} // namespace
+
+bool HouseNavigationRoom::clearSegment(glm::vec2 from, glm::vec2 to) const {
+    return walkable(from) && walkable(to) && clearBetweenWalkablePoints(*this, from, to);
+}
+
 void prepareHouseNavigationVisibility(const std::shared_ptr<HouseNavigationSpace>& space) {
     HouseNavigationRoom geometry; geometry.space=space;
     std::vector<glm::vec2> candidates;
@@ -102,7 +120,7 @@ void prepareHouseNavigationVisibility(const std::shared_ptr<HouseNavigationSpace
     }
     space->links.resize(space->waypoints.size());
     for (std::size_t i=0;i<space->waypoints.size();++i) for (std::size_t j=i+1;j<space->waypoints.size();++j)
-        if (geometry.clearSegment(space->waypoints[i],space->waypoints[j])) {
+        if (clearBetweenWalkablePoints(geometry, space->waypoints[i], space->waypoints[j])) {
             const float length=glm::distance(space->waypoints[i],space->waypoints[j]);
             space->links[i].push_back({j,length}); space->links[j].push_back({i,length});
         }
@@ -149,8 +167,8 @@ std::optional<glm::vec3> HouseNavigationRoom::center(const std::vector<glm::vec2
 }
 std::vector<glm::vec3> HouseNavigationRoom::path(glm::vec2 from, glm::vec2 to) const {
     const auto world = [&](glm::vec2 p) { return glm::vec3(p.x, floor + .004f, p.y); };
-    if (clearSegment(from, to)) return {world(from), world(to)};
     if (!walkable(from) || !walkable(to)) return {};
+    if (clearBetweenWalkablePoints(*this, from, to)) return {world(from), world(to)};
     std::vector<glm::vec2> corners;
     const bool shared=space && blocked.empty();
     if (shared) corners=space->waypoints;
@@ -159,6 +177,8 @@ std::vector<glm::vec3> HouseNavigationRoom::path(glm::vec2 from, glm::vec2 to) c
     for (const auto& ring : blocked) cornerCandidates(ring, corners);
     if (space && !shared) for (const auto& ring:space->blocked) cornerCandidates(ring,corners);
     std::vector<glm::vec2> points{from, to};
+    // Shared waypoints already passed walkable() before linking. Extra
+    // room-local exclusions force fresh points and fresh validation.
     for (const auto p : corners) if (shared || walkable(p)) points.push_back(p);
     const auto none = points.size();
     std::vector<float> distance(points.size(), std::numeric_limits<float>::infinity());
@@ -178,9 +198,9 @@ std::vector<glm::vec3> HouseNavigationRoom::path(glm::vec2 from, glm::vec2 to) c
         };
         if (shared && node>=2) {
             for (const auto& link:space->links[node-2]) visit(link.to+2,link.length);
-            if (clearSegment(points[node],to)) visit(1,glm::distance(points[node],to));
+            if (clearBetweenWalkablePoints(*this, points[node], to)) visit(1,glm::distance(points[node],to));
         } else for (std::size_t next = 0; next < points.size(); ++next) {
-            if (next == node || !clearSegment(points[node], points[next])) continue;
+            if (next == node || !clearBetweenWalkablePoints(*this, points[node], points[next])) continue;
             visit(next,glm::distance(points[node],points[next]));
         }
     }

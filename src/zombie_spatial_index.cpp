@@ -98,6 +98,14 @@ void ZombieSpatialIndex::update(std::size_t id, glm::vec3 feet) {
 
 void ZombieSpatialIndex::query(glm::vec3 center, double radius, std::vector<std::size_t>& candidates) const {
     candidates.clear();
+    visitQueryBuckets(center, radius, [&](const auto& bucket) {
+        candidates.insert(candidates.end(), bucket.begin(), bucket.end());
+    });
+    std::sort(candidates.begin(), candidates.end());
+}
+
+void ZombieSpatialIndex::visitQueryBuckets(glm::vec3 center, double radius,
+                                          const std::function<void(const std::vector<std::size_t>&)>& visit) const {
     if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z) ||
         std::isnan(radius) || radius < 0) return;
     const Cell low{std::floor((static_cast<double>(center.x) - radius) / cellSize),
@@ -105,23 +113,19 @@ void ZombieSpatialIndex::query(glm::vec3 center, double radius, std::vector<std:
     const Cell high{std::floor((static_cast<double>(center.x) + radius) / cellSize),
                     std::floor((static_cast<double>(center.z) + radius) / cellSize)};
     const double width = high.x - low.x + 1, depth = high.z - low.z + 1;
-    const auto append = [&](const std::vector<std::size_t>& bucket) {
-        candidates.insert(candidates.end(), bucket.begin(), bucket.end());
-    };
     // Huge/loud queries inspect occupied cells rather than walking an enormous
     // empty rectangle. Infinity means all candidates, without overflowing loops.
     if (std::isfinite(width * depth) && width * depth <= static_cast<double>(cells_.size())) {
         for (std::size_t x = 0; x < static_cast<std::size_t>(width); ++x)
             for (std::size_t z = 0; z < static_cast<std::size_t>(depth); ++z) {
                 const auto found = cells_.find({low.x + static_cast<double>(x), low.z + static_cast<double>(z)});
-                if (found != cells_.end()) append(found->second);
+                if (found != cells_.end()) visit(found->second);
             }
     } else {
         for (const auto& entry : cells_)
             if (entry.first.x >= low.x && entry.first.x <= high.x &&
-                entry.first.z >= low.z && entry.first.z <= high.z) append(entry.second);
+                entry.first.z >= low.z && entry.first.z <= high.z) visit(entry.second);
     }
-    std::sort(candidates.begin(), candidates.end());
 }
 
 double ZombieSpatialIndex::distanceSquared(glm::vec2 center, Cell cell) {

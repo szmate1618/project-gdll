@@ -15,8 +15,10 @@ VisibilityBounds box(glm::vec3 center, glm::vec3 half = glm::vec3(0.5f)) { retur
 viewer::ZombieVisibilityStats compare(viewer::ZombieVisibility& groups, const std::vector<VisibilityBounds>& bounds,
                                      const std::vector<bool>& active, const viewer::Frustum& camera, const viewer::Frustum* light = nullptr,
                                      bool cameraCulling = true, const viewer::Frustum* flashlight = nullptr,
-                                     const VisibilityBounds* cameraRegion = nullptr) {
-    std::vector<viewer::ZombieVisibilityResult> actual, expected;
+                                     const VisibilityBounds* cameraRegion = nullptr,
+                                     std::vector<viewer::ZombieVisibilityResult>* reuse = nullptr) {
+    std::vector<viewer::ZombieVisibilityResult> local, expected;
+    auto& actual = reuse ? *reuse : local;
     const auto stats = groups.query(camera, light, cameraCulling, actual, flashlight, cameraRegion);
     // Independent full population query is the original rendering predicate.
     for (std::size_t id = 0; id < bounds.size(); ++id) {
@@ -382,6 +384,46 @@ void changingVisibilityDensity() {
     compare(groups, bounds, active, camera, nullptr, true, &light);
 }
 
+void reusedDenseResults() {
+    // Keep the output vector across calls as the renderer does. One group
+    // straddles the camera region even when its entire frustum test passes.
+    std::vector<VisibilityBounds> bounds(8199, box({40, 0, 1}));
+    std::vector<bool> active(bounds.size(), true);
+    std::vector<viewer::ZombieVisibilityResult> visible;
+    viewer::ZombieVisibility groups;
+    groups.reset(bounds.size());
+    bounds[0] = box({1, 0, 1});
+    bounds[64] = box({8, 0, 1});
+    bounds[128] = box({4.5f, 0, 1}); // Touches the near face at x = 5.
+    bounds.back() = box({100, 0, 1});
+    for (auto id = bounds.size(); id-- > 0;) groups.update(id, bounds[id]);
+    const viewer::Frustum camera(glm::ortho(-10.f, 110.f, -10.f, 10.f, -10.f, 10.f));
+    const viewer::Frustum sun(glm::ortho(-10.f, 10.f, -10.f, 10.f, -10.f, 10.f));
+    const viewer::Frustum flashlight(glm::ortho(90.f, 110.f, -10.f, 10.f, -10.f, 10.f));
+    const auto region = box({30, 0, 0}, {25, 10, 10});
+    compare(groups, bounds, active, camera, nullptr, true, nullptr, nullptr, &visible);
+    compare(groups, bounds, active, camera, &sun, true, &flashlight, &region, &visible);
+    // Keep a dense union while each frustum in turn clips the first group.
+    const viewer::Frustum partial(glm::ortho(-10.f, 4.f, -10.f, 10.f, -10.f, 10.f));
+    compare(groups, bounds, active, partial, &camera, true, &partial, nullptr, &visible);
+    compare(groups, bounds, active, camera, &partial, true, &flashlight, nullptr, &visible);
+    groups.erase(64);
+    active[64] = false;
+    bounds.back() = box({2, 0, 1});
+    groups.update(bounds.size() - 1, bounds.back());
+    compare(groups, bounds, active, camera, &flashlight, false, &sun, &region, &visible);
+    // A dense prediction must also produce a correct sparse or empty list.
+    compare(groups, bounds, active, sun, nullptr, true, nullptr, nullptr, &visible);
+    compare(groups, bounds, active, camera, nullptr, true, nullptr, nullptr, &visible);
+    compare(groups, bounds, active, flashlight, nullptr, true, nullptr, nullptr, &visible);
+    compare(groups, bounds, active, camera, &sun, true, &flashlight, nullptr, &visible);
+    groups.reset(1);
+    bounds.resize(1);
+    active.resize(1);
+    groups.update(0, bounds.front());
+    compare(groups, bounds, active, camera, nullptr, true, nullptr, nullptr, &visible);
+}
+
 void largeCrowdRejectsGroups() {
     std::vector<VisibilityBounds> bounds(10000);
     std::vector<bool> active(bounds.size(), true);
@@ -468,6 +510,7 @@ int main() {
         randomViewsMatchFullScan();
         orderingRetainsMasksAcrossDigitBoundaries();
         changingVisibilityDensity();
+        reusedDenseResults();
         largeCrowdRejectsGroups();
         rayQueriesUseExistingRefittedBounds();
         std::cout << "Zombie visibility tests passed\n";

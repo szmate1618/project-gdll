@@ -21,6 +21,10 @@ public:
     void erase(std::size_t id);
     std::size_t population() const { return locations_.size(); }
     void query(glm::vec3 center, double radius, std::vector<std::size_t>& candidates) const;
+    // Same conservative rectangle as query(), before sorting. Buckets are
+    // borrowed for the callback and may be visited in any order.
+    void visitQueryBuckets(glm::vec3 center, double radius,
+                           const std::function<void(const std::vector<std::size_t>&)>& visit) const;
     // Visit occupied cells nearest first by their horizontal box distance.
     // Members retain bucket order; a false visitor result stops immediately.
     // This orders cells, never the complete actor population. Eligibility and

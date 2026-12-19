@@ -31,7 +31,7 @@ can replay movement too; an application frame is not a universal query epoch.
 | Current navmesh polygon | `ZombieNavigation::follow`; navigation refreshes, about 10 Hz for distant scenario movement including physical fallback; nearby movement and numerical recovery can refresh every step | Immutable navmesh spatial index; destination polygon retained; certified coverage regions retain the current polygon | Reuse the current polygon only while geometric containment remains proven; cross-boundary moves retain a complete fallback. |
 | Navmesh segment coverage | `Mesh::segmentClear`; scenario velocity validation, waypoint shortcuts, numerical corner handling and final physical movement guard | Exact same-polygon endpoint tests, certified convex coverage rectangles, plus the last exact validated X/Z step | Reuse an identical step or a segment wholly inside a certified rectangle; leaving coverage uses a full check. Route invalidation clears certificates. |
 | Tree trunks near the steering horizon | `CollisionWorld::nearbyTrunks`; scenario follow when a nonzero preferred velocity is available | Separate trunk BVH, bounded padded TrunkCandidates per scenario actor, preallocated output and overflow detection; Detour skips sampling when no obstacles exist | Cached static trunk IDs retain original BVH order and are filtered for current height/range. World changes or movement outside coverage refresh the cache; overflow uses the BVH. |
-| Player-proximity zombie activation | `ZombieLayer::updateBehaviorImpl`; per update, per supplied player | Shared 20 m zombie grid, candidate deduplication for multiple players, then exact range checks | Reuse covered grid buckets or a conservative candidate superset. Activation is a player-centered query, not one query issued by every zombie. |
+| Player-proximity zombie activation | `ZombieLayer::updateBehaviorImpl` per update | Standalone uses a sorted 20 m grid query. Multiplayer marks each player's grid candidates in a shared bitset, then visits IDs in ascending order for exact range checks. | Overlapping players still visit shared buckets. Preserve the union of their conservative search rectangles and the exact 3D activation checks. |
 | Player visibility and attack visibility | `sampleZombieSight`, `CollisionWorld::lineOfSight`; scheduled active behavior observations and close-range attack checks | FOV/range rejection; scene and trunk BVHs; live door/box queries. Perception normally uses staggered 0.1/0.2/1 s periods; attack checks use 0.1 s | Existing observation schedules already reuse sight state. Exact visibility cannot be shared solely because two zombies occupy the same cell; rays and occluder poses differ. |
 | Automatic sleep guard watch | `SleepGuardWatch::update`; immediately on entry, then every 5 simulated seconds per guard | Existing living-zombie index; exact 50–100 m day/night range; nearest 20 candidates; approach-velocity rejection before at most 20 head visibility rays | Retain the per-guard observation deadline and scratch storage. Sample authoritative head poses only for selected incoming actors; never scan the complete population or use a stale rendered pose. |
 | Sleep noise wake-ups | `SleepPlan::hearNoise`; once per emitted authoritative noise, per sleeper/guard until someone hears it | At most eight player ear positions; distance-only attenuation; strictly above 30 dB received level; no scene rays or crowd scan | Dispatch the same event once to the audience-filtered AI handlers and sleep logic. Zombie-impact and door-break player-only events must never feed back into AI hearing. |
@@ -241,13 +241,10 @@ covered bucket discovery is worth measuring, while retaining each distinct
 range/height test. Audio and undergrowth already amortize queries; their existing
 cadences should not be replaced with eager per-frame queries without evidence.
 
-There is also simple call duplication to investigate before adding cache storage:
-`updateBehaviorImpl` queries the default player's activation region, then queries
-every supplied player when the multiplayer player list is present. That includes
-the first player again; sorting/deduplication removes duplicate IDs only after
-both searches. Interaction selection similarly repeats the chosen box/door ray
-inside its handler. Preserve event and activation behavior when removing either
-duplication. Neither requires a population-wide precomputation pass.
+Interaction selection repeats the chosen box or door ray inside its handler.
+Investigate reusing that result while preserving event behavior. The
+[multiplayer activation measurements](benchmarks/crowd-and-interiors-2026-12-19.md)
+cover the separate change that removed the extra search for the first player.
 
 For each proposed cache record discovery calls, index-node/bucket visits, emitted
 candidates, exact tests, cache builds/reuses/fallbacks, memory and total update

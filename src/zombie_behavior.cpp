@@ -1,6 +1,7 @@
 #include "zombie_update_profile.hpp"
 #include "zombie_behavior.hpp"
 #include "simulation_clock.hpp"
+#include "source_id_bits.hpp"
 #include "noise.hpp"
 #include "zombie_chase.hpp"
 #include "zombie_attack.hpp"
@@ -535,16 +536,18 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
     }
     // The small expansion keeps the broad phase conservative around float
     // distance rounding. Activation still uses the original exact predicate.
-    spatialIndex_.query(player.feet, activationDistance + 0.0001, spatialCandidates_);
+    constexpr double searchRadius = activationDistance + .0001;
     if (players) {
-        std::vector<std::size_t> nearby;
-        for (const auto& p : *players) {
-            spatialIndex_.query(p.feet, activationDistance + .0001, nearby);
-            spatialCandidates_.insert(spatialCandidates_.end(), nearby.begin(), nearby.end());
-        }
-        std::sort(spatialCandidates_.begin(), spatialCandidates_.end());
-        spatialCandidates_.erase(std::unique(spatialCandidates_.begin(), spatialCandidates_.end()), spatialCandidates_.end());
-    }
+        // The list already includes the primary player. Combine overlapping
+        // buckets once per update and keep creation in stable source order.
+        activationBits_.assign(source_id_bits::wordCount(spatialIndex_.population()), 0);
+        for (const auto& p : *players)
+            spatialIndex_.visitQueryBuckets(p.feet, searchRadius, [&](const auto& bucket) {
+                for (const auto id : bucket) source_id_bits::mark(activationBits_, id);
+            });
+        spatialCandidates_.clear();
+        source_id_bits::forEach(activationBits_, [&](std::size_t id) { spatialCandidates_.push_back(id); });
+    } else spatialIndex_.query(player.feet, searchRadius, spatialCandidates_);
     behaviorStats_.activationCandidates = spatialCandidates_.size();
     for (const auto id : spatialCandidates_) {
         auto& instance = instances[id];
