@@ -200,6 +200,7 @@ public:
     void updateVegetationBlasts(const std::vector<GrenadeExplosion>& explosions);
     void setExplosionLights(const std::vector<MuzzleFlashLight>& lights);
 
+    void setCabinWaterDepth(std::optional<float> depth) { cabinWaterDepth_ = depth; }
     // Remote driver IDs add headlights using the same live poses as the cars.
     void updateVehicles(const VehicleLayer& vehicles, std::optional<std::size_t> driver = {},
                         const std::vector<std::size_t>& remoteDrivers = {});
@@ -760,6 +761,7 @@ private:
     std::vector<std::array<glm::vec3, 3>> waterTriangles_;
     VisibilityIndex waterIndex_;
     std::vector<std::size_t> waterCandidates_;
+    std::optional<float> cabinWaterDepth_;
     float waterImmersion_ = 0.f;
     void recordWaterFaces(std::size_t source, const Primitive& mesh, const DrawGPU& draw,
                           std::vector<VisibilityBounds>& bounds);

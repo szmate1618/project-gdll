@@ -38,6 +38,8 @@ void VehicleReplication::append(const viewer::VehicleLayer& vehicles, std::uint6
             entry.state.brakeLights = pose.brakeLights;
             entry.state.reverseLights = pose.reverseLights;
             entry.state.damage = pose.damage.bits;
+            entry.state.cabinFill = pose.water.fill;
+            entry.state.stalled = pose.water.stalled;
             for (std::size_t wheel = 0; wheel < pose.wheels.size(); ++wheel)
                 entry.state.wheels[wheel] = {glm::vec3(pose.wheels[wheel][3]),
                     glm::normalize(glm::quat_cast(glm::mat3(pose.wheels[wheel])))};

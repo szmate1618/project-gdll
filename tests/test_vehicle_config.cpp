@@ -235,6 +235,22 @@ int main(int argc, char** argv) {
         require(!valid.empty(), "Missing config fixture");
         powertrainDefinitions(valid, path);
         const auto write = [&](const std::string& text) { std::ofstream file(path); file << text; };
+        auto water = valid;
+        const auto waterStart = water.find("[water]");
+        require(waterStart != std::string::npos, "Missing water fixture");
+        water.erase(waterStart, water.find("[dimensions]",waterStart) - waterStart);
+        write(water);
+        const auto defaults = viewer::loadVehicleConfig(path).water;
+        require(!defaults.intake && defaults.airVolumeM3 == 0, "Legacy car lost automatic water settings");
+        write(water + "\n[water]\nfill_seconds = 17\ndrain_seconds = 30\ndamage_leak = 0.5\n");
+        const auto rates = viewer::loadVehicleConfig(path).water;
+        require(rates.fillSeconds == 17 && rates.drainSeconds == 30 && rates.damageLeak == .5f,
+                "Vehicle water rates were ignored");
+        for (const std::string field : {"fill_seconds = 0", "drain_seconds = nan", "air_volume_m3 = -2",
+                                        "front_fraction = 1", "damage_leak = -1", "intake = [0,5,0]"}) {
+            write(water + "\n[water]\n" + field);
+            rejects([&] { viewer::loadVehicleConfig(path); });
+        }
         auto oldDrive = valid;
         const auto driveStart = oldDrive.find("[drivetrain]");
         const auto driveEnd = oldDrive.find("[suspension]", driveStart);

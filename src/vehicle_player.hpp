@@ -14,6 +14,12 @@ glm::vec3 vehicleSeat(const VehicleLayer& cars, std::size_t car, std::size_t sea
 struct VehicleSeatRef { std::size_t car = 0, seat = 0; };
 std::optional<VehicleSeatRef> vehicleEntry(const VehicleLayer& cars, glm::vec3 eye, const CollisionWorld& world,
     const std::function<bool(std::size_t, std::size_t)>& available = {});
+inline bool vehicleMouthSubmerged(const VehicleLayer& cars, std::size_t car, glm::vec3 eye) {
+    const auto level = vehicleCabinLevel(cars.config(car), cars.pose(car));
+    return level && *level > eye.y - PlayerWater::mouthBelowEye;
+}
+std::optional<FPSState> vehicleExitState(const VehicleLayer& cars, std::size_t car, std::size_t seat,
+                                        const CollisionWorld& world, const FPSController& player);
 std::string vehicleEntryLabel(const VehicleLayer& cars, const VehicleSeatRef& entry);
 std::vector<glm::vec3> vehicleExits(const VehicleLayer& cars, std::size_t car,
                                   const CollisionWorld& world, const FPSConfig& config, std::size_t seat = 0);
@@ -24,6 +30,9 @@ public:
     bool driving() const { return occupied() && seat_ == 0; }
     std::size_t seat() const { return seat_; }
     bool thirdPerson() const { return thirdPerson_; }
+    // Only first-person occupants use the cabin waterline instead of the lake.
+    std::optional<float> cameraWaterDepth(const VehicleLayer& cars) const;
+    std::string exitPrompt(const VehicleLayer& cars) const;
     bool toggle(VehicleLayer& cars, CameraRig& rig, const CollisionWorld& world);
     bool toggleThirdPerson(const VehicleLayer& cars, Camera& camera, const CollisionWorld& world);
     void updateCamera(const VehicleLayer& cars, Camera& camera, const CollisionWorld& world);

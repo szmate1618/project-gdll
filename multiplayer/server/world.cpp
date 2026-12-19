@@ -534,7 +534,10 @@ void World::step() {
             if (seated) {
                 vehicleSeats_.drive(id, command);
                 vehicleSeats_.updateSeat(id, player.controller, player.camera);
-                player.controller.updateSeated(tickSeconds / inputs, command.movement, *scene_.collision);
+                const bool submerged = viewer::vehicleMouthSubmerged(*scene_.vehicles, vehicleSeats_.car(id),
+                                                                     player.controller.eyePosition());
+                player.controller.updateSeated(tickSeconds / inputs, command.movement, *scene_.collision, submerged);
+                player.vitals.drown(player.controller.drowningDamage());
                 playerVelocity = scene_.vehicles->velocity(vehicleSeats_.car(id));
                 if (command.slot >= 4) command.slot = static_cast<std::uint8_t>(player.weapons.slot());
                 command.objectHandling = command.crafting = command.right = command.throwHeld = false;
@@ -757,7 +760,7 @@ void World::step() {
     scene_.zombies.prepareWoundPhysics(tickSeconds, now, &physicsScene_);
     scene_.physics->step(tickSeconds, [&](float seconds) {
         scene_.dogs.prepareRagdolls(physicsScene_,scene_.doors.get());
-        scene_.vehicles->beforeStep(seconds);
+        scene_.vehicles->beforeStep(seconds, &scene_.collision->water());
         viewer::prepareVehicleScene(*scene_.vehicles, physicsScene_);
         for (const auto i : scene_.vehicles->simulatedCars()) {
             scene_.doors->activateNear(scene_.vehicles->pose(i).chassis.center, 10);
@@ -862,9 +865,12 @@ void World::step() {
     }
     for (const auto& [id, player] : players_) {
         if (!sleepPlan_.state().inSleepSession(id)) continue;
+        const auto car = vehicleSeats_.car(id);
+        const bool waterThreat = car != noVehicle ? scene_.vehicles->pose(car).water.fill > 0 :
+            player.controller.water().swimming || player.controller.mouthSubmerged(*scene_.collision);
         if (player.vitals.health() <= 0 || player.vitals.damageEvents() != player.sleepDamageEvents)
             sleepPlan_.wake(viewer::SleepWakeReason::Damage, now);
-        else if (player.controller.water().swimming || player.controller.mouthSubmerged(*scene_.collision) ||
+        else if (waterThreat ||
                  (sleepPlan_.state().asleep(id) &&
                   viewer::sleepThreatNearby(&scene_.zombies, player.controller.feet(), sleepThreatCandidates_)))
             sleepPlan_.wake(viewer::SleepWakeReason::Threat, now);

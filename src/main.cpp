@@ -927,7 +927,7 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int) {
             app.weapons.cancelTrigger(); app.interaction.cancel(); app.proneToggleQueued = false;
             while (app.rig.camera().viewMode() != viewer::Camera::ViewMode::original)
                 app.rig.camera().cycleViewMode();
-            std::cout << (app.driver.occupied() ? (app.driver.driving() ? "Driving: WASD, Space brake, Enter exit when stopped\n" : "Passenger: mouse look, Alt camera, Enter exit when stopped\n") : "Left vehicle\n");
+            std::cout << (app.driver.occupied() ? (app.driver.driving() ? "Driving: WASD, Space brake, Enter exit on foot or swim out\n" : "Passenger: mouse look, Alt camera, Enter exit on foot or swim out\n") : "Left vehicle\n");
         } else std::cout << "Enter needs a nearby stopped car, or a clear exit beside a stopped car\n";
         return;
     }
@@ -1251,7 +1251,12 @@ void moveCamera(AppState& app, float dt) {
     const auto held = [&](int key) { return app.keys[static_cast<std::size_t>(key)] ? 1.0f : 0.0f; };
     const float lean = app.capture && viewer::hudShowsGameplay(app.hudScreen) ? held(GLFW_KEY_E) - held(GLFW_KEY_Q) : 0;
     if (app.driver.occupied()) {
-        app.rig.restSeated(dt);
+        const auto eye = app.driver.eyePosition(*app.cars);
+        app.rig.restSeated(dt, viewer::vehicleMouthSubmerged(*app.cars, *app.driver.car(), eye));
+        if (app.vitals.drown(app.rig.player().drowningDamage())) {
+            app.rig.setMovementHealth(app.vitals.healthState());
+            app.lastDamageSeconds = viewer::SimulationClock::instance().seconds();
+        }
         app.driver.updateCamera(*app.cars, app.rig.camera(), app.world);
         app.driver.updateLean(dt, lean, *app.cars, app.rig.camera(), app.world);
         return;
@@ -2693,7 +2698,7 @@ int run(const Options& options) {
             }
             dogs.prepareRagdolls(physicsScene,&doors);
             playerBody.beforeStep(step);
-            cars.beforeStep(step);
+            cars.beforeStep(step, &collision.water());
             viewer::prepareVehicleScene(cars, physicsScene);
             for (const auto i : cars.simulatedCars()) {
                 doors.activateNear(cars.pose(i).chassis.center, 10);
@@ -2758,9 +2763,11 @@ int run(const Options& options) {
                 }
             }
             if (sleepPlan.state().asleep(1)) {
+                const bool waterThreat = app.driver.occupied() ? cars.pose(*app.driver.car()).water.fill > 0 :
+                    app.rig.player().water().swimming || app.rig.player().mouthSubmerged(collision);
                 if (app.vitals.damageEvents() != sleepDamageEvents || app.vitals.health() <= 0)
                     sleepPlan.wake(viewer::SleepWakeReason::Damage, simulationClock.seconds());
-                else if (app.rig.player().water().swimming || app.rig.player().mouthSubmerged(collision) ||
+                else if (waterThreat ||
                          viewer::sleepThreatNearby(zombies ? &*zombies : nullptr, app.rig.player().feet(), sleepThreatCandidates))
                     sleepPlan.wake(viewer::SleepWakeReason::Threat, simulationClock.seconds());
             }
@@ -2836,6 +2843,7 @@ int run(const Options& options) {
         renderer.updateBoxes(boxes);
         if (doodads) renderer.updateDoodads(*doodads);
         renderer.updateVehicles(cars, app.driver.car());
+        renderer.setCabinWaterDepth(app.driver.cameraWaterDepth(cars));
         fireEffects.receive(grenades.molotovImpacts(simulationClock.seconds()),simulationClock.seconds(),
             simulationClock.seconds(),simulationClock.seconds(),
             {collision,physics,zombies ? &*zombies : nullptr,&dogs,&doors,app.displayedAnimationSeconds});
@@ -2946,8 +2954,10 @@ int run(const Options& options) {
         hudState.forward = app.rig.camera().direction();
         hudState.position = app.driver.occupied() ? app.driver.eyePosition(cars) : app.rig.camera().position();
         hudState.yawDegrees = viewCamera.yawDegrees();
-        hudState.movement = app.driver.occupied() ? (app.driver.driving() ? "DRIVING" : "PASSENGER") :
-            !app.rig.walking() ? "FREE FLY" : viewer::movementStatus(app.rig.player());
+        if (app.driver.occupied() && app.rig.player().water().breath == viewer::PlayerWater::fullBreath)
+            hudState.movement = app.driver.driving() ? "DRIVING" : "PASSENGER";
+        else if (app.rig.walking() || app.driver.occupied()) hudState.movement = viewer::movementStatus(app.rig.player());
+        else hudState.movement = "FREE FLY";
         hudState.mode = app.handling() ? "OBJECT HANDLING" : app.weapons.slot() >= viewer::punchSlot ? "SKILL" : "ITEM";
         const auto velocity = app.driver.car() ? cars.velocity(*app.driver.car()) : app.playerVelocity;
         hudState.speedMetersPerSecond = !app.driver.occupied() && !app.rig.walking() && dt > 0 ?
@@ -2968,7 +2978,7 @@ int run(const Options& options) {
         if (const auto* timing = app.weaponSwitch.timing()) hudState.weaponSwitchDuration = timing->total();
         hudState.reloadRemaining = app.weaponReload.remaining(simulationClock.seconds());
         hudState.reloadDuration = app.weaponReload.duration();
-        if (app.driver.occupied()) hudState.prompt = "Enter: exit vehicle";
+        if (app.driver.occupied()) hudState.prompt = app.driver.exitPrompt(cars);
         else if (app.interaction.charging()) hudState.prompt = "Release F: throw / push";
         else if (app.interaction.grabbedWindow()) hudState.prompt = "Drag up to push or down to pull the window";
         else if (app.interaction.grabbing()) hudState.prompt = "Right-drag: rotate; F: throw; G: backpack; H: equip";

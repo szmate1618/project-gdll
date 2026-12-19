@@ -9,6 +9,11 @@
 
 namespace viewer {
 struct VehicleCollision;
+class WaterWorld;
+struct VehicleWaterState {
+    float fill = 0; // Fraction of the cabin height occupied by water.
+    bool stalled = false;
+};
 // Runtime meters, Y up; the car's local forward is -Z, wheel axle is X.
 // Parked cars use one static compound. Four suspension points carry four
 // rolling tires, or six on the Ural with a tandem pair on each rear point.
@@ -18,7 +23,9 @@ struct VehiclePose {
     std::array<glm::mat4, 4> wheels; // Suspension centers and spin, FL/FR/RL/RR.
     bool brakeLights = false, reverseLights = false;
     VehicleDamage damage{};
+    VehicleWaterState water{};
 };
+std::optional<float> vehicleCabinLevel(const VehicleConfig& config, const VehiclePose& pose);
 class VehicleLayer {
 public:
     explicit VehicleLayer(std::shared_ptr<PhysicsWorld> world, std::vector<VehicleConfig> types = {VehicleConfig{}});
@@ -60,7 +67,7 @@ public:
     void drive(std::size_t car, float throttle, float steering, bool brake);
     // Wake parked cars in moving vehicles' swept bounds, then update controls.
     // Run before nearby scene/door preparation and each shared fixed solve.
-    void beforeStep(float seconds);
+    void beforeStep(float seconds, const WaterWorld* water = nullptr);
     std::array<WheelTraction, 4> wheelTraction(std::size_t car) const; // Per suspension point, combined on tandems.
     int groundedWheels(std::size_t car) const; // Actual supported tires, 0 to 6.
     bool overlaps(glm::vec3 minimum, glm::vec3 maximum) const;

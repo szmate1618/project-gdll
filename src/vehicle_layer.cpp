@@ -1,5 +1,6 @@
 #include "vehicle_layer.hpp"
 #include "vehicle_physics.hpp"
+#include "water_world.hpp"
 #include "vehicle_collision.hpp"
 #include "vehicle_steering.hpp"
 #include "vehicle_drivetrain.hpp"
@@ -29,6 +30,7 @@ struct VehicleLayer::Impl {
     std::shared_ptr<PhysicsWorld> world;
     std::vector<VehicleConfig> types;
     std::vector<std::size_t> simulated;
+    std::size_t checkedPlacements = 0;
     std::unordered_map<std::uint64_t,std::size_t> owners;
     std::vector<VehicleCollision> collisions;
     std::vector<std::unique_ptr<VehiclePhysics>> cars;
@@ -161,6 +163,8 @@ glm::vec3 VehicleLayer::velocity(std::size_t index) const {
 }
 void VehicleLayer::setPose(std::size_t index,const VehiclePose& pose,glm::vec3 velocity) {
     impl_->cars.at(index)->setPose(pose,velocity);
+    // Mission restarts may reposition an already parked vehicle.
+    impl_->checkedPlacements = std::min(impl_->checkedPlacements,index);
 }
 glm::vec3 VehicleLayer::pointVelocity(std::size_t index, glm::vec3 p) const {
     const auto& car=*impl_->cars.at(index);
@@ -197,14 +201,36 @@ void VehicleLayer::drive(std::size_t index, float throttle, float steering, bool
     c.steering = std::isfinite(steering) ? std::clamp(steering, -1.f, 1.f) : 0;
     c.brake = brake;
 }
-void VehicleLayer::beforeStep(float seconds) {
+void VehicleLayer::beforeStep(float seconds, const WaterWorld* water) {
     if (!std::isfinite(seconds) || seconds <= 0) return;
     const float gravity = std::abs(b3World_GetGravity(impl_->world->id()).y);
+    // Water is static. Check new parked placements once, including submerged
+    // starts, without polling the parked fleet on each solve.
+    if (water && !water->empty()) {
+        while (impl_->checkedPlacements < count()) {
+            const auto id = impl_->checkedPlacements++;
+            if (simulating(id)) continue;
+            const auto& car = *impl_->cars[id];
+            const auto bounds = b3Body_ComputeAABB(car.body);
+            if (!water->overlaps(vector(bounds.lowerBound), vector(bounds.upperBound))) continue;
+            // A sloping creek's bounds can also cover a dry bank or a bridge.
+            const auto wetWheel = [&](const auto& wheel) {
+                auto p = glm::vec3(wheel[3]);
+                p.y -= car.config.tireRadius;
+                return water->immersion(p) > 0;
+            };
+            if (water->immersion(vector(b3Body_GetPosition(car.body))) > 0 ||
+                std::any_of(car.storedWheels.begin(), car.storedWheels.end(), wetWheel))
+                impl_->activate(id);
+        }
+    }
     impl_->activateInTravel(seconds);
     for(std::size_t active=0;active<impl_->simulated.size();) {
         const auto id=impl_->simulated[active];
         const auto& c=impl_->cars[id];
-        if(c->canPark(seconds)) {
+        const auto wet = c->applyWater(seconds, water, gravity);
+        if (wet.changing) c->settlingSeconds = 0;
+        else if (c->canPark(seconds)) {
             impl_->park(id);
             impl_->simulated.erase(impl_->simulated.begin()+active);
             continue;
@@ -226,13 +252,16 @@ void VehicleLayer::beforeStep(float seconds) {
         // Accumulate throttle-equivalent seconds on the authority. Overheating
         // stops the engine without crushing the opposite corner or its lens.
         constexpr float overheatSeconds = 45;
-        if (c->damage.leaking() && c->driven && !c->brake && c->hotSeconds < overheatSeconds)
+        if (!c->water.stalled && c->damage.leaking() && c->driven && !c->brake && c->hotSeconds < overheatSeconds)
             c->hotSeconds += seconds * std::abs(c->throttle);
         const bool disabled = effects.power == 0 || c->hotSeconds >= overheatSeconds;
         VehiclePowertrainOutput drive;
         if (disabled) {
             c->powertrain = {};
             drive.brake = true;
+        } else if (c->water.stalled) {
+            c->powertrain = {};
+            drive.brake = c->brake;
         } else {
             drive = advanceVehiclePowertrain(c->config, c->powertrain, vehicleDrivenSpinRate(c->config, spinRates),
                 c->throttle, c->brake, glm::dot(velocity, forward), seconds);
@@ -254,8 +283,8 @@ void VehicleLayer::beforeStep(float seconds) {
             auto& traction = c->traction[i];
             traction = sampleWheelTraction(c->wheels[i], traction, seconds,
                 vehicleWheelSupportMass(c->config, station) * gravity * share);
-            traction.friction *= effects.grip[station];
-            traction.lateralFriction *= effects.grip[station];
+            traction.friction *= effects.grip[station] * wet.grip[i];
+            traction.lateralFriction *= effects.grip[station] * wet.grip[i];
             normalLoad += traction.normalForce;
             b3Shape_SetFriction(c->tireShapes[i], traction.friction);
             // Cylinder-local Y is its axle. Spinning preserves this axis;
@@ -283,7 +312,7 @@ void VehicleLayer::beforeStep(float seconds) {
             }
         }
         const auto orientation = rotation(c->body);
-        if ((orientation * glm::vec3(0, 1, 0)).y > .75f) {
+        if (!wet.floating && (orientation * glm::vec3(0, 1, 0)).y > .75f) {
             const auto assistance = vehicleCorneringAssist(c->config, c->steeringAngle,
                 glm::conjugate(orientation) * velocity, chassisAngularVelocity.y, drive.brake, c->suspensionTraction());
             const auto inverseInertia = b3Body_GetWorldInverseRotationalInertia(c->body);

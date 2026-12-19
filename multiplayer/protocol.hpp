@@ -51,7 +51,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 108; // Swimming, breath, stroke strength and oxygen deprivation.
+constexpr std::uint32_t protocolVersion = 109; // Vehicle flooding and engine stalls.
 constexpr std::size_t maxWindowUpdates = 128;
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
@@ -324,6 +324,8 @@ struct VehicleState {
     glm::vec3 velocity{0};
     bool brakeLights = false, reverseLights = false;
     std::uint16_t damage = 0;
+    float cabinFill = 0;
+    bool stalled = false;
 };
 // Zombies and vehicles are partial updates to persistent replicas; absence means
 // no update. Other entity lists retain their complete-snapshot semantics.

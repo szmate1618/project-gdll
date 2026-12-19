@@ -1144,8 +1144,33 @@ parts. The forces can roll a partly submerged object and carry it downstream.
 Light crates float, dense gear sinks and the fill level changes a container's
 mass. Weapon displacement accounts for the empty space inside the pickup
 bounds. [Loose cloth](INVENTORY.md#cloth-bindings-and-soaking) takes up water.
-Zombie and dog ragdolls receive forces on individual body segments. Vehicles
-retain their existing driving and collision rules.
+Zombie and dog ragdolls receive forces on individual body segments.
+
+### Driving and escaping in water
+
+Shallow water adds resistance at each wheel and reduces grip. As the body
+enters deeper water, buoyancy unloads the suspension. A floating car can
+pitch, roll and drift with the current. Steering and braking still work
+through tire contact, so turning the wheels in open water has little effect.
+
+After 0.6 seconds with the intake underwater, the engine stalls. The exit
+prompt shows **Engine flooded** and the percentage of the cabin filled.
+To restart, get the intake above water, let the cabin drain below 10%, and
+release the throttle for five seconds. Collision damage can still disable
+the engine independently.
+
+A closed Corolla floats for roughly 25 seconds in deep water in the test
+basin. Submerged windows and crushed doors speed up flooding. The kei truck
+loses buoyancy sooner, and the Ural's cargo bed traps too little air to
+support its weight. An abandoned car continues to flood and sink. See the
+[vehicle settings](../vehicles/README.md#water).
+
+Each occupant can breathe until the rising cabin water reaches their mouth.
+First-person fog follows the cabin level. The chase camera follows the water
+outside, and switching views preserves your breath. Press **Enter** to escape
+through a clear side opening into deep water, even while the car is moving.
+You keep your remaining air and inherit the car's motion at the opening.
+If the nearest exit is obstructed, the game tries the other seats' exits.
 
 ## Mapped guardrails
 
@@ -2639,8 +2664,9 @@ and lowers the equipped weapon.
 Mouse look follows chassis turns. In third person it orbits the car from above,
 and the camera pulls closer when a wall, tree trunk or prop blocks the view.
 Returning to first person restores the seat view. Exiting resets to first person.
-Enter exits only below 1.5 m/s and only when a clear, supported standing position
-is available beside the car. Free-fly/walking mode switching, weapon firing,
+On land, Enter exits below 1.5 m/s when a clear, supported standing position
+is available beside the car. [Deep water](#driving-and-escaping-in-water)
+also allows a swimming exit. Free-fly/walking mode switching, weapon firing,
 grabbing and weapon selection are suspended while seated.
 
 Each [vehicle collision profile](../src/vehicle_collision.cpp) follows the
@@ -2670,7 +2696,8 @@ exposed cars whose chassis centers lie within the blast radius, applying one
 outward impulse per car using its total configured mass. Throwing a grenade
 against a car without detonating it leaves the parked representation intact.
 Unoccupied cars brake after driver exit, disconnect, or environmental activation
-and retain detailed physics until supported and settled for half a second, then
+and retain detailed physics until flooding or draining stops and the car has
+settled on a support for half a second, then
 return to static contacts without changing their poses. Explicit gameplay
 impulses can also activate detailed physics temporarily.
 Only detailed vehicles trigger nearby terrain/door preparation and physical
@@ -3020,7 +3047,7 @@ fires. Seated lean ignores vehicle hull collision.
 | [While swimming](#wading-swimming-and-diving) | Hold Ctrl to descend, Space to rise or Shift for faster strokes. At a bank, press W + Space to climb. |
 | Shift + W + Space | Catch a [high ledge](../tasks/player-locomotion.md#ledge-grabs) |
 | S or Left Ctrl while hanging | Let go and fall |
-| Enter | Enter a nearby stopped car from walking mode; exit beside it when stopped and clear |
+| Enter | Enter a nearby stopped car, exit onto clear ground at low speed, or escape into deep water |
 | Ctrl (hold) | Crouch on the ground; tuck legs in the air without lowering the camera |
 | C | Toggle prone in walking mode; an airborne press waits for landing |
 | F3 | Open / close Health: vitals, body injuries and medical supplies |

@@ -65,6 +65,15 @@ void validateVehicleConfig(const VehicleConfig& c) {
             throw std::runtime_error("Wheels must be ordered front-left, front-right, rear-left, rear-right");
     const auto& s = c.suspension;
     const auto within = [](float v, float low, float high) { return std::isfinite(v) && v >= low && v <= high; };
+    const auto& water = c.water;
+    if (!within(water.airVolumeM3, 0, .003f*c.weightKg) || !within(water.frontFraction, .25f, .75f) ||
+        !within(water.fillSeconds, 1, 600) || !within(water.drainSeconds, 1, 600) ||
+        !within(water.damageLeak, 0, 10))
+        throw std::runtime_error("Invalid vehicle water displacement or flood rates");
+    if (water.intake && (!within(water.intake->x, -.5f*c.dimensions.x, .5f*c.dimensions.x) ||
+                         !within(water.intake->y, -vehiclePivotHeight, c.dimensions.y-vehiclePivotHeight) ||
+                         !within(water.intake->z, -.5f*c.dimensions.z, .5f*c.dimensions.z)))
+        throw std::runtime_error("Invalid vehicle intake position");
     if (!within(s.frontFrequencyHz, .8f, 3.5f) || !within(s.rearFrequencyHz, .8f, 3.5f) ||
         !within(s.frontDampingRatio, .2f, 1.5f) || !within(s.rearDampingRatio, .2f, 1.5f) ||
         !within(s.compressionTravel, .03f, .3f) || !within(s.droopTravel, .03f, .3f) ||
@@ -137,6 +146,15 @@ VehicleConfig loadVehicleConfig(const std::filesystem::path& path) {
         const auto read = [&](const toml::table& section, const char* key, float& value) {
             if (section.contains(key)) value = static_cast<float>(required<double>(section, key));
         };
+        if (const auto* water = optionalTable("water")) {
+            auto& w = c.water;
+            read(*water, "air_volume_m3", w.airVolumeM3);
+            read(*water, "front_fraction", w.frontFraction);
+            read(*water, "fill_seconds", w.fillSeconds);
+            read(*water, "drain_seconds", w.drainSeconds);
+            read(*water, "damage_leak", w.damageLeak);
+            if (water->contains("intake")) w.intake = vector(*water, "intake");
+        }
         if (const auto* engine = optionalTable("engine")) {
             auto& e = c.engine;
             read(*engine, "idle_rpm", e.idleRpm); read(*engine, "redline_rpm", e.redlineRpm);

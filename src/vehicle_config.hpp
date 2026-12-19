@@ -19,6 +19,12 @@ struct VehicleSeatConfig {
 struct VehicleCabinConfig {
     glm::vec3 center, halfExtents; // Chassis-local meters, excluding the lower body.
 };
+struct VehicleWaterConfig {
+    // Effective trapped air when dry. Default is scaled to passenger car mass.
+    float airVolumeM3 = 0, frontFraction = .5f;
+    float fillSeconds = 52, drainSeconds = 18, damageLeak = 1;
+    std::optional<glm::vec3> intake;
+};
 struct VehicleSuspensionConfig {
     // Body ride frequencies (cycles/s), not the wheel joint's effective-mass frequencies.
     float frontFrequencyHz = 1.6f, rearFrequencyHz = 1.7f;
@@ -53,6 +59,7 @@ struct VehicleConfig {
     std::optional<float> chassisHalfHeight;
     // Cab-over trucks need a forward cabin; absent preserves the sedan fit.
     std::optional<VehicleCabinConfig> cabin;
+    VehicleWaterConfig water;
     VehicleSuspensionConfig suspension;
     VehicleDriveLayout driveLayout = VehicleDriveLayout::All;
     VehicleEngineConfig engine;

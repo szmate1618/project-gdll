@@ -48,7 +48,7 @@ void VehiclePlayback::push(std::uint64_t tick, const std::vector<VehicleState>& 
         seen[state.id] = true;
         if (state.id < cars_.size() && cars_[state.id].latest.type != state.type)
             throw std::runtime_error("Vehicle type changed during session");
-        if (!finite(state.velocity) || !valid(state.chassis) ||
+        if (!(state.cabinFill >= 0 && state.cabinFill <= 1) || !finite(state.velocity) || !valid(state.chassis) ||
             !std::all_of(state.wheels.begin(), state.wheels.end(), [](const auto& wheel) { return valid(wheel); }))
             throw std::runtime_error("Invalid replicated vehicle pose");
         count = std::max(count, std::size_t(state.id) + 1);
@@ -100,6 +100,7 @@ void VehiclePlayback::apply(viewer::VehicleLayer& vehicles, double serverTick) {
         pose.brakeLights = state.brakeLights;
         pose.reverseLights = state.reverseLights;
         pose.damage.bits = state.damage;
+        pose.water = {state.cabinFill, state.stalled};
         pose.chassis.center = state.chassis.center + state.velocity * static_cast<float>(age);
         pose.chassis.rotation = glm::normalize(turn * state.chassis.rotation);
         for (std::size_t wheel = 0; wheel < pose.wheels.size(); ++wheel)

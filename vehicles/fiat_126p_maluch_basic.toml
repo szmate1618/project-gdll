@@ -3,6 +3,10 @@ seat_count = 4
 # Initial gameplay mass in kilograms; tune for the vehicle asset.
 weight_kg = 650.0
 
+[water]
+front_fraction = 0.45
+intake = [0.0, 0.08, 1.05]
+
 # Length reference and measured uniformly fitted bounds, including mirrors.
 # See assets/vehicles/DIMENSIONS.md for provenance and variant assumptions.
 [dimensions]

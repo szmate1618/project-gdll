@@ -18,6 +18,8 @@ public:
     // F9 preserves a clear camera position and falls; an explicit eye requests
     // safe ground placement (used by --fps/--spawn). Failed transitions are atomic.
     bool enterWalking(std::optional<glm::vec3> preferredEye = std::nullopt);
+    // Adopt a collision-checked vehicle exit without searching for another spawn.
+    void resumeWalking(const FPSState& state);
     void enterFreeFly();
     void frame(float aspect);
     PlayerLanding update(float dt, float forward, float right, float up, bool run, bool jump,
@@ -32,7 +34,7 @@ public:
     void setMovementHealth(const PlayerHealth& health) { player_.setMovementHealth(health); }
     void setMovementAttributes(const PlayerAttributes& attributes) { player_.setMovementAttributes(attributes); }
     void setEquipmentMassKg(float kilograms) { player_.setEquipmentMassKg(kilograms); }
-    void restSeated(float dt) { player_.restSeated(dt); }
+    void restSeated(float dt, bool submerged = false) { player_.restSeated(dt, submerged); }
     CameraMode mode() const { return mode_; }
     bool walking() const { return mode_ == CameraMode::Walking; }
     bool hasPlayer() const { return hasPlayer_; }

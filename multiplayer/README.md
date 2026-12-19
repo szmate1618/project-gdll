@@ -736,7 +736,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 108. Rebuild both client and server together.
+The current wire protocol is version 109. Rebuild both client and server together.
 Movement checkpoints carry swimming state, breath, time toward the next
 hypoxia injury, arm strength for strokes and whether a climb started in water.
 The client replays dives using the command's camera pitch. The server owns
@@ -1040,8 +1040,9 @@ suppresses this fallback. Walk beside a car's configured entry point and press
 Enter to enter the indicated free seat. Up to
 four clients share one car in distinct seats; the front-left seat drives. The
 window title shows the car name and available seat inside its configured radius.
-WASD drives, Space brakes, Enter
-exits below 1.5 m/s when there is a clear standing position, and Alt toggles
+WASD drives and Space brakes. Enter exits below 1.5 m/s onto clear ground
+or through a clear side opening into [deep water](../docs/VIEWER.md#driving-and-escaping-in-water)
+even when the vehicle is moving. Alt toggles
 first/third person for any occupied seat. Home releases/recaptures the mouse; F12 opens/closes Settings.
 Both drivers and passengers can select firearms with the hotbar or mouse wheel,
 confirm with left click, reload with R, scope with right click, and fire in either
@@ -1233,6 +1234,12 @@ Driver and passenger cameras follow their seats on the same displayed car,
 including the driver's third-person view, with local mouse look and world-up
 camera orientation. Position and orientation extrapolation hold at 250 ms of
 unconfirmed motion if updates stop arriving.
+The server simulates tire drag, buoyancy, cabin flooding and engine stalls.
+Vehicle snapshots carry cabin fill and the stall flag, including changes
+while stationary. Each passenger's movement checkpoint preserves breath
+through seat updates and swimming exits. Clients use the replicated cabin
+level to predict breath. The server applies hypoxia damage.
+
 No vehicle physics runs on the client. New snapshots directly correct the
 prediction, so abrupt motion changes can jump.
 

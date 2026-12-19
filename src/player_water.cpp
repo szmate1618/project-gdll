@@ -44,16 +44,15 @@ glm::vec3 FPSController::swim(float dt, const FPSInput& input, float surface, gl
 }
 
 bool FPSController::mouthSubmerged(const CollisionWorld& world) const {
-    return world.water().immersion(eyePosition() - glm::vec3(0,.09f,0)) > 0;
+    return world.water().immersion(eyePosition() - glm::vec3(0,PlayerWater::mouthBelowEye,0)) > 0;
 }
 
-void FPSController::breathe(float dt, const FPSInput& input, const CollisionWorld& world) {
-    if (!mouthSubmerged(world)) {
+void FPSController::breathe(float dt, bool submerged, bool effort) {
+    if (!submerged) {
         water_.breath = std::min(PlayerWater::fullBreath,water_.breath + 4*dt);
         water_.distress = 0;
         return;
     }
-    const bool effort = input.run && (input.forward || input.right || input.jump || input.crouch);
     water_.breath = std::max(0.f, water_.breath - dt*(1 + .5f*effort + .5f*exertion_.exhaustion()));
     if (water_.breath > 0) return;
     water_.distress += dt;

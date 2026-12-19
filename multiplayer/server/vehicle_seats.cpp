@@ -28,13 +28,12 @@ void VehicleSeats::leave(std::uint32_t player) {
 bool VehicleSeats::toggle(std::uint32_t player, viewer::FPSController& controller, viewer::Camera& camera) {
     const auto occupied = car(player);
     if (occupied != noVehicle) {
-        const auto& config = controller.config();
-        for (const auto feet : viewer::vehicleExits(*scene_.vehicles, occupied, *scene_.collision, config, seat(player))) {
-            if (!controller.spawn(feet + glm::vec3(0, config.eyeHeight, 0), *scene_.collision)) continue;
-            leave(player); camera.setPosition(controller.eyePosition());
-            return true;
-        }
-        return false;
+        const auto exit = viewer::vehicleExitState(*scene_.vehicles, occupied, seat(player), *scene_.collision, controller);
+        if (!exit) return false;
+        controller.restoreMovement(*exit);
+        leave(player);
+        camera.setPosition(controller.eyePosition());
+        return true;
     }
     const auto nearest = viewer::vehicleEntry(*scene_.vehicles, camera.position(), *scene_.collision,
         [&](std::size_t car, std::size_t seat) {
@@ -70,6 +69,8 @@ void VehicleSeats::updateSeat(std::uint32_t player, viewer::FPSController& contr
     const auto eye = viewer::vehicleSeat(*scene_.vehicles, vehicle, seat(player));
     viewer::FPSState seated;
     seated.exertion = controller.exertion();
+    seated.water = controller.water();
+    seated.water.swimming = false;
     seated.accumulator = controller.movementState().accumulator;
     seated.lean = controller.lean();
     seated.bodyYawDegrees = camera.yawDegrees();

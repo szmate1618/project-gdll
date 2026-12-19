@@ -77,6 +77,45 @@ void remoteHeadlights(const viewer::Model& model) {
     renderer.writeScreenshot("vehicle-remote-headlights-turned.ppm");
     viewer::Renderer::checkErrors("remote vehicle headlights");
 }
+void floodedCabin() {
+    viewer::Model model; model.materials.push_back({});
+    interior_fixture::quad(model, {-30,0,-30},{-30,0,30},{30,0,30},{30,0,-30}, "terrain");
+    interior_fixture::quad(model, {-20,2,-20},{-20,2,20},{20,2,20},{20,2,-20}, "water_surface_test");
+    interior_fixture::bounds(model);
+    viewer::CollisionWorld world(model);
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::VehicleLayer cars(physics);
+    cars.add({0,.68f,0});
+    cars.add({-1,.68f,-6},1.2f);
+    world.setVehicles(&cars);
+    viewer::Camera camera;
+    viewer::VehiclePlayer driver;
+    driver.followCar(0,cars,camera);
+    camera.setOrientation(-90,-10);
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.resize(width,height);
+    renderer.setShadows(false);
+    renderer.setHaze(false);
+    const auto render = [&] {
+        renderer.updateVehicles(cars,driver.car());
+        renderer.setCabinWaterDepth(driver.cameraWaterDepth(cars));
+        renderer.render(camera);
+        return renderer.cameraAtmosphere().density;
+    };
+    require(render() == 0, "Dry air pocket used exterior water fog");
+    const auto dry = pixel(camera,{-1,.7f,-6});
+    renderer.writeScreenshot("vehicle-cabin-air.ppm");
+    auto pose = cars.pose(0);
+    pose.water = {1,true};
+    cars.setPose(0,pose,{});
+    require(render() > 0 && glm::length(pixel(camera,{-1,.7f,-6})-dry) > 20,
+            "Flooded cabin did not tint the first-person view");
+    renderer.writeScreenshot("vehicle-cabin-flooded.ppm");
+    require(driver.toggleThirdPerson(cars,camera,world) && camera.position().y > 2 && render() == 0,
+            "Chase camera inherited submerged seat fog");
+    viewer::Renderer::checkErrors("vehicle cabin water");
+}
+
 void run() {
     viewer::Model model; model.materials.push_back({});
     interior_fixture::quad(model, {-50, 0, -50}, {-50, 0, 50}, {50, 0, 50}, {50, 0, -50}, "terrain");
@@ -151,6 +190,7 @@ void run() {
     require(depth == GL_TRUE, "Vehicle rendering must restore opaque depth writes");
     viewer::Renderer::checkErrors("vehicle box, tires, lights and shadow passes");
     remoteHeadlights(model);
+    floodedCabin();
 }
 }
 int main() {

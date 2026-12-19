@@ -1517,6 +1517,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 renderer.resize(renderWidth, renderHeight); renderer.updateDoors(*scene.doors); renderer.updateBoxes(*scene.boxes);
                 renderer.updateVehicles(*scene.vehicles, in.driver.car(),
                     multiplayer::remoteHeadlightVehicles(snapshots.players(), self));
+                renderer.setCabinWaterDepth(in.driver.cameraWaterDepth(*scene.vehicles));
                 const auto dayNightTint = viewer::dayNightDisplayTint(lighting);
                 renderer.setDayNightLighting(lighting);
                 if (!in.inSleepSession) renderer.updateZombies(scene.zombies);
@@ -1582,7 +1583,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     hudState.mapPlayers.push_back({{position.x, position.z}, player.yaw,
                         "PLAYER " + std::to_string(player.id), false});
                 }
-                hudState.movement = in.driver.occupied() ? (in.driver.driving() ? "DRIVING" : "PASSENGER") :
+                hudState.movement = in.driver.occupied() && prediction.controller().water().breath == viewer::PlayerWater::fullBreath ?
+                    (in.driver.driving() ? "DRIVING" : "PASSENGER") :
                     viewer::movementStatus(prediction.controller());
                 hudState.mode = in.handling() ? "OBJECT HANDLING" : in.equippedSlot >= viewer::punchSlot ? "SKILL" : "ITEM";
                 if (const auto car = in.driver.car()) {
@@ -1642,7 +1644,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     hudState.prompt = ownState.arena->finished ? "Run ended / Esc: mission menu" :
                         ownState.health<=0 ? "You are down / Team still fighting / Esc: mission menu" : "Reference axe / Left-drag: chop / Right click: thrust";
                 }
-                else if (in.driver.occupied()) hudState.prompt = "Enter: exit vehicle";
+                else if (in.driver.occupied()) hudState.prompt = in.driver.exitPrompt(*scene.vehicles);
                 else if (in.handling())
                     hudState.prompt = "Hold left: drag; right-drag: rotate; F: throw; G: backpack; H: equip";
                 if (birds.ready() && prediction.ready() && !in.driver.occupied() && ownState.health > 0) {

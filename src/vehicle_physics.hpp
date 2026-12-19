@@ -25,6 +25,11 @@ struct VehiclePhysics {
     // Quiet cars return no query so suspension jitter cannot wake a parked fleet.
     std::optional<b3AABB> sweptBounds(float seconds) const;
     bool canPark(float seconds);
+    struct WaterContact {
+        std::array<float, 6> grip{1,1,1,1,1,1};
+        bool floating = false, changing = false;
+    };
+    WaterContact applyWater(float seconds, const WaterWorld* surfaces, float gravity);
 
     PhysicsWorld& world;
     const VehicleConfig& config;
@@ -44,6 +49,8 @@ struct VehiclePhysics {
     glm::vec3 replicatedVelocity{0};
     VehiclePowertrainState powertrain;
     VehicleDamage damage;
+    VehicleWaterState water;
+    float intakeSeconds = 0, recoverySeconds = 0;
     float hotSeconds = 0; // Accumulated time under power with a crushed radiator.
     float throttle = 0, steering = 0, steeringAngle = 0;
     float settlingSeconds = 0;

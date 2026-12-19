@@ -1170,11 +1170,14 @@ void payload(Wire& w, Snapshot& s) {
 
     w.list(s.vehicles, maxVehicles, [&](VehicleState& v) {
         w.integer(v.id); w.integer(v.type); w.vector(v.velocity);
-        std::uint8_t lamps = (v.brakeLights ? 1 : 0) | (v.reverseLights ? 2 : 0);
-        w.integer(lamps);
-        if (lamps > 3) throw std::runtime_error("Invalid vehicle lights");
-        v.brakeLights = (lamps & 1) != 0;
-        v.reverseLights = (lamps & 2) != 0;
+        std::uint8_t flags = (v.brakeLights ? 1 : 0) | (v.reverseLights ? 2 : 0) | (v.stalled ? 4 : 0);
+        w.integer(flags);
+        if (flags > 7) throw std::runtime_error("Invalid vehicle flags");
+        v.brakeLights = (flags & 1) != 0;
+        v.reverseLights = (flags & 2) != 0;
+        v.stalled = (flags & 4) != 0;
+        w.number(v.cabinFill);
+        if (!(v.cabinFill >= 0 && v.cabinFill <= 1)) throw std::runtime_error("Invalid vehicle cabin fill");
         w.integer(v.damage);
         const auto pose = [&](RigidPose& p) {
             w.vector(p.center);

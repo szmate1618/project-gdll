@@ -71,6 +71,7 @@ struct PlayerVault {
 };
 
 struct PlayerWater {
+    static constexpr float mouthBelowEye = .09f;
     static constexpr float fullBreath = 25.f; // Resting seconds.
     float breath = fullBreath;
     float distress = 0; // Seconds toward the next oxygen deprivation damage event.
@@ -122,8 +123,8 @@ public:
     FPSState movementState() const;
     void restoreMovement(const FPSState& state);
     // Sitting has no movement/collision step but still decays load and recovers stamina.
-    void restSeated(float dt);
-    void updateSeated(float dt, const FPSInput& input, const CollisionWorld& world);
+    void restSeated(float dt, bool submerged = false);
+    void updateSeated(float dt, const FPSInput& input, const CollisionWorld& world, bool submerged = false);
     void restSleeping(float dt);
     void standGuard(float dt);
     void setDayLengthSeconds(double seconds);
@@ -182,7 +183,7 @@ private:
     void updateStance(float dt, bool crouch, const CollisionWorld& world);
     glm::vec3 updateHorizontalMovement(float dt, const FPSInput& input, float wading, glm::vec2 current);
     glm::vec3 swim(float dt, const FPSInput& input, float surface, glm::vec2 current);
-    void breathe(float dt, const FPSInput& input, const CollisionWorld& world);
+    void breathe(float dt, bool submerged, bool effort);
     float baseMovementSpeed(bool run, float forward, float right) const;
 
     FPSConfig config_;

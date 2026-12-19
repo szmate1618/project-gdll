@@ -430,7 +430,9 @@ void FPSController::setEquipmentMassKg(float kilograms) {
     equipmentMassKg_ = kilograms;
 }
 
-void FPSController::restSeated(float dt) {
+void FPSController::restSeated(float dt, bool submerged) {
+    drowningDamage_ = 0;
+    water_.swimming = false;
     noises_.clear();
     if (!std::isfinite(dt) || dt <= 0) return;
     vault_.reset();
@@ -440,13 +442,14 @@ void FPSController::restSeated(float dt) {
     accumulator_ += std::min(dt, 1.f);
     while (accumulator_ + 1.0e-9 >= static_cast<double>(config_.fixedDt)) {
         exertion_.decay(config_.fixedDt, config_.exertion);
+        breathe(config_.fixedDt, submerged, false);
         exertion_.advance(config_.fixedDt, false, config_.exertion.seatedRecoveryMultiplier, config_.exertion,
             attributes_.baseStats());
         accumulator_ -= config_.fixedDt;
     }
 }
-void FPSController::updateSeated(float dt, const FPSInput& input, const CollisionWorld& world) {
-    restSeated(dt);
+void FPSController::updateSeated(float dt, const FPSInput& input, const CollisionWorld& world, bool submerged) {
+    restSeated(dt, submerged);
     bodyYawDegrees_ = std::remainder(input.yawDegrees, 360.f);
     lean_ = updatePlayerLean(lean_, input.lean, dt, feet_ + glm::vec3(0, eyeHeight(), 0),
         eyeHeight(), bodyYawDegrees_, world, true);
@@ -537,7 +540,8 @@ PlayerLanding FPSController::update(float dt, const FPSInput& input, const Colli
         step(config_.fixedDt, input, world, jumpQueued_, landing);
         lean_ = posture_ > 1 || vault_ ? 0 : updatePlayerLean(lean_, input.lean, config_.fixedDt,
             feet_ + glm::vec3(0, eyeHeight(), 0), eyeHeight(), bodyYawDegrees_, world);
-        breathe(config_.fixedDt,input,world);
+        const bool effort = input.run && (input.forward || input.right || input.jump || input.crouch);
+        breathe(config_.fixedDt, mouthSubmerged(world), effort);
         const auto emitted = noiseEmitter_.update(config_.fixedDt, before, {feet_, grounded_},
             input.run && stance_ == PlayerStance::Standing);
         noises_.insert(noises_.end(), emitted.begin(), emitted.end());

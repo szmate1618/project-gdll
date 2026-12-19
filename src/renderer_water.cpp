@@ -44,7 +44,7 @@ void Renderer::updateWaterImmersion(glm::vec3 eye) {
         if (triangleHeightAtXZ(t[0], t[1], t[2], eye.x, eye.z, height))
             depth = std::max(depth, height - eye.y);
     }
-    const float immersion = glm::smoothstep(0.f, .15f, depth);
+    const float immersion = glm::smoothstep(0.f, .15f, cabinWaterDepth_.value_or(depth));
     if (distantCache_ && immersion != waterImmersion_) distantCache_->invalidate();
     waterImmersion_ = immersion;
 }

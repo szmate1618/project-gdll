@@ -3,6 +3,12 @@ seat_count = 2
 # Empty 1990 Acty 4WD SDX reference; generic stylized asset, not an exact replica.
 weight_kg = 710.0
 
+[water]
+air_volume_m3 = 0.79
+front_fraction = 0.64
+fill_seconds = 22.0
+intake = [0.0, 0.04, 0.6]
+
 # Acty 4WD SDX reference fit; full mesh bounds include mirrors.
 # See assets/vehicles/DIMENSIONS.md for the reference and authored proportions.
 [dimensions]

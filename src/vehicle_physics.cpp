@@ -246,7 +246,7 @@ void VehiclePhysics::park() {
 }
 VehiclePose VehiclePhysics::pose(std::size_t index) const {
     VehiclePose result{{index, position(body), inertiaHalfExtents(config), rotation(body)}, storedWheels,
-                       brakeLights, reverseLights, damage};
+                       brakeLights, reverseLights, damage, water};
     if (detailed) for (std::size_t i = 0; i < 4; ++i) {
         // The four published poses use the carrier center and the leading
         // tire's rotation for each tandem pair, as expected by the renderer.
@@ -266,6 +266,8 @@ void VehiclePhysics::setPose(const VehiclePose& pose, glm::vec3 velocity) {
         return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z) &&
             std::isfinite(glm::length(q)) && std::abs(glm::length(q) - 1) < .001f;
     };
+    if (!(pose.water.fill >= 0 && pose.water.fill <= 1))
+        throw std::invalid_argument("Invalid vehicle cabin fill");
     if (!valid(pose.chassis.center, pose.chassis.rotation) || !valid(velocity, glm::quat(1, 0, 0, 0)))
         throw std::invalid_argument("Invalid replicated vehicle pose");
     for (const auto& wheel : pose.wheels) if (!valid(glm::vec3(wheel[3]), glm::quat_cast(glm::mat3(wheel))))
@@ -298,6 +300,11 @@ void VehiclePhysics::setPose(const VehiclePose& pose, glm::vec3 velocity) {
     if (!detailed) fitParkedTires(pose.chassis.center,pose.chassis.rotation);
     replicatedVelocity = velocity;
     setLights(pose.brakeLights, pose.reverseLights);
+    if (water.fill != pose.water.fill || water.stalled != pose.water.stalled) {
+        water = pose.water;
+        ++revision;
+    }
+    intakeSeconds = recoverySeconds = 0;
     if (damage.bits != pose.damage.bits) {
         damage = pose.damage;
         hotSeconds = 0;

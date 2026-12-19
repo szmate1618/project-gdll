@@ -23,13 +23,18 @@ Options options(const char* asset) {
     Options result; result.map = asset; result.trees = result.forests = false; result.zombieCount = 0;
     return result;
 }
-void openGround(Scene& scene) {
+void openGround(Scene& scene, float water = 0) {
     viewer::Model model; viewer::Primitive p;
     for (const glm::vec3 point : {glm::vec3(-120, 0, -120), {-120, 0, 120}, {120, 0, 120}, {120, 0, -120}}) {
         viewer::Vertex vertex; vertex.position = point; p.vertices.push_back(vertex);
     }
     p.indices = {0, 1, 2, 0, 2, 3}; model.primitives.push_back(p);
     viewer::DrawInstance draw; draw.name = "terrain"; model.draws.push_back(draw);
+    if (water > 0) {
+        for (auto& vertex : p.vertices) vertex.position.y = water;
+        model.primitives.push_back(p);
+        model.draws.push_back({1,glm::mat4(1),"water_surface_test"});
+    }
     model.boundsMin = {-120, 0, -120}; model.boundsMax = {120, 8, 120};
     scene.model = std::move(model);
     scene.doors = std::make_unique<viewer::DoorLayer>(std::vector<viewer::DoorPanel>{}, scene.physics);
@@ -45,16 +50,23 @@ void protocolChecks() {
     Snapshot s; s.vehicles.push_back({});
     s.vehicles[0].chassis.center = {2, .8f, -5};
     s.vehicles[0].wheels[0].rotation = glm::angleAxis(.7f, glm::vec3(1, 0, 0));
-    for (unsigned flags = 0; flags < 4; ++flags) {
+    for (unsigned flags = 0; flags < 8; ++flags) {
         auto& car = s.vehicles[0];
         car.brakeLights = (flags & 1) != 0;
         car.reverseLights = (flags & 2) != 0;
+        car.stalled = (flags & 4) != 0;
+        car.cabinFill = flags / 7.f;
         car.damage = static_cast<std::uint16_t>(0xe4b1u + flags);
         const auto received = wire(s).vehicles.at(0);
+        require(received.stalled == car.stalled && received.cabinFill == car.cabinFill,
+                "Vehicle water state did not survive the wire");
         require(received.damage == car.damage, "Vehicle panel damage did not survive the wire");
         require(received.brakeLights == car.brakeLights && received.reverseLights == car.reverseLights,
                 "Vehicle lamp switches did not survive the wire");
     }
+    s.vehicles[0].cabinFill = 1.1f;
+    rejects([&] { encode(s); }, "Impossible cabin fill accepted");
+    s.vehicles[0].cabinFill = 0;
     PlayerState p; p.id = 1; p.vehicle = 0; p.seat = 0; s.players.push_back(p);
     const auto copy = wire(s);
     require(copy.players[0].vehicle == 0 && copy.vehicles[0].chassis.center == s.vehicles[0].chassis.center &&
@@ -230,6 +242,51 @@ void seatedExertion(const Options& o) {
     require(seats.toggle(1, controller, camera), "Rested player must exit the parked car");
     require(controller.exertion().stamina == exertion.stamina && controller.exertion().strain == exertion.strain &&
             controller.exertion().load == exertion.load, "Exiting a car must preserve exertion");
+}
+void floodedPassenger(const Options& o) {
+    Scene scene(o), client(o);
+    openGround(scene,5);
+    scene.vehicles->add({0,.68f,0});
+    const auto& seat = scene.vehicles->config(0).seats[1];
+    scene.spawnEye = scene.vehicles->pose(0).chassis.center + seat.entryPosition + glm::vec3(.6f,0,0);
+    World world(scene);
+    const auto id = world.join();
+    Prediction prediction;
+    prediction.reconcile(world.snapshot(id).players.front(),*client.collision);
+    Command enter; enter.enterVehicle = true;
+    world.submit(id,Commands{{prediction.advance(enter,*client.collision)}});
+    for (int i=0; i<6; ++i) world.step();
+    const auto seated = world.snapshot(id).players.front();
+    require(seated.vehicle == 0 && seated.seat == 1 && seated.movement.water.breath == viewer::PlayerWater::fullBreath,
+            "Exterior water reached the passenger before cabin flooding");
+    auto pose = scene.vehicles->pose(0);
+    pose.water = {1,true};
+    scene.vehicles->setPose(0,pose,{});
+    for (int i=0; i<120; ++i) world.step();
+    const auto snapshot = wire(world.snapshot(id));
+    const auto& player = snapshot.players.front();
+    require(player.movement.water.breath < 23.1f && !player.movement.water.swimming,
+            "Server seat updates reset breath or activated swimming in the cabin");
+    Snapshots playback;
+    const auto now = double(snapshot.tick)/60;
+    playback.push(snapshot,now);
+    playback.apply(client,now);
+    const auto water = client.vehicles->pose(0).water;
+    require(water.stalled && water.fill == 1 && !client.vehicles->simulating(0),
+            "Replica failed to adopt the authoritative flood state");
+    prediction.reconcile(player,*client.collision);
+    prediction.advance({},*client.collision);
+    require(prediction.controller().water().breath < player.movement.water.breath,
+            "Client predicted air in the flooded passenger seat");
+    for (int i=0; i<60*25; ++i) world.step();
+    const auto trapped = world.snapshot(id).players.front();
+    require(trapped.health < 1 && trapped.movement.water.breath == 0, "Trapped passenger avoided hypoxia");
+    enter.sequence = 2;
+    world.submit(id,Commands{{enter}});
+    for (int i=0; i<6; ++i) world.step();
+    const auto escaped = wire(world.snapshot(id)).players.front();
+    require(escaped.vehicle == noVehicle && escaped.movement.water.swimming && escaped.movement.water.breath == 0,
+            "Emergency escape lost the passenger's breath state");
 }
 void leaningAndFiring(const Options& o) {
     Scene scene(o); openGround(scene); scene.vehicles->add({0,.8f,0});
@@ -642,7 +699,7 @@ int main(int argc, char** argv) {
             std::cout << "Multiplayer kei truck entry, two-seat limit, driving and late-join checks passed\n";
             return 0;
         }
-        protocolChecks();
+        protocolChecks(); floodedPassenger(o);
         acknowledgedUpdates(o); seatedExertion(o); leaningAndFiring(o); seatedGunSelection(o); chaseCameraAim(o); ownershipAndDriving(o); passengerOnly(o); keiTruck(o); passengers(o);
         extrapolation(o); zombieImpacts(o); physicsParity(o); environmentalActivation(o); parkedPopulation(o,argv[2]);
         std::cout << "Multiplayer vehicle ownership, physics, late join, timeout, camera and wire checks passed\n";

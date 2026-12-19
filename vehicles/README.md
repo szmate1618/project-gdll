@@ -14,6 +14,7 @@ at startup; the default spawned car uses `toyota_corolla_1999.toml`.
 | `[dimensions].body_width_m` (optional) | Body width excluding mirrors, used for chassis collision and inertia; absent uses `width_m` |
 | `[chassis].half_height_m` (optional) | Half-height of the inertia box about the shared pivot. Defaults to the scaled car fit |
 | `[cabin]` (optional) | Chassis-local `center` and `half_extents` in meters for a cab-over vehicle; absent preserves the scaled sedan fit |
+| `[water]` (optional) | [Displacement, intake location, flooding and draining](#water) |
 | `[suspension]` (optional) | Body ride frequencies, damping, loaded travel, chassis center of mass and axle weight distribution; see below |
 | `[drivetrain].layout` (optional table) | `fwd`, `rwd`, or `awd`; absent table preserves the legacy `awd` default |
 | `[engine]` (optional) | RPM limits, launch RPM, torque curve in N·m and throttle-release engine braking |
@@ -171,6 +172,29 @@ shift thresholds and reverse limits are validated together. A malformed optional
 table is an error, rather than silently falling back to defaults. Definitions
 are loaded once per session and participate in multiplayer content fingerprints;
 restart the viewer/server/client together after editing them.
+
+## Water
+
+These are gameplay estimates. The authority evaluates ten buoyancy points on
+the chassis and separate tire contacts, including all six Ural tires. Trapped
+air provides most of the lift. The remaining solid parts displace water equal
+to 30% of the vehicle mass. Pitch and roll change immersion at each point.
+
+Each field in `[water]` is optional.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `air_volume_m3` | 0 (automatic) | Dry trapped air in m³. Automatic gives 1.45 litres per kg. Use smaller values for open cargo beds. The maximum is 3 litres per kg. |
+| `front_fraction` | 0.5 | Fraction of full displacement ahead of the center, counting half the middle row. Range 0.25–0.75. |
+| `intake` | 0.05 m above the pivot, 36% of vehicle length forward | Engine air intake as chassis-local `[x, y, z]` in metres. The rear-engine Fiats use positive Z. |
+| `fill_seconds` | 52 | Nominal empty-to-full time at the base leak rate. Submerged window seals and damaged doors increase the rate. |
+| `drain_seconds` | 18 | Full-to-empty time on dry land. Both times accept 1–600 seconds. |
+| `damage_leak` | 1 | Additional base leak rates per damage level at the worst submerged door. Range 0–10. |
+
+Water rises toward the exterior surface in a horizontal plane within the
+cab. Trucks use the configured `[cabin]` bounds. Passenger cars use seat rows,
+body width and roof height. The engine stalls independently of cabin fill.
+See [driving and escape controls](../docs/VIEWER.md#driving-and-escaping-in-water).
 
 ## Suspension and tire grip
 

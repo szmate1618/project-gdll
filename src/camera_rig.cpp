@@ -27,15 +27,18 @@ bool CameraRig::enterWalking(std::optional<glm::vec3> preferredEye) {
     state.injuryMovement = player_.movementState().injuryMovement;
     state.attributes = player_.movementState().attributes;
     state.equipmentMassKg = player_.movementState().equipmentMassKg;
-    candidate.restoreMovement(state);
-    player_ = candidate;
-    hasPlayer_ = true;
-    camera_.setPosition(player_.eyePosition());
-    mode_ = CameraMode::Walking;
+    resumeWalking(state);
     const auto feet = player_.feet();
     std::cout << "Camera mode: FPS walking; feet (" << feet.x << ", " << feet.y << ", " << feet.z
               << "); eye height " << player_.config().eyeHeight << " m\n";
     return true;
+}
+
+void CameraRig::resumeWalking(const FPSState& state) {
+    player_.restoreMovement(state);
+    hasPlayer_ = true;
+    camera_.setPosition(player_.eyePosition());
+    mode_ = CameraMode::Walking;
 }
 
 void CameraRig::enterFreeFly() {

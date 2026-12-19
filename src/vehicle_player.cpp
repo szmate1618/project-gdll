@@ -51,6 +51,8 @@ std::vector<glm::vec3> vehicleExits(const VehicleLayer& cars, std::size_t car,
         const auto ground = world.groundAt(preferred.x, preferred.z, preferred.y - 2, preferred.y + .5f);
         if (!ground || ground->normal.y < .707f) continue;
         const glm::vec3 feet(preferred.x, ground->height + .005f, preferred.z);
+        // Deep exits are checked at the opening, never snapped down to the bed.
+        if (world.water().immersion(feet) >= .67f*config.height) continue;
         if (!world.lineOfSight(vehicleSeat(cars, car, seat), feet + glm::vec3(0, config.eyeHeight, 0))) continue;
         bool clear = true;
         for (const auto& c : world.contacts(feet, config.radius, config.height))
@@ -59,6 +61,83 @@ std::vector<glm::vec3> vehicleExits(const VehicleLayer& cars, std::size_t car,
     }
     return exits;
 }
+std::optional<FPSState> vehicleExitState(const VehicleLayer& cars, std::size_t car, std::size_t seat,
+                                        const CollisionWorld& world, const FPSController& player) {
+    const auto& config = player.config();
+    const auto previous = player.movementState();
+    FPSState exit;
+    exit.attributes = previous.attributes;
+    exit.exertion = previous.exertion;
+    exit.injuryMovement = previous.injuryMovement;
+    exit.equipmentMassKg = previous.equipmentMassKg;
+    exit.bodyYawDegrees = previous.bodyYawDegrees;
+    exit.water = previous.water;
+    exit.water.swimming = false;
+    const auto box = cars.pose(car).chassis;
+    const auto& seats = cars.config(car).seats;
+    const auto eye = vehicleSeat(cars, car, seat);
+    // Allow escape from drifting cars as soon as the door reaches deep water.
+    // Probe at both door and window height, including the high side after a roll.
+    for (std::size_t offset = 0; offset < seats.size(); ++offset) {
+        const auto& door = seats.at((seat + offset) % seats.size());
+        const auto outward = box.rotation * glm::vec3(door.exitPosition.x < 0 ? -1 : 1,0,0);
+        for (float height : {door.exitPosition.y, door.eyePosition.y}) {
+            auto local = door.exitPosition;
+            local.y = height;
+            const auto opening = box.center + box.rotation*local;
+            const auto column = world.waterColumn(opening.x, opening.z);
+            if (!column || column->depth() < .67f*config.height || opening.y < column->bed) continue;
+            const auto sill = box.center + box.rotation*glm::vec3(local.x, .32f-vehiclePivotHeight, local.z);
+            if (std::min(sill.y,opening.y) > column->surface.height) continue;
+            const float crouchEye = config.crouchHeight - (config.height-config.eyeHeight);
+            // With a door facing up, place the swimmer's center at the opening
+            // so their feet clear the side panel instead of hanging through it.
+            const float offsetY = glm::mix(crouchEye,.5f*config.crouchHeight,std::max(0.f,outward.y));
+            const float y = std::clamp(opening.y-offsetY, column->bed+.01f, column->surface.height-.5f*config.height);
+            const glm::vec3 feet(opening.x,y,opening.z);
+            if (!world.lineOfSight(eye, feet + glm::vec3(0,crouchEye,0)) ||
+                world.insideBuilding(feet,config.radius,config.crouchHeight)) continue;
+            bool clear = true;
+            for (const auto& c : world.contacts(feet,config.radius,config.crouchHeight))
+                if (c.depth > .002f) clear = false;
+            if (!clear) continue;
+            const auto velocity = cars.pointVelocity(car,opening);
+            exit.feet = feet;
+            exit.water.swimming = true;
+            exit.stance = exit.takeoffStance = PlayerStance::Crouched;
+            exit.posture = 1;
+            exit.verticalVelocity = velocity.y;
+            exit.horizontalVelocity = {velocity.x,velocity.z};
+            return exit;
+        }
+    }
+    // Resolve the capsule's precise ground contact before the first walking
+    // tick. A delayed snap would be counted as impact velocity by the server.
+    FPSController candidate(config);
+    for (const auto feet : vehicleExits(cars, car, world, config, seat)) {
+        if (!candidate.spawn(feet + glm::vec3(0,config.eyeHeight,0), world)) continue;
+        exit.feet = candidate.feet();
+        exit.grounded = candidate.grounded();
+        exit.groundNormal = candidate.groundNormal();
+        return exit;
+    }
+    return {};
+}
+
+std::string VehiclePlayer::exitPrompt(const VehicleLayer& cars) const {
+    const auto water = cars.pose(car_.value()).water;
+    std::string status;
+    if (water.stalled) status = "Engine flooded / ";
+    if (water.fill > 0) status += "Cabin " + std::to_string(int(std::ceil(100*water.fill))) + "% full / ";
+    return status + "Enter: exit vehicle";
+}
+
+std::optional<float> VehiclePlayer::cameraWaterDepth(const VehicleLayer& cars) const {
+    if (!car_ || thirdPerson_) return {};
+    const auto level = vehicleCabinLevel(cars.config(*car_),cars.pose(*car_));
+    return level ? std::max(0.f,*level-eyePosition(cars).y) : 0.f;
+}
+
 bool placeVehicleNear(VehicleLayer& cars, const CollisionWorld& world,
                       glm::vec3 eye, glm::vec3 minimum, glm::vec3 maximum, std::size_t type) {
     const auto& definition = cars.typeConfig(type);
@@ -95,14 +174,12 @@ void prepareVehicleScene(const VehicleLayer& cars, PhysicsScene& scene) {
 }
 bool VehiclePlayer::toggle(VehicleLayer& cars, CameraRig& rig, const CollisionWorld& world) {
     if (car_) {
-        const auto& config = rig.player().config();
-        for (const auto feet : vehicleExits(cars, *car_, world, config, seat_)) {
-            if (!rig.enterWalking(feet + glm::vec3(0, config.eyeHeight, 0))) continue;
-            if (driving()) cars.setDriven(*car_, false);
-            followCar({}, cars, rig.camera());
-            return true;
-        }
-        return false;
+        const auto exit = vehicleExitState(cars, *car_, seat_, world, rig.player());
+        if (!exit) return false;
+        rig.resumeWalking(*exit);
+        if (driving()) cars.setDriven(*car_, false);
+        followCar({}, cars, rig.camera());
+        return true;
     }
     if (!rig.walking()) return false;
     const auto nearest = vehicleEntry(cars, rig.camera().position(), world);
