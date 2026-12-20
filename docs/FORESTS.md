@@ -292,10 +292,11 @@ for sight queries. Bushes do not stop bullets, melee contacts or blasts.
 All placements are made once during loading, independent of camera movement
 and patch order; no map or placement-file regeneration is required.
 
-The standalone viewer's optional `--shrub-outlines` trims empty corners
-from the three old-forest shrub cards at GPU upload. The original atlas
-and geometry still drive sight tests. This is independent of
-`--tree-card-outlines` and of mapped scrub clumps. See the [tree and
+The viewer and multiplayer client fit polygons to healthy tree canopies
+by default. Old-forest shrubs keep rectangular cards. The standalone
+viewer's optional `--shrub-outlines` trims empty corners from the three
+shrub cards at GPU upload. The original atlas and geometry still drive
+sight tests. Mapped scrub clumps are unaffected. See the [tree and
 shrub measurements](benchmarks/forest-card-outlines-2026-12-20.md).
 
 Shrubs also carry gameplay-only contact metadata. A stable 25% subset is dry;

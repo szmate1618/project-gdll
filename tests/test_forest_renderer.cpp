@@ -239,8 +239,7 @@ void checkBlastMotion(bool outlined) {
     mesh.indices = {0,1,2,0,2,3}; ground.primitives.push_back(mesh);
     ground.draws.push_back({0,glm::mat4(1),"ground"});
     viewer::Camera camera; camera.setPosition({9,7,12}); camera.setOrientation(-126.87f,-21.8f);
-    const auto setup = [outlined](viewer::Renderer& renderer) {
-        renderer.setTreeCardShape(viewer::TreeCardShape::Split,outlined);
+    const auto setup = [](viewer::Renderer& renderer) {
         renderer.setHaze(false); renderer.setGroundFog(false);
         renderer.setTreeCanopyShading(false); renderer.resize(640,480);
     };
@@ -251,6 +250,11 @@ void checkBlastMotion(bool outlined) {
         return result;
     };
     viewer::Renderer animated(ground, VIEWER_SHADER_DIR, &trees); setup(animated);
+    if (outlined) {
+        animated.render(camera);
+        require(animated.treeStats().triangles==6, "Default renderer should keep three rectangular shrub cards");
+        animated.setTreeCardShape(viewer::defaultTreeCardShape, true);
+    }
     animated.render(camera); const auto rest = pixels();
     const std::vector<viewer::GrenadeExplosion> events{{1,{-2,1,0},.1f}};
     animated.updateVegetationBlasts(events); animated.render(camera); const auto moved = pixels();
@@ -260,6 +264,7 @@ void checkBlastMotion(bool outlined) {
     const auto bend = viewer::VegetationBlastMotion(trees.instances).sample(events).at(0);
     reference.instances[0].transform = bend.transform;
     viewer::Renderer expected(ground, VIEWER_SHADER_DIR, &reference); setup(expected);
+    if (outlined) expected.setTreeCardShape(viewer::defaultTreeCardShape, true);
     expected.render(camera);
     require(pixels() == moved, "Animated cards or sun shadows differ from the shared transformed geometry");
     animated.updateVegetationBlasts(events); animated.render(camera);

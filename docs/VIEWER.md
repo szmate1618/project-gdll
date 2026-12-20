@@ -927,28 +927,30 @@ shading leaves hidden behind nearer branches. Both passes share the same
 visible instances, wind, card rotations and masks. The colour pass writes
 the final depth. Distant captures and shadow maps keep their original draws.
 
-Healthy broadleaf and pine upright cards are analyzed once during upload. A
-strong-green foliage test and row-width test locate the start of the narrow
-lower trunk region; four source texels of padding protect the split. The upper
-quad keeps its full width, while the lower quad encloses the trunk/root texels,
-with four texels of horizontal padding. Isolated alpha below 16/255 is ignored
-(or a lower threshold if required by the material cutoff). This is a heuristic for
-the calibrated green assets, not general image segmentation: unsupported UVs,
-non-affine attributes, absent foliage or negligible savings retain the original.
-Shrubs, asymmetric dry trees and horizontal cards are excluded. UVs, textures,
-placement/collision bounds and instancing remain unchanged. Both replacement
-quads share the existing draw, adding two triangles per affected upright card;
-the same split is used for side billboards and shadows. Toggle back to original
-cards with `--no-tree-card-splitting`. Coarse mip filtering can extend faint
-coverage outside the cropped source silhouette, so captures must be compared
-alongside timings; the four-texel guard does not cover every mip footprint.
+The standalone viewer and multiplayer client use **polygonal tree cards
+by default** on OpenGL 3.3. During upload the renderer fits full-detail
+canopies and horizontal cards to the padded alpha mask, using up to six
+sides on pines and eight on healthy broadleaf trees. Trimming transparent
+corners reduces fragment work. The trunk and canopy share one instanced
+draw. Texture mapping, placement, culling and collision bounds stay the same.
 
-Two optional fits trim the remaining transparent space on full-detail
-trees. `--tree-card-rectangles` crops the canopy and horizontal cards to
-padded alpha bounds. `--tree-card-outlines` also trims empty corners,
-using up to six sides on pines and eight on broadleaf trees. Each keeps
-the same trunk, texture coordinates and distant single-card geometry.
-Use one of these switches or `--no-tree-card-splitting` at a time.
+On upright cards, green foliage and row widths locate the narrow trunk.
+The split and trunk edges have four source texels of padding. The canopy
+guard spans at least four texels or 1/64 of the longer texture dimension.
+The scan ignores alpha below 16/255, lowering that threshold when the
+material cutoff requires it. Coarse mip levels can still show small changes
+at leaf edges. Unsupported cards and asymmetric dry trees keep their original
+geometry. Distant side billboards keep the trunk split and full-width canopy.
+Distant top billboards keep the original quad.
+
+The standalone viewer accepts these comparison switches. Choose one per run.
+
+- `--tree-card-outlines` explicitly selects the default polygons.
+- `--no-tree-card-outlines` restores the previous trunk split with full-width
+  canopies and original horizontal cards.
+- `--tree-card-rectangles` crops full-detail canopies and horizontal cards
+  to rectangular alpha bounds.
+- `--no-tree-card-splitting` restores the original unsplit tree cards.
 
 Add `--shrub-outlines` independently to fit the three old-forest shrub
 cards. This affects the rendering copy of the atlas geometry only. The

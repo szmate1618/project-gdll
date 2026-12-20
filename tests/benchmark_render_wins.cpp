@@ -350,6 +350,9 @@ int main(int argc, char** argv) {
         // queries. Keep the original raw-map benchmark comparable by default.
         if (buildingAppearance) viewer::prepareBuildingAppearance(scene);
         viewer::Renderer renderer(scene, shaders, &trees, nullptr, &forest, nullptr, treeWind);
+        // Keep the original GPU scenery comparison reproducible. The card
+        // comparison exercises both CPU and GPU selection with fitted trees.
+        if (gpuScenery) renderer.setTreeCardShape(viewer::TreeCardShape::Split);
         if (fields) {
             viewer::CropRenderOptions options;
             options.scrubClumps = scrubClumps;
@@ -396,7 +399,9 @@ int main(int argc, char** argv) {
                  << "\nworld_shading_cache=" << worldShading
                  << "\ncompare_depth=" << compareDepth << "\nwarmup=" << warmup << "\nprofile_stages=" << profileStages
                  << "\nshader_directory=" << shaders.generic_string()
-                 << "\nfiltering=nearest texels and nearest mip levels\ncard_splitting=enabled\nsun_resolution=" << renderer.sunShadowResolution()
+                 << "\nfiltering=nearest texels and nearest mip levels\ncard_splitting=enabled"
+                 << "\ncard_shape=" << (compareCards ? "per-trial" : gpuScenery ? "split" : "outline")
+                 << "\nsun_resolution=" << renderer.sunShadowResolution()
                  << "\nworkload=map with " << (walk ? "eastward camera drift" : sweep ? "pitch sweep" : "fixed position")
                  << "; no AI/audio/player updates/dynamic physics/presentation"
                  << "\nclock=deterministic 60 Hz animation and scenery cache; no simulation steps"

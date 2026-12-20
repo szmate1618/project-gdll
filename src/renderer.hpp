@@ -299,8 +299,9 @@ public:
     void setTreeDepthOrdering(bool enabled) { treeDepthOrdering_ = enabled; }
     // Switch preuploaded index ranges; no image scan or buffer upload per frame.
     void setTreeCardShape(TreeCardShape shape, bool shrubOutlines = false);
+    // Keep the original trunk-split comparison independent of canopy fitting.
     void setTreeCardSplitting(bool enabled) {
-        setTreeCardShape(enabled ? TreeCardShape::Split : TreeCardShape::Original);
+        setTreeCardShape(enabled ? TreeCardShape::Split : TreeCardShape::Original, shrubOutlines_);
     }
     // Nearest texels/mips by default, in both camera and shadow passes.
     // Disabling restores each vegetation asset's authored texture filters.
@@ -984,7 +985,7 @@ private:
     std::vector<VisibilityBounds> treeAuthoredBounds_;
     TreeDepthOrder treeDepthOrder_;
     bool treeDepthOrdering_ = true;
-    TreeCardShape treeCardShape_ = TreeCardShape::Split;
+    TreeCardShape treeCardShape_ = defaultTreeCardShape;
     bool shrubOutlines_ = false;
     TreeCardShape cardShape(const TreeBatch& batch) const {
         return batch.shrub ? (shrubOutlines_ ? TreeCardShape::Outline : TreeCardShape::Original) : treeCardShape_;

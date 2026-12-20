@@ -788,7 +788,7 @@ views, plus forest/town nighttime controls with the flashlight off, on without
 shadows, on with shadows, and suppressed while driving with shadows enabled.
 The optional filter matches a substring such as `night` or `town`. Use
 `flashlight-shadows` to isolate the two views with active flashlight shadows.
-Vegetation retains its normal nearest filtering, card splitting and distance
+Vegetation retains its normal nearest filtering, polygonal tree cards and distance
 policy. The benchmark excludes AI, audio, player updates and dynamic physics.
 Animation input follows a fixed 60 Hz timeline.
 Warmup completion, bounded asynchronous query draining and captures are outside
@@ -804,7 +804,9 @@ uses `tests/outdoor_views.txt` to include five daytime street-level cameras.
 
 Use `--compare-gpu-scenery --throughput` to compare the original renderer,
 GPU tree selection, GPU building occlusion and both trials together on
-OpenGL 4.3. Use a multiple of four rounds to balance order. The comparison
+OpenGL 4.3. This comparison keeps the previous trunk split and full-width
+canopies for all variants to reproduce the original measurements.
+Use a multiple of four rounds to balance order. The comparison
 uses daylight views with full-resolution terrain materials, terrain horizon
 and sun receiver culling. Add `--distant-cache` for the adaptive 1 km cache
 or `--turn` for a 90°/s turn. The harness writes `gpu-scenery.csv` with
@@ -812,8 +814,8 @@ tree levels, shadow counts, skipped building geometry and exact color and
 depth checks outside the timed blocks. See the [Radeon 660M scenery
 results](benchmarks/gpu-scenery-2026-12-20.md).
 
-Use `--compare-tree-cards --throughput` for standard split cards, tighter
-rectangles and polygon outlines. Add `--gpu-trees` to repeat each shape
+Use `--compare-tree-cards --throughput` for the previous trunk split, tighter
+rectangles and the default polygon outlines. Add `--gpu-trees` to repeat each shape
 with GPU selection in the same process on OpenGL 4.3. Use six rounds for
 either tree comparison. Run `--compare-shrub-cards --throughput` separately
 in multiples of four rounds to isolate tree outlines, shrub outlines and

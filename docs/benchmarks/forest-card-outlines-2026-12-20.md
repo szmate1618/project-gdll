@@ -14,10 +14,12 @@ distance. Across the two other interiors the average change was −0.1%.
 An unrestricted view can draw many distant shrubs that cover very few
 pixels. The extra corners still cost vertex work.
 
-The viewer retains its standard trunk split. Use `--tree-card-outlines`
-for trees, `--shrub-outlines` for old-forest shrubs or both together.
-`--tree-card-rectangles` is the cheaper geometry control. GPU selection
-remains a separate OpenGL 4.3 benchmark option.
+The OpenGL 3.3 viewer and multiplayer client now default to **Tree outlines**.
+In the tables, **Standard** means the previous trunk split with full-width
+canopies. Use `--no-tree-card-outlines` to reproduce it in the viewer.
+`--tree-card-rectangles` selects cropped rectangles. Old-forest shrub
+outlines remain opt-in with `--shrub-outlines`. GPU selection remains
+a separate OpenGL 4.3 benchmark option.
 
 ## How the fit works
 
@@ -77,6 +79,33 @@ Groups give each camera equal weight. The two interiors are east and
 west. The five town views are shop, facade, industrial yard, road and
 street. The harness also derives a duplicate street camera, omitted
 from the tables and averages.
+
+### OpenGL 3.3 default check
+
+After enabling tree outlines by default, we repeated six rounds with
+the distant cache enabled. Outlines reduced frame time in all six rounds
+at each camera. Visible instances and tree draw calls stayed the same.
+At the east forest camera, 4,113 instances still took 18 draws while
+the triangle count increased from 38,512 to 43,328.
+
+| Camera | Standard | Tree outlines | Frame time change |
+| --- | ---: | ---: | ---: |
+| East forest | 3.294 | 2.976 | −9.7% |
+| West forest | 3.411 | 3.074 | −9.9% |
+| Two interiors | 3.353 | 3.025 | −9.8% |
+| Pines | 1.794 | 1.513 | −15.6% |
+| Street | 1.981 | 1.929 | −2.6% |
+
+The west forest had the most pixels with a color channel change of at
+least 16 levels, at 644 of 921,600 pixels (0.07%). The separate
+100,000-zombie control took 5.041 ms per completed frame with native
+OpenGL 4.6. It submitted all actors in ten draws on every measured frame.
+
+On a 240-frame fixed-step walk through the east forest, the default
+viewer and `--tree-card-outlines` produced identical color and depth
+samples and identical final captures. With `--no-tree-card-outlines`,
+1,264 of 2,073,600 final pixels changed by at least 16 levels in one
+channel. All three runs ended with 4,067 visible instances in 18 draws.
 
 ### Fixed cameras with the distant cache enabled
 
@@ -263,6 +292,7 @@ map=(output/godollo.glb output/trees.instances.json output/osm/forest_patches.js
 options=(--throughput --building-appearance --world-shading-cache)
 (
   export MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330
+  ./build/benchmark_render_wins "${map[@]}" "$run/turns.txt" shaders "$run/default-check" 6 96 trial- --compare-tree-cards "${options[@]}" --distant-cache
   ./build/benchmark_render_wins "${map[@]}" "$run/forest-views.txt" shaders "$run/shrub-cache" 8 96 all --compare-shrub-cards "${options[@]}" --distant-cache
   MESA_GL_VERSION_OVERRIDE=4.3 MESA_GLSL_VERSION_OVERRIDE=430 ./build/benchmark_render_wins "${map[@]}" "$run/views.txt" shaders "$run/cache" 6 96 all --compare-tree-cards "${options[@]}" --gpu-trees --distant-cache
   ./build/benchmark_render_wins "${map[@]}" "$run/forests.txt" shaders "$run/shrub-turn" 4 240 all --compare-shrub-cards "${options[@]}" --distant-cache --turn --tree-wind

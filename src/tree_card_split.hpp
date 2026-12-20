@@ -17,6 +17,8 @@ struct TreeCardSplit {
 std::optional<TreeCardSplit> splitTreeCard(const Model& model, const Primitive& card);
 
 enum class TreeCardShape { Original, Split, Rectangle, Outline };
+inline constexpr TreeCardShape defaultTreeCardShape = TreeCardShape::Outline;
+
 struct TreeCardRange {
     std::uint32_t first = 0, count = 0; // Index units, not bytes.
 };

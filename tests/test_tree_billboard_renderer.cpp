@@ -103,7 +103,7 @@ void splitCards(bool reflected) {
     }
     viewer::Renderer::checkErrors("split tree cards");
 }
-void outlinedWind(bool reflected) {
+void outlinedWind(bool reflected, bool pine) {
     auto model=billboard_test::asset();
     viewer::ImageData mask{128,128,std::vector<std::uint8_t>(128*128*4)};
     for (int y=0;y<124;++y) for (int x=0;x<128;++x) {
@@ -125,7 +125,7 @@ void outlinedWind(bool reflected) {
         for (int j=0;j<4;++j) model.primitives[i].vertices[j].uv=corners[j];
     }
     viewer::TreeLayer trees;
-    trees.assets.push_back({"tree",{},model});
+    trees.assets.push_back({pine ? "pine" : "tree",{},model});
     const auto transform=glm::scale(glm::mat4(1),{reflected?-6.f:6.f,6.f,6.f});
     trees.instances.push_back(billboard_test::instance(model,transform));
     viewer::Renderer renderer({},VIEWER_SHADER_DIR,&trees,nullptr,nullptr,nullptr,true);
@@ -133,8 +133,7 @@ void outlinedWind(bool reflected) {
     renderer.setShadows(false);
     renderer.setTreeCanopyShading(false);
     renderer.setTreeNearestFiltering(false); // Use the fixture's single-level nearest filter.
-    const auto capture=[&](viewer::TreeCardShape shape,const viewer::Camera& view) {
-        renderer.setTreeCardShape(shape);
+    const auto capture=[&](const viewer::Camera& view) {
         renderer.render(view,1);
         std::vector<std::uint8_t> rgb(320*240*3);
         glReadPixels(0,0,320,240,GL_RGB,GL_UNSIGNED_BYTE,rgb.data());
@@ -142,9 +141,15 @@ void outlinedWind(bool reflected) {
     };
     for (const float distance : {25.f,180.f}) {
         const auto view=camera({.7f,12,distance},{0,12,0});
-        const auto reference=capture(viewer::TreeCardShape::Split,view);
+        const auto defaults=capture(view);
+        const auto defaultTriangles=renderer.treeStats().triangles;
+        renderer.setTreeCardShape(viewer::TreeCardShape::Split);
+        const auto reference=capture(view);
         const auto normal=renderer.treeStats();
-        const auto fitted=capture(viewer::TreeCardShape::Outline,view);
+        renderer.setTreeCardShape(viewer::TreeCardShape::Outline);
+        const auto fitted=capture(view);
+        require(defaults==fitted && defaultTriangles==renderer.treeStats().triangles,
+                "Default tree cards differ from fitted outlines");
         require(renderer.treeStats().drawCalls==normal.drawCalls,"Outline changed card batching");
         if (distance>100) {
             require(fitted==reference && renderer.treeStats().triangles==normal.triangles,
@@ -213,5 +218,7 @@ void filtering() {
 int main(){if(!glfwInit())return 77;glfwWindowHint(GLFW_VISIBLE,GLFW_FALSE);glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3);
 glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
 auto* window=glfwCreateWindow(320,240,"tree billboard regression",nullptr,nullptr);if(!window){glfwTerminate();return 77;}
-glfwMakeContextCurrent(window);int code=0;try{viewer::initializeOpenGL();check(false);check(true);nearBounds();splitCards(false);splitCards(true);outlinedWind(false);outlinedWind(true);filtering();std::cout<<"Tree billboard, split and filtering GPU regressions passed\n";}
+glfwMakeContextCurrent(window);int code=0;try{viewer::initializeOpenGL();check(false);check(true);nearBounds();splitCards(false);splitCards(true);
+for (bool pine : {false,true}) for (bool reflected : {false,true}) outlinedWind(reflected,pine);
+filtering();std::cout<<"Tree billboard, outline, split and filtering GPU regressions passed\n";}
 catch(const std::exception& e){std::cerr<<e.what()<<'\n';code=1;}glfwDestroyWindow(window);glfwTerminate();return code;}

@@ -97,7 +97,7 @@ int main(int argc,char** argv) {
             std::ofstream settings(output/"metadata.txt");
             settings << "scenario=sun-shadow-resolution-v1\nGL=" << glGetString(GL_VERSION) << "\nGPU=" << glGetString(GL_RENDERER)
                 << "\nresolution=1280x720\nrounds=6\nframes=64\nmode0=2048 square sun shadow map\nmode1=1024 square sun shadow map"
-                << "\nvisible_filtering=authored\ncard_splitting=enabled\nflashlight_resolution=1024 unchanged"
+                << "\nvisible_filtering=authored\ncard_splitting=enabled\ncard_shape=outline\nflashlight_resolution=1024 unchanged"
                 << "\nsun_shadow_timer=whole sunlight shadow pass; clear plus all caster categories\nwarmup_fence=outside timers"
                 << "\ncpu_simulation=fixed player collision and undergrowth; no AI/audio/dynamic physics\n";
             settings << "map_sha256=" << viewer::fileSha256(argv[1]) << "\ntrees_sha256=" << viewer::fileSha256(argv[2])

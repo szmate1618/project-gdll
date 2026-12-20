@@ -129,7 +129,7 @@ struct Options {
     bool treeShadows = true;
     bool treeCanopyShading = true;
     bool treeDepthOrdering = true;
-    viewer::TreeCardShape treeCardShape = viewer::TreeCardShape::Split;
+    viewer::TreeCardShape treeCardShape = viewer::defaultTreeCardShape;
     bool shrubOutlines = false;
     bool treeNearestFiltering = true;
     float treeBillboardDistance = 100;
@@ -385,6 +385,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--no-tree-culling") options.treeCulling = false;
         else if (argument == "--no-tree-depth-ordering") options.treeDepthOrdering = false;
         else if (argument == "--no-tree-card-splitting") options.treeCardShape = viewer::TreeCardShape::Original;
+        else if (argument == "--no-tree-card-outlines") options.treeCardShape = viewer::TreeCardShape::Split;
         else if (argument == "--tree-card-outlines") options.treeCardShape = viewer::TreeCardShape::Outline;
         else if (argument == "--tree-card-rectangles") options.treeCardShape = viewer::TreeCardShape::Rectangle;
         else if (argument == "--shrub-outlines") options.shrubOutlines = true;
@@ -637,7 +638,8 @@ void printHelp() {
               << "  --no-wall-batching  Draw simple building walls individually for comparison\n"
               << "  --no-tree-culling   Render all tree instances for comparison\n"
               << "  --no-tree-card-splitting Keep full-width healthy tree cards for comparison\n"
-              << "  --tree-card-outlines Fit full-detail canopies to six or eight sides\n"
+              << "  --tree-card-outlines Trim transparent canopy corners on full-detail trees (default)\n"
+              << "  --no-tree-card-outlines Keep narrow trunks and full-width canopies\n"
               << "  --tree-card-rectangles Crop full-detail canopies to their alpha bounds\n"
               << "  --shrub-outlines    Fit polygons to old-forest shrub masks\n"
               << "  --no-tree-nearest-filtering Restore authored vegetation filtering (usually trilinear)\n"
