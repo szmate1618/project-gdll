@@ -322,6 +322,16 @@ void checkLodAndAnimation(const std::string& prefix) {
     for (std::size_t i = 0; i < second.size(); i += 4)
         colored |= second[i] > second[i + 2] + 2;
     require(colored, "Pigeon must retain the colored palette texture");
+    // Sample just inside the last frame's interpolation interval, close
+    // enough to the seam that the first pose should be almost fully visible.
+    const auto clip = viewer::loadBirdAssets(VIEWER_BIRD_ASSET);
+    target.clear();
+    renderer.draw(camera, 1, clip.duration * (1.0 - .0001 / clip.frameCount), {bird});
+    glReadPixels(0, 0, size, size, GL_RGBA, GL_UNSIGNED_BYTE, second.data());
+    std::size_t changed = 0;
+    for (std::size_t i = 0; i < first.size(); ++i)
+        if (std::abs(int(first[i]) - int(second[i])) > 2) ++changed;
+    require(changed < first.size() / 1000, "Last wing frame must interpolate back to the first pose");
     bird.position = {0, 0, 10};
     target.clear();
     const auto culled = renderer.draw(camera, 1, 0, {bird});

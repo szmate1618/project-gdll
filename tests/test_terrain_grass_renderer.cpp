@@ -193,6 +193,16 @@ void checkGround(const std::filesystem::path& output) {
         ++blades;
     }
     require(blades > 100, "Missing three-dimensional grass blades");
+    // Sample the same roots from two different whole-metre field origins.
+    // The second trip refreshes the field, then returns within its reuse range.
+    camera.setPosition({-1.125f, 7, .375f});
+    renderer.render(camera);
+    const auto firstRoots = depth();
+    camera.setPosition({-8, 7, 0});
+    renderer.render(camera);
+    camera.setPosition({-1.125f, 7, .375f});
+    renderer.render(camera);
+    require(depth() == firstRoots, "Moving the ground field must not shift grass roots");
     camera.setPosition({-46,7,38});
     renderer.render(camera);
     camera.setPosition({0,7,0});

@@ -5,8 +5,11 @@
 #include "shader_program.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 namespace viewer {
 
@@ -21,6 +24,41 @@ void GroundDetail::uploadTexture(GroundSurface surface, const std::filesystem::p
     glGenerateMipmap(GL_TEXTURE_2D);
 }
 
+void GroundDetail::initTufts(const std::filesystem::path& directory) {
+    constexpr int radius = 18; // Metres, also the outer edge of the shader fade.
+    constexpr int texelsPerMetre = int(resolution / side);
+    static_assert(texelsPerMetre * side == resolution && resolution % 2 == 0,
+                  "Whole-metre cells must align with the ground field texels");
+    static_assert(radius <= std::numeric_limits<GLbyte>::max());
+    tufts = createShaderProgram(directory/"grass_tuft.vert", directory/"basic.frag",
+        "#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0\n#define GRASS_TUFTS 1"
+        "\n#define TUFT_RADIUS " + std::to_string(radius) +
+        "\n#define FIELD_RESOLUTION " + std::to_string(resolution) +
+        "\n#define TEXELS_PER_METRE " + std::to_string(texelsPerMetre));
+    tuftUniforms = BasicShaderUniforms(tufts);
+
+    // Both the eye and the jittered root can be anywhere in their metre
+    // cells. Only omit cells whose closest points are already out of range.
+    std::vector<std::array<GLbyte, 2>> offsets;
+    for (int z = -radius; z <= radius; ++z) {
+        for (int x = -radius; x <= radius; ++x) {
+            const int dx = std::max(std::abs(x) - 1, 0);
+            const int dz = std::max(std::abs(z) - 1, 0);
+            if (dx*dx + dz*dz < radius*radius)
+                offsets.push_back({GLbyte(x), GLbyte(z)});
+        }
+    }
+    tuftCount = GLsizei(offsets.size());
+    glGenVertexArrays(1, &tuftVao);
+    glBindVertexArray(tuftVao);
+    glGenBuffers(1, &tuftBuffer);
+    glBindBuffer(GL_ARRAY_BUFFER, tuftBuffer);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(offsets.size() * sizeof(offsets[0])), offsets.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribIPointer(0, 2, GL_BYTE, sizeof(offsets[0]), nullptr);
+    glVertexAttribDivisor(0, 1);
+}
+
 void GroundDetail::init(const std::filesystem::path& directory) {
     capture = createShaderProgram(directory/"ground_field.vert", directory/"ground_field.frag");
     captureCenter = glGetUniformLocation(capture, "uGroundCenter");
@@ -28,12 +66,7 @@ void GroundDetail::init(const std::filesystem::path& directory) {
     captureKind = glGetUniformLocation(capture, "uKind");
     captureTint = glGetUniformLocation(capture, "uBaseColor");
     captureTextured = glGetUniformLocation(capture, "uHasTexture");
-    if (textures[static_cast<int>(GroundSurface::Grass)]) {
-        tufts = createShaderProgram(directory/"grass_tuft.vert", directory/"basic.frag",
-            "#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0\n#define GRASS_TUFTS 1");
-        tuftUniforms = BasicShaderUniforms(tufts);
-        glGenVertexArrays(1, &tuftVao);
-    }
+    if (textures[static_cast<int>(GroundSurface::Grass)]) initTufts(directory);
     glGenVertexArrays(1, &rootsVao);
     glGenBuffers(1, &rootsBuffer);
     glBindVertexArray(rootsVao);
@@ -65,6 +98,7 @@ GroundDetail::~GroundDetail() {
     glDeleteFramebuffers(1, &framebuffer);
     glDeleteVertexArrays(1, &rootsVao);
     glDeleteVertexArrays(1, &tuftVao);
+    glDeleteBuffers(1, &tuftBuffer);
     glDeleteBuffers(1, &rootsBuffer);
     if (capture) glDeleteProgram(capture);
     if (tufts) glDeleteProgram(tufts);

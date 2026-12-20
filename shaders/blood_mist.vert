@@ -6,13 +6,11 @@ layout(location=3) in vec4 aNormalKind;
 uniform mat4 uView;
 uniform mat4 uProjection;
 out vec2 vUV;
-out float vOpacity;
+flat out float vOpacity;
 flat out float vKind;
 flat out float vDry;
 void main() {
-    const vec2 corners[6] = vec2[6](vec2(-.5,-.5),vec2(.5,-.5),vec2(.5,.5),
-                                  vec2(-.5,-.5),vec2(.5,.5),vec2(-.5,.5));
-    vec2 corner = corners[gl_VertexID];
+    vec2 corner = vec2(1 - (gl_VertexID >> 1), gl_VertexID & 1) - 0.5;
     vUV = corner+.5;
     vDry = aVelocityAge.w;
     vOpacity = aRotationOpacity.y;

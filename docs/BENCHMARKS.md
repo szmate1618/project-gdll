@@ -236,6 +236,8 @@ cmake --build build --target benchmark_terrain_grass -j4
 
 The [earlier Radeon 660M measurements](benchmarks/terrain-grass-2026-11-14.txt)
 cover the original grass texture alone.
+The [grass, cloud and particle measurements](benchmarks/portable-shaders-2026-12-20.md)
+isolate the tuft draw and compare complete frames with and without rain.
 
 ## Required case: `zombies-open-100k-v1`
 

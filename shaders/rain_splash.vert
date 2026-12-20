@@ -6,10 +6,10 @@ uniform float uTime;
 uniform sampler2D uShelterMap;
 uniform vec4 uShelter;
 out vec2 vUV;
-out vec3 vWorldPosition;
-out float vFade;
-out float vAge;
-out vec2 vSpray;
+flat out vec3 vWorldPosition;
+flat out float vFade;
+flat out float vAge;
+flat out vec2 vSpray;
 
 void main() {
     // Impacts are sampled independently of the falling streaks. Each short
@@ -41,9 +41,7 @@ void main() {
     vWorldPosition = vec3(xz.x, y + 0.008, xz.y);
     float distance = length(vWorldPosition - uEye);
     vFade = smoothstep(0.35, 1.0, distance) * (1.0 - smoothstep(6.0, 10.0, distance));
-    const vec2 corners[6] = vec2[6](vec2(0,0), vec2(1,0), vec2(1,1),
-                                    vec2(0,0), vec2(1,1), vec2(0,1));
-    vUV = corners[gl_VertexID];
+    vUV = vec2(1 - (gl_VertexID >> 1), gl_VertexID & 1);
     vec4 center = uView * vec4(vWorldPosition, 1.0);
     center.xy += (vUV - vec2(0.5, 0.16)) * vec2(0.15, 0.082) * (0.74 + 0.55 * aSeed.x);
     gl_Position = uProjection * center;

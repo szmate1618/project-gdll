@@ -205,6 +205,6 @@ void BloodMistRenderer::draw(const Camera& camera, float aspect, const std::vect
     glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ZERO,GL_ONE);
     glBindVertexArray(vao_); glBindBuffer(GL_ARRAY_BUFFER,instances_);
     glBufferSubData(GL_ARRAY_BUFFER,0,GLsizeiptr(count*sizeof(Instance)),scratch_.data());
-    glDrawArraysInstanced(GL_TRIANGLES,0,6,GLsizei(count));
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP,0,4,GLsizei(count));
 }
 } // namespace viewer

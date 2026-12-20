@@ -89,7 +89,12 @@ void checkClouds(viewer::Renderer& renderer, viewer::Camera camera, const Image&
     };
     const auto baseline = draw(0);
     renderer.setSky(true, true);
+    glScissor(7, 9, width - 14, height - 18);
     require(draw(0) == baseline + 1, "Both cloud layers must share a single triangle");
+    GLint box[4];
+    glGetIntegerv(GL_SCISSOR_BOX, box);
+    require(!glIsEnabled(GL_SCISSOR_TEST) && box[0] == 7 && box[1] == 9 &&
+            box[2] == width - 14 && box[3] == height - 18, "Clouds must restore the disabled scissor box");
     const auto clouds = pixels();
     int gaps = 0, bright = 0;
     for (int y = height / 2; y < height; ++y) {
@@ -119,6 +124,24 @@ void checkClouds(viewer::Renderer& renderer, viewer::Camera camera, const Image&
     require(changed > 5000, "Clouds must drift as animation time advances");
     draw(0);
     require(sameClouds(pixels()), "Rewinding animation time must restore the same clouds");
+    // An existing full-viewport scissor gives an uncropped reference draw.
+    glScissor(0, 0, width, height);
+    for (float pitch : {-18.f, 12.f}) {
+        camera.setOrientation(-90, pitch);
+        draw(0);
+        const auto cropped = pixels();
+        glEnable(GL_SCISSOR_TEST);
+        draw(0);
+        glGetIntegerv(GL_SCISSOR_BOX, box);
+        require(glIsEnabled(GL_SCISSOR_TEST) && box[0] == 0 && box[1] == 0 &&
+                box[2] == width && box[3] == height, "Clouds must respect the caller's scissor");
+        glDisable(GL_SCISSOR_TEST);
+        const auto full = pixels();
+        require(std::equal(cropped.begin(), cropped.end(), full.begin(),
+                           [](int a, int b) { return std::abs(a - b) <= 1; }),
+                "Clipping cloud rows must preserve the pitched horizon");
+    }
+    camera.setOrientation(-90, 0);
     renderer.setSky(true);
     require(draw(12) == baseline && pixels() == day, "Disabling clouds must restore the original sky and draw count");
     glDeleteQueries(1, &query);

@@ -1,4 +1,5 @@
 #version 330 core
+layout(location = 0) in ivec2 aCellOffset;
 uniform mat4 uView;
 uniform mat4 uProjection;
 uniform vec3 uEye;
@@ -20,27 +21,28 @@ uint hash(uint h) {
 void main() {
     // One candidate per square metre. Snap the root to the exact terrain
     // sample, with a stable location even when the capture moves.
-    ivec2 cell = ivec2(floor(uEye.xz)) + ivec2(gl_InstanceID % 40, gl_InstanceID / 40) - 20;
+    ivec2 cell = ivec2(floor(uEye.xz)) + aCellOffset;
     uint seed = hash(uint(cell.x) * 0x9e3779b9u ^ uint(cell.y) * 0x85ebca6bu);
-    vec2 jitter = vec2(seed & 255u, (seed >> 8) & 255u) / 256.0;
-    float texels = float(textureSize(uGroundField, 0).x);
-    vec2 uv = (vec2(cell) + jitter - uGroundCenter.xz) * uGroundCenter.w + .5;
-    ivec2 pixel = ivec2(uv * texels);
+    // The field centre is snapped to whole metres. Quantize each jitter
+    // byte directly to a texel within the cell, independent of field motion.
+    uvec2 jitter = uvec2(seed, seed >> 8) & 255u;
+    ivec2 subcell = ivec2(jitter * uint(TEXELS_PER_METRE) / 256u);
+    ivec2 pixel = (cell - ivec2(uGroundCenter.xz)) * TEXELS_PER_METRE + FIELD_RESOLUTION / 2 + subcell;
     vec4 ground = texelFetch(uGroundField, pixel, 0);
-    vec2 root = uGroundCenter.xz + ((vec2(pixel)+.5)/texels - .5) / uGroundCenter.w;
-    float y = uGroundCenter.y + (ground.r - .5) / uGroundCenter.w;
+    vec2 root = vec2(cell) + (vec2(subcell) + .5) / float(TEXELS_PER_METRE);
+    float y = uGroundCenter.y + (ground.r - .5) * (float(FIELD_RESOLUTION) / float(TEXELS_PER_METRE));
     float distanceToEye = length(vec3(root.x, y, root.y) - uEye);
-    if (distanceToEye >= 18.0 || ground.g <= 0.0 || ground.g > .9 || ground.b > 0.0 || ground.a > .45) {
+    if (distanceToEye >= float(TUFT_RADIUS) || ground.g <= 0.0 || ground.g > .9 || ground.b > 0.0 || ground.a > .45) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
-    float fade = 1.0 - smoothstep(10.0, 18.0, distanceToEye);
-    uint blade = hash(seed + uint(gl_VertexID / 3));
+    float fade = 1.0 - smoothstep(10.0, float(TUFT_RADIUS), distanceToEye);
+    uint blade = hash(seed + uint(gl_VertexID) / 3u);
     float angle = float(blade & 255u) * .02454369;
     vec2 dir = vec2(cos(angle), sin(angle));
     float size = fade * (.65 + float(seed >> 24) * .0028);
     float h = size * (.085 + .095 * float((blade >> 8) & 255u)/255.0);
-    int corner = gl_VertexID % 3;
+    int corner = int(uint(gl_VertexID) % 3u);
     vec2 offset = dir * (corner == 2 ? .54*h : .018*size);
     if (corner != 2) offset += vec2(-dir.y,dir.x) * (corner == 0 ? -.014 : .014) * size;
     vWorldPosition = vec3(root.x + offset.x, y + (corner == 2 ? h : -.022), root.y + offset.y);

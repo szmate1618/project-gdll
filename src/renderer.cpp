@@ -1236,7 +1236,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             prepareCameraProgram();
             glDisable(GL_CULL_FACE);
             glBindVertexArray(groundDetail_->tuftVao);
-            glDrawArraysInstanced(GL_TRIANGLES, 0, 15, 40*40);
+            glDrawArraysInstanced(GL_TRIANGLES, 0, 15, groundDetail_->tuftCount);
             ++sceneStats_.drawCalls;
         }
     }

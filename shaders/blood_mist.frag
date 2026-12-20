@@ -1,6 +1,6 @@
 #version 330 core
 in vec2 vUV;
-in float vOpacity;
+flat in float vOpacity;
 flat in float vKind;
 flat in float vDry;
 uniform sampler2D uBloodMask;

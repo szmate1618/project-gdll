@@ -1,10 +1,16 @@
 #version 330 core
 in vec2 vUV;
+#ifdef RUNOFF_SIDE
+// Only runoff changes height and fade along a streak.
 in vec3 vWorldPosition;
 in float vFade;
+#else
+flat in vec3 vWorldPosition;
+flat in float vFade;
+#endif
 #ifdef RAIN_SPLASH
-in float vAge;
-in vec2 vSpray;
+flat in float vAge;
+flat in vec2 vSpray;
 #endif
 uniform float uNightBlend;
 uniform int uBeamCount;

@@ -8,6 +8,10 @@ uniform vec3 uMuzzleFlashColor;
 uniform float uMuzzleFlashRange;
 out vec4 fragColor;
 void main() {
+    if (all(equal(uMuzzleFlashColor, vec3(0.0)))) {
+        fragColor = vec4(vColor, 1.0);
+        return;
+    }
     vec3 toLight = uMuzzleFlashPosition - vEyePosition;
     float distanceFromLight = length(toLight);
     float rangeFade = 1.0 - smoothstep(uMuzzleFlashRange * 0.75, uMuzzleFlashRange, distanceFromLight);

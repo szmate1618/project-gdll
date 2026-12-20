@@ -216,7 +216,7 @@ void RainRenderer::draw(const Camera& camera, float aspect, double seconds, floa
         }
     };
     prepare(streaks_);
-    glDrawArraysInstanced(GL_TRIANGLES, 0, 6, GLsizei(streakCount * intensity));
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, GLsizei(streakCount * intensity));
     if (roofRunoffEnabled() && hasShelter_) {
         prepare(runoff_);
         glUniform1f(runoffIntensity_, intensity);
@@ -224,13 +224,13 @@ void RainRenderer::draw(const Camera& camera, float aspect, double seconds, floa
     }
     if (splashesEnabled()) {
         prepare(splashes_);
-        glDrawArraysInstanced(GL_TRIANGLES, 0, 6, GLsizei(splashCount * intensity));
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, GLsizei(splashCount * intensity));
     }
     if (tireSprayEnabled() && spray.count) {
         prepare(spray_);
         glUniform4fv(wheels_, 4 * spray.count, glm::value_ptr(spray.wheels[0]));
         glUniform4fv(motion_, spray.count, glm::value_ptr(spray.motion[0]));
-        glDrawArraysInstanced(GL_TRIANGLES, 0, 6, 4 * spray.count * TireSpray::particlesPerWheel);
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 4 * spray.count * TireSpray::particlesPerWheel);
     }
 }
 

@@ -7,8 +7,8 @@ uniform float uTime;
 uniform sampler2D uShelterMap;
 uniform vec4 uShelter; // World center, inverse side length.
 out vec2 vUV;
-out vec3 vWorldPosition;
-out float vFade;
+flat out vec3 vWorldPosition;
+flat out float vFade;
 
 bool sheltered(vec3 bottom) {
     // Include all four surrounding texel centers to avoid a thin strip of
@@ -23,8 +23,6 @@ bool sheltered(vec3 bottom) {
 }
 
 void main() {
-    const vec2 corners[6] = vec2[6](vec2(-0.5, -0.5), vec2(0.5, -0.5), vec2(0.5, 0.5),
-                                   vec2(-0.5, -0.5), vec2(0.5, 0.5), vec2(-0.5, 0.5));
     // World-aligned periodic rain, wrapped only when it leaves the eye volume.
     // Moving the camera does not drag nearby drops along with it.
     const vec3 extent = vec3(18.0, 8.0, 18.0);
@@ -46,7 +44,7 @@ void main() {
     // Looking along the falling direction yields small drops rather than
     // degenerate polygons; sideways views show elongated motion streaks.
     float streakLength = mix(width, fullLength, projectedSpeed / length(velocity));
-    vec2 corner = corners[gl_VertexID];
+    vec2 corner = vec2(1 - (gl_VertexID >> 1), gl_VertexID & 1) - 0.5;
     viewCenter.xy += axis * (corner.y * streakLength) + side * (corner.x * width);
     gl_Position = uProjection * viewCenter;
     vUV = corner + 0.5;

@@ -1,5 +1,6 @@
 #include "cloud_renderer.hpp"
 #include "shader_program.hpp"
+#include <algorithm>
 #include <cmath>
 #include <glm/gtc/noise.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -61,6 +62,31 @@ struct CloudTextureBinding {
         glActiveTexture(GLenum(active));
     }
 };
+
+void drawCloudRows(const glm::mat3& rays) {
+    // At NDC row y the highest ray across the viewport has vertical component
+    // intercept + slope*y. Clouds have zero opacity for every downward ray.
+    const float intercept = rays[2].y + std::abs(rays[0].y);
+    const float slope = rays[1].y;
+    if (intercept >= std::abs(slope) || slope == 0.f || glIsEnabled(GL_SCISSOR_TEST)) {
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        return;
+    }
+
+    GLint viewport[4], saved[4];
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    glGetIntegerv(GL_SCISSOR_BOX, saved);
+    // Keep the original triangle and interpolation, with two guard rows for
+    // rounding and texture derivatives at the horizon.
+    const float fraction = std::max(0.f, .5f + .5f * intercept / std::abs(slope));
+    const int rows = std::min(viewport[3], int(std::ceil(fraction * viewport[3])) + 2);
+    const int bottom = viewport[1] + (slope > 0.f ? viewport[3] - rows : 0);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(viewport[0], bottom, viewport[2], rows);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glScissor(saved[0], saved[1], saved[2], saved[3]);
+    glDisable(GL_SCISSOR_TEST);
+}
 } // namespace
 
 CloudRenderer::CloudRenderer(const std::filesystem::path& shaders, std::string_view fogSource) {
@@ -108,6 +134,6 @@ void CloudRenderer::draw(const glm::mat3& rays, glm::vec3 light, const SkyFog& f
     glUniform3fv(shade_, 1, glm::value_ptr(shade));
     glUniform3fv(highlight_, 1, glm::value_ptr(highlight));
     glUniform4f(cover_, glm::mix(.48f, .14f, overcast), glm::mix(.66f, .48f, overcast), overcast, opacity);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    drawCloudRows(rays);
 }
 } // namespace viewer

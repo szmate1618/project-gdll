@@ -21,7 +21,8 @@ void main() {
         (uEyesight.z - uEyesight.y), 0.0, 1.0) : 1.0;
     float frame = mod(uFrame + aPhase * (float(uFrameCount) / 6.28318530718), float(uFrameCount));
     int first = int(floor(frame));
-    int next = (first + 1) % uFrameCount;
+    int next = first + 1;
+    if (next == uFrameCount) next = 0;
     int a = (first * uVertexCount + gl_VertexID) * 2;
     int b = (next * uVertexCount + gl_VertexID) * 2;
     vec3 position = mix(texelFetch(uAnimation, a).xyz, texelFetch(uAnimation, b).xyz, fract(frame));

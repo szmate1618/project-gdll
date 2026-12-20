@@ -18,7 +18,8 @@ struct GroundDetail {
     static constexpr int fieldUnit = 9; // 7 and 8 belong to streetlights and rain.
     std::array<GLuint,5> textures{};
     GLuint field = 0, framebuffer = 0, capture = 0, tufts = 0;
-    GLuint rootsVao = 0, rootsBuffer = 0, tuftVao = 0;
+    GLuint rootsVao = 0, rootsBuffer = 0, tuftVao = 0, tuftBuffer = 0;
+    GLsizei tuftCount = 0;
     BasicShaderUniforms tuftUniforms;
     GLint captureCenter, captureModel, captureKind, captureTint, captureTextured;
     std::optional<glm::vec3> center;
@@ -31,5 +32,7 @@ struct GroundDetail {
     void init(const std::filesystem::path& directory);
     void uploadTexture(GroundSurface surface, const std::filesystem::path& directory);
     void bindField(const BasicShaderUniforms& uniforms) const;
+private:
+    void initTufts(const std::filesystem::path& directory);
 };
 } // namespace viewer
