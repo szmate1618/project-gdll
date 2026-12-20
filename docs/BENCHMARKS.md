@@ -170,6 +170,11 @@ over [five close views](../tests/scrub_near_views.txt). Adding
 for both modes. The [near scrub measurements](benchmarks/near-scrub-2026-12-19.md)
 include fixed views, movement and the standalone viewer.
 
+The [OpenGL 3.3 vegetation trials](benchmarks/plant-silhouettes-2026-12-20.md)
+measure tighter geometry for mapped scrub, field rows, reeds, hedges and
+distant trees, a distance cutoff for forest shrub outlines and a smaller
+grass candidate list.
+
 `benchmark_render_wins --compare-crops` alternates the optional layer off
 and on at the same poses. The [field cameras](../tests/crop_views.txt)
 cover the rows, field edge, distant columns and overhead view. See the
@@ -815,7 +820,9 @@ depth checks outside the timed blocks. See the [Radeon 660M scenery
 results](benchmarks/gpu-scenery-2026-12-20.md).
 
 Use `--compare-tree-cards --throughput` for the previous trunk split, tighter
-rectangles and the default polygon outlines. Add `--gpu-trees` to repeat each shape
+rectangles and the default polygon outlines. Both fitted modes use a
+[cropped rectangle on distant top cards](benchmarks/plant-silhouettes-2026-12-20.md#distant-trees).
+The split mode retains the original top card. Add `--gpu-trees` to repeat each shape
 with GPU selection in the same process on OpenGL 4.3. Use six rounds for
 either tree comparison. Run `--compare-shrub-cards --throughput` separately
 in multiples of four rounds to isolate tree outlines, shrub outlines and

@@ -68,9 +68,19 @@ void checkOutlines(bool pine,bool horizontal) {
     require(ranges.outline.count==baseline.count+(pine?6u:12u),"Wrong number of fitted corners");
     require(area(mesh,ranges.outline)<area(mesh,ranges.rectangle) &&
             area(mesh,ranges.rectangle)<area(mesh,baseline),"Fitted card saved no area");
-    require(ranges.select(viewer::TreeCardShape::Outline,true).first==baseline.first,
-            "Distant card acquired extra corners");
-    require(ranges.select(viewer::TreeCardShape::Original,false).first==0,"Lost original card");
+    using Mode=viewer::TreeBillboardMode;
+    using Shape=viewer::TreeCardShape;
+    const auto distant=horizontal ? Mode::Top : Mode::Side;
+    for (const auto shape:{Shape::Outline,Shape::Rectangle}) {
+        const auto card=ranges.select(shape,distant);
+        require(card.count==baseline.count,"Distant card acquired extra corners");
+        require(card.first==(horizontal ? ranges.rectangle.first : baseline.first),
+                "Only the distant top card should use the cropped rectangle");
+    }
+    require(ranges.select(Shape::Split,distant).first==baseline.first,"Lost uncropped billboard comparison");
+    require(ranges.select(Shape::Original,distant).first==0,"Lost original billboard");
+    require(ranges.select(Shape::Original,Mode::Full).first==0,"Lost original card");
+    require(ranges.select(Shape::Outline,Mode::Full).first==ranges.outline.first,"Lost full-detail outline");
     for (const auto range:{ranges.rectangle,ranges.outline}) {
         for (int y=0;y<128;++y) for (int x=0;x<128;++x) {
             if (!pixels[(y*128+x)*4+3]) continue;

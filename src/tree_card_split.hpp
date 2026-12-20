@@ -1,5 +1,6 @@
 #pragma once
 #include "model.hpp"
+#include "tree_billboard.hpp"
 #include <optional>
 
 namespace viewer {
@@ -25,16 +26,17 @@ struct TreeCardRange {
 struct TreeCardRanges {
     TreeCardRange original, split, rectangle, outline;
     glm::vec2 canopyY{}; // Original upright canopy's lower and upper local Y for wind.
-    TreeCardRange select(TreeCardShape shape, bool billboard) const {
+    TreeCardRange select(TreeCardShape shape, TreeBillboardMode mode) const {
         if (shape == TreeCardShape::Original) return original;
-        if (billboard || shape == TreeCardShape::Split) return split;
-        return shape == TreeCardShape::Rectangle ? rectangle : outline;
+        if (shape == TreeCardShape::Split || mode == TreeBillboardMode::Side) return split;
+        // A distant top card can shed its transparent border and stay at two triangles.
+        if (mode == TreeBillboardMode::Top || shape == TreeCardShape::Rectangle) return rectangle;
+        return outline;
     }
 };
 
-// Append full-detail alternatives to one healthy tree primitive. The trunk
-// and distant cards stay identical to the existing split. Each range still
-// fits in one instanced draw, including the trunk when present.
+// Append fitted alternatives to one healthy tree primitive. Each range
+// fits in one instanced draw, including the unchanged trunk when present.
 TreeCardRanges prepareTreeCard(const Model& model, Primitive& card, bool pine);
 // The three atlas quads from forestShrubModel share a single primitive.
 TreeCardRanges prepareShrubCards(const Model& model, Primitive& mesh);

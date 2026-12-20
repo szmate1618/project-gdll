@@ -105,10 +105,11 @@ void GpuTrees::uploadCommands() {
     for (std::size_t i=0; i<lists_.size(); ++i) {
         const auto& batch = r_.treeBatches_[i/3];
         const auto& list = lists_[i];
-        const auto mode = i%3;
+        const auto mode = static_cast<TreeBillboardMode>(i%3);
         for (GLuint j=0; j<list.commandCount; ++j) {
-            const auto draw = !mode ? j : mode==1 ? batch.billboard->sideDraw : batch.billboard->topDraw;
-            const auto range = batch.cards[batch.draws[draw].primitive].select(r_.cardShape(batch),mode != 0);
+            const auto draw = mode == TreeBillboardMode::Full ? j :
+                mode == TreeBillboardMode::Side ? batch.billboard->sideDraw : batch.billboard->topDraw;
+            const auto range = batch.cards[batch.draws[draw].primitive].select(r_.cardShape(batch), mode);
             auto& command = commands_[list.firstCommand+j];
             command.indices = range.count;
             command.firstIndex = range.first;

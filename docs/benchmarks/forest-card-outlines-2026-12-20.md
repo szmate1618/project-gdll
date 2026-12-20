@@ -35,8 +35,9 @@ shrubs up to four.
 
 The [tree renderer](../../src/tree_renderer.cpp) submits the fitted
 canopy and the original narrow trunk in one instanced draw. Both
-horizontal cards also get a fitted range. Single-card distant trees
-keep their existing geometry. The [shrub atlas](../../src/forest_shrub.cpp)
+horizontal cards also get a fitted range. These measurements kept the
+original distant cards. A [later trial](plant-silhouettes-2026-12-20.md#distant-trees)
+led to cropping the distant top card. The [shrub atlas](../../src/forest_shrub.cpp)
 already crops each rectangular view. The experiment trims corners inside
 each of those UV regions, retaining one draw for the two upright cards
 and the top. It only changes a rendering copy. Source meshes, collision,

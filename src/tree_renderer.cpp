@@ -326,9 +326,10 @@ void Renderer::submitTreeBatches(bool indexed, bool shadowPass) {
             (depth ? GLuint(gpuTrees_->commands_.size()) : 0);
     }
     for (const auto& batch : treeBatches_) {
-        const auto submit = [&](const DrawGPU* single, int mode) {
-            const auto& instances = batch.visibleInstances[mode];
-            const auto& ids = batch.visibleIds[mode];
+        const auto submit = [&](const DrawGPU* single, TreeBillboardMode mode) {
+            const auto level = static_cast<std::size_t>(mode);
+            const auto& instances = batch.visibleInstances[level];
+            const auto& ids = batch.visibleIds[level];
             const auto instanceCount = indexed ? ids.size() : instances.size();
             if (!gpuTrees_ && !instanceCount) return;
             const auto size = static_cast<GLsizeiptr>(instanceCount * (indexed ? sizeof(GLuint) : sizeof(TreeGPUInstance)));
@@ -338,13 +339,13 @@ void Renderer::submitTreeBatches(bool indexed, bool shadowPass) {
                 glBindBuffer(GL_ARRAY_BUFFER, batch.instanceBuffer);
                 glBufferData(GL_ARRAY_BUFFER, size, data, GL_STREAM_DRAW);
             }
-            glUniform1i(treeBillboardModeLocation_, mode);
+            glUniform1i(treeBillboardModeLocation_, static_cast<GLint>(mode));
             const auto pivot = batch.billboard ? batch.billboard->topPivot : glm::vec3(0);
             glUniform3fv(treeBillboardPivotLocation_, 1, glm::value_ptr(pivot));
             const auto drawCard = [&](const DrawGPU& draw) {
                 const auto& mesh = batch.model.meshes[draw.primitive];
                 applyMaterial(batch.model, mesh.material, draw.mirrored);
-                if (mode) {
+                if (mode != TreeBillboardMode::Full) {
                     // Shader rotation faces the actual winding toward the eye,
                     // including reflected instances and reflected asset nodes.
                     glEnable(GL_CULL_FACE); glFrontFace(GL_CCW);
@@ -352,7 +353,7 @@ void Renderer::submitTreeBatches(bool indexed, bool shadowPass) {
                 glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(draw.transform));
                 glBindVertexArray(indexed ? batch.indexedVaos[draw.primitive] : mesh.vao);
                 const auto& cards = batch.cards[draw.primitive];
-                const auto range = cards.select(cardShape(batch),mode != 0);
+                const auto range = cards.select(cardShape(batch), mode);
                 if (treeWindSpanLocation_ >= 0) {
                     const auto span = range.first > cards.split.first ? cards.canopyY : glm::vec2(0);
                     glUniform2fv(treeWindSpanLocation_,1,glm::value_ptr(span));
@@ -370,11 +371,11 @@ void Renderer::submitTreeBatches(bool indexed, bool shadowPass) {
             if (single) drawCard(*single);
             else for (const auto& draw : batch.draws) drawCard(draw);
         };
-        submit(nullptr, 0);
+        submit(nullptr, TreeBillboardMode::Full);
         if (batch.billboard) {
             if (gpuTrees_ && shadowPass) { nextCommand += 2; continue; }
-            submit(&batch.draws[batch.billboard->sideDraw], 1);
-            submit(&batch.draws[batch.billboard->topDraw], 2);
+            submit(&batch.draws[batch.billboard->sideDraw], TreeBillboardMode::Side);
+            submit(&batch.draws[batch.billboard->topDraw], TreeBillboardMode::Top);
         }
     }
     if (gpuTrees_) glBindBuffer(GL_DRAW_INDIRECT_BUFFER, GLuint(previous));

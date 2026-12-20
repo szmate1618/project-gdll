@@ -941,15 +941,17 @@ The scan ignores alpha below 16/255, lowering that threshold when the
 material cutoff requires it. Coarse mip levels can still show small changes
 at leaf edges. Unsupported cards and asymmetric dry trees keep their original
 geometry. Distant side billboards keep the trunk split and full-width canopy.
-Distant top billboards keep the original quad.
+Distant top billboards use a [cropped rectangle](benchmarks/plant-silhouettes-2026-12-20.md#distant-trees)
+around the padded canopy mask. They still use two triangles and rotate
+about the original card center.
 
 The standalone viewer accepts these comparison switches. Choose one per run.
 
 - `--tree-card-outlines` explicitly selects the default polygons.
 - `--no-tree-card-outlines` restores the previous trunk split with full-width
   canopies and original horizontal cards.
-- `--tree-card-rectangles` crops full-detail canopies and horizontal cards
-  to rectangular alpha bounds.
+- `--tree-card-rectangles` also uses rectangular alpha bounds for full-detail
+  canopies and horizontal cards.
 - `--no-tree-card-splitting` restores the original unsplit tree cards.
 
 Add `--shrub-outlines` independently to fit the three old-forest shrub
