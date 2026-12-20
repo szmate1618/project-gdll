@@ -5,8 +5,9 @@ course from `scenarios/racing/`, or **Random race**. Random races take an unsign
 32-bit numeric seed, a generator (**Default** or **In-town**), a car, and a lap count from
 1 to 1,000. Every player receives their own car of the selected type. Installed
 courses supply car/lap defaults, which the menu can override without editing the
-file. Drivers start seated and in third person; **Alt** changes the camera and
-**Enter** retains the usual vehicle exit/entry behavior.
+file. Drivers start in third person with driving controls active. **Alt** changes
+the camera. **Enter** stops or starts driving while keeping the seat.
+[Open the door and walk out](VIEWER.md#prototype-vehicles) to leave the car.
 
 **Default** creates a fresh landscape and racing circuit from the seed. It is
 selected initially and generates its own terrain and track for the race.

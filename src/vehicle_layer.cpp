@@ -419,16 +419,19 @@ bool VehicleLayer::overlaps(glm::vec3 minimum,glm::vec3 maximum) const {
         },&query);
     return query.found;
 }
-void VehicleLayer::appendContacts(glm::vec3 feet, float radius, float height, float skin, std::vector<Contact>& contacts) const {
+void VehicleLayer::appendContacts(glm::vec3 feet, float radius, float height, float skin,
+                                  std::vector<Contact>& contacts, std::optional<std::size_t> throughOpening) const {
     // Physics broad-phase selects shapes; ownership lookup avoids a fleet scan.
-    struct Query { const VehicleLayer* layer; glm::vec3 feet; float radius, height, skin; std::vector<Contact>* out; };
-    Query q{this, feet, radius, height, skin, &contacts};
+    struct Query { const VehicleLayer* layer; glm::vec3 feet; float radius, height, skin;
+        std::vector<Contact>* out; std::optional<std::size_t> throughOpening; };
+    Query q{this, feet, radius, height, skin, &contacts, throughOpening};
     auto filter = b3DefaultQueryFilter(); filter.maskBits = vehicleBodyCategory;
     const float r = radius + skin;
     b3World_OverlapAABB(impl_->world->id(), {{feet.x-r, feet.y-skin, feet.z-r}, {feet.x+r, feet.y+height+skin, feet.z+r}}, filter,
         [](b3ShapeId s, void* context) {
             auto& query = *static_cast<Query*>(context);
-            if (query.layer->carForBody(b3Shape_GetBody(s))) {
+            if (const auto id = query.layer->carForBody(b3Shape_GetBody(s))) {
+                if (id == query.throughOpening && !query.layer->impl_->cars[*id]->isOpenPanel(s)) return true;
                 const auto hit = vehicleContact(s,query.feet,query.radius,query.height,query.skin);
                 if (hit) query.out->push_back(*hit);
             }

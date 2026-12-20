@@ -13,10 +13,6 @@ float yaw(const BoxPose& box) {
 }
 }
 glm::vec3 vehicleSeat(const BoxPose& box) { return box.center + box.rotation * VehicleConfig{}.seats[0].eyePosition; }
-glm::vec3 vehicleSeat(const VehicleLayer& cars, std::size_t car, std::size_t seat) {
-    const auto box = cars.pose(car).chassis;
-    return box.center + box.rotation * cars.config(car).seats.at(seat).eyePosition;
-}
 std::optional<VehicleSeatRef> vehicleEntry(const VehicleLayer& cars, glm::vec3 eye, const CollisionWorld& world,
     const std::function<bool(std::size_t, std::size_t)>& available) {
     std::optional<VehicleSeatRef> result;
@@ -35,9 +31,6 @@ std::optional<VehicleSeatRef> vehicleEntry(const VehicleLayer& cars, glm::vec3 e
         }
     }
     return result;
-}
-std::string vehicleEntryLabel(const VehicleLayer& cars, const VehicleSeatRef& entry) {
-    return "Enter: " + cars.config(entry.car).name + " / " + vehicleSeatName(entry.seat);
 }
 std::vector<glm::vec3> vehicleExits(const VehicleLayer& cars, std::size_t car,
                                   const CollisionWorld& world, const FPSConfig& config, std::size_t seat) {
@@ -124,12 +117,25 @@ std::optional<FPSState> vehicleExitState(const VehicleLayer& cars, std::size_t c
     return {};
 }
 
+const char* VehiclePlayer::status() const {
+    if (climbing()) return "CLIMBING";
+    if (driving()) return "DRIVING";
+    if (seat_ == vehicleTrunk) return "TRUNK";
+    return seat_ == 0 ? "DRIVER SEAT" : "PASSENGER";
+}
 std::string VehiclePlayer::exitPrompt(const VehicleLayer& cars) const {
     const auto water = cars.pose(car_.value()).water;
     std::string status;
     if (water.stalled) status = "Engine flooded / ";
     if (water.fill > 0) status += "Cabin " + std::to_string(int(std::ceil(100*water.fill))) + "% full / ";
-    return status + "Enter: exit vehicle";
+    if (climbing()) return access_.climb->exiting ? "Climbing out" : "Climbing in";
+    if (water.fill > 0) status += "Ctrl + Space to swim out / ";
+    if (driving()) return status + "Enter to stop driving / Space to brake / Alt for camera";
+    if (seat_ == 0) status += "Enter to drive / ";
+    const auto part = vehicleOpening(cars.panelLayout(*car_),seat_);
+    if (vehicleOpeningClear(cars,{*car_,seat_}))
+        return status + "Face opening and hold W to leave / Ctrl + S to close";
+    return status + (part==VehiclePart::Trunk ? "Ctrl + W to lift lid" : "Ctrl + W to open door");
 }
 
 std::optional<float> VehiclePlayer::cameraWaterDepth(const VehicleLayer& cars) const {
@@ -172,38 +178,60 @@ void prepareVehicleScene(const VehicleLayer& cars, PhysicsScene& scene) {
                          p + glm::max(travel, glm::vec3(0)) + glm::vec3(5));
     }
 }
-bool VehiclePlayer::toggle(VehicleLayer& cars, CameraRig& rig, const CollisionWorld& world) {
-    if (car_) {
-        const auto exit = vehicleExitState(cars, *car_, seat_, world, rig.player());
-        if (!exit) return false;
-        rig.resumeWalking(*exit);
-        if (driving()) cars.setDriven(*car_, false);
-        followCar({}, cars, rig.camera());
+bool VehiclePlayer::move(float dt, const FPSInput& input, VehicleLayer& cars, CameraRig& rig, const CollisionWorld& world) {
+    if (!car_) {
+        if (!rig.walking()) return false;
+        const auto place = access_.board(dt,cars,world,rig.player(),input);
+        if (!place) return false;
+        rig.enterFreeFly();
+        followCar(place->car,cars,rig.camera(),place->seat,access_.climb,false);
+        rig.setOccupantState(access_.movement(cars,*place,rig.player(),input.yawDegrees));
         return true;
     }
-    if (!rig.walking()) return false;
-    const auto nearest = vehicleEntry(cars, rig.camera().position(), world);
-    if (!nearest) return false;
-    if (nearest->seat == 0) cars.setDriven(nearest->car, true);
-    rig.enterFreeFly();
-    followCar(nearest->car, cars, rig.camera(), nearest->seat);
-    return true;
+    const auto exit = access_.update(dt,cars,{*car_,seat_},world,rig.player(),input);
+    if (exit) {
+        if (driving()) cars.setDriven(*car_,false);
+        followCar({},cars,rig.camera());
+        rig.resumeWalking(*exit);
+        return true;
+    }
+    rig.setOccupantState(access_.movement(cars,{*car_,seat_},rig.player(),input.yawDegrees));
+    if (climbing() && thirdPerson_) toggleThirdPerson(cars,rig.camera(),world);
+    return false;
 }
-void VehiclePlayer::followCar(std::optional<std::size_t> car, const VehicleLayer& cars, Camera& camera, std::size_t seat) {
-    if (car) (void)cars.config(*car).seats.at(seat);
-    if (car == car_ && (!car || seat == seat_)) return;
-    if (thirdPerson_) camera.setOrientation(camera.yawDegrees(), firstPersonPitch_);
-    thirdPerson_ = false;
-    car_ = car; seat_ = seat;
-    lean_ = 0; camera.setRollDegrees(0);
-    if (car_) {
-        const auto box = cars.pose(*car_).chassis;
-        lastYaw_ = yaw(box);
-        camera.setPosition(vehicleSeat(cars, *car_, seat_)); camera.setOrientation(lastYaw_, 0);
+void VehiclePlayer::followCar(std::optional<std::size_t> car, const VehicleLayer& cars, Camera& camera,
+                              std::size_t seat, std::optional<VehicleClimb> climb, bool driving) {
+    const bool changed = car != car_ || (car && seat != seat_);
+    if (!changed && !car) return;
+    if (changed) {
+        if (car) (void)vehicleSeat(cars,*car,seat);
+        if (car_) access_ = {};
+        car_ = car; seat_ = seat;
+        lean_ = 0; camera.setRollDegrees(0);
+        turnYaw_ = turnPitch_ = turned_ = 0;
+    }
+    if ((changed || climb) && thirdPerson_) {
+        camera.setOrientation(camera.yawDegrees(), firstPersonPitch_);
+        thirdPerson_ = false;
+    }
+    if (!car) return;
+    access_.driving = driving && seat == 0 && !climb;
+    access_.climb = climb;
+    if (changed) {
+        lastYaw_ = yaw(cars.pose(*car).chassis);
+        camera.setPosition(access_.eye(cars,{*car,seat}));
+        if (climb && !climb->exiting) {
+            turnYaw_ = std::remainder(lastYaw_ - camera.yawDegrees(),360.f);
+            turnPitch_ = -camera.pitchDegrees();
+        } else if (!climb) camera.setOrientation(lastYaw_, 0);
     }
 }
+void VehiclePlayer::predictClimb(float dt) {
+    if (auto& climb = access_.climb)
+        climb->progress = std::min(1.f,climb->progress + dt/VehicleClimb::seconds);
+}
 bool VehiclePlayer::toggleThirdPerson(const VehicleLayer& cars, Camera& camera, const CollisionWorld& world) {
-    if (!occupied()) return false;
+    if (!occupied() || (climbing() && !thirdPerson_)) return false;
     thirdPerson_ = !thirdPerson_;
     if (thirdPerson_) {
         firstPersonPitch_ = camera.pitchDegrees();
@@ -213,7 +241,8 @@ bool VehiclePlayer::toggleThirdPerson(const VehicleLayer& cars, Camera& camera, 
     return true;
 }
 glm::vec3 VehiclePlayer::eyePosition(const VehicleLayer& cars) const {
-    return vehicleSeat(cars, car_.value(), seat_) + playerLeanEyeOffset(1.7f, leanYaw_, lean_);
+    const auto eye = access_.eye(cars,{car_.value(),seat_});
+    return climbing() || seat_ == vehicleTrunk ? eye : eye + playerLeanEyeOffset(1.7f, leanYaw_, lean_);
 }
 Camera VehiclePlayer::firingCamera(const VehicleLayer& cars, const Camera& view, const CollisionWorld& world,
                                    float targetDistance) const {
@@ -244,6 +273,7 @@ Camera VehiclePlayer::firingCamera(const VehicleLayer& cars, const Camera& view,
 }
 void VehiclePlayer::updateLean(float dt, float requested, const VehicleLayer& cars, Camera& camera, const CollisionWorld& world) {
     if (!car_) return;
+    if (climbing() || seat_ == vehicleTrunk) { lean_ = 0; return; }
     lean_ = updatePlayerLean(lean_, requested, dt, vehicleSeat(cars, *car_, seat_),
         1.7f, camera.yawDegrees(), world, true);
     updateCamera(cars, camera, world);
@@ -252,7 +282,12 @@ void VehiclePlayer::updateCamera(const VehicleLayer& cars, Camera& camera, const
     if (!car_) return;
     const auto box = cars.pose(*car_).chassis;
     const float current = yaw(box);
-    camera.setOrientation(camera.yawDegrees() + std::remainder(current - lastYaw_, 360.f), camera.pitchDegrees());
+    const auto fraction = climbing() && !access_.climb->exiting ?
+        glm::smoothstep(.38f,1.f,access_.climb->progress) : 1.f;
+    const auto turn = fraction - turned_;
+    camera.setOrientation(camera.yawDegrees() + std::remainder(current - lastYaw_, 360.f) + turn*turnYaw_,
+                          camera.pitchDegrees() + turn*turnPitch_);
+    turned_ = fraction;
     lastYaw_ = current;
     leanYaw_ = camera.yawDegrees();
     camera.setRollDegrees(thirdPerson_ ? 0 : 8.f * lean_);

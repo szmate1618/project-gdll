@@ -67,7 +67,7 @@ void PunchPrediction::advance(const Command& c, double now, glm::vec3 eye, const
     left_ = c.left;
     right_ = c.right;
     if (!confirmed_.enabled || c.slot != punchSlot || c.objectHandling || c.crafting || c.cancelInteraction ||
-        c.enterVehicle || c.reload) {
+        c.toggleDriving || c.reload) {
         drag_.release();
         preview_.clear();
         sequence_ = 0;

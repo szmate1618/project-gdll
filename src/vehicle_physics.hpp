@@ -22,6 +22,7 @@ struct VehiclePhysics {
     void setPose(const VehiclePose& pose, glm::vec3 velocity);
     void setLights(bool braking, bool reversing);
     void setPanels(const VehiclePanels& state);
+    bool isOpenPanel(b3ShapeId shape) const;
     // Conservative chassis/wheel bounds over the next step, including rotation.
     // Quiet cars return no query so suspension jitter cannot wake a parked fleet.
     std::optional<b3AABB> sweptBounds(float seconds) const;

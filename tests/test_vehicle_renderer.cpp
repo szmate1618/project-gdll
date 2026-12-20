@@ -187,7 +187,8 @@ void run() {
     viewer::CameraRig rig(world, model.boundsMin, model.boundsMax, float(width) / height);
     require(rig.enterWalking(glm::vec3(-1.8f, 1.7f, -.25f)), "Chase view fixture must start beside car");
     viewer::VehiclePlayer driver;
-    require(driver.toggle(cars, rig, world) && driver.toggleThirdPerson(cars, rig.camera(), world),
+    driver.followCar(0,cars,rig.camera());
+    require(driver.toggleDriving(cars) && driver.toggleThirdPerson(cars, rig.camera(), world),
             "Chase view fixture must occupy the car in third person");
     renderer.updateVehicles(cars, driver.car()); renderer.render(rig.camera());
     const auto chaseBody = pixel(rig.camera(), {0, .8f, 1.8f});

@@ -736,7 +736,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 113. Rebuild both client and server together.
+The current wire protocol is version 114. Rebuild both client and server together.
 Vehicle updates include the position of each opening panel and the broken panes.
 Cars with the original closed, intact body omit this extra payload.
 Movement checkpoints carry swimming state, breath, time toward the next
@@ -1042,20 +1042,23 @@ when running separate clients and a server, pass it to all of them so their
 scene fingerprints match.
 If the sidecar is absent, the server places one random shared car near the initial
 spawn when clear supported terrain is available within 25 m. An empty sidecar
-suppresses this fallback. Walk beside a car's configured entry point and press
-Enter to enter the indicated free seat. Up to
-four clients share one car in distinct seats; the front-left seat drives. The
-window title shows the car name and available seat inside its configured radius.
-WASD drives and Space brakes. Enter exits below 1.5 m/s onto clear ground
-or through a clear side opening into [deep water](../docs/VIEWER.md#driving-and-escaping-in-water)
+suppresses this fallback. Open a door or lid, release it and
+[walk into the opening](../docs/VIEWER.md#prototype-vehicles). The server
+checks the approach, reserves the seat or luggage space during the climb
+and sends the crossing and driving state to all clients. Hold **Ctrl** to
+reach a rear seat through a front door on a two-door car.
+
+In the front-left seat, **Enter** starts or stops driving. WASD drives and
+Space brakes. Stop driving to use **Ctrl + W/S** to open or close your door.
+Release the keys, look through the open door and hold **W** to climb out.
+**Ctrl + Space** allows [deep-water escape](../docs/VIEWER.md#driving-and-escaping-in-water)
 even when the vehicle is moving. Alt toggles
 first/third person for any occupied seat. Home releases/recaptures the mouse; F12 opens/closes Settings.
 Both drivers and passengers can select firearms with the hotbar or mouse wheel,
 confirm with left click, reload with R, scope with right click, and fire in either
 camera mode. Chase-camera shots originate at the occupant and aim toward the
 crosshair, with intervening cover still blocking the shot. Passengers can
-mouse-look, toggle the chase camera with Alt, and leave with Enter; they cannot
-drive or grab. The server owns seat reservations and releases
+look around and climb out independently. Only the driver controls the car. The server owns seat reservations and releases
 them on exit or disconnect. Clients share optional [vehicle LoD assets](../assets/vehicles/README.md#vehicle-lods) by type,
 with a procedural fallback when the local cache is unavailable. See [vehicle definitions](../vehicles/README.md)
 for names, masses, seat entry/exit points, wheels and headlights. Definitions are
@@ -1516,7 +1519,8 @@ Implementation lives in `protocol.*`, `network.*`, `outgoing_snapshots.*`,
 `asset_validation.*` and `scene.*` at this directory root. `server/replication.*`
 owns per-peer interest and corpse transfers; `server/world.*` owns simulation.
 `server/vehicle_seats.*` owns exclusive seat admission and driver-only controls;
-shared `src/vehicle_config.*` and `src/vehicle_player.*` define seats and entry/exit geometry.
+shared `src/vehicle_access.*` handles approaches and crossings. `src/vehicle_config.*` and
+`src/vehicle_player.*` define seats and camera behavior.
 The remaining `server/` code hosts sessions, and `client/` handles input, prediction,
 snapshot playback and rendering. Shared `src/` additions expose movement
 save/restore and remote physics poses; existing single-player APIs and defaults

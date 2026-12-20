@@ -551,7 +551,7 @@ target_link_libraries(viewer_objects PUBLIC viewer_collision viewer_physics view
 viewer_warnings(viewer_objects)
 include(cmake/Doodads.cmake)
 
-add_library(viewer_vehicles STATIC src/vehicle_player.cpp src/vehicle_placement.cpp src/vehicle_zombie_collision.cpp)
+add_library(viewer_vehicles STATIC src/vehicle_player.cpp src/vehicle_access.cpp src/vehicle_placement.cpp src/vehicle_zombie_collision.cpp)
 target_link_libraries(viewer_vehicles PUBLIC viewer_objects viewer_fps viewer_zombies)
 target_include_directories(viewer_vehicles SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_vehicles)
@@ -1466,7 +1466,7 @@ if(BUILD_TESTING AND GD_VIEWER)
     add_test(NAME viewer_vehicle_damage COMMAND test_vehicle_damage)
 
     add_executable(test_vehicle_panels tests/test_vehicle_panels.cpp)
-    target_link_libraries(test_vehicle_panels PRIVATE viewer_interaction viewer_objects viewer_sword_combat)
+    target_link_libraries(test_vehicle_panels PRIVATE viewer_vehicles viewer_interaction viewer_objects viewer_sword_combat)
     viewer_warnings(test_vehicle_panels)
     add_test(NAME viewer_vehicle_panels COMMAND test_vehicle_panels "${CMAKE_CURRENT_SOURCE_DIR}/vehicles")
 

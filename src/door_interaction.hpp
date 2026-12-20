@@ -8,6 +8,11 @@
 namespace viewer {
 class CollisionWorld;
 class WindowLayer;
+class VehicleLayer;
+
+// Free-edge clearance is the same when pushing from inside or pulling by hand.
+bool tryMoveVehiclePanel(VehicleLayer& cars, const CollisionWorld& world, std::size_t car,
+                         VehiclePart part, std::uint8_t travel);
 
 // Input-independent door gesture. The borrowed door layer must outlive a grab.
 class DoorInteraction {

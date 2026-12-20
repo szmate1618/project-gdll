@@ -1,4 +1,5 @@
 #include "snapshots.hpp"
+#include "vehicle_access.hpp"
 #include "window_layer.hpp"
 #include "ragdoll_pose_codec.hpp"
 #include <algorithm>
@@ -242,7 +243,7 @@ void Snapshots::apply(Scene& scene, double now) {
     // All chassis, wheels and seat cameras share unbuffered predicted poses.
     vehicles_.apply(*scene.vehicles, estimatedServerTick);
     for (const auto& player : frames_.back().players) if (player.vehicle != noVehicle)
-        (void)scene.vehicles->config(player.vehicle).seats.at(player.seat);
+        (void)viewer::vehicleSeat(*scene.vehicles, player.vehicle, player.seat);
     std::unordered_map<std::uint32_t, float> oldAngles;
     for (const auto& d : oldProps->doors) oldAngles.emplace(d.id, d.angle);
     for (const auto& d : props->doors) {

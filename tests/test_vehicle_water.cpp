@@ -142,7 +142,9 @@ void rolledCabin() {
     driver.followCar(0,cars,rig.camera());
     rig.restSeated(1,true);
     const auto breath = rig.player().water().breath;
-    require(driver.toggle(cars,rig,lake.world) && !driver.occupied() && rig.walking() &&
+    FPSInput escape;
+    escape.crouch = escape.jump = true;
+    require(driver.move(1.f/60,escape,cars,rig,lake.world) && !driver.occupied() && rig.walking() &&
             rig.player().water().swimming && rig.player().water().breath == breath && rig.player().feet().y > 1.5f,
             "Car resting on its side blocked escape through the upper opening");
 }

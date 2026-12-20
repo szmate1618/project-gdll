@@ -1276,7 +1276,7 @@ support its weight. An abandoned car continues to flood and sink. See the
 
 Each occupant can breathe until the rising cabin water reaches their mouth.
 First-person fog follows the cabin level. The chase camera follows the water
-outside, and switching views preserves your breath. Press **Enter** to escape
+outside, and switching views preserves your breath. Press **Ctrl + Space** to escape
 through a clear side opening into deep water, even while the car is moving.
 You keep your remaining air and inherit the car's motion at the opening.
 If the nearest exit is obstructed, the game tries the other seats' exits.
@@ -2786,11 +2786,28 @@ stay with the vehicle for the session, including for players joining later.
 
 These controls move and mask the existing model surfaces. Cars without an
 interior remain hollow, and some cuts can cross painted trim. The chassis
-still supports players and props. Opening a door does not change seat access.
+still supports players and props. A player climbing through an open panel
+can cross that part of the shell. The moving leaf, nearby cars, walls and
+props still block the path.
 
-Use `--fps` or `--spawn X Z`, walk near a configured seat entry point, and press
-**Enter** when its car/seat action appears in the title.
-The front-left seat drives; the other seats allow mouse look and Enter to leave.
+**Getting in.** In walking mode, open a door wide, release it and walk into
+the opening. Keep moving inward for about a quarter of a second. Walking
+past the door or tapping a movement key leaves you on foot. You can also
+strafe into the opening. The car must be nearly stationary, the route clear
+and the seat free. On a two-door car, hold **Ctrl** as you walk in for the
+rear seat on that side. At an open luggage lid, walk in to tuck into the
+trunk. The player crouches under tall hatches and lies prone in smaller boots.
+This position travels with the car and has no driving controls.
+
+**Getting out.** While seated or in the trunk, hold **Ctrl + W** to push
+the door or lid open and **Ctrl + S** to close it. Release the controls,
+look out through your opening and hold **W** to climb back down. If the
+ground outside is blocked, the player stays inside. You can still
+[escape into deep water](#driving-and-escaping-in-water) with **Ctrl + Space**.
+
+**Driving.** In the front-left seat press **Enter** to start driving. Press
+it again to apply the brakes and stay seated. Stop driving before climbing
+out. Passengers have no control over the car.
 See [vehicle definitions](../vehicles/README.md) for the per-type TOML fields.
 **W/S** accelerate forward or brake into reverse,
 **A/D** steer, and **Space** brakes the wheels. **Alt** toggles first/third person
@@ -2799,10 +2816,8 @@ and lowers the equipped weapon.
 Mouse look follows chassis turns. In third person it orbits the car from above,
 and the camera pulls closer when a wall, tree trunk or prop blocks the view.
 Returning to first person restores the seat view. Exiting resets to first person.
-On land, Enter exits below 1.5 m/s when a clear, supported standing position
-is available beside the car. [Deep water](#driving-and-escaping-in-water)
-also allows a swimming exit. Free-fly/walking mode switching, weapon firing,
-grabbing and weapon selection are suspended while seated.
+Occupants can use firearms and switch camera views. Grabbing objects outside
+the car and switching to free flight are disabled while inside.
 
 Each [vehicle collision profile](../src/vehicle_collision.cpp) follows the
 fitted model. Small objects can pass beneath the raised body between the tires.
@@ -2818,8 +2833,8 @@ a crouch. A blocked crossing cannot start. There is room to crouch or crawl
 inside, and loose objects can rest on the deck or on the cover.
 
 Parked cars use one static body with fixed tire contacts. They need no wheel
-joints, traction sampling or surrounding terrain-mesh preparation. Entering
-the driver's seat activates rolling tires on four suspension points while
+joints, traction sampling or surrounding terrain-mesh preparation. Starting
+to drive activates rolling tires on four suspension points while
 retaining the body shapes. Passengers alone leave the parked representation intact.
 Before each fixed physics step, moving cars query the physics spatial index over
 their chassis/wheel bounds swept by one step's velocity, with a rotation allowance
@@ -3050,7 +3065,8 @@ per-wheel brake slip control (`vehicle_braking.*`),
 sprung-mass suspension tuning and preload (`vehicle_suspension.*`),
 driven-axle torque sharing and open-differential speed (`vehicle_drivetrain.*`),
 engine torque/RPM, automatic clutch/gears and road resistance (`vehicle_powertrain.*`),
-placement loading (`vehicle_placement.*`), seat/driver interaction (`vehicle_player.*`),
+placement loading (`vehicle_placement.*`), climbing, seating and driving controls
+(`vehicle_access.*` and `vehicle_player.*`),
 swept living-zombie contacts (`vehicle_zombie_collision.*`), and rendering
 (`vehicle_renderer.cpp`). `viewer_vehicle_parking` checks the 1,000-car collider budget, parked contacts,
 forward/reverse/lateral and angular activation, pileups, settling, re-entry and
@@ -3182,7 +3198,11 @@ fires. Seated lean ignores vehicle hull collision.
 | [While swimming](#wading-swimming-and-diving) | Hold Ctrl to descend, Space to rise or Shift for faster strokes. At a bank, press W + Space to climb. |
 | Shift + W + Space | Catch a [high ledge](../tasks/player-locomotion.md#ledge-grabs) |
 | S or Left Ctrl while hanging | Let go and fall |
-| Enter | Enter a nearby stopped car, exit onto clear ground at low speed, or escape into deep water |
+| Walk into open door or luggage space | Climb inside. Hold Ctrl for a rear seat in a two-door car |
+| Enter in driver seat | Start or stop driving while staying seated |
+| Ctrl + W / S while inside | Open / close your door or lid while parked |
+| Face opening and hold W | Climb out onto clear ground |
+| Ctrl + Space in deep water | Escape from a submerged car |
 | Ctrl (hold) | Crouch on the ground; tuck legs in the air without lowering the camera |
 | C | Toggle prone in walking mode; an airborne press waits for landing |
 | F3 | Open / close Health: vitals, body injuries and medical supplies |

@@ -1,4 +1,4 @@
-#include "server/world.hpp"
+#include "vehicle_access_fixture.hpp"
 #include "zombie_replication_fixture.hpp"
 #include "client/prediction.hpp"
 #include "client/snapshots.hpp"
@@ -31,7 +31,7 @@ void openGround(Scene& scene, float water = 0) {
     p.indices = {0, 1, 2, 0, 2, 3}; model.primitives.push_back(p);
     viewer::DrawInstance draw; draw.name = "terrain"; model.draws.push_back(draw);
     if (water > 0) {
-        for (auto& vertex : p.vertices) vertex.position.y = water;
+        for (auto& vertex : p.vertices) { vertex.position.y = water; vertex.position.x = std::max(5.f,vertex.position.x); }
         model.primitives.push_back(p);
         model.draws.push_back({1,glm::mat4(1),"water_surface_test"});
     }
@@ -81,6 +81,12 @@ void protocolChecks() {
     rejects([&] { encode(s); }, "Two drivers occupied one car on the wire");
     s.players.back().seat = 1;
     require(wire(s).players[1].seat == 1, "Distinct passengers in one car must survive the wire");
+    s.players.back().driving = true;
+    rejects([&] { encode(s); }, "Passenger marked as driving");
+    s.players.back().driving = false;
+    s.players.back().vehicleClimb=viewer::VehicleClimb{{},1.5f,true};
+    rejects([&] { encode(s); }, "Impossible climb progress accepted");
+    s.players.back().vehicleClimb.reset();
     s.players.back().seat = 4;
     rejects([&] { encode(s); }, "A fifth seat was accepted");
     s.players.pop_back(); s.players[0].vehicle = 1;
@@ -88,9 +94,9 @@ void protocolChecks() {
             "Occupancy must allow a car retained from earlier partial updates");
     s.players[0].vehicle = 0; s.vehicles[0].wheels[2].rotation = {0, 0, 0, 0};
     rejects([&] { encode(s); }, "Invalid wheel quaternion accepted");
-    Command c; c.sequence = 1; c.enterVehicle = true;
+    Command c; c.sequence = 1; c.toggleDriving = true;
     const auto bytes = encode(Commands{{c}});
-    require(std::get<Commands>(decode(bytes.data(), bytes.size())).commands[0].enterVehicle, "Enter press lost on wire");
+    require(std::get<Commands>(decode(bytes.data(), bytes.size())).commands[0].toggleDriving, "Enter press lost on wire");
 }
 void parkedPopulation(const Options& o, const std::filesystem::path& directory) {
     std::filesystem::create_directories(directory);
@@ -299,7 +305,7 @@ void seatedExertion(const Options& o) {
     controller.restoreMovement(movement);
     viewer::Camera camera; camera.setPosition(controller.eyePosition());
     VehicleSeats seats(scene);
-    require(seats.toggle(1, controller, camera), "Exhausted player must enter the car");
+    seats.assign(1,0,0,controller,camera);
     for (int i = 0; i < 120; ++i) {
         seats.updateSeat(1, controller, camera);
         controller.restSeated(tickSeconds);
@@ -308,7 +314,10 @@ void seatedExertion(const Options& o) {
     require(std::abs(exertion.stamina - .2166667f) < .0001f && std::abs(exertion.strain - 1.49875f) < .00002f &&
             std::abs(exertion.load - .7357589f) < .0001f,
             "Repeated seat positioning must preserve stamina and strain recovery and decaying load");
-    require(seats.toggle(1, controller, camera), "Rested player must exit the parked car");
+    const auto exit = viewer::vehicleExitState(*scene.vehicles,0,0,*scene.collision,controller);
+    require(exit.has_value(), "Rested player must have a clear exit");
+    controller.restoreMovement(*exit);
+    seats.leave(1);
     require(controller.exertion().stamina == exertion.stamina && controller.exertion().strain == exertion.strain &&
             controller.exertion().load == exertion.load, "Exiting a car must preserve exertion");
 }
@@ -316,15 +325,17 @@ void floodedPassenger(const Options& o) {
     Scene scene(o), client(o);
     openGround(scene,5);
     scene.vehicles->add({0,.68f,0});
-    const auto& seat = scene.vehicles->config(0).seats[1];
-    scene.spawnEye = scene.vehicles->pose(0).chassis.center + seat.entryPosition + glm::vec3(.6f,0,0);
+    auto enter = vehicle_fixture::approach(scene,1);
     World world(scene);
     const auto id = world.join();
     Prediction prediction;
-    prediction.reconcile(world.snapshot(id).players.front(),*client.collision);
-    Command enter; enter.enterVehicle = true;
-    world.submit(id,Commands{{prediction.advance(enter,*client.collision)}});
-    for (int i=0; i<6; ++i) world.step();
+    vehicle_fixture::walk(world,id,enter);
+    // Board on land, then submerge the parked vehicle.
+    auto submerged = scene.vehicles->pose(0);
+    submerged.chassis.center.x += 10;
+    for (auto& wheel : submerged.wheels) wheel[3].x += 10;
+    scene.vehicles->setPose(0,submerged,{});
+    world.step();
     const auto seated = world.snapshot(id).players.front();
     require(seated.vehicle == 0 && seated.seat == 1 && seated.movement.water.breath == viewer::PlayerWater::fullBreath,
             "Exterior water reached the passenger before cabin flooding");
@@ -343,14 +354,17 @@ void floodedPassenger(const Options& o) {
     const auto water = client.vehicles->pose(0).water;
     require(water.stalled && water.fill == 1 && !client.vehicles->simulating(0),
             "Replica failed to adopt the authoritative flood state");
-    prediction.reconcile(player,*client.collision);
+    auto initial = player; initial.resolved = 0;
+    prediction.reconcile(initial,*client.collision);
     prediction.advance({},*client.collision);
     require(prediction.controller().water().breath < player.movement.water.breath,
             "Client predicted air in the flooded passenger seat");
     for (int i=0; i<60*25; ++i) world.step();
     const auto trapped = world.snapshot(id).players.front();
     require(trapped.health < 1 && trapped.movement.water.breath == 0, "Trapped passenger avoided hypoxia");
-    enter.sequence = 2;
+    enter.sequence = world.players().at(id).resolved+1;
+    enter.movement = {};
+    enter.movement.crouch = enter.movement.jump = true;
     world.submit(id,Commands{{enter}});
     for (int i=0; i<6; ++i) world.step();
     const auto escaped = wire(world.snapshot(id)).players.front();
@@ -359,12 +373,12 @@ void floodedPassenger(const Options& o) {
 }
 void leaningAndFiring(const Options& o) {
     Scene scene(o); openGround(scene); scene.vehicles->add({0,.8f,0});
+    auto approach = vehicle_fixture::approach(scene,0);
     World world(scene); const auto id = world.join();
-    for (int i=0; i<120; ++i) world.step();
-    Command c; c.sequence = 1; c.enterVehicle = true;
-    world.submit(id,Commands{{c}}); world.step();
-    require(world.snapshot(id).players.front().vehicle == 0, "Lean fixture must enter vehicle");
-    c.enterVehicle = false; c.movement.lean = 1; c.movement.forward = 1;
+    vehicle_fixture::walk(world,id,approach);
+    Command c; c.sequence = vehicle_fixture::drive(world,id);
+    require(world.snapshot(id).players.front().driving, "Lean fixture must drive");
+    c.movement.lean = 1; c.movement.forward = 1;
     for (int i=0; i<30; ++i) { ++c.sequence; world.submit(id,Commands{{c}}); world.step(); }
     const auto& player = world.players().at(id);
     const auto seat = viewer::vehicleSeat(*scene.vehicles,0,0);
@@ -391,17 +405,13 @@ void leaningAndFiring(const Options& o) {
 void seatedGunSelection(const Options& o) {
     for (const std::size_t seat : {0u,1u}) {
         Scene scene(o); openGround(scene); scene.vehicles->add({0,.68f,0});
-        auto entry = scene.vehicles->config(0).seats.at(seat).entryPosition;
-        entry.x += entry.x < 0 ? -.6f : .6f;
-        scene.spawnEye = scene.vehicles->pose(0).chassis.center + entry;
+        const auto approach = vehicle_fixture::approach(scene,seat);
         World world(scene); const auto id = world.join();
-        Command enter; enter.sequence = 1; enter.enterVehicle = true;
-        world.submit(id,Commands{{enter}});
-        for (int i=0; i<6; ++i) world.step();
+        const auto sequence = vehicle_fixture::walk(world,id,approach);
         require(world.snapshot(id).players.front().seat == seat, "Gun selection fixture must occupy the requested seat");
         const auto& player = world.players().at(id);
         const auto shots = player.shots;
-        Command c; c.sequence = 2; c.slot = 1;
+        Command c; c.sequence = sequence+1; c.slot = 1;
         for (int i=0; i<600 && player.weapons.slot()!=1; ++i) {
             world.submit(id,Commands{{c}}); world.step(); ++c.sequence;
         }
@@ -448,23 +458,20 @@ void chaseCameraAim(const Options& o) {
 }
 void ownershipAndDriving(const Options& o) {
     Scene scene(o); openGround(scene); scene.vehicles->add({0, .8f, 0});
+    auto enter = vehicle_fixture::approach(scene,0);
     World world(scene);
     const auto first = world.join();
-    scene.spawnEye.x -= 1; // Both competitors stand at the same driver-only entry region.
+    scene.spawnEye.x -= 1;
     const auto second = world.join();
-    scene.spawnEye.x += 1;
-    for (int i = 0; i < 120; ++i) world.step();
-    Command enter; enter.sequence = 1; enter.enterVehicle = true;
-    // Duplicate/redundant packets and a simultaneous competing driver.
-    world.submit(first, Commands{{enter}}); world.submit(first, Commands{{enter}});
-    world.submit(second, Commands{{enter}});
-    for (int i = 0; i < 6; ++i) world.step();
+    vehicle_fixture::walk(world,first,enter,second);
     auto state = wire(world.snapshot(first));
-    require(state.players[0].vehicle == 0 && state.players[1].vehicle == noVehicle,
-            "Driver admission must be exclusive and Enter must execute once");
+    require(state.players[0].vehicle == 0 && !state.players[0].driving && !state.players[0].vehicleClimb &&
+            !scene.vehicles->simulating(0) && state.players[1].vehicle == noVehicle,
+            "Walk-in admission must reserve only one seat and keep the car parked");
     require(glm::distance(world.players().at(first).camera.position(), viewer::vehicleSeat(*scene.vehicles,0,0)) < .001f,
             "Driver camera must follow the physical seat");
-    std::uint64_t sequence = 1;
+    auto sequence = vehicle_fixture::drive(world,first);
+    require(wire(world.snapshot(first)).players[0].driving,"Duplicate Enter must enable driving exactly once");
     Command drive; drive.movement.forward = 1; drive.left = true; drive.reload = true; drive.slot = 2; drive.slot = static_cast<std::uint8_t>(viewer::handlingSlot);
     for (int i = 0; i < 120; ++i) {
         drive.sequence = ++sequence;
@@ -486,39 +493,75 @@ void ownershipAndDriving(const Options& o) {
     const auto seated = prediction.eye();
     prediction.advance(drive, *client.collision);
     require(prediction.eye() == seated, "Driving input must not predict walking through the car");
-    drive.enterVehicle = true; drive.sequence = ++sequence;
+    drive.toggleDriving = true; drive.sequence = ++sequence;
     world.submit(first, Commands{{drive}}); world.step();
-    require(world.snapshot(first).players[0].vehicle == 0, "Enter must not eject a driver from a moving car");
+    require(world.snapshot(first).players[0].vehicle == 0 && !world.snapshot(first).players[0].driving,
+            "Enter must stop driving without ejecting the driver");
+    sequence = vehicle_fixture::drive(world,first);
     // Packet starvation neutralizes thrust and applies brakes without freeing
     // the seat. A real disconnect frees it and leaves the parked car replicated.
     for (int i = 0; i < 240; ++i) world.step();
     require(glm::length(scene.vehicles->velocity(0)) < .4f && world.snapshot(first).players[0].vehicle == 0,
             "Timed-out controls must stop the car and retain seat ownership");
-    enter.sequence = ++sequence; world.submit(first, Commands{{enter}}); world.step();
-    require(world.snapshot(first).players[0].vehicle == noVehicle, "Enter must exit a stopped car beside supported ground");
-    enter.sequence = ++sequence; world.submit(first, Commands{{enter}}); world.step();
+    vehicle_fixture::drive(world,first);
+    require(!world.snapshot(first).players[0].driving && world.snapshot(first).players[0].vehicle==0,
+            "Stopping driving must retain driver seat");
+    vehicle_fixture::leave(world,first,enter);
+    require(world.snapshot(first).players[0].vehicle == noVehicle, "Walk out onto clear ground");
+    vehicle_fixture::walk(world,first,enter);
     require(world.snapshot(first).players[0].vehicle == 0, "Stopped driver must be able to re-enter");
     world.leave(first);
     require(world.snapshot(second).players[0].vehicle == noVehicle && world.snapshot(second).vehicles.size() == 1,
             "Disconnect must release the seat without deleting the car");
     // A fresh player can claim the released car; observers cannot steal it by
     // sending throttle without first obtaining the driver's seat.
-    const auto box = scene.vehicles->pose(0).chassis;
-    scene.spawnEye = box.center + box.rotation * glm::vec3(-2.6f, .9f, -.25f);
-    scene.spawnEye.x -= static_cast<float>((second + 1 - 1) % maxPlayers);
+    enter = vehicle_fixture::approach(scene,0,2);
     const auto third = world.join();
-    enter.sequence = 1; world.submit(third, Commands{{enter}});
-    for (int i = 0; i < 6; ++i) world.step();
+    vehicle_fixture::walk(world,third,enter);
     require(world.snapshot(third).players.back().vehicle == 0, "Disconnected driver left a stale seat reservation");
+}
+void luggage(const Options& o) {
+    Scene scene(o); openGround(scene); scene.vehicles->add({0,.68f,0});
+    auto enter = vehicle_fixture::approach(scene,viewer::vehicleTrunk);
+    World world(scene);
+    const auto id = world.join();
+    // Enter by itself has no on-foot action. Repeating movement at a
+    // closed lid must not reserve the trunk or any of the passenger seats.
+    vehicle_fixture::drive(world,id);
+    scene.vehicles->movePanel(0,viewer::VehiclePart::Trunk,0);
+    vehicle_fixture::walk(world,id,enter);
+    require(world.snapshot(id).players[0].vehicle==noVehicle,"Boarded through closed trunk");
+    scene.vehicles->movePanel(0,viewer::VehiclePart::Trunk,255);
+    enter.sequence = world.players().at(id).resolved;
+    for (int i=0;i<24;++i) {
+        ++enter.sequence;
+        world.submit(id,Commands{{enter}}); world.step();
+    }
+    const auto crossing=wire(world.snapshot(id));
+    const auto& person=crossing.players[0];
+    require(person.vehicle==0 && person.seat==viewer::vehicleTrunk && person.vehicleClimb &&
+            !person.vehicleClimb->exiting && person.vehicleClimb->progress>0 && !person.driving,
+            "Missing authoritative trunk climb");
+    Scene client(o); Snapshots playback;
+    playback.push(crossing,0); playback.apply(client,0);
+    viewer::Camera camera;
+    viewer::VehiclePlayer local;
+    local.followCar(0,*client.vehicles,camera,person.seat,person.vehicleClimb,person.driving);
+    require(glm::distance(local.eyePosition(*client.vehicles),world.players().at(id).camera.position())<.01f,
+            "Replicated crossing camera disagrees with server");
+    for (int i=0;i<60;++i) world.step();
+    const auto seated=wire(world.snapshot(id)).players[0];
+    require(!seated.vehicleClimb && seated.movement.stance==viewer::PlayerStance::Prone &&
+            seated.seat==viewer::vehicleTrunk && !scene.vehicles->simulating(0),"Trunk posture or parked physics lost");
+    vehicle_fixture::leave(world,id,enter);
+    require(world.snapshot(id).players[0].vehicle==noVehicle,"Trunk exit failed");
 }
 void passengerOnly(const Options& o) {
     Scene scene(o); openGround(scene); scene.vehicles->add({0,.68f,0});
-    const auto box=scene.vehicles->pose(0).chassis;
-    scene.spawnEye=box.center+scene.vehicles->config(0).seats[1].entryPosition+glm::vec3(.6f,0,0);
+    const auto enter=vehicle_fixture::approach(scene,1);
     World world(scene); const auto player=world.join();
-    Command enter;enter.sequence=1;enter.enterVehicle=true;
-    world.submit(player,Commands{{enter}});
-    for(int i=0;i<6;++i) world.step();
+    vehicle_fixture::walk(world,player,enter);
+    vehicle_fixture::drive(world,player);
     require(world.snapshot(player).players[0].seat==1 && !scene.vehicles->simulating(0),
             "Passenger entry activated driving physics");
     world.leave(player);
@@ -533,26 +576,19 @@ void keiTruck(const Options& o) {
     World world(scene);
     std::vector<std::uint32_t> occupants;
     for (std::size_t seat=0;seat<2;++seat) {
-        const auto box=scene.vehicles->pose(0).chassis;
-        auto point=scene.vehicles->config(0).seats[seat].entryPosition;
-        point.x += seat == 0 ? -.55f : .55f;
-        point.y = 1.7f-box.center.y;
-        scene.spawnEye=box.center+point-glm::vec3(float(seat),0,0);
+        const auto enter=vehicle_fixture::approach(scene,seat,int(seat));
         const auto id=world.join(); occupants.push_back(id);
-        Command enter; enter.sequence=1; enter.enterVehicle=true;
-        world.submit(id,Commands{{enter}});
-        for (int i=0;i<6;++i) world.step();
+        vehicle_fixture::walk(world,id,enter);
         const auto snapshot=wire(world.snapshot(id));
         require(snapshot.players.back().vehicle==0 && snapshot.players.back().seat==seat,
                 "Truck cab door did not admit its driver/passenger");
     }
-    scene.spawnEye={-3.4f,1.7f,-.88f}; // join offsets player 3 by +2 m in X.
+    const auto enter=vehicle_fixture::approach(scene,0,2);
     const auto extra=world.join();
-    Command enter; enter.sequence=1; enter.enterVehicle=true;
-    world.submit(extra,Commands{{enter}});
-    for (int i=0;i<6;++i) world.step();
+    vehicle_fixture::walk(world,extra,enter);
     require(world.snapshot(extra).players.back().vehicle==noVehicle, "Truck admitted a third occupant");
-    for (std::uint64_t sequence=2;sequence<122;++sequence) {
+    const auto start=vehicle_fixture::drive(world,occupants[0]);
+    for (std::uint64_t sequence=start+1;sequence<=start+120;++sequence) {
         Command drive; drive.sequence=sequence; drive.movement.forward=1;
         world.submit(occupants[0],Commands{{drive}}); world.step();
     }
@@ -568,27 +604,19 @@ void passengers(const Options& o) {
     for (int i=0;i<120;++i) world.step();
     std::vector<std::uint32_t> occupants;
     for (std::size_t seat=0;seat<4;++seat) {
-        const auto box=scene.vehicles->pose(0).chassis;
-        auto point=scene.vehicles->config(0).seats[seat].entryPosition;
-        point.x+=point.x<0 ? -.6f : .6f;
-        scene.spawnEye=box.center+box.rotation*point;
-        scene.spawnEye.x-=static_cast<float>(seat);
+        const auto enter=vehicle_fixture::approach(scene,seat,int(seat));
         const auto id=world.join(); occupants.push_back(id);
-        Command enter; enter.sequence=1; enter.enterVehicle=true;
-        world.submit(id,Commands{{enter}}); world.submit(id,Commands{{enter}});
-        for (int i=0;i<6;++i) world.step();
+        vehicle_fixture::walk(world,id,enter);
         const auto state=wire(world.snapshot(id));
         require(state.players.back().vehicle==0 && state.players.back().seat==seat,
-                "Each door must admit one player to its configured seat, with duplicate Enter deduplicated");
+                "Each door must admit one player to its configured seat, with no fallback to another seat");
     }
-    const auto box=scene.vehicles->pose(0).chassis;
-    scene.spawnEye=box.center+box.rotation*glm::vec3(-1.7f,.9f,-.25f)-glm::vec3(4,0,0);
+    const auto enter=vehicle_fixture::approach(scene,0,4);
     const auto extra=world.join();
-    Command enter; enter.sequence=1; enter.enterVehicle=true;
-    world.submit(extra,Commands{{enter}});
-    for (int i=0;i<6;++i) world.step();
+    const auto resolved=vehicle_fixture::walk(world,extra,enter);
     auto snapshot=wire(world.snapshot(extra));
-    require(snapshot.players.back().resolved==1 && snapshot.players.back().vehicle==noVehicle,"A fifth player entered an occupied four-seat car");
+    require(snapshot.players.back().resolved==resolved && snapshot.players.back().vehicle==noVehicle,
+            "A fifth player entered an occupied four-seat car through a side door");
     Scene client(o); Snapshots playback; playback.push(snapshot,0); playback.apply(client,0);
     require(client.vehicles->type(0)==1,"Late join lost the configured car type");
     viewer::VehiclePlayer passenger; viewer::Camera camera;
@@ -601,8 +629,8 @@ void passengers(const Options& o) {
     passenger.updateCamera(*client.vehicles,camera,*client.collision);
     require(glm::distance(camera.position(),viewer::vehicleSeat(*client.vehicles,0,1))<.001f &&
             glm::distance(direction,camera.direction())<.001f,"Passenger mouse look moved the seat or was reset");
-    Command driver; driver.sequence=1; driver.movement.forward=1;
-    Command rider; rider.sequence=1; rider.movement.forward=-1; rider.movement.right=1; rider.movement.jump=true;
+    Command driver; driver.sequence=vehicle_fixture::drive(world,occupants[0]); driver.movement.forward=1;
+    Command rider; rider.sequence=world.players().at(occupants[1]).resolved; rider.movement.forward=-1; rider.movement.right=1; rider.movement.jump=true;
     rider.left=true; rider.reload=true; rider.slot=2; rider.slot = static_cast<std::uint8_t>(viewer::handlingSlot); rider.pitch=25; rider.movement.yawDegrees=40;
     for (int i=0;i<120;++i) {
         ++driver.sequence; ++rider.sequence;
@@ -616,10 +644,12 @@ void passengers(const Options& o) {
     require(world.snapshot(occupants[0]).players[0].seat==0,"Passenger disconnect removed the driver");
     for (int i=0;i<240;++i) { ++driver.sequence; driver.movement.forward=0; driver.movement.jump=true;
         world.submit(occupants[0],Commands{{driver}}); world.step(); }
-    enter.sequence=++rider.sequence; world.submit(occupants[1],Commands{{enter}}); world.step();
+    Command neutral; neutral.sequence=++rider.sequence;
+    world.submit(occupants[1],Commands{{neutral}}); world.step();
+    vehicle_fixture::leave(world,occupants[1],vehicle_fixture::approach(scene,1));
     snapshot=wire(world.snapshot(occupants[0]));
     require(snapshot.players[1].vehicle==noVehicle && snapshot.players[0].vehicle==0,
-            "Passenger Enter did not release only its own seat beside a stopped car");
+            "Passenger walk-out did not release only its own seat beside a stopped car");
 }
 
 void extrapolation(const Options& o) {
@@ -695,6 +725,8 @@ void zombieImpacts(const Options& o) {
 void physicsParity(const Options& o) {
     Scene server(o), local(o); openGround(server); openGround(local);
     server.vehicles->add({0, .8f, 0}); local.vehicles->add({0, .8f, 0});
+    const auto approach = vehicle_fixture::approach(server,0);
+    vehicle_fixture::approach(local,0);
     World world(server); const auto id = world.join();
     viewer::PhysicsScene localScene(local.physics, *local.collision, local.model.boundsMin, local.model.boundsMax);
     // Match World's initial ground residency so both solves use the same mesh sections.
@@ -705,13 +737,14 @@ void physicsParity(const Options& o) {
         });
     };
     for (int i = 0; i < 120; ++i) { world.step(); localStep(); }
-    Command command; command.sequence = 1; command.enterVehicle = true;
-    // Entry immediately submits neutral driving controls on the authority.
+    Command command; command.sequence = vehicle_fixture::walk(world,id,approach)+1; command.toggleDriving = true;
+    for (int i=0;i<74;++i) localStep();
+    // Enter immediately submits neutral driving controls on the authority.
     // Match its released brake, rather than only activating parked physics.
     local.vehicles->drive(0,0,0,false);
     world.submit(id, Commands{{command}}); world.step(); localStep();
     require(world.snapshot(id).players[0].vehicle == 0, "Parity fixture must occupy the car");
-    command.enterVehicle = false; command.movement.forward = 1; command.movement.right = .3f;
+    command.toggleDriving = false; command.movement.forward = 1; command.movement.right = .3f;
     local.vehicles->drive(0, 1, .3f, false);
     for (int i = 0; i < 120; ++i) {
         ++command.sequence; world.submit(id, Commands{{command}}); world.step(); localStep();
@@ -768,7 +801,7 @@ int main(int argc, char** argv) {
             std::cout << "Multiplayer kei truck entry, two-seat limit, driving and late-join checks passed\n";
             return 0;
         }
-        protocolChecks(); floodedPassenger(o); panelInteractions(o);
+        protocolChecks(); floodedPassenger(o); panelInteractions(o); luggage(o);
         acknowledgedUpdates(o); seatedExertion(o); leaningAndFiring(o); seatedGunSelection(o); chaseCameraAim(o); ownershipAndDriving(o); passengerOnly(o); keiTruck(o); passengers(o);
         extrapolation(o); zombieImpacts(o); physicsParity(o); environmentalActivation(o); parkedPopulation(o,argv[2]);
         std::cout << "Multiplayer vehicle ownership, physics, late join, timeout, camera and wire checks passed\n";

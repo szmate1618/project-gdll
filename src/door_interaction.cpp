@@ -22,6 +22,31 @@ void DoorInteraction::pressWindow(const Camera& camera,WindowLayer& layer,std::u
     release();
     sash_=Sash{&layer,id,camera.position(),layer.state(id).angle*.01f,0};
 }
+bool tryMoveVehiclePanel(VehicleLayer& cars, const CollisionWorld& world, std::size_t car,
+                         VehiclePart part, std::uint8_t travel) {
+    const auto& layout = cars.panelLayout(car);
+    const auto& state = cars.panels(car);
+    if (partIndex(part) >= state.travel.size() || state.brokenPane(part)) return false;
+    if (state.travel[partIndex(part)] == travel) return true;
+    if (!vehicleSlider(part)) {
+        const auto leaf = std::find_if(layout.areas.begin(),layout.areas.end(),[&](const auto& a){return a.part==part;});
+        if (leaf == layout.areas.end()) return false;
+        const auto box = cars.pose(car).chassis;
+        const auto point = [&](const glm::mat4& m,glm::vec3 p) {
+            return box.center + box.rotation*glm::vec3(m*glm::vec4(p,1));
+        };
+        auto next = state;
+        next.travel[partIndex(part)] = travel;
+        const auto start = layout.hingeTransform(part,state);
+        const auto end = layout.hingeTransform(part,next);
+        for (float t : {.05f,.5f,.95f}) {
+            const auto edge = part==VehiclePart::Trunk ? leaf->point(t,0) : leaf->point(1,t);
+            if (!world.lineOfSight(point(start,edge),point(end,edge))) return false;
+        }
+    }
+    cars.movePanel(car,part,travel);
+    return true;
+}
 void DoorInteraction::pressPanel(const Camera& camera,const CollisionWorld& world,const VehiclePanelHit& hit) {
     release();
     auto& cars=*world.vehicles();
@@ -94,21 +119,7 @@ void DoorInteraction::update(const Camera& camera, float dt) {
         const float step=std::max(1.f,650.f*dt);
         const auto amount=std::uint8_t(std::lround(current+std::clamp(g.target-current,-step,step)));
         if (amount==current) return;
-        if (!vehicleSlider(part)) {
-            // Test the free edge before moving the chassis contact. A parked
-            // car can be arbitrarily close to a wall, fence or another prop.
-            auto next=state;
-            next.travel[partIndex(part)]=amount;
-            const auto future=layout.hingeTransform(part,next);
-            for (float t:{.05f,.5f,.95f}) {
-                const auto edge=part==VehiclePart::Trunk ? g.area->point(t,0) : g.area->point(1,t);
-                if (!g.world->lineOfSight(point(transform,edge),point(future,edge))) {
-                    g.target=current;
-                    return;
-                }
-            }
-        }
-        cars.movePanel(g.car,part,amount);
+        if (!tryMoveVehiclePanel(cars,*g.world,g.car,part,amount)) g.target=current;
         return;
     }
     if (sash_) {

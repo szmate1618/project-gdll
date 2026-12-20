@@ -483,7 +483,7 @@ void World::step() {
             command.signal = SignalKind::None;
             command.removeMapMark = 0;
             command.sleepAction.reset();
-            command.enterVehicle = false;
+            command.toggleDriving = false;
             if (player.started && !player.pending.empty()) {
                 const auto first = player.pending.begin();
                 if (first->first == player.resolved + 1) {
@@ -497,7 +497,7 @@ void World::step() {
                 command.movement = {}; command.movement.yawDegrees = player.camera.yawDegrees();
                 command.left = command.right = command.throwHeld = command.reload = command.guard = false;
                 command.crafting = false; command.interactionDirection.reset();
-                command.enterVehicle = false;
+                command.toggleDriving = false;
                 command.movement.jump = vehicleSeats_.car(id) != noVehicle; // Stop an unattended car.
                 player.handInventory.interrupt(player.interaction, *scene_.groundItems, player.weapons);
             }
@@ -537,8 +537,9 @@ void World::step() {
                 player.secondaryNeedsRelease |= command.right;
                 command.left = command.right = command.throwHeld = false;
             }
-            if (command.enterVehicle && vehicleSeats_.toggle(id, player.controller, player.camera)) {
-                // Entering/exiting repositions the capsule without physical travel.
+            if (vehicleSeats_.move(id,tickSeconds/inputs,command,player.controller,player.camera,
+                                   !arena_ && !player.interaction.grabbing() && !player.handInventory.active())) {
+                // Never turn a crossing into impact velocity.
                 movementOrigin = player.controller.feet();
                 player.handInventory.release(player.interaction, *scene_.groundItems, player.weapons); player.weapons.cancelTrigger();
                 player.triggerNeedsRelease = command.left;
@@ -551,7 +552,10 @@ void World::step() {
                 vehicleSeats_.updateSeat(id, player.controller, player.camera);
                 const bool submerged = viewer::vehicleMouthSubmerged(*scene_.vehicles, vehicleSeats_.car(id),
                                                                      player.controller.eyePosition());
-                player.controller.updateSeated(tickSeconds / inputs, command.movement, *scene_.collision, submerged);
+                auto seatedInput = command.movement;
+                if (vehicleSeats_.access(id).climb || vehicleSeats_.seat(id) == viewer::vehicleTrunk) seatedInput.lean = 0;
+                if (vehicleSeats_.access(id).climb) command.left = false;
+                player.controller.updateSeated(tickSeconds / inputs, seatedInput, *scene_.collision, submerged);
                 player.vitals.drown(player.controller.drowningDamage());
                 playerVelocity = scene_.vehicles->velocity(vehicleSeats_.car(id));
                 if (command.slot >= 4) command.slot = static_cast<std::uint8_t>(player.weapons.slot());
@@ -952,6 +956,11 @@ Snapshot World::snapshot(std::uint32_t id) {
             player.weaponSwitch.timing() ? static_cast<float>(player.weaponSwitch.timing()->total()) : 0.f,
             static_cast<float>(player.weaponReload.remaining(viewer::SimulationClock::instance().seconds())),
             static_cast<float>(player.weaponReload.duration()), {}, bool(player.inventory.held()) || !player.pendingInventoryActions.empty(), {}});
+        if (s.players.back().vehicle != noVehicle) {
+            const auto& access = vehicleSeats_.access(playerId);
+            s.players.back().vehicleClimb = access.climb;
+            s.players.back().driving = access.driving;
+        }
         s.players.back().damageEvents = player.vitals.damageEvents();
         if (s.players.back().melee.enabled) {
             s.players.back().punchSequence = player.punchSequence;

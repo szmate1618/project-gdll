@@ -406,7 +406,7 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
                 car->wheels[w].center = car->chassis.center + glm::vec3(w % 2 ? .83f : -.83f, -.32f, w < 2 ? -1.15f : 1.15f);
                 car->wheels[w].rotation = glm::angleAxis(-glm::half_pi<float>(), glm::vec3(0, 0, 1));
             }
-            authoritative.vehicle = 0; authoritative.seat = 0;
+            authoritative.vehicle = 0; authoritative.seat = 0; authoritative.driving = true;
             break;
         }
         case 24: {
@@ -454,7 +454,7 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             key(window, GLFW_KEY_ENTER, 0, GLFW_PRESS, 0);
             button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
             const auto previewCommand = command(in, window, false, 0.0);
-            require(!previewCommand.enterVehicle && !previewCommand.left && !previewCommand.reload &&
+            require(!previewCommand.toggleDriving && !previewCommand.left && !previewCommand.reload &&
                     previewCommand.movement.forward == 0, "Prototype screen passed gameplay input through");
             key(window, GLFW_KEY_ESCAPE, 0, GLFW_PRESS, 0);
             require(in.hudScreen == viewer::HudScreen::Gameplay && !in.leave, "Escape must close skills before leaving session");
@@ -464,9 +464,9 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             require(!in.capture && !in.driver.thirdPerson(), "Home must release the mouse without changing camera mode");
             key(window, GLFW_KEY_HOME, 0, GLFW_PRESS, 0);
             key(window, GLFW_KEY_ENTER, 0, GLFW_PRESS, 0);
-            require(command(in, window, false, 0.0).enterVehicle && !command(in, window, false, 0.0).enterVehicle,
-                    "Enter must queue exactly one seat-transition command");
-            authoritative.vehicle = multiplayer::noVehicle; authoritative.seat = multiplayer::noVehicleSeat;
+            require(command(in, window, false, 0.0).toggleDriving && !command(in, window, false, 0.0).toggleDriving,
+                    "Enter must queue exactly one driving toggle");
+            authoritative.vehicle = multiplayer::noVehicle; authoritative.seat = multiplayer::noVehicleSeat; authoritative.driving = false;
             authoritative.movement = onFootAfterExit;
             break;
         }
@@ -543,9 +543,8 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_RELEASE,0);
             capture("passenger_third_person");
             key(window, GLFW_KEY_ENTER, 0, GLFW_PRESS, 0);
-            require(command(in, window, false, 0.0).enterVehicle && !command(in, window, false, 0.0).enterVehicle,
-                    "Passenger Enter must request one exit");
-            authoritative.vehicle = multiplayer::noVehicle; authoritative.seat = multiplayer::noVehicleSeat;
+            require(!command(in, window, false, 0.0).toggleDriving, "Passenger Enter must leave controls alone");
+            authoritative.vehicle = multiplayer::noVehicle; authoritative.seat = multiplayer::noVehicleSeat; authoritative.driving = false;
             authoritative.movement = onFootAfterExit;
             break;
         case 30: {

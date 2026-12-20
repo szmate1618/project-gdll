@@ -208,7 +208,7 @@ void RemoteLocomotion::update(const std::vector<PlayerState>& players, std::uint
     if (players.size() > maxPlayers) throw std::invalid_argument("Remote player budget exceeded");
     const auto supported = [self, cars = sources.vehicles](const PlayerState& p) {
         if (p.id == self || p.health <= 0) return false;
-        return p.vehicle == noVehicle || (cars && p.vehicle < cars->count() && p.seat < cars->config(p.vehicle).seats.size());
+        return p.vehicle == noVehicle || (cars && p.vehicle < cars->count() && (p.seat == viewer::vehicleTrunk || p.seat < cars->config(p.vehicle).seats.size()));
     };
     for (auto it = actors_.begin(); it != actors_.end();) {
         const auto present = std::find_if(players.begin(), players.end(), [&](const auto& p) {
@@ -221,7 +221,7 @@ void RemoteLocomotion::update(const std::vector<PlayerState>& players, std::uint
         if (!supported(p)) continue;
         auto [it, created] = actors_.try_emplace(p.id, gaits_);
         auto& actor = it->second;
-        if (p.vehicle != noVehicle) {
+        if (p.vehicle != noVehicle && p.seat != viewer::vehicleTrunk && !p.vehicleClimb) {
             // Cars are predicted independently of the buffered player clock.
             actor.palette = seatedPose(p, *sources.vehicles, seats_);
             actor.seated = true;

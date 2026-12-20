@@ -27,6 +27,7 @@
 #include "mission.hpp"
 
 #include "vehicle_config.hpp"
+#include "vehicle_access.hpp"
 #include "vehicle_panels.hpp"
 #include "procedural_race_session.hpp"
 #include "boid/simulation.hpp"
@@ -52,7 +53,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 113; // Vehicle doors, lids and windows.
+constexpr std::uint32_t protocolVersion = 114; // Climbing through vehicle doors and luggage lids.
 constexpr std::size_t maxWindowUpdates = 128;
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
@@ -137,7 +138,7 @@ struct Command {
     bool crafting = false; // Persistent manipulation; distinct from ordinary hold-to-grab handling.
     std::optional<glm::vec3> interactionDirection{}; // Normalized world ray; authoritative eye remains server-owned.
     std::uint8_t slot = 0;
-    bool enterVehicle = false; // One Enter press; deduplicated with the command sequence.
+    bool toggleDriving = false; // Enter toggles the controls while in the driver seat.
     std::vector<viewer::InventoryDragAction> inventoryActions{};
     SignalKind signal = SignalKind::None; // One-shot, resolved with this command's aim.
     // Reports share this command's sequence and are retried/deduplicated with it.
@@ -231,6 +232,8 @@ struct PlayerState {
     std::vector<viewer::ItemPlacement> inventoryPlacements{}; // All item IDs in the same map order, when idle.
     std::optional<InventoryState> inventoryState{}; // Observer only, when no transaction is active.
     std::vector<std::string> ammoItemIds{};
+    bool driving = false;
+    std::optional<viewer::VehicleClimb> vehicleClimb{};
     bool flashlight = true;
     bool handInventoryActive = false;
     float handAccessRemaining = 0;

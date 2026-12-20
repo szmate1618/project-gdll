@@ -34,6 +34,7 @@ public:
     void setMovementHealth(const PlayerHealth& health) { player_.setMovementHealth(health); }
     void setMovementAttributes(const PlayerAttributes& attributes) { player_.setMovementAttributes(attributes); }
     void setEquipmentMassKg(float kilograms) { player_.setEquipmentMassKg(kilograms); }
+    void setOccupantState(const FPSState& state) { player_.restoreMovement(state); }
     void restSeated(float dt, bool submerged = false) { player_.restSeated(dt, submerged); }
     CameraMode mode() const { return mode_; }
     bool walking() const { return mode_ == CameraMode::Walking; }

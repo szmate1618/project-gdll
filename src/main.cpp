@@ -928,13 +928,8 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int) {
         std::cout << "Distant scenery cache: " << (app.distantSceneCache ? "on" : "off") << '\n';
         return;
     }
-    if (key == GLFW_KEY_ENTER && app.cars) {
-        if (app.driver.toggle(*app.cars, app.rig, app.world)) {
-            app.weapons.cancelTrigger(); app.interaction.cancel(); app.proneToggleQueued = false;
-            while (app.rig.camera().viewMode() != viewer::Camera::ViewMode::original)
-                app.rig.camera().cycleViewMode();
-            std::cout << (app.driver.occupied() ? (app.driver.driving() ? "Driving: WASD, Space brake, Enter exit on foot or swim out\n" : "Passenger: mouse look, Alt camera, Enter exit on foot or swim out\n") : "Left vehicle\n");
-        } else std::cout << "Enter needs a nearby stopped car, or a clear exit beside a stopped car\n";
+    if (key == GLFW_KEY_ENTER && app.cars && app.capture) {
+        app.driver.toggleDriving(*app.cars);
         return;
     }
     if (app.driver.occupied() && key != GLFW_KEY_ESCAPE && key != GLFW_KEY_HOME &&
@@ -1100,7 +1095,7 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
         }
         return; // Confirmation never fires, punches or grabs an object.
     }
-    if (app.driver.occupied() && (app.weapons.slot() >= 4 || app.weapons.equipped().config.grenade ||
+    if (app.driver.occupied() && (app.driver.climbing() || app.weapons.slot() >= 4 || app.weapons.equipped().config.grenade ||
             app.weapons.equipped().config.melee)) return;
     if (app.weaponSwitch.pending() || app.weaponReload.pending()) return;
     if (button == GLFW_MOUSE_BUTTON_RIGHT && !app.handling()) {
@@ -1164,7 +1159,7 @@ void focusCallback(GLFWwindow* window, int focused) {
 // True only for a firearm shot that should pulse the held muzzle light.
 bool updateWeapons(AppState& app, double seconds) {
     app.weapons.setMeleeStrength(app.vitals.attributes().upperBodyMuscleMass());
-    if ((app.driver.occupied() && (app.weapons.slot() >= 4 ||
+    if ((app.driver.occupied() && (app.driver.climbing() || app.weapons.slot() >= 4 ||
             app.weapons.equipped().config.grenade || app.weapons.equipped().config.melee)) || !app.capture || app.weaponSwitch.pending() ||
         app.handling() || !app.weapons.equipped().owned ||
         (app.weapons.slot() == viewer::punchSlot && app.rig.player().movementState().vault)) {
@@ -1262,6 +1257,20 @@ void moveCamera(AppState& app, float dt) {
     app.rig.setMovementHealth(app.vitals.healthState());
     const auto held = [&](int key) { return app.keys[static_cast<std::size_t>(key)] ? 1.0f : 0.0f; };
     const float lean = app.capture && viewer::hudShowsGameplay(app.hudScreen) ? held(GLFW_KEY_E) - held(GLFW_KEY_Q) : 0;
+    viewer::FPSInput vehicleInput;
+    if (app.capture && viewer::hudShowsGameplay(app.hudScreen) && !app.interaction.grabbing() && !app.handInventory.active()) {
+        vehicleInput.forward = held(GLFW_KEY_W) - held(GLFW_KEY_S);
+        vehicleInput.right = held(GLFW_KEY_D) - held(GLFW_KEY_A);
+        vehicleInput.yawDegrees = app.rig.camera().yawDegrees();
+        vehicleInput.jump = app.keys[GLFW_KEY_SPACE];
+        vehicleInput.crouch = app.keys[GLFW_KEY_LEFT_CONTROL] || app.keys[GLFW_KEY_RIGHT_CONTROL];
+    }
+    if (app.cars && app.driver.move(dt,vehicleInput,*app.cars,app.rig,app.world)) {
+        app.weapons.cancelTrigger(); app.interaction.cancel(); app.proneToggleQueued = false;
+        app.playerVelocity = {};
+        while (app.rig.camera().viewMode() != viewer::Camera::ViewMode::original)
+            app.rig.camera().cycleViewMode();
+    }
     if (app.driver.occupied()) {
         const auto eye = app.driver.eyePosition(*app.cars);
         app.rig.restSeated(dt, viewer::vehicleMouthSubmerged(*app.cars, *app.driver.car(), eye));
@@ -1315,15 +1324,15 @@ void updateZombieBehavior(AppState& app, float seconds, double animationSeconds,
                           viewer::zombie_profile::Profile* profile) {
     const auto& player = app.rig.player();
     const auto& config = player.config();
-    const float eyeHeight = app.rig.walking() ? player.eyeHeight() : config.eyeHeight;
-    const float height = app.rig.walking() ? player.bodyHeight() : config.height;
+    const bool physical = app.rig.walking() || app.driver.occupied();
+    const float eyeHeight = physical ? player.eyeHeight() : config.eyeHeight;
+    const float height = physical ? player.bodyHeight() : config.height;
     const auto eye = app.driver.occupied() ? app.driver.eyePosition(*app.cars) : app.rig.camera().position();
-    const auto feet = app.driver.occupied() ? viewer::vehicleSeat(*app.cars, *app.driver.car(), app.driver.seat()) - glm::vec3(0, eyeHeight, 0) :
-        app.rig.walking() ? player.feet() : eye - glm::vec3(0, eyeHeight, 0);
+    const auto feet = physical ? player.feet() : eye - glm::vec3(0, eyeHeight, 0);
     if (app.floorplans) app.house.update(feet, viewer::SimulationClock::instance().seconds(), app.floorplans->footprints());
     if (!app.zombies && !app.dogs) return;
     viewer::ZombiePlayer target{feet, eyeHeight, height};
-    target.leanOffset = app.driver.occupied() ? eye - viewer::vehicleSeat(*app.cars, *app.driver.car(), app.driver.seat()) :
+    target.leanOffset = app.driver.occupied() ? eye - feet - glm::vec3(0,eyeHeight,0) :
         app.rig.walking() ? player.leanOffset() : glm::vec3(0);
     target.velocity = app.driver.car() ? app.cars->velocity(*app.driver.car()) : app.playerVelocity;
     target.radius = app.rig.walking() ? player.bodyRadius() : config.radius;
@@ -2283,7 +2292,7 @@ int run(const Options& options) {
         const auto type = std::uniform_int_distribution<std::size_t>(0,cars.typeCount()-1)(random);
         if (viewer::placeVehicleNear(cars, collision, carOrigin, model.boundsMin, model.boundsMax,type)) {
             const auto p = cars.pose(0).chassis.center;
-            std::cout << "Car at (" << p.x << ", " << p.y << ", " << p.z << "); Enter beside driver side to drive\n";
+            std::cout << "Car at (" << p.x << ", " << p.y << ", " << p.z << "); open the driver door, walk in, then press Enter to drive\n";
         } else std::cout << "No clear terrain footprint near spawn for the prototype car\n";
     }
     collision.setVehicles(&cars);
@@ -2942,7 +2951,7 @@ int run(const Options& options) {
         const auto& heldWeapon = app.weapons.equipped();
         {
             viewer::frame_stage_profile::Timer timer(viewer::frame_stage_profile::Stage::overlay);
-            if (!sleepPlan.state().asleep(1) && (!app.driver.occupied() || (!app.driver.thirdPerson() && app.weapons.slot() < 4 && !heldWeapon.config.grenade)) && !app.weaponSwitch.pending() && heldWeapon.owned && app.weapons.slot() != viewer::handlingSlot &&
+            if (!sleepPlan.state().asleep(1) && (!app.driver.occupied() || (!app.driver.climbing() && !app.driver.thirdPerson() && app.weapons.slot() < 4 && !heldWeapon.config.grenade)) && !app.weaponSwitch.pending() && heldWeapon.owned && app.weapons.slot() != viewer::handlingSlot &&
                 app.rig.camera().viewMode() == viewer::Camera::ViewMode::original &&
                 viewer::weaponViewVisible(heldWeapon.config, heldWeapon.loaded, simulationClock.seconds() < heldWeapon.readyAt))
                 weaponOverlay.draw(app.weapons.slot(), renderWidth, renderHeight, flash,
@@ -2973,12 +2982,12 @@ int run(const Options& options) {
         if (app.hudScreen == viewer::HudScreen::Health) hudState.medical = app.vitals.healthState();
         hudState.lastDamageSeconds = app.lastDamageSeconds;
         hudState.screen = app.hudScreen;
-        hudState.feet = app.driver.occupied() ? app.driver.eyePosition(cars) - glm::vec3(0, 1.65f, 0) : app.rig.walking() ? app.rig.player().feet() : app.rig.camera().position() - glm::vec3(0, 1.65f, 0);
+        hudState.feet = app.driver.occupied() || app.rig.walking() ? app.rig.player().feet() : app.rig.camera().position() - glm::vec3(0, 1.65f, 0);
         hudState.forward = app.rig.camera().direction();
         hudState.position = app.driver.occupied() ? app.driver.eyePosition(cars) : app.rig.camera().position();
         hudState.yawDegrees = viewCamera.yawDegrees();
         if (app.driver.occupied() && app.rig.player().water().breath == viewer::PlayerWater::fullBreath)
-            hudState.movement = app.driver.driving() ? "DRIVING" : "PASSENGER";
+            hudState.movement = app.driver.status();
         else if (app.rig.walking() || app.driver.occupied()) hudState.movement = viewer::movementStatus(app.rig.player());
         else hudState.movement = "FREE FLY";
         hudState.mode = app.handling() ? "OBJECT HANDLING" : app.weapons.slot() >= viewer::punchSlot ? "SKILL" : "ITEM";
@@ -3009,6 +3018,9 @@ int run(const Options& options) {
                 grip->second==viewer::VehiclePart::Trunk ? "Drag up to lift the lid or down to close it" :
                 "Pull down to open the door or push up to close it";
         else if (app.interaction.grabbing()) hudState.prompt = "Right-drag: rotate; F: throw; G: backpack; H: equip";
+        else if (const auto entry = app.rig.walking() ? viewer::vehicleApproach(cars,app.rig.player().eyePosition(),
+                     app.rig.camera().yawDegrees(),app.keys[GLFW_KEY_LEFT_CONTROL] || app.keys[GLFW_KEY_RIGHT_CONTROL]) :
+                     std::optional<viewer::VehicleSeatRef>{}) hudState.prompt = viewer::vehicleEntryLabel(cars,*entry);
         else if (app.handling()) hudState.prompt = "Hold left: drag; F: push; G: backpack; H: equip";
         if (birds && app.rig.walking() && !app.driver.occupied() && app.vitals.health() > 0) {
             const auto& player = app.rig.player();
@@ -3143,8 +3155,8 @@ int run(const Options& options) {
                 app.keys[GLFW_KEY_LEFT_SHIFT] || app.keys[GLFW_KEY_RIGHT_SHIFT]);
             speedStatus << std::fixed << std::setprecision(2) << speed;
             const auto entry = !app.driver.occupied() && app.rig.walking() ?
-                viewer::vehicleEntry(cars, app.rig.camera().position(), collision) : std::optional<viewer::VehicleSeatRef>{};
-            const auto caption = title + " | " + (app.driver.occupied() ? (app.driver.driving() ? "Driving" : "Passenger | Mouse look, Enter exit") : app.rig.modeName()) + " | " + app.weapons.equipped().config.name
+                viewer::vehicleApproach(cars,app.rig.camera().position(),app.rig.camera().yawDegrees(),false) : std::optional<viewer::VehicleSeatRef>{};
+            const auto caption = title + " | " + (app.driver.occupied() ? app.driver.status() : app.rig.modeName()) + " | " + app.weapons.equipped().config.name
                 + " | " + app.weapons.status()
                 + (app.interaction.grabbing() ? " (holding)" : "") + status + " | " + std::to_string(fps)
                 + " FPS | GPU " + gpuTime + " | CPU render " + cpuTime + " | CPU sim " + simulationTime + townStatus + treeStatus + zombieStatus + dogStatus + clockStatus.str() + " | " + speedStatus.str() + " m/s"

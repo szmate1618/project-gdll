@@ -7,7 +7,7 @@ at startup; the default spawned car uses `toyota_corolla_1999.toml`.
 
 | Field | Meaning |
 | --- | --- |
-| `name` | Display name used by the entry action |
+| `name` | Vehicle display name |
 | `seat_count` | Number of seats, from 1 to 4; must match the `[[seats]]` tables |
 | `weight_kg` | Total gameplay mass including four wheel assemblies |
 | `[dimensions]` | `length_m` real-car fitting target; `width_m` and `height_m` measured fitted mesh bounds, including mirrors |
@@ -26,9 +26,9 @@ at startup; the default spawned car uses `toyota_corolla_1999.toml`.
 | `[wheels]` | `front_left`, `front_right`, `rear_left`, `rear_right` loaded suspension centers |
 | `[headlights]` | `left` and `right` light-emitter positions |
 | `[[seats]].eye_position` | Seated player's eye/camera position |
-| `[[seats]].entry_position` | Center of the entry action's interaction region |
-| `[[seats]].entry_radius` | Maximum distance from player's eyes to that center |
-| `[[seats]].exit_position` | Preferred standing exit candidate |
+| `[[seats]].entry_position` | Reference point for seat proximity queries |
+| `[[seats]].entry_radius` | Maximum distance for seat proximity queries |
+| `[[seats]].exit_position` | Reference point for ground and deep-water exits |
 
 All coordinates are chassis-local meters: **X right, Y up, -Z forward**, with
 origin at a common pivot 0.68 m above the neutral tire support plane. Wheel
@@ -43,21 +43,19 @@ downward tilt.
 
 Seat order is fixed: **0 front-left driver, 1 front-right, 2 rear-left, 3 rear-right**.
 For fewer seats, omit seats from the end and update `seat_count`. Only seat 0
-controls throttle, steering, braking and the optional chase camera.
+can enable throttle, steering and braking. Any occupant can use the chase camera.
 
-Walk near a configured entry point. When within its radius, with line of sight
-to the point and vehicle speed below 1.5 m/s, the window title shows
-`Enter: <car name> / <seat>`. Enter requests the nearest available seat.
-Multiplayer admission is checked by the server; occupied seats are excluded
-from the prompt using the newest confirmed snapshot. Simultaneous requests
-cannot reserve the same seat. Up to four clients may occupy one vehicle.
+[Walking into a vehicle](../docs/VIEWER.md#prototype-vehicles) uses the fitted
+door or luggage opening and the player's movement direction. The selected
+opening leads to the seat on that side. Rear seats share the front doors on
+two-door cars. A fitted luggage lid provides a separate crouched or prone
+position. The trucks keep their existing cargo decks. The server reserves
+the destination during the crossing and releases it on exit or disconnect.
 
-Passengers can look around with the mouse and press Enter to leave. Weapons,
-scopes, inventory selection, grabbing, movement and chase-camera selection are
-disabled while seated. Enter exits below 1.5 m/s when a supported, unobstructed
-standing position exists. The occupied seat's exit is tried first, followed by
-other exits. A disconnect releases only that player's seat; losing the driver
-applies the brakes. Passenger departures never take over the driver controls.
+In the driver seat **Enter** enables or disables driving. Disabling driving
+applies the brakes and keeps the seat reserved. To climb out, open the panel
+with **Ctrl + W**, release the keys, face the opening and walk forward. The
+landing must have clear standing room on the same side of the car.
 
 The initial masses are gameplay tuning values. Seat, wheel and light positions
 are approximate per-type fits. [Dimensions and reference assumptions](../assets/vehicles/DIMENSIONS.md)
@@ -69,7 +67,7 @@ use a raised body and a tapered cabin with a flat roof for passenger cars,
 and individual cab and deck parts for the trucks. Heights are measured from
 the neutral road plane. Custom types get a raised body and a box cabin.
 All body shapes persist through activation. Parked tire hulls share the
-static car body. Driver entry activates four or six rolling tires which return to
+static car body. Starting to drive activates four or six rolling tires which return to
 fixed tire contacts after braking and settling. Passenger-only occupancy does
 not activate suspension. See [vehicle LoDs and fitting](../assets/vehicles/README.md#vehicle-lods).
 

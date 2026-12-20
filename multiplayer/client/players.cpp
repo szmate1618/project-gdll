@@ -295,8 +295,9 @@ void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<Player
         }
         viewer::FPSController body;
         body.restoreMovement(p.movement);
-        const float heightMeters = p.vehicle == noVehicle ? body.bodyHeight() : .9f;
-        const auto base = p.vehicle == noVehicle ? p.movement.feet :
+        const bool sitting = p.vehicle != noVehicle && p.seat != viewer::vehicleTrunk && !p.vehicleClimb;
+        const float heightMeters = sitting ? .9f : body.bodyHeight();
+        const auto base = !sitting ? p.movement.feet :
             p.movement.feet + glm::vec3(0, body.eyeHeight() - .8f, 0);
         const auto model = glm::translate(glm::mat4(1), base + glm::vec3(0, heightMeters * .5f, 0)) *
             glm::rotate(glm::mat4(1), glm::radians(textured ? 90.f - p.yaw : -p.yaw), glm::vec3(0, 1, 0)) *

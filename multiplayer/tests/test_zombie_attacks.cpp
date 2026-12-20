@@ -1,4 +1,4 @@
-#include "server/world.hpp"
+#include "vehicle_access_fixture.hpp"
 #include "zombie_active_attack_fixture.hpp"
 #include "zombie_replication_fixture.hpp"
 #include "ragdoll_pose_codec.hpp"
@@ -426,19 +426,10 @@ void backlogVelocityMeasuresTheWholeTick(const Options& options) {
 void vehicleExitDoesNotBecomeImpactVelocity(const Options& options) {
     Scene scene(options);
     openScene(scene, false);
-    const auto parked = scene.vehicles->pose(0).chassis;
-    auto entry = scene.vehicles->config(0).seats[1].entryPosition;
-    entry.x += entry.x < 0 ? -.6f : .6f;
-    scene.spawnEye = parked.center + parked.rotation * entry;
+    const auto enter = vehicle_fixture::approach(scene,1);
     World world(scene);
     const auto player = world.join();
-    Command enter;
-    enter.sequence = 1;
-    enter.slot = static_cast<std::uint8_t>(world.players().at(player).weapons.slot());
-    enter.enterVehicle = true;
-    world.submit(player, Commands{{enter}});
-    for (int tick = 0; tick < 8 && world.players().at(player).resolved < 1; ++tick)
-        world.step();
+    vehicle_fixture::walk(world,player,enter);
     const auto seated = world.snapshot(player);
     require(playerState(seated, player).vehicle == 0 && playerState(seated, player).seat == 1,
             "The exit-velocity fixture must occupy the parked passenger seat");
@@ -446,13 +437,11 @@ void vehicleExitDoesNotBecomeImpactVelocity(const Options& options) {
             "Seated player velocity must describe the vehicle rather than the entry teleport");
 
     const auto before = world.players().at(player).controller.feet();
-    enter.sequence = 2;
-    world.submit(player, Commands{{enter}});
-    world.step();
+    const auto sequence = vehicle_fixture::leave(world,player,enter);
     const auto exited = world.snapshot(player);
     const auto& after = world.players().at(player);
-    require(after.resolved == 2 && playerState(exited, player).vehicle == noVehicle,
-            "A fresh Enter command must exit the parked car");
+    require(after.resolved == sequence && playerState(exited, player).vehicle == noVehicle,
+            "Walking out must exit the parked car");
     require(glm::distance(after.controller.feet(), before) > .5f,
             "The exit fixture must actually reposition the player away from the seat");
     require(glm::length(after.velocity) < .05f,

@@ -102,6 +102,28 @@ half_height_m = 0.28
         rejects([&] { read(text); });
     }
 }
+bool cabDoor(viewer::VehicleLayer& cars, viewer::CameraRig& rig, const viewer::CollisionWorld& world,
+             viewer::VehiclePlayer& player, unsigned seat) {
+    const bool leaving=player.occupied();
+    if (player.driving()) player.toggleDriving(cars);
+    const auto part=viewer::VehiclePart(seat);
+    cars.movePanel(0,part,255);
+    const auto outward=cars.pose(0).chassis.rotation*glm::vec3(seat?1:-1,0,0);
+    const auto direction=leaving?outward:-outward;
+    viewer::FPSInput input;
+    input.yawDegrees=glm::degrees(std::atan2(direction.z,direction.x));
+    rig.camera().setOrientation(input.yawDegrees,0);
+    for (int i=0;i<110;++i) {
+        input.forward=i>0?1:0;
+        player.move(1.f/60,input,cars,rig,world);
+        if (player.occupied()!=leaving && !player.climbing()) {
+            cars.movePanel(0,part,0);
+            return leaving || (player.seat()==seat && (seat!=0 || player.toggleDriving(cars)));
+        }
+        if (rig.walking()) rig.update(1.f/60,input.forward,0,0,false,false);
+    }
+    return false;
+}
 void truckEntryAndDriving(const viewer::VehicleConfig& config) {
     require(config.seats.size() == 2 && config.cabin.has_value(), "Truck needs exactly two cab seats");
     require(config.bodyWidth && std::abs(*config.bodyWidth - 1.395f) < .0001f &&
@@ -139,9 +161,9 @@ void truckEntryAndDriving(const viewer::VehicleConfig& config) {
     require(driverRig.enterWalking(glm::vec3(-1.4f,1.7f,-.88f)) && passengerRig.enterWalking(glm::vec3(1.4f,1.7f,-.88f)),
             "Truck occupants could not stand beside the two doors");
     viewer::VehiclePlayer driver, passenger;
-    require(passenger.toggle(cars,passengerRig,world) && passenger.seat()==1 && !cars.simulating(0),
+    require(cabDoor(cars,passengerRig,world,passenger,1) && passenger.seat()==1 && !cars.simulating(0),
             "Truck passenger must enter without enabling suspension");
-    require(driver.toggle(cars,driverRig,world) && driver.driving(), "Truck driver door did not enable driving");
+    require(cabDoor(cars,driverRig,world,driver,0) && driver.driving(), "Truck driver door did not enable driving");
     const auto tick = [&](int frames) {
         for (int i=0;i<frames;++i) physics->step(1.f/60,[&](float seconds) {
             viewer::prepareVehicleScene(cars,scene); cars.beforeStep(seconds);
@@ -154,8 +176,8 @@ void truckEntryAndDriving(const viewer::VehicleConfig& config) {
             "Truck failed to drive forward on its configured tires and mass");
     cars.drive(0,0,0,true); tick(240);
     require(glm::length(cars.velocity(0)) < .3f, "Truck could not brake for exit");
-    require(passenger.toggle(cars,passengerRig,world) && !passenger.occupied(), "Truck passenger could not exit");
-    require(driver.toggle(cars,driverRig,world) && !driver.occupied(), "Truck driver could not exit");
+    require(cabDoor(cars,passengerRig,world,passenger,1) && !passenger.occupied(), "Truck passenger could not exit");
+    require(cabDoor(cars,driverRig,world,driver,0) && !driver.occupied(), "Truck driver could not exit");
 }
 void militaryTruckEntryAndDriving(const viewer::VehicleConfig& config) {
     require(config.seats.size() == 2 && config.cabin && config.weightKg > 6000,
@@ -177,9 +199,9 @@ void militaryTruckEntryAndDriving(const viewer::VehicleConfig& config) {
     require(standBeside(driverRig,0) && standBeside(passengerRig,1),
             "Military truck occupants could not stand beside the cab doors");
     viewer::VehiclePlayer driver, passenger;
-    require(passenger.toggle(cars,passengerRig,world) && passenger.seat() == 1 && !cars.simulating(0),
+    require(cabDoor(cars,passengerRig,world,passenger,1) && passenger.seat() == 1 && !cars.simulating(0),
             "Military truck passenger entry must preserve parked physics");
-    require(driver.toggle(cars,driverRig,world) && driver.driving(),
+    require(cabDoor(cars,driverRig,world,driver,0) && driver.driving(),
             "Military truck driver entry must enable driving");
     require(config.chassisHalfHeight && cars.pose(0).chassis.halfExtents.y == *config.chassisHalfHeight,
             "Military truck active collider must use the configured chassis height");
@@ -214,9 +236,9 @@ void militaryTruckEntryAndDriving(const viewer::VehicleConfig& config) {
             "Military truck must stop from 8 m/s using its configured heavy-vehicle brakes");
     std::cout << "Military truck road speed=" << roadSpeed
               << " braking distance=" << glm::distance(cars.pose(0).chassis.center,brakeStart) << '\n';
-    require(passenger.toggle(cars,passengerRig,world) && !passenger.occupied(),
+    require(cabDoor(cars,passengerRig,world,passenger,1) && !passenger.occupied(),
             "Military truck passenger could not exit after driving");
-    require(driver.toggle(cars,driverRig,world) && !driver.occupied(),
+    require(cabDoor(cars,driverRig,world,driver,0) && !driver.occupied(),
             "Military truck driver could not exit after braking");
 }
 }

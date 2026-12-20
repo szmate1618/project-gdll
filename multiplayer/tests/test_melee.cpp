@@ -1,4 +1,4 @@
-#include "server/world.hpp"
+#include "vehicle_access_fixture.hpp"
 #include "melee_grip.hpp"
 #include "client/snapshots.hpp"
 #include "client/punch_prediction.hpp"
@@ -305,14 +305,20 @@ void simultaneousSharedImpact(const Options& options) {
 }
 void seatedFists(const Options& options) {
     Scene scene(options); openScene(scene);
-    const auto box=scene.vehicles->pose(0).chassis;
-    scene.spawnEye=box.center+scene.vehicles->config(0).seats[1].entryPosition+glm::vec3(.6f,0,0);
+    auto enter=vehicle_fixture::approach(scene,1);
     World world(scene); const auto id=world.join(); world.submit(id,Commands{{fists(1)}});
     for(int n=0;n<600 && world.players().at(id).weapons.slot()!=viewer::punchSlot;++n) world.step();
     require(wire(world.snapshot(id)).players[0].melee.enabled,"Seat fixture did not enable fists");
-    auto enter=fists(2,true); enter.enterVehicle=true; world.submit(id,Commands{{enter}}); world.step();
-    for(std::uint64_t sequence=3;sequence<20;++sequence) {
-        world.submit(id,Commands{{fists(sequence,true)}}); world.step();
+    enter.slot=viewer::punchSlot;
+    enter.sequence=1;
+    for (int i=0;i<16;++i) {
+        ++enter.sequence;
+        world.submit(id,Commands{{enter}}); world.step();
+    }
+    require(world.snapshot(id).players[0].vehicleClimb.has_value(),"Fist fixture missed the doorway");
+    // Press punch during entry and keep it held after sitting down.
+    for(int i=0;i<80;++i) {
+        world.submit(id,Commands{{fists(++enter.sequence,true)}}); world.step();
     }
     const auto state=wire(world.snapshot(id)).players[0];
     require(state.vehicle==0 && state.seat==1 && !state.melee.enabled && state.shots==0 && !scene.vehicles->simulating(0),

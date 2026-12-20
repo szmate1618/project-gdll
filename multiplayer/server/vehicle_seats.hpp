@@ -13,7 +13,9 @@ public:
     std::uint32_t car(std::uint32_t player) const;
     std::uint8_t seat(std::uint32_t player) const;
     bool occupied(std::size_t car) const; // Any driver or passenger reserves the car against grid reset.
-    bool toggle(std::uint32_t player, viewer::FPSController& controller, viewer::Camera& camera);
+    bool move(std::uint32_t player, float dt, const Command& command,
+              viewer::FPSController& controller, viewer::Camera& camera, bool allowEntry);
+    const viewer::VehicleAccess& access(std::uint32_t player) const;
     // Explicit authored driver/passenger placement, with the same ownership rules.
     void assign(std::uint32_t player, std::size_t car, std::size_t seat,
                 viewer::FPSController& controller, viewer::Camera& camera);
@@ -23,5 +25,6 @@ public:
 private:
     Scene& scene_;
     std::map<std::uint32_t, viewer::VehicleSeatRef> occupants_;
+    std::map<std::uint32_t, viewer::VehicleAccess> access_;
 };
 } // namespace multiplayer

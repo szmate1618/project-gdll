@@ -20,29 +20,44 @@ bool VehicleSeats::occupied(std::size_t car) const {
     return false;
 }
 void VehicleSeats::leave(std::uint32_t player) {
+    access_.erase(player);
     const auto it = occupants_.find(player);
     if (it == occupants_.end()) return;
     if (it->second.seat == 0) scene_.vehicles->setDriven(it->second.car, false);
     occupants_.erase(it);
 }
-bool VehicleSeats::toggle(std::uint32_t player, viewer::FPSController& controller, viewer::Camera& camera) {
-    const auto occupied = car(player);
-    if (occupied != noVehicle) {
-        const auto exit = viewer::vehicleExitState(*scene_.vehicles, occupied, seat(player), *scene_.collision, controller);
-        if (!exit) return false;
-        controller.restoreMovement(*exit);
-        leave(player);
-        camera.setPosition(controller.eyePosition());
+const viewer::VehicleAccess& VehicleSeats::access(std::uint32_t player) const {
+    return access_.at(player);
+}
+bool VehicleSeats::move(std::uint32_t player, float dt, const Command& command,
+                        viewer::FPSController& controller, viewer::Camera& camera, bool allowEntry) {
+    auto& motion = access_[player];
+    auto& cars = *scene_.vehicles;
+    const auto occupied = occupants_.find(player);
+    if (occupied == occupants_.end()) {
+        const auto place = motion.board(dt,cars,*scene_.collision,controller,
+            allowEntry ? command.movement : viewer::FPSInput{}, [&](std::size_t car, std::size_t seat) {
+                for (const auto& [id,other] : occupants_) {
+                    if (other.car != car) continue;
+                    if (other.seat == seat) return false;
+                    const auto& layout = cars.panelLayout(car);
+                    if (access(id).climb && viewer::vehicleOpening(layout,seat) == viewer::vehicleOpening(layout,other.seat))
+                        return false;
+                }
+                return true;
+            });
+        if (!place) return false;
+        occupants_.emplace(player,*place);
+        updateSeat(player,controller,camera);
         return true;
     }
-    const auto nearest = viewer::vehicleEntry(*scene_.vehicles, camera.position(), *scene_.collision,
-        [&](std::size_t car, std::size_t seat) {
-            for (const auto& entry : occupants_)
-                if (entry.second.car == car && entry.second.seat == seat) return false;
-            return true;
-        });
-    if (!nearest) return false;
-    assign(player, nearest->car, nearest->seat, controller, camera);
+    const auto place = occupied->second;
+    if (command.toggleDriving) motion.toggleDriving(cars,place);
+    const auto exit = motion.update(dt,cars,place,*scene_.collision,controller,command.movement);
+    if (!exit) return false;
+    controller.restoreMovement(*exit);
+    leave(player);
+    camera.setPosition(controller.eyePosition());
     return true;
 }
 void VehicleSeats::assign(std::uint32_t player, std::size_t car, std::size_t seat,
@@ -53,32 +68,21 @@ void VehicleSeats::assign(std::uint32_t player, std::size_t car, std::size_t sea
         (void)id;
         if (occupied.car == car && occupied.seat == seat) throw std::runtime_error("Vehicle seat is occupied");
     }
-    if (seat == 0) scene_.vehicles->setDriven(car, true);
+    if (seat == 0) access_[player].toggleDriving(*scene_.vehicles,{car,seat});
+    else access_[player] = {};
     occupants_.emplace(player, viewer::VehicleSeatRef{car, seat});
     const auto forward = scene_.vehicles->pose(car).chassis.rotation * glm::vec3(0, 0, -1);
     camera.setOrientation(glm::degrees(std::atan2(forward.z, forward.x)), 0);
     updateSeat(player, controller, camera);
 }
 void VehicleSeats::drive(std::uint32_t player, const Command& command) {
-    if (seat(player) == 0)
+    if (seat(player) == 0 && access(player).driving)
         scene_.vehicles->drive(car(player), command.movement.forward, command.movement.right, command.movement.jump);
 }
 void VehicleSeats::updateSeat(std::uint32_t player, viewer::FPSController& controller, viewer::Camera& camera) const {
     const auto vehicle = car(player);
     if (vehicle == noVehicle) return;
-    const auto eye = viewer::vehicleSeat(*scene_.vehicles, vehicle, seat(player));
-    viewer::FPSState seated;
-    seated.exertion = controller.exertion();
-    seated.water = controller.water();
-    seated.water.swimming = false;
-    seated.accumulator = controller.movementState().accumulator;
-    seated.lean = controller.lean();
-    seated.bodyYawDegrees = camera.yawDegrees();
-    seated.attributes = controller.movementState().attributes;
-    seated.injuryMovement = controller.movementState().injuryMovement;
-    seated.equipmentMassKg = controller.movementState().equipmentMassKg;
-    seated.feet = eye - glm::vec3(0, controller.config().eyeHeight, 0);
-    controller.restoreMovement(seated);
+    controller.restoreMovement(access(player).movement(*scene_.vehicles,occupants_.at(player),controller,camera.yawDegrees()));
     camera.setPosition(controller.eyePosition());
     camera.setRollDegrees(8.f * controller.lean());
 }

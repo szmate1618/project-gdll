@@ -313,6 +313,11 @@ void VehiclePhysics::setPose(const VehiclePose& pose, glm::vec3 velocity) {
         ++revision;
     }
 }
+bool VehiclePhysics::isOpenPanel(b3ShapeId shape) const {
+    for (const auto panel : openPanels)
+        if (B3_ID_EQUALS(panel, shape)) return true;
+    return false;
+}
 void VehiclePhysics::setPanels(const VehiclePanels& state) {
     if (panels==state) return;
     // The closed shell already supports walking. Only a swung-out leaf needs

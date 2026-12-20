@@ -251,7 +251,10 @@ void player() {
     const auto walkingEye = rig.camera().position();
     require(!driver.toggleThirdPerson(f.cars, rig.camera(), f.world) && !driver.thirdPerson() &&
             rig.camera().position() == walkingEye, "Third person must be unavailable outside a car");
-    require(driver.toggle(f.cars, rig, f.world) && driver.driving(), "Enter must occupy nearby driver seat");
+    // The box prototype has no fitted doorways. Assign it explicitly.
+    rig.enterFreeFly();
+    driver.followCar(0,f.cars,rig.camera());
+    require(driver.toggleDriving(f.cars) && driver.driving(), "Assigned driver could not take control");
     const auto seat = rig.camera().position();
     rig.camera().look(100, 20); const float relativeYaw = rig.camera().yawDegrees();
     driver.updateCamera(f.cars, rig.camera(), f.world);
@@ -273,7 +276,12 @@ void player() {
             glm::distance(rig.camera().position(), seat) < .001f && rig.camera().pitchDegrees() == firstPitch,
             "Toggling back must restore the seat and first person pitch");
     driver.toggleThirdPerson(f.cars, rig.camera(), f.world);
-    require(driver.toggle(f.cars, rig, f.world) && !driver.driving() && !driver.thirdPerson() && rig.walking(), "Enter must find a clear walking exit");
+    require(driver.toggleDriving(f.cars) && driver.occupied(), "Stopping driving must retain the seat");
+    const auto exit=viewer::vehicleExitState(f.cars,0,0,f.world,rig.player());
+    require(exit.has_value(),"Prototype must have a clear walking exit");
+    driver.followCar({},f.cars,rig.camera());
+    rig.resumeWalking(*exit);
+    require(!driver.driving() && !driver.thirdPerson() && rig.walking(),"Leaving retained vehicle controls");
     require(glm::distance(rig.player().feet(), f.cars.pose(0).chassis.center) > 1.2f, "Exit must place player outside the chassis");
 }
 void cameraObstacles() {
@@ -284,7 +292,7 @@ void cameraObstacles() {
     viewer::VehicleLayer cars(physics); cars.add({0, .8f, 0}); cars.setDriven(0, true); world.setVehicles(&cars);
     viewer::CameraRig rig(world, model.boundsMin, model.boundsMax, 1.5f);
     require(rig.enterWalking(glm::vec3(-1.8f, 1.7f, -.25f)), "Camera fixture must start beside car");
-    viewer::VehiclePlayer driver; require(driver.toggle(cars, rig, world), "Camera fixture must enter car");
+    viewer::VehiclePlayer driver; driver.followCar(0,cars,rig.camera());
     driver.toggleThirdPerson(cars, rig.camera(), world);
     const auto pivot = cars.pose(0).chassis.center + glm::vec3(0, .65f, 0);
     require(rig.camera().position().z > 1 && rig.camera().position().z < 2.9f &&

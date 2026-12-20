@@ -353,7 +353,7 @@ void command(Wire& w, Command& c) {
     w.flag(c.preserveEquippedSlot); w.flag(c.reload); w.integer(c.slot);
     if (c.interactionDirection && !c.crafting && !c.objectHandling && c.slot != viewer::handlingSlot)
         throw std::runtime_error("Interaction ray requires object handling");
-    w.flag(c.enterVehicle); w.flag(c.flashlight);
+    w.flag(c.toggleDriving); w.flag(c.flashlight);
     bool hasSleepAction = c.sleepAction.has_value(); w.flag(hasSleepAction);
     if (hasSleepAction) {
         if (w.reading) c.sleepAction.emplace();
@@ -939,6 +939,19 @@ void payload(Wire& w, Snapshot& s) {
                 throw std::runtime_error("Invalid sword pose");
         } else if (w.reading) { p.sword = {}; p.swordSampleSeconds = 0; }
         w.integer(p.vehicle); w.integer(p.seat);
+        if (p.vehicle != noVehicle) {
+            w.flag(p.driving);
+            bool climbing = p.vehicleClimb.has_value();
+            w.flag(climbing);
+            if (p.driving && (p.seat!=0 || climbing)) throw std::runtime_error("Invalid driving state");
+            if (climbing) {
+                if (w.reading) p.vehicleClimb.emplace();
+                auto& climb = *p.vehicleClimb;
+                w.vector(climb.outsideEye); w.number(climb.progress); w.flag(climb.exiting);
+                if (!(climb.progress >= 0 && climb.progress <= 1))
+                    throw std::runtime_error("Invalid vehicle climb progress");
+            }
+        } else if (p.driving || p.vehicleClimb) throw std::runtime_error("Vehicle climb without a vehicle");
         w.animationWeight(p.melee.armInjury.x);
         w.animationWeight(p.melee.armInjury.y);
         w.flag(p.melee.enabled);
@@ -1027,7 +1040,7 @@ void payload(Wire& w, Snapshot& s) {
         if (p.inventoryDragging && hasInventory) throw std::runtime_error("Held complete inventory snapshot");
         if (p.inventoryDragging && !p.inventoryPlacements.empty()) throw std::runtime_error("Invalid held inventory snapshot");
         if (!p.id || p.slot >= viewer::equipmentSlotCount || std::abs(p.yaw) > 180 || std::abs(p.pitch) > 89 ||
-            (p.vehicle != noVehicle && (p.vehicle >= maxVehicles || p.seat >= viewer::maxVehicleSeats)) ||
+            (p.vehicle != noVehicle && (p.vehicle >= maxVehicles || (p.seat >= viewer::maxVehicleSeats && p.seat != viewer::vehicleTrunk))) ||
             (p.vehicle == noVehicle && p.seat != noVehicleSeat))
             throw std::runtime_error("Invalid player snapshot");
     });

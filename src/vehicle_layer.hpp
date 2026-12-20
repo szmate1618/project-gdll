@@ -80,7 +80,7 @@ public:
     int groundedWheels(std::size_t car) const; // Actual supported tires, 0 to 6.
     bool overlaps(glm::vec3 minimum, glm::vec3 maximum) const;
     void appendContacts(glm::vec3 feet, float radius, float height, float skin,
-                        std::vector<Contact>& contacts) const;
+                        std::vector<Contact>& contacts, std::optional<std::size_t> throughOpening = {}) const;
     void appendContacts(const CollisionBox& box, float skin, std::vector<Contact>& contacts) const;
     std::optional<GroundHit> groundAt(float x, float z, float minY, float maxY,
                                       std::size_t* supportingCar = nullptr) const;
