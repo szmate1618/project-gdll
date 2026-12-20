@@ -10,6 +10,17 @@
 
 namespace viewer {
 
+void GroundDetail::uploadTexture(GroundSurface surface, const std::filesystem::path& directory) {
+    const auto [size, pixels] = makeGroundTexture(surface, directory);
+    auto& texture = textures[static_cast<int>(surface)];
+    glGenTextures(1,&texture);
+    glBindTexture(GL_TEXTURE_2D,texture);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,size,size,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glGenerateMipmap(GL_TEXTURE_2D);
+}
+
 void GroundDetail::init(const std::filesystem::path& directory) {
     capture = createShaderProgram(directory/"ground_field.vert", directory/"ground_field.frag");
     captureCenter = glGetUniformLocation(capture, "uGroundCenter");

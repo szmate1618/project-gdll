@@ -729,6 +729,78 @@ source paths at configure time, so the executable can be launched from another
 directory. Reconfigure if you move the checkout. The executable is intended to
 run from the checkout; it is not a standalone install bundle.
 
+### Experimental Vulkan scene viewer
+
+OpenGL is the default on every launch, including builds with both renderers.
+The standalone viewer can also draw a live daytime map with Vulkan 1.3.
+The Vulkan path uses a GLFW window without an OpenGL context. It shares
+the map loader, camera rig, walking collision, visibility queries, tree
+cards and terrain texture preparation with the normal viewer. See the
+[Vulkan development plan](../tasks/vulkan-renderer.md) for what remains.
+
+The Vulkan option is off in a fresh build. In addition to the usual
+dependencies, install Vulkan 1.3 development headers including Vulkan-Hpp,
+the Vulkan loader, a suitable graphics driver and `glslangValidator`.
+On Linux the additional development packages are commonly named
+`libvulkan-dev` and `glslang-tools`. Keep the normal build in `build/`
+and use a second CMake directory for experiments. This keeps the Vulkan
+loader dependency out of the default executable. Each directory produces
+a `godollo_viewer` executable. The experimental build includes both paths.
+
+```bash
+cmake -S . -B build-vulkan -DGD_VULKAN=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build-vulkan --target godollo_viewer -j4
+./build-vulkan/godollo_viewer output/godollo.glb --renderer vulkan --spawn -526.465 296.095
+./build-vulkan/godollo_viewer output/godollo.glb --renderer vulkan --spawn 2354.35 -1250.22
+```
+
+The two examples start in town and in the forest. Omit `--spawn` for the
+overview or use `--fps` for a central walking spawn. **F8** enables flight
+and **F9** switches to walking. Use the mouse to look, WASD to move, Shift
+for speed, Q/E to descend or ascend, and the wheel to change flight speed.
+Right click changes zoom. Space, Ctrl and C control jumping, crouching and
+prone movement while walking. **Home** releases or captures the pointer.
+**End** frames the map in flight. **Escape** exits.
+
+This preview renders scenery, forest volumes, instanced trees and shrubs,
+sun shadows, a sky gradient and haze. It uses simplified lighting, ground,
+walls and water. Doors and windows are static. Gameplay actors, vehicles,
+streamed interiors, interaction, weather, the HUD and audio remain in the
+OpenGL viewer. Multiplayer is unchanged. Select the backend at launch.
+To return to the full game, restart without `--renderer` or pass
+`--renderer opengl`. The choice is never saved.
+
+- The renderer uses the window framebuffer size. Use `--windowed` with
+  `--resolution` for a fixed capture size. Maximized windows render at
+  desktop resolution. The compiled SPIR-V files live in the build tree
+  under `shaders/vulkan/`.
+- The default uses 2×2 fragment shading on terrain if the GPU supports
+  it and 1×1 otherwise. `--terrain-material full` forces 1×1. In Vulkan,
+  `half` also requests 2×2 with the same fallback. Coverage and depth
+  remain full resolution. The startup log reports the selected rate.
+  See the [live viewer measurements](benchmarks/vulkan-materials-2026-12-20.md#live-vulkan-scene-viewer).
+- `--no-shadows`, `--no-tree-shadows`, `--sun-shadow-resolution`,
+  `--no-trees`, `--no-forests`, `--old-forest-distance`, `--no-haze` and
+  `--no-sky` are useful comparisons. `--profile` reports wall time
+  including presentation. Fixed runs of at least 60 frames exclude 30
+  warmup frames. Screenshots add a synchronous readback on the last frame.
+- An unavailable Vulkan backend gives an error. A Vulkan-enabled executable
+  needs the Vulkan loader at launch. Reconfigure with `-DGD_VULKAN=OFF` and
+  rebuild to remove this dependency.
+
+The graphics regression checks texture orientation, alpha masking,
+depth, both terrain settings and framebuffer resizing. Like hidden captures,
+it needs an accessible display. The test target requires `BUILD_TESTING=ON`
+(the default).
+
+```bash
+cmake --build build-vulkan --target test_vulkan_viewer -j4
+ctest --test-dir build-vulkan -R '^viewer_vulkan$' --output-on-failure
+./build-vulkan/godollo_viewer output/godollo.glb --renderer vulkan --windowed \
+  --resolution 1280x720 --hidden --fixed-step --frames 4 \
+  --spawn -526.465 296.095 --screenshot build-vulkan/vulkan-town.ppm
+```
+
 ### Optional cached ThinLTO on Linux
 
 For a Release build with cross-file optimization, use a separate build

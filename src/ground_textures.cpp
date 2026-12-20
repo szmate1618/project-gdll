@@ -1,4 +1,4 @@
-#include "ground_detail.hpp"
+#include "ground_texture.hpp"
 #include "surface_noise.hpp"
 
 #include <stb_image.h>
@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace viewer {
@@ -91,7 +92,7 @@ std::vector<float> road(GroundSurface surface, int size) {
 }
 } // namespace
 
-void GroundDetail::uploadTexture(GroundSurface surface, const std::filesystem::path& directory) {
+GroundTexture makeGroundTexture(GroundSurface surface, const std::filesystem::path& directory) {
     const bool terrain = surface == GroundSurface::Grass;
     const int size = terrain ? 1024 : 512;
     const auto values = terrain ? grass(directory.parent_path() / "assets/terrain/Grass004_1K-JPG_Color.jpg")
@@ -107,12 +108,7 @@ void GroundDetail::uploadTexture(GroundSurface surface, const std::filesystem::p
                                 .5f + .55f*(at(x,y-1)-at(x,y+1)), patches);
         pixels[y*size+x] = glm::u8vec4(glm::clamp(sample,0.f,1.f)*255.f + .5f);
     }
-    auto& texture = textures[static_cast<int>(surface)];
-    glGenTextures(1,&texture);
-    glBindTexture(GL_TEXTURE_2D,texture);
-    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,size,size,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-    glGenerateMipmap(GL_TEXTURE_2D);
+    return {size, std::move(pixels)};
 }
+
 } // namespace viewer

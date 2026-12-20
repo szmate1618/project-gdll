@@ -11,6 +11,9 @@
 #include "scenery_occlusion.hpp"
 #include "settings_file.hpp"
 #include "window_mode.hpp"
+#ifdef GD_VULKAN
+#include "vulkan/viewer.hpp"
+#endif
 #include "boid/bird_flock.hpp"
 #include "boid/bird_renderer.hpp"
 #include "frame_profile.hpp"
@@ -104,6 +107,7 @@
 
 namespace {
 struct Options {
+    bool vulkan = false;
     std::filesystem::path model = VIEWER_DEFAULT_ASSET;
     std::filesystem::path shaders = VIEWER_SHADER_DIR;
     std::filesystem::path screenshot;
@@ -137,7 +141,7 @@ struct Options {
     float oldForestDistance = viewer::OldForestVisibility::distance;
     bool night = false;
     viewer::DayNightCycle dayNight;
-    bool explicitDayNight = false;
+    bool explicitDayNight = false, explicitWeather = false;
     viewer::WeatherOptions weather;
     bool lightning = true;
     viewer::RainEffects rainEffects;
@@ -216,6 +220,12 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
             return argv[i];
         };
         if (argument == "--help" || argument == "-h") options.help = true;
+        else if (argument == "--renderer") {
+            const auto backend = value();
+            if (backend != "opengl" && backend != "vulkan")
+                throw std::runtime_error("--renderer requires opengl or vulkan");
+            options.vulkan = backend == "vulkan";
+        }
         else if (argument == "--profile") options.profile = true;
         else if (argument == "--birds") options.explicitBirds = true;
         else if (argument == "--no-birds") options.noBirds = true;
@@ -329,8 +339,8 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
             else options.dayNight.dayLengthSeconds = number;
             options.explicitDayNight = true;
         }
-        else if (argument == "--weather") options.weather.changing = true;
-        else if (argument == "--no-weather") options.weather.changing = false;
+        else if (argument == "--weather") options.explicitWeather = options.weather.changing = true;
+        else if (argument == "--no-weather") options.explicitWeather = options.weather.changing = false;
         else if (argument == "--rain") options.weather.rain = true;
         else if (argument == "--no-wet-asphalt") options.rainEffects.wetAsphalt = false;
         else if (argument == "--no-rain-splashes") options.rainEffects.splashes = false;
@@ -580,6 +590,7 @@ void printHelp() {
               << "Alt handling / vehicle camera, Tab Sleep/Inventory cursor, Home cursor, wheel preview action, F throw, G pick up into backpack, H pick up and equip, L toggle flashlight, End frame model, Escape mission menu\n\n"
               << "F1 Inventory, F2 Skills, F3 Health, F4 Map, F5 Crafting, F12 Settings, F8 free-fly, F9 FPS walking, F10 collision overlay; Space jump, C prone in FPS\n\n"
               << "  --fps               Start in walking mode\n"
+              << "  --renderer MODE     opengl (default) or vulkan (experimental map viewer, build with -DGD_VULKAN=ON)\n"
               << "  --fullscreen        Maximize the window with its title bar visible (default)\n"
               << "  --windowed          Start in a resizable decorated window\n"
               << "  --resolution WxH    960x540, 1280x720 (default) or 1920x1080\n"
@@ -2023,6 +2034,19 @@ void initializeGraphics(bool allowSoftware) {
 }
 
 int run(const Options& options) {
+    if (options.vulkan) {
+#ifndef GD_VULKAN
+        throw std::runtime_error("Vulkan viewer unavailable in this build. Configure with -DGD_VULKAN=ON and rebuild godollo_viewer.");
+#else
+        if (options.selfTest || options.selfTestFPS || options.gpuTrees || options.explicitZombies ||
+            options.zombieView || options.explicitZombieCount || options.dogCount || options.explicitBirds ||
+            !options.scenario.empty() || !options.frameProfile.empty() || options.benchmarkWalkYaw ||
+            options.hudScreen != viewer::HudScreen::Gameplay || options.night || options.explicitDayNight ||
+            options.weather.rain || options.explicitWeather || options.weather.treeWind ||
+            options.weather.clouds || options.weather.fogPatches || options.weather.windDebris || options.crops)
+            throw std::runtime_error("Experimental Vulkan supports daytime scenery and camera movement. Use --renderer opengl for gameplay, weather and OpenGL trials.");
+#endif
+    }
     std::cout << "Loading: " << options.model << '\n';
     auto model = viewer::loadModel(options.model);
     std::filesystem::path streetlightPoles;
@@ -2140,6 +2164,51 @@ int run(const Options& options) {
     viewer::FireEffects fireEffects;
     viewer::CollisionWorld collision(model, trunks, &doors);
     collision.enableWindows(model);
+#ifdef GD_VULKAN
+    if (options.vulkan) {
+        viewer::prepareBuildingAppearance(model);
+        GLFWLifetime lifetime;
+        glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+        const auto title = "Gödöllő Viewer — Vulkan (experimental) — " + options.model.filename().string();
+        std::unique_ptr<GLFWwindow, decltype(&glfwDestroyWindow)> window(
+            viewer::createApplicationWindow({options.width, options.height}, title.c_str(), options.fullscreen, options.hidden),
+            glfwDestroyWindow);
+        if (!window) throw std::runtime_error("Cannot create a window for Vulkan");
+        int width, height;
+        glfwGetFramebufferSize(window.get(), &width, &height);
+        viewer::CameraRig rig(collision, model.boundsMin, model.boundsMax, float(std::max(width,1))/std::max(height,1));
+        if (options.fps) {
+            auto eye = (model.boundsMin + model.boundsMax) * .5f;
+            eye.y = model.boundsMax.y + 5;
+            if (options.spawn) { eye.x = options.spawn->x; eye.z = options.spawn->y; }
+            if (!rig.enterWalking(eye)) throw std::runtime_error("Unable to find a valid FPS starting position");
+            // Start looking down the street instead of inheriting the overview's steep pitch.
+            rig.camera().setOrientation(-90.f, -4.f);
+        }
+        viewer::vulkan::Options vk;
+        vk.sceneCulling = options.sceneCulling;
+        vk.treeCulling = options.treeCulling;
+        vk.treeCanopyShading = options.treeCanopyShading;
+        vk.shrubOutlines = options.shrubOutlines;
+        vk.nearestTrees = options.treeNearestFiltering;
+        vk.treeShape = options.treeCardShape;
+        vk.billboardDistance = options.treeBillboardDistance;
+        vk.oldForestDistance = options.oldForestDistance;
+        vk.sky = options.sky;
+        vk.haze = options.haze;
+        vk.treeShadows = options.treeShadows;
+        vk.shadowSize = options.shadows ? options.sunShadowResolution : 0;
+        vk.coarseTerrain = options.terrainMaterial != viewer::TerrainMaterial::Full;
+        vk.allowSoftware = options.allowSoftware;
+        vk.hidden = options.hidden;
+        vk.fixedStep = options.fixedStep;
+        vk.profile = options.profile;
+        vk.frames = options.frames;
+        vk.screenshot = options.screenshot;
+        return viewer::vulkan::run(window.get(), rig, model, trees ? &*trees : nullptr,
+                                   forests ? &*forests : nullptr, vk);
+    }
+#endif
     viewer::WindowSave windowSave(collision.windows(),options.windowSave,options.model);
     if (trees) collision.setShrubCover(*trees);
     const auto undergrowth = trees ? viewer::UndergrowthIndex(*trees) : viewer::UndergrowthIndex{};

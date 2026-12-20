@@ -4,6 +4,9 @@ These tasks include implemented work and proposed follow-ups. Implement and
 measure follow-ups separately. Preserve gameplay, stable zombie IDs, spatial-query
 results, and the existing corpse ownership/invalidation contract.
 
+The [experimental Vulkan renderer plan](vulkan-renderer.md) covers the
+separate scenery viewer, feature gaps and future comparisons with OpenGL.
+
 Already implemented: an explicit corpse-ID list for door activation,
 synchronization and counting; incremental renderer preparation for changed
 zombies. See [viewer documentation](../docs/VIEWER.md) for their APIs and behavior.

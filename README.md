@@ -9,6 +9,8 @@ renderer or Blender.
 The repository also includes a **C++17 Linux desktop viewer** with GLFW,
 OpenGL 3.3 Core, textures, free-fly and first-person walking cameras. See
 [desktop viewer setup and controls](docs/VIEWER.md) for Linux packages and details.
+OpenGL is the default. An optional [experimental Vulkan scene viewer](docs/VIEWER.md#experimental-vulkan-scene-viewer)
+supports walking and flying through daytime maps.
 Ordinary builds leave ThinLTO and profile-guided optimization (PGO) off.
 On Linux, Clang Release builds can [enable cached ThinLTO](docs/VIEWER.md#optional-cached-thinlto-on-linux)
 or [train and package a distribution with both optimizations](docs/VIEWER.md#linux-distribution-with-thinlto-and-pgo).

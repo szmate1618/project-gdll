@@ -844,6 +844,12 @@ and the [retest with the OpenGL 3.3 tree shadow shader](benchmarks/tree-shadow-s
 The [draw submission study](benchmarks/draw-submission-2026-12-20.md)
 compares OpenGL 4.3 indirect draws in the full map benchmark and a separate
 native Vulkan replay of the opaque building and ground geometry.
+The [Vulkan material study](benchmarks/vulkan-materials-2026-12-20.md)
+tests terrain shading rates, texture indexing, mesh shaders and asynchronous
+tree preparation on the 1080p terrain cameras. Its
+[live viewer comparison](benchmarks/vulkan-materials-2026-12-20.md#live-vulkan-scene-viewer)
+measures full-rate and 2×2 terrain shading with shadows and presentation in
+town and forest scenes.
 
 Use `--compare-tree-cards --throughput` for the previous trunk split, tighter
 rectangles and the default polygon outlines. Both fitted modes use a

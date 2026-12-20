@@ -19,6 +19,7 @@ include(FetchContent)
 include(CTest)
 option(GD_MULTIPLAYER "Build the experimental multiplayer client and server" OFF)
 option(GD_VIEWER "Build OpenGL clients and the original single-player viewer" ON)
+option(GD_VULKAN "Also build the experimental native Vulkan scene viewer" OFF)
 option(GD_BOX3D_DETAILED_PROFILE "Collect individual Box3D solver stage timings as well as total step time" OFF)
 include(cmake/ReleaseOptimizations.cmake)
 if(POLICY CMP0135)
@@ -631,10 +632,15 @@ target_link_libraries(viewer_grenades PUBLIC viewer_physics viewer_zombies viewe
 viewer_warnings(viewer_grenades)
 
 if(GD_VIEWER)
+add_library(viewer_ground_textures STATIC src/ground_textures.cpp)
+target_include_directories(viewer_ground_textures SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
+target_link_libraries(viewer_ground_textures PUBLIC viewer_model)
+viewer_warnings(viewer_ground_textures)
+
 add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src/binding_renderer.cpp src/grip_renderer.cpp src/basic_shader_uniforms.cpp src/graphics_settings.cpp
     src/distant_scene_cache.cpp src/renderer_distant.cpp src/scenery_atlas.cpp src/renderer_atlas.cpp
     src/renderer_chunks.cpp src/renderer_water.cpp src/camera_occlusion.cpp src/visibility_buffer.cpp src/surface_buffer.cpp
-    src/ground_textures.cpp src/ground_detail.cpp src/world_shading.cpp src/terrain_shading.cpp
+    src/ground_detail.cpp src/world_shading.cpp src/terrain_shading.cpp
     src/renderer_presentation.cpp src/window_mode.cpp
     src/tunnel_vision.cpp
     src/boid/bird_renderer.cpp
@@ -659,7 +665,7 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src
 target_link_libraries(viewer_renderer PUBLIC
     viewer_birds viewer_doodads viewer_vehicle_lods viewer_model viewer_weapon_pose viewer_weapons viewer_building_batches viewer_visibility viewer_zombie_visibility viewer_camera viewer_trees viewer_forests viewer_zombies viewer_dogs viewer_sun_lighting viewer_grenades OpenGL::GL)
 target_link_libraries(viewer_renderer PRIVATE viewer_zombie_animation_buffer viewer_poles viewer_collision viewer_player_locomotion)
-target_link_libraries(viewer_renderer PRIVATE glfw)
+target_link_libraries(viewer_renderer PRIVATE glfw viewer_ground_textures)
 target_link_libraries(viewer_renderer PUBLIC viewer_settings_preferences)
 target_link_libraries(viewer_renderer PUBLIC viewer_bird_assets)
 if(WIN32)
@@ -713,6 +719,9 @@ target_compile_definitions(godollo_viewer PRIVATE
     VIEWER_AUDIO_DIR="${VIEWER_AUDIO_DIR}"
 )
 add_dependencies(godollo_viewer viewer_test_asset viewer_audio_assets viewer_weapon_assets viewer_doodad_assets grip_hand_assets)
+if(GD_VULKAN)
+    include(cmake/VulkanViewer.cmake)
+endif()
 viewer_warnings(godollo_viewer)
 
 add_library(player_demo_support STATIC tools/player_locomotion/mannequin.cpp
