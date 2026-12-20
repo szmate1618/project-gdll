@@ -488,6 +488,7 @@ private:
         std::vector<DrawGPU> draws;
         GLuint instanceBuffer = 0;
         std::array<std::vector<TreeGPUInstance>, 3> visibleInstances;
+        std::size_t nearCount = 0, depthPrefix = 0;
         std::vector<GLuint> indexedVaos;
         std::array<std::vector<GLuint>, 3> visibleIds;
         std::optional<TreeBillboardLayout> billboard;
@@ -679,7 +680,7 @@ private:
     void selectTreeShader();
     void drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal,
                    const OcclusionView* occlusion = nullptr, bool reuseCaptureSelection = false);
-    void submitTreeBatches(bool indexed, bool shadowPass);
+    void submitTreeBatches(bool indexed, bool shadowPass, bool prefixOnly = false);
     void drawCropRows();
     void drawCropColumns(const glm::mat4& projectionView, const OcclusionView* occlusion);
     void uploadForests(const ForestLayer& forests);
@@ -1000,6 +1001,7 @@ private:
     std::vector<std::size_t> visibleTrees_, shadowTrees_;
     ForestTreeVisibility treeVisibility_;
     ForestTreeVisibility treeAuthoredVisibility_;
+    TreeFrustumCache treeFrustum_{treeVisibility_};
     glm::vec3 treeViewEye_{0};
     glm::vec3 treeViewForward_{0,0,-1};
     bool treeBillboardsForFrame_ = true;

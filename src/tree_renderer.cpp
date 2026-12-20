@@ -233,9 +233,10 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
             foreground = {{origin.x, origin.z}, distantSceneDistance_};
             queryRange = &foreground;
         }
-        const auto visibility = visibilityIndex.query(projectionView, forestDetail_,
-            shadowPass || treeCulling_, selected, queryRange, &treeTemporal,
-            !shadowPass && atlasActive_ ? atlas_->trees() : nullptr);
+        const auto visibility = billboards && treeCulling_ && !atlasActive_ && !liveVegetation_ && !range
+            ? treeFrustum_.query(projectionView, treeViewEye_, forestDetail_, selected, queryRange)
+            : visibilityIndex.query(projectionView, forestDetail_, shadowPass || treeCulling_,
+                  selected, queryRange, &treeTemporal, !shadowPass && atlasActive_ ? atlas_->trees() : nullptr);
         // The capture leaves the complete, sorted camera list intact. Both
         // passes filter it in the same order, including ties within a band.
         if (!shadowPass && treeDepthOrdering_)
@@ -243,7 +244,14 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
         if (!shadowPass) treeStats_.queriedForestPatches = visibility.queriedPatches;
     }
     const bool indexed = gpuTreesActive_ || (!shadowPass && indexedTrees_);
+    const bool depthEligible = !shadowPass && staticPass_ != StaticPass::Far && !useAtlas_ &&
+                               !vegetationStats_.active && !range && !occlusion;
+    const bool streamedDepth = depthEligible && !indexed && !daylightTown_ && treeDepthOrdering_ && billboards;
     for (auto& batch : treeBatches_) {
+        if (streamedDepth) {
+            batch.depthPrefix = batch.nearCount;
+            batch.nearCount = 0;
+        }
         if (indexed) for (auto& ids : batch.visibleIds) ids.clear();
         else for (auto& instances : batch.visibleInstances) instances.clear();
     }
@@ -274,7 +282,9 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
             ++treeStats_.fullDetail;
             // Shrubs without a billboard also use full detail from high above.
             const auto offset = instance.root - treeViewEye_;
-            if (glm::dot(offset, offset) < 80.f * 80.f) ++nearby;
+            const float distance2 = glm::dot(offset, offset);
+            if (distance2 < 80.f * 80.f) ++nearby;
+            if (streamedDepth && distance2 < 64.f * 64.f) ++batch.nearCount;
         }
     }
     if (!shadowPass) treeStats_.visible = drawn;
@@ -285,19 +295,26 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
     }
     // Dense forests have many overlapping cards. A distant skyline alone
     // rarely covers enough pixels to repay a second geometry submission.
-    if (indexed && !shadowPass && (gpuTreesActive_ || (drawn >= 2048 && nearby >= 32)) &&
-        staticPass_ != StaticPass::Far && !useAtlas_ && !vegetationStats_.active && !range && !occlusion) {
+    if (depthEligible && (indexed || streamedDepth) && (gpuTreesActive_ || (drawn >= 2048 && nearby >= 32))) {
         // Use the same vertex and alpha tests for both draws. Bias the depth
         // away from the camera so the normal strict test still resolves ties
         // in source order and writes the original depth at every leaf.
-        bindBasicProgram(indexedTreeDepth_.program, indexedTreeDepth_.uniforms);
+        if (indexed) bindBasicProgram(indexedTreeDepth_.program, indexedTreeDepth_.uniforms);
+        else {
+            // The streamed shader can stop at its shadow alpha test. Use
+            // the current camera, poses and wind for the actual depth.
+            selectTreeShader();
+            glUniform1i(instancedLocation_, GL_TRUE);
+            glUniform1i(shadowPassLocation_, GL_TRUE);
+        }
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
         glEnable(GL_POLYGON_OFFSET_FILL);
         glPolygonOffset(0, sceneReversedDepth ? -8.f : 8.f);
-        submitTreeBatches(indexed, shadowPass);
+        submitTreeBatches(indexed, false, streamedDepth);
         glDisable(GL_POLYGON_OFFSET_FILL);
         glPolygonOffset(0, 0);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        if (streamedDepth) glUniform1i(shadowPassLocation_, GL_FALSE);
     }
     if (!shadowPass) selectTreeShader();
     glUniform1i(instancedLocation_, GL_TRUE);
@@ -317,7 +334,7 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
     if (!shadowPass) selectBasicShader();
 }
 
-void Renderer::submitTreeBatches(bool indexed, bool shadowPass) {
+void Renderer::submitTreeBatches(bool indexed, bool shadowPass, bool prefixOnly) {
     GLint previous = 0;
     GLuint nextCommand = 0;
     if (gpuTreesActive_) {
@@ -332,7 +349,13 @@ void Renderer::submitTreeBatches(bool indexed, bool shadowPass) {
             const auto level = static_cast<std::size_t>(mode);
             const auto& instances = batch.visibleInstances[level];
             const auto& ids = batch.visibleIds[level];
-            const auto instanceCount = indexed ? ids.size() : instances.size();
+            auto instanceCount = indexed ? ids.size() : instances.size();
+            if (prefixOnly) {
+                // Last frame's nearby population only budgets the front of
+                // this frame's sorted list. Color still draws every tree.
+                if (mode != TreeBillboardMode::Full) return;
+                instanceCount = std::min(instanceCount, batch.depthPrefix);
+            }
             if (!gpuTreesActive_ && !instanceCount) return;
             const auto size = static_cast<GLsizeiptr>(instanceCount * (indexed ? sizeof(GLuint) : sizeof(TreeGPUInstance)));
             const void* data = indexed ? static_cast<const void*>(ids.data()) : instances.data();

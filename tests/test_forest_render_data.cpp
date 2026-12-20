@@ -150,6 +150,87 @@ void checkTemporalTreeSelection() {
     compare(index, projection, {true, false}, true, camera);
 }
 
+void checkSingleEdge() {
+    std::vector<viewer::TreeInstance> trees;
+    std::vector<viewer::VisibilityBounds> bounds;
+    for (int i = 0; i < 16; ++i) {
+        const glm::vec3 center{9.25f + .1f * i, 0, -10};
+        trees.push_back(tree(center));
+        bounds.push_back({center - glm::vec3(.04f), center + glm::vec3(.04f)});
+    }
+    const viewer::ForestTreeVisibility forest(trees, {}, bounds);
+    viewer::TreeFrustumCache cache(forest);
+    std::vector<std::size_t> actual, expected;
+    const auto projection = glm::ortho(-10.f, 10.f, -10.f, 10.f, .1f, 200.f);
+    auto compare = [&](float x, const viewer::HorizontalVisibilityRange* range = nullptr) {
+        const auto matrix = glm::translate(projection, glm::vec3(-x, 0, 0));
+        forest.query(matrix, {}, true, expected, range);
+        const auto result = cache.query(matrix, {x, 0, 0}, {}, actual, range);
+        require(actual == expected, "A tree disappeared near a moving clip plane or range cutoff");
+        return result;
+    };
+    compare(0);
+    const auto prior = actual;
+    const auto moved = compare(.2f);
+    require(actual != prior && !moved.testedNodes && moved.testedPlanes == trees.size(),
+            "The moving edge did not update membership using just the right plane");
+    viewer::HorizontalVisibilityRange range{{0, -10}, 9.6f};
+    compare(.2f, &range);
+    const auto bounded = actual;
+    compare(.2f);
+    require(actual.size() > bounded.size(), "A full capture kept the foreground cutoff");
+    range.center.x += .3f;
+    compare(.2f, &range);
+    require(actual.size() > bounded.size(), "Changing the range center left the old cutoff in effect");
+}
+
+void checkMovingFrustum() {
+    const glm::vec3 origin{2354, 30, -1250};
+    std::vector<viewer::TreeInstance> trees;
+    for (int z = -32; z < 32; ++z)
+        for (int x = -48; x < 48; ++x)
+            trees.push_back(tree(origin + glm::vec3(x * 3, (x + z) % 7, z * 4)));
+    const std::vector<viewer::ForestPatch> patches{
+        {"dense", {}, 0, 2048, 0, 0, {}}, {"edge", {}, 2048, 512, 0, 0, {}}};
+    const viewer::ForestTreeVisibility forest(trees, patches);
+    viewer::TreeFrustumCache cache(forest);
+    std::vector<std::size_t> actual, expected;
+    std::vector<bool> detail{true, false};
+    viewer::HorizontalVisibilityRange range{{origin.x,origin.z}, 1000};
+    auto compare = [&](glm::vec3 eye, float yaw, float fov, bool limited = true, float far = 10000.f) {
+        const auto matrix = glm::perspective(glm::radians(fov), 1.6f, .1f, far) *
+            glm::lookAt(eye, eye + glm::vec3(std::sin(yaw), .02f, -std::cos(yaw)), {0, 1, 0});
+        const auto* limit = limited ? &range : nullptr;
+        const auto usual = forest.query(matrix, detail, true, expected, limit);
+        const auto result = cache.query(matrix, eye, detail, actual, limit);
+        require(actual == expected && result.queriedPatches == usual.queriedPatches,
+                "Camera cache changed visible tree IDs, patch count or draw order");
+        return result;
+    };
+    const auto initial = compare(origin, 0, 60);
+    require(initial.testedNodes > 0 && !actual.empty(), "Empty initial camera traversal");
+    require(!compare(origin, 0, 60).testedNodes, "Stationary camera discarded the branch limits");
+    const auto prior = actual;
+    const auto next = compare(origin + glm::vec3(.3f, 0, 0), .025f, 60);
+    require(next.testedNodes < initial.testedNodes && next.testedInstances < trees.size() && actual != prior,
+            "The moving view did not reuse the interior while changing boundary trees");
+    range.radius = 80;
+    for (int i = 0; i < 160; ++i) {
+        if (i % 41 == 0) detail[1] = !detail[1];
+        if (i == 80) range.radius = 55;
+        const auto eye = origin + glm::vec3(.05f*i, .4f*std::sin(.1f*i), -.06f*i);
+        if (i % 4 == 0) range.center = {eye.x, eye.z};
+        compare(eye, .014f*i, i < 120 ? 60 : 90, i % 4 != 0, i < 100 ? 10000.f : 65.f);
+    }
+    range.radius = 1000;
+    compare(origin, 3.14f, 10);
+    compare(origin, 3.14f, 10, false, 25);
+    compare(origin, 3.14f, 10, true, 30);
+    compare(origin + glm::vec3(500, 35, 40), -1.57f, 75);
+    detail = {false, false};
+    compare(origin, 0, 60);
+}
+
 void checkVolumeBatching() {
     viewer::ForestLayer forest;
     viewer::Primitive triangle;
@@ -217,6 +298,8 @@ int main() {
     try {
         checkTreeSelection();
         checkTemporalTreeSelection();
+        checkSingleEdge();
+        checkMovingFrustum();
         checkVolumeBatching();
         std::cout << "Forest visibility and volume batching tests passed\n";
     } catch (const std::exception& error) {

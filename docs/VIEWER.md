@@ -961,6 +961,18 @@ layer exceeds the device's texture buffer limit, the renderer streams the
 full records as it does for twilight, night and blast motion. Direct
 rendering and distant captures use the same selection.
 
+Flashlight and headlight illumination follows the global day/night blend.
+It fades to zero as the sun reaches 15° above the horizon, even indoors.
+A muzzle flash or explosion still lights the scene at noon. Its point
+light switches the renderer to the general lighting shader for that frame.
+
+For the normal CPU camera view, each branch of the tree index keeps a
+limit on how far the camera can move or turn before its visibility needs
+another check. A branch near one edge can often test just that plane.
+The foreground distance limit has a separate movement budget, so a full
+distant capture and a foreground frame can share the same index. Shadow
+maps still query their own light volumes.
+
 On OpenGL 3.3, sun and flashlight shadows reuse the tree shader that
 accepts full instance records. It tests the authored alpha mask and skips
 color shading. Wind already used this shader. The [measured savings](benchmarks/tree-shadow-shader-2026-12-20.md)
@@ -1020,6 +1032,12 @@ renderer first draws tree depth through the leaf masks. This lets the GPU skip
 shading leaves hidden behind nearer branches. Both passes share the same
 visible instances, wind, card rotations and masks. The colour pass writes
 the final depth. Distant captures and shadow maps keep their original draws.
+
+In [dense night views](benchmarks/tree-visibility-reuse-2026-12-20.md),
+the renderer draws a smaller depth pass. The previous nearby tree count
+sets how many of the current frontmost full-detail trees to draw first
+for each asset. The depth test uses the current camera and leaf masks.
+Every visible tree still reaches the color pass, even after a sudden turn.
 
 The standalone viewer and multiplayer client use **polygonal tree cards
 by default** on OpenGL 3.3. During upload the renderer fits full-detail

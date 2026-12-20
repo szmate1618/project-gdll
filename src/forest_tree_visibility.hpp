@@ -35,6 +35,7 @@ public:
 
 private:
     friend class GpuTrees;
+    friend class TreeFrustumCache;
     struct Group {
         std::vector<std::size_t> trees;
         VisibilityBounds bounds;
@@ -42,6 +43,42 @@ private:
     };
     // Group zero contains trees outside forests; subsequent groups are patches.
     std::vector<Group> groups_;
+};
+
+// One camera's reusable cut through the forest BVHs. Each branch has its
+// own motion limits for the frustum and the optional horizontal range.
+// The referenced forest must stay alive and unchanged throughout use.
+class TreeFrustumCache {
+public:
+    explicit TreeFrustumCache(const ForestTreeVisibility& forest) : forest_(forest) {}
+    TreeFrustumCache(ForestTreeVisibility&&) = delete;
+    ForestTreeVisibilityStats query(const glm::mat4& projectionView, glm::vec3 eye,
+        const std::vector<bool>& detailedPatches, std::vector<std::size_t>& visible,
+        const HorizontalVisibilityRange* range = nullptr);
+
+private:
+    // Checks 0..5 denote a single remaining clip plane.
+    enum Check : std::uint8_t { Circle = 6, All, Inside, Outside };
+    struct Branch {
+        double planeLimit = 0, rangeLimit = 0;
+        std::uint8_t plane = All, radial = Circle;
+    };
+    struct Patch {
+        std::vector<Branch> branches;
+        std::vector<std::size_t> ids; // global tree IDs in BVH order
+    };
+    const ForestTreeVisibility& forest_;
+    std::vector<Patch> patches_;
+    glm::vec3 anchor_{0};
+    std::array<glm::vec4, 6> planes_{};
+    HorizontalVisibilityRange range_{};
+    double planeTravel_ = 0, rangeTravel_ = 0;
+    float farRadius_ = 0;
+    void advance(const Frustum&, glm::vec3 eye, const HorizontalVisibilityRange*);
+    void classifyPlanes(const VisibilityBounds&, Branch&) const;
+    void classifyRange(const VisibilityBounds&, Branch&) const;
+    void visit(const ForestTreeVisibility::Group&, Patch&, std::size_t node, const Frustum&,
+               const HorizontalVisibilityRange*, std::vector<std::size_t>&, ForestTreeVisibilityStats&);
 };
 
 } // namespace viewer

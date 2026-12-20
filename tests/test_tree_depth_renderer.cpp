@@ -121,6 +121,25 @@ void checkDenseCards() {
         require(capture(dense)==reference, "Dense cards changed a depth tie, alpha hole or wind displacement");
         require(dense.treeStats().visible==trees.instances.size() &&
                 dense.treeStats().drawCalls==2*sparse.treeStats().drawCalls, "Missing dense tree depth pass");
+        sparse.setNight(true);
+        dense.setNight(true);
+        dense.setFlashlight(true);
+        sparse.setFlashlight(true);
+        const auto night = capture(sparse);
+        require(capture(dense)==night && capture(dense)==night,
+                "Streamed depth changed night lighting, depth ties or masked foliage");
+        require(dense.treeStats().drawCalls==2*sparse.treeStats().drawCalls &&
+                dense.treeStats().visible==trees.instances.size(), "Missing night tree depth pass");
+        // A cut must never draw last frame's trees or reuse their depth.
+        camera.setOrientation(90,0);
+        require(capture(dense)==capture(sparse) && dense.treeStats().visible==0,
+                "Previous tree occluders survived a camera cut");
+        camera.setOrientation(-90,0);
+        require(capture(dense)==night, "Newly revealed trees were culled after a turn");
+        sparse.setFlashlight(false);
+        dense.setFlashlight(false);
+        sparse.setNight(false);
+        dense.setNight(false);
         GLboolean color[4];
         glGetBooleanv(GL_COLOR_WRITEMASK,color);
         require(color[0] && color[1] && color[2] && color[3] && !glIsEnabled(GL_POLYGON_OFFSET_FILL),
