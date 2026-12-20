@@ -37,7 +37,7 @@ public:
 
     void begin(int frame) {
         if (frame < settle || (frame-settle)%period != warmup) return;
-        town_ = hidden_ = sun_ = zombies_ = deferred_ = 0;
+        town_ = hidden_ = sun_ = zombies_ = deferred_ = gpuTreeFrames_ = 0;
         cached_ = refreshes_ = captureDraws_ = 0;
         coverage_ = nodes_ = ranges_ = bypasses_ = 0;
         distance_ = 0;
@@ -65,7 +65,7 @@ public:
         std::cout << "WALK_SAMPLE " << frame << ' ' << color << ' ' << dataSha256(pixels) << '\n';
     }
 
-    void finish(int frame, const Renderer& renderer, glm::vec3 eye) {
+    void finish(int frame, const Renderer& renderer, glm::vec3 eye, bool gpuTrees) {
         const auto position = glm::vec2(eye.x,eye.z);
         const auto traveled = glm::distance(last_,position);
         last_ = position;
@@ -75,6 +75,7 @@ public:
         deferred_ += renderer.sceneStats().deferredTerrain;
         hidden_ += renderer.sceneStats().horizonBatches;
         sun_ += renderer.sceneStats().sunTrees;
+        gpuTreeFrames_ += gpuTrees;
         zombies_ += renderer.zombieVisibleCount();
         const auto& cache = renderer.distantCacheStats();
         cached_ += cache.active;
@@ -91,8 +92,11 @@ public:
         std::ostringstream line;
         line << std::setprecision(9) << "WALK_BLOCK " << (frame-settle)/period << ' ' << ms
              << ' ' << eye.x << ' ' << eye.y << ' ' << eye.z << ' ' << distance_
-             << ' ' << town_/count << ' ' << hidden_/count << ' ' << sun_/count << ' ' << zombies_/count;
+             << ' ' << town_/count << ' ' << hidden_/count << ' ' << (gpuTreeFrames_ ? -1 : sun_/count) << ' ' << zombies_/count;
         std::cout << line.str() << '\n';
+        // Leave the shadow counts on the GPU during timed frames.
+        if (gpuTreeFrames_)
+            std::cout << "WALK_GPU_TREES " << (frame-settle)/period << ' ' << gpuTreeFrames_ << '\n';
         std::cout << "WALK_TERRAIN " << (frame-settle)/period << ' ' << deferred_ << ' ' << period-warmup << '\n';
         if (coverage_ || bypasses_)
             std::cout << "WALK_OCCLUSION " << (frame-settle)/period << ' ' << coverage_ << ' ' << nodes_
@@ -107,6 +111,7 @@ private:
     glm::vec2 last_{};
     double start_ = 0, distance_ = 0;
     std::size_t town_ = 0, hidden_ = 0, sun_ = 0, zombies_ = 0, deferred_ = 0;
+    std::size_t gpuTreeFrames_ = 0;
     std::size_t coverage_ = 0, nodes_ = 0, ranges_ = 0, bypasses_ = 0;
     std::size_t cached_ = 0, refreshes_ = 0, captureDraws_ = 0;
 };

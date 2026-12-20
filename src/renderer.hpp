@@ -980,6 +980,7 @@ private:
     std::vector<TreeBatch> treeBatches_;
     friend class GpuTrees;
     GpuTrees* gpuTrees_ = nullptr;
+    bool gpuTreesActive_ = false;
     std::vector<TreeDrawInfo> treeInstances_;
     std::vector<TreeGPUInstance> treeRecords_;
     std::vector<VisibilityBounds> treeAuthoredBounds_;

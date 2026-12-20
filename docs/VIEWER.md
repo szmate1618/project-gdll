@@ -921,6 +921,22 @@ within a band. Shadows retain their light-query order, and collision and
 placement data remain unchanged. Use
 `--no-tree-depth-ordering` to compare CPU and GPU time with ordering disabled.
 
+The standalone viewer has an experimental `--gpu-trees` option for dense
+daylight forests. The default OpenGL 3.3 path selects trees on the CPU.
+With a 4.3 or newer context, the option allocates extra buffers at startup.
+The GPU selects and orders individual cards and writes indirect draw counts
+for the camera and sun. The title shows `Trees GPU` while this path is active.
+The viewer reads back counts only for the final summary.
+
+The switch counts instances in detailed forest patches whose bounds overlap
+a 96 m cube centered on the camera. GPU selection starts at 160 instances
+and stops below 128. Looking around in place keeps the same density.
+Scopes, night, local lights, blast motion, indoor occlusion, the scenery
+atlas, the vegetation cache and disabling tree culling, ordering or
+billboards retain CPU selection. Older contexts or insufficient buffer
+capacity also retain CPU selection. See the [dense forest measurements](benchmarks/dense-forest-gpu-2026-12-20.md)
+before enabling this option, especially with changing weather.
+
 In [dense daylight views](benchmarks/gameplay-rendering-2026-12-19.md), the
 renderer first draws tree depth through the leaf masks. This lets the GPU skip
 shading leaves hidden behind nearer branches. Both passes share the same

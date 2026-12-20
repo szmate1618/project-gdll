@@ -20,8 +20,18 @@ static_assert(sizeof(Record)==80);
 
 GpuTrees::GpuTrees(Renderer& r) : r_(r) {
     static_assert(sizeof(Command)==20 && sizeof(List)==16);
+    if (r.gpuTrees_) throw std::logic_error("Overlapping GPU tree selectors");
+    GLint major = 0, minor = 0;
+    glGetIntegerv(GL_MAJOR_VERSION, &major);
+    glGetIntegerv(GL_MINOR_VERSION, &minor);
+    if (major < 4 || (major == 4 && minor < 3))
+        throw std::runtime_error("GPU tree selection requires OpenGL 4.3");
     if (!r.indexedTreeColor_.program || !r.treeRecordTexture_)
-        throw std::runtime_error("GPU tree benchmark needs resident indexed tree records");
+        throw std::runtime_error("GPU tree selection needs resident indexed tree records");
+    GLint64 limit = 0;
+    glGetInteger64v(GL_MAX_SHADER_STORAGE_BLOCK_SIZE, &limit);
+    if (r.treeInstances_.size() > std::size_t(limit)/sizeof(Record))
+        throw std::runtime_error("Tree records exceed GPU storage capacity");
 
     // Group by asset without changing relative order inside a BVH. Both
     // selected cards and full trees use that order to break depth ties.
@@ -66,6 +76,11 @@ GpuTrees::GpuTrees(Renderer& r) : r_(r) {
         }
     }
     if (records.empty() || base != r.treeInstances_.size()) throw std::runtime_error("Incomplete GPU tree blocks");
+    GLint maxGroups = 0;
+    glGetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 0, &maxGroups);
+    if (std::max(blocks_.size(),lists_.size()) > std::size_t(maxGroups) ||
+        blocks_.size() > std::size_t(limit)/(3*lanes*sizeof(GLuint)))
+        throw std::runtime_error("Tree blocks exceed GPU dispatch or storage capacity");
     active_.reserve(blocks_.size());
     // Separate shadow, camera and optional masked prepass commands. The
     // distant capture finishes using the camera allocation before live trees.
@@ -81,16 +96,18 @@ GpuTrees::GpuTrees(Renderer& r) : r_(r) {
         allocate(Counts,blocks_.size()*3*lanes*sizeof(GLuint));
         allocate(Selections,blocks_.size()*lanes*sizeof(glm::uvec2));
         allocate(Ids,records.size()*3*sizeof(GLuint));
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER,0);
+        uploadCommands();
         r.checkErrors("GPU tree preparation");
     } catch (...) {
         release();
         throw;
     }
+    r_.gpuTrees_ = this;
 }
 
 GpuTrees::~GpuTrees() {
-    enable(false);
+    activate(false);
+    r_.gpuTrees_ = nullptr;
     release();
 }
 
@@ -122,11 +139,40 @@ void GpuTrees::uploadCommands() {
     glBindBuffer(GL_SHADER_STORAGE_BUFFER,0);
 }
 
-void GpuTrees::enable(bool enabled) {
-    if (enabled == (r_.gpuTrees_ == this)) return;
-    if (enabled && r_.gpuTrees_) throw std::logic_error("Overlapping GPU tree trials");
-    if (enabled) uploadCommands();
-    r_.gpuTrees_ = enabled ? this : nullptr;
+bool GpuTrees::active() const { return r_.gpuTreesActive_; }
+
+bool GpuTrees::denseForest() {
+    // Measure local forest density independently of the heading. Turning
+    // in place should keep the same path even when facing a gap.
+    const glm::vec3 extent(48.f);
+    const VisibilityBounds region{r_.treeViewEye_-extent, r_.treeViewEye_+extent};
+    r_.forestVisibility_.query(region, patches_);
+    // Separate thresholds avoid switching back and forth at a clearing.
+    const std::size_t threshold = active() ? 128 : 160;
+    std::size_t count = 0;
+    for (const auto patch : patches_) {
+        if (!r_.forestDetail_[patch]) continue;
+        const auto& group = r_.treeAuthoredVisibility_.groups_[patch+1];
+        group.index.query(region, nearby_);
+        count += nearby_.size();
+        if (count >= threshold) return true;
+    }
+    return false;
+}
+
+void GpuTrees::beginFrame(bool occluded) {
+    sunDrawn_ = false;
+    if (mode_ != Mode::DenseForests) return;
+    // Select once before shadows, so the far capture and foreground can
+    // share one selection policy even when the camera crosses a boundary.
+    const bool eligible = r_.indexedTrees_ && r_.treeCulling_ && r_.treeDepthOrdering_ &&
+        r_.treeBillboardsForFrame_ && !occluded && !r_.useAtlas_ && !r_.vegetationCache_;
+    activate(eligible && denseForest());
+}
+
+void GpuTrees::activate(bool enabled) {
+    if (enabled == active()) return;
+    r_.gpuTreesActive_ = enabled;
     for (const auto& batch : r_.treeBatches_) {
         glBindBuffer(GL_ARRAY_BUFFER,enabled ? buffers_[Ids] : batch.instanceBuffer);
         for (const auto vao : batch.indexedVaos) {
@@ -139,6 +185,7 @@ void GpuTrees::enable(bool enabled) {
 }
 
 void GpuTrees::prepare(const glm::mat4& projectionView, bool shadow) {
+    if (shadow) sunDrawn_ = true;
     const Frustum frustum(projectionView);
     const auto range = r_.forestVisibilityRange();
     const auto split = shadow ? Renderer::StaticPass::All : r_.staticPass_;
@@ -197,7 +244,7 @@ void GpuTrees::prepare(const glm::mat4& projectionView, bool shadow) {
 }
 
 void GpuTrees::readStats() {
-    if (r_.gpuTrees_ != this) return;
+    if (!active()) return;
     std::vector<Command> draws(commands_.size()*3);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER,buffers_[Commands]);
     glGetBufferSubData(GL_SHADER_STORAGE_BUFFER,0,GLsizeiptr(draws.size()*sizeof(Command)),draws.data());
@@ -213,7 +260,7 @@ void GpuTrees::readStats() {
         stats.visible += count;
         auto& level = i%3==0 ? stats.fullDetail : i%3==1 ? stats.sideBillboards : stats.topBillboards;
         level += count;
-        if (i%3==0) r_.sceneStats_.sunTrees += draws[first].instances;
+        if (sunDrawn_ && i%3==0) r_.sceneStats_.sunTrees += draws[first].instances;
         for (GLuint j=first; j<first+list.commandCount; ++j) {
             const auto& draw = draws[cameraOffset_+j];
             if (draw.instances != count || draw.firstInstance != commands_[j].firstInstance)

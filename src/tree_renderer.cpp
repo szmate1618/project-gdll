@@ -210,7 +210,7 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
     // --no-tree-culling flag. Always keep caster selection spatially bounded.
     const bool billboards = !shadowPass && treeBillboardsForFrame_;
     const auto* range = forestVisibilityRange();
-    if (gpuTrees_) {
+    if (gpuTreesActive_) {
         if (occlusion || !indexedTrees_ || vegetationStats_.active || atlasActive_ ||
             !treeCulling_ || !treeDepthOrdering_ || !treeBillboardsForFrame_)
             throw std::logic_error("GPU tree comparison needs indexed daylight trees and standard visibility");
@@ -240,7 +240,7 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
             treeDepthOrder_.sort(selected, treeViewEye_, treeViewForward_);
         if (!shadowPass) treeStats_.queriedForestPatches = visibility.queriedPatches;
     }
-    const bool indexed = gpuTrees_ || (!shadowPass && indexedTrees_);
+    const bool indexed = gpuTreesActive_ || (!shadowPass && indexedTrees_);
     for (auto& batch : treeBatches_) {
         if (indexed) for (auto& ids : batch.visibleIds) ids.clear();
         else for (auto& instances : batch.visibleInstances) instances.clear();
@@ -283,7 +283,7 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
     }
     // Dense forests have many overlapping cards. A distant skyline alone
     // rarely covers enough pixels to repay a second geometry submission.
-    if (indexed && !shadowPass && (gpuTrees_ || (drawn >= 2048 && nearby >= 32)) &&
+    if (indexed && !shadowPass && (gpuTreesActive_ || (drawn >= 2048 && nearby >= 32)) &&
         staticPass_ != StaticPass::Far && !useAtlas_ && !vegetationStats_.active && !range && !occlusion) {
         // Use the same vertex and alpha tests for both draws. Bias the depth
         // away from the camera so the normal strict test still resolves ties
@@ -318,7 +318,7 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
 void Renderer::submitTreeBatches(bool indexed, bool shadowPass) {
     GLint previous = 0;
     GLuint nextCommand = 0;
-    if (gpuTrees_) {
+    if (gpuTreesActive_) {
         glGetIntegerv(GL_DRAW_INDIRECT_BUFFER_BINDING, &previous);
         glBindBuffer(GL_DRAW_INDIRECT_BUFFER, gpuTrees_->buffers_[GpuTrees::Commands]);
         const auto depth = !shadowPass && activeBasicProgram_ == indexedTreeDepth_.program;
@@ -331,11 +331,11 @@ void Renderer::submitTreeBatches(bool indexed, bool shadowPass) {
             const auto& instances = batch.visibleInstances[level];
             const auto& ids = batch.visibleIds[level];
             const auto instanceCount = indexed ? ids.size() : instances.size();
-            if (!gpuTrees_ && !instanceCount) return;
+            if (!gpuTreesActive_ && !instanceCount) return;
             const auto size = static_cast<GLsizeiptr>(instanceCount * (indexed ? sizeof(GLuint) : sizeof(TreeGPUInstance)));
             const void* data = indexed ? static_cast<const void*>(ids.data()) : instances.data();
             // Each LoD group uploads once, shared by its selected card draws.
-            if (!gpuTrees_) {
+            if (!gpuTreesActive_) {
                 glBindBuffer(GL_ARRAY_BUFFER, batch.instanceBuffer);
                 glBufferData(GL_ARRAY_BUFFER, size, data, GL_STREAM_DRAW);
             }
@@ -358,7 +358,7 @@ void Renderer::submitTreeBatches(bool indexed, bool shadowPass) {
                     const auto span = range.first > cards.split.first ? cards.canopyY : glm::vec2(0);
                     glUniform2fv(treeWindSpanLocation_,1,glm::value_ptr(span));
                 }
-                if (gpuTrees_) {
+                if (gpuTreesActive_) {
                     const auto address = nextCommand++ * sizeof(GpuTrees::Command);
                     glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, reinterpret_cast<const void*>(address));
                 } else {
@@ -373,12 +373,12 @@ void Renderer::submitTreeBatches(bool indexed, bool shadowPass) {
         };
         submit(nullptr, TreeBillboardMode::Full);
         if (batch.billboard) {
-            if (gpuTrees_ && shadowPass) { nextCommand += 2; continue; }
+            if (gpuTreesActive_ && shadowPass) { nextCommand += 2; continue; }
             submit(&batch.draws[batch.billboard->sideDraw], TreeBillboardMode::Side);
             submit(&batch.draws[batch.billboard->topDraw], TreeBillboardMode::Top);
         }
     }
-    if (gpuTrees_) glBindBuffer(GL_DRAW_INDIRECT_BUFFER, GLuint(previous));
+    if (gpuTreesActive_) glBindBuffer(GL_DRAW_INDIRECT_BUFFER, GLuint(previous));
 }
 
 } // namespace viewer

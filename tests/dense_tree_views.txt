@@ -1,0 +1,2 @@
+0 edge-leaving eye 2928.35 40.3416 -1210.22 yaw 180 pitch 0
+1 edge-entering eye 1844.35 74.1964 -1360.22 yaw 0 pitch 0

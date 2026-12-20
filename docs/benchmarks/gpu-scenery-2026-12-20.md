@@ -108,7 +108,9 @@ visibility and ordering tests passed with Mesa limited to OpenGL 3.3.
 
 The standard path already uses spatial indexes, instanced tree cards and
 shared building meshes. These trials keep those assets and the existing
-vertex and fragment shaders. Both run only in the benchmark.
+vertex and fragment shaders. Both ran only in the benchmark for this test.
+The [later dense forest trial](dense-forest-gpu-2026-12-20.md) adds an
+opt-in tree selector to the standalone viewer and tests wind and movement.
 
 - [Trees](../../src/gpu_trees.cpp) keep a coarse CPU test of active forest
   patches and blocks of up to 128 trees in spatial index order. The

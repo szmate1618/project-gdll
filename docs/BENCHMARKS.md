@@ -819,6 +819,16 @@ tree levels, shadow counts, skipped building geometry and exact color and
 depth checks outside the timed blocks. See the [Radeon 660M scenery
 results](benchmarks/gpu-scenery-2026-12-20.md).
 
+Use `--compare-dense-trees --throughput` to compare CPU selection and the
+standalone viewer's adaptive `--gpu-trees` path on OpenGL 4.3. Use an even
+number of rounds to balance order. Both paths use the default card shapes.
+Add `--tree-wind` for full wind, `--turn` for 90°/s or `--terrain-walk` for
+a 4 m/s eastward camera drift. Use [the edge cameras](../tests/dense_tree_views.txt)
+for the latter. `geometry.csv` counts GPU frames and path changes during
+each timed block. After timing, the comparison checks all tree levels,
+triangles, sun casters, color and depth in `tree-cards.csv`. See the
+[dense forest results and commands](benchmarks/dense-forest-gpu-2026-12-20.md).
+
 Use `--compare-tree-cards --throughput` for the previous trunk split, tighter
 rectangles and the default polygon outlines. Both fitted modes use a
 [cropped rectangle on distant top cards](benchmarks/plant-silhouettes-2026-12-20.md#distant-trees).
@@ -1084,7 +1094,10 @@ windows skip display swap. The readback and logging happen outside it.
 `WALK_BLOCK` gives the zero-based block number, completed milliseconds per
 frame, final camera X/Y/Z, horizontal metres traveled in the timed frames,
 then per-frame means for town draws, building batches rejected by terrain,
-trees selected for sun shadows and visible zombies. Pair the same block
+trees selected for sun shadows and visible zombies. In blocks with GPU tree
+selection the shadow count is unavailable (`-1`) to avoid timed readbacks.
+`WALK_GPU_TREES` reports the block number and number of timed frames using
+GPU selection for those blocks. Pair the same block
 and run number with the switches off and on. Check positions, actor counts
 and hashes before interpreting differences. `WALK_CACHE` reports the block
 number, cache distance in metres, frames with an active cache, refresh count

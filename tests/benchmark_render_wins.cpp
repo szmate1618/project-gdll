@@ -227,7 +227,7 @@ int positive(const char* text) {
 int main(int argc, char** argv) {
     bool crops = false, vegetationCache = false, scrubClumps = false, nearScrub = false;
     bool outdoor = false, turn = false, scenery = false, gpuScenery = false;
-    bool treeCards = false, shrubCards = false, gpuCards = false, treeWind = false;
+    bool treeCards = false, shrubCards = false, gpuCards = false, treeWind = false, denseTrees = false;
     bool terrainOrder = false, terrainShading = false;
     bool adaptiveTerrain = false, walk = false, sweep = false;
     std::optional<std::filesystem::path> cacheProfile;
@@ -256,6 +256,7 @@ int main(int argc, char** argv) {
         else if (arg == "--compare-tree-cards") treeCards = true;
         else if (arg == "--compare-shrub-cards") shrubCards = true;
         else if (arg == "--gpu-trees") gpuCards = true;
+        else if (arg == "--compare-dense-trees") denseTrees = true;
         else if (arg == "--tree-wind") treeWind = true;
         else if (arg == "--compare-gpu-scenery") gpuScenery = true;
         else if ((arg == "--compare-cached-horizon" || arg == "--compare-scenery-occlusion") && i+1 < argc) {
@@ -274,17 +275,18 @@ int main(int argc, char** argv) {
     }
     argc = int(positional.size()); argv = positional.data();
     if (argc < 7 || argc > 11) {
-        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-tree-cards [--gpu-trees] [--tree-wind] | --compare-shrub-cards [--tree-wind] | --compare-gpu-scenery | --compare-depth | --compare-crops | --compare-scrub-clumps [--terrain-walk] | --compare-scrub-near [--compare-scrub-clumps] [--terrain-walk] | --compare-vegetation-cache | --compare-adaptive-terrain [--terrain-walk | --terrain-sweep] | --compare-terrain-order | --compare-terrain-shading | --compare-outdoor | --compare-cached-horizon SETTINGS | --compare-scenery-occlusion SETTINGS] [--turn] [--1080p] [--throughput] [--distant-cache] [--surface-buffer] [--building-appearance] [--world-shading-cache] [--water]\n";
+        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-dense-trees [--tree-wind] [--terrain-walk] | --compare-tree-cards [--gpu-trees] [--tree-wind] | --compare-shrub-cards [--tree-wind] | --compare-gpu-scenery | --compare-depth | --compare-crops | --compare-scrub-clumps [--terrain-walk] | --compare-scrub-near [--compare-scrub-clumps] [--terrain-walk] | --compare-vegetation-cache | --compare-adaptive-terrain [--terrain-walk | --terrain-sweep] | --compare-terrain-order | --compare-terrain-shading | --compare-outdoor | --compare-cached-horizon SETTINGS | --compare-scenery-occlusion SETTINGS] [--turn] [--1080p] [--throughput] [--distant-cache] [--surface-buffer] [--building-appearance] [--world-shading-cache] [--water]\n";
         return 1;
     }
     try {
         const bool scrub = scrubClumps || nearScrub;
         const bool fields = crops || vegetationCache || scrub;
         const bool compareCards = treeCards || shrubCards;
-        const bool sceneryTrial = gpuScenery || compareCards;
+        const bool sceneryTrial = gpuScenery || compareCards || denseTrees;
+        const bool computeTrees = gpuScenery || gpuCards || denseTrees;
         if (gpuCards && !treeCards) throw std::runtime_error("--gpu-trees requires --compare-tree-cards");
-        if (treeWind && !compareCards) throw std::runtime_error("--tree-wind requires a card comparison");
-        if (sceneryTrial && ((gpuScenery && compareCards) || (treeCards && shrubCards) ||
+        if (treeWind && !compareCards && !denseTrees) throw std::runtime_error("--tree-wind requires a tree comparison");
+        if (sceneryTrial && (int(gpuScenery)+int(treeCards)+int(shrubCards)+int(denseTrees) > 1 ||
                             !throughput || fields || terrainOrder || adaptiveTerrain || cacheProfile ||
                             surfaces || outdoor || compareDepth))
             throw std::runtime_error("Tree or GPU scenery trials need --throughput and a separate forward comparison");
@@ -292,8 +294,8 @@ int main(int argc, char** argv) {
             throw std::runtime_error("Run the scrub comparison separately with forward shading");
         if (sweep && (!adaptiveTerrain || walk || throughput))
             throw std::runtime_error("--terrain-sweep requires a timed adaptive comparison without --terrain-walk");
-        if (walk && ((!adaptiveTerrain && !scrub) || throughput))
-            throw std::runtime_error("--terrain-walk requires timed material or scrub trials");
+        if (walk && !denseTrees && ((!adaptiveTerrain && !scrub) || throughput))
+            throw std::runtime_error("--terrain-walk requires material, scrub or dense tree trials");
         if (adaptiveTerrain && (terrainOrder || fields || outdoor || compareDepth || cacheProfile || surfaces || turn))
             throw std::runtime_error("Run material trials separately");
         if (terrainOrder && (fields || outdoor || compareDepth || cacheProfile || surfaces))
@@ -338,7 +340,7 @@ int main(int argc, char** argv) {
             views.erase(std::remove_if(views.begin(), views.end(), [](const auto& v) { return v.night; }), views.end());
         if (views.empty()) throw std::runtime_error("CASE_FILTER selected no views");
         std::filesystem::copy_file(argv[4], output / "input-cameras.txt", std::filesystem::copy_options::overwrite_existing);
-        Window window(gpuScenery || gpuCards);
+        Window window(computeTrees);
         std::cout << "GPU " << glGetString(GL_RENDERER) << " | GL " << glGetString(GL_VERSION) << '\n' << std::flush;
         auto physics = std::make_shared<viewer::PhysicsWorld>();
         viewer::VehicleLayer emptyCars(physics);
@@ -385,7 +387,8 @@ int main(int argc, char** argv) {
             throw std::runtime_error("Depth comparison requires ARB_clip_control");
         std::optional<viewer::GpuTrees> gpuTrees;
         std::optional<viewer::GpuBuildings> gpuBuildings;
-        if (gpuScenery || gpuCards) gpuTrees.emplace(renderer);
+        if (computeTrees) gpuTrees.emplace(renderer);
+        using TreeMode = viewer::GpuTrees::Mode;
         if (gpuScenery) gpuBuildings.emplace(renderer);
         const std::array<viewer::SceneDepthMode,3> depthModes{viewer::SceneDepthMode::Conventional24,
             viewer::SceneDepthMode::Conventional32,viewer::SceneDepthMode::Reversed32};
@@ -422,11 +425,13 @@ int main(int argc, char** argv) {
             for (const auto* file : {"scenery_trees.comp","scenery_buildings.comp","scenery_depth.comp"})
                 settings << "sha256 " << file << ' ' << viewer::fileSha256(shaders/file) << '\n';
         }
-        if (compareCards) {
+        if (compareCards || denseTrees) {
             settings << "compare_tree_cards=" << treeCards << "\ncompare_shrub_cards=" << shrubCards
-                     << "\ngpu_trees=" << gpuCards << "\ntree_wind=" << treeWind
+                     << "\ngpu_trees=" << computeTrees << "\ntree_wind=" << treeWind
+                     << "\ncompare_dense_trees=" << denseTrees
                      << "\nterrain_horizon=1\nsun_receiver_culling=1\nadaptive_scenery=1\n";
-            if (gpuCards) settings << "sha256 scenery_trees.comp " << viewer::fileSha256(shaders/"scenery_trees.comp") << '\n';
+            if (denseTrees) settings << "east_m_per_s=" << (walk ? 4 : 0) << '\n';
+            if (computeTrees) settings << "sha256 scenery_trees.comp " << viewer::fileSha256(shaders/"scenery_trees.comp") << '\n';
         }
         if (water) settings << "water_sha256=" << viewer::fileSha256(waterPath) << '\n';
         if (fields)
@@ -446,10 +451,12 @@ int main(int argc, char** argv) {
             if (!comparisons) throw std::runtime_error("Cannot write GPU scenery comparisons");
             comparisons << "view,frame,cache,refresh,full,side,top,sun_trees,building_ranges,outside,hidden,triangles_skipped,rgb_changes,depth_changes\n";
         }
-        if (compareCards) {
+        if (compareCards || denseTrees) {
             comparisons.open(output/"tree-cards.csv");
             if (!comparisons) throw std::runtime_error("Cannot write tree card comparisons");
-            comparisons << "view,frame,cache,refresh,full,side,top,sun_trees,triangles,rgb_pixels,strong_pixels,mean_abs_rgb,depth_pixels\n";
+            comparisons << "view,frame,cache,refresh,full,side,top,sun_trees,triangles";
+            if (denseTrees) comparisons << ",gpu_active";
+            comparisons << ",rgb_pixels,strong_pixels,mean_abs_rgb,depth_pixels\n";
         }
         if (adaptiveTerrain) settings << "terrain_materials=full,half,adaptive\npitch_sweep=" << sweep
                                       << "\nground_fog=0\nsky=1\n";
@@ -480,6 +487,7 @@ int main(int argc, char** argv) {
                             << viewer::fileSha256(std::filesystem::path(argv[1]).parent_path() / "osm/crops.json") << '\n';
         std::ofstream counters(output / "geometry.csv");
         counters << "view,round,trees,tree_calls,tree_triangles,town_visible,town_calls,forest_calls,vehicle_calls,cache_capture_calls";
+        if (denseTrees) counters << ",gpu_tree_frames,tree_path_changes";
         if (adaptiveTerrain) counters << ",half_resolution_terrain";
         if (fields) counters << ",crop_cells,crop_strips,crop_calls";
         if (scrub) counters << ",near_bushes,far_bushes,merged_bushes,clumps,scrub_triangles";
@@ -506,16 +514,18 @@ int main(int argc, char** argv) {
                      << ',' << view.flashlightShadows << ',' << view.driving << '\n' << std::flush;
             const auto pose = [&](double seconds) {
                 auto camera = view.camera;
+                if (denseTrees && walk)
+                    camera.setPosition(view.camera.position()+glm::vec3(float(4*seconds),0,0));
                 if (turn) camera.setOrientation(camera.yawDegrees()+float(90*seconds),camera.pitchDegrees());
                 return camera;
             };
             // On turns, also sample the remaining eleven headings at 30 degree intervals.
-            const int checks = sceneryTrial && turn ? 13 : 2;
+            const int checks = (sceneryTrial && turn) || (denseTrees && walk) ? 13 : 2;
             std::vector<Capture> cacheReference(checks);
             using TreeCounts = std::array<std::size_t,5>;
             std::vector<TreeCounts> referenceTrees(checks);
             std::vector<Capture> rectangleReference(gpuCards ? checks : 0), outlineReference(gpuCards ? checks : 0);
-            const int modes = treeCards ? (gpuCards ? 6 : 3) : (shrubCards || gpuScenery) ? 4 : nearScrub ? 2 : (adaptiveTerrain || scrub) ? 3 :
+            const int modes = denseTrees ? 2 : treeCards ? (gpuCards ? 6 : 3) : (shrubCards || gpuScenery) ? 4 : nearScrub ? 2 : (adaptiveTerrain || scrub) ? 3 :
                 terrainOrder ? (terrainShading ? 2 : int(std::size(terrainSequence))) :
                 (crops || scenery) ? 2 : (cacheProfile || vegetationCache) ? 4 : outdoor ? 6 : compareDepth ? 3 : 1;
             for (int round = 0; round < rounds; ++round) for (int variant=0;variant<modes;++variant) {
@@ -524,18 +534,22 @@ int main(int argc, char** argv) {
                 auto caseName = view.name + (compareDepth ? std::string("-")+depthNames[std::size_t(mode)] : "");
                 if (compareCards) {
                     const auto trial = viewer::trial::cardTrial(gpuCards,shrubCards,round,variant);
-                    if (gpuCards) gpuTrees->enable(false);
                     renderer.setTreeCardShape(trial.shape,trial.shrubs);
-                    if (trial.gpu) gpuTrees->enable(true);
+                    if (gpuCards) gpuTrees->setMode(trial.gpu ? TreeMode::Always : TreeMode::Off);
                     renderer.setDistantSceneCache(distantCache);
                     caseName += std::string("-")+trial.name;
+                }
+                const bool adaptiveTrees = denseTrees && (round+variant)%2;
+                if (denseTrees) {
+                    renderer.setDistantSceneCache(distantCache);
+                    caseName += adaptiveTrees ? "-adaptive" : "-cpu";
                 }
                 if (gpuScenery) {
                     // Balance each position and each predecessor over four rounds.
                     constexpr int sequence[]{0,1,3,2};
                     constexpr const char* labels[]{"cpu","trees","buildings","both"};
                     const int trial = (sequence[variant]+round)%4;
-                    gpuTrees->enable(trial & 1);
+                    gpuTrees->setMode(trial & 1 ? TreeMode::Always : TreeMode::Off);
                     gpuBuildings->enable(trial & 2);
                     renderer.setDistantSceneCache(distantCache);
                     caseName += std::string("-")+labels[trial];
@@ -605,6 +619,10 @@ int main(int argc, char** argv) {
                     renderer.setDistantSceneCache(true);
                 }
                 const auto renderFrame = [&](int frame) {
+                    // Both warmup and the untimed replay start at the same
+                    // end of the route, without the previous run's history.
+                    if (denseTrees && frame == 0)
+                        gpuTrees->setMode(adaptiveTrees ? TreeMode::DenseForests : TreeMode::Off);
                     const bool capture = frame%4 == 0;
                     if (cacheProfile && !scenery) renderer.setTerrainHorizon((phases & (capture ? 1 : 2)) ? &*ridge : nullptr);
                     const double seconds = frame/60.;
@@ -620,11 +638,19 @@ int main(int argc, char** argv) {
                     renderFrame(frame);
                     glfwPollEvents();
                 }
+                int gpuFrames = 0, pathChanges = 0;
+                bool previousGpu = denseTrees && gpuTrees->active();
                 waitForGpu(); // Untimed warmup must not spill into measured submission.
                 if (throughput) {
                     const auto start = Clock::now();
                     for (int frame = 0; frame < frames; ++frame) {
                         renderFrame(frame + warmup);
+                        if (denseTrees) {
+                            const bool active = gpuTrees->active();
+                            gpuFrames += active;
+                            pathChanges += active != previousGpu;
+                            previousGpu = active;
+                        }
                         glFlush();
                     }
                     waitForGpu();
@@ -672,10 +698,12 @@ int main(int argc, char** argv) {
                                     << ',' << b.trianglesSkipped << ',' << rgb << ',' << depth << '\n' << std::flush;
                                 if (counts!=referenceTrees[i] || rgb || depth)
                                     throw std::runtime_error("GPU scenery geometry, colour or depth mismatch in "+caseName);
-                            } else if (compareCards) {
-                                if (gpuCards) gpuTrees->readStats();
+                            } else if (compareCards || denseTrees) {
+                                if (gpuTrees) gpuTrees->readStats();
+                                if (denseTrees && variant && (current.rgb!=reference.rgb || current.depth!=reference.depth))
+                                    throw std::runtime_error("Adaptive tree color/depth mismatch in "+caseName);
                                 const auto& t = renderer.treeStats();
-                                const TreeCounts counts{t.fullDetail,t.sideBillboards,t.topBillboards,t.visible,
+                                const TreeCounts counts{t.fullDetail,t.sideBillboards,t.topBillboards,denseTrees ? t.triangles : t.visible,
                                                         renderer.sceneStats().sunTrees};
                                 if (!variant) referenceTrees[i] = counts;
                                 if (referenceTrees[i] != counts)
@@ -693,6 +721,7 @@ int main(int argc, char** argv) {
                                 comparisons << caseName << ',' << sampleFrame << ',' << cache.active << ',' << cache.refreshed
                                     << ',' << t.fullDetail << ',' << t.sideBillboards << ',' << t.topBillboards
                                     << ',' << counts.back() << ',' << t.triangles;
+                                if (denseTrees) comparisons << ',' << gpuTrees->active();
                                 viewer::trial::cardDifferences(comparisons,reference,current);
                             } else if (terrainOrder || adaptiveTerrain || nearScrub) {
                                 mismatch |= !compareTerrainOrder(comparisons, caseName, 3*i, renderer, current,
@@ -709,6 +738,7 @@ int main(int argc, char** argv) {
                 counters << caseName << ',' << round << ',' << stats.visible << ',' << stats.drawCalls << ',' << stats.triangles << ','
                          << renderer.sceneStats().visible << ',' << renderer.sceneStats().drawCalls << ',' << renderer.forestStats().drawCalls << ','
                          << renderer.vehicleStats().drawCalls << ',' << renderer.distantCacheStats().drawCalls;
+                if (denseTrees) counters << ',' << gpuFrames << ',' << pathChanges;
                 if (adaptiveTerrain) counters << ',' << renderer.sceneStats().halfResolutionTerrain;
                 if (fields) {
                     const auto& plants = renderer.cropStats();

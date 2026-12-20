@@ -1,5 +1,6 @@
 #include "renderer.hpp"
 #include "forest_shrub.hpp"
+#include "gpu_trees.hpp"
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <array>
@@ -151,6 +152,89 @@ void checkMultipleVolumes() {
     require(center()==canopy && renderer.forestStats().drawCalls==2,
             "Shadow multi-draw corrupted color batches or their counters");
     viewer::Renderer::checkErrors("batched forest volumes");
+}
+
+void checkDenseTrees() {
+    viewer::TreeLayer trees;
+    trees.assets.push_back({"tree",{},treeAsset()});
+    // At z=0 the front group alone is inside the density region. At -12
+    // both groups fit, and at +30 neither does. All trees stay visible.
+    for (int i=0; i<184; ++i) {
+        const glm::vec3 root{float(i%12)-6.f,0.f,(i<144 ? -40.f : -54.f)-float(i%5)};
+        viewer::TreeInstance instance;
+        instance.transform=glm::translate(glm::mat4(1),root);
+        instance.boundsMin=root+glm::vec3(-5,0,-.01f);
+        instance.boundsMax=root+glm::vec3(5,10,.01f);
+        trees.instances.push_back(instance);
+    }
+    viewer::ForestLayer forest;
+    forest.patches.push_back({"dense",{{-12,0,-59},{12,10,-39}},0,trees.instances.size(),0,0,{}});
+    viewer::Renderer renderer({},VIEWER_SHADER_DIR,&trees,nullptr,&forest);
+    renderer.resize(640,480);
+    renderer.setShadows(false);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    viewer::Camera camera;
+    camera.setOrientation(-90,0);
+    camera.setPosition({0,5,-12});
+    renderer.render(camera);
+    const auto reference=center();
+    require(reference[1]>250 && renderer.treeStats().visible==184,"Missing forest fixture");
+    GLint major=0,minor=0;
+    glGetIntegerv(GL_MAJOR_VERSION,&major);
+    glGetIntegerv(GL_MINOR_VERSION,&minor);
+    if (major<4 || (major==4 && minor<3)) {
+        bool rejected=false;
+        try { viewer::GpuTrees unsupported(renderer); }
+        catch (const std::runtime_error&) { rejected=true; }
+        renderer.render(camera);
+        require(rejected && center()==reference,"Unsupported GPU selection broke CPU rendering");
+        viewer::Renderer::checkErrors("OpenGL 3.3 tree fallback");
+        return;
+    }
+    {
+        viewer::GpuTrees selector(renderer);
+        selector.setMode(viewer::GpuTrees::Mode::DenseForests);
+        const auto check=[&](float z,bool gpu) {
+            camera.setPosition({0,5,z});
+            renderer.render(camera);
+            require(selector.active()==gpu,"Unexpected dense forest selection");
+            selector.readStats();
+            require(renderer.treeStats().visible==184 && renderer.treeStats().triangles==368 &&
+                    center()==reference,"Tree coverage changed across selection paths");
+        };
+        check(0,false);
+        check(-12,true);
+        check(0,true);
+        camera.setOrientation(90,0);
+        renderer.render(camera);
+        selector.readStats();
+        require(selector.active() && renderer.treeStats().visible==0,"Turning in place changed tree selection or left stale draws");
+        camera.setOrientation(-90,0);
+        selector.setMode(viewer::GpuTrees::Mode::DenseForests);
+        check(0,false);
+        check(-12,true);
+        check(30,false);
+        check(-12,true);
+        camera.cycleViewMode();
+        renderer.render(camera);
+        require(!selector.active(),"Scoped camera used GPU selection");
+        camera.cycleViewMode(); camera.cycleViewMode();
+        check(-12,true);
+        renderer.setNight(true);
+        renderer.render(camera);
+        require(!selector.active(),"Night camera used GPU selection");
+        renderer.setNight(false);
+        renderer.setTreeCulling(false); check(-12,false);
+        renderer.setTreeCulling(true); check(-12,true);
+        renderer.setTreeDepthOrdering(false); check(-12,false);
+        renderer.setTreeDepthOrdering(true); check(-12,true);
+        renderer.setVegetationCacheDistance(10); check(-12,false);
+        renderer.setVegetationCacheDistance(0); check(-12,true);
+    }
+    renderer.render(camera);
+    require(center()==reference && renderer.treeStats().visible==184,"GPU selector left stale instance bindings");
+    viewer::Renderer::checkErrors("adaptive tree selection");
 }
 
 void checkVegetationCache() {
@@ -309,7 +393,18 @@ int main() {
     if (!window) {glfwTerminate(); return 77;}
     glfwMakeContextCurrent(window);
     int code=0;
-    try {checkSwitching(); checkSwitching(true); checkSwitching(true,false); checkMultipleVolumes(); checkVegetationCache(); checkBlastMotion(false); checkBlastMotion(true); std::cout<<"Forest GPU LoD, color matching, batching, cache and vegetation blast regressions passed\n";}
+    try {
+        viewer::initializeOpenGL();
+        checkSwitching();
+        checkSwitching(true);
+        checkSwitching(true,false);
+        checkMultipleVolumes();
+        checkDenseTrees();
+        checkVegetationCache();
+        checkBlastMotion(false);
+        checkBlastMotion(true);
+        std::cout<<"Forest LoD, color matching, batching, GPU selection, cache and vegetation blast regressions passed\n";
+    }
     catch (const std::exception& e) {std::cerr<<e.what()<<'\n'; code=1;}
     glfwDestroyWindow(window); glfwTerminate(); return code;
 }

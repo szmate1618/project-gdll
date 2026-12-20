@@ -3,6 +3,7 @@
 #include "torch_item.hpp"
 #include "zombie_update_profile.hpp"
 #include "renderer.hpp"
+#include "gpu_trees.hpp"
 #include "building_appearance.hpp"
 #include "weather.hpp"
 #include "camera_occlusion.hpp"
@@ -165,6 +166,7 @@ struct Options {
     bool haze = true;
     bool groundFog = true;
     bool noTrees = false, treeCulling = true, treeCollisions = true, sceneCulling = true;
+    bool gpuTrees = false;
     std::optional<viewer::CameraOcclusionMode> cameraOcclusion = viewer::defaultCameraOcclusionMode;
     bool noZombies = false, zombieView = false, explicitZombies = false, zombieCulling = true;
     bool zombiePerceptionStaggering = true;
@@ -383,6 +385,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--no-wall-batching") options.wallBatching = false;
         else if (argument == "--no-trees") options.noTrees = true;
         else if (argument == "--no-tree-culling") options.treeCulling = false;
+        else if (argument == "--gpu-trees") options.gpuTrees = true;
         else if (argument == "--no-tree-depth-ordering") options.treeDepthOrdering = false;
         else if (argument == "--no-tree-card-splitting") options.treeCardShape = viewer::TreeCardShape::Original;
         else if (argument == "--no-tree-card-outlines") options.treeCardShape = viewer::TreeCardShape::Split;
@@ -638,6 +641,7 @@ void printHelp() {
               << "  --no-wall-batching  Draw simple building walls individually for comparison\n"
               << "  --no-tree-culling   Render all tree instances for comparison\n"
               << "  --no-tree-card-splitting Keep full-width healthy tree cards for comparison\n"
+              << "  --gpu-trees         Try OpenGL 4.3 tree selection in dense daylight forests\n"
               << "  --tree-card-outlines Trim transparent canopy corners on full-detail trees (default)\n"
               << "  --no-tree-card-outlines Keep narrow trunks and full-width canopies\n"
               << "  --tree-card-rectangles Crop full-detail canopies to their alpha bounds\n"
@@ -2509,6 +2513,15 @@ int run(const Options& options) {
     renderer.setSunShadowResolution(options.sunShadowResolution);
     renderer.setTreeBillboardDistance(options.treeBillboardDistance);
     renderer.setOldForestDistance(options.oldForestDistance);
+    std::optional<viewer::GpuTrees> gpuTrees;
+    if (options.gpuTrees && trees && forests) {
+        try {
+            gpuTrees.emplace(renderer).setMode(viewer::GpuTrees::Mode::DenseForests);
+            std::cout << "GPU tree selection available for dense daylight forests\n";
+        } catch (const std::runtime_error& error) {
+            std::cerr << error.what() << ", using CPU tree selection\n";
+        }
+    }
     renderer.setNight(options.night);
     renderer.configureWeather(options.weather, collision, options.sky, options.rainEffects);
     if (!streetlightPoles.empty()) renderer.setStreetlights(streetlightPoles);
@@ -3129,7 +3142,7 @@ int run(const Options& options) {
 #ifndef NDEBUG
         viewer::Renderer::checkErrors("render loop");
 #endif
-        if (walk) walk->finish(frameCount,renderer,app.rig.camera().position());
+        if (walk) walk->finish(frameCount,renderer,app.rig.camera().position(),gpuTrees && gpuTrees->active());
         ++frameCount;
         ++intervalFrames;
         const double completed = glfwGetTime();
@@ -3153,7 +3166,9 @@ int run(const Options& options) {
             const auto status = app.rig.walking() ? (app.rig.player().grounded() ? " | grounded" : " | airborne") : "";
             const auto& treeStats = renderer.treeStats();
             const auto& sceneStats = renderer.sceneStats();
-            const auto treeStatus = trees ? " | Trees " + std::to_string(treeStats.visible) + "/" + std::to_string(treeStats.total) : "";
+            // GPU instance counts stay on the device while rendering.
+            const auto treeStatus = gpuTrees && gpuTrees->active() ? " | Trees GPU" : trees ?
+                " | Trees " + std::to_string(treeStats.visible) + "/" + std::to_string(treeStats.total) : "";
             const auto townStatus = " | Town " + std::to_string(sceneStats.visible) + "/" + std::to_string(sceneStats.total)
                 + " (" + std::to_string(sceneStats.drawCalls) + " draws)";
             const auto zombieStatus = zombies ? " | Zombies " + std::to_string(renderer.zombieVisibleCount()) + "/" +
@@ -3267,6 +3282,10 @@ int run(const Options& options) {
                       "Visibility buffer" : "Opaque forward shader") << " used in " << trialFrames << '/'
                   << frameCount << " frames, " << trialTriangles << " triangles submitted\n";
     if (trees) {
+        if (gpuTrees) {
+            gpuTrees->readStats();
+            std::cout << "Last tree selection: " << (gpuTrees->active() ? "GPU" : "CPU") << '\n';
+        }
         const auto& stats = renderer.treeStats();
         std::cout << "Last tree frame: " << stats.visible << '/' << stats.total << " visible, "
                   << stats.drawCalls << " instanced draw calls\n";

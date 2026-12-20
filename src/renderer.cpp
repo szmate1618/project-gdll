@@ -1,6 +1,7 @@
 #include "renderer.hpp"
 #include "zombie_instance_stream.hpp"
 #include "gpu_buildings.hpp"
+#include "gpu_trees.hpp"
 #include "crop_renderer.hpp"
 #include "vegetation_cache.hpp"
 #include "ambient_occlusion.hpp"
@@ -760,6 +761,22 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const auto projectionView = projection * view;
     if (playerAttributes_) actorEyesight_ = eyesightRenderSettings(*playerAttributes_, projection[1][1]);
     prepareForestView(camera);
+    const bool cacheEnabled = distantEnabled_ && camera.viewMode() == Camera::ViewMode::original;
+    const bool cacheRequested = cacheEnabled && !useAtlas_;
+    const OcclusionView* occlusion = nullptr;
+    if (cameraOcclusion_ && sceneCulling_ && !forestViewRange_ && camera.viewMode()==Camera::ViewMode::original) {
+        const auto* floors = floorplanSource_ && floorplanSource_->revision() == floorplanRevision_
+            ? floorplanSource_ : nullptr;
+        const auto& result = cameraOcclusion_->evaluate(sceneVisibility_, floors, camera.position(), view, projection,
+                                                        width_, height_, cacheRequested ? distantSceneDistance_ : 0.f);
+        if (result) {
+            occlusion = &*result;
+            sceneStats_.occludedTiles = result->coveredTiles;
+            sceneStats_.portalVisibility = result->portalVisibility;
+            sceneStats_.fullyCovered = result->full;
+        }
+    }
+    if (gpuTrees_) gpuTrees_->beginFrame(occlusion != nullptr);
     if (groundDetail_ && groundDetailEnabled_) updateGroundField(camera.position());
     const bool firstVehicleUpload = vehicleAssets_.empty() && !vehicleAssetDirectory_.empty();
     prepareVehicleDraws(camera, projection);
@@ -893,21 +910,6 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         else selectTownShader();
         prepareCameraProgram();
     };
-    const bool cacheEnabled = distantEnabled_ && camera.viewMode() == Camera::ViewMode::original;
-    const bool cacheRequested = cacheEnabled && !useAtlas_;
-    const OcclusionView* occlusion = nullptr;
-    if (cameraOcclusion_ && sceneCulling_ && !forestViewRange_ && camera.viewMode()==Camera::ViewMode::original) {
-        const auto* floors = floorplanSource_ && floorplanSource_->revision() == floorplanRevision_
-            ? floorplanSource_ : nullptr;
-        const auto& result = cameraOcclusion_->evaluate(sceneVisibility_, floors, camera.position(), view, projection,
-                                                        width_, height_, cacheRequested ? distantSceneDistance_ : 0.f);
-        if (result) {
-            occlusion = &*result;
-            sceneStats_.occludedTiles = result->coveredTiles;
-            sceneStats_.portalVisibility = result->portalVisibility;
-            sceneStats_.fullyCovered = result->full;
-        }
-    }
     const bool restrictedView = occlusion && (occlusion->full || occlusion->portalVisibility);
     const auto& nearQuery = restrictedView ? occlusion->query : projectionView;
     // A distant terrain chunk guarantees a cache pass even after water
