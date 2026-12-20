@@ -14,7 +14,9 @@ class Frustum;
 // trial. RenderOnly deliberately leaves the gameplay pose snapshot untouched.
 class ZombieGpuCrowd {
 public:
-    enum class Mode { PublishPoses, RenderOnly };
+    // UpdateChanged publishes the same poses as PublishPoses and keeps
+    // unchanged input records in the previous frame's storage.
+    enum class Mode { PublishPoses, RenderOnly, UpdateChanged };
     ZombieGpuCrowd(Renderer& renderer, Mode mode, std::size_t frameCapacity);
     ~ZombieGpuCrowd();
     ZombieGpuCrowd(const ZombieGpuCrowd&) = delete;
@@ -27,11 +29,13 @@ public:
     // Read every submitted command after the timing block, including empty
     // levels. A GPU-only trial must never wait for counts to choose its draws.
     std::vector<Counts> readCounts() const;
+    std::size_t uploadedActors() const { return uploadedActors_; }
 
 private:
     friend class Renderer;
     void prepare(const Frustum& camera, const Frustum* light, glm::vec3 eye, float projectionScale);
     void draw(bool shadow);
+    void changed(bool full, const std::vector<std::size_t>* ids);
     void upload();
     void publish();
     void release() noexcept;
@@ -62,6 +66,8 @@ private:
     std::vector<glm::vec2> poses_;
     std::vector<Command> commands_;
     GLuint buffers_[BufferCount]{}, program_ = 0;
-    bool dirty_ = true;
+    bool fullUpload_ = true;
+    std::vector<std::size_t> pending_;
+    std::size_t uploadedActors_ = 0;
 };
 } // namespace viewer

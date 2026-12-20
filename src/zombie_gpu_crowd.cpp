@@ -48,7 +48,7 @@ ZombieGpuCrowd::ZombieGpuCrowd(Renderer& r, Mode mode, std::size_t frameCapacity
     }
     if (commands_.empty() || capacity_ > std::size_t(limit) / (sizeof(Command) * commands_.size()))
         throw std::runtime_error("Invalid GPU crowd command history size");
-    if (mode_ == Mode::PublishPoses) poses_.resize(n);
+    if (mode_ != Mode::RenderOnly) poses_.resize(n);
     // Each frame has independent indirect commands. Preserve them until the
     // benchmark drains so even the asynchronous path can audit every draw.
     std::vector<Command> history;
@@ -90,34 +90,55 @@ void ZombieGpuCrowd::release() noexcept {
     glDeleteProgram(program_);
 }
 
+void ZombieGpuCrowd::changed(bool full, const std::vector<std::size_t>* ids) {
+    if (fullUpload_ || (!full && (!ids || ids->empty()))) return;
+    // The renderer acknowledges and clears the change list after this call.
+    // Multiple updates before a draw can overlap, so refresh conservatively.
+    if (full || mode_ != Mode::UpdateChanged || !pending_.empty() ||
+        ids->size() == renderer_.zombieRenderStates_.size()) {
+        fullUpload_ = true;
+        pending_.clear();
+    } else {
+        pending_ = *ids;
+    }
+}
+
 void ZombieGpuCrowd::upload() {
     const auto& r = renderer_;
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffers_[Actors]);
     const auto bytes = GLsizeiptr(r.zombieRenderStates_.size() * sizeof(Actor));
+    // A partial write needs the previous contents and must wait for prior
+    // readers. Let GL synchronize it, even on a shared-memory GPU.
     auto* mapped = static_cast<std::byte*>(glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, bytes,
-        GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT));
+        GL_MAP_WRITE_BIT | (fullUpload_ ? GL_MAP_INVALIDATE_BUFFER_BIT : 0)));
     if (!mapped) throw std::runtime_error("Cannot map GPU crowd inputs");
-    std::size_t i = 0;
-    // Repack only on a source update. Idle scenes reuse this storage and
-    // change just the per-asset time uniform. The moving trial replaces all
-    // records on every frame, including their double-precision clocks.
-    for (const auto& batch : r.zombieBatches_) {
-        for (const auto id : batch.sourceIndices) {
+    const auto write = [&](std::size_t id, std::size_t slot, const auto& batch) {
+        const auto& state = r.zombieRenderStates_[id];
+        if (state.ragdoll || state.wounded || state.severedJoint >= 0 ||
+            state.clip > Renderer::ZombieRenderClip::Run || batch.removedPoses[state.local]) {
+            glUnmapBuffer(GL_SHADER_STORAGE_BUFFER);
+            throw std::logic_error("GPU benchmark only supports intact idle, walk and run actors");
+        }
+        const auto& actor = batch.staging[state.local];
+        const auto& clip = batch.clipTimings[std::size_t(state.clip)];
+        new (mapped + slot * sizeof(Actor)) Actor{actor.transform,
+            {actor.clipFirstFrame, float(clip.frameCount), clip.duration, actor.phase},
+            state.animationSeconds, GLuint(id), actor.bodyStains};
+    };
+    if (fullUpload_) {
+        std::size_t slot = 0;
+        for (const auto& batch : r.zombieBatches_)
+            for (const auto id : batch.sourceIndices) write(id, slot++, batch);
+    } else {
+        for (const auto id : pending_) {
             const auto& state = r.zombieRenderStates_[id];
-            if (state.ragdoll || state.wounded || state.severedJoint >= 0 ||
-                state.clip > Renderer::ZombieRenderClip::Run || batch.removedPoses[state.local]) {
-                glUnmapBuffer(GL_SHADER_STORAGE_BUFFER);
-                throw std::logic_error("GPU benchmark only supports intact idle, walk and run actors");
-            }
-            const auto& actor = batch.staging[state.local];
-            const auto& clip = batch.clipTimings[std::size_t(state.clip)];
-            new (mapped + i++ * sizeof(Actor)) Actor{actor.transform,
-                {actor.clipFirstFrame, float(clip.frameCount), clip.duration, actor.phase},
-                state.animationSeconds, GLuint(id), actor.bodyStains};
+            write(id, batches_[state.asset].start + state.local, r.zombieBatches_[state.asset]);
         }
     }
     if (!glUnmapBuffer(GL_SHADER_STORAGE_BUFFER)) throw std::runtime_error("Invalidated GPU crowd inputs");
-    dirty_ = false;
+    uploadedActors_ += fullUpload_ ? r.zombieRenderStates_.size() : pending_.size();
+    pending_.clear();
+    fullUpload_ = false;
 }
 
 void ZombieGpuCrowd::prepare(const Frustum& camera, const Frustum* light, glm::vec3 eye, float projectionScale) {
@@ -126,7 +147,7 @@ void ZombieGpuCrowd::prepare(const Frustum& camera, const Frustum* light, glm::v
     if (r.playerAttributes_ || r.forestViewRange_ || r.sceneStats_.surfaces.active || !r.zombieCulling_ ||
         !r.zombieDistanceDetail_ || r.skipHighestDetail_ || !r.zombiePoseTransitions_.empty())
         throw std::logic_error("Unsupported GPU crowd benchmark settings");
-    if (dirty_) upload();
+    if (fullUpload_ || !pending_.empty()) upload();
     GLint previous = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &previous);
     glUseProgram(program_);
@@ -160,7 +181,7 @@ void ZombieGpuCrowd::prepare(const Frustum& camera, const Frustum* light, glm::v
     }
     glUseProgram(GLuint(previous));
     for (GLuint i=0; i<BufferCount; ++i) glBindBufferBase(GL_SHADER_STORAGE_BUFFER, i, 0);
-    if (mode_ == Mode::PublishPoses) publish();
+    if (mode_ != Mode::RenderOnly) publish();
     ++frame_;
 }
 
@@ -227,7 +248,7 @@ void ZombieGpuCrowd::draw(bool shadow) {
             // RenderOnly submits even zero-instance commands. The CPU learns
             // the actual counts from readCounts() after the final GPU drain.
             const auto count = commands_[first].instances;
-            if (mode_ == Mode::PublishPoses && !count) continue;
+            if (mode_ != Mode::RenderOnly && !count) continue;
             auto& stats = r.zombieRenderStats_;
             if (shadow) stats.shadowLevels[level] += count;
             else {

@@ -21,8 +21,9 @@ records. Compute work and synchronous readback outweighed those smaller
 savings. Even without feedback the idle trial took longer to complete.
 
 The trial stays in the benchmark. The regular OpenGL 3.3 viewer path is
-unchanged. A practical next test would vary the fraction of moving actors
-and the fraction visible to a street camera. The prototype supports intact
+unchanged. The [partial update comparison](#partial-actor-updates) varies
+the number of moving actors. Street camera visibility is still an open
+question. The prototype supports intact
 idle, walking and running actors with standard distance detail. Gameplay
 with wounds, live poses, animation blends, flashlight shadows or player
 eyesight would need additional handling.
@@ -40,8 +41,8 @@ the mesh and material for each draw.
 
 The idle case uploads a 96-byte record per actor once per trial and updates
 the shared clip time per model. The moving case writes all 9.6 MB directly
-into a freshly mapped range each frame. Any changed actor currently triggers
-a full refresh. At 100,000 actors the output buffer reserves 50 MB for four
+into a freshly mapped range each frame. In the original modes any changed
+actor triggers a full refresh. At 100,000 actors the output buffer reserves 50 MB for four
 camera lists and one sun list. The overview writes 10 MB of visible records.
 Shared system RAM still sees traffic from those reads and writes.
 
@@ -86,6 +87,55 @@ actors, respectively. Sun shadows used 739,680 triangles. The pose feedback
 matched the CPU frames and clips for the initial overview, the ground view
 and the end of the first round. Initial, ground and first-round final captures
 matched byte for byte in both GPU modes.
+
+## Partial actor updates
+
+The largest benefit came with half the crowd moving. Updating only changed
+records saved **0.63 ms per frame (5.7%)** versus full uploads in the median
+and won all 12 rounds. The two launches saved 0.78 and 0.37 ms respectively.
+At 1% and 10% moving the regular CPU renderer still
+finished first. Keep the experiment in the benchmark.
+
+| Actors moving | CPU ms | GPU full refresh ms | GPU changed records ms | Changed wins vs full | Records written per frame, changed mode |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 5.046 | 6.973 | 6.927 | 7/12 | 0 |
+| 1,000 | 5.216 | 7.143 | 7.031 | 11/12 | 1,000 |
+| 10,000 | 6.685 | 7.278 | 7.203 | 8/12 | 10,000 |
+| 50,000 | 13.421 | 11.138 | 10.506 | 12/12 | 50,000 |
+| 100,000 | 22.592 | 16.966 | 17.058 | 7/12 | 100,000 |
+
+Each row uses two launches with six balanced orders each, 32 warmup frames
+and 64 measured frames per variant per round. Values are medians of completed
+round means on the same Radeon 660M. Both GPU paths publish current poses.
+They perform identical uploads at the idle and fully moving endpoints.
+The benchmark moves the first N stable source IDs every frame. This gives
+better locality than a changing random subset. All 100,000 actors remain
+visible in the open field, so these numbers describe a stress test.
+
+`gpu-changed` copies the existing deduplicated IDs before the renderer
+acknowledges them. It maps the resident buffer once, preserves its contents
+and writes the corresponding model-local slots. A full invalidation, a
+second pending update batch or the whole population changing uses the
+original full replacement. Idle frames skip mapping. At 10,000 movers the
+CPU writes 0.96 MB of records instead of 9.6 MB. The driver can still
+synchronize or copy the mapping internally. Every actor still participates
+in visibility, pose selection and feedback.
+
+A separate six-round scratch test sent a compact list of 112-byte records with
+destination slots to a compute pass. It took 7.196 versus 7.103 ms for
+full refreshes at 10% moving and 11.133 versus 11.120 ms at 50%. Neither
+case justified an extra shader and buffer. The mapped version stays in the
+benchmark. All five workloads matched the CPU pose checks and the initial,
+ground-level and first-round final captures.
+
+```bash
+for run in 1 2; do
+  for n in 0 1000 10000 50000 100000; do
+    ./build/benchmark_zombie_crowd assets/zombies/models "build/benchmarks/updates-$n-$run" \
+      --compare-gpu-updates --moving-count "$n"
+  done
+done
+```
 
 ## Reproduce
 

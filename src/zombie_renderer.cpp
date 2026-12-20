@@ -408,7 +408,7 @@ void Renderer::updateZombies(const ZombieLayer& zombies) {
     }
     // Publishing the cursor and retiring the batch happen only after all
     // instances succeed. Other consumers that missed it refresh conservatively.
-    if (zombieGpuCrowd_ && (full || zombieUpdateStats_.instances)) zombieGpuCrowd_->dirty_ = true;
+    if (zombieGpuCrowd_) zombieGpuCrowd_->changed(full, update.ids);
     zombieUpdateRevision_ = update.revision;
     changes.acknowledge(update.revision);
 }

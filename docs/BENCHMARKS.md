@@ -290,6 +290,11 @@ collision resolution. It exercises replication bounds, renderer preparation
 and visibility group refits. The benchmark writes `moved.ppm` after the last
 timed frame in addition to the initial capture.
 
+Use `--moving-count N` in place of `--moving` to update just the first N
+stable actor IDs each tick. The full population remains visible. Counts
+between 1 and 99,999 select `zombies-open-100k-mixed-v1`. The two endpoints
+select the existing idle and moving scenarios.
+
 See the [moving crowd comparison](benchmarks/zombie-camera-selection-2026-12-13.md#moving-characters)
 for the measured cost and street walk checks.
 
@@ -308,6 +313,12 @@ and the ordinary camera pass. Both idle and `--moving` are supported.
 The benchmark checks every frame's commands after timing and tests all
 four mesh levels with a second camera. See the [GPU crowd measurements
 and limitations](benchmarks/zombie-gpu-crowd-2026-12-20.md).
+
+Use `--compare-gpu-updates` instead to compare CPU rendering, the original
+GPU inputs and updates to changed GPU records. Both GPU variants publish
+current poses. The stage logs include `uploaded_actors_per_frame` and the
+benchmark checks single-actor edits and multiple updates before a draw.
+See the [mixed crowd trials](benchmarks/zombie-gpu-crowd-2026-12-20.md#partial-actor-updates).
 
 Optional `--wounded N` selects the separate `zombies-open-100k-wounded-v1`
 control. It gives the first N stable actor IDs a nonempty all-zero vertex mask,
@@ -829,6 +840,10 @@ each timed block. After timing, the comparison checks all tree levels,
 triangles, sun casters, color and depth in `tree-cards.csv`. See the
 [dense forest results and commands](benchmarks/dense-forest-gpu-2026-12-20.md)
 and the [retest with the OpenGL 3.3 tree shadow shader](benchmarks/tree-shadow-shader-2026-12-20.md).
+
+The [draw submission study](benchmarks/draw-submission-2026-12-20.md)
+compares OpenGL 4.3 indirect draws in the full map benchmark and a separate
+native Vulkan replay of the opaque building and ground geometry.
 
 Use `--compare-tree-cards --throughput` for the previous trunk split, tighter
 rectangles and the default polygon outlines. Both fitted modes use a
