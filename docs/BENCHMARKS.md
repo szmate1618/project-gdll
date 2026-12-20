@@ -847,6 +847,10 @@ triangles, sun casters, color and depth in `tree-cards.csv`. See the
 [dense forest results and commands](benchmarks/dense-forest-gpu-2026-12-20.md)
 and the [retest with the OpenGL 3.3 tree shadow shader](benchmarks/tree-shadow-shader-2026-12-20.md).
 
+The [tree visibility study](benchmarks/tree-visibility-reuse-2026-12-20.md)
+measures how many trees stay visible across frames and the cost of drawing
+hidden trees with and without the distant cache.
+
 The [draw submission study](benchmarks/draw-submission-2026-12-20.md)
 compares OpenGL 4.3 indirect draws in the full map benchmark and a separate
 native Vulkan replay of the opaque building and ground geometry.
