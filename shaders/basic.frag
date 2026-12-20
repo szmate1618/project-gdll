@@ -136,7 +136,8 @@ const int uAlphaMode = 1;
 #ifdef TREE_DEPTH
 // Use the shadow mask test without adding a branch to the colour shader.
 const bool uShadowPass = true;
-#elif defined(TREE_WIND) && !defined(INDEXED_TREES)
+#elif !defined(INDEXED_TREES) && !defined(CROP_SURFACE)
+// The streamed tree program also casts sun and flashlight shadows.
 uniform bool uShadowPass;
 #else
 const bool uShadowPass = false;

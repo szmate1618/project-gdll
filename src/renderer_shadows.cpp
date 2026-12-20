@@ -100,8 +100,8 @@ void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& project
     }
     flushBuildingDraws();
     if (treeShadows_) {
-        // Windy trees use the same deformation and camera-relative falloff in both passes.
-        if (treeWindLocation_ >= 0 || gpuTreesActive_) {
+        // All tree cards share the same unlit alpha mask, with or without wind.
+        if (treeProgram_) {
             if (gpuTreesActive_) {
                 bindBasicProgram(indexedTreeDepth_.program, indexedTreeDepth_.uniforms);
                 glUniform1i(indexedTreeDepth_.records, 1);
@@ -111,11 +111,12 @@ void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& project
             glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
             glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(projection));
             glUniform3fv(eyeLocation_, 1, glm::value_ptr(treeViewEye_));
-            glUniform3f(gpuTreesActive_ ? indexedTreeDepth_.wind : treeWindLocation_, float(seconds), maxTreeBend, weather_.wind);
+            const auto wind = gpuTreesActive_ ? indexedTreeDepth_.wind : treeWindLocation_;
+            if (wind >= 0) glUniform3f(wind, float(seconds), maxTreeBend, weather_.wind);
+            drawTrees(projectionView, true, temporal);
+            if (pass == ZombiePass::SunShadow) sceneStats_.sunTrees = shadowTrees_.size();
+            selectBasicShader(true);
         }
-        drawTrees(projectionView, true, temporal);
-        if (pass == ZombiePass::SunShadow) sceneStats_.sunTrees = shadowTrees_.size();
-        if (treeWindLocation_ >= 0 || gpuTreesActive_) selectBasicShader(true);
         drawForests(projectionView, true, temporal.forests);
     }
     if (zombieShadows_) {

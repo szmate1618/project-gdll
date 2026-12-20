@@ -6,6 +6,11 @@ With wind enabled it increased frame time by 3.0% at rest and 4.3% on
 full turns. Changing weather normally uses the wind shaders. A separate
 shadow shader test below explains why the wind setting matters.
 
+The [OpenGL 3.3 follow-up](tree-shadow-shader-2026-12-20.md) changed
+the default shadow shader for static trees. With that change, GPU tree
+selection took 2.2% longer across the same two windless interiors.
+The results below use the earlier baseline.
+
 ## What the viewer does
 
 The standalone [viewer](../VIEWER.md) accepts `--gpu-trees`. It keeps
@@ -96,8 +101,8 @@ confined to the temporary builds.
   and used the existing tree program in the shadow pass. Both interior
   screenshots matched the original CPU reference.
 
-The no-wind gain disappeared with that change. A focused
-OpenGL 3.3 shadow shader comparison would isolate this effect. These measurements do not separate the time of each
+The no-wind gain disappeared with that change. This led to the focused
+OpenGL 3.3 test linked above. These measurements do not separate the time of each
 compute dispatch from the cost of the indirect draws.
 
 ## Standalone viewer

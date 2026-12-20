@@ -887,8 +887,14 @@ vegetation motion, the camera streams one 32-bit ID per visible tree. The shader
 reads the transform and canopy values from a static texture buffer. If the
 layer exceeds the device's texture buffer limit, the renderer streams the
 full records as it does for twilight, night and blast motion. Direct
-rendering and distant captures use the same selection. Shadow passes still
-use the authored poses and alpha masks.
+rendering and distant captures use the same selection.
+
+On OpenGL 3.3, sun and flashlight shadows reuse the tree shader that
+accepts full instance records. It tests the authored alpha mask and skips
+color shading. Wind already used this shader. The [measured savings](benchmarks/tree-shadow-shader-2026-12-20.md)
+apply when tree shadows are on and both changing weather and explicit
+tree wind are off.
+
 Distance haze and ground fog apply to their visible texels, so cards blend with
 the rest of the scene. Trees also cast alpha-masked sun shadows into the local
 shadow map, using a separate query of the light volume. They retain their unlit

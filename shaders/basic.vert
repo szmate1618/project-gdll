@@ -49,7 +49,7 @@ uniform mat3 uNormalMatrix;
 uniform vec3 uTreeWind; // Seconds, maximum displacement in meters, wind strength.
 uniform vec2 uTreeWindSpan; // Upright canopy Y endpoints in local metres, or zero.
 #endif
-#if defined(TREE_CARDS) && (!defined(TREE_WIND) || defined(INDEXED_TREES))
+#ifdef INDEXED_TREES
 const bool uShadowPass = false;
 #else
 uniform bool uShadowPass;

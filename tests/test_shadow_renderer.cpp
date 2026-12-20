@@ -406,6 +406,25 @@ void checkTreeCaster() {
     glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWrite);
     require(depthWrite && !glIsEnabled(GL_POLYGON_OFFSET_FILL),
             "Tree shadow rendering must retain color depth writes and restore polygon offset");
+
+    // At twilight a static tree uses the same program for both light maps
+    // and its camera pass. Neither shadow pass may leave it in depth mode.
+    auto twilight = viewer::dayNightLighting(12);
+    twilight.sun = lighting();
+    twilight.nightBlend = .5f;
+    renderer.setTreeCulling(true);
+    renderer.setDayNightLighting(twilight);
+    renderer.setFlashlight(true);
+    renderer.setFlashlightShadows(true);
+    renderer.render(treeView);
+    const float twilightColor = brightness(treeView, {-1, 2.5f, 3});
+    require(renderer.sceneStats().sunTrees == 1 && renderer.treeStats().visible == 1 && twilightColor > 200,
+            "Tree shadow passes lost the static tree color or caster");
+    renderer.setTreeShadows(false);
+    renderer.render(treeView);
+    require(std::abs(brightness(treeView, {-1, 2.5f, 3}) - twilightColor) < 2,
+            "Casting shadows changed the visible tree at twilight");
+
     // Only the shadow of this offscreen tree can move on the receiver.
     viewer::Renderer windy(model, VIEWER_SHADER_DIR, &trees, nullptr, nullptr, nullptr, true);
     windy.setLighting(lighting());

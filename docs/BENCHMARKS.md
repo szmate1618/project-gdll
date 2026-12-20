@@ -827,7 +827,8 @@ a 4 m/s eastward camera drift. Use [the edge cameras](../tests/dense_tree_views.
 for the latter. `geometry.csv` counts GPU frames and path changes during
 each timed block. After timing, the comparison checks all tree levels,
 triangles, sun casters, color and depth in `tree-cards.csv`. See the
-[dense forest results and commands](benchmarks/dense-forest-gpu-2026-12-20.md).
+[dense forest results and commands](benchmarks/dense-forest-gpu-2026-12-20.md)
+and the [retest with the OpenGL 3.3 tree shadow shader](benchmarks/tree-shadow-shader-2026-12-20.md).
 
 Use `--compare-tree-cards --throughput` for the previous trunk split, tighter
 rectangles and the default polygon outlines. Both fitted modes use a
