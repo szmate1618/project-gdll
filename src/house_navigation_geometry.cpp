@@ -17,14 +17,27 @@ float pointDistance(glm::vec2 p, glm::vec2 a, glm::vec2 b) {
     return glm::dot(delta, delta);
 }
 float cross(glm::vec2 a, glm::vec2 b) { return a.x * b.y - a.y * b.x; }
-float segmentDistance(glm::vec2 a, glm::vec2 b, glm::vec2 c, glm::vec2 d) {
+// Both ends of the route a-b already passed walkable() against this edge.
+// For disjoint segments the minimum distance occurs at an endpoint, so only
+// the two wall endpoints still need a clearance check against the route.
+bool blocksWalk(glm::vec2 a, glm::vec2 b, glm::vec2 c, glm::vec2 d) {
     const auto ab = b - a, cd = d - c;
     const float divisor = cross(ab, cd);
     if (std::abs(divisor) > 1e-8f) {
         const float t = cross(c - a, cd) / divisor, u = cross(c - a, ab) / divisor;
-        if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return 0;
+        if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return true;
     }
-    return std::min({pointDistance(a, c, d), pointDistance(b, c, d), pointDistance(c, a, b), pointDistance(d, a, b)});
+    return pointDistance(c, a, b) < clearance * clearance || pointDistance(d, a, b) < clearance * clearance;
+}
+template<class Predicate>
+bool anyEdge(const std::vector<glm::vec2>& ring, Predicate matches) {
+    if (ring.empty()) return false;
+    auto a = ring.back();
+    for (const auto b : ring) {
+        if (matches(a, b)) return true;
+        a = b;
+    }
+    return false;
 }
 void cornerCandidates(const std::vector<glm::vec2>& polygon, std::vector<glm::vec2>& result) {
     for (std::size_t i = 0; i < polygon.size(); ++i) {
@@ -46,9 +59,7 @@ bool HouseNavigationRoom::walkable(glm::vec2 point) const {
         for (const auto& wall:space->walls) if (pointDistance(point,wall.first,wall.second)<clearance*clearance) return false;
     } else if (!house_polygon::contains(polygon, point)) return false;
     const auto nearEdge = [&](const auto& ring) {
-        for (std::size_t i = 0; i < ring.size(); ++i)
-            if (pointDistance(point, ring[i], ring[(i + 1) % ring.size()]) < clearance * clearance) return true;
-        return false;
+        return anyEdge(ring, [&](auto a, auto b) { return pointDistance(point, a, b) < clearance * clearance; });
     };
     if (!space && nearEdge(polygon)) return false;
     for (const auto& ring : blocked) if (house_polygon::contains(ring, point) || nearEdge(ring)) return false;
@@ -66,19 +77,14 @@ bool clearBetweenWalkablePoints(const HouseNavigationRoom& room, glm::vec2 from,
     const auto tooClose = [&](glm::vec2 a, glm::vec2 b) {
         if (std::min(a.x, b.x) > high.x || std::max(a.x, b.x) < low.x ||
             std::min(a.y, b.y) > high.y || std::max(a.y, b.y) < low.y) return false;
-        return segmentDistance(from, to, a, b) < clearance * clearance;
-    };
-    const auto nearEdge = [&](const auto& ring) {
-        for (std::size_t i = 0; i < ring.size(); ++i)
-            if (tooClose(ring[i], ring[(i + 1) % ring.size()])) return true;
-        return false;
+        return blocksWalk(from, to, a, b);
     };
     if (room.space) {
         for (const auto& wall : room.space->walls)
             if (tooClose(wall.first, wall.second)) return false;
-    } else if (nearEdge(room.polygon)) return false;
-    for (const auto& ring : room.blocked) if (nearEdge(ring)) return false;
-    if (room.space) for (const auto& ring : room.space->blocked) if (nearEdge(ring)) return false;
+    } else if (anyEdge(room.polygon, tooClose)) return false;
+    for (const auto& ring : room.blocked) if (anyEdge(ring, tooClose)) return false;
+    if (room.space) for (const auto& ring : room.space->blocked) if (anyEdge(ring, tooClose)) return false;
     return true;
 }
 } // namespace
@@ -112,11 +118,12 @@ void prepareHouseNavigationVisibility(const std::shared_ptr<HouseNavigationSpace
     for (const auto p:candidates) {
         // A construction cut deep inside an open floor contributes no routing
         // corner. Retain only candidates near real walls or blocked openings.
-        bool near=false;
-        for (const auto& wall:space->walls) near|=pointDistance(p,wall.first,wall.second)<.6f*.6f;
-        for (const auto& hole:space->blocked) for (std::size_t i=0;i<hole.size();++i)
-            near|=pointDistance(p,hole[i],hole[(i+1)%hole.size()])<.6f*.6f;
-        if (near && geometry.walkable(p)) space->waypoints.push_back(p);
+        const auto near = [&](auto a, auto b) { return pointDistance(p, a, b) < .6f * .6f; };
+        const bool nearBoundary = std::any_of(space->walls.begin(), space->walls.end(),
+                [&](const auto& wall) { return near(wall.first, wall.second); }) ||
+            std::any_of(space->blocked.begin(), space->blocked.end(),
+                [&](const auto& hole) { return anyEdge(hole, near); });
+        if (nearBoundary && geometry.walkable(p)) space->waypoints.push_back(p);
     }
     space->links.resize(space->waypoints.size());
     for (std::size_t i=0;i<space->waypoints.size();++i) for (std::size_t j=i+1;j<space->waypoints.size();++j)

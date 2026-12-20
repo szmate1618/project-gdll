@@ -37,6 +37,13 @@ void check(const glm::mat4& transform) {
     require(!navigation.clearSegment(point(1,1.66f),point(5,1.66f)) &&
             navigation.clearSegment(point(1,1.64f),point(5,1.64f)),
             "The 35 cm clearance must extend past the route's unexpanded bounds");
+    // Both corners of the opening are far from this short approach. Only
+    // the endpoint test catches a route stopping too close to the edge.
+    const auto start = point(3,1), tooClose = point(3,1.66f);
+    require(navigation.clearSegment(start,point(3,1.64f)) &&
+            !navigation.clearSegment(start,tooClose) && !navigation.clearSegment(tooClose,start) &&
+            navigation.path(start,tooClose).empty() && navigation.path(tooClose,start).empty(),
+            "A route endpoint must clear the middle of the closing edge in either direction");
     const auto detour = navigation.path(point(1,3),point(5,3));
     require(detour.size() > 2, "Room-local cutouts need a detour through validated corners");
     for (std::size_t i = 1; i < detour.size(); ++i)
