@@ -1,5 +1,6 @@
 #include "renderer.hpp"
 #include "building_batch.hpp"
+#include "gpu_buildings.hpp"
 #include "ground_detail.hpp"
 
 #include <utility>
@@ -26,13 +27,21 @@ void Renderer::uploadBuildingBatches(const Model& source) {
 }
 
 std::size_t Renderer::drawBuildingPrefix(std::size_t first, const glm::mat4& query, const OcclusionView* occlusion) {
+    // Let an initial portion of the source-ordered scene populate depth
+    // before testing later walls and roofs. Never move a draw across a tie.
+    const auto start = first + (opaqueScene_.size() - first) / 8;
     // Generated maps group buildings before roads. Stop at the first ground
     // or water draw even on interleaved maps, preserving every depth tie.
     while (first < opaqueScene_.size() && sceneDraws_[opaqueScene_[first]].surface == GroundSurface::None) {
+        if (gpuBuildings_ && first == start) {
+            sceneStats_.drawCalls += flushBuildingDraws();
+            gpuBuildings_->collecting_ = true;
+        }
         sceneStats_.drawCalls += drawTownSource(opaqueScene_[first], query, sceneCulling_, occlusion);
         ++first;
     }
     sceneStats_.drawCalls += flushBuildingDraws();
+    if (gpuBuildings_ && gpuBuildings_->collecting_) sceneStats_.drawCalls += gpuBuildings_->finish();
     return first;
 }
 
@@ -73,6 +82,8 @@ std::size_t Renderer::drawTownSource(std::size_t index, const glm::mat4& project
                                      const OcclusionView* cachedVisibility) {
     const auto& chunks = staticChunks_[index];
     if (chunks && (atlasActive_ || staticPass_ != StaticPass::All || (cullChunks && !chunks->sourceRuns.empty()))) {
+        if (gpuBuildings_ && gpuBuildings_->collecting_)
+            throw std::logic_error("GPU building trial requires a contiguous static building prefix");
         const auto pending = flushBuildingDraws();
         selectStaticChunks(index, projectionView, cullChunks);
         return pending + drawSelectedChunks(index);
@@ -100,17 +111,29 @@ std::size_t Renderer::drawTownSource(std::size_t index, const glm::mat4& project
         if (state == WallBatchState::Drawn) return 0;
         if (state == WallBatchState::Ready) {
             state = WallBatchState::Drawn;
+            if (gpuBuildings_ && gpuBuildings_->collecting_) {
+                gpuBuildings_->queue(wallRanges_[wall], gpuBuildings_->walls_[wall]);
+                return 0;
+            }
             return queueBuildingDraw(wallRanges_[wall]);
         }
     }
     const auto batch = fixedExteriorBatchForDraw_[index];
     if (!fixedExteriorBatching_ || batch == noBuildingBatch) {
+        if (gpuBuildings_ && gpuBuildings_->collecting_) {
+            gpuBuildings_->items_.push_back({nullptr, index});
+            return 0;
+        }
         const auto pending = flushBuildingDraws();
         draw(sceneDraws_[index]);
         return pending + 1;
     }
     if (fixedExteriorBatchDrawn_[batch]) return 0;
     fixedExteriorBatchDrawn_[batch] = true;
+    if (gpuBuildings_ && gpuBuildings_->collecting_) {
+        gpuBuildings_->queue(fixedExteriorRanges_[batch], gpuBuildings_->fixed_[batch]);
+        return 0;
+    }
     // Camera and light queries select occupied cells independently.
     // The batch contains complete geometry even for members crossing the cell boundary.
     return queueBuildingDraw(fixedExteriorRanges_[batch]);

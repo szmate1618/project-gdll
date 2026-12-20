@@ -1,4 +1,6 @@
 #include "renderer.hpp"
+#include "zombie_instance_stream.hpp"
+#include "zombie_gpu_crowd.hpp"
 #include "visibility_buffer.hpp"
 #include "frame_stage_profile.hpp"
 #include "collision_world.hpp"
@@ -17,7 +19,9 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <new>
 #include <stdexcept>
+#include <type_traits>
 #include <glm/gtc/type_ptr.hpp>
 
 namespace viewer {
@@ -222,6 +226,34 @@ void Renderer::uploadZombies(const ZombieLayer& zombies) {
     checkErrors("zombie upload");
 }
 
+void Renderer::bindZombieInstances(GLuint buffer, std::size_t byteOffset) {
+    glBindBuffer(GL_ARRAY_BUFFER, buffer);
+    const auto attribute = [byteOffset](GLuint index, GLint size, std::size_t field) {
+        glVertexAttribPointer(index, size, GL_FLOAT, GL_FALSE, sizeof(ZombieGPUInstance),
+                              reinterpret_cast<const void*>(byteOffset + field));
+    };
+    for (GLuint column = 0; column < 4; ++column)
+        attribute(4 + column, 4, offsetof(ZombieGPUInstance, transform) + column * sizeof(glm::vec4));
+    attribute(8, 4, offsetof(ZombieGPUInstance, phase));
+    attribute(9, 1, offsetof(ZombieGPUInstance, animationFrame));
+    attribute(10, 2, offsetof(ZombieGPUInstance, liveSkinning));
+    attribute(11, 2, offsetof(ZombieGPUInstance, boneBase));
+}
+
+bool Renderer::setPersistentZombieInstances(bool enabled) {
+    if (enabled && zombieGpuCrowd_) return false;
+    if (enabled == bool(zombieStream_)) return true;
+    if (enabled) {
+        checkErrors("before zombie instance mapping");
+        if (zombieRenderStates_.size() > std::numeric_limits<std::size_t>::max() / sizeof(ZombieGPUInstance)) return false;
+        zombieStream_ = ZombieInstanceStream::create(zombieRenderStates_.size() * sizeof(ZombieGPUInstance));
+        if (!zombieStream_) return false;
+    } else zombieStream_.reset();
+    // A replacement mapping has no valid records, even if the source layer is unchanged.
+    for (auto& render : zombieRenderStates_) render.cameraSlot = -1;
+    return true;
+}
+
 void Renderer::uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry& geometry,
                                     std::size_t capacity, GLint maximumTexels, bool severed) {
     geometry.skinningBoneCount = static_cast<GLint>(source.skeleton.size());
@@ -256,31 +288,11 @@ void Renderer::uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry&
         geometry.vertexCounts[p] = static_cast<GLint>(count);
         geometry.skinningEnabled[p] = skinning.empty() ? 0 : 1;
         glBindVertexArray(mesh.vao);
-        // Attribute pointers capture the current array buffer. The previous
-        // primitive leaves its per-vertex skinning buffer bound below.
-        glBindBuffer(GL_ARRAY_BUFFER, geometry.instanceBuffer);
-        for (GLuint column = 0; column < 4; ++column) {
-            glEnableVertexAttribArray(4 + column);
-            glVertexAttribPointer(4 + column, 4, GL_FLOAT, GL_FALSE, sizeof(ZombieGPUInstance),
-                                  reinterpret_cast<const void*>(offsetof(ZombieGPUInstance, transform) + column * sizeof(glm::vec4)));
-            glVertexAttribDivisor(4 + column, 1);
+        bindZombieInstances(geometry.instanceBuffer, 0);
+        for (GLuint index = 4; index <= 11; ++index) {
+            glEnableVertexAttribArray(index);
+            glVertexAttribDivisor(index, 1);
         }
-        glEnableVertexAttribArray(8);
-        glVertexAttribPointer(8, 4, GL_FLOAT, GL_FALSE, sizeof(ZombieGPUInstance),
-                              reinterpret_cast<const void*>(offsetof(ZombieGPUInstance, phase)));
-        glVertexAttribDivisor(8, 1);
-        glEnableVertexAttribArray(9);
-        glVertexAttribPointer(9, 1, GL_FLOAT, GL_FALSE, sizeof(ZombieGPUInstance),
-                              reinterpret_cast<const void*>(offsetof(ZombieGPUInstance, animationFrame)));
-        glVertexAttribDivisor(9, 1);
-        glEnableVertexAttribArray(10);
-        glVertexAttribPointer(10, 2, GL_FLOAT, GL_FALSE, sizeof(ZombieGPUInstance),
-                              reinterpret_cast<const void*>(offsetof(ZombieGPUInstance, liveSkinning)));
-        glVertexAttribDivisor(10, 1);
-        glEnableVertexAttribArray(11);
-        glVertexAttribPointer(11, 2, GL_FLOAT, GL_FALSE, sizeof(ZombieGPUInstance),
-                              reinterpret_cast<const void*>(offsetof(ZombieGPUInstance, boneBase)));
-        glVertexAttribDivisor(11, 1);
         std::vector<SkinVertexGPU> skinVertices(count);
         if (!skinning.empty()) {
             if (skinning.size() != count) throw std::runtime_error("Zombie skinning data does not match vertices");
@@ -396,6 +408,7 @@ void Renderer::updateZombies(const ZombieLayer& zombies) {
     }
     // Publishing the cursor and retiring the batch happen only after all
     // instances succeed. Other consumers that missed it refresh conservatively.
+    if (zombieGpuCrowd_ && (full || zombieUpdateStats_.instances)) zombieGpuCrowd_->dirty_ = true;
     zombieUpdateRevision_ = update.revision;
     changes.acknowledge(update.revision);
 }
@@ -474,11 +487,25 @@ Renderer::ZombieGPUInstance& Renderer::ZombieGeometry::cameraRecord(
     const auto list = static_cast<std::uint8_t>(2 * level + early);
     auto& records = early ? earlyCameraInstances : cameraInstances;
     const auto slot = early ? earlyCameraCount++ : cameraCount++;
+    const bool same = reusable && render.cameraSlot == slot && render.cameraHistory.list == list;
+    if (!early && mappedCamera) {
+        // Each segment last held a different frame. Only reuse a physical slot
+        // after this actor has initialized it since its last source/list change.
+        static_assert(std::is_trivially_destructible_v<ZombieGPUInstance>);
+        auto* address = mappedCamera + std::size_t(slot) * sizeof(ZombieGPUInstance);
+        if (same && (render.cameraHistory.mappedFrames & mappedFrameBit))
+            return *reinterpret_cast<ZombieGPUInstance*>(address);
+        if (!same) render.cameraHistory.mappedFrames = 0;
+        render.cameraHistory.mappedFrames |= mappedFrameBit;
+        render.cameraHistory.list = list;
+        render.cameraSlot = reusable ? slot : -1;
+        return *new (address) ZombieGPUInstance(staged);
+    }
     if (std::size_t(slot) == records.size()) records.push_back(staged);
-    else if (reusable && render.cameraSlot == slot && render.cameraList == list) return records[slot];
+    else if (same) return records[slot];
     else records[slot] = staged;
     render.cameraSlot = reusable ? slot : -1;
-    render.cameraList = list;
+    render.cameraHistory = {list, 0};
     return records[slot];
 }
 
@@ -500,6 +527,7 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
     const auto resetLists = [&](ZombieGeometry& geometry) {
         if (geometry.cameraCount || geometry.earlyCameraCount) interrupted = true;
         geometry.cameraCount = geometry.earlyCameraCount = 0;
+        geometry.mappedCamera = nullptr;
         geometry.woundedCameraInstances.clear();
         geometry.shadowInstances.clear();
         geometry.flashlightInstances.clear();
@@ -519,6 +547,13 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
     if (interrupted)
         for (auto& render : zombieRenderStates_) render.cameraSlot = -1;
     prepareZombiePoseTransitions(seconds);
+    if (zombieGpuCrowd_) {
+        if (flashlightFrustum) throw std::logic_error("GPU crowd trial does not support flashlight shadows");
+        frame_stage_profile::Timer timer(frame_stage_profile::Stage::zombieSelection);
+        zombieGpuCrowd_->prepare(cameraFrustum, zombieShadows_ ? lightFrustum : nullptr,
+                                 camera.position(), projection[1][1]);
+        return;
+    }
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::zombieQuery);
         std::optional<VisibilityBounds> cameraRegion;
@@ -538,6 +573,17 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
         zombieVisibilityStats_ = zombieVisibility_.query(cameraFrustum, zombieShadows_ ? lightFrustum : nullptr,
             zombieCulling_, visibleZombies_, zombieShadows_ ? flashlightFrustum : nullptr,
             cameraRegion ? &*cameraRegion : nullptr);
+    }
+    if (zombieStream_ && !visibleZombies_.empty()) {
+        // Let the GPU finish the previous use while the CPU queries visibility.
+        // Fixed per-asset capacity keeps slot addresses stable as the view changes.
+        auto* mapped = zombieStream_->beginFrame();
+        for (auto& batch : zombieBatches_) {
+            auto& far = batch.lods.empty() ? static_cast<ZombieGeometry&>(batch) : batch.lods.back();
+            far.mappedCamera = mapped;
+            far.mappedFrameBit = zombieStream_->frameBit();
+            mapped += batch.staging.size() * sizeof(ZombieGPUInstance);
+        }
     }
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::zombieSelection);
@@ -682,7 +728,8 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
             }
         }
         const auto finishLists = [](ZombieGeometry& geometry) {
-            geometry.cameraInstances.resize(geometry.cameraCount);
+            geometry.mappedCount = geometry.mappedCamera ? geometry.cameraCount : 0;
+            geometry.cameraInstances.resize(geometry.mappedCamera ? 0 : geometry.cameraCount);
             geometry.earlyCameraInstances.resize(geometry.earlyCameraCount);
             geometry.cameraCount = geometry.earlyCameraCount = 0;
         };
@@ -819,8 +866,13 @@ void Renderer::drawZombies(double seconds, ZombiePass pass) {
     const bool shadowPass = pass == ZombiePass::SunShadow || pass == ZombiePass::FlashlightShadow;
     if (zombieBatches_.empty()) return;
     if (!std::isfinite(seconds) || seconds < 0) seconds = 0;
-    if (!shadowPass) drawZombieGroup(seconds, pass, false);
-    if (shadowPass || pass == ZombiePass::Camera) drawZombieGroup(seconds, pass, true);
+    if (zombieGpuCrowd_) {
+        if (shadowPass || pass == ZombiePass::Camera) zombieGpuCrowd_->draw(shadowPass);
+    } else {
+        if (!shadowPass) drawZombieGroup(seconds, pass, false);
+        if (shadowPass || pass == ZombiePass::Camera) drawZombieGroup(seconds, pass, true);
+    }
+    if (zombieStream_ && pass == ZombiePass::Camera) zombieStream_->endFrame();
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_BUFFER, 0);
     glActiveTexture(GL_TEXTURE2);
@@ -878,8 +930,9 @@ void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
                 shadowPass ? geometry.shadowInstances :
                 (trial || pass == ZombiePass::EarlyCamera) ? geometry.earlyCameraInstances :
                 wounds && !closure ? geometry.woundedCameraInstances : geometry.cameraInstances;
-            const auto count = static_cast<GLsizei>(visible.size());
-            if (!shadowPass && !closure) zombieVisibleCount_ += visible.size();
+            const bool direct = geometry.mappedCamera && !wounds && pass == ZombiePass::Camera;
+            const auto count = direct ? geometry.mappedCount : static_cast<GLsizei>(visible.size());
+            if (!shadowPass && !closure) zombieVisibleCount_ += count;
             if (count == 0) continue;
             const bool torsoBackfaces = !shadowPass && wounds && std::any_of(visible.begin(),visible.end(),
                 [](const auto& instance) { return instance.woundBase > 0; });
@@ -888,7 +941,8 @@ void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
             const float frame = static_cast<float>(std::fmod(seconds, geometry.duration) / geometry.duration * geometry.frameCount);
             ZombieGeometry::EarlyRanges plan;
             const auto ranges = forward ? geometry.prepareEarlyRanges(plan, earlyCrowdStained_) : 1;
-            glBindBuffer(GL_ARRAY_BUFFER, geometry.instanceBuffer);
+            if (direct) zombieRenderStats_.mappedInstances += count;
+            else glBindBuffer(GL_ARRAY_BUFFER, geometry.instanceBuffer);
             GLint triangleOffset = closure ? static_cast<GLint>(batch.woundSurfaces[variant].triangleCount) : 0;
             for (std::size_t p = 0; p < geometry.model.meshes.size(); ++p) {
                 const auto& mesh = geometry.model.meshes[p];
@@ -908,11 +962,13 @@ void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
                     // GL 3.3 draws start at instance zero. Stream a split range
                     // in mesh order, retaining the single upload for whole lists.
                     if (p == 0 || ranges > 1) {
-                        const auto capacity = ranges > 1 ? std::size_t(length) : batch.staging.size();
-                        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(capacity * sizeof(ZombieGPUInstance)),
-                                     nullptr, GL_STREAM_DRAW);
-                        glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(length * sizeof(ZombieGPUInstance)),
-                                        visible.data() + begin);
+                        if (!direct) {
+                            const auto capacity = ranges > 1 ? std::size_t(length) : batch.staging.size();
+                            glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(capacity * sizeof(ZombieGPUInstance)),
+                                         nullptr, GL_STREAM_DRAW);
+                            glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(length * sizeof(ZombieGPUInstance)),
+                                            visible.data() + begin);
+                        }
                         glUniform1f(animationFrameLocation_, frame);
                         glUniform1i(animationCountLocation_, geometry.frameCount);
                     }
@@ -932,7 +988,11 @@ void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
                     glUniform1i(skinningBoneCountLocation_, geometry.skinningBoneCount);
                     glBindVertexArray(mesh.vao);
                     if (capture) capture->drawRange(mesh.count / 3, length);
+                    if (direct)
+                        bindZombieInstances(zombieStream_->bufferForDraw(), zombieStream_->offset(geometry.mappedCamera));
                     glDrawElementsInstanced(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr, length);
+                    // The VAO also serves shadow, wound and early camera lists.
+                    if (direct) bindZombieInstances(geometry.instanceBuffer, 0);
                     if (specialized || capture)
                         sceneStats_.specializedCrowdTriangles += std::size_t(length) * (mesh.count / 3);
                     if (!shadowPass) ++zombieDrawCalls_;
@@ -940,7 +1000,7 @@ void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
                 }
                 triangleOffset += mesh.count/3;
                 if (!shadowPass) {
-                    zombieRenderStats_.cameraTriangles += visible.size() * static_cast<std::size_t>(mesh.count / 3);
+                    zombieRenderStats_.cameraTriangles += std::size_t(count) * static_cast<std::size_t>(mesh.count / 3);
                     if (pass == ZombiePass::Surface) sceneStats_.surfaces.actorTriangles += visible.size() * (mesh.count/3);
                 } else if (pass == ZombiePass::SunShadow) zombieRenderStats_.shadowTriangles += visible.size() * static_cast<std::size_t>(mesh.count / 3);
                 else zombieRenderStats_.flashlightTriangles += visible.size() * static_cast<std::size_t>(mesh.count / 3);

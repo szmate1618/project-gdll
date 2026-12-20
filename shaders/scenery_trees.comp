@@ -1,0 +1,146 @@
+#version 430 core
+
+// A block contains up to 128 consecutive BVH entries for one asset and
+// forest patch. Keep the CPU's stable 8 m depth bands within each draw.
+layout(local_size_x=128) in;
+struct Tree {
+    vec3 lo; uint id;
+    vec3 hi; uint billboard;
+    vec4 authoredLo, authoredHi, root;
+};
+struct Command {
+    uint count, instances, firstIndex;
+    int baseVertex;
+    uint firstInstance;
+};
+layout(std430,binding=0) readonly buffer Records { Tree trees[]; };
+layout(std430,binding=1) readonly buffer Blocks { uvec4 blocks[]; }; // first, size, padding
+layout(std430,binding=2) readonly buffer Lists { uvec4 lists[]; }; // first block, size, first command, size
+layout(std430,binding=3) buffer Counts { uint offsets[]; };
+layout(std430,binding=4) buffer Selections { uvec2 selected[]; };
+layout(std430,binding=5) writeonly buffer Ids { uint ids[]; };
+layout(std430,binding=6) buffer Draws { Command draws[]; };
+layout(std430,binding=7) buffer Totals { uint visible, nearby; };
+
+layout(location=0) uniform vec4 planes[6];
+layout(location=6) uniform vec4 eyeLod;
+layout(location=7) uniform vec3 forward;
+layout(location=8) uniform vec3 rangeXZ;
+layout(location=9) uniform vec4 cache;
+layout(location=10) uniform int split; // 0 all, 1 live, 2 distant
+layout(location=11) uniform bool shadow;
+layout(location=12) uniform uint firstDraw;
+layout(location=13) uniform uint drawCount;
+layout(location=14) uniform int pass;
+
+shared uint mask[384*4]; // 3 mesh modes, 128 bands, 4 words per block
+shared uint totals[128];
+
+float squared(vec3 v) {
+    precise float d = (v.x*v.x + v.y*v.y) + v.z*v.z;
+    return d;
+}
+
+bool intersects(vec3 lo, vec3 hi) {
+    if (rangeXZ.z > 0.0) {
+        vec2 delta = clamp(rangeXZ.xy, lo.xz, hi.xz) - rangeXZ.xy;
+        if (dot(delta,delta) > rangeXZ.z*rangeXZ.z) return false;
+    }
+    precise vec3 center = (lo + hi) * 0.5;
+    precise vec3 extent = (hi - lo) * 0.5;
+    for (uint i=0u; i<6u; ++i) {
+        precise vec3 p = planes[i].xyz * center;
+        precise vec3 r = abs(planes[i].xyz) * extent;
+        precise float distance = ((p.x + p.y) + p.z) + planes[i].w;
+        precise float radius = (r.x + r.y) + r.z;
+        if (distance + radius < -0.01) return false;
+    }
+    return true;
+}
+
+uint bucket(Tree tree) {
+    if (shadow) return intersects(tree.authoredLo.xyz, tree.authoredHi.xyz) ? 0u : 384u;
+    if (!intersects(tree.lo, tree.hi)) return 384u;
+    if (split != 0) {
+        vec3 delta = cache.xyz - clamp(cache.xyz, tree.lo, tree.hi);
+        if ((squared(delta) >= cache.w*cache.w) != (split == 2)) return 384u;
+    }
+    vec3 v = eyeLod.xyz - tree.root.xyz;
+    float d2 = squared(v);
+    uint mode = 0u;
+    if (tree.billboard != 0u) {
+        if (d2 >= eyeLod.w*eyeLod.w) mode = v.y*v.y > v.x*v.x + v.z*v.z ? 2u : 1u;
+        else if (!intersects(tree.authoredLo.xyz, tree.authoredHi.xyz)) return 384u;
+    }
+    if (mode == 0u && d2 < 6400.0) atomicAdd(nearby, 1u);
+    atomicAdd(visible, 1u);
+    precise vec3 p = (tree.authoredLo.xyz*0.5 + tree.authoredHi.xyz*0.5 - eyeLod.xyz) * forward;
+    precise float z = (p.x + p.y) + p.z;
+    return mode*128u + uint(clamp(z/8.0, 0.0, 127.0));
+}
+
+void classify(uint group, uint lane) {
+    uvec4 block = blocks[group];
+    uint n = shadow ? 128u : 384u;
+    for (uint i=lane; i<n*4u; i+=128u) mask[i] = 0u;
+    barrier();
+    uint bin = lane < block.y ? bucket(trees[block.x + lane]) : 384u;
+    uint word = lane/32u;
+    uint bit = 1u << (lane%32u);
+    if (bin < n) atomicOr(mask[4u*bin + word], bit);
+    barrier();
+    for (uint i=lane; i<n; i+=128u) {
+        uint count = 0u;
+        for (uint j=0u; j<4u; ++j) count += uint(bitCount(mask[4u*i+j]));
+        offsets[group*384u+i] = count;
+    }
+    uint rank = 0u;
+    if (bin < n) {
+        for (uint i=0u; i<word; ++i) rank += uint(bitCount(mask[4u*bin+i]));
+        rank += uint(bitCount(mask[4u*bin+word] & (bit-1u)));
+    }
+    selected[group*128u+lane] = uvec2(bin, rank);
+}
+
+// One group per list, one lane per depth band. Convert the block counts to
+// stable destination offsets and fill all commands sharing this list.
+void prefix(uint list, uint band) {
+    uvec4 range = lists[list];
+    uint count = 0u;
+    uint start = range.x*384u + (list%3u)*128u + band;
+    if (!shadow || list%3u == 0u) {
+        for (uint i=0u; i<range.y; ++i) {
+            uint at = start + i*384u;
+            uint n = offsets[at];
+            offsets[at] = count;
+            count += n;
+        }
+    }
+    totals[band] = count;
+    barrier();
+    uint before = 0u;
+    for (uint i=0u; i<band; ++i) before += totals[i];
+    if (count > 0u) {
+        uint base = draws[firstDraw + range.z].firstInstance + before;
+        for (uint i=0u; i<range.y; ++i) offsets[start + i*384u] += base;
+    }
+    if (band == 127u) {
+        for (uint i=0u; i<range.w; ++i) {
+            uint at = firstDraw+range.z+i;
+            draws[at].instances = before + count;
+            if (!shadow) draws[at+drawCount].instances =
+                visible >= 2048u && nearby >= 32u ? before + count : 0u;
+        }
+    }
+}
+
+void main() {
+    uint group = gl_WorkGroupID.x, lane = gl_LocalInvocationIndex;
+    if (pass == 0) classify(group, lane);
+    else if (pass == 1) prefix(group, lane);
+    else {
+        uvec2 item = selected[group*128u+lane];
+        if (item.x < 384u)
+            ids[offsets[group*384u+item.x] + item.y] = trees[blocks[group].x+lane].id;
+    }
+}

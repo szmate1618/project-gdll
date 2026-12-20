@@ -12,6 +12,7 @@
 #include "basic_shader_uniforms.hpp"
 #include "player_eyesight.hpp"
 #include <array>
+#include <cstddef>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -51,6 +52,7 @@
 #include "day_night.hpp"
 #include "tree_canopy.hpp"
 #include "tree_billboard.hpp"
+#include "tree_card_split.hpp"
 #include "tree_depth_order.hpp"
 #include "building_batch.hpp"
 #include "building_draw_buffer.hpp"
@@ -63,6 +65,10 @@ class DogLayer;
 class FlashlightDust;
 class AmbientOcclusion;
 class OpaqueCrowdPass;
+class ZombieInstanceStream;
+class ZombieGpuCrowd;
+class GpuTrees;
+class GpuBuildings;
 class SurfaceBuffer;
 class WorldShadingCache;
 enum class CrowdShading { Standard, TriangleIds, OpaqueForward };
@@ -106,6 +112,7 @@ struct ZombieRenderStats {
     std::array<std::size_t, 4> cameraLevels{}, shadowLevels{}, flashlightLevels{};
     std::size_t cameraTriangles = 0, shadowTriangles = 0, flashlightTriangles = 0, distanceCulled = 0;
     std::size_t posePublications = 0, poseRetirements = 0;
+    std::size_t mappedInstances = 0; // Camera records consumed directly from the persistent buffer.
 };
 
 struct ZombieUpdateStats {
@@ -291,7 +298,10 @@ public:
     void setTreeBillboardDistance(float meters);
     void setTreeDepthOrdering(bool enabled) { treeDepthOrdering_ = enabled; }
     // Switch preuploaded index ranges; no image scan or buffer upload per frame.
-    void setTreeCardSplitting(bool enabled) { treeCardSplitting_ = enabled; }
+    void setTreeCardShape(TreeCardShape shape, bool shrubOutlines = false);
+    void setTreeCardSplitting(bool enabled) {
+        setTreeCardShape(enabled ? TreeCardShape::Split : TreeCardShape::Original);
+    }
     // Nearest texels/mips by default, in both camera and shadow passes.
     // Disabling restores each vegetation asset's authored texture filters.
     void setTreeNearestFiltering(bool enabled);
@@ -350,6 +360,8 @@ public:
     void setZombieDrawDistance(float meters) { zombieDrawDistance_ = meters; }
     void setZombieShadows(bool enabled) { zombieShadows_ = enabled; }
     void setZombieCulling(bool enabled) { zombieCulling_ = enabled; }
+    // Between frames. Returns false if the optional mapping could not be created.
+    bool setPersistentZombieInstances(bool enabled);
     // Copies the observing player's attributes. Eyesight affects camera color
     // and visibility only; actor simulation and shadow lists stay independent.
     // Bare renderers keep their raw display until attributes are supplied.
@@ -433,7 +445,6 @@ private:
     struct MeshGPU {
         GLuint vao = 0, vbo = 0, ebo = 0;
         GLsizei count = 0;
-        GLsizei splitCount = 0; // Replacement follows count original indices.
         int material = -1;
         glm::vec3 center{0};
     };
@@ -470,6 +481,8 @@ private:
     };
     struct TreeBatch {
         ModelGPU model;
+        std::vector<TreeCardRanges> cards;
+        bool shrub = false;
         std::vector<std::array<GLint, 2>> textureFilters;
         std::vector<DrawGPU> draws;
         GLuint instanceBuffer = 0;
@@ -519,8 +532,11 @@ private:
         int severedJoint = -1;
         ZombieRenderClip clip = ZombieRenderClip::Idle;
         bool ragdoll = false, wounded = false;
-        // The asset is fixed. Mesh level and early/late pass identify its list.
-        std::uint8_t cameraList = 0;
+        // The asset is fixed. A change of list or slot invalidates all three copies.
+        struct {
+            std::uint8_t list : 4;
+            std::uint8_t mappedFrames : 4;
+        } cameraHistory{};
         GLsizei cameraSlot = -1;
     };
     static_assert(sizeof(ZombieRenderState) <= 56, "Zombie selection state must remain compact");
@@ -555,6 +571,11 @@ private:
         GLint frameCount = 0;
         float duration = 0;
         GLsizei cameraCount = 0, earlyCameraCount = 0;
+        // Only the lowest detail's regular camera list can use the current
+        // segment. All other lists keep using the normal instance buffer.
+        std::byte* mappedCamera = nullptr;
+        std::uint8_t mappedFrameBit = 0;
+        GLsizei mappedCount = 0;
         ZombieGPUInstance& cameraRecord(ZombieRenderState& render, std::size_t level, bool early,
                                         const ZombieGPUInstance& staged, bool reusable);
         // Camera exteriors are partitioned while selecting visible instances.
@@ -677,6 +698,7 @@ private:
     void drawWoundContents(const glm::mat4& projectionView);
     void releaseWoundContents() noexcept;
     void uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry& geometry, std::size_t capacity, GLint maximumTexels, bool severed = false);
+    static void bindZombieInstances(GLuint buffer, std::size_t byteOffset);
     void prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* lightFrustum,
                             const Camera& camera, const glm::mat4& projection, double seconds, const Frustum* flashlightFrustum);
     bool earlyCrowd_ = false, hasEarlyCrowd_ = false, earlyCrowdStained_ = false;
@@ -926,6 +948,9 @@ private:
     std::size_t doodadVisibleCount_ = 0;
     ModelGPU buildingModel_;
     std::vector<BuildingDrawRange> fixedExteriorRanges_, wallRanges_;
+    // Non-owning, scoped to the OpenGL 4.3 scenery comparison.
+    friend class GpuBuildings;
+    GpuBuildings* gpuBuildings_ = nullptr;
     std::vector<GLsizei> buildingCounts_;
     std::vector<const void*> buildingOffsets_;
     std::size_t pendingBuildingPage_ = 0, pendingBuildingMaterial_ = 0;
@@ -952,12 +977,18 @@ private:
     bool sceneCulling_ = true;
     CameraOcclusion* cameraOcclusion_ = nullptr;
     std::vector<TreeBatch> treeBatches_;
+    friend class GpuTrees;
+    GpuTrees* gpuTrees_ = nullptr;
     std::vector<TreeDrawInfo> treeInstances_;
     std::vector<TreeGPUInstance> treeRecords_;
     std::vector<VisibilityBounds> treeAuthoredBounds_;
     TreeDepthOrder treeDepthOrder_;
     bool treeDepthOrdering_ = true;
-    bool treeCardSplitting_ = true;
+    TreeCardShape treeCardShape_ = TreeCardShape::Split;
+    bool shrubOutlines_ = false;
+    TreeCardShape cardShape(const TreeBatch& batch) const {
+        return batch.shrub ? (shrubOutlines_ ? TreeCardShape::Outline : TreeCardShape::Original) : treeCardShape_;
+    }
     VegetationBlastMotion vegetationBlastMotion_;
     std::vector<VegetationBend> vegetationBends_;
     std::vector<std::size_t> visibleTrees_, shadowTrees_;
@@ -994,6 +1025,9 @@ private:
     std::size_t dogVisibleCount_ = 0;
     float dogDrawDistance_ = 200;
     std::vector<ZombieBatch> zombieBatches_;
+    std::unique_ptr<ZombieInstanceStream> zombieStream_;
+    friend class ZombieGpuCrowd;
+    ZombieGpuCrowd* zombieGpuCrowd_ = nullptr; // Scoped OpenGL 4.3 benchmark.
     // Shared groups across assets; bounds storage in batches stays fixed-size.
     ZombieVisibility zombieVisibility_;
     std::vector<std::size_t> zombieBatchLocals_;

@@ -38,18 +38,13 @@ GLuint compileShader(GLenum type, const std::filesystem::path& path, std::string
     }
     return shader;
 }
-} // namespace
-
-GLuint createShaderProgram(const std::filesystem::path& vertexPath,
-                           const std::filesystem::path& fragmentPath, std::string_view definitions,
-                           std::initializer_list<const char*> feedback) {
-    const GLuint vertex = compileShader(GL_VERTEX_SHADER, vertexPath, definitions);
-    GLuint fragment = 0, program = 0;
+GLuint linkProgram(const std::filesystem::path& path, GLuint first, GLuint fragment,
+                   std::initializer_list<const char*> feedback) {
+    GLuint program = 0;
     try {
-        fragment = compileShader(GL_FRAGMENT_SHADER, fragmentPath, definitions);
         program = glCreateProgram();
-        glAttachShader(program, vertex);
-        glAttachShader(program, fragment);
+        glAttachShader(program, first);
+        if (fragment) glAttachShader(program, fragment);
         if (feedback.size())
             glTransformFeedbackVaryings(program, static_cast<GLsizei>(feedback.size()), feedback.begin(),
                                         GL_INTERLEAVED_ATTRIBS);
@@ -61,18 +56,39 @@ GLuint createShaderProgram(const std::filesystem::path& vertexPath,
             glGetProgramiv(program, GL_INFO_LOG_LENGTH, &length);
             std::string log(static_cast<std::size_t>(std::max(length, 1)), '\0');
             glGetProgramInfoLog(program, length, nullptr, log.data());
-            throw std::runtime_error("Shader linking failed (" + vertexPath.string() + "): " + log);
+            throw std::runtime_error("Shader linking failed (" + path.string() + "): " + log);
         }
     } catch (...) {
         if (program) glDeleteProgram(program);
         if (fragment) glDeleteShader(fragment);
+        glDeleteShader(first);
+        throw;
+    }
+    glDetachShader(program, first);
+    glDeleteShader(first);
+    if (fragment) {
+        glDetachShader(program, fragment);
+        glDeleteShader(fragment);
+    }
+    return program;
+}
+} // namespace
+
+GLuint createShaderProgram(const std::filesystem::path& vertexPath,
+                           const std::filesystem::path& fragmentPath, std::string_view definitions,
+                           std::initializer_list<const char*> feedback) {
+    const GLuint vertex = compileShader(GL_VERTEX_SHADER, vertexPath, definitions);
+    GLuint fragment = 0;
+    try {
+        fragment = compileShader(GL_FRAGMENT_SHADER, fragmentPath, definitions);
+    } catch (...) {
         glDeleteShader(vertex);
         throw;
     }
-    glDetachShader(program, vertex);
-    glDetachShader(program, fragment);
-    glDeleteShader(vertex);
-    glDeleteShader(fragment);
-    return program;
+    return linkProgram(vertexPath, vertex, fragment, feedback);
+}
+
+GLuint createComputeProgram(const std::filesystem::path& path) {
+    return linkProgram(path, compileShader(GL_COMPUTE_SHADER, path, {}), 0, {});
 }
 } // namespace viewer

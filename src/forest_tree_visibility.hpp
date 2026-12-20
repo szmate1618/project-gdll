@@ -34,6 +34,7 @@ public:
         const VisibilitySubset* ordinary = nullptr) const;
 
 private:
+    friend class GpuTrees;
     struct Group {
         std::vector<std::size_t> trees;
         VisibilityBounds bounds;

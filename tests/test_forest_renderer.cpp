@@ -210,9 +210,19 @@ void checkVegetationCache() {
     viewer::Renderer::checkErrors("stationary vegetation cache");
 }
 
-void checkBlastMotion() {
+void checkBlastMotion(bool outlined) {
     viewer::TreeLayer trees;
-    trees.assets.push_back({"shrub", {}, viewer::forestShrubModel({2, 1, {40,180,30,255,40,180,30,255}})});
+    viewer::ImageData atlas{2, 1, {40,180,30,255,40,180,30,255}};
+    if (outlined) {
+        atlas = {256,128,std::vector<std::uint8_t>(256*128*4)};
+        for (int y=0;y<128;++y) for (int x=0;x<256;++x) {
+            const int dx=x%128-64,dy=y-64;
+            if (dx*dx+dy*dy>55*55) continue;
+            auto* p=&atlas.rgba[4*(y*256+x)];
+            p[1]=x<128?180:90; p[3]=255;
+        }
+    }
+    trees.assets.push_back({"shrub", {}, viewer::forestShrubModel(std::move(atlas))});
     viewer::TreeInstance shrub;
     shrub.transform = glm::scale(glm::mat4(1), glm::vec3(3));
     shrub.boundsMin = {-6,0,-6}; shrub.boundsMax = {6,3,6}; shrub.dimensions = {12,3,12};
@@ -229,7 +239,8 @@ void checkBlastMotion() {
     mesh.indices = {0,1,2,0,2,3}; ground.primitives.push_back(mesh);
     ground.draws.push_back({0,glm::mat4(1),"ground"});
     viewer::Camera camera; camera.setPosition({9,7,12}); camera.setOrientation(-126.87f,-21.8f);
-    const auto setup = [](viewer::Renderer& renderer) {
+    const auto setup = [outlined](viewer::Renderer& renderer) {
+        renderer.setTreeCardShape(viewer::TreeCardShape::Split,outlined);
         renderer.setHaze(false); renderer.setGroundFog(false);
         renderer.setTreeCanopyShading(false); renderer.resize(640,480);
     };
@@ -269,6 +280,7 @@ void checkBlastMotion() {
         GLuint count = 0; glGetQueryObjectuiv(query, GL_QUERY_RESULT, &count); return count;
     };
     const auto before = triangles(); const auto calls = animated.treeStats().drawCalls;
+    if (outlined) require(animated.treeStats().triangles==18, "Three octagonal shrub cards expected");
     animated.updateVegetationBlasts(events);
     require(triangles() == before && animated.treeStats().drawCalls == calls && calls == 1,
             "Blast animation added triangles or tree draw calls");
@@ -292,7 +304,7 @@ int main() {
     if (!window) {glfwTerminate(); return 77;}
     glfwMakeContextCurrent(window);
     int code=0;
-    try {checkSwitching(); checkSwitching(true); checkSwitching(true,false); checkMultipleVolumes(); checkVegetationCache(); checkBlastMotion(); std::cout<<"Forest GPU LoD, color matching, batching, cache and vegetation blast regressions passed\n";}
+    try {checkSwitching(); checkSwitching(true); checkSwitching(true,false); checkMultipleVolumes(); checkVegetationCache(); checkBlastMotion(false); checkBlastMotion(true); std::cout<<"Forest GPU LoD, color matching, batching, cache and vegetation blast regressions passed\n";}
     catch (const std::exception& e) {std::cerr<<e.what()<<'\n'; code=1;}
     glfwDestroyWindow(window); glfwTerminate(); return code;
 }

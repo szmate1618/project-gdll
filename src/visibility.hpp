@@ -35,6 +35,8 @@ public:
 
 private:
     friend class VisibilityIndex;
+    friend class ZombieGpuCrowd;
+    friend class GpuTrees;
     template<bool Temporal>
     Relation classify(const glm::vec3& minimum, const glm::vec3& maximum,
                       std::uint8_t* lastRejectingPlane, std::size_t& testedPlanes,
@@ -105,6 +107,7 @@ public:
 
 private:
     friend class VisibilitySubset;
+    friend class GpuTrees;
     static constexpr std::size_t leafCapacity = 32;
     static_assert(leafCapacity <= 32, "VisibilitySubset stores one 32-bit mask per leaf");
     // Returns the number of input IDs consumed. Scalar code handles the rest.

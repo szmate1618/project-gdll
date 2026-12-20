@@ -943,6 +943,20 @@ cards with `--no-tree-card-splitting`. Coarse mip filtering can extend faint
 coverage outside the cropped source silhouette, so captures must be compared
 alongside timings; the four-texel guard does not cover every mip footprint.
 
+Two optional fits trim the remaining transparent space on full-detail
+trees. `--tree-card-rectangles` crops the canopy and horizontal cards to
+padded alpha bounds. `--tree-card-outlines` also trims empty corners,
+using up to six sides on pines and eight on broadleaf trees. Each keeps
+the same trunk, texture coordinates and distant single-card geometry.
+Use one of these switches or `--no-tree-card-splitting` at a time.
+
+Add `--shrub-outlines` independently to fit the three old-forest shrub
+cards. This affects the rendering copy of the atlas geometry only. The
+original mesh still defines zombie sight through leaves and gaps. Mapped
+scrub uses a separate renderer. Both tree and shrub fits share their index
+ranges across color, depth and shadow draws. See the [measurements and
+image checks](benchmarks/forest-card-outlines-2026-12-20.md).
+
 Tree, shrub and dry-tree cards use **nearest filtering by default**: nearest
 texels and nearest mip levels, retaining the existing mipmap chain. This applies
 to visible cards and their sunlight/flashlight shadow alpha masks. Use
@@ -1735,6 +1749,16 @@ volume. Camera-visible casters use the camera pose; other casters use a single
 baked pose. Shadow silhouettes are deliberately coarser. A ragdoll's camera and
 shadow meshes share one persistent bone-palette cache, including settled bodies.
 Bounds and simulation continue to use the authoritative original asset.
+
+The standalone viewer offers `--persistent-zombie-instances` for large crowds.
+It writes the regular camera list for each model's lowest available mesh detail
+directly into a persistently mapped OpenGL buffer. The earlier opaque pass,
+wounds, shadows and other mesh levels retain their normal uploads. OpenGL 4.4
+or `GL_ARB_buffer_storage` enables the option. The viewer keeps the standard
+path when mapping is unavailable and prints the final mapped instance count
+when the flag is set. The three frame segments reserve 30 MB per 100,000
+allocated slots, including any dormant slots.
+See the [comparison and limits](benchmarks/zombie-instance-streaming-2026-12-20.md).
 
 `--zombie-draw-distance M` adds a normal-FOV cutoff (default 200 m); `0` disables
 that additional limit while retaining LOD and animation stepping. Player eyesight

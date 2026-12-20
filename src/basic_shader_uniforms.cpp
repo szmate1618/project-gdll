@@ -32,6 +32,7 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     treeCanopyLocation_ = glGetUniformLocation(program, "uTreeCanopyShading");
     treeBillboardModeLocation_ = glGetUniformLocation(program, "uTreeBillboardMode");
     treeBillboardPivotLocation_ = glGetUniformLocation(program, "uTreeBillboardPivot");
+    treeWindSpanLocation_ = glGetUniformLocation(program, "uTreeWindSpan");
     animatedLocation_ = glGetUniformLocation(program, "uAnimated");
     animationLocation_ = glGetUniformLocation(program, "uAnimation");
     animationFrameLocation_ = glGetUniformLocation(program, "uAnimationFrame");

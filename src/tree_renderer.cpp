@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "gpu_trees.hpp"
 #include "scenery_atlas.hpp"
 #include "tree_color.hpp"
 #include "tree_card_split.hpp"
@@ -46,19 +47,21 @@ std::vector<VisibilityBounds> Renderer::uploadTrees(const TreeLayer& trees, cons
         if (treeBillboardModeLocation_ >= 0 && treeBillboardPivotLocation_ >= 0)
             batch.billboard = treeBillboardLayout(source);
         auto geometry=source.primitives;
-        // Only the calibrated healthy four-card layouts qualify. Shrubs and
-        // asymmetric bare-tree assets retain their authored meshes.
-        if (trees.assets[index].matchCanopyColor && treeBillboardLayout(source))
-            for (std::size_t p=0;p<geometry.size();++p)
-                if (auto split=splitTreeCard(source,source.primitives[p])) geometry[p]=std::move(split->mesh);
+        // The three shrub cards share an atlas and a single primitive.
+        // Asymmetric dry trees keep their authored meshes.
+        batch.shrub = source.draws.size()==1 && source.draws.front().name=="forest_shrub";
+        const bool fit = trees.assets[index].matchCanopyColor && treeBillboardLayout(source);
+        for (auto& primitive : geometry) {
+            if (fit) batch.cards.push_back(prepareTreeCard(source,primitive,trees.assets[index].id=="pine"));
+            else if (batch.shrub) batch.cards.push_back(prepareShrubCards(source,primitive));
+            else {
+                const TreeCardRange full{0,static_cast<std::uint32_t>(primitive.indices.size())};
+                batch.cards.push_back({full,full,full,full});
+            }
+        }
         uploadModel(source, batch.model, &geometry);
         for (const auto& texture : source.textures)
             batch.textureFilters.push_back({texture.minFilter, texture.magFilter});
-        for (std::size_t p=0;p<geometry.size();++p) {
-            auto& mesh=batch.model.meshes[p];
-            mesh.splitCount=static_cast<GLsizei>(geometry[p].indices.size()-source.primitives[p].indices.size());
-            mesh.count=static_cast<GLsizei>(source.primitives[p].indices.size());
-        }
         if (canopyColor && trees.assets[index].matchCanopyColor)
             batch.model.materials = matchTreeTextureColors(source, *canopyColor);
         batch.visibleInstances[0].reserve(counts[index]);
@@ -159,6 +162,15 @@ void Renderer::setTreeBillboardDistance(float meters) {
     treeBillboardDistance_ = meters;
 }
 
+void Renderer::setTreeCardShape(TreeCardShape shape, bool shrubOutlines) {
+    if (treeCardShape_ == shape && shrubOutlines_ == shrubOutlines) return;
+    treeCardShape_ = shape;
+    shrubOutlines_ = shrubOutlines;
+    invalidateVegetationCache();
+    setDistantSceneCache(distantEnabled_);
+    if (gpuTrees_) gpuTrees_->uploadCommands();
+}
+
 void Renderer::setTreeNearestFiltering(bool enabled) {
     invalidateVegetationCache();
     GLint previous = 0;
@@ -198,7 +210,13 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
     // --no-tree-culling flag. Always keep caster selection spatially bounded.
     const bool billboards = !shadowPass && treeBillboardsForFrame_;
     const auto* range = forestVisibilityRange();
-    if (!reuseCaptureSelection) {
+    if (gpuTrees_) {
+        if (occlusion || !indexedTrees_ || vegetationStats_.active || atlasActive_ ||
+            !treeCulling_ || !treeDepthOrdering_ || !treeBillboardsForFrame_)
+            throw std::logic_error("GPU tree comparison needs indexed daylight trees and standard visibility");
+        selected.clear();
+        gpuTrees_->prepare(projectionView, shadowPass);
+    } else if (!reuseCaptureSelection) {
         const auto& visibilityIndex = billboards ? treeVisibility_ : treeAuthoredVisibility_;
         auto& treeTemporal = billboards ? temporal.billboardTrees : temporal.authoredTrees;
         // Between refreshes the foreground only needs trees intersecting the
@@ -222,7 +240,7 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
             treeDepthOrder_.sort(selected, treeViewEye_, treeViewForward_);
         if (!shadowPass) treeStats_.queriedForestPatches = visibility.queriedPatches;
     }
-    const bool indexed = !shadowPass && indexedTrees_;
+    const bool indexed = gpuTrees_ || (!shadowPass && indexedTrees_);
     for (auto& batch : treeBatches_) {
         if (indexed) for (auto& ids : batch.visibleIds) ids.clear();
         else for (auto& instances : batch.visibleInstances) instances.clear();
@@ -257,17 +275,15 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
             if (glm::dot(offset, offset) < 80.f * 80.f) ++nearby;
         }
     }
-    if (!shadowPass) {
-        treeStats_.visible = drawn;
-        if (indexed) {
-            glActiveTexture(GL_TEXTURE1);
-            glBindTexture(GL_TEXTURE_BUFFER, treeRecordTexture_);
-            glActiveTexture(GL_TEXTURE0);
-        }
+    if (!shadowPass) treeStats_.visible = drawn;
+    if (indexed) {
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_BUFFER, treeRecordTexture_);
+        glActiveTexture(GL_TEXTURE0);
     }
     // Dense forests have many overlapping cards. A distant skyline alone
     // rarely covers enough pixels to repay a second geometry submission.
-    if (indexed && drawn >= 2048 && nearby >= 32 &&
+    if (indexed && !shadowPass && (gpuTrees_ || (drawn >= 2048 && nearby >= 32)) &&
         staticPass_ != StaticPass::Far && !useAtlas_ && !vegetationStats_.active && !range && !occlusion) {
         // Use the same vertex and alpha tests for both draws. Bias the depth
         // away from the camera so the normal strict test still resolves ties
@@ -300,17 +316,28 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
 }
 
 void Renderer::submitTreeBatches(bool indexed, bool shadowPass) {
+    GLint previous = 0;
+    GLuint nextCommand = 0;
+    if (gpuTrees_) {
+        glGetIntegerv(GL_DRAW_INDIRECT_BUFFER_BINDING, &previous);
+        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, gpuTrees_->buffers_[GpuTrees::Commands]);
+        const auto depth = !shadowPass && activeBasicProgram_ == indexedTreeDepth_.program;
+        nextCommand = shadowPass ? 0 : gpuTrees_->cameraOffset_ +
+            (depth ? GLuint(gpuTrees_->commands_.size()) : 0);
+    }
     for (const auto& batch : treeBatches_) {
         const auto submit = [&](const DrawGPU* single, int mode) {
             const auto& instances = batch.visibleInstances[mode];
             const auto& ids = batch.visibleIds[mode];
             const auto instanceCount = indexed ? ids.size() : instances.size();
-            if (!instanceCount) return;
+            if (!gpuTrees_ && !instanceCount) return;
             const auto size = static_cast<GLsizeiptr>(instanceCount * (indexed ? sizeof(GLuint) : sizeof(TreeGPUInstance)));
             const void* data = indexed ? static_cast<const void*>(ids.data()) : instances.data();
-            glBindBuffer(GL_ARRAY_BUFFER, batch.instanceBuffer);
             // Each LoD group uploads once, shared by its selected card draws.
-            glBufferData(GL_ARRAY_BUFFER, size, data, GL_STREAM_DRAW);
+            if (!gpuTrees_) {
+                glBindBuffer(GL_ARRAY_BUFFER, batch.instanceBuffer);
+                glBufferData(GL_ARRAY_BUFFER, size, data, GL_STREAM_DRAW);
+            }
             glUniform1i(treeBillboardModeLocation_, mode);
             const auto pivot = batch.billboard ? batch.billboard->topPivot : glm::vec3(0);
             glUniform3fv(treeBillboardPivotLocation_, 1, glm::value_ptr(pivot));
@@ -324,22 +351,33 @@ void Renderer::submitTreeBatches(bool indexed, bool shadowPass) {
                 }
                 glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(draw.transform));
                 glBindVertexArray(indexed ? batch.indexedVaos[draw.primitive] : mesh.vao);
-                const bool split=treeCardSplitting_ && mesh.splitCount;
-                const auto count=split ? mesh.splitCount : mesh.count;
-                const auto offset=split ? static_cast<std::size_t>(mesh.count)*sizeof(std::uint32_t) : 0;
-                glDrawElementsInstanced(GL_TRIANGLES, count, GL_UNSIGNED_INT, reinterpret_cast<const void*>(offset),
-                                       static_cast<GLsizei>(instanceCount));
-                if (!shadowPass) { ++treeStats_.drawCalls; treeStats_.triangles += count/3 * instanceCount; }
+                const auto& cards = batch.cards[draw.primitive];
+                const auto range = cards.select(cardShape(batch),mode != 0);
+                if (treeWindSpanLocation_ >= 0) {
+                    const auto span = range.first > cards.split.first ? cards.canopyY : glm::vec2(0);
+                    glUniform2fv(treeWindSpanLocation_,1,glm::value_ptr(span));
+                }
+                if (gpuTrees_) {
+                    const auto address = nextCommand++ * sizeof(GpuTrees::Command);
+                    glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, reinterpret_cast<const void*>(address));
+                } else {
+                    const auto offset = range.first*sizeof(std::uint32_t);
+                    glDrawElementsInstanced(GL_TRIANGLES, GLsizei(range.count), GL_UNSIGNED_INT, reinterpret_cast<const void*>(offset),
+                                           static_cast<GLsizei>(instanceCount));
+                }
+                if (!shadowPass) { ++treeStats_.drawCalls; treeStats_.triangles += range.count/3 * instanceCount; }
             };
             if (single) drawCard(*single);
             else for (const auto& draw : batch.draws) drawCard(draw);
         };
         submit(nullptr, 0);
         if (batch.billboard) {
+            if (gpuTrees_ && shadowPass) { nextCommand += 2; continue; }
             submit(&batch.draws[batch.billboard->sideDraw], 1);
             submit(&batch.draws[batch.billboard->topDraw], 2);
         }
     }
+    if (gpuTrees_) glBindBuffer(GL_DRAW_INDIRECT_BUFFER, GLuint(previous));
 }
 
 } // namespace viewer

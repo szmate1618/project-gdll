@@ -103,6 +103,64 @@ void splitCards(bool reflected) {
     }
     viewer::Renderer::checkErrors("split tree cards");
 }
+void outlinedWind(bool reflected) {
+    auto model=billboard_test::asset();
+    viewer::ImageData mask{128,128,std::vector<std::uint8_t>(128*128*4)};
+    for (int y=0;y<124;++y) for (int x=0;x<128;++x) {
+        const float u=(x-63.5f)/54, v=(y-42.f)/37;
+        const bool leaf=u*u+v*v<=1;
+        if (!leaf && !(y>=78 && x>=60 && x<68)) continue;
+        auto* pixel=&mask.rgba[(y*128+x)*4];
+        pixel[0]=leaf?30:90;
+        pixel[1]=leaf?180:60;
+        pixel[3]=leaf && x%9==0 ? 0 : 255;
+    }
+    model.images.push_back(std::move(mask));
+    viewer::Texture texture; texture.image=0; texture.minFilter=texture.magFilter=9728;
+    model.textures.push_back(texture);
+    for (std::size_t i=0;i<2;++i) {
+        model.materials[i].baseColor=glm::vec4(1);
+        model.materials[i].baseColorTexture=0;
+        const glm::vec2 corners[]{{0,0},{0,1},{1,1},{1,0}};
+        for (int j=0;j<4;++j) model.primitives[i].vertices[j].uv=corners[j];
+    }
+    viewer::TreeLayer trees;
+    trees.assets.push_back({"tree",{},model});
+    const auto transform=glm::scale(glm::mat4(1),{reflected?-6.f:6.f,6.f,6.f});
+    trees.instances.push_back(billboard_test::instance(model,transform));
+    viewer::Renderer renderer({},VIEWER_SHADER_DIR,&trees,nullptr,nullptr,nullptr,true);
+    renderer.resize(320,240);
+    renderer.setShadows(false);
+    renderer.setTreeCanopyShading(false);
+    renderer.setTreeNearestFiltering(false); // Use the fixture's single-level nearest filter.
+    const auto capture=[&](viewer::TreeCardShape shape,const viewer::Camera& view) {
+        renderer.setTreeCardShape(shape);
+        renderer.render(view,1);
+        std::vector<std::uint8_t> rgb(320*240*3);
+        glReadPixels(0,0,320,240,GL_RGB,GL_UNSIGNED_BYTE,rgb.data());
+        return rgb;
+    };
+    for (const float distance : {25.f,180.f}) {
+        const auto view=camera({.7f,12,distance},{0,12,0});
+        const auto reference=capture(viewer::TreeCardShape::Split,view);
+        const auto normal=renderer.treeStats();
+        const auto fitted=capture(viewer::TreeCardShape::Outline,view);
+        require(renderer.treeStats().drawCalls==normal.drawCalls,"Outline changed card batching");
+        if (distance>100) {
+            require(fitted==reference && renderer.treeStats().triangles==normal.triangles,
+                    "Distant billboard changed with canopy fitting");
+        } else {
+            require(renderer.treeStats().triangles>normal.triangles,"No extra canopy corners submitted");
+            // A 24 m tree reaches the wind cap. Independent bending at the new
+            // corners moves the gaps between stripes by several pixels.
+            int moved=0;
+            for (std::size_t i=1;i<reference.size();i+=3)
+                moved+=std::abs(int(fitted[i])-int(reference[i]))>16;
+            require(moved<32,"Fitted canopy no longer follows the original wind shear");
+        }
+    }
+    viewer::Renderer::checkErrors("outlined tree wind");
+}
 void filtering() {
     auto model=billboard_test::asset();
     viewer::ImageData image;image.width=image.height=64;image.rgba.resize(64*64*4);
@@ -155,5 +213,5 @@ void filtering() {
 int main(){if(!glfwInit())return 77;glfwWindowHint(GLFW_VISIBLE,GLFW_FALSE);glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3);
 glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
 auto* window=glfwCreateWindow(320,240,"tree billboard regression",nullptr,nullptr);if(!window){glfwTerminate();return 77;}
-glfwMakeContextCurrent(window);int code=0;try{viewer::initializeOpenGL();check(false);check(true);nearBounds();splitCards(false);splitCards(true);filtering();std::cout<<"Tree billboard, split and filtering GPU regressions passed\n";}
+glfwMakeContextCurrent(window);int code=0;try{viewer::initializeOpenGL();check(false);check(true);nearBounds();splitCards(false);splitCards(true);outlinedWind(false);outlinedWind(true);filtering();std::cout<<"Tree billboard, split and filtering GPU regressions passed\n";}
 catch(const std::exception& e){std::cerr<<e.what()<<'\n';code=1;}glfwDestroyWindow(window);glfwTerminate();return code;}

@@ -1,0 +1,145 @@
+#version 430 core
+
+// Each dispatch covers one asset, in source order. The first pass writes
+// visibility masks for blocks of 128. The second uses their population counts
+// to pack each list deterministically, including ties in the depth buffer.
+layout(local_size_x = 128) in;
+struct Actor {
+    mat4 transform;
+    vec4 clip; // first frame, count, duration, phase
+    double seconds;
+    uint source;
+    float stains;
+};
+struct Command {
+    uint indices, instances, firstIndex;
+    int baseVertex;
+    uint firstInstance;
+};
+layout(std430, binding=0) readonly buffer Actors { Actor actors[]; };
+layout(std430, binding=1) buffer Masks { uint masks[]; };
+layout(std430, binding=2) buffer Samples { vec4 samples[]; };
+layout(std430, binding=3) writeonly buffer Poses { vec2 poses[]; };
+// Scalar packing matches the 100-byte instanced vertex layout of basic.vert.
+layout(std430, binding=4) writeonly buffer Instances { float data[]; };
+layout(std430, binding=5) buffer Commands { Command draws[]; };
+layout(location=0) uniform vec4 eyeScale;
+layout(location=1) uniform float cutoff;
+layout(location=2) uniform bool shadows;
+layout(location=3) uniform vec4 camera[6];
+layout(location=9) uniform vec4 sun[6];
+layout(location=15) uniform bool scatter;
+layout(location=16) uniform uvec3 batch; // first actor, count, first block
+layout(location=17) uniform float idleBase;
+layout(location=18) uniform uint commands[6];
+layout(location=24) uniform vec3 localCenter;
+layout(location=25) uniform vec3 localExtent;
+
+shared uint membership[20]; // Four words for each of four camera levels and sun.
+shared uint starts[5];
+
+bool overlaps(vec4 planes[6], vec3 center, vec3 extent) {
+    for (int i=0; i<6; ++i) {
+        precise vec3 p = planes[i].xyz * center;
+        precise vec3 r = abs(planes[i].xyz) * extent;
+        precise float d = ((p.x + p.y) + p.z) + planes[i].w;
+        precise float radius = (r.x + r.y) + r.z;
+        if (d + radius < -0.01) return false;
+    }
+    return true;
+}
+
+void classify(uint id, uint lane) {
+    // Same pairwise affine bounds as transformedZombieBounds, including
+    // the min/max rounding before the frustum and LOD tests.
+    mat4 m = actors[id].transform;
+    precise vec3 mid = (m[0].xyz * localCenter.x + m[1].xyz * localCenter.y)
+                     + (m[2].xyz * localCenter.z + m[3].xyz);
+    precise vec3 size = (abs(m[0].xyz) * localExtent.x + abs(m[1].xyz) * localExtent.y)
+                      + abs(m[2].xyz) * localExtent.z;
+    precise vec3 lo = mid - size, hi = mid + size;
+    precise vec3 center = (lo + hi) * 0.5;
+    precise vec3 extent = (hi - lo) * 0.5;
+    precise vec3 delta = center - eyeScale.xyz;
+    precise float distance = sqrt((delta.x*delta.x + delta.y*delta.y) + delta.z*delta.z);
+    precise float effective = distance * sqrt(3.0) / eyeScale.w;
+    bool inView = overlaps(camera, center, extent);
+    bool visible = inView && (cutoff <= 0.0 || effective <= cutoff);
+    bool shadow = shadows && overlaps(sun, center, extent);
+    uint level = !visible ? 4u : effective >= 80.0 ? 3u : effective >= 35.0 ? 2u : effective >= 12.0 ? 1u : 0u;
+    uint word = lane / 32u;
+    uint bit = 1u << (lane % 32u);
+    if (visible) atomicOr(membership[4u * level + word], bit);
+    if (shadow) atomicOr(membership[16u + word], bit);
+
+    // Reduce individual clocks in double precision before phase and LOD.
+    // A negative clock uses the shared idle base computed once per asset.
+    float count = actors[id].clip.y;
+    double duration = double(actors[id].clip.z);
+    double clock = actors[id].seconds;
+    precise float base = clock < 0.0 ? idleBase : float(mod(clock, duration) / duration * double(count));
+    precise float shifted = base + actors[id].clip.w * count;
+    precise float frame = shifted - count * floor(shifted / count);
+    if (frame == count) frame = 0.0;
+    if (!visible) frame = floor(frame);
+    else if (level >= 2u) {
+        float steps = max(1.0, floor(actors[id].clip.z * (level == 3u ? 5.0 : 10.0)));
+        precise float bucket = floor(frame / count * steps);
+        frame = floor(bucket / steps * count);
+    }
+    samples[id] = vec4(frame, float(level >= 2u), float(level), float(shadow));
+    poses[actors[id].source] = vec2(visible ? frame : inView ? -2.0 : -1.0, distance);
+}
+
+uint blockCount(uint block, uint list) {
+    uint first = 20u * block + 4u * list;
+    return uint(bitCount(masks[first]) + bitCount(masks[first+1u]) +
+                bitCount(masks[first+2u]) + bitCount(masks[first+3u]));
+}
+
+void emitInstance(uint id, uint lane, uint list, vec2 pose) {
+    uint word = lane / 32u;
+    uint rank = 0u;
+    for (uint w=0u; w<word; ++w) rank += uint(bitCount(membership[4u*list + w]));
+    uint preceding = (1u << (lane % 32u)) - 1u;
+    rank += uint(bitCount(membership[4u*list + word] & preceding));
+    uint dst = 25u * (starts[list] + rank);
+    for (int col=0; col<4; ++col)
+        for (int row=0; row<4; ++row)
+            data[dst + uint(col*4+row)] = actors[id].transform[col][row];
+    data[dst+16u] = actors[id].clip.w;
+    data[dst+17u] = actors[id].clip.x;
+    data[dst+18u] = actors[id].clip.y;
+    data[dst+19u] = 0.0;
+    data[dst+20u] = pose.x;
+    data[dst+21u] = 0.0;
+    data[dst+22u] = pose.y;
+    data[dst+23u] = -1.0;
+    data[dst+24u] = actors[id].stains;
+}
+
+void main() {
+    uint lane = gl_LocalInvocationIndex;
+    uint block = batch.z + gl_WorkGroupID.x;
+    uint local = gl_GlobalInvocationID.x;
+    uint id = batch.x + local;
+    if (lane < 20u) membership[lane] = scatter ? masks[20u*block + lane] : 0u;
+    barrier();
+    if (!scatter && local < batch.y) classify(id, lane);
+    if (scatter && lane < 5u) {
+        uint offset = 0u;
+        for (uint b=batch.z; b<block; ++b) offset += blockCount(b, lane);
+        starts[lane] = draws[commands[lane]].firstInstance + offset;
+        if (gl_WorkGroupID.x + 1u == gl_NumWorkGroups.x) {
+            uint total = offset + blockCount(block, lane);
+            for (uint i=commands[lane]; i<commands[lane+1u]; ++i) draws[i].instances = total;
+        }
+    }
+    barrier();
+    if (!scatter && lane < 20u) masks[20u*block + lane] = membership[lane];
+    if (scatter && local < batch.y) {
+        vec4 sampleInfo = samples[id];
+        if (sampleInfo.z < 4.0) emitInstance(id, lane, uint(sampleInfo.z), sampleInfo.xy);
+        if (sampleInfo.w > 0.0) emitInstance(id, lane, 4u, sampleInfo.xy);
+    }
+}

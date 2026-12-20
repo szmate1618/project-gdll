@@ -1,0 +1,54 @@
+#version 430 core
+
+// Preserve the index order within each cell. Only the instance count of
+// an individual range may change, so the existing materials stay valid.
+layout(local_size_x=64) in;
+struct Member { vec3 lo; uint first; vec3 hi; uint count; };
+struct Command { uint count, instances, first; int baseVertex; uint firstInstance; };
+layout(std430,binding=0) readonly buffer Members { Member members[]; };
+layout(std430,binding=1) readonly buffer Cells { uvec4 cells[]; };
+layout(std430,binding=2) readonly buffer Tiles { float depth[]; };
+layout(std430,binding=3) writeonly buffer Commands { Command draws[]; };
+layout(std430,binding=4) buffer Stats { uint tested, outside, hidden, skipped; };
+layout(location=0) uniform mat4 projectionView;
+layout(location=4) uniform ivec2 viewport;
+layout(location=5) uniform bool reversed;
+
+uint classify(Member member) {
+    vec2 lo = vec2(1e20), hi = -lo;
+    float nearest = 1.0;
+    for (int i=0; i<8; ++i) {
+        vec3 p = mix(member.lo, member.hi, bvec3(i&1,i&2,i&4));
+        vec4 clip = projectionView * vec4(p,1.0);
+        // Keep boxes crossing the eye or near plane. The projected corners
+        // alone cannot safely bound geometry that needs near clipping.
+        if (clip.w <= 0.0 || (reversed ? clip.z >= clip.w : clip.z <= -clip.w)) return 0u;
+        vec3 ndc = clip.xyz / clip.w;
+        lo = min(lo, ndc.xy);
+        hi = max(hi, ndc.xy);
+        nearest = min(nearest, reversed ? 1.0-ndc.z : 0.5*ndc.z+0.5);
+    }
+    vec2 a = (lo*0.5+0.5)*vec2(viewport)-2.0;
+    vec2 b = (hi*0.5+0.5)*vec2(viewport)+2.0;
+    if (any(lessThan(b,vec2(0))) || any(greaterThan(a,vec2(viewport)))) return 1u;
+    ivec2 first = clamp(ivec2(a),ivec2(0),viewport-1)/8;
+    ivec2 last = clamp(ivec2(b),ivec2(0),viewport-1)/8;
+    if ((last.x-first.x+1)*(last.y-first.y+1) > 256) return 0u;
+    for (int y=first.y; y<=last.y; ++y)
+        for (int x=first.x; x<=last.x; ++x)
+            if (depth[y*((viewport.x+7)/8)+x] >= nearest-0.000002) return 0u;
+    return 2u;
+}
+
+void main() {
+    uvec4 cell = cells[gl_WorkGroupID.x]; // first member, count, destination
+    for (uint i=gl_LocalInvocationIndex; i<cell.y; i+=64u) {
+        Member member = members[cell.x+i];
+        uint result = classify(member);
+        draws[cell.z+i] = Command(member.count, uint(result==0u), member.first, 0, 0u);
+        atomicAdd(tested,1u);
+        if (result==1u) atomicAdd(outside,1u);
+        if (result==2u) atomicAdd(hidden,1u);
+        if (result!=0u) atomicAdd(skipped,member.count/3u);
+    }
+}

@@ -1,4 +1,6 @@
 #include "renderer.hpp"
+#include "zombie_instance_stream.hpp"
+#include "gpu_buildings.hpp"
 #include "crop_renderer.hpp"
 #include "vegetation_cache.hpp"
 #include "ambient_occlusion.hpp"
@@ -797,6 +799,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     materialState_.reset();
     const SceneDepthScope depthScope(clipControl_, sceneDepthMode_ == SceneDepthMode::Reversed32);
     const auto gpuProjection = sceneProjection(camera, float(width_) / float(height_));
+    if (gpuBuildings_) gpuBuildings_->begin(gpuProjection * view);
     // Each linked program owns its uniforms. The distant capture and live
     // foreground use the same camera matrices on a refresh frame.
     const auto prepareCameraProgram = [&] {

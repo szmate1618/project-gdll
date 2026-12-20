@@ -1,8 +1,10 @@
 #include "renderer.hpp"
+#include "zombie_gpu_crowd.hpp"
 #include "camera_occlusion.hpp"
 #include "outdoor_trials.hpp"
 #include "visibility_graph_trial.hpp"
 #include "frame_profile.hpp"
+#include "frame_stage_profile.hpp"
 #include "file_fingerprint.hpp"
 #include "simulation_clock.hpp"
 #include <GLFW/glfw3.h>
@@ -14,6 +16,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
@@ -61,13 +64,14 @@ viewer::Model openField() {
 
 struct Window {
     GLFWwindow* handle = nullptr;
-    Window() {
+    explicit Window(bool compute) {
         if (!glfwInit()) throw std::runtime_error("Cannot initialize GLFW; a hardware GPU/display is required");
         glfwWindowHint(GLFW_VISIBLE,GLFW_FALSE);
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3); glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);
+        glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,compute ? 4 : 3); glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);
         glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
         handle = glfwCreateWindow(width,height,"100,000 zombie rendering benchmark",nullptr,nullptr);
-        if (!handle) { glfwTerminate(); throw std::runtime_error("Cannot create an OpenGL 3.3 context"); }
+        if (!handle) { glfwTerminate(); throw std::runtime_error(compute ? "Cannot create an OpenGL 4.3 context" :
+                                                                "Cannot create an OpenGL 3.3 context"); }
         glfwMakeContextCurrent(handle); glfwSwapInterval(0); viewer::initializeOpenGL();
     }
     ~Window() { glfwDestroyWindow(handle); glfwTerminate(); }
@@ -105,6 +109,82 @@ void checkPopulation(const viewer::Renderer& renderer, std::size_t wounded) {
         renderer.zombieRenderStats().cameraLevels != std::array<std::size_t,4>{wounded,0,0,population-wounded} ||
         (!wounded && renderer.zombieDrawCalls() != 10))
         throw std::runtime_error("Standard benchmark must submit all 100,000 zombies; no distance/frustum shortcut is allowed");
+}
+
+using GpuCrowd = viewer::ZombieGpuCrowd;
+
+GpuCrowd::Counts checkCommands(const GpuCrowd& gpu, const viewer::ZombieRenderStats& reference,
+                              std::size_t expectedFrames) {
+    const auto records = gpu.readCounts();
+    if (records.size() != expectedFrames) throw std::runtime_error("Incomplete GPU crowd history");
+    for (const auto& frame : records)
+        if (frame.camera != reference.cameraLevels || frame.shadow != reference.shadowLevels ||
+            frame.triangles != reference.cameraTriangles || frame.draws != 10)
+            throw std::runtime_error("GPU crowd command counts differ from the 100k reference");
+    return records.back();
+}
+
+using Poses = std::vector<std::pair<float, int>>;
+Poses snapshot(const viewer::ZombieLayer& zombies) {
+    Poses poses;
+    poses.reserve(zombies.instances.size());
+    for (const auto& actor : zombies.instances)
+        poses.emplace_back(actor.displayedAnimationFrame, actor.displayedAnimationFrame < 0 ? -1 : actor.displayedAnimationClip);
+    return poses;
+}
+
+// The overview alone cannot detect missing culling, near meshes, pose
+// retirement or shadow-only actors. Check a ground camera outside timing.
+void checkGpuViews(viewer::Renderer& renderer, const viewer::ZombieLayer& zombies, const viewer::CollisionWorld& world,
+                   const viewer::Camera& overview, const std::filesystem::path& output) {
+    const auto overviewStats = renderer.zombieRenderStats();
+    const auto all = snapshot(zombies);
+    auto ground = overview;
+    const auto target = std::min_element(zombies.instances.begin(), zombies.instances.end(), [](const auto& a, const auto& b) {
+        return glm::length(glm::vec3(a.restRoot[3])) < glm::length(glm::vec3(b.restRoot[3]));
+    });
+    const auto feet = glm::vec3(target->restRoot[3]);
+    ground.setPosition(feet + glm::vec3(0,2.4f,5));
+    ground = ground.aimed(feet + glm::vec3(0,1.15f,0) - ground.position());
+    renderer.setZombieDrawDistance(160);
+    renderer.render(ground,.5,{},.5);
+    const auto reference = renderer.zombieRenderStats();
+    const auto nearby = snapshot(zombies);
+    const auto hit = renderer.traceZombieShot(ground.position(), ground.direction(), world);
+    if (!hit || !reference.shadowTriangles || renderer.zombieVisibleCount() == population ||
+        std::find(reference.cameraLevels.begin(),reference.cameraLevels.end(),0) != reference.cameraLevels.end())
+        throw std::runtime_error("Ground camera must exercise shot tracing, all LODs, shadows and culling");
+    renderer.writeScreenshot(output / "baseline-ground.ppm");
+    for (auto mode : {GpuCrowd::Mode::PublishPoses, GpuCrowd::Mode::RenderOnly}) {
+        const bool publish = mode == GpuCrowd::Mode::PublishPoses;
+        const std::string name = publish ? "gpu" : "gpu-only";
+        GpuCrowd gpu(renderer, mode, 2);
+        renderer.setZombieDrawDistance(0);
+        renderer.render(overview,.5,{},.5);
+        if (publish && all != snapshot(zombies)) throw std::runtime_error("GPU overview pose mismatch");
+        renderer.writeScreenshot(output / (name+".ppm"));
+        renderer.setZombieDrawDistance(160);
+        renderer.render(ground,.5,{},.5);
+        const auto counts = gpu.readCounts();
+        if (counts.size()!=2 || counts[0].camera != overviewStats.cameraLevels ||
+            counts[1].camera != reference.cameraLevels || counts[1].shadow != reference.shadowLevels ||
+            counts[1].triangles != reference.cameraTriangles)
+            throw std::runtime_error("GPU crowd visibility or LOD mismatch");
+        if (publish) {
+            const auto shot = renderer.traceZombieShot(ground.position(), ground.direction(), world);
+            if (nearby != snapshot(zombies) || !shot || shot->claim.zombie != hit->claim.zombie ||
+                shot->claim.bone != hit->claim.bone || shot->distance != hit->distance)
+                throw std::runtime_error("GPU ground camera pose or shot mismatch");
+        }
+        renderer.writeScreenshot(output / (name+"-ground.ppm"));
+    }
+    renderer.setZombieDrawDistance(0);
+    renderer.render(overview,.5,{},.5);
+    checkPopulation(renderer,0);
+    viewer::Renderer::checkErrors("GPU crowd validation");
+    std::cout << "Ground view matched LODs";
+    for (auto count : reference.cameraLevels) std::cout << ' ' << count;
+    std::cout << ", shadow triangles " << reference.shadowTriangles << ", shot actor " << hit->claim.zombie << '\n';
 }
 
 // Change render transforms without adding navigation or collision work. Use
@@ -169,6 +249,7 @@ void metadata(const std::filesystem::path& output, const std::filesystem::path& 
 
 int main(int argc, char** argv) {
     bool surfaces = false, compareSurfaces = false, worldShading = false, moving = false;
+    bool compareStreaming = false, compareGpu = false;
     bool outdoor=false, compareDepth=false, compareOcclusion=false, fullViewOnly=false, connected=false;
     std::vector<char*> positional{argv[0]};
     std::filesystem::path graphBake;
@@ -180,6 +261,8 @@ int main(int argc, char** argv) {
         else if (std::string_view(argv[i])=="--world-shading-cache") worldShading=true;
         else if (std::string_view(argv[i])=="--moving") moving=true;
         else if (std::string_view(argv[i])=="--compare-surfaces") compareSurfaces=true;
+        else if (std::string_view(argv[i])=="--compare-streaming") compareStreaming=true;
+        else if (std::string_view(argv[i])=="--compare-gpu-crowd") compareGpu=true;
         else if (std::string_view(argv[i])=="--connected-portals") { connected=true; compareOcclusion=true; }
         else if (std::string_view(argv[i])=="--compare-occlusion") compareOcclusion=true;
         else if (std::string_view(argv[i])=="--full-view-only") fullViewOnly=true;
@@ -188,7 +271,7 @@ int main(int argc, char** argv) {
     argc=int(positional.size()); argv=positional.data();
     constexpr auto usage = "Usage: benchmark_zombie_crowd ZOMBIE_MODEL_DIRECTORY OUTPUT_DIRECTORY"
                            " [--moving] [--wounded N] [--shadow-resolution N] [--distant-cache 0|1] [--depth-mode 0|1|2] [--surface-buffer | --world-shading-cache]"
-                           " [--compare-outdoor | --compare-depth | --compare-surfaces | --compare-occlusion [--full-view-only] | --visibility-graphs BAKE | --connected-portals]\n";
+                           " [--compare-gpu-crowd | --compare-streaming | --compare-outdoor | --compare-depth | --compare-surfaces | --compare-occlusion [--full-view-only] | --visibility-graphs BAKE | --connected-portals]\n";
     if (argc<3 || (fullViewOnly && !compareOcclusion) || (surfaces && compareSurfaces) ||
         (worldShading && (surfaces || compareSurfaces))) {
         std::cerr << usage;
@@ -213,6 +296,10 @@ int main(int argc, char** argv) {
                 shadowResolution = static_cast<int>(value);
             else throw std::runtime_error(usage);
         }
+        if (compareStreaming && (surfaces || wounded == population))
+            throw std::runtime_error("Streaming comparison needs ordinary camera instances");
+        if (compareGpu && (surfaces || wounded))
+            throw std::runtime_error("GPU crowd comparison requires intact ordinary camera instances");
         const std::filesystem::path assets(argv[1]), output(argv[2]);
         std::filesystem::create_directories(output);
         const auto scene = openField(); const viewer::CollisionWorld world(scene);
@@ -237,7 +324,7 @@ int main(int argc, char** argv) {
             zombies.instances[id].running = id % 2 != 0;
         }
         viewer::Camera camera; camera.frame(zombies.boundsMin,zombies.boundsMax,float(width)/height);
-        Window window;
+        Window window(compareGpu);
         std::cout << "GPU " << glGetString(GL_RENDERER) << "\nScenario "
                   << scenarioName(moving,wounded) << '\n' << std::flush;
         viewer::CameraOcclusion general(scene, viewer::CameraOcclusionMode::General);
@@ -269,7 +356,9 @@ int main(int argc, char** argv) {
         if (shadowResolution) renderer.setSunShadowResolution(*shadowResolution);
         renderer.setHaze(false); renderer.setGroundFog(false);
         renderer.render(camera,.5,{},.5); checkPopulation(renderer,wounded);
-        const int trialCount = outdoor ? 6 : compareDepth || compareOcclusion ? 3 : compareSurfaces ? 2 : 1;
+        const auto reference = renderer.zombieRenderStats();
+        const int trialCount = outdoor ? 6 : compareDepth || compareOcclusion || compareGpu ? 3 :
+            compareSurfaces || compareStreaming ? 2 : 1;
         metadata(output,assets,zombies,camera,renderer,wounded,variants * trialCount,moving);
         {
             std::ofstream extra(output / "metadata.txt", std::ios::app);
@@ -279,7 +368,9 @@ int main(int argc, char** argv) {
                   << "\nworld_ground=" << renderer.sceneStats().world.ground
                   << "\nworld_wall_pages=" << renderer.sceneStats().world.wallPages << '\n';
             std::ofstream settings(output/"metadata.txt",std::ios::app);
-            settings << "\ncompare_outdoor=" << outdoor << "\ncompare_depth=" << compareDepth << "\ncompare_occlusion=" << compareOcclusion
+            settings << "\ncompare_streaming=" << compareStreaming
+                     << "\ncompare_gpu_crowd=" << compareGpu
+                     << "\ncompare_outdoor=" << outdoor << "\ncompare_depth=" << compareDepth << "\ncompare_occlusion=" << compareOcclusion
                      << "\nvisibility_graphs=" << !graphBake.empty()
                      << "\nindoor_full_view_only=" << (fullViewOnly || !graphBake.empty())
                      << "\nwarmup_completion=untimed GPU fence"
@@ -288,7 +379,7 @@ int main(int argc, char** argv) {
         }
         if (compareDepth && (!renderer.reversedDepthSupported() || variants!=1 || depthMode))
             throw std::runtime_error("Depth comparison requires clip control and no explicit depth/Hi-Z variant");
-        if (int(outdoor) + int(compareOcclusion) + int(compareDepth) + int(compareSurfaces) + int(variants!=1) > 1)
+        if (int(outdoor) + int(compareOcclusion) + int(compareDepth) + int(compareSurfaces) + int(compareStreaming) + int(compareGpu) + int(variants!=1) > 1)
             throw std::runtime_error("Run one renderer comparison at a time");
         std::ofstream throughput(output/"throughput.csv");
         throughput << "round,variant,completed_ms_per_frame\n";
@@ -301,6 +392,13 @@ int main(int argc, char** argv) {
             selectVariant(renderer,enabled);
             renderer.render(camera,.5,{},.5); checkPopulation(renderer,wounded);
             renderer.writeScreenshot(output / (enabled ? "tree-hiz.ppm" : "baseline.ppm"));
+        }
+        if (compareGpu) checkGpuViews(renderer,zombies,world,camera,output);
+        if (compareStreaming) {
+            if (!renderer.setPersistentZombieInstances(true)) throw std::runtime_error("Persistent streaming unavailable");
+            renderer.render(camera,.5,{},.5);
+            checkPopulation(renderer,wounded);
+            renderer.writeScreenshot(output / "mapped.ppm");
         }
         if (surfaces || compareSurfaces) {
             if (compareSurfaces) {
@@ -333,24 +431,36 @@ int main(int argc, char** argv) {
             if (!zombies.behaviors.entries().empty()) throw std::runtime_error("Idle overview unexpectedly activated zombie AI");
         };
         const int order[6][3]={{0,1,2},{2,1,0},{1,2,0},{0,2,1},{2,0,1},{1,0,2}};
+        constexpr int warmup = 32;
+        Poses finalReference;
         for (int round=0;round<rounds;++round) for (int variant=0;variant<variants;++variant)
         for (int trial=0;trial<trialCount;++trial) {
             const bool enabled = variants>1 && (round+variant)%2 != 0;
             const bool surfaceTrial = compareSurfaces && (round+trial)%2 != 0;
-            const int mode=compareOcclusion ? order[round%6][trial] : (round+trial)%3;
+            const bool mapped = compareStreaming && (round+trial)%2 != 0;
+            const int mode=compareOcclusion || compareGpu ? order[round%6][trial] : (round+trial)%3;
+            std::optional<GpuCrowd> gpu;
+            const bool gpuOnly = compareGpu && mode==2;
+            if (compareGpu && mode)
+                gpu.emplace(renderer,gpuOnly ? GpuCrowd::Mode::RenderOnly : GpuCrowd::Mode::PublishPoses,warmup+frames);
             const std::string name = outdoor ? viewer::trial::outdoorMode(round,trial).name :
                 compareOcclusion ? policyNames[mode] : compareDepth ? depthNames[mode] :
-                surfaceTrial ? "surface" : enabled ? "tree-hiz" : "baseline";
+                gpuOnly ? "gpu-only" : gpu ? "gpu" :
+                mapped ? "mapped" : surfaceTrial ? "surface" : enabled ? "tree-hiz" : "baseline";
+            if (compareStreaming && !renderer.setPersistentZombieInstances(mapped))
+                throw std::runtime_error("Persistent streaming unavailable");
             if (compareSurfaces) renderer.setSurfaceBuffer(surfaceTrial);
             if (compareDepth) renderer.setSceneDepthMode(depthModes[std::size_t(mode)]);
             if (compareOcclusion) renderer.setCameraOcclusion(policies[mode]);
             if (outdoor) viewer::trial::outdoorMode(round,trial).apply(renderer,*ridge);
             selectVariant(renderer,enabled);
             clock.reset();
-            for (int i=0;i<32;++i) { update(); renderer.updateZombies(zombies); renderer.render(camera,clock.seconds(),{},clock.seconds()); }
+            for (int i=0;i<warmup;++i) { update(); renderer.updateZombies(zombies); renderer.render(camera,clock.seconds(),{},clock.seconds()); }
             finishWarmup();
             const auto blockStart=Clock::now();
             viewer::FrameProfile profile(output/(name+"-round-"+std::to_string(round)+".csv"));
+            viewer::frame_stage_profile::Profile stages;
+            viewer::frame_stage_profile::Capture capture(compareStreaming || compareGpu ? &stages : nullptr);
             for (int frame=0;frame<frames;++frame) {
                 drain(profile,3);
                 const auto start=Clock::now(); update(); const auto updated=Clock::now();
@@ -359,16 +469,36 @@ int main(int argc, char** argv) {
                 const auto rendered=Clock::now(); profile.endGpu();
                 profile.record({static_cast<std::uint64_t>(frame),milliseconds(renderStart,rendered),
                     milliseconds(start,updated),milliseconds(updated,prepared),0,0});
-                checkPopulation(renderer,wounded);
+                if (!gpuOnly) checkPopulation(renderer,wounded);
+                if (renderer.zombieRenderStats().mappedInstances != (mapped ? population-wounded : 0))
+                    throw std::runtime_error("Unexpected mapped camera count");
                 if (moving && (renderer.zombieUpdateStats().bounds != population ||
                                renderer.zombieUpdateStats().transformOnly != population))
                     throw std::runtime_error("Moving benchmark must refresh all 100,000 transforms and bounds");
             }
             drain(profile);
             throughput << round << ',' << name << ',' << milliseconds(blockStart,Clock::now())/frames << '\n' << std::flush;
+            auto rendered = renderer.zombieVisibleCount();
+            auto triangles = renderer.zombieRenderStats().cameraTriangles;
+            if (gpu) {
+                const auto counts = checkCommands(*gpu,reference,warmup+frames);
+                rendered = std::accumulate(counts.camera.begin(),counts.camera.end(),std::size_t(0));
+                triangles = counts.triangles;
+            }
+            if (compareGpu && !round) {
+                if (!gpu) finalReference = snapshot(zombies);
+                else if (!gpuOnly && finalReference != snapshot(zombies))
+                    throw std::runtime_error("GPU final camera pose mismatch");
+            }
             viewer::Renderer::checkErrors("100,000 zombie benchmark");
-            std::cout << "round=" << round << " variant=" << name << " rendered=" << renderer.zombieVisibleCount()
-                      << " draws=" << renderer.zombieDrawCalls() << " triangles=" << renderer.zombieRenderStats().cameraTriangles
+            if (compareStreaming || compareGpu) {
+                std::ofstream details(output / (name+"-stages-"+std::to_string(round)+".txt"));
+                details << "mapped_instances_per_frame=" << renderer.zombieRenderStats().mappedInstances << '\n';
+                stages.print(details,frames);
+                if (!round) renderer.writeScreenshot(output / (name+"-end.ppm"));
+            }
+            std::cout << "round=" << round << " variant=" << name << " rendered=" << rendered
+                      << " draws=" << renderer.zombieDrawCalls() << " triangles=" << triangles
                       << '\n' << std::flush;
         }
         if (moving) renderer.writeScreenshot(output / "moved.ppm");

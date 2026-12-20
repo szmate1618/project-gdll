@@ -47,6 +47,7 @@ uniform mat4 uProjection;
 uniform mat3 uNormalMatrix;
 #ifdef TREE_WIND
 uniform vec3 uTreeWind; // Seconds, maximum displacement in meters, wind strength.
+uniform vec2 uTreeWindSpan; // Upright canopy Y endpoints in local metres, or zero.
 #endif
 #if defined(TREE_CARDS) && (!defined(TREE_WIND) || defined(INDEXED_TREES))
 const bool uShadowPass = false;
@@ -287,7 +288,15 @@ void main() {
     float distance2 = dot(offset, offset);
     if (distance2 < 10000.0) {
         float height = max(worldPosition.y - aInstanceInfo.x, 0.0);
-        float bend = min(uTreeWind.y, height * (0.028 + 0.024 * min(aInstanceInfo.y, 1.0)));
+        float slope = 0.028 + 0.024 * min(aInstanceInfo.y, 1.0);
+        float bend = min(uTreeWind.y, height * slope);
+        // The original quad interpolates the capped displacement between
+        // its ends. Clamping independently at new corners wrinkles tall trees.
+        if (aPosition.y > uTreeWindSpan.x && aPosition.y < uTreeWindSpan.y) {
+            vec2 ends = model[1].y * uTreeWindSpan + model[3].y - aInstanceInfo.x;
+            vec2 bends = clamp(ends * slope, 0.0, uTreeWind.y);
+            bend = mix(bends.x, bends.y, (aPosition.y-uTreeWindSpan.x)/(uTreeWindSpan.y-uTreeWindSpan.x));
+        }
         float gust = sin(1.48 * uTreeWind.x - dot(rootXZ, vec2(0.155, 0.071)));
         float flutter = sin(2.93 * uTreeWind.x + dot(rootXZ, vec2(1.27, -0.83)));
         vec2 sway = vec2(0.74, 0.34) * gust + vec2(0.25, -0.29) * flutter;

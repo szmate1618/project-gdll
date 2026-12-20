@@ -24,6 +24,7 @@ struct BasicShaderUniforms {
     GLint waterTimeLocation_ = -1;
     GLint groundFieldLocation_ = -1, groundCenterLocation_ = -1;
     GLint treeCanopyLocation_ = -1, treeBillboardModeLocation_ = -1, treeBillboardPivotLocation_ = -1;
+    GLint treeWindSpanLocation_ = -1;
     GLint animatedLocation_ = -1, animationLocation_ = -1, animationFrameLocation_ = -1;
     GLint animationCountLocation_ = -1, animationVerticesLocation_ = -1;
     GLint skinningLocation_ = -1, skinningBonesLocation_ = -1, skinningBoneCountLocation_ = -1;

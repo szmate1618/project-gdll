@@ -1083,6 +1083,55 @@ void traceLastRenderedWoundMask(bool head) {
     viewer::Renderer::checkErrors("last-rendered zombie wound masks");
 }
 
+void renderMappedCameraRecords() {
+    // Two batches with different offsets. Multiple primitives share each
+    // instance list and reuse their VAOs for shadows and early camera draws.
+    viewer::ZombieLayer layer;
+    layer.assets.push_back(makeAsset(2,2));
+    layer.assets.push_back(makeAsset(1,3));
+    for (std::size_t id = 0; id < 5; ++id) {
+        auto& actor = layer.instances.emplace_back();
+        actor.asset = id % 2;
+        actor.transform = glm::translate(glm::mat4(1),{float(id)*2.f-4.f,0,0});
+        actor.phase = .07f*float(id);
+    }
+    viewer::Renderer renderer(viewer::Model{},VIEWER_SHADER_DIR,nullptr,&layer);
+    renderer.resize(width,height);
+    renderer.setPlayerAttributes(viewer::PlayerAttributes{});
+    viewer::Camera camera;
+    camera.setPosition({0,1,10});
+    camera.setOrientation(-90,0);
+    std::vector<std::vector<unsigned char>> reference;
+    for (bool mapped : {false,true}) {
+        if (!renderer.setPersistentZombieInstances(mapped)) return; // Optional on GL 3.3.
+        for (int frame = 0; frame < 20; ++frame) {
+            if (frame == 0 || frame == 5 || frame == 10) {
+                layer.instances[0].transform[3].x = frame == 5 ? -1000.f : -4.f;
+                layer.markTransformChanged(0);
+                layer.instances[1].transform[3].y = frame == 0 ? 0.f : .5f;
+                layer.markTransformChanged(1);
+            }
+            const bool early = frame == 14;
+            renderer.setEarlyCrowd(early);
+            renderer.updateZombies(layer);
+            renderer.render(camera, frame/30.);
+            const auto count = frame >= 5 && frame < 10 ? 4u : 5u;
+            if (renderer.zombieVisibleCount() != count ||
+                renderer.zombieRenderStats().mappedInstances != (mapped && !early ? count : 0))
+                throw std::runtime_error("Incorrect persistent zombie camera list");
+            // Readback completes the preceding draw before we recycle a ring segment.
+            if (!mapped) reference.push_back(colorPixels());
+            else if (colorPixels() != reference[frame])
+                throw std::runtime_error("Mapped camera records differ from normal zombie uploads");
+        }
+    }
+    renderer.setPersistentZombieInstances(false);
+    renderer.render(camera,19/30.);
+    if (renderer.zombieRenderStats().mappedInstances || colorPixels() != reference.back())
+        throw std::runtime_error("Disabling mapped instances left a stale VAO binding");
+    viewer::Renderer::checkErrors("persistent zombie camera instances");
+}
+
 void renderCameraRecordReuse() {
     viewer::ZombieLayer layer;
     // Sharing one mesh across all distances also exercises turning stepped
@@ -1963,6 +2012,7 @@ int main(int argc, char** argv) {
         traceLastRenderedWoundMask(false);
         traceLastRenderedWoundMask(true);
         renderCameraRecordReuse();
+        renderMappedCameraRecords();
         renderPosePublicationChanges();
         paletteGrowthAndReuse();
         if (mode == "--blood-effects") {

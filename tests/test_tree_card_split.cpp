@@ -23,7 +23,79 @@ viewer::Model fixture() {
     }
     mesh.indices={0,1,2,0,2,3};model.primitives.push_back(mesh);return model;
 }
+float cross(glm::vec2 a,glm::vec2 b) { return a.x*b.y-a.y*b.x; }
+
+bool covers(const viewer::Primitive& mesh, viewer::TreeCardRange range, glm::vec2 point) {
+    for (auto i=range.first; i<range.first+range.count; i+=3) {
+        const auto a=mesh.vertices.at(mesh.indices.at(i)).uv;
+        const auto b=mesh.vertices.at(mesh.indices.at(i+1)).uv;
+        const auto c=mesh.vertices.at(mesh.indices.at(i+2)).uv;
+        if (cross(b-a,point-a)<=1e-6f && cross(c-b,point-b)<=1e-6f && cross(a-c,point-c)<=1e-6f)
+            return true;
+    }
+    return false;
+}
+
+float area(const viewer::Primitive& mesh,viewer::TreeCardRange range) {
+    float result=0;
+    for (auto i=range.first; i<range.first+range.count; i+=3) {
+        const auto a=mesh.vertices.at(mesh.indices.at(i)).uv;
+        const auto b=mesh.vertices.at(mesh.indices.at(i+1)).uv;
+        const auto c=mesh.vertices.at(mesh.indices.at(i+2)).uv;
+        const float signedArea=cross(b-a,c-a)*.5f;
+        require(signedArea<0,"Fitted triangle flipped or collapsed");
+        result-=signedArea;
+    }
+    return result;
+}
+
+void checkOutlines(bool pine,bool horizontal) {
+    auto model=fixture();
+    auto& pixels=model.images.front().rgba;
+    for (int y=0;y<80;++y) for (int x=0;x<128;++x) {
+        const float u=(x-63.5f)/50, v=(y-41.5f)/37;
+        if (u*u+v*v>1) pixels[(128*y+x)*4+3]=0;
+    }
+    if (horizontal) {
+        for (auto& vertex:model.primitives[0].vertices) std::swap(vertex.position.y,vertex.position.z);
+        for (int i=128*80;i<128*128;++i) pixels[4*i+3]=0;
+    }
+    auto mesh=model.primitives[0];
+    const auto ranges=viewer::prepareTreeCard(model,mesh,pine);
+    const auto baseline=ranges.split;
+    require(baseline.count==(horizontal?6u:12u),"Wrong baseline card size");
+    require(ranges.rectangle.count==baseline.count,"Cropping added triangles");
+    require(ranges.outline.count==baseline.count+(pine?6u:12u),"Wrong number of fitted corners");
+    require(area(mesh,ranges.outline)<area(mesh,ranges.rectangle) &&
+            area(mesh,ranges.rectangle)<area(mesh,baseline),"Fitted card saved no area");
+    require(ranges.select(viewer::TreeCardShape::Outline,true).first==baseline.first,
+            "Distant card acquired extra corners");
+    require(ranges.select(viewer::TreeCardShape::Original,false).first==0,"Lost original card");
+    for (const auto range:{ranges.rectangle,ranges.outline}) {
+        for (int y=0;y<128;++y) for (int x=0;x<128;++x) {
+            if (!pixels[(y*128+x)*4+3]) continue;
+            // Check entire texels including their outer corners.
+            for (int dy:{0,1}) for (int dx:{0,1})
+                require(covers(mesh,range,glm::vec2(x+dx,y+dy)/128.f),"Fitted mesh clipped painted texel");
+        }
+        if (!horizontal) for (unsigned i=0;i<6;++i)
+            require(mesh.indices[range.first+range.count-6+i]==mesh.indices[baseline.first+6+i],
+                    "Fitted canopy moved a trunk vertex");
+    }
+    for (const auto& vertex:mesh.vertices) {
+        glm::vec3 expected(vertex.uv.x*4-2,8*(1-vertex.uv.y),0);
+        if (horizontal) std::swap(expected.y,expected.z);
+        require(glm::length(vertex.position-expected)<1e-6f,"Fitted UV mapping changed");
+    }
+    auto bad=model.primitives[0];
+    bad.vertices[0].color.a=.25f;
+    const auto fallback=viewer::prepareTreeCard(model,bad,pine);
+    require(fallback.outline.first==0 && bad.vertices.size()==4 && bad.indices.size()==6,
+            "Non-affine card must keep its original geometry");
+}
+
 void check() {
+    for (const bool pine : {false,true}) for (const bool top : {false,true}) checkOutlines(pine,top);
     auto model=fixture();const auto split=viewer::splitTreeCard(model,model.primitives[0]);
     require(bool(split),"Bare-trunk card not recognized");
     require(split->mesh.vertices.size()==12 && split->mesh.indices.size()==18,"Original and replacement ranges missing");

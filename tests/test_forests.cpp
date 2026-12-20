@@ -2,6 +2,7 @@
 #include "crop_layer.hpp"
 #include "forest_placement.hpp"
 #include "forest_shrub.hpp"
+#include "tree_card_split.hpp"
 #include "vegetation_blast.hpp"
 #include "collision_world.hpp"
 #include "file_fingerprint.hpp"
@@ -165,6 +166,42 @@ void checkShrubs() {
     const auto shifted=viewer::forestShrubModel(atlas);
     require(shifted.primitives[0].vertices[8].uv.x==10.f/16,
             "Shrub atlas divider mixed side pixels into top view");
+    auto small=shifted.primitives[0];
+    require(viewer::prepareShrubCards(shifted,small).outline.first==0,
+            "Tiny shrub atlas should keep the source mesh");
+
+    // Both side cards use the same off-centre UV rectangle. The top has
+    // different dimensions and a different offset in both directions.
+    viewer::ImageData leaves{256,128,std::vector<std::uint8_t>(256*128*4)};
+    for (int y=0;y<128;++y) for (int x=0;x<256;++x) {
+        const auto side=(x-63)*(x-63)+(y-58)*(y-58);
+        const auto top=(x-196)*(x-196)+(y-73)*(y-73);
+        if (side<=52*52 || top<=45*45) leaves.rgba[4*(y*256+x)+3]=255;
+    }
+    const auto model=viewer::forestShrubModel(std::move(leaves));
+    const auto& original=model.primitives.front();
+    auto fitted=original;
+    const auto ranges=viewer::prepareShrubCards(model,fitted);
+    require(ranges.outline.first==18 && ranges.outline.count==54 &&
+            std::equal(original.indices.begin(),original.indices.end(),fitted.indices.begin()),
+            "Shrub fit must retain the original range and append three octagons");
+    for (unsigned i=ranges.outline.first;i<fitted.indices.size();i+=3) {
+        const auto& a=fitted.vertices.at(fitted.indices[i]);
+        const auto& b=fitted.vertices.at(fitted.indices[i+1]);
+        const auto& c=fitted.vertices.at(fitted.indices[i+2]);
+        require(glm::dot(glm::cross(b.position-a.position,c.position-a.position),a.normal)>0,
+                "Shrub outline flipped or collapsed a triangle");
+        const int base=a.normal.z>0 ? 0 : a.normal.x>0 ? 4 : 8;
+        const auto& first=original.vertices[base];
+        const auto span=original.vertices[base+2].uv-first.uv;
+        for (const auto* vertex : {&a,&b,&c}) {
+            const auto uv=(vertex->uv-first.uv)/span;
+            const auto p=first.position+uv.x*(original.vertices[base+3].position-first.position)
+                                       +uv.y*(original.vertices[base+1].position-first.position);
+            require(uv.x>=0 && uv.x<=1 && uv.y>=0 && uv.y<=1 &&
+                    glm::length(p-vertex->position)<2e-6f,"Shrub outline escaped or stretched its atlas region");
+        }
+    }
 }
 void checkDryTrees() {
     const viewer::ForestPolygon polygon{{{0,0},{500,0},{500,500},{0,500},{0,0}},

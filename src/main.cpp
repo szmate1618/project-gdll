@@ -129,7 +129,8 @@ struct Options {
     bool treeShadows = true;
     bool treeCanopyShading = true;
     bool treeDepthOrdering = true;
-    bool treeCardSplitting = true;
+    viewer::TreeCardShape treeCardShape = viewer::TreeCardShape::Split;
+    bool shrubOutlines = false;
     bool treeNearestFiltering = true;
     float treeBillboardDistance = 100;
     float oldForestDistance = viewer::OldForestVisibility::distance;
@@ -171,6 +172,7 @@ struct Options {
 
     bool noCars = false, vehicleDistanceDetail = true, vehicleInstancing = true;
     bool zombieDistanceDetail = true, zombieShadows = true, profile = false;
+    bool persistentZombieInstances = false;
     std::filesystem::path frameProfile;
     viewer::CrowdShading crowdShading = viewer::CrowdShading::OpaqueForward;
     bool surfaceBuffer = false;
@@ -270,6 +272,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--no-cars") options.noCars = true;
         else if (argument == "--no-vehicle-lod") options.vehicleDistanceDetail = false;
         else if (argument == "--no-zombie-lod") options.zombieDistanceDetail = false;
+        else if (argument == "--persistent-zombie-instances") options.persistentZombieInstances = true;
         else if (argument == "--flashlight-shadows") options.flashlightShadows = true;
         else if (argument == "--no-flashlight-shadows") options.flashlightShadows = false;
         else if (argument == "--no-zombie-shadows") options.zombieShadows = false;
@@ -381,7 +384,10 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--no-trees") options.noTrees = true;
         else if (argument == "--no-tree-culling") options.treeCulling = false;
         else if (argument == "--no-tree-depth-ordering") options.treeDepthOrdering = false;
-        else if (argument == "--no-tree-card-splitting") options.treeCardSplitting = false;
+        else if (argument == "--no-tree-card-splitting") options.treeCardShape = viewer::TreeCardShape::Original;
+        else if (argument == "--tree-card-outlines") options.treeCardShape = viewer::TreeCardShape::Outline;
+        else if (argument == "--tree-card-rectangles") options.treeCardShape = viewer::TreeCardShape::Rectangle;
+        else if (argument == "--shrub-outlines") options.shrubOutlines = true;
         else if (argument == "--no-tree-nearest-filtering") options.treeNearestFiltering = false;
         else if (argument == "--no-zombie-culling") options.zombieCulling = false;
         else if (argument == "--no-zombie-staggering") options.zombiePerceptionStaggering = false;
@@ -631,12 +637,16 @@ void printHelp() {
               << "  --no-wall-batching  Draw simple building walls individually for comparison\n"
               << "  --no-tree-culling   Render all tree instances for comparison\n"
               << "  --no-tree-card-splitting Keep full-width healthy tree cards for comparison\n"
+              << "  --tree-card-outlines Fit full-detail canopies to six or eight sides\n"
+              << "  --tree-card-rectangles Crop full-detail canopies to their alpha bounds\n"
+              << "  --shrub-outlines    Fit polygons to old-forest shrub masks\n"
               << "  --no-tree-nearest-filtering Restore authored vegetation filtering (usually trilinear)\n"
 
               << "  --no-vehicle-instancing Draw vehicles individually for comparison\n"
               << "  --no-cars           Disable parked cars and the fallback car\n"
               << "  --no-vehicle-lod    Keep near vehicle meshes and disable their distance cutoff\n"
               << "  --no-zombie-lod     Disable zombie mesh LOD, distance cutoff and stepped animation\n"
+              << "  --persistent-zombie-instances  Try direct writes to the distant crowd's camera buffer\n"
               << "  --zombie-draw-distance M Additional camera cutoff at normal FOV (200 m; overview unlimited; 0 disables)\n"
               << "  --eyesight V        Player eyesight from 0.25 to 2.0 (default 1.0)\n"
               << "  --flashlight-shadows Enable nearby flashlight shadows (default off)\n"
@@ -2449,6 +2459,11 @@ int run(const Options& options) {
     renderer.setTreeCulling(options.treeCulling);
     renderer.setZombieCulling(options.zombieCulling);
     renderer.setZombieDistanceDetail(options.zombieDistanceDetail);
+    if (options.persistentZombieInstances && renderer.zombieCount()) {
+        if (renderer.setPersistentZombieInstances(true))
+            std::cout << "Using persistent buffers for distant zombie camera instances\n";
+        else std::cerr << "Persistent zombie buffers unavailable, using standard uploads\n";
+    }
     renderer.setZombieDrawDistance(options.zombieDrawDistance.value_or(options.zombieView ? 0.0f : 200.0f));
     app.vitals.attributes().setEyesight(options.eyesight);
     const bool playerEyesight = !options.zombieView || options.explicitEyesight;
@@ -2487,7 +2502,7 @@ int run(const Options& options) {
     renderer.setTreeShadows(options.treeShadows);
     renderer.setTreeCanopyShading(options.treeCanopyShading);
     renderer.setTreeDepthOrdering(options.treeDepthOrdering);
-    renderer.setTreeCardSplitting(options.treeCardSplitting);
+    renderer.setTreeCardShape(options.treeCardShape, options.shrubOutlines);
     renderer.setTreeNearestFiltering(options.treeNearestFiltering);
     renderer.setSunShadowResolution(options.sunShadowResolution);
     renderer.setTreeBillboardDistance(options.treeBillboardDistance);
@@ -3271,6 +3286,8 @@ int run(const Options& options) {
                           << " instanced draw calls\n";
     if (zombies) {
         const auto& stats = renderer.zombieRenderStats();
+        if (options.persistentZombieInstances)
+            std::cout << "Last zombie frame used " << stats.mappedInstances << " directly mapped instances\n";
         std::cout << "Zombie detail: camera LOD0/1/2/3 " << stats.cameraLevels[0] << '/' << stats.cameraLevels[1]
                   << '/' << stats.cameraLevels[2] << '/' << stats.cameraLevels[3]
                   << "; " << stats.cameraTriangles << " camera triangles, " << stats.shadowTriangles

@@ -288,6 +288,22 @@ timed frame in addition to the initial capture.
 See the [moving crowd comparison](benchmarks/zombie-camera-selection-2026-12-13.md#moving-characters)
 for the measured cost and street walk checks.
 
+Add `--compare-streaming` to alternate ordinary uploads and direct writes to a
+persistently mapped buffer in the same process. It requires OpenGL 4.4 or
+`GL_ARB_buffer_storage` and an ordinary camera list. It works with `--moving`
+or a partially wounded population. The harness checks the mapped count every
+frame, records CPU stage times and saves matching views before timing and at
+the end of the first round. See the [Radeon 660M results](benchmarks/zombie-instance-streaming-2026-12-20.md).
+
+Add `--compare-gpu-crowd` to compare standard rendering with an OpenGL 4.3
+compute and indirect draw prototype. The three variants rotate through every
+order. `gpu` publishes current poses for hit queries and `gpu-only` skips
+that feedback to measure the cost of rendering alone. Use intact actors
+and the ordinary camera pass. Both idle and `--moving` are supported.
+The benchmark checks every frame's commands after timing and tests all
+four mesh levels with a second camera. See the [GPU crowd measurements
+and limitations](benchmarks/zombie-gpu-crowd-2026-12-20.md).
+
 Optional `--wounded N` selects the separate `zombies-open-100k-wounded-v1`
 control. It gives the first N stable actor IDs a nonempty all-zero vertex mask,
 exercising wound rendering and the normal full-detail wounded mesh policy
@@ -785,6 +801,27 @@ GPU fence, and writes the result to `throughput.csv`. Add `--distant-cache`
 to enable the 1 km scenery cache on the same fixed 60 Hz timeline. The
 [live terrain and building comparison](benchmarks/live-town-2026-12-12.md)
 uses `tests/outdoor_views.txt` to include five daytime street-level cameras.
+
+Use `--compare-gpu-scenery --throughput` to compare the original renderer,
+GPU tree selection, GPU building occlusion and both trials together on
+OpenGL 4.3. Use a multiple of four rounds to balance order. The comparison
+uses daylight views with full-resolution terrain materials, terrain horizon
+and sun receiver culling. Add `--distant-cache` for the adaptive 1 km cache
+or `--turn` for a 90°/s turn. The harness writes `gpu-scenery.csv` with
+tree levels, shadow counts, skipped building geometry and exact color and
+depth checks outside the timed blocks. See the [Radeon 660M scenery
+results](benchmarks/gpu-scenery-2026-12-20.md).
+
+Use `--compare-tree-cards --throughput` for standard split cards, tighter
+rectangles and polygon outlines. Add `--gpu-trees` to repeat each shape
+with GPU selection in the same process on OpenGL 4.3. Use six rounds for
+either tree comparison. Run `--compare-shrub-cards --throughput` separately
+in multiples of four rounds to isolate tree outlines, shrub outlines and
+both together. Each comparison accepts `--tree-wind`, `--turn` and
+`--distant-cache`. The untimed `tree-cards.csv` records tree levels, sun
+casters, triangles and changes in color and depth relative to the split
+cards. Strong pixels have at least one RGB channel change of 16 or more
+on the 0–255 scale. See the [card outline measurements and commands](benchmarks/forest-card-outlines-2026-12-20.md).
 
 Add `--building-appearance` to prepare facade weathering, roofs and window
 finishes as the viewer does. The default still loads the raw map for

@@ -15,4 +15,6 @@ GLuint createShaderProgram(const std::filesystem::path& vertexPath,
                            std::string_view definitions = {},
                            std::initializer_list<const char*> feedback = {});
 
+GLuint createComputeProgram(const std::filesystem::path& path);
+
 } // namespace viewer
