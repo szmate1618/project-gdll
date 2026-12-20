@@ -32,7 +32,7 @@ layout(location = 4) in mat4 aInstanceModel;
 // Vehicle bodies: paint (xyz), brake/reverse then eight two-bit panels (w).
 layout(location = 8) in vec4 aInstanceInfo;
 #endif
-layout(location = 9) in float aAnimationFrame;
+layout(location = 9) in float aAnimationFrame; // Published clip-local frame in [0, count).
 layout(location = 10) in vec2 aSkinningAndStep; // Live skinning, stepped animation.
 layout(location = 11) in vec2 aBoneAndStains; // Palette offset, packed regional stain levels.
 layout(location = 12) in uvec4 aJoints0;
@@ -55,19 +55,24 @@ const bool uShadowPass = false;
 uniform bool uShadowPass;
 #endif
 #if !TOWN_GEOMETRY
-#ifdef TREE_CARDS
+#if defined(ACTOR_EYESIGHT) || defined(ACTOR_INSTANCES)
+const bool uInstanced = true;
+const bool uAnimated = true;
+uniform bool uUnlit;
+#elif defined(TREE_CARDS)
 const bool uInstanced = true;
 const bool uUnlit = true;
+const bool uAnimated = false;
 #else
 uniform bool uInstanced;
 uniform bool uUnlit;
-#endif
-#if defined(TREE_CARDS) || defined(SOLID_VEHICLE)
+#ifdef SOLID_VEHICLE
 const bool uAnimated = false;
 #else
 uniform bool uAnimated;
 #endif
-#ifdef SOLID_VEHICLE
+#endif
+#if defined(SOLID_VEHICLE) || defined(ACTOR_EYESIGHT) || defined(ACTOR_INSTANCES)
 const bool uTreeCanopyShading = false;
 const int uTreeBillboardMode = 0;
 #else
@@ -77,10 +82,13 @@ uniform int uTreeBillboardMode; // 0 authored, 1 root-yaw side card, 2 eye-facin
 uniform vec3 uTreeBillboardPivot;
 uniform vec3 uEye;
 uniform samplerBuffer uAnimation;
-uniform float uAnimationFrame;
 uniform int uAnimationCount;
 uniform int uAnimationVertices;
+#ifdef BAKED_ACTORS
+const bool uSkinningEnabled = false;
+#else
 uniform bool uSkinningEnabled;
+#endif
 uniform samplerBuffer uSkinningBones;
 uniform int uSkinningBoneCount;
 #endif
@@ -217,24 +225,24 @@ void main() {
         position = skinnedPosition.xyz;
         if (!uShadowPass) normal = normalize(skinnedNormal);
     } else if (uAnimated) {
-        int count = aInstanceInfo.z > 0.0 ? int(aInstanceInfo.z) : uAnimationCount;
         int offset = int(aInstanceInfo.y);
-        float frame = aAnimationFrame >= 0.0 ? aAnimationFrame :
-            mod(uAnimationFrame + aInstanceInfo.x * float(count), float(count));
-        int localFirst = int(floor(frame));
-        int first = offset + localFirst;
-        int second = offset + (localFirst + 1) % count;
-        int a = 2 * (first * uAnimationVertices + gl_VertexID);
-        int b = 2 * (second * uAnimationVertices + gl_VertexID);
+        int localFirst = int(aAnimationFrame);
+        int a = 2 * ((offset + localFirst) * uAnimationVertices + gl_VertexID);
         position = texelFetch(uAnimation, a).xyz;
         if (!uShadowPass) normal = texelFetch(uAnimation, a + 1).xyz;
         if (aSkinningAndStep.y < 0.5) {
-            position = mix(position, texelFetch(uAnimation, b).xyz, fract(frame));
-            if (!uShadowPass) normal = mix(normal, texelFetch(uAnimation, b + 1).xyz, fract(frame));
+            int count = aInstanceInfo.z > 0.0 ? int(aInstanceInfo.z) : uAnimationCount;
+            int next = localFirst + 1;
+            int second = offset + (next == count ? 0 : next);
+            int b = 2 * (second * uAnimationVertices + gl_VertexID);
+            position = mix(position, texelFetch(uAnimation, b).xyz, fract(aAnimationFrame));
+            if (!uShadowPass) normal = mix(normal, texelFetch(uAnimation, b + 1).xyz, fract(aAnimationFrame));
         }
         if (!uShadowPass) normal = normalize(normal);
     }
-    mat4 model = uInstanced ? aInstanceModel * uModel : uModel;
+    // Actor poses already include the asset transform. Tree cards still need their node matrix.
+    mat4 model = uModel;
+    if (uInstanced) model = uAnimated ? aInstanceModel : aInstanceModel * uModel;
 #else
     mat4 model = uModel;
 #endif

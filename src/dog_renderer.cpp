@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
-#include <glm/gtc/type_ptr.hpp>
 
 namespace viewer {
 std::optional<DogShotTrace> Renderer::traceDogShot(glm::vec3 origin, glm::vec3 direction, const CollisionWorld& world) const {
@@ -98,15 +97,17 @@ void Renderer::drawDogs(ZombiePass pass) {
     if (!dogSource_ || dogBatches_.empty()) return;
     // The camera's unwounded program and the shadow program are already lit by
     // the caller. Dogs have independent geometry/animation/instance buffers.
-    if (pass == ZombiePass::Camera) selectReceiverShader(false, playerAttributes_.has_value());
-    else if (pass != ZombiePass::Surface) selectBasicShader(true);
+    if (pass == ZombiePass::Camera) {
+        const bool live = std::any_of(dogPalettes_.begin(), dogPalettes_.end(),
+            [](const auto& palette) { return palette->stats().needed; });
+        selectReceiverShader(live ? ActorMode::Mixed : ActorMode::Baked, playerAttributes_.has_value());
+    }
+    else if (pass != ZombiePass::Surface) selectBasicShader();
     glUniform1i(zombieSaturationRampLocation_, GL_FALSE);
     glUniform1i(instancedLocation_,GL_TRUE); glUniform1i(animatedLocation_,GL_TRUE);
     glUniform1i(animationLocation_,1); glUniform1i(skinningLocation_,GL_FALSE);
     glUniform1i(skinningBonesLocation_,2);
     glUniform1i(zombieCullBackfacesLocation_,GL_FALSE);
-    const glm::mat4 identity(1);
-    glUniformMatrix4fv(modelLocation_,1,GL_FALSE,glm::value_ptr(identity));
     for (std::size_t asset = 0; asset < dogBatches_.size(); ++asset) for (auto& geometry : dogBatches_[asset]) {
         const auto& visible = pass == ZombiePass::Surface ? geometry.earlyCameraInstances :
             pass == ZombiePass::Camera ? geometry.cameraInstances :

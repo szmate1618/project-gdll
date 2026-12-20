@@ -382,15 +382,16 @@ void Renderer::release() noexcept {
     glDeleteTextures(1, &treeRecordTexture_);
     glDeleteBuffers(1, &treeRecordBuffer_);
     glDeleteProgram(indexedTreeDepth_.program);
+    glDeleteProgram(indexedTreeShadow_.program);
     glDeleteProgram(indexedTreeColor_.program);
     glDeleteFramebuffers(1, &framebuffer_);
     glDeleteTextures(1, &colorBuffer_);
     glDeleteRenderbuffers(1, &depthBuffer_);
     glDeleteFramebuffers(1, &overlayFramebuffer_);
     glDeleteRenderbuffers(1, &overlayColor_);
-    if (healthyZombieProgram_) glDeleteProgram(healthyZombieProgram_);
-    for (const auto program : eyesightActorPrograms_) glDeleteProgram(program);
-    eyesightActorPrograms_ = {};
+    for (const auto& actor : bakedActors_) glDeleteProgram(actor.id);
+    for (const auto& actor : mixedActors_) glDeleteProgram(actor.id);
+    glDeleteProgram(woundedEyesight_.id);
     if (townProgram_) glDeleteProgram(townProgram_);
     if (daylightTownProgram_) glDeleteProgram(daylightTownProgram_);
     if (daylightBuildingProgram_) glDeleteProgram(daylightBuildingProgram_);
@@ -398,7 +399,7 @@ void Renderer::release() noexcept {
     wetAsphalt_.reset();
     if (treeProgram_) glDeleteProgram(treeProgram_);
     if (program_) glDeleteProgram(program_);
-    healthyZombieProgram_ = townProgram_ = daylightTownProgram_ = treeProgram_ = activeBasicProgram_ = program_ = 0;
+    townProgram_ = daylightTownProgram_ = treeProgram_ = activeBasicProgram_ = program_ = 0;
 }
 
 const Material& Renderer::material(const ModelGPU& model, int index) const {
@@ -630,43 +631,38 @@ void Renderer::setStreetlights(const std::filesystem::path& poles) {
 void Renderer::setPlayerAttributes(const PlayerAttributes& attributes) {
     if (!playerAttributes_) {
         // Compile before measured frames or the first player camera draw.
-        selectBasicShader(false, true);
-        selectBasicShader(true, true);
+        selectReceiverShader(ActorMode::Baked, true);
+        selectReceiverShader(ActorMode::Mixed, true);
+        selectReceiverShader(ActorMode::Wounded, true);
     }
     playerAttributes_ = attributes;
 }
 
-void Renderer::selectBasicShader(bool wounds, bool actorEyesight) {
-    if (actorEyesight) {
-        const std::size_t variant = wounds ? 1 : 0;
-        auto& program = eyesightActorPrograms_[variant];
-        if (!program) {
-            program = createShaderProgram(shaderDirectory_ / "basic.vert", shaderDirectory_ / "basic.frag",
-                wounds ? "#define ACTOR_EYESIGHT 1" : "#define ACTOR_EYESIGHT 1\n#define ZOMBIE_WOUNDS 0");
-            eyesightActorUniforms_[variant] = BasicShaderUniforms(program);
-            eyesightActorLocations_[variant] = glGetUniformLocation(program, "uActorEyesight");
-        }
-        bindBasicProgram(program, eyesightActorUniforms_[variant]);
-        return;
+GLint Renderer::selectReceiverShader(ActorMode mode, bool actorEyesight) {
+    const bool wounds = mode == ActorMode::Wounded;
+    if (streetlightFrame_) {
+        // Streetlit vehicles share the non-eyesight receiver with animated actors.
+        const auto& surface = streetlightFrame_->surface(shaderDirectory_, wounds, actorEyesight);
+        bindBasicProgram(surface.program.id(), surface.uniforms);
+        return surface.eyesight;
     }
-    if (!wounds && !healthyZombieProgram_) {
-        healthyZombieProgram_ = createShaderProgram(shaderDirectory_ / "basic.vert", shaderDirectory_ / "basic.frag",
-                                                    "#define ZOMBIE_WOUNDS 0");
-        try {
-            healthyZombieUniforms_ = BasicShaderUniforms(healthyZombieProgram_);
-        } catch (...) {
-            glDeleteProgram(healthyZombieProgram_);
-            healthyZombieProgram_ = 0;
-            throw;
-        }
+    if (wounds && !actorEyesight) {
+        selectBasicShader();
+        return -1;
     }
-    bindBasicProgram(wounds ? program_ : healthyZombieProgram_, wounds ? woundUniforms_ : healthyZombieUniforms_);
-}
-
-void Renderer::selectReceiverShader(bool wounds, bool actorEyesight) {
-    if (!streetlightFrame_) return selectBasicShader(wounds, actorEyesight);
-    const auto& surface = streetlightFrame_->surface(shaderDirectory_, wounds, actorEyesight);
-    bindBasicProgram(surface.program.id(), surface.uniforms);
+    auto& shader = wounds ? woundedEyesight_ :
+        (mode == ActorMode::Baked ? bakedActors_ : mixedActors_)[actorEyesight];
+    if (!shader.id) {
+        std::string defines = "#define ACTOR_INSTANCES 1\n";
+        if (actorEyesight) defines += "#define ACTOR_EYESIGHT 1\n";
+        if (!wounds) defines += "#define ZOMBIE_WOUNDS 0\n";
+        if (mode == ActorMode::Baked) defines += "#define BAKED_ACTORS 1\n";
+        shader.id = createShaderProgram(shaderDirectory_ / "basic.vert", shaderDirectory_ / "basic.frag", defines);
+        shader.uniforms = BasicShaderUniforms(shader.id);
+        shader.eyesight = glGetUniformLocation(shader.id, "uActorEyesight");
+    }
+    bindBasicProgram(shader.id, shader.uniforms);
+    return shader.eyesight;
 }
 
 bool Renderer::canSpecializeTerrain() const {
@@ -736,7 +732,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     treeViewEye_ = camera.position();
     treeViewForward_ = camera.direction();
     treeBillboardsForFrame_ = camera.viewMode() == Camera::ViewMode::original && treeBillboardDistance_ > 0;
-    selectBasicShader(true);
+    selectBasicShader();
     forestViewRange_ = oldForestDistance_ > 0 && camera.viewMode() == Camera::ViewMode::original
         ? oldForestVisibility_.rangeAt(camera.position()) : std::nullopt;
     if (forestViewRange_) forestViewRange_->radius = oldForestDistance_;
@@ -867,32 +863,32 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     streetlightFrame_ = lamps && streetlights_->prepare(camera.position(),
         glm::smoothstep(0.f, .08f, -lighting.sun.direction.y), animationSeconds) ? streetlights_.get() : nullptr;
     if (streetlightFrame_) streetBinding.emplace(*streetlightFrame_);
-    const auto prepareReceiver = [&](bool wounds, bool actor) {
-        GLint eyesight = eyesightActorLocations_[wounds ? 1 : 0];
-        if (streetlightFrame_) {
-            const auto& surface = streetlightFrame_->surface(shaderDirectory_, wounds, actor);
-            bindBasicProgram(surface.program.id(), surface.uniforms);
-            surface.program.apply(*streetlightFrame_);
-            eyesight = surface.eyesight;
-        } else selectBasicShader(wounds, actor);
+    const auto prepareReceiver = [&](ActorMode mode, bool eyesight) {
+        const auto location = selectReceiverShader(mode, eyesight);
+        if (streetlightFrame_)
+            streetlightFrame_->surface(shaderDirectory_, mode == ActorMode::Wounded, eyesight).program.apply(*streetlightFrame_);
         prepareCameraProgram();
-        if (actor) {
-            glUniform3f(eyesight, actorEyesight_.saturation, actorEyesight_.opaqueDistance,
+        if (eyesight) {
+            glUniform3f(location, actorEyesight_.saturation, actorEyesight_.opaqueDistance,
                         actorEyesight_.invisibleDistance);
             glUniform1f(actorFogScaleLocation_, actorEyesight_.fogScale);
         }
     };
     const bool actors = !zombieBatches_.empty() || !dogBatches_.empty();
-    if (actors && playerAttributes_) {
-        prepareReceiver(false, true);
-        if (!zombieBatches_.empty()) prepareReceiver(true, true);
+    const bool eyesight = playerAttributes_.has_value();
+    if (actors) {
+        prepareReceiver(ActorMode::Baked, eyesight);
+        // A palette request covers the camera/shadow union, including settled poses.
+        // No per-instance rescan is needed to prepare the mixed program.
+        if (!streetlightFrame_ && (zombiePaletteStats_.needed ||
+            std::any_of(dogPalettes_.begin(), dogPalettes_.end(), [](const auto& p) { return p->stats().needed; })))
+            prepareReceiver(ActorMode::Mixed, eyesight);
+        if (!zombieBatches_.empty() && (eyesight || streetlightFrame_))
+            prepareReceiver(ActorMode::Wounded, eyesight);
     }
-    // Vehicles share the ordinary unwounded camera program when lit.
-    if ((actors && !playerAttributes_) || (streetlightFrame_ && vehicleSource_))
-        prepareReceiver(false, false);
-    if (streetlightFrame_ && !playerAttributes_ && !zombieBatches_.empty())
-        prepareReceiver(true, false);
-    if (activeBasicProgram_ != program_) selectBasicShader(true);
+    if (streetlightFrame_ && vehicleSource_ && (!actors || eyesight))
+        prepareReceiver(ActorMode::Mixed, false);
+    if (activeBasicProgram_ != program_) selectBasicShader();
     applyLighting(camera, shadowView, lighting, atmosphere, flashlight, flashlightCasting);
     std::optional<RainRenderer::PuddleBinding> puddleMap;
     if (wetAsphalt_ && weather_.roadWetness > 0) {
@@ -902,7 +898,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         glUniform2f(road.wetness, weather_.roadWetness, weather_.rain);
         if (wetAsphalt_->puddles)
             puddleMap.emplace(*rain_, camera.position(), road.shelterMap, road.shelter, road.time, animationSeconds);
-        selectBasicShader(true);
+        selectBasicShader();
     }
     backgroundSrgb_ = atmosphere.backgroundSrgb();
     const auto prepareTownShader = [&](bool opaqueTerrain = false) {
@@ -925,7 +921,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         if (cachedTerrainShader_ && canSpecializeTerrain()) prepareTownShader(true);
         if (!opaqueScene_.empty() || !transparentScene_.empty() || (partitionedScenery_ && !nearOpaqueScene_.empty()))
             prepareTownShader();
-        selectBasicShader(true);
+        selectBasicShader();
     };
     if (cacheRequested && !deferTown) gatherCachedTown(nullptr, nullptr);
     const bool cache = cacheRequested && (deferTown || hasDistantStatic(camera, projection));
@@ -955,7 +951,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                     const bool ridge = terrainHorizon_->prepare(camera.position(), camera.direction(), start);
                     gatherCachedTown(ridge ? terrainHorizon_ : nullptr, nullptr, sparseCapture_ ? sceneryOcclusion_ : nullptr);
                 }
-                selectBasicShader(true);
+                selectBasicShader();
                 materialState_.reset();
                 staticPass_ = StaticPass::Far;
                 sceneStats_.drawCalls = 0;
@@ -1006,7 +1002,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     glDepthMask(GL_TRUE);
     if (!vegetationStats_.active || vegetationStats_.refreshed)
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    selectBasicShader(true);
+    selectBasicShader();
     // Filter indoor occlusion after the near/far split to preserve far captures.
     const auto* cachedVisibility=cache && occlusion && (occlusion->hiddenItems || occlusion->portalVisibility)
         ? occlusion : nullptr;
@@ -1044,7 +1040,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             prepareSurface(surfaces->actors);
             glUniform3f(surfaces->eyesight, playerAttributes_ ? actorEyesight_.saturation : 1.f,
                         actorEyesight_.opaqueDistance, actorEyesight_.invisibleDistance);
-            if (hasEarlyCrowd_) drawZombies(animationSeconds, ZombiePass::Surface);
+            if (hasEarlyCrowd_) drawZombies(ZombiePass::Surface);
             drawDogs(ZombiePass::Surface);
         }
     } else if (hasEarlyCrowd_) {
@@ -1058,7 +1054,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                         actorEyesight_.invisibleDistance);
             glUniform1f(actorFogScaleLocation_, actorEyesight_.fogScale);
             if (buffer) buffer->begin(width_, height_, triangles);
-            drawZombies(animationSeconds, ZombiePass::OpaqueCrowd);
+            drawZombies(ZombiePass::OpaqueCrowd);
             if (buffer) {
                 buffer->end(colorBuffer_);
                 bindBasicProgram(buffer->resolveProgram, buffer->resolveUniforms);
@@ -1066,8 +1062,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                 glUniform1f(actorFogScaleLocation_, actorEyesight_.fogScale);
                 buffer->resolve(view, gpuProjection);
             }
-        } else drawZombies(animationSeconds, ZombiePass::EarlyCamera);
-        selectBasicShader(true);
+        } else drawZombies(ZombiePass::EarlyCamera);
+        selectBasicShader();
     }
     // Write row and canopy depth before shading the terrain they hide.
     // The optional surface buffer owns its own depth until resolve.
@@ -1085,7 +1081,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     };
     const auto drawEarlyVegetation = [&](bool trees, bool volumes) {
         frame_stage_profile::Timer vegetation(frame_stage_profile::Stage::vegetation);
-        selectBasicShader(true);
+        selectBasicShader();
         if (trees) sceneStats_.treeCardOrder = early.cards;
         drawVegetation(trees, volumes);
     };
@@ -1244,7 +1240,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             ++sceneStats_.drawCalls;
         }
     }
-    selectBasicShader(true);
+    selectBasicShader();
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::vegetation);
         // A refresh used this same camera. Portal and indoor queries can have
@@ -1277,13 +1273,13 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         glDepthRange(0, 1);
         glDepthFunc(sceneReversedDepth ? GL_GREATER : GL_LESS);
         glDepthMask(GL_TRUE);
-        selectBasicShader(true);
+        selectBasicShader();
     }
     if (!playerAttributes_) {
-        drawZombies(animationSeconds);
+        drawZombies();
         drawDogs();
     }
-    selectBasicShader(true);
+    selectBasicShader();
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::props);
         drawFloorplans();
@@ -1293,7 +1289,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         drawWoundContents(projectionView);
         drawGrenades(projectionView);
 
-        if (streetlightFrame_ && vehicleSource_) selectReceiverShader(false, false);
+        if (streetlightFrame_ && vehicleSource_) selectReceiverShader(ActorMode::Mixed, false);
         else if (vehicleSource_ && daylightVehicleProgram_ && daylightTown_ && !insideSunShell_ &&
                  !forestViewRange_ && (!surfaces || !deferredGlass.empty())) {
             bindBasicProgram(daylightVehicleProgram_, daylightVehicleUniforms_);
@@ -1301,7 +1297,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         }
         if (surfaces) drawVehicleGlass(deferredGlass);
         else drawVehicles(projectionView);
-        if (activeBasicProgram_ != program_) selectBasicShader(true);
+        if (activeBasicProgram_ != program_) selectBasicShader();
     }
     if (drawOpaque) drawOpaque();
     // Actor eyesight blends over all opaque scenery using existing batches.
@@ -1311,11 +1307,11 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         glDepthMask(GL_TRUE);
         glEnable(GL_BLEND);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
-        drawZombies(animationSeconds);
+        drawZombies();
         drawDogs();
         glDisable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        selectBasicShader(true);
+        selectBasicShader();
     }
     streetlightFrame_ = nullptr;
     streetBinding.reset();
@@ -1364,7 +1360,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         applyLighting(camera,shadowView,lighting,atmosphere,flashlight,flashlightCasting);
         liquids_->draw(camera,float(width_)/float(height_),groundSource_->poses(),
                        groundSource_->liquidDrops(),groundSource_->liquidStains());
-        selectBasicShader(true);
+        selectBasicShader();
     }
     if (!transparentScene_.empty() || windowWorld_) {
         // A ground page can replace the program normally prepared with opaque town geometry.
@@ -1380,7 +1376,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         }
         drawWindowShards(camera.position());
         glDepthMask(GL_TRUE);
-        selectBasicShader(true);
+        selectBasicShader();
     }
     if (grips_ && groundSource_)
         grips_->draw(camera, float(width_) / float(height_), groundSource_->gripPreviews());

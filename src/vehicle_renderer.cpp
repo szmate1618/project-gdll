@@ -256,7 +256,7 @@ void Renderer::drawVehicleGlass(std::vector<VehicleGlass>& glass) {
     if (glass.empty()) return;
     const bool cutout=activeBasicProgram_==daylightVehicleProgram_ &&
         std::any_of(glass.begin(),glass.end(),[](const auto& g){return g.panels;});
-    if (cutout) selectBasicShader(true);
+    if (cutout) selectBasicShader();
     std::stable_sort(glass.begin(),glass.end(),[](const auto& a,const auto& b) {return a.distance > b.distance;});
     glUniform1i(animatedLocation_,GL_FALSE);
     glUniform1i(treeCanopyLocation_,GL_FALSE);
@@ -330,7 +330,7 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
         // A wheel cutout or alpha mask must still reject pixels before they write depth.
         const bool cutout = (mask || lod.masked || panels) && activeBasicProgram_ == daylightVehicleProgram_;
         if (cutout) {
-            selectBasicShader(true);
+            selectBasicShader();
             glUniform1i(animatedLocation_,GL_FALSE);
             glUniform1i(treeCanopyLocation_,GL_FALSE);
         }

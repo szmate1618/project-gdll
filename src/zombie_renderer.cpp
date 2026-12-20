@@ -22,7 +22,6 @@
 #include <new>
 #include <stdexcept>
 #include <type_traits>
-#include <glm/gtc/type_ptr.hpp>
 
 namespace viewer {
 namespace {
@@ -106,7 +105,7 @@ Renderer::ZombieGPUInstance Renderer::zombieGPUInstance(const AnimatedModel& ass
 void Renderer::uploadZombies(const ZombieLayer& zombies) {
     if (zombies.instances.empty()) return;
     if (animatedLocation_ < 0 || animationLocation_ < 0 || instancedLocation_ < 0 ||
-        animationFrameLocation_ < 0 || animationCountLocation_ < 0 || animationVerticesLocation_ < 0 ||
+        animationCountLocation_ < 0 || animationVerticesLocation_ < 0 ||
         skinningLocation_ < 0 || skinningBonesLocation_ < 0 || skinningBoneCountLocation_ < 0)
         throw std::runtime_error("Zombie rendering requires animation support in basic.vert");
     if (zombies.instances.size() > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()))
@@ -146,7 +145,6 @@ void Renderer::uploadZombies(const ZombieLayer& zombies) {
             source.animation.size() != source.model.primitives.size())
             throw std::runtime_error("Invalid baked zombie animation");
         batch.frameCount = static_cast<GLint>(source.frameCount);
-        batch.duration = source.duration;
         batch.count = static_cast<GLsizei>(instances[i].size());
         if (source.skeleton.size() > static_cast<std::size_t>(std::numeric_limits<GLint>::max()))
             throw std::runtime_error("Zombie skeleton has too many bones");
@@ -258,7 +256,6 @@ void Renderer::uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry&
                                     std::size_t capacity, GLint maximumTexels, bool severed) {
     geometry.skinningBoneCount = static_cast<GLint>(source.skeleton.size());
     geometry.frameCount = static_cast<GLint>(source.frameCount);
-    geometry.duration = source.duration;
     geometry.count = static_cast<GLsizei>(capacity);
     geometry.cameraInstances.reserve(capacity);
     geometry.shadowInstances.reserve(capacity);
@@ -861,16 +858,15 @@ std::size_t Renderer::ZombieGeometry::prepareEarlyRanges(EarlyRanges& ranges, bo
     return used;
 }
 
-void Renderer::drawZombies(double seconds, ZombiePass pass) {
+void Renderer::drawZombies(ZombiePass pass) {
     frame_stage_profile::Timer timer(frame_stage_profile::Stage::zombieDraws);
     const bool shadowPass = pass == ZombiePass::SunShadow || pass == ZombiePass::FlashlightShadow;
     if (zombieBatches_.empty()) return;
-    if (!std::isfinite(seconds) || seconds < 0) seconds = 0;
     if (zombieGpuCrowd_) {
         if (shadowPass || pass == ZombiePass::Camera) zombieGpuCrowd_->draw(shadowPass);
     } else {
-        if (!shadowPass) drawZombieGroup(seconds, pass, false);
-        if (shadowPass || pass == ZombiePass::Camera) drawZombieGroup(seconds, pass, true);
+        if (!shadowPass) drawZombieGroup(pass, false);
+        if (shadowPass || pass == ZombiePass::Camera) drawZombieGroup(pass, true);
     }
     if (zombieStream_ && pass == ZombiePass::Camera) zombieStream_->endFrame();
     glActiveTexture(GL_TEXTURE1);
@@ -893,19 +889,21 @@ void Renderer::setZombieInstanceUniforms(bool shadowPass) {
     glUniform1i(animatedLocation_, GL_TRUE);
     glUniform1i(animationLocation_, 1);
     glUniform1i(skinningBonesLocation_, 2);
-    const glm::mat4 identity(1);
-    glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(identity));
 }
 
-void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
+void Renderer::drawZombieGroup(ZombiePass pass, bool wounds) {
     const bool shadowPass = pass == ZombiePass::SunShadow || pass == ZombiePass::FlashlightShadow;
     const bool trial = pass == ZombiePass::OpaqueCrowd || pass == ZombiePass::Surface;
     auto* capture = pass == ZombiePass::OpaqueCrowd ? opaqueCrowd_->visibility.get() : nullptr;
     const bool forward = pass == ZombiePass::OpaqueCrowd && !capture;
-    if (shadowPass) selectBasicShader(wounds);
-    else if (!trial) selectReceiverShader(wounds, playerAttributes_.has_value());
-    setZombieInstanceUniforms(shadowPass);
+    if (shadowPass) selectBasicShader();
+    else if (wounds) selectReceiverShader(ActorMode::Wounded, playerAttributes_.has_value());
+    if (wounds || trial) setZombieInstanceUniforms(shadowPass);
+    std::optional<ActorMode> bound;
     for (auto& batch : zombieBatches_) {
+        // A single ragdoll or crossfade keeps the whole asset batch on the mixed path.
+        // Preserve instance order, including for direct writes into a mapped buffer.
+        const auto mode = batch.palettes->stats().needed ? ActorMode::Mixed : ActorMode::Baked;
         if (wounds) {
             glActiveTexture(GL_TEXTURE5);
             glBindTexture(GL_TEXTURE_BUFFER, batch.woundTexture);
@@ -934,11 +932,13 @@ void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
             const auto count = direct ? geometry.mappedCount : static_cast<GLsizei>(visible.size());
             if (!shadowPass && !closure) zombieVisibleCount_ += count;
             if (count == 0) continue;
+            if (!wounds && !trial && bound != mode) {
+                selectReceiverShader(mode, playerAttributes_.has_value());
+                setZombieInstanceUniforms(false);
+                bound = mode;
+            }
             const bool torsoBackfaces = !shadowPass && wounds && std::any_of(visible.begin(),visible.end(),
                 [](const auto& instance) { return instance.woundBase > 0; });
-            // Reduce in double precision before converting to float to preserve
-            // smooth playback even after the application has run for many hours.
-            const float frame = static_cast<float>(std::fmod(seconds, geometry.duration) / geometry.duration * geometry.frameCount);
             ZombieGeometry::EarlyRanges plan;
             const auto ranges = forward ? geometry.prepareEarlyRanges(plan, earlyCrowdStained_) : 1;
             if (direct) zombieRenderStats_.mappedInstances += count;
@@ -951,12 +951,16 @@ void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
                     const auto end = forward ? plan[r].end : count;
                     const auto length = end - begin;
                     const bool specialized = forward && plan[r].specialized;
-                    if (forward && specialized != (activeBasicProgram_ == opaqueCrowd_->program)) {
+                    if (forward && (specialized != (activeBasicProgram_ == opaqueCrowd_->program) ||
+                                    (!specialized && bound != mode))) {
                         glUniform1i(animatedLocation_, GL_FALSE);
                         glUniform1i(instancedLocation_, GL_FALSE);
                         if (specialized)
                             bindBasicProgram(opaqueCrowd_->program, opaqueCrowd_->uniforms);
-                        else selectReceiverShader(false, true);
+                        else {
+                            selectReceiverShader(mode, true);
+                            bound = mode;
+                        }
                         setZombieInstanceUniforms(false);
                     }
                     // GL 3.3 draws start at instance zero. Stream a split range
@@ -969,7 +973,6 @@ void Renderer::drawZombieGroup(double seconds, ZombiePass pass, bool wounds) {
                             glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(length * sizeof(ZombieGPUInstance)),
                                             visible.data() + begin);
                         }
-                        glUniform1f(animationFrameLocation_, frame);
                         glUniform1i(animationCountLocation_, geometry.frameCount);
                     }
                     glUniform1i(zombieTriangleOffsetLocation_, triangleOffset);

@@ -710,6 +710,13 @@ void renderHiddenLocomotionChanges() {
     const auto walking = colorPixels();
     if (instance.displayedAnimationFrame != 2.75f || instance.displayedAnimationClip != 1)
         throw std::runtime_error("Displayed walk pose must use locomotion time, independently of idle time");
+    // With no live palettes, the last walk sample must blend back to walk frame
+    // zero (height .2), not into the adjacent idle or run clips in the buffer.
+    const auto marker = glm::project(markerCenter(0, 0) + glm::vec3(0, .4f, 0), camera.view(),
+                                    camera.projection(float(width) / height), glm::vec4(0, 0, width, height));
+    const auto pixel = 3 * (int(marker.y) * width + int(marker.x));
+    if (walking.at(pixel) < 250 || walking.at(pixel + 1) > 2 || walking.at(pixel + 2) > 2)
+        throw std::runtime_error("Baked walk failed to interpolate across the clip boundary");
     instance.transform = glm::translate(glm::mat4(1), {100, 0, 0});
     layer.markRenderChanged(0);
     renderer.updateZombies(layer);

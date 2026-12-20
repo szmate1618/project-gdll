@@ -38,7 +38,7 @@ void Renderer::drawCachedVegetation(const glm::mat4& projectionView, bool reuseS
         vegetationStats_.drawCalls = cropStats_.drawCalls-before + treeStats_.drawCalls + forestStats_.drawCalls;
         forestStats_.volumes = forestStats_.drawCalls = 0;
         capturingVegetation_ = false;
-        selectBasicShader(true);
+        selectBasicShader();
     }
     vegetationCache_->transfer(framebuffer_,vegetationStats_.refreshed);
     liveVegetation_ = HorizontalVisibilityRange{{treeViewEye_.x,treeViewEye_.z},vegetationCache_->distance};

@@ -151,6 +151,7 @@ uniform float uAlphaCutoff;
 uniform float uMinifiedAlphaCutoff; // Zero keeps the material's fixed cutoff.
 uniform bool uShadows;
 uniform sampler2DShadow uShadowMap;
+uniform vec2 uShadowHalfTexel; // Half a texel in UV space for the square sun and flashlight maps.
 uniform mat4 uSunMatrix;
 uniform vec3 uEye;
 uniform vec3 uSunDirection;
@@ -279,12 +280,11 @@ float sunlightVisibility(float sunFacing, float distanceFromEye) {
     if (any(lessThan(coord, vec3(0.0))) || any(greaterThan(coord, vec3(1.0)))) return 1.0;
     // Slope-aware receiver bias complements polygon offset on the caster pass.
     float bias = max(0.00006, 0.0003 * (1.0 - sunFacing));
-    vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
     float visibility = 0.0;
     // Four hardware-filtered depth comparisons keep edges soft at low cost.
     for (int y = 0; y < 2; ++y)
         for (int x = 0; x < 2; ++x)
-            visibility += texture(uShadowMap, vec3(coord.xy + (vec2(x, y) - 0.5) * texel,
+            visibility += texture(uShadowMap, vec3(coord.xy + (vec2(x, y) * 2.0 - 1.0) * uShadowHalfTexel.x,
                                                     coord.z - bias));
     if (distanceFromEye <= uShadowFadeStart) return visibility * 0.25;
     float fade = smoothstep(uShadowFadeStart, uShadowDistance, distanceFromEye);
@@ -303,12 +303,11 @@ float flashlightVisibility(float facing, float distanceFromLight) {
     float near = uFlashlightShadowDistances.x;
     float far = uFlashlightShadowDistances.z;
     float bias = (far * near / (far - near)) * meters / (clip.w * max(clip.w - meters, near));
-    vec2 texel = 1.0 / vec2(textureSize(uFlashlightShadowMap, 0));
     float visibility = 0.0;
     for (int y = 0; y < 2; ++y)
         for (int x = 0; x < 2; ++x)
             visibility += texture(uFlashlightShadowMap,
-                vec3(coord.xy + (vec2(x, y) - 0.5) * texel, coord.z - bias));
+                vec3(coord.xy + (vec2(x, y) * 2.0 - 1.0) * uShadowHalfTexel.y, coord.z - bias));
     float fade = smoothstep(uFlashlightShadowDistances.y, far, distanceFromLight);
     return mix(visibility * 0.25, 1.0, fade);
 }
@@ -561,13 +560,22 @@ void groundGrain(inout vec3 color, inout vec3 normal, vec4 fine, bool grass, flo
 void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, vec2 dx, vec2 dy) {
     vec2 p = vWorldPosition.xz;
 #ifdef OPAQUE_TERRAIN
-    // The daylight terrain draw only uses grass. Sample before pixels diverge
-    // so hardware mip selection works for both cached and uncached ground.
     const bool grass = true;
-    vec4 fine = texture(uGroundTexture, p/1.4);
+    vec2 uvFine = p/1.4;
+#ifdef DEFER_GRASS_SAMPLE
+    // Differentiate the original scaled UV before any lanes leave the quad.
+    dx = dFdx(uvFine);
+    dy = dFdy(uvFine);
+#else
+    // Hardware mip selection was faster on the 660M even with the extra distant reads.
+    vec4 fine = texture(uGroundTexture, uvFine);
+#endif
 #else
     bool grass = uGroundSurface == 1;
     float scale = grass ? 1.4 : (uGroundSurface == 2 ? 4.7 : 2.15);
+    vec2 uvFine = p/scale;
+    dx /= scale;
+    dy /= scale;
 #endif
     if (distanceFromEye >= 65.0) return;
     float strength = 1.0 - smoothstep(25.0, 65.0, distanceFromEye);
@@ -583,8 +591,8 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
         // Reject empty texels and roads on a different level at this XZ.
         if (page.a > .001 && abs(16.0 * (page.a - .5) - (vWorldPosition.y - uGroundPage.y)) < .08) {
             color = page.rgb * page.rgb;
-#ifndef OPAQUE_TERRAIN
-            vec4 fine = textureGrad(uGroundTexture, p/scale, dx/scale, dy/scale);
+#if !defined(OPAQUE_TERRAIN) || defined(DEFER_GRASS_SAMPLE)
+            vec4 fine = textureGrad(uGroundTexture, uvFine, dx, dy);
 #endif
             groundGrain(color, normal, fine, grass, strength, 0.0);
             return;
@@ -599,8 +607,8 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
     // The town draws terrain before its fitted overlays. Skip the
     // expensive detail lookups beneath continuous road coverage.
     if (grass && (mask.x == 1.0 || (strength == 0.0 && mask == vec2(0.0)))) return;
-#ifndef OPAQUE_TERRAIN
-    vec4 fine = textureGrad(uGroundTexture, p/scale, dx/scale, dy/scale);
+#if !defined(OPAQUE_TERRAIN) || defined(DEFER_GRASS_SAMPLE)
+    vec4 fine = textureGrad(uGroundTexture, uvFine, dx, dy);
 #endif
     // Broad variation is band-limited at bake time. Roads can reuse the
     // sub-metre pattern already packed with their grit.
@@ -845,7 +853,7 @@ void main() {
     bool cavityInterior = !gl_FrontFacing && (wound & 2u) != 0u;
     if (!gl_FrontFacing && uZombieCullBackfaces && !cavityInterior) discard;
 #endif
-#if !defined(OPAQUE_TERRAIN) && !defined(OPAQUE_CROWD) && !defined(SURFACE_WRITE) && !defined(CROP_OPAQUE) && !defined(SOLID_VEHICLE)
+#if !defined(OPAQUE_TERRAIN) && !defined(OPAQUE_CROWD) && !defined(SURFACE_WRITE) && !defined(CROP_OPAQUE) && !defined(SOLID_VEHICLE) && !defined(TREE_CAMERA_DEPTH)
     if (uForestVisibility.z > 0.0) {
         vec2 offset = vWorldPosition.xz - uForestVisibility.xy;
         if (dot(offset, offset) > uForestVisibility.z * uForestVisibility.z) discard;

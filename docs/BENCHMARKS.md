@@ -239,6 +239,10 @@ cover the original grass texture alone.
 
 ## Required case: `zombies-open-100k-v1`
 
+The [OpenGL shader comparison](benchmarks/shader-instructions-2026-12-20.md)
+includes Radeon machine instruction counts, this crowd with idle and moving
+actors, and 20 fixed map views.
+
 This is a rendering stress case using all ten actual zombie characters and their
 three prepared mesh LODs. It builds a synthetic, flat **1,200 x 1,200 m** field in
 memory, places exactly **100,000 zombies** with the normal deterministic placement

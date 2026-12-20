@@ -293,7 +293,7 @@ void WorldShadingCache::fill(Renderer& r, int layer, glm::vec3 eye) {
     glEnable(GL_DEPTH_TEST);
     glFrontFace(GL_CCW);
     glBindVertexArray(0);
-    r.selectBasicShader(true);
+    r.selectBasicShader();
 }
 
 } // namespace viewer

@@ -25,13 +25,14 @@ struct BasicShaderUniforms {
     GLint groundFieldLocation_ = -1, groundCenterLocation_ = -1;
     GLint treeCanopyLocation_ = -1, treeBillboardModeLocation_ = -1, treeBillboardPivotLocation_ = -1;
     GLint treeWindSpanLocation_ = -1;
-    GLint animatedLocation_ = -1, animationLocation_ = -1, animationFrameLocation_ = -1;
+    GLint animatedLocation_ = -1, animationLocation_ = -1;
     GLint animationCountLocation_ = -1, animationVerticesLocation_ = -1;
     GLint skinningLocation_ = -1, skinningBonesLocation_ = -1, skinningBoneCountLocation_ = -1;
     GLint zombieWoundsLocation_ = -1, zombieTriangleOffsetLocation_ = -1, zombieCullBackfacesLocation_ = -1;
     GLint zombieSaturationRampLocation_ = -1;
     GLint actorFogScaleLocation_ = -1;
     GLint shadowPassLocation_ = -1, shadowsLocation_ = -1, shadowMapLocation_ = -1, sunMatrixLocation_ = -1;
+    GLint shadowHalfTexelLocation_ = -1;
     GLint eyeLocation_ = -1, sunDirectionLocation_ = -1, sunColorLocation_ = -1;
     GLint skyAmbientLocation_ = -1, groundAmbientLocation_ = -1;
     GLint shadowDistanceLocation_ = -1, shadowFadeLocation_ = -1;

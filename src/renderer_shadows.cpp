@@ -103,24 +103,24 @@ void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& project
         // All tree cards share the same unlit alpha mask, with or without wind.
         if (treeProgram_) {
             if (gpuTreesActive_) {
-                bindBasicProgram(indexedTreeDepth_.program, indexedTreeDepth_.uniforms);
-                glUniform1i(indexedTreeDepth_.records, 1);
+                bindBasicProgram(indexedTreeShadow_.program, indexedTreeShadow_.uniforms);
+                glUniform1i(indexedTreeShadow_.records, 1);
             } else bindBasicProgram(treeProgram_, treeUniforms_);
             applyBasicSamplersAndVisibility();
             glUniform1i(shadowPassLocation_, GL_TRUE);
             glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
             glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(projection));
             glUniform3fv(eyeLocation_, 1, glm::value_ptr(treeViewEye_));
-            const auto wind = gpuTreesActive_ ? indexedTreeDepth_.wind : treeWindLocation_;
+            const auto wind = gpuTreesActive_ ? indexedTreeShadow_.wind : treeWindLocation_;
             if (wind >= 0) glUniform3f(wind, float(seconds), maxTreeBend, weather_.wind);
             drawTrees(projectionView, true, temporal);
             if (pass == ZombiePass::SunShadow) sceneStats_.sunTrees = shadowTrees_.size();
-            selectBasicShader(true);
+            selectBasicShader();
         }
         drawForests(projectionView, true, temporal.forests);
     }
     if (zombieShadows_) {
-        drawZombies(seconds, pass);
+        drawZombies(pass);
         drawDogs(pass);
     }
     drawFloorplans();
@@ -191,6 +191,8 @@ void Renderer::applyLighting(const Camera& camera, const SunShadowView& shadowVi
     glUniform3fv(unlitLightLocation_, 1, glm::value_ptr(lighting.unlitColor));
     glUniform1i(flashlightShadowsLocation_, flashlightCasting);
     glUniform1i(flashlightShadowMapLocation_, 4);
+    glUniform2f(shadowHalfTexelLocation_, .5f / shadowMap_->resolution(),
+                .5f / NightLighting::flashlightShadowResolution);
     const auto flashlightMatrix = flashlight.projectionView();
     glUniformMatrix4fv(flashlightMatrixLocation_, 1, GL_FALSE, glm::value_ptr(flashlightMatrix));
     glUniform3fv(flashlightPositionLocation_, 1, glm::value_ptr(flashlight.position));

@@ -163,7 +163,7 @@ void SceneryAtlas::drawGroup(Renderer& r, const Group& group, const Capture& cap
         calls += r.treeStats_.drawCalls;
     }
     if (!group.forest.empty()) {
-        r.selectBasicShader(true);
+        r.selectBasicShader();
         matrices();
         glUniformMatrix4fv(r.modelLocation_, 1, GL_FALSE, glm::value_ptr(glm::mat4(1)));
         glUniformMatrix3fv(r.normalLocation_, 1, GL_FALSE, glm::value_ptr(glm::mat3(1)));

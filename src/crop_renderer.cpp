@@ -205,7 +205,7 @@ void Renderer::drawCropRows() {
         }
         cropStats_.strips += n;
     }
-    selectBasicShader(true);
+    selectBasicShader();
 }
 
 void Renderer::drawCropColumns(const glm::mat4& projectionView, const OcclusionView* occlusion) {
@@ -281,6 +281,6 @@ void Renderer::drawCropColumns(const glm::mat4& projectionView, const OcclusionV
         else if (day && i%2==0) draw(data.roofs);
         else draw(data.columns);
     }
-    selectBasicShader(true);
+    selectBasicShader();
 }
 } // namespace viewer

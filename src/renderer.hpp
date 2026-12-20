@@ -570,7 +570,6 @@ private:
         std::vector<GLint> vertexCounts;
         GLsizei count = 0;
         GLint frameCount = 0;
-        float duration = 0;
         GLsizei cameraCount = 0, earlyCameraCount = 0;
         // Only the lowest detail's regular camera list can use the current
         // segment. All other lists keep using the normal instance buffer.
@@ -707,13 +706,13 @@ private:
     std::size_t visibilityCaptureTriangles() const;
     std::unique_ptr<OpaqueCrowdPass> opaqueCrowd_;
     enum class ZombiePass { Camera, EarlyCamera, OpaqueCrowd, Surface, SunShadow, FlashlightShadow };
-    void drawZombies(double seconds, ZombiePass pass = ZombiePass::Camera);
+    void drawZombies(ZombiePass pass = ZombiePass::Camera);
     void uploadDogs(const DogLayer& dogs);
     void prepareDogDraws(const Frustum& camera, const Frustum* sun, const Frustum* flashlight,
                          const Camera& view, double seconds);
     void drawDogs(ZombiePass pass = ZombiePass::Camera);
     void releaseDogs() noexcept;
-    void drawZombieGroup(double seconds, ZombiePass pass, bool wounds);
+    void drawZombieGroup(ZombiePass pass, bool wounds);
     void setZombieInstanceUniforms(bool shadowPass);
     void drawSunShadows(const SunShadowView& shadowView, double seconds, const SunReceiverRegion* region,
                         const std::function<void(const glm::mat4&)>& drawNpcSunShadows);
@@ -736,8 +735,9 @@ private:
     // Material uniforms belong to the active program; texture is the unit-0 2D binding.
     // Culling/winding remain explicit because individual layers override them.
     std::optional<MaterialState> materialState_;
-    void selectBasicShader(bool wounds, bool actorEyesight = false);
-    void selectReceiverShader(bool wounds, bool actorEyesight);
+    enum class ActorMode { Baked, Mixed, Wounded };
+    void selectBasicShader() { bindBasicProgram(program_, woundUniforms_); }
+    GLint selectReceiverShader(ActorMode mode, bool actorEyesight);
     void selectTownShader();
     void bindBasicProgram(GLuint program, const BasicShaderUniforms& uniforms);
     void applyBasicSamplersAndVisibility();
@@ -763,8 +763,8 @@ private:
     std::unique_ptr<WorldShadingCache> worldShading_;
     TerrainMaterial terrainMaterial_ = TerrainMaterial::Adaptive;
     std::unique_ptr<TerrainShading> terrainShading_;
-    GLuint healthyZombieProgram_ = 0, townProgram_ = 0, activeBasicProgram_ = 0;
-    BasicShaderUniforms woundUniforms_, healthyZombieUniforms_, townUniforms_;
+    GLuint townProgram_ = 0, activeBasicProgram_ = 0;
+    BasicShaderUniforms woundUniforms_, townUniforms_;
     GLuint daylightTownProgram_ = 0;
     BasicShaderUniforms daylightTownUniforms_;
     GLuint daylightBuildingProgram_ = 0;
@@ -817,7 +817,7 @@ private:
         BasicShaderUniforms uniforms;
         GLint records = -1, wind = -1;
     };
-    IndexedTreeShader indexedTreeColor_, indexedTreeDepth_;
+    IndexedTreeShader indexedTreeColor_, indexedTreeDepth_, indexedTreeShadow_;
     GLuint treeRecordBuffer_ = 0, treeRecordTexture_ = 0;
     bool indexedTrees_ = false;
     std::unique_ptr<GroundDetail> groundDetail_;
@@ -825,9 +825,13 @@ private:
     GLint activeGroundSurface_ = -1;
     std::optional<PlayerAttributes> playerAttributes_;
     EyesightRenderSettings actorEyesight_;
-    std::array<GLuint, 2> eyesightActorPrograms_{};
-    std::array<BasicShaderUniforms, 2> eyesightActorUniforms_{};
-    std::array<GLint, 2> eyesightActorLocations_{{-1, -1}};
+    struct ActorProgram {
+        GLuint id = 0;
+        BasicShaderUniforms uniforms;
+        GLint eyesight = -1;
+    };
+    std::array<ActorProgram, 2> bakedActors_, mixedActors_; // Without and with player eyesight.
+    ActorProgram woundedEyesight_;
     int width_ = 0, height_ = 0;
     GLuint overlayFramebuffer_ = 0, overlayColor_ = 0;
     int overlayWidth_ = 0, overlayHeight_ = 0;

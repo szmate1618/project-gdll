@@ -35,7 +35,6 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     treeWindSpanLocation_ = glGetUniformLocation(program, "uTreeWindSpan");
     animatedLocation_ = glGetUniformLocation(program, "uAnimated");
     animationLocation_ = glGetUniformLocation(program, "uAnimation");
-    animationFrameLocation_ = glGetUniformLocation(program, "uAnimationFrame");
     animationCountLocation_ = glGetUniformLocation(program, "uAnimationCount");
     animationVerticesLocation_ = glGetUniformLocation(program, "uAnimationVertices");
     skinningLocation_ = glGetUniformLocation(program, "uSkinningEnabled");
@@ -54,6 +53,7 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     shadowPassLocation_ = glGetUniformLocation(program, "uShadowPass");
     shadowsLocation_ = glGetUniformLocation(program, "uShadows");
     shadowMapLocation_ = glGetUniformLocation(program, "uShadowMap");
+    shadowHalfTexelLocation_ = glGetUniformLocation(program, "uShadowHalfTexel");
     sunMatrixLocation_ = glGetUniformLocation(program, "uSunMatrix");
     eyeLocation_ = glGetUniformLocation(program, "uEye");
     forestVisibilityLocation_ = glGetUniformLocation(program, "uForestVisibility");

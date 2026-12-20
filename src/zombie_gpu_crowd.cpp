@@ -226,8 +226,8 @@ void ZombieGpuCrowd::publish() {
 
 void ZombieGpuCrowd::draw(bool shadow) {
     auto& r = renderer_;
-    if (shadow) r.selectBasicShader(true);
-    else r.selectReceiverShader(false, false);
+    if (shadow) r.selectBasicShader();
+    else r.selectReceiverShader(Renderer::ActorMode::Baked, false);
     r.setZombieInstanceUniforms(shadow);
     GLint previous = 0;
     glGetIntegerv(GL_DRAW_INDIRECT_BUFFER_BINDING, &previous);
@@ -255,7 +255,6 @@ void ZombieGpuCrowd::draw(bool shadow) {
                 stats.cameraLevels[level] += count;
                 r.zombieVisibleCount_ += count;
             }
-            glUniform1f(r.animationFrameLocation_, asset.idleFrameBase);
             glUniform1i(r.animationCountLocation_, geometry.frameCount);
             glUniform1i(r.zombieCullBackfacesLocation_, GL_FALSE);
             GLint triangles = 0;

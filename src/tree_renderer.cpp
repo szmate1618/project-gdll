@@ -121,7 +121,9 @@ void Renderer::uploadTreeRecords(const std::string& treeDefines) {
         shader.wind = glGetUniformLocation(shader.program, "uTreeWind");
     };
     compile(indexedTreeColor_, defines);
-    compile(indexedTreeDepth_, defines + "\n#define TREE_DEPTH 1");
+    // The camera prepass is unrestricted. GPU shadow casters can still need the forest cutoff.
+    compile(indexedTreeDepth_, defines + "\n#define TREE_DEPTH 1\n#define TREE_CAMERA_DEPTH 1");
+    compile(indexedTreeShadow_, defines + "\n#define TREE_DEPTH 1");
     glGenBuffers(1, &treeRecordBuffer_);
     glBindBuffer(GL_TEXTURE_BUFFER, treeRecordBuffer_);
     glBufferData(GL_TEXTURE_BUFFER, static_cast<GLsizeiptr>(treeRecords_.size() * sizeof(TreeGPUInstance)),
@@ -312,7 +314,7 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
     }
     glFrontFace(GL_CCW);
     glDisable(GL_CULL_FACE);
-    if (!shadowPass) selectBasicShader(true);
+    if (!shadowPass) selectBasicShader();
 }
 
 void Renderer::submitTreeBatches(bool indexed, bool shadowPass) {

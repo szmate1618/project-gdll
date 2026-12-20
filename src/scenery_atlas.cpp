@@ -273,7 +273,7 @@ bool SceneryAtlas::render(Renderer& r, glm::vec3 eye, const glm::mat4& view,
             r.selectTreeShader();
             restore();
         }
-        r.selectBasicShader(true);
+        r.selectBasicShader();
         restore();
         // The live town programs are prepared again after camera selection.
     }
@@ -281,7 +281,7 @@ bool SceneryAtlas::render(Renderer& r, glm::vec3 eye, const glm::mat4& view,
     glUniform3fv(eyeLocation_, 1, glm::value_ptr(eye));
     glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
     submit(composite_, atlas_, gpuProjection, quads_);
-    r.selectBasicShader(true);
+    r.selectBasicShader();
     r.materialState_.reset();
     return true;
 }
