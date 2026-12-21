@@ -1,4 +1,5 @@
 #include "scenery_panels.hpp"
+#include "building_geometry.hpp"
 
 #include <algorithm>
 #include <tuple>
@@ -12,12 +13,13 @@ struct Half { SceneryWall wall; unsigned missing; };
 }
 
 std::vector<SceneryWall> sceneryWalls(const Primitive& mesh, const glm::mat4& transform) {
+    const BuildingMeshView geometry(mesh);
     std::vector<Half> halves;
-    for (std::size_t i=0; i+2<mesh.indices.size(); i+=3) {
+    for (std::size_t i=0; i+2<geometry.indexCount(); i+=3) {
         glm::vec2 ends[3];
         float heights[3];
         for (int j=0; j<3; ++j) {
-            const auto p = transform * glm::vec4(mesh.vertices[mesh.indices[i+j]].position,1);
+            const auto p = transform * glm::vec4(geometry.indexedPosition(i+j),1);
             ends[j] = {p.x,p.z};
             heights[j] = p.y;
         }

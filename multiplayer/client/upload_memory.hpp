@@ -1,6 +1,7 @@
 #pragma once
 
 #include "scene.hpp"
+#include "building_geometry.hpp"
 
 #ifdef __GLIBC__
 #include <malloc.h>
@@ -30,8 +31,12 @@ inline void releaseClientUploadMemory(Scene& scene) {
         for (auto& mesh : parts.meshes) releasePixels(mesh.model);
 
 #ifdef __GLIBC__
-    // The loading bursts leave free pages inside the allocator's arenas.
-    // Return them before gameplay, outside the frame loop.
+    // Return the upload scratch pages before allocating the compact arrays.
+    malloc_trim(0);
+#endif
+    viewer::compactBuildingGeometry(scene.model);
+#ifdef __GLIBC__
+    // The original building buffers can now be returned before gameplay.
     malloc_trim(0);
 #endif
 }

@@ -1,4 +1,5 @@
 #include "camera_occlusion.hpp"
+#include "building_geometry.hpp"
 #include "floorplan_layer.hpp"
 
 #include <algorithm>
@@ -47,18 +48,19 @@ void CameraOcclusion::append(const Model& model, std::size_t id, std::size_t sou
     if (!std::isfinite(determinant) || determinant==0) return;
     const auto max=std::numeric_limits<float>::max();
     Surface surface{source,mat && mat->doubleSided,{glm::vec3(max),glm::vec3(-max)},{},{}};
+    const BuildingMeshView geometry(mesh);
     const auto triangle=[&](std::size_t first) {
         Tri t;
-        for(int i=0;i<3;++i) t[i]=glm::vec3(draw.transform*glm::vec4(mesh.vertices[mesh.indices[first+i]].position,1));
+        for(int i=0;i<3;++i) t[i]=glm::vec3(draw.transform*glm::vec4(geometry.indexedPosition(first+i),1));
         // Map draws switch OpenGL winding on reflection. Streamed floorplan
         // draws use the world-space winding directly.
         if (source != interiorSource && determinant < 0) std::swap(t[1],t[2]);
         return t;
     };
-    for (std::size_t i=0;i+2<mesh.indices.size();i+=3) {
+    for (std::size_t i=0;i+2<geometry.indexCount();i+=3) {
         const auto t=triangle(i);
         Face f{{t[0],t[1],t[2],t[2]},3};
-        if (i+5<mesh.indices.size() && merge(t,triangle(i+3),f.points)) { f.count=4; i+=3; }
+        if (i+5<geometry.indexCount() && merge(t,triangle(i+3),f.points)) { f.count=4; i+=3; }
         else f.points={t[0],t[1],t[2],t[2]};
         auto lo=f.points[0],hi=lo;
         for (int j=1;j<f.count;++j) { lo=glm::min(lo,f.points[j]); hi=glm::max(hi,f.points[j]); }

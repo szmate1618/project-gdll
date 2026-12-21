@@ -1,4 +1,5 @@
 #include "building_shell.hpp"
+#include "building_geometry.hpp"
 #include "house_floorplan.hpp"
 #include "house_polygon.hpp"
 #include <algorithm>
@@ -12,11 +13,11 @@ std::vector<Face> faces(const Model& model, const std::vector<std::size_t>& draw
     std::vector<Face> result;
     for (const auto index : draws) {
         const auto& draw = model.draws.at(index);
-        const auto& mesh = model.primitives.at(draw.primitive);
-        for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        const BuildingMeshView mesh(model.primitives.at(draw.primitive));
+        for (std::size_t i = 0; i + 2 < mesh.indexCount(); i += 3) {
             Face face;
             for (int j = 0; j < 3; ++j)
-                face[j] = glm::vec3(draw.transform * glm::vec4(mesh.vertices.at(mesh.indices[i + j]).position, 1));
+                face[j] = glm::vec3(draw.transform * glm::vec4(mesh.indexedPosition(i + j), 1));
             result.push_back(face);
         }
     }

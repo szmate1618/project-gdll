@@ -1,4 +1,5 @@
 #include "house_fixture.hpp"
+#include "building_geometry.hpp"
 #include "floorplan_layer.hpp"
 #include "door_layer.hpp"
 #include "door_interaction.hpp"
@@ -266,6 +267,15 @@ void activationOrder() {
     viewer::DoorLayer a(viewer::prepareDoorPanels(model), physicsA), b(viewer::prepareDoorPanels(modelB), physicsB);
     viewer::CollisionWorld collisionA(model, {}, &a), collisionB(modelB, {}, &b);
     viewer::FloorplanLayer plansA(model, a, collisionA), plansB(modelB, b, collisionB);
+    // The client activates interiors after it has discarded the upload arrays.
+    viewer::compactBuildingGeometry(modelB);
+    const viewer::CollisionWorld rebuilt(modelB, {}, &b);
+    const auto source = collisionB.staticFaces({-10,-1,-10}, {70,10,10});
+    const auto packed = rebuilt.staticFaces({-10,-1,-10}, {70,10,10});
+    require(!source.empty() && source.size() == packed.size(), "Lost exterior collision geometry after upload");
+    for (std::size_t i = 0; i < source.size(); ++i)
+        require(source[i].index == packed[i].index && source[i].vertices == packed[i].vertices,
+                "Compaction changed an exterior wall, roof or cut doorway");
     a.setAngle(0, .6f); a.setAngle(2, .6f); b.setAngle(0, .6f); b.setAngle(2, .6f);
     plansA.update({a.panel(0).center}); plansB.update({b.panel(2).center});
     require(a.present(4) && !a.present(20) && !b.present(4) && b.present(20),

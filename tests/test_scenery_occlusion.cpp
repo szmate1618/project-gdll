@@ -1,4 +1,5 @@
 #include "building_visibility.hpp"
+#include "building_geometry.hpp"
 #include "scenery_occlusion.hpp"
 #include "scenery_panels.hpp"
 #include "terrain_horizon.hpp"
@@ -100,6 +101,7 @@ void visibility() {
     const ModelVisibility visibility(model);
     const TerrainHorizon terrain(model);
     SceneryOcclusion scalar(model,true), automatic(model);
+    compactBuildingGeometry(model);
     require(!scalar.avx2(),"Forced scalar path ignored");
     for (auto* mask:{&scalar,&automatic}) {
         require(mask->prepare(visibility,terrain,{},glm::mat4(1),projection,250,960,540,SceneryStage::Merged),

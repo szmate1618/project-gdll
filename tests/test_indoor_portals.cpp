@@ -1,4 +1,5 @@
 #include "indoor_portal_builder.hpp"
+#include "building_geometry.hpp"
 #include "house_floorplan.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <iostream>
@@ -96,6 +97,8 @@ void run() {
     panel(glass,-8,-.8f,.8f,.75f,2.45f);
     scene.draws.push_back({1,glm::mat4(1),scene.draws.front().name});
     const ModelVisibility map(scene);
+    compactBuildingGeometry(scene);
+    require(bool(scene.primitives.front().buildingGeometry), "Expected compact facade geometry");
     auto building=buildIndoorPortals(plan,scene,map);
     require(bool(building),"A small multi-room building must prepare from its own geometry");
     const auto projection=glm::perspective(glm::radians(70.f),1.4f,.1f,500.f);

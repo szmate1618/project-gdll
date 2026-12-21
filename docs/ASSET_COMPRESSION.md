@@ -53,7 +53,9 @@ for external references before loading the decoded GLB.
 In the checkout `output/godollo.glb` opens the original when both files
 exist. Pass `output/godollo.glb.zst` explicitly to exercise compressed
 loading. A logical `.glb` path also works in a compressed-only install.
-The map uses the same geometry and precision in memory after loading.
+The map decoder restores the original geometry. The graphical client can
+then [compact resident geometry](#resident-collision-and-building-geometry)
+after GPU upload.
 
 The [vegetation baker](../tools/prepare_vegetation.cpp) stores each tree,
 shrub and forest image beside its source in `<source>.vegetation/`. A
@@ -95,6 +97,29 @@ Missing or stale files fall back per mesh, with a warning for invalid files.
 The packager rejects stale files. Prepared bytes stay outside the multiplayer
 fingerprint. Bump the format version when changing clip sampling, closure
 geometry or packing in a way that invalidates existing files.
+
+## Resident collision and building geometry
+
+These are runtime layout changes. The same asset pack works with both
+layouts. All static collision and building geometry stays resident.
+
+* [CollisionWorld](../src/collision_world.cpp) keeps the original float
+  positions and face normals. The spatial index stores bounds per node.
+  Triangle and trunk bounds are temporary during construction and computed
+  from the original coordinates for candidates at query time. Each internal node's
+  left child immediately follows it. A leaf stores a range of triangles
+  in traversal order. Physics and breakable windows still receive the
+  original face IDs. The client, standalone viewer and server share this code.
+* The [graphical client](../multiplayer/client/upload_memory.hpp) replaces
+  CPU buffers for walls, roofs, windows and doors after GPU upload.
+  [BuildingMeshView](../src/building_geometry.hpp) reads both layouts.
+  It preserves full-precision positions and triangle order. Finished walls
+  share bit-identical normals within each mesh so the wall shading cache can
+  be toggled later. UVs and vertex colors remain on the GPU. Shared meshes
+  and meshes with more than 65,536 vertices keep the original arrays.
+  The compact buffers share a scene-lifetime arena. A copy of a compact
+  primitive keeps that arena alive. Load the original model for a new upload.
+  This conversion adds no streaming, distance thresholds or asset reads.
 
 ## Client measurements
 
@@ -165,3 +190,51 @@ The 140 files (10 original models, 30 LoDs and 100 severed meshes) add
 exactly. The original and prepared `test_zombie_renderer` captures matched
 byte for byte for idle, walking, running and ragdolls. The scene fingerprint
 matched across all builds for each population.
+
+### Resident geometry measurements
+
+The starting client already had prepared animations, on-demand draw
+buffers, BC3 vegetation and the compressed map. A fresh comparison used
+the same packaged town, loopback server and sampling procedure as above.
+All runs used the Linux Release client on the Radeon 660M at 1280×720.
+The figures exclude the server process. Each population includes another
+10,000 interior slots. Scene fingerprints matched within each population.
+
+| Outdoor zombies | Client layout | Runs | Spawn (s) | Peak RSS (MiB) | Gameplay RSS (MiB) | Gameplay PSS (MiB) |
+|---:|---|---:|---:|---:|---:|---:|
+| 100 | Original | 3 | 12.63 | 1565.2 | 1565.2 | 1539.4 |
+| 100 | Compact buildings only | 2 | 12.91 | 1566.6 | 1539.0 | 1513.3 |
+| 100 | Compact buildings and collision | 3 | 12.76 | 1506.8 | 1480.2 | 1454.6 |
+| 100,000 | Original | 2 | 12.78 | 1672.9 | 1672.7 | 1647.1 |
+| 100,000 | Compact buildings and collision | 2 | 12.86 | 1587.4 | 1587.0 | 1561.5 |
+
+Gameplay RSS fell by 85.0 and 85.7 MiB. At 100 outdoor zombies the
+building-only control saved 26.2 MiB. Adding the collision layout saved
+another 58.7 MiB in that configuration. These differences include allocator
+effects. The sizes of individual arrays and their capacities can change
+much more than resident memory. Driver allocations changed by
+less than 2 MiB. The client used no swap. These short sessions cover
+spawn and nearby movement. Long-session memory depends on what the player
+visits and which characters become visible.
+
+An independent Gödöllő map check compared all 61,195 converted meshes.
+The 3,495,260 positions, 10,020,519 indices and 1,924,551 required wall
+normals matched exactly. Rebuilding collision from the compact model
+preserved all 1,138,365 static triangles, their order in queries and their
+original IDs. The seeded collision capture also matched byte for byte
+across 48,000 capsule and 96,000 ground queries.
+
+The town query benchmark used the base GLB with door panels and windows,
+20,000 fixed sample locations within a kilometre-wide square around spawn,
+and one pinned CPU core. Four alternating pairs of processes each ran one
+warmup and six timed passes. The medians below are milliseconds for a
+batch of 20,000 queries. These CPU timings cover collision only.
+
+| Query | Original (ms) | Compact (ms) |
+|---|---:|---:|
+| Walking ground | 9.875 | 9.591 |
+| Capsule contacts | 16.466 | 15.684 |
+| Line of sight | 23.584 | 23.546 |
+
+The separate open-field graphics check submitted all 100,000 zombies in
+each of 384 measured frames with the ten original character types.

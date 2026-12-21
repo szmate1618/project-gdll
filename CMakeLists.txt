@@ -172,7 +172,7 @@ if(BUILD_TESTING)
 endif()
 
 add_library(viewer_model STATIC src/model.cpp src/model_merge.cpp src/glb_document.cpp src/authored_floorplan_io.cpp
-    src/stair_geometry.cpp)
+    src/stair_geometry.cpp src/building_geometry.cpp)
 target_include_directories(viewer_model PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(viewer_model SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 target_link_libraries(viewer_model PUBLIC glm::glm PRIVATE viewer_fingerprints)

@@ -1,4 +1,5 @@
 #include "interior_objects.hpp"
+#include "building_geometry.hpp"
 #include "box_layer.hpp"
 #include "collision_world.hpp"
 #include "door_layer.hpp"
@@ -126,11 +127,11 @@ std::size_t InteriorObjects::populate(std::size_t door, const CollisionWorld& co
     glm::vec3 minimum(std::numeric_limits<float>::max()), maximum(-minimum);
     for (const auto drawIndex : building.draws) {
         const auto& draw = impl_->model->draws[drawIndex];
-        const auto& primitive = impl_->model->primitives.at(draw.primitive);
-        for (std::size_t i = 0; i + 2 < primitive.indices.size(); i += 3) {
+        const BuildingMeshView mesh(impl_->model->primitives.at(draw.primitive));
+        for (std::size_t i = 0; i + 2 < mesh.indexCount(); i += 3) {
             Face face;
             for (int j = 0; j < 3; ++j) {
-                face[j] = glm::vec3(draw.transform * glm::vec4(primitive.vertices.at(primitive.indices[i + j]).position, 1));
+                face[j] = glm::vec3(draw.transform * glm::vec4(mesh.indexedPosition(i + j), 1));
                 minimum = glm::min(minimum, face[j]); maximum = glm::max(maximum, face[j]);
             }
             if (suffix(draw.name, "_roof")) roof.push_back(face);

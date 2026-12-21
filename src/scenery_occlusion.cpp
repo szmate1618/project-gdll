@@ -1,4 +1,5 @@
 #include "scenery_occlusion.hpp"
+#include "building_geometry.hpp"
 #include "scenery_panels.hpp"
 #include "terrain_horizon.hpp"
 
@@ -33,10 +34,11 @@ Source extract(const Model& model, const DrawInstance& draw) {
         result.merged=result.walls;
         mergeSceneryWalls(result.merged);
     } else {
-        for (std::size_t i=0; i+2<mesh.indices.size(); i+=3) {
+        const BuildingMeshView geometry(mesh);
+        for (std::size_t i=0; i+2<geometry.indexCount(); i+=3) {
             SceneryTriangle triangle;
             for (int j=0; j<3; ++j)
-                triangle[j]=glm::vec3(draw.transform*glm::vec4(mesh.vertices[mesh.indices[i+j]].position,1));
+                triangle[j]=glm::vec3(draw.transform*glm::vec4(geometry.indexedPosition(i+j),1));
             result.roofs.push_back(triangle);
         }
     }

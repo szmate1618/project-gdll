@@ -1,4 +1,5 @@
 #include "building_footprints.hpp"
+#include "building_geometry.hpp"
 #include "house_polygon.hpp"
 
 #include <algorithm>
@@ -77,8 +78,9 @@ BuildingFootprints::BuildingFootprints(const Model& model) {
     for (const auto& draw:model.draws) {
         const auto door=buildingName(draw.name,"_doors");
         if (door.empty()) continue;
-        for (const auto& vertex:model.primitives.at(draw.primitive).vertices) {
-            const auto p=glm::vec3(draw.transform*glm::vec4(vertex.position,1));
+        const BuildingMeshView mesh(model.primitives.at(draw.primitive));
+        for (std::size_t i=0; i<mesh.vertexCount(); ++i) {
+            const auto p=glm::vec3(draw.transform*glm::vec4(mesh.position(i),1));
             const float floor=p.y-2.1f;
             const auto found=mainFloors.find(door);
             if (finite(p) && (found==mainFloors.end() || floor>found->second)) mainFloors[door]=floor;
@@ -93,12 +95,12 @@ BuildingFootprints::BuildingFootprints(const Model& model) {
         const auto wall = buildingName(draw.name, "_walls"), roof = buildingName(draw.name, "_roof");
         if (wall.empty() && roof.empty()) continue;
         auto& shell = shells[wall.empty() ? roof : wall];
-        const auto& primitive = model.primitives.at(draw.primitive);
-        for (std::size_t i = 0; i + 2 < primitive.indices.size(); i += 3) {
+        const BuildingMeshView mesh(model.primitives.at(draw.primitive));
+        for (std::size_t i = 0; i + 2 < mesh.indexCount(); i += 3) {
             glm::vec3 p[3];
             bool valid = true;
             for (int j = 0; j < 3; ++j) {
-                p[j] = glm::vec3(draw.transform * glm::vec4(primitive.vertices.at(primitive.indices[i + j]).position, 1));
+                p[j] = glm::vec3(draw.transform * glm::vec4(mesh.indexedPosition(i + j), 1));
                 if (!finite(p[j])) { valid = false; continue; }
                 shell.low = std::min(shell.low, p[j].y); shell.high = std::max(shell.high, p[j].y);
             }
@@ -131,9 +133,9 @@ BuildingFootprints::BuildingFootprints(const Model& model) {
             if (found != shells.end()) break;
         }
         if (found == shells.end()) continue;
-        const auto& primitive = model.primitives.at(draw.primitive);
-        for (const auto index : primitive.indices) {
-            const auto p = glm::vec3(draw.transform * glm::vec4(primitive.vertices.at(index).position, 1));
+        const BuildingMeshView mesh(model.primitives.at(draw.primitive));
+        for (std::size_t i = 0; i < mesh.indexCount(); ++i) {
+            const auto p = glm::vec3(draw.transform * glm::vec4(mesh.indexedPosition(i), 1));
             if (finite(p)) { found->second.low = std::min(found->second.low, p.y); found->second.high = std::max(found->second.high, p.y); }
         }
     }

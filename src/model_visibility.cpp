@@ -1,4 +1,5 @@
 #include "model_visibility.hpp"
+#include "building_geometry.hpp"
 
 #include <algorithm>
 #include <array>
@@ -10,13 +11,15 @@
 namespace viewer {
 namespace {
 VisibilityBounds primitiveBounds(const Primitive& primitive) {
-    if (primitive.vertices.empty()) throw std::runtime_error("Model visibility requires non-empty draw primitives");
+    const BuildingMeshView geometry(primitive);
+    if (!geometry.vertexCount()) throw std::runtime_error("Model visibility requires non-empty draw primitives");
     VisibilityBounds result{glm::vec3(std::numeric_limits<float>::max()), glm::vec3(std::numeric_limits<float>::lowest())};
-    for (const auto& vertex : primitive.vertices) {
-        for (int axis = 0; axis < 3; ++axis) if (!std::isfinite(vertex.position[axis]))
+    for (std::size_t i = 0; i < geometry.vertexCount(); ++i) {
+        const auto& position = geometry.position(i);
+        for (int axis = 0; axis < 3; ++axis) if (!std::isfinite(position[axis]))
             throw std::runtime_error("Model visibility requires finite vertex positions");
-        result.minimum = glm::min(result.minimum, vertex.position);
-        result.maximum = glm::max(result.maximum, vertex.position);
+        result.minimum = glm::min(result.minimum, position);
+        result.maximum = glm::max(result.maximum, position);
     }
     return result;
 }

@@ -1,5 +1,6 @@
 #include "building_appearance.hpp"
 #include "building_batch.hpp"
+#include "building_geometry.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
@@ -87,11 +88,70 @@ void checkFinishes() {
                     before.vertices[j].normal == after.vertices[j].normal, "Finishes changed geometry");
     }
 }
+
+void checkResidentGeometry() {
+    Model model;
+    model.materials.emplace_back();
+    addBuilding(model, "building_house", "house");
+    prepareBuildingAppearance(model);
+    auto& wall = model.primitives.at(1);
+    wall.vertices[1].normal = {-.6f, 0, .8f};
+    wall.vertices[2].normal = {-0.f, 0, 1};
+    const auto add = [&](const char* name, unsigned last) {
+        Primitive mesh;
+        mesh.vertices.resize(last + 1);
+        mesh.vertices[last].position = {-.03125f, 4.875f, 4096.125f};
+        mesh.indices = {last, 0, 1};
+        model.draws.push_back({model.primitives.size(), glm::mat4(1), name, 80});
+        model.primitives.push_back(std::move(mesh));
+        return model.primitives.size() - 1;
+    };
+    add("building_house_windows", 65535);
+    const auto large = add("building_other_windows", 65536);
+    const auto shared = add("building_house_doors", 2);
+    model.draws.push_back({shared, glm::mat4(1), "shared"});
+    add("building_house_doors", 2);
+    const auto unrelated = add("vehicle_doors", 2);
+    const auto before = model;
+    const ModelVisibility bounds(before);
+    compactBuildingGeometry(model);
+    compactBuildingGeometry(model);
+    const ModelVisibility after(model);
+    for (std::size_t i = 0; i < before.primitives.size(); ++i) {
+        const auto& original = before.primitives[i];
+        const auto& mesh = model.primitives[i];
+        const bool finished = original.material >= 0 && before.materials[original.material].wallFinish != WallFinish::None;
+        if (i != large && i != shared && i != unrelated) {
+            require(mesh.buildingGeometry && !mesh.vertices.capacity() && !mesh.indices.capacity(),
+                    "Exclusive building meshes must release both upload arrays");
+            require(mesh.buildingGeometry->wallNormals.empty() == !finished, "Only finished walls need normals");
+        } else {
+            require(!mesh.buildingGeometry && mesh.indices == original.indices,
+                    "Keep large, shared and unrelated primitives intact");
+        }
+        const BuildingMeshView view(mesh);
+        require(view.vertexCount() == original.vertices.size() && view.indexCount() == original.indices.size(),
+                "Resident mesh changed vertex or triangle counts");
+        for (std::size_t j = 0; j < view.indexCount(); ++j) {
+            const auto index = original.indices[j];
+            require(view.index(j) == index && view.indexedPosition(j) == original.vertices[index].position,
+                    "Changed topology or position");
+            if (finished)
+                require(glm::floatBitsToUint(view.wallNormal(index)) == glm::floatBitsToUint(original.vertices[index].normal),
+                        "Changed wall normal");
+        }
+    }
+    require(model.primitives[1].buildingGeometry->wallNormals.size() == 3, "Share only bit-identical wall normals");
+    for (std::size_t i = 0; i < model.draws.size(); ++i)
+        require(bounds.detailBounds(i).minimum == after.detailBounds(i).minimum &&
+                bounds.detailBounds(i).maximum == after.detailBounds(i).maximum, "Changed visibility bounds");
+}
 } // namespace
 
 int main() {
     try {
         checkFinishes();
+        checkResidentGeometry();
         std::cout << "Building finish tests passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

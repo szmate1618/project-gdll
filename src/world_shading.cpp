@@ -1,4 +1,5 @@
 #include "world_shading.hpp"
+#include "building_geometry.hpp"
 
 #include "frame_stage_profile.hpp"
 #include "ground_detail.hpp"
@@ -68,12 +69,13 @@ void WorldShadingCache::indexWalls(const Model& model) {
         const auto& mesh = model.primitives.at(draw.primitive);
         if (mesh.material < 0 || model.materials.at(mesh.material).wallFinish == WallFinish::None) continue;
         const auto normals = glm::transpose(glm::inverse(glm::mat3(draw.transform)));
-        for (const auto& vertex : mesh.vertices) {
-            const auto normal = normals * vertex.normal;
+        const BuildingMeshView geometry(mesh);
+        for (std::size_t i = 0; i < geometry.vertexCount(); ++i) {
+            const auto normal = normals * geometry.wallNormal(i);
             const glm::vec2 horizontal(normal.x, normal.z);
             if (glm::dot(horizontal, horizontal) < 1.e-8f || std::abs(normal.y) > .001f) continue;
             const auto n = glm::normalize(horizontal);
-            const auto p = draw.transform * glm::vec4(vertex.position, 1);
+            const auto p = draw.transform * glm::vec4(geometry.position(i), 1);
             const glm::vec2 xz(p.x, p.z);
             const float offset = glm::dot(n, xz);
             const glm::vec2 uv(glm::dot(along(n), xz), p.y);

@@ -1,5 +1,6 @@
 #include "zombie_update_profile.hpp"
 #include "door_collision.hpp"
+#include "building_geometry.hpp"
 
 #include <box3d/collision.h>
 #include <algorithm>
@@ -62,8 +63,9 @@ std::vector<std::vector<DoorOpening>> collisionDoorOpenings(const Model& model, 
         const auto found = groups.find(groupKey(draw));
         if (found == groups.end()) continue;
         float bottom = std::numeric_limits<float>::max(), top = -bottom;
-        for (const auto& v : model.primitives.at(draw.primitive).vertices) {
-            const float y = (draw.transform * glm::vec4(v.position, 1)).y;
+        const BuildingMeshView mesh(model.primitives.at(draw.primitive));
+        for (std::size_t j = 0; j < mesh.vertexCount(); ++j) {
+            const float y = (draw.transform * glm::vec4(mesh.position(j), 1)).y;
             bottom = std::min(bottom, y); top = std::max(top, y);
         }
         found->second.push_back({panel.hinge, glm::cross(glm::vec3(0, 1, 0), panel.outward),

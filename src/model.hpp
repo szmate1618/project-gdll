@@ -13,6 +13,7 @@
 
 namespace viewer {
 struct AuthoredFloorplan;
+struct BuildingGeometry;
 
 struct Vertex {
     glm::vec3 position{0.0f};
@@ -58,6 +59,9 @@ struct Primitive {
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices;
     int material = -1;
+    // Client-only replacement for the upload arrays on building details.
+    // Runtime readers of those meshes use BuildingMeshView.
+    std::shared_ptr<const BuildingGeometry> buildingGeometry{};
 };
 
 struct DrawInstance {

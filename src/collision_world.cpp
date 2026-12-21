@@ -1,5 +1,6 @@
 #include "zombie_update_profile.hpp"
 #include "collision_world.hpp"
+#include "building_geometry.hpp"
 #include "triangle_height.hpp"
 #include "shrub_cover.hpp"
 #include "collision_box.hpp"
@@ -579,12 +580,13 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
             }
         }
         if (wallBase && draw.lowDetail) data.groups.at(group).wall=drawIndex;
-        for (std::size_t i = 0; i + 2 < primitive.indices.size(); i += 3) {
-            const auto ia = primitive.indices[i], ib = primitive.indices[i + 1], ic = primitive.indices[i + 2];
-            if (ia >= primitive.vertices.size() || ib >= primitive.vertices.size() || ic >= primitive.vertices.size()) continue;
-            const CollisionFace original{{glm::vec3(draw.transform * glm::vec4(primitive.vertices[ia].position, 1)),
-                                          glm::vec3(draw.transform * glm::vec4(primitive.vertices[ib].position, 1)),
-                                          glm::vec3(draw.transform * glm::vec4(primitive.vertices[ic].position, 1))}};
+        const BuildingMeshView mesh(primitive);
+        for (std::size_t i = 0; i + 2 < mesh.indexCount(); i += 3) {
+            const auto ia = mesh.index(i), ib = mesh.index(i + 1), ic = mesh.index(i + 2);
+            if (ia >= mesh.vertexCount() || ib >= mesh.vertexCount() || ic >= mesh.vertexCount()) continue;
+            const CollisionFace original{{glm::vec3(draw.transform * glm::vec4(mesh.position(ia), 1)),
+                                          glm::vec3(draw.transform * glm::vec4(mesh.position(ib), 1)),
+                                          glm::vec3(draw.transform * glm::vec4(mesh.position(ic), 1))}};
             if (openings[drawIndex].empty()) data.addTriangle(original, winding, group, terrain, roof, wallBase, road || bridge, hardSurface);
             else for (const auto& face : cutCollisionDoorways(original, openings[drawIndex]))
                 data.addTriangle(face, winding, group, terrain, roof, wallBase, road, hardSurface);

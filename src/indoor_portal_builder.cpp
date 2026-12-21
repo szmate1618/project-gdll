@@ -1,4 +1,5 @@
 #include "indoor_portal_builder.hpp"
+#include "building_geometry.hpp"
 #include "house_floorplan.hpp"
 
 #include <algorithm>
@@ -24,11 +25,12 @@ bool appendTriangles(const Model& model,std::size_t id,std::vector<Triangle>& tr
     if (draw.horizontalMotionRadius || draw.fence || mesh.material<0) return true;
     const auto& material=model.materials[mesh.material];
     if (!material.doubleSided || material.alphaMode!="OPAQUE") return true;
-    if (triangles.size()+mesh.indices.size()/3>maxTriangles) return false;
-    for (std::size_t i=0; i+2<mesh.indices.size(); i+=3) {
+    const BuildingMeshView geometry(mesh);
+    if (triangles.size()+geometry.indexCount()/3>maxTriangles) return false;
+    for (std::size_t i=0; i+2<geometry.indexCount(); i+=3) {
         Triangle t;
         for (int j=0; j<3; ++j)
-            t[j]=glm::vec3(draw.transform*glm::vec4(mesh.vertices[mesh.indices[i+j]].position,1));
+            t[j]=glm::vec3(draw.transform*glm::vec4(geometry.indexedPosition(i+j),1));
         triangles.push_back(t);
     }
     return true;
