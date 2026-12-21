@@ -267,7 +267,8 @@ void ZombieGpuCrowd::draw(bool shadow) {
                 glActiveTexture(GL_TEXTURE2);
                 glBindTexture(GL_TEXTURE_BUFFER, asset.palettes->texture());
                 glActiveTexture(GL_TEXTURE0);
-                glUniform1i(r.animationVerticesLocation_, geometry.vertexCounts[p]);
+                const auto layout = geometry.animationLayouts[p];
+                glUniform2i(r.animationLayoutLocation_, layout.x, layout.y);
                 glUniform1i(r.skinningLocation_, geometry.skinningEnabled[p]);
                 glUniform1i(r.skinningBoneCountLocation_, geometry.skinningBoneCount);
                 glBindVertexArray(mesh.vao);

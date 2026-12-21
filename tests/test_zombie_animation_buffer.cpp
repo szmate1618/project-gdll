@@ -52,16 +52,92 @@ void knownEncodingsAndLayout() {
         const auto before=source;
         const auto packed=viewer::packZombieAnimation(source);
         require(packed && packed->size()==1,"Finite representable samples must use half storage");
-        const auto& bytes=packed->front();
+        const auto& bytes=packed->front().positionAndNormalX[0];
         require(bytes[0]==sample.bits && floatBits(decoded(bytes[0]))==floatBits(sample.result),
                 "Binary16 encoding differs from the independent numerical fixture");
-        require(sizeof(bytes)==16 && bytes.size()==8 && bytes[1]==0x4000u && bytes[2]==0xc200u &&
-                bytes[3]==0x3c00u && bytes[4]==0 && bytes[5]==0x3c00u && bytes[6]==0 && bytes[7]==0,
-                "Two RGBA16F texels must pack position xyzw followed by normal xyzw in sixteen bytes");
+        require(bytes[1]==0x4000u && bytes[2]==0xc200u && bytes[3]==0 &&
+                packed->front().normalYZ[0]==0x3c00u && packed->front().normalYZ[1]==0,
+                "The first position texel must carry normal X and the shared texel must start with YZ");
         unchanged(source,before);
     }
     const auto empty=viewer::packZombieAnimation({});
     require(empty && empty->empty(),"Empty input must retain an empty packed result");
+}
+
+void pairsAcrossFrames() {
+    // Three vertices per frame, three frames. The middle pair crosses a frame
+    // boundary and the last sample has no partner.
+    std::vector<viewer::AnimationVertex> source;
+    for (int i=0;i<9;++i) {
+        const float x=float(6*i+1);
+        source.push_back({{x,x+1,x+2,1},{x+3,x+4,x+5,0}});
+    }
+    const auto packed=viewer::packZombieAnimation(source);
+    const auto full=viewer::floatZombieAnimation(source);
+    require(packed && packed->size()==5 && full.size()==5,"An odd final sample needs a complete pair");
+    // Inspect the actual texel stream independently of its C++ field layout.
+    std::array<std::uint16_t,60> halves{};
+    std::array<float,60> floats{};
+    std::memcpy(halves.data(),packed->data(),sizeof(halves));
+    std::memcpy(floats.data(),full.data(),sizeof(floats));
+    for (std::size_t i=0;i<9;++i) {
+        const std::size_t pair=i/2*12;
+        const std::size_t p=pair+(i%2)*4, yz=pair+8+(i%2)*2;
+        int component=0;
+        for (const auto offset:{p,p+1,p+2,p+3,yz,yz+1}) {
+            const float expected=float(6*i+1+component++);
+            require(decoded(halves[offset])==expected && floats[offset]==expected,
+                    "Shader addressing must recover both samples in either precision");
+        }
+    }
+}
+
+void sharedPositionsKeepCornerNormals() {
+    // Vertices 0 and 1 share a track across a hard edge. Vertex 2 touches it
+    // in the first pose only. Odd vertex counts require padding in every frame.
+    const std::vector<viewer::AnimationVertex> source{
+        {{1,2,3,1},{0,0,1,0}}, {{1,2,3,1},{0,0,-1,0}}, {{1,2,3,1},{-1,0,0,0}},
+        {{4,5,6,1},{0,-1,0,0}}, {{4,5,6,1},{1,0,0,0}}, {{7,8,9,1},{0,1,0,0}}};
+    const auto original=source;
+    const auto indexed=viewer::indexZombieAnimation(source,3);
+    require(indexed && indexed->positionsPerFrame==2 && indexed->texels.size()==8 &&
+            indexed->positionIndices==std::vector<std::uint16_t>{0,0,1},
+            "Matching one pose must never weld diverging clips");
+    const auto& t=indexed->texels;
+    require(decoded(t[4][0])==4 && decoded(t[5][0])==7 && decoded(t[5][2])==9,
+            "Shared and independent positions must advance with the frame");
+    require(decoded(t[2][0])==0 && decoded(t[2][1])==0 && decoded(t[2][2])==1 && decoded(t[2][3])==1 &&
+            decoded(t[3][0])==-1 && decoded(t[3][1])==0 && decoded(t[6][1])==-1 &&
+            decoded(t[6][2])==1 && decoded(t[7][0])==0 && decoded(t[7][1])==1,
+            "The two poles and four equatorial axes must have independent octahedral codes");
+    unchanged(source,original);
+    auto unsafe=source;
+    unsafe[4].normal={0,0,0,0};
+    require(!viewer::indexZombieAnimation(unsafe,3),"Zero normals must retain component storage");
+    unsafe[4].normal={0,2,0,0};
+    require(!viewer::indexZombieAnimation(unsafe,3),"Non-unit normals must preserve their interpolation weight");
+    unsafe[4].normal={0,1,0,std::numeric_limits<float>::infinity()};
+    require(!viewer::indexZombieAnimation(unsafe,3),"Duplicates must also check non-finite components");
+    unsafe=source;
+    unsafe[5].position.x=70000;
+    require(!viewer::indexZombieAnimation(unsafe,3),"Large positions must reach the float32 fallback");
+    require(!viewer::indexZombieAnimation(source,0) && !viewer::indexZombieAnimation(source,4) &&
+            !viewer::indexZombieAnimation(source,1),"Invalid and unshared inputs cannot use indexed storage");
+}
+
+void foldedNormalCoordinates() {
+    // On the L1 sphere these two directions have XY (-1/6, 2/6).
+    // Reflecting across the lower hemisphere fold gives (-4/6, 5/6).
+    const auto upper=glm::normalize(glm::vec3(-1,2,3));
+    const auto lower=glm::normalize(glm::vec3(-1,2,-3));
+    const std::vector<viewer::AnimationVertex> source{
+        {{1,2,3,1},glm::vec4(upper,0)}, {{1,2,3,1},glm::vec4(lower,0)}};
+    const auto indexed=viewer::indexZombieAnimation(source,2);
+    require(indexed && indexed->texels.size()==2,"The shared position and two normals need two texels");
+    const auto& oct=indexed->texels[1];
+    require(std::abs(decoded(oct[0])+1.f/6)<.00025f && std::abs(decoded(oct[1])-2.f/6)<.00025f &&
+            std::abs(decoded(oct[2])+4.f/6)<.00025f && std::abs(decoded(oct[3])-5.f/6)<.00025f,
+            "Octahedral normal packing changed a sign or folded the wrong hemisphere");
 }
 
 void boundedErrorAndFallback() {
@@ -70,11 +146,13 @@ void boundedErrorAndFallback() {
         {{1.12345f,-1.65432f,-.3333333f,1},{-.8f,.6f,0,0}}};
     const auto before=source;
     const auto packed=viewer::packZombieAnimation(source);
-    require(packed && packed->size()==source.size(),"Ordinary meter-space positions must pack");
+    require(packed && packed->size()==1,"Ordinary meter-space positions must share a pair");
     for (std::size_t sample=0;sample<source.size();++sample) for (int axis=0;axis<3;++axis) {
-        require(std::abs(decoded((*packed)[sample][axis])-source[sample].position[axis])<.001f,
+        const auto& position=packed->front().positionAndNormalX[sample];
+        require(std::abs(decoded(position[axis])-source[sample].position[axis])<.001f,
                 "Ordinary animated positions must stay within one millimeter after packing");
-        require(std::abs(decoded((*packed)[sample][4+axis])-source[sample].normal[axis])<.0005f,
+        const auto normal=axis==0 ? position[3] : packed->front().normalYZ[2*sample+axis-1];
+        require(std::abs(decoded(normal)-source[sample].normal[axis])<.0005f,
                 "Packed normal components exceeded the independent error budget");
     }
     unchanged(source,before);
@@ -91,7 +169,8 @@ void boundedErrorAndFallback() {
     require(!viewer::packZombieAnimation(tiny),"A nonzero normal must not collapse to a zero vector");
     tiny[0].normal={-0.f,0,0,0};
     const auto zero=viewer::packZombieAnimation(tiny);
-    require(zero && zero->front()[4]==0x8000u && zero->front()[5]==0 && zero->front()[6]==0,
+    require(zero && zero->front().positionAndNormalX[0][3]==0x8000u &&
+            zero->front().normalYZ[0]==0 && zero->front().normalYZ[1]==0,
             "Originally zero normals, including signed zeros, must remain representable");
 }
 
@@ -117,8 +196,8 @@ void boundsEncloseStoredEndpointsAndInterpolation() {
     require(packed.has_value(),"Bounds fixture must use half storage");
     for (std::size_t frame=0;frame<3;++frame) for (std::size_t vertex=0;vertex<2;++vertex)
         for (const float fraction:{0.f,.125f,.25f,.5f,.75f,.875f,1.f}) for (int axis=0;axis<3;++axis) {
-            const float first=decoded((*packed)[frame*2+vertex][axis]);
-            const float second=decoded((*packed)[((frame+1)%3)*2+vertex][axis]);
+            const float first=decoded((*packed)[frame].positionAndNormalX[vertex][axis]);
+            const float second=decoded((*packed)[(frame+1)%3].positionAndNormalX[vertex][axis]);
             const float value=first*(1-fraction)+second*fraction;
             require(value>=bounds.minimum[axis] && value<=bounds.maximum[axis],
                     "Bounds must enclose stored frame endpoints and interpolated wraparound poses");
@@ -138,6 +217,9 @@ void boundsEncloseStoredEndpointsAndInterpolation() {
 int main() {
     try {
         knownEncodingsAndLayout();
+        pairsAcrossFrames();
+        sharedPositionsKeepCornerNormals();
+        foldedNormalCoordinates();
         boundedErrorAndFallback();
         boundsEncloseStoredEndpointsAndInterpolation();
         std::cout << "Zombie animation buffer tests passed\n";

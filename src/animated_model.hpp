@@ -11,7 +11,7 @@
 namespace viewer {
 
 // Canonical FP32 baked samples in asset scene-space meters, before the zombie's
-// instance/world transform. The renderer may pack GPU storage to two RGBA16F texels.
+// instance/world transform. GPU packing is separate from this representation.
 struct AnimationVertex {
     glm::vec4 position{0.0f};
     glm::vec4 normal{0.0f};

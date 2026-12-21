@@ -25,9 +25,6 @@
 
 namespace viewer {
 namespace {
-static_assert(sizeof(AnimationVertex) == 2 * sizeof(glm::vec4),
-              "Animation texture requires packed position/normal vec4 pairs");
-
 struct SkinVertexGPU {
     std::array<std::uint32_t, 4> joints0{};
     std::array<float, 4> weights0{};
@@ -105,7 +102,7 @@ Renderer::ZombieGPUInstance Renderer::zombieGPUInstance(const AnimatedModel& ass
 void Renderer::uploadZombies(const ZombieLayer& zombies) {
     if (zombies.instances.empty()) return;
     if (animatedLocation_ < 0 || animationLocation_ < 0 || instancedLocation_ < 0 ||
-        animationCountLocation_ < 0 || animationVerticesLocation_ < 0 ||
+        animationCountLocation_ < 0 || animationLayoutLocation_ < 0 ||
         skinningLocation_ < 0 || skinningBonesLocation_ < 0 || skinningBoneCountLocation_ < 0)
         throw std::runtime_error("Zombie rendering requires animation support in basic.vert");
     if (zombies.instances.size() > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()))
@@ -269,7 +266,7 @@ void Renderer::uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry&
     geometry.animationTextures.resize(geometry.model.meshes.size());
     geometry.skinningBuffers.resize(geometry.model.meshes.size());
     geometry.skinningEnabled.resize(geometry.model.meshes.size());
-    geometry.vertexCounts.resize(geometry.model.meshes.size());
+    geometry.animationLayouts.resize(geometry.model.meshes.size());
     for (std::size_t p = 0; p < geometry.model.meshes.size(); ++p) {
         const auto& mesh = geometry.model.meshes[p];
         const auto& mat = material(geometry.model, mesh.material);
@@ -278,11 +275,18 @@ void Renderer::uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry&
         const auto count = source.model.primitives[p].vertices.size();
         const auto& frames = source.animation[p].frames;
         const auto& skinning = source.animation[p].skinning;
-        if (count == 0 || count > static_cast<std::size_t>(std::numeric_limits<GLint>::max()) ||
-            frames.size() / source.totalFrameCount() != count || frames.size() % source.totalFrameCount() != 0 ||
-            frames.size() > static_cast<std::size_t>(maximumTexels) / 2)
+        const auto frameCount = source.totalFrameCount();
+        if (count == 0 || count > static_cast<std::size_t>(std::numeric_limits<GLint>::max()) || !frameCount ||
+            frames.size() / frameCount != count || frames.size() % frameCount != 0)
+            throw std::runtime_error("Invalid baked animation size");
+        // The second joint attribute can carry a position index in its upper
+        // half on small rigs. Leave the entire joint intact for larger rigs.
+        const auto indexed = !severed && source.skeleton.size() <= 65536
+            ? indexZombieAnimation(frames, count) : std::nullopt;
+        const auto limit = static_cast<std::size_t>(maximumTexels);
+        if (indexed ? indexed->texels.size() > limit : (frames.size() + 1) / 2 > limit / 3)
             throw std::runtime_error("Zombie animation exceeds this GPU's texture buffer capacity or has invalid samples");
-        geometry.vertexCounts[p] = static_cast<GLint>(count);
+        geometry.animationLayouts[p] = {static_cast<GLint>(count), indexed ? GLint(indexed->positionsPerFrame) : 0};
         geometry.skinningEnabled[p] = skinning.empty() ? 0 : 1;
         glBindVertexArray(mesh.vao);
         bindZombieInstances(geometry.instanceBuffer, 0);
@@ -310,6 +314,12 @@ void Renderer::uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry&
                                                  skinning[vertex].weights[6], skinning[vertex].weights[7]};
             }
         }
+        if (indexed) {
+            for (std::size_t v = 0; v < count; ++v) {
+                auto& joint = skinVertices[v].joints0[1];
+                joint = (joint & 0xffffu) | (std::uint32_t(indexed->positionIndices[v]) << 16);
+            }
+        }
         glGenBuffers(1, &geometry.skinningBuffers[p]);
         glBindBuffer(GL_ARRAY_BUFFER, geometry.skinningBuffers[p]);
         glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(skinVertices.size() * sizeof(SkinVertexGPU)),
@@ -330,13 +340,20 @@ void Renderer::uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry&
                               reinterpret_cast<const void*>(offsetof(SkinVertexGPU, weights1)));
         glGenBuffers(1, &geometry.animationBuffers[p]);
         glBindBuffer(GL_TEXTURE_BUFFER, geometry.animationBuffers[p]);
-        const auto packed = packZombieAnimation(frames);
-        const auto bytes = frames.size() * (packed ? sizeof(PackedZombieAnimationSample) : sizeof(AnimationVertex));
-        const void* data = packed ? static_cast<const void*>(packed->data()) : static_cast<const void*>(frames.data());
-        glBufferData(GL_TEXTURE_BUFFER, static_cast<GLsizeiptr>(bytes), data, GL_STATIC_DRAW);
+        const auto upload = [](const auto& data) {
+            glBufferData(GL_TEXTURE_BUFFER, static_cast<GLsizeiptr>(data.size() * sizeof(data.front())),
+                         data.data(), GL_STATIC_DRAW);
+        };
+        GLenum format = GL_RGBA16F;
+        if (indexed) upload(indexed->texels);
+        else if (const auto packed = packZombieAnimation(frames)) upload(*packed);
+        else {
+            format = GL_RGBA32F;
+            upload(floatZombieAnimation(frames));
+        }
         glGenTextures(1, &geometry.animationTextures[p]);
         glBindTexture(GL_TEXTURE_BUFFER, geometry.animationTextures[p]);
-        glTexBuffer(GL_TEXTURE_BUFFER, packed ? GL_RGBA16F : GL_RGBA32F, geometry.animationBuffers[p]);
+        glTexBuffer(GL_TEXTURE_BUFFER, format, geometry.animationBuffers[p]);
     }
 }
 
@@ -1030,7 +1047,8 @@ void Renderer::drawZombieGroup(ZombiePass pass, bool wounds) {
                     glActiveTexture(GL_TEXTURE2);
                     glBindTexture(GL_TEXTURE_BUFFER, batch.palettes->texture());
                     glActiveTexture(GL_TEXTURE0);
-                    glUniform1i(animationVerticesLocation_, geometry.vertexCounts[p]);
+                    const auto layout = geometry.animationLayouts[p];
+                    glUniform2i(animationLayoutLocation_, layout.x, layout.y);
                     glUniform1i(skinningLocation_, geometry.skinningEnabled[p]);
                     glUniform1i(skinningBoneCountLocation_, geometry.skinningBoneCount);
                     glBindVertexArray(mesh.vao);

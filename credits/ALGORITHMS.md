@@ -234,6 +234,9 @@ reused source code.
   Stamminger and Günther Greiner, [On Floating-Point Normal Vectors](https://diglib.eg.org/server/api/core/bitstreams/bf6b8e46-ad4a-4c12-83c4-cde7728b82b2/content)
   (2010). The separate [compact surface experiment](../docs/benchmarks/unified-surfaces-2026-12-13.md)
   [packs a normal](../shaders/basic.frag) into two 10-bit coordinates.
+  The [animation packer](../src/zombie_animation_buffer.cpp) adapts the same
+  local projection to two FP16 coordinates. The [vertex shader](../shaders/basic.vert)
+  unfolds and normalizes both endpoints before interpolating animated poses.
 - **Interleaved gradient noise.** Jorge Jimenez presented this sampling
   technique in [Next Generation Post Processing](https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/)
   (2014). The [ambient occlusion shader](../shaders/ambient_occlusion.frag)

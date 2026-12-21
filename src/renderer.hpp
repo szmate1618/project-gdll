@@ -582,7 +582,8 @@ private:
         std::vector<GLuint> skinningBuffers;
         std::vector<GLint> skinningEnabled;
         GLint skinningBoneCount = 0;
-        std::vector<GLint> vertexCounts;
+        // Per primitive: vertices per frame, shared position count (zero for pairs).
+        std::vector<glm::ivec2> animationLayouts;
         GLsizei count = 0;
         GLint frameCount = 0;
         GLsizei cameraCount = 0, earlyCameraCount = 0;

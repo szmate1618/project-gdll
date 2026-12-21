@@ -36,7 +36,7 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     animatedLocation_ = glGetUniformLocation(program, "uAnimated");
     animationLocation_ = glGetUniformLocation(program, "uAnimation");
     animationCountLocation_ = glGetUniformLocation(program, "uAnimationCount");
-    animationVerticesLocation_ = glGetUniformLocation(program, "uAnimationVertices");
+    animationLayoutLocation_ = glGetUniformLocation(program, "uAnimationLayout");
     skinningLocation_ = glGetUniformLocation(program, "uSkinningEnabled");
     skinningBonesLocation_ = glGetUniformLocation(program, "uSkinningBones");
     skinningBoneCountLocation_ = glGetUniformLocation(program, "uSkinningBoneCount");

@@ -83,7 +83,7 @@ uniform vec3 uTreeBillboardPivot;
 uniform vec3 uEye;
 uniform samplerBuffer uAnimation;
 uniform int uAnimationCount;
-uniform int uAnimationVertices;
+uniform ivec2 uAnimationLayout; // Vertex count and shared position count (zero for pairs).
 #ifdef BAKED_ACTORS
 const bool uSkinningEnabled = false;
 #else
@@ -181,6 +181,35 @@ flat out int vWoundBase;
 #endif
 
 #if !TOWN_GEOMETRY
+void animationSample(int frame, out vec3 position, out vec3 normal) {
+    normal = vec3(0.0);
+    int vertices = uAnimationLayout.x;
+    int positions = uAnimationLayout.y;
+    if (positions > 0) {
+        int base = frame * (positions + (vertices + 1) / 2);
+        position = texelFetch(uAnimation, base + int(aJoints0.y >> 16u)).xyz;
+        if (!uShadowPass) {
+            vec4 packedNormals = texelFetch(uAnimation, base + positions + (gl_VertexID >> 1));
+            vec2 oct = (gl_VertexID & 1) == 0 ? packedNormals.xy : packedNormals.zw;
+            vec3 n = vec3(oct, 1.0 - abs(oct.x) - abs(oct.y));
+            n.xy -= mix(vec2(-1), vec2(1), greaterThanEqual(oct, vec2(0))) * max(-n.z, 0.0);
+            normal = normalize(n); // Decode endpoints before interpolation across a fold.
+        }
+        return;
+    }
+    // Two positions with their normal X components and one shared YZ/YZ texel.
+    // Pairs span the entire frame-major buffer.
+    int index = frame * vertices + gl_VertexID;
+    int pairStart = (index >> 1) * 3;
+    int slot = index & 1;
+    vec4 p = texelFetch(uAnimation, pairStart + slot);
+    position = p.xyz;
+    if (!uShadowPass) {
+        vec4 yz = texelFetch(uAnimation, pairStart + 2);
+        normal = vec3(p.w, slot == 0 ? yz.xy : yz.zw);
+    }
+}
+
 vec3 turnToward(vec3 point, vec3 from, vec3 toward) {
     float cosine = clamp(dot(from, toward), -1.0, 1.0);
     if (cosine < -0.9999) {
@@ -212,6 +241,7 @@ void main() {
             uint joint = influence < 4 ? aJoints0[influence] : aJoints1[influence - 4];
             float weight = influence < 4 ? aWeights0[influence] : aWeights1[influence - 4];
             if (influence == 0) joint &= 0xffffffu;
+            if (influence == 1 && uAnimationLayout.y > 0) joint &= 0xffffu;
             if (weight > 0.0 && int(joint) < uSkinningBoneCount) {
                 int texel = (int(aBoneAndStains.x) + int(joint)) * 4;
                 mat4 bone = mat4(texelFetch(uSkinningBones, texel),
@@ -227,16 +257,15 @@ void main() {
     } else if (uAnimated) {
         int offset = int(aInstanceInfo.y);
         int localFirst = int(aAnimationFrame);
-        int a = 2 * ((offset + localFirst) * uAnimationVertices + gl_VertexID);
-        position = texelFetch(uAnimation, a).xyz;
-        if (!uShadowPass) normal = texelFetch(uAnimation, a + 1).xyz;
+        animationSample(offset + localFirst, position, normal);
         if (aSkinningAndStep.y < 0.5) {
             int count = aInstanceInfo.z > 0.0 ? int(aInstanceInfo.z) : uAnimationCount;
             int next = localFirst + 1;
             int second = offset + (next == count ? 0 : next);
-            int b = 2 * (second * uAnimationVertices + gl_VertexID);
-            position = mix(position, texelFetch(uAnimation, b).xyz, fract(aAnimationFrame));
-            if (!uShadowPass) normal = mix(normal, texelFetch(uAnimation, b + 1).xyz, fract(aAnimationFrame));
+            vec3 nextPosition, nextNormal;
+            animationSample(second, nextPosition, nextNormal);
+            position = mix(position, nextPosition, fract(aAnimationFrame));
+            if (!uShadowPass) normal = mix(normal, nextNormal, fract(aAnimationFrame));
         }
         if (!uShadowPass) normal = normalize(normal);
     }

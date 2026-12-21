@@ -1606,6 +1606,65 @@ void renderHalfRoundedAnimationBounds() {
     }
 }
 
+void renderSharedAnimationPositions() {
+    auto asset = makeAsset(1, 2);
+    asset.model.materials.front().unlit = false;
+    for (auto& skin : asset.animation[0].skinning) {
+        skin = {};
+        skin.joints[1] = 1;
+        skin.weights[1] = 1;
+    }
+    viewer::ZombieLayer reference, indexed;
+    reference.assets.push_back(asset);
+    reference.instances.emplace_back();
+    // Split a corner to force a shared position and an odd frame stride.
+    // Use the duplicate in the second triangle, and shift every later vertex.
+    auto& mesh = asset.model.primitives[0];
+    auto& animation = asset.animation[0];
+    const auto vertex = mesh.vertices.front();
+    const auto skin = animation.skinning.front();
+    mesh.vertices.insert(mesh.vertices.begin() + 1, vertex);
+    animation.skinning.insert(animation.skinning.begin() + 1, skin);
+    for (auto& i : mesh.indices) if (i) ++i;
+    mesh.indices[3] = 1;
+    for (auto f = asset.totalFrameCount(); f-- > 0;) {
+        const auto start = f * (mesh.vertices.size() - 1);
+        const auto sample = animation.frames[start];
+        animation.frames.insert(animation.frames.begin() + start + 1, sample);
+    }
+    indexed.assets.push_back(std::move(asset));
+    indexed.instances.emplace_back();
+    viewer::Model scene;
+    viewer::Renderer a(scene, VIEWER_SHADER_DIR, nullptr, &reference);
+    viewer::Renderer b(scene, VIEWER_SHADER_DIR, nullptr, &indexed);
+    for (auto* renderer : {&a, &b}) {
+        renderer->resize(width, height);
+        renderer->setShadows(false);
+        renderer->setHaze(false);
+        renderer->setGroundFog(false);
+    }
+    viewer::Camera camera;
+    camera.setPosition({0,.8f,5});
+    camera.setOrientation(-90,0);
+    const auto compare = [&](double seconds) {
+        a.render(camera, seconds);
+        const auto expected = colorPixels();
+        b.render(camera, seconds);
+        if (b.zombieVisibleCount() != 1 || colorPixels() != expected)
+            throw std::runtime_error("Indexed animation changed a marker or its live second-joint influence");
+        return expected;
+    };
+    const auto idle = compare(0);
+    if (compare(.75) == idle) throw std::runtime_error("Shared animation test needs a moving marker");
+    const std::vector<glm::mat4> pose{glm::mat4(1), glm::translate(glm::mat4(1), {0,.5f,0})};
+    reference.setRagdollPalette(0, pose);
+    indexed.setRagdollPalette(0, pose);
+    a.updateZombies(reference);
+    b.updateZombies(indexed);
+    if (compare(1) == idle) throw std::runtime_error("Live second-joint pose did not animate the markers");
+    viewer::Renderer::checkErrors("shared animation positions");
+}
+
 void renderAnimationFloatFallbackAndLivePalette() {
     viewer::ZombieLayer layer;
     layer.assets.push_back(makeAsset(1,2));
@@ -2003,6 +2062,7 @@ int main(int argc, char** argv) {
         renderDistanceLods();
         renderOutlyingLodBounds();
         renderHalfRoundedAnimationBounds();
+        renderSharedAnimationPositions();
         renderAnimationFloatFallbackAndLivePalette();
         renderHealthyAndWoundedBatches();
         renderBodyStains();

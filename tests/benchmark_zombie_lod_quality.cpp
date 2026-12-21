@@ -4,6 +4,7 @@
 #include "file_fingerprint.hpp"
 #include "shader_program.hpp"
 #include "sun_lighting.hpp"
+#include "zombie_animation_buffer.hpp"
 #include "zombie_lod.hpp"
 
 #include <GLFW/glfw3.h>
@@ -154,8 +155,9 @@ public:
             glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(primitive.indices.size() * sizeof(std::uint32_t)),
                          primitive.indices.data(), GL_STATIC_DRAW);
             glGenBuffers(1, &mesh.animationBuffer); glBindBuffer(GL_TEXTURE_BUFFER, mesh.animationBuffer);
-            glBufferData(GL_TEXTURE_BUFFER, static_cast<GLsizeiptr>(frames.size() * sizeof(viewer::AnimationVertex)),
-                         frames.data(), GL_STATIC_DRAW);
+            const auto pairs = viewer::floatZombieAnimation(frames);
+            glBufferData(GL_TEXTURE_BUFFER, static_cast<GLsizeiptr>(pairs.size() * sizeof(viewer::FloatZombieAnimationPair)),
+                         pairs.data(), GL_STATIC_DRAW);
             glGenTextures(1, &mesh.animationTexture); glBindTexture(GL_TEXTURE_BUFFER, mesh.animationTexture);
             glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, mesh.animationBuffer);
         }
@@ -202,7 +204,7 @@ public:
             glActiveTexture(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D, mat.baseColorTexture >= 0 ? textures_.at(static_cast<std::size_t>(mat.baseColorTexture)) : 0);
             glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_BUFFER, mesh.animationTexture);
-            integer("uAnimationVertices", mesh.vertexCount);
+            glUniform2i(location("uAnimationLayout"), mesh.vertexCount, 0);
             if (mat.doubleSided) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
             glBindVertexArray(mesh.vao);
             glDrawElementsInstanced(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr, 1);

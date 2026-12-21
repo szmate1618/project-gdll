@@ -387,6 +387,9 @@ executable alongside the October 19 rebuild and current renderer at matched sett
 The [FP16 animation storage comparison](benchmarks/zombie-animation-fp16-2026-10-29.txt)
 checks memory, pose accuracy, native captures and matched healthy/mixed/corridor
 timings while retaining FP32 CPU poses and live bone palettes.
+The [animation layout trials](benchmarks/zombie-animation-layouts-2026-12-21.md)
+compare paired samples, shared position tracks, per-vertex and per-triangle
+normals, flashlight captures and memory on a connected client.
 The [instance upload investigation](benchmarks/zombie-instance-uploads-2026-10-29.txt)
 separates allocation requests from written bytes, measures upload CPU cost, and
 compares visible-capacity, combined-upload and frozen-record reuse controls.

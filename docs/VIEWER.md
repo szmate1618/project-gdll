@@ -1845,13 +1845,21 @@ GPU interpolates adjacent samples and loops using elapsed time. Every zombie
 has its own phase offset. Meshes, textures, and animation samples are shared by
 all instances of a variant, with one instanced draw per character primitive.
 
-GPU animation storage uses two RGBA16F texels per vertex sample (16 bytes).
-Packing happens once during upload; shaders decode to floats and retain their
-existing interpolation and lighting arithmetic. CPU animation samples, world
-transforms and live ragdoll bone palettes remain FP32. A primitive retains FP32
-storage if a component is nonfinite or outside the finite half range, or a
-nonzero normal would round to zero. Animated culling bounds enclose both original
-and half-rounded positions across all LODs.
+GPU animation storage is packed once at upload. When vertices share a position
+in every baked frame, the renderer can store that trajectory once while keeping
+the original per-vertex shading, UVs and skin weights. Each frame stores an
+RGBA16F texel per distinct position and two octahedrally encoded normals per
+texel. The shader decodes each normal before blending poses. This introduces a
+small lighting approximation. Shadow draws only need the positions.
+
+Meshes without shared trajectories, severed variants and meshes ineligible for
+indexing use three RGBA16F texels per pair of samples (12 bytes per sample,
+with padding for a final odd sample). This keeps all six position and normal
+components at their previous precision. Nonfinite or out-of-range values and
+nonzero normals that would round to zero select RGBA32F for the whole primitive.
+CPU animation samples, world transforms and live bone palettes remain FP32.
+Animated culling bounds enclose both original and half-rounded positions across
+all LODs. See the [storage and image comparisons](benchmarks/zombie-animation-layouts-2026-12-21.md).
 
 The title reports visible/total zombie counts, and shutdown logs the visible
 count and instanced draw count. Camera-frustum culling compacts each character
