@@ -657,7 +657,7 @@ viewer's normal map, camera and screenshot options:
 
 ## Linux dependencies
 
-Install a C++17 compiler, CMake 3.20 or newer, Python 3, OpenGL development
+Install a C++17 compiler, CMake 3.22 or newer, Bash, Python 3, OpenGL development
 headers/libraries, OpenSSL development headers, and X11 development packages. A GPU driver supporting OpenGL
 3.3 and a working desktop display are required for normal interactive use.
 Python is used only to generate the tiny test asset; no Python packages or
@@ -681,6 +681,9 @@ CMake downloads pinned versions of [GLFW 3.4](https://github.com/glfw/glfw/relea
 [GLM 1.0.1](https://github.com/g-truc/glm/releases/tag/1.0.1), and
 [tinygltf 2.9.7](https://github.com/syoyo/tinygltf/releases/tag/v2.9.7), verifying
 each archive's SHA-256. It also fetches a pinned Box3D commit for door and ragdoll physics.
+The [compressed asset pipeline](ASSET_COMPRESSION.md) uses KTX-Software 4.4.2
+and pinned stb headers. CMake uses an installed static Zstandard library or
+builds version 1.5.7. Server-only builds skip KTX and the texture baker.
 Audio uses [OpenAL Soft 1.24.3](https://github.com/kcat/openal-soft/releases/tag/1.24.3),
 also pinned and hash-checked, with its built-in HRTF data.
 The HUD uses [RmlUi 6.3](https://github.com/mikke89/RmlUi/releases/tag/6.3).

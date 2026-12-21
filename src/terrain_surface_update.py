@@ -71,5 +71,5 @@ def update_terrain_surfaces(map_path: Path, config: dict, osm_path: Path, proven
         if (map_path.read_bytes() != original or
                 (report_path.read_bytes() if report_path.exists() else None) != report_original):
             raise ValueError("Published map changed during surface regeneration")
-        publish_files({map_path.parent / path.name: path for path in staging.iterdir()})
+        publish_files({map_path.parent / path.name: path for path in staging.iterdir()}, map_path=map_path)
     return report

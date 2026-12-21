@@ -1,4 +1,6 @@
 #include "renderer.hpp"
+#include "vegetation_ktx.hpp"
+#include <iostream>
 #include "zombie_instance_stream.hpp"
 #include "gpu_buildings.hpp"
 #include "gpu_trees.hpp"
@@ -239,7 +241,8 @@ bool Renderer::TextureUploads::acquire(const ImageData& image, const Texture& sa
 }
 
 void Renderer::uploadModel(const Model& model, ModelGPU& destination,
-                           const std::vector<Primitive>* geometry, TextureUploads* shared) {
+                           const std::vector<Primitive>* geometry, TextureUploads* shared,
+                           const PreparedVegetation* prepared) {
     materialState_.reset(); // Uploads may replace the unit-0 binding during a draw.
     destination.materials = model.materials;
     GLint maximumTexture = 0;
@@ -269,12 +272,14 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination,
     }
     const float anisotropy = std::any_of(fenceTextures.begin(), fenceTextures.end(),
                                        [](bool fence) { return fence; }) ? fenceAnisotropy() : 1;
+    const bool nativeBC3 = prepared && hasTextureExtension("GL_EXT_texture_compression_s3tc");
+    std::vector<ImageData> fallback;
     const bool compressCrops = &destination == &cropModel_ && hasTextureExtension("GL_EXT_texture_compression_s3tc");
     for (std::size_t i = 0; i < model.textures.size(); ++i) {
         const auto& texture = model.textures[i];
         if (texture.image < 0 || static_cast<std::size_t>(texture.image) >= model.images.size()) continue;
         const auto& image = model.images[static_cast<std::size_t>(texture.image)];
-        if (image.rgba.empty()) continue;
+        if (image.rgba.empty() && !prepared) continue;
         if (image.width > maximumTexture || image.height > maximumTexture)
             throw std::runtime_error("Model texture exceeds this GPU's maximum texture size");
         // The procedural wall channels store linear masks, not sRGB paint.
@@ -291,8 +296,30 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination,
             if (!shared->acquire(image, texture, format, textureAnisotropy, binding)) continue;
         } else glGenTextures(1, &binding);
         glBindTexture(GL_TEXTURE_2D, binding);
-        glTexImage2D(GL_TEXTURE_2D, 0, format, image.width, image.height,
-                     0, GL_RGBA, GL_UNSIGNED_BYTE, image.rgba.data());
+        bool uploaded=false;
+        if (nativeBC3) {
+            try {
+                readVegetationKtx(prepared->images.at(texture.image),
+                    [](int level,int w,int h,const std::uint8_t* bytes,std::size_t size) {
+                        constexpr GLenum srgbAlphaDxt5=0x8C4F;
+                        glCompressedTexImage2D(GL_TEXTURE_2D,level,srgbAlphaDxt5,w,h,0,
+                                               static_cast<GLsizei>(size),bytes);
+                    });
+                uploaded=true;
+            } catch (const std::runtime_error& error) {
+                std::cerr<<error.what()<<". Loading original pixels.\n";
+            }
+        }
+        if (!uploaded) {
+            if (prepared && fallback.empty()) {
+                const auto& path=prepared->images.front().source;
+                if (path.extension()==".glb") fallback=loadModel(path).images;
+                else for (const auto& file:prepared->images) fallback.push_back(loadVegetationTexture(file.source));
+            }
+            const auto& pixels=prepared ? fallback.at(texture.image) : image;
+            glTexImage2D(GL_TEXTURE_2D, 0, format, pixels.width, pixels.height,
+                         0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.rgba.data());
+        }
         // glTF UVs have their origin at the image's first row. Do not flip.
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, texture.minFilter);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, texture.magFilter);
@@ -300,7 +327,7 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination,
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, texture.wrapT);
         if (textureAnisotropy > 1)
             glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, textureAnisotropy);
-        glGenerateMipmap(GL_TEXTURE_2D);
+        if (!uploaded) glGenerateMipmap(GL_TEXTURE_2D);
     }
     uploadMeshes(geometry ? *geometry : model.primitives, destination);
 }

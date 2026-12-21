@@ -79,8 +79,12 @@ foreach(library IN LISTS libraries)
 endforeach()
 
 file(COPY "${source_root}/credits/software/nlohmann-json.txt" "${source_root}/credits/software/stb.txt"
+    "${source_root}/credits/software/zstd.txt"
     "${source_root}/credits/software/recastnavigation.txt"
     DESTINATION "${package}/licenses")
+load_cache("${BUILD_DIR}" READ_WITH_PREFIX dependency_ KTX-Software_SOURCE_DIR)
+file(COPY "${dependency_KTX-Software_SOURCE_DIR}/LICENSE.md" "${dependency_KTX-Software_SOURCE_DIR}/LICENSES"
+    DESTINATION "${package}/licenses/KTX-Software")
 
 set(projects GameNetworkingSockets GLFW glm box3d tinygltf tomlplusplus OpenAL RmlUi Opus)
 set(license_names LICENSE LICENSE.md copying.txt LICENSE LICENSE LICENSE COPYING LICENSE.txt COPYING)

@@ -1,13 +1,46 @@
 """Preserve recoverable originals even when a filesystem rejects rollback."""
 from pathlib import Path
+import hashlib
 import tempfile
 import unittest
 from unittest.mock import patch
 
+from src.map_compression import compressed_path, verify_map
 from src.map_publication import publish_files
 
 
 class MapPublicationTests(unittest.TestCase):
+    def test_map_and_verified_zstd_frame_publish_and_roll_back_together(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target, staged = root / "town.glb", root / "pending.glb"
+            packed = compressed_path(target)
+            original = b"glTF" + bytes(range(256)) * 300
+            staged.write_bytes(original)
+            publish_files({target: staged}, map_path=target)
+            self.assertEqual(target.read_bytes(), original)
+            digest = hashlib.sha256(original).hexdigest()
+            verify_map(packed, len(original), digest)
+            frame = packed.read_bytes()
+            for bad in (frame[:-1], frame + frame, frame + b"x"):
+                corrupt = root / "corrupt.glb.zst"
+                corrupt.write_bytes(bad)
+                with self.assertRaises(ValueError):
+                    verify_map(corrupt, len(original), digest)
+
+            staged.write_bytes(original + b"changed")
+            replace = Path.replace
+
+            def fail_frame(path, destination):
+                if destination == packed:
+                    raise OSError("frame publication failure")
+                return replace(path, destination)
+
+            with patch.object(Path, "replace", fail_frame), self.assertRaises(OSError):
+                publish_files({target: staged}, map_path=target)
+            self.assertEqual(target.read_bytes(), original)
+            self.assertEqual(packed.read_bytes(), frame)
+
     def test_incomplete_rollback_retains_backups_and_restores_other_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

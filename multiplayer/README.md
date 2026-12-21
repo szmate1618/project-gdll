@@ -482,8 +482,14 @@ runtime assets. Separate raw tree inputs and orthophoto backups are excluded.
 the packager and client/server. Use the same preset on both peers;
 `asset-pack.json` records the packaged choice.
 
-Package the already prepared town on the host machine, using Python's standard
-library only. On Linux:
+To [bake compressed assets](../docs/ASSET_COMPRESSION.md) for both Linux and
+Windows, build `prepare_vegetation` and run `tools/prepare_runtime_assets.py`
+in the project Python environment. The packager verifies prepared maps with
+the `zstandard` module in `requirements.txt`. A prepared map ships as
+`.glb.zst` alone. Tree and forest sources ship alongside their KTX2 files
+for graphics fallback. Use a game build with compressed asset support.
+
+On Linux, package the already prepared town with
 
 ```sh
 .venv/bin/python tools/package_multiplayer_assets.py

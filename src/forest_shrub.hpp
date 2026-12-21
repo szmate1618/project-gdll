@@ -8,4 +8,5 @@ namespace viewer {
 // Native visible size is 4 x 1 x 4 metres, with the base at the origin;
 // placement scales uniformly to the selected height.
 Model forestShrubModel(ImageData atlas);
+Model forestShrubModel(ImageData atlas, Primitive mesh);
 } // namespace viewer

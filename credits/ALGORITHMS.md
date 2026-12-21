@@ -7,8 +7,9 @@ for third-party code and licenses.
 - Sources cited during development cover [zombie visibility](#adaptive-simd-byte-array-scan-for-zombie-visibility),
   [opaque draws](#opaque-building-and-scene-draw-ordering),
   [crowd collisions](#reusing-crowd-collision-lookups),
-  [distant scenery](#dynamic-impostors-for-distant-scenery) and
-  [vehicle texture filtering](#vehicle-texture-filtering).
+  [distant scenery](#dynamic-impostors-for-distant-scenery),
+  [vehicle texture filtering](#vehicle-texture-filtering) and
+  [offline asset compression](#offline-asset-compression).
 - [Optimization experiments](#optimization-experiments) include trials
   that stayed on experimental branches.
 - [Published methods identified later](#published-methods-identified-later)
@@ -124,6 +125,24 @@ distance to smooth images while retaining edges. Our independent
 [vehicle texture filter](../src/vehicle_texture.py) uses a 7×7 neighborhood
 and one weight across the three sRGB channels. The color curves and limits
 on sharpening were tuned locally for the small vehicle textures.
+
+## Offline asset compression
+
+The [vegetation baker](../tools/prepare_vegetation.cpp) uses Fabian Giesen's
+DXT compressor, ported to C by Sean Barrett in
+[stb_dxt](https://github.com/nothings/stb/blob/21866938dc8288aec83f31bb02e655a0d3847cd7/stb_dxt.h).
+[stb_image_resize2](https://github.com/nothings/stb/blob/21866938dc8288aec83f31bb02e655a0d3847cd7/deprecated/stb_image_resize2.h)
+by Jeff Roberts, Jorge L. Rodriguez and contributors filters each mip. We
+filter sRGB colors in linear space and average the alpha mask independently
+to preserve gaps between leaves.
+
+The baker and [reader](../src/vegetation_ktx.cpp) use Khronos
+[KTX-Software](https://github.com/KhronosGroup/KTX-Software/tree/v4.4.2)
+to store and retrieve complete BC3 mip chains. Yann Collet's
+[Zstandard](https://github.com/facebook/zstd) compresses the individual mip
+levels and the [published GLB](../src/map_compression.py) losslessly.
+The [map reader](../src/compressed_map.cpp) preserves the original GLB
+fingerprint across storage formats.
 
 ## Optimization experiments
 

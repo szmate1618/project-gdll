@@ -1,4 +1,6 @@
 #include "model.hpp"
+#include "model_io.hpp"
+#include "compressed_map.hpp"
 #include "authored_floorplan.hpp"
 
 #define TINYGLTF_IMPLEMENTATION
@@ -330,6 +332,12 @@ Primitive readPrimitive(const tinygltf::Model& source, const tinygltf::Primitive
     return result;
 }
 
+bool imageDimensions(tinygltf::Image* image, int, std::string*, std::string*, int, int,
+                     const unsigned char* bytes, int size, void*) {
+    image->as_is = true;
+    return stbi_info_from_memory(bytes, size, &image->width, &image->height, &image->component) != 0;
+}
+
 bool decodeImage(tinygltf::Image* image, int index, std::string*, std::string* warning,
                  int requestedWidth, int requestedHeight, const unsigned char* bytes,
                  int size, void*) {
@@ -351,6 +359,10 @@ void readMaterialsAndImages(const tinygltf::Model& source, Model& output) {
     output.images.reserve(source.images.size());
     for (const auto& image : source.images) {
         ImageData result;
+        if (image.as_is) {
+            output.images.push_back({image.width, image.height, {}});
+            continue;
+        }
         if (image.width <= 0 || image.height <= 0 || image.component < 1 || image.component > 4 ||
             (image.bits != 8 && image.bits != 16)) {
             output.warnings.push_back("Image '" + image.uri + "' is unavailable or unsupported; using white fallback.");
@@ -611,18 +623,23 @@ Model convert(const tinygltf::Model& source) {
 
 }  // namespace
 
-Model loadModel(const std::filesystem::path& path) {
+static Model loadSource(const std::filesystem::path& path, std::string_view bytes, bool metadataOnly) {
     try {
-        if (!std::filesystem::is_regular_file(path)) fail("File does not exist or is not a regular file");
+        if (bytes.empty() && !std::filesystem::is_regular_file(path)) fail("File does not exist or is not a regular file");
         tinygltf::TinyGLTF loader;
-        loader.SetImageLoader(decodeImage, nullptr);
+        loader.SetImageLoader(metadataOnly ? imageDimensions : decodeImage, nullptr);
         tinygltf::Model source;
         std::string error, warning;
         std::string extension = path.extension().string();
         std::transform(extension.begin(), extension.end(), extension.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         bool loaded = false;
-        if (extension == ".glb") loaded = loader.LoadBinaryFromFile(&source, &error, &warning, path.string());
+        if (!bytes.empty()) {
+            if (bytes.size() > std::numeric_limits<unsigned int>::max()) fail("GLB exceeds 32-bit size");
+            loaded = loader.LoadBinaryFromMemory(&source, &error, &warning,
+                reinterpret_cast<const unsigned char*>(bytes.data()), static_cast<unsigned int>(bytes.size()),
+                path.parent_path().string());
+        } else if (extension == ".glb") loaded = loader.LoadBinaryFromFile(&source, &error, &warning, path.string());
         else if (extension == ".gltf") loaded = loader.LoadASCIIFromFile(&source, &error, &warning, path.string());
         else fail("Expected a .glb or .gltf file");
         if (!loaded) fail(error.empty() ? "glTF parser could not load the file" : error);
@@ -632,6 +649,19 @@ Model loadModel(const std::filesystem::path& path) {
     } catch (const std::exception& error) {
         throw std::runtime_error("Failed to load model '" + path.string() + "': " + error.what());
     }
+}
+
+Model loadGlbMemory(const std::filesystem::path& path, std::string_view bytes) {
+    if (bytes.empty()) fail("Empty GLB");
+    return loadSource(path, bytes, false);
+}
+Model loadModelGeometry(const std::filesystem::path& path) {
+    return loadSource(path, {}, true);
+}
+Model loadModel(const std::filesystem::path& path) {
+    const auto stored = storedMapPath(path);
+    if (isCompressedMap(stored)) return loadGlbMemory(path, readCompressedMap(stored));
+    return loadSource(path, {}, false);
 }
 
 std::size_t removeFenceDraws(Model& model) {

@@ -111,6 +111,7 @@ FetchContent_Declare(openal_soft
     DOWNLOAD_NAME openal-soft-1.24.3.tar.gz
 )
 FetchContent_MakeAvailable(glm tinygltf box3d meshoptimizer tomlplusplus)
+include(cmake/AssetCompression.cmake)
 # Apply Box3D extensions and the wheel motor impulse correction.
 # Apply on every configure, including already populated offline dependency trees.
 execute_process(
@@ -174,7 +175,7 @@ add_library(viewer_model STATIC src/model.cpp src/model_merge.cpp src/glb_docume
     src/stair_geometry.cpp)
 target_include_directories(viewer_model PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(viewer_model SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
-target_link_libraries(viewer_model PUBLIC glm::glm)
+target_link_libraries(viewer_model PUBLIC glm::glm PRIVATE viewer_fingerprints)
 viewer_warnings(viewer_model)
 
 add_library(viewer_scenario_config STATIC src/zombie_scenario_config.cpp src/scenario_coordinates.cpp src/race_scenario_config.cpp)
@@ -202,9 +203,9 @@ add_library(viewer_building_batches STATIC src/building_appearance.cpp src/wall_
 target_link_libraries(viewer_building_batches PUBLIC viewer_visibility)
 viewer_warnings(viewer_building_batches)
 
-add_library(viewer_fingerprints STATIC src/file_fingerprint.cpp)
+add_library(viewer_fingerprints STATIC src/file_fingerprint.cpp src/compressed_map.cpp)
 target_include_directories(viewer_fingerprints PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(viewer_fingerprints PRIVATE OpenSSL::Crypto)
+target_link_libraries(viewer_fingerprints PRIVATE OpenSSL::Crypto ${GD_ZSTD})
 viewer_warnings(viewer_fingerprints)
 
 # Navigation mesh; offline baking uses the generator's geometry environment,
@@ -258,6 +259,7 @@ add_library(viewer_vegetation STATIC src/vegetation_selection.cpp)
 viewer_warnings(viewer_vegetation)
 
 add_library(viewer_trees STATIC src/tree_layer.cpp src/tree_visibility.cpp src/tree_color.cpp src/tree_canopy.cpp
+    src/forest_shrub.cpp src/prepared_vegetation.cpp
     src/vegetation_blast.cpp src/tree_billboard.cpp src/tree_depth_order.cpp src/tree_card_split.cpp)
 target_link_libraries(viewer_trees PUBLIC viewer_model viewer_visibility viewer_fingerprints)
 target_include_directories(viewer_trees SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
@@ -386,7 +388,7 @@ target_link_libraries(viewer_collision PUBLIC viewer_physics)
 
 add_library(viewer_forests STATIC src/crop_layer.cpp src/crop_rows.cpp src/scrub_clumps.cpp
     src/forest_layer.cpp src/forest_geometry.cpp src/forest_placement.cpp
-    src/forest_shrub.cpp src/forest_tree_visibility.cpp src/tree_frustum_cache.cpp
+    src/forest_tree_visibility.cpp src/tree_frustum_cache.cpp
     src/forest_volume_batch.cpp src/forest_visibility.cpp)
 target_link_libraries(viewer_forests PUBLIC viewer_trees viewer_collision)
 target_include_directories(viewer_forests SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
@@ -634,6 +636,11 @@ target_link_libraries(viewer_grenades PUBLIC viewer_physics viewer_zombies viewe
 viewer_warnings(viewer_grenades)
 
 if(GD_VIEWER)
+add_executable(prepare_vegetation EXCLUDE_FROM_ALL tools/prepare_vegetation.cpp src/vegetation_ktx.cpp)
+target_include_directories(prepare_vegetation SYSTEM PRIVATE "${gd_stb_SOURCE_DIR}")
+target_link_libraries(prepare_vegetation PRIVATE viewer_trees ktx)
+viewer_warnings(prepare_vegetation)
+
 add_library(viewer_ground_textures STATIC src/ground_textures.cpp)
 target_include_directories(viewer_ground_textures SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 target_link_libraries(viewer_ground_textures PUBLIC viewer_model)
@@ -668,6 +675,8 @@ target_link_libraries(viewer_renderer PUBLIC
     viewer_birds viewer_doodads viewer_vehicle_lods viewer_model viewer_weapon_pose viewer_weapons viewer_building_batches viewer_visibility viewer_zombie_visibility viewer_camera viewer_trees viewer_forests viewer_zombies viewer_dogs viewer_sun_lighting viewer_grenades OpenGL::GL)
 target_link_libraries(viewer_renderer PRIVATE viewer_zombie_animation_buffer viewer_poles viewer_collision viewer_player_locomotion)
 target_link_libraries(viewer_renderer PRIVATE glfw viewer_ground_textures)
+target_sources(viewer_renderer PRIVATE src/vegetation_ktx.cpp)
+target_link_libraries(viewer_renderer PRIVATE ktx_read)
 target_link_libraries(viewer_renderer PUBLIC viewer_settings_preferences)
 target_link_libraries(viewer_renderer PUBLIC viewer_bird_assets)
 if(WIN32)

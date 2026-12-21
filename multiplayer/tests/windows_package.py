@@ -33,6 +33,7 @@ def check_contents(package):
         "ui/inventory.rml", "ui/skills.rml", "ui/skills.rcss", "ui/health.rml", "ui/map.rml", "ui/settings.rml", "ui/settings.rcss", "ui/loadout.rml", "ui/loadout.rcss",
         "multiplayer/client/players.vert", "multiplayer/client/players.frag",
         "credits/assets/README.txt", "licenses/GameNetworkingSockets.txt",
+        "licenses/zstd.txt", "licenses/KTX-Software/LICENSE.md", "licenses/KTX-Software/LICENSES/Apache-2.0.txt",
     ]
     for name in required:
         if not (package / name).is_file():
@@ -98,10 +99,13 @@ def main():
         subprocess.run([sys.executable, checks / "loopback.py", server, client, asset],
                        cwd=destination, check=True, timeout=45)
         if os.name == "nt":
+            from zstandard import ZstdCompressor
+            packed = asset.with_suffix(".glb.zst")
+            packed.write_bytes(ZstdCompressor(level=3, write_checksum=True).compress(asset.read_bytes()))
             # CALL handles a batch path containing spaces after cmd /c. The
             # scene is intentionally relative to the launcher, not this cwd.
             subprocess.run([os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", "call",
-                            package / "run-game.cmd", "assets/test.glb", "--single-player",
+                            package / "run-game.cmd", "assets/test.glb.zst", "--single-player",
                             "--headless", "--no-trees", "--zombie-count", "0", "--seconds", "1"],
                            cwd=destination, check=True, timeout=20)
         print("Relocated Windows game package and session checks passed")

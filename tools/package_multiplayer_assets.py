@@ -18,7 +18,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.asset_credits import ASSET_CREDIT_FILES, SOFTWARE_CREDIT_FILES, map_credits, vegetation_credits
-from src.vegetation_selection import VEGETATION_PRESETS, vegetation_paths
+from src.vegetation_selection import VEGETATION_PRESETS, vegetation_paths, forest_sources
+from src.vegetation_preparation import prepared_directory
+from src.map_compression import compressed_path, verify_map
 from src.asset_pack_runtime import collect_navigation, pack_instructions
 from src.asset_pack_dogs import collect_dogs
 from tools.player_locomotion.prepare import HEADER as RIG_HEADER, PROTECTED_SIZE as RIG_SIZE
@@ -52,6 +54,19 @@ class RuntimeAssets:
         if expected is not None and self.files[path] != expected:
             raise ValueError(f"Stale fingerprint for {name}; restore or prepare matching assets")
         return path
+
+    def prepared_vegetation(self, source, kind):
+        source = source.resolve()
+        directory = prepared_directory(source)
+        manifest = directory / "manifest.json"
+        if not manifest.is_file():
+            return
+        document = self.document(manifest)
+        if (document.get("version") != 1 or document.get("kind") != kind
+                or document.get("source") != self.files[source] or not document.get("images")):
+            raise ValueError(f"Stale prepared vegetation for {source}; rerun tools/prepare_runtime_assets.py")
+        for index, image in enumerate(document["images"]):
+            self.add(directory / f"{index}.ktx2", image["sha256"])
 
     def reference(self, parent, value):
         if not isinstance(value, str) or not value or "\\" in value or PureWindowsPath(value).drive or value.startswith("/"):
@@ -113,8 +128,11 @@ def collect_level_assets(assets, map_path, *, trees, forests, vegetation, write_
             raise ValueError("Default trees are not the combined OSM+tuned2 layer; run tools/prepare_trees.py")
         if document["map"]["map_sha256"] != map_hash:
             raise ValueError(f"Stale map fingerprint in {path}")
-        for record in document.get("assets", {}).values():
-            assets.model(assets.reference(path.parent, record["path"]), record["sha256"])
+        for key, record in document.get("assets", {}).items():
+            source = assets.reference(path.parent, record["path"])
+            assets.model(source, record["sha256"])
+            if path == tree_path:
+                assets.prepared_vegetation(source, "pine" if key == "pine" else "tree")
     lights = adjacent / "streetlights.instances.json"
     if lights.exists():
         poles_hash = assets.files.get((adjacent / "poles.instances.json").resolve())
@@ -133,24 +151,15 @@ def collect_level_assets(assets, map_path, *, trees, forests, vegetation, write_
         if document["source"]["map_sha256"] != map_hash:
             raise ValueError(f"Stale map fingerprint in {path}")
         settings = document.get("runtime", {})
-        tree_asset = assets.reference(path.parent, settings.get("tree_asset", "assets/tree_impostor.glb"))
-        assets.model(tree_asset)
-        dry_tree = (assets.reference(path.parent, settings["dry_tree_asset"])
-                    if "dry_tree_asset" in settings else tree_asset.parent / "dry_tree_impostor.glb")
-        assets.model(dry_tree)
-        for key, default in (("side_texture", "assets/forests/side.png"), ("top_texture", "assets/forests/top.png")):
-            assets.add(assets.reference(path.parent, settings.get(key, default)))
-        side = assets.reference(path.parent, settings.get("side_texture", "assets/forests/side.png"))
-        shrub_key = "shrub_texture" if "shrub_texture" in settings else "bush_texture"
-        shrub = (assets.reference(path.parent, settings[shrub_key])
-                 if shrub_key in settings else side.parent / "shrub.png")
-        # Mirror the loader's legacy atlas-name fallback without rewriting config bytes.
-        alternate = {"shrub.png": "bush.png", "bush.png": "shrub.png"}.get(shrub.name)
-        if not shrub.exists() and alternate and shrub.with_name(alternate).is_file():
-            shrub = shrub.with_name(alternate)
-        assets.add(shrub)
+        for source, kind in forest_sources(path, settings, assets.reference):
+            if kind in ("tree", "dry"):
+                assets.model(source)
+            else:
+                assets.add(source)
+            assets.prepared_vegetation(source, kind)
     vegetation_notice = "credits/assets/VEGETATION.txt" if write_credits else credit_base + ".vegetation.txt"
-    assets.generated[vegetation_notice] = vegetation_credits(vegetation if trees else "none", vegetation_layers)
+    assets.generated[vegetation_notice] = vegetation_credits(
+        vegetation if trees else "none", vegetation_layers, data_root=root / "data")
     car_placements = adjacent / "abandoned_cars.instances.json"
     if car_placements.exists():
         document = assets.document(car_placements)
@@ -318,12 +327,22 @@ def package_assets(root, map_path, output, zombies, *, dogs=None, trees=True, fo
                 for key in ("spawn_density", "destination_density"):
                     if key in group:
                         assets.add(assets.reference(path.parent, group[key]))
-    launch, generated = pack_instructions(map_path.relative_to(root).as_posix(),
+    # Verify placements, navigation and credits against the original GLB first.
+    # Installed levels keep their logical .glb name even with Zstandard storage.
+    for source in levels:
+        packed = compressed_path(source)
+        if packed.is_file():
+            assets.add(packed)
+            verify_map(packed, source.stat().st_size, assets.files[source])
+            del assets.files[source]
+    installed_map = map_path if map_path in assets.files else compressed_path(map_path)
+    map_name = installed_map.relative_to(root).as_posix()
+    launch, generated = pack_instructions(map_name,
                                         zombies.relative_to(root).as_posix() if zombies else None,
                                         vegetation, trees, forests,
                                         dogs=dogs.relative_to(root).as_posix() if dogs else None)
     assets.generated.update(generated)
-    manifest = {"version": 1, "map": map_path.relative_to(root).as_posix(),
+    manifest = {"version": 1, "map": map_name,
                 "vegetation": vegetation if trees else "none",
                 "trees": trees and vegetation not in ("none", "sentinel-astra"),
                 "forests": trees and forests and vegetation != "none", "zombies": zombies.relative_to(root).as_posix() if zombies else None,

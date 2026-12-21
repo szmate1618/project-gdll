@@ -52,16 +52,20 @@ Model forestShrubModel(ImageData atlas) {
     const auto split=atlasSplit(atlas);
     const auto side=silhouette(atlas,0,split);
     const auto top=silhouette(atlas,split,atlas.width);
+    Primitive mesh; mesh.material=0;
+    card(mesh,{{{-2,1,0},{-2,0,0},{2,0,0},{2,1,0}}},{0,0,1},side,atlas.width,atlas.height);
+    card(mesh,{{{0,1,2},{0,0,2},{0,0,-2},{0,1,-2}}},{1,0,0},side,atlas.width,atlas.height);
+    card(mesh,{{{-2,.25f,-2},{-2,.25f,2},{2,.25f,2},{2,.25f,-2}}},{0,1,0},top,atlas.width,atlas.height);
+    return forestShrubModel(std::move(atlas), std::move(mesh));
+}
+
+Model forestShrubModel(ImageData atlas, Primitive mesh) {
     Model model;
     Texture texture; texture.image=0; texture.wrapS=texture.wrapT=33071; // Clamp to edge.
     model.textures.push_back(texture);
     Material material; material.baseColorTexture=0; material.unlit=true;
     material.doubleSided=true; material.alphaMode="MASK"; material.alphaCutoff=.35f;
     model.materials.push_back(material);
-    Primitive mesh; mesh.material=0;
-    card(mesh,{{{-2,1,0},{-2,0,0},{2,0,0},{2,1,0}}},{0,0,1},side,atlas.width,atlas.height);
-    card(mesh,{{{0,1,2},{0,0,2},{0,0,-2},{0,1,-2}}},{1,0,0},side,atlas.width,atlas.height);
-    card(mesh,{{{-2,.25f,-2},{-2,.25f,2},{2,.25f,2},{2,.25f,-2}}},{0,1,0},top,atlas.width,atlas.height);
     model.primitives.push_back(std::move(mesh));
     model.draws.push_back({0,glm::mat4(1),"forest_shrub"});
     model.boundsMin={-2,0,-2}; model.boundsMax={2,1,2};

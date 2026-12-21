@@ -5,8 +5,10 @@ from pathlib import Path
 import shutil
 import tempfile
 
+from .map_compression import compress_map, compressed_path
 
-def publish_files(pending: dict[Path, Path]) -> None:
+
+def publish_files(pending: dict[Path, Path], *, map_path: Path | None = None) -> None:
     """Replace staged files, restoring previous outputs if replacement fails.
 
     Callers finish geometry and companion validation before entering here.
@@ -17,6 +19,10 @@ def publish_files(pending: dict[Path, Path]) -> None:
     scratch = Path(tempfile.mkdtemp(prefix=".map-backup-", dir=directory))
     retain_backups = False
     try:
+        if map_path is not None:
+            packed = scratch / "validated.glb.zst"
+            compress_map(pending[map_path], packed)
+            pending = {**pending, compressed_path(map_path): packed}
         backups = {}
         for index, path in enumerate(pending):
             # Prepared layers can have the same basename in different folders

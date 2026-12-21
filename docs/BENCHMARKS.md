@@ -393,6 +393,8 @@ normals, flashlight captures and memory on a connected client.
 The [client texture measurements](benchmarks/client-textures-2026-12-21.md)
 isolate the effects of releasing upload data and sharing identical zombie
 textures, including the 100,000-zombie world.
+The [prepared asset measurements](ASSET_COMPRESSION.md#client-measurements)
+compare the same game with source assets and with offline BC3 and Zstandard.
 The [instance upload investigation](benchmarks/zombie-instance-uploads-2026-10-29.txt)
 separates allocation requests from written bytes, measures upload CPU cost, and
 compares visible-capacity, combined-upload and frozen-record reuse controls.

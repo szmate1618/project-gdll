@@ -1,12 +1,14 @@
 """Default tree publication preserves old data and runtime file references."""
 import hashlib
 import json
+import struct
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 
 from src.tree_preparation import prepare_trees, publish_default_trees
 from src.tree_assets import load_impostor
+from src.vegetation_preparation import BAKER, prepare_vegetation, prepared_directory
 from tests.satellite_tree_fixtures import SatelliteTreeFixture
 from tools.prepare_trees import main
 
@@ -53,6 +55,30 @@ class DefaultTreePreparationTests(SatelliteTreeFixture, unittest.TestCase):
         self.assertEqual(document["source"]["default_preparation"], "osm-tuned2")
         self.assertEqual(self.target.with_name("trees.original.instances.json").read_bytes(), self.original)
         self.assertTrue((self.root / "satellite_trees/tuned2-osm/trees.instances.json").exists())
+
+    @unittest.skipUnless(BAKER.is_file(), "Build prepare_vegetation for CPU texture baking")
+    def test_prepared_tree_has_srgb_bc3_and_zstd_at_all_mip_levels(self):
+        manifest = self.root / "osm/trees.instances.json"
+        report = prepare_vegetation(manifest, None)
+        directory = prepared_directory(self.asset)
+        metadata = json.loads((directory / "manifest.json").read_bytes())
+        self.assertEqual(metadata["source"], hashlib.sha256(self.asset.read_bytes()).hexdigest())
+        self.assertTrue(metadata["geometry"] and metadata["images"])
+        total = 0
+        for i, image in enumerate(metadata["images"]):
+            payload = (directory / f"{i}.ktx2").read_bytes()
+            total += len(payload)
+            self.assertEqual(hashlib.sha256(payload).hexdigest(), image["sha256"])
+            self.assertEqual(struct.unpack_from("<12s9I", payload),
+                             (b"\xabKTX 20\xbb\r\n\x1a\n", 138, 1, 16, 16, 0, 0, 1, 5, 2))
+            for level, size in enumerate((256, 64, 16, 16, 16)):
+                offset, stored, original = struct.unpack_from("<3Q", payload, 80 + level * 24)
+                self.assertEqual(original, size)
+                self.assertLessEqual(offset + stored, len(payload))
+        self.assertEqual(report, {"sources": 1, "ktx2_bytes": total})
+        self.asset.write_bytes(b"stale")
+        with self.assertRaisesRegex(ValueError, "Stale tree source"):
+            prepare_vegetation(manifest, None)
 
     def test_explicit_exclusions_still_supported(self):
         def detect(exclusions, **options):

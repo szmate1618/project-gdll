@@ -88,7 +88,7 @@ jobs:
           python-version: '3.12'
       - name: Install CMake
         # Keep the older pinned dependency projects on the CMake 3 policy rules.
-        run: python -m pip install cmake==3.31.6
+        run: python -m pip install cmake==3.31.6 zstandard==0.25.0
       - name: Prepare downloaded HUD icons
         run: |
           python -m pip install Pillow==11.2.1
@@ -107,11 +107,13 @@ jobs:
       - name: Build Windows game and session checks
         run: >-
           cmake --build build --config Release --parallel 2
-          --target godollo_client godollo_server viewer_test_asset test_scene_fingerprint test_game_sessions test_boid_simulation test_multiplayer_birds test_procedural_race test_procedural_race_terrain test_procedural_race_codec test_multiplayer_procedural_racing
+          --target godollo_client godollo_server viewer_test_asset prepare_vegetation test_multiplayer_assets test_scene_fingerprint test_game_sessions test_boid_simulation test_multiplayer_birds test_procedural_race test_procedural_race_terrain test_procedural_race_codec test_multiplayer_procedural_racing
+      - name: Bake and verify every mip of a Windows shrub texture
+        run: ./build/Release/prepare_vegetation.exe forest_shrub assets/forests/shrub.png build/baked-shrub
       - name: Check Windows sessions and cross-platform scene fingerprint
         run: >-
           ctest --test-dir build -C Release
-          -R '^(viewer_(boid_simulation|procedural_race|procedural_race_terrain)|multiplayer_(fingerprint|game_sessions|game_modes|loopback|birds|procedural_race_codec|procedural_racing))$'
+          -R '^(viewer_(boid_simulation|procedural_race|procedural_race_terrain)|multiplayer_(assets|fingerprint|game_sessions|game_modes|loopback|birds|procedural_race_codec|procedural_racing))$'
           --output-on-failure --no-tests=error
       - name: Check executable startup
         run: ./build/multiplayer/Release/godollo_client.exe --help
@@ -148,6 +150,8 @@ jobs:
             Copy-Item $_.FullName "$package/licenses/$($_.Directory.Name).txt"
           }
           Copy-Item build/_deps/gamenetworkingsockets-src/LICENSE "$package/licenses/GameNetworkingSockets.txt"
+          New-Item -ItemType Directory -Force "$package/licenses/KTX-Software"
+          Copy-Item build/_deps/gd_ktx-src/LICENSE.md, build/_deps/gd_ktx-src/LICENSES "$package/licenses/KTX-Software" -Recurse
           Copy-Item build/_deps/glfw-src/LICENSE.md "$package/licenses/GLFW.txt"
           Copy-Item build/_deps/glm-src/copying.txt "$package/licenses/GLM.txt"
           Copy-Item build/_deps/box3d-src/LICENSE "$package/licenses/Box3D.txt"

@@ -1,3 +1,4 @@
+#include "compressed_map.hpp"
 #include "dog_layer.hpp"
 #include "building_footprints.hpp"
 #include "file_fingerprint.hpp"
@@ -21,7 +22,7 @@ void configureDogHunting(DogLayer& dogs, const std::filesystem::path& map,
                          const BuildingFootprints& footprints,
                          std::shared_ptr<const navmesh_path::Mesh> sharedMesh) {
     if (dogs.instances.empty()) return;
-    auto path = map; path.replace_extension(".navmesh");
+    auto path = logicalMapPath(map); path.replace_extension(".navmesh");
     if (!sharedMesh && !std::filesystem::exists(path)) return;
     if (!sharedMesh) sharedMesh = std::make_shared<const navmesh_path::Mesh>(navmesh_path::Mesh::load(path.string()));
     auto metadata = path; metadata += ".json";

@@ -150,7 +150,7 @@ def run(config: dict, *, root: Path | None = None, output_path: Path | None = No
                   "verification": verification, "navigation": navigation, "water": water}
         (staging / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         (staging / "ATTRIBUTION.md").write_text(attribution, encoding="utf-8")
-        publish_files({out.parent / path.name: path for path in staging.iterdir()})
+        publish_files({out.parent / path.name: path for path in staging.iterdir()}, map_path=out)
     if not config.get("no_tree_preparation"):
         report["trees"] = _prepare_default_trees(config, out, image_path=sources.get("sentinel"))
         (out.parent / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

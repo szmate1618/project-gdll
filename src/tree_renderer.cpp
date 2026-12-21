@@ -2,7 +2,7 @@
 #include "gpu_trees.hpp"
 #include "scenery_atlas.hpp"
 #include "tree_color.hpp"
-#include "tree_card_split.hpp"
+#include "prepared_vegetation.hpp"
 #include "shader_program.hpp"
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -18,7 +18,8 @@ std::vector<VisibilityBounds> Renderer::uploadTrees(const TreeLayer& trees, cons
     vegetationBlastMotion_ = VegetationBlastMotion(trees.instances);
     std::optional<glm::vec3> canopyColor;
     if (forests && forests->volumes.materials.size() > ForestLayer::canopyMaterialIndex)
-        canopyColor = visibleTextureColor(forests->volumes,
+        canopyColor = forests->prepared ? forests->prepared->means.at(ForestLayer::canopyMaterialIndex) :
+            visibleTextureColor(forests->volumes,
             forests->volumes.materials[ForestLayer::canopyMaterialIndex]);
     if (!trees.instances.empty() && instancedLocation_ < 0)
         throw std::runtime_error("Tree rendering requires basic.vert with uInstanced and matrix attributes 4-7");
@@ -48,24 +49,17 @@ std::vector<VisibilityBounds> Renderer::uploadTrees(const TreeLayer& trees, cons
         auto& batch = treeBatches_[index];
         if (treeBillboardModeLocation_ >= 0 && treeBillboardPivotLocation_ >= 0)
             batch.billboard = treeBillboardLayout(source);
-        auto geometry=source.primitives;
-        // The three shrub cards share an atlas and a single primitive.
-        // Asymmetric dry trees keep their authored meshes.
         batch.shrub = source.draws.size()==1 && source.draws.front().name=="forest_shrub";
-        const bool fit = trees.assets[index].matchCanopyColor && treeBillboardLayout(source);
-        for (auto& primitive : geometry) {
-            if (fit) batch.cards.push_back(prepareTreeCard(source,primitive,trees.assets[index].id=="pine"));
-            else if (batch.shrub) batch.cards.push_back(prepareShrubCards(source,primitive));
-            else {
-                const TreeCardRange full{0,static_cast<std::uint32_t>(primitive.indices.size())};
-                batch.cards.push_back({full,full,full,full});
-            }
-        }
-        uploadModel(source, batch.model, &geometry);
+        const auto& prepared=trees.assets[index].prepared;
+        PreparedVegetation fallback;
+        if (!prepared) prepareVegetationGeometry(trees.assets[index],fallback);
+        const auto& data = prepared ? *prepared : fallback;
+        batch.cards = data.cards;
+        uploadModel(source, batch.model, &data.geometry, nullptr, prepared.get());
         for (const auto& texture : source.textures)
             batch.textureFilters.push_back({texture.minFilter, texture.magFilter});
         if (canopyColor && trees.assets[index].matchCanopyColor)
-            batch.model.materials = matchTreeTextureColors(source, *canopyColor);
+            batch.model.materials = matchTreeTextureColors(source, *canopyColor, prepared.get());
         batch.visibleInstances[0].reserve(counts[index]);
         glGenBuffers(1, &batch.instanceBuffer);
         glBindBuffer(GL_ARRAY_BUFFER, batch.instanceBuffer);

@@ -36,8 +36,14 @@ nlohmann JSON 3.10.4 — Niels Lohmann and contributors; MIT.
   Included through tinygltf/json.hpp; full bundled header notice is preserved
   in nlohmann-json.txt, separately from TinyGLTF's own license.
 stb_image / stb_image_write — Sean Barrett and contributors; MIT or Unlicense.
+  The offline vegetation baker also uses stb_dxt and stb_image_resize2.
   Full dual-license text from the pinned headers is preserved in stb.txt.
   https://github.com/nothings/stb
+KTX-Software 4.4.2 — Mark Callow, The Khronos Group and contributors.
+  KTX2 reader and offline writer. See licenses/KTX-Software in the app.
+  https://github.com/KhronosGroup/KTX-Software/tree/v4.4.2
+Zstandard — Meta Platforms, Inc. and affiliates, BSD license (zstd.txt).
+  https://github.com/facebook/zstd
 toml++ 3.4.0 — Mark Gillard; MIT.
   https://github.com/marzer/tomlplusplus/tree/v3.4.0
 Recast Navigation / Detour 1.6.0 — Mikko Mononen and contributors; zlib license.

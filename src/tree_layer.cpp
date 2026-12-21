@@ -1,4 +1,5 @@
 #include "tree_layer.hpp"
+#include "prepared_vegetation.hpp"
 
 #include <json.hpp>
 #include "file_fingerprint.hpp"
@@ -153,7 +154,7 @@ void validateCounts(const Json& document) {
 }
 } // namespace
 
-TreeLayer loadTreeLayer(const std::filesystem::path& manifest, const std::filesystem::path& map) {
+TreeLayer loadTreeLayer(const std::filesystem::path& manifest, const std::filesystem::path& map, bool usePrepared) {
     try {
         TreeLayer layer;
         layer.source = std::filesystem::absolute(manifest).lexically_normal();
@@ -189,10 +190,10 @@ TreeLayer loadTreeLayer(const std::filesystem::path& manifest, const std::filesy
                 if (loaded == loadedPaths.end()) {
                     const auto actual = fileSha256(path);
                     if (actual != expected) fail("Asset SHA-256 mismatch for '" + path.string() + "'; regenerate instances or restore the matching asset");
-                    auto model = loadModel(path);
-                    validateModel(model);
+                    auto asset = loadVegetationAsset(id, path, usePrepared);
+                    validateModel(asset.model);
                     const auto index = layer.assets.size();
-                    layer.assets.push_back({id, path, std::move(model)});
+                    layer.assets.push_back(std::move(asset));
                     loaded = loadedPaths.emplace(path.string(), std::make_pair(actual, index)).first;
                 }
                 if (loaded->second.first != expected) fail("Asset SHA-256 mismatch for reused file '" + path.string() + "'");

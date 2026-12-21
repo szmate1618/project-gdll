@@ -1,4 +1,7 @@
 #include "asset_validation.hpp"
+#include "file_fingerprint.hpp"
+#include "race_level.hpp"
+#include <zstd.h>
 #include "client/upload_memory.hpp"
 #include "scene.hpp"
 #include "session_settings.hpp"
@@ -80,6 +83,16 @@ template<class F> void rejects(F run, const std::string& expected) {
     }
     throw std::runtime_error("Incompatible asset accepted");
 }
+void compressFixture(const std::filesystem::path& original, const std::filesystem::path& packed) {
+    std::ifstream input(original,std::ios::binary);
+    const std::string bytes((std::istreambuf_iterator<char>(input)),{});
+    std::vector<char> frame(ZSTD_compressBound(bytes.size()));
+    const auto length=ZSTD_compress(frame.data(),frame.size(),bytes.data(),bytes.size(),3);
+    require(!ZSTD_isError(length),"Cannot compress test map");
+    std::ofstream out(packed,std::ios::binary);
+    out.write(frame.data(),length);
+    require(bool(out),"Cannot write compressed map");
+}
 }
 int main(int argc, char** argv) {
     try {
@@ -89,6 +102,27 @@ int main(int argc, char** argv) {
         const auto map = root / "ground.glb"; write(map, document, binary);
         multiplayer::Options options; options.map = map; options.trees = options.forests = false; options.zombieCount = 0;
         multiplayer::Scene valid(options);
+        const auto packed = root / "packed.glb.zst";
+        const auto logical = root / "packed.glb";
+        compressFixture(map, packed);
+        require(viewer::fileSha256(map)==viewer::fileSha256(packed) &&
+                viewer::fileSha256(logical)==viewer::fileSha256(packed),"Changed compressed map identity");
+        options.map = logical;
+        multiplayer::Scene fromPack(options);
+        require(valid.fingerprint==fromPack.fingerprint &&
+                valid.model.draws.size()==fromPack.model.draws.size(),"Compressed-only installation mismatch");
+        require(viewer::loadModel(packed).primitives.size()==valid.model.primitives.size(),
+                "Explicit compressed map failed to load");
+        require(multiplayer::resolveSessionLevel(packed, "packed.glb")==std::filesystem::weakly_canonical(packed),
+                "The installed map must match the session's original level name");
+        const auto discovered = multiplayer::resolveSessionLevel(map, "packed.glb");
+        require(viewer::fileSha256(discovered)==viewer::fileSha256(map),
+                "A session could not switch to a compressed-only level");
+        { std::ofstream out(packed,std::ios::binary|std::ios::app); out.put('x'); }
+        rejects([&] { viewer::fileSha256(logical); }, "Invalid compressed GLB");
+        rejects([&] { multiplayer::loadSessionMap(logical); }, "Invalid compressed GLB");
+        std::filesystem::resize_file(packed,std::filesystem::file_size(packed)-2);
+        rejects([&] { viewer::loadModel(packed); }, "Invalid compressed GLB");
         auto external = document; external["buffers"][0]["uri"] = "outside.bin";
         const auto outside = root / "outside.bin";
         { std::ofstream out(outside, std::ios::binary);
@@ -96,6 +130,9 @@ int main(int argc, char** argv) {
         options.map = root / "external.glb"; write(options.map, external, binary);
         require(!viewer::loadModel(options.map).draws.empty(), "External-buffer GLB must be a valid viewer asset");
         rejects([&] { multiplayer::Scene invalid(options); }, "External buffers URI");
+        compressFixture(options.map,packed);
+        rejects([&] { multiplayer::loadSessionMap(logical); }, "External buffers URI");
+        require(viewer::fileSha256(logical)!=viewer::fileSha256(map),"Stale packed map fingerprint");
         external = document; external["images"] = Json::array({{{"uri", "outside.png"}}});
         const auto image = root / "external-image.glb"; write(image, external, binary);
         rejects([&] { multiplayer::validateSessionGlb(image); }, "External images URI");

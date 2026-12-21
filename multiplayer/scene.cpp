@@ -1,3 +1,4 @@
+#include "compressed_map.hpp"
 #include "scene.hpp"
 #include "arena.hpp"
 #include "campaign.hpp"
@@ -147,7 +148,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
         else if (arg == "--bot" && !server) o.bot = true;
         else if (arg == "--screenshot" && !server) o.screenshot = next(i);
         else if (arg == "--help") {
-            std::cout << (server ? "godollo_server" : "godollo_client") << " [map.glb] "
+            std::cout << (server ? "godollo_server" : "godollo_client") << " [map.glb|map.glb.zst] "
                 << (server ? "[--port 27020] [--no-zombie-perception]" : "[--connect 127.0.0.1:27020] [--fullscreen|--windowed] [--resolution WxH] [--headless] [--hidden] [--bot] [--no-audio] [--look YAW PITCH] [--screenshot FILE]")
                 << "\nShared: --dogs PATH --dog-count N (0.." << viewer::maxDogs << ") --no-dogs --spawn X Z --zombies PATH --zombie-count N --zombie-radius METERS\n"
                    "        --vegetation osm-tuned2|orthophoto|osm|sentinel-astra|none\n"
@@ -177,7 +178,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
         else throw std::runtime_error("Unknown option: " + arg);
     }
     if (o.arenaMode) configureArenaSession(o);
-    if (o.map.extension() != ".glb") throw std::runtime_error("Multiplayer requires a self-contained GLB map");
+    if (viewer::logicalMapPath(o.map).extension() != ".glb") throw std::runtime_error("Multiplayer requires a self-contained GLB map");
     o.graphics.fullscreen = o.display.fullscreen;
     for (std::size_t i = 0; i < viewer::renderResolutions.size(); ++i)
         if (viewer::renderResolutions[i] == o.display.renderSize()) o.graphics.resolution = static_cast<int>(i);
@@ -250,12 +251,6 @@ std::string sceneFingerprint(const Options& o, std::size_t count, glm::vec3 spaw
     return result;
 }
 
-namespace {
-viewer::Model loadSessionMap(const std::filesystem::path& path) {
-    validateSessionGlb(path);
-    return viewer::loadModel(path);
-}
-}
 Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
              const std::optional<viewer::ZombieScenarioConfig::Player>& playerSpawn, SceneRole role,
              const DogPopulationLoader& dogPopulationLoader, const std::optional<viewer::RaceScenarioConfig>& raceConfig) :
@@ -327,7 +322,7 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
         viewer::vegetationPaths(o.vegetation, o.map, resourceRoot() / "forest_patches.json");
     if (o.trees && !vegetation.trees.empty() &&
             (vegetation.requireTrees || std::filesystem::exists(vegetation.trees))) {
-        trees = viewer::loadTreeLayer(vegetation.trees, o.map);
+        trees = viewer::loadTreeLayer(vegetation.trees, o.map, role == SceneRole::Replica);
         content.push_back(vegetation.trees);
     }
     if (!o.proceduralRace && !arenaMode && std::filesystem::exists(adjacent("water.glb"))) {
@@ -339,7 +334,7 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
             (vegetation.requireForests || (model.geographicFrame && std::filesystem::exists(forestConfig)))) {
         if (!trees) trees.emplace();
         viewer::CollisionWorld placement(model, {}, doors.get());
-        forests = viewer::loadForestLayer(forestConfig, o.map, model, placement, *trees);
+        forests = viewer::loadForestLayer(forestConfig, o.map, model, placement, *trees, role == SceneRole::Replica);
         content.push_back(forestConfig);
     }
     std::vector<viewer::TrunkCollider> trunks;

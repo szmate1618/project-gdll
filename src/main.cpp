@@ -1,3 +1,4 @@
+#include "compressed_map.hpp"
 #include "fire_effects.hpp"
 #include "combat_camera_feedback.hpp"
 #include "torch_item.hpp"
@@ -2099,7 +2100,7 @@ int run(const Options& options) {
         if (explicitTrees || std::filesystem::exists(path)) {
             try {
                 std::cout << "Loading trees: " << path << '\n';
-                trees = viewer::loadTreeLayer(path, options.model);
+                trees = viewer::loadTreeLayer(path, options.model, !options.vulkan);
                 std::cout << "Trees: " << trees->instances.size() << " instances, " << trees->assets.size()
                           << " shared assets; frustum culling " << (options.treeCulling ? "on" : "off") << '\n';
                 for (const auto& asset : trees->assets)
@@ -2141,7 +2142,7 @@ int run(const Options& options) {
                 const auto before = trees->instances.size();
                 const viewer::CollisionWorld placementWorld(model, {}, &doors);
                 std::cout << "Loading runtime forests: " << path << '\n';
-                forests = viewer::loadForestLayer(path, options.model, model, placementWorld, *trees);
+                forests = viewer::loadForestLayer(path, options.model, model, placementWorld, *trees, !options.vulkan);
                 std::cout << "Forests: " << forests->patches.size() << " patches, "
                           << trees->instances.size()-before << " deterministic trees/shrubs; individual vegetation within "
                           << forests->detailDistance << " m or through either scope\n";
@@ -2215,7 +2216,7 @@ int run(const Options& options) {
     }
 #endif
     viewer::WindowSave windowSave(collision.windows(),options.windowSave,options.model);
-    if (trees) collision.setShrubCover(*trees);
+    if (trees) viewer::setForestShrubCover(collision, *trees);
     const auto undergrowth = trees ? viewer::UndergrowthIndex(*trees) : viewer::UndergrowthIndex{};
     viewer::UndergrowthEmitter undergrowthEmitter;
     collision.setBoxes(&boxes);
@@ -2237,7 +2238,7 @@ int run(const Options& options) {
     std::uint64_t savedDoodadRevision = 0;
     if (forests && !options.noDoodads) {
         if (doodadSave.empty()) {
-            doodadSave = options.model;
+            doodadSave = viewer::logicalMapPath(options.model);
             doodadSave.replace_extension(".doodads.json");
         }
         doodadState.emplace(viewer::fileSha256(options.model)+":"+viewer::fileSha256(vegetation.forests));
@@ -2274,7 +2275,7 @@ int run(const Options& options) {
     std::unique_ptr<viewer::InteriorZombies> interiorZombies;
     const auto interiorReserve = doors.count() ? viewer::interiorZombieReserve : 0;
     std::optional<viewer::ZombieScenarioConfig::Player> scenarioPlayer;
-    auto navmesh = options.model;
+    auto navmesh = viewer::logicalMapPath(options.model);
     navmesh.replace_extension(".navmesh");
     const auto extent = model.boundsMax - model.boundsMin;
     const bool townSizedTerrain = collisionStats.terrainTriangles != 0 && extent.x >= 100 && extent.z >= 100;

@@ -1,4 +1,5 @@
 #include "tree_color.hpp"
+#include "prepared_vegetation.hpp"
 
 #include <array>
 #include <cmath>
@@ -40,10 +41,12 @@ std::optional<glm::vec3> visibleTextureColor(const Model& model, const Material&
     return glm::vec3(sum / static_cast<double>(count)) * glm::vec3(material.baseColor);
 }
 
-std::vector<Material> matchTreeTextureColors(const Model& model, glm::vec3 target) {
+std::vector<Material> matchTreeTextureColors(const Model& model, glm::vec3 target,
+                                           const PreparedVegetation* prepared) {
     auto materials = model.materials;
-    for (auto& material : materials) {
-        const auto mean = visibleTextureColor(model, material);
+    for (std::size_t i=0;i<materials.size();++i) {
+        auto& material = materials[i];
+        const auto mean = prepared ? prepared->means.at(i) : visibleTextureColor(model, material);
         if (!mean || !material.unlit || material.alphaMode != "MASK") continue;
         for (int channel = 0; channel < 3; ++channel) {
             // Multiplication cannot create a channel absent from the source.

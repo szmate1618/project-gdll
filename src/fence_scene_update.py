@@ -97,7 +97,7 @@ def update_fences(map_path: Path, config: dict, osm_path: Path, provenance: dict
                 raise ValueError("An existing fence backup differs; refusing to overwrite it")
             if not saved.exists():
                 shutil.copy2(path, saved)
-        publish_files(pending)
+        publish_files(pending, map_path=map_path)
     finally:
         for temporary in pending.values():
             temporary.unlink(missing_ok=True)

@@ -2,6 +2,7 @@
 #include "crop_layer.hpp"
 #include "forest_placement.hpp"
 #include "forest_shrub.hpp"
+#include "prepared_vegetation.hpp"
 #include "tree_card_split.hpp"
 #include "vegetation_blast.hpp"
 #include "collision_world.hpp"
@@ -451,6 +452,30 @@ void checkCropColumns() {
     catch (const std::runtime_error&) { invalid = true; }
     require(invalid,"Negative shrub size accepted");
 }
+void checkPreparedShrubCover() {
+    const Fixtures files;
+    const auto source = files.directory / "tile.png";
+    const auto directory = files.directory / "tile.png.vegetation";
+    std::filesystem::create_directory(directory);
+    // The visibility index must use the solid source mask even if the
+    // rendering payload is unavailable or corrupt.
+    std::ofstream(directory / "0.ktx2") << "invalid GPU data";
+    const auto raw = viewer::loadVegetationAsset("forest_shrub", source, false);
+    viewer::writeVegetationMetadata(raw, directory, viewer::fileSha256(source));
+    viewer::TreeLayer trees;
+    auto& asset = trees.assets.emplace_back(viewer::loadVegetationAsset("forest_shrub", source, true));
+    require(asset.prepared && asset.model.images.at(0).rgba.empty(), "Expected a prepared shrub");
+    trees.instances.emplace_back().undergrowth = viewer::UndergrowthKind::leafy;
+    viewer::CollisionWorld world(viewer::Model{});
+    viewer::setForestShrubCover(world, trees);
+    require(!world.perceptionLineOfSight({.1f,.5f,-3}, {.1f,.5f,3}),
+            "Prepared shrubs must preserve sight cover");
+    require(asset.model.images.at(0).rgba.capacity()==0, "Kept temporary shrub pixels after indexing");
+    std::ofstream(directory / "manifest.json") << "{}";
+    const auto fallback = viewer::loadVegetationAsset("forest_shrub", source, true);
+    require(!fallback.prepared && fallback.model.images.at(0).rgba == raw.model.images.at(0).rgba,
+            "Invalid vegetation metadata must load the original image");
+}
 void checkShrubConfigurationCompatibility() {
     const Fixtures files;
     const auto scene=terrainScene(); const viewer::CollisionWorld world(scene);
@@ -645,6 +670,6 @@ void checkDryTreeDenominator() {
 }
 }
 int main() {
-    try {checkGeometry(); checkPlacement(); checkOldForest(); checkShrubs(); checkDryTrees(); checkCropColumns(); checkShrubConfigurationCompatibility(); checkLoader(); checkDetectedOldTrees(); checkDryTreeDenominator(); std::cout<<"Forest and crop geometry, old growth, shrubs, dry trees, placement and loader tests passed\n";}
+    try {checkGeometry(); checkPlacement(); checkOldForest(); checkShrubs(); checkDryTrees(); checkCropColumns(); checkPreparedShrubCover(); checkShrubConfigurationCompatibility(); checkLoader(); checkDetectedOldTrees(); checkDryTreeDenominator(); std::cout<<"Forest and crop geometry, old growth, shrubs, dry trees, placement and loader tests passed\n";}
     catch (const std::exception& e) {std::cerr<<e.what()<<'\n'; return 1;}
 }

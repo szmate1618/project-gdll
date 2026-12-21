@@ -20,8 +20,12 @@ https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 
 Extract the complete ZIP and double-click **`run-game.cmd`**. The launcher sets
 its working directory to the package folder and opens the game menu. It uses
-`output/godollo.glb` when the town asset pack is installed; otherwise it selects
-the included sample scene with trees and zombies disabled. Keep the resources
+`output/godollo.glb.zst` or `output/godollo.glb` when the town pack is installed.
+Otherwise it selects the included sample scene with trees and zombies disabled.
+The same content ZIP works on Linux and Windows. The game reads Zstandard
+and KTX2 directly and uses the original vegetation images if the graphics
+driver lacks S3TC. Players need no separate encoder or Python installation.
+Keep the resources
 and `OpenAL32.dll` beside `godollo_client.exe`. The executable and artifact names
 retain "client" for compatibility; this is the full game, including its server.
 
@@ -103,7 +107,9 @@ Linux-server/Windows-client gameplay still need Windows hardware validation.
 `vcpkg.json` pins the package registry and Protobuf 3.21.12 to match the older
 GameNetworkingSockets 1.4.1 build used on Linux. Both host and target use
 `x64-windows-static-md`: static third-party libraries with the dynamic Microsoft
-runtime. The build uses MSVC 2022 and CMake 3.31. The build copies its matching
+runtime. The build uses MSVC 2022 and CMake 3.31. Building KTX-Software
+uses Bash from Git for Windows. Zstandard comes from vcpkg.
+The build copies its matching
 OpenAL runtime DLL beside the game executable for both source-build startup and
 packaging. Linux CI continues to run the full regression suites, including the
 X11 game-menu test.

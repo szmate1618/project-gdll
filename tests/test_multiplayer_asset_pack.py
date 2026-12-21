@@ -16,6 +16,7 @@ import zipfile
 from tools.package_multiplayer_assets import package_assets, main
 from src.asset_credits import ASSET_CREDIT_FILES, SOFTWARE_CREDIT_FILES
 from src.asset_pack_runtime import pack_instructions
+from src.map_compression import prepare_map
 
 
 def glb(document):
@@ -106,6 +107,51 @@ class MultiplayerAssetPackTests(unittest.TestCase):
 
     def package(self, **kwargs):
         return package_assets(self.root, self.map, self.output, self.zombies, **kwargs)
+
+    def test_prepared_map_and_vegetation_are_verified_before_packaging(self):
+        packed = prepare_map(self.map)
+        texture = self.write("assets/tree.glb.vegetation/0.ktx2", b"prepared")
+        metadata = self.json("assets/tree.glb.vegetation/manifest.json", {
+            "version": 1, "kind": "tree", "source": self.digest(self.tree),
+            "images": [{"sha256": self.digest(texture)}]})
+        self.package()
+        with zipfile.ZipFile(self.output) as archive:
+            manifest = json.loads(archive.read("asset-pack.json"))
+            self.assertEqual(manifest["map"], "output/town.glb.zst")
+            self.assertNotIn("output/town.glb", archive.namelist())
+            for file in (self.tree, packed, texture, metadata):
+                name = file.relative_to(self.root).as_posix()
+                self.assertEqual(manifest["files"][name], self.digest(file))
+            for name in ("play-town.cmd", "play-town.sh"):
+                self.assertIn(b"output/town.glb.zst", archive.read(name))
+            self.assertIn(self.digest(self.map).encode(), archive.read("credits/assets/MAP.txt"))
+        packed.write_bytes(packed.read_bytes()[:-1])
+        with self.assertRaisesRegex(ValueError, "compressed map|Compressed map"):
+            self.package()
+        prepare_map(self.map)
+        texture.write_bytes(b"damaged")
+        with self.assertRaisesRegex(ValueError, "Stale fingerprint"):
+            self.package()
+
+    def test_legacy_vegetation_date_requires_the_fingerprinted_raster(self):
+        raster = self.write("data/reference.tif", b"original raster")
+        self.json("data/reference.meta.json", {"path": str(raster), "datetime": "2025-08-13T09:47:43Z",
+                                              "crs": "EPSG:32634", "width": 10, "height": 20})
+        layer = self.root / "output/trees.instances.json"
+        doc = json.loads(layer.read_bytes())
+        doc["source"].update(method="astra_recall_with_negative_colour_context_filter",
+                             satellite={"path": str(raster), "sha256": self.digest(raster),
+                                        "crs": "EPSG:32634", "dimensions_pixels": [10, 20]})
+        layer.write_text(json.dumps(doc))
+        self.package()
+        with zipfile.ZipFile(self.output) as archive:
+            self.assertIn(b"2025-08-13T09:47:43Z", archive.read("credits/assets/VEGETATION.txt"))
+            self.assertNotIn("data/reference.tif", archive.namelist())
+            self.assertNotIn("data/reference.meta.json", archive.namelist())
+            self.assertEqual(archive.read("output/trees.instances.json"), layer.read_bytes())
+        raster.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "Vegetation Sentinel acquisition date is missing"):
+            self.package()
 
     def test_private_player_is_explicit_and_never_includes_source_or_key(self):
         protected = self.write("build/multiplayer/assets/player/human.gdr", b"GDRIG001" + bytes(20804))

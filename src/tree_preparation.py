@@ -14,6 +14,7 @@ from .satellite_tree_tuned2 import prepare_tuned2_trees
 from .tree_combination import combine_trees
 from .tree_assets import load_impostor
 from .tree_species import assign_pine_clusters
+from .vegetation_preparation import BAKER, prepare_vegetation
 
 
 def publish_default_trees(placement_path, map_path):
@@ -103,5 +104,8 @@ def prepare_trees(*, map_path=ROOT / "output/godollo.glb", forest_exclusions=Non
                                 output_dir / "trees.instances.json", map_path,
                                 map_path.parent / "satellite_trees/osm-tuned2/trees.instances.json")
     publication = publish_default_trees(combination["output"], map_path)
+    # Python-only generator installations can still publish the original assets.
+    if BAKER.is_file():
+        publication["prepared_vegetation"] = prepare_vegetation(Path(publication["output"]), exclusions, exclusions_only=True)
     return {**result, "preparation_output": result["output"], **combination, **publication,
             "forest_exclusions": str(exclusions)}

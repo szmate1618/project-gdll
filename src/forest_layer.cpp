@@ -1,12 +1,11 @@
 #include "forest_layer.hpp"
 #include "forest_placement.hpp"
-#include "forest_shrub.hpp"
+#include "prepared_vegetation.hpp"
 #include "vegetation_blast.hpp"
 #include "collision_world.hpp"
 #include "file_fingerprint.hpp"
 
 #include <json.hpp>
-#include <stb_image.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <array>
@@ -102,18 +101,6 @@ TreeInstance enlargedTree(TreeInstance tree) {
 }
 }
 
-ImageData loadVegetationTexture(const std::filesystem::path& path) {
-    ImageData result; int channels=0;
-    if (!stbi_info(path.u8string().c_str(),&result.width,&result.height,&channels) ||
-        result.width<1||result.height<1||result.width>4096||result.height>4096)
-        throw std::runtime_error("Invalid vegetation texture: "+path.string());
-    std::unique_ptr<unsigned char,decltype(&stbi_image_free)> pixels(
-        stbi_load(path.u8string().c_str(),&result.width,&result.height,&channels,4),stbi_image_free);
-    if (!pixels) throw std::runtime_error("Cannot decode vegetation texture: "+path.string());
-    result.rgba.assign(pixels.get(),pixels.get()+static_cast<std::size_t>(result.width)*result.height*4);
-    return result;
-}
-
 ForestGround vegetationGround(const Model& scene) {
     // Sample exactly the rendered terrain triangles. Roads, buildings and
     // vegetation are excluded from this independent ground-only BVH.
@@ -145,8 +132,22 @@ bool forestUsesTrees(const ForestPatch& patch,glm::vec3 eye,bool scoped,float di
     return scoped || glm::length(eye-nearest)<=distance;
 }
 
+void setForestShrubCover(CollisionWorld& world, TreeLayer& trees) {
+    // The standalone viewer both renders and simulates. Its prepared shrub
+    // has no pixels, and BC3 alpha must never decide whether AI can see.
+    std::vector<ImageData*> temporary;
+    for (auto& asset : trees.assets) {
+        if (asset.id != "forest_shrub" || !asset.prepared) continue;
+        auto& image = asset.model.images.at(0);
+        image = loadVegetationTexture(asset.path);
+        temporary.push_back(&image);
+    }
+    world.setShrubCover(trees); // Copies the alpha channel into its own index.
+    for (auto* image : temporary) std::vector<std::uint8_t>().swap(image->rgba);
+}
+
 ForestLayer loadForestLayer(const std::filesystem::path& path,const std::filesystem::path& map,
-    const Model& scene,const CollisionWorld& placementWorld,TreeLayer& trees) {
+    const Model& scene,const CollisionWorld& placementWorld,TreeLayer& trees,bool usePrepared) {
     try {
         std::ifstream stream(path);
         if (!stream) throw std::runtime_error("Cannot open forest config");
@@ -180,7 +181,7 @@ ForestLayer loadForestLayer(const std::filesystem::path& path,const std::filesys
         for (std::size_t i=0;i<trees.assets.size();++i)
             if (std::filesystem::weakly_canonical(trees.assets[i].path)==treePath) {asset=i;break;}
         std::optional<TreeAsset> newAsset;
-        if (asset==trees.assets.size()) newAsset=TreeAsset{"forest_tree",treePath,loadModel(treePath)};
+        if (asset==trees.assets.size()) newAsset=loadVegetationAsset("forest_tree",treePath,usePrepared);
         const Model& treeModel=newAsset?newAsset->model:trees.assets[asset].model;
         const float nativeHeight=assetHeight(treePath);
         validateTreeMaterials(treeModel);
@@ -202,7 +203,7 @@ ForestLayer loadForestLayer(const std::filesystem::path& path,const std::filesys
         for (std::size_t i=0;i<trees.assets.size();++i)
             if (std::filesystem::weakly_canonical(trees.assets[i].path)==shrubPath) {shrubAsset=i;break;}
         if (shrubAsset>=trees.assets.size())
-            newShrubAsset=TreeAsset{"forest_shrub",shrubPath,forestShrubModel(loadVegetationTexture(shrubPath))};
+            newShrubAsset=loadVegetationAsset("forest_shrub",shrubPath,usePrepared);
         const Model& shrubModel=newShrubAsset?newShrubAsset->model:trees.assets[shrubAsset].model;
         const auto defaultDryPath=(treePath.parent_path()/"dry_tree_impostor.glb").u8string();
         const auto dryPath=assetPath(settings,"dry_tree_asset",defaultDryPath.c_str(),parent);
@@ -211,17 +212,29 @@ ForestLayer loadForestLayer(const std::filesystem::path& path,const std::filesys
         for (std::size_t i=0;i<trees.assets.size();++i)
             if (std::filesystem::weakly_canonical(trees.assets[i].path)==dryPath) {dryAsset=i;break;}
         if (dryAsset>=trees.assets.size())
-            newDryAsset=TreeAsset{"forest_dry_tree",dryPath,loadModel(dryPath),false};
+            newDryAsset=loadVegetationAsset("forest_dry_tree",dryPath,usePrepared,false);
         const Model& dryModel=newDryAsset?newDryAsset->model:trees.assets[dryAsset].model;
         const float dryNativeHeight=assetHeight(dryPath);
         validateTreeMaterials(dryModel);
+        auto prepared = std::make_shared<PreparedVegetation>();
         for (const auto& texturePath:{sidePath,
                                     assetPath(settings,"top_texture","assets/forests/top.png",parent)}) {
-            layer.volumes.images.push_back(loadVegetationTexture(texturePath));
+            auto surface = loadVegetationAsset("forest_volume",texturePath,usePrepared);
+            if (surface.prepared) {
+                prepared->images.push_back(surface.prepared->images.at(0));
+                prepared->means.push_back(surface.prepared->means.at(0));
+            }
+            layer.volumes.images.push_back(std::move(surface.model.images.at(0)));
             Texture texture; texture.image=static_cast<int>(layer.volumes.textures.size());
             layer.volumes.textures.push_back(texture); // GL_REPEAT and mipmaps.
             Material material; material.baseColorTexture=texture.image; material.unlit=true;
             layer.volumes.materials.push_back(material);
+        }
+        if (prepared->images.size()==2) layer.prepared=std::move(prepared);
+        else if (!prepared->images.empty()) {
+            // A partially prepared pair must also have pixels for color matching.
+            for (auto& image:layer.volumes.images)
+                if (image.rgba.empty()) image=loadVegetationTexture(prepared->images.front().source);
         }
         const auto ground=vegetationGround(scene);
         // Avoid adding a second tree next to existing detector placements.

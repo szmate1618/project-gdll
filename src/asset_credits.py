@@ -1,13 +1,16 @@
 """Build a map's distribution notice from its published GLB metadata."""
 from __future__ import annotations
 
+import hashlib
+import json
+from pathlib import Path
 import re
 
 ASSET_CREDIT_FILES = ("README.txt", "OPENSTREETMAP.txt", "SENTINEL.txt", "COPERNICUS_DEM.txt",
                       "WEAPONS.txt", "ZOMBIES.txt", "AUDIO.txt", "HUD_ICONS.txt", "FONTS.txt", "IBM_PLEX_OFL.txt",
                       "VEGETATION_SOURCES.txt", "GENERATED_ARTWORK.txt", "PIGEONS.txt", "UNDEAD_DOGS.txt")
 SOFTWARE_CREDIT_FILES = ("README.txt", "nlohmann-json.txt", "stb.txt", "meshoptimizer.txt",
-                         "PREPARATION_TOOLS.txt", "recastnavigation.txt", "proj.txt")
+                         "PREPARATION_TOOLS.txt", "recastnavigation.txt", "proj.txt", "zstd.txt")
 
 
 def map_credits(document: dict, name: str, digest: str) -> bytes:
@@ -46,11 +49,29 @@ def map_credits(document: dict, name: str, digest: str) -> bytes:
     return ("\n".join(lines).rstrip() + "\n").encode("utf-8")
 
 
-def vegetation_credits(preset: str, layers: list) -> bytes:
+def _recorded_acquisition(satellite: dict, data_root: Path) -> str | None:
+    """Older tuned layers recorded the raster digest but omitted its acquisition date."""
+    path = Path(satellite.get("path", "")).resolve()
+    metadata = path.with_suffix(".meta.json")
+    root = data_root.resolve()
+    if (path.suffix != ".tif" or not path.is_relative_to(root) or not path.is_file()
+            or not metadata.resolve().is_relative_to(root) or not metadata.is_file()):
+        return None
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != satellite.get("sha256"):
+            return None
+    record = json.loads(metadata.read_text(encoding="utf-8"))
+    if (record.get("path") == str(path) and record.get("crs") == satellite.get("crs")
+            and [record.get("width"), record.get("height")] == satellite.get("dimensions_pixels")):
+        return record.get("datetime")
+    return None
+
+
+def vegetation_credits(preset: str, layers: list, *, data_root: Path | None = None) -> bytes:
     """Credit the actual packaged vegetation, including nested combined-layer sources.
 
     Layer tuples contain (archive name, parsed published document, SHA-256).
-    Image years come from those documents, never the town map or today's config.
+    Image years come from those documents or the exact raster they fingerprint.
     """
     lines = ['PACKAGED VEGETATION — DATA ATTRIBUTION', '', f'Preset: {preset}', '']
     years, notices = set(), set()
@@ -67,6 +88,8 @@ def vegetation_credits(preset: str, layers: list) -> bytes:
                 orthophoto = True
             satellite = value.get('satellite', {})
             acquisition = satellite.get('acquisition_datetime') or value.get('imagery_date')
+            if not acquisition and data_root and method == 'astra_recall_with_negative_colour_context_filter':
+                acquisition = _recorded_acquisition(satellite, data_root)
             needs_date = method in ('astra_recall_with_negative_colour_context_filter',
                                     'independent_manual_satellite_only_visual_tracing')
             if needs_date and (not isinstance(acquisition, str)

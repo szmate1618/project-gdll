@@ -1,3 +1,4 @@
+#include "compressed_map.hpp"
 #include "runtime.hpp"
 #include "player_sessions.hpp"
 #include "snapshot_schedule.hpp"
@@ -45,7 +46,7 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         (void)selectedScenario->count();
         if (selectedScenario->race) configureRaceSession(options, *selectedScenario->race);
     }
-    auto navmesh = options.map;
+    auto navmesh = viewer::logicalMapPath(options.map);
     navmesh.replace_extension(".navmesh");
     multiplayer::ZombiePopulationLoader populationLoader;
     multiplayer::DogPopulationLoader dogPopulationLoader;

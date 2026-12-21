@@ -61,6 +61,7 @@
 #include "distant_scene_cache.hpp"
 
 namespace viewer {
+struct PreparedVegetation;
 class DogLayer;
 
 class FlashlightDust;
@@ -650,7 +651,8 @@ private:
     static void releaseMeshes(const ModelGPU& model) noexcept;
     static void releaseModel(ModelGPU& model) noexcept;
     void uploadModel(const Model& source, ModelGPU& destination,
-                     const std::vector<Primitive>* geometry = nullptr, TextureUploads* shared = nullptr);
+                     const std::vector<Primitive>* geometry = nullptr, TextureUploads* shared = nullptr,
+                     const PreparedVegetation* prepared = nullptr);
     void uploadMeshes(const std::vector<Primitive>& source, ModelGPU& destination);
     static void bindMeshAttributes(bool byteColors);
     void uploadBuildingBatches(const Model& source);

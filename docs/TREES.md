@@ -1,5 +1,10 @@
 # Preparing individual tree placements
 
+With the `prepare_vegetation` target built, tree preparation also bakes
+the selected tree and forest textures. To rebuild the [BC3 textures and
+compressed map](ASSET_COMPRESSION.md) while keeping existing placements,
+run `.venv/bin/python tools/prepare_runtime_assets.py`.
+
 Default preparation combines mapped OSM trees and row samples with tuned2
 proposals from native Sentinel RGB pixels outside OSM forest polygons. Tuned2 uses the fixed Astra colour/context model
 with a 0.40 keep threshold. Prepare trees for the existing town with:

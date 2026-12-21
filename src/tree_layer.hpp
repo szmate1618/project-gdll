@@ -3,17 +3,20 @@
 #include "model.hpp"
 
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace viewer {
 enum class UndergrowthKind { none, leafy, dry };
 
+struct PreparedVegetation;
 struct TreeAsset {
     std::string id;
     std::filesystem::path path;
     Model model;
     bool matchCanopyColor = true; // Bare wood keeps its bark color under forest tinting.
+    std::shared_ptr<const PreparedVegetation> prepared{};
 };
 
 struct TreeInstance {
@@ -37,6 +40,6 @@ struct TreeLayer {
 // Assets are loaded once; authoritative column-major instance matrices are kept.
 // Throws a contextual std::runtime_error on incompatible or malformed data.
 TreeLayer loadTreeLayer(const std::filesystem::path& manifest,
-                       const std::filesystem::path& map);
+                       const std::filesystem::path& map, bool usePrepared = false);
 
 } // namespace viewer

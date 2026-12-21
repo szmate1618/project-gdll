@@ -1,4 +1,5 @@
 #include "file_fingerprint.hpp"
+#include "compressed_map.hpp"
 #include <openssl/evp.h>
 #include <array>
 #include <fstream>
@@ -26,6 +27,10 @@ std::string dataSha256(std::string_view data) {
     return hexDigest(digest.data(), size);
 }
 std::string fileSha256(const std::filesystem::path& path) {
+    const auto stored = storedMapPath(path);
+    return isCompressedMap(stored) ? compressedMapFingerprint(stored) : storedFileSha256(stored);
+}
+std::string storedFileSha256(const std::filesystem::path& path) {
     std::ifstream stream(path, std::ios::binary);
     if (!stream) throw std::runtime_error("Cannot open fingerprinted file '" + path.string() + "'");
     using Context = std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)>;

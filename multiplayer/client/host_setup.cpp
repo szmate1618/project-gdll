@@ -1,3 +1,4 @@
+#include "compressed_map.hpp"
 #include "host_setup.hpp"
 #include "arena.hpp"
 #include "asset_validation.hpp"
@@ -23,16 +24,16 @@ std::uint32_t raceNumber(const std::string& text, const char* name, std::uint32_
     return value;
 }
 std::filesystem::path generatedLevel(const std::filesystem::path& map) {
-    auto key = std::filesystem::absolute(map).lexically_normal().lexically_relative(
+    auto key = std::filesystem::absolute(viewer::logicalMapPath(map)).lexically_normal().lexically_relative(
         std::filesystem::absolute(resourceRoot()).lexically_normal());
-    if (key.empty() || *key.begin() == "..") key = map.filename();
+    if (key.empty() || *key.begin() == "..") key = viewer::logicalMapPath(map).filename();
     return key;
 }
 viewer::ZombieScenarioConfig validateScenario(const std::filesystem::path& path, const std::filesystem::path& map) {
     auto scenario = viewer::loadZombieScenarioConfig(path);
     if (scenario.count() > maxOutdoorZombies) throw std::runtime_error("Scenario exceeds the multiplayer population limit.");
     if (scenario.needsNavigation()) {
-        auto navigation = map; navigation.replace_extension(".navmesh");
+        auto navigation = viewer::logicalMapPath(map); navigation.replace_extension(".navmesh");
         if (!std::filesystem::is_regular_file(navigation))
             throw std::runtime_error("This scenario needs prepared navigation for the selected map.");
     }

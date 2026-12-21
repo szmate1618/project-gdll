@@ -7,7 +7,8 @@ namespace viewer {
 class CollisionWorld;
 // Both crop rows and trees must use the published terrain, even under a road.
 ForestGround vegetationGround(const Model& scene);
-ImageData loadVegetationTexture(const std::filesystem::path& path);
+// Standalone gameplay also needs the exact source alpha for sight queries.
+void setForestShrubCover(CollisionWorld& world, TreeLayer& trees);
 
 struct ForestPatch {
     std::string id;
@@ -26,12 +27,13 @@ struct ForestLayer {
     Model volumes;
     std::vector<ForestPatch> patches;
     float detailDistance = 350;
+    std::shared_ptr<const PreparedVegetation> prepared{};
 };
 // Validates map identity/frame, creates all placements once and appends them to
 // the shared tree layer. An error leaves the supplied trees unchanged.
 ForestLayer loadForestLayer(const std::filesystem::path& config,
     const std::filesystem::path& map, const Model& scene,
-    const CollisionWorld& placementWorld, TreeLayer& trees);
+    const CollisionWorld& placementWorld, TreeLayer& trees, bool usePrepared = false);
 bool forestUsesTrees(const ForestPatch& patch, glm::vec3 eye,
     bool scoped, float detailDistance);
 } // namespace viewer

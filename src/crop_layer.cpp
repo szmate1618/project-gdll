@@ -2,6 +2,7 @@
 #include "file_fingerprint.hpp"
 #include "forest_layer.hpp"
 #include "forest_shrub.hpp"
+#include "prepared_vegetation.hpp"
 #include "scrub_clumps.hpp"
 
 #include <json.hpp>

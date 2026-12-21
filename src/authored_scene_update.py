@@ -78,5 +78,5 @@ def update_authored_building(map_path: Path, config: dict, companions, prepare_p
                 raise ValueError("Refusing to overwrite a differing authored building backup")
             if not saved.exists():
                 saved.write_bytes(content)
-        publish_files(changes)
+        publish_files(changes, map_path=map_path)
     return {"map_sha256": new_hash, "backup": str(backup), **stats}
