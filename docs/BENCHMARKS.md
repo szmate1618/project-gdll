@@ -608,6 +608,10 @@ falls 12.31 to 8.15 ms, with all 100,000 actors and ten draws retained.
 
 ### Zombie visibility blocks
 
+The [zombie cache-locality audit](benchmarks/zombie-locality-2026-12-21.md)
+compares two orders for rebuilding group bounds, tests CPU prefetch hints
+and measures collision and steering data layouts on recorded movement.
+
 ```bash
 cmake --build build --target benchmark_zombie_visibility -j4
 mkdir -p build/benchmarks/zombie-visibility

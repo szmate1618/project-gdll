@@ -169,6 +169,11 @@ are cached. Each slide computes fresh padded bounds and reads current feet.
 Boundary crossings and the sparse occupied-cell fallback use the original
 searches. The order and 64-test budget apply to the same candidates.
 
+The [cache-locality audit](benchmarks/zombie-locality-2026-12-21.md#collision-and-pursuit)
+tested sharing these tables with pursuit steering and compared packed
+body records with a separate array of positions. The shipped steering
+query still looks up each cell directly.
+
 ## Precomputing zombie neighbor candidates
 
 An array indexed by stable zombie ID is a useful possible interface. A compact

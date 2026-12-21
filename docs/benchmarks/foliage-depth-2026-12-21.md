@@ -111,3 +111,8 @@ and averaged 3.6% slower in the crowd control. Grouping existing tree flags
 keeps the original renderer size and crowd field offsets on this build.
 [Executable placement](crowd-code-pages-2026-12-19.md) can also affect the
 crowd loop, so these runs cannot isolate the cause.
+
+A [follow-up with the saved builds](renderer-offset-2026-12-21.md) found
+no repeatable penalty. The two versions with the foliage change averaged
+4.579 and 4.581 ms per completed frame. Moving the renderer within one
+process also had little effect on crowd preparation.
