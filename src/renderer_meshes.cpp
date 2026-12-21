@@ -1,0 +1,169 @@
+#include "renderer.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <stdexcept>
+#include <type_traits>
+
+namespace viewer {
+namespace {
+// Town meshes often contain hundreds of thousands of vertices with white
+// or palette colors. Keep positions, normals and UVs at source precision.
+struct TownVertex {
+    glm::vec3 position, normal;
+    glm::vec2 uv;
+    glm::u8vec4 color;
+};
+
+bool packTownVertices(const std::vector<Vertex>& vertices, std::vector<TownVertex>& packed) {
+    packed.clear();
+    packed.reserve(vertices.size());
+    for (const auto& v : vertices) {
+        const auto bytes = glm::round(v.color * 255.f);
+        // Keep authored gradients, HDR colors and mask alpha lossless.
+        if (glm::vec4(glm::clamp(bytes, 0.f, 255.f)) / 255.f != v.color) return false;
+        packed.push_back({v.position, v.normal, v.uv, glm::u8vec4(bytes)});
+    }
+    return true;
+}
+
+template<class T>
+void uploadStatic(GLenum target, const std::vector<T>& data) {
+    glBufferData(target, static_cast<GLsizeiptr>(data.size() * sizeof(T)), data.data(), GL_STATIC_DRAW);
+}
+} // namespace
+
+// Keep one staging page per vertex layout. Only the local indices are
+// narrowed. A page may contain more than 65,536 vertices across its meshes.
+template<class T>
+struct Renderer::BuildingUploadPage {
+    static constexpr std::size_t maxBytes = 4 * 1024 * 1024;
+    std::vector<T> vertices;
+    std::vector<std::uint16_t> indices;
+    MeshGPU* owner = nullptr; // The destination mesh array is sized before the first append.
+
+    bool append(MeshGPU& mesh, const std::vector<T>& points, const std::vector<std::uint32_t>& local) {
+        const auto bytes = points.size() * sizeof(T) + local.size() * sizeof(std::uint16_t);
+        if (local.empty() || bytes > maxBytes) return false;
+        for (auto index : local)
+            if (index > std::numeric_limits<std::uint16_t>::max()) return false;
+        // Never split a draw. Oversized primitives use the standalone path.
+        if (vertices.size() * sizeof(T) + indices.size() * sizeof(std::uint16_t) + bytes > maxBytes) flush();
+        if (!owner) {
+            mesh.createBuffers();
+            mesh.storage = MeshGPU::Storage::PageOwner;
+            owner = &mesh;
+        } else {
+            mesh.storage = MeshGPU::Storage::PageMember;
+            mesh.vao = owner->vao;
+        }
+        mesh.baseVertex = static_cast<GLint>(vertices.size());
+        mesh.firstIndex = static_cast<GLuint>(indices.size());
+        vertices.insert(vertices.end(), points.begin(), points.end());
+        for (auto index : local) indices.push_back(static_cast<std::uint16_t>(index));
+        return true;
+    }
+
+    void flush() {
+        if (!owner) return;
+        glBindVertexArray(owner->vao);
+        glBindBuffer(GL_ARRAY_BUFFER, owner->vbo);
+        uploadStatic(GL_ARRAY_BUFFER, vertices);
+        uploadStatic(GL_ELEMENT_ARRAY_BUFFER, indices);
+        bindMeshAttributes(std::is_same_v<T, TownVertex>);
+        vertices.clear();
+        indices.clear();
+        owner = nullptr;
+    }
+};
+
+void Renderer::MeshGPU::createBuffers() {
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+    glGenBuffers(1, &ebo);
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
+}
+
+void Renderer::uploadMeshes(const std::vector<Primitive>& source, ModelGPU& destination,
+                            const std::vector<DrawInstance>* sceneDraws) {
+    // A primitive can have multiple instances. If any uses another render
+    // path (including spatial chunks with their own EBO), keep it standalone.
+    enum class Use { Unused, Building, Standalone };
+    std::vector<Use> usage;
+    if (sceneDraws) {
+        usage.resize(source.size(), Use::Unused);
+        for (std::size_t i = 0; i < sceneDraws->size(); ++i) {
+            const auto& draw = (*sceneDraws)[i];
+            auto& use = usage.at(draw.primitive);
+            if (draw.name.rfind("building_", 0) != 0 || largeSceneDraw(sceneVisibility_.drawBounds(i)))
+                use = Use::Standalone;
+            else if (use == Use::Unused)
+                use = Use::Building;
+        }
+    }
+
+    BuildingUploadPage<Vertex> full;
+    BuildingUploadPage<TownVertex> packed;
+    std::vector<TownVertex> packedVertices;
+    destination.meshes.resize(source.size());
+    for (std::size_t i = 0; i < source.size(); ++i) {
+        auto& mesh = destination.meshes[i];
+        const auto& input = source[i];
+        if (input.indices.size() > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()))
+            throw std::runtime_error("Primitive has too many triangle indices for an OpenGL draw call");
+        mesh.count = static_cast<GLsizei>(input.indices.size());
+        mesh.material = input.material;
+        glm::vec3 lo(std::numeric_limits<float>::max()), hi(std::numeric_limits<float>::lowest());
+        for (const auto& vertex : input.vertices) { lo = glm::min(lo, vertex.position); hi = glm::max(hi, vertex.position); }
+        mesh.center = (lo + hi) * 0.5f;
+        const bool byteColors = input.vertices.size() >= 128 && (&destination == &model_ || &destination == &buildingModel_) &&
+                                packTownVertices(input.vertices, packedVertices);
+        if (sceneDraws && usage[i] == Use::Building) {
+            const bool shared = byteColors ? packed.append(mesh, packedVertices, input.indices)
+                                           : full.append(mesh, input.vertices, input.indices);
+            if (shared) continue;
+        }
+        mesh.createBuffers();
+        if (byteColors) uploadStatic(GL_ARRAY_BUFFER, packedVertices);
+        else uploadStatic(GL_ARRAY_BUFFER, input.vertices);
+        uploadStatic(GL_ELEMENT_ARRAY_BUFFER, input.indices);
+        bindMeshAttributes(byteColors);
+    }
+    full.flush();
+    packed.flush();
+}
+
+void Renderer::bindMeshAttributes(bool byteColors) {
+    static_assert(offsetof(TownVertex, color) == offsetof(Vertex, color));
+    const std::size_t offsets[] = {offsetof(Vertex, position), offsetof(Vertex, normal), offsetof(Vertex, uv), offsetof(Vertex, color)};
+    const GLint sizes[] = {3, 3, 2, 4};
+    for (GLuint attribute = 0; attribute < 4; ++attribute) {
+        const bool normalized = byteColors && attribute == 3;
+        glEnableVertexAttribArray(attribute);
+        glVertexAttribPointer(attribute, sizes[attribute], normalized ? GL_UNSIGNED_BYTE : GL_FLOAT, normalized,
+                              byteColors ? sizeof(TownVertex) : sizeof(Vertex), reinterpret_cast<const void*>(offsets[attribute]));
+    }
+}
+
+void Renderer::MeshGPU::drawBound() const {
+    if (storage == Storage::Standalone)
+        glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, nullptr);
+    else
+        glDrawElementsBaseVertex(GL_TRIANGLES, count, GL_UNSIGNED_SHORT,
+                                 reinterpret_cast<const void*>(firstIndex * sizeof(std::uint16_t)), baseVertex);
+}
+
+void Renderer::releaseMeshes(const ModelGPU& model) noexcept {
+    for (const auto& mesh : model.meshes) {
+        if (mesh.storage == MeshGPU::Storage::PageMember) continue;
+        glDeleteVertexArrays(1, &mesh.vao);
+        glDeleteBuffers(1, &mesh.vbo);
+        glDeleteBuffers(1, &mesh.ebo);
+    }
+}
+
+} // namespace viewer

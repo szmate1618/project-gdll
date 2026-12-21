@@ -403,6 +403,7 @@ private:
     bool shareChunkSelection_ = false;
     const VisibilityBounds& cacheBoundsForDraw(std::size_t index, glm::vec3 eye, const glm::mat4& projection) const;
     bool hasDistantStatic(const Camera& camera, const glm::mat4& projection);
+    static bool largeSceneDraw(const VisibilityBounds& bounds);
     void prepareStaticChunks(std::size_t index, const Model& model);
     void selectStaticChunks(std::size_t index, const glm::mat4& projectionView, bool cull);
     bool drawSelectedChunks(std::size_t index);
@@ -462,6 +463,14 @@ private:
         GLsizei count = 0;
         int material = -1;
         glm::vec3 center{0};
+        // The first mesh owns all three GL names for a page. Other meshes
+        // borrow its VAO and address their own local 16-bit index range.
+        enum class Storage { Standalone, PageOwner, PageMember };
+        Storage storage = Storage::Standalone;
+        GLint baseVertex = 0;
+        GLuint firstIndex = 0;
+        void createBuffers();
+        void drawBound() const;
     };
     struct DrawGPU {
         std::size_t primitive;
@@ -653,7 +662,9 @@ private:
     void uploadModel(const Model& source, ModelGPU& destination,
                      const std::vector<Primitive>* geometry = nullptr, TextureUploads* shared = nullptr,
                      const PreparedVegetation* prepared = nullptr);
-    void uploadMeshes(const std::vector<Primitive>& source, ModelGPU& destination);
+    template<class T> struct BuildingUploadPage;
+    void uploadMeshes(const std::vector<Primitive>& source, ModelGPU& destination,
+                      const std::vector<DrawInstance>* sceneDraws = nullptr);
     static void bindMeshAttributes(bool byteColors);
     void uploadBuildingBatches(const Model& source);
     void drawRain(const Camera& camera, double seconds, float nightBlend, const FlashlightView& flashlight);

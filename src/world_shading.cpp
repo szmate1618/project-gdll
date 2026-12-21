@@ -274,7 +274,7 @@ void WorldShadingCache::fill(Renderer& r, int layer, glm::vec3 eye) {
         setWall(bake_, layer);
         const auto& mesh = r.bindSceneMesh(r.sceneDraws_[walls_[layer].draw]);
         glDisable(GL_CULL_FACE);
-        glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
+        mesh.drawBound();
     } else {
         glUniform4f(bake_.ground, center_.x, center_.y, center_.z, 1);
         r.groundDetail_->bindField(r);

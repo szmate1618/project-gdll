@@ -315,3 +315,52 @@ ID range. Reading presence, center, angle and restraint together took 6.7 ns
 before and 8.4 ns after. Evicting and reinstalling a panel without an active
 physics body took 214 and 219 ns. These are medians over six alternating
 process pairs on one core, excluding a warmup pass in each process.
+
+### Shared OpenGL building buffers
+
+The [mesh uploader](../src/renderer_meshes.cpp) groups building primitives
+into pages of up to 4 MiB each, with separate pages for the two existing
+vertex formats. Each page shares one vertex array, one vertex buffer and
+one index buffer. Each mesh keeps its original material, transform, draw
+order and visibility decisions. The renderer still batches distant walls
+and fixed exteriors separately. No asset rebuild is needed.
+
+Each mesh's indices start at its own base vertex. The largest local index
+can be 65,535 even when the page contains more than 65,536 vertices.
+Larger indices, oversized meshes, potential spatial chunks and primitives
+also used outside buildings retain standalone 32-bit buffers. The uploader
+never splits a mesh to fit a page. Moving doors update their transforms
+and broken windows still use separate replacement geometry.
+
+The baseline was `0a06062d`. Both Linux Release clients joined the same
+separate server using the packaged town and the 1280×720 Radeon 660M
+procedure above. Each population included 10,000 extra interior slots.
+The driver reports resident graphics memory separately. Its figures
+can overlap process RSS, and other drivers can have different costs per
+OpenGL object.
+
+| Outdoor zombies | Client | Runs | Ready (s) | Spawn (s) | Peak RSS (MiB) | Gameplay RSS (MiB) | Driver (MiB) |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 100 | Before | 3 | 9.65 | 12.43 | 1297.1 | 1233.6 | 1033.8 |
+| 100 | After | 3 | 9.72 | 12.17 | 1233.2 | 900.6 | 974.7 |
+| 100,000 | Before | 2 | 9.73 | 12.61 | 1391.4 | 1341.7 | 1145.1 |
+| 100,000 | After | 2 | 9.79 | 12.30 | 1233.0 | 1012.9 | 1087.5 |
+
+Gameplay RSS fell by 333.0 and 328.8 MiB. Peak RSS fell less because
+the new peak occurred about three seconds into loading, before the
+building upload. Scene fingerprints matched within each population.
+No client used swap.
+
+An independent GPU readback of the town with split door panels verified
+all 3,906,600 vertices and 10,643,799 indices. The 79,160 source building
+meshes used 45 pages, reducing their OpenGL object count from 237,480
+to 135. All page handles were released when the renderer shut down.
+
+The [map benchmark](BENCHMARKS.md#other-isolated-renderer-comparisons)
+used `--throughput --building-appearance --world-shading-cache` with
+60 warmup frames and two rounds of 72 timed frames per view. The 23
+captures and draw counts matched exactly. Mean frame time across the
+12 town views was 2.23 ms before and 2.24 ms after. Across all views
+it was 2.86 and 2.89 ms. These measurements show no clear frame rate
+gain. The open-field control still drew 100,000 zombies in ten calls,
+with an identical capture.

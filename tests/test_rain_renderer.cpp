@@ -228,11 +228,18 @@ void checkShelter() {
         roof.vertices.push_back(vertex);
     }
     roof.indices = {0, 2, 1, 0, 3, 2};
+    // Put an unrelated triangle first in the same page. The shelter pass
+    // must use both the roof's base vertex and its nonzero index offset.
+    auto other = roof;
+    other.indices.resize(3);
+    for (auto& vertex : other.vertices) vertex.position.z += 500;
+    model.primitives.push_back(other);
+    model.draws.push_back({0, glm::mat4(1), "building_other_roof"});
     model.primitives.push_back(roof);
     const glm::vec3 inside(-86, 2, 113);
     const auto at = [&](float y) { return glm::translate(glm::mat4(1), glm::vec3(inside.x, y, inside.z)); };
-    model.draws.push_back({0, at(68), "building_high_roof"});
-    model.draws.push_back({0, at(-16), "building_low_roof"});
+    model.draws.push_back({1, at(68), "building_high_roof"});
+    model.draws.push_back({1, at(-16), "building_low_roof"});
     viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
     renderer.setShadows(false);
     renderer.setRoofBatching(false);

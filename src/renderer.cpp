@@ -39,7 +39,6 @@
 #include <cstddef>
 #include <cmath>
 #include <chrono>
-#include <limits>
 #include <numeric>
 #include <sstream>
 #include <stdexcept>
@@ -50,29 +49,7 @@
 
 namespace viewer {
 namespace {
-// Town meshes often contain hundreds of thousands of vertices with white
-// or palette colors. Keep positions, normals and UVs at source precision.
-struct TownVertex {
-    glm::vec3 position, normal;
-    glm::vec2 uv;
-    glm::u8vec4 color;
-};
-
 constexpr GLint vehicleNoiseUnit = 11; // World shading uses unit 10.
-
-bool uploadTownVertices(const std::vector<Vertex>& vertices) {
-    std::vector<TownVertex> packed;
-    packed.reserve(vertices.size());
-    for (const auto& v : vertices) {
-        const auto bytes = glm::round(v.color * 255.f);
-        // Keep authored gradients, HDR colors and mask alpha lossless.
-        if (glm::vec4(glm::clamp(bytes, 0.f, 255.f)) / 255.f != v.color) return false;
-        packed.push_back({v.position, v.normal, v.uv, glm::u8vec4(bytes)});
-    }
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(packed.size() * sizeof(TownVertex)),
-                 packed.data(), GL_STATIC_DRAW);
-    return true;
-}
 
 bool hasTextureExtension(std::string_view extension) {
     GLint count = 0;
@@ -329,58 +306,10 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination,
             glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, textureAnisotropy);
         if (!uploaded) glGenerateMipmap(GL_TEXTURE_2D);
     }
-    uploadMeshes(geometry ? *geometry : model.primitives, destination);
-}
-
-void Renderer::uploadMeshes(const std::vector<Primitive>& source, ModelGPU& destination) {
-    destination.meshes.resize(source.size());
-    for (std::size_t i = 0; i < source.size(); ++i) {
-        auto& mesh = destination.meshes[i];
-        const auto& input = source[i];
-        if (input.indices.size() > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()))
-            throw std::runtime_error("Primitive has too many triangle indices for an OpenGL draw call");
-        mesh.count = static_cast<GLsizei>(input.indices.size());
-        mesh.material = input.material;
-        glm::vec3 lo(std::numeric_limits<float>::max()), hi(std::numeric_limits<float>::lowest());
-        for (const auto& vertex : input.vertices) { lo = glm::min(lo, vertex.position); hi = glm::max(hi, vertex.position); }
-        mesh.center = (lo + hi) * 0.5f;
-        glGenVertexArrays(1, &mesh.vao);
-        glGenBuffers(1, &mesh.vbo);
-        glGenBuffers(1, &mesh.ebo);
-        glBindVertexArray(mesh.vao);
-        glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
-        // Avoid allocating conversion buffers for the many small facade details.
-        const bool byteColors = input.vertices.size() >= 128 && (&destination == &model_ || &destination == &buildingModel_) &&
-                                uploadTownVertices(input.vertices);
-        if (!byteColors)
-            glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(input.vertices.size() * sizeof(Vertex)), input.vertices.data(), GL_STATIC_DRAW);
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(input.indices.size() * sizeof(std::uint32_t)), input.indices.data(), GL_STATIC_DRAW);
-        bindMeshAttributes(byteColors);
-    }
-}
-
-void Renderer::bindMeshAttributes(bool byteColors) {
-    static_assert(offsetof(TownVertex, color) == offsetof(Vertex, color));
-    const std::size_t offsets[] = {offsetof(Vertex, position), offsetof(Vertex, normal), offsetof(Vertex, uv), offsetof(Vertex, color)};
-    const GLint sizes[] = {3, 3, 2, 4};
-    for (GLuint attribute = 0; attribute < 4; ++attribute) {
-        const bool normalized = byteColors && attribute == 3;
-        glEnableVertexAttribArray(attribute);
-        glVertexAttribPointer(attribute, sizes[attribute], normalized ? GL_UNSIGNED_BYTE : GL_FLOAT, normalized,
-                              byteColors ? sizeof(TownVertex) : sizeof(Vertex), reinterpret_cast<const void*>(offsets[attribute]));
-    }
+    uploadMeshes(geometry ? *geometry : model.primitives, destination, &destination == &model_ ? &model.draws : nullptr);
 }
 
 Renderer::~Renderer() { release(); }
-
-void Renderer::releaseMeshes(const ModelGPU& model) noexcept {
-    for (const auto& mesh : model.meshes) {
-        glDeleteVertexArrays(1, &mesh.vao);
-        glDeleteBuffers(1, &mesh.vbo);
-        glDeleteBuffers(1, &mesh.ebo);
-    }
-}
 
 void Renderer::releaseModel(ModelGPU& model) noexcept {
     releaseMeshes(model);
@@ -593,8 +522,7 @@ const Renderer::MeshGPU& Renderer::bindSceneMesh(const DrawGPU& draw) {
 }
 
 void Renderer::draw(const DrawGPU& draw) {
-    const auto& mesh = bindSceneMesh(draw);
-    glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
+    bindSceneMesh(draw).drawBound();
 }
 
 void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const glm::vec3& eye,

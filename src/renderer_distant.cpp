@@ -62,6 +62,11 @@ void Renderer::setDistantSceneCache(bool enabled) {
     if (distantCache_) distantCache_->invalidate();
 }
 
+bool Renderer::largeSceneDraw(const VisibilityBounds& bounds) {
+    const auto extent = bounds.maximum - bounds.minimum;
+    return std::max(extent.x, extent.z) > 256;
+}
+
 void Renderer::prepareDistantScene(const Model& source) {
     fixedExteriorCacheBounds_.assign(fixedExteriorRanges_.size(), emptyBounds());
     wallCacheBounds_.assign(wallRanges_.size(), emptyBounds());
@@ -74,8 +79,7 @@ void Renderer::prepareDistantScene(const Model& source) {
         if (wallBatchForDraw_[i] != noBuildingBatch) include(wallCacheBounds_[wallBatchForDraw_[i]], bounds);
         const auto& mesh = model_.meshes[draw.primitive];
         staticCacheable_[i] = draw.horizontalMotionRadius == 0 && material(model_, mesh.material).alphaMode != "BLEND";
-        const auto extent = bounds.maximum - bounds.minimum;
-        if (!staticCacheable_[i] || std::max(extent.x, extent.z) <= 256 ||
+        if (!staticCacheable_[i] || !largeSceneDraw(bounds) ||
             fixedExteriorBatchForDraw_[i] != noBuildingBatch || wallBatchForDraw_[i] != noBuildingBatch) continue;
         prepareStaticChunks(i, source);
     }

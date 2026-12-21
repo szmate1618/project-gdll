@@ -164,7 +164,7 @@ bool Renderer::drawRainSurfaces(const VisibilityBounds& area, GLint modelLocatio
         const auto& mesh = model_.meshes[draw.primitive];
         glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(draw.transform));
         glBindVertexArray(mesh.vao);
-        glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
+        mesh.drawBound();
     }
     if (groundLocation < 0) return hasShelter;
     glUniform1i(groundLocation, GL_TRUE);
@@ -190,7 +190,7 @@ void Renderer::drawSurfaceRegion(std::size_t index, const VisibilityBounds& area
             glDrawElements(GL_TRIANGLES, chunk.count, GL_UNSIGNED_INT, reinterpret_cast<const void*>(chunk.offset));
         }
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
-    } else glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
+    } else mesh.drawBound();
 }
 
 } // namespace viewer

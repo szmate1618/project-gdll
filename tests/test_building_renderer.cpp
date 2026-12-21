@@ -386,6 +386,48 @@ std::vector<unsigned char> colorPixels() {
     return result;
 }
 
+void checkBuildingSourcePages() {
+    viewer::Model model;
+    model.materials.resize(1);
+    model.materials.front().unlit = true;
+    const auto panel = [&](float x, std::size_t count) {
+        card(model, {x, 3, -24}, {3, 5}, 0);
+        auto& mesh = model.primitives.back();
+        // Put the quad at the end so a truncated local index is visible.
+        const auto quad = mesh.vertices;
+        mesh.vertices.resize(count, quad.front());
+        std::copy(quad.begin(), quad.end(), mesh.vertices.end() - 4);
+        for (auto& index : mesh.indices) index += static_cast<std::uint32_t>(count - 4);
+    };
+    panel(-12, 4);
+    panel(-8, 65536); // Last legal 16-bit index.
+    panel(-4, 128);   // Base vertex is beyond the 16-bit range.
+    panel(0, 65537);  // Needs the standalone 32-bit path.
+    panel(4, 65536);  // Starts a second page of byte-color vertices.
+    panel(8, 128);
+    model.primitives.back().vertices.back().color = {.5f, .3f, .7f, 1}; // Full-float page.
+    panel(12, 128);
+    const auto capture = [&] {
+        viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+        renderer.setShadows(false);
+        renderer.setHaze(false);
+        renderer.setGroundFog(false);
+        renderer.resize(width, height);
+        viewer::Camera camera;
+        camera.setPosition({0, 3, 0});
+        camera.setOrientation(-90, 0);
+        renderer.render(camera);
+        require(renderer.sceneStats().drawCalls == model.draws.size(), "Building pages split a source draw");
+        std::vector<float> depth(width * height);
+        glReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+        return std::make_pair(colorPixels(), std::move(depth));
+    };
+    const auto standalone = capture();
+    for (auto& draw : model.draws) draw.name = "building_" + std::to_string(draw.primitive) + "_detail";
+    require(capture() == standalone, "Building page offsets or index width changed color or depth");
+    viewer::Renderer::checkErrors("building source page upload, draw and release");
+}
+
 void checkBuildingAppearance() {
     viewer::Model model;
     model.materials.resize(3);
@@ -826,6 +868,7 @@ int main(int argc, char** argv) {
         checkBatchSourceOrdering();
         checkCrossCellDraws();
         checkRailingMask();
+        checkBuildingSourcePages();
         checkBuildingAppearance();
         checkSceneOrdering();
         checkWindowLeaves(argc >= 2 ? std::filesystem::path(argv[argc-1]) : std::filesystem::path{});
