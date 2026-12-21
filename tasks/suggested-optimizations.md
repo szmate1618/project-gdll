@@ -291,6 +291,12 @@ so the idle 100k crowd alone cannot establish a useful optimization here.
 - [ ] Preserve zombies' initial instance-array/source-ID order for downstream
   memory locality, including within asset/LoD batches. Measure consumers and
   full rendering as well as the isolated sorter before changing that order.
+- [ ] Revisit [batching distant zombies across character types](../docs/benchmarks/distant-zombies-2026-12-21.md).
+  Keep the 60-triangle mesh. Compare the shared animation and color tables
+  with the stock viewer on a second crowded route. Check actors crossing
+  the opacity boundary, draw order, depth ties and fallback paths for
+  incompatible assets and live poses. Measure the extra GPU memory and
+  shader cost alongside completed frame time.
 - [ ] Audit remaining distance sorts for town/vehicle glass and blood effects
   only where measured counts/cost justify it. Any float-key radix replacement
   must preserve back-to-front blending and each path's existing tie guarantees.

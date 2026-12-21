@@ -244,6 +244,9 @@ isolate the tuft draw and compare complete frames with and without rain.
 The [OpenGL shader comparison](benchmarks/shader-instructions-2026-12-20.md)
 includes Radeon machine instruction counts, this crowd with idle and moving
 actors, and 20 fixed map views.
+The [distant zombie geometry trials](benchmarks/distant-zombies-2026-12-21.md)
+compare smaller index formats, triangle strips and simpler animated bodies.
+They also measure combining the ten character types on Gray–Scott Corridors.
 
 This is a rendering stress case using all ten actual zombie characters and their
 three prepared mesh LODs. It builds a synthetic, flat **1,200 x 1,200 m** field in
@@ -1254,6 +1257,10 @@ measures drawing nearby actors into depth before the opaque forward pass.
 `ZombieRenderStats::cameraTriangles` and the zombie draw count include the
 extra depth draws. `depthTriangles` is the part of that total drawn only for
 depth. The visible count and per-level counts still count each actor once.
+
+The [parked vehicle occlusion study](benchmarks/vehicle-occlusion-2026-12-21.md)
+measures how much time skipping hidden cars could save on Gray–Scott
+Corridors and on a street with cars close to the camera.
 
 For the [shared compact surface experiment](benchmarks/unified-surfaces-2026-12-13.md),
 use `--surface-buffer` on its own with the viewer, map benchmark or open crowd
