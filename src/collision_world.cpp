@@ -42,15 +42,24 @@ struct Bounds {
 
 struct Triangle {
     glm::vec3 a, b, c, normal;
-    Bounds bounds;
     int group = -1;
-    bool terrain = false;
-    bool road = false;
-    bool roof = false;
-    bool foundation = false;
-    bool wall = false;
-    bool hardSurface = false;
+    bool terrain : 1;
+    bool road : 1;
+    bool roof : 1;
+    bool foundation : 1;
+    bool wall : 1;
+    bool hardSurface : 1;
+
+    // Exact world-space bounds, needed only for candidates within a leaf.
+    Bounds bounds() const {
+        return {glm::min(glm::min(a, b), c), glm::max(glm::max(a, b), c)};
+    }
 };
+
+Bounds trunkBounds(const TrunkCollider& trunk) {
+    return {trunk.base - glm::vec3(trunk.radius, 0, trunk.radius),
+            trunk.base + glm::vec3(trunk.radius, trunk.height, trunk.radius)};
+}
 
 float squareLength(glm::vec3 p) { return glm::dot(p, p); }
 
@@ -308,14 +317,16 @@ struct CollisionWorld::Impl {
     std::uint64_t worldId = nextWorldId.fetch_add(1, std::memory_order_relaxed);
     struct Node {
         Bounds bounds;
-        std::uint32_t first = 0, count = 0, left = 0, right = 0;
+        // Preorder layout: the left child immediately follows its parent.
+        // Leaves store a range in the stable index permutation instead.
+        std::uint32_t firstOrRight = 0, count = 0;
     };
     struct Group { Bounds bounds; bool namedBuilding = false; std::size_t wall=SIZE_MAX; };
     std::unique_ptr<WindowLayer> windows;
     std::size_t wall(const Triangle& t) const { return t.wall ? groups[t.group].wall : SIZE_MAX; }
     StaticCollisionFace staticFace(const Triangle& t) const {
         const auto draw=wall(t);
-        return {static_cast<std::size_t>(&t-triangles.data()),{t.a,t.b,t.c},t.hardSurface,t.terrain,
+        return {faceIds[&t - triangles.data()],{t.a,t.b,t.c},t.hardSurface,t.terrain,
                 windows && windows->forDraw(draw) ? draw : SIZE_MAX};
     }
     template<class Visitor>
@@ -351,11 +362,10 @@ struct CollisionWorld::Impl {
         return true;
     }
     std::vector<Triangle> triangles;
-    std::vector<std::uint32_t> order;
+    std::vector<std::uint32_t> faceIds; // Leaf slot to original construction index.
     std::vector<Node> nodes;
     std::vector<Group> groups;
-    struct Trunk { TrunkCollider collider; Bounds bounds; };
-    std::vector<Trunk> trunks;
+    std::vector<TrunkCollider> trunks;
     std::vector<std::uint32_t> trunkOrder;
     std::vector<Node> trunkNodes;
     Bounds bounds;
@@ -375,7 +385,7 @@ struct CollisionWorld::Impl {
 
     void addTriangle(const CollisionFace& face, float winding, int group, bool terrain, bool roof,
                      bool wallBase, bool road, bool hardSurface) {
-        Triangle triangle;
+        Triangle triangle{};
         triangle.a = face[0]; triangle.b = face[1]; triangle.c = face[2];
         const auto cross = glm::cross(glm::dvec3(triangle.b) - glm::dvec3(triangle.a),
                                        glm::dvec3(triangle.c) - glm::dvec3(triangle.a));
@@ -385,7 +395,7 @@ struct CollisionWorld::Impl {
             return;
         }
         triangle.normal = glm::vec3(cross / length) * winding;
-        triangle.bounds.include(triangle.a); triangle.bounds.include(triangle.b); triangle.bounds.include(triangle.c);
+        const auto extent = triangle.bounds();
         triangle.group = group;
         // The upper face of a bridge is road ground for spawns and streamed
         // vehicle support. Its side walls and underside stay solid obstacles.
@@ -395,8 +405,8 @@ struct CollisionWorld::Impl {
         triangle.roof = roof;
         triangle.foundation = wallBase && triangle.normal.y < 0;
         triangle.wall = wallBase && std::abs(triangle.normal.y) < .70710678f;
-        bounds.include(triangle.bounds);
-        if (group >= 0) groups[static_cast<std::size_t>(group)].bounds.include(triangle.bounds);
+        bounds.include(extent);
+        if (group >= 0) groups[static_cast<std::size_t>(group)].bounds.include(extent);
         triangles.push_back(triangle);
         stats.terrainTriangles += triangle.terrain;
         stats.buildingTriangles += group >= 0 && groups[static_cast<std::size_t>(group)].namedBuilding;
@@ -406,54 +416,68 @@ struct CollisionWorld::Impl {
     // blocker. Both static geometry and trunks retain their spatial indexes.
     template <class Blocker>
     bool segmentBlocked(const std::vector<Node>& hierarchy,
-                        const std::vector<std::uint32_t>& indices,
                         glm::vec3 origin, glm::vec3 target, Blocker blocks) const {
         if (hierarchy.empty()) return false;
         std::array<std::uint32_t, 64> stack{};
         std::size_t count = 1;
         while (count) {
-            const auto& node = hierarchy[stack[--count]];
+            const auto index = stack[--count];
+            const auto& node = hierarchy[index];
             if (!segmentBounds(origin, target, node.bounds)) continue;
             if (node.count) {
-                for (auto i = node.first; i < node.first + node.count; ++i)
-                    if (blocks(indices[i])) return true;
+                for (auto i = node.firstOrRight; i < node.firstOrRight + node.count; ++i)
+                    if (blocks(i)) return true;
             } else {
-                stack[count++] = node.left;
-                stack[count++] = node.right;
+                stack[count++] = index + 1;
+                stack[count++] = node.firstOrRight;
             }
         }
         return false;
     }
 
-    std::uint32_t build(std::uint32_t begin, std::uint32_t end) {
-        const auto index = static_cast<std::uint32_t>(nodes.size());
-        nodes.emplace_back();
+    static std::uint32_t build(std::vector<Node>& hierarchy, std::vector<std::uint32_t>& indices,
+                               const std::vector<Bounds>& boxes, std::uint32_t begin, std::uint32_t end) {
+        const auto index = static_cast<std::uint32_t>(hierarchy.size());
+        hierarchy.emplace_back();
         Bounds region, centers;
         for (auto i = begin; i < end; ++i) {
-            const auto& t = triangles[order[i]];
-            region.include(t.bounds);
-            centers.include((t.bounds.low + t.bounds.high) * 0.5f);
+            const auto& box = boxes[indices[i]];
+            region.include(box);
+            centers.include((box.low + box.high) * 0.5f);
         }
-        nodes[index].bounds = region;
+        hierarchy[index].bounds = region;
         if (end - begin <= 8) {
-            nodes[index].first = begin;
-            nodes[index].count = end - begin;
+            hierarchy[index].firstOrRight = begin;
+            hierarchy[index].count = end - begin;
             return index;
         }
         const auto extent = centers.high - centers.low;
         int axis = extent.y > extent.x ? 1 : 0;
         if (extent.z > extent[axis]) axis = 2;
         const auto middle = begin + (end - begin) / 2;
-        std::nth_element(order.begin() + begin, order.begin() + middle, order.begin() + end,
+        std::nth_element(indices.begin() + begin, indices.begin() + middle, indices.begin() + end,
             [&](std::uint32_t a, std::uint32_t b) {
-                return triangles[a].bounds.low[axis] + triangles[a].bounds.high[axis] <
-                       triangles[b].bounds.low[axis] + triangles[b].bounds.high[axis];
+                return boxes[a].low[axis] + boxes[a].high[axis] < boxes[b].low[axis] + boxes[b].high[axis];
             });
-        const auto left = build(begin, middle);
-        const auto right = build(middle, end);
-        nodes[index].left = left;
-        nodes[index].right = right;
+        build(hierarchy, indices, boxes, begin, middle);
+        const auto right = build(hierarchy, indices, boxes, middle, end);
+        hierarchy[index].firstOrRight = right;
         return index;
+    }
+
+    // Only the builder repeatedly visits every box. Release its scratch space
+    // before constructing the next index or returning to the frame loop.
+    template <class GetBounds>
+    static void buildIndex(std::vector<Node>& hierarchy, std::vector<std::uint32_t>& indices,
+                           std::size_t size, GetBounds getBounds) {
+        if (!size) return;
+        std::vector<Bounds> boxes;
+        boxes.reserve(size);
+        for (std::size_t i = 0; i < size; ++i) boxes.push_back(getBounds(i));
+        indices.resize(size);
+        std::iota(indices.begin(), indices.end(), 0u);
+        hierarchy.reserve(size / 3 + 1);
+        build(hierarchy, indices, boxes, 0, static_cast<std::uint32_t>(size));
     }
 
     template <class Callback> bool visitTriangles(const Bounds& region, Callback callback) const {
@@ -462,16 +486,17 @@ struct CollisionWorld::Impl {
         std::array<std::uint32_t, 64> stack{};
         std::size_t count = 1;
         while (count) {
-            const auto& node = nodes[stack[--count]];
+            const auto index = stack[--count];
+            const auto& node = nodes[index];
             if (!node.bounds.intersects(region)) continue;
             if (node.count) {
-                for (auto i = node.first; i < node.first + node.count; ++i) {
-                    const auto& t = triangles[order[i]];
-                    if (t.bounds.intersects(region) && !callback(t)) return false;
+                for (auto i = node.firstOrRight; i < node.firstOrRight + node.count; ++i) {
+                    const auto& t = triangles[i];
+                    if (t.bounds().intersects(region) && !callback(t)) return false;
                 }
             } else {
-                stack[count++] = node.left;
-                stack[count++] = node.right;
+                stack[count++] = index + 1;
+                stack[count++] = node.firstOrRight;
             }
         }
         return true;
@@ -481,52 +506,22 @@ struct CollisionWorld::Impl {
         visitTriangles(region, [&](const Triangle& triangle) { callback(triangle); return true; });
     }
 
-    std::uint32_t buildTrunks(std::uint32_t begin, std::uint32_t end) {
-        const auto index = static_cast<std::uint32_t>(trunkNodes.size());
-        trunkNodes.emplace_back();
-        Bounds region, centers;
-        for (auto i = begin; i < end; ++i) {
-            const auto& trunk = trunks[trunkOrder[i]];
-            region.include(trunk.bounds);
-            centers.include((trunk.bounds.low + trunk.bounds.high) * 0.5f);
-        }
-        trunkNodes[index].bounds = region;
-        if (end - begin <= 8) {
-            trunkNodes[index].first = begin;
-            trunkNodes[index].count = end - begin;
-            return index;
-        }
-        const auto extent = centers.high - centers.low;
-        int axis = extent.y > extent.x ? 1 : 0;
-        if (extent.z > extent[axis]) axis = 2;
-        const auto middle = begin + (end - begin) / 2;
-        std::nth_element(trunkOrder.begin() + begin, trunkOrder.begin() + middle, trunkOrder.begin() + end,
-            [&](std::uint32_t a, std::uint32_t b) {
-                return trunks[a].bounds.low[axis] + trunks[a].bounds.high[axis] <
-                       trunks[b].bounds.low[axis] + trunks[b].bounds.high[axis];
-            });
-        const auto left = buildTrunks(begin, middle);
-        const auto right = buildTrunks(middle, end);
-        trunkNodes[index].left = left;
-        trunkNodes[index].right = right;
-        return index;
-    }
-
     template <class Callback> bool visitTrunksIndexed(const Bounds& region, Callback callback) const {
         if (trunkNodes.empty()) return true;
         std::array<std::uint32_t, 64> stack{};
         std::size_t count = 1;
         while (count) {
-            const auto& node = trunkNodes[stack[--count]];
+            const auto index = stack[--count];
+            const auto& node = trunkNodes[index];
             if (!node.bounds.intersects(region)) continue;
             if (node.count) {
-                for (auto i = node.first; i < node.first + node.count; ++i) {
+                for (auto i = node.firstOrRight; i < node.firstOrRight + node.count; ++i) {
                     const auto& trunk = trunks[trunkOrder[i]];
-                    if (trunk.bounds.intersects(region) && !callback(trunkOrder[i], trunk.collider)) return false;
+                    if (trunkBounds(trunk).intersects(region) && !callback(trunkOrder[i], trunk)) return false;
                 }
             } else {
-                stack[count++] = node.left;
-                stack[count++] = node.right;
+                stack[count++] = index + 1;
+                stack[count++] = node.firstOrRight;
             }
         }
         return true;
@@ -598,10 +593,16 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
     data.stats.triangles = data.triangles.size();
     data.stats.buildings = buildingGroups.size();
     data.hasTerrain = data.stats.terrainTriangles > 0;
-    data.order.resize(data.triangles.size());
-    std::iota(data.order.begin(), data.order.end(), 0u);
-    data.nodes.reserve(data.triangles.size() / 3 + 1);
-    if (!data.order.empty()) data.build(0, static_cast<std::uint32_t>(data.order.size()));
+    Impl::buildIndex(data.nodes, data.faceIds, data.triangles.size(),
+                     [&](std::size_t i) { return data.triangles[i].bounds(); });
+    // Read each leaf sequentially. Walking caches keep physical slots,
+    // while masonry and physics still see the original construction IDs.
+    if (data.nodes.size() > 1) {
+        std::vector<Triangle> sorted;
+        sorted.reserve(data.triangles.size());
+        for (auto id : data.faceIds) sorted.push_back(data.triangles[id]);
+        data.triangles.swap(sorted);
+    }
     data.stats.bvhNodes = data.nodes.size();
     data.trunks.reserve(trunks.size());
     for (const auto& trunk : trunks) {
@@ -609,23 +610,19 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
             trunk.radius <= 0 || trunk.height < 2 * trunk.radius) {
             throw std::invalid_argument("Trunk collision capsule requires finite coordinates, positive radius, and height >= twice radius");
         }
-        Bounds bounds;
-        bounds.include(trunk.base - glm::vec3(trunk.radius, 0, trunk.radius));
-        bounds.include(trunk.base + glm::vec3(trunk.radius, trunk.height, trunk.radius));
+        const auto bounds = trunkBounds(trunk);
         if (!finite(bounds.low) || !finite(bounds.high)) {
             throw std::invalid_argument("Trunk collision capsule bounds exceed floating-point range");
         }
-        data.trunks.push_back({trunk, bounds});
+        data.trunks.push_back(trunk);
     }
-    data.trunkOrder.resize(data.trunks.size());
-    std::iota(data.trunkOrder.begin(), data.trunkOrder.end(), 0u);
-    data.trunkNodes.reserve(data.trunks.size() / 3 + 1);
-    if (!data.trunkOrder.empty()) data.buildTrunks(0, static_cast<std::uint32_t>(data.trunkOrder.size()));
+    Impl::buildIndex(data.trunkNodes, data.trunkOrder, data.trunks.size(),
+                     [&](std::size_t i) { return trunkBounds(data.trunks[i]); });
     data.stats.trunks = data.trunks.size();
     data.stats.trunkBvhNodes = data.trunkNodes.size();
     data.stats.allocatedBytes = data.triangles.capacity()*sizeof(Triangle) +
-        data.order.capacity()*sizeof(std::uint32_t) + data.nodes.capacity()*sizeof(Impl::Node) +
-        data.groups.capacity()*sizeof(Impl::Group) + data.trunks.capacity()*sizeof(Impl::Trunk) +
+        data.faceIds.capacity()*sizeof(std::uint32_t) + data.nodes.capacity()*sizeof(Impl::Node) +
+        data.groups.capacity()*sizeof(Impl::Group) + data.trunks.capacity()*sizeof(TrunkCollider) +
         data.trunkOrder.capacity()*sizeof(std::uint32_t) + data.trunkNodes.capacity()*sizeof(Impl::Node);
 }
 
@@ -696,14 +693,15 @@ bool CollisionWorld::shootWindow(glm::vec3 origin,glm::vec3 direction,float proj
         if (v.enter>nearest) continue;
         const auto& node=impl_->nodes[v.node];
         if (!node.count) {
-            Visit a{node.left,entry(node.left)},b{node.right,entry(node.right)};
+            const auto left = v.node + 1, right = node.firstOrRight;
+            Visit a{left,entry(left)},b{right,entry(right)};
             if (a.enter>b.enter) std::swap(a,b);
             if (b.enter<=nearest) stack[count++]=b;
             if (a.enter<=nearest) stack[count++]=a;
             continue;
         }
-        for (auto i=node.first;i<node.first+node.count;++i) {
-            const auto& t=impl_->triangles[impl_->order[i]];
+        for (auto i=node.firstOrRight;i<node.firstOrRight+node.count;++i) {
+            const auto& t=impl_->triangles[i];
             double f;
             if (!segmentTriangle(origin,end,t,&f) || f>nearest) continue;
             const auto draw=impl_->wall(t);
@@ -766,9 +764,9 @@ bool CollisionWorld::lineOfSight(glm::vec3 origin, glm::vec3 target,float projec
     const auto inset = delta * (0.001f / length);
     origin += inset;
     target -= inset;
-    if (impl_->segmentBlocked(impl_->nodes, impl_->order, origin, target, [&](std::uint32_t i) {
+    if (impl_->segmentBlocked(impl_->nodes, origin, target, [&](std::uint32_t i) {
         const auto& t = impl_->triangles[i];
-        if (!segmentBounds(origin, target, t.bounds)) return false;
+        if (!segmentBounds(origin, target, t.bounds())) return false;
         double f;
         if (segmentTriangle(origin,target,t,&f))
             return !t.wall || !windows() || !windows()->aperture(impl_->wall(t),origin+(target-origin)*float(f),{origin,projectionY});
@@ -779,10 +777,9 @@ bool CollisionWorld::lineOfSight(glm::vec3 origin, glm::vec3 target,float projec
         const auto pair = closestSegmentTriangle(origin, target, t);
         return squareLength(pair.segment - pair.triangle) < 1e-10f;
     })) return false;
-    if (impl_->segmentBlocked(impl_->trunkNodes, impl_->trunkOrder, origin, target, [&](std::uint32_t i) {
-        const auto& trunk = impl_->trunks[i];
-        if (!segmentBounds(origin, target, trunk.bounds)) return false;
-        const auto& c = trunk.collider;
+    if (impl_->segmentBlocked(impl_->trunkNodes, origin, target, [&](std::uint32_t i) {
+        const auto& c = impl_->trunks[impl_->trunkOrder[i]];
+        if (!segmentBounds(origin, target, trunkBounds(c))) return false;
         const auto pair = closestSegments(origin, target, c.base + glm::vec3(0, c.radius, 0),
                                           c.base + glm::vec3(0, c.height - c.radius, 0));
         return squareLength(pair.segment - pair.triangle) <= c.radius * c.radius;
@@ -979,7 +976,7 @@ bool CollisionWorld::simpleTravelerClear(glm::vec3 start,glm::vec3 end,float rad
     if (!walkingRegionClear(feetY,radius,skin,wallClearance,cache)) {
         for (std::size_t i=0;i<cache.triangleCount_;++i) {
             const auto& t=impl_->triangles[cache.triangles_[i]];
-            if (!t.bounds.intersects(region)) continue;
+            if (!t.bounds().intersects(region)) continue;
             const float top=clippedHeight(t,region.low,region.high);
             if (top<feetY-.01f) continue;
             if (t.terrain && !t.road && std::abs(t.normal.y)>epsilon &&
@@ -1001,9 +998,9 @@ bool CollisionWorld::simpleTravelerClear(glm::vec3 start,glm::vec3 end,float rad
     zombie_profile::Timer trunkTimer(zombie_profile::Stage::contactTrunks);
     for (std::size_t i=0;i<cache.trunkCount_;++i) {
         const auto& t=impl_->trunks[cache.trunks_[i]];
-        if (!t.bounds.intersects(region)) continue;
-        const double clearance=reach+t.collider.radius+.001;
-        if (pointDistance({t.collider.base.x,t.collider.base.z},from,to)<=clearance*clearance) return reject(Reject::trunk);
+        if (!trunkBounds(t).intersects(region)) continue;
+        const double clearance=reach+t.radius+.001;
+        if (pointDistance({t.base.x,t.base.z},from,to)<=clearance*clearance) return reject(Reject::trunk);
     }
     }
     if (zombie_profile::activeProfile) ++zombie_profile::activeProfile->simpleTravelerClears;
@@ -1055,7 +1052,7 @@ void CollisionWorld::visitContacts(glm::vec3 feet,float radius,float height,floa
     if (cache && cache->trianglesComplete_) {
         for (std::size_t i=0;i<cache->triangleCount_;++i) {
             const auto& triangle=impl_->triangles[cache->triangles_[i]];
-            if (triangle.bounds.intersects(wallRegion) && !visitTriangle(triangle)) return;
+            if (triangle.bounds().intersects(wallRegion) && !visitTriangle(triangle)) return;
         }
     } else if (!impl_->visitTriangles(wallRegion,visitTriangle)) return;
     }
@@ -1092,7 +1089,7 @@ void CollisionWorld::visitContacts(glm::vec3 feet,float radius,float height,floa
         for (std::size_t i=0;i<cache->trunkCount_;++i) {
             const auto id=cache->trunks_[i];
             const auto& trunk=impl_->trunks[id];
-            if (trunk.bounds.intersects(region) && !visitTrunk(id,trunk.collider)) return;
+            if (trunkBounds(trunk).intersects(region) && !visitTrunk(id,trunk)) return;
         }
     } else if (!impl_->visitTrunksIndexed(region,visitTrunk)) return;
     }
@@ -1183,7 +1180,7 @@ std::optional<GroundHit> CollisionWorld::queryGround(float x, float z, float min
             // same normal/terrain classification as the uncached query.
             for (std::size_t i = 0; i < cache->count_; ++i) {
                 const auto& triangle = impl_->triangles[cache->triangles_[i]];
-                if (triangle.bounds.intersects(region)) consider(triangle);
+                if (triangle.bounds().intersects(region)) consider(triangle);
             }
         } else impl_->query(region, consider);
     } else impl_->query(region, consider);
@@ -1438,7 +1435,7 @@ std::size_t CollisionWorld::nearbyTrunks(glm::vec3 feet, float agentHeight, floa
         for (std::size_t i=0;i<cache->count_;++i) {
             const auto id=cache->trunks_[i];
             const auto& trunk=impl_->trunks[id];
-            if (trunk.bounds.intersects(region)) append(id,trunk.collider);
+            if (trunkBounds(trunk).intersects(region)) append(id,trunk);
         }
     } else impl_->queryTrunksIndexed(region,append);
     return written;

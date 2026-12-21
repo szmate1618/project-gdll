@@ -50,6 +50,31 @@ void addBox(viewer::Model& model, const std::string& name = "") {
     draw(model, std::move(p), name);
 }
 
+void stableFaceIds() {
+    viewer::Model model;
+    viewer::Primitive mesh;
+    // Alternate distant locations in the input so adjacent leaf slots do
+    // not have consecutive source IDs. Each square also has a shared seam.
+    for (int i = 0; i < 32; ++i) {
+        const float x = float((i * 13) % 32) * 4;
+        floor(mesh, x, 0, x + 1, 1, float(i));
+    }
+    draw(model, std::move(mesh), "terrain");
+    const viewer::CollisionWorld world(model);
+    const auto faces = world.staticFaces({-1,-1,-1}, {130,32,2});
+    require(faces.size() == 64 && world.stats().bvhNodes > 1, "Missing spatially sorted faces");
+    const auto& original = model.primitives.front();
+    for (const auto& face : faces) {
+        require(face.index < faces.size(), "Invalid source face index");
+        for (std::size_t i = 0; i < 3; ++i)
+            require(face.vertices[i] == original.vertices.at(original.indices.at(3 * face.index + i)).position,
+                    "BVH leaf order changed a physics face ID or winding");
+        const auto p = face.vertices[0];
+        const auto hit = world.groundAt(p.x, p.z, p.y, p.y);
+        require(hit && hit->height == p.y, "Exact triangle boundary was lost");
+    }
+}
+
 void flatGroundAndContacts() {
     viewer::Model model; addGround(model);
     const viewer::CollisionWorld world(model);
@@ -287,7 +312,7 @@ void disabledFencesRemoveBarriers() {
 
 int main() {
     try {
-        flatGroundAndContacts(); wallsCornersAndSolidSpawn(); wallClearanceIsOptIn(); courtyardRemainsOpen();
+        stableFaceIds(); flatGroundAndContacts(); wallsCornersAndSolidSpawn(); wallClearanceIsOptIn(); courtyardRemainsOpen();
         transformedSlopeAndCeiling(); cachedWalkingGround(); largeCoordinateNearEdgeContact(); degenerateAndEmptyGeometry(); visibilitySegments();
         disabledFencesRemoveBarriers();
         std::cout << "Collision world tests passed\n";
