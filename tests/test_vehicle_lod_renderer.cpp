@@ -11,7 +11,9 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <set>
 #include <stdexcept>
+#include <tuple>
 
 namespace {
 void require(bool value,const char* message) { if(!value) throw std::runtime_error(message); }
@@ -89,10 +91,25 @@ void paintChecks(std::vector<viewer::Model>& levels,const viewer::VehicleConfig&
                     "Truck paint must spare the canvas and wheels");
     }
 }
-bool validateAssets(const std::filesystem::path& models,const viewer::VehicleConfig& type) {
+// Compare the painted pixels directly, independently of the renderer's fingerprints.
+struct VehicleTextures {
+    std::set<std::tuple<int,int,int,int,int,int,std::vector<std::uint8_t>>> unique;
+    std::size_t slots = 0;
+    void add(const viewer::Model& model) {
+        for (const auto& texture : model.textures) {
+            const auto& image = model.images.at(texture.image);
+            unique.emplace(image.width,image.height,texture.minFilter,texture.magFilter,
+                           texture.wrapS,texture.wrapT,image.rgba);
+            ++slots;
+        }
+    }
+};
+bool validateAssets(const std::filesystem::path& models,const viewer::VehicleConfig& type,
+                    VehicleTextures* textures = nullptr) {
     auto levels=viewer::loadVehicleLods(models,type.id,&type);
     require(levels.size()==4,"Prepared asset type failed validation");
     paintChecks(levels,type);
+    if (textures) for (const auto& level : levels) textures->add(level);
     if(type.id=="ural_4320") for(const auto& level:levels) {
         std::size_t triangles=0;
         for(const auto& primitive:level.primitives) triangles+=primitive.indices.size()/3;
@@ -395,13 +412,16 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         renderer.setVehicleInstancing(false); renderer.render(camera); equivalent(painted,pixels());
         renderer.setVehicleInstancing(true);
     }
+    VehicleTextures textures;
     for(const auto& type:types) {
-        const auto detailedWheels=validateAssets(models,type);
+        const auto detailedWheels=validateAssets(models,type,&textures);
         viewer::VehicleLayer car(physics,{type}); car.add({0,.8f,0});
         renderer.setVehicleInstancing(false);
         renderer.updateVehicles(car);
         viewer::Camera camera;
         lookAt(camera,{0,2,-40},{0,1,0}); renderer.render(camera);
+        require(renderer.vehicleTextureCount()==textures.unique.size(),
+                "Vehicle LoDs must share only identical painted textures and sampling settings");
         require(renderer.vehicleStats().wheelUploads==0 && renderer.vehicleStats().roundedWheelCars==0 &&
                 renderer.vehicleStats().contactPatches==0,
                 "Distant cars generated detailed tires");
@@ -564,6 +584,10 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         rollingChecks(renderer,rolling,output,detailedWheels);
         viewer::Renderer::checkErrors("rolling wheels");
     }
+    const auto uniqueTextures = textures.unique.size();
+    require(uniqueTextures>0 && uniqueTextures<textures.slots,"Expected duplicate vehicle textures");
+    std::cout<<textures.slots<<" vehicle texture slots use "<<uniqueTextures<<" distinct textures\n";
+    textures.unique.clear();
     // Repeated types reuse uploaded geometry/textures. Isolated diagnostics time
     // complete render calls with a blocking query, never production render timing.
     viewer::VehicleLayer fleet(physics,types);
@@ -591,6 +615,11 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
     require(renderer.vehicleStats().triangles==individual.triangles && renderer.vehicleStats().drawCalls<individual.drawCalls/2,
             "Instancing did not reduce fleet submissions while preserving geometry");
     renderer.writeScreenshot(output/"fleet.ppm");
+    renderer.setVehicleAssets(models,&ground);
+    require(renderer.vehicleTextureCount()==0,"Replacing the vehicle catalog retained old textures");
+    renderer.render(camera);
+    require(renderer.vehicleTextureCount()==uniqueTextures,"Reloading the fleet lost texture sharing");
+    equivalent(reference,pixels());
     viewer::VehicleLayer scattered(physics,{types[0]});
     for(int i=0;i<1000;++i) scattered.add({1000.f+float(i%40)*20,.8f,-float(i/40)*20});
     renderer.updateVehicles(scattered);

@@ -121,7 +121,6 @@ void Renderer::uploadZombies(const ZombieLayer& zombies) {
     // Allocate ownership before creating any GPU resource, so partial failures
     // are covered by the renderer constructor's cleanup path.
     zombieBatches_.resize(zombies.assets.size());
-    TextureUploads textures{zombieTextures_, {}};
     zombieVisibility_.reset(zombies.instances.size());
     zombieBatchLocals_.resize(zombies.instances.size());
     zombieBatchAssets_.resize(zombies.instances.size());
@@ -186,12 +185,12 @@ void Renderer::uploadZombies(const ZombieLayer& zombies) {
         batch.removedPoses.resize(batch.staging.size());
         batch.palettes = std::make_unique<ZombiePaletteCache>(batch.staging.size(), source.skeleton.size(),
                                                               static_cast<std::size_t>(maximumTexels));
-        uploadZombieGeometry(source, batch, batch.staging.size(), maximumTexels, &textures);
+        uploadZombieGeometry(source, batch, batch.staging.size(), maximumTexels, &zombieTextures_);
         if (i < zombies.dismembermentAssets.size()) {
             const auto& prepared = zombies.dismembermentAssets[i].meshes;
             batch.severed.resize(prepared.size());
             for (std::size_t j = 0; j < prepared.size(); ++j) {
-                uploadZombieGeometry(prepared[j], batch.severed[j], batch.staging.size(), maximumTexels, &textures, true);
+                uploadZombieGeometry(prepared[j], batch.severed[j], batch.staging.size(), maximumTexels, &zombieTextures_, true);
                 for (const auto& primitive : prepared[j].model.primitives)
                     for (const auto& vertex : primitive.vertices) {
                         batch.bindBounds.minimum = glm::min(batch.bindBounds.minimum, vertex.position);
@@ -203,7 +202,7 @@ void Renderer::uploadZombies(const ZombieLayer& zombies) {
             if (zombies.lodAssets[i].size() > 3) throw std::runtime_error("At most three zombie LOD levels are supported");
             batch.lods.resize(zombies.lodAssets[i].size());
             for (std::size_t level = 0; level < batch.lods.size(); ++level)
-                uploadZombieGeometry(zombies.lodAssets[i][level], batch.lods[level], batch.staging.size(), maximumTexels, &textures);
+                uploadZombieGeometry(zombies.lodAssets[i][level], batch.lods[level], batch.staging.size(), maximumTexels, &zombieTextures_);
         }
         // Closures are fixed shared geometry; only their wound mask changes at
         // runtime. Upload every variant before the owner releases CPU frames.
@@ -212,7 +211,7 @@ void Renderer::uploadZombies(const ZombieLayer& zombies) {
             if (surface.closures.empty()) continue;
             const auto& asset = variant == 0 ? source : zombies.dismembermentAssets[i].meshes[variant - 1];
             uploadZombieGeometry(zombieWoundClosureModel(asset, surface), batch.closures[variant],
-                                 batch.staging.size(), maximumTexels, &textures);
+                                 batch.staging.size(), maximumTexels, &zombieTextures_);
         }
     }
     glBindTexture(GL_TEXTURE_BUFFER, 0);
@@ -250,7 +249,7 @@ bool Renderer::setPersistentZombieInstances(bool enabled) {
 }
 
 void Renderer::uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry& geometry,
-                                    std::size_t capacity, GLint maximumTexels, TextureUploads* shared, bool severed) {
+                                    std::size_t capacity, GLint maximumTexels, SharedTextures* shared, bool severed) {
     geometry.skinningBoneCount = static_cast<GLint>(source.skeleton.size());
     geometry.frameCount = static_cast<GLint>(source.frameCount);
     geometry.count = static_cast<GLsizei>(capacity);
@@ -1059,7 +1058,7 @@ void Renderer::drawZombieGroup(ZombiePass pass, bool wounds) {
 
 void Renderer::releaseZombies() noexcept {
     zombiePoseTransitions_.clear();
-    for (const auto texture : zombieTextures_) glDeleteTextures(1, &texture);
+    zombieTextures_.releaseFrom();
     for (auto& batch : zombieBatches_) {
         glDeleteBuffers(1, &batch.woundBuffer);
         glDeleteTextures(1, &batch.woundTexture);

@@ -364,3 +364,55 @@ captures and draw counts matched exactly. Mean frame time across the
 it was 2.86 and 2.89 ms. These measurements show no clear frame rate
 gain. The open-field control still drew 100,000 zombies in ten calls,
 with an identical capture.
+
+### Shared vehicle textures
+
+The [vehicle renderer](../src/vehicle_renderer.cpp) shares material textures
+across models and levels of detail. At upload time the [renderer](../src/renderer.cpp)
+fingerprints the decoded RGBA pixels after paint masking, including alpha.
+Reuse requires matching dimensions, color format, filtering, wrapping and
+anisotropy. Each catalog retains the SHA-256 fingerprints and OpenGL names
+so it can release the source pixels. A failed upload releases only the new
+textures. Replacing the catalog releases all vehicle textures. Zombie variants
+use a separate pool with the same matching rules. No asset rebuild is needed.
+
+The [fleet test](../tests/test_vehicle_lod_renderer.cpp) independently compares
+the painted pixels and sampler settings for 18 models with four detail levels
+each. The 132 texture slots use 70 distinct textures. Base-level RGBA data
+fell from 84.50 to 58.89 MiB, saving about 34.1 MiB with mipmaps before
+driver allocation overhead. All 80 vehicle captures matched byte for byte.
+The instanced fleet still drew 114,173 triangles in 201 calls. The test
+also reloads the catalog and checks the fleet image again.
+
+A separate OpenGL check forced a failure during the second texture upload
+for a new model. Both new names were released and the first model kept its
+three textures. Catalog replacement released those three. After a reload
+the 70 textures held 78.52 MiB across all mip levels, and all 70 names
+were released on shutdown.
+
+The baseline was `d93f3999`. Both Linux Release clients used the packaged
+town and separate loopback server at 1280×720 on the Radeon 660M, with
+10,000 additional interior slots. Each row averages three sessions. The
+100,000-zombie baseline includes the two runs above with the identical
+client binary and one additional run. Scene fingerprints matched within
+each population. No client swapped.
+
+| Outdoor zombies | Client | Ready (s) | Spawn (s) | Peak RSS (MiB) | Gameplay RSS (MiB) | Driver (MiB) |
+|---:|---|---:|---:|---:|---:|---:|
+| 100 | Before | 9.74 | 12.24 | 1233.3 | 910.4 | 975.3 |
+| 100 | After | 9.75 | 12.27 | 1233.2 | 904.9 | 928.3 |
+| 100,000 | Before | 9.77 | 12.29 | 1233.2 | 1011.7 | 1088.1 |
+| 100,000 | After | 9.79 | 12.29 | 1233.0 | 1025.1 | 1042.1 |
+
+Driver allocations fell by 47.0 and 46.0 MiB. The driver and process
+counters can overlap on integrated graphics. Gameplay RSS fell by
+5.5 MiB in the smaller case and rose by 13.4 MiB in the larger one.
+In the larger case the last sample before `Scene ready` already averaged
+40.0 MiB higher, before renderer initialization. The runs do not establish
+the cause of that difference.
+
+The same 23 map views as the building benchmark produced identical images
+and draw counts, averaging 2.89 ms per frame on both builds. The open-field
+control also matched pixel for pixel and drew 100,000 zombies in ten calls.
+Mean frame time there went from 4.44 to 4.58 ms over six rounds. This
+control contains no vehicles, and the round timings overlapped.

@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "file_fingerprint.hpp"
 #include "vegetation_ktx.hpp"
 #include <iostream>
 #include "zombie_instance_stream.hpp"
@@ -43,6 +44,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -194,31 +196,35 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
     }
 }
 
-bool Renderer::TextureUploads::acquire(const ImageData& image, const Texture& sampler,
-                                       GLint format, GLfloat anisotropy, GLuint& binding) {
-    // The usual crowd has just a palette and a cut texture. Compare bytes
-    // exactly, including alpha. Image indices are local to each glTF.
-    for (std::size_t i = 0; i < sources.size(); ++i) {
-        const auto& s = sources[i];
+bool Renderer::SharedTextures::acquire(const ImageData& image, const Texture& sampler,
+                                      GLint format, GLfloat anisotropy, GLuint& binding) {
+    // glTF image indices are local. Fingerprint the final RGBA bytes, including
+    // paint edits, so a later model can reuse a texture after its pixels are gone.
+    auto digest = dataSha256({reinterpret_cast<const char*>(image.rgba.data()), image.rgba.size()});
+    for (const auto& s : entries) {
         if (s.format == format && s.anisotropy == anisotropy &&
             s.sampler.minFilter == sampler.minFilter && s.sampler.magFilter == sampler.magFilter &&
             s.sampler.wrapS == sampler.wrapS && s.sampler.wrapT == sampler.wrapT &&
-            s.image.width == image.width && s.image.height == image.height && s.image.rgba == image.rgba) {
-            binding = names[i];
+            s.width == image.width && s.height == image.height && s.digest == digest) {
+            binding = s.name;
             return false;
         }
     }
-    // Some generated models are temporary. Keep one copy per unique texture
-    // until the upload ends and register ownership before any GL calls.
-    sources.push_back({image, sampler, format, anisotropy});
-    names.push_back(0);
-    glGenTextures(1, &names.back());
-    binding = names.back();
+    entries.push_back({std::move(digest), image.width, image.height, sampler, format, anisotropy});
+    glGenTextures(1, &entries.back().name);
+    binding = entries.back().name;
     return true;
 }
 
+void Renderer::SharedTextures::releaseFrom(std::size_t first) noexcept {
+    while (entries.size() > first) {
+        glDeleteTextures(1, &entries.back().name);
+        entries.pop_back();
+    }
+}
+
 void Renderer::uploadModel(const Model& model, ModelGPU& destination,
-                           const std::vector<Primitive>* geometry, TextureUploads* shared,
+                           const std::vector<Primitive>* geometry, SharedTextures* shared,
                            const PreparedVegetation* prepared) {
     materialState_.reset(); // Uploads may replace the unit-0 binding during a draw.
     destination.materials = model.materials;

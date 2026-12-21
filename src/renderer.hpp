@@ -364,6 +364,8 @@ public:
         std::size_t rangeCandidates = 0, testedNodes = 0, testedInstances = 0, boundsUpdated = 0;
     };
     const VehicleStats& vehicleStats() const { return vehicleStats_; }
+    // Unique 2D material textures across the currently loaded vehicle LoDs.
+    std::size_t vehicleTextureCount() const { return vehicleTextures_.size(); }
     void setTreeCulling(bool enabled) { treeCulling_ = enabled; }
     void setZombieDistanceDetail(bool enabled) { zombieDistanceDetail_ = enabled; }
     void setZombieDrawDistance(float meters) { zombieDrawDistance_ = meters; }
@@ -486,20 +488,22 @@ private:
     };
     struct ModelGPU {
         std::vector<MeshGPU> meshes;
-        std::vector<GLuint> textures; // Local bindings. Zombie models borrow from zombieTextures_.
+        std::vector<GLuint> textures; // Vehicle LoDs and zombie variants borrow their material textures.
         std::vector<Material> materials;
     };
-    struct TextureUploads {
-        struct Source {
-            ImageData image;
+    struct SharedTextures {
+        struct Entry {
+            std::string digest;
+            int width, height;
             Texture sampler;
             GLint format;
             GLfloat anisotropy;
+            GLuint name = 0;
         };
-        // The GL names outlive this upload-only list of matching source pixels.
-        std::vector<GLuint>& names;
-        std::vector<Source> sources;
+        std::vector<Entry> entries;
+        std::size_t size() const { return entries.size(); }
         bool acquire(const ImageData&, const Texture&, GLint format, GLfloat anisotropy, GLuint& binding);
+        void releaseFrom(std::size_t first = 0) noexcept;
     };
     bool drawWindowBuilding(std::size_t draw);
     void drawWindowShards(glm::vec3 eye);
@@ -660,7 +664,7 @@ private:
     static void releaseMeshes(const ModelGPU& model) noexcept;
     static void releaseModel(ModelGPU& model) noexcept;
     void uploadModel(const Model& source, ModelGPU& destination,
-                     const std::vector<Primitive>* geometry = nullptr, TextureUploads* shared = nullptr,
+                     const std::vector<Primitive>* geometry = nullptr, SharedTextures* shared = nullptr,
                      const PreparedVegetation* prepared = nullptr);
     template<class T> struct BuildingUploadPage;
     void uploadMeshes(const std::vector<Primitive>& source, ModelGPU& destination,
@@ -743,7 +747,7 @@ private:
     void drawWoundContents(const glm::mat4& projectionView);
     void releaseWoundContents() noexcept;
     void uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry& geometry, std::size_t capacity,
-                              GLint maximumTexels, TextureUploads* shared = nullptr, bool severed = false);
+                              GLint maximumTexels, SharedTextures* shared = nullptr, bool severed = false);
     static void bindZombieInstances(GLuint buffer, std::size_t byteOffset);
     void prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* lightFrustum,
                             const Camera& camera, const glm::mat4& projection, double seconds, const Frustum* flashlightFrustum);
@@ -956,6 +960,7 @@ private:
         float radius = 2.6f;
     };
     std::filesystem::path vehicleAssetDirectory_;
+    SharedTextures vehicleTextures_;
     std::map<std::string, std::vector<VehicleLodGPU>> vehicleAssets_;
     std::vector<VehicleRenderInstance> vehicleInstances_;
     std::vector<VisibilityBounds> vehicleBounds_;
@@ -1085,7 +1090,7 @@ private:
     std::size_t dogVisibleCount_ = 0;
     float dogDrawDistance_ = 200;
     std::vector<ZombieBatch> zombieBatches_;
-    std::vector<GLuint> zombieTextures_;
+    SharedTextures zombieTextures_;
     std::unique_ptr<ZombieInstanceStream> zombieStream_;
     friend class ZombieGpuCrowd;
     ZombieGpuCrowd* zombieGpuCrowd_ = nullptr; // Scoped OpenGL 4.3 benchmark.

@@ -61,9 +61,10 @@ void Renderer::releaseVehicleAssets() noexcept {
     resetVehicleVisibility();
     for (auto& item : vehicleAssets_) for (auto& lod : item.second) {
         if (lod.wheels) releaseModel(lod.wheels->geometry);
-        releaseModel(lod.model); glDeleteBuffers(1,&lod.instanceBuffer);
+        releaseMeshes(lod.model); glDeleteBuffers(1,&lod.instanceBuffer);
     }
     vehicleAssets_.clear();
+    vehicleTextures_.releaseFrom();
 }
 void Renderer::setVehicleAssets(const std::filesystem::path& directory, const CollisionWorld* ground) {
     releaseVehicleAssets();
@@ -88,6 +89,7 @@ void Renderer::loadVehicleRenderAsset(const VehicleConfig& config) {
     }
     const float paint = prepareVehiclePaint(sources,config);
     levels.reserve(sources.size());
+    const auto firstTexture = vehicleTextures_.size();
     try {
         for (auto& source : sources) {
             levels.emplace_back();
@@ -98,7 +100,7 @@ void Renderer::loadVehicleRenderAsset(const VehicleConfig& config) {
                     level.wheels->rolling = std::move(*rolling);
                 }
             }
-            uploadModel(source,level.model);
+            uploadModel(source,level.model,nullptr,&vehicleTextures_);
             level.appearance = vehicleAppearance(id);
             level.damageFit = {.5f * config.bodyWidth.value_or(config.dimensions.x), .5f * config.dimensions.z,
                                2 * config.tireRadius - vehiclePivotHeight, float(levels.size() - 1)};
@@ -116,7 +118,9 @@ void Renderer::loadVehicleRenderAsset(const VehicleConfig& config) {
             level.radius = std::max(2.6f,glm::length(glm::max(glm::abs(source.boundsMin),glm::abs(source.boundsMax))));
         }
     } catch (...) {
-        for (auto& level : levels) { releaseModel(level.model); glDeleteBuffers(1,&level.instanceBuffer); }
+        for (auto& level : levels) { releaseMeshes(level.model); glDeleteBuffers(1,&level.instanceBuffer); }
+        // A failed model can refer to textures still used by previous models.
+        vehicleTextures_.releaseFrom(firstTexture);
         levels.clear(); throw;
     }
 }
