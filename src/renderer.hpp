@@ -430,6 +430,7 @@ private:
         std::optional<std::size_t> lastDistant;
         std::vector<StaticChunk> chunks;
         VisibilityIndex visibility;
+        FrustumCache cameraFrustum;
         std::vector<std::size_t> visible, nearVisible;
         // Consecutive index ranges in the original map-wide primitive.
         std::vector<SourceRun> sourceRuns;
@@ -761,7 +762,7 @@ private:
                                  const glm::mat4& projection, const OcclusionView* occlusion = nullptr,
                                  const TerrainHorizon* horizon = nullptr,
                                  const HorizontalVisibilityRange* liveBatches = nullptr,
-                                 SceneryOcclusion* scenery = nullptr);
+                                 SceneryOcclusion* scenery = nullptr, bool expanded = false);
     const Material& material(const ModelGPU& model, int index) const;
     std::filesystem::path shaderDirectory_;
     GLuint program_ = 0, framebuffer_ = 0, colorBuffer_ = 0, depthBuffer_ = 0;

@@ -95,15 +95,18 @@ VisibilityStats ModelVisibility::query(const glm::mat4& projectionView, std::vec
     return index_.query(projectionView, visible, range, frustumCulling, temporal);
 }
 
+float buildingDetailRange(float range, const glm::mat4& projection) {
+    // Perspective vertical scale is cot(FOV/2). Normal view uses 60 degrees;
+    // 10° and 1° scopes therefore extend the range by about 6.6x and 66x.
+    return range * std::max(1.0f, projection[1][1] / std::sqrt(3.0f));
+}
+
 bool buildingDetailsNear(const VisibilityBounds& bounds, float range,
                          glm::vec3 eye, const glm::mat4& projection) {
     if (range == 0) return false;
-    // Perspective vertical scale is cot(FOV/2). Normal view uses 60 degrees;
-    // 10° and 1° scopes therefore extend the range by about 6.6x and 66x.
-    const float magnification = std::max(1.0f, projection[1][1] / std::sqrt(3.0f));
     const auto nearest = glm::clamp(eye, bounds.minimum, bounds.maximum);
     const auto delta = nearest - eye;
-    const float effectiveRange = range * magnification;
+    const float effectiveRange = buildingDetailRange(range, projection);
     return glm::dot(delta, delta) <= effectiveRange * effectiveRange;
 }
 

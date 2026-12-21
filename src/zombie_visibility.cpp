@@ -216,6 +216,12 @@ void ZombieVisibility::refit(ZombieVisibilityStats& stats) {
         block.bounds = emptyBounds();
         for (const auto group : block.groups) include(block.bounds, groups_[group].bounds);
         padBlockBounds(block.bounds);
+        if (glm::any(glm::lessThan(block.bounds.minimum, block.envelope.minimum)) ||
+            glm::any(glm::greaterThan(block.bounds.maximum, block.envelope.maximum))) {
+            constexpr glm::vec3 margin(2.f);
+            block.envelope = {block.bounds.minimum - margin, block.bounds.maximum + margin};
+            block.rules = {};
+        }
         ++stats.refittedBlocks;
     }
     dirtyBlocks_.clear();
@@ -326,7 +332,8 @@ void ZombieVisibility::queryRay(glm::vec3 origin, glm::vec3 direction,
 
 ZombieVisibilityStats ZombieVisibility::query(const Frustum& camera, const Frustum* light,
                                              bool cameraCulling, std::vector<ZombieVisibilityResult>& visible,
-                                             const Frustum* flashlight, const VisibilityBounds* cameraRegion) {
+                                             const Frustum* flashlight, const VisibilityBounds* cameraRegion,
+                                             glm::vec3 eye) {
     // Reuse the previous size only to choose a traversal strategy. All flags
     // are recomputed, even when the caller provides a different output list.
     const bool dense = denseUnion(visible.size(), locations_.size());
@@ -348,16 +355,40 @@ ZombieVisibilityStats ZombieVisibility::query(const Frustum& camera, const Frust
                 (glm::all(glm::lessThanEqual(bounds.minimum, cameraRegion->maximum)) &&
                  glm::all(glm::greaterThanEqual(bounds.maximum, cameraRegion->minimum)));
         };
-        // Only occupied blocks are visited. A rejection skips all child groups;
-        // camera distance never restricts either light's independent traversal.
-        for (const auto& entry : blocks_) {
-            const auto& block = blockGroups_[entry.second];
+        // For small crowds, testing the few occupied blocks directly costs
+        // less than tracking three independent sets of plane changes.
+        const bool reuse = blocks_.size() >= 16;
+        if (reuse) {
+            if (cameraCulling) motion_[0].advance(camera, eye);
+            if (light) motion_[1].advance(*light, eye);
+            if (flashlight) motion_[2].advance(*flashlight, eye);
+        }
+        const auto classify = [&](Block& block, const Frustum& frustum, std::size_t pass) {
+            if (reuse) {
+                const auto& motion = motion_[pass];
+                auto& rule = block.rules[pass];
+                if (motion.expired(rule)) motion.classify(block.envelope, rule);
+                else ++stats.reusedBlockTests;
+                if (rule.check == FrustumMotion::Outside) return Relation::Outside;
+                if (rule.check == FrustumMotion::Inside) return Relation::Inside;
+                if (rule.check != FrustumMotion::All) return motion.testPlane(block.bounds, rule.check);
+            }
+            return frustum.classify(block.bounds.minimum, block.bounds.maximum);
+        };
+        // Read rules sequentially while slots are densely occupied. After
+        // large removals, visit only occupied blocks through the cell map.
+        const bool linear = freeBlocks_.size() <= blocks_.size();
+        const auto count = linear ? blockGroups_.size() : blocks_.size();
+        auto entry = blocks_.begin();
+        for (std::size_t i = 0; i < count; ++i) {
+            auto& block = blockGroups_[linear ? i : (entry++)->second];
+            if (block.groups.empty()) continue;
             const bool blockCameraCandidate = inRegion(block.bounds);
             if (!blockCameraCandidate) stats.cameraRegionRejectedGroups += block.groups.size();
             const auto blockCamera = !blockCameraCandidate ? Relation::Outside :
-                cameraCulling ? camera.classify(block.bounds.minimum, block.bounds.maximum) : Relation::Inside;
-            const auto blockShadow = light ? light->classify(block.bounds.minimum, block.bounds.maximum) : Relation::Outside;
-            const auto blockFlashlight = flashlight ? flashlight->classify(block.bounds.minimum, block.bounds.maximum) : Relation::Outside;
+                cameraCulling ? classify(block, camera, 0) : Relation::Inside;
+            const auto blockShadow = light ? classify(block, *light, 1) : Relation::Outside;
+            const auto blockFlashlight = flashlight ? classify(block, *flashlight, 2) : Relation::Outside;
             stats.cameraBlockTests += cameraCulling && blockCameraCandidate;
             stats.shadowBlockTests += light != nullptr;
             stats.flashlightBlockTests += flashlight != nullptr;

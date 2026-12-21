@@ -16,10 +16,11 @@ viewer::ZombieVisibilityStats compare(viewer::ZombieVisibility& groups, const st
                                      const std::vector<bool>& active, const viewer::Frustum& camera, const viewer::Frustum* light = nullptr,
                                      bool cameraCulling = true, const viewer::Frustum* flashlight = nullptr,
                                      const VisibilityBounds* cameraRegion = nullptr,
-                                     std::vector<viewer::ZombieVisibilityResult>* reuse = nullptr) {
+                                     std::vector<viewer::ZombieVisibilityResult>* reuse = nullptr,
+                                     glm::vec3 eye = glm::vec3(0)) {
     std::vector<viewer::ZombieVisibilityResult> local, expected;
     auto& actual = reuse ? *reuse : local;
-    const auto stats = groups.query(camera, light, cameraCulling, actual, flashlight, cameraRegion);
+    const auto stats = groups.query(camera, light, cameraCulling, actual, flashlight, cameraRegion, eye);
     // Independent full population query is the original rendering predicate.
     for (std::size_t id = 0; id < bounds.size(); ++id) {
         require(groups.contains(id) == active[id], "Membership must match independently recorded updates/removals");
@@ -39,6 +40,52 @@ viewer::ZombieVisibilityStats compare(viewer::ZombieVisibility& groups, const st
                 actual[i].shadow == expected[i].shadow && actual[i].flashlight == expected[i].flashlight,
                 "Grouped camera/shadow masks and source ordering must match individual tests");
     return stats;
+}
+
+void movingBlockHistory() {
+    std::vector<VisibilityBounds> bounds;
+    for (int i = 0; i < 48; ++i) bounds.push_back(box({10 + 160*i, 1, -8}));
+    std::vector<bool> active(bounds.size(), true);
+    viewer::ZombieVisibility groups;
+    groups.reset(bounds.size());
+    for (std::size_t i = 0; i < bounds.size(); ++i) groups.update(i, bounds[i]);
+    const viewer::Frustum camera(glm::ortho(-10.f, 10.f, -5.f, 5.f, 0.f, 40.f));
+    const viewer::Frustum sun(glm::ortho(140.f, 180.f, -5.f, 5.f, 0.f, 40.f));
+    const viewer::Frustum beam(glm::ortho(300.f, 360.f, -5.f, 5.f, 0.f, 40.f));
+    compare(groups, bounds, active, camera, &sun, true, &beam);
+    // A small move inside a cached envelope crosses the exact camera edge.
+    bounds[0] = box({11, 1, -8});
+    groups.update(0, bounds[0]);
+    const auto moved = compare(groups, bounds, active, camera, &sun, true, &beam);
+    require(moved.reusedBlockTests > 0, "A small movement discarded every cached block");
+    // Large pose growth reaches the camera without moving to another cell.
+    bounds[1] = box({170,1,-8}, {165,1,1});
+    groups.update(1, bounds[1]);
+    std::vector<std::size_t> ray;
+    groups.queryRay({0,1,-8}, {1,0,0}, ray);
+    compare(groups, bounds, active, camera, nullptr, false, &sun);
+    compare(groups, bounds, active, camera, &beam, true, &sun);
+    // A reused block slot must not inherit camera or light decisions.
+    groups.erase(2);
+    bounds[2] = box({-3,1,-8});
+    groups.update(2, bounds[2]);
+    compare(groups, bounds, active, camera, &sun, true, &beam);
+    // Leave enough occupied slots for reuse but more holes than live blocks.
+    // Move the eye across an anchor reset and vary the two lights separately.
+    for (std::size_t id = 20; id < bounds.size(); ++id) {
+        groups.erase(id);
+        active[id] = false;
+    }
+    for (int frame = 0; frame < 60; ++frame) {
+        const glm::vec3 eye{490.f + frame, 1, 150};
+        const auto matrix = glm::lookAt(eye, eye + glm::vec3(.01f * frame, 0, -1), {0, 1, 0});
+        const viewer::Frustum moving(glm::perspective(glm::radians(65.f), 1.5f, .1f, 600.f) * matrix);
+        const viewer::Frustum torch(glm::perspective(glm::radians(20.f), 1.f, .1f, 200.f) * matrix);
+        bounds[3] = box({490.f + frame * .3f, 1, -8});
+        groups.update(3, bounds[3]);
+        compare(groups, bounds, active, moving, frame % 2 ? &sun : nullptr, true,
+                frame % 3 ? &torch : nullptr, nullptr, nullptr, eye);
+    }
 }
 
 void insideOutsideAndBoundaryGroups() {
@@ -501,6 +548,7 @@ void rayQueriesUseExistingRefittedBounds() {
 int main() {
     try {
         insideOutsideAndBoundaryGroups();
+        movingBlockHistory();
         movementRemovalAndReuse();
         cameraRegionRetainsIndependentLightsAndWideBounds();
         blocksRetainIndependentLightsAndOverhangingBounds();

@@ -1,4 +1,5 @@
 #include "visibility.hpp"
+#include "frustum_cache.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -450,6 +451,58 @@ void testGroupedAndPacketQueries() {
     require(actual.empty() && !stats.testedInstances, "Fully cached subtrees must skip all instance tests");
 }
 
+void testContinuousQueries() {
+    std::vector<viewer::VisibilityBounds> boxes;
+    for (int z = -32; z < 32; ++z) for (int x = -24; x < 24; ++x)
+        boxes.push_back(box({5*x, (x+z)%6, 8*z}));
+    viewer::VisibilityIndex index(boxes);
+    viewer::FrustumCache current, predicted;
+    std::vector<std::size_t> actual, expected;
+    auto check = [&](viewer::FrustumCache& cache, glm::vec3 eye, float yaw, float fov,
+                     const viewer::HorizontalVisibilityRange* range = nullptr) {
+        const auto matrix = perspective(fov) * glm::lookAt(eye,
+            eye + glm::vec3(std::sin(yaw), .05f, -std::cos(yaw)), {0, 1, 0});
+        index.query(matrix, expected, range);
+        const auto stats = cache.query(index, matrix, eye, actual, range);
+        require(actual == expected, "Continuous query changed IDs or traversal order");
+        return stats;
+    };
+    const glm::vec3 origin{0, 1, 0};
+    check(current, origin, 0, 60);
+    require(!actual.empty() && !check(current, origin, 0, 60).testedNodes,
+            "An unchanged camera recomputed branch limits");
+    // Both refitting and replacing an equal-sized index must retire old decisions.
+    const auto changed = actual.front();
+    index.update(changed, box({0, 1, 300}));
+    check(current, origin, 0, 60);
+    require(std::find(actual.begin(), actual.end(), changed) == actual.end(), "Refit left a stale ID");
+    std::reverse(boxes.begin(), boxes.end());
+    index = viewer::VisibilityIndex(boxes);
+    check(current, origin, 0, 60);
+    for (int i = 0; i < 250; ++i) {
+        const glm::vec3 eye{.35f*i, 1, .2f*i};
+        const viewer::HorizontalVisibilityRange range{{eye.x-1,eye.z+2}, 60.f+(i%17)};
+        const float turn = std::sin(i*.03f) + (i >= 120 ? 3.14f : 0.f);
+        if (i%7 == 0) check(predicted, eye, turn+.1f, 72);
+        check(current, eye, turn, i < 200 ? 60 : 25, i%4 ? &range : nullptr);
+    }
+
+    // At a short far distance, reject the entire remote branch. Extending
+    // only the far plane must then release it, even with no camera motion.
+    const viewer::VisibilityIndex remote(std::vector<viewer::VisibilityBounds>(96, box({0, 0, -180})));
+    viewer::FrustumCache clip;
+    const auto shortView = perspective(60, 1, .1f, 160);
+    auto stats = clip.query(remote, shortView, {}, actual);
+    require(actual.empty() && stats.testedNodes == 1 && !stats.testedInstances,
+            "Far plane failed to reject the remote branch");
+    for (float far : {170.f, 180.f, 190.f, 10000.f, 165.f, 195.f}) {
+        const auto matrix = perspective(60, 1, .1f, far);
+        remote.query(matrix, expected);
+        clip.query(remote, matrix, {}, actual);
+        require(actual == expected, "Far clip change retained an expired branch");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -463,6 +516,7 @@ int main() {
         testBoundariesAndDegenerateFrusta();
         testIntersectionPredicate();
         testHorizontalRangeAndFrustumBypass();
+        testContinuousQueries();
         std::cout << "Visibility temporal coherence tests passed\n";
         return 0;
     } catch (const std::exception& error) {

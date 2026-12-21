@@ -1,6 +1,7 @@
 #pragma once
 
 #include "forest_layer.hpp"
+#include "frustum_cache.hpp"
 
 namespace viewer {
 
@@ -57,28 +58,8 @@ public:
         const HorizontalVisibilityRange* range = nullptr);
 
 private:
-    // Checks 0..5 denote a single remaining clip plane.
-    enum Check : std::uint8_t { Circle = 6, All, Inside, Outside };
-    struct Branch {
-        double planeLimit = 0, rangeLimit = 0;
-        std::uint8_t plane = All, radial = Circle;
-    };
-    struct Patch {
-        std::vector<Branch> branches;
-        std::vector<std::size_t> ids; // global tree IDs in BVH order
-    };
     const ForestTreeVisibility& forest_;
-    std::vector<Patch> patches_;
-    glm::vec3 anchor_{0};
-    std::array<glm::vec4, 6> planes_{};
-    HorizontalVisibilityRange range_{};
-    double planeTravel_ = 0, rangeTravel_ = 0;
-    float farRadius_ = 0;
-    void advance(const Frustum&, glm::vec3 eye, const HorizontalVisibilityRange*);
-    void classifyPlanes(const VisibilityBounds&, Branch&) const;
-    void classifyRange(const VisibilityBounds&, Branch&) const;
-    void visit(const ForestTreeVisibility::Group&, Patch&, std::size_t node, const Frustum&,
-               const HorizontalVisibilityRange*, std::vector<std::size_t>&, ForestTreeVisibilityStats&);
+    FrustumCache cache_;
 };
 
 } // namespace viewer

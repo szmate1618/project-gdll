@@ -60,6 +60,18 @@ within a horizontal radius of the capture origin and checks each candidate
 in 3D. A moving player can therefore cross the distance threshold without a
 chunk disappearing between captures. See the [visibility study](benchmarks/cached-visibility-2026-12-12.md).
 
+### Reusing geometry tests
+
+The foreground and same-view captures can reuse [frustum decisions](../src/frustum_cache.cpp)
+for building batches and larger terrain or road indexes. A distant building
+can skip the live pass only while it stays beyond both the capture's live
+radius and the current eye's detail range. Zoom changes reset those limits.
+Widened predictions use ordinary building and chunk traversal, leaving the
+foreground history intact. Trees maintain a separate history for predictions.
+The [walk comparison](benchmarks/frustum-reuse-2026-12-21.md) checks that the
+same geometry reaches each pass. These limits say nothing about newly exposed
+pixels, so the existing image validity and refresh rules still apply.
+
 ## Predicting turns
 
 **Predict turns** is on by default for the adaptive single image. Use

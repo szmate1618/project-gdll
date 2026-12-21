@@ -569,7 +569,7 @@ void Renderer::prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* l
         }
         zombieVisibilityStats_ = zombieVisibility_.query(cameraFrustum, zombieShadows_ ? lightFrustum : nullptr,
             zombieCulling_, visibleZombies_, zombieShadows_ ? flashlightFrustum : nullptr,
-            cameraRegion ? &*cameraRegion : nullptr);
+            cameraRegion ? &*cameraRegion : nullptr, camera.position());
     }
     if (zombieStream_ && !visibleZombies_.empty()) {
         // Let the GPU finish the previous use while the CPU queries visibility.

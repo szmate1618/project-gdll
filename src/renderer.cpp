@@ -541,12 +541,12 @@ void Renderer::draw(const DrawGPU& draw) {
 void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const glm::vec3& eye,
                                       const glm::mat4& projection, const OcclusionView* occlusion,
                                       const TerrainHorizon* horizon, const HorizontalVisibilityRange* liveBatches,
-                                      SceneryOcclusion* scenery) {
+                                      SceneryOcclusion* scenery, bool expanded) {
     std::size_t extraBatchSources = 0;
     if ((fixedExteriorBatching_ || wallBatching_) && !buildingVisibility_.empty()) {
         const BuildingVisibilityView view{projectionView, projection, eye, forestVisibilityRange(),
                                            sceneCulling_, fixedExteriorBatching_, wallBatching_, occlusion, horizon, liveBatches,
-                                           scenery, distantSceneDistance_, atlasActive_ ? &atlas_->town() : nullptr};
+                                           scenery, distantSceneDistance_, atlasActive_ ? &atlas_->town() : nullptr, expanded};
         const auto stats = buildingVisibility_.query(view, visibleScene_, buildingCameraVisibility_);
         extraBatchSources = stats.extraSources;
         // A wide capture can be followed by a separate foreground query.
@@ -918,8 +918,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const bool canMask = deferTown && sceneryOcclusion_ && terrainHorizon_->completeGrid();
     const auto gatherCachedTown = [&](const glm::mat4& query, const TerrainHorizon* ridge,
                                       const HorizontalVisibilityRange* live,
-                                      SceneryOcclusion* scenery = nullptr) {
-        gatherVisibleSceneDraws(query, camera.position(), projection, nullptr, ridge, live, scenery);
+                                      SceneryOcclusion* scenery = nullptr, bool expanded = false) {
+        gatherVisibleSceneDraws(query, camera.position(), projection, nullptr, ridge, live, scenery, expanded);
         if (cachedTerrainShader_ && canSpecializeTerrain()) prepareTownShader(true);
         if (!opaqueScene_.empty() || !transparentScene_.empty() || (partitionedScenery_ && !nearOpaqueScene_.empty()))
             prepareTownShader();
@@ -959,7 +959,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                     const auto forward = expanded ? -glm::vec3(glm::transpose(captureView)[2]) : camera.direction();
                     const bool ridge = terrainHorizon_->prepare(camera.position(), forward, start);
                     gatherCachedTown(expanded ? captureProjection * captureView : projectionView,
-                                     ridge ? terrainHorizon_ : nullptr, nullptr, sparseCapture_ ? sceneryOcclusion_ : nullptr);
+                                     ridge ? terrainHorizon_ : nullptr, nullptr, sparseCapture_ ? sceneryOcclusion_ : nullptr,
+                                     expanded);
                 }
                 selectBasicShader();
                 materialState_.reset();

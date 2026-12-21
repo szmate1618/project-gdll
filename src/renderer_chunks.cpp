@@ -100,6 +100,16 @@ void Renderer::selectStaticChunks(std::size_t index, const glm::mat4& projection
     const bool reuseNear = shareChunkSelection_ && staticPass_ == StaticPass::Near;
     if (collectNear) chunks.nearVisible.clear();
     if (!reuseNear) {
+        const auto select = [&](const HorizontalVisibilityRange* range) {
+            // Only reuse the visibility of the geometry feeding the cache.
+            // Image reprojection and the exact near/far split are unchanged.
+            if (staticPass_ == StaticPass::All || chunks.visibility.size() < 128 ||
+                (staticPass_ == StaticPass::Far && distantCache_->stats.expanded)) {
+                chunks.visibility.query(projectionView, chunks.visible, range);
+                return;
+            }
+            chunks.cameraFrustum.query(chunks.visibility, projectionView, treeViewEye_, chunks.visible, range);
+        };
         if (const auto* live = atlasActive_ ? atlas_->chunks(index) : nullptr) {
             live->query(projectionView, chunks.visible);
         } else if (staticPass_ == StaticPass::Near && !sceneryOcclusion_ && !forestVisibilityRange()) {
@@ -107,7 +117,7 @@ void Renderer::selectStaticChunks(std::size_t index, const glm::mat4& projection
             // capture as the camera moves. keepStaticBounds does the 3D test.
             const auto eye = distantCache_->origin();
             const HorizontalVisibilityRange live{{eye.x, eye.z}, distantSceneDistance_};
-            chunks.visibility.query(projectionView, chunks.visible, &live);
+            select(&live);
         } else if (staticPass_ == StaticPass::Near && sceneryOcclusion_ && !forestVisibilityRange()) {
             // Every live chunk intersects this cube. The per-chunk test below
             // still uses the spherical split around the captured rectangle.
@@ -115,7 +125,7 @@ void Renderer::selectStaticChunks(std::size_t index, const glm::mat4& projection
             const glm::vec3 radius(distantSceneDistance_);
             chunks.visibility.query(projectionView, {eye - radius, eye + radius}, chunks.visible);
         } else {
-            chunks.visibility.query(projectionView, chunks.visible, forestVisibilityRange());
+            select(forestVisibilityRange());
         }
     }
     const auto& visible = reuseNear ? chunks.nearVisible : chunks.visible;

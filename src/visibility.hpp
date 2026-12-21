@@ -37,7 +37,7 @@ private:
     friend class VisibilityIndex;
     friend class ZombieGpuCrowd;
     friend class GpuTrees;
-    friend class TreeFrustumCache;
+    friend class FrustumMotion;
     template<bool Temporal>
     Relation classify(const glm::vec3& minimum, const glm::vec3& maximum,
                       std::uint8_t* lastRejectingPlane, std::size_t& testedPlanes,
@@ -74,6 +74,7 @@ public:
     VisibilityIndex() = default;
     explicit VisibilityIndex(const std::vector<VisibilityBounds>& bounds);
     std::size_t size() const { return bounds_.size(); }
+    std::uint64_t revision() const { return revision_; }
     const VisibilityBounds& bounds(std::size_t id) const { return bounds_.at(id); }
     // Optional horizontal range is enforced even when frustum culling is off.
     // History tries the previous rejecting plane first; large view/projection
@@ -109,7 +110,7 @@ public:
 private:
     friend class VisibilitySubset;
     friend class GpuTrees;
-    friend class TreeFrustumCache;
+    friend class FrustumCache;
     static constexpr std::size_t leafCapacity = 32;
     static_assert(leafCapacity <= 32, "VisibilitySubset stores one 32-bit mask per leaf");
     // Returns the number of input IDs consumed. Scalar code handles the rest.
@@ -132,6 +133,8 @@ private:
     std::vector<std::size_t> order_;
     std::vector<Node> nodes_;
     std::vector<std::size_t> leafForInstance_;
+    // Copies may share a cache until either index is refitted or replaced.
+    std::uint64_t revision_ = 0;
 };
 
 // A camera-only subset of an immutable visibility tree. The index must outlive

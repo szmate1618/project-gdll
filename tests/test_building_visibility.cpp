@@ -337,6 +337,44 @@ void distantWallsSkipDetails() {
     original.filterDetails(eye,scope,visible);
     require(visible.size() == 400 && std::all_of(visible.begin(),visible.end(),[](auto id){return id%2 == 1;}),
             "Near fallback filled detailed facades with simple walls");
+
+    // The captured area can stay put while the camera approaches a facade,
+    // or move independently when the renderer refreshes its distant image.
+    viewer::HorizontalVisibilityRange live{{200,-64}, 40};
+    viewer::BuildingVisibilityView request{matrix,projection,eye};
+    request.liveBatches = &live;
+    auto expect = [&](std::size_t count) {
+        buildings.query(request,visible,history);
+        require(visible.size() == count, "Stale live range hid a building or its detailed walls");
+    };
+    expect(0);
+    request.eye.y -= .1f;
+    expect(0);
+    request.expandedCapture = true;
+    request.liveBatches = nullptr;
+    expect(1);
+    request.expandedCapture = false;
+    request.liveBatches = &live;
+    // The last cube's outer face lies at x = 117.5 m.
+    live.radius = 82;
+    expect(0);
+    live.radius = 82.5f;
+    expect(1);
+    live.radius = 40;
+    expect(0);
+    live.center.x = 150;
+    expect(1);
+    live.center.x = 200;
+    expect(0);
+    request.projection = scope;
+    expect(800);
+    request.projection = projection;
+    expect(0);
+    request.walls = false;
+    expect(800);
+    request.walls = true;
+    request.eye.y = 5;
+    expect(800);
 }
 }
 int main() {

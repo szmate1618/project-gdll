@@ -1,5 +1,6 @@
 #include "visibility.hpp"
 #include "model_visibility.hpp"
+#include "building_visibility.hpp"
 
 #include <algorithm>
 #include <array>
@@ -37,6 +38,7 @@ struct Scene {
     glm::vec2 halfExtent;
     float eyeHeight = 1.8f;
     glm::vec3 origin{0};
+    float farPlane = 900;
 };
 
 void addBox(Scene& scene, glm::vec3 base, glm::vec3 size) {
@@ -94,16 +96,18 @@ std::vector<Scene> makeScenes() {
 
 struct QueryFrame {
     glm::mat4 projectionView;
+    glm::vec3 eye;
     viewer::HorizontalVisibilityRange range;
 };
 
 // The range follows the camera, as it does inside the runtime old-forest limit.
 // A zero radius selects the normal unlimited query rather than a point range.
-template<class Index>
-viewer::VisibilityStats queryFrame(const Index& index, const QueryFrame& frame,
-    std::vector<std::size_t>& visible, viewer::VisibilityQueryState* state = nullptr) {
-    return index.query(frame.projectionView, visible,
-                       frame.range.radius > 0 ? &frame.range : nullptr, true, state);
+viewer::VisibilityStats queryFrame(const viewer::VisibilityIndex& index, const QueryFrame& frame,
+    std::vector<std::size_t>& visible, viewer::VisibilityQueryState* state = nullptr,
+    viewer::FrustumCache* continuous = nullptr) {
+    const auto* range = frame.range.radius > 0 ? &frame.range : nullptr;
+    if (continuous) return continuous->query(index, frame.projectionView, frame.eye, visible, range);
+    return index.query(frame.projectionView, visible, range, true, state);
 }
 
 std::vector<QueryFrame> makeTrajectory(const Scene& scene, const std::string& trajectory,
@@ -134,17 +138,17 @@ std::vector<QueryFrame> makeTrajectory(const Scene& scene, const std::string& tr
         }
         const glm::vec3 direction{std::sin(yaw) * std::cos(pitch), std::sin(pitch),
                                   -std::cos(yaw) * std::cos(pitch)};
-        const auto projection = glm::perspective(glm::radians(fov), aspect, .1f, 900.0f);
+        const auto projection = glm::perspective(glm::radians(fov), aspect, .1f, scene.farPlane);
         matrices.push_back({projection * glm::lookAt(eye, eye + direction, glm::vec3(0, 1, 0)),
-                            {{eye.x, eye.z}, rangeRadius}});
+                            eye, {{eye.x, eye.z}, rangeRadius}});
     }
     return matrices;
 }
 
-template<class Index>
-void verify(const Index& index, const std::vector<QueryFrame>& matrices,
+void verify(const viewer::VisibilityIndex& index, const std::vector<QueryFrame>& matrices,
             const std::string& label) {
     viewer::VisibilityQueryState state;
+    viewer::FrustumCache cache;
     std::vector<std::size_t> baseline, temporal;
     // Also verify the sequence wrap used after the timing warm-up.
     for (int pass = 0; pass < 2; ++pass) for (std::size_t frame = 0; frame < matrices.size(); ++frame) {
@@ -154,6 +158,9 @@ void verify(const Index& index, const std::vector<QueryFrame>& matrices,
             fixedStats.testedInstances != temporalStats.testedInstances)
             throw std::runtime_error(label + ": temporal query changed visibility or traversal at frame " +
                                      std::to_string(frame));
+        queryFrame(index, matrices[frame], temporal, nullptr, &cache);
+        if (baseline != temporal)
+            throw std::runtime_error(label + ": continuous query changed ordered IDs at frame " + std::to_string(frame));
     }
 }
 
@@ -164,20 +171,20 @@ struct Measurement {
     double visible = 0;
 };
 
-template<class Index>
-Measurement measure(const Index& index, const std::vector<QueryFrame>& matrices,
-                    std::size_t boundsCount, bool useTemporalHints) {
+Measurement measure(const viewer::VisibilityIndex& index, const std::vector<QueryFrame>& matrices,
+                    std::size_t boundsCount, std::size_t variant) {
     viewer::VisibilityQueryState state;
-    auto* temporal = useTemporalHints ? &state : nullptr;
+    viewer::FrustumCache cache;
+    auto* temporal = variant == 1 ? &state : nullptr;
+    auto* continuous = variant == 2 ? &cache : nullptr;
     std::vector<std::size_t> visible;
     visible.reserve(boundsCount);
-    // Allocate caches and warm both code/data paths before starting the clock.
-    for (const auto& matrix : matrices) queryFrame(index, matrix, visible, temporal);
+    for (const auto& matrix : matrices) queryFrame(index, matrix, visible, temporal, continuous);
 
     std::size_t planes = 0, temporalRejects = 0, visibleCount = 0;
     const auto begin = std::chrono::steady_clock::now();
     for (const auto& matrix : matrices) {
-        const auto stats = queryFrame(index, matrix, visible, temporal);
+        const auto stats = queryFrame(index, matrix, visible, temporal, continuous);
         planes += stats.testedPlanes;
         temporalRejects += stats.temporalRejects;
         visibleCount += visible.size();
@@ -212,35 +219,38 @@ struct Summary {
 void warmProcessor(const viewer::VisibilityIndex& index, const Scene& scene) {
     const auto matrix = makeTrajectory(scene, "stationary", 1).front();
     viewer::VisibilityQueryState state;
+    viewer::FrustumCache cache;
     std::vector<std::size_t> visible;
     visible.reserve(scene.bounds.size());
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     // Sustained initial work avoids a cold CPU frequency bias in the first
-    // short samples. Both query variants still get their own per-pass warm-up.
+    // short samples. All query variants still get their own per-pass warm-up.
     do {
         queryFrame(index, matrix, visible);
         queryFrame(index, matrix, visible, &state);
+        queryFrame(index, matrix, visible, nullptr, &cache);
     } while (std::chrono::steady_clock::now() < until);
 }
 
-template<class Index>
-void runCases(const Index& index, const Scene& scene, std::size_t boundsCount,
+void runCases(const viewer::VisibilityIndex& index, const Scene& scene,
               std::size_t frames, std::size_t repeats, float rangeRadius, Summary& summary) {
+    const auto boundsCount = index.size();
     for (const std::string trajectory : {"stationary", "smooth", "teleport"}) {
         const auto matrices = makeTrajectory(scene, trajectory, frames, rangeRadius);
         verify(index, matrices, scene.name + "/" + trajectory);
-        std::array<std::vector<double>, 2> times;
-        std::array<Measurement, 2> measurements;
+        std::array<std::vector<double>, 3> times;
+        std::array<Measurement, 3> measurements;
         for (std::size_t repeat = 0; repeat < repeats; ++repeat) {
-            // Alternate which variant runs first to spread thermal/frequency
-            // drift over the comparison.
-            for (std::size_t offset = 0; offset < 2; ++offset) {
-                const auto variant = (repeat + offset) % 2;
-                measurements[variant] = measure(index, matrices, boundsCount, variant == 1);
+            // Rotate the starting point and reverse direction every three
+            // passes so all six orders are covered in six repetitions.
+            for (std::size_t offset = 0; offset < 3; ++offset) {
+                const auto variant = (repeat + (repeat % 6 < 3 ? offset : 2 * offset)) % 3;
+                measurements[variant] = measure(index, matrices, boundsCount, variant);
                 times[variant].push_back(measurements[variant].microseconds);
             }
         }
         const double baselineUs = median(times[0]), temporalUs = median(times[1]);
+        const double continuousUs = median(times[2]);
         const auto& baseline = measurements[0];
         const auto& temporal = measurements[1];
         const double speedup = baselineUs / temporalUs;
@@ -250,7 +260,8 @@ void runCases(const Index& index, const Scene& scene, std::size_t boundsCount,
                   << speedup << ',' << (baseline.planes == 0 ? 0 :
                       100 * (baseline.planes - temporal.planes) / baseline.planes)
                   << ',' << baseline.planes << ',' << temporal.planes << ','
-                  << temporal.temporalRejects << ',' << temporal.visible << '\n';
+                  << temporal.temporalRejects << ',' << temporal.visible << ','
+                  << continuousUs << ',' << temporalUs / continuousUs << ',' << scene.farPlane << '\n';
         ++summary.cases;
     }
 }
@@ -261,25 +272,28 @@ int main(int argc, char** argv) {
     try {
         std::size_t frames = 240, repeats = 9;
         std::string modelPath;
-        float rangeRadius = 0;
+        float rangeRadius = 0, farPlane = 900;
         for (int i = 1; i < argc; ++i) {
             const std::string option(argv[i]);
             if (option == "--help") {
-                std::cout << "Usage: benchmark_visibility [--frames N] [--repeats N] [--model PATH] [--range METERS]\n"
+                std::cout << "Usage: benchmark_visibility [--frames N] [--repeats N] [--model PATH] [--range METERS] [--far METERS]\n"
                              "CPU-only BVH benchmark; four synthetic scenes plus optional loaded GLB.\n"
-                             "Outputs CSV. Default: 240 frames, 9 repeats, unlimited horizontal range.\n";
+                             "Outputs CSV. Default: 240 frames, 9 repeats, 900 m far plane, unlimited horizontal range.\n";
                 return 0;
             }
             if (option == "--model" && i + 1 < argc) {
                 modelPath = argv[++i];
                 continue;
             }
-            if (option == "--range" && i + 1 < argc) {
+            if ((option == "--range" || option == "--far") && i + 1 < argc) {
                 const std::string argument(argv[++i]);
                 std::size_t end = 0;
-                rangeRadius = std::stof(argument, &end);
-                if (end != argument.size() || !std::isfinite(rangeRadius) || rangeRadius <= 0 || rangeRadius > 1000000)
-                    throw std::runtime_error("--range must be finite and greater than zero, at most 1000000 meters");
+                const float value = std::stof(argument, &end);
+                const float minimum = option == "--range" ? 0.f : .1f;
+                if (end != argument.size() || !std::isfinite(value) || value <= minimum || value > 1000000)
+                    throw std::runtime_error(option + " must exceed " + std::to_string(minimum) + " and be at most 1000000 meters");
+                if (option == "--range") rangeRadius = value;
+                else farPlane = value;
                 continue;
             }
             if ((option != "--frames" && option != "--repeats") || i + 1 == argc)
@@ -289,31 +303,37 @@ int main(int argc, char** argv) {
             else repeats = value;
         }
         std::cout << "# CPU-only queries; no loading, rendering, GPU or BVH build time.\n"
-                     "# Four synthetic AABB scenes; --model optionally adds production ModelVisibility on loaded draws.\n"
-                     "# Fixed plane order compared with temporal rejecting-plane hints.\n"
+                     "# Four synthetic scenes. --model adds source draws and the building camera BVH.\n"
+                     "# Continuous speedup is relative to temporal rejecting-plane hints.\n"
                      "# --range optionally applies a horizontal camera-centered radius in meters.\n"
-                     "# Complete ordered results and traversal counts verified on every frame before timing.\n"
-                     "# 2 s startup warmup, warmed passes, alternating variant order, median timings.\n";
+                     "# Complete ordered results verified on every frame before timing.\n"
+                     "# 2 s startup warmup, warmed passes, rotating variant order, median timings.\n";
 #ifdef NDEBUG
         std::cout << "# Build: NDEBUG defined; use an optimized Release build for comparisons.\n";
 #else
         std::cout << "# WARNING: NDEBUG absent; these timings may come from an unoptimized build.\n";
 #endif
-        std::cout << "scene,objects,trajectory,frames,repeats,range_m,baseline_us,temporal_us,speedup,plane_reduction_pct,baseline_planes,temporal_planes,temporal_rejects,visible\n";
+        std::cout << "scene,objects,trajectory,frames,repeats,range_m,baseline_us,temporal_us,speedup,plane_reduction_pct,"
+                     "baseline_planes,temporal_planes,temporal_rejects,visible,continuous_us,continuous_speedup,far_m\n";
         std::cout << std::fixed << std::setprecision(3);
         Summary summary;
-        for (const auto& scene : makeScenes()) {
+        for (auto& scene : makeScenes()) {
+            scene.farPlane = farPlane;
             const viewer::VisibilityIndex index(scene.bounds);
             if (summary.cases == 0) warmProcessor(index, scene);
-            runCases(index, scene, scene.bounds.size(), frames, repeats, rangeRadius, summary);
+            runCases(index, scene, frames, repeats, rangeRadius, summary);
         }
         if (!modelPath.empty()) {
             const auto model = viewer::loadModel(modelPath);
             const viewer::ModelVisibility index(model);
             const auto center = (model.boundsMin + model.boundsMax) * .5f;
             const auto halfExtent = (model.boundsMax - model.boundsMin) * .5f;
-            const Scene scene{"model", {}, {halfExtent.x, halfExtent.z}, 1.8f, center};
-            runCases(index, scene, model.draws.size(), frames, repeats, rangeRadius, summary);
+            Scene scene{"model", {}, {halfExtent.x, halfExtent.z}, 1.8f, center, farPlane};
+            runCases(index.index(), scene, frames, repeats, rangeRadius, summary);
+            const viewer::BuildingVisibility buildings(model, index, viewer::buildFixedExteriorBatches(model),
+                                                       viewer::buildWallBatches(model, index));
+            scene.name = "building_batches";
+            runCases(buildings.cameraIndex(), scene, frames, repeats, rangeRadius, summary);
         }
         std::cout << "# Geometric mean temporal speedup across " << summary.cases
                   << " cases: " << std::exp(summary.logSpeedups / static_cast<double>(summary.cases))

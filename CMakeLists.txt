@@ -182,7 +182,8 @@ target_include_directories(viewer_scenario_config PUBLIC "${CMAKE_CURRENT_SOURCE
 target_link_libraries(viewer_scenario_config PUBLIC glm::glm PRIVATE tomlplusplus::tomlplusplus)
 viewer_warnings(viewer_scenario_config)
 
-add_library(viewer_visibility STATIC src/visibility.cpp src/visibility_simd.cpp src/model_visibility.cpp src/occlusion_tiles.cpp
+add_library(viewer_visibility STATIC src/visibility.cpp src/visibility_simd.cpp src/frustum_cache.cpp
+    src/model_visibility.cpp src/occlusion_tiles.cpp
     src/indoor_portal_grid.cpp src/indoor_portal_builder.cpp)
 target_link_libraries(viewer_visibility PUBLIC viewer_model)
 viewer_warnings(viewer_visibility)
@@ -939,7 +940,7 @@ if(BUILD_TESTING AND GD_VIEWER)
         VIEWER_HUD_DIR="${CMAKE_CURRENT_SOURCE_DIR}/ui")
     viewer_warnings(benchmark_minimap_roads)
     add_executable(benchmark_visibility EXCLUDE_FROM_ALL tests/benchmark_visibility.cpp)
-    target_link_libraries(benchmark_visibility PRIVATE viewer_visibility)
+    target_link_libraries(benchmark_visibility PRIVATE viewer_visibility viewer_building_batches)
     viewer_warnings(benchmark_visibility)
 
     add_executable(test_visibility tests/test_visibility.cpp)

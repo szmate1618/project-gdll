@@ -1,9 +1,9 @@
 # Frustum visibility benchmark
 
-`benchmark_visibility` compares fixed frustum-plane order with temporal rejecting
-plane hints in the production `VisibilityIndex` BVH. It runs without a display,
-using four deterministic synthetic scenes and, optionally, the existing map's
-transformed draw bounds through `ModelVisibility`.
+`benchmark_visibility` compares fixed frustum-plane order, temporal rejecting
+plane hints and continuous frustum reuse in the production `VisibilityIndex` BVH.
+It runs without a display, using four deterministic synthetic scenes and,
+optionally, the existing map's transformed draw bounds and building batches.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -11,6 +11,9 @@ cmake --build build --target benchmark_visibility -j4
 mkdir -p build/benchmarks/visibility
 ./build/benchmark_visibility --model output/godollo.glb \
   > build/benchmarks/visibility/unlimited.csv
+# Match the normal viewer's minimum far distance:
+./build/benchmark_visibility --model output/godollo.glb --far 10000 \
+  > build/benchmarks/visibility/long-view.csv
 # Also exercise the current branch's horizontal distance limit:
 ./build/benchmark_visibility --model output/godollo.glb --range 100 \
   > build/benchmarks/visibility/range-100m.csv
@@ -48,6 +51,16 @@ The branch's horizontal visibility range, optional frustum disablement, appended
 forest-group results, building-detail filtering and motion-padded model bounds
 retain their existing behavior. Range checks remain independent of plane order.
 
+## Continuous reuse
+
+The [frustum cache](../src/frustum_cache.cpp) records a motion limit for each
+visited branch. A fully inside or outside box can keep its classification up
+to that limit. A boundary box can often narrow its test to a single plane.
+Other boundary boxes descend or test members normally. Horizontal range
+changes have independent limits. Refitting or replacing the index invalidates
+the branch history. See the [walk measurements](benchmarks/frustum-reuse-2026-12-21.md)
+for the additional foreground building and moving crowd checks.
+
 ## Fixtures and camera motion
 
 Synthetic bounds use runtime world meters with Y up. Fixed Mersenne Twister seeds
@@ -60,7 +73,8 @@ and explicit integer-to-float conversion keep their generation reproducible.
 | `road_corridor` | 24,000 | Roadside objects along a narrow 6 km corridor |
 | `sparse_mixed` | 16,000 | Sparse small props mixed with warehouse/terrain-sized bounds |
 
-Each scene runs three camera sequences with a 900 m far plane:
+Each scene runs three camera sequences. The default 900 m far plane can be
+changed with `--far METERS`. The CSV records it as `far_m`.
 
 - `stationary`: the same 60-degree perspective camera every frame.
 - `smooth`: walking at 5 m/s, gentle head motion and about 7 degrees/s turning,
@@ -70,7 +84,8 @@ Each scene runs three camera sequences with a 900 m far plane:
 
 The default sequence contains 240 frames and uses nine timed repetitions.
 `--model PATH` adds three `model` rows using the production loader and
-`ModelVisibility`; the map is neither regenerated nor modified. These cameras
+`ModelVisibility`, plus three `building_batches` rows using the camera index
+after fixed exterior and wall batching. The map stays unchanged. These cameras
 are relative to the map bounds' center, at the vertical midpoint plus 1.8 m for
 stationary/smooth motion. They can be aerial or cross geometry; there is no
 collision simulation or distance-based building-detail filtering in this
@@ -84,17 +99,18 @@ to the camera's forest membership.
 
 ## Measurement and verification
 
-Before timing each case, both variants run for two passes through every frame,
-including the last-to-first sequence wrap. The benchmark requires exact ordered
-visible-index equality and identical node/instance visit counts. A mismatch
-fails the run.
+Before timing each case, all three variants run for two passes through every
+frame, including the last-to-first sequence wrap. The benchmark requires exact
+ordered visible-index equality. Fixed order and plane hints must also have
+identical node and instance visit counts. A mismatch fails the run.
 
-A two-second startup warmup exercises both variants before the first case.
+A two-second startup warmup exercises all variants before the first case.
 Each timed pass then creates its own state/result vector, reserves result
 capacity and runs one untimed sequence. Initial allocations and cache population
-are excluded. Variant order alternates across repetitions; reported times are
-medians. This measures warmed queries, including their ordinary per-query hint
-validation, rather than first-use allocation latency.
+are excluded. The benchmark cycles through all six orders over six repetitions
+and reports medians. `continuous_us` includes checking and renewing the limits.
+`continuous_speedup` divides temporal time by continuous time. Values greater
+than one favor continuous reuse.
 
 `baseline_planes`, `temporal_planes`, `temporal_rejects` and `visible` are mean
 counts per query. `plane_reduction_pct` is the decrease in plane tests;

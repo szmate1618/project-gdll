@@ -1,12 +1,19 @@
 #include "visibility.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
 
 namespace viewer {
+namespace {
+std::uint64_t newRevision() {
+    static std::atomic<std::uint64_t> next{1};
+    return next.fetch_add(1, std::memory_order_relaxed);
+}
+}
 
 bool HorizontalVisibilityRange::intersects(const VisibilityBounds& bounds) const {
     const auto nearest = glm::clamp(center, glm::vec2(bounds.minimum.x, bounds.minimum.z),
@@ -93,7 +100,8 @@ Frustum::Relation Frustum::classify(const glm::vec3& minimum, const glm::vec3& m
     return inside ? Relation::Inside : Relation::Intersecting;
 }
 
-VisibilityIndex::VisibilityIndex(const std::vector<VisibilityBounds>& bounds) : bounds_(bounds) {
+VisibilityIndex::VisibilityIndex(const std::vector<VisibilityBounds>& bounds)
+    : bounds_(bounds), revision_(newRevision()) {
     for (const auto& bound : bounds_) for (int axis = 0; axis < 3; ++axis) {
         if (!std::isfinite(bound.minimum[axis]) || !std::isfinite(bound.maximum[axis]) ||
             bound.minimum[axis] > bound.maximum[axis]) {
@@ -219,6 +227,7 @@ bool VisibilityIndex::update(std::size_t instance, const VisibilityBounds& bound
             throw std::runtime_error("Visibility requires finite, ordered bounds");
     auto& old = bounds_.at(instance);
     if (old.minimum == bounds.minimum && old.maximum == bounds.maximum) return false;
+    revision_ = newRevision();
     old = bounds;
     auto index = leafForInstance_.at(instance);
     auto& leaf = nodes_[index];

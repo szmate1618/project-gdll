@@ -1,6 +1,7 @@
 #pragma once
 
 #include "building_batch.hpp"
+#include "frustum_cache.hpp"
 #include "occlusion_tiles.hpp"
 
 namespace viewer {
@@ -19,12 +20,22 @@ struct BuildingVisibilityView {
     SceneryOcclusion* scenery = nullptr;
     float cacheDistance = 0;
     const VisibilitySubset* liveSubset = nullptr;
+    bool expandedCapture = false;
 };
 
 // Caller-owned scratch and temporal hints; use separate state for each camera.
 struct BuildingVisibilityState {
     VisibilityQueryState temporal;
+    FrustumCache frustum;
     std::vector<std::size_t> coarse;
+    // Outside both the live cylinder and the wall detail range until
+    // either boundary has travelled far enough to reach this batch.
+    std::vector<double> outsideUntil;
+    double travel = 0;
+    std::uint64_t revision = 0;
+    glm::vec3 eye{0};
+    HorizontalVisibilityRange live{};
+    float projectionScale = 0;
 };
 
 struct BuildingVisibilityStats {

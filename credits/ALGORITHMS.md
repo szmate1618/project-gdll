@@ -215,6 +215,16 @@ reused source code.
   (2000 revision). Our [frustum test](../src/visibility.cpp) tries that
   plane first against current bounds. The [AVX2 implementation](../src/visibility_simd.cpp)
   shares one starting plane across eight boxes.
+- **Reusing frustum decisions across camera motion.** Related work identified
+  after the tree prototype includes plane masking and translation/rotation
+  coherence in sections 3.4–3.5 of [Assarsson and Möller](https://cgvr.cs.uni-bremen.de/teaching/cg_literatur/vfc_bbox.pdf),
+  and safe distances for terrain vertices in Xiaohong Bao, Renato Pajarola
+  and Michael Shafae's [SMART](https://www.ifi.uzh.ch/dam/jcr%3Affffffff-82b7-d340-0000-000050033b2d/SMART.pdf#page=4).
+  Our independent [implementation](../src/frustum_cache.cpp) accumulates
+  changes in normalized planes relative to a local origin. Each box gets
+  its own limit, including a case where only one plane needs retesting.
+  [Moving crowds](../src/zombie_visibility.cpp) renew those limits when
+  actors outgrow a padded block. No code was taken from the papers.
 - **Triangle-ID visibility buffer.** Christopher A. Burns and Warren A. Hunt,
   [The Visibility Buffer](https://jcgt.org/published/0002/02/04/paper.pdf)
   (2013). Our [opt-in experiment](../src/visibility_buffer.cpp) saves animated

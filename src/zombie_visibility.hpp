@@ -1,6 +1,6 @@
 #pragma once
 
-#include "visibility.hpp"
+#include "frustum_cache.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +17,7 @@ struct ZombieVisibilityStats {
     std::size_t groups = 0, refittedGroups = 0;
     std::size_t blocks = 0, visitedGroups = 0, refittedBlocks = 0, refittedMembers = 0;
     std::size_t cameraBlockTests = 0, shadowBlockTests = 0, flashlightBlockTests = 0;
+    std::size_t reusedBlockTests = 0;
     std::size_t cameraGroupTests = 0, shadowGroupTests = 0;
     std::size_t flashlightGroupTests = 0, flashlightInstanceTests = 0;
     std::size_t cameraInstanceTests = 0, shadowInstanceTests = 0;
@@ -47,7 +48,8 @@ public:
     ZombieVisibilityStats query(const Frustum& camera, const Frustum* light,
                                 bool cameraCulling, std::vector<ZombieVisibilityResult>& visible,
                                 const Frustum* flashlight = nullptr,
-                                const VisibilityBounds* cameraRegion = nullptr);
+                                const VisibilityBounds* cameraRegion = nullptr,
+                                glm::vec3 eye = glm::vec3(0));
     // Forward ray through the same current block/group/member bounds. Refits
     // pending updates and returns unique IDs in ascending order; the caller
     // performs exact hit tests. Direction need not be normalized.
@@ -76,7 +78,12 @@ private:
         VisibilityBounds bounds;
         std::vector<std::size_t> groups;
         bool dirty = false;
+        // A little slack lets actors move within a block between refits.
+        // The exact bounds above still drive mixed and distance tests.
+        VisibilityBounds envelope;
+        std::array<FrustumMotion::Rule, 3> rules{};
     };
+    std::array<FrustumMotion, 3> motion_;
     void markDirty(std::size_t group);
     void attachGroup(std::size_t group);
     void detachGroup(std::size_t group);

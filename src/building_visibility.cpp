@@ -19,6 +19,38 @@ DetailKey detailKey(const DrawInstance& draw) {
         transform[static_cast<std::size_t>(col * 4 + row)] = draw.transform[col][row];
     return {draw.detailGroup, transform};
 }
+
+void advanceLiveRange(BuildingVisibilityState& state, const BuildingVisibilityView& view,
+                      const VisibilityIndex& index) {
+    const auto& live = *view.liveBatches;
+    if (state.revision != index.revision() || state.projectionScale != view.projection[1][1]) {
+        state.outsideUntil.assign(index.size(), 0);
+        state.revision = index.revision();
+        state.projectionScale = view.projection[1][1];
+        state.travel = 0;
+    } else {
+        // The live cylinder follows the capture and the LoD sphere follows
+        // the eye. Bound both changes even when one history missed a frame.
+        const double cylinder = glm::distance(glm::dvec2(live.center), glm::dvec2(state.live.center)) +
+                                std::abs(double(live.radius) - state.live.radius);
+        state.travel += std::max(cylinder, glm::distance(glm::dvec3(view.eye), glm::dvec3(state.eye)));
+    }
+    state.live = live;
+    state.eye = view.eye;
+}
+
+float outsideMargin(const VisibilityBounds& box, const BuildingBatchDetail& detail,
+                    const BuildingVisibilityView& view) {
+    const auto& live = *view.liveBatches;
+    const auto nearest = glm::clamp(live.center, glm::vec2(box.minimum.x, box.minimum.z),
+                                  glm::vec2(box.maximum.x, box.maximum.z));
+    float margin = glm::distance(nearest, live.center) - live.radius;
+    if (detail.distance > 0) {
+        const auto point = glm::clamp(view.eye, detail.bounds.minimum, detail.bounds.maximum);
+        margin = std::min(margin, glm::distance(view.eye, point) - buildingDetailRange(detail.distance, view.projection));
+    }
+    return margin - .05f;
+}
 } // namespace
 
 BuildingVisibility::BuildingVisibility(const Model& model, const ModelVisibility& source,
@@ -140,13 +172,20 @@ BuildingVisibilityStats BuildingVisibility::query(const BuildingVisibilityView& 
                 ++view.scenery->stats.nodes;
                 return true;
             });
+    } else if (view.frustumCulling && !view.occlusion && !view.expandedCapture) {
+        // Infrequent, widened predictions use the ordinary traversal below
+        // so that foreground history follows only the actual camera.
+        stats.coarse = state.frustum.query(index_, view.projectionView, view.eye, state.coarse, view.range);
     } else {
         stats.coarse = index_.query(view.occlusion ? view.occlusion->query : view.projectionView, state.coarse,
                                     view.range, view.frustumCulling, &state.temporal);
     }
     const auto frustum = view.frustumCulling ? std::optional<Frustum>(view.projectionView) : std::nullopt;
+    const bool trackLive = view.liveBatches && view.fixedExteriors && view.walls;
+    if (trackLive) advanceLiveRange(state, view, index_);
     visible.clear();
     for (const auto itemIndex : state.coarse) {
+        if (trackLive && state.outsideUntil[itemIndex] > state.travel) continue;
         if (view.occlusion && view.occlusion->hiddenItems && (*view.occlusion->hiddenItems)[itemIndex]) continue;
         if (view.occlusion && frustum && (view.occlusion->cropped || view.occlusion->coneCount)) {
             const auto& bounds=index_.bounds(itemIndex);
@@ -161,7 +200,11 @@ BuildingVisibilityStats BuildingVisibility::query(const BuildingVisibilityView& 
         const auto& batch = batches_[item - sourceCount_];
         const bool grouped = batch.fixedExterior ? view.fixedExteriors :
             view.walls && !buildingDetailsNear(batch.detail.bounds, batch.detail.distance, view.eye, view.projection);
-        if (grouped && view.liveBatches && !view.liveBatches->intersects(batch.bounds)) continue;
+        if (grouped && view.liveBatches && !view.liveBatches->intersects(batch.bounds)) {
+            if (trackLive)
+                state.outsideUntil[itemIndex] = state.travel + outsideMargin(batch.bounds, batch.detail, view);
+            continue;
+        }
         if (grouped && view.horizon && view.horizon->hides(batch.bounds)) {
             ++stats.hiddenBatches;
             continue;

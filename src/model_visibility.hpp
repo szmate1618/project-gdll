@@ -7,6 +7,7 @@ namespace viewer {
 
 // Shared by per-building LoD selection and conservative whole-cell batching.
 // A zero range has no detail alternative. Projection includes scope magnification.
+float buildingDetailRange(float range, const glm::mat4& projection);
 bool buildingDetailsNear(const VisibilityBounds& bounds, float range,
                          glm::vec3 eye, const glm::mat4& projection);
 

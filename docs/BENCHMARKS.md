@@ -424,7 +424,7 @@ the same reported power profile, and include a real-asset ragdoll settling probe
 | Case | Source / target | Output |
 | --- | --- | --- |
 | Map vegetation Hi-Z A/B/C, experimental branch | `tests/benchmark_tree_hiz.cpp` / `benchmark_tree_hiz` | Per-frame CSVs and captures; common summarizer supports its round files |
-| Frustum rejecting-plane hints | `tests/benchmark_visibility.cpp` / `benchmark_visibility` | [Five scenes, three camera motions, optional horizontal range](VISIBILITY_BENCHMARK.md); CPU query timings and exact ordered visibility checks |
+| Frustum plane hints and continuous reuse | `tests/benchmark_visibility.cpp` / `benchmark_visibility` | [Six scenes, three camera motions, optional horizontal range](VISIBILITY_BENCHMARK.md) with CPU query timings and exact ordered visibility checks |
 | Undergrowth contact detection | `tests/benchmark_undergrowth.cpp` / `benchmark_undergrowth` | CSV timings on stdout; microseconds per update |
 | Healthy tree trunk/canopy geometry A/B | `tests/benchmark_tree_card_split.cpp` / `benchmark_tree_card_split` | Alternating original/split rounds, geometry counts, asset split metrics and captures |
 | Sun shadow-map resolution A/B | `tests/benchmark_shadow_resolution.cpp` / `benchmark_shadow_resolution` | 2048² versus 1024²; total-frame and full sunlight-shadow GPU/CPU timings, captures |
@@ -850,6 +850,9 @@ and the [retest with the OpenGL 3.3 tree shadow shader](benchmarks/tree-shadow-s
 The [tree visibility study](benchmarks/tree-visibility-reuse-2026-12-20.md)
 measures how many trees stay visible across frames, compares fixed frustum
 layers with per-branch movement limits, and tests early tree depth at night.
+The [shared frustum study](benchmarks/frustum-reuse-2026-12-21.md) measures
+the building camera hierarchy, moving zombie blocks and the geometry feeding
+the distant scenery cache.
 
 The [draw submission study](benchmarks/draw-submission-2026-12-20.md)
 compares OpenGL 4.3 indirect draws in the full map benchmark and a separate
