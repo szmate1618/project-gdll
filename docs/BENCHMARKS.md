@@ -1167,6 +1167,9 @@ time. A hidden walk cannot measure input-to-display latency.
 The [three-frame queue comparison](benchmarks/gpu-queue-2026-12-21.md)
 shows why the placement centre and actual distance traveled matter even
 when the zombie count, spawn and movement inputs match.
+The [adaptive queue experiment](benchmarks/adaptive-gpu-queue-2026-12-21.md)
+compares hidden runs with real buffer swaps and explains why queue timings
+can change even with VSync off.
 
 `WALK_TERRAIN` gives the block number, frames using late terrain shading and
 timed frame count. To measure small GPU differences during the same walk, add
