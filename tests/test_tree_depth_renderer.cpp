@@ -174,8 +174,40 @@ void checkDenseCards() {
             "Distant authored cards alone triggered the extra depth pass");
     viewer::Renderer::checkErrors("dense tree depth pass");
 }
+void checkForestEdge() {
+    // Both positions see the same 24 cards. One root crosses the 80 m
+    // density boundary but stays outside the 64 m depth budget.
+    viewer::TreeLayer trees;
+    trees.assets.push_back({"edge",{},maskCard()});
+    const auto card = [&](float z) {
+        return billboard_test::instance(trees.assets[0].model,glm::translate(glm::mat4(1),{0,0,z}));
+    };
+    trees.instances.assign(23,card(-24));
+    trees.instances.push_back(card(-79));
+    viewer::Renderer renderer({},VIEWER_SHADER_DIR,&trees);
+    renderer.resize(width,height);
+    renderer.setShadows(false);
+    viewer::Camera camera;
+    camera.setOrientation(-90,0);
+    for (float z : {0.f,2.f,0.f}) {
+        camera.setPosition({0,3,z});
+        renderer.setTreeDepthOrdering(false);
+        renderer.render(camera);
+        const auto reference=pixels();
+        require(renderer.treeStats().triangles==48, "Unordered small batch should only draw color");
+        renderer.setTreeDepthOrdering(true);
+        renderer.render(camera);
+        const auto& stats=renderer.treeStats();
+        require(stats.visible==24 && stats.colorTriangles()==48 && pixels()==reference,
+                "Changing local tree density changed color or visibility");
+        require(stats.depthTriangles==(z==0 ? 46u : 0u),
+                "Local tree density or the depth budget used the wrong roots");
+    }
+    viewer::Renderer::checkErrors("forest edge density threshold");
+}
 void checks() {
     checkDenseCards();
+    checkForestEdge();
     viewer::Camera camera; camera.setPosition({0,3,0}); camera.setOrientation(-90,0);
     check(maskCard(),glm::translate(glm::mat4(1),{0,0,-40}),
           glm::scale(glm::translate(glm::mat4(1),{0,0,-8}),{-1,1,1}), camera,viewer::TreeBillboardMode::Full);

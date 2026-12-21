@@ -313,9 +313,11 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
         glBindTexture(GL_TEXTURE_BUFFER, treeRecordTexture_);
         glActiveTexture(GL_TEXTURE0);
     }
-    // The old-forest cutoff limits the total even under a dense canopy.
-    // Keep the nearby density test there and the skyline guard elsewhere.
-    if (depthEligible && (gpuTreesActive_ || (nearby >= 32 && (range || drawn >= 2048)))) {
+    // At a forest edge the distant count can collapse while the same
+    // nearby cards still overlap. Only the full pass pays for the skyline.
+    const auto minimumNearby = range ? 32u : 24u;
+    const bool dense = groupedDepth ? nearby >= minimumNearby : drawn >= 2048 && nearby >= 32;
+    if (depthEligible && (gpuTreesActive_ || dense)) {
         // Use the same vertex and alpha tests for both draws. Bias the depth
         // away from the camera so the normal strict test still resolves ties
         // in source order and writes the original depth at every leaf.

@@ -854,6 +854,9 @@ measures how many trees stay visible across frames, compares fixed frustum
 layers with per-branch movement limits, and tests early tree depth at night.
 The [foliage depth study](benchmarks/foliage-depth-2026-12-21.md) measures
 nearby card ordering and the depth pass inside the old-forest cutoff.
+The [forest edge study](benchmarks/adaptive-foliage-2026-12-21.md) compares
+nearby counts, distance weighting and projected coverage for deciding when
+to draw that pass in open views.
 The [shared frustum study](benchmarks/frustum-reuse-2026-12-21.md) measures
 the building camera hierarchy, moving zombie blocks and the geometry feeding
 the distant scenery cache. The [activation and shadow study](benchmarks/activation-shadows-2026-12-21.md)

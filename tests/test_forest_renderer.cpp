@@ -200,10 +200,13 @@ void checkDenseTrees() {
             renderer.render(camera);
             require(selector.active()==gpu,"Unexpected dense forest selection");
             selector.readStats();
-            require(renderer.treeStats().visible==184 && renderer.treeStats().triangles==368 &&
-                    center()==reference,"Tree coverage changed across selection paths");
+            const auto& stats=renderer.treeStats();
+            require(stats.visible==184 && stats.colorTriangles()==368 && center()==reference,
+                    "Tree coverage changed across selection paths");
+            if (gpu) require(stats.depthTriangles==0,"Small GPU batch triggered a full depth pass");
         };
         check(0,false);
+        require(renderer.treeStats().depthTriangles==368,"Local density missed the nearby CPU batch");
         check(-12,true);
         check(0,true);
         camera.setOrientation(90,0);
@@ -215,6 +218,7 @@ void checkDenseTrees() {
         check(0,false);
         check(-12,true);
         check(30,false);
+        require(renderer.treeStats().depthTriangles==0,"Distant trees reached the grouped depth pass");
         check(-12,true);
         camera.cycleViewMode();
         renderer.render(camera);

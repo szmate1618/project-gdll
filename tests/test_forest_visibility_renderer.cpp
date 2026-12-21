@@ -137,7 +137,7 @@ void denseCanopyAtCutoff() {
     dense.setOldForestDistance(0);
     const auto unrestricted=capture(dense);
     require(unrestricted.first!=clipped.first && unrestricted.second!=clipped.second &&
-            dense.treeStats().depthTriangles==0,"Fixture did not cross the cutoff or restore the skyline guard");
+            dense.treeStats().depthTriangles==64,"Removing the cutoff lost the local prepass or kept clipping");
     dense.setOldForestDistance(20);
     require(capture(dense)==clipped && dense.treeStats().depthTriangles==64,
             "Restoring the cutoff left stale camera depth");

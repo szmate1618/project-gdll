@@ -1053,11 +1053,15 @@ color pass, which writes the final depth.
 The [daylight pass](benchmarks/gameplay-rendering-2026-12-19.md) uses indexed
 trees. At [night](benchmarks/tree-visibility-reuse-2026-12-20.md), the previous
 eligible frame's count within 64 m also caps each asset's streamed instances.
-Both paths use the current camera, wind, transforms and alpha masks. They
-require at least 32 full-detail roots within 80 m and normally at least 2,048
-visible trees and shrubs. Inside an old forest the distance limit can hide
-most trees even under a dense canopy. Here the nearby count is sufficient,
-and the depth shader applies the same per-pixel radius as the color shader.
+Both paths use the current camera, wind, transforms and alpha masks. The
+[grouped pass](benchmarks/adaptive-foliage-2026-12-21.md) starts at **24
+visible full-detail trees or shrubs within 80 m**. This keeps it active
+under a dense canopy even when the camera faces an open field. With the
+old-forest distance limit active, the threshold stays at 32 and the depth
+shader applies the same per-pixel radius as the color shader.
+
+The ungrouped CPU depth pass draws the whole visible list, so it still
+requires at least 2,048 visible instances and 32 nearby full-detail roots.
 Shadow maps, distant captures and GPU selection keep their own draws.
 
 The standalone viewer and multiplayer client use **polygonal tree cards

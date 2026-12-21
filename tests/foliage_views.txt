@@ -1,0 +1,8 @@
+0 foliage-east-out eye 2928.35 40.3416 -1210.22 yaw 0 pitch 0
+1 foliage-east-in eye 2928.35 40.3416 -1210.22 yaw 180 pitch 0
+2 foliage-west-out eye 1844.35 74.1964 -1360.22 yaw 180 pitch 0
+3 foliage-west-side eye 1844.35 74.1964 -1360.22 yaw 90 pitch 0
+4 foliage-park eye -932 3.58619 573 yaw 139 pitch 0
+5 foliage-park-side eye -932 3.58619 573 yaw -176 pitch 0
+6 foliage-road eye 909.282 5.72368 -520.607 yaw 48 pitch 0
+7 foliage-road-sparse eye 678.217 14.1639 1031.97 yaw 127 pitch 0
