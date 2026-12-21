@@ -114,6 +114,7 @@ struct TreeRenderStats {
 struct ZombieRenderStats {
     std::array<std::size_t, 4> cameraLevels{}, shadowLevels{}, flashlightLevels{};
     std::size_t cameraTriangles = 0, shadowTriangles = 0, flashlightTriangles = 0, distanceCulled = 0;
+    std::size_t depthTriangles = 0; // Subset of cameraTriangles drawn before crowd shading.
     std::size_t posePublications = 0, poseRetirements = 0;
     std::size_t mappedInstances = 0; // Camera records consumed directly from the persistent buffer.
 };
@@ -595,7 +596,7 @@ private:
         // Camera exteriors are partitioned while selecting visible instances.
         // Shadow lists retain their independent geometry and masking policy.
         std::vector<ZombieGPUInstance> cameraInstances, woundedCameraInstances, earlyCameraInstances;
-        std::vector<ZombieGPUInstance> shadowInstances, flashlightInstances;
+        std::vector<ZombieGPUInstance> depthInstances, shadowInstances, flashlightInstances;
     };
     struct ZombieBatch : ZombieGeometry {
         struct WoundRow {
@@ -720,7 +721,8 @@ private:
     float earlyCrowdCoverage_ = 0.f;
     std::size_t visibilityCaptureTriangles() const;
     std::unique_ptr<OpaqueCrowdPass> opaqueCrowd_;
-    enum class ZombiePass { Camera, EarlyCamera, OpaqueCrowd, Surface, SunShadow, FlashlightShadow };
+    enum class ZombiePass { Camera, EarlyCamera, CrowdDepth, OpaqueCrowd, Surface, SunShadow, FlashlightShadow };
+    void drawCrowdDepth(const Camera& camera, const glm::mat4& projection);
     void drawZombies(ZombiePass pass = ZombiePass::Camera);
     void uploadDogs(const DogLayer& dogs);
     void prepareDogDraws(const Frustum& camera, const Frustum* sun, const Frustum* flashlight,

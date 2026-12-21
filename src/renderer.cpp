@@ -1077,6 +1077,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                         actorEyesight_.invisibleDistance);
             glUniform1f(actorFogScaleLocation_, actorEyesight_.fogScale);
             if (buffer) buffer->begin(width_, height_, triangles);
+            else drawCrowdDepth(camera, projection);
             drawZombies(ZombiePass::OpaqueCrowd);
             if (buffer) {
                 buffer->end(colorBuffer_);

@@ -1799,6 +1799,15 @@ Night and active local lights still affect the whole pass. See the
 The standalone viewer accepts `--no-opaque-crowd` to disable the
 specialization and `--opaque-crowd` to select the default explicitly.
 
+When a crowd fills the view, the daylight renderer draws a few nearby
+zombies into depth first. It uses their current animated meshes and then
+draws every actor in the original color order. The extra pass requires
+at least three eligible actors within 1.85 m horizontally, in front of
+the camera with a 35 cm allowance at the sides. It skips scopes and any
+model and detail level containing a masked material or a stained early
+actor. The [crowd overdraw comparison](benchmarks/crowd-overdraw-2026-12-21.md)
+reports the extra geometry and the reduction in fragment shading.
+
 The [zombie assets](../assets/zombies/README.md) live separately from the generated
 map in `assets/zombies/models/`. With these files installed, opening terrain at
 least 100 m wide and deep automatically places **300 zombies evenly across the

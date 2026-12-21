@@ -368,6 +368,64 @@ void checkCrowdShaderBatches(viewer::SceneDepthMode mode) {
     check(0b000010,0,4);
 }
 
+void checkCrowdDepth(viewer::SceneDepthMode mode) {
+    viewer::ZombieLayer zombies;
+    zombies.assets.push_back(actorAsset(0,{.8f,.2f,.1f,1}));
+    zombies.assets.push_back(actorAsset(0,{.1f,.8f,.2f,1}));
+    zombies.assets.push_back(actorAsset(0,{.1f,.2f,.8f,0}));
+    zombies.assets.back().model.materials.front().alphaMode = "MASK";
+    const auto add = [&](unsigned asset, float x, float z) {
+        auto& actor = zombies.instances.emplace_back();
+        actor.asset = asset;
+        actor.transform = actor.restTransform = actor.restRoot =
+            glm::scale(glm::translate(glm::mat4(1),{x,0,z}),glm::vec3(.05f));
+    };
+    add(0,0,-6); // Same mesh as the next two, excluded from the depth subset.
+    add(0,0,-1.25f);
+    add(0,.5f,-1.45f);
+    add(1,0,-1.25f); // Exact depth tie across two materials.
+    add(2,0,-1); // Transparent cutout in front of both.
+    zombies.rebuildSpatialIndex();
+    viewer::Renderer renderer(backgroundModel(),VIEWER_SHADER_DIR,nullptr,&zombies);
+    renderer.setSceneDepthMode(mode);
+    renderer.resize(width,height);
+    renderer.setShadows(false);
+    renderer.setPlayerAttributes(viewer::PlayerAttributes{});
+    renderer.setEarlyCrowd(true);
+    viewer::Camera camera;
+    camera.setPosition({0,0,0});
+    camera.setOrientation(-90,0);
+    const auto capture = [&](viewer::CrowdShading shading) {
+        renderer.setCrowdShading(shading);
+        renderer.render(camera,.5);
+        std::vector<Pixel> color(width*height);
+        std::vector<float> depth(width*height);
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,color.data());
+        glReadPixels(0,0,width,height,GL_DEPTH_COMPONENT,GL_FLOAT,depth.data());
+        require(renderer.zombieVisibleCount()==5, "Crowd depth duplicated visible actors");
+        return std::make_pair(std::move(color),std::move(depth));
+    };
+    const auto compare = [&](std::size_t extra) {
+        const auto reference = capture(viewer::CrowdShading::Standard);
+        require(capture(viewer::CrowdShading::OpaqueForward)==reference,
+                "Crowd depth changed an overlapping actor's color or depth");
+        const auto& stats = renderer.zombieRenderStats();
+        require(stats.depthTriangles==extra && stats.cameraTriangles==10+extra,
+                "Crowd depth selected the wrong instances");
+    };
+    compare(6);
+    require(pixel()[0]>pixel()[1] && renderer.zombieDrawCalls()==5, "First actor lost the depth tie");
+    camera.setPosition({0,0,.7f});
+    compare(0);
+    camera.setPosition({0,0,0});
+    compare(6);
+    zombies.instances[3].bodyStains = 15;
+    zombies.markRenderChanged(3,false);
+    renderer.updateZombies(zombies);
+    compare(0);
+    viewer::Renderer::checkErrors("nearby crowd depth");
+}
+
 void checkVisibilityBuffer(viewer::SceneDepthMode mode) {
     viewer::ZombieLayer zombies;
     zombies.assets.push_back(actorAsset(0,{.8f,.2f,.1f,1}));
@@ -679,6 +737,7 @@ int main() {
             if (mode == viewer::SceneDepthMode::Reversed32 && !reversedSupported) continue;
             checkMixedCrowd(mode);
             checkCrowdShaderBatches(mode);
+            checkCrowdDepth(mode);
             checkVisibilityBuffer(mode);
             checkEarlyActorTerrain(mode);
             checkSurfaceBuffer(mode);
@@ -694,6 +753,7 @@ int main() {
                 checkFogStrength(canine,mode);
             }
         }
+        checkCrowdDepth(viewer::SceneDepthMode::Conventional32);
         viewer::Renderer::checkErrors("Zombie and dog eyesight rendering");
         std::cout << "Zombie/dog eyesight color, opacity, fog, scope, root and depth checks passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }

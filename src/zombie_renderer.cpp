@@ -858,6 +858,48 @@ std::size_t Renderer::ZombieGeometry::prepareEarlyRanges(EarlyRanges& ranges, bo
     return used;
 }
 
+void Renderer::drawCrowdDepth(const Camera& camera, const glm::mat4& projection) {
+    if (earlyCrowdCoverage_ < .5f || camera.viewMode() != Camera::ViewMode::original) return;
+    frame_stage_profile::Timer timer(frame_stage_profile::Stage::zombieDraws);
+    const auto facing = camera.direction();
+    std::size_t nearby = 0;
+    const auto collect = [&](ZombieGeometry& geometry) {
+        auto& depth = geometry.depthInstances;
+        depth.clear();
+        const auto& actors = geometry.earlyCameraInstances;
+        if (!geometry.opaquePassCompatible || actors.empty()) return;
+        // A stained batch can switch vertex programs during the color pass.
+        // Use only batches that keep this exact opaque program throughout.
+        if (earlyCrowdStained_ && std::any_of(actors.begin(), actors.end(),
+                [](const auto& actor) { return actor.bodyStains != 0; })) return;
+        for (const auto& actor : actors) {
+            // Nearby bodies just outside the lens can still cover its edges.
+            // This only selects extra depth work. Every actor still draws in color.
+            const auto d = glm::vec3(actor.transform[3]) - camera.position();
+            if (d.x*d.x + d.z*d.z > 1.85f*1.85f || std::abs(d.y) > 3.f) continue;
+            const float forward = d.x*facing.x + d.z*facing.z;
+            const float side = std::abs(d.z*facing.x - d.x*facing.z);
+            if (forward >= 0 && side <= forward / projection[0][0] + .35f)
+                depth.push_back(actor);
+        }
+        nearby += depth.size();
+    };
+    for (auto& batch : zombieBatches_) {
+        collect(batch);
+        for (auto& lod : batch.lods) collect(lod);
+    }
+    if (nearby < 3) return;
+    // Bias away from the camera. The strict color test then restores the
+    // original depth and the first actor still wins on coincident surfaces.
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(0, sceneReversedDepth ? -8.f : 8.f);
+    drawZombieGroup(ZombiePass::CrowdDepth, false);
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(0, 0);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+}
+
 void Renderer::drawZombies(ZombiePass pass) {
     frame_stage_profile::Timer timer(frame_stage_profile::Stage::zombieDraws);
     const bool shadowPass = pass == ZombiePass::SunShadow || pass == ZombiePass::FlashlightShadow;
@@ -893,7 +935,8 @@ void Renderer::setZombieInstanceUniforms(bool shadowPass) {
 
 void Renderer::drawZombieGroup(ZombiePass pass, bool wounds) {
     const bool shadowPass = pass == ZombiePass::SunShadow || pass == ZombiePass::FlashlightShadow;
-    const bool trial = pass == ZombiePass::OpaqueCrowd || pass == ZombiePass::Surface;
+    const bool depth = pass == ZombiePass::CrowdDepth;
+    const bool trial = depth || pass == ZombiePass::OpaqueCrowd || pass == ZombiePass::Surface;
     auto* capture = pass == ZombiePass::OpaqueCrowd ? opaqueCrowd_->visibility.get() : nullptr;
     const bool forward = pass == ZombiePass::OpaqueCrowd && !capture;
     if (shadowPass) selectBasicShader();
@@ -924,13 +967,14 @@ void Renderer::drawZombieGroup(ZombiePass pass, bool wounds) {
                 for (const auto& instance : exterior.woundedCameraInstances)
                     if (instance.woundBase > 0) geometry.cameraInstances.push_back(instance);
             }
-            const auto& visible = pass == ZombiePass::FlashlightShadow ? geometry.flashlightInstances :
+            const auto& visible = depth ? geometry.depthInstances :
+                pass == ZombiePass::FlashlightShadow ? geometry.flashlightInstances :
                 shadowPass ? geometry.shadowInstances :
                 (trial || pass == ZombiePass::EarlyCamera) ? geometry.earlyCameraInstances :
                 wounds && !closure ? geometry.woundedCameraInstances : geometry.cameraInstances;
             const bool direct = geometry.mappedCamera && !wounds && pass == ZombiePass::Camera;
             const auto count = direct ? geometry.mappedCount : static_cast<GLsizei>(visible.size());
-            if (!shadowPass && !closure) zombieVisibleCount_ += count;
+            if (!shadowPass && !closure && !depth) zombieVisibleCount_ += count;
             if (count == 0) continue;
             if (!wounds && !trial && bound != mode) {
                 selectReceiverShader(mode, playerAttributes_.has_value());
@@ -967,7 +1011,7 @@ void Renderer::drawZombieGroup(ZombiePass pass, bool wounds) {
                     // in mesh order, retaining the single upload for whole lists.
                     if (p == 0 || ranges > 1) {
                         if (!direct) {
-                            const auto capacity = ranges > 1 ? std::size_t(length) : batch.staging.size();
+                            const auto capacity = depth || ranges > 1 ? std::size_t(length) : batch.staging.size();
                             glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(capacity * sizeof(ZombieGPUInstance)),
                                          nullptr, GL_STREAM_DRAW);
                             glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(length * sizeof(ZombieGPUInstance)),
@@ -1004,6 +1048,7 @@ void Renderer::drawZombieGroup(ZombiePass pass, bool wounds) {
                 triangleOffset += mesh.count/3;
                 if (!shadowPass) {
                     zombieRenderStats_.cameraTriangles += std::size_t(count) * static_cast<std::size_t>(mesh.count / 3);
+                    if (depth) zombieRenderStats_.depthTriangles += visible.size() * (mesh.count/3);
                     if (pass == ZombiePass::Surface) sceneStats_.surfaces.actorTriangles += visible.size() * (mesh.count/3);
                 } else if (pass == ZombiePass::SunShadow) zombieRenderStats_.shadowTriangles += visible.size() * static_cast<std::size_t>(mesh.count / 3);
                 else zombieRenderStats_.flashlightTriangles += visible.size() * static_cast<std::size_t>(mesh.count / 3);
