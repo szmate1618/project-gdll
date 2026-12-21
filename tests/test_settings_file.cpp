@@ -13,6 +13,7 @@ bool same(const viewer::Settings& first, const viewer::Settings& second) {
     return a.fullscreen == b.fullscreen && a.resolution == b.resolution && a.distantScenery == b.distantScenery &&
         a.shadowCasters == b.shadowCasters && a.skipHighestDetail == b.skipHighestDetail &&
         a.ambientOcclusion == b.ambientOcclusion && a.sceneryAtlas == b.sceneryAtlas &&
+        a.predictiveScenery == b.predictiveScenery && a.gpuQueueLimit == b.gpuQueueLimit &&
         a.worldShadingCache == b.worldShadingCache && first.audio.volume == second.audio.volume && first.audio.voice == second.audio.voice;
 }
 struct Scratch {
@@ -40,6 +41,8 @@ int main() {
         chosen.graphics.shadowCasters = viewer::ShadowCasters::Npcs; chosen.graphics.skipHighestDetail = true;
         chosen.graphics.ambientOcclusion = true;
         chosen.graphics.sceneryAtlas = true;
+        chosen.graphics.predictiveScenery = false;
+        chosen.graphics.gpuQueueLimit = 3;
         chosen.graphics.worldShadingCache = false;
         chosen.audio.volume = .37f;
         chosen.audio.voice = {viewer::VoiceMode::Activation, .42f, 1.75f, -32, 460};
@@ -60,6 +63,14 @@ int main() {
         try { viewer::saveSettings(path, invalid); } catch (const std::exception&) { rejected = true; }
         require(rejected && same(*viewer::loadSettings(path), viewer::Settings{}),
                 "Invalid writes must preserve the last good preferences");
+        for (const int limit : {-1, 4}) {
+            invalid = chosen;
+            invalid.graphics.gpuQueueLimit = limit;
+            rejected = false;
+            try { viewer::saveSettings(path, invalid); } catch (const std::invalid_argument&) { rejected = true; }
+            require(rejected && same(*viewer::loadSettings(path), viewer::Settings{}),
+                    "Invalid GPU queue limits must preserve the last good save");
+        }
         for (const float volume : {0.f, .6f, 1.f}) {
             chosen.audio.volume = volume;
             viewer::saveSettings(path, chosen);
@@ -82,6 +93,8 @@ int main() {
                 "Preserve an older disabled cache and default to the single image");
         require(oldSettings && !oldSettings->graphics.ambientOcclusion, "Older settings must default ambient occlusion to off");
         require(oldSettings && oldSettings->graphics.worldShadingCache, "Older settings must enable world shading by default");
+        require(oldSettings->graphics.predictiveScenery && oldSettings->graphics.gpuQueueLimit == 0,
+                "Older settings must enable prediction and keep driver scheduling");
         require(oldSettings && oldSettings->audio.voice == viewer::VoiceSettings{}, "Existing settings without voice preferences must keep working");
         for (int field = 0; field < 5; ++field) {
             auto badVoice = chosen;
@@ -101,6 +114,11 @@ int main() {
                 {"distant_scenery_meters = 0", "distant_scenery_meters = 501"}, {"objects", "anything"},
                 {"skip_highest_detail = false", "skip_highest_detail = 'false'"},
                 {"[audio]", "scenery_atlas = 'false'\n[audio]"},
+                {"[audio]", "predictive_scenery = 1\n[audio]"},
+                {"[audio]", "gpu_queue_limit = -1\n[audio]"},
+                {"[audio]", "gpu_queue_limit = 4\n[audio]"},
+                {"[audio]", "gpu_queue_limit = 4294967297\n[audio]"},
+                {"[audio]", "gpu_queue_limit = 1.5\n[audio]"},
                 {"[audio]", "world_shading_cache = 'false'\n[audio]"},
                 {"[audio]", "ambient_occlusion = 'false'\n[audio]"},
                 {"volume = 0.6", "volume = -0.1"}, {"volume = 0.6", "volume = 1.1"},

@@ -6,6 +6,11 @@
 #include <utility>
 
 namespace viewer {
+namespace {
+constexpr std::array<const char*, maxGpuQueueLimit + 1> queueButtons{
+    "graphics-queue-driver", "graphics-queue-1", "graphics-queue-2", "graphics-queue-3"};
+}
+
 SettingsView::SettingsView(Rml::ElementDocument& document, const Settings& settings)
     : document_(document), settings_(settings) {
     refresh();
@@ -27,6 +32,8 @@ void SettingsView::setSettings(const Settings& settings) {
         settings_.graphics.skipHighestDetail == settings.graphics.skipHighestDetail &&
         settings_.graphics.ambientOcclusion == settings.graphics.ambientOcclusion &&
         settings_.graphics.sceneryAtlas == settings.graphics.sceneryAtlas &&
+        settings_.graphics.predictiveScenery == settings.graphics.predictiveScenery &&
+        settings_.graphics.gpuQueueLimit == settings.graphics.gpuQueueLimit &&
         settings_.graphics.worldShadingCache == settings.graphics.worldShadingCache &&
         settings_.audio.volume == settings.audio.volume && settings_.audio.voice == settings.audio.voice) return;
     settings_ = settings;
@@ -68,6 +75,8 @@ void SettingsView::refresh() {
     text("voice-test", testingMicrophone_ ? "STOP TEST" : "TEST MICROPHONE");
     element("graphics-windowed").SetClass("selected", !settings_.graphics.fullscreen);
     element("graphics-fullscreen").SetClass("selected", settings_.graphics.fullscreen);
+    for (int i = 0; i <= maxGpuQueueLimit; ++i)
+        element(queueButtons[i]).SetClass("selected", i == settings_.graphics.gpuQueueLimit);
     slider("graphics-resolution", settings_.graphics.resolution);
     const auto size = renderResolutions.at(settings_.graphics.resolution);
     text("graphics-resolution-value", std::to_string(size.x) + " x " + std::to_string(size.y));
@@ -91,10 +100,13 @@ void SettingsView::refresh() {
     checkbox("graphics-lod", settings_.graphics.skipHighestDetail);
     checkbox("graphics-ao", settings_.graphics.ambientOcclusion);
     checkbox("graphics-atlas", settings_.graphics.sceneryAtlas);
+    checkbox("graphics-predictive", settings_.graphics.predictiveScenery);
     checkbox("graphics-world-shading", settings_.graphics.worldShadingCache);
     text("graphics-distant-help", settings_.graphics.distantScenery == distantSceneryDisabledIndex ?
         "Choose a distance to enable scenery caching." : settings_.graphics.sceneryAtlas ?
-        "Distant groups update separately as you move. Some edges may shift or appear softer." :
+        "Distant groups update separately. Turn prediction only applies to the single image." :
+        settings_.graphics.predictiveScenery ?
+        "Look ahead during turns. Nearby scenery stays at full frame rate." :
         "Reuse one image of distant scenery. Nearby scenery stays at full frame rate.");
     syncing_ = false;
 }
@@ -119,7 +131,9 @@ void SettingsView::ProcessEvent(Rml::Event& event) {
             return;
         }
         if (id == "voice-test") { testingMicrophone_ = !testingMicrophone_; refresh(); return; }
-        if (id == "graphics-windowed") settings_.graphics.fullscreen = false;
+        const auto queue = std::find(queueButtons.begin(), queueButtons.end(), id);
+        if (queue != queueButtons.end()) settings_.graphics.gpuQueueLimit = static_cast<int>(queue - queueButtons.begin());
+        else if (id == "graphics-windowed") settings_.graphics.fullscreen = false;
         else if (id == "graphics-fullscreen") settings_.graphics.fullscreen = true;
         else if (id == "graphics-reset") settings_.graphics = GraphicsSettings{};
         else if (id == "audio-reset") { settings_.audio = AudioSettings{}; testingMicrophone_ = false; }
@@ -130,6 +144,7 @@ void SettingsView::ProcessEvent(Rml::Event& event) {
     } else if (event.GetType() == "change") {
         if (id == "graphics-lod") settings_.graphics.skipHighestDetail = target->HasAttribute("checked");
         else if (id == "graphics-atlas") settings_.graphics.sceneryAtlas = target->HasAttribute("checked");
+        else if (id == "graphics-predictive") settings_.graphics.predictiveScenery = target->HasAttribute("checked");
         else if (id == "graphics-world-shading") settings_.graphics.worldShadingCache = target->HasAttribute("checked");
         else if (id == "graphics-ao") settings_.graphics.ambientOcclusion = target->HasAttribute("checked");
         else {

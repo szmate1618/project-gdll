@@ -29,6 +29,7 @@ std::string resolutionName(int index) {
 std::filesystem::path settingsPath() { return userDataDirectory() / "settings.toml"; }
 void validateGraphicsSettings(const GraphicsSettings& settings) {
     if (settings.resolution < 0 || settings.resolution >= static_cast<int>(renderResolutions.size()) ||
+        settings.gpuQueueLimit < 0 || settings.gpuQueueLimit > maxGpuQueueLimit ||
         settings.distantScenery < 0 || settings.distantScenery >= static_cast<int>(distantSceneryDistances.size()) ||
         settings.shadowCasters < ShadowCasters::None || settings.shadowCasters > ShadowCasters::Objects)
         throw std::invalid_argument("Invalid graphics settings");
@@ -39,6 +40,12 @@ GraphicsSettings parseGraphics(const toml::table& table) {
     result.fullscreen = required<bool>(table, "fullscreen");
     result.skipHighestDetail = required<bool>(table, "skip_highest_detail");
     if (table.contains("scenery_atlas")) result.sceneryAtlas = required<bool>(table, "scenery_atlas");
+    if (table.contains("predictive_scenery")) result.predictiveScenery = required<bool>(table, "predictive_scenery");
+    if (table.contains("gpu_queue_limit")) {
+        const auto limit = required<std::int64_t>(table, "gpu_queue_limit");
+        if (limit < 0 || limit > maxGpuQueueLimit) throw std::invalid_argument("Invalid GPU queue limit");
+        result.gpuQueueLimit = static_cast<int>(limit);
+    }
     if (table.contains("world_shading_cache")) result.worldShadingCache = required<bool>(table, "world_shading_cache");
     if (table.contains("ambient_occlusion")) result.ambientOcclusion = required<bool>(table, "ambient_occlusion");
     const auto resolution = required<std::string>(table, "render_resolution");
@@ -130,6 +137,8 @@ void saveSettings(const std::filesystem::path& path, const Settings& preferences
                    << "\nshadow_casters = \"" << casterNames[static_cast<int>(settings.shadowCasters)]
                    << "\"\nskip_highest_detail = " << (settings.skipHighestDetail ? "true" : "false")
                    << "\nscenery_atlas = " << (settings.sceneryAtlas ? "true" : "false")
+                   << "\npredictive_scenery = " << (settings.predictiveScenery ? "true" : "false")
+                   << "\ngpu_queue_limit = " << settings.gpuQueueLimit
                    << "\nworld_shading_cache = " << (settings.worldShadingCache ? "true" : "false")
                    << "\nambient_occlusion = " << (settings.ambientOcclusion ? "true" : "false")
                    << "\n\n[audio]\nvolume = " << toml::value<double>(preferences.audio.volume) << '\n';

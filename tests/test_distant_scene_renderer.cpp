@@ -451,7 +451,88 @@ void checkCachedRidge(viewer::SceneDepthMode mode, Ground ground) {
             }
         }
     }
+    if (ground == Ground::Grid) {
+        renderer.setDistantSceneDistance(250);
+        renderer.setAdaptiveScenery(true);
+        camera.setPosition({0,5,0});
+        for (int frame = 0; frame <= 5; ++frame) {
+            camera.setOrientation(-94.f + frame, 0);
+            renderer.render(camera, frame/60., [&] { depthState(mode); }, frame/60.);
+            if (frame < 4) continue;
+            const auto stats = renderer.distantCacheStats();
+            require(stats.expanded && stats.refreshed == (frame == 4), "Expected a predicted capture then reuse");
+            require(renderer.sceneStats().horizonBatches == (stats.refreshed ? 1u : 0u),
+                    "The live query must preserve horizon rejections from the predicted capture");
+            // The 85 m ridge at 590 m hides the wall's centre from a 5 m eye.
+            require(pixel(camera, {130,200,-1100}).g > 240, "Lost the distant wall above the ridge");
+            require(pixel(camera, {-40,18,-247}).b > 240, "Lost the live roof during prediction");
+        }
+        std::vector<float> predicted(320*180), ordinary(320*180);
+        glReadPixels(0,0,320,180,GL_DEPTH_COMPONENT,GL_FLOAT,predicted.data());
+        renderer.setPredictiveScenery(false);
+        renderer.render(camera, 5/60., {}, 5/60.);
+        require(renderer.distantCacheStats().refreshed && !renderer.distantCacheStats().expanded,
+                "Disabling prediction must replace the wide image immediately");
+        glReadPixels(0,0,320,180,GL_DEPTH_COMPONENT,GL_FLOAT,ordinary.data());
+        require(predicted == ordinary, "Predicting the background must preserve live geometry depth");
+    }
     viewer::Renderer::checkErrors("cached terrain horizon");
+}
+
+void checkPredictiveCoverage() {
+    viewer::DistantSceneCache cache(VIEWER_SHADER_DIR);
+    cache.setAdaptive(true);
+    viewer::Camera camera;
+    camera.setPosition({2354,30,-1250});
+    const auto step = [&](int frame, float yaw, bool enabled = true) {
+        camera.setOrientation(yaw, -4);
+        const auto lens = camera.projection(320.f/180);
+        const auto actual = camera.view();
+        cache.allowPrediction(enabled);
+        cache.update(camera, lens, 320, 180, frame/60., [&](const auto& view, const auto& projection) {
+            if (!cache.stats.expanded) return;
+            const glm::mat3 rotation = glm::mat3(view) * glm::transpose(glm::mat3(actual));
+            for (float x : {-1.f,1.f}) for (float y : {-1.f,1.f}) {
+                const auto ray = rotation * glm::vec3(x/lens[0][0], y/lens[1][1], -1);
+                const auto clip = projection * glm::vec4(ray,1);
+                require(clip.w > std::abs(clip.x) && clip.w > std::abs(clip.y), "Capture missed current corner");
+            }
+            require(actual != view, "Smooth yaw should lead the live view");
+        });
+        require(actual == camera.view(), "Prediction changed gameplay aim");
+        return cache.stats;
+    };
+    for (int i = 0; i < 4; ++i) step(i, 178.f+i);
+    const auto turn = step(4, 182);
+    require(turn.refreshed && turn.expanded, "Smooth turn across yaw wrap must widen the distant view");
+    require(!step(5, 183).refreshed, "Covered view should reuse");
+    camera.setPosition({2364,30,-1250});
+    const auto rapid = step(6, 184);
+    require(rapid.refreshed && !rapid.expanded, "Travel must invalidate stale parallax");
+    const auto snap = step(7, -55);
+    require(snap.refreshed && !snap.expanded, "Abrupt turn needs a fresh unpredicted view");
+    require(step(8, -55, false).refreshed, "Restricted views must discard prediction history");
+    step(9, -55);
+    const auto stationary = step(21, -55);
+    require(stationary.refreshed && !stationary.expanded, "Stationary view must expire at ordinary size");
+    for (int i = 22; i <= 25; ++i) step(i, -55.f+i-21);
+    require(cache.stats.expanded, "Slow turn should re-enable prediction");
+    camera.setPosition(camera.position()+glm::vec3(.15f,0,0));
+    const auto accelerated = step(26, -50);
+    require(accelerated.refreshed && !accelerated.expanded, "Do not retain a wide image at 9 m/s");
+    for (int i = 27; i <= 30; ++i) {
+        camera.setPosition(camera.position()+glm::vec3(5.f/60,0,0));
+        require(!step(i, -50.f+i-26).expanded, "Stay with normal captures at 5 m/s after accelerating");
+    }
+    for (int i = 31; i <= 34; ++i) {
+        camera.setPosition(camera.position()+glm::vec3(3.f/60,0,0));
+        step(i, -50.f+i-26);
+    }
+    require(cache.stats.expanded, "Walking should restore prediction");
+    const auto reversal = step(35, -72);
+    require(reversal.refreshed && !reversal.expanded, "Leaving the wide image must refresh before its deadline");
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    viewer::Renderer::checkErrors("predictive coverage");
 }
 void checkMovingTrees() {
     viewer::Model model;
@@ -709,6 +790,7 @@ int main() {
     glfwMakeContextCurrent(window); viewer::initializeOpenGL();
     int result = 0;
     try {
+        checkPredictiveCoverage();
         checkMovingTrees();
         const bool reversed = viewer::sceneClipControl() != nullptr;
         for (const auto mode : {viewer::SceneDepthMode::Conventional24, viewer::SceneDepthMode::Conventional32,

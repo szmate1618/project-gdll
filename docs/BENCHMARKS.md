@@ -1136,6 +1136,13 @@ number, cache distance in metres, frames with an active cache, refresh count
 and total capture draw calls for that timed interval. Divide the last value
 by the refresh count for calls per capture. See the [direct gameplay results](benchmarks/outdoor-gameplay-2026-12-10.md).
 
+Use `--no-predictive-scenery` and `--predictive-scenery` with the same
+single-image cache distance to isolate [turn prediction](DISTANT_SCENE_CACHE.md#predicting-turns).
+Hold `--gpu-queue-limit` constant across the pair. Compare driver scheduling
+(`0`) with `1`, `2` or `3` outstanding frames in separate launches.
+Fence waits contribute to `cpu_other_ms`, `cpu_work_ms` and completed block
+time. A hidden walk cannot measure input-to-display latency.
+
 `WALK_TERRAIN` gives the block number, frames using late terrain shading and
 timed frame count. To measure small GPU differences during the same walk, add
 `--frame-profile FILE` and replay both `--benchmark-terrain-order 0` and

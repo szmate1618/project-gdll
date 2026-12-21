@@ -2,6 +2,8 @@
 
 #include <array>
 #include <glm/vec2.hpp>
+#include <stdexcept>
+#include <string_view>
 
 struct GLFWwindow;
 namespace viewer {
@@ -14,6 +16,12 @@ inline constexpr std::array<glm::ivec2, 3> renderResolutions{{{960, 540}, {1280,
 inline constexpr std::array<float, 5> distantSceneryDistances{{250, 500, 750, 1000, 0}}; // Metres; zero disables.
 inline constexpr int distantSceneryDisabledIndex = static_cast<int>(distantSceneryDistances.size()) - 1;
 inline constexpr int distantSceneryShortcutIndex = distantSceneryDisabledIndex - 1; // 1000 m.
+inline constexpr int maxGpuQueueLimit = 3;
+inline int parseGpuQueueLimit(std::string_view value) {
+    if (value.size() != 1 || value[0] < '0' || value[0] > '0' + maxGpuQueueLimit)
+        throw std::invalid_argument("--gpu-queue-limit requires 0 (driver), 1, 2 or 3 frames");
+    return value[0] - '0';
+}
 struct GraphicsSettings {
     bool fullscreen = true; // Maximized window with its title bar visible.
     int resolution = 1, distantScenery = distantSceneryShortcutIndex;
@@ -22,6 +30,8 @@ struct GraphicsSettings {
     bool ambientOcclusion = false;
     bool sceneryAtlas = false;
     bool worldShadingCache = true;
+    bool predictiveScenery = true;
+    int gpuQueueLimit = 0; // Maximum outstanding frames. Zero leaves scheduling to the driver.
 };
 
 // Application-thread display/renderer adapter. Preserves window position and

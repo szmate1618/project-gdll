@@ -363,7 +363,11 @@ shadow-caster, LoD and master game-volume controls. An explicit resolution also 
 a resizable window. These are local settings and do not need to match the server.
 `--hidden --fullscreen` uses a hidden desktop-sized window without occupying the
 monitor, for captures and checks.
-New profiles cache distant scenery at 1000 m in a single image. Choose
+New profiles leave the GPU queue to the driver. **F12 → Graphics → GPU queue**
+or `--gpu-queue-limit 0|1|2|3` chooses driver scheduling (0) or a limit in frames.
+New profiles cache distant scenery at 1000 m in a single image with
+[turn prediction](../docs/DISTANT_SCENE_CACHE.md#predicting-turns) enabled.
+Toggle **Predict turns** or use `--no-predictive-scenery` or `--predictive-scenery`. Choose
 **Use texture atlas** under **F12 → Graphics → Distant scenery** to refresh
 groups independently. F7 keeps that choice when toggling the cache.
 The client culls distant scenery behind indoor walls. In small buildings it

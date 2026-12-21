@@ -129,6 +129,9 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
         else if (arg == "--streetlights" && !server) o.streetlights = true;
         else if (arg == "--no-streetlights" && !server) o.streetlights = false;
         else if (arg == "--distant-scene-cache" && !server) { o.distantSceneCache = true; o.graphics.distantScenery = viewer::distantSceneryShortcutIndex; }
+        else if (arg == "--predictive-scenery" && !server) o.graphics.predictiveScenery = true;
+        else if (arg == "--no-predictive-scenery" && !server) o.graphics.predictiveScenery = false;
+        else if (arg == "--gpu-queue-limit" && !server) o.graphics.gpuQueueLimit = viewer::parseGpuQueueLimit(next(i));
         else if (arg == "--no-indoor-wall-occlusion" && !server) o.indoorWallOcclusion = false;
         else if (arg == "--scenery-occlusion" && !server) o.sceneryOcclusion = true;
         else if (arg == "--scalar-scenery-occlusion" && !server) o.sceneryOcclusion = o.scalarScenery = true;
@@ -153,6 +156,8 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
                    "        --time-of-day H --day-length S (0 freezes time)\n"
                    "        --arena starts the enclosed axe-only survival arena\n";
             if (!server) std::cout << "Client: --distant-scene-cache sets the 1 km default. F7 toggles it, F12 selects the mode\n"
+                                  << "        --[no-]predictive-scenery looks ahead during turns (default on)\n"
+                                  << "        --gpu-queue-limit N limits outstanding GPU frames to 1, 2 or 3 (0 for driver, default)\n"
                                   << "        --weather changes weather over time (default outside the arena)\n"
                                   << "        --no-weather disables the forecast and keeps explicit effects\n"
                                   << "        --no-lightning disables storm flashes, bolts and thunder\n"

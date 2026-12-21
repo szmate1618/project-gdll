@@ -568,10 +568,20 @@ OpenGL context. Render resolution selects 960x540, 1280x720 or 1920x1080 for the
 world and held weapon; menus, HUD and pointer coordinates retain native window
 resolution. Windowed size and position are restored when leaving fullscreen.
 
+**GPU queue (frames)** defaults to **Driver** (`--gpu-queue-limit 0`).
+The game adds no limit in this mode. Select **1**, **2** or **3** to limit
+outstanding OpenGL frames. For example, `--gpu-queue-limit 3` waits for
+the first frame's GPU work to finish before starting a fourth. Smaller
+limits can reduce queued work but leave less overlap between CPU and GPU.
+This setting is independent of VSync and imposes no fixed FPS target.
+
 **Distant scenery** offers 250 m, 500 m, 750 m, 1000 m and Disabled. The
 default uses one image at 1000 m. It usually refreshes at 15 Hz, slowing to
-5 Hz in steady views and speeding up during sharp turns. Turns can briefly
-expose gaps at the edges. **Use texture atlas** updates distant groups
+5 Hz in steady views and speeding up during sharp turns. **Predict turns**
+is on by default. It [aims a wider distant image into smooth turns](DISTANT_SCENE_CACHE.md#predicting-turns)
+so more frames can reuse it. Nearby objects still follow the live camera.
+Use `--no-predictive-scenery` or `--predictive-scenery` at startup.
+Ordinary captures can briefly expose gaps at the edges. **Use texture atlas** updates distant groups
 independently as you move. Edges can shift or soften. Changing the checkbox
 preserves the distance. Disabled renders distant scenery live in either mode.
 F7 toggles distant scenery caching and re-enables it at 1000 m with the selected mode.
@@ -617,6 +627,8 @@ executable: `build/userdata/settings.toml` for the development viewer, or
 `build/multiplayer/userdata/settings.toml` for the client. Installed games use
 `userdata` in their own executable directory, regardless of the working directory.
 Character-profile overrides do not relocate this shared settings file.
+Under `[graphics]`, `predictive_scenery` defaults to `true` and
+`gpu_queue_limit` to `0` when absent from older files.
 
 If the shared file is missing, the previous `userdata/graphics.toml` is loaded with
 default audio volume and the current maximized window default, preserving its
@@ -629,7 +641,8 @@ from the menu. Missing saves use defaults; malformed or unsupported saves are re
 and left untouched until a setting is changed or defaults are reset. Writes validate
 a temporary file and replace the previous save atomically.
 
-**Reset Graphics** applies and saves Maximized, 1280x720, single-image caching at 1000 m,
+**Reset Graphics** applies and saves Maximized, 1280x720, driver-managed GPU queue,
+single-image caching at 1000 m with turn prediction,
 +Objects shadow casters, highest detail allowed, world shading cache on and ambient occlusion off.
 F7 cache changes are saved too. Preferences are local and do not change collision, AI, networking or fingerprints.
 

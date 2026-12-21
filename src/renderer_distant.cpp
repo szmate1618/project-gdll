@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "crop_renderer.hpp"
 #include "scenery_atlas.hpp"
 #include "scenery_occlusion.hpp"
 #include <algorithm>
@@ -187,7 +188,36 @@ const VisibilityBounds& Renderer::cacheBoundsForDraw(std::size_t index, glm::vec
     return sceneVisibility_.drawBounds(index);
 }
 
-void Renderer::drawStaticScene(const glm::mat4& view, const glm::mat4& projection, const glm::mat4& gpuProjection) {
+// The town and basic programs get their matrices in each pass. The other
+// scenery shaders normally keep their camera uniforms for the whole frame.
+void Renderer::setSpecializedSceneryMatrices(const glm::mat4& view, const glm::mat4& gpuProjection) {
+    const auto set = [&] {
+        glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
+        glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));
+    };
+    if (treeProgram_ || indexedTrees_) {
+        selectTreeShader();
+        set();
+    }
+    if (cachedTerrainShader_ && canSpecializeTerrain()) {
+        bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
+        set();
+    }
+    if (cropsEnabled_) {
+        const auto updateCrop = [&](const auto& program) {
+            bindBasicProgram(program.id, program.uniforms);
+            set();
+        };
+        updateCrop(crops_->columns);
+        if (daylightTown_) {
+            updateCrop(crops_->roofs);
+            if (crops_->fastScrub) updateCrop(crops_->daylightScrub);
+        }
+    }
+}
+
+void Renderer::drawStaticScene(const glm::mat4& view, const glm::mat4& projection, const glm::mat4& gpuProjection,
+                               const glm::mat4& liveProjection) {
     forestStats_.volumes = forestStats_.drawCalls = 0;
     const auto projectionView = projection * view;
     selectTownShader();
@@ -196,8 +226,8 @@ void Renderer::drawStaticScene(const glm::mat4& view, const glm::mat4& projectio
     glUniform1i(instancedLocation_, GL_FALSE);
     glUniform1i(animatedLocation_, GL_FALSE);
     const auto eye = distantCache_->origin();
-    // Capture and near draws share the camera and the already gathered list.
-    beginTownPass(eye, projection);
+    // Keep detail and near/far ownership independent of the capture margin.
+    beginTownPass(eye, liveProjection);
     const bool terrain = cachedTerrainShader_ && canSpecializeTerrain();
     if (terrain) {
         bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);

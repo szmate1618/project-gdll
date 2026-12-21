@@ -13,18 +13,18 @@ image. No map generation or shared simulation changes are needed.
 
 ## Single image
 
-The viewer and multiplayer client use one screen-sized RGBA8 texture with
-**adaptive refresh**. Distant scenery is drawn once from the current camera on
-each refresh. The existing camera draw list is reused, so there is no extra
-town visibility query for the capture. Between refreshes, four vertices place
-that image on a rectangle fixed to the capture camera at the **selected distance** (1 km for the startup flag).
-The current camera projects those vertices; the fragment shader samples only
-color. The rectangle fills the screen at capture time. Uncovered texels are
+The viewer and multiplayer client use one RGBA8 texture with **adaptive
+refresh**. Ordinary refreshes draw a screen-sized image from the current
+camera and reuse the camera draw list. During sustained turns the renderer
+can [aim a larger image ahead](#predicting-turns). Four vertices place the
+image on a rectangle fixed to the capture camera at the **selected distance**.
+The live camera projects those vertices and the fragment shader samples only
+color. The rectangle covers the screen at capture time. Uncovered texels are
 transparent. After opaque foreground draws, the renderer draws the sky and
 then composites cached color over it only where scene depth is still clear.
 The sky follows the current view and lighting even between refreshes.
 
-The renderer projects the four corners of the captured rectangle into the
+For an ordinary capture the renderer projects the four corners of the rectangle into the
 current view. At the usual 15 Hz deadline, it can reuse the image if each
 corner has moved at most 14 scene pixels. A shift over 64 pixels or a corner
 behind the camera triggers an immediate refresh even before the deadline.
@@ -59,6 +59,38 @@ nearby chunks for immediate reuse. Between captures, the foreground searches
 within a horizontal radius of the capture origin and checks each candidate
 in 3D. A moving player can therefore cross the distance threshold without a
 chunk disappearing between captures. See the [visibility study](benchmarks/cached-visibility-2026-12-12.md).
+
+## Predicting turns
+
+**Predict turns** is on by default for the adaptive single image. Use
+`--no-predictive-scenery` to compare with ordinary adaptive refresh or
+`--predictive-scenery` to override a saved preference. Neither switch changes
+the cache distance or enables a disabled cache. The atlas has its own update policy.
+
+On a refresh after two consecutive turns in the same direction, the
+[cache](../src/distant_scene_cache.cpp) extrapolates yaw and pitch by up
+to 83 ms. It keeps the actual eye position and focal length in pixels. An
+extra 12.5% in width and 10% in height gives a 2160 × 1188 capture at 1080p,
+about 24% more color and depth storage. Ordinary captures can use a
+screen-sized portion of the same allocation to avoid resizing on turns.
+
+The renderer halves the lead until all four corners of the live view fit
+with a half-texel inset. Each subsequent frame checks coverage again,
+including translation. A miss, 200 ms of age or more than one pixel of
+travel at the proxy distance forces a refresh. Nearby terrain, trees and
+buildings get their own live visibility query on a wide refresh. The
+continuous tree culler keeps separate branch history for that capture.
+Gameplay aim, foreground depth, shadow views and the cache split stay
+anchored to actual camera positions.
+
+Prediction requires a turn rate of 2–240 degrees per second. Travel at
+6 m/s or more discards a wide capture and suspends prediction until speed
+drops below 4.5 m/s. It needs the unrestricted outdoor terrain-horizon
+path. Indoor occlusion, the old-forest view limit, foreground occlusion,
+experimental GPU tree or building selection, the stationary vegetation
+cache, immersion, active wet asphalt and lightning use ordinary captures.
+The extra work on refresh frames can worsen slow frames even when fewer
+refreshes raise throughput. [Queue limits](VIEWER.md#settings) are independent.
 
 ## Stationary vegetation
 
@@ -232,7 +264,9 @@ and the [mask and chunk traversal timings](benchmarks/scenery-occlusion-cost-202
 
 ## Single-image rendering and timing
 
-Both passes share the frame's lighting and camera matrices. The renderer
+Both passes share the frame's lighting. A predicted capture temporarily
+changes the camera matrices for the distant passes and restores the live
+matrices before foreground drawing. The renderer
 prepares the [town shaders](VIEWER.md#town-visibility) before a capture
 refresh, including in glass-only scenes. The separate daylight building
 shader runs only in the live pass. Trees and forest volumes use their own

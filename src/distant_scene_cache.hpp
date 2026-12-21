@@ -11,6 +11,7 @@ namespace viewer {
 
 struct DistantCacheStats {
     bool active = false, refreshed = false;
+    bool expanded = false; // The capture and foreground need independent visibility.
     std::size_t drawCalls = 0;
     unsigned covered = 0, hiddenNodes = 0, hiddenRanges = 0;
     bool bypass = false;
@@ -18,7 +19,8 @@ struct DistantCacheStats {
 };
 
 // One color capture on a rectangle at the selected proxy depth.
-// New screen coverage waits for the next refresh. The rectangle is a background:
+// Wide captures refresh before the live view outgrows their coverage.
+// The rectangle is a background:
 // depth is used only while capturing, never sampled or published to the scene.
 // Capture depth follows the active scene convention.
 // Owns GL objects; destroy while its creating context is current.
@@ -28,8 +30,9 @@ public:
     ~DistantSceneCache();
     DistantSceneCache(const DistantSceneCache&) = delete;
     DistantSceneCache& operator=(const DistantSceneCache&) = delete;
-    void invalidate() { valid_ = false; }
+    void invalidate();
     void setAdaptive(bool enabled) { if (adaptive_ != enabled) { adaptive_ = enabled; invalidate(); } }
+    void allowPrediction(bool enabled);
     void setDistance(float meters) { if (meters != proxyDistance_) { proxyDistance_ = meters; invalidate(); } }
     // Keep projection conventional for rectangle/culling calculations. The draw
     // callback supplies the GPU projection matching the active scene depth.
@@ -45,9 +48,17 @@ private:
     void release() noexcept;
     void resize(int width, int height);
     bool reuse(const Camera& camera, const glm::mat4& projection, double seconds) const;
+    bool trackTurn(const Camera& camera, double seconds);
+    Camera predict(const Camera& camera, const glm::mat4& projection, const glm::mat4& captureProjection) const;
+    glm::vec2 lastAngles_{}, lastStep_{}, angularVelocity_{};
+    glm::vec3 previousEye_{};
+    double previousSeconds_ = -1;
+    bool predictionAllowed_ = false, fastTravel_ = false, expanded_ = false;
     GLuint framebuffer_ = 0, color_ = 0, depth_ = 0, program_ = 0, vao_ = 0;
-    GLint transform_ = -1;
+    GLint transform_ = -1, uvScale_ = -1;
     int width_ = 0, height_ = 0;
+    int targetWidth_ = 0, targetHeight_ = 0;
+    bool marginChecked_ = false;
     bool valid_ = false, reversedDepth_ = false, adaptive_ = false;
     float proxyDistance_ = 1000;
     double refreshedAt_ = 0;

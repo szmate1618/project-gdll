@@ -129,6 +129,21 @@ on sharpening were tuned locally for the small vehicle textures.
 
 ### Rendering studies
 
+- **Looking ahead during turns.** Jed Lengyel and John Snyder's
+  [Rendering with Coherent Layers](https://www.microsoft.com/en-us/research/publication/rendering-with-coherent-layers/)
+  (1997, section 3.2) describes extending an image in the direction
+  suggested by screen motion. This is a precedent for the local
+  [scenery cache](../src/distant_scene_cache.cpp). We extrapolate camera
+  yaw and pitch for one distant layer and shorten the prediction until
+  the current view fits. Our coverage test follows the
+  [earlier wide-image study](../docs/benchmarks/scenery-layers-2026-12-12.md#renderer-comparison).
+  No external code was used.
+- **Draw data and ownership.** Sebastian Aaltonen’s
+  [No Graphics API](https://www.sebastianaaltonen.com/blog/no-graphics-api/)
+  inspired the [renderer proposal](../tasks/renderer-throughput.md).
+  It adapts the idea of small shader inputs referencing persistent data
+  to existing buffer indices. Turn prediction was developed separately.
+  No code was taken from the article.
 - **Temporal ambient occlusion.** Oliver Mattausch, Daniel Scherzer and
   Michael Wimmer, [High-Quality Screen-Space Ambient Occlusion using Temporal Coherence](https://www.cg.tuwien.ac.at/research/publications/2010/mattausch-2010-tao/)
   (2010), inspired our [experiment](../docs/benchmarks/temporal-ao-2026-12-14.md)

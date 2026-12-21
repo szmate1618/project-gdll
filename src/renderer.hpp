@@ -3,6 +3,7 @@
 #include "opengl.hpp"
 #include "window_shards.hpp"
 #include "graphics_settings.hpp"
+#include "gpu_frame_queue.hpp"
 #include "rain_effects.hpp"
 #include "weather.hpp"
 #include "scene_depth.hpp"
@@ -238,6 +239,9 @@ public:
     void setTerrainMaterial(TerrainMaterial mode) { terrainMaterial_ = mode; }
     void setBeforeTerrain(BeforeTerrain order) { beforeTerrain_ = order; }
     void setAdaptiveScenery(bool enabled);
+    void setPredictiveScenery(bool enabled) { predictiveScenery_ = enabled; }
+    bool predictiveSceneryEnabled() const { return predictiveScenery_; }
+    GpuFrameQueue& frameQueue() { return frameQueue_; }
     void setSceneryOcclusion(SceneryOcclusion* occlusion, SceneryStage stage);
     void setEarlyCrowd(bool enabled) { earlyCrowd_ = enabled; }
     void setCrowdShading(CrowdShading mode);
@@ -396,7 +400,9 @@ private:
     void prepareStaticChunks(std::size_t index, const Model& model);
     void selectStaticChunks(std::size_t index, const glm::mat4& projectionView, bool cull);
     bool drawSelectedChunks(std::size_t index);
-    void drawStaticScene(const glm::mat4& view, const glm::mat4& projection, const glm::mat4& gpuProjection);
+    void setSpecializedSceneryMatrices(const glm::mat4& view, const glm::mat4& gpuProjection);
+    void drawStaticScene(const glm::mat4& view, const glm::mat4& projection, const glm::mat4& gpuProjection,
+                         const glm::mat4& liveProjection);
     enum class StaticPass { All, Near, Far };
     StaticPass staticPass_ = StaticPass::All;
     bool distantEnabled_ = false;
@@ -412,7 +418,8 @@ private:
     DistantCacheStats vegetationStats_;
     bool capturingVegetation_ = false;
     std::optional<HorizontalVisibilityRange> liveVegetation_;
-    bool adaptiveScenery_ = false, cachedTerrainShader_ = true;
+    bool adaptiveScenery_ = false, predictiveScenery_ = true, cachedTerrainShader_ = true;
+    GpuFrameQueue frameQueue_;
     bool canSpecializeTerrain() const;
     DistantCacheStats distantStats_;
     struct StaticChunk { VisibilityBounds bounds; GLsizei count; std::size_t offset; };
@@ -1002,6 +1009,7 @@ private:
     ForestTreeVisibility treeVisibility_;
     ForestTreeVisibility treeAuthoredVisibility_;
     TreeFrustumCache treeFrustum_{treeVisibility_};
+    TreeFrustumCache captureFrustum_{treeVisibility_};
     glm::vec3 treeViewEye_{0};
     glm::vec3 treeViewForward_{0,0,-1};
     bool treeBillboardsForFrame_ = true;

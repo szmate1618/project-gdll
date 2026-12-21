@@ -81,6 +81,8 @@ void parser() {
     require(defaults.distantSceneCache && defaults.graphics.distantScenery == viewer::distantSceneryShortcutIndex &&
             !defaults.graphics.sceneryAtlas, "New clients must start with the single image at 1 km");
     require(defaults.graphics.worldShadingCache, "New clients must enable world shading by default");
+    require(defaults.graphics.predictiveScenery && defaults.graphics.gpuQueueLimit == 0,
+            "New clients must enable prediction and leave queue scheduling to the driver");
     require(parse({"game"}).mode == GameMode::Menu, "Default must open menu");
     require(parse({"game"}).scene.display.fullscreen && parse({"game"}).scene.graphics.fullscreen,
             "Default startup must use fullscreen");
@@ -101,15 +103,20 @@ void parser() {
     saved.graphics.resolution = 2; saved.graphics.distantScenery = 0; saved.graphics.shadowCasters = viewer::ShadowCasters::Trees;
     saved.graphics.skipHighestDetail = true; saved.graphics.ambientOcclusion = true; saved.graphics.sceneryAtlas = true;
     saved.graphics.worldShadingCache = false;
+    saved.graphics.predictiveScenery = false;
+    saved.graphics.gpuQueueLimit = 3;
     const auto restored = parse({"game"}, saved).scene;
     require(!restored.display.fullscreen && restored.display.renderSize() == glm::ivec2(1920,1080) && restored.distantSceneCache &&
             restored.graphics.distantScenery == 0 && restored.graphics.sceneryAtlas && restored.graphics.shadowCasters == viewer::ShadowCasters::Trees &&
             restored.graphics.skipHighestDetail && restored.graphics.ambientOcclusion && !restored.graphics.worldShadingCache &&
+            !restored.graphics.predictiveScenery && restored.graphics.gpuQueueLimit == 3 &&
             restored.audioSettings.volume == .27f, "Saved preferences must initialize the game options");
-    const auto overridden = parse({"game", "--fullscreen", "--resolution", "960x540", "--distant-scene-cache"}, saved).scene;
+    const auto overridden = parse({"game", "--fullscreen", "--resolution", "960x540", "--distant-scene-cache",
+                                   "--predictive-scenery", "--gpu-queue-limit", "1"}, saved).scene;
     require(overridden.display.fullscreen && overridden.display.renderSize() == glm::ivec2(960,540) &&
             viewer::distantSceneryDistances.at(overridden.graphics.distantScenery) == 1000 &&
             overridden.graphics.skipHighestDetail && overridden.graphics.ambientOcclusion && !overridden.graphics.worldShadingCache &&
+            overridden.graphics.predictiveScenery && overridden.graphics.gpuQueueLimit == 1 &&
             overridden.audioSettings.volume == .27f,
             "Explicit CLI options must override saved values while retaining other preferences");
     saved.graphics.fullscreen = true;
@@ -118,6 +125,14 @@ void parser() {
     bool badResolution = false;
     try { parse({"game", "--resolution", "--host"}); } catch (const std::exception&) { badResolution = true; }
     require(badResolution, "A resolution value was interpreted as a game-mode flag");
+    const auto manual = parse({"game", "--no-predictive-scenery", "--gpu-queue-limit", "2", "--host"});
+    require(manual.mode == GameMode::Host && !manual.scene.graphics.predictiveScenery &&
+            manual.scene.graphics.gpuQueueLimit == 2, "Queue selection must be independent of prediction and game mode");
+    for (const auto* value : {"-1", "4", "1.5", "1x", "--host"}) {
+        bool badQueue = false;
+        try { parse({"game", "--gpu-queue-limit", value}); } catch (const std::exception&) { badQueue = true; }
+        require(badQueue, "Invalid GPU queue limit accepted");
+    }
     const auto host = parse({"game", "--host", "--port", "27022"});
     require(host.mode == GameMode::Host && host.scene.port == 27022, "Host port was lost");
     require(parse({"game", "--connect", "127.0.0.1:27022"}).mode == GameMode::Join, "Join flag changed");

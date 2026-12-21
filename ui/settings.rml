@@ -11,7 +11,14 @@
             <div id="settings-controls">
                 <div class="settings-row" id="graphics-display-row">
                     <div class="settings-label">Display mode</div>
-                    <div class="settings-control graphics-mode"><button id="graphics-windowed">WINDOWED</button><button id="graphics-fullscreen">MAXIMIZED</button></div>
+                    <div class="settings-control graphics-mode">
+                        <button id="graphics-windowed">WINDOWED</button><button id="graphics-fullscreen">MAXIMIZED</button>
+                        <div id="graphics-queue-label">GPU queue (frames)</div>
+                        <button id="graphics-queue-driver">DRIVER</button>
+                        <button class="queue-limit" id="graphics-queue-1">1</button>
+                        <button class="queue-limit" id="graphics-queue-2">2</button>
+                        <button class="queue-limit" id="graphics-queue-3">3</button>
+                    </div>
                 </div>
                 <div class="settings-row" id="graphics-resolution-row">
                     <label class="settings-label" for="graphics-resolution">Render resolution</label>
@@ -25,6 +32,7 @@
                 <div class="settings-row" id="graphics-distant-row">
                     <label class="settings-label" for="graphics-distant">Distant scenery</label>
                     <label class="graphics-checkbox" id="graphics-atlas-label"><input id="graphics-atlas" type="checkbox" />Use texture atlas</label>
+                    <label class="graphics-checkbox" id="graphics-predictive-label"><input id="graphics-predictive" type="checkbox" />Predict turns</label>
                     <div class="settings-control">
                         <div class="settings-value" id="graphics-distant-value">1000 m</div>
                         <input id="graphics-distant" type="range" min="0" max="4" step="1" value="3" />

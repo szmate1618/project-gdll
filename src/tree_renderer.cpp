@@ -233,12 +233,15 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
             foreground = {{origin.x, origin.z}, distantSceneDistance_};
             queryRange = &foreground;
         }
+        // A predicted refresh must not displace the live camera's continuous
+        // frustum history or feed a wider selection to the foreground.
+        auto& history = !shadowPass && staticPass_ == StaticPass::Far && distantCache_->stats.expanded
+            ? captureFrustum_ : treeFrustum_;
         const auto visibility = billboards && treeCulling_ && !atlasActive_ && !liveVegetation_ && !range
-            ? treeFrustum_.query(projectionView, treeViewEye_, forestDetail_, selected, queryRange)
+            ? history.query(projectionView, treeViewEye_, forestDetail_, selected, queryRange)
             : visibilityIndex.query(projectionView, forestDetail_, shadowPass || treeCulling_,
                   selected, queryRange, &treeTemporal, !shadowPass && atlasActive_ ? atlas_->trees() : nullptr);
-        // The capture leaves the complete, sorted camera list intact. Both
-        // passes filter it in the same order, including ties within a band.
+        // When the views match, both passes filter the same sorted list.
         if (!shadowPass && treeDepthOrdering_)
             treeDepthOrder_.sort(selected, treeViewEye_, treeViewForward_);
         if (!shadowPass) treeStats_.queriedForestPatches = visibility.queriedPatches;

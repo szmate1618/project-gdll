@@ -392,6 +392,9 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--no-fences") options.noFences = true;
         else if (argument == "--no-roof-batching") options.roofBatching = false;
         else if (argument == "--distant-scene-cache") { options.distantSceneCache = true; options.graphics.distantScenery = viewer::distantSceneryShortcutIndex; }
+        else if (argument == "--predictive-scenery") options.graphics.predictiveScenery = true;
+        else if (argument == "--no-predictive-scenery") options.graphics.predictiveScenery = false;
+        else if (argument == "--gpu-queue-limit") options.graphics.gpuQueueLimit = viewer::parseGpuQueueLimit(value());
         else if (argument == "--no-wall-batching") options.wallBatching = false;
         else if (argument == "--no-trees") options.noTrees = true;
         else if (argument == "--no-tree-culling") options.treeCulling = false;
@@ -620,6 +623,8 @@ void printHelp() {
               << "  --sun-shadow-resolution N Sunlight shadow-map width/height (1024; 256..8192)\n"
               << "  --no-tree-shadows   Disable tree casting for both lights\n"
               << "  --distant-scene-cache Set the scenery cache to 1 km (default). F7 toggles it, F12 selects the mode\n"
+              << "  --[no-]predictive-scenery Look ahead during turns with the adaptive scenery cache (default on)\n"
+              << "  --gpu-queue-limit N Limit outstanding GPU frames to 1, 2 or 3 (0 lets the driver decide, default)\n"
               << "  --no-tree-canopy-shading Disable approximate daytime canopy shade\n"
               << "  --no-tree-depth-ordering Keep tree visibility-query order for comparison\n"
               << "  --tree-billboard-distance M Single-card tree LoD beyond M meters (100; 0 disables)\n"
@@ -2563,6 +2568,8 @@ int run(const Options& options) {
     renderer.setRoofBatching(options.roofBatching);
     app.distantSceneCache = options.distantSceneCache;
     renderer.setSceneryAtlas(options.graphics.sceneryAtlas);
+    renderer.setPredictiveScenery(options.graphics.predictiveScenery);
+    renderer.frameQueue().setLimit(options.graphics.gpuQueueLimit);
     renderer.setDistantSceneCache(app.distantSceneCache);
     renderer.setVegetationCacheDistance(options.vegetationCacheDistance);
     renderer.setDistantSceneDistance(viewer::distantSceneryDistances[options.graphics.distantScenery]);
@@ -2681,6 +2688,14 @@ int run(const Options& options) {
             app.distantSceneCache = settings->graphics.distantScenery != viewer::distantSceneryDisabledIndex;
             app.firstMouse = true;
             glfwGetFramebufferSize(window.get(), &app.width, &app.height);
+        }
+        // Wait before sampling input. Include the wait in CPU other time,
+        // outside the simulation, render and GPU timers.
+        double queueWait = 0;
+        if (renderer.frameQueue().limit()) {
+            const double start = glfwGetTime();
+            renderer.frameQueue().waitForSlot();
+            queueWait = glfwGetTime() - start;
         }
         if (!app.hidden) viewer::syncGameplayCursor(window.get(),
             app.capture && viewer::hudShowsGameplay(app.hudScreen), app.freehandCursor(), app.firstMouse);
@@ -3016,7 +3031,7 @@ int run(const Options& options) {
                 birdRenderer->draw(viewCamera, float(renderWidth) / renderHeight,
                     app.displayedAnimationSeconds, birds->birds(), dayNightTint, &cameraAtmosphere);
             }
-        }, simulationClock.seconds(), [&](const glm::mat4& light) {
+        }, options.fixedStep ? simulationClock.seconds() : now, [&](const glm::mat4& light) {
             if (birdRenderer) birdRenderer->drawDiveShadows(light, app.displayedAnimationSeconds,
                 birds->birds(), birds->simulation().state());
         });
@@ -3203,10 +3218,10 @@ int run(const Options& options) {
         if (frameProfile) frameProfile->endGpu();
         const double renderEnd=glfwGetTime();
         // Presentation can wait for VSync, so keep it outside both render timers.
-        if (!options.hidden) {
-            renderer.present(app.width, app.height);
-            glfwSwapBuffers(window.get());
-        } else glFlush();
+        if (!options.hidden) renderer.present(app.width, app.height);
+        renderer.frameQueue().markSubmitted();
+        if (!options.hidden) glfwSwapBuffers(window.get());
+        else glFlush();
         if (frameCount == 0) viewer::Renderer::checkErrors("first rendered frame");
 #ifndef NDEBUG
         viewer::Renderer::checkErrors("render loop");
@@ -3217,7 +3232,7 @@ int run(const Options& options) {
         const double completed = glfwGetTime();
         if (frameProfile) frameProfile->record({static_cast<std::uint64_t>(frameCount),
             (renderEnd-renderStart)*1000,(preparationStart-simulationStart)*1000,
-            (renderStart-preparationStart)*1000,(simulationStart-now)*1000,(completed-renderEnd)*1000});
+            (renderStart-preparationStart)*1000,(simulationStart-now+queueWait)*1000,(completed-renderEnd)*1000});
         const double intervalSeconds = completed - titleTime;
         if (intervalSeconds >= 1.0 && (!options.hidden || options.profile || frameProfile)) {
             const auto fps = static_cast<int>(static_cast<double>(intervalFrames) / intervalSeconds);

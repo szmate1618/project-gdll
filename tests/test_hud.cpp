@@ -905,6 +905,11 @@ int main(int argc, char** argv) {
             require(graphics.fullscreen, "Fullscreen button must select fullscreen");
             graphics = graphicsClick(480, 187);
             require(!graphics.fullscreen, "Windowed button must restore windowed selection");
+            require(graphics.gpuQueueLimit == 0 && graphics.predictiveScenery, "Incorrect initial queue or prediction");
+            graphics = graphicsClick(1082, 187);
+            require(graphics.gpuQueueLimit == 3 && !graphics.fullscreen, "Queue limit must preserve the display mode");
+            graphics = graphicsClick(932, 187);
+            require(graphics.gpuQueueLimit == 0, "Driver button must remove the queue limit");
             hud.pointerMove(640.f / 1280, 187.f / 720); hud.pointerButton(0, true);
             clear(); hud.draw(state, 1280, 720);
             hud.cancelPointerInteraction(); hud.pointerButton(0, false);
@@ -919,6 +924,9 @@ int main(int argc, char** argv) {
             require(graphics.sceneryAtlas && graphics.distantScenery == 0, "Atlas must preserve the distance");
             graphics = graphicsClick(162, 393);
             require(!graphics.sceneryAtlas, "Return to single-image caching");
+            graphics = graphicsClick(162, 420);
+            require(!graphics.predictiveScenery && graphics.distantScenery == 0 && !graphics.sceneryAtlas,
+                    "Turning prediction off must preserve the single image and distance");
             graphics = graphicsClick(420, 483);
             require(graphics.shadowCasters == viewer::ShadowCasters::None, "Shadow slider must disable shadows at its left end");
             graphics = graphicsClick(422, 556);
@@ -940,6 +948,7 @@ int main(int argc, char** argv) {
             nondefault.fullscreen = false; nondefault.resolution = 2; nondefault.distantScenery = 1;
             nondefault.shadowCasters = viewer::ShadowCasters::Npcs; nondefault.skipHighestDetail = true;
             nondefault.ambientOcclusion = true; nondefault.sceneryAtlas = true;
+            nondefault.predictiveScenery = false; nondefault.gpuQueueLimit = 2;
             nondefault.worldShadingCache = false;
             hud.setSettings({nondefault, {.35f, {}}});
             const auto graphicsReset = settingsClick(1130, 655);
@@ -947,7 +956,7 @@ int main(int argc, char** argv) {
             require(graphicsReset.audio.volume == .35f, "Reset Graphics must preserve the audio volume");
             require(graphics.fullscreen && graphics.resolution == 1 && graphics.distantScenery == viewer::distantSceneryShortcutIndex && !graphics.sceneryAtlas &&
                     graphics.shadowCasters == viewer::ShadowCasters::Objects && !graphics.skipHighestDetail &&
-                    !graphics.ambientOcclusion && graphics.worldShadingCache,
+                    !graphics.ambientOcclusion && graphics.worldShadingCache && graphics.predictiveScenery && graphics.gpuQueueLimit == 0,
                     "Reset to defaults must restore every graphics control and publish one complete change");
             hud.pointerMove(95.f / 1280, 225.f / 720);
             hud.pointerButton(0, true); hud.pointerButton(0, false);

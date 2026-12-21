@@ -16,6 +16,8 @@ RuntimeGraphicsSettings::RuntimeGraphicsSettings(GLFWwindow* window, Renderer& r
     settings_.skipHighestDetail = renderer.skipHighestDetail();
     settings_.ambientOcclusion = renderer.ambientOcclusionEnabled();
     settings_.sceneryAtlas = renderer.sceneryAtlasEnabled();
+    settings_.predictiveScenery = renderer.predictiveSceneryEnabled();
+    settings_.gpuQueueLimit = renderer.frameQueue().limit();
     settings_.worldShadingCache = renderer.worldShadingCacheEnabled();
     settings_.distantScenery = distantSceneryDisabledIndex;
     if (renderer.distantSceneCacheEnabled())
@@ -39,6 +41,8 @@ void RuntimeGraphicsSettings::apply(const GraphicsSettings& next) {
         renderer_.setDistantSceneCache(next.distantScenery != distantSceneryDisabledIndex);
     }
     renderer_.setSceneryAtlas(next.sceneryAtlas);
+    renderer_.setPredictiveScenery(next.predictiveScenery);
+    renderer_.frameQueue().setLimit(next.gpuQueueLimit);
     renderer_.setWorldShadingCache(next.worldShadingCache, model_);
     renderer_.setShadowCasters(next.shadowCasters);
     renderer_.setSkipHighestDetail(next.skipHighestDetail);

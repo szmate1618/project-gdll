@@ -549,7 +549,8 @@ void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const gl
                                            scenery, distantSceneDistance_, atlasActive_ ? &atlas_->town() : nullptr};
         const auto stats = buildingVisibility_.query(view, visibleScene_, buildingCameraVisibility_);
         extraBatchSources = stats.extraSources;
-        sceneStats_.horizonBatches = stats.hiddenBatches;
+        // A wide capture can be followed by a separate foreground query.
+        sceneStats_.horizonBatches += stats.hiddenBatches;
     } else if (atlasActive_)
         atlas_->town().query(projectionView, visibleScene_);
     else if (sceneCulling_ || forestViewRange_)
@@ -813,8 +814,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const SceneDepthScope depthScope(clipControl_, sceneDepthMode_ == SceneDepthMode::Reversed32);
     const auto gpuProjection = sceneProjection(camera, float(width_) / float(height_));
     if (gpuBuildings_) gpuBuildings_->begin(gpuProjection * view);
-    // Each linked program owns its uniforms. The distant capture and live
-    // foreground use the same camera matrices on a refresh frame.
+    // Initialize every linked program with the live camera. Only an expanded
+    // distant capture temporarily overrides these matrices.
     const auto prepareCameraProgram = [&] {
         applyBasicSamplersAndVisibility();
         // Both ripple phases repeat after 20 pi seconds.
@@ -915,15 +916,16 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         !staticChunks_.empty() && sceneDraws_.front().terrain && staticChunks_[0] &&
         hasDistantChunks(*staticChunks_[0], projectionView, camera.position());
     const bool canMask = deferTown && sceneryOcclusion_ && terrainHorizon_->completeGrid();
-    const auto gatherCachedTown = [&](const TerrainHorizon* ridge, const HorizontalVisibilityRange* live,
+    const auto gatherCachedTown = [&](const glm::mat4& query, const TerrainHorizon* ridge,
+                                      const HorizontalVisibilityRange* live,
                                       SceneryOcclusion* scenery = nullptr) {
-        gatherVisibleSceneDraws(projectionView, camera.position(), projection, nullptr, ridge, live, scenery);
+        gatherVisibleSceneDraws(query, camera.position(), projection, nullptr, ridge, live, scenery);
         if (cachedTerrainShader_ && canSpecializeTerrain()) prepareTownShader(true);
         if (!opaqueScene_.empty() || !transparentScene_.empty() || (partitionedScenery_ && !nearOpaqueScene_.empty()))
             prepareTownShader();
         selectBasicShader();
     };
-    if (cacheRequested && !deferTown) gatherCachedTown(nullptr, nullptr);
+    if (cacheRequested && !deferTown) gatherCachedTown(projectionView, nullptr, nullptr);
     const bool cache = cacheRequested && (deferTown || hasDistantStatic(camera, projection));
     const auto previousTrees = treeStats_.visible; // A wide capture replaces these counters.
     const double cacheSeconds = presentationSeconds ? *presentationSeconds :
@@ -932,6 +934,11 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         if (!distantCache_) distantCache_ = std::make_unique<DistantSceneCache>(shaderDirectory_);
         distantCache_->setAdaptive(adaptiveScenery_);
         distantCache_->setDistance(distantSceneDistance_);
+        // The extra margin needs independent, unrestricted visibility and
+        // shaders that can temporarily use the capture camera.
+        distantCache_->allowPrediction(adaptiveScenery_ && predictiveScenery_ && deferTown && !sceneryOcclusion_ &&
+            !gpuTreesActive_ && !gpuBuildings_ && !vegetationCache_ && waterImmersion_ == 0 &&
+            !(wetAsphalt_ && weather_.roadWetness > 0) && lighting.lightning.brightness == 0);
         // An incomplete background is safe only while the same foreground
         // proof applies. This also handles entering a portal or a restricted view.
         if (sparseCapture_ && (!canMask || !sceneryOcclusion_->reusable(camera.position(),projection)))
@@ -939,6 +946,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         distantCache_->update(camera, projection, width_, height_, cacheSeconds,
             [&](const glm::mat4& captureView, const glm::mat4& captureProjection) {
                 sparseCapture_=false;
+                const bool expanded = distantCache_->stats.expanded;
                 if (deferTown) {
                     if (canMask) {
                         sparseCapture_=sceneryOcclusion_->prepare(sceneVisibility_,*terrainHorizon_,camera.position(),
@@ -948,17 +956,26 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                     // A crossing beyond the split plus one chunk diagonal
                     // is guaranteed to belong to the capture, never the foreground.
                     const double start = distantSceneDistance_ + staticChunks_[0]->maxHorizontalSpan + .1;
-                    const bool ridge = terrainHorizon_->prepare(camera.position(), camera.direction(), start);
-                    gatherCachedTown(ridge ? terrainHorizon_ : nullptr, nullptr, sparseCapture_ ? sceneryOcclusion_ : nullptr);
+                    const auto forward = expanded ? -glm::vec3(glm::transpose(captureView)[2]) : camera.direction();
+                    const bool ridge = terrainHorizon_->prepare(camera.position(), forward, start);
+                    gatherCachedTown(expanded ? captureProjection * captureView : projectionView,
+                                     ridge ? terrainHorizon_ : nullptr, nullptr, sparseCapture_ ? sceneryOcclusion_ : nullptr);
                 }
                 selectBasicShader();
                 materialState_.reset();
                 staticPass_ = StaticPass::Far;
                 sceneStats_.drawCalls = 0;
-                // A deferred town query has a single unrestricted camera list.
-                // Keep its foreground chunks only for this frame's second pass.
-                shareChunkSelection_ = partitionedScenery_ || (deferTown && !sceneryOcclusion_);
-                drawStaticScene(captureView, captureProjection, gpuProjection);
+                // Share lists only for identical views. Keep the active depth
+                // convention when widening the GPU projection.
+                shareChunkSelection_ = !expanded && (partitionedScenery_ || (deferTown && !sceneryOcclusion_));
+                auto captureGpu = gpuProjection;
+                if (expanded) {
+                    captureGpu[0][0] = captureProjection[0][0];
+                    captureGpu[1][1] = captureProjection[1][1];
+                    setSpecializedSceneryMatrices(captureView, captureGpu);
+                }
+                drawStaticScene(captureView, captureProjection, captureGpu, projection);
+                if (expanded) setSpecializedSceneryMatrices(view, gpuProjection);
                 if (partitionedScenery_) opaqueScene_.swap(nearOpaqueScene_);
                 if (sparseCapture_) {
                     const auto& stats=sceneryOcclusion_->stats;
@@ -969,11 +986,11 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                 distantCache_->stats.drawCalls += sceneStats_.drawCalls + treeStats_.drawCalls + forestStats_.drawCalls + cropStats_.drawCalls;
             });
         distantStats_ = distantCache_->stats;
-        if (deferTown && !distantStats_.refreshed) {
+        if (deferTown && (!distantStats_.refreshed || distantStats_.expanded)) {
             // The split is anchored at the capture, even as the camera moves.
             const auto eye = distantCache_->origin();
             const HorizontalVisibilityRange live{{eye.x,eye.z}, distantSceneDistance_};
-            gatherCachedTown(nullptr, &live);
+            gatherCachedTown(projectionView, nullptr, &live);
         }
         sceneStats_.drawCalls = 0;
         forestStats_.volumes = forestStats_.drawCalls = 0;
@@ -1027,8 +1044,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     } else if (atlas_) {
         atlas_->invalidate();
     }
+    const bool reuseCaptureSelection = cache && distantStats_.refreshed && !distantStats_.expanded;
     if (vegetationStats_.active)
-        drawCachedVegetation(projectionView,cache && distantStats_.refreshed);
+        drawCachedVegetation(projectionView, reuseCaptureSelection);
     std::vector<VehicleGlass> deferredGlass;
     const auto prepareSurface = [&](const SurfaceBuffer::Program& program) {
         bindBasicProgram(program.id, program.uniforms);
@@ -1076,7 +1094,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     BeforeTerrain early;
     const auto drawVegetation = [&](bool trees, bool volumes) {
         if (trees) drawTrees(nearQuery, false, cameraVisibility_, vegetationOcclusion,
-                             cache && distantStats_.refreshed && !restrictedView);
+                             reuseCaptureSelection && !restrictedView);
         if (volumes) drawForests(nearQuery, false, cameraVisibility_.forests, vegetationOcclusion);
     };
     const auto drawEarlyVegetation = [&](bool trees, bool volumes) {

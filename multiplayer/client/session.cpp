@@ -579,6 +579,8 @@ struct Graphics {
         renderer->setAtmosphere(atmosphere);
         in.distantSceneCache = options.distantSceneCache;
         renderer->setSceneryAtlas(options.graphics.sceneryAtlas);
+        renderer->setPredictiveScenery(options.graphics.predictiveScenery);
+        renderer->frameQueue().setLimit(options.graphics.gpuQueueLimit);
         renderer->setDistantSceneCache(in.distantSceneCache);
         renderer->setDistantSceneDistance(viewer::distantSceneryDistances[options.graphics.distantScenery]);
         renderer->setShadowCasters(options.graphics.shadowCasters);
@@ -1250,9 +1252,11 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             }
             int width,height; glfwGetFramebufferSize(graphics.window,&width,&height);
             if (width>0 && height>0) {
+                graphics.renderer->frameQueue().waitForSlot();
                 glBindFramebuffer(GL_FRAMEBUFFER,0); glViewport(0,0,width,height);
                 glClearColor(.13f,.14f,.15f,1); glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
                 graphics.briefing->draw(missionStatus,self,width,height);
+                graphics.renderer->frameQueue().markSubmitted();
                 glfwSwapBuffers(graphics.window);
                 if (missionStatus.revision && !showingBriefingTitle) {
                     glfwSetWindowTitle(graphics.window, "Godollo | Mission briefing");
@@ -1502,6 +1506,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 const float renderAspect = float(renderWidth) / renderHeight;
                 intervalSimulationSeconds += std::chrono::duration<double>(Clock::now() - simulationStart).count();
                 auto& renderer = *graphics.renderer;
+                renderer.frameQueue().waitForSlot();
                 renderer.setPlayerAttributes(ownState.attributes);
                 graphics.birds->setPlayerAttributes(ownState.attributes);
                 renderer.setFlashlight(in.flashlight);
@@ -1702,7 +1707,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 intervalRenderSeconds += std::chrono::duration<double>(Clock::now() - renderStart).count();
                 graphics.gpuTimer->end();
                 // Presentation and VSync waits stay outside the render timers.
-                renderer.present(width, height); glfwSwapBuffers(graphics.window);
+                renderer.present(width, height);
+                renderer.frameQueue().markSubmitted();
+                glfwSwapBuffers(graphics.window);
                 viewer::Renderer::checkErrors("multiplayer frame");
                 if (!intervalFrames) titleTime = clockNow;
                 ++intervalFrames;

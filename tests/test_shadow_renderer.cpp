@@ -268,6 +268,22 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     require(graphics.settings().fullscreen && !glfwGetWindowMonitor(window), "Hidden fullscreen must not occupy a monitor");
     settings.fullscreen = false; graphics.apply(settings);
     require(glfwGetCurrentContext() == window, "Changing display settings must preserve the GL context");
+    auto& queue = renderer.frameQueue();
+    require(settings.gpuQueueLimit == 0 && settings.predictiveScenery, "Unexpected scenery or queue defaults");
+    settings.predictiveScenery = false;
+    for (const int limit : {3, 1, 2, 0, 3}) {
+        settings.gpuQueueLimit = limit;
+        graphics.apply(settings);
+        require(queue.limit() == limit && !renderer.predictiveSceneryEnabled(), "Pacing must apply live");
+        // Wrap the fence ring and change the limit with frames outstanding.
+        for (int i = 0; i < 7; ++i) {
+            queue.waitForSlot();
+            glClear(GL_COLOR_BUFFER_BIT);
+            queue.markSubmitted();
+            glFlush();
+        }
+    }
+    viewer::Renderer::checkErrors("live frame queue changes");
     settings.sceneryAtlas = true;
     settings.distantScenery = 0;
     graphics.apply(settings);
@@ -277,6 +293,7 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     require(renderer.worldShadingCacheEnabled(), "F7 must leave nearby shading enabled");
     graphics.syncDistantScenery(true);
     require(renderer.distantSceneCacheEnabled() && renderer.sceneryAtlasEnabled(), "F7 must restore the selected cache");
+    require(queue.limit() == 3 && !renderer.predictiveSceneryEnabled(), "F7 must preserve queue and prediction settings");
     settings = graphics.settings();
     settings.worldShadingCache = false;
     graphics.apply(settings);
@@ -286,6 +303,7 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     const auto restored = graphics.settings();
     require(restored.fullscreen && restored.resolution == 1 && restored.distantScenery == viewer::distantSceneryShortcutIndex &&
             renderer.distantSceneCacheEnabled() && !renderer.sceneryAtlasEnabled() && renderer.worldShadingCacheEnabled() &&
+            renderer.predictiveSceneryEnabled() && queue.limit() == 0 &&
             restored.shadowCasters == viewer::ShadowCasters::Objects && !restored.skipHighestDetail,
             "Reset must apply every graphics default");
     if (switchDisplay) {

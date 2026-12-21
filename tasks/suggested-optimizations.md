@@ -6,6 +6,8 @@ results, and the existing corpse ownership/invalidation contract.
 
 The [experimental Vulkan renderer plan](vulkan-renderer.md) covers the
 separate scenery viewer, feature gaps and future comparisons with OpenGL.
+The [everyday rendering proposal](renderer-throughput.md) targets slow
+frames during play and keeps the 100,000-zombie capacity check separate.
 
 Already implemented: an explicit corpse-ID list for door activation,
 synchronization and counting; incremental renderer preparation for changed
