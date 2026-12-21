@@ -1,4 +1,5 @@
 #include "zombie_wound_surface.hpp"
+#include "zombie_animation_cache.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -146,20 +147,24 @@ AnimatedModel zombieWoundClosureModel(const AnimatedModel& asset, const ZombieWo
         if (glm::dot(normal,normal)>1e-16f)
             for (std::size_t v=i; v<i+3; ++v) primitive.vertices[v].normal = glm::normalize(normal);
     }
-    animation.frames.reserve(asset.totalFrameCount() * primitive.vertices.size());
-    for (std::size_t frame=0; frame<asset.totalFrameCount(); ++frame)
-        for (const auto& triangle : geometry.closures) {
-            std::array<AnimationVertex,3> vertices;
-            for (int i=0; i<3; ++i) {
-                const auto& source = triangle[i];
-                vertices[i] = asset.animation[source.primitive].frames[frame*asset.model.primitives[source.primitive].vertices.size()+source.vertex];
+    if (asset.preparedAnimation) {
+        result.preparedAnimation = preparedWoundClosure(asset);
+    } else {
+        animation.frames.reserve(asset.totalFrameCount() * primitive.vertices.size());
+        for (std::size_t frame=0; frame<asset.totalFrameCount(); ++frame)
+            for (const auto& triangle : geometry.closures) {
+                std::array<AnimationVertex,3> vertices;
+                for (int i=0; i<3; ++i) {
+                    const auto& source = triangle[i];
+                    vertices[i] = asset.animation[source.primitive].frames[frame*asset.model.primitives[source.primitive].vertices.size()+source.vertex];
+                }
+                const auto normal = glm::cross(glm::vec3(vertices[1].position-vertices[0].position),glm::vec3(vertices[2].position-vertices[0].position));
+                for (auto vertex : vertices) {
+                    if (glm::dot(normal,normal)>1e-16f) vertex.normal = glm::vec4(glm::normalize(normal),0);
+                    animation.frames.push_back(vertex);
+                }
             }
-            const auto normal = glm::cross(glm::vec3(vertices[1].position-vertices[0].position),glm::vec3(vertices[2].position-vertices[0].position));
-            for (auto vertex : vertices) {
-                if (glm::dot(normal,normal)>1e-16f) vertex.normal = glm::vec4(glm::normalize(normal),0);
-                animation.frames.push_back(vertex);
-            }
-        }
+    }
     result.model.primitives.push_back(std::move(primitive));
     result.animation.push_back(std::move(animation));
     return result;

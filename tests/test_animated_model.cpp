@@ -1,4 +1,5 @@
 #include "animated_model.hpp"
+#include "zombie_animation_cache.hpp"
 
 #include <json.hpp>
 
@@ -373,6 +374,28 @@ void testInterpolation(Files& files) {
         "Baked reflected geometry must retain front-face winding consistent with normals");
 }
 
+void testUploadFormats() {
+    viewer::AnimatedModel asset;
+    asset.frameCount = 2;
+    asset.model.primitives.resize(1);
+    asset.model.primitives[0].vertices.resize(3);
+    asset.animation.resize(1);
+    auto& frames = asset.animation[0].frames;
+    for (float y : {0.f, 1.f})
+        for (float x : {0.f, 1.f, 0.f}) frames.push_back({{x, y, 0, 1}, {0, 0, 1, 0}});
+    const auto indexed = viewer::zombieAnimationUpload(asset, 0, false);
+    require(indexed.positionsPerFrame == 2 && indexed.positionIndices == std::vector<std::uint16_t>{0, 1, 0} &&
+            !indexed.fullPrecision && indexed.texels.size() == 64, "Shared tracks must retain the vertex remap");
+    const auto cut = viewer::zombieAnimationUpload(asset, 0, true);
+    require(!cut.positionsPerFrame && cut.positionIndices.empty() && !cut.fullPrecision && cut.texels.size() == 72,
+            "Severed meshes must retain paired samples");
+    frames[0].position.x = 70000;
+    const auto full = viewer::zombieAnimationUpload(asset, 0, false);
+    require(!full.positionsPerFrame && full.fullPrecision && full.texels.size() == 144 &&
+            !std::memcmp(full.texels.data(), &frames[0].position.x, sizeof(float)),
+            "Out-of-range samples must reach the texture buffer as exact floats");
+}
+
 void testLocomotionClips(Files& files) {
     Fixture fixture;
     fixture.track("idle", 0, "translation", {0, 1}, {0, 0, 0, 0, 0, 0});
@@ -396,7 +419,8 @@ void testLocomotionClips(Files& files) {
     auto left = walk; left["name"] = "Zombie@attack_left_70f";
     auto right = run; right["name"] = "Zombie@attack_right_70f";
     fixture.document["animations"] = Json::array({idle, walk, run, left, right});
-    const auto attacks = viewer::loadZombieModel(files.write("attacks", fixture));
+    const auto attackPath = files.write("attacks", fixture);
+    const auto attacks = viewer::loadZombieModel(attackPath);
     require(attacks.attackLeftClip && attacks.attackRightClip && !attacks.attackLeftClip->loop && !attacks.attackRightClip->loop,
         "Authored attacks must load as non-looping clips");
     require(attacks.attackLeftClip->frameCount == 31 && attacks.attackRightClip->frameCount == 61 &&
@@ -407,6 +431,15 @@ void testLocomotionClips(Files& files) {
     require(near(endpoint[0][3].y, 3), "Attack endpoint wrapped or used the random locomotion phase");
     require(near(attacks.animation[0].frames[(151 - 1) * 3].position.y, 3),
         "Baked attack vertices omitted the exact final pose");
+    const auto rig = viewer::loadZombieRig(attackPath, false, {attacks.model.boundsMin, attacks.model.boundsMax});
+    require(rig.animation.at(0).frames.capacity() == 0 && rig.boneFrames == attacks.boneFrames &&
+            rig.totalFrameCount() == attacks.totalFrameCount() &&
+            rig.walkClip && rig.walkClip->boneFrames == attacks.walkClip->boneFrames &&
+            rig.runClip && rig.runClip->boneFrames == attacks.runClip->boneFrames &&
+            rig.attackLeftClip && rig.attackRightClip && rig.attackLeftClip->firstFrame == 120 &&
+            rig.attackRightClip->firstFrame == 151 && !rig.attackRightClip->loop &&
+            viewer::sampleAnimatedPose(rig, 100, .8f, &*rig.attackLeftClip) == endpoint,
+            "Prepared animation must retain full-precision gameplay poses without CPU vertex frames");
     fixture.document["animations"] = Json::array({idle});
     const auto idleOnly = viewer::loadZombieModel(files.write("idle-only", fixture));
     require(!idleOnly.walkClip && !idleOnly.runClip, "Idle-only custom assets must still load");
@@ -474,6 +507,7 @@ int main(int argc, char** argv) {
         testSharedFrameTiming();
         testInterpolation(files);
         testValidation(files);
+        testUploadFormats();
         testLocomotionClips(files);
         if (argc > 1) {
             const auto model = viewer::loadIdleModel(argv[1], argc > 2 ? argv[2] : "");

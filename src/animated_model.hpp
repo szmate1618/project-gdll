@@ -6,9 +6,12 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 
 namespace viewer {
+
+struct PreparedZombieAnimation;
 
 // Canonical FP32 baked samples in asset scene-space meters, before the zombie's
 // instance/world transform. GPU packing is separate from this representation.
@@ -71,6 +74,9 @@ struct AnimatedModel {
     // Asset scene-space meters, before instance transforms or FP16 expansion.
     // Retained when CPU vertex frames are released after GPU upload.
     std::optional<VisibilityBounds> bakedBounds;
+    // On a prepared client the vertex frames live on disk until GPU upload.
+    // Bone matrices and bind geometry still come from the original rig.
+    std::shared_ptr<const PreparedZombieAnimation> preparedAnimation;
     std::size_t totalFrameCount() const;
 };
 
@@ -85,6 +91,9 @@ AnimatedModel loadIdleModel(const std::filesystem::path& path,
 // Also bake optional walk/run and left/right attack clips. Missing clips retain idle playback; malformed
 // or ambiguous matching clips fail loading rather than silently being ignored.
 AnimatedModel loadZombieModel(const std::filesystem::path& path);
+// For verified prepared animation only. Sample the identical CPU poses and
+// retain mesh winding, using the offline idle extent for normalization.
+AnimatedModel loadZombieRig(const std::filesystem::path& path, bool severed, const VisibilityBounds& idle);
 // Quadruped clips: idle, walk, optional run and a single non-looping attack.
 AnimatedModel loadDogModel(const std::filesystem::path& path);
 

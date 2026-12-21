@@ -8,8 +8,9 @@ __pycache__/
 config.local.json
 /userdata/
 
-# Prepared GPU texture caches beside the original vegetation assets
+# Generated vegetation, animation and map files beside their sources
 *.vegetation/
+*.glb.zanim
 *.glb.zst
 
 # Downloaded data and generated scene output

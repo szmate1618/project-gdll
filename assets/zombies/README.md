@@ -51,10 +51,18 @@ joint-hit definitions keep their geometry: preparation refreshes their source
 hash only after reproducing the exact former three-clip GLB they describe.
 Other stale collision definitions still fail validation.
 
+After preparing all GLBs, LoDs and severed meshes, build
+`cmake --build build --target prepare_zombie_animations` and run
+`.venv/bin/python tools/prepare_runtime_assets.py --animations-only`.
+The [client animation cache](../../docs/ASSET_COMPRESSION.md#zombie-animation)
+is optional. Repeat the bake after replacing a GLB or changing the GPU format.
+The multiplayer packager includes verified `.glb.zanim` files automatically.
+
 The viewer and graphical multiplayer client upload the shared vertex animations
 once, including animated cavity closures for the original and severed meshes.
-They then call `ZombieLayer::releaseAnimationVertices()` to free CPU vertex frames
-and their spare allocation capacity for every mesh level. Bone frames, bind
+On a cache hit the client decompresses one primitive at a time for upload.
+For meshes baked at startup, `ZombieLayer::releaseAnimationVertices()` then
+frees CPU vertex frames and their spare capacity for every level. Bone frames, bind
 geometry and skin weights remain available for attacks, hit tests and ragdolls.
 Previously visible zombies within 16 m crossfade between locomotion/idle clips
 and out of physical attacks over 180 ms. These brief transitions blend local

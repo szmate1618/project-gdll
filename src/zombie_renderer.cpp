@@ -7,6 +7,7 @@
 #include "zombie_animation.hpp"
 #include "zombie_animation_blend.hpp"
 #include "zombie_animation_buffer.hpp"
+#include "zombie_animation_cache.hpp"
 #include "zombie_lod.hpp"
 #include "zombie_bounds.hpp"
 #include "zombie_wound_surface.hpp"
@@ -179,8 +180,6 @@ void Renderer::uploadZombies(const ZombieLayer& zombies) {
         // transforms the bind box through the palette before using it below.
         for (const auto& instance : batch.staging)
             batch.instanceBounds.push_back(transformedBounds(batch.animationBounds, instance.transform));
-        batch.cameraInstances.reserve(batch.staging.size());
-        batch.shadowInstances.reserve(batch.staging.size());
         batch.poseBounds.assign(batch.staging.size(), batch.animationBounds);
         batch.poseVersions.resize(batch.staging.size());
         batch.livePoses.resize(batch.staging.size());
@@ -255,14 +254,12 @@ void Renderer::uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry&
     geometry.skinningBoneCount = static_cast<GLint>(source.skeleton.size());
     geometry.frameCount = static_cast<GLint>(source.frameCount);
     geometry.count = static_cast<GLsizei>(capacity);
-    geometry.cameraInstances.reserve(capacity);
-    geometry.shadowInstances.reserve(capacity);
     if (severed) uploadModel(shadedZombieCut(source.model), geometry.model, nullptr, shared);
     else uploadModel(source.model, geometry.model, nullptr, shared);
+    // All variants share the same population. Let their CPU lists grow with
+    // visibility so unused meshes cannot retain pages from animation decoding.
+    // Both dog and zombie draws orphan the GL store before their first write.
     glGenBuffers(1, &geometry.instanceBuffer);
-    glBindBuffer(GL_ARRAY_BUFFER, geometry.instanceBuffer);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(capacity * sizeof(ZombieGPUInstance)),
-                 nullptr, GL_STREAM_DRAW);
     geometry.animationBuffers.resize(geometry.model.meshes.size());
     geometry.animationTextures.resize(geometry.model.meshes.size());
     geometry.skinningBuffers.resize(geometry.model.meshes.size());
@@ -274,20 +271,12 @@ void Renderer::uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry&
         if (mat.alphaMode == "BLEND")
             throw std::runtime_error("Instanced zombies require opaque or alpha-mask materials");
         const auto count = source.model.primitives[p].vertices.size();
-        const auto& frames = source.animation[p].frames;
         const auto& skinning = source.animation[p].skinning;
-        const auto frameCount = source.totalFrameCount();
-        if (count == 0 || count > static_cast<std::size_t>(std::numeric_limits<GLint>::max()) || !frameCount ||
-            frames.size() / frameCount != count || frames.size() % frameCount != 0)
-            throw std::runtime_error("Invalid baked animation size");
-        // The second joint attribute can carry a position index in its upper
-        // half on small rigs. Leave the entire joint intact for larger rigs.
-        const auto indexed = !severed && source.skeleton.size() <= 65536
-            ? indexZombieAnimation(frames, count) : std::nullopt;
-        const auto limit = static_cast<std::size_t>(maximumTexels);
-        if (indexed ? indexed->texels.size() > limit : (frames.size() + 1) / 2 > limit / 3)
-            throw std::runtime_error("Zombie animation exceeds this GPU's texture buffer capacity or has invalid samples");
-        geometry.animationLayouts[p] = {static_cast<GLint>(count), indexed ? GLint(indexed->positionsPerFrame) : 0};
+        const auto upload = zombieAnimationUpload(source, p, severed);
+        const auto texelSize = upload.fullPrecision ? 16 : 8;
+        if (upload.texels.size() / texelSize > static_cast<std::size_t>(maximumTexels))
+            throw std::runtime_error("Zombie animation exceeds this GPU's texture buffer capacity");
+        geometry.animationLayouts[p] = {static_cast<GLint>(count), static_cast<GLint>(upload.positionsPerFrame)};
         geometry.skinningEnabled[p] = skinning.empty() ? 0 : 1;
         glBindVertexArray(mesh.vao);
         bindZombieInstances(geometry.instanceBuffer, 0);
@@ -315,10 +304,10 @@ void Renderer::uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry&
                                                  skinning[vertex].weights[6], skinning[vertex].weights[7]};
             }
         }
-        if (indexed) {
+        if (upload.positionsPerFrame) {
             for (std::size_t v = 0; v < count; ++v) {
                 auto& joint = skinVertices[v].joints0[1];
-                joint = (joint & 0xffffu) | (std::uint32_t(indexed->positionIndices[v]) << 16);
+                joint = (joint & 0xffffu) | (std::uint32_t(upload.positionIndices[v]) << 16);
             }
         }
         glGenBuffers(1, &geometry.skinningBuffers[p]);
@@ -341,17 +330,9 @@ void Renderer::uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry&
                               reinterpret_cast<const void*>(offsetof(SkinVertexGPU, weights1)));
         glGenBuffers(1, &geometry.animationBuffers[p]);
         glBindBuffer(GL_TEXTURE_BUFFER, geometry.animationBuffers[p]);
-        const auto upload = [](const auto& data) {
-            glBufferData(GL_TEXTURE_BUFFER, static_cast<GLsizeiptr>(data.size() * sizeof(data.front())),
-                         data.data(), GL_STATIC_DRAW);
-        };
-        GLenum format = GL_RGBA16F;
-        if (indexed) upload(indexed->texels);
-        else if (const auto packed = packZombieAnimation(frames)) upload(*packed);
-        else {
-            format = GL_RGBA32F;
-            upload(floatZombieAnimation(frames));
-        }
+        glBufferData(GL_TEXTURE_BUFFER, static_cast<GLsizeiptr>(upload.texels.size()),
+                     upload.texels.data(), GL_STATIC_DRAW);
+        const GLenum format = upload.fullPrecision ? GL_RGBA32F : GL_RGBA16F;
         glGenTextures(1, &geometry.animationTextures[p]);
         glBindTexture(GL_TEXTURE_BUFFER, geometry.animationTextures[p]);
         glTexBuffer(GL_TEXTURE_BUFFER, format, geometry.animationBuffers[p]);

@@ -17,6 +17,7 @@ from tools.package_multiplayer_assets import package_assets, main
 from src.asset_credits import ASSET_CREDIT_FILES, SOFTWARE_CREDIT_FILES
 from src.asset_pack_runtime import pack_instructions
 from src.map_compression import prepare_map
+from src.zombie_animation_preparation import animation_path
 
 
 def glb(document):
@@ -318,6 +319,27 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         mesh.write_bytes(glb({"extras": {"changed": True}}))
         with self.assertRaisesRegex(ValueError, "Stale fingerprint"):
             self.package()
+
+    def test_prepared_zombie_animations_match_source_and_mesh_role(self):
+        severed = self.write("assets/zombies/models/severed/leg.glb", glb({}))
+        self.json("assets/zombies/models/Zombie.hitboxes.json", {
+            "schema": "godollo.zombie_joint_hits", "version": 1, "source_sha256": self.digest(self.zombie),
+            "joints": [{"mesh": "severed/leg.glb", "mesh_sha256": self.digest(severed)}]})
+        lod = self.zombies / "lod1/Zombie.glb"
+        for model, role in [(self.zombie, b"B"), (lod, b"L"), (severed, b"S")]:
+            body = b"prepared" + role
+            animation_path(model).write_bytes(b"GDZA001" + role + self.digest(model).encode() +
+                                             hashlib.sha256(body).hexdigest().encode() + body)
+        self.write("assets/zombies/models/unused.glb.zanim", b"unreferenced")
+        self.package()
+        with zipfile.ZipFile(self.output) as archive:
+            self.assertEqual({name for name in archive.namelist() if name.endswith(".zanim")},
+                             {animation_path(p).relative_to(self.root).as_posix() for p in (self.zombie, lod, severed)})
+        good = animation_path(self.zombie).read_bytes()
+        for invalid in [animation_path(severed).read_bytes(), good[:8] + b"0"*64 + good[72:], good[:-1]]:
+            animation_path(self.zombie).write_bytes(invalid)
+            with self.assertRaisesRegex(ValueError, "Stale or corrupt zombie animation"):
+                self.package()
 
     def test_bone_capsule_resources_and_fingerprints(self):
         path = self.json("assets/zombies/models/Zombie.capsules.json", {

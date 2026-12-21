@@ -2,10 +2,13 @@
 import copy
 from pathlib import Path
 import struct
+import tempfile
 import unittest
 import numpy as np
 from src.glb import pack_glb, read_glb
 from src.zombie_lod import accessor_array, generate_lod
+from src.zombie_animation_preparation import BAKER, animation_path, prepare_animations
+from tools.package_multiplayer_assets import RuntimeAssets
 
 HELPER = Path(__file__).resolve().parents[1] / 'build/zombie_mesh_simplify'
 
@@ -52,6 +55,29 @@ def fixture():
 
 
 class ZombieLodTests(unittest.TestCase):
+    @unittest.skipUnless(BAKER.is_file(), 'Build prepare_zombie_animations first')
+    def test_animation_bake_round_trip_and_failed_republication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'a.glb'
+            source.write_bytes(fixture())
+            report = prepare_animations(RuntimeAssets(root), root)
+            # The open, head-weighted grid also has an animated wound closure.
+            self.assertEqual(report['animation_buffers'], 2)
+            cached = animation_path(source).read_bytes()
+            self.assertEqual(len(cached), report['animation_bytes'])
+            self.assertEqual(cached[:8], b'GDZA001B')
+            # A later mesh has no idle clip. Do not publish even the earlier
+            # valid staged replacement if baking the whole set fails.
+            document, binary = read_glb(source.read_bytes())
+            document['animations'][0]['name'] = 'other'
+            (root / 'b.glb').write_bytes(pack_glb(document, binary))
+            animation_path(source).write_bytes(b'previous')
+            with self.assertRaisesRegex(ValueError, 'Failed to bake'):
+                prepare_animations(RuntimeAssets(root), root)
+            self.assertEqual(animation_path(source).read_bytes(), b'previous')
+            self.assertFalse(animation_path(root / 'b.glb').exists())
+
     @unittest.skipUnless(HELPER.is_file(), 'Build zombie_mesh_simplify first')
     def test_smaller_mesh_preserves_rig_animation_and_skin_attributes(self):
         source = fixture()

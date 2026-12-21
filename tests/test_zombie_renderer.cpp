@@ -1,6 +1,7 @@
 #include "zombie_shooting_fixture.hpp"
 #include "renderer.hpp"
 #include "zombie_animation.hpp"
+#include "zombie_animation_cache.hpp"
 #include "zombie_animation_blend.hpp"
 #include "combat_camera_feedback.hpp"
 #include "zombie_lod.hpp"
@@ -1745,7 +1746,8 @@ void renderAnimationFloatFallbackAndLivePalette() {
     viewer::Renderer::checkErrors("float32 animation fallback and live palettes");
 }
 
-void renderAuthoredAssets(const std::filesystem::path& directory, const std::filesystem::path& screenshot) {
+void renderAuthoredAssets(const std::filesystem::path& directory, const std::filesystem::path& screenshot,
+                          bool prepared) {
     viewer::ZombieLayer layer;
     std::vector<std::filesystem::path> paths;
     for (const auto& entry : std::filesystem::directory_iterator(directory))
@@ -1793,7 +1795,15 @@ void renderAuthoredAssets(const std::filesystem::path& directory, const std::fil
                 }
             }
         }
-        layer.lodAssets.push_back(viewer::loadZombieLods(path, asset));
+        if (prepared) {
+            asset = viewer::loadClientZombieModel(path, viewer::ZombieMeshKind::base);
+            if (!asset.preparedAnimation) throw std::runtime_error("Missing prepared animation for " + path.string());
+            layer.lodAssets.push_back(viewer::loadZombieLods(path, asset, [](const std::filesystem::path& lod) {
+                auto model = viewer::loadClientZombieModel(lod, viewer::ZombieMeshKind::lod);
+                if (!model.preparedAnimation) throw std::runtime_error("Missing prepared animation for " + lod.string());
+                return model;
+            }));
+        } else layer.lodAssets.push_back(viewer::loadZombieLods(path, asset));
         layer.assets.push_back(std::move(asset));
     }
     viewer::Camera camera;
@@ -2150,9 +2160,9 @@ int main(int argc, char** argv) {
         } else if (mode == "--dismemberment") {
             if (argc < 3) throw std::runtime_error("--dismemberment requires one prepared character GLB");
             renderJointSeparations(argv[2], argc > 3 ? argv[3] : "");
-        } else if (mode == "--assets") {
+        } else if (mode == "--assets" || mode == "--prepared-assets") {
             if (argc < 3) throw std::runtime_error("--assets requires a model directory");
-            renderAuthoredAssets(argv[2], argc > 3 ? argv[3] : "");
+            renderAuthoredAssets(argv[2], argc > 3 ? argv[3] : "", mode == "--prepared-assets");
         } else if (mode != "--interiors") {
             const std::filesystem::path screenshot = argc > 2 ? argv[2] : "";
             if (mode != "--multiple-primitives") renderCrowd(1, mode == "--single-primitive" ? screenshot : "");

@@ -4,6 +4,7 @@
 #include "zombie_ragdoll_pose.hpp"
 #include "zombie_placement.hpp"
 #include "zombie_animation.hpp"
+#include "zombie_animation_cache.hpp"
 #include "zombie_bounds.hpp"
 #include "zombie_lod.hpp"
 #include "zombie_navigation.hpp"
@@ -719,8 +720,8 @@ ZombieLayer loadZombieLayer(const std::filesystem::path& source,
     // There is no reason to upload character variants that receive no instances.
     paths.resize(std::min(paths.size(), count));
     for (const auto& path : paths) {
-        auto asset = loadZombieModel(path);
-        result.dismembermentAssets.push_back(loadZombieDismemberment(path, asset));
+        auto asset = replica ? loadClientZombieModel(path, ZombieMeshKind::base) : loadZombieModel(path);
+        result.dismembermentAssets.push_back(loadZombieDismemberment(path, asset, replica));
         result.capsuleAssets.push_back(loadZombieHitCapsules(path, asset));
         const auto low = asset.model.boundsMin, high = asset.model.boundsMax;
         const float height = high.y - low.y;
@@ -737,7 +738,11 @@ ZombieLayer loadZombieLayer(const std::filesystem::path& source,
                                << " s, " << clip->frameCount << " samples\n";
         for (const auto& warning : asset.model.warnings)
             std::cerr << "Zombie asset warning: " << warning << '\n';
-        result.lodAssets.push_back(loadZombieLods(path, asset));
+        const auto clientLod = [](const std::filesystem::path& lod) {
+            return loadClientZombieModel(lod, ZombieMeshKind::lod);
+        };
+        result.lodAssets.push_back(loadZombieLods(path, asset, replica ? +clientLod : loadZombieModel));
+        if (asset.preparedAnimation) std::cout << "  Using prepared zombie animation\n";
         std::cout << "  Reduced mesh levels: " << result.lodAssets.back().size() << '\n';
         result.assets.push_back(std::move(asset));
     }

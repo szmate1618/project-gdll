@@ -244,8 +244,8 @@ CI extracts it outside the checkout, checks two-client networking and packaged
 resource lookup, and renders the sample under Xvfb/Mesa software rendering.
 The real town is supplied separately with the
 [portable asset pack](multiplayer/README.md#portable-asset-pack). To bake the
-[Zstandard map and BC3 vegetation](docs/ASSET_COMPRESSION.md) from existing
-data, build the `prepare_vegetation` target and run
+[compressed map, BC3 vegetation and zombie animations](docs/ASSET_COMPRESSION.md)
+from existing data, build the `prepare_vegetation` and `prepare_zombie_animations` targets and run
 `.venv/bin/python tools/prepare_runtime_assets.py`. Then run
 `.venv/bin/python tools/package_multiplayer_assets.py` locally, extract its
 `build/godollo-assets.zip` into the application folder, then start

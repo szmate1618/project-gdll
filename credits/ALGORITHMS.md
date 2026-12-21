@@ -139,8 +139,11 @@ to preserve gaps between leaves.
 The baker and [reader](../src/vegetation_ktx.cpp) use Khronos
 [KTX-Software](https://github.com/KhronosGroup/KTX-Software/tree/v4.4.2)
 to store and retrieve complete BC3 mip chains. Yann Collet's
-[Zstandard](https://github.com/facebook/zstd) compresses the individual mip
-levels and the [published GLB](../src/map_compression.py) losslessly.
+[Zstandard](https://github.com/facebook/zstd) losslessly compresses each mip
+level, the [published GLB](../src/map_compression.py) and the
+[packed animation buffers](../tools/prepare_zombie_animations.cpp). One frame
+per primitive lets the [client](../src/zombie_animation_cache.cpp) inflate a
+single buffer for upload without holding the other poses in RAM.
 The [map reader](../src/compressed_map.cpp) preserves the original GLB
 fingerprint across storage formats.
 

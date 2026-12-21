@@ -1,4 +1,4 @@
-# Preparing the map and vegetation
+# Preparing the map, vegetation and zombie animation
 
 The Linux and Windows OpenGL clients use the same content ZIP. Rebuild the
 game before installing a pack that contains only compressed maps. Players
@@ -12,21 +12,24 @@ vegetation. The following commands preserve the original files and placements.
 
 ```sh
 .venv/bin/python -m pip install -r requirements.txt
-cmake --build build --parallel 4 --target prepare_vegetation
+cmake --build build --parallel 4 --target prepare_vegetation prepare_zombie_animations
 .venv/bin/python tools/prepare_runtime_assets.py
 .venv/bin/python tools/package_multiplayer_assets.py
 ```
 
 For a Visual Studio build use `cmake --build build --config Release --target
-prepare_vegetation` and the Python interpreter from the Windows environment.
-Use `--baker PATH` for another build directory. The CPU baker needs no GL
-context. Both the baker and game use the same KTX2 reader.
+prepare_vegetation prepare_zombie_animations` and the Python interpreter from
+the Windows environment. Use `--baker PATH` and `--animation-baker PATH` for
+another build directory. Both tools run without a graphics context.
 
 * The default input is `output/godollo.glb` with `--vegetation osm-tuned2`.
   Use the same vegetation preset for baking and packaging.
 * Run the preparation command with `--map PATH.glb` for another level.
   Add `--vegetation none` for a map alone, for example when different maps
   share the same tree and forest sources.
+* The default run bakes installed GLBs under `assets/zombies/models`.
+  Use `--no-zombies` to skip this step or `--animations-only` to run it
+  separately. Use the same `--zombies PATH` for custom models and packaging.
 * Full map generation publishes a verified `.glb.zst` alongside the GLB.
   [Tree preparation](TREES.md) also bakes textures when the native tool is
   built. Rerun the explicit preparation command after editing existing assets.
@@ -70,7 +73,32 @@ and releases the temporary pixels. The multiplayer server builds this index
 from source data. The joined client needs only the rendering assets. The
 experimental Vulkan viewer continues to load the original vegetation images.
 
+## Zombie animation
+
+The [animation baker](../tools/prepare_zombie_animations.cpp) follows the
+same GLBs, LoD levels and joint manifests as the packager. It samples all
+clips and generates the wound closures for original and severed meshes.
+Each `.glb.zanim` file holds the original idle extent used for spawn height,
+the extent of all poses for visibility, and one independent Zstandard level 3
+frame per GPU buffer. Each frame contains the [existing GPU layout](benchmarks/zombie-animation-layouts-2026-12-21.md)
+and any shared-position indices. This preserves the paired and FP32 fallback
+formats. The baker decodes each buffer through the client reader and compares
+the bytes, indices, bounds and gameplay poses before publishing the set.
+
+The [client loader](../src/zombie_animation_cache.cpp) checks the version,
+mesh role, source and payload SHA-256, frame counts and closure topology.
+It retains offsets for GPU upload. Each decoded buffer is released after
+upload. The client still loads bind geometry, weights and textures from the
+original GLB and samples full-precision bone transforms for gameplay. The
+server, standalone viewer and client fallback use the original source path.
+Missing or stale files fall back per mesh, with a warning for invalid files.
+The packager rejects stale files. Prepared bytes stay outside the multiplayer
+fingerprint. Bump the format version when changing clip sampling, closure
+geometry or packing in a way that invalidates existing files.
+
 ## Client measurements
+
+### Map and vegetation
 
 Local Release build on Linux, Radeon 660M, Mesa 24.2.8, 1280×720. The client
 joined a private server running the original Gödöllő map with 100 outdoor
@@ -95,3 +123,45 @@ Across 35 matched camera views the mean absolute RGB channel change was
 0.98 on a 0–255 scale. Depth changed at 0.19% of pixels, including leaf edges.
 The same session fingerprint was observed with the prepared pack and with
 damaged texture copies that exercised the fallback.
+
+### Zombie animation and draw buffers
+
+The client ran on the same Linux Radeon 660M at 1280×720. The baseline was
+`a29ba893`, with the compressed map and BC3 vegetation already enabled.
+Each build joined the same separate loopback server three times with 100
+outdoor zombies and twice with 100,000. Both populations had another 10,000
+interior slots. The test used the packaged town, all ten rigs, the
+`osm-tuned2` preset, noon lighting and a spawn at (−526.465, 296.095).
+The server ran first and its memory and startup time are excluded.
+
+Time starts at client launch. Ready is the client's `Scene ready` log entry.
+Spawn includes renderer initialization and the network join. Peak is the
+kernel's process high-water mark over the entire run. Gameplay is the median
+RSS from 3 seconds after spawn until 0.2 seconds before the end of each
+12-second bot session. Each table entry averages the runs. Driver memory
+can overlap process RSS. These are local runs with filesystem caching enabled.
+
+| Outdoor zombies | Client build | Ready (s) | Spawn (s) | Peak RSS (MiB) | Gameplay RSS (MiB) | Driver (MiB) |
+|---:|---|---:|---:|---:|---:|---:|
+| 100 | Original | 11.68 | 15.20 | 2572.7 | 1631.7 | 1061.0 |
+| 100 | Prepared animation | 9.99 | 12.68 | 1617.0 | 1617.0 | 1060.9 |
+| 100 | Prepared animation and on-demand draw buffers | 9.95 | 12.63 | 1571.0 | 1571.0 | 1034.4 |
+| 100,000 | Original | 11.78 | 15.46 | 2800.2 | 1882.4 | 1364.0 |
+| 100,000 | Prepared animation | 10.01 | 12.88 | 1963.8 | 1963.5 | 1366.2 |
+| 100,000 | Prepared animation and on-demand draw buffers | 10.03 | 12.78 | 1677.8 | 1677.5 | 1146.3 |
+
+Offline baking removes the large temporary CPU vertex arrays. In the first
+implementation the 100,000-zombie gameplay RSS increased by 81 MiB. The
+[renderer](../src/zombie_renderer.cpp) reserved camera and shadow lists
+for the full population of each rig at every mesh level, severed part and
+wound closure. The final version grows these lists with actual visibility
+and waits until a mesh draws to allocate its GL instance store. Lists can
+still grow as more variants appear. The sampled pre-spawn RSS peaks fell
+from 2572.7 to 1535.1 MiB and from 2800.2 to 1635.3 MiB. The final builds
+reached their whole-process peaks during gameplay.
+
+The 140 files (10 original models, 30 LoDs and 100 severed meshes) add
+136.6 MiB on disk. All 350 uploaded buffers, including closures, round-tripped
+exactly. The original and prepared `test_zombie_renderer` captures matched
+byte for byte for idle, walking, running and ragdolls. The scene fingerprint
+matched across all builds for each population.

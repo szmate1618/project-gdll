@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
 from src.asset_credits import ASSET_CREDIT_FILES, SOFTWARE_CREDIT_FILES, map_credits, vegetation_credits
 from src.vegetation_selection import VEGETATION_PRESETS, vegetation_paths, forest_sources
 from src.vegetation_preparation import prepared_directory
+from src.zombie_animation_preparation import animation_path, verify_animation, zombie_sources
 from src.map_compression import compressed_path, verify_map
 from src.asset_pack_runtime import collect_navigation, pack_instructions
 from src.asset_pack_dogs import collect_dogs
@@ -181,41 +182,11 @@ def collect_assets(root, map_path, zombies, *, dogs=None, trees=True, forests=Tr
         assets.add(root / "assets/pigeon" / name)
     collect_level_assets(assets, map_path, trees=trees, forests=forests, vegetation=vegetation, write_credits=True)
     if zombies is not None:
-        models = sorted(zombies.glob("*.glb")) if zombies.is_dir() else [zombies]
-        if not models or (zombies.is_dir() and list(zombies.glob("*.gltf"))):
-            raise ValueError(f"Expected prepared GLB zombie models in {zombies}")
-        manifest_path = (zombies if zombies.is_dir() else zombies.parent) / "lods.json"
-        manifest = assets.document(manifest_path) if manifest_path.exists() else None
-        if manifest is not None and manifest["version"] != 1:
-            raise ValueError(f"Unsupported zombie LoD manifest: {manifest_path}")
-        for model in models:
-            assets.model(model)
-            capsules = model.with_suffix(".capsules.json")
-            if capsules.exists():
-                body_hits = assets.document(capsules)
-                if body_hits.get("schema") != "godollo.zombie_bone_capsules" or body_hits.get("version") != 1:
-                    raise ValueError(f"Unsupported zombie capsule manifest: {capsules}")
-                assets.add(model, body_hits["source_sha256"])
-            hitboxes = model.with_suffix(".hitboxes.json")
-            if hitboxes.exists():
-                hits = assets.document(hitboxes)
-                if hits.get("schema") != "godollo.zombie_joint_hits" or hits.get("version") != 1:
-                    raise ValueError(f"Unsupported zombie joint manifest: {hitboxes}")
-                assets.add(model, hits["source_sha256"])
-                for joint in hits["joints"]:
-                    mesh = assets.reference(model.parent, joint["mesh"])
-                    mesh.resolve().relative_to(model.parent.resolve())
-                    assets.model(mesh, joint["mesh_sha256"])
-            entry = manifest["models"].get(model.name) if manifest else None
-            if entry is None:
-                continue
-            assets.add(model, entry["source_sha256"])
-            if len(entry["levels"]) != 3:
-                raise ValueError(f"Expected three zombie LoDs for {model}")
-            for level in entry["levels"]:
-                lod = assets.reference(model.parent, level["path"])
-                lod.resolve().relative_to(model.parent.resolve())
-                assets.model(lod, level["sha256"])
+        for model, kind in zombie_sources(assets, zombies).items():
+            cache = animation_path(model)
+            if cache.is_file():
+                verify_animation(cache, kind, assets.files[model.resolve()])
+                assets.add(cache)
     if dogs is not None:
         collect_dogs(assets, dogs)
     # Visual assets are optional, with the same safe prototype fallback as the

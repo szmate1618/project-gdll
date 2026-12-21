@@ -437,7 +437,8 @@ bool hasTriangles(const tinygltf::Model& source, const tinygltf::Primitive& prim
     return false;
 }
 
-AnimatedModel bake(const tinygltf::Model& source, Model base, const std::string& requestedClip, bool loop = true) {
+AnimatedModel bake(const tinygltf::Model& source, Model base, const std::string& requestedClip,
+                   bool loop, const VisibilityBounds* preparedIdle) {
     const tinygltf::Animation* selected = nullptr;
     int bestMatch = 0;
     bool ambiguous = false;
@@ -539,7 +540,7 @@ AnimatedModel bake(const tinygltf::Model& source, Model base, const std::string&
                 bakedBytes += bytes;
                 output.model.draws.push_back({output.model.primitives.size(), glm::mat4(1.0f), node.name});
                 AnimatedPrimitive animated;
-                animated.frames.resize(vertices);
+                if (!preparedIdle) animated.frames.resize(vertices);
                 if (binding.skin >= 0) {
                     const auto& skin = at(skins, binding.skin, "skin");
                     animated.skinning.resize(primitive.vertices.size());
@@ -576,6 +577,9 @@ AnimatedModel bake(const tinygltf::Model& source, Model base, const std::string&
         }
         const auto world = worldTransforms(source, poses, parents);
         output.boneFrames.insert(output.boneFrames.end(), world.begin(), world.end());
+        // The offline bake already checked every sample for consistent winding.
+        // Only the first transform of each primitive is needed to recover it.
+        if (preparedIdle && frame != 0) continue;
         std::vector<std::vector<glm::mat4>> skinMatrices;
         for (const auto& skin : skins) {
             std::vector<glm::mat4> matrices;
@@ -605,6 +609,7 @@ AnimatedModel bake(const tinygltf::Model& source, Model base, const std::string&
                 const int sign = determinant < 0 ? -1 : 1;
                 if (orientation[p] && orientation[p] != sign) fail("Animation changes orientation within a primitive");
                 orientation[p] = sign;
+                if (preparedIdle) break;
                 const auto normal = glm::transpose(glm::inverse(basis)) * vertex.normal;
                 const float length = glm::length(normal);
                 if (!std::isfinite(length) || length < 1e-12f) fail("Animation produces an invalid normal");
@@ -613,6 +618,10 @@ AnimatedModel bake(const tinygltf::Model& source, Model base, const std::string&
                 output.model.boundsMax = glm::max(output.model.boundsMax, glm::vec3(position));
             }
         }
+    }
+    if (preparedIdle) {
+        output.model.boundsMin = preparedIdle->minimum;
+        output.model.boundsMax = preparedIdle->maximum;
     }
     for (std::size_t p = 0; p < output.model.primitives.size(); ++p) {
         if (orientation[p] < 0) {
@@ -757,7 +766,8 @@ std::vector<glm::mat4> sampleAnimatedPose(const AnimatedModel& model, double sec
 }
 
 namespace {
-AnimatedModel loadAnimated(const std::filesystem::path& path, const std::string& clipName, bool locomotion, bool dog = false) {
+AnimatedModel loadAnimated(const std::filesystem::path& path, const std::string& clipName, bool locomotion,
+                           bool dog = false, const VisibilityBounds* preparedIdle = nullptr) {
     try {
         auto model = loadModel(path);
         tinygltf::TinyGLTF loader;
@@ -768,11 +778,11 @@ AnimatedModel loadAnimated(const std::filesystem::path& path, const std::string&
         const bool loaded = binary ? loader.LoadBinaryFromFile(&source, &error, &warning, path.string()) :
             loader.LoadASCIIFromFile(&source, &error, &warning, path.string());
         if (!loaded) fail(error.empty() ? "Unable to parse animation data" : error);
-        auto output = bake(source, locomotion ? model : std::move(model), clipName);
+        auto output = bake(source, locomotion ? model : std::move(model), clipName, true, preparedIdle);
         if (locomotion) {
             const auto walk = locomotionName(source, false), run = locomotionName(source, true);
-            if (!walk.empty()) appendClip(output, bake(source, model, walk), output.walkClip);
-            if (!run.empty()) appendClip(output, bake(source, model, run), output.runClip);
+            if (!walk.empty()) appendClip(output, bake(source, model, walk, true, preparedIdle), output.walkClip);
+            if (!run.empty()) appendClip(output, bake(source, model, run, true, preparedIdle), output.runClip);
             for (const bool right : {false, true}) {
                 const std::string token = right ? "@attack_right_" : "@attack_left_";
                 std::string name;
@@ -783,7 +793,7 @@ AnimatedModel loadAnimated(const std::filesystem::path& path, const std::string&
                 }
                 if (!name.empty()) {
                     auto& clip = right ? output.attackRightClip : output.attackLeftClip;
-                    appendClip(output, bake(source, model, name, false), clip);
+                    appendClip(output, bake(source, model, name, false, preparedIdle), clip);
                     clip->loop = false;
                 }
             }
@@ -805,6 +815,10 @@ AnimatedModel loadDogModel(const std::filesystem::path& path) {
 
 AnimatedModel loadZombieModel(const std::filesystem::path& path) {
     return loadAnimated(path, "", true);
+}
+
+AnimatedModel loadZombieRig(const std::filesystem::path& path, bool severed, const VisibilityBounds& idle) {
+    return loadAnimated(path, severed ? "Severed" : "", !severed, false, &idle);
 }
 
 }  // namespace viewer
