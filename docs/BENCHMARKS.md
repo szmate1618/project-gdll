@@ -390,6 +390,9 @@ timings while retaining FP32 CPU poses and live bone palettes.
 The [animation layout trials](benchmarks/zombie-animation-layouts-2026-12-21.md)
 compare paired samples, shared position tracks, per-vertex and per-triangle
 normals, flashlight captures and memory on a connected client.
+The [client texture measurements](benchmarks/client-textures-2026-12-21.md)
+isolate the effects of releasing upload data and sharing identical zombie
+textures, including the 100,000-zombie world.
 The [instance upload investigation](benchmarks/zombie-instance-uploads-2026-10-29.txt)
 separates allocation requests from written bytes, measures upload CPU cost, and
 compares visible-capacity, combined-upload and frozen-record reuse controls.

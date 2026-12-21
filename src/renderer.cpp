@@ -215,7 +215,31 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
     }
 }
 
-void Renderer::uploadModel(const Model& model, ModelGPU& destination, const std::vector<Primitive>* geometry) {
+bool Renderer::TextureUploads::acquire(const ImageData& image, const Texture& sampler,
+                                       GLint format, GLfloat anisotropy, GLuint& binding) {
+    // The usual crowd has just a palette and a cut texture. Compare bytes
+    // exactly, including alpha. Image indices are local to each glTF.
+    for (std::size_t i = 0; i < sources.size(); ++i) {
+        const auto& s = sources[i];
+        if (s.format == format && s.anisotropy == anisotropy &&
+            s.sampler.minFilter == sampler.minFilter && s.sampler.magFilter == sampler.magFilter &&
+            s.sampler.wrapS == sampler.wrapS && s.sampler.wrapT == sampler.wrapT &&
+            s.image.width == image.width && s.image.height == image.height && s.image.rgba == image.rgba) {
+            binding = names[i];
+            return false;
+        }
+    }
+    // Some generated models are temporary. Keep one copy per unique texture
+    // until the upload ends and register ownership before any GL calls.
+    sources.push_back({image, sampler, format, anisotropy});
+    names.push_back(0);
+    glGenTextures(1, &names.back());
+    binding = names.back();
+    return true;
+}
+
+void Renderer::uploadModel(const Model& model, ModelGPU& destination,
+                           const std::vector<Primitive>* geometry, TextureUploads* shared) {
     materialState_.reset(); // Uploads may replace the unit-0 binding during a draw.
     destination.materials = model.materials;
     GLint maximumTexture = 0;
@@ -253,8 +277,6 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination, const std:
         if (image.rgba.empty()) continue;
         if (image.width > maximumTexture || image.height > maximumTexture)
             throw std::runtime_error("Model texture exceeds this GPU's maximum texture size");
-        glGenTextures(1, &destination.textures[i]);
-        glBindTexture(GL_TEXTURE_2D, destination.textures[i]);
         // The procedural wall channels store linear masks, not sRGB paint.
         GLint format = wallPatterns[i] ? GL_RGBA8 : GL_SRGB8_ALPHA8;
         if (compressCrops) {
@@ -263,6 +285,12 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination, const std:
             constexpr GLint srgbDxt1 = 0x8C4C, srgbAlphaDxt5 = 0x8C4F;
             format = i%2 ? srgbAlphaDxt5 : srgbDxt1;
         }
+        const auto textureAnisotropy = fenceTextures[i] ? anisotropy : 1.f;
+        auto& binding = destination.textures[i];
+        if (shared) {
+            if (!shared->acquire(image, texture, format, textureAnisotropy, binding)) continue;
+        } else glGenTextures(1, &binding);
+        glBindTexture(GL_TEXTURE_2D, binding);
         glTexImage2D(GL_TEXTURE_2D, 0, format, image.width, image.height,
                      0, GL_RGBA, GL_UNSIGNED_BYTE, image.rgba.data());
         // glTF UVs have their origin at the image's first row. Do not flip.
@@ -270,8 +298,8 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination, const std:
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, texture.magFilter);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, texture.wrapS);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, texture.wrapT);
-        if (fenceTextures[i] && anisotropy > 1)
-            glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, anisotropy);
+        if (textureAnisotropy > 1)
+            glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, textureAnisotropy);
         glGenerateMipmap(GL_TEXTURE_2D);
     }
     uploadMeshes(geometry ? *geometry : model.primitives, destination);
@@ -319,12 +347,16 @@ void Renderer::bindMeshAttributes(bool byteColors) {
 
 Renderer::~Renderer() { release(); }
 
-void Renderer::releaseModel(ModelGPU& model) noexcept {
+void Renderer::releaseMeshes(const ModelGPU& model) noexcept {
     for (const auto& mesh : model.meshes) {
         glDeleteVertexArrays(1, &mesh.vao);
         glDeleteBuffers(1, &mesh.vbo);
         glDeleteBuffers(1, &mesh.ebo);
     }
+}
+
+void Renderer::releaseModel(ModelGPU& model) noexcept {
+    releaseMeshes(model);
     for (const GLuint texture : model.textures) glDeleteTextures(1, &texture);
 }
 

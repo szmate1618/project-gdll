@@ -236,6 +236,58 @@ std::vector<unsigned char> colorPixels() {
     return pixels;
 }
 
+void renderSharedTextures() {
+    viewer::ZombieLayer layer;
+    auto base = makeAsset(1, 2);
+    for (auto& vertex : base.model.primitives.front().vertices) vertex.color = glm::vec4(1);
+    base.model.images.push_back({2, 1, {255,0,0,255, 255,0,0,255}});
+    base.model.textures.push_back({0});
+    base.model.materials.front().baseColorTexture = 0;
+    layer.assets.assign(3, base);
+    // Index 1 on the second model is the same red texture. Index 0 on the
+    // third model is green. Neither local index nor dimensions identify it.
+    auto& second = layer.assets[1].model;
+    second.images.push_back(base.model.images.front());
+    second.textures.front().image = 1;
+    layer.assets[2].model.images.front().rgba = {0,255,0,255, 0,255,0,255};
+    layer.lodAssets.resize(3);
+    layer.lodAssets[0].assign(3, base);
+    layer.lodAssets[0][1].model.textures[0].wrapT = GL_CLAMP_TO_EDGE;
+    layer.lodAssets[0][2].model.textures[0].minFilter = GL_NEAREST;
+    layer.dismembermentAssets.resize(3);
+    auto& cuts = layer.dismembermentAssets[0].meshes;
+    cuts.assign(3, base);
+    std::swap(cuts[1].model.images[0].width, cuts[1].model.images[0].height);
+    cuts[2].model.images[0].rgba.back() = 0;
+    for (std::size_t i = 0; i < layer.assets.size(); ++i) {
+        auto& actor = layer.instances.emplace_back();
+        actor.asset = i;
+        actor.restRoot = actor.restTransform = actor.transform =
+            glm::translate(glm::mat4(1), {1.6f * (float(i) - 1), 0, 0});
+    }
+    viewer::Renderer renderer(viewer::Model{}, VIEWER_SHADER_DIR, nullptr, &layer);
+    if (renderer.zombieTextureCount() != 6)
+        throw std::runtime_error("Expected two palettes and four distinct sampler, size or alpha variants");
+    for (auto& asset : layer.assets) asset.model.images.clear();
+    renderer.resize(width, height);
+    renderer.setZombieDistanceDetail(false);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    viewer::Camera camera;
+    camera.setPosition({0, .75f, 4});
+    camera.setOrientation(-90, 0);
+    renderer.render(camera, 0);
+    const auto pixels = colorPixels();
+    for (std::size_t i = 0; i < layer.instances.size(); ++i) {
+        const auto clip = camera.projection(float(width)/height) * camera.view() *
+            layer.instances[i].transform * glm::vec4(-.38f, .75f, 0, 1);
+        const auto x = int((clip.x / clip.w + 1) * width / 2);
+        const auto offset = (height/2 * width + x) * 3;
+        if (pixels.at(offset) != (i == 2 ? 0 : 255) || pixels.at(offset + 1) != (i == 2 ? 255 : 0))
+            throw std::runtime_error("Shared zombie texture changed an actor's material");
+    }
+}
+
 void renderBodyStains() {
     viewer::ZombieLayer layer;
     auto& asset = layer.assets.emplace_back(makeAsset(1,2));
@@ -2063,6 +2115,7 @@ int main(int argc, char** argv) {
         renderOutlyingLodBounds();
         renderHalfRoundedAnimationBounds();
         renderSharedAnimationPositions();
+        renderSharedTextures();
         renderAnimationFloatFallbackAndLivePalette();
         renderHealthyAndWoundedBatches();
         renderBodyStains();

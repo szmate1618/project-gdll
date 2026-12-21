@@ -36,6 +36,7 @@
 #include "inventory/inventory_config.hpp"
 #ifdef MP_GRAPHICS
 #include "players.hpp"
+#include "upload_memory.hpp"
 #include "voice.hpp"
 #include "flashlights.hpp"
 #include "renderer.hpp"
@@ -628,6 +629,7 @@ struct Graphics {
         preferences = {settings->settings(), options.audioSettings};
         audio = std::make_unique<multiplayer::ClientAudio>(audioOptions);
         voice = std::make_unique<multiplayer::ClientVoice>(audio->enabled());
+        multiplayer::releaseClientUploadMemory(scene);
     }
     void bindInput(Input& in) {
         in.hud = hud.get();

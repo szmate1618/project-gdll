@@ -1,4 +1,5 @@
 #include "asset_validation.hpp"
+#include "client/upload_memory.hpp"
 #include "scene.hpp"
 #include "session_settings.hpp"
 #include <json.hpp>
@@ -11,6 +12,31 @@
 namespace {
 using Json = nlohmann::json;
 void require(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
+void checkUploadMemory(multiplayer::Scene& replica) {
+    const viewer::ImageData pixel{1, 1, {12, 34, 56, 255}};
+    replica.model.images.push_back(pixel);
+    replica.groundModels.front().images.push_back(pixel);
+    viewer::Model* uploaded[] = {
+        &replica.trees.emplace().assets.emplace_back().model,
+        &replica.forests.emplace().volumes,
+        &replica.zombies.assets.front().model,
+        &replica.zombies.lodAssets.emplace_back().emplace_back().model,
+        &replica.zombies.dismembermentAssets.emplace_back().meshes.emplace_back().model,
+        &replica.dogs.assets.emplace_back().model,
+        &replica.dogs.lodAssets.emplace_back().emplace_back().model,
+    };
+    for (auto* model : uploaded) model->images = {pixel, pixel};
+    multiplayer::releaseClientUploadMemory(replica);
+    for (const auto* model : uploaded) {
+        require(model->images.size() == 2, "Upload cleanup invalidated image indices");
+        for (const auto& image : model->images)
+            require(image.width == 1 && image.height == 1 && image.rgba.capacity() == 0,
+                    "Upload cleanup must release pixel allocations and keep dimensions");
+    }
+    require(replica.model.images.back().rgba == pixel.rgba &&
+            replica.groundModels.front().images.back().rgba == pixel.rgba,
+            "Upload cleanup released runtime texture data");
+}
 void integer(std::vector<std::uint8_t>& bytes, std::uint32_t n) {
     for (int shift = 0; shift < 32; shift += 8) bytes.push_back(static_cast<std::uint8_t>(n >> shift));
 }
@@ -109,6 +135,7 @@ int main(int argc, char** argv) {
             std::all_of(replica.zombies.instances.begin(), replica.zombies.instances.end(),
                 [](const auto& instance) { return instance.removed; }) && !replica.zombies.navigation(),
             "Large replica initialization generated visible placements or navigation");
+        checkUploadMemory(replica);
         options.zombieCount = multiplayer::maxZombies + 1;
         rejects([&] { multiplayer::Scene tooLarge(options, {}, std::nullopt, multiplayer::SceneRole::Replica); },
                 "Zombie population exceeds multiplayer capacity");

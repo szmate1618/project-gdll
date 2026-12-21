@@ -378,6 +378,8 @@ public:
     const TreeRenderStats& treeStats() const { return treeStats_; }
     const ForestRenderStats& forestStats() const { return forestStats_; }
     std::size_t zombieCount() const { return zombieCount_; }
+    // Unique 2D material textures across all zombie models and variants.
+    std::size_t zombieTextureCount() const { return zombieTextures_.size(); }
     std::size_t zombieVisibleCount() const { return zombieVisibleCount_; }
     std::size_t zombieDrawCalls() const { return zombieDrawCalls_; }
     const ZombieRenderStats& zombieRenderStats() const { return zombieRenderStats_; }
@@ -474,8 +476,20 @@ private:
     };
     struct ModelGPU {
         std::vector<MeshGPU> meshes;
-        std::vector<GLuint> textures;
+        std::vector<GLuint> textures; // Local bindings. Zombie models borrow from zombieTextures_.
         std::vector<Material> materials;
+    };
+    struct TextureUploads {
+        struct Source {
+            ImageData image;
+            Texture sampler;
+            GLint format;
+            GLfloat anisotropy;
+        };
+        // The GL names outlive this upload-only list of matching source pixels.
+        std::vector<GLuint>& names;
+        std::vector<Source> sources;
+        bool acquire(const ImageData&, const Texture&, GLint format, GLfloat anisotropy, GLuint& binding);
     };
     bool drawWindowBuilding(std::size_t draw);
     void drawWindowShards(glm::vec3 eye);
@@ -633,9 +647,10 @@ private:
     };
     void release() noexcept;
     void configureSceneDepth();
+    static void releaseMeshes(const ModelGPU& model) noexcept;
     static void releaseModel(ModelGPU& model) noexcept;
     void uploadModel(const Model& source, ModelGPU& destination,
-                     const std::vector<Primitive>* geometry = nullptr);
+                     const std::vector<Primitive>* geometry = nullptr, TextureUploads* shared = nullptr);
     void uploadMeshes(const std::vector<Primitive>& source, ModelGPU& destination);
     static void bindMeshAttributes(bool byteColors);
     void uploadBuildingBatches(const Model& source);
@@ -714,7 +729,8 @@ private:
     void updateZombieWound(std::size_t id, ZombieBatch& batch, ZombieGPUInstance& instance);
     void drawWoundContents(const glm::mat4& projectionView);
     void releaseWoundContents() noexcept;
-    void uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry& geometry, std::size_t capacity, GLint maximumTexels, bool severed = false);
+    void uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry& geometry, std::size_t capacity,
+                              GLint maximumTexels, TextureUploads* shared = nullptr, bool severed = false);
     static void bindZombieInstances(GLuint buffer, std::size_t byteOffset);
     void prepareZombieDraws(const Frustum& cameraFrustum, const Frustum* lightFrustum,
                             const Camera& camera, const glm::mat4& projection, double seconds, const Frustum* flashlightFrustum);
@@ -1056,6 +1072,7 @@ private:
     std::size_t dogVisibleCount_ = 0;
     float dogDrawDistance_ = 200;
     std::vector<ZombieBatch> zombieBatches_;
+    std::vector<GLuint> zombieTextures_;
     std::unique_ptr<ZombieInstanceStream> zombieStream_;
     friend class ZombieGpuCrowd;
     ZombieGpuCrowd* zombieGpuCrowd_ = nullptr; // Scoped OpenGL 4.3 benchmark.
