@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <functional>
 #include <map>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -21,6 +22,9 @@ public:
     void erase(std::size_t id);
     std::size_t population() const { return locations_.size(); }
     void query(glm::vec3 center, double radius, std::vector<std::size_t>& candidates) const;
+    // Single observer, same sorted IDs as query(). Borrowed until the next
+    // activation query or reset. Recheck exact distance and eligibility each step.
+    const std::vector<std::size_t>& activationCandidates(glm::vec3 center, double radius);
     // Same conservative rectangle as query(), before sorting. Buckets are
     // borrowed for the callback and may be visited in any order.
     void visitQueryBuckets(glm::vec3 center, double radius,
@@ -50,6 +54,17 @@ private:
     };
     struct Hash { std::size_t operator()(const Cell& cell) const; };
     struct Location { Cell cell; std::size_t slot = 0; bool present = false; };
+    struct CellRange {
+        Cell low, high;
+        bool contains(Cell cell) const {
+            return cell.x >= low.x && cell.x <= high.x && cell.z >= low.z && cell.z <= high.z;
+        }
+        bool operator==(const CellRange& other) const { return low == other.low && high == other.high; }
+    };
+    static std::optional<CellRange> queryRange(glm::vec3 center, double radius);
+    void changeLocation(Location& location, Location next);
+    std::optional<CellRange> activationRange_;
+    std::vector<std::size_t> activationIds_;
     struct Candidate { Cell cell; double distance; };
     struct Neighborhood {
         glm::vec2 center;

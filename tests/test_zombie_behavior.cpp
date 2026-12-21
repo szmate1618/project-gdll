@@ -124,6 +124,20 @@ void fovAndActivation() {
     require(candidates == std::vector<std::size_t>{0}, "Recreated behavior must restore exactly one spatial membership");
 }
 
+void activationWithinCell() {
+    viewer::SimulationClock::instance().reset();
+    const viewer::CollisionWorld world(viewer::Model{});
+    auto layer = crowd({{105, 0, 0}, {105, 1, 0}});
+    layer.chase(.01f, {2, 0, 0}, world);
+    require(layer.behaviorStats().activationCandidates == 2 && layer.behaviors.entries().empty(),
+            "Broad phase must keep both actors beyond the exact activation radius");
+    layer.chase(.01f, {5, 0, 0}, world);
+    require(layer.behaviors.contains(0) && !layer.behaviors.contains(1),
+            "Same-cell movement must activate the actor at exactly 100 m and still check height");
+    layer.chase(.01f, {6, 0, 0}, world);
+    require(layer.behaviors.contains(1), "A retained candidate must activate as soon as it enters range");
+}
+
 void multiplayerActivationUnion() {
     viewer::SimulationClock::instance().reset();
     const viewer::CollisionWorld world(viewer::Model{});
@@ -747,6 +761,7 @@ int main() {
         clockAndPool();
         perceptionDisabled();
         fovAndActivation();
+        activationWithinCell();
         multiplayerActivationUnion();
         perceptionAndStates();
         targetMemoryAndEveryIdleTimeout();

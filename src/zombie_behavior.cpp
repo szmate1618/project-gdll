@@ -547,9 +547,10 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
             });
         spatialCandidates_.clear();
         source_id_bits::forEach(activationBits_, [&](std::size_t id) { spatialCandidates_.push_back(id); });
-    } else spatialIndex_.query(player.feet, searchRadius, spatialCandidates_);
-    behaviorStats_.activationCandidates = spatialCandidates_.size();
-    for (const auto id : spatialCandidates_) {
+    }
+    const auto& candidates = players ? spatialCandidates_ : spatialIndex_.activationCandidates(player.feet, searchRadius);
+    behaviorStats_.activationCandidates = candidates.size();
+    for (const auto id : candidates) {
         auto& instance = instances[id];
         if (sleepTravel_ && scenarioDestination(id)) continue;
         if (instance.removed || instance.ragdoll || instance.asset >= assets.size() || behaviors.contains(id)) continue;

@@ -852,7 +852,9 @@ measures how many trees stay visible across frames, compares fixed frustum
 layers with per-branch movement limits, and tests early tree depth at night.
 The [shared frustum study](benchmarks/frustum-reuse-2026-12-21.md) measures
 the building camera hierarchy, moving zombie blocks and the geometry feeding
-the distant scenery cache.
+the distant scenery cache. The [activation and shadow study](benchmarks/activation-shadows-2026-12-21.md)
+compares standalone zombie searches, sun and flashlight caster queries and
+completed frames, with a separate check of active doors.
 
 The [draw submission study](benchmarks/draw-submission-2026-12-20.md)
 compares OpenGL 4.3 indirect draws in the full map benchmark and a separate

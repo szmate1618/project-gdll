@@ -13,6 +13,50 @@ void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
 
+void activationMembership() {
+    viewer::ZombieSpatialIndex index;
+    index.reset(5);
+    index.update(3, {-5, 0, 0});
+    index.update(2, {119, 0, 0});
+    index.update(1, {119, 0, 0});
+    index.update(0, {120, 0, 0});
+    index.update(4, {0, 0, -101});
+    const auto check = [&](glm::vec3 center, double radius = 100.0001) {
+        std::vector<std::size_t> expected;
+        index.query(center, radius, expected);
+        require(index.activationCandidates(center, radius) == expected,
+                "Activation must match a fresh query in stable ID order");
+    };
+    const glm::vec3 player{2, 0, 1};
+    check(player);
+    check({8, 4, 2}); // Same rectangle, different exact distance.
+    index.update(1, {120, 0, 0}); // Both buckets stay occupied.
+    check(player);
+    index.update(1, {119, 0, 0});
+    check(player);
+    index.update(2, {-5, 0, 0}); // Internal transfer and swap removal.
+    check(player);
+    index.erase(3);
+    check(player);
+    index.growPopulation(8);
+    index.update(7, {-4, 0, 0});
+    check(player);
+    index.update(7, {-4, std::numeric_limits<float>::quiet_NaN(), 0});
+    check(player);
+    check({20, 0, 1}); // Only the high X edge advances.
+    check({20, 0, 0}); // The low Z edge now includes the negative cell.
+    check({-800, 0, -600});
+    check(player, 0);
+    check(player, -1);
+    check(player, std::numeric_limits<double>::infinity());
+    check({0, std::numeric_limits<float>::infinity(), 0});
+    check(player);
+    index.reset(8);
+    check(player);
+    index.update(4, player);
+    check(player);
+}
+
 void sharedNeighborhoods() {
     viewer::ZombieSpatialIndex index;
     index.reset(7);
@@ -189,6 +233,15 @@ void rayWalkMatchesFullScan() {
 }
 
 int main() {
-    try { sharedNeighborhoods(); candidatesAndMovement(); populationGrowthPreservesMembership(); rayCandidates(); rayWalkMatchesFullScan(); std::cout << "Zombie spatial index tests passed\n"; return 0; }
+    try {
+        activationMembership();
+        sharedNeighborhoods();
+        candidatesAndMovement();
+        populationGrowthPreservesMembership();
+        rayCandidates();
+        rayWalkMatchesFullScan();
+        std::cout << "Zombie spatial index tests passed\n";
+        return 0;
+    }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

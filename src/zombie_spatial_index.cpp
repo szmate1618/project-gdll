@@ -38,6 +38,8 @@ std::size_t ZombieSpatialIndex::Hash::operator()(const Cell& cell) const {
 }
 
 void ZombieSpatialIndex::reset(std::size_t population) {
+    activationRange_.reset();
+    activationIds_.clear();
     neighborhoods_.clear();
     cells_.clear();
     columns_.clear(); rows_.clear();
@@ -50,7 +52,20 @@ void ZombieSpatialIndex::growPopulation(std::size_t population) {
 
 void ZombieSpatialIndex::erase(std::size_t id) {
     if (id >= locations_.size() || !locations_[id].present) return;
-    auto& location = locations_[id];
+    changeLocation(locations_[id], {});
+}
+
+void ZombieSpatialIndex::changeLocation(Location& location, Location next) {
+    // The sorted list changes only when an ID enters or leaves the rectangle.
+    // A transfer between two occupied buckets can still cross its boundary.
+    if (activationRange_) {
+        const auto included = [&](Location p) { return p.present && activationRange_->contains(p.cell); };
+        if (included(location) != included(next)) activationRange_.reset();
+    }
+    if (!location.present) {
+        location = next;
+        return;
+    }
     auto found = cells_.find(location.cell);
     auto& bucket = found->second;
     const auto moved = bucket.back();
@@ -63,7 +78,7 @@ void ZombieSpatialIndex::erase(std::size_t id) {
         removeCoordinate(rows_, location.cell.z);
         cells_.erase(found);
     }
-    location.present = false;
+    location = next;
 }
 
 void ZombieSpatialIndex::update(std::size_t id, glm::vec3 feet) {
@@ -92,8 +107,7 @@ void ZombieSpatialIndex::update(std::size_t id, glm::vec3 feet) {
         throw;
     }
     if (inserted) occupancyChanged(cell);
-    erase(id);
-    location = {cell, destination->second.size() - 1, true};
+    changeLocation(location, {cell, destination->second.size() - 1, true});
 }
 
 void ZombieSpatialIndex::query(glm::vec3 center, double radius, std::vector<std::size_t>& candidates) const {
@@ -104,14 +118,30 @@ void ZombieSpatialIndex::query(glm::vec3 center, double radius, std::vector<std:
     std::sort(candidates.begin(), candidates.end());
 }
 
-void ZombieSpatialIndex::visitQueryBuckets(glm::vec3 center, double radius,
-                                          const std::function<void(const std::vector<std::size_t>&)>& visit) const {
+std::optional<ZombieSpatialIndex::CellRange> ZombieSpatialIndex::queryRange(glm::vec3 center, double radius) {
     if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z) ||
-        std::isnan(radius) || radius < 0) return;
+        std::isnan(radius) || radius < 0) return std::nullopt;
     const Cell low{std::floor((static_cast<double>(center.x) - radius) / cellSize),
                    std::floor((static_cast<double>(center.z) - radius) / cellSize)};
     const Cell high{std::floor((static_cast<double>(center.x) + radius) / cellSize),
                     std::floor((static_cast<double>(center.z) + radius) / cellSize)};
+    return CellRange{low, high};
+}
+
+const std::vector<std::size_t>& ZombieSpatialIndex::activationCandidates(glm::vec3 center, double radius) {
+    const auto range = queryRange(center, radius);
+    if (range && range == activationRange_) return activationIds_;
+    activationRange_.reset();
+    query(center, radius, activationIds_);
+    activationRange_ = range;
+    return activationIds_;
+}
+
+void ZombieSpatialIndex::visitQueryBuckets(glm::vec3 center, double radius,
+                                          const std::function<void(const std::vector<std::size_t>&)>& visit) const {
+    const auto range = queryRange(center, radius);
+    if (!range) return;
+    const auto& [low, high] = *range;
     const double width = high.x - low.x + 1, depth = high.z - low.z + 1;
     // Huge/loud queries inspect occupied cells rather than walking an enormous
     // empty rectangle. Infinity means all candidates, without overflowing loops.
@@ -123,8 +153,7 @@ void ZombieSpatialIndex::visitQueryBuckets(glm::vec3 center, double radius,
             }
     } else {
         for (const auto& entry : cells_)
-            if (entry.first.x >= low.x && entry.first.x <= high.x &&
-                entry.first.z >= low.z && entry.first.z <= high.z) visit(entry.second);
+            if (range->contains(entry.first)) visit(entry.second);
     }
 }
 
