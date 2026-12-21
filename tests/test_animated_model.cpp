@@ -1,5 +1,7 @@
 #include "animated_model.hpp"
+#include "file_fingerprint.hpp"
 #include "zombie_animation_cache.hpp"
+#include "zombie_lod.hpp"
 
 #include <json.hpp>
 
@@ -254,7 +256,7 @@ void testPoseSampling(Files& files) {
         throw std::runtime_error("Malformed bone samples must be rejected before indexing");
     };
     auto malformed = model;
-    malformed.boneFrames.pop_back();
+    malformed.boneFrames.edit().pop_back();
     expectInvalid(malformed);
     malformed = model;
     malformed.duration = 0;
@@ -396,6 +398,33 @@ void testUploadFormats() {
             "Out-of-range samples must reach the texture buffer as exact floats");
 }
 
+void testSharedLodPoses(const std::filesystem::path& path, const viewer::AnimatedModel& base) {
+    const auto name = path.filename().string(), hash = viewer::fileSha256(path);
+    const Json level = {{"path", name}, {"sha256", hash}};
+    Json manifest = {{"version", 1}};
+    manifest["models"][name] = {{"source_sha256", hash}, {"levels", Json::array({level, level, level})}};
+    std::ofstream(path.parent_path() / "lods.json") << manifest;
+
+    auto levels = viewer::loadZombieLods(path, base);
+    require(levels.size() == 3, "Matching rigs should load all mesh levels");
+    for (const auto& lod : levels) {
+        require(lod.boneFrames.data() == base.boneFrames.data() &&
+                lod.animation[0].frames.data() != base.animation[0].frames.data(),
+                "Only the full-precision pose samples should be shared between mesh levels");
+        for (auto member : {&viewer::AnimatedModel::walkClip, &viewer::AnimatedModel::runClip,
+                            &viewer::AnimatedModel::attackLeftClip, &viewer::AnimatedModel::attackRightClip})
+            require((lod.*member) && (lod.*member)->boneFrames.data() == (base.*member)->boneFrames.data(),
+                    "Locomotion and attack samples should share storage with their original");
+    }
+    auto& changed = levels.front();
+    changed.attackRightClip->boneFrames[0][3].y += 1;
+    require(changed.attackRightClip->boneFrames != base.attackRightClip->boneFrames &&
+            levels.back().attackRightClip->boneFrames == base.attackRightClip->boneFrames,
+            "Editing one level must leave the other poses intact");
+    require(viewer::loadZombieLods(path, changed).empty(),
+            "A mismatched attack pose must reject the mesh levels before sharing");
+}
+
 void testLocomotionClips(Files& files) {
     Fixture fixture;
     fixture.track("idle", 0, "translation", {0, 1}, {0, 0, 0, 0, 0, 0});
@@ -440,6 +469,7 @@ void testLocomotionClips(Files& files) {
             rig.attackRightClip->firstFrame == 151 && !rig.attackRightClip->loop &&
             viewer::sampleAnimatedPose(rig, 100, .8f, &*rig.attackLeftClip) == endpoint,
             "Prepared animation must retain full-precision gameplay poses without CPU vertex frames");
+    testSharedLodPoses(attackPath, attacks);
     fixture.document["animations"] = Json::array({idle});
     const auto idleOnly = viewer::loadZombieModel(files.write("idle-only", fixture));
     require(!idleOnly.walkClip && !idleOnly.runClip, "Idle-only custom assets must still load");

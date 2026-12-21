@@ -49,10 +49,9 @@ public:
     void remove(std::size_t id) { entries_.erase(id); }
     bool applyMask(std::size_t id, const AnimatedModel& asset, const ZombieWoundGeometry& geometry,
                    const std::vector<std::uint8_t>& mask);
-    // Reconstruct a mask for prepared severed geometry without changing shared assets.
-    static std::vector<std::uint8_t> mask(const AnimatedModel& asset, const ZombieWound& wound);
     // GPU flags: bit 0 removes a triangle, bit 1 identifies a cavity interior.
-    // Closure triangles follow the original triangles in the mask.
+    // Use the surface prepared before upload for correspondence on severed
+    // meshes. Closure triangles follow the original triangles in the mask.
     static std::vector<std::uint8_t> surfaceMask(const AnimatedModel& asset,
         const ZombieWoundGeometry& geometry, const ZombieWound& wound, bool original);
 private:

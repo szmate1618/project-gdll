@@ -34,6 +34,9 @@ struct ZombieJointContact {
 // malformed definitions fail loading rather than combining incompatible rigs.
 ZombieDismembermentAsset loadZombieDismemberment(const std::filesystem::path& basePath,
                                                 const AnimatedModel& base, bool prepared = false);
+// Graphical client only, after uploading the severed mesh and its wound
+// closures. Keep exact bind positions and triangle indices for CPU queries.
+void compactSeveredMesh(AnimatedModel& mesh);
 glm::mat4 zombieJointTransform(const ZombieJointCollider& joint, const std::vector<glm::mat4>& pose);
 bool zombieJointRay(glm::vec3 origin, glm::vec3 direction, const glm::mat4& instance,
                     const ZombieJointCollider& joint, const std::vector<glm::mat4>& pose, float& distance);

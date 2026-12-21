@@ -111,6 +111,19 @@ ZombieDismembermentAsset loadZombieDismemberment(const std::filesystem::path& ba
     }
 }
 
+void compactSeveredMesh(AnimatedModel& mesh) {
+    if (mesh.animation.size() != mesh.model.primitives.size()) return;
+    for (std::size_t p = 0; p < mesh.animation.size(); ++p) {
+        auto& vertices = mesh.model.primitives[p].vertices;
+        if (vertices.empty()) continue;
+        auto& animation = mesh.animation[p];
+        animation.bindPositions.reserve(vertices.size());
+        for (const auto& vertex : vertices) animation.bindPositions.push_back(vertex.position);
+        std::vector<Vertex>().swap(vertices);
+        std::vector<SkinningVertex>().swap(animation.skinning);
+    }
+}
+
 glm::mat4 zombieJointTransform(const ZombieJointCollider& joint, const std::vector<glm::mat4>& pose) {
     return pose.at(std::size_t(joint.bone)) * joint.boneFromMeters;
 }

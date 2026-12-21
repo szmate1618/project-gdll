@@ -97,6 +97,18 @@ ZombieWoundGeometry prepareZombieWoundRegion(const AnimatedModel& asset, ZombieW
 ZombieWoundGeometry prepareZombieWoundSurface(const AnimatedModel& asset) {
     auto result = prepareZombieWoundRegion(asset,ZombieWoundRegion::torso);
     auto head = prepareZombieWoundRegion(asset,ZombieWoundRegion::head);
+    // Even a rig without an eligible region needs correspondence points for
+    // severed triangles. Capture them while skinning weights are available.
+    if (result.bone < 0 && head.referenceVertices.empty()) {
+        if (!result.referenceVertices.empty()) return result;
+        const auto pose = referencePose(asset);
+        for (std::size_t p = 0; p < asset.model.primitives.size(); ++p) {
+            auto& points = result.referenceVertices.emplace_back();
+            for (std::size_t v = 0; v < asset.model.primitives[p].vertices.size(); ++v)
+                points.push_back(posedVertex(asset, p, v, pose));
+        }
+        return result;
+    }
     if (result.bone < 0) return head;
     if (head.bone < 0) return result;
     for (std::size_t p=0; p<result.regionVertices.size(); ++p)
@@ -237,25 +249,29 @@ bool ZombieWounds::applyMask(std::size_t id, const AnimatedModel& asset, const Z
     entries_[id] = std::move(wound);
     return true;
 }
-std::vector<std::uint8_t> ZombieWounds::mask(const AnimatedModel& asset, const ZombieWound& wound) {
-    const auto pose = referencePose(asset);
+namespace {
+bool removedPoint(const ZombieWound& wound, glm::vec3 point) {
+    for (const auto hit : wound.removedVertices)
+        if (glm::dot(point-hit,point-hit) < 1e-8f) return true;
+    return false;
+}
+std::vector<std::uint8_t> severedMask(const AnimatedModel& asset,
+        const ZombieWoundGeometry& geometry, const ZombieWound& wound) {
     std::vector<std::uint8_t> mask;
     for (std::size_t p=0; p<asset.model.primitives.size(); ++p) {
         const auto& primitive = asset.model.primitives[p];
-        std::vector<bool> removed(primitive.vertices.size());
-        for (std::size_t v=0; v<removed.size(); ++v) {
-            const auto point = posedVertex(asset,p,v,pose);
-            for (const auto hit : wound.removedVertices)
-                if (glm::dot(point-hit,point-hit) < 1e-8f) { removed[v] = true; break; }
-        }
+        const auto& points = geometry.referenceVertices.at(p);
+        std::vector<bool> removed(points.size());
+        for (std::size_t v=0; v<points.size(); ++v) removed[v] = removedPoint(wound, points[v]);
         for (std::size_t t=0; t<primitive.indices.size(); t+=3)
             mask.push_back(removed[primitive.indices[t]] || removed[primitive.indices[t+1]] || removed[primitive.indices[t+2]]);
     }
     return mask;
 }
+}
 std::vector<std::uint8_t> ZombieWounds::surfaceMask(const AnimatedModel& asset,
         const ZombieWoundGeometry& geometry, const ZombieWound& wound, bool original) {
-    auto result = original ? wound.removedTriangles : mask(asset,wound);
+    auto result = original ? wound.removedTriangles : severedMask(asset,geometry,wound);
     for (std::size_t i=0; i<std::min(result.size(),geometry.regionTriangles.size()); ++i)
         if (geometry.regionTriangles[i]) result[i] |= 2;
     for (const auto& triangle : geometry.closures) {
@@ -263,8 +279,7 @@ std::vector<std::uint8_t> ZombieWounds::surfaceMask(const AnimatedModel& asset,
         if (!original)
             for (const auto& source : triangle) {
                 const auto point = geometry.referenceVertices[source.primitive][source.vertex];
-                for (const auto hit : wound.removedVertices)
-                    if (glm::dot(point-hit,point-hit)<1e-8f) { removed = true; break; }
+                if (removedPoint(wound, point)) { removed = true; break; }
             }
         result.push_back(removed ? 3 : 2);
     }

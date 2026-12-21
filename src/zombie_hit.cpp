@@ -97,7 +97,7 @@ ZombieHitGeometry prepareZombieHitGeometry(const AnimatedModel& asset, const std
             includeSphere(geometry.jointPoints, matrix, joint.center, joint.radius);
         }
     };
-    const auto frames = [&](const std::vector<glm::mat4>& poses, std::size_t count) {
+    const auto frames = [&](const BoneFrames& poses, std::size_t count) {
         if (poses.empty()) {
             std::vector<glm::mat4> reference;
             for (const auto& bone : asset.skeleton) reference.push_back(bone.referenceWorld);

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <utility>
 
 namespace viewer {
 
@@ -37,6 +38,40 @@ struct AnimatedPrimitive {
     std::vector<AnimationVertex> frames;
     // Empty for a non-skinned primitive. Joint indices refer to AnimatedModel::skeleton.
     std::vector<SkinningVertex> skinning;
+    // Graphical replicas retain these exact bind positions in place of the
+    // full vertex and skinning arrays on uploaded severed variants only.
+    std::vector<glm::vec3> bindPositions{};
+};
+
+// Validated mesh levels can share one table per clip. Keep the samples alive
+// independently of the original model and isolate edits to copied rigs.
+class BoneFrames {
+    using Table = std::vector<glm::mat4>;
+    std::shared_ptr<Table> samples_;
+public:
+    BoneFrames() = default;
+    BoneFrames(Table samples) : samples_(std::make_shared<Table>(std::move(samples))) {}
+    BoneFrames(std::initializer_list<glm::mat4> samples) : BoneFrames(Table(samples)) {}
+
+    const Table& values() const {
+        static const Table empty;
+        return samples_ ? *samples_ : empty;
+    }
+    Table& edit() {
+        if (!samples_) samples_ = std::make_shared<Table>();
+        else if (!samples_.unique()) samples_ = std::make_shared<Table>(*samples_);
+        return *samples_;
+    }
+    bool operator==(const BoneFrames& other) const { return values() == other.values(); }
+    bool operator!=(const BoneFrames& other) const { return !(*this == other); }
+    bool empty() const { return values().empty(); }
+    std::size_t size() const { return values().size(); }
+    const glm::mat4* data() const { return values().data(); }
+    const glm::mat4& at(std::size_t i) const { return values().at(i); }
+    const glm::mat4& operator[](std::size_t i) const { return values()[i]; }
+    glm::mat4& operator[](std::size_t i) { return edit()[i]; }
+    void push_back(const glm::mat4& value) { edit().push_back(value); }
+    void assign(std::size_t count, const glm::mat4& value) { edit().assign(count, value); }
 };
 
 struct BakedAnimationClip {
@@ -45,7 +80,7 @@ struct BakedAnimationClip {
     std::size_t frameCount = 0;
     // Offset into each AnimatedPrimitive::frames, measured in frames (not vertices).
     std::size_t firstFrame = 0;
-    std::vector<glm::mat4> boneFrames;
+    BoneFrames boneFrames;
     bool loop = true; // Attacks include their endpoint and play once.
 };
 
@@ -58,7 +93,7 @@ struct AnimatedModel {
     std::vector<SkeletonBone> skeleton;
     // Frame-major asset-space bone world transforms, before inverse binds.
     // Sampled at exactly the same times as animation's baked vertex frames.
-    std::vector<glm::mat4> boneFrames;
+    BoneFrames boneFrames;
     std::array<int, ragdollPartCount> ragdollBones = [] {
         std::array<int, ragdollPartCount> result{};
         result.fill(-1);

@@ -186,6 +186,11 @@ the viewer will report the affected companion file instead of using an
 incompatible mesh. Custom assets without a companion file retain ordinary
 body/head health hits.
 
+After GPU upload the graphical client retains the original FP32 positions
+and indices for each severed variant. Wounds use the reference-pose points
+captured before the client releases the other vertex attributes and weights.
+See [resident zombie data](../../docs/ASSET_COMPRESSION.md#resident-zombie-data).
+
 Runtime checks (without generating assets):
 
 ```bash
@@ -235,8 +240,9 @@ interrupted rebuild. `models/lods.json` is replaced atomically after the entire
 set succeeds; it records source/output hashes and mesh counts. These files stay
 local and ignored, under the same asset licensing terms as the originals.
 The viewer verifies hashes, bone order, hierarchy, binds and baked clip poses
-before using LODs. Missing LODs use the original mesh; stale or incompatible
-LODs produce a warning and fall back to the original. Rebuild LODs after rerunning
+before sharing the original rig's full-precision bone samples with its LODs.
+Missing LODs use the original mesh. Stale or incompatible LODs produce a
+warning and fall back to the original. Rebuild LODs after rerunning
 the asset importer. Additional mesh/animation buffers increase startup work and
 retained memory in exchange for less GPU work per frame.
 

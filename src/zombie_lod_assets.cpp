@@ -51,6 +51,13 @@ std::vector<AnimatedModel> loadZombieLods(const std::filesystem::path& basePath,
             if (level.at("sha256") != fileSha256(path)) throw std::runtime_error("Zombie LOD fingerprint mismatch");
             auto lod = loader(path);
             validateRig(base, lod);
+            // Only reuse a validated rig's samples. Vertex frames, skinning
+            // and prepared GPU data are specific to this level's topology.
+            lod.boneFrames = base.boneFrames;
+            lod.walkClip = base.walkClip;
+            lod.runClip = base.runClip;
+            lod.attackLeftClip = base.attackLeftClip;
+            lod.attackRightClip = base.attackRightClip;
             result.push_back(std::move(lod));
         }
         return result;

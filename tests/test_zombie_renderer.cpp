@@ -911,7 +911,7 @@ void renderAnimationTransitions() {
     viewer::ZombieLayer layer;
     layer.assets.push_back(makeAsset(1, 2));
     auto& asset = layer.assets.front();
-    const auto addPose = [&](std::vector<glm::mat4>& poses, float height) {
+    const auto addPose = [&](viewer::BoneFrames& poses, float height) {
         for (std::size_t bone = 0; bone < asset.skeleton.size(); ++bone)
             poses.push_back(glm::translate(glm::mat4(1), {0, height, 0}));
     };
@@ -2034,6 +2034,7 @@ void renderJointSeparations(const std::filesystem::path& path, const std::filesy
         throw std::runtime_error("Expected one prepared character with ten joint definitions");
     viewer::Renderer renderer(viewer::Model{}, VIEWER_SHADER_DIR, nullptr, &layer);
     layer.releaseAnimationVertices();
+    for (auto& mesh : layer.dismembermentAssets[0].meshes) viewer::compactSeveredMesh(mesh);
     renderer.resize(1280, 960); renderer.setHaze(false); renderer.setGroundFog(false);
     viewer::Camera camera; camera.setPosition({0, 7, 11}); camera.setOrientation(-90, -28);
     for (std::size_t j = 0; j < 10; ++j) {

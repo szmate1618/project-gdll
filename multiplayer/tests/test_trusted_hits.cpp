@@ -395,7 +395,7 @@ void regionalFirearmDamage(const Options& options) {
         asset.ragdollBones[std::size_t(viewer::RagdollPart::lowerArmLeft)] = 3;
         asset.ragdollBones[std::size_t(viewer::RagdollPart::upperLegRight)] = 5;
         asset.ragdollBones[std::size_t(viewer::RagdollPart::lowerLegRight)] = 6;
-        asset.boneFrames.clear();
+        asset.boneFrames = {};
         for (std::size_t frame = 0; frame < asset.frameCount; ++frame)
             for (const auto& entry : asset.skeleton) asset.boneFrames.push_back(entry.referenceWorld);
         // Prepared anatomical colliders include the feet below the generic

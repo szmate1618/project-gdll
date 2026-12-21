@@ -98,6 +98,22 @@ The packager rejects stale files. Prepared bytes stay outside the multiplayer
 fingerprint. Bump the format version when changing clip sampling, closure
 geometry or packing in a way that invalidates existing files.
 
+### Resident zombie data
+
+The [LoD loader](../src/zombie_lod_assets.cpp) verifies the skeleton, clip
+timing and every bone transform before sharing the original rig's FP32
+matrix tables with its three mesh levels. Each level keeps its own vertices,
+weights and GPU animation buffers. An incompatible level still triggers the
+original-mesh fallback. Loading still samples and checks each rig.
+
+After uploading all meshes and wound closures, the graphical client keeps
+each severed variant's original FP32 bind positions and triangle indices.
+It releases the CPU copies of the vertex attributes and skinning weights.
+Rebuilding bounds uses the bind positions. Wound masks use the distinct
+reference-pose points already computed by the renderer before upload.
+The original character retains its full CPU geometry for gameplay queries.
+The asset pack and network format are unchanged.
+
 ## Resident collision and building geometry
 
 These are runtime layout changes. The same asset pack works with both
@@ -238,3 +254,32 @@ batch of 20,000 queries. These CPU timings cover collision only.
 
 The separate open-field graphics check submitted all 100,000 zombies in
 each of 384 measured frames with the ten original character types.
+
+### Shared zombie poses and compact severed meshes
+
+These are fresh measurements against `31b92f6a`, which already includes
+the compact buildings and collision data. Both Linux Release clients used
+the same packaged town, private server and 1280×720 Radeon 660M setup
+described above. The counts exclude 10,000 reserved interior slots. Each
+population had matching scene fingerprints. All ten characters loaded
+their prepared animations and all three reduced mesh levels.
+
+| Outdoor zombies | Client | Runs | Ready (s) | Spawn (s) | Peak RSS (MiB) | Gameplay RSS (MiB) | Gameplay PSS (MiB) |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 100 | Before | 3 | 9.86 | 12.65 | 1514.5 | 1486.2 | 1460.6 |
+| 100 | After | 3 | 9.92 | 12.75 | 1467.2 | 1404.0 | 1378.3 |
+| 100,000 | Before | 2 | 9.97 | 12.83 | 1601.4 | 1601.2 | 1575.6 |
+| 100,000 | After | 2 | 9.92 | 12.83 | 1559.2 | 1511.0 | 1485.4 |
+
+Gameplay RSS fell by 82.1 and 90.2 MiB. Peak savings were smaller because
+the full severed meshes stay in memory until upload finishes. The two
+changes removed 30.1 MiB of duplicate pose samples and 55.2 MiB of CPU
+mesh data. Allocator behavior and run-to-run variation affect the observed
+RSS. Average driver memory changed by less than 2 MiB. No client swapped.
+The short runs show no consistent loading speedup.
+
+The asset check compared all 578,808 original FP32 bind positions byte
+for byte and checked indices and rebuilt bounds on all 100 severed meshes.
+All 200 sampled wound masks matched the previous skinning calculation.
+The prepared locomotion, ragdoll and initial joint separation screenshots
+matched pixel for pixel. Later separation poses depend on random impulses.

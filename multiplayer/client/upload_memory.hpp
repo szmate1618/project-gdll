@@ -2,6 +2,7 @@
 
 #include "scene.hpp"
 #include "building_geometry.hpp"
+#include "zombie_dismemberment.hpp"
 
 #ifdef __GLIBC__
 #include <malloc.h>
@@ -28,7 +29,10 @@ inline void releaseClientUploadMemory(Scene& scene) {
     releaseActors(scene.zombies);
     releaseActors(scene.dogs);
     for (auto& parts : scene.zombies.dismembermentAssets)
-        for (auto& mesh : parts.meshes) releasePixels(mesh.model);
+        for (auto& mesh : parts.meshes) {
+            releasePixels(mesh.model);
+            viewer::compactSeveredMesh(mesh);
+        }
 
 #ifdef __GLIBC__
     // Return the upload scratch pages before allocating the compact arrays.

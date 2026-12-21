@@ -564,7 +564,8 @@ AnimatedModel bake(const tinygltf::Model& source, Model base, const std::string&
 
     output.model.boundsMin = glm::vec3(std::numeric_limits<float>::max());
     output.model.boundsMax = glm::vec3(std::numeric_limits<float>::lowest());
-    output.boneFrames.reserve(boneSamples);
+    auto& boneFrames = output.boneFrames.edit();
+    boneFrames.reserve(boneSamples);
     std::vector<int> orientation(bindings.size(), 0);
     for (std::size_t frame = 0; frame < output.frameCount; ++frame) {
         auto poses = initial;
@@ -576,7 +577,7 @@ AnimatedModel bake(const tinygltf::Model& source, Model base, const std::string&
             else poses[track.node].rotation = quaternion(value);
         }
         const auto world = worldTransforms(source, poses, parents);
-        output.boneFrames.insert(output.boneFrames.end(), world.begin(), world.end());
+        boneFrames.insert(boneFrames.end(), world.begin(), world.end());
         // The offline bake already checked every sample for consistent winding.
         // Only the first transform of each primitive is needed to recover it.
         if (preparedIdle && frame != 0) continue;

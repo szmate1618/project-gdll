@@ -20,11 +20,14 @@ void includeZombieBounds(VisibilityBounds& target, const VisibilityBounds& other
 
 void includeZombieGeometryBounds(const AnimatedModel& asset, VisibilityBounds& animation,
                                 VisibilityBounds& bind) {
+    const auto includeBind = [&](const glm::vec3& position) {
+        bind.minimum = glm::min(bind.minimum, position);
+        bind.maximum = glm::max(bind.maximum, position);
+    };
     for (const auto& primitive : asset.model.primitives)
-        for (const auto& vertex : primitive.vertices) {
-            bind.minimum = glm::min(bind.minimum, vertex.position);
-            bind.maximum = glm::max(bind.maximum, vertex.position);
-        }
+        for (const auto& vertex : primitive.vertices) includeBind(vertex.position);
+    for (const auto& primitive : asset.animation)
+        for (const auto& position : primitive.bindPositions) includeBind(position);
     if (asset.bakedBounds) includeZombieBounds(animation, *asset.bakedBounds);
     else
         for (const auto& primitive : asset.animation)

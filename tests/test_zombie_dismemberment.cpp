@@ -1,4 +1,5 @@
 #include "zombie_animation.hpp"
+#include "zombie_bounds.hpp"
 #include "zombie_gore_geometry.hpp"
 #include "zombie_layer.hpp"
 
@@ -28,6 +29,37 @@ viewer::ZombieLayer fixture() {
     layer.dismembermentAssets[0].joints.push_back(joint);
     layer.instances.emplace_back();
     return layer;
+}
+void uploadedSeveredMesh() {
+    viewer::AnimatedModel mesh;
+    auto& bone = mesh.skeleton.emplace_back();
+    bone.referenceWorld = glm::translate(glm::mat4(1), {2, 1, 0});
+    const std::vector<glm::vec3> positions{{.1234567f,0,0}, {1,0,0}, {0,1,0}, {0,0,-.7654321f}};
+    const std::vector<std::uint32_t> indices{0,1,2, 1,2,3};
+    auto& primitive = mesh.model.primitives.emplace_back();
+    primitive.indices = indices;
+    auto& animation = mesh.animation.emplace_back();
+    for (auto position : positions) {
+        primitive.vertices.emplace_back().position = position;
+        animation.skinning.emplace_back().weights[0] = 1;
+    }
+
+    // A reference point differs from its bind position, even on a rig
+    // without head/torso regions. Only the first triangle should disappear.
+    const auto surface = viewer::prepareZombieWoundSurface(mesh);
+    viewer::ZombieWound wound;
+    wound.removedVertices = {positions[0] + glm::vec3(2, 1, 0)};
+    viewer::compactSeveredMesh(mesh);
+    viewer::compactSeveredMesh(mesh);
+    require(primitive.vertices.capacity() == 0 && animation.skinning.capacity() == 0 &&
+            animation.bindPositions == positions && primitive.indices == indices,
+            "Uploaded severed meshes must retain exact positions and topology without skinning arrays");
+    require(viewer::ZombieWounds::surfaceMask(mesh, surface, wound, false) == std::vector<std::uint8_t>{1,0},
+            "Severed masks must match the skinned reference pose after upload");
+    auto baked = viewer::emptyZombieBounds(), bind = viewer::emptyZombieBounds();
+    viewer::includeZombieGeometryBounds(mesh, baked, bind);
+    require(bind.minimum == positions.back() && bind.maximum == glm::vec3(1,1,0),
+            "Rebuilt bind bounds must include all original positions after upload");
 }
 void jointHitAndCleanup() {
     auto layer = fixture();
@@ -193,6 +225,7 @@ void detachedPartsSettle() {
 }
 int main(int argc, char** argv) {
     try {
+        uploadedSeveredMesh();
         jointHitAndCleanup(); animatedAffineColliders(); releasedConstraint(); outwardLaunch(); detachedSpin(); detachedPartsSettle();
         if (argc > 1) preparedAsset(argv[1]);
         std::cout << "Joint dismemberment tests passed\n"; return 0;

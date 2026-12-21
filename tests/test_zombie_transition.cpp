@@ -352,7 +352,7 @@ void shotWhileWalking() {
     layer.assets.push_back(humanoid());
     auto& animated = layer.assets[0];
     animated.runClip = viewer::BakedAnimationClip{"running", 1, 2, 2, animated.boneFrames};
-    for (auto& bone : animated.runClip->boneFrames) bone = translation({0, 0.1f, 0}) * bone;
+    for (auto& bone : animated.runClip->boneFrames.edit()) bone = translation({0, 0.1f, 0}) * bone;
     viewer::ZombieInstance instance;
     instance.restRoot = translation({0, 4, 0}) * glm::rotate(glm::mat4(1), glm::radians(90.0f), {0, 1, 0});
     instance.transform = instance.restTransform = instance.restRoot *

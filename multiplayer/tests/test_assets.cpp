@@ -29,7 +29,20 @@ void checkUploadMemory(multiplayer::Scene& replica) {
         &replica.dogs.lodAssets.emplace_back().emplace_back().model,
     };
     for (auto* model : uploaded) model->images = {pixel, pixel};
+    auto& severed = replica.zombies.dismembermentAssets.back().meshes.back();
+    const glm::vec3 position{.1234567f, -2.0f, .8123456f};
+    severed.model.primitives.emplace_back().vertices.emplace_back().position = position;
+    severed.animation.emplace_back().skinning.resize(1);
+    auto& lod = replica.zombies.lodAssets.back().front();
+    lod.model.primitives = severed.model.primitives;
+    lod.animation = severed.animation;
     multiplayer::releaseClientUploadMemory(replica);
+    require(severed.model.primitives.front().vertices.capacity() == 0 &&
+            severed.animation.front().skinning.capacity() == 0 &&
+            severed.animation.front().bindPositions == std::vector<glm::vec3>{position} &&
+            lod.model.primitives.front().vertices.front().position == position &&
+            lod.animation.front().skinning.size() == 1,
+            "Only severed variants should replace uploaded vertices and weights with exact bind positions");
     for (const auto* model : uploaded) {
         require(model->images.size() == 2, "Upload cleanup invalidated image indices");
         for (const auto& image : model->images)
