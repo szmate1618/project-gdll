@@ -250,7 +250,8 @@ void GpuTrees::readStats() {
     glGetBufferSubData(GL_SHADER_STORAGE_BUFFER,0,GLsizeiptr(draws.size()*sizeof(Command)),draws.data());
     glBindBuffer(GL_SHADER_STORAGE_BUFFER,0);
     auto& stats = r_.treeStats_;
-    stats.visible = stats.triangles = stats.fullDetail = stats.sideBillboards = stats.topBillboards = 0;
+    stats.visible = stats.triangles = stats.depthTriangles = 0;
+    stats.fullDetail = stats.sideBillboards = stats.topBillboards = 0;
     r_.sceneStats_.sunTrees = 0;
     for (std::size_t i=0; i<lists_.size(); ++i) {
         const auto& list = lists_[i];
@@ -266,6 +267,7 @@ void GpuTrees::readStats() {
             if (draw.instances != count || draw.firstInstance != commands_[j].firstInstance)
                 throw std::runtime_error("Inconsistent GPU tree indirect command");
             const auto depth = depthEligible_ ? draws[2*cameraOffset_+j].instances : 0;
+            stats.depthTriangles += std::size_t(depth)*(draw.indices/3);
             stats.triangles += std::size_t(count+depth)*(draw.indices/3);
         }
     }

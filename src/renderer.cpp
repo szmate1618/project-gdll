@@ -382,7 +382,7 @@ void Renderer::release() noexcept {
     glDeleteTextures(1, &treeRecordTexture_);
     glDeleteBuffers(1, &treeRecordBuffer_);
     glDeleteProgram(indexedTreeDepth_.program);
-    glDeleteProgram(indexedTreeShadow_.program);
+    glDeleteProgram(indexedTreeClippedDepth_.program);
     glDeleteProgram(indexedTreeColor_.program);
     glDeleteFramebuffers(1, &framebuffer_);
     glDeleteTextures(1, &colorBuffer_);
@@ -846,12 +846,16 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         }
     }
     if (indexedTrees_) {
-        for (const auto* shader : {&indexedTreeDepth_, &indexedTreeColor_}) {
-            bindBasicProgram(shader->program, shader->uniforms);
+        // The clipped depth program also serves shadow maps. Restore the
+        // camera matrices, forest radius and wind after the light passes.
+        const auto prepareTrees = [&](const IndexedTreeShader& shader) {
+            bindBasicProgram(shader.program, shader.uniforms);
             prepareCameraProgram();
-            glUniform1i(shader->records, 1);
-            if (shader->wind >= 0) glUniform3f(shader->wind, float(animationSeconds), maxTreeBend, weather_.wind);
-        }
+            glUniform1i(shader.records, 1);
+            if (shader.wind >= 0) glUniform3f(shader.wind, float(animationSeconds), maxTreeBend, weather_.wind);
+        };
+        prepareTrees(cameraTreeDepthShader());
+        prepareTrees(indexedTreeColor_);
     } else if (treeProgram_) {
         selectTreeShader();
         prepareCameraProgram();

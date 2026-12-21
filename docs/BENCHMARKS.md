@@ -843,13 +843,17 @@ Add `--tree-wind` for full wind, `--turn` for 90°/s or `--terrain-walk` for
 a 4 m/s eastward camera drift. Use [the edge cameras](../tests/dense_tree_views.txt)
 for the latter. `geometry.csv` counts GPU frames and path changes during
 each timed block. After timing, the comparison checks all tree levels,
-triangles, sun casters, color and depth in `tree-cards.csv`. See the
+color-pass triangles, sun casters, color and depth. The triangle column in
+`tree-cards.csv` includes the depth prepass, whose size can differ between
+CPU and GPU selection. See the
 [dense forest results and commands](benchmarks/dense-forest-gpu-2026-12-20.md)
 and the [retest with the OpenGL 3.3 tree shadow shader](benchmarks/tree-shadow-shader-2026-12-20.md).
 
 The [tree visibility study](benchmarks/tree-visibility-reuse-2026-12-20.md)
 measures how many trees stay visible across frames, compares fixed frustum
 layers with per-branch movement limits, and tests early tree depth at night.
+The [foliage depth study](benchmarks/foliage-depth-2026-12-21.md) measures
+nearby card ordering and the depth pass inside the old-forest cutoff.
 The [shared frustum study](benchmarks/frustum-reuse-2026-12-21.md) measures
 the building camera hierarchy, moving zombie blocks and the geometry feeding
 the distant scenery cache. The [activation and shadow study](benchmarks/activation-shadows-2026-12-21.md)

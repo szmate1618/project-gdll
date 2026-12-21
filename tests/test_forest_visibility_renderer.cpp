@@ -17,13 +17,15 @@ viewer::Model card(glm::vec4 color,float width=2,float height=10) {
     mesh.indices={0,1,2,0,2,3};model.primitives.push_back(mesh);model.draws.push_back({0,glm::mat4(1),"card"});
     return model;
 }
+viewer::TreeInstance treeAt(glm::vec3 root) {
+    viewer::TreeInstance tree;tree.transform=glm::translate(glm::mat4(1),root);
+    tree.boundsMin=root+glm::vec3(-2,0,-.01f);tree.boundsMax=root+glm::vec3(2,10,.01f);
+    tree.dimensions={4,10,1};return tree;
+}
 viewer::TreeLayer trees() {
     viewer::TreeLayer layer;layer.assets.push_back({"test",{},card({0,1,0,1},4)});
-    for(const auto root:{glm::vec3(95,0,-120),glm::vec3(100,0,-240),glm::vec3(105,0,-175)}){
-        viewer::TreeInstance tree;tree.transform=glm::translate(glm::mat4(1),root);
-        tree.boundsMin=root+glm::vec3(-2,0,-.01f);tree.boundsMax=root+glm::vec3(2,10,.01f);
-        tree.dimensions={4,10,1};layer.instances.push_back(tree);
-    }
+    for(const auto root:{glm::vec3(95,0,-120),glm::vec3(100,0,-240),glm::vec3(105,0,-175)})
+        layer.instances.push_back(treeAt(root));
     return layer;
 }
 viewer::Model town() {
@@ -104,6 +106,51 @@ void cutoffAndTransitions() {
     require(normal.treeStats().visible==3&&normal.sceneStats().visible==3,"A scene with no old forest lost distant geometry");
     viewer::Renderer::checkErrors("old forest distance and transitions");
 }
+void denseCanopyAtCutoff() {
+    // At 19 m ahead the 20 m radius crosses the card between its center
+    // and its right edge. A missing fragment cutoff leaves invisible depth.
+    auto vegetation=trees();
+    vegetation.instances.assign(32,treeAt({105,0,-119}));
+    auto sparse=vegetation;
+    sparse.instances.pop_back();
+    const auto areas=forest(32), sparseAreas=forest(31);
+    viewer::Renderer dense({},VIEWER_SHADER_DIR,&vegetation,nullptr,&areas,nullptr,true);
+    viewer::Renderer reference({},VIEWER_SHADER_DIR,&sparse,nullptr,&sparseAreas,nullptr,true);
+    viewer::Camera camera;camera.setPosition({100,5,-100});camera.setOrientation(-90,0);
+    viewer::WeatherState weather;weather.wind=1.f;
+    for (auto* renderer : {&dense,&reference}) {
+        setup(*renderer);
+        renderer->setWeather(weather);
+        renderer->setOldForestDistance(20);
+    }
+    const auto capture=[&](viewer::Renderer& renderer) {
+        renderer.render(camera,2);
+        std::vector<float> depth(640*480);
+        glReadPixels(0,0,640,480,GL_DEPTH_COMPONENT,GL_FLOAT,depth.data());
+        return std::make_pair(pixels(),std::move(depth));
+    };
+    const auto clipped=capture(reference);
+    require(reference.treeStats().visible==31 && reference.treeStats().depthTriangles==0,
+            "Sparse forest edge should skip the extra depth pass");
+    require(capture(dense)==clipped && dense.treeStats().depthTriangles==64,
+            "Dense forest depth did not match the clipped canopy");
+    dense.setOldForestDistance(0);
+    const auto unrestricted=capture(dense);
+    require(unrestricted.first!=clipped.first && unrestricted.second!=clipped.second &&
+            dense.treeStats().depthTriangles==0,"Fixture did not cross the cutoff or restore the skyline guard");
+    dense.setOldForestDistance(20);
+    require(capture(dense)==clipped && dense.treeStats().depthTriangles==64,
+            "Restoring the cutoff left stale camera depth");
+    for (auto* renderer : {&dense,&reference}) {
+        renderer->setNight(true);
+        renderer->setFlashlight(true);
+        renderer->setFlashlightShadows(true);
+    }
+    const auto night=capture(reference);
+    require(capture(dense)==night && capture(dense)==night && dense.treeStats().depthTriangles==64,
+            "Streamed forest depth leaked past the cutoff or changed flashlight shading");
+    viewer::Renderer::checkErrors("dense canopy crossing old forest cutoff");
+}
 void shadowRange() {
     auto vegetation=trees();vegetation.assets.push_back({"tall",{},card({0,1,0,1},8,160)});
     auto& far=vegetation.instances[1];far.asset=1;far.transform=glm::translate(glm::mat4(1),{-20,0,-100});
@@ -142,7 +189,7 @@ int main() {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
     auto* window=glfwCreateWindow(640,480,"Old forest cutoff regression",nullptr,nullptr);
     if(!window){glfwTerminate();return 77;}glfwMakeContextCurrent(window);
-    int code=0;try{cutoffAndTransitions();shadowRange();std::cout<<"Old forest GPU cutoff and shadows passed\n";}
+    int code=0;try{cutoffAndTransitions();denseCanopyAtCutoff();shadowRange();std::cout<<"Old forest GPU cutoff and shadows passed\n";}
     catch(const std::exception& e){std::cerr<<e.what()<<'\n';code=1;}
     glfwDestroyWindow(window);glfwTerminate();return code;
 }

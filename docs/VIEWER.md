@@ -1013,8 +1013,8 @@ wind calculations and the renderer retains the original visibility bounds.
 Visible trees are ordered near-to-far in stable **8 m camera-depth bands** before
 being split into species and LoD batches. Depth is measured along the camera's
 view direction using each instance's conservative bounds center, including for
-aerial views. Trees at 1,016 m or farther share the last band. This can reduce
-alpha-mask overdraw while keeping the same geometry and draw-call count.
+aerial views. Trees at 1,016 m or farther share the last band. Sorting keeps
+the same geometry and draw-call count for the color pass.
 The renderer stores the final authored bounds centers at upload, including wind
 padding. Each center occupies 16 bytes. SSE2 builds compute four depth bands at
 once and handle remaining entries individually. Other builds use the scalar
@@ -1040,17 +1040,25 @@ billboards retain CPU selection. Older contexts or insufficient buffer
 capacity also retain CPU selection. See the [dense forest measurements](benchmarks/dense-forest-gpu-2026-12-20.md)
 before enabling this option, especially with changing weather.
 
-In [dense daylight views](benchmarks/gameplay-rendering-2026-12-19.md), the
-renderer first draws tree depth through the leaf masks. This lets the GPU skip
-shading leaves hidden behind nearer branches. Both passes share the same
-visible instances, wind, card rotations and masks. The colour pass writes
-the final depth. Distant captures and shadow maps keep their original draws.
+In dense views, a preliminary depth pass lets the GPU skip shading leaves
+hidden behind closer branches. With CPU selection, depth ordering and
+billboards enabled, the renderer draws full-detail trees and shrubs in three
+groups. For each asset it counts roots within **16, 32 and 64 m** of the
+eye. Those cumulative counts divide the front of the sorted list into three
+slices. The renderer finishes all assets and card orientations in one slice
+before starting the next. This costs a few extra draws and keeps distant
+billboards out of the depth pass. Every visible tree still reaches the
+color pass, which writes the final depth.
 
-In [dense night views](benchmarks/tree-visibility-reuse-2026-12-20.md),
-the renderer draws a smaller depth pass. The previous nearby tree count
-sets how many of the current frontmost full-detail trees to draw first
-for each asset. The depth test uses the current camera and leaf masks.
-Every visible tree still reaches the color pass, even after a sudden turn.
+The [daylight pass](benchmarks/gameplay-rendering-2026-12-19.md) uses indexed
+trees. At [night](benchmarks/tree-visibility-reuse-2026-12-20.md), the previous
+eligible frame's count within 64 m also caps each asset's streamed instances.
+Both paths use the current camera, wind, transforms and alpha masks. They
+require at least 32 full-detail roots within 80 m and normally at least 2,048
+visible trees and shrubs. Inside an old forest the distance limit can hide
+most trees even under a dense canopy. Here the nearby count is sufficient,
+and the depth shader applies the same per-pixel radius as the color shader.
+Shadow maps, distant captures and GPU selection keep their own draws.
 
 The standalone viewer and multiplayer client use **polygonal tree cards
 by default** on OpenGL 3.3. During upload the renderer fits full-detail

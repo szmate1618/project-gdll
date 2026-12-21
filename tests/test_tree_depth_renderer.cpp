@@ -92,6 +92,14 @@ void checkDenseCards() {
     trees.instances.push_back(card);
     card.asset = 1;
     trees.instances.push_back(card);
+    // Populate all three depth groups. The last full card and the distant
+    // billboard should appear only in the color pass.
+    for (const auto offset : {glm::vec3(6,0,-24), glm::vec3(-12,0,-72)})
+        trees.instances.push_back(billboard_test::instance(trees.assets[0].model,glm::translate(glm::mat4(1),offset)));
+    trees.assets.push_back({"distant",{},billboard_test::asset()});
+    auto distant = billboard_test::instance(trees.assets[2].model,glm::translate(glm::mat4(1),{20,0,-150}));
+    distant.asset = 2;
+    trees.instances.push_back(distant);
     const auto far = glm::translate(glm::mat4(1),{-3,0,-40});
     const auto background = billboard_test::instance(trees.assets[0].model,far);
     trees.instances.push_back(background);
@@ -106,7 +114,20 @@ void checkDenseCards() {
         renderer->resize(width,height);
         renderer->setTreeCanopyShading(false);
         renderer->setShadows(false);
+        viewer::WeatherState weather;
+        weather.wind = 1.f;
+        renderer->setWeather(weather);
     }
+    const auto checkGroups = [&] {
+        const auto& stats = dense.treeStats();
+        require(stats.visible==trees.instances.size() && stats.sideBillboards==1 &&
+                stats.colorTriangles()==2*trees.instances.size(), "Depth grouping omitted visible color geometry");
+        require(stats.depthTriangles==2*(trees.instances.size()-2),
+                "Tree prepass duplicated a group or included distant cards");
+        // Three red groups, one green group, three color draws.
+        require(stats.drawCalls==7, "Tree depth groups were not batched by asset and distance");
+        require(sparse.treeStats().drawCalls==3, "Sparse reference should only draw color");
+    };
     for (auto mode : {viewer::SceneDepthMode::Conventional24,viewer::SceneDepthMode::Conventional32,
                       viewer::SceneDepthMode::Reversed32}) {
         if (mode==viewer::SceneDepthMode::Reversed32 && !dense.reversedDepthSupported()) continue;
@@ -119,8 +140,7 @@ void checkDenseCards() {
         };
         const auto reference = capture(sparse);
         require(capture(dense)==reference, "Dense cards changed a depth tie, alpha hole or wind displacement");
-        require(dense.treeStats().visible==trees.instances.size() &&
-                dense.treeStats().drawCalls==2*sparse.treeStats().drawCalls, "Missing dense tree depth pass");
+        checkGroups();
         sparse.setNight(true);
         dense.setNight(true);
         dense.setFlashlight(true);
@@ -128,14 +148,16 @@ void checkDenseCards() {
         const auto night = capture(sparse);
         require(capture(dense)==night && capture(dense)==night,
                 "Streamed depth changed night lighting, depth ties or masked foliage");
-        require(dense.treeStats().drawCalls==2*sparse.treeStats().drawCalls &&
-                dense.treeStats().visible==trees.instances.size(), "Missing night tree depth pass");
+        checkGroups();
         // A cut must never draw last frame's trees or reuse their depth.
         camera.setOrientation(90,0);
         require(capture(dense)==capture(sparse) && dense.treeStats().visible==0,
                 "Previous tree occluders survived a camera cut");
         camera.setOrientation(-90,0);
-        require(capture(dense)==night, "Newly revealed trees were culled after a turn");
+        require(capture(sparse)==night && capture(dense)==night && dense.treeStats().depthTriangles==0,
+                "A turn reused old night depth or culled newly revealed trees");
+        require(capture(dense)==night, "Restoring the streamed depth pass changed the image");
+        checkGroups();
         sparse.setFlashlight(false);
         dense.setFlashlight(false);
         sparse.setNight(false);
@@ -147,7 +169,8 @@ void checkDenseCards() {
     }
     camera.setPosition({0,3,200});
     dense.render(camera,2);
-    require(dense.treeStats().fullDetail==trees.instances.size() && dense.treeStats().drawCalls==2,
+    require(dense.treeStats().fullDetail==trees.instances.size()-1 && dense.treeStats().drawCalls==3 &&
+            dense.treeStats().depthTriangles==0,
             "Distant authored cards alone triggered the extra depth pass");
     viewer::Renderer::checkErrors("dense tree depth pass");
 }
@@ -171,7 +194,7 @@ int main() {
     auto* window=glfwCreateWindow(width,height,"Tree depth order",nullptr,nullptr);
     if (!window) { glfwTerminate(); return 77; }
     glfwMakeContextCurrent(window); int result=0;
-    try { viewer::initializeOpenGL(); checks(); std::cout << "Tree depth ordering preserves pixels and reduces overdraw without extra draws\n"; }
+    try { viewer::initializeOpenGL(); checks(); std::cout << "Tree depth ordering and grouped masked depth draws passed\n"; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; result=1; }
     glfwDestroyWindow(window); glfwTerminate(); return result;
 }

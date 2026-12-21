@@ -685,7 +685,9 @@ int main(int argc, char** argv) {
                                 gpuTrees->readStats();
                                 const auto b = gpuBuildings->readStats();
                                 const auto& t = renderer.treeStats();
-                                const TreeCounts counts{t.fullDetail,t.sideBillboards,t.topBillboards,t.triangles,
+                                // The CPU and GPU can submit different depth prefixes. The
+                                // color geometry, shadow casters and final buffers must agree.
+                                const TreeCounts counts{t.fullDetail,t.sideBillboards,t.topBillboards,t.colorTriangles(),
                                                         renderer.sceneStats().sunTrees};
                                 if (!variant) referenceTrees[i] = counts;
                                 std::size_t rgb = 0, depth = 0;
@@ -703,7 +705,7 @@ int main(int argc, char** argv) {
                                 if (denseTrees && variant && (current.rgb!=reference.rgb || current.depth!=reference.depth))
                                     throw std::runtime_error("Adaptive tree color/depth mismatch in "+caseName);
                                 const auto& t = renderer.treeStats();
-                                const TreeCounts counts{t.fullDetail,t.sideBillboards,t.topBillboards,denseTrees ? t.triangles : t.visible,
+                                const TreeCounts counts{t.fullDetail,t.sideBillboards,t.topBillboards,denseTrees ? t.colorTriangles() : t.visible,
                                                         renderer.sceneStats().sunTrees};
                                 if (!variant) referenceTrees[i] = counts;
                                 if (referenceTrees[i] != counts)

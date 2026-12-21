@@ -6,10 +6,12 @@
 #include "shader_program.hpp"
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <algorithm>
 #include <cstddef>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 namespace viewer {
 std::vector<VisibilityBounds> Renderer::uploadTrees(const TreeLayer& trees, const ForestLayer* forests) {
@@ -121,9 +123,9 @@ void Renderer::uploadTreeRecords(const std::string& treeDefines) {
         shader.wind = glGetUniformLocation(shader.program, "uTreeWind");
     };
     compile(indexedTreeColor_, defines);
-    // The camera prepass is unrestricted. GPU shadow casters can still need the forest cutoff.
+    // Only unrestricted camera views can omit the per-fragment forest cutoff.
     compile(indexedTreeDepth_, defines + "\n#define TREE_DEPTH 1\n#define TREE_CAMERA_DEPTH 1");
-    compile(indexedTreeShadow_, defines + "\n#define TREE_DEPTH 1");
+    compile(indexedTreeClippedDepth_, defines + "\n#define TREE_DEPTH 1");
     glGenBuffers(1, &treeRecordBuffer_);
     glBindBuffer(GL_TEXTURE_BUFFER, treeRecordBuffer_);
     glBufferData(GL_TEXTURE_BUFFER, static_cast<GLsizeiptr>(treeRecords_.size() * sizeof(TreeGPUInstance)),
@@ -203,6 +205,7 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
     if (!shadowPass) {
         treeStats_.visible = 0;
         treeStats_.drawCalls = 0;
+        treeStats_.depthTriangles = 0;
         if (!reuseCaptureSelection) treeStats_.queriedForestPatches = 0;
         treeStats_.fullDetail = treeStats_.sideBillboards = treeStats_.topBillboards = treeStats_.triangles = 0;
     }
@@ -247,14 +250,14 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
         if (!shadowPass) treeStats_.queriedForestPatches = visibility.queriedPatches;
     }
     const bool indexed = gpuTreesActive_ || (!shadowPass && indexedTrees_);
-    const bool depthEligible = !shadowPass && staticPass_ != StaticPass::Far && !useAtlas_ &&
-                               !vegetationStats_.active && !range && !occlusion;
-    const bool streamedDepth = depthEligible && !indexed && !daylightTown_ && treeDepthOrdering_ && billboards;
+    const bool cameraDepth = !shadowPass && staticPass_ != StaticPass::Far && !useAtlas_ &&
+                             !vegetationStats_.active && !occlusion;
+    const bool groupedDepth = cameraDepth && !gpuTreesActive_ && treeDepthOrdering_ && billboards &&
+                              (indexed || !daylightTown_);
+    // Indirect draws, scopes and unordered indexed lists retain the original full pass.
+    const bool depthEligible = groupedDepth || (cameraDepth && indexed && !range);
     for (auto& batch : treeBatches_) {
-        if (streamedDepth) {
-            batch.depthPrefix = batch.nearCount;
-            batch.nearCount = 0;
-        }
+        if (groupedDepth) batch.depthEnds = {};
         if (indexed) for (auto& ids : batch.visibleIds) ids.clear();
         else for (auto& instances : batch.visibleInstances) instances.clear();
     }
@@ -287,7 +290,21 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
             const auto offset = instance.root - treeViewEye_;
             const float distance2 = glm::dot(offset, offset);
             if (distance2 < 80.f * 80.f) ++nearby;
-            if (streamedDepth && distance2 < 64.f * 64.f) ++batch.nearCount;
+            // Radial counts budget successive slices of the existing 8 m
+            // camera-depth order. No extra sort or per-instance lists.
+            if (groupedDepth && distance2 < 64.f * 64.f) {
+                batch.depthEnds[0] += distance2 < 16.f * 16.f;
+                batch.depthEnds[1] += distance2 < 32.f * 32.f;
+                ++batch.depthEnds[2];
+            }
+        }
+    }
+    if (groupedDepth && !indexed) {
+        // Keep the streamed upload cap even on frames below the density
+        // threshold. Only the count survives, never a previous tree ID.
+        for (auto& batch : treeBatches_) {
+            const auto limit = std::exchange(batch.previousNearCount, batch.depthEnds.back());
+            for (auto& end : batch.depthEnds) end = std::min(end, limit);
         }
     }
     if (!shadowPass) treeStats_.visible = drawn;
@@ -296,14 +313,16 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
         glBindTexture(GL_TEXTURE_BUFFER, treeRecordTexture_);
         glActiveTexture(GL_TEXTURE0);
     }
-    // Dense forests have many overlapping cards. A distant skyline alone
-    // rarely covers enough pixels to repay a second geometry submission.
-    if (depthEligible && (indexed || streamedDepth) && (gpuTreesActive_ || (drawn >= 2048 && nearby >= 32))) {
+    // The old-forest cutoff limits the total even under a dense canopy.
+    // Keep the nearby density test there and the skyline guard elsewhere.
+    if (depthEligible && (gpuTreesActive_ || (nearby >= 32 && (range || drawn >= 2048)))) {
         // Use the same vertex and alpha tests for both draws. Bias the depth
         // away from the camera so the normal strict test still resolves ties
         // in source order and writes the original depth at every leaf.
-        if (indexed) bindBasicProgram(indexedTreeDepth_.program, indexedTreeDepth_.uniforms);
-        else {
+        if (indexed) {
+            const auto& shader = cameraTreeDepthShader();
+            bindBasicProgram(shader.program, shader.uniforms);
+        } else {
             // The streamed shader can stop at its shadow alpha test. Use
             // the current camera, poses and wind for the actual depth.
             selectTreeShader();
@@ -313,11 +332,16 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
         glEnable(GL_POLYGON_OFFSET_FILL);
         glPolygonOffset(0, sceneReversedDepth ? -8.f : 8.f);
-        submitTreeBatches(indexed, false, streamedDepth);
+        if (groupedDepth) {
+            // Finish every nearby asset and card before the next slice.
+            for (std::size_t group = 0; group < TreeBatch::depthGroupCount; ++group)
+                submitTreeBatches(indexed, false, group);
+        } else submitTreeBatches(indexed, false);
+        treeStats_.depthTriangles = treeStats_.triangles;
         glDisable(GL_POLYGON_OFFSET_FILL);
         glPolygonOffset(0, 0);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        if (streamedDepth) glUniform1i(shadowPassLocation_, GL_FALSE);
+        if (!indexed) glUniform1i(shadowPassLocation_, GL_FALSE);
     }
     if (!shadowPass) selectTreeShader();
     glUniform1i(instancedLocation_, GL_TRUE);
@@ -337,7 +361,7 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
     if (!shadowPass) selectBasicShader();
 }
 
-void Renderer::submitTreeBatches(bool indexed, bool shadowPass, bool prefixOnly) {
+void Renderer::submitTreeBatches(bool indexed, bool shadowPass, std::optional<std::size_t> depthGroup) {
     GLint previous = 0;
     GLuint nextCommand = 0;
     if (gpuTreesActive_) {
@@ -352,18 +376,14 @@ void Renderer::submitTreeBatches(bool indexed, bool shadowPass, bool prefixOnly)
             const auto level = static_cast<std::size_t>(mode);
             const auto& instances = batch.visibleInstances[level];
             const auto& ids = batch.visibleIds[level];
-            auto instanceCount = indexed ? ids.size() : instances.size();
-            if (prefixOnly) {
-                // Last frame's nearby population only budgets the front of
-                // this frame's sorted list. Color still draws every tree.
-                if (mode != TreeBillboardMode::Full) return;
-                instanceCount = std::min(instanceCount, batch.depthPrefix);
-            }
+            const auto first = depthGroup && *depthGroup > 0 ? batch.depthEnds[*depthGroup - 1] : 0;
+            const auto end = depthGroup ? batch.depthEnds[*depthGroup] : (indexed ? ids.size() : instances.size());
+            const auto instanceCount = end - first;
             if (!gpuTreesActive_ && !instanceCount) return;
-            const auto size = static_cast<GLsizeiptr>(instanceCount * (indexed ? sizeof(GLuint) : sizeof(TreeGPUInstance)));
-            const void* data = indexed ? static_cast<const void*>(ids.data()) : instances.data();
             // Each LoD group uploads once, shared by its selected card draws.
             if (!gpuTreesActive_) {
+                const auto size = static_cast<GLsizeiptr>(instanceCount * (indexed ? sizeof(GLuint) : sizeof(TreeGPUInstance)));
+                const void* data = indexed ? static_cast<const void*>(ids.data() + first) : instances.data() + first;
                 glBindBuffer(GL_ARRAY_BUFFER, batch.instanceBuffer);
                 glBufferData(GL_ARRAY_BUFFER, size, data, GL_STREAM_DRAW);
             }
@@ -400,7 +420,7 @@ void Renderer::submitTreeBatches(bool indexed, bool shadowPass, bool prefixOnly)
             else for (const auto& draw : batch.draws) drawCard(draw);
         };
         submit(nullptr, TreeBillboardMode::Full);
-        if (batch.billboard) {
+        if (batch.billboard && !depthGroup) {
             if (gpuTreesActive_ && shadowPass) { nextCommand += 2; continue; }
             submit(&batch.draws[batch.billboard->sideDraw], TreeBillboardMode::Side);
             submit(&batch.draws[batch.billboard->topDraw], TreeBillboardMode::Top);

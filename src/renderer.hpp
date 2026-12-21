@@ -107,6 +107,8 @@ struct TreeRenderStats {
     std::size_t total = 0, visible = 0, drawCalls = 0;
     std::size_t queriedForestPatches = 0;
     std::size_t fullDetail = 0, sideBillboards = 0, topBillboards = 0, triangles = 0;
+    std::size_t depthTriangles = 0; // Subset of triangles submitted for the camera prepass.
+    std::size_t colorTriangles() const { return triangles - depthTriangles; }
 };
 
 struct ZombieRenderStats {
@@ -496,7 +498,9 @@ private:
         std::vector<DrawGPU> draws;
         GLuint instanceBuffer = 0;
         std::array<std::vector<TreeGPUInstance>, 3> visibleInstances;
-        std::size_t nearCount = 0, depthPrefix = 0;
+        static constexpr std::size_t depthGroupCount = 3;
+        std::array<std::size_t, depthGroupCount> depthEnds{};
+        std::size_t previousNearCount = 0;
         std::vector<GLuint> indexedVaos;
         std::array<std::vector<GLuint>, 3> visibleIds;
         std::optional<TreeBillboardLayout> billboard;
@@ -688,7 +692,7 @@ private:
     void selectTreeShader();
     void drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal,
                    const OcclusionView* occlusion = nullptr, bool reuseCaptureSelection = false);
-    void submitTreeBatches(bool indexed, bool shadowPass, bool prefixOnly = false);
+    void submitTreeBatches(bool indexed, bool shadowPass, std::optional<std::size_t> depthGroup = std::nullopt);
     void drawCropRows();
     void drawCropColumns(const glm::mat4& projectionView, const OcclusionView* occlusion);
     void uploadForests(const ForestLayer& forests);
@@ -826,7 +830,10 @@ private:
         BasicShaderUniforms uniforms;
         GLint records = -1, wind = -1;
     };
-    IndexedTreeShader indexedTreeColor_, indexedTreeDepth_, indexedTreeShadow_;
+    IndexedTreeShader indexedTreeColor_, indexedTreeDepth_, indexedTreeClippedDepth_;
+    const IndexedTreeShader& cameraTreeDepthShader() const {
+        return forestViewRange_ ? indexedTreeClippedDepth_ : indexedTreeDepth_;
+    }
     GLuint treeRecordBuffer_ = 0, treeRecordTexture_ = 0;
     bool indexedTrees_ = false;
     std::unique_ptr<GroundDetail> groundDetail_;
@@ -1014,11 +1021,11 @@ private:
     glm::vec3 treeViewEye_{0};
     glm::vec3 treeViewForward_{0,0,-1};
     bool treeBillboardsForFrame_ = true;
-    float treeBillboardDistance_ = 100;
-    TreeRenderStats treeStats_;
     bool treeCulling_ = true;
     bool treeShadows_ = true;
     bool treeCanopyShading_ = true;
+    float treeBillboardDistance_ = 100;
+    TreeRenderStats treeStats_;
     std::unique_ptr<CropRenderer> crops_;
     ModelGPU cropModel_;
     CropRenderStats cropStats_;
