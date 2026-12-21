@@ -544,6 +544,68 @@ void checkBuildingAppearance() {
     viewer::Renderer::checkErrors("building finishes");
 }
 
+void checkRailingMask() {
+    viewer::Model model;
+    viewer::Material railing;
+    railing.alphaMode = "MASK";
+    railing.baseColorTexture = 0;
+    railing.doubleSided = railing.unlit = true;
+    railing.baseColor = {1, 0, 0, 1};
+    model.materials.push_back(railing);
+    model.textures.push_back({0});
+    // Narrow vertical bars and a top rail. Distant mips average the gaps
+    // into the bars, but the same card must reappear in the rifle scope.
+    viewer::ImageData mask{128, 256, {}};
+    for (int y = 0; y < mask.height; ++y)
+        for (int x = 0; x < mask.width; ++x)
+            mask.rgba.insert(mask.rgba.end(), {255,255,255,
+                static_cast<unsigned char>(x < 6 || x >= 122 || y < 10 ? 255 : 0)});
+    model.images.push_back(std::move(mask));
+    card(model, {0,3,-5}, {1.6f,1}, 0);
+    model.draws.back().name = "building_test_balcony_railings";
+    for (auto& vertex : model.primitives.front().vertices)
+        vertex.uv = {(vertex.position.x + .8f) * 5, vertex.position.y - 2.5f};
+    viewer::Camera camera;
+    camera.setOrientation(-90, 0);
+    const auto compare = [&](viewer::Renderer& renderer, float z, std::size_t calls, bool visible) {
+        camera.setPosition({0,3,z});
+        renderer.resize(width,height);
+        renderer.setHaze(false);
+        renderer.setGroundFog(false);
+        renderer.setShadows(false);
+        const auto capture = [&](bool batched) {
+            renderer.setRoofBatching(batched);
+            renderer.render(camera);
+            std::vector<float> depth(width*height);
+            glReadPixels(0,0,width,height,GL_DEPTH_COMPONENT,GL_FLOAT,depth.data());
+            return std::make_pair(colorPixels(),std::move(depth));
+        };
+        const auto expected = capture(false);
+        require(renderer.sceneStats().drawCalls == 1, "Reference railing missed the camera");
+        bool red = false;
+        for (std::size_t i = 0; i < expected.first.size(); i += 3)
+            red |= expected.first[i] > 220 && expected.first[i+1] < 20;
+        require(red == visible, "Railing fixture did not cross the texture visibility boundary");
+        require(capture(true) == expected && renderer.sceneStats().drawCalls == calls,
+                "Railing mip selection changed color, depth or draw count");
+    };
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    compare(renderer, -2, 1, true);
+    // At 300 m the card still covers pixel centres even without a scope.
+    compare(renderer, 295, 0, false);
+    camera.cycleViewMode();
+    camera.cycleViewMode();
+    compare(renderer, 295, 1, true);
+    camera.cycleViewMode();
+    compare(renderer, 295, 0, false);
+    // With no mip sampling, distance cannot prove the mask is invisible.
+    model.textures[0].minFilter = GL_NEAREST;
+    for (auto& v : model.primitives[0].vertices) v.uv = {.01f,.01f};
+    viewer::Renderer unfiltered(model, VIEWER_SHADER_DIR);
+    compare(unfiltered, 295, 1, true);
+    viewer::Renderer::checkErrors("balcony railing masks");
+}
+
 void checkCrossCellDraws() {
     viewer::Model model;
     model.materials.resize(4);
@@ -759,6 +821,7 @@ int main(int argc, char** argv) {
         checkGlassOnlyLighting();
         checkBatchSourceOrdering();
         checkCrossCellDraws();
+        checkRailingMask();
         checkBuildingAppearance();
         checkSceneOrdering();
         checkWindowLeaves(argc >= 2 ? std::filesystem::path(argv[argc-1]) : std::filesystem::path{});

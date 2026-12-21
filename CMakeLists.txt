@@ -656,7 +656,7 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_shadows.cpp src
     src/vehicle_renderer.cpp src/vehicle_visibility.cpp src/vehicle_appearance.cpp src/vehicle_paint.cpp src/vehicle_patch_renderer.cpp
     src/vehicle_panel_draws.cpp
     src/weapon_overlay.cpp src/player_body_renderer.cpp
-    src/building_renderer.cpp src/gpu_buildings.cpp src/gpu_trees.cpp
+    src/building_renderer.cpp src/railing_visibility.cpp src/gpu_buildings.cpp src/gpu_trees.cpp
     src/tree_renderer.cpp src/forest_renderer.cpp src/crop_renderer.cpp src/vegetation_cache.cpp
     src/dog_renderer.cpp src/zombie_renderer.cpp src/zombie_instance_stream.cpp src/zombie_gpu_crowd.cpp
     src/zombie_animation_transition.cpp src/zombie_wound_renderer.cpp src/zombie_palette_cache.cpp src/shadow_map.cpp

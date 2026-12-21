@@ -469,6 +469,7 @@ private:
         bool terrain = false, road = false, railway = false;
         GroundSurface surface{};
         float wallFloor = 0.f;
+        const BuildingDrawRange* poleCell = nullptr;
     };
     struct ModelGPU {
         std::vector<MeshGPU> meshes;
@@ -640,7 +641,8 @@ private:
     bool drawRainSurfaces(const VisibilityBounds& area, GLint modelLocation, GLint groundLocation);
     void drawOpaqueTown(std::size_t first, const glm::mat4& query, const OcclusionView* occlusion = nullptr);
     std::size_t drawBuildingPrefix(std::size_t first, const glm::mat4& query, const OcclusionView* occlusion);
-    void beginTownPass(glm::vec3 eye, const glm::mat4& projection, bool sunShadow = false);
+    void beginTownPass(glm::vec3 eye, const glm::mat4& projection,
+                       const glm::mat4* cameraLens, bool sunShadow = false);
     std::size_t queueBuildingDraw(const BuildingDrawRange& range);
     std::size_t flushBuildingDraws();
     void drawBoxes(const glm::mat4& projectionView);
@@ -968,7 +970,9 @@ private:
     std::uint64_t doodadRevision_ = 0;
     std::size_t doodadVisibleCount_ = 0;
     ModelGPU buildingModel_;
-    std::vector<BuildingDrawRange> fixedExteriorRanges_, wallRanges_;
+    std::vector<BuildingDrawRange> fixedExteriorRanges_, wallRanges_, poleRanges_;
+    std::vector<float> railingSpans_;
+    float railingScale_ = 0;
     // Non-owning, scoped to the OpenGL 4.3 scenery comparison.
     friend class GpuBuildings;
     GpuBuildings* gpuBuildings_ = nullptr;

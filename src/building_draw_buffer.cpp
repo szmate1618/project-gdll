@@ -5,10 +5,24 @@
 #include <stdexcept>
 
 namespace viewer {
-BuildingDrawBuffer packBuildingDraws(std::vector<Primitive> fixedExteriors, std::vector<Primitive> walls,
+BuildingDrawBuffer packBuildingDraws(const Model& scene, std::vector<Primitive> fixedExteriors, std::vector<Primitive> walls,
                                      const std::vector<Material>& materials, const Material& fallback) {
     BuildingDrawBuffer result;
-    if (fixedExteriors.empty() && walls.empty()) return result;
+    // Pole meshes already represent independent world-space cells. Keep
+    // their original visibility, material and source order in every pass.
+    std::vector<Primitive> poles;
+    for (std::size_t i = 0; i < scene.draws.size(); ++i) {
+        const auto& draw = scene.draws[i];
+        if (draw.name.rfind("poles_", 0) != 0 || draw.transform != glm::mat4(1) ||
+            draw.horizontalMotionRadius != 0 || draw.detailDistance != 0 || draw.fence) continue;
+        const auto& mesh = scene.primitives.at(draw.primitive);
+        if (mesh.material < 0 || mesh.indices.empty()) continue;
+        const auto& material = materials.at(mesh.material);
+        if (material.alphaMode != "OPAQUE" || material.wallFinish != WallFinish::None) continue;
+        poles.push_back(mesh);
+        result.poleSources.push_back(i);
+    }
+    if (fixedExteriors.empty() && walls.empty() && poles.empty()) return result;
     result.materials = materials;
     const auto fallbackId = result.materials.size();
     result.materials.push_back(fallback);
@@ -19,7 +33,7 @@ BuildingDrawBuffer packBuildingDraws(std::vector<Primitive> fixedExteriors, std:
         solid.doubleSided = true;
     }
 
-    const auto pack = [&](std::vector<Primitive>& cells, std::vector<BuildingDrawRange>& ranges) {
+    const auto pack = [&](std::vector<Primitive>& cells, std::vector<BuildingDrawRange>& ranges, bool solids) {
         constexpr std::size_t maxVertices = std::numeric_limits<std::uint32_t>::max();
         constexpr std::size_t maxIndices = std::numeric_limits<int>::max();
         ranges.reserve(cells.size());
@@ -37,7 +51,7 @@ BuildingDrawBuffer packBuildingDraws(std::vector<Primitive> fixedExteriors, std:
             // A white material already carries the complete per-building
             // palette in RGB. Preserve it when combining roofs and walls.
             const bool vertexPalette = source.baseColor == glm::vec4(1);
-            const bool packedSolid = source.alphaMode == "OPAQUE" && source.baseColorTexture < 0 &&
+            const bool packedSolid = solids && source.alphaMode == "OPAQUE" && source.baseColorTexture < 0 &&
                 (vertexPalette || std::all_of(cell.vertices.begin(), cell.vertices.end(),
                             [](const Vertex& v) { return v.color == glm::vec4(1); }));
             if (packedSolid) {
@@ -55,8 +69,9 @@ BuildingDrawBuffer packBuildingDraws(std::vector<Primitive> fixedExteriors, std:
             cell = {}; // Release the consumed cell's storage during map loading.
         }
     };
-    pack(fixedExteriors, result.fixedExteriors);
-    pack(walls, result.walls);
+    pack(fixedExteriors, result.fixedExteriors, true);
+    pack(walls, result.walls, true);
+    pack(poles, result.poles, false);
     return result;
 }
 } // namespace viewer

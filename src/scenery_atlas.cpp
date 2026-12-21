@@ -221,7 +221,7 @@ bool SceneryAtlas::render(Renderer& r, glm::vec3 eye, const glm::mat4& view,
         if (updates_.empty()) {
             // Allocate the 20 MiB targets only when a group can be captured.
             if (!vao_) initialize(r.shaderDirectory_);
-            r.beginTownPass(eye, projection);
+            r.beginTownPass(eye, projection, nullptr);
             prepareTown();
             r.materialState_.reset();
             glBindFramebuffer(GL_FRAMEBUFFER, scratchFbo_);

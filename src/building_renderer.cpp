@@ -2,6 +2,7 @@
 #include "building_batch.hpp"
 #include "gpu_buildings.hpp"
 #include "ground_detail.hpp"
+#include "railing_visibility.hpp"
 
 #include <utility>
 #include <algorithm>
@@ -13,12 +14,16 @@ void Renderer::uploadBuildingBatches(const Model& source) {
     auto fixedExteriors = buildFixedExteriorBatches(source);
     auto walls = buildWallBatches(source, sceneVisibility_);
     buildingVisibility_ = BuildingVisibility(source, sceneVisibility_, fixedExteriors, walls);
-    auto packed = packBuildingDraws(std::move(fixedExteriors.meshes), std::move(walls.meshes),
+    railingSpans_ = railingMaskSpans(source, fixedExteriors.meshes, model_.textures);
+    auto packed = packBuildingDraws(source, std::move(fixedExteriors.meshes), std::move(walls.meshes),
                                     model_.materials, fallback_);
     uploadMeshes(packed.pages, buildingModel_);
     buildingModel_.materials = std::move(packed.materials);
     fixedExteriorRanges_ = std::move(packed.fixedExteriors);
     wallRanges_ = std::move(packed.walls);
+    poleRanges_ = std::move(packed.poles);
+    for (std::size_t i = 0; i < poleRanges_.size(); ++i)
+        sceneDraws_[packed.poleSources[i]].poleCell = &poleRanges_[i];
     fixedExteriorBatchForDraw_ = std::move(fixedExteriors.batchForDraw);
     fixedExteriorBatchDrawn_.assign(fixedExteriorRanges_.size(), false);
     wallBatchForDraw_ = std::move(walls.batchForDraw);
@@ -68,7 +73,8 @@ void Renderer::drawOpaqueTown(std::size_t first, const glm::mat4& query, const O
     drawThrough(opaqueScene_.end());
 }
 
-void Renderer::beginTownPass(glm::vec3 eye, const glm::mat4& projection, bool sunShadow) {
+void Renderer::beginTownPass(glm::vec3 eye, const glm::mat4& projection,
+                             const glm::mat4* cameraLens, bool sunShadow) {
     buildingCounts_.clear();
     buildingOffsets_.clear();
     std::fill(fixedExteriorBatchDrawn_.begin(), fixedExteriorBatchDrawn_.end(), false);
@@ -76,6 +82,7 @@ void Renderer::beginTownPass(glm::vec3 eye, const glm::mat4& projection, bool su
     wallBatchEye_ = eye;
     wallBatchProjection_ = projection;
     wallBatchSunShadow_ = sunShadow;
+    railingScale_ = cameraLens ? railingProjectionScale(width_, height_, projection, *cameraLens) : 0;
 }
 
 std::size_t Renderer::drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullChunks,
@@ -124,12 +131,22 @@ std::size_t Renderer::drawTownSource(std::size_t index, const glm::mat4& project
             gpuBuildings_->items_.push_back({nullptr, index});
             return 0;
         }
+        const auto& source = sceneDraws_[index];
+        if (source.poleCell) return queueBuildingDraw(*source.poleCell);
         const auto pending = flushBuildingDraws();
-        draw(sceneDraws_[index]);
+        draw(source);
         return pending + 1;
     }
     if (fixedExteriorBatchDrawn_[batch]) return 0;
     fixedExteriorBatchDrawn_[batch] = true;
+    if (railingSpans_[batch] > 0 && railingScale_ > 0) {
+        // Test the whole cell, including members beyond the representative.
+        // A discarded mask must not interrupt the surrounding solid ranges.
+        const auto& bounds = fixedExteriorCacheBounds_[batch];
+        const auto offset = wallBatchEye_ - glm::clamp(wallBatchEye_, bounds.minimum, bounds.maximum);
+        const float limit = railingSpans_[batch] * railingScale_ + 1.f;
+        if (glm::dot(offset, offset) > limit * limit) return 0;
+    }
     if (gpuBuildings_ && gpuBuildings_->collecting_) {
         gpuBuildings_->queue(fixedExteriorRanges_[batch], gpuBuildings_->fixed_[batch]);
         return 0;

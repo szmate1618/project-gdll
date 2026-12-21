@@ -227,7 +227,7 @@ void Renderer::drawStaticScene(const glm::mat4& view, const glm::mat4& projectio
     glUniform1i(animatedLocation_, GL_FALSE);
     const auto eye = distantCache_->origin();
     // Keep detail and near/far ownership independent of the capture margin.
-    beginTownPass(eye, liveProjection);
+    beginTownPass(eye, liveProjection, &projection);
     const bool terrain = cachedTerrainShader_ && canSpecializeTerrain();
     if (terrain) {
         bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);

@@ -55,6 +55,41 @@ void compare(const std::filesystem::path& captures) {
     std::cout << "Pole batching preserves both colors with culling/shadows and reduces ten draws to two\n";
 }
 
+void compareCells() {
+    const auto cells = viewer::buildPoleBatches({
+        {"west", {-6,0,-20}, 10, 1},
+        {"east", {6,0,-20}, 10, 1},
+        {"mast", {134,0,-20}, 10, 1, viewer::PoleKind::hevCatenary}
+    });
+    auto ordinary = cells;
+    for (auto& draw : ordinary.draws) draw.name = "reference";
+    viewer::Renderer packed(cells, VIEWER_SHADER_DIR), reference(ordinary, VIEWER_SHADER_DIR);
+    for (auto* renderer : {&packed, &reference}) {
+        renderer->resize(width, height);
+        renderer->setHaze(false);
+        renderer->setGroundFog(false);
+    }
+    viewer::Camera camera;
+    camera.setOrientation(-90, 0);
+    const auto check = [&](glm::vec3 eye, std::size_t visible, std::size_t calls) {
+        camera.setPosition(eye);
+        reference.render(camera);
+        const auto expected = pixels();
+        packed.render(camera);
+        require(reference.sceneStats().drawCalls == visible && packed.sceneStats().visible == visible &&
+                packed.sceneStats().drawCalls == calls, "Pole cells lost independent visibility or material boundaries");
+        require(pixels() == expected, "Shared pole indices changed a visible column");
+    };
+    for (bool night : {false, true}) {
+        packed.setNight(night);
+        reference.setNight(night);
+        check({64, 5, 200}, 3, 2);
+        check({6, 5, -11}, 1, 1);
+        check({0, 5, 0}, 2, 1);
+    }
+    viewer::Renderer::checkErrors("multi-draw pole cells");
+}
+
 void actualMap(const std::filesystem::path& captures, const std::filesystem::path& map,
                const std::filesystem::path& manifest) {
     auto town = viewer::loadModel(map);
@@ -100,6 +135,7 @@ int main(int argc, char** argv) {
         std::cout << "Renderer: " << glGetString(GL_RENDERER) << '\n';
         const auto captures = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path{};
         compare(captures);
+        compareCells();
         if (argc == 4) actualMap(captures, argv[2], argv[3]);
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
     glfwDestroyWindow(window); glfwTerminate();

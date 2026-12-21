@@ -857,6 +857,9 @@ nearby card ordering and the depth pass inside the old-forest cutoff.
 The [forest edge study](benchmarks/adaptive-foliage-2026-12-21.md) compares
 nearby counts, distance weighting and projected coverage for deciding when
 to draw that pass in open views.
+The [pole and railing comparison](benchmarks/poles-railings-2026-12-21.md)
+measures town submission costs with shared pole meshes and distant railing
+masks, including the draws used to refresh the scenery cache.
 The [shared frustum study](benchmarks/frustum-reuse-2026-12-21.md) measures
 the building camera hierarchy, moving zombie blocks and the geometry feeding
 the distant scenery cache. The [activation and shadow study](benchmarks/activation-shadows-2026-12-21.md)

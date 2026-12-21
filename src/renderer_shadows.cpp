@@ -89,7 +89,7 @@ void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& project
     auto& temporal = pass == ZombiePass::SunShadow ? sunShadowVisibility_ : flashlightVisibility_;
     sceneVisibility_.query(projectionView, shadowScene_, forestVisibilityRange(), true, &temporal.scene);
     if (detailedBuildings) sceneVisibility_.filterDetails(detailEye, projection, shadowScene_);
-    beginTownPass(detailEye, projection, !detailedBuildings);
+    beginTownPass(detailEye, projection, nullptr, !detailedBuildings);
     for (const auto index : shadowScene_) {
         const auto& caster = sceneDraws_[index];
         if (caster.surface == GroundSurface::Water) continue;

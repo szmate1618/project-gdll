@@ -123,7 +123,6 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
         }
         fallback_.baseColor = glm::vec4(0.65f, 0.68f, 0.72f, 1.0f);
         uploadModel(model, model_);
-        uploadBuildingBatches(model);
         std::vector<VisibilityBounds> waterBounds;
         for (const auto& source : model.draws) {
             const auto& mesh = model_.meshes.at(source.primitive);
@@ -151,6 +150,7 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
             }
             sceneDraws_.push_back(draw);
         }
+        uploadBuildingBatches(model);
         waterIndex_ = VisibilityIndex(waterBounds);
         if (groundDetail_) groundDetail_->init(shaderDirectory);
         if (groundDetail_ && !buildingVisibility_.empty()) {
@@ -1110,7 +1110,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     };
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::town);
-        beginTownPass(camera.position(), projection);
+        beginTownPass(camera.position(), projection, &projection);
         if (!cacheRequested) {
             // The horizon eye guard covers the normal 10 cm near plane
             // through 3:1 aspect. Other projections keep ordinary visibility.

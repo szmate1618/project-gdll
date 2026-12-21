@@ -15,10 +15,11 @@ struct BuildingDrawRange {
 struct BuildingDrawBuffer {
     std::vector<Primitive> pages;
     std::vector<Material> materials;
-    std::vector<BuildingDrawRange> fixedExteriors, walls;
+    std::vector<BuildingDrawRange> fixedExteriors, walls, poles;
+    std::vector<std::size_t> poleSources;
 };
 
-BuildingDrawBuffer packBuildingDraws(std::vector<Primitive> fixedExteriors, std::vector<Primitive> walls,
+BuildingDrawBuffer packBuildingDraws(const Model& scene, std::vector<Primitive> fixedExteriors, std::vector<Primitive> walls,
                                      const std::vector<Material>& materials, const Material& fallback);
 
 } // namespace viewer

@@ -1226,9 +1226,11 @@ accepts `--config`, `--map`, `--output`, and `--refresh`; publication is atomic
 and never rewrites the town GLB.
 
 Runtime geometry is baked into 128 m X/Z cells with shared grey and green
-materials and one mesh/draw per occupied cell and material. Existing
-town BVH culling, sun shadows, walking collision and sight obstruction use these
-batches. Pole tops are excluded from terrain-only ground queries.
+materials. Each cell and material keeps its own mesh for visibility, walking
+collision and sight obstruction. The OpenGL renderer stores their index ranges
+in a shared buffer so adjacent visible cells with the same material can use one
+multi-draw call. Sun and flashlight shadows select their cells independently.
+Pole tops are excluded from terrain-only ground queries.
 
 ### Optional streetlights
 
@@ -1551,6 +1553,15 @@ vertex RGB holds the color and the unused alpha channel records whether the surf
 double-sided. Walls and roofs can then share one call. The color and shadow
 shaders discard back faces of one-sided triangles. Textured railings keep
 their mask, and authored gradients keep their original vertex colors.
+
+At load time the renderer checks the small mip levels of railing masks.
+If every texel at a level and all coarser levels falls below the alpha cutoff,
+the camera can skip a whole railing cell once even its nearest point is far
+enough away. The bound accounts for the UV mapping, render resolution, scope
+zoom and the wider field of a predictive scenery capture. Skipping a mask
+also lets consecutive opaque ranges share a draw. Shadow maps and atlas
+tiles continue to draw the masks. See the [pole and railing comparison](benchmarks/poles-railings-2026-12-21.md).
+
 The [daytime motion comparison](benchmarks/town-motion-2026-12-09.md)
 reports draw counts and slow-frame timings during walking and turning.
 The [cross-cell benchmark](benchmarks/building-cell-multidraw-2026-11-18.md)
