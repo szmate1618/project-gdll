@@ -93,8 +93,9 @@ one target with a valid subrectangle to avoid resizing on turns.
 ## What the prototype showed
 
 The Radeon 660M prototype used [fixed-step 1080p walks](../docs/BENCHMARKS.md#first-person-gameplay-walk)
-with eight placed zombies. Paired runs alternated prediction on and off in
-opposite orders. With driver scheduling, each route covered 1,152 timed
+with eight zombies placed [ahead of the player](../docs/benchmarks/gameplay-rendering-2026-12-19.md#repeating-the-checks).
+Paired runs alternated prediction on and off in opposite orders.
+With driver scheduling, each route covered 1,152 timed
 frames per setting. The table shows completed frame time and the 99th
 percentile of CPU work, both in milliseconds.
 
@@ -109,6 +110,11 @@ With prediction on, a separate three-frame queue trial reduced CPU p99 to
 8.76 ms. Mean throughput fell on all three routes. Queue costs vary with
 driver and machine load. The [queue limit](../src/gpu_frame_queue.cpp)
 therefore remains optional. Hidden walks do not measure display latency.
+
+The [forest replay](../docs/benchmarks/gpu-queue-2026-12-21.md) measured
+a 9.0% throughput cost on the original executable, up from 1.4% in the
+first comparison. The main and snapshot fence implementations performed
+similarly when tested on the same route.
 
 ## How to decide
 

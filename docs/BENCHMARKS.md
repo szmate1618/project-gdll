@@ -1142,6 +1142,9 @@ Hold `--gpu-queue-limit` constant across the pair. Compare driver scheduling
 (`0`) with `1`, `2` or `3` outstanding frames in separate launches.
 Fence waits contribute to `cpu_other_ms`, `cpu_work_ms` and completed block
 time. A hidden walk cannot measure input-to-display latency.
+The [three-frame queue comparison](benchmarks/gpu-queue-2026-12-21.md)
+shows why the placement centre and actual distance traveled matter even
+when the zombie count, spawn and movement inputs match.
 
 `WALK_TERRAIN` gives the block number, frames using late terrain shading and
 timed frame count. To measure small GPU differences during the same walk, add
