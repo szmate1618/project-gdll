@@ -283,3 +283,35 @@ for byte and checked indices and rebuilt bounds on all 100 severed meshes.
 All 200 sampled wound masks matched the previous skinning calculation.
 The prepared locomotion, ragdoll and initial joint separation screenshots
 matched pixel for pixel. Later separation poses depend on random impulses.
+
+### Inactive interior doors
+
+The [door layer](../src/door_layer.cpp) reserves 726,377 interior IDs
+in the packaged town. On this 64-bit build the initialized records fell
+from 264 to 16 bytes each, saving 171.8 MiB before allocator effects.
+Each installed interior door adds a 264-byte record until eviction.
+The 21,598 exterior panels stay in a separate contiguous array.
+The [floorplan guide](FLOORPLANS.md#streaming-and-multiplayer) describes
+how damage survives eviction.
+
+The baseline was `0156ac93`. Both Linux Release clients joined the same
+separate server using the town, spawn, Radeon 660M and 1280×720 sampling
+procedure above. Fingerprints matched within each population. Each run
+included 10,000 additional interior zombie slots.
+
+| Outdoor zombies | Client | Runs | Ready (s) | Spawn (s) | Peak RSS (MiB) | Gameplay RSS (MiB) |
+|---:|---|---:|---:|---:|---:|---:|
+| 100 | Before | 3 | 9.88 | 12.69 | 1467.4 | 1405.3 |
+| 100 | After | 3 | 9.72 | 12.52 | 1296.5 | 1231.7 |
+| 100,000 | Before | 2 | 9.95 | 12.83 | 1564.7 | 1515.6 |
+| 100,000 | After | 2 | 9.77 | 12.65 | 1405.9 | 1357.9 |
+
+Gameplay RSS fell by 173.7 and 157.7 MiB. The spawn area had no installed
+interior doors at the start. Memory grows with the number of loaded rooms.
+The small timing differences cover local joins with a warm filesystem cache.
+
+A separate CPU check kept 256 interior panels installed across the reserved
+ID range. Reading presence, center, angle and restraint together took 6.7 ns
+before and 8.4 ns after. Evicting and reinstalling a panel without an active
+physics body took 214 and 219 ns. These are medians over six alternating
+process pairs on one core, excluding a warmup pass in each process.

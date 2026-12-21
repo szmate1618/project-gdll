@@ -666,6 +666,15 @@ a conservative bound for apartment entrances and ground-lobby splits without
 generating any rooms at startup. Protocol 39 prevents older peers with different
 layouts or door-ID semantics from joining.
 
+[DoorLayer](../src/door_layer.cpp) keeps exterior panels together. Each
+reserved interior ID indexes a small slot holding the saved restraint and
+a pointer to the installed door. While the door is installed, its full
+record owns the current restraint. Eviction copies that state back to the
+slot and releases the record. A distant snapshot can update the saved
+restraint without loading the panel. Mission reset repairs both installed
+and absent doors. Keep the ID across eviction and reacquire the panel
+reference after the door returns.
+
 Walking, ground support, sight, firearm queries and debug geometry include a
 small runtime collision BVH alongside the unchanged town BVH. Generation and
 eviction invalidate cached door-free/contact/support regions. `PhysicsScene`

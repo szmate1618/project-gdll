@@ -185,6 +185,49 @@ void physicalRestraint() {
             "Material yielding must follow fixed physics time rather than the application frame rate");
 }
 
+void runtimeDoorLifetime() {
+    auto world = std::make_shared<viewer::PhysicsWorld>();
+    viewer::DoorPanel panel;
+    panel.hinge = {0, 1, 0}; panel.center = {.5f, 1, 0};
+    panel.halfExtents = {.5f, 1, .02f}; panel.outward = {0, 0, 1};
+    viewer::DoorLayer doors({panel}, world, {.025f, .05f});
+    const auto first = doors.reserveRuntimeDoors(2);
+    const auto id = first + 1;
+    require(first == 1 && doors.present(0) && !doors.present(id) &&
+            doors.restraint(id).maxFlexMeters == .025f, "Reserved doors must inherit the configured flex");
+    doors.setRestraint(first, {.05f, true});
+    doors.setRestraint(first, {.025f, false});
+    rejects([&] { doors.setAngle(first, .2f); });
+    rejects([&] { doors.installRuntimeDoor(0, panel); });
+    rejects([&] { doors.evictRuntimeDoor(0); });
+    rejects([&] { doors.setRestraint(doors.count(), {.05f, true}); });
+
+    panel.hinge.x += 50; panel.center.x += 50;
+    doors.installRuntimeDoor(id, panel);
+    doors.setRestraint(id, {.04f, false});
+    doors.setAngle(id, .4f);
+    const auto next = doors.reserveRuntimeDoors(100000);
+    require(next == id + 1 && doors.present(id) && doors.activeCount() == 1 &&
+            doors.poses().empty() && doors.restraint(first).broken,
+            "Growing the reservation must preserve active doors and distant damage");
+    rejects([&] { doors.installRuntimeDoor(id, panel); });
+    doors.evictRuntimeDoor(id);
+    doors.evictRuntimeDoor(id);
+    world->step(1.f / 60);
+    require(!doors.present(id) && doors.activeCount() == 0 && doors.angle(id) == 0 &&
+            doors.colliders({48,0,-2}, {52,2,2}).empty() && doors.restraint(id).maxFlexMeters == .04f,
+            "Eviction must release the panel and physics while retaining damage");
+    doors.installRuntimeDoor(id, panel);
+    require(doors.restraint(id).maxFlexMeters == .04f && !doors.restraint(id).broken,
+            "Reinstalling a door must restore its own damage");
+    doors.setAngle(id, .3f);
+    doors.reset();
+    require(doors.activeCount() == 0 && doors.present(id) && !doors.present(first) &&
+            doors.restraint(id).maxFlexMeters == .025f && !doors.restraint(first).broken &&
+            doors.restraint(first).maxFlexMeters == .025f && doors.count() == next + 100000,
+            "Reset must repair both installed and absent doors without changing residency or IDs");
+}
+
 void replicatedRestraint() {
     auto world = std::make_shared<viewer::PhysicsWorld>();
     viewer::DoorLayer doors({}, world, {}, true);
@@ -242,6 +285,7 @@ int main(int argc, char** argv) {
         configuredClosedTravel(path);
         physicalSlamNoise();
         physicalRestraint();
+        runtimeDoorLifetime();
         replicatedRestraint();
         std::cout << "Door configuration tests passed\n";
         return 0;

@@ -39,15 +39,22 @@ struct DoorLayer::Impl {
         b3BodyId anchor{}, body{};
         b3JointId joint{};
         glm::mat4 inverseRest{1};
-        bool present = true, runtime = false;
         DoorRestraintState restraint;
         float previousStretch = 0; // Last solved reverse free-edge displacement, meters.
         DoorSlamState slam;
     };
+    // The slot's index fixes its ID even before a floorplan exists. While
+    // installed, the live entry owns the latest restraint (including strain
+    // from physics). Only that state survives eviction.
+    struct RuntimeSlot {
+        std::unique_ptr<Entry> installed;
+        DoorRestraintState saved;
+    };
     std::shared_ptr<PhysicsWorld> world;
     DoorConfig config;
     bool replica = false;
-    std::vector<Entry> entries;
+    std::vector<Entry> exterior;
+    std::vector<RuntimeSlot> runtime;
     std::vector<std::size_t> active;
     // Strongest event per door/audience since the last drain. Bounded by the
     // door population even if a consumer pauses; repeated bounces cannot grow it.
@@ -56,11 +63,30 @@ struct DoorLayer::Impl {
     float maximumReach = 0;
     glm::vec3 minimum{std::numeric_limits<float>::max()}, maximum{-minimum};
 
+    RuntimeSlot& slot(std::size_t id) {
+        return runtime.at(id - exterior.size());
+    }
+    Entry* find(std::size_t id) {
+        if (id < exterior.size()) return &exterior[id];
+        return slot(id).installed.get();
+    }
+    Entry& resident(std::size_t id) {
+        auto* e = find(id);
+        if (!e) throw std::logic_error("Door geometry is not resident");
+        return *e;
+    }
+    // Reserved doors used to expose a default closed panel until installed.
+    const Entry& geometry(std::size_t id) {
+        static const Entry closed{};
+        const auto* e = find(id);
+        return e ? *e : closed;
+    }
     ~Impl() {
         if (world) world->unregisterStepCallbacks(this);
         for (const auto index : active) {
-            b3DestroyBody(entries[index].body); // Also destroys the attached joint.
-            b3DestroyBody(entries[index].anchor);
+            const auto& e = resident(index);
+            b3DestroyBody(e.body); // Also destroys the attached joint.
+            b3DestroyBody(e.anchor);
         }
     }
     void updateRestraint(Entry& e) {
@@ -76,7 +102,7 @@ struct DoorLayer::Impl {
     }
     void prepareSprings() {
         for (const auto index : active) {
-            const auto& e = entries[index];
+            const auto& e = resident(index);
             if (!b3Body_IsAwake(e.body)) continue;
             const float opening = b3RevoluteJoint_GetAngle(e.joint) * (e.panel.inward ? -1.f : 1.f);
             // Keep it ready at rest so contacts receive damping in their first
@@ -90,7 +116,7 @@ struct DoorLayer::Impl {
     void finishStrain() {
         if (replica || config.breakFlexMeters == 0) return;
         for (const auto index : active) {
-            auto& e = entries[index];
+            auto& e = resident(index);
             if (e.restraint.broken || !b3Body_IsAwake(e.body)) continue;
             const float opening = b3RevoluteJoint_GetAngle(e.joint) * (e.panel.inward ? -1.f : 1.f);
             const float stretch = 2 * e.panel.halfExtents.x * std::sin(std::clamp(-opening, 0.f, B3_PI / 2));
@@ -132,7 +158,7 @@ struct DoorLayer::Impl {
     void finishSounds() {
         if (replica) return;
         for (const auto id : active) {
-            auto& entry = entries[id];
+            auto& entry = resident(id);
             if (entry.restraint.broken) { entry.slam = {}; continue; }
             if (const auto slam = sampleDoorSlam(entry.slam, PhysicsWorld::fixedStepSeconds,
                     b3RevoluteJoint_GetAngle(entry.joint), entry.panel.center))
@@ -140,8 +166,7 @@ struct DoorLayer::Impl {
         }
     }
     Entry& activate(std::size_t index) {
-        auto& e = entries.at(index);
-        if (!e.present) throw std::logic_error("Door geometry is not resident");
+        auto& e = resident(index);
         if (b3Body_IsValid(e.body)) return e;
         auto definition = b3DefaultBodyDef();
         definition.position = position(e.panel.hinge);
@@ -198,6 +223,7 @@ DoorLayer::DoorLayer(std::vector<DoorPanel> panels, std::shared_ptr<PhysicsWorld
     impl_->config = config;
     impl_->replica = replica;
     impl_->world = std::move(world);
+    impl_->exterior.reserve(panels.size());
     impl_->active.reserve(panels.size());
     for (const auto& p : panels) {
         const auto h = p.halfExtents;
@@ -210,10 +236,10 @@ DoorLayer::DoorLayer(std::vector<DoorPanel> panels, std::shared_ptr<PhysicsWorld
         for (int column = 0; column < 4; ++column) for (int row = 0; row < 4; ++row)
             if (!std::isfinite(p.closedTransform[column][row])) throw std::invalid_argument("Door transform must be finite");
         const auto key = std::make_pair(cell(p.hinge.x), cell(p.hinge.z));
-        impl_->cells[key].push_back(impl_->entries.size());
-        impl_->entries.emplace_back();
-        impl_->entries.back().panel = p;
-        impl_->entries.back().restraint.maxFlexMeters = config.maxClosedFlexMeters;
+        impl_->cells[key].push_back(impl_->exterior.size());
+        auto& entry = impl_->exterior.emplace_back();
+        entry.panel = p;
+        entry.restraint.maxFlexMeters = config.maxClosedFlexMeters;
         impl_->maximumReach = std::max(impl_->maximumReach, 2 * h.x + h.z + .02f);
         const glm::vec3 swept(2 * h.x + h.z + .02f, h.y + .02f, 2 * h.x + h.z + .02f);
         impl_->minimum = glm::min(impl_->minimum, p.hinge - swept);
@@ -230,40 +256,43 @@ std::vector<NoiseEvent> DoorLayer::takeNoises() {
     impl_->noises.clear();
     return events;
 }
-std::size_t DoorLayer::count() const { return impl_->entries.size(); }
+std::size_t DoorLayer::count() const { return impl_->exterior.size() + impl_->runtime.size(); }
 std::size_t DoorLayer::activeCount() const { return impl_->active.size(); }
 const std::vector<std::size_t>& DoorLayer::activeDoors() const { return impl_->active; }
-const DoorPanel& DoorLayer::panel(std::size_t door) const { return impl_->entries.at(door).panel; }
+const DoorPanel& DoorLayer::panel(std::size_t door) const { return impl_->geometry(door).panel; }
 
-std::size_t DoorLayer::reserveRuntimeDoors(std::size_t count) {
-    const auto first = impl_->entries.size();
-    impl_->entries.resize(first + count);
-    for (std::size_t i = first; i < first + count; ++i) {
-        impl_->entries[i].present = false;
-        impl_->entries[i].runtime = true;
-        impl_->entries[i].restraint.maxFlexMeters = impl_->config.maxClosedFlexMeters;
-    }
+std::size_t DoorLayer::reserveRuntimeDoors(std::size_t additional) {
+    const auto first = count();
+    auto& slots = impl_->runtime;
+    if (additional > slots.max_size() - slots.size()) throw std::length_error("Too many runtime doors");
+    const auto start = slots.size();
+    slots.resize(start + additional);
+    for (auto i = start; i < slots.size(); ++i)
+        slots[i].saved.maxFlexMeters = impl_->config.maxClosedFlexMeters;
     return first;
 }
 bool DoorLayer::present(std::size_t door) const {
-    return door < count() && impl_->entries[door].present;
+    return door < count() && impl_->find(door);
 }
 void DoorLayer::installRuntimeDoor(std::size_t door, const DoorPanel& panel) {
-    auto& entry = impl_->entries.at(door);
-    if (!entry.runtime || entry.present) throw std::logic_error("Runtime door ID is already occupied");
+    if (impl_->find(door)) throw std::logic_error("Runtime door ID is already occupied");
+    auto& slot = impl_->slot(door);
     // Reuse the ordinary panel validation and conservative spatial bounds.
     DoorLayer validated({panel}, impl_->world, impl_->config, impl_->replica);
-    entry.panel = panel;
-    entry.present = true;
+    auto entry = std::make_unique<Impl::Entry>();
+    entry->panel = panel;
+    entry->restraint = slot.saved;
     impl_->cells[{cell(panel.hinge.x), cell(panel.hinge.z)}].push_back(door);
+    slot.installed = std::move(entry);
     impl_->maximumReach = std::max(impl_->maximumReach, validated.impl_->maximumReach);
     impl_->minimum = glm::min(impl_->minimum, validated.impl_->minimum);
     impl_->maximum = glm::max(impl_->maximum, validated.impl_->maximum);
 }
 void DoorLayer::evictRuntimeDoor(std::size_t door) {
-    auto& entry = impl_->entries.at(door);
-    if (!entry.runtime) throw std::logic_error("Cannot evict an exterior door");
-    if (!entry.present) return;
+    if (door < impl_->exterior.size()) throw std::logic_error("Cannot evict an exterior door");
+    auto& slot = impl_->slot(door);
+    if (!slot.installed) return;
+    auto& entry = *slot.installed;
     if (b3Body_IsValid(entry.body)) {
         b3DestroyBody(entry.body);
         b3DestroyBody(entry.anchor);
@@ -274,11 +303,8 @@ void DoorLayer::evictRuntimeDoor(std::size_t door) {
     auto& ids = found->second;
     ids.erase(std::remove(ids.begin(), ids.end(), door), ids.end());
     if (ids.empty()) impl_->cells.erase(found);
-    const auto restraint = entry.restraint;
-    entry = {};
-    entry.restraint = restraint;
-    entry.present = false;
-    entry.runtime = true;
+    slot.saved = entry.restraint;
+    slot.installed.reset();
 }
 
 void DoorLayer::activateNear(glm::vec3 p, float radius) {
@@ -290,8 +316,7 @@ void DoorLayer::activateNear(glm::vec3 p, float radius) {
         const auto found = impl_->cells.find({x, z});
         if (found == impl_->cells.end()) continue;
         for (const auto index : found->second) {
-            if (!impl_->entries[index].present) continue;
-            const auto delta = impl_->entries[index].panel.hinge - p;
+            const auto delta = impl_->resident(index).panel.hinge - p;
             if (glm::dot(delta, delta) <= radius * radius) impl_->activate(index);
         }
     }
@@ -305,7 +330,7 @@ void DoorLayer::applyImpulse(std::size_t door, glm::vec3 impulse, glm::vec3 poin
     b3Body_ApplyLinearImpulse(impl_->activate(door).body, vector(impulse), position(point), true);
 }
 float DoorLayer::angle(std::size_t door) const {
-    const auto& e = impl_->entries.at(door);
+    const auto& e = impl_->geometry(door);
     return b3Body_IsValid(e.body) ? b3RevoluteJoint_GetAngle(e.joint) : 0;
 }
 void DoorLayer::setAngle(std::size_t door, float radians) {
@@ -317,32 +342,40 @@ void DoorLayer::setAngle(std::size_t door, float radians) {
     b3Body_SetTransform(e.body, position(p), rotation(turn * e.panel.rotation));
 }
 DoorRestraintState DoorLayer::restraint(std::size_t door) const {
-    return impl_->entries.at(door).restraint;
+    if (const auto* e = impl_->find(door)) return e->restraint;
+    return impl_->slot(door).saved;
 }
 void DoorLayer::reset() {
     for (const auto id:impl_->active) {
-        auto& entry=impl_->entries[id];
+        auto& entry=impl_->resident(id);
         b3DestroyBody(entry.body); b3DestroyBody(entry.anchor);
         entry.body={}; entry.anchor={}; entry.joint={};
     }
     impl_->active.clear(); impl_->noises.clear();
-    for (auto& entry:impl_->entries) {
-        entry.restraint={impl_->config.maxClosedFlexMeters,false};
+    const DoorRestraintState intact{impl_->config.maxClosedFlexMeters, false};
+    const auto clear = [&](Impl::Entry& entry) {
+        entry.restraint = intact;
         entry.previousStretch=0; entry.slam={};
+    };
+    for (auto& entry : impl_->exterior) clear(entry);
+    for (auto& slot : impl_->runtime) {
+        slot.saved = intact;
+        if (slot.installed) clear(*slot.installed);
     }
 }
 void DoorLayer::setRestraint(std::size_t door, DoorRestraintState state) {
     if (!std::isfinite(state.maxFlexMeters) || state.maxFlexMeters < 0)
         throw std::invalid_argument("Invalid replicated door restraint");
-    auto& e = impl_->entries.at(door);
-    state.maxFlexMeters = std::max(e.restraint.maxFlexMeters, state.maxFlexMeters);
-    state.broken = state.broken || e.restraint.broken;
-    if (e.restraint.maxFlexMeters == state.maxFlexMeters && e.restraint.broken == state.broken) return;
-    e.restraint = state;
-    impl_->updateRestraint(e);
+    auto* e = impl_->find(door);
+    auto& current = e ? e->restraint : impl_->slot(door).saved;
+    state.maxFlexMeters = std::max(current.maxFlexMeters, state.maxFlexMeters);
+    state.broken = state.broken || current.broken;
+    if (current.maxFlexMeters == state.maxFlexMeters && current.broken == state.broken) return;
+    current = state;
+    if (e) impl_->updateRestraint(*e);
 }
 glm::mat4 DoorLayer::transform(std::size_t door) const {
-    const auto& e = impl_->entries.at(door);
+    const auto& e = impl_->geometry(door);
     if (!b3Body_IsValid(e.body)) return e.panel.closedTransform;
     const auto p = b3Body_GetPosition(e.body);
     const auto q = b3Body_GetRotation(e.body);
@@ -354,12 +387,12 @@ std::vector<DoorDrawPose> DoorLayer::poses() const {
     std::vector<DoorDrawPose> result;
     result.reserve(impl_->active.size());
     for (const auto i : impl_->active)
-        if (!impl_->entries[i].runtime) result.push_back({impl_->entries[i].panel.draw, transform(i)});
+        if (i < impl_->exterior.size()) result.push_back({impl_->exterior[i].panel.draw, transform(i)});
     return result;
 }
 std::vector<DoorCollider> DoorLayer::colliders(glm::vec3 minimum, glm::vec3 maximum) const {
     std::vector<DoorCollider> result;
-    if (impl_->entries.empty() || !finite(minimum) || !finite(maximum) || glm::any(glm::greaterThan(minimum, maximum))) return result;
+    if (impl_->cells.empty() || !finite(minimum) || !finite(maximum) || glm::any(glm::greaterThan(minimum, maximum))) return result;
     minimum = glm::max(minimum, impl_->minimum);
     maximum = glm::min(maximum, impl_->maximum);
     if (glm::any(glm::greaterThan(minimum, maximum))) return result;
@@ -368,8 +401,7 @@ std::vector<DoorCollider> DoorLayer::colliders(glm::vec3 minimum, glm::vec3 maxi
     const int first = cell(minimum.z - reach), last = cell(maximum.z + reach);
     const auto append=[&](const std::vector<std::size_t>& indices) {
         for (const auto index : indices) {
-            const auto& e = impl_->entries[index];
-            if (!e.present) continue;
+            const auto& e = impl_->resident(index);
             const auto& p = e.panel;
             const float swept = 2 * p.halfExtents.x + p.halfExtents.z + .02f;
             if (p.hinge.x + swept < minimum.x || p.hinge.x - swept > maximum.x ||
@@ -428,7 +460,7 @@ std::optional<DoorRayHit> DoorLayer::raycast(glm::vec3 origin, glm::vec3 directi
 }
 DoorPointState DoorLayer::pointState(std::size_t door, glm::vec3 localPoint) const {
     if (!finite(localPoint)) throw std::invalid_argument("Door point must be finite");
-    const auto& entry = impl_->entries.at(door);
+    const auto& entry = impl_->geometry(door);
     if (!b3Body_IsValid(entry.body)) return {entry.panel.center + entry.panel.rotation * localPoint, glm::vec3(0)};
     const auto point = b3Body_GetWorldPoint(entry.body, vector(localPoint));
     const auto velocity = b3Body_GetWorldPointVelocity(entry.body, point);
