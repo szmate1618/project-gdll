@@ -38,7 +38,7 @@ struct AnimatedPrimitive {
     std::vector<AnimationVertex> frames;
     // Empty for a non-skinned primitive. Joint indices refer to AnimatedModel::skeleton.
     std::vector<SkinningVertex> skinning;
-    // Graphical replicas retain these exact bind positions in place of the
+    // After upload we retain these exact bind positions in place of the
     // full vertex and skinning arrays on uploaded severed variants only.
     std::vector<glm::vec3> bindPositions{};
 };

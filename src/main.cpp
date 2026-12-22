@@ -4,6 +4,7 @@
 #include "torch_item.hpp"
 #include "zombie_update_profile.hpp"
 #include "renderer.hpp"
+#include "scene_upload_memory.hpp"
 #include "gpu_trees.hpp"
 #include "building_appearance.hpp"
 #include "weather.hpp"
@@ -2642,6 +2643,8 @@ int run(const Options& options) {
         glm::ivec2(options.width, options.height));
     viewer::Settings preferences{graphics.settings(), {options.audio.gain, options.voice}};
     renderer.resize(graphics.renderSize().x, graphics.renderSize().y);
+    viewer::releaseSceneUploadMemory(model, trees ? &*trees : nullptr, zombies ? &*zombies : nullptr,
+                                     forests ? &*forests : nullptr, &dogs);
     viewer::GpuTimer gpuTimer;
     std::unique_ptr<viewer::FrameProfile> frameProfile;
     if (!options.frameProfile.empty()) frameProfile=std::make_unique<viewer::FrameProfile>(options.frameProfile);

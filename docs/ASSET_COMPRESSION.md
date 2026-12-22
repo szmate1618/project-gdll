@@ -53,8 +53,8 @@ for external references before loading the decoded GLB.
 In the checkout `output/godollo.glb` opens the original when both files
 exist. Pass `output/godollo.glb.zst` explicitly to exercise compressed
 loading. A logical `.glb` path also works in a compressed-only install.
-The map decoder restores the original geometry. The graphical client can
-then [compact resident geometry](#resident-collision-and-building-geometry)
+The map decoder restores the original geometry. The standalone OpenGL viewer
+and graphical multiplayer client then [compact resident geometry](#resident-collision-and-building-geometry)
 after GPU upload.
 
 The [vegetation baker](../tools/prepare_vegetation.cpp) stores each tree,
@@ -106,9 +106,10 @@ matrix tables with its three mesh levels. Each level keeps its own vertices,
 weights and GPU animation buffers. An incompatible level still triggers the
 original-mesh fallback. Loading still samples and checks each rig.
 
-After uploading all meshes and wound closures, the graphical client keeps
-each severed variant's original FP32 bind positions and triangle indices.
-It releases the CPU copies of the vertex attributes and skinning weights.
+After uploading all meshes and wound closures, the standalone OpenGL viewer
+and graphical multiplayer client keep each severed variant's original FP32
+bind positions and triangle indices. They release the CPU copies of the
+other vertex attributes and skinning weights.
 Rebuilding bounds uses the bind positions. Wound masks use the distinct
 reference-pose points already computed by the renderer before upload.
 The original character retains its full CPU geometry for gameplay queries.
@@ -126,8 +127,9 @@ layouts. All static collision and building geometry stays resident.
   left child immediately follows it. A leaf stores a range of triangles
   in traversal order. Physics and breakable windows still receive the
   original face IDs. The client, standalone viewer and server share this code.
-* The [graphical client](../multiplayer/client/upload_memory.hpp) replaces
-  CPU buffers for walls, roofs, windows and doors after GPU upload.
+* The standalone OpenGL viewer and graphical multiplayer client use the
+  [same cleanup routine](../src/scene_upload_memory.hpp) to replace CPU
+  buffers for walls, roofs, windows and doors after GPU upload.
   [BuildingMeshView](../src/building_geometry.hpp) reads both layouts.
   It preserves full-precision positions and triangle order. Finished walls
   share bit-identical normals within each mesh so the wall shading cache can
@@ -136,6 +138,63 @@ layouts. All static collision and building geometry stays resident.
   The compact buffers share a scene-lifetime arena. A copy of a compact
   primitive keeps that arena alive. Load the original model for a new upload.
   This conversion adds no streaming, distance thresholds or asset reads.
+
+## Standalone viewer after upload
+
+The [OpenGL viewer](../src/main.cpp) runs the shared cleanup after the
+renderer, minimap, visibility data and graphics settings are ready. It
+releases CPU pixels for trees, forest volumes, zombies and dogs, including
+their mesh variants. It keeps the scene and item images, compacts severed
+meshes and buildings, and asks glibc to return unused heap pages. The viewer
+already released baked animation vertices. It still bakes animations from
+source at startup. The Vulkan viewer follows a separate path.
+
+The baseline was `18a77b12`. Both Linux Release builds ran the
+[street walk](BENCHMARKS.md#first-person-gameplay-walk) on the Radeon 660M
+at 1280×720. Each build used a fresh settings directory, separate doodad
+saves, the original `output/godollo.glb`, default vegetation, noon lighting,
+1,000 parked cars, all ten zombie characters, 10,000 additional interior
+slots and disabled audio. The walks started at (−526.465, 296.095) with
+heading −90° and ran for 1,080 fixed steps. The outdoor population used a
+150 m radius for 100 zombies and 1,000 m for 100,000.
+
+Loading time runs from process launch to the `Fixed simulation step` log
+entry just before the simulation loop. Peak RSS is the kernel's high-water
+mark for the process. Gameplay RSS is the median of samples taken about
+every 25 ms from the first `WALK_SAMPLE` at frame 120 through the last
+`WALK_BLOCK`. Each row averages three runs with filesystem caching enabled.
+
+| Outdoor zombies | Viewer | Loading (s) | Peak RSS (MiB) | Gameplay RSS (MiB) | Walk (ms/frame) |
+|---:|---|---:|---:|---:|---:|
+| 100 | Before | 13.54 | 1986.5 | 1236.0 | 2.68 |
+| 100 | After | 13.82 | 1986.6 | 969.1 | 2.76 |
+| 100,000 | Before | 13.87 | 2113.3 | 1362.6 | 9.91 |
+| 100,000 | After | 14.24 | 2112.5 | 1086.3 | 10.46 |
+
+Gameplay RSS fell by 266.9 and 276.3 MiB. The peak occurred before cleanup
+in every run and changed by less than 1 MiB. No viewer process swapped.
+Loading took an extra 0.28 and 0.38 seconds on average, calculated before
+rounding the table entries. The final setup
+interval from the day/night log entry to the simulation loop took under
+1 ms before and 145–148 ms after. Earlier loading stages also varied.
+
+The 100,000-zombie walk took 0.55 ms more per frame. To check for effects
+from rebuilding the executable, a temporary build ran the same walk four
+times with cleanup off, on, on and off. Enabling cleanup saved 276.9 MiB
+and increased mean frame time by 0.32 ms (3.1%). This check reproduced a
+smaller slowdown on the crowded street. It did not isolate the cause.
+
+All 16 pairs of scene color and depth hashes per walk matched within each
+population. Camera positions and draw counters matched as well. The final
+screenshots differed in HUD regions by up to two channel values out of 255
+relative to the first baseline, including differences between baseline runs.
+
+The standard renderer benchmarks were also run with temporary copies that
+called the cleanup after upload. The 23 map views with building appearance
+and world shading enabled matched pixel for pixel with identical geometry
+and draw counts. Mean frame time was 3.23 ms before and 3.24 ms after.
+The open-field control drew 100,000 zombies in ten calls and produced an
+identical image. It averaged 5.00 ms before and 4.99 ms after.
 
 ## Client measurements
 

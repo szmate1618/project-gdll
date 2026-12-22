@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "scene_upload_memory.hpp"
 #include "dog_layer.hpp"
 #include "physics_world.hpp"
 #include "physics_scene.hpp"
@@ -50,6 +51,7 @@ int main(int argc,char** argv) {
         }
         viewer::Renderer renderer(ground,VIEWER_SHADER_DIR,nullptr,nullptr,nullptr,&dogs);
         dogs.releaseAnimationVertices();
+        viewer::releaseSceneUploadMemory(ground,nullptr,nullptr,nullptr,&dogs);
         renderer.resize(1200,800); renderer.setHaze(false); renderer.setGroundFog(false);
         viewer::Camera camera; camera.setPosition({0,5,8}); camera.setOrientation(-90,-30);
         renderer.render(camera,.2); require(renderer.dogVisibleCount()==12,"Missing dog appearances or idle/walk/run/attack clips");

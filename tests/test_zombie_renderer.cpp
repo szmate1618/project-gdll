@@ -1,5 +1,6 @@
 #include "zombie_shooting_fixture.hpp"
 #include "renderer.hpp"
+#include "scene_upload_memory.hpp"
 #include "zombie_animation.hpp"
 #include "zombie_animation_cache.hpp"
 #include "zombie_animation_blend.hpp"
@@ -2032,9 +2033,11 @@ void renderJointSeparations(const std::filesystem::path& path, const std::filesy
     auto layer = viewer::loadZombieLayer(path, placements);
     if (layer.assets.size() != 1 || layer.dismembermentAssets[0].joints.size() != 10)
         throw std::runtime_error("Expected one prepared character with ten joint definitions");
-    viewer::Renderer renderer(viewer::Model{}, VIEWER_SHADER_DIR, nullptr, &layer);
+    viewer::Model scene;
+    viewer::Renderer renderer(scene, VIEWER_SHADER_DIR, nullptr, &layer);
     layer.releaseAnimationVertices();
-    for (auto& mesh : layer.dismembermentAssets[0].meshes) viewer::compactSeveredMesh(mesh);
+    viewer::releaseSceneUploadMemory(scene, nullptr, &layer);
+    layer.rebuildSpatialIndex();
     renderer.resize(1280, 960); renderer.setHaze(false); renderer.setGroundFog(false);
     viewer::Camera camera; camera.setPosition({0, 7, 11}); camera.setOrientation(-90, -28);
     for (std::size_t j = 0; j < 10; ++j) {

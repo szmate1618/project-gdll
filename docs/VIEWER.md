@@ -1853,10 +1853,13 @@ meshes and severed variants. It compares all RGBA bytes, dimensions, format
 and sampler settings during upload. Each model retains its own material
 bindings. The renderer owns the shared textures until teardown.
 
-After graphics initialization the game client releases decoded tree, forest,
-zombie and dog pixels. It keeps the main scene and ground item images. On
-glibc it also returns free heap pages to the OS once before joining the game.
-See the [client memory measurements](benchmarks/client-textures-2026-12-21.md).
+After graphics initialization the standalone OpenGL viewer and multiplayer
+client release decoded tree, forest, zombie and dog pixels. They keep the main
+scene and ground item images for runtime use. They also compact building
+geometry and severed meshes while retaining full-precision positions. On
+glibc they return free heap pages to the OS before and after compacting the
+buildings. See the [viewer measurements](ASSET_COMPRESSION.md#standalone-viewer-after-upload)
+and [client texture measurements](benchmarks/client-textures-2026-12-21.md).
 
 GPU animation storage is packed once at upload. When vertices share a position
 in every baked frame, the renderer can store that trajectory once while keeping

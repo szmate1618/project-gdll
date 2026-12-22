@@ -43,6 +43,6 @@ private:
     const BuildingGeometry* geometry_;
 };
 
-// Terminal upload step on the graphical replica. All CPU queries stay resident.
+// Terminal OpenGL upload step. All CPU queries stay resident.
 void compactBuildingGeometry(Model& model);
 } // namespace viewer

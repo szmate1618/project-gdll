@@ -1,6 +1,6 @@
 #include "renderer.hpp"
 #include "building_appearance.hpp"
-#include "building_geometry.hpp"
+#include "scene_upload_memory.hpp"
 #include "door_layer.hpp"
 #include "physics_world.hpp"
 #include "window_fixture.hpp"
@@ -574,7 +574,7 @@ void checkBuildingAppearance() {
     cached.render(camera);
     require(!cached.sceneStats().world.wallPages && colorPixels() == nearPixels && depth() == referenceDepth,
             "Disabling the cache must immediately restore direct wall shading");
-    viewer::compactBuildingGeometry(model);
+    viewer::releaseSceneUploadMemory(model);
     require(model.primitives[1].buildingGeometry && model.primitives[2].buildingGeometry,
             "The uploaded wall and window must use compact CPU geometry");
     cached.setWorldShadingCache(true, model);
@@ -893,7 +893,7 @@ int main(int argc, char** argv) {
             const auto panels = viewer::prepareDoorPanels(model);
             viewer::DoorLayer doors(panels, physics);
             viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
-            viewer::compactBuildingGeometry(model);
+            viewer::releaseSceneUploadMemory(model);
             renderer.setShadows(false);
             renderer.setHaze(false);
             renderer.setGroundFog(false);
