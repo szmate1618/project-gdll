@@ -2675,7 +2675,8 @@ the two 0.05 m wall margins.
 
 Zombies and grounded players can step onto walkable surfaces up to **0.30 m**
 higher, including road overlays, low curbs/props, and exposed building foundation
-caps. `character_step` supplies the shared lift/forward/lower check. It probes
+caps. An upright player moving forward can take a higher step up to
+**0.45 m**. `character_step` supplies the shared lift/forward/lower check. It probes
 within the rounded foot's forward radius so a raised edge can be found before
 the feet center crosses it, checks headroom throughout the lift, and settles
 onto capsule support without adding horizontal speed. Steeper surfaces, taller
@@ -3423,6 +3424,8 @@ fires. Seated lean ignores vehicle hull collision.
 | Space | Jump, vault a low barrier, climb onto a platform, pull up from a hang, get up from prone or brake while driving |
 | [While swimming](#wading-swimming-and-diving) | Hold Ctrl to descend, Space to rise or Shift for faster strokes. At a bank, press W + Space to climb. |
 | Shift + W + Space | Catch a [high ledge](../tasks/player-locomotion.md#ledge-grabs) |
+| A / D while hanging | Move along a supported ledge |
+| S + Space while hanging | Jump away from the wall |
 | S or Left Ctrl while hanging | Let go and fall |
 | Walk into open door or luggage space | Climb inside. Hold Ctrl for a rear seat in a two-door car |
 | Enter in driver seat | Start or stop driving while staying seated |
@@ -4475,22 +4478,36 @@ Gravity is 9.81 m/s² and an ordinary grounded jump launches at 3.8 m/s, produci
 roughly 0.74 m above standing height on flat ground. Holding Space does not
 repeat jumps, and presses in the air do not add another jump.
 
-Run straight at a low, narrow barrier with **Shift + W** to
+Jump timing allows a press up to 120 ms after leaving an edge or 150 ms
+before touching down. Hold **W** to step over curbs and onto boxes up to
+45 cm high. Moving backward or crouching keeps the usual 30 cm step.
+The player ducks under low beams and turns sideways through narrow gaps
+automatically. Running into a swinging door pushes it in the direction of
+travel if the hinges allow it.
+
+Run straight at a low barrier with **Shift + W** to
 [vault automatically](../tasks/player-locomotion.md#low-vaults). The player
 needs a metre of uninterrupted running above walking speed. Release Shift
-before coming within 85 cm to stop against cover. Walking retains the usual
-30 cm step limit. Vaults can clear static barriers up to 95 cm high and
-14–65 cm deep, provided the far side is clear and close to level.
+before coming within 85 cm to stop against cover.
 
-While standing, hold **W** and tap **Space** within 85 cm to vault manually
-or [climb onto a platform](../tasks/player-locomotion.md#platform-climbs)
-up to 1.55 m high. Climbs need about a metre of flat top and room to stand.
-For a higher lip up to 2.25 m, hold **Shift + W** and tap **Space** to
-catch it. Release Space and tap it again to pull up, or press **S** or
-**Left Ctrl** to drop. A blocked pull-up leaves the player hanging.
-All crossings depend on jump capacity, headroom and a supported landing.
-If the checks fail, Space gives an ordinary jump and running alone continues
-with normal collision.
+While standing, hold **W** and tap **Space** within 1.2 m to cross a
+barrier, climb onto a stable surface or squeeze through an open or broken
+window. Approach within 25° of straight on. The controller checks overhead
+clearance and the landing before committing. You can look around during
+the move. Weapons lower while your hands are busy.
+
+| Obstacle | Movement at default strength with light equipment |
+| --- | --- |
+| Low barrier up to 1 m | Hurdle, one-hand vault or two-hand vault |
+| Narrow wall or fence above 1 m | Straddle up to 1.55 m, or climb chain link up to 2 m |
+| Deep platform, stable stack of boxes or parked bonnet | [Climb onto the top](../tasks/player-locomotion.md#platform-climbs) up to 1.55 m |
+| Higher platform up to 2.25 m | **Shift + W + Space** to catch and hang |
+
+Steer toward a ledge during a jump or early fall to catch it in flight.
+While hanging, use **A / D** to move along the lip. Release **Space** and
+tap it again to pull up. Press **S + Space** to jump away or **S** or
+**Ctrl** to drop. A blocked pull-up leaves the player hanging until the
+way clears, they let go or their stamina runs out.
 
 At default muscle mass, stamina starts full and uses a normalized **0–1** value.
 [Muscle mass](PLAYER_ATTRIBUTES.md) changes capacity, jump height, movement speed,
@@ -4777,8 +4794,9 @@ preserving movement along them. Ground normals guide walking on slopes up to
 45°; steeper uphill contacts block climbing. A short ground snap keeps downhill
 walking in contact with terrain. Leaving a larger drop enables falling, and
 landing cancels downward velocity. The shared capsule step check climbs sharp
-edges up to `FPSConfig::stepHeight` (0.30 m by default) when there is walkable
-support and body clearance. It is enabled only during grounded horizontal
+edges up to `FPSConfig::stepHeight` (0.30 m by default), or
+`FPSConfig::highStepHeight` (0.45 m) while moving upright and forward.
+It requires walkable support and body clearance. It is enabled only during grounded horizontal
 movement, without granting an airborne step or a jump. A 0.30 m support snap
 keeps the player on descending terrain and small drops.
 

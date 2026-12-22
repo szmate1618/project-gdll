@@ -89,6 +89,8 @@ python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx" 
 | Space | Jump, vault a low barrier or climb onto a platform while moving forward |
 | Shift + W + Space | Catch a higher ledge |
 | Space while hanging | Pull up after releasing the original jump |
+| A / D while hanging | Move left or right along the ledge |
+| S + Space while hanging | Jump away from the wall |
 | S or Left Ctrl while hanging | Let go and fall |
 | F | Toggle knee and contact markers. Teal marks planted feet. Orange marks landing targets or wrist targets. |
 | F3 | Show or hide the animation inspector |
@@ -455,59 +457,75 @@ uninterrupted forward travel above the configured walking speed, the
 [controller](../src/player_vault.cpp) can vault automatically within 85 cm.
 Release Shift before that range to stop against cover. Actual travel after
 collision counts, so running in place against a wall cannot build a run-up.
-For a manual vault, move forward and press **Space** within the same range.
+For a manual vault, move forward and press **Space** within 1.2 m.
+The approach can turn up to 25° toward the face without changing the view.
+An ordinary step covers 30 cm. Moving upright and forward raises that
+limit to 45 cm when the legs can support it. The eye eases up as the foot
+plants. A jump press has 120 ms of grace after leaving support and can
+queue for up to 150 ms before landing.
 
-The controller checks for opposing static faces,
-a nearly level top with support for both palms and a clear landing at about
-the starting elevation. The default step limit remains 30 cm. The vault
-probe starts 2.5 cm higher. The maximum top height is the player's current
-ballistic jump rise plus 25 cm, capped at 95 cm. Depth along the approach
-must be 14–65 cm. A failed automatic check leaves running unchanged. A failed
-manual check gives an ordinary jump. Walking alone never initiates a vault.
+A barrier with opposing faces needs a level top 14–65 cm deep. The
+[collision query](../src/collision_world.cpp) finds the upper edge of
+single-sheet fences and guardrails at each palm, including on slopes.
+The landing must support the feet within 18 cm of the starting height.
+The controller checks the changing body shape along the route, then checks
+each advance against live colliders. A new blocker interrupts the move.
+The player falls from the last clear position.
 
-The controller checks the changing capsule along the whole route before
-committing. It rechecks each advance against live colliders. If a body moves
-into the path, the player falls from the last clear position. The camera can
-look around while the crossing direction stays fixed. The same jump and
-landing loads and landing noise apply. Below 55 cm the player hurdles
-without touching the barrier. From 55 cm to below 72 cm the right hand
-braces while both legs swing left. Higher barriers use both palms and
-stagger the knees. Lower crossings finish sooner.
+Up to 1 m, the limit is ballistic jump rise plus 30 cm. Below 65 cm the
+player hurdles. From 65 cm to below 72 cm one hand braces and the legs
+swing past the other side. Higher barriers take both hands when available.
+The player retains up to 80 percent of approach speed when continuing
+forward. Above 1 m a deliberate jump can straddle a wall up to 1.55 m or
+climb a chain-link fence up to 2 m.
 
 ### Platform climbs
 
-Move forward upright and press **Space** within 85 cm of a higher platform.
+Move forward upright and press **Space** within 1.2 m of a higher platform.
 The controller checks that the top connects to the front face, supports both
 palms and extends roughly a metre back with room to stand. The platform must
 rise at least 55 cm. The upper limit is the player's current jump rise plus
-85 cm, capped at 1.55 m. Running alone never initiates a climb.
+85 cm, capped at 1.55 m. Running alone never initiates a platform climb.
 
-The rig shortens the last stride and eases the arm swing near a wall so a
-late jump can start close to the face. The player pulls up, lifts the knees
-over the lip and stands 60 cm back from the edge. The lead foot plants first. Both soles
-stay fixed while the torso rises. The same clearance, interruption, noise
-and exertion rules apply as for vaults.
+The rig shortens the last stride, pulls up, lifts the knees over the lip
+and stands 60 cm back from the edge. For a movable prop or parked bonnet,
+the landing is 39 cm back. The controller checks the actual supporting
+surfaces, including the uppermost box in a stack. Props must weigh at
+least 10 kg and move slower than 0.35 m/s at the contact. Losing a moving
+support during a climb releases the grip.
+
+A wide open or broken window uses the folded collision box from covered
+truck boarding. The route checks the sash, frame, sill and space to stand
+on the far side. [Passage assistance](../src/player_passage.cpp) ducks
+under low beams, turns the shoulders between two walls and pushes outward
+on hinged doors during a run. Only the server and standalone simulation
+apply those additional impulses.
 
 ### Ledge grabs
 
-Within 85 cm of a platform above 1.55 m, hold **Shift + W** and press
-**Space**. The top must meet the same support, depth and headroom checks
-as a climb. Reach is the current ballistic rise plus 1.53 m, capped at
-2.25 m. A grab requires a jump press even after a running approach.
+Within 1.2 m of a platform above 1.55 m, hold **Shift + W** and press
+**Space**. Reach is the current ballistic rise plus 1.53 m, capped at
+2.25 m. Steering toward a nearby edge during ascent or early descent can
+also catch it. A side approach reaches with the near hand.
 
-The player pauses outside the wall with both hands on the lip. Release
-Space and press it again to pull up. If the route is now blocked, the
-player keeps hanging and can retry. Press **S** or **Left Ctrl** to drop.
-Gravity takes over immediately while the arms ease off the lip.
+Use **A / D** to move along a supported ledge. Release **Space** and press
+it again to pull up. If the route is now blocked, the player can retry.
+Press **S** or **Ctrl** to drop, or **S + Space** to jump away. A short
+delay prevents immediately catching the same edge again. Hanging drains
+stamina. Equipment, fatigue, muscle mass and injuries affect reach and
+timing. A usable arm can take over from an injured one.
 
-All crossings use the existing movement command. Prediction and authority each
-find a path from their own scene. Checkpoints carry the running distance and
-a presence flag. Active paths add the move type, three world points and
-normalized progress. A high climb pauses at exactly one quarter progress.
-The endpoints determine the vault variant, so protocol 97 adds no extra
-per-tick fields. Reconciliation can replay the run-up, restore a hang,
-resume a pull-up or cancel a prediction. Remote playback interpolates progress while
-keeping the hand targets fixed to the ledge.
+The first-person renderer draws the rig's arms and legs during traversal,
+keeps the wrist targets in world space and lowers the weapon before hand
+contact. The view direction stays under mouse control. Remote playback
+uses the same hand supports and foot targets.
+
+Prediction and authority each find a path from movement input and their
+own scene. Protocol 115 checkpoints include jump timing, run-up, arm
+impairment, surface, grip, effort, approach speed and the three route
+points. A hang pauses at one quarter progress. Remote playback interpolates
+the route points during a shimmy. Reconciliation can restore a hang, resume
+a pull-up or cancel a prediction.
 
 ### Requirements for the foot solver
 
@@ -578,7 +596,9 @@ box corners. They check rim and floor contact through steering, looking
 and leaning, along with seat swaps and same-frame exits.
 [Traversal tests](../tests/test_player_vault.cpp) check run-up, stopping at
 cover, route clearance, interruption, replay, landing, hanging, blocked
-pull-ups, retries and drops. The
+pull-ups, retries and drops. [Additional fixtures](../tests/test_player_traversal.cpp)
+cover jump timing, fence ends, one-handed catches, shimmying, movable
+supports, narrow gaps, doors and windows. The
 [multiplayer tests](../multiplayer/tests/test_multiplayer.cpp) also exercise
 delayed acknowledgement and a blocked landing known only to the server.
 

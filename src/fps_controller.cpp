@@ -25,7 +25,7 @@ bool finite(glm::vec3 value) {
 FPSController::FPSController(FPSConfig config) : config_(config) {
     const float values[] = {config.eyeHeight, config.height, config.radius, config.walkSpeed,
                             config.runSpeed, config.gravity, config.jumpVelocity,
-                            config.maxSlopeDegrees, config.stepHeight, config.groundSnap,
+                            config.maxSlopeDegrees, config.stepHeight, config.highStepHeight, config.groundSnap,
                             config.skin, config.fixedDt, config.terminalVelocity,
                             config.crouchHeight, config.proneHeight, config.crouchSpeed, config.proneSpeed,
                             config.proneEyeHeight, config.proneWidth, config.proneLength,
@@ -86,6 +86,7 @@ void FPSController::teleport(glm::vec3 feet) {
     proneRequested_ = proneQueued_ = false;
     bodyYawDegrees_ = -90;
     posture_ = 0;
+    traversal_ = {};
     vault_.reset();
     vehicleSupport_.reset();
     vaultRunUp_ = 0;
@@ -186,7 +187,7 @@ bool FPSController::snapToGround(const CollisionWorld& world, float distance) {
         return true;
     }
     const auto ground = world.walkingGroundAt(feet_.x, feet_.z,
-                                       feet_.y - distance - config_.radius,
+                                       feet_.y - distance - bodyRadius(),
                                        feet_.y + config_.stepHeight + config_.skin);
     if (!ground || !walkable(ground->normal)) {
         return false;
@@ -195,14 +196,14 @@ bool FPSController::snapToGround(const CollisionWorld& world, float distance) {
     // The bottom of a capsule touching a sloped plane sits slightly above its
     // height at the capsule center. This avoids repeatedly penetrating slopes.
     const float target = ground->height +
-                         config_.radius * (1.0F / ground->normal.y - 1.0F) +
+                         bodyRadius() * (1.0F / ground->normal.y - 1.0F) +
                          config_.skin / ground->normal.y;
     const float difference = target - feet_.y;
     if (difference < -distance || difference > config_.stepHeight + config_.skin) {
         return false;
     }
     const glm::vec3 candidate(feet_.x, target, feet_.z);
-    for (const auto& contact : world.contacts(candidate, config_.radius, bodyHeight(), 0, 0, ContactPolicy::player)) {
+    for (const auto& contact : world.contacts(candidate, bodyRadius(), bodyHeight(), 0, 0, ContactPolicy::player)) {
         if (contact.depth > config_.skin + kContactTolerance) {
             return false;
         }
@@ -241,18 +242,44 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
         proneRequested_ = false;
         jump = false;
     }
+    const auto tick = [dt](float& timer) { timer = std::max(0.f, timer - dt); };
+    tick(traversal_.grabDelay);
+    tick(traversal_.landingBrace);
+    traversal_.stepLift = std::max(0.f, traversal_.stepLift - dt * 2.4f);
+    if (vault_ || water_.swimming || proneRequested_) {
+        traversal_.coyote = traversal_.jumpBuffer = 0;
+        if (proneRequested_ && !vault_) jump = false;
+    } else {
+        if (grounded_) traversal_.coyote = TraversalState::grace;
+        if (jump) traversal_.jumpBuffer = TraversalState::buffer;
+        jump = traversal_.jumpBuffer > 0 && traversal_.coyote > 0;
+        if (!grounded_) tick(traversal_.coyote);
+        tick(traversal_.jumpBuffer);
+    }
     const bool runningForward = grounded_ && wading < .5f && input.run && input.forward >= .85f && std::abs(input.right) < .2f &&
         !input.jump && !input.crouch && !proneRequested_ && posture_ == 0 && std::abs(input.lean) < .05f &&
         input.swingMovementScale >= 1;
     if (!runningForward || jump) vaultRunUp_ = 0;
     const bool bankClimb = water_.swimming && posture_ == 1 && jump && eyePosition().y >= surface->height;
-    if (bankClimb || (grounded_ && (jump || vaultRunUp_ >= 1))) {
+    const bool catchLedge = !grounded_ && !water_.swimming && !vault_ && !jump && !traversal_.sideways &&
+        !traversal_.grabDelay && !input.crouch && (input.forward >= .5f || std::abs(input.right) >= .5f) &&
+        verticalVelocity_ <= 2.f && verticalVelocity_ >= -5.f;
+    if (bankClimb || catchLedge || (!water_.swimming && !vault_ && (jump || vaultRunUp_ >= 1))) {
         // Ballistic height is proportional to the square of takeoff velocity.
         const float penalty = playerEquipmentPenalties(equipmentMassKg_, attributes_.lowerBodyMuscleMass()).jumpHeight;
         const float launch = config_.jumpVelocity * std::sqrt(attributes_.jumpHeightMultiplier() * (1 - penalty));
-        vault_ = planVault(input, world, launch, jump);
+        if (!traversal_.sideways && (bankClimb || grounded_ || catchLedge))
+            vault_ = planVault(input, world, launch, jump || catchLedge, catchLedge);
+        if (vault_) {
+            const auto travel = vault_->landing - vault_->start;
+            bodyYawDegrees_ = glm::degrees(std::atan2(travel.z, travel.x));
+        }
         // A failed automatic probe must leave ordinary running untouched.
         if ((!bankClimb && jump) || vault_) {
+            // A jump inside a narrow passage must retain the reduced
+            // shoulder width until adaptToPassage finds room to turn back.
+            if (vault_) traversal_ = {};
+            else traversal_.coyote = traversal_.jumpBuffer = traversal_.landingBrace = 0;
             water_.swimming = false;
             vaultRunUp_ = 0;
             takeoffStance_ = stance_;
@@ -263,10 +290,11 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
     }
     if (vault_ && advanceVault(dt, world, input, jump)) {
         if (grounded_) exertion_.load += config_.exertion.landingLoad;
-        exertion_.advance(dt, input.run && input.forward > 0, 1, config_.exertion, attributes_.baseStats());
+        exertion_.advance(dt, true, 1, config_.exertion, attributes_.baseStats());
         return;
     }
-    updateStance(dt, water_.swimming || input.crouch, world);
+    const bool duck = adaptToPassage(input, world);
+    updateStance(dt, water_.swimming || input.crouch || duck, world);
     if (posture_ > 1) turnBody(input.yawDegrees, world);
     if (grounded_) takeoffStance_ = stance_;
 
@@ -297,13 +325,16 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
         // ground support. Waiting for lost horizontal travel can leave the
         // player airborne and unable to attempt the otherwise valid step.
         if (wasGrounded && verticalVelocity_ <= 0) {
-            if (tryStep(previous, requested, world)) continue;
+            const bool highStep = posture_ == 0 && input.forward > .5f && !input.crouch &&
+                !proneRequested_ && !traversal_.sideways && injuryMovement_.forwardAcceleration > .65f &&
+                !water_.swimming && glm::dot(movementIntent_, horizontalVelocity_) > 0;
+            if (tryStep(previous, requested, world, highStep)) continue;
         }
         resolve(world, true, previous);
         // Apply pushing only after selecting the movement. A successful step
         // onto a low prop should not also shove it sideways.
         if (posture_ > 1) world.pushBoxes(proneBox(requested, bodyYawDegrees_, posture_), movement, subDt);
-        else world.pushBoxes(requested, config_.radius, bodyHeight(), movement, subDt);
+        else world.pushBoxes(requested, bodyRadius(), bodyHeight(), movement, subDt);
 
         // Preserve an existing support constraint before applying gravity. If a
         // resting capsule first falls a tiny distance and is pushed out along a
@@ -340,6 +371,7 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
         if (!wasGrounded && grounded_ && descent > landing.speed) {
             const float yaw = glm::radians(bodyYawDegrees_);
             const glm::vec2 right(-std::sin(yaw), std::cos(yaw));
+            if (descent > 4.f) traversal_.landingBrace = .28f;
             landing = {descent, glm::dot(horizontalVelocity_, right) < -.05f};
         }
     }
@@ -366,18 +398,18 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
 FPSState FPSController::movementState() const {
     return {feet_, groundNormal_, verticalVelocity_, accumulator_, stance_, takeoffStance_,
             grounded_, jumpHeld_, jumpQueued_, proneRequested_, proneQueued_, bodyYawDegrees_, posture_, horizontalVelocity_,
-            exertion_, movementIntent_, injuryMovement_, attributes_, equipmentMassKg_, lean_, vault_, vaultRunUp_, water_};
+            exertion_, movementIntent_, injuryMovement_, attributes_, equipmentMassKg_, lean_, vault_, vaultRunUp_, water_, traversal_};
 }
 
 void FPSController::restoreMovement(const FPSState& state) {
     const auto finiteVector = [](glm::vec3 p) {
         return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
     };
-    if (!state.water.valid() || (state.water.swimming && state.vault) ||
+    if (!state.traversal.valid() || !state.water.valid() || (state.water.swimming && state.vault) ||
         !finiteVector(state.feet) || !finiteVector(state.groundNormal) ||
         !std::isfinite(state.verticalVelocity) || !std::isfinite(state.accumulator) ||
         (state.vault && (!state.vault->valid() || state.grounded ||
-                         (state.posture > 1 && state.vault->style() != PlayerVault::Style::tailgate))) ||
+                         (state.posture > 1 && !state.vault->foldsFlat()))) ||
         !(state.vaultRunUp >= 0 && state.vaultRunUp <= 1) ||
         !std::isfinite(state.bodyYawDegrees) || !std::isfinite(state.lean) || std::abs(state.lean) > 1 ||
         !std::isfinite(state.horizontalVelocity.x) || !std::isfinite(state.horizontalVelocity.y) ||
@@ -414,6 +446,7 @@ void FPSController::restoreMovement(const FPSState& state) {
     vault_ = state.vault;
     vaultRunUp_ = state.vaultRunUp;
     water_ = state.water;
+    traversal_ = state.traversal;
     drowningDamage_ = 0;
     noises_.clear();
 }
@@ -435,6 +468,7 @@ void FPSController::restSeated(float dt, bool submerged) {
     water_.swimming = false;
     noises_.clear();
     if (!std::isfinite(dt) || dt <= 0) return;
+    traversal_ = {};
     vault_.reset();
     vehicleSupport_.reset();
     vaultRunUp_ = 0;
@@ -457,6 +491,7 @@ void FPSController::updateSeated(float dt, const FPSInput& input, const Collisio
 void FPSController::standGuard(float dt) {
     if (!std::isfinite(dt) || dt <= 0) return;
     noises_.clear();
+    traversal_ = {};
     vault_.reset();
     vaultRunUp_ = 0;
     horizontalVelocity_ = {}; verticalVelocity_ = 0; movementIntent_ = {};
@@ -468,6 +503,7 @@ void FPSController::standGuard(float dt) {
 void FPSController::restSleeping(float dt) {
     if (!std::isfinite(dt) || dt <= 0) return;
     noises_.clear();
+    traversal_ = {};
     vault_.reset();
     vaultRunUp_ = 0;
     horizontalVelocity_ = {}; verticalVelocity_ = 0; movementIntent_ = {};
@@ -496,7 +532,7 @@ void FPSController::followVehicle(const CollisionWorld& world) {
         // Check scenery along the way and all contacts at the destination.
         const auto hits = i == steps ? contactsAt(candidate, posture_, world) :
             posture_ > 1 ? world.contacts(proneBox(candidate, bodyYawDegrees_, posture_), 0, ContactPolicy::seatedLean) :
-            world.contacts(candidate, config_.radius, bodyHeight(), 0, 0, ContactPolicy::seatedLean);
+            world.contacts(candidate, bodyRadius(), bodyHeight(), 0, 0, ContactPolicy::seatedLean);
         for (const auto& hit : hits)
             if (hit.depth > config_.skin && !walkable(hit.normal)) return;
         feet_ = candidate;
@@ -523,7 +559,7 @@ PlayerLanding FPSController::update(float dt, const FPSInput& input, const Colli
         !std::isfinite(input.right) || !std::isfinite(input.yawDegrees) || !std::isfinite(input.pitchDegrees)) {
         return {};
     }
-    if (input.jump && !jumpHeld_ && (grounded_ || water_.swimming || (vault_ && vault_->hanging()))) {
+    if (input.jump && !jumpHeld_ && (!vault_ || vault_->hanging())) {
         jumpQueued_ = true;
     }
     jumpHeld_ = input.jump;

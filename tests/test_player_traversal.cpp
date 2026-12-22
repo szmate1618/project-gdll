@@ -1,0 +1,299 @@
+#include "box_layer.hpp"
+#include "collision_world.hpp"
+#include "fps_controller.hpp"
+#include "door_layer.hpp"
+#include "interior_fixture.hpp"
+#include "window_fixture.hpp"
+#include "window_layer.hpp"
+
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+
+namespace {
+using namespace viewer;
+using interior_fixture::quad;
+using glm::vec3;
+constexpr FPSInput jump{1,0,-90,false,true};
+constexpr FPSInput walk{1,0,-90};
+constexpr float tick = 1.f/120;
+void require(bool ok, const char* message) {
+    if (!ok) throw std::runtime_error(message);
+}
+Model ground() {
+    Model model;
+    model.materials.emplace_back();
+    quad(model,{-8,0,-8},{-8,0,8},{8,0,8},{8,0,-8},"terrain");
+    interior_fixture::bounds(model);
+    return model;
+}
+FPSController start(const CollisionWorld& scene, vec3 feet = {0,.002f,.6f}) {
+    FPSController player;
+    player.teleport(feet);
+    player.update(.05f,{},scene);
+    require(player.grounded(),"Missing fixture support");
+    return player;
+}
+void finish(FPSController& player, const CollisionWorld& scene) {
+    FPSController replay;
+    replay.restoreMovement(player.movementState());
+    for (int i=0; i<360 && player.movementState().vault; ++i) {
+        player.update(tick,{},scene);
+        replay.update(tick,{},scene);
+        require(glm::distance(player.feet(),replay.feet()) < .0001f,"Traversal diverged after replay");
+        const auto box = player.collisionBox();
+        const auto hits = box ? scene.contacts(*box,0,ContactPolicy::player) :
+            scene.contacts(player.feet(),player.bodyRadius(),player.bodyHeight(),0,0,ContactPolicy::player);
+        for (const auto& hit : hits) require(hit.depth < .0002f,"Body entered obstacle");
+    }
+    require(!player.movementState().vault && player.grounded(),"Traversal did not land");
+}
+void timing() {
+    auto platform = ground();
+    quad(platform,{-3,1,0},{-3,1,4},{3,1,4},{3,1,0},"floor");
+    CollisionWorld world(platform);
+    auto player = start(world,{0,1.002f,.6f});
+    for (int i=0; i<90 && player.grounded(); ++i) player.update(tick,walk,world);
+    require(!player.grounded(),"Did not leave platform");
+    const auto departure = player.movementState();
+    player.update(.075f,walk,world);
+    player.update(tick,jump,world);
+    require(player.verticalVelocity() > 3,"Lost late jump");
+    player.update(.033f,walk,world);
+    const auto before = player.verticalVelocity();
+    player.update(tick,jump,world);
+    require(player.verticalVelocity() < before,"Late jump permitted a double jump");
+    player.update(tick,walk,world);
+    auto prone = jump;
+    prone.toggleProne = true;
+    const auto rising = player.verticalVelocity();
+    player.update(tick,prone,world);
+    require(player.verticalVelocity() < rising,"Queuing prone allowed a second air jump");
+    player.restoreMovement(departure);
+    player.update(.16f,walk,world);
+    player.update(tick,jump,world);
+    require(player.verticalVelocity() < 0,"Expired grace permitted an air jump");
+    for (int i=0; i<90 && player.feet().y>.22f; ++i) player.update(tick,walk,world);
+    player.update(tick,jump,world);
+    FPSController restored;
+    restored.restoreMovement(player.movementState());
+    for (auto* p : {&restored,&player}) {
+        p->update(.11f,walk,world);
+        require(p->verticalVelocity()>2 && p->feet().y>.03f,"Buffered landing jump lost");
+    }
+    require(restored.feet()==player.feet(),"Jump timing lost on correction");
+}
+
+void panels() {
+    for (float height : {.62f,.70f,.85f,1.45f,1.9f}) {
+        auto model = ground();
+        const char* name = height < 1 ? "guardrails_0_1" : height > 1.6f ? "fences_chain_link" : "fences_wood";
+        quad(model,{-2,0,0},{2,0,0},{2,height+.12f,0},{-2,height-.12f,0},name);
+        CollisionWorld world(model);
+        auto player = start(world,{0,.002f,1.10f});
+        auto input = jump;
+        input.yawDegrees += 23;
+        player.update(tick,input,world);
+        const auto path = player.movementState().vault;
+        require(path && path->fence() && std::abs(path->ledge.y-height)<.001f &&
+            std::abs(path->landing.x)<.001f,"Could not align with sloped panel");
+        require((path->style()==PlayerVault::Style::straddle) == (height>1),"Wrong fence technique");
+        finish(player,world);
+        require(player.feet().z<-.5f,"Panel crossing landed on approach side");
+        player = start(world);
+        input.yawDegrees += 5;
+        player.update(tick,input,world);
+        require(!player.movementState().vault,"Pulled player sideways from outside alignment cone");
+        player = start(world,{1.9f,.002f,.6f});
+        player.update(tick,jump,world);
+        require(!player.movementState().vault,"Missing support at fence end");
+    }
+}
+
+void catches() {
+    auto model = ground();
+    quad(model,{-1,0,0},{1,0,0},{1,2,0},{-1,2,0},"wall");
+    quad(model,{-1,2,-2},{-1,2,0},{1,2,0},{1,2,-2},"roof");
+    CollisionWorld world(model);
+    for (float speed : {1.8f,-2.f}) {
+        FPSController player;
+        player.teleport({0,.6f,.46f});
+        auto state = player.movementState();
+        state.verticalVelocity = speed;
+        player.restoreMovement(state);
+        player.update(.6f,walk,world);
+        const auto held = player.movementState();
+        require(held.vault && held.vault->hanging() && held.vault->caught,"Missed in-flight catch");
+        player.update(1.f,{0,1,-90},world);
+        require(player.feet().x>.7f && player.feet().x<.8f && player.movementState().vault->hanging(),
+            "Shimmy did not stop at the edge");
+        player.update(tick,{-1,0,-90,false,true},world);
+        require(!player.movementState().vault && player.verticalVelocity()>2 &&
+            player.feet().z>held.feet.z,"Jump away failed");
+        player.update(.1f,walk,world);
+        require(!player.movementState().vault,"Re-grabbed immediately after leaving");
+        player.restoreMovement(held);
+        player.update(.2f,{0,-1,-90},world);
+        player.update(tick,jump,world);
+        finish(player,world);
+        require(player.feet().x<-.17f && player.feet().y>1.99f,"Pull-up lost translated landing");
+
+        auto hurt = held;
+        hurt.injuryMovement.leftArm = .9f;
+        player.restoreMovement(hurt);
+        player.update(tick,{},world);
+        hurt = player.movementState();
+        require(hurt.vault && hurt.vault->hands == PlayerVault::Hands::right,"Lost healthy grip");
+        hurt.injuryMovement.rightArm = .9f;
+        player.restoreMovement(hurt);
+        player.update(tick,{},world);
+        require(!player.movementState().vault && player.verticalVelocity()<0,"Hung on two disabled arms");
+    }
+    FPSController player;
+    player.teleport({0,.6f,.46f});
+    player.update(.8f,{0,1,180},world);
+    const auto path = player.movementState().vault;
+    require(path && path->hanging() && path->hands==PlayerVault::Hands::right,"Side grab missed near hand");
+    player = start(world);
+    auto state = player.movementState();
+    state.injuryMovement.rightArm = .9f;
+    player.restoreMovement(state);
+    auto input = jump;
+    input.run = true;
+    player.update(tick,input,world);
+    require(player.movementState().vault && player.movementState().vault->hands == PlayerVault::Hands::left &&
+            player.movementState().vault->effort > 0,"Injured arm accepted body weight");
+    state.injuryMovement.leftArm = .9f;
+    player.restoreMovement(state);
+    player.update(tick,input,world);
+    require(!player.movementState().vault,"Two unusable arms allowed a hanging grab");
+}
+
+void props() {
+    auto model = ground();
+    CollisionWorld world(model);
+    BoxLayer boxes(std::make_shared<PhysicsWorld>());
+    world.setBoxes(&boxes);
+    boxes.add({0,.35f,-.4f},{1,.7f,.8f});
+    const auto upper = boxes.add({0,.95f,-.4f},{1,.5f,.8f});
+    auto player = start(world);
+    player.update(.3f,jump,world);
+    const auto path = player.movementState().vault;
+    require(path && path->surface == PlayerVault::Surface::prop && path->climb,"Missing crate stack climb");
+    const auto checkpoint = player.movementState();
+    finish(player,world);
+    require(std::abs(player.feet().y-1.2f)<.01f,"Missed stacked crate landing");
+    player.restoreMovement(checkpoint);
+    boxes.setPose(upper,{4,.25f,0},{1,0,0,0});
+    player.update(tick,{},world);
+    require(!player.movementState().vault,"Pulled up on a missing box");
+    boxes.remove(upper);
+    boxes.remove(0);
+    BoxSpawnMotion motion;
+    motion.mass = 4;
+    boxes.add({0,.35f,-.4f},{1,.7f,.8f},motion);
+    player = start(world);
+    player.update(tick,jump,world);
+    require(!player.movementState().vault,"Light prop held player weight");
+    boxes.remove(0);
+    motion.mass = 26;
+    // A thin table top well above the knee-height approach ray.
+    boxes.add({0,.765f,-.5f},{1,.04f,1},motion);
+    player = start(world);
+    player.update(.1f,jump,world);
+    require(player.movementState().vault && player.movementState().vault->climb,"Missed a thin tabletop");
+    finish(player,world);
+    require(std::abs(player.feet().y-.785f)<.01f,"Missed tabletop landing");
+}
+
+void passages() {
+    auto model = ground();
+    quad(model,{-1,1.3f,-1},{1,1.3f,-1},{1,1.3f,0},{-1,1.3f,0},"beam");
+    CollisionWorld beam(model);
+    auto player = start(beam,{0,.002f,2});
+    bool ducked = false;
+    for (int i=0;i<270;++i) {
+        player.update(tick,walk,beam);
+        if (player.feet().z<0 && player.feet().z>-1) ducked |= player.bodyHeight()<1.30f;
+    }
+    require(ducked && player.feet().z<-1.5f && player.bodyHeight()>1.79f,"Duck or stand-up failed");
+    for (float gap : {.52f,.42f}) {
+        auto lane = ground();
+        for (float x : {-.5f*gap,.5f*gap})
+            quad(lane,{x,0,0},{x,0,-2},{x,2,-2},{x,2,0},"wall");
+        CollisionWorld corridor(lane);
+        player = start(corridor);
+        bool squeezed = false, jumped = false;
+        for (int i=0; i<280; ++i) {
+            const bool takeoff = !jumped && squeezed && player.feet().z < -.7f;
+            player.update(tick,takeoff ? jump : walk,corridor);
+            if (takeoff) {
+                jumped = true;
+                require(player.verticalVelocity()>0 && player.bodyRadius()<.26f,
+                    "Jump expanded shoulders into narrow walls");
+            }
+            squeezed |= player.movementState().traversal.sideways;
+        }
+        if (gap>.5f) require(jumped && player.feet().z<-2.4f && player.bodyRadius()==.30f,
+            "Shoulders did not turn and return");
+        else require(!squeezed && player.feet().z>0,"Squeezed through an impossible gap");
+    }
+}
+
+void doors() {
+    auto model = interior_fixture::town();
+    auto physics = std::make_shared<PhysicsWorld>();
+    DoorLayer doors(prepareDoorPanels(model),physics);
+    CollisionWorld world(model,{},&doors);
+    auto player = start(world,{0,.002f,3});
+    for (bool run : {false,true}) {
+        FPSInput input{1,0,90,run};
+        for (int i=0; i<120; ++i) {
+            player.update(tick,input,world);
+            player.pushObstacles(tick,input,world,doors);
+            physics->step(tick);
+        }
+        if (!run) require(doors.angle(0)==0 && player.feet().z<6,"Walking barged a closed door");
+    }
+    require(doors.angle(0)>.5f && player.feet().z>6,"Running failed to push an outward-swinging door");
+}
+
+void windows() {
+    auto model = window_fixture::house(false);
+    CollisionWorld world(model);
+    world.enableWindows(model);
+    auto& glass = *world.windows();
+    glass.setObservers({{{2.6f,1.5f,7}}});
+    const auto center = glass.leaf(4).center;
+    for (int mode=0; mode<3; ++mode) {
+        if (mode==1) glass.setAngle(4,90);
+        if (mode==2) glass.apply({4,0,0,128,128});
+        auto player = start(world,{center.x,.002f,center.z+.6f});
+        auto input = jump;
+        if (mode == 2) input.yawDegrees += 23;
+        player.update(.1f,input,world);
+        const auto path = player.movementState().vault;
+        if (!mode) require(!path,"Intact window permitted passage");
+        else {
+            require(path && path->style()==PlayerVault::Style::window,"Open or broken window blocked passage");
+            player.update(.9f,{},world);
+            require(player.collisionBox().has_value(),"Window failed to tuck body");
+            finish(player,world);
+            require(player.feet().z < center.z-.9f,"Did not clear sill");
+        }
+    }
+}
+} // namespace
+int main() try {
+    timing();
+    panels();
+    catches();
+    props();
+    passages();
+    doors();
+    windows();
+    std::cout << "Traversal timing, panels, grabs, prop stability, passages and windows passed\n";
+} catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+}

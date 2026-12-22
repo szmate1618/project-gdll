@@ -212,6 +212,10 @@ public:
     std::vector<DoorwayAperture> nearbyDoorways(glm::vec3 feet, float range) const;
     // Borrowed dynamic props must outlive this world. Queries remain read-only.
     void setBoxes(BoxLayer* boxes);
+    BoxLayer* boxes() const;
+    // A mapped fence or guardrail has no upward-facing triangles.
+    struct FenceLip { float height; bool wire; };
+    std::optional<FenceLip> fenceLip(glm::vec3 face, glm::vec3 tangent) const;
     // Ground inventory has a separate body owner; query its compound shapes
     // alongside ordinary interior boxes. A null source detaches it.
     void setItemBoxes(BoxLayer* boxes);

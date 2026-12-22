@@ -1195,7 +1195,7 @@ bool updateWeapons(AppState& app, double seconds) {
     if ((app.driver.occupied() && (app.driver.climbing() || app.weapons.slot() >= 4 ||
             app.weapons.equipped().config.grenade || app.weapons.equipped().config.melee)) || !app.capture || app.weaponSwitch.pending() ||
         app.handling() || !app.weapons.equipped().owned ||
-        (app.weapons.slot() == viewer::punchSlot && app.rig.player().movementState().vault)) {
+        app.rig.player().movementState().vault) {
         app.weapons.cancelTrigger();
         return false;
     }
@@ -1321,6 +1321,13 @@ void moveCamera(AppState& app, float dt) {
                    app.keys[GLFW_KEY_LEFT_SHIFT] || app.keys[GLFW_KEY_RIGHT_SHIFT], app.keys[GLFW_KEY_SPACE],
                    app.keys[GLFW_KEY_LEFT_CONTROL] || app.keys[GLFW_KEY_RIGHT_CONTROL], app.proneToggleQueued,
                    app.weapons.swingMovementScale(viewer::SimulationClock::instance().seconds()), lean);
+    if (app.rig.player().movementState().vault) app.interaction.cancel();
+    if (app.rig.walking() && app.doors && !app.handling()) {
+        viewer::FPSInput push;
+        push.forward = held(GLFW_KEY_W) - held(GLFW_KEY_S);
+        push.run = app.keys[GLFW_KEY_LEFT_SHIFT] || app.keys[GLFW_KEY_RIGHT_SHIFT];
+        app.rig.player().pushObstacles(dt, push, app.world, *app.doors);
+    }
     const bool drowning = app.rig.walking() && app.vitals.drown(app.rig.player().drowningDamage());
     if (viewer::receivePlayerLanding(app.vitals, landing) || drowning) {
         app.rig.setMovementHealth(app.vitals.healthState());
@@ -2520,7 +2527,7 @@ int run(const Options& options) {
         const auto& root = viewer::executableDirectory();
         const auto installed = root / "assets/player/human.gdr";
         const auto model = std::filesystem::exists(installed) ? installed : root / "multiplayer/assets/player/human.gdr";
-        bodyRenderer.enableRig(viewer::playerModel(model, root / "private-player/human.key"));
+        bodyRenderer.enableRig(viewer::playerModel(model, root / "private-player/human.key"), VIEWER_PLAYER_GAITS);
     }
     app.body = &playerBody; app.melee = &melee;
     viewer::MuzzleFlash muzzleFlash;
@@ -2961,18 +2968,22 @@ int run(const Options& options) {
         const auto& heldWeapon = app.weapons.equipped();
         const bool handsVisible = !sleepPlan.state().asleep(1) && !app.weaponSwitch.pending() &&
             viewCamera.viewMode() == viewer::Camera::ViewMode::original;
-        const bool showHandling = handsVisible && !app.driver.occupied() && app.handling() &&
-            !app.rig.player().movementState().vault;
+        const auto movement = app.rig.player().movementState();
+        const bool showHandling = handsVisible && !app.driver.occupied() && app.handling() && !movement.vault;
         const auto contacts = showHandling ? viewer::handlingContacts(
             viewer::playerGrip(app.interaction, boxes, groundItems), viewCamera, boxes, groundItems) : viewer::HandContacts{};
-        const bool showWeapon = handsVisible && !contacts.right && heldWeapon.owned &&
+        bool showWeapon = handsVisible && !contacts.right && heldWeapon.owned &&
             app.weapons.slot() != viewer::handlingSlot && app.weapons.slot() != viewer::punchSlot &&
             (!app.driver.occupied() || (!app.driver.climbing() && !app.driver.thirdPerson() && app.weapons.slot() < 4)) &&
             viewer::weaponViewVisible(heldWeapon.config, heldWeapon.loaded, simulationClock.seconds() < heldWeapon.readyAt);
-        const auto heldMotion=viewer::directionalMeleeSlot(app.weapons.slot()) && !app.temporaryHandling() ?
+        auto heldMotion=viewer::directionalMeleeSlot(app.weapons.slot()) && !app.temporaryHandling() ?
             viewer::swordMotion(app.weapons.directionalMelee().pose(simulationClock.seconds())) :
             app.weaponMotion.pose(app.weapons.slot(),simulationClock.seconds(),app.temporaryHandling());
-        const auto* localTorch=!app.driver.occupied() && !app.weaponSwitch.pending() && !contacts.right ?
+        if (showWeapon && movement.vault) showWeapon = heldMotion.lowerForTraversal(movement.vault->progress);
+        const bool traversing = bodyRenderer.updateTraversal(movement, app.world, dt, viewCamera.position(),
+            handsVisible && !showWeapon && app.rig.walking() && !app.driver.occupied() &&
+            (movement.vault || (!app.handling() && app.weapons.slot() == viewer::punchSlot)));
+        const auto* localTorch=!movement.vault && !app.driver.occupied() && !app.weaponSwitch.pending() && !contacts.right ?
             viewer::equippedTorchItem(app.weapons,app.inventory) : nullptr;
         renderer.setFlashlight(app.flashlight && !localTorch);
         const auto heldFlames=weaponOverlay.torchFlames(app.weapons.slot(),localTorch,heldMotion,glm::inverse(viewCamera.view()));
@@ -3023,7 +3034,8 @@ int run(const Options& options) {
         else renderer.render(viewCamera, app.displayedAnimationSeconds, [&] {
             if (showHandling)
                 weaponOverlay.drawHandling(viewCamera, float(renderWidth)/renderHeight, contacts, showWeapon, dayNightTint);
-            if (!app.driver.occupied() && !app.weaponSwitch.pending() && !app.handling() && app.weapons.slot() == viewer::punchSlot)
+            if (traversing || (!app.driver.occupied() && !app.weaponSwitch.pending() && !app.handling() &&
+                               app.weapons.slot() == viewer::punchSlot))
                 bodyRenderer.drawPose(presentedBody, viewCamera.projection(float(renderWidth) / renderHeight) *
                                        viewCamera.view(), renderWidth, renderHeight,
                                        (1.f - presentationAlpha) * viewer::PhysicsWorld::fixedStepSeconds,

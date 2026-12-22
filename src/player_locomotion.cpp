@@ -715,8 +715,49 @@ void PlayerLocomotion::solveLegs(float yaw, float dt, const FPSState& player, Pl
         vault(*path);
     } else if (player.water.swimming) swim(dt);
     else if (pose_.posture > 0) crouch(std::min(pose_.posture, 1.f));
-    if (pose_.posture > 1) crawl(dt, player, ground.world, pose_.posture - 1.f);
+    if (pose_.posture > 1) {
+        const auto supports = result_.supports;
+        const float weight = result_.vaultSupport;
+        crawl(dt, player, ground.world, pose_.posture - 1.f);
+        if (player.vault && player.vault->style() == PlayerVault::Style::window) {
+            for (int i = 0; i < 2; ++i) {
+                auto& wrist = result_.supports[i].wrist;
+                wrist = glm::mix(wrist,supports[i].wrist,weight);
+            }
+        }
+    }
     else crawlPhase_ = crawlWeight_ = 0;
+    if (!player.vault && player.grounded && pose_.posture < 1.f) {
+        const auto& state = player.traversal;
+        const auto facing = forward(player.bodyYawDegrees);
+        const auto right = side(player.bodyYawDegrees);
+        if (state.stepLift > .06f) {
+            const auto raised = result_.legs[0].planted ? 1 : 0;
+            auto& leg = result_.legs[raised];
+            leg.foot.sole.y += .55f * state.stepLift;
+            leg.ankle = leg.foot.sole + ankleHeight * leg.foot.normal;
+            leg.planted = false;
+        }
+        if (state.sideways) {
+            result_.torsoYaw += 68.f;
+            result_.pelvisYaw += 48.f;
+            result_.vaultSupport = 1;
+            for (int i = 0; i < 2; ++i) {
+                auto& palm = result_.supports[i];
+                const auto chest = root_ + 1.22f*up;
+                const auto from = chest - sign(i)*.19f*facing;
+                const auto wall = ground.world.staticSurface(from,from + .44f*sign(i)*right);
+                if (wall) palm = {wall->point + .055f*wall->normal,wall->normal};
+                else palm.weight = 0;
+            }
+        } else if (state.landingBrace > 0) {
+            const float brace = glm::smoothstep(0.f,.22f,state.landingBrace);
+            for (auto& arm : result_.gait.sides) {
+                arm.arm = glm::slerp(arm.arm,glm::angleAxis(-.82f,glm::vec3(1,0,0)),brace);
+                arm.forearm = glm::slerp(arm.forearm,glm::angleAxis(-.43f,glm::vec3(1,0,0)),brace);
+            }
+        }
+    }
     const bool adjusted = result_.posture > 0 || player.vault || result_.vaultSupport > 0;
     if (adjusted) lateral = hipAxis(result_);
     for (int i = 0; i < 2; ++i) {

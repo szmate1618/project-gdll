@@ -1,4 +1,5 @@
 #include "character_step.hpp"
+#include "box_layer.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -41,8 +42,13 @@ std::optional<CharacterStep> tryCharacterStep(glm::vec3 start, glm::vec3 desired
             slopeRise = -(ground->normal.x * delta.x + ground->normal.z * delta.y) / ground->normal.y;
             baseHeight = ground->height;
         }
-        const auto hit = world.walkingGroundAt(sample.x, sample.y,
-            start.y + tolerance, baseHeight + slopeRise + config.maxRise + tolerance);
+        const float maximum = baseHeight + slopeRise + config.maxRise;
+        auto hit = world.walkingGroundAt(sample.x, sample.y, start.y + tolerance, maximum + tolerance);
+        // Box3D leaves about 5 mm of contact separation below a settled
+        // crate. Keep the nominal step limit for the solid map and zombies.
+        if (!hit && config.contactPolicy == ContactPolicy::player && world.boxes()) {
+            hit = world.boxes()->groundAt(sample.x, sample.y, maximum, maximum + .006f);
+        }
         if (hit && hit->normal.y >= config.minNormalY &&
             (!support || hit->height > support->height)) support = hit;
     };

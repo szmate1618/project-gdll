@@ -1,5 +1,6 @@
 #include "scene_depth.hpp"
 #include "player_body_renderer.hpp"
+#include "fps_controller.hpp"
 #include "player_body.hpp"
 #include "player_fists.hpp"
 #include "player_injury_animation.hpp"
@@ -8,6 +9,7 @@
 #include "streetlight_renderer.hpp"
 #include <algorithm>
 #include <cstddef>
+#include <cmath>
 #include <vector>
 #include <glm/gtc/type_ptr.hpp>
 
@@ -47,6 +49,45 @@ void upload(GLuint& vao, GLuint& buffer, const std::vector<OverlayVertex>& verti
     glBindVertexArray(static_cast<GLuint>(previousVao));
     glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(previousBuffer));
 }
+// The camera stays upright while the remote torso pitches over the hands.
+// Bring the shoulder ends behind the camera and solve back from the same
+// fixed wrists. Carry the original bone roll through the change of axis.
+void fitViewArms(PlayerPalette& skin, glm::vec3 eye, glm::vec3 facing) {
+    using glm::vec3;
+    constexpr vec3 up{0,1,0};
+    const auto right = glm::cross(facing,up);
+    const auto adjust = [](glm::mat4& bone, vec3 a, vec3 b, vec3 start, vec3 end) {
+        const auto axis = glm::normalize(b-a);
+        const auto rotation = glm::mat3_cast(glm::quat(axis,glm::normalize(end-start)));
+        const float stretch = glm::length(end-start)/glm::length(b-a);
+        const auto transform = rotation * (glm::mat3(1) + (stretch-1)*glm::outerProduct(axis,axis));
+        glm::mat4 correction(transform);
+        correction[3] = {start - transform*a,1};
+        bone = correction * bone;
+    };
+    for (int i = 0; i < 2; ++i) {
+        const playerRig::Side side(i);
+        auto& upper = skin[side.arm];
+        auto& lower = skin[side.forearm];
+        const auto shoulder = vec3(upper * glm::vec4(side.shoulder,1));
+        const auto elbow = vec3(lower * glm::vec4(side.elbow,1));
+        const auto wrist = vec3(skin[side.hand] * glm::vec4(side.wrist,1));
+        const auto outside = -side.s*right;
+        const auto anchor = eye + .22f*outside - .16f*facing - .24f*up;
+        const auto delta = wrist-anchor;
+        const float length = glm::length(delta);
+        if (length < .01f) continue;
+        const auto axis = delta/length;
+        const auto pole = outside - up - .45f*facing;
+        const auto across = pole - axis * glm::dot(axis,pole);
+        const float bend = std::sqrt(std::max(.004f,.30f*.30f - .25f*length*length));
+        const auto joint = anchor + .48f*delta + bend * (glm::length(across) > .001f ? glm::normalize(across) : outside);
+        adjust(upper,shoulder,elbow,anchor,joint);
+        adjust(lower,elbow,wrist,joint,wrist);
+        // Keep the cuff and sleeve seam on the same side of the near plane.
+        skin[side.collar] = upper;
+    }
+}
 } // namespace
 
 PlayerBodyRenderer::Uniforms::Uniforms(GLuint program)
@@ -67,25 +108,103 @@ PlayerBodyRenderer::PlayerBodyRenderer(const std::filesystem::path& shaders) : s
     upload(vao_, buffer_, vertices);
 }
 
-void PlayerBodyRenderer::enableRig(const std::vector<PlayerSkinVertex>& skin) {
+struct PlayerBodyRenderer::Traversal {
+    explicit Traversal(const std::filesystem::path& clips) : gaits(clips), motion(gaits) {}
+    PlayerGaits gaits;
+    PlayerLocomotion motion;
+    PlayerPalette skin{};
+    bool visible = false, grip = false;
+    GLsizei legs = 0, arms = 0, hands = 0;
+};
+
+void PlayerBodyRenderer::enableRig(const std::vector<PlayerSkinVertex>& skin, const std::filesystem::path& clips) {
     if (rigVao_) return;
     const PlayerFistMesh parts(skin);
     if (parts.arms[0].empty() || parts.arms[1].empty()) return;
     std::vector<OverlayVertex> vertices;
+    const auto append = [&](const PlayerFistMesh::Mesh& mesh, bool legs = false) {
+        for (std::size_t k = 0; k < mesh.size(); k += 3) {
+            const auto* v = mesh.data() + k;
+            if (legs && std::min({v[0].position.y,v[1].position.y,v[2].position.y}) > .89f) continue;
+            const auto n = glm::cross(v[1].position - v[0].position, v[2].position - v[0].position);
+            if (glm::length(n) < 1e-9f) continue;
+            for (int j = 0; j < 3; ++j)
+                vertices.push_back({v[j].position, glm::normalize(n), {.80f,.56f,.40f}, v[j].joints, v[j].weights});
+        }
+    };
     for (int i = 0; i < 2; ++i) {
         const auto first = vertices.size();
-        for (const auto* mesh : {&parts.arms[i], &parts.closed[i]}) {
-            for (std::size_t k = 0; k < mesh->size(); k += 3) {
-                const auto* v = mesh->data() + k;
-                const auto n = glm::cross(v[1].position - v[0].position, v[2].position - v[0].position);
-                if (glm::length(n) < 1e-9f) continue;
-                for (int j = 0; j < 3; ++j)
-                    vertices.push_back({v[j].position, glm::normalize(n), {.80f,.56f,.40f}, v[j].joints, v[j].weights});
-            }
-        }
+        append(parts.arms[i]);
+        append(parts.closed[i]);
         armCounts_[i] = static_cast<GLsizei>(vertices.size() - first);
     }
+    if (!clips.empty()) {
+        traversal_ = std::make_unique<Traversal>(clips);
+        auto& ranges = *traversal_;
+        ranges.legs = static_cast<GLsizei>(vertices.size());
+        append(parts.torso,true);
+        for (const auto& arm : parts.arms) append(arm);
+        ranges.arms = static_cast<GLsizei>(vertices.size());
+        for (const auto& hand : parts.open) append(hand);
+        ranges.hands = static_cast<GLsizei>(vertices.size()) - ranges.arms;
+        // A rail needs the fingertips hooked around it. Bend only beyond
+        // the knuckles in bind space, keeping the wrist and cuff continuous.
+        for (int i = 0; i < 2; ++i) {
+            const playerRig::Side side(i);
+            const auto frame = side.palmFrame();
+            auto hand = parts.open[i];
+            for (auto& vertex : hand) {
+                auto p = glm::transpose(frame) * (vertex.position-side.wrist);
+                const float length = p.y-.093f;
+                if (length <= 0) continue;
+                constexpr float radius = .042f;
+                const float angle = length/radius;
+                p.y = .093f + (radius-p.z)*std::sin(angle);
+                p.z = radius - (radius-p.z)*std::cos(angle);
+                vertex.position = side.wrist + frame*p;
+            }
+            append(hand);
+        }
+    }
     upload(rigVao_, rigBuffer_, vertices);
+}
+
+bool PlayerBodyRenderer::updateTraversal(const FPSState& player, const CollisionWorld& world, float dt,
+                                         glm::vec3 eye, bool visible) {
+    if (!traversal_) return false;
+    auto& t = *traversal_;
+    if (!visible || (!player.vault && !player.traversal.sideways && !player.traversal.landingBrace)) {
+        t.visible = false;
+        return false;
+    }
+    if (!t.visible) t.motion.reset(player,world);
+    else t.motion.update(dt,player,world);
+    const auto& pose = t.motion.pose();
+    PlayerUpperBody body;
+    if (player.vault && !player.vault->foldsFlat()) {
+        // Lift the hands into the lower view on approach. Relinquish them
+        // completely to the shared world contacts before taking any weight.
+        const auto& path = *player.vault;
+        const auto facing = glm::normalize((path.landing-path.start) * glm::vec3(1,0,1));
+        const auto right = glm::cross(facing,glm::vec3(0,1,0));
+        const float reach = glm::smoothstep(0.f,.07f,path.progress) *
+            (1 - glm::smoothstep(.10f,.23f,path.progress));
+        for (int i = 0; i < 2; ++i) {
+            if (pose.supports[i].weight == 0) continue;
+            const auto across = (i ? 1.f : -1.f)*right;
+            auto& target = body.targets[i];
+            target.weight = reach;
+            const float distance = std::min(.51f,glm::dot(path.ledge-player.feet,facing)-.05f);
+            target.palm = player.feet + .205f*across + distance*facing + glm::vec3(0,1.52f,0);
+            target.elbow = player.feet + .31f*across + .16f*facing + glm::vec3(0,1.19f,0);
+        }
+    }
+    t.skin = playerSkinMatrices(pose,body);
+    const auto yaw = glm::radians(player.bodyYawDegrees);
+    fitViewArms(t.skin,eye,{std::cos(yaw),0,std::sin(yaw)});
+    t.grip = player.vault && player.vault->fence() && pose.vaultSupport > .65f;
+    t.visible = true;
+    return true;
 }
 
 PlayerBodyRenderer::~PlayerBodyRenderer() {
@@ -176,7 +295,8 @@ void PlayerBodyRenderer::drawBody(const PlayerBody& body, const glm::mat4& proje
 void PlayerBodyRenderer::drawPose(const PlayerBodyPose& body, const glm::mat4& projectionView, int width, int height,
                                   float secondsBehindNewest, const StreetlightRenderer* lights,
                                   glm::vec3 viewDirection, glm::vec3 tint) {
-    if (!body.enabled) { bodyHistoryCount_ = 0; bodyTime_ = 0; return; }
+    const bool traversing = traversal_ && traversal_->visible;
+    if (!body.enabled && !traversing) { bodyHistoryCount_ = 0; bodyTime_ = 0; return; }
     if (width <= 0 || height <= 0) return;
     if (lights && !lit_) {
         lit_ = std::make_unique<StreetlightProgram>(*lights, shaders_ / "player_body.vert", shaders_ / "player_body.frag");
@@ -212,11 +332,17 @@ void PlayerBodyRenderer::drawPose(const PlayerBodyPose& body, const glm::mat4& p
     glUniform1i(uniforms.skinned, rigVao_ != 0);
     if (rigVao_) {
         glDisable(GL_CULL_FACE);
-        const auto skin = firstPersonPunchMatrices(body, viewDirection);
+        const auto skin = traversing ? traversal_->skin : firstPersonPunchMatrices(body, viewDirection);
         glUniformMatrix4fv(uniforms.joints, skin.size(), GL_FALSE, glm::value_ptr(skin[0]));
         glUniformMatrix4fv(uniforms.transform, 1, GL_FALSE, glm::value_ptr(vp));
-        glDrawArrays(GL_TRIANGLES, 0, armCounts_[0] + armCounts_[1]);
-        drawBodyTrail(body, vp, secondsBehindNewest, uniforms, viewDirection);
+        if (traversing) {
+            const auto& t = *traversal_;
+            glDrawArrays(GL_TRIANGLES, t.legs, t.arms - t.legs);
+            glDrawArrays(GL_TRIANGLES, t.arms + (t.grip ? t.hands : 0), t.hands);
+        } else {
+            glDrawArrays(GL_TRIANGLES, 0, armCounts_[0] + armCounts_[1]);
+            drawBodyTrail(body, vp, secondsBehindNewest, uniforms, viewDirection);
+        }
     } else {
         const auto displayed = displayArms(body);
         for (const auto& part : displayed.parts) {

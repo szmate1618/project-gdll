@@ -67,7 +67,7 @@ void playerWalk(viewer::FPSController& player, const viewer::CollisionWorld& wor
 
 void heightsAndSurfaceKinds() {
     for (int kind = 0; kind < 3; ++kind) {
-        for (float rise : {.02f, .087f, .25f, .30f, .31f, .45f}) {
+        for (float rise : {.02f, .087f, .25f, .30f, .31f, .45f, .46f}) {
             const viewer::CollisionWorld world(ledge(rise, kind));
             const bool allowed = rise <= .30f;
             auto player = playerAt(world);
@@ -96,12 +96,23 @@ void heightsAndSurfaceKinds() {
                               << zombie.feet.x << ',' << zombie.feet.y << '\n';
                 require(player.feet().x < -.9f && player.feet().y < .01f && zombie.feet.x < -.9f && zombie.feet.y < .01f,
                         "Both characters must also descend from the raised surface");
+            } else if (rise <= .45f) {
+                require(player.grounded() && player.feet().x > 1.9f && std::abs(player.feet().y-rise) < .006f &&
+                        zombie.feet.x < 0, "Only the upright player should high-step onto this surface");
+                clear(player.feet(),world);
+                auto backward = playerAt(world);
+                auto crouched = playerAt(world);
+                for (int i = 0; i < 180; ++i) {
+                    backward.update(1.f/120,{-1,0,180},world);
+                    crouched.update(1.f/120,{1,0,0,false,false,true},world);
+                }
+                require(backward.feet().x < 0 && crouched.feet().x < 0, "A high step requires upright forward input");
             } else {
                 if (player.feet().x >= 0 || zombie.feet.x >= 0)
                     std::cerr << "Exceeded step kind=" << kind << " rise=" << rise << " player=" << player.feet().x
                               << ',' << player.feet().y << " zombie=" << zombie.feet.x << ',' << zombie.feet.y << '\n';
                 require(player.feet().x < 0 && zombie.feet.x < 0,
-                        "Steps above 30 cm must remain obstacles for both characters");
+                        "Steps above 45 cm must remain obstacles for both characters");
                 clear(player.feet(), world);
                 clear(zombie.feet, world);
             }
@@ -129,11 +140,8 @@ void roadsOnSlopes() {
                 require(player.feet().x > 1.9f && zombie.feet.x > 1.9f && player.grounded(),
                         "A road raised by at most 30 cm must remain walkable on sloped terrain");
             } else {
-                if (player.feet().x >= 0 || zombie.feet.x >= 0)
-                    std::cerr << "Exceeded sloped road: slope=" << slope << " rise=" << rise
-                              << " player=" << player.feet().x << " zombie=" << zombie.feet.x << '\n';
-                require(player.feet().x < 0 && zombie.feet.x < 0,
-                        "Slope compensation must not allow road ledges higher than 30 cm");
+                require(player.feet().x > 1.9f && player.grounded() && zombie.feet.x < 0,
+                        "High steps on sloping roads must respect each character's limit");
             }
             clear(player.feet(), world);
             clear(zombie.feet, world, true);

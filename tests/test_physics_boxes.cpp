@@ -58,6 +58,18 @@ void escapedBodies() {
     f.boxes.remove(1);
     require(f.boxes.count() == 4 && f.boxes.active(1), "Dense owner removal must also support retired slots");
 }
+void settledStep() {
+    Fixture f;
+    const auto index = f.boxes.add({0,.25f,0},{1,.45f,1});
+    viewer::FPSController player;
+    player.teleport({0,.002f,1.4f});
+    for (int i=0; i<90; ++i) f.tick(player);
+    const auto before = f.boxes.pose(index);
+    for (int i=0; i<60 && player.feet().z>.1f; ++i) f.tick(player,{1,0,-90});
+    require(player.grounded() && player.feet().z<.15f && player.feet().y>.44f &&
+        glm::distance(f.boxes.pose(index).center,before.center)<.015f,
+        "An upright player must step onto a settled 45 cm crate without shoving it");
+}
 void supportAndJump() {
     Fixture f;
     const auto index = f.boxes.add({0, .245f, 0}, {.8f, .45f, .8f});
@@ -168,7 +180,7 @@ void openDoorway() {
 } // namespace
 int main() {
     try {
-        escapedBodies(); supportAndJump();
+        escapedBodies(); settledStep(); supportAndJump();
         const auto slow = pushAtRate(1.0f / 30), fast = pushAtRate(1.0f / 120);
         std::cout << "Push endpoints: 30 FPS=" << slow << ", 120 FPS=" << fast << '\n';
         require(std::abs(slow - fast) < .5f, "Walking pushes must behave consistently across frame rates");

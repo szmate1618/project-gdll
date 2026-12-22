@@ -18,6 +18,9 @@ struct WeaponMotionPose {
     glm::vec3 angles{0}; // Model-local pitch, yaw, roll in degrees, about the receiver.
     float pumpTravel = 0; // Model-local meters toward +Z; only the shotgun pump moves.
     glm::mat4 localTransform{1}; // Rigid local motion, used by directional melee.
+    // Slide out before the hands plant and return after they release.
+    // False while completely below the view.
+    bool lowerForTraversal(float progress);
 };
 
 // Client-local presentation, sampled from absolute seconds rather than integrated

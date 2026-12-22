@@ -20,7 +20,7 @@ bool continuous(const PlayerState& before, const PlayerState& after, double tick
     const auto& a = before.movement;
     const auto& b = after.movement;
     // A missing posture transition could otherwise create a prone vault.
-    if (b.vault && a.posture > 1 && b.vault->style() != viewer::PlayerVault::Style::tailgate) return false;
+    if (b.vault && a.posture > 1 && !b.vault->foldsFlat()) return false;
     // Keep an actual correction visible to the foot solver in a single
     // update. Spreading a teleport across plausible strides leaves stale feet.
     const float span = float(ticks / 60.);
@@ -97,10 +97,14 @@ void interpolate(PlayerState& p, const PlayerState& before, float t, glm::vec3 s
     if (t < .5f) movement.grounded = old.grounded;
     movement.lean = glm::mix(old.lean, movement.lean, t);
     movement.posture = glm::mix(old.posture, movement.posture, t);
-    // Keep the ledge fixed under the wrists. Only progress changes.
+    // A shimmy moves both grips with the hanging player.
     if (auto& path = movement.vault) {
         const auto& from = old.vault;
-        if (from && from->start == path->start && from->landing == path->landing &&
+        if (from && from->hanging() && path->hanging()) {
+            path->start = glm::mix(from->start, path->start, t);
+            path->ledge = glm::mix(from->ledge, path->ledge, t);
+            path->landing = glm::mix(from->landing, path->landing, t);
+        } else if (from && from->start == path->start && from->landing == path->landing &&
             from->climb == path->climb && from->ledge == path->ledge)
             path->progress = glm::mix(from->progress, path->progress, t);
         else if (!from && old.grounded)

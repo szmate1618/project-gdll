@@ -19,7 +19,9 @@ public:
     ~PlayerBodyRenderer();
     PlayerBodyRenderer(const PlayerBodyRenderer&) = delete;
     PlayerBodyRenderer& operator=(const PlayerBodyRenderer&) = delete;
-    void enableRig(const std::vector<PlayerSkinVertex>& skin);
+    void enableRig(const std::vector<PlayerSkinVertex>& skin, const std::filesystem::path& clips = {});
+    // Returns true while the traversal pose owns the hands.
+    bool updateTraversal(const FPSState& player, const CollisionWorld& world, float dt, glm::vec3 eye, bool visible = true);
     void captureBody(const PlayerBody& body, float seconds);
     void drawBody(const PlayerBody& body, const glm::mat4& projectionView, int width, int height);
     void capturePose(const PlayerBodyPose& pose, float seconds);
@@ -46,6 +48,8 @@ private:
     GLuint program_ = 0, vao_ = 0, buffer_ = 0;
     GLuint rigVao_ = 0, rigBuffer_ = 0;
     std::array<GLsizei, 2> armCounts_{};
+    struct Traversal;
+    std::unique_ptr<Traversal> traversal_;
     GLsizei vertexCount_ = 0;
     std::filesystem::path shaders_;
     std::unique_ptr<StreetlightProgram> lit_;

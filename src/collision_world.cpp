@@ -322,7 +322,12 @@ struct CollisionWorld::Impl {
         // Leaves store a range in the stable index permutation instead.
         std::uint32_t firstOrRight = 0, count = 0;
     };
-    struct Group { Bounds bounds; bool namedBuilding = false; std::size_t wall=SIZE_MAX; };
+    struct Group {
+        Bounds bounds;
+        bool namedBuilding = false;
+        std::size_t wall = SIZE_MAX;
+        bool fence = false, wire = false;
+    };
     std::unique_ptr<WindowLayer> windows;
     std::size_t wall(const Triangle& t) const { return t.wall ? groups[t.group].wall : SIZE_MAX; }
     StaticCollisionFace staticFace(const Triangle& t) const {
@@ -577,6 +582,9 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
             } else {
                 group = static_cast<int>(data.groups.size());
                 data.groups.push_back({{}, false});
+                auto& added = data.groups.back();
+                added.fence = draw.name.rfind("fences_", 0) == 0 || draw.name.rfind("guardrails_", 0) == 0;
+                added.wire = draw.name.rfind("fences_chain_link", 0) == 0;
             }
         }
         if (wallBase && draw.lowDetail) data.groups.at(group).wall=drawIndex;
@@ -1347,6 +1355,33 @@ std::uint64_t CollisionWorld::runtimeRevision() const { return impl_->runtimeRev
 void CollisionWorld::setVehicles(VehicleLayer* vehicles) { impl_->vehicles=vehicles; }
 VehicleLayer* CollisionWorld::vehicles() const { return impl_->vehicles; }
 void CollisionWorld::setCharacterContacts(CharacterContactSource source) { impl_->characters = source; }
+BoxLayer* CollisionWorld::boxes() const { return impl_->boxes; }
+
+std::optional<CollisionWorld::FenceLip> CollisionWorld::fenceLip(glm::vec3 face, glm::vec3 tangent) const {
+    // Intersect edges at the palm, since a sloping span can extend many
+    // metres either side and its tallest vertex may be far uphill.
+    Bounds region;
+    region.include(face - glm::vec3(.05f));
+    region.include(face + glm::vec3(.05f, 2.5f, .05f));
+    std::optional<FenceLip> result;
+    impl_->visitTriangles(region, [&](const Triangle& t) {
+        if (t.group < 0 || !impl_->groups[t.group].fence) return true;
+        const auto edge = [&](glm::vec3 a, glm::vec3 b) {
+            const float length = glm::dot(b-a, tangent);
+            if (std::abs(length) < .0001f) return;
+            const float u = glm::dot(face-a, tangent) / length;
+            if (u < 0 || u > 1) return;
+            const auto offset = glm::mix(a,b,u) - face;
+            if (std::hypot(offset.x,offset.z) > .035f || offset.y < 0) return;
+            const float y = face.y + offset.y;
+            if (!result || y > result->height) result = FenceLip{y, impl_->groups[t.group].wire};
+        };
+        edge(t.a,t.b); edge(t.b,t.c); edge(t.c,t.a);
+        return true;
+    });
+    return result;
+}
+
 void CollisionWorld::setBoxes(BoxLayer* boxes) { impl_->boxes = boxes; }
 void CollisionWorld::setItemBoxes(BoxLayer* boxes) { impl_->itemBoxes = boxes; }
 void CollisionWorld::pushBoxes(glm::vec3 feet, float radius, float height, glm::vec3 velocity, float dt) const {

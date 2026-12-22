@@ -752,7 +752,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 114. Rebuild both client and server together.
+The current wire protocol is version 115. Rebuild both client and server together.
 Vehicle updates include the position of each opening panel and the broken panes.
 Cars with the original closed, intact body omit this extra payload.
 Movement checkpoints carry swimming state, breath, time toward the next
@@ -1202,15 +1202,18 @@ replays those inputs to recover the current predicted position.
 Run straight at a narrow barrier with **Shift + W** for an
 [automatic vault](../tasks/player-locomotion.md#low-vaults). Release Shift
 before reaching 85 cm to stop against cover. Hold **W** and press **Space**
-within that distance to vault manually or [climb onto a higher
-platform](../tasks/player-locomotion.md#platform-climbs). Above 1.55 m,
-use **Shift + W + Space** to [catch a ledge](../tasks/player-locomotion.md#ledge-grabs)
-up to 2.25 m. Press **Space** again to pull up or **S** or **Left Ctrl** to
-drop. The server checks
-the approach, path and landing independently. Snapshots include the running
-distance and, during traversal, the move type, takeoff, ledge, landing and
-progress. A correction can restore a hang or pull-up, keep a runner grounded or
-restore an ordinary jump. Other clients use the same ledge for hand contact.
+within 1.2 m to clear a fence, go through an open or broken window or
+[climb onto a platform](../tasks/player-locomotion.md#platform-climbs).
+Above 1.55 m, use **Shift + W + Space** to [catch a ledge](../tasks/player-locomotion.md#ledge-grabs)
+up to 2.25 m. In flight, steer toward a nearby lip to catch it.
+While hanging, move along the edge with **A / D**, press **Space** again to
+pull up, **S + Space** to jump away or **S** or **Left Ctrl** to drop.
+
+The server checks the approach, path and landing independently. Snapshots
+carry the jump timers, approach speed, surface type, supporting hands and
+three world positions. A correction can restore a hang or pull-up, keep a
+runner grounded or restore an ordinary jump. Other clients interpolate the
+grips along the edge as the player moves sideways.
 
 The camera interpolates position every rendered frame between the last two
 predicted movement steps, using the remaining fraction of the client's fixed-step

@@ -32,7 +32,7 @@ std::optional<CollisionBox> FPSController::collisionBox() const {
 std::vector<Contact> FPSController::contactsAt(glm::vec3 feet, float posture,
         const CollisionWorld& world, float skin) const {
     if (posture > 1) return world.contacts(proneBox(feet, bodyYawDegrees_, posture), skin, ContactPolicy::player);
-    return world.contacts(feet, config_.radius, postureHeight(posture), skin, 0, ContactPolicy::player);
+    return world.contacts(feet, bodyRadius(), postureHeight(posture), skin, 0, ContactPolicy::player);
 }
 
 std::optional<std::pair<float, glm::vec3>> FPSController::proneSupport(glm::vec3 feet, float posture,
@@ -104,12 +104,17 @@ void FPSController::turnBody(float yawDegrees, const CollisionWorld& world) {
     }
 }
 
-bool FPSController::tryStep(glm::vec3 previous, glm::vec3 requested, const CollisionWorld& world) {
+bool FPSController::tryStep(glm::vec3 previous, glm::vec3 requested, const CollisionWorld& world, bool highStep) {
     if (posture_ <= 1) {
-        const CharacterStepConfig stepConfig{config_.radius, bodyHeight(), config_.stepHeight,
+        const float rise = highStep && config_.stepHeight > 0 ?
+            std::max(config_.highStepHeight,config_.stepHeight) : config_.stepHeight;
+        const CharacterStepConfig stepConfig{bodyRadius(), bodyHeight(), rise,
             std::cos(glm::radians(config_.maxSlopeDegrees)), config_.skin, 0, ContactPolicy::player};
         const auto stepped = tryCharacterStep(previous, requested, world, stepConfig);
         if (!stepped) return false;
+        const float lift = stepped->feet.y - previous.y;
+        if (lift > .065f)
+            traversal_.stepLift = std::min(.45f, traversal_.stepLift + lift);
         feet_ = stepped->feet;
         groundNormal_ = stepped->groundNormal;
     } else {

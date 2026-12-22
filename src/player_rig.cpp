@@ -105,9 +105,17 @@ void poseArm(Arm& arm, const playerRig::Side& side, vec3 shoulder, const PlayerL
             const auto pole = side.s * ground[0] - .53f * ground[1];
             reachFor(arm, side, shoulder, support.wrist, pole, hand, hand[0], weight);
         }
-        // Turn the palm toward the ground without twisting the upper arm.
-        const auto roll = glm::angleAxis(side.s * weight * 1.15f, glm::normalize(side.palm - side.wrist));
-        arm.hand *= glm::mat3_cast(roll);
+        if (brace > 0) {
+            // Orient the actual palm axes at contact. Each hand has a
+            // different bind frame, especially the direction of its thumb.
+            const auto fingers = glm::normalize(ground[2] - .14f*ground[1]);
+            const auto across = glm::normalize(glm::cross(fingers,-ground[1]));
+            const mat3 planted(across, fingers, glm::cross(across,fingers));
+            arm.hand = blend(arm.hand,planted * glm::transpose(side.palmFrame()),brace);
+        } else {
+            const auto roll = glm::angleAxis(side.s * weight * 1.15f, glm::normalize(side.palm - side.wrist));
+            arm.hand *= glm::mat3_cast(roll);
+        }
     }
     if (goal.weight > 0)
         reachFor(arm, side, shoulder, goal.wrist, goal.elbow - shoulder, goal.hand, goal.rollAxis, goal.weight);

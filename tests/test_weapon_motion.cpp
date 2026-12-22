@@ -10,6 +10,14 @@ void require(bool value, const char* message) { if (!value) throw std::runtime_e
 bool atRest(const viewer::WeaponMotionPose& p) {
     return p.offset == glm::vec3(0) && p.angles == glm::vec3(0) && p.pumpTravel == 0;
 }
+void traversal() {
+    viewer::WeaponMotionPose leaving, held, returning, ready;
+    require(leaving.lowerForTraversal(.03f) && leaving.offset.y<-.1f,"Traversal did not lower a weapon");
+    require(!held.lowerForTraversal(.25f),"Weapon visible over planted hands");
+    require(returning.lowerForTraversal(.97f) && std::abs(returning.offset.y-leaving.offset.y)<.001f,
+        "Weapon returned unevenly");
+    require(ready.lowerForTraversal(1) && atRest(ready),"Landing failed to restore weapon");
+}
 void recoilAndPump() {
     viewer::WeaponMotion motion;
     for (std::size_t slot = 0; slot < 5; ++slot) require(atRest(motion.pose(slot, 0)), "Idle weapon moved");
@@ -134,7 +142,7 @@ void movementSway() {
 }
 } // namespace
 int main() {
-    try { recoilAndPump(); scopeAim(); movementSway(); }
+    try { traversal(); recoilAndPump(); scopeAim(); movementSway(); }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
     std::cout << "Firearm recoil, bounded automatic fire, pump timing and scoped aim passed\n";
 }

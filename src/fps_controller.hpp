@@ -14,6 +14,7 @@
 namespace viewer {
 
 class CollisionWorld;
+class DoorLayer;
 struct Contact;
 
 // Meters and seconds, in the same Y-up space as the loaded scene and Camera.
@@ -27,6 +28,7 @@ struct FPSConfig {
     float jumpVelocity = 3.8F;
     float maxSlopeDegrees = 45.0F;
     float stepHeight = 0.30F;
+    float highStepHeight = .45f; // Upright, moving forward on stable footing.
     float groundSnap = 0.30F;
     float skin = 0.002F;
     float fixedDt = 1.0F / 120.0F;
@@ -59,15 +61,36 @@ struct FPSInput {
 // near face, midway between the palms. Only the controller chooses a path.
 struct PlayerVault {
     // Both prediction and playback derive the motion from the same route.
-    enum class Style { hurdle, speed, twoHand, climb, ledge, tailgate };
+    enum class Style { hurdle, speed, twoHand, climb, ledge, tailgate, straddle, window };
+    enum class Surface : std::uint8_t { solid, fence, wire, window, prop, vehicle };
+    enum class Hands : std::uint8_t { both, left, right };
     static constexpr float hangProgress = .25f;
     glm::vec3 start{}, ledge{}, landing{};
     float progress = 0; // 0 at takeoff, 1 at touchdown.
     bool climb = false; // Pull up onto a platform or through a covered cargo gate.
     bool fromWater = false; // Start a bank climb with legs tucked.
+    Surface surface = Surface::solid;
+    Hands hands = Hands::both;
+    bool caught = false; // A lip reached during flight, relative to the catch position.
+    float effort = 0, approachSpeed = 0;
     Style style() const;
+    bool foldsFlat() const { return style() == Style::tailgate || style() == Style::window; }
+    bool fence() const { return surface == Surface::fence || surface == Surface::wire; }
     bool hanging() const { return progress == hangProgress && style() == Style::ledge; }
     bool valid() const;
+};
+
+// Seconds, except for stepLift, the remaining eye rise in metres. Timers run
+// on the same fixed steps as movement, including during prediction replay.
+struct TraversalState {
+    static constexpr float grace = .12f, buffer = .15f;
+    float coyote = 0, jumpBuffer = 0, grabDelay = 0, landingBrace = 0, stepLift = 0;
+    bool sideways = false;
+    bool valid() const {
+        return coyote >= 0 && coyote <= grace && jumpBuffer >= 0 && jumpBuffer <= buffer &&
+            grabDelay >= 0 && grabDelay <= .5f && landingBrace >= 0 && landingBrace <= .28f &&
+            stepLift >= 0 && stepLift <= .46f;
+    }
 };
 
 struct PlayerWater {
@@ -102,6 +125,7 @@ struct FPSState {
     std::optional<PlayerVault> vault;
     float vaultRunUp = 0; // Actual uninterrupted forward running distance, capped at one metre.
     PlayerWater water;
+    TraversalState traversal;
 };
 
 // The strongest unsupported touchdown during a single update. Presentation
@@ -120,6 +144,8 @@ public:
     bool startFalling(glm::vec3 eye, const CollisionWorld& world);
     void teleport(glm::vec3 feet);
     PlayerLanding update(float dt, const FPSInput& input, const CollisionWorld& world);
+    // Apply real impulses only on the standalone simulation or server.
+    void pushObstacles(float dt, const FPSInput& input, const CollisionWorld& world, DoorLayer& doors) const;
     FPSState movementState() const;
     void restoreMovement(const FPSState& state);
     // Sitting has no movement/collision step but still decays load and recovers stamina.
@@ -140,7 +166,7 @@ public:
     [[nodiscard]] float maximumStamina() const { return exertion_.maximumStamina(attributes_.baseStats()); }
 
     [[nodiscard]] glm::vec3 feet() const { return feet_; }
-    [[nodiscard]] glm::vec3 eyePosition() const { return feet_ + glm::vec3(0, eyeHeight(), 0) + leanOffset(); }
+    [[nodiscard]] glm::vec3 eyePosition() const { return feet_ + glm::vec3(0, eyeHeight() - traversal_.stepLift, 0) + leanOffset(); }
     [[nodiscard]] glm::vec3 leanOffset() const { return playerLeanEyeOffset(eyeHeight(), bodyYawDegrees_, lean_); }
     [[nodiscard]] float lean() const { return lean_; }
     [[nodiscard]] float bodyHeight() const;
@@ -162,9 +188,10 @@ private:
     void step(float dt, const FPSInput& input, const CollisionWorld& world, bool jump, PlayerLanding& landing);
     bool resolve(const CollisionWorld& world, bool horizontal, glm::vec3 previous);
     bool snapToGround(const CollisionWorld& world, float distance);
-    bool tryStep(glm::vec3 previous, glm::vec3 requested, const CollisionWorld& world);
+    bool tryStep(glm::vec3 previous, glm::vec3 requested, const CollisionWorld& world, bool highStep);
+    bool adaptToPassage(const FPSInput& input, const CollisionWorld& world);
     std::optional<PlayerVault> planVault(const FPSInput& input, const CollisionWorld& world,
-                                         float jumpVelocity, bool allowClimb) const;
+                                         float jumpVelocity, bool allowClimb, bool airborne = false) const;
     bool advanceVault(float dt, const CollisionWorld& world, const FPSInput& input, bool jump);
     bool vaultClear(const PlayerVault& path, const CollisionWorld& world) const;
     bool vaultPoseClear(const CollisionWorld& world, glm::vec3 feet, float posture) const;
@@ -219,6 +246,7 @@ private:
     void followVehicle(const CollisionWorld& world);
     void rememberVehicle(const CollisionWorld& world);
     float vaultRunUp_ = 0;
+    TraversalState traversal_;
     PlayerNoiseEmitter noiseEmitter_;
     std::vector<NoiseEvent> noises_;
 };

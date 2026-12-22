@@ -15,28 +15,32 @@ struct PlayerInjuryMovement {
     float leftAcceleration = 1;
     float rightAcceleration = 1;
     float stroke = 1; // Arm contribution to swimming.
+    float leftArm = 0, rightArm = 0; // Worst impairment of each supporting arm.
 
     bool valid() const {
         const auto within = [](float value, float minimum) {
             return std::isfinite(value) && value >= minimum && value <= 1;
         };
         return within(speed, .75f) && within(forwardAcceleration, .5f) &&
-            within(leftAcceleration, .5f) && within(rightAcceleration, .5f) && within(stroke, .5f);
+            within(leftAcceleration, .5f) && within(rightAcceleration, .5f) && within(stroke, .5f) &&
+            within(leftArm, 0) && within(rightArm, 0);
     }
 };
 
 inline PlayerInjuryMovement playerInjuryMovement(const PlayerHealth& health) {
     const float tolerance = health.attributes().baseStats().painTolerance;
-    float leftPenalty = 0, rightPenalty = 0, armPenalty = 0;
+    float leftPenalty = 0, rightPenalty = 0, leftArm = 0, rightArm = 0;
     for (const auto& injury : health.injuries()) {
         switch (injury.bodyPart()) {
-        case InjuryBodyPart::LeftHand: case InjuryBodyPart::RightHand:
-        case InjuryBodyPart::LeftWrist: case InjuryBodyPart::RightWrist:
-        case InjuryBodyPart::LeftForearm: case InjuryBodyPart::RightForearm:
-        case InjuryBodyPart::LeftElbow: case InjuryBodyPart::RightElbow:
-        case InjuryBodyPart::LeftUpperArm: case InjuryBodyPart::RightUpperArm:
-        case InjuryBodyPart::LeftShoulder: case InjuryBodyPart::RightShoulder:
-            armPenalty = std::max(armPenalty, injury.limbPenalty(tolerance));
+        case InjuryBodyPart::LeftHand: case InjuryBodyPart::LeftWrist:
+        case InjuryBodyPart::LeftForearm: case InjuryBodyPart::LeftElbow:
+        case InjuryBodyPart::LeftUpperArm: case InjuryBodyPart::LeftShoulder:
+            leftArm = std::max(leftArm, injury.limbPenalty(tolerance));
+            break;
+        case InjuryBodyPart::RightHand: case InjuryBodyPart::RightWrist:
+        case InjuryBodyPart::RightForearm: case InjuryBodyPart::RightElbow:
+        case InjuryBodyPart::RightUpperArm: case InjuryBodyPart::RightShoulder:
+            rightArm = std::max(rightArm, injury.limbPenalty(tolerance));
             break;
         case InjuryBodyPart::LeftFoot:
         case InjuryBodyPart::LeftLowerLeg:
@@ -58,7 +62,8 @@ inline PlayerInjuryMovement playerInjuryMovement(const PlayerHealth& health) {
         }
     }
     const float both = std::max(leftPenalty, rightPenalty);
-    return {1 - both / 4, 1 - both / 2, 1 - rightPenalty / 2, 1 - leftPenalty / 2, 1 - armPenalty / 2};
+    return {1 - both / 4, 1 - both / 2, 1 - rightPenalty / 2, 1 - leftPenalty / 2,
+            1 - std::max(leftArm, rightArm) / 2, leftArm, rightArm};
 }
 
 } // namespace viewer

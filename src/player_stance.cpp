@@ -49,6 +49,7 @@ float FPSController::postureEyeHeight(float posture, float yawDegrees) const {
 float FPSController::bodyHeight() const { return postureHeight(posture_); }
 float FPSController::eyeHeight() const { return postureEyeHeight(posture_, bodyYawDegrees_); }
 float FPSController::bodyRadius() const {
+    if (traversal_.sideways && posture_ <= 1) return std::min(.23f, config_.radius);
     return posture_ > 1 ? std::min(config_.proneWidth * .5f, bodyHeight() * .5f) : config_.radius;
 }
 bool FPSController::changePosture(float next, const CollisionWorld& world) {

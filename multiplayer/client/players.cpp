@@ -140,7 +140,7 @@ bool PlayerRenderer::loadLocalRig(viewer::PlayerBodyRenderer* firstPerson) {
         const auto key = directory == resourceRoot() ? std::filesystem::path{} :
             directory.parent_path() / "private-player/human.key";
         const auto skin = viewer::playerModel(model, key);
-        if (firstPerson) firstPerson->enableRig(skin);
+        if (firstPerson) firstPerson->enableRig(skin, clips);
         enableRig(skin, clips);
         return true;
     } catch (const std::exception& e) {
@@ -217,7 +217,7 @@ std::vector<viewer::TorchFlame> PlayerRenderer::torchFlames(const std::vector<Pl
     if (!weapon_) return result;
     weapons_.receiveShots({},players,seconds);
     for (const auto& player:players) {
-        if (player.id==self || player.slot!=viewer::craftedSlot || !player.equippedCrafted) continue;
+        if (player.id==self || player.movement.vault || player.slot!=viewer::craftedSlot || !player.equippedCrafted) continue;
         const auto sample=weapons_.sample(player,seconds);
         if (!sample) continue;
         const auto item=viewer::restoreCraftedItem(*player.equippedCrafted);
@@ -323,7 +323,7 @@ void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<Player
         }
     }
     if (weapon_) for (const auto& player : players) {
-        if (player.id == self) continue;
+        if (player.id == self || player.movement.vault) continue;
         if (const auto sample = weapons_.sample(player, serverSeconds)) {
             const auto crafted=sample->slot==viewer::craftedSlot && player.equippedCrafted ?
                 std::optional<viewer::Item>(viewer::restoreCraftedItem(*player.equippedCrafted)) : std::nullopt;

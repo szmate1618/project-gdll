@@ -115,9 +115,8 @@ void upperBody(viewer::PlayerUpperBody& pose, const PlayerState& player, const v
         const bool active = ((body.striking | body.returning) & (1u << i)) != 0 || (i == 0 && contact);
         const float weight = body.enabled || contact ? (active ? 1.f : 1.f - support) : 0.f;
         target.weight = approach(target.weight, weight, active ? .045f : .12f);
-        // Both hands are needed to stay on a high ledge, including on a
-        // late join with a previous hand action still being interpolated.
-        if (!active || (movement.vault && movement.vault->style() == viewer::PlayerVault::Style::ledge))
+        // A planted hand takes precedence over an interpolated action.
+        if (!active || movement.vault)
             target.weight = std::min(target.weight, 1.f - locomotion.vaultSupport * locomotion.supports[i].weight);
     }
 }

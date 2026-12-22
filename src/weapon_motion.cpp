@@ -38,6 +38,13 @@ void WeaponMotion::fire(std::size_t slot, double seconds) {
     shot.seconds = seconds;
 }
 
+bool WeaponMotionPose::lowerForTraversal(float progress) {
+    const float lower = glm::smoothstep(0.f,.075f,std::min(progress,1.f-progress));
+    offset.y -= .85f*lower;
+    angles.x -= 24.f*lower;
+    return lower < 1;
+}
+
 WeaponMotionPose WeaponMotion::pose(std::size_t slot, double seconds, bool lowered) const {
     WeaponMotionPose result;
     if (lowered) {

@@ -38,7 +38,9 @@ bool discontinuity(vec3 a, vec3 b, vec3 offset) {
 } // namespace
 
 std::optional<PlayerFootPose> PlayerGround::terrainLanding(vec3 point, float yaw) const {
-    const float floor = point.y - .34f, ceiling = point.y + .31f;
+    // Include the next high step so the swing foot can lift before the
+    // controller clears the lip. The lower probe still rejects a deep drop.
+    const float floor = point.y - .34f, ceiling = point.y + .46f;
     const auto front = heading(yaw);
     const auto left = glm::cross(up, front);
     WalkingGroundCache cache;
@@ -52,7 +54,7 @@ std::optional<PlayerFootPose> PlayerGround::terrainLanding(vec3 point, float yaw
         bool fit = true;
         for (int i = 0; i < 4; ++i) {
             auto& p = corners[i];
-            const auto hit = world.walkingGroundAt(p.x, p.z, p.y - .31f, p.y + .32f, &cache);
+            const auto hit = world.walkingGroundAt(p.x, p.z, p.y - .31f, p.y + .46f, &cache);
             if (!hit || hit->normal.y < walkable) {
                 fit = false;
                 continue;

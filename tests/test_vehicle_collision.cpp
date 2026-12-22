@@ -244,6 +244,26 @@ void blockedRider(const VehicleConfig& type) {
     require(player.feet().z >= -.201f, "Fast car carried its rider through a low beam");
 }
 
+void bonnet(const VehicleConfig& type) {
+    Fixture f(type);
+    const auto start = vec3(0,.002f,-.5f*type.dimensions.z-.6f);
+    FPSController player;
+    player.teleport(start);
+    player.update(.05f,{},f.world);
+    const FPSInput jump{1,0,90,false,true};
+    player.update(.02f,jump,f.world);
+    const auto path = player.movementState().vault;
+    require(path && path->surface == PlayerVault::Surface::vehicle,"Jump missed parked bonnet");
+    player.update(1,{},f.world);
+    player.update(.7f,{},f.world);
+    require(player.grounded() && player.feet().y > .55f && player.feet().y < 1.1f,"Missed bonnet landing");
+    player.teleport(start);
+    player.update(.05f,{},f.world);
+    f.cars.setPose(0,f.cars.pose(0),{0,0,5});
+    player.update(.02f,jump,f.world);
+    require(!player.movementState().vault,"Grabbed a passing car");
+}
+
 void coveredBoarding(const VehicleConfig& type) {
     Fixture f(type);
     FPSController player;
@@ -342,6 +362,7 @@ int main() {
                 replicaTires(type);
                 underneath(type);
                 blockedRider(type);
+                bonnet(type);
                 payload(type,1.36f,.3f);
                 rider(type,1.36f,.3f,false);
             }

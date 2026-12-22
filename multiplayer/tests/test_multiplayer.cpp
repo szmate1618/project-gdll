@@ -114,6 +114,28 @@ void protocol() {
                 received.posture==m.posture, "Snapshot lost the prone tailgate crossing");
         m.vault = viewer::PlayerVault{{0,0,1},{0,1,.5f},{0,1,-.1f},.5f,true};
         rejects([&] { encode(crossing); }, "Ordinary platform climb accepted a prone pose");
+        m.posture = 0;
+        m.vault->caught = true;
+        m.vault->hands = viewer::PlayerVault::Hands::left;
+        m.vault->effort = .3f;
+        m.vault->approachSpeed = 4;
+        m.vault->progress = viewer::PlayerVault::hangProgress;
+        m.injuryMovement.rightArm = .87f;
+        const auto grab = encode(crossing);
+        const auto hang = std::get<Snapshot>(decode(grab.data(),grab.size())).players.front().movement;
+        require(hang.vault && hang.vault->hanging() && hang.vault->hands == viewer::PlayerVault::Hands::left &&
+            hang.vault->effort == .3f && hang.vault->approachSpeed == 4 && hang.injuryMovement.rightArm == .87f,
+            "Correction lost an airborne one-handed catch");
+        m.vault->surface = static_cast<viewer::PlayerVault::Surface>(90);
+        rejects([&] { encode(crossing); }, "Unknown traversal surface");
+        m.vault.reset();
+        m.traversal.jumpBuffer = .08f;
+        m.traversal.grabDelay = .12f;
+        const auto queued = encode(crossing);
+        const auto timers = std::get<Snapshot>(decode(queued.data(),queued.size())).players.front().movement.traversal;
+        require(timers.jumpBuffer == .08f && timers.grabDelay == .12f, "Correction lost jump timing");
+        m.traversal.coyote = .13f;
+        rejects([&] { encode(crossing); }, "Unbounded jump grace period");
     }
     require(copy.players[0].movement.horizontalVelocity == player.movement.horizontalVelocity,
             "Snapshot lost acceleration velocity");

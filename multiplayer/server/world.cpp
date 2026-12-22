@@ -554,6 +554,8 @@ void World::step() {
                 command.movement.pitchDegrees = command.pitch;
                 command.movement.swingMovementScale = player.weapons.swingMovementScale(now);
                 const auto landing = player.controller.update(tickSeconds / inputs, command.movement, *scene_.collision);
+                if (!command.objectHandling && scene_.doors)
+                    player.controller.pushObstacles(tickSeconds / inputs, command.movement, *scene_.collision, *scene_.doors);
                 player.vitals.drown(player.controller.drowningDamage());
                 if (viewer::receivePlayerLanding(player.vitals, landing))
                     player.controller.setMovementHealth(player.vitals.healthState());
@@ -604,6 +606,10 @@ void World::step() {
             }
             const bool weaponSubmerged = water.submerged() && !viewer::directionalMeleeSlot(player.weapons.slot()) &&
                 player.weapons.slot() != viewer::punchSlot;
+            if (player.controller.movementState().vault) {
+                command.cancelInteraction = true;
+                command.reload = player.reloadRequested = false;
+            }
             const bool handling = !command.cancelInteraction && handlingMode && command.slot == player.weapons.slot() &&
                 !player.weaponSwitch.pending() && !player.weaponReload.pending();
             player.interaction.setCraftingMode(command.crafting,scene_.groundItems.get());
@@ -674,30 +680,30 @@ void World::step() {
                 player.reloadRequested = false;
             }
             // Resetting Weapons must not turn an already-held button into a new press.
-            const bool fistsBlocked = player.weapons.slot() == viewer::punchSlot &&
-                (seated || player.controller.movementState().vault);
+            const bool handsBusy = player.controller.movementState().vault ||
+                (seated && player.weapons.slot() == viewer::punchSlot);
             const bool guarding = command.guard && !command.cancelInteraction && !handlingMode &&
-                player.weapons.slot() == viewer::punchSlot && !fistsBlocked && !player.weaponSwitch.pending() &&
+                player.weapons.slot() == viewer::punchSlot && !handsBusy && !player.weaponSwitch.pending() &&
                 player.controller.grounded() && player.controller.stance() != viewer::PlayerStance::Prone;
             if ((player.held.objectHandling || player.held.crafting) && !command.objectHandling && !command.crafting && command.left)
                 player.triggerNeedsRelease = true;
             if (consumed && !command.left) player.triggerNeedsRelease = false;
             if ((switchedWeapon || command.reload) && command.left && player.held.left) player.triggerNeedsRelease = true;
-            if ((weaponSubmerged || fistsBlocked || guarding || player.weaponSwitch.pending() || player.weaponReload.pending() || player.reloadRequested) && command.left) player.triggerNeedsRelease = true;
+            if ((weaponSubmerged || handsBusy || guarding || player.weaponSwitch.pending() || player.weaponReload.pending() || player.reloadRequested) && command.left) player.triggerNeedsRelease = true;
             player.weapons.trigger(command.left && !handlingMode && !player.triggerNeedsRelease &&
                 !player.weaponSwitch.pending() && !player.weaponReload.pending() && !player.reloadRequested);
             if (consumed && !command.right) player.secondaryNeedsRelease = false;
-            if ((weaponSubmerged || fistsBlocked || guarding || handlingMode || command.cancelInteraction || player.weaponSwitch.pending() ||
+            if ((weaponSubmerged || handsBusy || guarding || handlingMode || command.cancelInteraction || player.weaponSwitch.pending() ||
                  player.weaponReload.pending() || player.reloadRequested) && command.right)
                 player.secondaryNeedsRelease = true;
             player.weapons.secondaryTrigger(command.right && !handlingMode && !player.secondaryNeedsRelease, now);
-            if (weaponSubmerged || fistsBlocked || guarding || command.cancelInteraction || handlingMode || player.weaponSwitch.pending() ||
+            if (weaponSubmerged || handsBusy || guarding || command.cancelInteraction || handlingMode || player.weaponSwitch.pending() ||
                 player.weaponReload.pending() || player.reloadRequested)
                 player.weapons.cancelTrigger();
             // Accept before the next input can reload/switch weapons or change aim.
             const auto& config = player.weapons.equipped().config;
             player.body.follow(player.camera.position(),player.camera.direction(),
-                player.weapons.slot() == viewer::punchSlot && !fistsBlocked && !handlingMode && !player.weaponSwitch.pending());
+                player.weapons.slot() == viewer::punchSlot && !handsBusy && !handlingMode && !player.weaponSwitch.pending());
             viewer::setPlayerGuard(player.body, guarding, player.controller.exertion().stamina, player.vitals.healthState());
             const bool canThrow = !config.grenade || scene_.grenades->canThrow(player.camera.position(), *scene_.collision, config.grenade->kind);
             if (!canThrow) {

@@ -476,7 +476,7 @@ target_compile_definitions(benchmark_melee_collision PRIVATE MELEE_BENCH_RIGID_S
 viewer_warnings(benchmark_melee_collision)
 
 add_library(viewer_fps STATIC src/fps_controller.cpp src/player_water.cpp src/player_lean.cpp src/player_movement.cpp src/player_stance.cpp
-    src/player_collision.cpp src/player_vault.cpp src/player_hit_location.cpp src/camera_rig.cpp)
+    src/player_collision.cpp src/player_passage.cpp src/player_vault.cpp src/player_hit_location.cpp src/camera_rig.cpp)
 target_link_libraries(viewer_fps PUBLIC viewer_collision viewer_camera viewer_noise)
 viewer_warnings(viewer_fps)
 
@@ -492,7 +492,7 @@ unset(player_bytes)
 add_library(viewer_player_locomotion STATIC src/player_locomotion.cpp src/player_ground.cpp src/player_terrain.cpp src/player_posture.cpp src/player_gaits.cpp
     src/player_motion_matching.cpp src/player_inertialization.cpp src/player_rig.cpp src/player_body_ik.cpp
     src/player_seated.cpp src/player_skin.cpp src/player_fists.cpp src/player_injury_animation.cpp)
-target_link_libraries(viewer_player_locomotion PUBLIC viewer_collision PRIVATE OpenSSL::Crypto ${GD_ZSTD})
+target_link_libraries(viewer_player_locomotion PUBLIC viewer_fps PRIVATE OpenSSL::Crypto ${GD_ZSTD})
 target_include_directories(viewer_player_locomotion PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_include_directories(viewer_player_locomotion SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_player_locomotion)
@@ -725,6 +725,7 @@ target_link_libraries(godollo_viewer PRIVATE viewer_sword_combat viewer_vegetati
     viewer_renderer viewer_hud viewer_fps viewer_interaction viewer_objects viewer_stakes viewer_vehicles viewer_poles viewer_guardrails viewer_water viewer_weapons viewer_scene_audio glfw
 )
 target_compile_definitions(godollo_viewer PRIVATE
+    VIEWER_PLAYER_GAITS="${VIEWER_PLAYER_GAITS}"
     GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
     VIEWER_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders"
     VIEWER_HUD_DIR="${CMAKE_CURRENT_SOURCE_DIR}/ui"
@@ -2209,7 +2210,7 @@ if(BUILD_TESTING AND GD_VIEWER)
     viewer_warnings(test_camera)
     add_test(NAME viewer_camera COMMAND test_camera)
 
-    foreach(suite collision fps camera_rig player_noise player_lean player_vault)
+    foreach(suite collision fps camera_rig player_noise player_lean player_vault player_traversal)
         add_executable(test_${suite} tests/test_${suite}.cpp)
         target_link_libraries(test_${suite} PRIVATE viewer_fps)
         viewer_warnings(test_${suite})

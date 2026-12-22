@@ -223,6 +223,10 @@ void movement(Wire& w, viewer::FPSState& s) {
     if (std::abs(s.lean) > 1) throw std::runtime_error("Invalid player lean");
     w.number(s.posture);
     if (s.posture < 0 || s.posture > 2) throw std::runtime_error("Invalid player posture");
+    auto& traversal = s.traversal;
+    w.number(traversal.coyote); w.number(traversal.jumpBuffer); w.number(traversal.grabDelay);
+    w.number(traversal.landingBrace); w.number(traversal.stepLift); w.flag(traversal.sideways);
+    if (!traversal.valid()) throw std::runtime_error("Invalid player traversal");
     w.number(s.vaultRunUp);
     if (!(s.vaultRunUp >= 0 && s.vaultRunUp <= 1)) throw std::runtime_error("Invalid vault run-up");
     bool vaulting = s.vault.has_value();
@@ -232,7 +236,13 @@ void movement(Wire& w, viewer::FPSState& s) {
         auto& path = *s.vault;
         w.vector(path.start); w.vector(path.ledge); w.vector(path.landing); w.number(path.progress);
         w.flag(path.climb); w.flag(path.fromWater);
-        if (!path.valid() || s.grounded || (s.posture > 1 && path.style() != viewer::PlayerVault::Style::tailgate))
+        auto surface = static_cast<std::uint8_t>(path.surface);
+        auto hands = static_cast<std::uint8_t>(path.hands);
+        w.integer(surface); w.integer(hands); w.flag(path.caught);
+        path.surface = static_cast<viewer::PlayerVault::Surface>(surface);
+        path.hands = static_cast<viewer::PlayerVault::Hands>(hands);
+        w.number(path.effort); w.number(path.approachSpeed);
+        if (!path.valid() || s.grounded || (s.posture > 1 && !path.foldsFlat()))
             throw std::runtime_error("Invalid player vault");
     } else if (w.reading) s.vault.reset();
     w.number(s.horizontalVelocity.x); w.number(s.horizontalVelocity.y);
@@ -241,6 +251,7 @@ void movement(Wire& w, viewer::FPSState& s) {
     w.number(s.injuryMovement.speed); w.number(s.injuryMovement.forwardAcceleration);
     w.number(s.injuryMovement.leftAcceleration); w.number(s.injuryMovement.rightAcceleration);
     w.number(s.injuryMovement.stroke);
+    w.number(s.injuryMovement.leftArm); w.number(s.injuryMovement.rightArm);
     if (!s.injuryMovement.valid()) throw std::runtime_error("Invalid player injury movement state");
     w.flag(s.water.swimming); w.number(s.water.breath); w.number(s.water.distress);
     if (!s.water.valid() || (s.water.swimming && s.vault)) throw std::runtime_error("Invalid player water state");

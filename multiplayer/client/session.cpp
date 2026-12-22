@@ -1304,7 +1304,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 if (!prediction.controller().grounded() || prediction.controller().stance() == viewer::PlayerStance::Prone)
                     nextCommand.guard = false;
 #ifdef MP_GRAPHICS
-                if (in.equippedSlot == viewer::punchSlot && !in.handling() && prediction.controller().movementState().vault) {
+                if (prediction.controller().movementState().vault) {
+                    nextCommand.cancelInteraction = true;
+                    nextCommand.reload = false;
                     in.suppressLeftUntilRelease |= in.leftHeld;
                     in.suppressRightUntilRelease |= in.rightHeld;
                     nextCommand.left = nextCommand.right = false;
@@ -1524,20 +1526,24 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     !in.driver.occupied() && !in.handling(), swayScale()), now);
                 const bool handsVisible = prediction.ready() && !in.inSleepSession && !in.weaponSwitching &&
                     viewCamera.viewMode() == viewer::Camera::ViewMode::original && ownState.health > 0;
-                const bool showHandling = handsVisible && in.handling() && !in.driver.occupied() &&
-                    !prediction.controller().movementState().vault;
+                const auto movement = prediction.controller().movementState();
+                const bool showHandling = handsVisible && in.handling() && !in.driver.occupied() && !movement.vault;
                 const auto contacts = showHandling ? viewer::handlingContacts(
                     ownState.grip, viewCamera, *scene.boxes, *scene.groundItems) : viewer::HandContacts{};
-                const bool showWeapon = handsVisible && !contacts.right &&
+                bool showWeapon = handsVisible && !contacts.right &&
                     in.equippedSlot != viewer::handlingSlot && in.equippedSlot != viewer::punchSlot &&
                     (!in.driver.occupied() || (!in.driver.climbing() && !in.driver.thirdPerson() && in.seatedFirearm)) &&
                     viewer::weaponViewVisible(weaponDefinitions.equipped().config, ownState.loaded, ownState.weaponCoolingDown);
-                const auto heldMotion=(ownState.slot==viewer::axeSlot || ownState.slot==viewer::craftedSlot ||
+                auto heldMotion=(ownState.slot==viewer::axeSlot || ownState.slot==viewer::craftedSlot ||
                     (ownState.slot==viewer::swordSlot && ownState.sword.attack==viewer::MeleeAttack::Thrust)) && !in.temporaryHandling() ?
                     viewer::swordMotion(viewer::advanceMeleePose(ownState.sword,now-ownStateReceivedAt,ownState.sword.playbackRate)) :
                     ownState.slot==viewer::swordSlot && !in.temporaryHandling() ? viewer::swordMotion(in.sword.pose(now)) :
                     in.weaponMotion.pose(ownState.slot,now,in.temporaryHandling());
-                const auto* localTorch=inventory && !in.driver.occupied() && !in.weaponSwitching && !contacts.right ?
+                if (showWeapon && movement.vault) showWeapon = heldMotion.lowerForTraversal(movement.vault->progress);
+                graphics.body->updateTraversal(movement, *scene.collision, float(dt), viewCamera.position(),
+                    handsVisible && !showWeapon && !in.driver.occupied() &&
+                    (movement.vault || (!in.handling() && in.equippedSlot == viewer::punchSlot)));
+                const auto* localTorch=inventory && !movement.vault && !in.driver.occupied() && !in.weaponSwitching && !contacts.right ?
                     viewer::equippedTorchItem(weaponDefinitions,*inventory) : nullptr;
                 renderer.setFlashlight(in.flashlight && !localTorch);
                 auto flames=graphics.players->torchFlames(snapshots.players(),self,snapshots.animationSeconds());

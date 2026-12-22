@@ -106,36 +106,70 @@ void PlayerLocomotion::vault(const PlayerVault& path) {
         const float side = i == 0 ? -1.f : 1.f;
         const float reach = 1.f - glm::smoothstep(.14f, .24f, t);
         const float inset = path.climb ? .06f - .26f * reach : .06f;
-        pose.supports[i] = {path.ledge + .21f * side * right + inset * forward + (.046f + .18f * reach) * up, up};
+        auto& palm = pose.supports[i];
+        palm = {path.ledge + .21f * side * right + inset * forward + (.046f + .18f * reach) * up, up};
+        if (path.fence()) palm.wrist -= .13f * forward;
+        if ((path.hands == PlayerVault::Hands::left && i == 1) ||
+            (path.hands == PlayerVault::Hands::right && i == 0)) palm.weight = 0;
     }
     if (path.climb) return climb(path, forward, right);
+    if (path.style() == PlayerVault::Style::window) {
+        pose.vaultSupport = pulse(.04f,.22f,.43f,.65f);
+        const float slide = glm::smoothstep(.38f,.65f,t);
+        for (auto& palm : pose.supports) palm.wrist += .58f * slide * forward;
+        return;
+    }
+    const bool straddle = path.style() == PlayerVault::Style::straddle;
     const bool hurdle = path.style() == PlayerVault::Style::hurdle;
     const bool speed = path.style() == PlayerVault::Style::speed;
     const float brace = pulse(0, .24f, .4f, .74f);
     const float tuck = pulse(.015f, .32f, .63f, .97f);
     pose.vaultSupport = hurdle ? 0 : pulse(.025f, .24f, .40f, .64f);
-    if (speed) pose.supports[0].weight = 0;
+    const bool leftHand = path.hands == PlayerVault::Hands::left;
+    if (speed) pose.supports[leftHand ? 1 : 0].weight = 0;
+    if (straddle) {
+        pose.vaultSupport = pulse(.01f,.19f,.52f,.76f);
+        pose.pelvisYaw += 64.f * tuck;
+        if (path.surface == PlayerVault::Surface::wire) {
+            // Alternate palm placements up the mesh before both lock on the rail.
+            for (int i = 0; i < 2; ++i) {
+                const float advance = glm::smoothstep(.07f + .08f*i,.24f + .08f*i,t);
+                pose.supports[i].wrist -= (1-advance) * (.55f+.26f*i) * up;
+            }
+        }
+    }
     const auto offset = hurdle ? .62f * up - .08f * forward : .31f * up - .22f * forward;
     pose.pelvis = glm::mix(pose.pelvis, root_ + offset, tuck);
     auto& gait = pose.gait;
-    const auto roll = glm::angleAxis(speed ? .31f : 0.f, front);
+    const auto roll = glm::angleAxis(speed ? (leftHand ? -.31f : .31f) : 0.f, front);
     gait.hips = glm::slerp(gait.hips, roll * pitch(hurdle ? 17 : 47), brace);
     gait.chest = glm::slerp(gait.chest, pitch(hurdle ? 12 : 49), brace);
     gait.head = glm::slerp(gait.head, pitch(hurdle ? -22 : -75), brace);
-    // A hurdle drives the opposite arm with the leading knee. A speed
-    // vault plants just the right hand and swings the legs past its left.
+    // Drive the free arm opposite the leading knee.
     if (hurdle || speed) {
-        gait.sides[0].arm = glm::slerp(gait.sides[0].arm, pitch(hurdle ? 20 : -45), brace);
+        auto& arm = gait.sides[leftHand ? 1 : 0].arm;
+        arm = glm::slerp(arm, pitch(hurdle ? 20 : -45), brace);
         if (hurdle) gait.sides[1].arm = glm::slerp(gait.sides[1].arm, pitch(-72), brace);
     }
     for (int i = 0; i < 2; ++i) {
         const float side = i == 0 ? -1.f : 1.f;
         const float pass = glm::smoothstep(.23f + i * .16f, .69f + i * .16f, t);
         const float arc = std::sin(glm::pi<float>() * pass);
-        const float across = speed ? -.29f * pulse(.16f, .38f, .58f, .89f) : 0;
+        const float across = speed ? (leftHand ? .29f : -.29f) * pulse(.16f, .38f, .58f, .89f) : 0;
         const float along = hurdle && i == 0 ? glm::mix(-.08f, .37f, pass) : glm::mix(-.47f, .17f, pass);
-        const auto sole = root_ + (.165f * side + across) * right + along * forward +
+        auto sole = root_ + (.165f * side + across) * right + along * forward +
                           (.055f + (speed ? .16f : .02f) * arc) * up;
+        if (straddle) {
+            const float transfer = pulse(.26f,.40f,.60f,.76f);
+            const auto split = path.ledge + .15f*side*right - .34f*side*forward + .10f*up;
+            sole = glm::mix(sole,split,transfer);
+            if (path.surface == PlayerVault::Surface::wire) {
+                const float step = pulse(.02f,.10f,.21f,.33f);
+                const auto foothold = root_ + .16f*side*right + .18f*forward +
+                    (.26f + side*.16f*std::sin(24.f*t))*up;
+                sole = glm::mix(sole,foothold,step);
+            }
+        }
         auto& leg = pose.legs[i];
         leg.foot.sole = glm::mix(leg.foot.sole, sole, tuck);
         leg.foot.normal = glm::normalize(glm::mix(leg.foot.normal, up + (.77f - pass) * forward, tuck));

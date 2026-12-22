@@ -281,12 +281,12 @@ int main() try {
     reject(barrier(1.25f, 2.f, 1, -4.f, 2.85f)); // No standing headroom.
     reject(barrier(1.25f, 2.f, .2f)); // Missing lateral support.
     reject(barrier(.24f)); // Ordinary step.
-    reject(barrier(1.05f));
+    reject(barrier(1.56f));
     reject(barrier(.8f, .85f));
     reject(barrier(.8f, .36f, .15f)); // Insufficient hand support.
     reject(barrier(.8f, .36f, 1, -.99f)); // Centre lands, toes overhang.
     reject(barrier(.8f, .36f, 1, -4.f, 1.95f));
-    reject(barrier(), jump(), 1.f);
+    reject(barrier(), jump(), 1.21f);
     auto input = jump();
     input.forward = 0;
     reject(barrier(), input);

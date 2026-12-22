@@ -10,7 +10,7 @@ namespace viewer {
 float FPSController::baseMovementSpeed(bool run, float forward, float right) const {
     const auto movingStance = grounded_ ? stance_ : takeoffStance_;
     if (movingStance == PlayerStance::Prone) return config_.proneSpeed;
-    if (movingStance == PlayerStance::Crouched) return config_.crouchSpeed;
+    if (movingStance == PlayerStance::Crouched || traversal_.sideways) return config_.crouchSpeed;
     if (!run) return config_.walkSpeed;
     const float longitudinal = forward < 0 ? (config_.runSpeed + config_.walkSpeed) * .5f : config_.runSpeed;
     const float sideways = (3 * config_.runSpeed + config_.walkSpeed) * .25f;
