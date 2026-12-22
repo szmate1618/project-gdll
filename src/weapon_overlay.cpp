@@ -67,7 +67,7 @@ private:
 } // namespace
 
 WeaponOverlay::WeaponOverlay(const std::filesystem::path& shaders, const std::filesystem::path& models,
-                             WeaponViewBody body) : shaderDirectory_(shaders) {
+                             WeaponViewBody body, const PlayerOutfit& outfit) : outfit_(outfit), shaderDirectory_(shaders) {
     // Load and flatten once, preserving part transforms and flat source normals.
     // One shared buffer and one draw per equipped weapon; no per-frame loading.
     std::vector<OverlayVertex> vertices;
@@ -132,7 +132,7 @@ glm::vec3 WeaponOverlay::muzzlePosition(std::size_t slot, glm::vec3 modelMuzzle,
 
 void WeaponOverlay::drawHands(const ViewHands& hands, const glm::mat4& projection,
                               const MuzzleFlashLight& flash, glm::vec3 tint) {
-    buildHandMesh(handVertices_, hands, tint);
+    buildHandMesh(handVertices_, hands, tint, outfit_);
     if (handVertices_.empty()) return;
     GLint buffer;
     glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &buffer);

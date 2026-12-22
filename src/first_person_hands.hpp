@@ -1,6 +1,7 @@
 #pragma once
 
 #include "player_grip.hpp"
+#include "player_clothing.hpp"
 #include <vector>
 
 namespace viewer {
@@ -26,5 +27,6 @@ ViewHands handlingHands(const HandContacts& contacts, const glm::mat4& view);
 struct HandVertex { glm::vec3 position, normal, color; };
 // Produce a single stream of eye-local triangles. Does not move the item,
 // change the camera or create physical contacts.
-void buildHandMesh(std::vector<HandVertex>& vertices, const ViewHands& hands, glm::vec3 tint);
+void buildHandMesh(std::vector<HandVertex>& vertices, const ViewHands& hands, glm::vec3 tint,
+                   const PlayerOutfit& outfit = playerOutfit());
 } // namespace viewer

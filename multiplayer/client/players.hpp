@@ -1,6 +1,7 @@
 #pragma once
 #include "protocol.hpp"
 #include "camera.hpp"
+#include "character_mesh.hpp"
 #include "opengl.hpp"
 #include "remote_weapon_playback.hpp"
 #include "remote_locomotion.hpp"
@@ -17,7 +18,8 @@ public:
     explicit PlayerRenderer(viewer::WeaponOverlay* sharedWeapon = nullptr);
     ~PlayerRenderer();
     // Load the embedded model or a local override and attach the shared motion library.
-    bool loadLocalRig(viewer::PlayerBodyRenderer* firstPerson = nullptr);
+    bool loadLocalRig(viewer::PlayerBodyRenderer* firstPerson = nullptr,
+                      const viewer::PlayerOutfit& localOutfit = viewer::playerOutfit());
     void enableRig(const std::vector<viewer::PlayerSkinVertex>& mesh, const std::filesystem::path& clips);
     void updateLocomotion(const std::vector<PlayerState>& players, std::uint32_t self, double seconds,
                           const viewer::CollisionWorld& world, PlayerPoseSources sources = {});
@@ -39,8 +41,7 @@ private:
     GLuint program_ = 0, vao_ = 0, vbo_ = 0;
     GLuint rigVao_ = 0, rigVbo_ = 0;
     GLsizei rigCount_ = 0;
-    struct HandRange { GLint open, closed; GLsizei openCount, closedCount; };
-    std::array<HandRange, 2> hands_{};
+    std::array<CharacterMesh::HandRange, 2> hands_{};
     std::unique_ptr<RemoteLocomotion> locomotion_;
     struct Uniforms {
         GLint lean, matrix, color, textured, dayNightTint, projectionView, skinned, joints;

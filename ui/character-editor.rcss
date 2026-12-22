@@ -11,36 +11,50 @@
 .roster-active { position: absolute; top: 54dp; left: 40dp; font-size: 9dp; }
 .roster-empty { padding: 12dp 4dp; font-size: 11dp; line-height: 19dp; }
 #character-retire { position: absolute; left: 10dp; right: 10dp; bottom: 10dp; height: 29dp; text-align: center; font-size: 10dp; border-width: 1dp; line-height: 25dp; }
-#character-name-label { position: absolute; left: 270dp; top: 126dp; font-size: 10dp; }
-#character-name { position: absolute; left: 270dp; top: 145dp; width: 310dp; height: 30dp; padding: 5dp 10dp; border-width: 1dp; font-family: hud-system; font-size: 14dp; }
-#character-preview { display: block; position: absolute; left: 270dp; top: 185dp; width: 310dp; height: 320dp; border-width: 1dp; box-sizing: border-box; }
+#character-name-label { position: absolute; left: 260dp; top: 126dp; font-size: 10dp; }
+#character-name { position: absolute; left: 260dp; top: 145dp; width: 256dp; height: 30dp; padding: 5dp 10dp; border-width: 1dp; font-family: hud-system; font-size: 14dp; }
+#character-preview { display: block; position: absolute; left: 260dp; top: 185dp; width: 256dp; height: 320dp; border-width: 1dp; box-sizing: border-box; }
+#character-view { position: absolute; left: 420dp; top: 196dp; width: 81dp; height: 24dp; line-height: 21dp; font-size: 9dp; border-width: 1dp; text-align: center; white-space: nowrap; }
+.empty #character-view { display: none; }
 #character-empty { display: none; position: absolute; left: 270dp; top: 125dp; width: 630dp; height: 380dp; border-width: 1dp; box-sizing: border-box; cursor: pointer; }
 .empty #character-empty { display: block; }
 .empty #character-details, .empty #faces-panel, .empty #character-name-label, .empty #character-name, .empty #character-preview, .empty #paint-hint, .empty #character-reset, .empty #character-use, .empty #character-cancel, .empty #character-save { visibility: hidden; }
 #character-screen button:disabled { cursor: default; pointer-events: none; }
-#character-details { position: absolute; left: 600dp; top: 125dp; width: 300dp; height: 178dp; border-width: 1dp; box-sizing: border-box; }
-.color-setting { position: absolute; left: 12dp; width: 274dp; height: 42dp; }
-#base-setting { top: 33dp; } #brush-setting { top: 80dp; } #face-setting { top: 127dp; }
-.color-setting label { position: absolute; left: 0dp; top: 0dp; font-size: 9dp; }
-.color-sample { position: absolute; left: 0dp; top: 16dp; width: 21dp; height: 21dp; border-width: 1dp; box-sizing: border-box; }
-.color-setting input { position: absolute; left: 27dp; top: 16dp; width: 85dp; height: 21dp; padding: 2dp 4dp; border-width: 1dp; font-size: 11dp; }
-.color-palette { position: absolute; left: 122dp; top: 17dp; width: 152dp; height: 20dp; }
-.color-chip { display: inline-block; width: 15dp; height: 19dp; margin-right: 4dp; border-width: 1dp; border-color: #f5f6f240; }
+#character-details, #faces-panel { position: absolute; left: 526dp; width: 374dp; border-width: 1dp; box-sizing: border-box; }
+#character-details { top: 125dp; height: 194dp; }
+.color-setting { position: absolute; left: 12dp; width: 350dp; height: 25dp; }
+#base-setting { top: 35dp; } #brush-setting { top: 65dp; } #face-setting { top: 95dp; }
+.color-setting label { position: absolute; left: 0dp; top: 4dp; font-size: 11dp; }
+.color-sample { position: absolute; left: 67dp; width: 24dp; height: 24dp; border-width: 1dp; box-sizing: border-box; }
+.color-setting input { position: absolute; left: 97dp; width: 81dp; height: 24dp; padding: 3dp 5dp; border-width: 1dp; font-size: 11dp; }
+.color-palette { position: absolute; left: 186dp; top: 1dp; width: 168dp; height: 22dp; }
+.color-chip { display: inline-block; width: 18dp; height: 22dp; margin-right: 3dp; border-width: 1dp; border-color: #f5f6f240; }
 .color-chip:hover { border-color: #f5f6f2; }
-#faces-panel { position: absolute; left: 600dp; top: 313dp; width: 300dp; height: 192dp; border-width: 1dp; box-sizing: border-box; }
-#face-count { position: absolute; right: 12dp; top: 13dp; font-size: 9dp; }
-#face-options { position: absolute; left: 12dp; top: 33dp; width: 274dp; display: flex; flex-wrap: wrap; }
-.face-option { position: relative; width: 34dp; height: 34dp; margin-right: 5dp; margin-bottom: 5dp; border-width: 1dp; border-bottom-width: 2dp; box-sizing: border-box; }
-.face-option img { position: absolute; left: 4dp; top: 4dp; width: 24dp; height: 24dp; image-color: #f5f6f2; }
+#paint-tools { position: absolute; left: 12dp; top: 127dp; width: 350dp; height: 59dp; border-top: 1dp #ffffff26; }
+#paint-tools button { position: absolute; top: 7dp; width: 112dp; height: 24dp; line-height: 21dp; text-align: center; border-width: 1dp; font-size: 11dp; }
+#tool-brush { left: 0dp; } #tool-erase { left: 118dp; } #clear-paint { left: 236dp; }
+#paint-tools label, #size-label { position: absolute; top: 38dp; font-size: 11dp; }
+#size-label { right: 2dp; }
+#paint-size { position: absolute; left: 76dp; top: 36dp; width: 222dp; height: 19dp; cursor: pointer; }
+#paint-size slidertrack { height: 14dp; border-top: 3dp #f5f6f24d; }
+#paint-size sliderbar { width: 11dp; height: 14dp; background-color: #f5f6f2; border-bottom: 3dp #ec6962; }
+#paint-size sliderbar:hover { background-color: #ec6962; }
+#paint-size sliderarrowdec, #paint-size sliderarrowinc { width: 0dp; }
+#faces-panel { top: 328dp; height: 177dp; }
+#face-count { display: none; }
+#face-options { position: absolute; left: 12dp; top: 33dp; width: 360dp; display: flex; flex-wrap: wrap; }
+.face-option { position: relative; width: 44dp; height: 41dp; margin-right: 6dp; margin-bottom: 6dp; border-width: 1dp; border-bottom-width: 2dp; box-sizing: border-box; }
+.face-option img { position: absolute; left: 6dp; top: 5dp; width: 29dp; height: 29dp; image-color: #f5f6f2; }
 .face-option:hover { border-color: #f5f6f2; }
-#face-name { position: absolute; left: 12dp; right: 12dp; bottom: 10dp; font-size: 11dp; white-space: nowrap; overflow: hidden; }
-#paint-hint { position: absolute; left: 270dp; top: 510dp; font-size: 8dp; }
+#face-name { position: absolute; right: 14dp; top: 11dp; font-size: 11dp; white-space: nowrap; overflow: hidden; }
+#paint-hint { position: absolute; left: 270dp; top: 510dp; font-size: 10dp; }
 #active-character { position: absolute; left: 60dp; top: 514dp; width: 190dp; font-family: hud-system; font-size: 10dp; line-height: 14dp; }
-#character-back, #character-reset, #character-use, #character-cancel, #character-save { position: absolute; top: 545dp; height: 32dp; padding: 6dp 8dp; border-width: 1dp; font-size: 10dp; text-align: center; }
+#character-back, #character-undo, #character-reset, #character-use, #character-cancel, #character-save { position: absolute; top: 545dp; height: 32dp; padding: 6dp 8dp; border-width: 1dp; font-size: 10dp; text-align: center; }
 #character-back { left: 60dp; width: 112dp; }
-#character-reset { left: 270dp; width: 100dp; }
-#character-use { left: 382dp; width: 125dp; }
-#character-cancel { left: 600dp; width: 84dp; }
+#character-reset { left: 270dp; width: 91dp; }
+#character-undo { left: 526dp; width: 76dp; }
+#character-use { left: 370dp; width: 140dp; }
+#character-cancel { left: 610dp; width: 78dp; }
 #character-save { left: 696dp; width: 204dp; }
 #character-status { position: absolute; left: 270dp; top: 525dp; right: 60dp; font-family: hud-system; font-size: 10dp; line-height: 15dp; max-height: 18dp; overflow: hidden; }
 #character-dialog { display: none; position: absolute; left: 0dp; top: 0dp; width: 960dp; height: 600dp; z-index: 100; background-color: #111315bd; }
@@ -65,7 +79,8 @@
 .modern input:focus { border-color: #f5f6f2b0; }
 .modern .roster-character, .modern #character-screen button { background-color: #2b2d2f66; border-color: #f5f6f24d; }
 .modern #character-screen .roster-character.selected { border-left-color: #ec6962; background-color: #f5f6f214; }
-.modern #character-screen .color-chip { background-color: transparent; }
+/* RmlUi transitions replace inline background colors with the theme's button color. */
+.modern #character-screen .color-chip { transition: none; }
 .modern #character-screen .face-option.selected { border-color: #f5f6f2; border-bottom-color: #ec6962; background-color: #f5f6f21a; }
 .modern #character-screen .character-primary { background-color: #f5f6f226; }
 .modern #character-screen button:hover, .modern #character-screen button:focus { border-color: #f5f6f2b0; background-color: #f5f6f21a; }

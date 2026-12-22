@@ -65,10 +65,11 @@ CharacterLibrary::CharacterLibrary(std::filesystem::path legacy) : root_(legacy.
         if (std::filesystem::exists(legacy)) {
             try {
                 CharacterCanvas canvas; std::string face, name;
-                loadCharacterProfile(legacy, canvas, face, &name);
+                viewer::CharacterOutfit outfit;
+                loadCharacterProfile(legacy, canvas, face, &name, &outfit);
                 checkedName(name);
                 const auto imported = root_ / "current/legacy.json";
-                if (!std::filesystem::exists(imported)) saveCharacterProfile(imported, canvas, face, name);
+                if (!std::filesystem::exists(imported)) saveCharacterProfile(imported, canvas, face, name, outfit);
                 active_ = "legacy";
             } catch (const std::exception& error) { warning_ = std::string("Original save kept: ") + error.what(); }
         }
@@ -95,7 +96,8 @@ const CharacterRecord& CharacterLibrary::get(const std::string& id) const {
     if (found == characters_.end()) throw std::runtime_error("Character is no longer in the current list");
     return *found;
 }
-CharacterRecord CharacterLibrary::save(const std::string& id, const std::string& value, const CharacterCanvas& canvas, const std::string& face) {
+CharacterRecord CharacterLibrary::save(const std::string& id, const std::string& value, const CharacterCanvas& canvas,
+                                       const std::string& face, const viewer::CharacterOutfit& outfit) {
     const auto name = checkedName(value);
     for (const auto& record : characters_) if (record.id != id && folded(record.name) == folded(name))
         throw std::runtime_error("A character with this name already exists");
@@ -107,7 +109,7 @@ CharacterRecord CharacterLibrary::save(const std::string& id, const std::string&
         } while (std::filesystem::exists(root_ / "current" / (stableId + ".json")) || std::filesystem::exists(root_ / "retired" / (stableId + ".json")));
     } else get(id);
     const auto path = root_ / "current" / (stableId + ".json");
-    saveCharacterProfile(path, canvas, face, name);
+    saveCharacterProfile(path, canvas, face, name, outfit);
     scan();
     return get(stableId);
 }

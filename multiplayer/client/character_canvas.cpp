@@ -38,6 +38,9 @@ void CharacterCanvas::setBaseColor(Color color) { color[3] = 255; base_ = color;
 void CharacterCanvas::setFaceColor(Color color) { color[3] = 255; ink_ = color; rebuild(); }
 void CharacterCanvas::reset() {
     base_ = baseColor; brush_ = paintColor; ink_ = faceColor;
+    clearPaint();
+}
+void CharacterCanvas::clearPaint() {
     for (auto& image : painting_) std::fill(image.rgba.begin(), image.rgba.end(), 0);
     rebuild();
 }
@@ -59,6 +62,7 @@ void CharacterCanvas::rebuild() {
             std::copy(base_.begin(), base_.end(), image.rgba.begin() + static_cast<std::ptrdiff_t>(i));
     }
     if (icon_) stampFace();
+    unpaintedFront_ = images_[0].rgba;
     for (int face = 0; face < faceCount; ++face)
         for (std::size_t i = 0; i < painting_[face].rgba.size(); i += 4)
             if (painting_[face].rgba[i + 3])
@@ -109,29 +113,40 @@ void CharacterCanvas::stampFace() {
             destination[target + c] = static_cast<std::uint8_t>((ink_[c] * alpha + destination[target + c] * (255 - alpha) + 127) / 255);
     }
 }
+bool CharacterCanvas::paintTexel(int face, int x, int y) {
+    // Match GL_CLAMP_TO_EDGE for parts extending past the original box.
+    const auto pixel = offset(std::clamp(x, 0, resolution - 1), std::clamp(y, 0, resolution - 1));
+    auto* target = painting_.at(face).rgba.data() + pixel;
+    if (eraser) {
+        if (!target[3]) return false;
+        std::fill_n(target, 4, 0);
+        const auto* original = face == 0 ? unpaintedFront_.data() + pixel : base_.data();
+        std::copy_n(original, 4, images_[face].rgba.data() + pixel);
+        return true;
+    }
+    if (std::equal(brush_.begin(), brush_.end(), target)) return false;
+    std::copy(brush_.begin(), brush_.end(), target);
+    std::copy(brush_.begin(), brush_.end(), images_[face].rgba.data() + pixel);
+    return true;
+}
 bool CharacterCanvas::paint(glm::vec3 center) {
     bool changed = false;
     for (int face = 0; face < faceCount; ++face) {
         const auto& s = surfaces()[face];
         const auto delta = center - s.origin;
-        if (std::abs(glm::dot(delta, s.normal)) > brushRadius) continue;
+        if (std::abs(glm::dot(delta, s.normal)) > radius) continue;
         const float u = glm::dot(delta, s.across) / glm::dot(s.across, s.across);
         const float v = glm::dot(delta, s.down) / glm::dot(s.down, s.down);
-        const float ru = brushRadius / glm::length(s.across), rv = brushRadius / glm::length(s.down);
+        const float ru = radius / glm::length(s.across), rv = radius / glm::length(s.down);
         const int x0 = std::max(0, int(std::floor((u - ru) * resolution)));
         const int x1 = std::min(resolution - 1, int(std::floor((u + ru) * resolution)));
         const int y0 = std::max(0, int(std::floor((v - rv) * resolution)));
         const int y1 = std::min(resolution - 1, int(std::floor((v + rv) * resolution)));
-        auto& pixels = painting_[face].rgba;
         for (int y = y0; y <= y1; ++y) for (int x = x0; x <= x1; ++x) {
             const auto p = surfacePoint(face, {(x + .5f) / resolution, (y + .5f) / resolution});
             const auto difference = p - center;
-            if (glm::dot(difference, difference) > brushRadius * brushRadius) continue;
-            const auto pixel = offset(x, y);
-            if (std::equal(brush_.begin(), brush_.end(), pixels.begin() + static_cast<std::ptrdiff_t>(pixel))) continue;
-            std::copy(brush_.begin(), brush_.end(), pixels.begin() + static_cast<std::ptrdiff_t>(pixel));
-            std::copy(brush_.begin(), brush_.end(), images_[face].rgba.begin() + static_cast<std::ptrdiff_t>(pixel));
-            changed = true;
+            if (glm::dot(difference, difference) > radius * radius) continue;
+            if (paintTexel(face, x, y)) changed = true;
         }
     }
     return changed;

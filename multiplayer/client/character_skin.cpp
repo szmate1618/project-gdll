@@ -18,16 +18,20 @@ CharacterAppearance flatten(const CharacterCanvas& canvas) {
 }
 CharacterAppearance defaultCharacterAppearance() { return flatten(CharacterCanvas{}); }
 CharacterAppearance loadSavedCharacterAppearance(const std::filesystem::path& root, const std::filesystem::path& profile,
-    std::string* name) {
+    std::string* name, std::optional<viewer::CharacterOutfit>* outfit) {
     CharacterCanvas canvas; std::string face;
     const auto faces = loadCharacterFaces(root);
     auto icon = faces.begin();
     const auto active = activeCharacterProfile(profile);
-    if (active && loadCharacterProfile(*active, canvas, face, name)) {
+    viewer::CharacterOutfit saved;
+    std::optional<viewer::CharacterOutfit> clothes;
+    if (active && loadCharacterProfile(*active, canvas, face, name, &saved)) {
+        clothes = saved;
         icon = std::find_if(faces.begin(), faces.end(), [&](const auto& candidate) { return candidate.id == face; });
         if (icon == faces.end()) throw std::runtime_error("Saved character face is unavailable");
     }
     canvas.applyFace(loadCharacterFaceImage(icon->image));
+    if (outfit) *outfit = clothes;
     return flatten(canvas);
 }
 } // namespace multiplayer

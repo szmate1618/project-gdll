@@ -1,0 +1,36 @@
+# Heights in millimetres on the 1.8 m upright bind pose.
+[cut]
+waist = 1000
+short_sleeve = 1270
+underwear = 760
+shorts = 585
+ankle = 125
+socks = 280
+eye_bottom = 1656
+eye_top = 1706
+knee_bottom = 417
+knee_top = 553
+elbow_bottom = 1101
+elbow_top = 1216
+
+# Outward clearance in mm and display RGB.
+[garments]
+tshirt      = { mm = 6,  rgb = [176, 72, 43] }
+longsleeve  = { mm = 6,  rgb = [56, 103, 116] }
+underwear   = { mm = 2,  rgb = [53, 65, 92] }
+shorts      = { mm = 7,  rgb = [77, 94, 68] }
+jeans       = { mm = 6,  rgb = [58, 84, 121] }
+trousers    = { mm = 8,  rgb = [159, 131, 90] }
+socks       = { mm = 2,  rgb = [212, 207, 183] }
+balaclava   = { mm = 3,  rgb = [53, 58, 63] }
+kneepads    = { mm = 15, rgb = [44, 49, 50] }
+elbowpads   = { mm = 13, rgb = [44, 49, 50] }
+
+# Simple rigid hats. The reversed cap shares the regular cap's palette.
+[hats]
+baseballcap = { rgb = [186, 49, 42], accent = [141, 37, 34] }
+watchcap    = { rgb = [44, 68, 107], accent = [34, 50, 80] }
+tophat      = { rgb = [47, 46, 53], accent = [124, 54, 68] }
+beanie      = { rgb = [225, 107, 39] }
+beret       = { rgb = [142, 38, 63], accent = [45, 38, 42] }
+fedora      = { rgb = [173, 132, 85], accent = [70, 47, 38] }

@@ -4,6 +4,7 @@ layout(location = 1) in vec2 aUV;
 layout(location = 2) in float aFace;
 layout(location = 3) in vec4 aBones;
 layout(location = 4) in vec4 aWeights;
+layout(location = 5) in vec4 aGarment;
 uniform mat4 uMatrix;
 uniform mat4 uLean;
 uniform bool uSkinned;
@@ -15,6 +16,7 @@ out float vStreetlight;
 out vec2 vUV;
 out vec3 vPosition;
 flat out int vFace;
+flat out vec4 vGarment;
 void main() {
     vec4 position = vec4(aPosition, 1.0);
     mat4 skin = mat4(1.0);
@@ -29,6 +31,7 @@ void main() {
     gl_Position = uMatrix * position;
     vPosition = position.xyz;
     vUV = aUV; vFace = int(aFace);
+    vGarment = aGarment;
 #ifdef STREETLIGHT_RECEIVER
     const vec3 normals[6] = vec3[6](vec3(0,0,1), vec3(0,0,-1), vec3(1,0,0),
                                      vec3(-1,0,0), vec3(0,1,0), vec3(0,-1,0));

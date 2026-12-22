@@ -18,6 +18,35 @@ void require(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
 
+void checkGlove(const PlayerFistMesh& parts, int hand) {
+    const auto& arm = parts.arms[hand];
+    const auto clothed = [](const auto& v) { return v.garment.a == 1; };
+    const auto cuffCount = std::count_if(arm.begin(), arm.end(), clothed);
+    require(cuffCount > 0 && cuffCount < int(arm.size()), "Cuff must end on the forearm");
+    for (const auto& v : arm) {
+        require(std::abs(glm::dot(v.weights, glm::vec4(1)) - 1.f) < 1e-5f, "Invalid cuff weights");
+        require(std::isfinite(glm::length(v.position)), "Invalid cuff position");
+    }
+    // Both fist poses must share all eight positions AND joint bindings
+    // with the cuff. A rest-pose-only match would split under wrist rotation.
+    std::vector<glm::vec3> seam;
+    for (const auto* mesh : {&parts.open[hand], &parts.closed[hand]}) {
+        require(std::all_of(mesh->begin(), mesh->end(), clothed), "Skin inside a glove");
+        std::vector<glm::vec3> shared;
+        for (const auto& v : *mesh) {
+            const auto match = [&](const auto& a) {
+                return a.position == v.position && a.joints == v.joints && a.weights == v.weights && clothed(a);
+            };
+            if (std::any_of(arm.begin(), arm.end(), match) &&
+                std::find(shared.begin(), shared.end(), v.position) == shared.end())
+                shared.push_back(v.position);
+        }
+        require(shared.size() == 8, "Detached glove seam");
+        if (seam.empty()) seam = shared;
+        else require(std::is_permutation(shared.begin(), shared.end(), seam.begin()), "Fist changed wrist seam");
+    }
+}
+
 void packagedModel() {
     // Packaged games have neither a loose human.gdr nor a development key.
     const auto skin = playerModel({},{});
@@ -29,10 +58,29 @@ void packagedModel() {
     }
     require(std::abs(low.y)<.001f && std::abs(high.y-1.8f)<.001f && low.x<-.28f && high.x>.28f,
             "Packaged player has the wrong proportions");
-    const PlayerFistMesh parts(skin);
-    for (int i=0; i<2; ++i)
+    const PlayerFistMesh parts(skin, parsePlayerOutfit("work"));
+    require(std::none_of(parts.torso.begin(), parts.torso.end(), [](const auto& v) { return v.garment.a != 0; }),
+            "Gloves must not cover the player's painted body");
+    for (int i=0; i<2; ++i) {
         require(!parts.arms[i].empty() && !parts.open[i].empty() && !parts.closed[i].empty(),
                 "The packaged player must include both arms and both hand poses");
+        checkGlove(parts, i);
+    }
+    // Same geometry, different corner order. Never apply the packed model's
+    // offsets to an incompatible override or leave a hole where its cuff was.
+    auto other = skin;
+    std::rotate(other.begin(), other.begin() + 3, other.end());
+    const PlayerFistMesh bare(other, parsePlayerOutfit("winter,longsleeve,jeans"));
+    for (const auto& v : bare.torso)
+        require(!v.garment.a, "Applied an incompatible body fit");
+    auto count = bare.torso.size();
+    for (int i = 0; i < 2; ++i) {
+        count += bare.arms[i].size() + bare.open[i].size();
+        for (const auto* part : {&bare.arms[i], &bare.open[i], &bare.closed[i]})
+            for (const auto& v : *part)
+                require(!v.garment.a, "Applied an incompatible glove fit");
+    }
+    require(count == skin.size(), "Lost skin triangles when skipping an incompatible glove fit");
 }
 
 const PlayerGaits& clips() {

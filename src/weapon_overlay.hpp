@@ -20,7 +20,7 @@ enum class WeaponHold { Equipped, Lowered, ModelOnly };
 class WeaponOverlay {
 public:
     WeaponOverlay(const std::filesystem::path& shaders, const std::filesystem::path& models,
-                  WeaponViewBody body = {});
+                  WeaponViewBody body = {}, const PlayerOutfit& outfit = playerOutfit());
     ~WeaponOverlay();
     WeaponOverlay(const WeaponOverlay&) = delete;
     WeaponOverlay& operator=(const WeaponOverlay&) = delete;
@@ -42,6 +42,7 @@ private:
     void drawHands(const ViewHands& hands, const glm::mat4& projection, const MuzzleFlashLight& flash, glm::vec3 tint);
     GLuint handVao_ = 0, handBuffer_ = 0;
     std::vector<HandVertex> handVertices_;
+    PlayerOutfit outfit_;
     bool prepareCrafted(const Item* item);
     struct Range { GLint first = 0; GLsizei count = 0; };
     void drawMesh(GLuint vao, Range range, const glm::mat4& projection, const glm::mat4& modelToEye,

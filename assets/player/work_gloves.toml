@@ -1,0 +1,21 @@
+# Dimensions at the 1.8 m player scale. The cuff extends up the forearm.
+thickness_mm = 2.0
+cuff_mm = 48.0
+
+# Display RGB, 0 to 255. Shared by the game rig and close-up grip geometry.
+[colors]
+canvas = [148, 127, 86]
+suede = [188, 160, 108]
+leather = [77, 65, 53]
+rubber = [44, 46, 45]
+webbing = [86, 91, 77]
+binding = [224, 152, 55]
+
+# Simple cuts use a shell color and a grip color. Fingerless exposes the tips.
+[styles]
+leather    = { mm = 1.6, shell = [117, 70, 43],  grip = [76, 44, 28] }
+tactical   = { mm = 2.2, shell = [79, 87, 62],   grip = [35, 40, 35] }
+gardening  = { mm = 1.5, shell = [183, 199, 144], grip = [55, 119, 72] }
+rubber     = { mm = 0.8, shell = [244, 194, 50], grip = [214, 149, 29] }
+winter     = { mm = 3.0, shell = [56, 88, 125],  grip = [29, 46, 70] }
+fingerless = { mm = 1.6, shell = [72, 69, 68],   grip = [35, 32, 29] }

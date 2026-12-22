@@ -19,7 +19,8 @@ public:
     const std::string& activeId() const { return active_; }
     const std::string& warning() const { return warning_; }
     const CharacterRecord& get(const std::string& id) const;
-    CharacterRecord save(const std::string& id, const std::string& name, const CharacterCanvas& canvas, const std::string& face);
+    CharacterRecord save(const std::string& id, const std::string& name, const CharacterCanvas& canvas,
+                         const std::string& face, const viewer::CharacterOutfit& outfit = viewer::defaultCharacterOutfit());
     void use(const std::string& id);
     void retire(const std::string& id);
     static std::string checkedName(const std::string& name);

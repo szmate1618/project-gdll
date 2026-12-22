@@ -1,39 +1,20 @@
 #include "character_editor.hpp"
 #include "character_creation.hpp"
-#include <RmlUi/Core.h>
+#include "character_controls.hpp"
+#include "clothes_view.hpp"
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
 #include <array>
 #include <GLFW/glfw3.h>
-#include <charconv>
-#include <iomanip>
-#include <optional>
-#include <sstream>
 #include <stdexcept>
 
 namespace multiplayer {
+using namespace characterControls;
 namespace {
 constexpr std::array<const char*, 3> fields{"base-color", "brush-color", "face-color"};
 constexpr std::array<const char*, 3> palettes{"base-palette", "brush-palette", "face-palette"};
 constexpr std::array<const char*, 3> samples{"base-sample", "brush-sample", "face-sample"};
 constexpr std::array<CharacterColorTarget, 3> targets{CharacterColorTarget::Base, CharacterColorTarget::Brush, CharacterColorTarget::Face};
 constexpr std::array<const char*, 8> presets{"46B2BE", "EB4370", "121C24", "F5F6F2", "59C49C", "E7CD65", "8F979E", "B29A85"};
-std::optional<CharacterCanvas::Color> parseColor(std::string text) {
-    if (!text.empty() && text.front() == '#') text.erase(0, 1);
-    if (text.size() != 6) return {};
-    unsigned value = 0;
-    const auto result = std::from_chars(text.data(), text.data() + text.size(), value, 16);
-    if (result.ec != std::errc{} || result.ptr != text.data() + text.size()) return {};
-    return CharacterCanvas::Color{std::uint8_t(value >> 16), std::uint8_t(value >> 8), std::uint8_t(value), 255};
-}
-std::string hex(CharacterCanvas::Color color) {
-    std::ostringstream text; text << '#' << std::hex << std::uppercase << std::setfill('0');
-    for (int i = 0; i < 3; ++i) text << std::setw(2) << int(color[i]);
-    return text.str();
-}
-void text(Rml::Element& element, const std::string& value) {
-    const auto encoded = Rml::StringUtilities::EncodeRml(value);
-    if (element.GetInnerRML() != encoded) element.SetInnerRML(encoded);
-}
 } // namespace
 
 struct CharacterEditor::Impl final : Rml::EventListener {
@@ -41,6 +22,8 @@ struct CharacterEditor::Impl final : Rml::EventListener {
     enum class Dialog { None, Unsaved, Retire };
     Rml::ElementDocument& document;
     CharacterCreation& creation;
+    ClothesView clothes;
+    Rml::ElementFormControlInput* size = nullptr;
     std::array<Rml::ElementFormControlInput*, 3> inputs{};
     Rml::ElementFormControlInput* name = nullptr;
     bool syncing = false, inputDirty = false, backRequested = false, focusName = false, focusDialog = false;
@@ -49,7 +32,9 @@ struct CharacterEditor::Impl final : Rml::EventListener {
     std::string pendingId, error, rosterKey, dialogError;
     int dialogChoice = 0;
 
-    Impl(Rml::ElementDocument& document, CharacterCreation& creation) : document(document), creation(creation) {
+    Impl(Rml::ElementDocument& document, CharacterCreation& creation) : document(document), creation(creation), clothes(document, creation) {
+        size = dynamic_cast<Rml::ElementFormControlInput*>(&element("paint-size"));
+        if (!size) throw std::runtime_error("Missing brush size control");
         name = dynamic_cast<Rml::ElementFormControlInput*>(&element("character-name"));
         if (!name) throw std::runtime_error("Missing character name input");
         for (int role = 0; role < 3; ++role) {
@@ -69,17 +54,13 @@ struct CharacterEditor::Impl final : Rml::EventListener {
         }
         element("face-options").SetInnerRML(icons);
         refresh(true);
-        element("character-screen").AddEventListener("click", this);
-        element("character-screen").AddEventListener("change", this);
+        for (auto event : {"click", "change", "dblclick", "dragdrop"}) element("character-screen").AddEventListener(event, this);
     }
     ~Impl() override {
-        element("character-screen").RemoveEventListener("click", this);
-        element("character-screen").RemoveEventListener("change", this);
+        for (auto event : {"click", "change", "dblclick", "dragdrop"}) element("character-screen").RemoveEventListener(event, this);
     }
     Rml::Element& element(const char* id) const {
-        auto* result = document.GetElementById(id);
-        if (!result) throw std::runtime_error(std::string("Missing character editor element: ") + id);
-        return *result;
+        return get(document, id);
     }
     void disable(const char* id, bool disabled) {
         auto& control = element(id);
@@ -90,7 +71,7 @@ struct CharacterEditor::Impl final : Rml::EventListener {
     }
     bool colorsValid() const {
         for (const auto* field : inputs) if (!parseColor(field->GetValue())) return false;
-        return true;
+        return clothes.valid();
     }
     bool valid() const {
         if (!creation.hasCharacter() || !colorsValid()) return false;
@@ -116,6 +97,16 @@ struct CharacterEditor::Impl final : Rml::EventListener {
     void refresh(bool replaceInputs = false) {
         syncing = true;
         const bool has = creation.hasCharacter();
+        clothes.refresh(replaceInputs);
+        disable("character-undo", !has || !creation.canUndo());
+        disable("toggle-clothes", !creation.showingModel());
+        text(element("toggle-clothes"), creation.showClothes() ? "HIDE CLOTHES" : "SHOW CLOTHES");
+        element("tool-brush").SetClass("selected", !creation.eraser());
+        element("tool-erase").SetClass("selected", creation.eraser());
+        const int halfCm = int(creation.radius() * 200 + .5f);
+        const auto cm = std::to_string(halfCm / 2) + (halfCm % 2 ? ".5" : "");
+        text(element("size-label"), cm + " cm");
+        if (replaceInputs) size->SetValue(cm);
         if (replaceInputs) { name->SetValue(creation.name()); inputDirty = false; }
         for (int role = 0; role < 3; ++role) {
             const auto value = hex(creation.color(targets[role]));
@@ -137,6 +128,8 @@ struct CharacterEditor::Impl final : Rml::EventListener {
         text(element("character-status"), status);
         element("character-status").SetClass("invalid", !error.empty() || (has && !colorsValid()));
         text(element("character-save"), creation.selectedId().empty() ? "SAVE CHARACTER" : "SAVE CHANGES");
+        text(element("character-view"), creation.showingModel() ? "SHOW BOX" : "SHOW MODEL");
+        disable("character-view", !has || !creation.hasModel());
         disable("character-save", !valid());
         disable("character-reset", !has);
         disable("character-cancel", !has);
@@ -174,7 +167,7 @@ struct CharacterEditor::Impl final : Rml::EventListener {
         switch (action) {
         case Action::New: creation.newCharacter(); break;
         case Action::Select: creation.selectCharacter(id); break;
-        case Action::Back: backRequested = true; break;
+        case Action::Back: creation.cancelPreview(); backRequested = true; break;
         case Action::Discard: creation.discardChanges(); break;
         case Action::Retire: open(Dialog::Retire); return;
         case Action::None: break;
@@ -203,7 +196,11 @@ struct CharacterEditor::Impl final : Rml::EventListener {
     void ProcessEvent(Rml::Event& event) override {
         if (syncing) return;
         try {
+            if (dialog == Dialog::None && creation.hasCharacter() && clothes.handle(event)) {
+                error.clear(); refresh(); return;
+            }
             if (event.GetId() == Rml::EventId::Change && dialog == Dialog::None) {
+                if (event.GetTargetElement() == size) { creation.setRadius(std::stof(size->GetValue()) * .01f); refresh(); return; }
                 if (event.GetTargetElement() == name) { creation.setName(name->GetValue()); error.clear(); refresh(); return; }
                 for (int role = 0; role < 3; ++role) if (event.GetTargetElement() == inputs[role]) {
                     inputDirty = true; error.clear();
@@ -226,6 +223,12 @@ struct CharacterEditor::Impl final : Rml::EventListener {
                 if (id == "character-cancel") { request(Action::Discard); return; }
                 if (id == "character-retire") { if (!creation.selectedId().empty()) request(Action::Retire); return; }
                 if (id == "character-use") { creation.useCharacter(); error.clear(); refresh(); return; }
+                if (id == "character-undo") { creation.undo(); error.clear(); refresh(true); return; }
+                if (id == "rotate-left" || id == "rotate-right") { creation.rotate(id == "rotate-left" ? -.55f : .55f); return; }
+                if (id == "toggle-clothes") { creation.toggleClothes(); refresh(); return; }
+                if (id == "tool-brush" || id == "tool-erase") { creation.setEraser(id == "tool-erase"); refresh(); return; }
+                if (id == "clear-paint") { creation.clearPaint(); refresh(); return; }
+                if (id == "character-view") { creation.toggleView(); refresh(); return; }
                 if (id == "character-reset") { creation.reset(); refresh(true); return; }
                 if (id == "character-save") { save(); return; }
                 if (target->HasAttribute("data-character")) {
@@ -266,7 +269,10 @@ bool CharacterEditor::dialogOpen() const { return impl_->dialog != Impl::Dialog:
 void CharacterEditor::dialogKey(int key, bool shift) { impl_->key(key, shift); }
 void CharacterEditor::save() { impl_->save(); }
 void CharacterEditor::newCharacter() { impl_->request(Impl::Action::New); }
-bool CharacterEditor::previewInteractive() const { return impl_->creation.hasCharacter() && impl_->dialog == Impl::Dialog::None; }
+bool CharacterEditor::previewInteractive() const {
+    return impl_->creation.hasCharacter() && impl_->dialog == Impl::Dialog::None &&
+        impl_->element("character-preview").IsPseudoClassSet("hover");
+}
 void CharacterEditor::focusPendingInput() {
     if (!impl_->focusName && !impl_->focusDialog) return;
     // New can reveal a previously hidden name field. Wait until the click has

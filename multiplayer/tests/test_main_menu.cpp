@@ -3,6 +3,7 @@
 #include "campaign.hpp"
 #include "client/character_creation.hpp"
 #include "client/character_profile.hpp"
+#include "resources.hpp"
 #include "gui/hud.hpp"
 #include "inventory/inventory_config.hpp"
 #include "json.hpp"
@@ -45,7 +46,7 @@ int main(int argc, char** argv) {
     try {
         viewer::initializeOpenGL();
         std::cout << "OpenGL renderer: " << glGetString(GL_RENDERER) << '\n';
-        const std::filesystem::path ui = VIEWER_HUD_DIR;
+        const auto ui = multiplayer::resourceRoot() / "ui";
         const auto directory = std::filesystem::path(argc > 1 ? argv[1] : "build") /
             ("editor-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(directory / "scenarios");
@@ -342,7 +343,7 @@ int main(int argc, char** argv) {
                 "Retire must remain disabled while editing a new unsaved character");
         int role = 0;
         for (const char* value : {"123456", "ABCDEF", "FEDCBA"}) {
-            click(680,185 + 47 * role++); key(GLFW_KEY_A, GLFW_MOD_CONTROL); type(value); draw(multiplayer::MenuScreen::Character);
+            click(680,173 + 30 * role++); key(GLFW_KEY_A, GLFW_MOD_CONTROL); type(value); draw(multiplayer::MenuScreen::Character);
         }
         require(creation->color(multiplayer::CharacterColorTarget::Base) == multiplayer::CharacterCanvas::Color{0x12,0x34,0x56,255} &&
                 creation->color(multiplayer::CharacterColorTarget::Brush) == multiplayer::CharacterCanvas::Color{0xab,0xcd,0xef,255} &&
@@ -351,10 +352,10 @@ int main(int argc, char** argv) {
         key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("ZZZZZZ"); draw(multiplayer::MenuScreen::Character);
         click(800,560);
         require(creation->library().characters().empty(), "Invalid color input must prevent saving");
-        click(798,278);
+        click(796,233);
         require(creation->color(multiplayer::CharacterColorTarget::Face) == multiplayer::CharacterCanvas::Color{245,246,242,255},
                 "Color presets must repair their selected role");
-        click(824,441);
+        click(810,475);
         require(creation->faceIndex() == 19, "The last of 20 face icons must be clickable");
         click(800,560);
         require(creation->library().characters().size() == 1, "Save must add the named character to the roster");
@@ -373,10 +374,94 @@ int main(int argc, char** argv) {
                     "Reopening must load the in-use character rather than the last inspected draft");
         }
         capture("-modern"); theme(false); capture("-classic"); theme(true); draw(multiplayer::MenuScreen::Character);
+        require(near(color(733,173), {70,178,190}) && near(color(754,203), {235,67,112}),
+                "The theme must preserve the preset swatch colors");
+        require(creation->showingModel() && near(color(390,447), {36,38,40}),
+                "The legs of the default model must leave the background visible between them");
+        click(465,208);
+        require(!creation->showingModel() && !creation->dirty() && !near(color(390,447), {36,38,40}),
+                "Show box must expose the full canvas without changing the saved draft");
+        capture("-box");
+        theme(false); draw(multiplayer::MenuScreen::Character);
+        click(465,208);
+        require(creation->showingModel() && !creation->dirty() && near(color(390,447), {11,17,22}),
+                "Show model must return to the same draft in Classic");
+        theme(true); draw(multiplayer::MenuScreen::Character);
+        // Try-on is temporary. Only equipped clothing and dyes belong to a profile.
+        using Slot = viewer::ClothingSlot;
+        click(596,70);
+        require(creation->clothesTab(), "Clothes must switch the editor panel");
+        capture("-list");
+        click(640,188);
+        require(creation->tryingOn() && !creation->dirty() && !creation->outfit()[Slot::Upper].style,
+                "Previewing a shirt must not equip it or dirty the character");
+        click(835,393);
+        require(creation->outfit()[Slot::Upper].style == viewer::clothingStyle("tshirt") && creation->dirty(),
+                "Equip must commit the selected item to this draft");
+        click(640,239);
+        capture("-clothes"); theme(false); capture("-clothes-classic"); theme(true); draw(multiplayer::MenuScreen::Character);
+        click(390,481);
+        require(creation->comparing(), "Show equipped must compare without discarding the preview");
+        click(390,481);
+        click(714,437); click(599,478); key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("119944"); draw(multiplayer::MenuScreen::Character);
+        click(644,290); click(644,239);
+        require(creation->item(Slot::Upper).colors[1] == viewer::dye(0x119944), "Browsing other shirts must preserve trial colors");
+        click(835,393);
+        require(creation->outfit()[Slot::Upper].style == viewer::clothingStyle("summit") &&
+                creation->outfit()[Slot::Upper].colors[1] == viewer::dye(0x119944), "Equipping must preserve the secondary dye");
+        click(817,438); click(599,478); key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("xx"); draw(multiplayer::MenuScreen::Character);
+        click(800,560);
+        require(creation->dirty(), "Invalid clothing color must block saving");
+        click(705,479);
+        require(creation->outfit()[Slot::Upper].colors[2] == viewer::dye(0xAE374C), "Swatch must only edit the selected channel");
+        click(560,560);
+        require(creation->outfit()[Slot::Upper].colors[2] == viewer::dye(0xE57B49), "Undo must restore the previous color");
+        click(552,142); click(647,188); click(647,188);
+        require(creation->outfit()[Slot::Head].style == viewer::clothingStyle("baseballcap"), "Double-click must equip a cap");
+        click(792,142);
+        menu.pointer(650.f/960,188.f/600); menu.button(0,true,0);
+        menu.pointer(615.f/960,195.f/600); menu.pointer(400.f/960,342.f/600); menu.button(0,false,0);
+        draw(multiplayer::MenuScreen::Character);
+        require(creation->outfit()[Slot::Lower].style == viewer::clothingStyle("jeans"), "Dropping jeans on the model must equip them");
+        click(605,142); click(647,188); click(835,393);
+        require(creation->outfit()[Slot::Face].style == viewer::clothingStyle("balaclava"), "Face covering must be a separate slot");
+        click(835,393);
+        require(!creation->outfit()[Slot::Face].style, "Remove must clear only this slot");
+        click(741,142); capture("-gloves");
+        require(creation->item(Slot::Hands).style == viewer::clothingStyle("work"), "Hands must retain the saved gloves");
+        click(873,142); click(640,188); click(835,393);
+        require(creation->outfit()[Slot::Feet].style == viewer::clothingStyle("socks"), "Feet must accept socks");
+        click(665,142);
+        capture("-dressed");
+        menu.pointer(650.f/960,280.f/600); menu.wheel(-12); draw(multiplayer::MenuScreen::Character);
+        auto* list = menuDocument->GetElementById("clothes-list");
+        require(list->GetScrollHeight() > list->GetClientHeight() && list->GetScrollTop() > 0, "Mouse wheel must scroll only the clothing rows");
+        list->SetScrollTop(list->GetScrollHeight());
+        draw(multiplayer::MenuScreen::Character);
+        click(640,333);
+        require(creation->item(Slot::Upper).style == viewer::clothingStyle("signal"), "Last scrolled shirt must be selectable");
+        capture("-outfit");
+        const auto equipped = creation->outfit();
+        click(800,560);
+        require(!creation->dirty() && !creation->tryingOn(), "Save must return to the equipped outfit");
+        {
+            multiplayer::CharacterCreation reopened(profile);
+            reopened.selectCharacter(aron);
+            require(reopened.outfit() == equipped, "Reload must include dyes and ignore uncommitted previews");
+        }
+        click(457,70);
+        click(842,141);
+        require(!creation->showClothes() && creation->outfit() == equipped && !creation->dirty(), "Hide clothes must leave the saved outfit alone");
+        click(842,141); click(789,297);
+        require(creation->radius() > .045f && !creation->dirty(), "Brush size must be adjustable without editing the saved character");
+        click(701,275);
+        require(creation->eraser(), "Painting must offer an eraser");
+        click(593,275);
+        require(!creation->eraser(), "Brush must restore painting");
         // Mara is the second alphabetical row. Paint, then switch toward Aron.
         click(145,322);
-        require(creation->selectedId() == mara, "Roster selection must load the saved character");
-        menu.pointer(425.f / 960,360.f / 600); menu.button(0,true,0); draw(multiplayer::MenuScreen::Character);
+        require(creation->selectedId() == mara && creation->outfit() == viewer::defaultCharacterOutfit(), "Roster selection must load the saved character");
+        menu.pointer(390.f / 960,360.f / 600); menu.button(0,true,0); draw(multiplayer::MenuScreen::Character);
         menu.button(0,false,0); draw(multiplayer::MenuScreen::Character);
         require(creation->dirty(), "Painting through the RmlUi preview must mark the draft dirty");
         click(145,237);
@@ -643,7 +728,7 @@ int main(int argc, char** argv) {
         menu.pointer(200.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         theme(true); capture("-single-player-modern", multiplayer::MenuScreen::SinglePlayer);
         std::filesystem::remove_all(directory);
-        std::cout << "Menu themes, scenario categories, offline setup, empty launch guards, roster, named saves, native preview, unsaved guards, retirement and resize passed.\n";
+        std::cout << "Menu themes, scenario categories, offline setup, empty launch guards, roster, named saves, native preview, clothing, dyes, unsaved guards, retirement and resize passed.\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
     glfwDestroyWindow(window); glfwTerminate();
     return result;

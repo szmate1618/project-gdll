@@ -1,0 +1,72 @@
+/* The roster and stage stay still as the right-hand panel switches. */
+.studio-tab { position: absolute; top: 52dp; width: 137dp; height: 39dp; line-height: 36dp; border-bottom-width: 2dp; font-size: 12dp; letter-spacing: 1dp; text-align: center; }
+#painting-tab { left: 365dp; }
+#clothes-tab { left: 506dp; }
+.rotate-button { position: absolute; top: 466dp; width: 28dp; height: 28dp; line-height: 24dp; font-size: 15dp; text-align: center; border-width: 1dp; }
+#rotate-left { left: 281dp; } #rotate-right { left: 471dp; }
+.small-action { position: absolute; width: 110dp; height: 22dp; line-height: 19dp; font-size: 9dp; text-align: center; border-width: 1dp; white-space: nowrap; }
+#toggle-clothes { right: 12dp; top: 6dp; }
+#compare-clothes { top: 470dp; left: 333dp; }
+#cancel-try { top: 196dp; left: 269dp; width: 86dp; }
+#clothes-panel, #compare-clothes, #cancel-try { display: none; }
+.dressing #clothes-panel, .dressing.trying #compare-clothes, .dressing.trying #cancel-try { display: block; }
+.dressing #character-view, .dressing #character-details, .dressing #faces-panel, .dressing #character-reset,
+.empty #clothes-panel, .empty .studio-tab, .empty .rotate-button, .empty #character-undo,
+.empty #compare-clothes, .empty #cancel-try, .no-selection #clothes-controls { display: none; }
+#clothes-panel { position: absolute; left: 526dp; top: 125dp; width: 374dp; height: 380dp; border-width: 1dp; box-sizing: border-box; }
+#clothes-types { display: flex; height: 34dp; width: 100%; }
+.clothes-type { flex: 1 1 auto; height: 34dp; font-size: 11dp; line-height: 31dp; white-space: nowrap; border-right-width: 1dp; border-bottom-width: 2dp; text-align: center; }
+#clothes-list { position: absolute; left: 9dp; right: 9dp; top: 42dp; height: 194dp; overflow-y: auto; overflow-x: hidden; }
+#character-screen scrollbarvertical { width: 8dp; margin-left: 5dp; }
+#character-screen scrollbarvertical slidertrack { background-color: #00000033; }
+#character-screen scrollbarvertical sliderbar { background-color: #909594; min-height: 20dp; }
+#character-screen scrollbarvertical sliderbar:hover { background-color: #d3dad9; }
+#character-screen scrollbarvertical sliderarrowdec, #character-screen scrollbarvertical sliderarrowinc { height: 0dp; }
+.clothing-row { display: block; position: relative; width: 100%; height: 45dp; margin-bottom: 4dp; border-width: 1dp; border-left-width: 2dp; drag: drag-drop; }
+.clothing-row * { pointer-events: none; }
+clothing-preview { display: block; position: absolute; left: 3dp; top: 1dp; width: 47dp; height: 41dp; }
+.item-name, .item-type, .item-status, .item-chips { position: absolute; white-space: nowrap; }
+.item-name { left: 56dp; top: 6dp; font-size: 13dp; }
+.item-type { left: 56dp; top: 23dp; font-size: 10dp; color: #cacfcf; }
+.item-status { right: 62dp; top: 14dp; font-size: 11dp; color: #9cdbc4; }
+.item-chips { right: 9dp; top: 14dp; height: 15dp; }
+.item-chip { display: inline-block; margin-left: 2dp; width: 10dp; height: 12dp; border: 1dp #ffffff42; }
+#clothes-details { position: absolute; left: 9dp; top: 243dp; width: 354dp; border-top: 1dp #ffffff26; }
+#clothes-title { position: absolute; top: 7dp; font-size: 16dp; }
+#clothes-description { position: absolute; top: 28dp; font-size: 11dp; color: #c9cdcd; }
+#equip-item { position: absolute; top: 9dp; right: 0dp; width: 98dp; height: 30dp; border-width: 1dp; font-size: 12dp; line-height: 27dp; text-align: center; }
+#dye-channels { display: flex; position: absolute; top: 48dp; left: 0dp; width: 359dp; height: 40dp; }
+.dye-button { position: relative; flex: 1; margin-right: 5dp; height: 40dp; border-width: 1dp; }
+.dye-chip { position: absolute; left: 6dp; top: 7dp; width: 21dp; height: 22dp; border: 1dp #ffffff42; }
+.dye-label, .dye-part { position: absolute; left: 36dp; top: 4dp; font-size: 11dp; }
+.dye-part { top: 19dp; font-size: 10dp; color: #cacfcf; }
+#dye-sample { position: absolute; left: 0dp; top: 97dp; width: 24dp; height: 24dp; border: 1dp #ffffff77; }
+#clothes-color { position: absolute; left: 32dp; top: 97dp; width: 78dp; height: 26dp; padding: 3dp 5dp; border-width: 1dp; font-size: 11dp; line-height: 16dp; }
+#dye-palette { position: absolute; left: 117dp; top: 99dp; width: 178dp; height: 22dp; }
+#restore-dyes { position: absolute; top: 97dp; right: 0dp; height: 26dp; width: 59dp; font-size: 10dp; text-align: center; line-height: 23dp; border-width: 1dp; }
+
+.modern #character-screen .studio-tab, .modern #character-screen .clothing-row, .modern #character-screen .clothes-type,
+.modern #character-screen #equip-item, .modern #character-screen .dye-button { transition: none; }
+.classic #character-screen .rotate-button { font-family: hud-system; }
+.modern #clothes-panel { border-color: #f5f6f226; }
+.modern #clothes-color { background-color: #2b2d2f; border-color: #f5f6f24d; caret-color: #f5f6f2; }
+.modern #character-screen .studio-tab.selected, .modern #character-screen .clothes-type.selected,
+.modern #character-screen #paint-tools button.selected { background-color: #ffffff19; border-bottom-color: #f77f74; }
+.modern #character-screen .clothing-row { background-color: #242628bf; border-color: #ffffff20; }
+.modern #character-screen .clothing-row:hover { background-color: #ffffff12; border-color: #ffffff66; }
+.modern #character-screen .clothing-row.selected, .modern #character-screen .dye-button.selected { background-color: #ffffff14; border-color: #ffffffa6; }
+.modern #character-screen.trying .clothing-row.selected { border-color: #f77f74; }
+.modern .trying .selected .item-status { color: #ffaca4; }
+.modern #character-screen.trying #equip-item { background-color: #f77f74; border-color: #f77f74; color: #1b1c1e; }
+.modern #character-screen.trying #equip-item:hover { background-color: #ffaca4; }
+.classic #clothes-panel { background-color: #0f1f26; border-color: #338c7366; }
+.classic #character-screen .studio-tab.selected, .classic #character-screen .clothes-type.selected,
+.classic #character-screen .clothing-row.selected, .classic #character-screen .dye-button.selected,
+.classic #character-screen #paint-tools button.selected, .classic #character-screen.trying #equip-item { background-color: #1f4d42; border-color: #55c5a4; }
+.classic #clothes-color { border-color: #338c73; font-size: 14dp; }
+.classic #character-screen .clothes-type, .classic #character-screen .small-action { font-size: 12dp; letter-spacing: 0dp; }
+.classic #character-screen #cancel-try { font-size: 10dp; }
+.classic .item-name { font-size: 15dp; }
+.classic .item-type, .classic .dye-part, .classic .dye-label, .classic #clothes-description { font-size: 12dp; }
+#character-screen #clothes-color:focus { border-color: #ffffffcc; }
+#character-screen #clothes-color.invalid { border-color: #ec6962; color: #ec6962; }

@@ -117,9 +117,10 @@ struct PlayerBodyRenderer::Traversal {
     GLsizei legs = 0, arms = 0, hands = 0;
 };
 
-void PlayerBodyRenderer::enableRig(const std::vector<PlayerSkinVertex>& skin, const std::filesystem::path& clips) {
+void PlayerBodyRenderer::enableRig(const std::vector<PlayerSkinVertex>& skin, const std::filesystem::path& clips,
+                                   const PlayerOutfit& outfit) {
     if (rigVao_) return;
-    const PlayerFistMesh parts(skin);
+    const PlayerFistMesh parts(skin, outfit);
     if (parts.arms[0].empty() || parts.arms[1].empty()) return;
     std::vector<OverlayVertex> vertices;
     const auto append = [&](const PlayerFistMesh::Mesh& mesh, bool legs = false) {
@@ -128,8 +129,10 @@ void PlayerBodyRenderer::enableRig(const std::vector<PlayerSkinVertex>& skin, co
             if (legs && std::min({v[0].position.y,v[1].position.y,v[2].position.y}) > .89f) continue;
             const auto n = glm::cross(v[1].position - v[0].position, v[2].position - v[0].position);
             if (glm::length(n) < 1e-9f) continue;
-            for (int j = 0; j < 3; ++j)
-                vertices.push_back({v[j].position, glm::normalize(n), {.80f,.56f,.40f}, v[j].joints, v[j].weights});
+            for (int j = 0; j < 3; ++j) {
+                const auto color = v[j].garment.a > 0 ? glm::vec3(v[j].garment) : glm::vec3(.80f,.56f,.40f);
+                vertices.push_back({v[j].position, glm::normalize(n), color, v[j].joints, v[j].weights});
+            }
         }
     };
     for (int i = 0; i < 2; ++i) {

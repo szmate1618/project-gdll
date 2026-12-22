@@ -29,24 +29,56 @@ CharacterCanvas::Color color(const Json& value) {
             std::uint8_t(integer(value[2], 255)), 255};
 }
 Json rgb(CharacterCanvas::Color color) { return {color[0], color[1], color[2]}; }
+
+viewer::CharacterOutfit readOutfit(const Json& slots) {
+    if (!slots.is_object()) throw std::runtime_error("Invalid character outfit");
+    viewer::CharacterOutfit result;
+    for (const auto& entry : slots.items()) {
+        const auto& item = entry.value();
+        const auto* style = viewer::clothingStyle(item.at("id").get<std::string>());
+        if (!style || entry.key() != viewer::clothingKeys[std::size_t(style->slot)])
+            throw std::runtime_error("Unknown clothing item or wrong slot");
+        const auto& colors = item.at("colors");
+        if (!colors.is_array() || colors.size() != std::size_t(style->channels()))
+            throw std::runtime_error("Invalid clothing colors");
+        auto& equipped = result[style->slot];
+        equipped = viewer::ClothingItem(*style);
+        for (int i = 0; i < style->channels(); ++i) equipped.colors[i] = color(colors[i]);
+    }
+    return result;
+}
+Json writeOutfit(const viewer::CharacterOutfit& outfit) {
+    Json slots = Json::object();
+    for (std::size_t i = 0; i < outfit.slots.size(); ++i) {
+        const auto& item = outfit.slots[i];
+        if (!item.style) continue;
+        auto colors = Json::array();
+        for (int j = 0; j < item.style->channels(); ++j) colors.push_back(rgb(item.colors[j]));
+        slots[viewer::clothingKeys[i]] = {{"id", std::string(item.style->id)}, {"colors", std::move(colors)}};
+    }
+    return slots;
+}
 } // namespace
 
 std::filesystem::path characterProfilePath() {
     if (const char* path = std::getenv("GD_CHARACTER_PROFILE"); path && *path) return std::filesystem::u8path(path);
     return userDataDirectory() / "character.json";
 }
-bool loadCharacterProfile(const std::filesystem::path& path, CharacterCanvas& canvas, std::string& faceId, std::string* name) {
+bool loadCharacterProfile(const std::filesystem::path& path, CharacterCanvas& canvas, std::string& faceId,
+                          std::string* name, viewer::CharacterOutfit* outfit) {
     if (!std::filesystem::exists(path)) return false;
     if (std::filesystem::file_size(path) > 32 * 1024 * 1024) throw std::runtime_error("Character profile is too large");
     std::ifstream input(path, std::ios::binary);
     if (!input) throw std::runtime_error("Cannot read character profile");
     const auto document = Json::parse(input);
-    if (document.at("schema") != "godollo.character" || integer(document.at("version"), 1) != 1 ||
+    const int version = integer(document.at("version"), 2);
+    if (document.at("schema") != "godollo.character" || version < 1 ||
         integer(document.at("resolution"), CharacterCanvas::resolution) != CharacterCanvas::resolution)
         throw std::runtime_error("Unsupported character profile format");
     const auto id = document.at("face").get<std::string>();
     if (id.empty() || id.size() > 64 || id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_") != std::string::npos)
         throw std::runtime_error("Invalid character face identifier");
+    const auto clothes = version == 1 ? viewer::defaultCharacterOutfit() : readOutfit(document.at("outfit"));
     CharacterCanvas loaded;
     loaded.setBaseColor(color(document.at("base"))); loaded.setBrushColor(color(document.at("brush")));
     loaded.setFaceColor(color(document.at("ink")));
@@ -70,10 +102,12 @@ bool loadCharacterProfile(const std::filesystem::path& path, CharacterCanvas& ca
     const auto savedName = document.value("name", std::string("Survivor"));
     if (savedName.size() > 128) throw std::runtime_error("Character name is too long");
     canvas = std::move(loaded); faceId = id;
+    if (outfit) *outfit = clothes;
     if (name) *name = savedName;
     return true;
 }
-void saveCharacterProfile(const std::filesystem::path& path, const CharacterCanvas& canvas, const std::string& faceId, const std::string& name) {
+void saveCharacterProfile(const std::filesystem::path& path, const CharacterCanvas& canvas, const std::string& faceId,
+                          const std::string& name, const viewer::CharacterOutfit& outfit) {
     Json faces = Json::array();
     for (const auto& layer : canvas.painting()) {
         auto runs = Json::array();
@@ -87,7 +121,7 @@ void saveCharacterProfile(const std::filesystem::path& path, const CharacterCanv
         }
         faces.push_back(std::move(runs));
     }
-    Json document{{"schema", "godollo.character"}, {"version", 1}, {"resolution", CharacterCanvas::resolution},
+    Json document{{"schema", "godollo.character"}, {"version", 2}, {"outfit", writeOutfit(outfit)}, {"resolution", CharacterCanvas::resolution},
                         {"face", faceId}, {"base", rgb(canvas.base())}, {"brush", rgb(canvas.brush())},
                         {"ink", rgb(canvas.ink())}, {"paint", std::move(faces)}};
     if (!name.empty()) document["name"] = name;

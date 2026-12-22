@@ -1,12 +1,8 @@
 #include "scene_depth.hpp"
 #include "players.hpp"
 #include "player_body_renderer.hpp"
-#include "player_model.hpp"
-#include "player_fists.hpp"
 #include "player_injury_animation.hpp"
 #include "player_dimensions.hpp"
-#include "application_paths.hpp"
-#include "character_canvas.hpp"
 #include "resources.hpp"
 #include "shader_program.hpp"
 #include "streetlight_renderer.hpp"
@@ -23,73 +19,6 @@
 
 namespace multiplayer {
 namespace {
-struct Vertex {
-    glm::vec3 position;
-    glm::vec2 uv;
-    float face;
-    glm::vec4 joints{}, weights{};
-};
-
-void upload(GLuint& vao, GLuint& vbo, const std::vector<Vertex>& vertices) {
-    glGenVertexArrays(1, &vao);
-    glGenBuffers(1, &vbo);
-    glBindVertexArray(vao);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)), vertices.data(), GL_STATIC_DRAW);
-    const auto attribute = [](GLuint slot, GLint count, std::size_t offset) {
-        glEnableVertexAttribArray(slot);
-        glVertexAttribPointer(slot, count, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offset));
-    };
-    attribute(0, 3, offsetof(Vertex, position));
-    attribute(1, 2, offsetof(Vertex, uv));
-    attribute(2, 1, offsetof(Vertex, face));
-    attribute(3, 4, offsetof(Vertex, joints));
-    attribute(4, 4, offsetof(Vertex, weights));
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-}
-
-// Select one canvas layer per triangle in the bind pose. Paint follows the
-// skin through turns, arm swings and foot placement without switching layers.
-std::vector<Vertex> projectAppearance(const std::vector<viewer::PlayerSkinVertex>& mesh) {
-    const auto& surfaces = CharacterCanvas::surfaces();
-    std::vector<Vertex> vertices;
-    vertices.reserve(mesh.size());
-    for (std::size_t i = 0; i < mesh.size(); i += 3) {
-        const auto a = mesh[i].position, b = mesh[i+1].position, c = mesh[i+2].position;
-        const auto normal = glm::cross(b-a, c-a);
-        const auto surface = std::max_element(surfaces.begin(), surfaces.end(), [&](const auto& u, const auto& v) {
-            return glm::dot(normal, u.normal) < glm::dot(normal, v.normal);
-        });
-        const auto face = surface - surfaces.begin();
-        const bool head = (a.y + b.y + c.y) / 3.f > 1.55f;
-        for (auto k = i; k < i + 3; ++k) {
-            const auto& v = mesh[k];
-            auto p = v.position;
-            if (face == 0) {
-                // CharacterCanvas stamps a 42 cm square at 1.45 m. Reserve it
-                // for the smaller head and fit the torso below the stamp.
-                constexpr float half = CharacterCanvas::faceSize * .5f;
-                if (head) {
-                    p.x *= half / .080f;
-                    p.y = CharacterCanvas::faceCenter + (p.y - 1.665f) * (half / .105f);
-                } else if (p.y > 1.05f) {
-                    // Preserve paint height around the waist and legs. Leave
-                    // one texel between the shoulders and the face stamp.
-                    const float limit = CharacterCanvas::faceCenter - half - standingPlayerSize.y / CharacterCanvas::resolution;
-                    p.y = glm::mix(1.05f, limit, std::min(1.f, (p.y - 1.05f) / .50f));
-                }
-            }
-            const auto coordinate = [&](glm::vec3 edge) {
-                return glm::dot(p - surface->origin, edge) / glm::dot(edge, edge);
-            };
-            vertices.push_back({v.position, {coordinate(surface->across), coordinate(surface->down)},
-                                static_cast<float>(face), v.joints, v.weights});
-        }
-    }
-    return vertices;
-}
-
 // The fallback box has no gait phase or leg joints. Approximate the
 // weight transfer on the playback clock, keeping its base planted.
 glm::vec3 fallbackSway(const PlayerState& p, double seconds) {
@@ -114,16 +43,12 @@ PlayerRenderer::Uniforms::Uniforms(GLuint program)
       skinned(glGetUniformLocation(program, "uSkinned")), joints(glGetUniformLocation(program, "uJoints[0]")) {}
 
 PlayerRenderer::PlayerRenderer(viewer::WeaponOverlay* sharedWeapon) : weapon_(sharedWeapon) {
-    const std::array<glm::vec2, 4> corners{{{0,0},{1,0},{1,1},{0,1}}};
-    std::vector<Vertex> vertices;
-    for (int face = 0; face < CharacterCanvas::faceCount; ++face) for (const int corner : {0,2,1,0,3,2}) {
-        const auto uv = corners[corner];
-        const auto point = CharacterCanvas::surfacePoint(face, uv) / standingPlayerSize - glm::vec3(0, .5f, 0);
-        vertices.push_back({point, uv, float(face)});
-    }
+    auto vertices = characterBox();
+    for (auto& vertex : vertices)
+        vertex.position = vertex.position / standingPlayerSize - glm::vec3(0, .5f, 0);
     const auto path = resourceRoot() / "multiplayer/client";
     program_ = viewer::createShaderProgram(path / "players.vert", path / "players.frag");
-    upload(vao_, vbo_, vertices);
+    uploadCharacterMesh(vao_, vbo_, vertices);
     plainUniforms_ = Uniforms(program_);
 }
 PlayerRenderer::~PlayerRenderer() {
@@ -131,16 +56,11 @@ PlayerRenderer::~PlayerRenderer() {
     glDeleteBuffers(1, &rigVbo_); glDeleteVertexArrays(1, &rigVao_);
     glDeleteBuffers(1, &vbo_); glDeleteVertexArrays(1, &vao_); glDeleteProgram(program_);
 }
-bool PlayerRenderer::loadLocalRig(viewer::PlayerBodyRenderer* firstPerson) {
+bool PlayerRenderer::loadLocalRig(viewer::PlayerBodyRenderer* firstPerson, const viewer::PlayerOutfit& localOutfit) {
     try {
-        const auto& directory = executableDirectory();
-        const auto model = directory / "assets/player/human.gdr";
         const auto clips = resourceRoot() / "assets/player/locomotion.json";
-        // Only a development build looks for a key outside its own folder.
-        const auto key = directory == resourceRoot() ? std::filesystem::path{} :
-            directory.parent_path() / "private-player/human.key";
-        const auto skin = viewer::playerModel(model, key);
-        if (firstPerson) firstPerson->enableRig(skin, clips);
+        const auto skin = localPlayerSkin();
+        if (firstPerson) firstPerson->enableRig(skin, clips, localOutfit);
         enableRig(skin, clips);
         return true;
     } catch (const std::exception& e) {
@@ -152,21 +72,10 @@ bool PlayerRenderer::loadLocalRig(viewer::PlayerBodyRenderer* firstPerson) {
 void PlayerRenderer::enableRig(const std::vector<viewer::PlayerSkinVertex>& mesh, const std::filesystem::path& clips) {
     if (locomotion_ || mesh.empty() || mesh.size() % 3) throw std::invalid_argument("Invalid player rig setup");
     auto playback = std::make_unique<RemoteLocomotion>(clips);
-    viewer::PlayerFistMesh parts(mesh);
-    auto& combined = parts.torso;
-    for (const auto& arm : parts.arms) combined.insert(combined.end(), arm.begin(), arm.end());
-    rigCount_ = static_cast<GLsizei>(combined.size());
-    for (int i = 0; i < 2; ++i) {
-        hands_[i].open = static_cast<GLint>(combined.size());
-        hands_[i].openCount = static_cast<GLsizei>(parts.open[i].size());
-        combined.insert(combined.end(), parts.open[i].begin(), parts.open[i].end());
-    }
-    for (int i = 0; i < 2; ++i) {
-        hands_[i].closed = static_cast<GLint>(combined.size());
-        hands_[i].closedCount = static_cast<GLsizei>(parts.closed[i].size());
-        combined.insert(combined.end(), parts.closed[i].begin(), parts.closed[i].end());
-    }
-    upload(rigVao_, rigVbo_, projectAppearance(combined));
+    const CharacterMesh rig(mesh);
+    rigCount_ = rig.bodyCount;
+    hands_ = rig.hands;
+    uploadCharacterMesh(rigVao_, rigVbo_, rig.vertices);
     locomotion_ = std::move(playback);
 }
 

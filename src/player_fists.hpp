@@ -1,16 +1,17 @@
 #pragma once
 
 #include "player_body_pose.hpp"
+#include "player_clothing.hpp"
 #include "player_rig.hpp"
 
 namespace viewer {
-// Group whole triangles once at upload. Both views share the same wrist seam.
-// The normal model retains open fingers for all other actions.
+// Fit clothing once at upload and partition the body for animation. Both views
+// share the cuff on the arm and swap the open and closed meshes at its rim.
 struct PlayerFistMesh {
     using Mesh = std::vector<PlayerSkinVertex>;
     Mesh torso;
     std::array<Mesh, 2> arms, open, closed;
-    explicit PlayerFistMesh(const Mesh& skin);
+    explicit PlayerFistMesh(Mesh skin, const PlayerOutfit& outfit = playerOutfit());
 };
 
 // World-space palm and elbow from the solved arm. Hand orientation uses the

@@ -52,6 +52,9 @@ PlayerPalette playerSkinMatrices(const PlayerLocomotionPose& pose, const PlayerU
 struct PlayerSkinVertex {
     glm::vec3 position;
     glm::vec4 joints{}, weights{1, 0, 0, 0};
+    glm::vec4 garment{}; // RGB and coverage. Zero keeps skin or character paint.
+    unsigned short controlPoint = 0xffff; // Original bind index, before expanding triangles.
+    unsigned char fabric = 0; // Fitted body panel, zero for plain materials.
 };
 // Authenticated, triangle-ordered bind geometry. No decrypted files on disk.
 std::vector<PlayerSkinVertex> loadPlayerSkin(const std::filesystem::path& model, const std::filesystem::path& key);

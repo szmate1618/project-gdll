@@ -532,7 +532,8 @@ struct Graphics {
         }
         if (ownsWindow) { glfwDestroyWindow(window); glfwTerminate(); }
     }
-    void initialize(multiplayer::Scene& scene, Input& in, const multiplayer::Options& options, GLFWwindow* sharedWindow, viewer::PlayerInventory& inventory) {
+    void initialize(multiplayer::Scene& scene, Input& in, const multiplayer::Options& options, GLFWwindow* sharedWindow,
+                    viewer::PlayerInventory& inventory, const std::optional<viewer::CharacterOutfit>& clothes) {
         in.actions = viewer::actionShortcuts(inventory);
         window = sharedWindow;
         if (!window) {
@@ -605,13 +606,14 @@ struct Graphics {
             hud->setMinimapRoads(scene.model);
         }
         const viewer::FPSConfig playerConfig;
+        const auto outfit = clothes ? viewer::fitOutfit(*clothes) : viewer::playerOutfit();
         weapon = std::make_unique<viewer::WeaponOverlay>(shaders, multiplayer::weaponModelDirectory(),
-            viewer::WeaponViewBody{playerConfig.height, playerConfig.eyeHeight});
+            viewer::WeaponViewBody{playerConfig.height, playerConfig.eyeHeight}, outfit);
         renderer->loadGrenadeModel(multiplayer::weaponModelDirectory() / "he_grenade.glb");
         renderer->loadGrenadeModel(multiplayer::weaponModelDirectory() / "molotov.glb", viewer::GrenadeKind::molotov);
         players = std::make_unique<multiplayer::PlayerRenderer>(weapon.get());
         body = std::make_unique<viewer::PlayerBodyRenderer>(shaders);
-        players->loadLocalRig(body.get());
+        players->loadLocalRig(body.get(), outfit);
         birds = std::make_unique<viewer::BirdRenderer>(shaders, multiplayer::resourceRoot() / "assets/pigeon/flock.json");
         viewer::AudioOptions audioOptions;
         audioOptions.directory = multiplayer::audioDirectory();
@@ -640,7 +642,8 @@ struct Graphics {
     }
 #else
     void bindInput(Input&) {}
-    void initialize(multiplayer::Scene&, Input&, const multiplayer::Options&, GLFWwindow*, viewer::PlayerInventory&) { throw std::runtime_error("This build supports --headless clients only"); }
+    void initialize(multiplayer::Scene&, Input&, const multiplayer::Options&, GLFWwindow*, viewer::PlayerInventory&,
+                    const std::optional<viewer::CharacterOutfit>&) { throw std::runtime_error("This build supports --headless clients only"); }
 #endif
     bool closed() const {
 #ifdef MP_GRAPHICS
@@ -775,20 +778,21 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         const auto& controller = prediction.controller();
         return viewer::sniperSwayScale(playerSpeed, controller.movementState().posture, controller.config());
     };
+    auto localAppearance = multiplayer::defaultCharacterAppearance();
+    std::optional<viewer::CharacterOutfit> clothes;
+    std::string characterName;
+    try {
+        localAppearance = multiplayer::loadSavedCharacterAppearance(multiplayer::resourceRoot(), multiplayer::characterProfilePath(), &characterName, &clothes);
+    } catch (const std::exception& error) {
+        std::cerr << "Character appearance: " << error.what() << "; using the default character\n";
+    }
     if (!options.headless) {
         inventory.emplace(scene.initialInventory);
-        graphics.initialize(scene, in, options, window, *inventory);
+        graphics.initialize(scene, in, options, window, *inventory, clothes);
     }
     multiplayer::Network network(options.fakeLagMs, options.fakeLossPercent);
     multiplayer::CharacterAppearanceOutbox appearanceUpload;
     multiplayer::ClientCharacterAppearances appearances;
-    auto localAppearance = multiplayer::defaultCharacterAppearance();
-    std::string characterName;
-    try {
-        localAppearance = multiplayer::loadSavedCharacterAppearance(multiplayer::resourceRoot(), multiplayer::characterProfilePath(), &characterName);
-    } catch (const std::exception& error) {
-        std::cerr << "Character appearance: " << error.what() << "; using the default character\n";
-    }
     const auto localAppearanceBytes = std::make_shared<const std::vector<std::uint8_t>>(multiplayer::encodeCharacterAppearance(localAppearance));
     // A hidden graphics capture has no one to press Ready. Use the same
     // unattended deployment as a headless client on both sides of the link.

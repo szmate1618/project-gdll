@@ -265,8 +265,8 @@ struct MenuView::Impl final : Rml::EventListener {
             std::vector<Rml::ElementFormControlInput*> fields{address};
             if (screen == MenuScreen::Character) {
                 fields.clear();
-                for (const auto* id : {"character-name", "base-color", "brush-color", "face-color"})
-                    fields.push_back(dynamic_cast<Rml::ElementFormControlInput*>(&element(id)));
+                for (const auto* id : {"character-name", "base-color", "brush-color", "face-color", "clothes-color"})
+                    if (element(id).IsVisible(true)) fields.push_back(dynamic_cast<Rml::ElementFormControlInput*>(&element(id)));
             }
             const auto found = std::find(fields.begin(), fields.end(), context->GetFocusElement());
             const int previous = found == fields.end() ? int(fields.size()) : int(found - fields.begin());

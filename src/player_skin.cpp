@@ -50,6 +50,7 @@ std::vector<PlayerSkinVertex> decode(const std::vector<unsigned char>& bytes) {
     for (int i = 0; i < vertices; ++i) {
         const auto* p = bytes.data() + stride * i;
         auto& v = mesh[i];
+        v.controlPoint = static_cast<unsigned short>(i);
         // Little-endian float32 XYZ, four joint IDs and four integer percentages.
         static_assert(sizeof(float) == 4);
         std::memcpy(&v.position.x, p, 12);

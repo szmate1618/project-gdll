@@ -6,6 +6,7 @@
     <link type="text/rcss" href="main-menu-classic.rcss" />
     <link type="text/rcss" href="main-menu-modern.rcss" />
     <link type="text/rcss" href="character-editor.rcss" />
+    <link type="text/rcss" href="character-clothes.rcss" />
     <link type="text/rcss" href="host-game.rcss" />
 </head>
 <body class="main-menu modern">
@@ -139,6 +140,8 @@
             </div>
         </div>
         <div id="character-screen" class="empty">
+            <button id="painting-tab" class="studio-tab">PAINTING</button>
+            <button id="clothes-tab" class="studio-tab">CLOTHES</button>
             <div id="character-roster" class="panel">
                 <div class="editor-heading">YOUR CHARACTERS</div>
                 <button id="character-new">+ NEW CHARACTER</button>
@@ -148,19 +151,44 @@
             <label id="character-name-label" for="character-name">CHARACTER NAME</label>
             <input id="character-name" type="text" maxlength="32" value="" />
             <character-preview id="character-preview" class="panel"></character-preview>
+            <button id="character-view">SHOW BOX</button>
+            <button id="rotate-left" class="rotate-button">&lt;</button>
+            <button id="rotate-right" class="rotate-button">&gt;</button>
+            <button id="compare-clothes" class="small-action">SHOW EQUIPPED</button>
+            <button id="cancel-try" class="small-action">CANCEL PREVIEW</button>
             <div id="character-empty"></div>
             <div id="character-details" class="panel">
                 <div class="editor-heading">COLORS</div>
-                <div id="base-setting" class="color-setting"><label for="base-color">BASE COLOR</label><div id="base-sample" class="color-sample"></div><input id="base-color" type="text" maxlength="7" value="#46B2BE" /><div id="base-palette" class="color-palette"></div></div>
-                <div id="brush-setting" class="color-setting"><label for="brush-color">BRUSH COLOR</label><div id="brush-sample" class="color-sample"></div><input id="brush-color" type="text" maxlength="7" value="#EB4370" /><div id="brush-palette" class="color-palette"></div></div>
-                <div id="face-setting" class="color-setting"><label for="face-color">FACE ICON COLOR</label><div id="face-sample" class="color-sample"></div><input id="face-color" type="text" maxlength="7" value="#121C24" /><div id="face-palette" class="color-palette"></div></div>
+                <button id="toggle-clothes" class="small-action"></button>
+                <div id="base-setting" class="color-setting"><label for="base-color">Base</label><div id="base-sample" class="color-sample"></div><input id="base-color" type="text" maxlength="7" value="#46B2BE" /><div id="base-palette" class="color-palette"></div></div>
+                <div id="brush-setting" class="color-setting"><label for="brush-color">Brush</label><div id="brush-sample" class="color-sample"></div><input id="brush-color" type="text" maxlength="7" value="#EB4370" /><div id="brush-palette" class="color-palette"></div></div>
+                <div id="face-setting" class="color-setting"><label for="face-color">Icon</label><div id="face-sample" class="color-sample"></div><input id="face-color" type="text" maxlength="7" value="#121C24" /><div id="face-palette" class="color-palette"></div></div>
+                <div id="paint-tools">
+                    <button id="tool-brush">Brush</button><button id="tool-erase">Eraser</button><button id="clear-paint">Clear paint</button>
+                    <label for="paint-size">Brush size</label><input id="paint-size" type="range" min="1" max="12" value="4.5" step="0.5" /><span id="size-label"></span>
+                </div>
             </div>
             <div id="faces-panel" class="panel"><div class="editor-heading">FACE ICON</div><div id="face-count">20 ICONS</div><div id="face-options"></div><div id="face-name"></div></div>
-            <div id="paint-hint">LEFT DRAG TO PAINT / RIGHT DRAG TO ROTATE</div>
+            <div id="clothes-panel" class="panel">
+                <div id="clothes-types"></div>
+                <div id="clothes-list"></div>
+                <div id="clothes-details">
+                    <div id="clothes-title"></div><div id="clothes-description"></div>
+                    <div id="clothes-controls">
+                        <button id="equip-item"></button>
+                        <div id="dye-channels"></div>
+                        <div id="dye-sample"></div><input id="clothes-color" type="text" maxlength="7" />
+                        <div id="dye-palette"></div>
+                        <button id="restore-dyes" title="Restore original colors">Reset</button>
+                    </div>
+                </div>
+            </div>
+            <div id="paint-hint"></div>
             <div id="active-character"></div>
             <button id="character-back">BACK TO MENU</button>
             <button id="character-reset">RESET</button>
             <button id="character-use" class="character-primary">USE CHARACTER</button>
+            <button id="character-undo">UNDO</button>
             <button id="character-cancel">CANCEL</button>
             <button id="character-save" class="character-primary">SAVE CHANGES</button>
             <div id="character-status"></div>

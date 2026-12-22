@@ -1,6 +1,8 @@
 #include "mannequin.hpp"
 
 #include "course.hpp"
+#include "player_fists.hpp"
+#include "player_model.hpp"
 
 #include <cmath>
 
@@ -33,6 +35,20 @@ void part(Mesh& mesh, int bone, vec3 color, vec3 a, vec3 b, float top, float bot
 }
 
 } // namespace
+
+Mesh dressedPlayer(const std::filesystem::path& model, const std::filesystem::path& key,
+                   const viewer::PlayerOutfit& outfit) {
+    const viewer::PlayerFistMesh parts(model.empty() ? viewer::playerModel({}, {}) : viewer::loadPlayerSkin(model, key),
+                                       outfit);
+    Mesh mesh;
+    for (const auto* part : {&parts.torso, &parts.arms[0], &parts.arms[1], &parts.open[0], &parts.open[1]}) {
+        for (const auto& v : *part) {
+            const auto color = v.garment.a > 0 ? vec3(v.garment) : shell;
+            mesh.push_back({v.position, color, v.joints, v.weights});
+        }
+    }
+    return mesh;
+}
 
 Mesh mannequin(const std::filesystem::path& model, const std::filesystem::path& key) {
     Mesh mesh;

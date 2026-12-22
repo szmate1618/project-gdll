@@ -1,4 +1,5 @@
 #include "weapon_overlay.hpp"
+#include "../assets/player/work_gloves.hpp"
 #include "melee_grip.hpp"
 #include "renderer.hpp"
 #include "player_body.hpp"
@@ -7,11 +8,55 @@
 #include "physics_world.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <GLFW/glfw3.h>
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iostream>
 #include <set>
 #include <stdexcept>
+
+namespace {
+void checkGloves(const viewer::ViewHands& hands) {
+    using namespace viewer;
+    std::vector<HandVertex> mesh;
+    const glm::vec3 tint(.62f, .8f, .95f);
+    for (const bool left : {true, false}) {
+        if (!(left ? hands.left : hands.right)) continue;
+        auto isolated = hands;
+        (left ? isolated.right : isolated.left).reset();
+        const auto has = [&](glm::vec3 color) {
+            return std::any_of(mesh.begin(), mesh.end(), [&](const HandVertex& v) {
+                return glm::distance(v.color, color * tint) < .0001f;
+            });
+        };
+        for (const auto& style : gloves::styles) {
+            auto outfit = parsePlayerOutfit("longsleeve,elbowpads");
+            outfit.glove = &style;
+            buildHandMesh(mesh, isolated, tint, outfit);
+            for (auto material : {gloves::binding, gloves::canvas, gloves::rubber})
+                if (!has(style.colors[material]))
+                    throw std::runtime_error("Missing or incorrectly tinted first-person glove panel");
+            if (!has(outfit.longSleeve()->color) || !has(outfit.layers[Garment::elbows]->color) ||
+                has({.80f,.56f,.40f}) != style.fingerless)
+                throw std::runtime_error("Incorrect sleeve or fingertip coverage during grip");
+            for (const auto& v : mesh)
+                if (!(glm::length(v.position) < 3 && std::abs(glm::length(v.normal) - 1) < .001f))
+                    throw std::runtime_error("Invalid glove geometry during grip");
+        }
+        auto character = defaultCharacterOutfit();
+        auto& shirt = character[ClothingSlot::Upper];
+        shirt = ClothingItem(*clothingStyle("longsleeve"));
+        shirt.colors[1] = dye(0xffff00);
+        character[ClothingSlot::Hands].colors = {dye(0xff0000), dye(0x00ff00), dye(0x0000ff)};
+        buildHandMesh(mesh, isolated, tint, fitOutfit(character));
+        if (!has({1,1,0}) || !has({1,0,0}) || !has({0,1,0}) || !has({0,0,1}))
+            throw std::runtime_error("First-person grips must preserve the character's sleeve and three glove dyes");
+        buildHandMesh(mesh, isolated, tint, parsePlayerOutfit("tshirt"));
+        if (!has({.80f,.56f,.40f}) || !has(parsePlayerOutfit("tshirt").layers[Garment::shirt]->color))
+            throw std::runtime_error("Missing short sleeve or bare hand during grip");
+    }
+}
+} // namespace
 
 int main(int argc, char** argv) {
     const int width = argc > 3 ? std::stoi(argv[2]) : 800;
@@ -246,6 +291,7 @@ int main(int argc, char** argv) {
         for (std::size_t slot=0; slot<viewer::equipmentSlotCount; ++slot) {
             if (slot==viewer::handlingSlot || slot==viewer::punchSlot) continue;
             const auto* item = slot==viewer::craftedSlot ? &custom : nullptr;
+            checkGloves(viewer::weaponHands(slot,glm::mat4(1),0,item));
             const auto bare = render(slot,{},"model",item);
             const auto held = withHands(slot,{},"held",item);
             if (held.second <= bare.second || held.first == bare.first)
@@ -293,6 +339,7 @@ int main(int argc, char** argv) {
             return result;
         };
         const auto open = handling({},"open");
+        checkGloves(viewer::handlingHands({}, glm::mat4(1)));
         if (open == handling({},"left-only",true))
             throw std::runtime_error("A lowered weapon must free only the left hand");
         viewer::HandContacts grab;
@@ -300,6 +347,7 @@ int main(int argc, char** argv) {
         const auto reach = handling(grab,"reach");
         if (open == reach) throw std::runtime_error("Object handling did not reach the contact");
         grab.right = viewer::PalmContact{{.14f,-.04f,-.65f},{}};
+        checkGloves(viewer::handlingHands(grab, glm::mat4(1)));
         if (reach == handling(grab,"support")) throw std::runtime_error("Missing second contact");
         const auto hidden = handling(grab,"hidden",false,true);
         for (std::size_t i=3;i<hidden.size();++i)

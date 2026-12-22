@@ -3,7 +3,10 @@ PLAYER MODEL AND ANIMATION
 Low Poly Human (Human+LowPoly1), CGTrader
 https://www.cgtrader.com/free-3d-models/character/man/low-poly-human-14e42a91-2872-4de6-93f7-b83aef1e7bf3
 The game scales and binds the mesh to its player skeleton and embeds the
-prepared geometry in the executable.
+prepared geometry in the executable. The project's Python clothing generator
+fits gloves and garments to this mesh and builds hats from simple oval
+sections. First-person grips use procedural hand geometry and the same
+clothing palettes.
 
 Seven retargeted clips from the Quaternius Universal Animation Library
 via the KinemIQ v1.0 GLB collection (CC0 1.0)

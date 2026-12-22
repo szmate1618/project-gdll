@@ -106,7 +106,8 @@ The shared setup UI is in [host-game.rcss](../ui/host-game.rcss),
 
 ## Characters
 
-Choose **Characters** (key **4**) to open the roster beside the existing editor.
+Choose **Characters** (key **4**) to open the roster. Select a character
+on the left, then switch between **Painting** and **Clothes** above the preview.
 
 With no character selected, the editor is a blank clickable area: click anywhere
 inside it to start a new character, or use **New character** in the roster.
@@ -131,13 +132,39 @@ Both Classic and Modern styles support the same workflow:
   folder. It removes the current row without deleting the file. Retiring the
   active character clears the game selection; choose another before playing.
 
-**Base color**, **Brush color**, and **Face icon color** have preset swatches
-and RGB hex fields. Choose any of the [20 face stamps](../gui/character-faces.json).
-**Left drag** paints on the 0.6 × 1.8 × 0.4 metre box; **right drag** rotates it.
-The 4.5 cm sphere brush wraps across edges. Base/icon changes preserve painting
-through one independent paint image per side. Brush color affects new painting.
-**Reset** clears paint and restores the default colors and first icon, retaining
-the name. The reset is a draft change until Save.
+**Clothes** has six slots. Choose Head, Face, Upper body, Hands, Lower body
+or Feet. Scroll the illustrated list and click an item to try it on. Drag on
+the model to turn it, or use the arrow buttons. **Show equipped** compares
+the trial with your current outfit. **Cancel preview** ends the trial.
+
+- **Equip**, double-click a row or drag the row onto the player to wear it.
+  Each item replaces just its own slot. A cap and a face covering can coexist.
+  Click the equipped row and choose **Remove** to empty its slot.
+- Select a primary, secondary or tertiary color where available. Each button
+  names the part it changes. Pick a swatch or type a six-digit RGB hex value.
+  **Reset** beside the swatches restores this item's original colors.
+- Trying on clothes leaves the draft unchanged until you equip them. Editing
+  colors on an equipped item changes the draft immediately. **Undo** reverses
+  recent edits. **Save changes** stores only the equipped items and their
+  colors, along with the character's name, face and paint.
+
+In **Painting**, Base, Brush and Icon have independent swatches and RGB hex
+fields. Choose any of the [20 face stamps](../gui/character-faces.json).
+**Left drag** paints on visible skin and **right drag** rotates the preview.
+The ring shows the brush radius, adjustable from 1 to 12 cm. Strokes wrap
+across texture seams. **Eraser** reveals the original base and icon.
+**Clear paint** removes all strokes. **Hide clothes** lets you paint underneath
+without removing equipment. **Show clothes** restores the dressed preview.
+
+**Show box** opens the original 0.6 × 1.8 × 0.4 metre canvas, including areas
+hidden by clothing. **Show model** returns to the player. Both views edit the
+same six images. Switching views does not change the draft or save it.
+Existing saves still load. To keep strokes on separate limbs, the model now
+uses the edges of the side images for arms and inner legs. Older strokes can
+look different there. Changing the base or icon preserves paint, and brush
+color affects new strokes.
+In Painting, **Reset** clears paint and restores the default colors and
+first icon, retaining the name and outfit. The reset is a draft change until Save.
 
 **Tab / Shift+Tab** cycle through name and color fields; **Enter/Escape** ends
 field editing. **Ctrl+S** saves and **Ctrl+N** starts a new draft. Escape outside
@@ -151,10 +178,12 @@ Linux and Windows, independent of the launcher's working directory. Development
 builds use `build/multiplayer/userdata/`. The directory is created when needed.
 
 `characters/current/<id>.json` contains each named character's icon, colors and
-six paint layers. `characters/retired/<id>.json` retains retired saves unchanged.
-`characters/library.json` records the active ID. Profile saves use the existing
-versioned JSON format with an optional name, compact painted-pixel runs and
-validated atomic replacement. The library selection has its own versioned schema.
+six paint layers plus an `outfit` object in profile version 2. Each equipped
+slot stores a stable garment ID and one to three RGB triples in channel order.
+An empty object means all six slots are empty. Version 1 saves open with work
+gloves. Saving uses compact painted-pixel runs and validated atomic replacement.
+`characters/retired/<id>.json` retains retired saves unchanged.
+`characters/library.json` records the active ID in its own versioned schema.
 
 On first opening, a valid old `character.json` is copied to
 `characters/current/legacy.json`, named **Survivor** if it had no name, and selected
@@ -174,7 +203,12 @@ save, copy `character.json` into `userdata/` before opening Characters. You can
 also set `GD_CHARACTER_PROFILE` to the old `character.json` path to keep using
 that location. Existing user files are not moved automatically.
 
-Each client uploads its saved appearance once after joining a session. The
+The active character's outfit supplies local first-person clothing, including
+gloves and sleeves. The network still carries only the composed face and paint
+textures. Other clients use their own [local clothing setting](../assets/player/README.md#player-clothing)
+for remote models. Clothing has no effect on inventory or collision.
+
+Each client uploads its saved textures once after joining a session. The
 server validates and retains it for the active player, distributes it to every
 connected client, and sends existing appearances to late arrivals. It removes
 cached appearances on disconnect. Save before starting/joining to use the latest
@@ -201,11 +235,15 @@ Clients publish a complete validated appearance together, so a partial transfer
 keeps the existing placeholder. Upload ownership comes from the joined
 session connection, and clients cannot change another player's appearance.
 The appearance is cosmetic and is separate from collision and map fingerprints.
-Protocol 28 requires matching rebuilt clients and servers. The RmlUi binding lives in
-[character_editor.cpp](client/character_editor.cpp), with styles in
-[character-editor.rcss](../ui/character-editor.rcss). Painting and compositing
-remain in `CharacterCanvas`; profile serialization lives in `character_profile` and collection/selection handling
-lives in `character_library`. The embedded preview is in `character_preview`.
+The RmlUi controls live in [character_editor.cpp](client/character_editor.cpp)
+and [clothes_view.cpp](client/clothes_view.cpp), with styles in
+[character-editor.rcss](../ui/character-editor.rcss) and
+[character-clothes.rcss](../ui/character-clothes.rcss). [character_mesh.cpp](client/character_mesh.cpp)
+shares the fitted mesh and texture coordinates with the game. [character_paint.cpp](client/character_paint.cpp)
+picks visible triangles and maps the brush onto `CharacterCanvas`, which
+composites the layers. Profile serialization lives in `character_profile` and
+collection/selection handling lives in `character_library`. The embedded
+preview is in `character_preview`.
 
 Prepare the faces with `.venv/bin/python tools/prepare_hud_icons.py`; this reuses
 the cached, fingerprint-checked HUD icon archive. Linux and Windows client

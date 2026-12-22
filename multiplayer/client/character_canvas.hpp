@@ -30,8 +30,13 @@ public:
     Color base() const { return base_; }
     Color brush() const { return brush_; }
     Color ink() const { return ink_; }
+    float radius = brushRadius;
+    bool eraser = false;
+    void clearPaint();
     void reset(); // Clear painting and restore default colors; retain the icon.
     bool paint(glm::vec3 center);
+    // Both the box brush and the projected player brush write this same layer.
+    bool paintTexel(int face, int x, int y);
     const std::array<viewer::ImageData, faceCount>& images() const { return images_; }
     const std::array<viewer::ImageData, faceCount>& painting() const { return painting_; }
     void restorePainting(const std::array<viewer::ImageData, faceCount>& painting);
@@ -41,6 +46,7 @@ private:
     std::array<viewer::ImageData, faceCount> images_;
     std::array<viewer::ImageData, faceCount> painting_;
     std::optional<viewer::ImageData> icon_;
+    std::vector<std::uint8_t> unpaintedFront_;
     Color base_ = baseColor, brush_ = paintColor, ink_ = faceColor;
 };
 }

@@ -38,7 +38,7 @@ def check_credits(package):
     for name in ("hud-backdrop.vert", "hud-backdrop.frag", "hud-backdrop-update.vert", "hud-backdrop-update.frag"):
         if not (package / "ui" / name).is_file():
             raise RuntimeError("Package is missing adaptive HUD resource " + name)
-    for name in ("main-menu.rml", "main-menu.rcss", "main-menu-classic.rcss", "main-menu-modern.rcss", "fonts/menu-pixel.ttf", "character-editor.rcss", "host-game.rcss"):
+    for name in ("main-menu.rml", "main-menu.rcss", "main-menu-classic.rcss", "main-menu-modern.rcss", "fonts/menu-pixel.ttf", "character-editor.rcss", "character-clothes.rcss", "host-game.rcss"):
         if not (package / "ui" / name).is_file():
             raise RuntimeError("Package is missing main menu resource " + name)
     for name in ("IBMPlexSans-Regular.ttf", "IBMPlexSansCondensed-Medium.ttf", "IBMPlexMono-Regular.ttf"):
@@ -59,6 +59,10 @@ def check_credits(package):
     for name in ("character_creation.vert", "character_creation.frag"):
         if not (package / "multiplayer/client" / name).is_file():
             raise RuntimeError("Package is missing character preview shader " + name)
+    editor = (package / "ui/main-menu.rml").read_text(encoding="utf-8")
+    for control in ("character-view", "painting-tab", "clothes-tab", "clothes-types", "clothes-list", "clothes-color"):
+        if f'id="{control}"' not in editor:
+            raise RuntimeError("Packaged character editor is missing " + control)
     for name in ("equipment.toml", "backpacks.toml", "loadout.toml"):
         if not (package / "storage" / name).is_file():
             raise RuntimeError("Package is missing storage resource " + name)
@@ -166,12 +170,18 @@ def main():
                     inventory.write_bytes(original)
                 if args.graphics:
                     screenshot = destination / "frame.ppm"
+                    # The complete outfit must be available from the installed
+                    # binary without Python, loose patterns or a local rig.
+                    outfit = "fingerless,longsleeve,jeans,socks,balaclava,beret,kneepads,elbowpads"
                     rendered = subprocess.run([client, *common, "--hidden", "--seconds", "1", "--screenshot", screenshot],
-                                              cwd=destination, capture_output=True, text=True, timeout=30, env=environment)
+                                              cwd=destination, capture_output=True, text=True, timeout=30,
+                                              env=dict(environment, GD_PLAYER_OUTFIT=outfit))
                     if rendered.returncode or not screenshot.is_file() or "OpenGL renderer:" not in rendered.stdout:
                         raise RuntimeError("Packaged graphical client failed:\n" + rendered.stdout + rendered.stderr)
                     if "Using the standard player body" in rendered.stderr:
                         raise RuntimeError("Packaged player model failed to load:\n" + rendered.stderr)
+                    if "Player outfit: " + outfit not in rendered.stderr:
+                        raise RuntimeError("Packaged player outfit unavailable:\n" + rendered.stderr)
                     # A broken relocated package must not silently load the
                     # development checkout's copy of a missing model.
                     for model in (package / "assets/weapons/pistol.glb", grip):

@@ -20,7 +20,7 @@ def check_contents(package):
         "assets/crafting/grip_hand.glb", "assets/crafting/grip_hand/README.md", "assets/crafting/grip_hand/LICENSE.txt",
         "shaders/grip.vert", "shaders/grip.frag",
         "ui/main-menu.rml", "ui/main-menu.rcss", "ui/main-menu-classic.rcss", "ui/main-menu-modern.rcss",
-        "ui/fonts/menu-pixel.ttf", "ui/character-editor.rcss", "ui/host-game.rcss",
+        "ui/fonts/menu-pixel.ttf", "ui/character-editor.rcss", "ui/character-clothes.rcss", "ui/host-game.rcss",
         "ui/fonts/plex/IBMPlexSans-Regular.ttf", "ui/fonts/plex/IBMPlexSansCondensed-Medium.ttf",
         "ui/fonts/plex/IBMPlexMono-Regular.ttf", "licenses/IBM-Plex.txt",
         "credits/assets/FONTS.txt", "credits/assets/IBM_PLEX_OFL.txt",
@@ -48,6 +48,10 @@ def check_contents(package):
     faces = json.loads((package / "gui/character-faces.json").read_text())["icons"]
     if len(faces) != 20:
         raise RuntimeError("Character creation requires the 20 selected face stamps")
+    editor = (package / "ui/main-menu.rml").read_text(encoding="utf-8")
+    for control in ("character-view", "painting-tab", "clothes-tab", "clothes-types", "clothes-list", "clothes-color"):
+        if f'id="{control}"' not in editor:
+            raise RuntimeError("Packaged character editor is missing " + control)
     for name in faces:
         if not (package / "data/assets/game-icons/character-faces" / (name + ".png")).is_file():
             raise RuntimeError("Package is missing character face " + name)

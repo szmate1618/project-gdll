@@ -20,7 +20,8 @@ struct Options {
     int frames = 0;
     Replay replay = Replay::none;
     viewer::PlayerLocomotion::Selection selection = viewer::PlayerLocomotion::Selection::matched;
-    bool contacts = true, record = false, debug = false;
+    std::optional<viewer::PlayerOutfit> outfit;
+    bool contacts = true, record = false, debug = false, portrait = false;
 };
 
 Options parse(int argc, char** argv) {
@@ -30,7 +31,10 @@ Options parse(int argc, char** argv) {
         if (option == "--mannequin" && i + 2 < argc) {
             result.model = argv[++i];
             result.key = argv[++i];
-        } else if (option == "--replay") result.replay = Replay::course;
+        } else if (option == "--gloves") result.outfit = viewer::parsePlayerOutfit("work");
+        else if (option == "--outfit" && i + 1 < argc) result.outfit = viewer::parsePlayerOutfit(argv[++i]);
+        else if (option == "--portrait") result.portrait = true;
+        else if (option == "--replay") result.replay = Replay::course;
         else if (option == "--directions") result.replay = Replay::directions;
         else if (option == "--curves") result.replay = Replay::curves;
         else if (option == "--transitions") result.replay = Replay::transitions;
@@ -54,8 +58,8 @@ Options parse(int argc, char** argv) {
             if (result.frames <= 0) throw std::invalid_argument("Expected a positive frame count");
             result.record = true;
             if (result.replay == Replay::none) result.replay = Replay::course;
-        } else throw std::invalid_argument("Usage: player_locomotion_demo [--mannequin FILE.gdr KEY] "
-                                           "[--debug] [--no-contacts] [--blend-only|--no-inertia] [--replay|--directions|--curves|"
+        } else throw std::invalid_argument("Usage: player_locomotion_demo [--mannequin FILE.gdr KEY] [--gloves|--outfit ITEM,...] "
+                                           "[--portrait] [--debug] [--no-contacts] [--blend-only|--no-inertia] [--replay|--directions|--curves|"
                                            "--transitions|--diagonals|--interruptions|--turns|--stairs|--stops|--stances|--vault|--traversal|--ledge|--terrain|--carry] [--record FRAMES]");
     }
     return result;
@@ -194,9 +198,16 @@ void run(GLFWwindow* window, const Options& options) {
     const viewer::PlayerGaits clips(VIEWER_PLAYER_GAITS);
     viewer::PlayerLocomotion motion(clips, options.selection);
     const viewer::PlayerGround ground(world, &locomotion::stairs());
-    locomotion::Display display(locomotion::course(true), locomotion::mannequin(options.model, options.key));
+    const auto body = options.outfit ? locomotion::dressedPlayer(options.model, options.key, *options.outfit) :
+                                       locomotion::mannequin(options.model, options.key);
+    locomotion::Display display(locomotion::course(true), body);
     std::optional<locomotion::DebugOverlay> overlay;
     Controls c;
+    if (options.outfit || options.portrait) {
+        const bool includeHat = options.outfit && options.outfit->hat && !options.portrait;
+        c.distance = includeHat ? 3.18f : 2.85f;
+        c.elevation = 6;
+    }
     c.debug = options.debug;
     c.replay = options.replay;
     c.contacts = options.contacts;
@@ -244,7 +255,7 @@ void run(GLFWwindow* window, const Options& options) {
                 c.replay == Replay::interruptions ? -112.f : c.replay == Replay::transitions ? -120.f :
                 directions || c.replay == Replay::curves ? -165.f : c.replay == Replay::stops ? -108.f :
                 c.replay == Replay::ledge ? -78.f : vault || traversal ? -94.f : c.replay == Replay::stances ? -110.f :
-                c.replay == Replay::course ? -57.f : -18.f;
+                options.portrait ? -135.f : options.outfit ? -160.f : c.replay == Replay::course ? -57.f : -18.f;
             focusY = .9f;
             elapsed = accumulated = 0;
         }
@@ -264,8 +275,8 @@ void run(GLFWwindow* window, const Options& options) {
         const auto offsetBehind = .55f * std::max(0.f, state.posture - 1.f);
         // Leave room for the 360 ms path when sprinting toward the camera.
         const float inspect = c.debug ? 1.f - std::min(state.posture, 1.f) : 0.f;
-        const glm::vec3 focus{player.feet().x - std::cos(body) * offsetBehind, focusY - .42f * inspect,
-                              player.feet().z - std::sin(body) * offsetBehind};
+        glm::vec3 focus{player.feet().x - std::cos(body) * offsetBehind, focusY - .42f * inspect,
+                        player.feet().z - std::sin(body) * offsetBehind};
         // Keep the eye on the approach side until the player clears the high lip.
         const float pan = c.replay == Replay::carry ? -98.f * glm::smoothstep(2.f, 8.5f, elapsed) :
             c.replay == Replay::terrain ? 76.f * (glm::smoothstep(1.7f, 3.8f, elapsed) -
@@ -283,8 +294,6 @@ void run(GLFWwindow* window, const Options& options) {
         const auto offset = glm::vec3(-std::cos(angle) * std::cos(elevation), std::sin(elevation),
                                       -std::sin(angle) * std::cos(elevation));
         const float zoom = state.vault ? 0.f : .9f * std::min(state.posture, 1.f);
-        auto eye = focus + (c.distance + 1.9f * inspect - zoom) * offset;
-        if (const auto hit = world.staticSurface(focus, eye)) eye = hit->point - .08f * offset;
         viewer::PlayerUpperBody upper;
         const float viewYaw = c.replay == Replay::none ? c.yaw : state.bodyYawDegrees;
         upper.yawOffset = std::remainder(viewYaw - motion.pose().torsoYaw, 360.f);
@@ -302,8 +311,13 @@ void run(GLFWwindow* window, const Options& options) {
         }
         std::optional<locomotion::Parcel> parcel;
         if (c.replay == Replay::carry) parcel = locomotion::carryTargets(elapsed, state.feet, upper);
-        const auto vp = display.draw(motion.pose(), viewer::playerSkinMatrices(motion.pose(), upper),
-                                     eye, focus, size, c.contacts, parcel ? &*parcel : nullptr);
+        const auto joints = viewer::playerSkinMatrices(motion.pose(), upper);
+        if (options.portrait)
+            focus = glm::vec3(joints[viewer::playerRig::head] * glm::vec4(0, 1.70f, .066f, 1));
+        const float distance = options.portrait ? .27f * c.distance : c.distance + 1.9f * inspect - zoom;
+        auto eye = focus + distance * offset;
+        if (const auto hit = world.staticSurface(focus, eye)) eye = hit->point - .08f * offset;
+        const auto vp = display.draw(motion.pose(), joints, eye, focus, size, c.contacts, parcel ? &*parcel : nullptr);
         if (c.debug) {
             if (!overlay) overlay.emplace();
             overlay->draw(motion, state, vp, size, c.paused);

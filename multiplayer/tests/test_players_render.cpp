@@ -379,6 +379,31 @@ void riggedPlayers(const std::filesystem::path& screenshot) {
     if (red < 20 || misplaced > 0 || green < 500 || blue < 200)
         throw std::runtime_error("Rigged appearance, face or unpainted player missing or misplaced");
     if (!screenshot.empty()) scene.writeScreenshot(screenshot.string() + "-rig.ppm");
+    // Repaint the same motion sample at close range. The forearm must
+    // change color while the glove keeps its own panels and cuff.
+    viewer::Camera detail;
+    detail.setPosition({.91f, .93f, .39f});
+    detail.setOrientation(-149, -6);
+    scene.render(detail);
+    const auto background = pixels();
+    const auto closeUp = [&] {
+        scene.render(detail, 0, [&] { renderer.draw(detail, {players[1]}, 1, width, height); });
+        return pixels();
+    };
+    const auto original = closeUp();
+    if (!screenshot.empty()) scene.writeScreenshot(screenshot.string() + "-glove.ppm");
+    renderer.setAppearance(3, paint);
+    const auto painted = closeUp();
+    renderer.removeAppearance(3);
+    int preserved = 0;
+    for (std::size_t i = 0; i < original.size(); i += 3) {
+        const auto same = [&](const auto& data) {
+            return std::equal(original.begin() + i, original.begin() + i + 3, data.begin() + i);
+        };
+        if (!same(background) && same(painted)) ++preserved;
+    }
+    if (preserved < 500 || differences(original, painted) < 500)
+        throw std::runtime_error("Character paint must change the arm and leave the glove intact");
     // Same root travel, with opposite injured sides flanking a healthy walker.
     players[0].movement.injuryMovement = {.75f, .5f, 1, .5f};
     players[2].movement.injuryMovement = {.75f, .5f, .5f, 1};

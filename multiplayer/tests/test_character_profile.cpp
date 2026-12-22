@@ -99,12 +99,22 @@ void check(const std::filesystem::path& path) {
             require(appearance.rgb[offset++] == side.rgba[pixel + channel], "Session upload differs from the saved editor appearance");
     multiplayer::CharacterLibrary collection(path);
     auto other = replaced; other.setBaseColor({9,8,7,255});
-    const auto selected = collection.save("", "Another survivor", other, "smitten");
+    viewer::CharacterOutfit outfit;
+    for (const auto* key : {"baseballcap", "balaclava", "summit", "fingerless", "jeans", "socks"}) {
+        const auto& style = *viewer::clothingStyle(key);
+        auto& item = outfit[style.slot];
+        item = viewer::ClothingItem(style);
+        for (int i = 0; i < style.channels(); ++i)
+            item.colors[i] = viewer::dye(0x0010ff + 0x010000 * i + unsigned(style.slot) * 0x100);
+    }
+    const auto selected = collection.save("", "Another survivor", other, "smitten", outfit);
     require(multiplayer::loadSavedCharacterAppearance(root, path).rgb == appearance.rgb,
             "Saving a different character must not change the appearance uploaded for a session");
     collection.use(selected.id);
     std::string sessionName;
-    const auto nextSession = multiplayer::loadSavedCharacterAppearance(root, path, &sessionName);
+    std::optional<viewer::CharacterOutfit> sessionOutfit;
+    const auto nextSession = multiplayer::loadSavedCharacterAppearance(root, path, &sessionName, &sessionOutfit);
+    require(sessionOutfit && *sessionOutfit == outfit, "The active session must load all six equipped items and dyes");
     require(sessionName == "Another survivor", "Guard alerts must use the selected roster character's name");
     const auto backCorner = std::size_t(256 * 256 * 3);
     require(nextSession.rgb[backCorner] == 9 && nextSession.rgb[backCorner + 1] == 8 && nextSession.rgb[backCorner + 2] == 7,
@@ -119,7 +129,20 @@ void check(const std::filesystem::path& path) {
         try { multiplayer::loadCharacterProfile(path, replaced, id); } catch (const std::exception&) { failed = true; }
         require(failed && id == "preserved" && replaced.base() == restored.base(), "Invalid profiles must not partially mutate the destination");
     };
-    document["version"] = 2; reject();
+    document["version"] = 1;
+    document.erase("outfit");
+    std::ofstream(path) << document.dump();
+    viewer::CharacterOutfit old;
+    require(multiplayer::loadCharacterProfile(path, replaced, id, nullptr, &old) && old == viewer::defaultCharacterOutfit(),
+            "Version one profiles must load with work gloves");
+    multiplayer::saveCharacterProfile(path, replaced, id, "Empty", {});
+    require(multiplayer::loadCharacterProfile(path, replaced, id, nullptr, &old) && old == viewer::CharacterOutfit{},
+            "Removing the last garment must not re-equip the default on reload");
+    document = valid; document["version"] = 3; reject();
+    document = valid; document.erase("outfit"); reject();
+    document = valid; document["outfit"]["hands"]["id"] = "jeans"; reject();
+    document = valid; document["outfit"]["hands"]["colors"][0][1] = 256; reject();
+    document = valid; document["outfit"]["hands"]["colors"].erase(1); reject();
     document = valid; document["base"][0] = -1; reject();
     document = valid; document["paint"][0] = nlohmann::json::array({{65535, 2, 1, 2, 3}}); reject();
     document = valid; document["paint"][0] = {{0, 4, 1, 2, 3}, {2, 4, 1, 2, 3}}; reject();
