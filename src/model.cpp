@@ -438,7 +438,8 @@ void readMaterialsAndImages(const tinygltf::Model& source, Model& output) {
             // Preferred floors for wire/railing. Upload also checks the actual
             // averaged opacity so differently spaced posts stay transparent.
             if (material.name == "fence_chain_link") result.minifiedAlphaCutoff = 0.2f;
-            if (material.name == "fence_metal") result.minifiedAlphaCutoff = 0.3f;
+            if (material.name == "fence_metal" || material.name == "bridge_handrail")
+                result.minifiedAlphaCutoff = 0.3f;
             if (material.name == "guardrail_metal") result.minifiedAlphaCutoff = 0.3f;
         }
         output.materials.push_back(result);

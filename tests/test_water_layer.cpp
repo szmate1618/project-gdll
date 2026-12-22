@@ -37,17 +37,21 @@ viewer::CollisionWorld publishedRoads(const viewer::Model& town) {
 }
 
 void checkApproaches(const viewer::Model& model, const viewer::CollisionWorld& roads, const viewer::CollisionWorld& world) {
+    const auto paved = publishedRoads(model);
     const auto supported = [&](glm::vec2 p, float thickness) {
-        const auto skin = roads.groundAt(p.x, p.y, -1, 1);
+        const auto skin = paved.groundAt(p.x, p.y, -1, 1);
         const auto deck = world.walkingGroundAt(p.x, p.y, -.1f, .1f);
         require(skin && deck && std::abs(skin->height - deck->height - .008f) < .001f,
-                "Original road or path has no backing at its published height");
+                "Road or path has no backing at its published height");
         const auto underside = world.staticSurface({p.x, -1, p.y}, {p.x, .1f, p.y});
         require(underside && std::abs(deck->height - underside->point.y - thickness) < .001f,
                 "Wrong concrete thickness at a crossing approach");
     };
-    // The car road widens from 6 to 8 m on an independently mapped way.
-    for (float z : {-3.95f, 0.f, 3.95f}) supported({2, z}, .60f);
+    // The west road is 6 m wide and the east road is 8 m. Both the paving
+    // and solid slab must accommodate the wider approach across the water.
+    require(!roads.groundAt(-1, 3.95f, -1, 1), "Fixture west road should be narrower than the bridge");
+    for (float x : {-2.f, 0.f, 2.f})
+        for (float z : {-3.95f, 0.f, 3.95f}) supported({x, z}, .60f);
     // A cycleway turns onto a wider gravel footway halfway up the east bank.
     const glm::vec2 side = glm::normalize(glm::vec2(5, 3));
     for (float width : {-1.18f, 0.f, 1.18f}) supported(glm::vec2(2.5f, 25.5f) + width * side, .30f);
@@ -56,7 +60,7 @@ void checkApproaches(const viewer::Model& model, const viewer::CollisionWorld& r
     // of the wider gravel path. Physics still comes from the slab beneath it.
     const glm::vec2 seam(1.2f, 28.35f);
     require(!roads.groundAt(seam.x, seam.y, -1, 1), "Fixture must have a gap between the original way ends");
-    const auto finish = publishedRoads(model).groundAt(seam.x, seam.y, -1, 1);
+    const auto finish = paved.groundAt(seam.x, seam.y, -1, 1);
     const auto backing = world.walkingGroundAt(seam.x, seam.y, -.1f, .1f);
     require(finish && backing && std::abs(finish->height - backing->height - .008f) < .001f,
             "The path joint lacks its pavement or its concrete backing");
@@ -85,6 +89,36 @@ void checkBankEdge() {
             viewer::waterBankProfile(dry, edge, old, bank).empty(), "Bank plane extended past its triangle");
 }
 
+void checkHandrails(const viewer::Model& model, const viewer::CollisionWorld& world) {
+    bool green = false, open = false;
+    for (const auto& draw : model.draws) {
+        if (draw.name.rfind("bridge_handrails_", 0) != 0) continue;
+        const auto& material = model.materials.at(model.primitives.at(draw.primitive).material);
+        require(draw.fence && material.alphaMode == "MASK" && material.doubleSided && material.minifiedAlphaCutoff > 0,
+                "Bridge handrail lost its two-sided fence mask");
+        const auto& pixels = model.images.at(model.textures.at(material.baseColorTexture).image).rgba;
+        for (std::size_t i = 0; i < pixels.size(); i += 4) {
+            if (pixels[i + 3] == 0) open = true;
+            else if (pixels[i + 1] > pixels[i] && pixels[i + 1] > pixels[i + 2] && pixels[i + 1] < 100) green = true;
+        }
+    }
+    require(green && open, "Missing dark green paint or openings on the bridge railing");
+    struct Span { float z, width; };
+    for (float side : {-1.f, 1.f}) {
+        // Check the thin strip outside the walking surface on both kinds of span.
+        for (const auto& [z, width] : {Span{0, 4}, Span{-22, 1}}) {
+            auto clear = [&](float y) {
+                return world.lineOfSight({-2, y, z + side * width}, {-2, y, z + side * (width + .3f)});
+            };
+            require(!clear(.02f) && !clear(1.05f), "Deck edge missing its handrail");
+            require(clear(1.15f) && clear(-1), "Handrail floats or obstructs the channel");
+        }
+        const auto stop = viewer::moveZombieBody({0, 0, 0}, {0, 0, side * 6}, world);
+        require(side * stop.feet.z > 3.5f && side * stop.feet.z < 4.3f && std::abs(stop.feet.y) < .02f,
+                "Zombie could leave the bridge through a railing or could not reach its edge");
+    }
+}
+
 void checkBarriers(const viewer::Model& model, const viewer::CollisionWorld& world) {
     // Both endpoints of the long fence are on dry land. Its middle must reach
     // the streambed, including changes in slope between the original posts.
@@ -107,6 +141,16 @@ void checkBarriers(const viewer::Model& model, const viewer::CollisionWorld& wor
         const float y = floor->height + .6f;
         require(world.lineOfSight({x, y, -40.05f}, {x, y, -39.95f}) == (x == -4),
                 "Fitting the fence changed the mapped gate opening");
+    }
+    // The fence climbs the steep bank in the last 15 cm before the path gate.
+    for (float x : {1.70f, 1.76f, 1.83f, 1.87f, 3.33f, 3.37f}) {
+        const auto floor = world.groundAt(x, -75, -5, 1, true);
+        require(floor.has_value(), "Missing steep bank below gate");
+        for (float h : {.02f, 1.48f, 1.52f}) {
+            const float y = floor->height + h;
+            const bool clear = world.lineOfSight({x, y, -75.02f}, {x, y, -74.98f});
+            require(clear == (h > 1.5f || (x > 1.85f && x < 3.35f)), "Fence skipped the bank lip or blocked the path");
+        }
     }
     // This rail runs off the side of a slab. Probe across it on each side of
     // the edge, including the air above the bed and below the slab.
@@ -144,7 +188,8 @@ int main(int argc, char** argv) try {
     const auto fence = std::find_if(model.draws.begin(), model.draws.end(), [](const auto& d) { return d.fence; });
     require(fence != model.draws.end(), "Missing fixture fence");
     auto dryFence = *fence;
-    dryFence.transform[3].z += 100;
+    // Keep even the panel at z = -75 beyond the south end of the creek.
+    dryFence.transform[3].z += 142;
     const auto dryIndices = model.primitives.at(dryFence.primitive).indices;
     model.draws.push_back(dryFence);
     viewer::TreeLayer trees;
@@ -168,9 +213,10 @@ int main(int argc, char** argv) try {
             "Tree roots or their visibility bounds floated above the creek");
     viewer::CollisionWorld world(model);
     checkApproaches(model, roads, world);
+    checkHandrails(model, world);
     checkBarriers(model, world);
     struct Deck { float z, thickness, halfWidth; };
-    for (const auto& [z, thickness, halfWidth] : {Deck{0, .60f, 3.30f}, Deck{-22, .30f, 1.15f}}) {
+    for (const auto& [z, thickness, halfWidth] : {Deck{0, .60f, 4.30f}, Deck{-22, .30f, 1.15f}}) {
         const auto column = world.waterColumn(0,z);
         require(column && std::abs(column->depth()-.35f) < .02f && glm::length(column->surface.current) > .4f,
                 "Missing mapped current or bed under a crossing");
@@ -194,6 +240,38 @@ int main(int argc, char** argv) try {
     require(underBoth.y < -2.9f, "Zombie climbed onto an overhead crossing");
     require(std::abs(walk(underBoth, {-15, -32}, world).y) < .02f, "Zombie failed to exit on the other bank");
     require(std::abs(walk({-15, 0, 0}, {15, 0}, world).y) < .02f, "Road crossing is impassable");
+
+    // The path overlaps the mapped wet edge by 15 cm. Hold the full path
+    // on dry ground, steepen only that side, and leave the open bank usable.
+    for (const auto& face : world.staticFaces({1.9f, -1, -85}, {3.3f, 1, -60}, false))
+        require(!face.hardSurface, "Parallel path received a bridge slab");
+    for (float z = -85; z <= -60; z += 1) {
+        for (float x : {1.86f, 2.6f, 3.34f}) {
+            const auto path = roads.groundAt(x, z, -1, 1);
+            const auto ground = world.walkingGroundAt(x, z, -5, 1);
+            require(path && ground && ground->terrain && std::abs(path->height - ground->height) < .002f,
+                    "Path floats above the bank");
+        }
+        const auto channel = world.waterColumn(0, z);
+        const auto wall = world.groundAt(1.5f, z, -5, 1);
+        const auto dry = world.walkingGroundAt(4, z, -5, 1);
+        require(channel && std::abs(channel->depth() - .35f) < .02f && wall && wall->height < -2.6f,
+                "Parallel path dammed or displaced the creek");
+        require(dry && std::abs(dry->height) < .002f, "Trench continued behind the path");
+    }
+    const auto creek = walk({-12, 0, -70}, {0, -70}, world);
+    require(creek.y < -2.9f && std::abs(walk(creek, {-12, -70}, world).y) < .05f,
+            "Zombie cannot exit on the open bank");
+    require(std::abs(walk({2.6f, 0, -60}, {2.6f, -85}, world).y) < .005f,
+            "Zombie cannot follow the bank path");
+    viewer::FPSController walker;
+    require(walker.spawn({2.6f, 2, -60}, world), "Player could not spawn on the trail");
+    viewer::FPSInput along;
+    along.forward = 1;
+    along.yawDegrees = -90;
+    for (int i = 0; i < 1200 && walker.feet().z > -85; ++i)
+        walker.update(walker.config().fixedDt, along, world);
+    require(walker.feet().z <= -85 && std::abs(walker.feet().y) < .005f, "Player could not follow the trail");
 
     viewer::FPSController player;
     require(player.spawn({23, 1, 6}, world), "Player could not enter the shallow ditch");

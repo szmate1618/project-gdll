@@ -75,7 +75,8 @@ def _material(style: str, spacing: float) -> PBRMaterial:
     )
 
 
-def _panels(line, elevation, spacing, height, style, material):
+def fence_panels(line, elevation, spacing, height, style, material, *, skirt=.05):
+    """Make a continuous strip with a post repeat measured along the line."""
     xy, distances = sample_terrain_line(line, elevation)
     # Clipping can leave a final slope crossing only micrometres from an
     # endpoint. A vertical panel needs distinct horizontal float32 positions;
@@ -91,13 +92,13 @@ def _panels(line, elevation, spacing, height, style, material):
     vertices = np.repeat(profile, 2, axis=0)
     vertices[1::2, 2] += height
     # A small buried skirt prevents float32 seams exposing a gap at ground.
-    vertices[::2, 2] -= .05
+    vertices[::2, 2] -= skirt
     lower = np.arange(len(profile) - 1) * 2
     faces = np.vstack((np.column_stack((lower, lower + 2, lower + 3)),
                        np.column_stack((lower, lower + 3, lower + 1))))
     uv = np.column_stack((np.repeat(distances / spacing, 2),
-                          np.tile([-.05 / .25, height / .25] if style == "chain_link"
-                                  else [-.05 / height, 1], len(profile))))
+                          np.tile([-skirt / .25, height / .25] if style == "chain_link"
+                                  else [-skirt / height, 1], len(profile))))
     return trimesh.Trimesh(vertices=vertices, faces=faces, process=False,
                            visual=TextureVisuals(uv=uv, material=material))
 
@@ -149,7 +150,7 @@ def add_fences(scene: trimesh.Scene, features: list, elevation, config: dict) ->
                 continue
             if style not in material_cache:
                 material_cache[style] = _material(style, spacing)
-            mesh = _panels(line, elevation, spacing, height, style, material_cache[style])
+            mesh = fence_panels(line, elevation, spacing, height, style, material_cache[style])
             groups[style].append(mesh)
             sources[style].add(str(feature.get("id", "unknown")))
             segments += 1

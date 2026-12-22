@@ -10,10 +10,12 @@ import trimesh
 from trimesh.visual.material import PBRMaterial
 from trimesh.visual.texture import TextureVisuals
 
+from .bridge_handrails import add_handrails
 from .crossing_pavement import add_crossing_pavement
 from .glb import pack_glb, read_glb
 from .osm_water import parse_water
 from .tree_map import load_tree_map
+from .water_banks import fit_banks
 from .water_crossings import crossing_decks, crossing_footprints, deck_meshes
 from .water_features import water_profiles
 from .water_surface import surface_meshes
@@ -70,8 +72,6 @@ def prepare_water(map_path, config, payload, roads, rails, provenance, output=No
     scene = trimesh.Scene(base_frame="local_meters")
     xyz, faces, published = published_terrain(map_path)
     removed, patch = carve_terrain(terrain, xyz, faces, waters)
-    if patch is not None:
-        scene.add_geometry(patch, geom_name="water_terrain_patch", node_name="water_terrain_patch")
     routes = [*roads, *rails]
     # Existing towns can have a different published overlay offset from the
     # current generator settings, including a translated road mesh.
@@ -84,7 +84,11 @@ def prepare_water(map_path, config, payload, roads, rails, provenance, output=No
         decks, routes, terrain, patch, route_settings, frame["clip"],
         published_path_bridge_width=published.get("roads", {}).get("path_bridge_width_m"),
     )
+    patch = fit_banks(patch, terrain, waters, routes, route_settings, supports, paving)
+    if patch is not None:
+        scene.add_geometry(patch, geom_name="water_terrain_patch", node_name="water_terrain_patch")
     concrete, _ = _batches(scene, deck_meshes(supports, terrain), "bridge_slab", [154, 150, 139, 255])
+    handrails = add_handrails(scene, supports, patch, terrain, routes, route_settings, paving)
     pavement = add_crossing_pavement(scene, paving, terrain)
     stats = {
         "water_features": len(waters),
@@ -92,13 +96,14 @@ def prepare_water(map_path, config, payload, roads, rails, provenance, output=No
         "surface_triangles": surface,
         "surface_batches": batches,
         "concrete_triangles": concrete,
+        "handrail_triangles": handrails,
         "pavement_triangles": pavement,
         "replaced_triangles": len(removed),
         "bed_triangles": len(patch.faces) if patch is not None else 0,
     }
     metadata = {
         "schema": "godollo.water",
-        "version": 2 if pavement else 1,
+        "version": 3 if handrails else 2 if pavement else 1,
         "map_sha256": info["map_sha256"],
         "source": provenance,
         "terrain_face_count": len(faces),

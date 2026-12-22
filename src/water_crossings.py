@@ -9,13 +9,13 @@ from shapely import STRtree
 from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
-from .crossing_pavement import PAVEMENT_CLEARANCE, collect_ends, missing_joints, widened_path_bridges
+from .crossing_pavement import PAVEMENT_CLEARANCE, bridge_pavement, collect_ends, missing_joints
 from .osm import RAILWAY_TYPES
 from .roads import PATHS, PATH_BRIDGE_WIDTH_M, ROAD_WIDTHS, parse_width, road_footprint, road_surface, road_width
 from .terrain_surfaces import geometry_parts, surface_mesh
 
 
-def _dimensions(tags, config):
+def route_dimensions(tags, config):
     highway = tags.get("highway")
     rail = tags.get("railway") in RAILWAY_TYPES
     if not rail and highway not in ROAD_WIDTHS:
@@ -31,7 +31,7 @@ def _dimensions(tags, config):
     return width, thickness, extra, float(settings.get("offset_m", 0.001)) - PAVEMENT_CLEARANCE
 
 
-def _can_span(tags):
+def can_span(tags):
     return tags.get("tunnel", "no") == "no" and tags.get("ford", "no") == "no"
 
 
@@ -42,6 +42,43 @@ def _direction(line, at):
     vector = np.array([b.x - a.x, b.y - a.y])
     length = np.linalg.norm(vector)
     return vector / length if length > 0.001 else None
+
+
+def _span(route, width, rect, ends):
+    """Follow both ends of a crossing through way splits to the first approaches."""
+    members = {route["id"]}
+    pending = [(route, 0), (route, -1)]
+    while pending:
+        current, end = pending.pop()
+        line = current["geometry"]
+        node = line.coords[end]
+        # A long through road can meet a much wider road far from the stream.
+        if current["tags"].get("bridge", "no") == "no" and not rect.covers(Point(node)):
+            continue
+        outgoing = _direction(line, Point(node))
+        if outgoing is None:
+            continue
+        outgoing *= -1 if end == 0 else 1
+        candidates = []
+        for other, start, size in ends[node]:
+            if other["id"] in members:
+                continue
+            incoming = _direction(other["geometry"], Point(node))
+            if incoming is not None:
+                alignment = outgoing @ incoming * (1 if start == 0 else -1)
+                candidates.append((alignment, size, other, start))
+        if not candidates:
+            continue
+        # A sole approach can meet the bridge at a right angle. Match its
+        # width, but stop the slab before following it along the bank.
+        alignment, size, other, start = max(candidates, key=lambda item: item[:2])
+        if len(candidates) == 1 or alignment > .15:
+            width = max(width, size)
+        if alignment <= .15:
+            continue
+        members.add(other["id"])
+        pending.append((other, -1 if start == 0 else 0))
+    return width, sorted(members)
 
 
 def _rectangle(bank, point, forward, width):
@@ -65,13 +102,20 @@ def _rectangle(bank, point, forward, width):
 def crossing_decks(routes, waters, config, clip):
     banks = [w.wet.buffer(w.bank_run, quad_segs=3) for w in waters]
     tree = STRtree([w.wet if w.axis is None else w.axis for w in waters])
+    ends = defaultdict(list)
+    for route in routes:
+        tags = route["tags"]
+        if tags.get("highway") in ROAD_WIDTHS and can_span(tags):
+            width = route_dimensions(tags, config)[0]
+            for end in (0, -1):
+                ends[route["geometry"].coords[end]].append((route, end, width))
     result, known = [], set()
     for route in routes:
         line = route["geometry"]
-        dimensions = _dimensions(route["tags"], config)
-        if dimensions is None or not _can_span(route["tags"]):
+        dimensions = route_dimensions(route["tags"], config)
+        if dimensions is None or not can_span(route["tags"]):
             continue
-        width, thickness, extra, top_offset = dimensions
+        route_width, thickness, extra, top_offset = dimensions
         for i in sorted(tree.query(line, predicate="intersects")):
             water = waters[i]
             if water.axis is None:
@@ -93,9 +137,14 @@ def crossing_decks(routes, waters, config, clip):
                     stream = _direction(water.axis, point)
                     if stream is None or abs(direction[0] * stream[1] - direction[1] * stream[0]) < 0.08:
                         continue
-                rect = _rectangle(banks[i], point, direction, width + 2 * extra)
+                rect = _rectangle(banks[i], point, direction, route_width + 2 * extra)
                 if rect is None:
                     continue
+                width, members = route_width, [route["id"]]
+                if route["tags"].get("highway") in ROAD_WIDTHS:
+                    width, members = _span(route, width, rect, ends)
+                    if width > route_width:
+                        rect = _rectangle(banks[i], point, direction, width + 2 * extra)
                 key = (rect.normalize().wkb, thickness)
                 if key in known:
                     continue
@@ -107,6 +156,7 @@ def crossing_decks(routes, waters, config, clip):
                             footprint,
                             {
                                 "route": route["id"],
+                                "span_routes": members,
                                 "water": water.source,
                                 "name": water.name,
                                 "center": list(point.coords[0]),
@@ -142,10 +192,10 @@ def crossing_footprints(decks, routes, terrain, patch, config, clip, *, publishe
         return {}, []
     pavements = []
     for route in routes:
-        dimensions = _dimensions(route["tags"], config)
+        dimensions = route_dimensions(route["tags"], config)
         if dimensions is not None:
             pavements.append((route, dimensions, road_footprint(route["geometry"], dimensions[0])))
-    patches = widened_path_bridges(pavements, config.get("roads", {}), published_path_bridge_width, clip)
+    extensions, patches = bridge_pavement(decks, pavements, config.get("roads", {}), published_path_bridge_width, clip)
     if not decks:
         return {}, patches
     # Follow the full disturbed footprint up to stable ground. A crossing way
@@ -157,7 +207,10 @@ def crossing_footprints(decks, routes, terrain, patch, config, clip, *, publishe
         faces = patch.faces[np.any(lowered[patch.faces], axis=1)]
         if len(faces):
             cut = shapely.union_all(shapely.polygons(xy[faces]))
-            zones.append(cut.buffer(1.0, join_style="bevel"))
+            # A trail can follow the bank all the way to the next bridge.
+            # Only extend a deck around its own bends and approaches.
+            approaches = unary_union(zones).buffer(8, join_style="bevel")
+            zones.append(cut.buffer(1.0, join_style="bevel").intersection(approaches))
     zone = unary_union(zones).intersection(clip)
     nearby = STRtree(list(geometry_parts(zone, "Polygon")))
     groups = defaultdict(list)
@@ -167,11 +220,15 @@ def crossing_footprints(decks, routes, terrain, patch, config, clip, *, publishe
         if not len(nearby.query(pavement, predicate="dwithin", distance=extra)):
             continue
         pavement_surfaces.append(pavement)
-        if not _can_span(route["tags"]):
+        if route["id"] not in extensions:
             continue
+        additions = extensions[route["id"]]
+        for strip, _ in additions:
+            pavement_surfaces.append(strip)
+            groups[thickness, extra, offset].append(strip)
         if route["tags"].get("highway") in ROAD_WIDTHS:
             finish = road_surface(route["tags"]), thickness, extra, offset
-            collect_ends(ends, route["geometry"], width, finish)
+            collect_ends(ends, route["geometry"], width, finish, additions)
         groups[thickness, extra, offset].append(pavement)
 
     joints = []

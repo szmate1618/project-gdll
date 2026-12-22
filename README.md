@@ -475,7 +475,9 @@ map changes its fingerprint, so rebuild any tree placements as described in
 
 Roads use the mapped `width` or, when available, `lanes` times lane width.
 Paths tagged as bridges default to 5.5 m, including footways and cycleways.
-Other ways use their highway class default. Major, secondary, residential,
+Other ways use their highway class default. At water crossings, the
+[water companion](docs/VIEWER.md#mapped-water-and-crossings) widens the
+span to fit both approaches. Major, secondary, residential,
 service, track, and footway categories are included. Buffered centerlines are
 subdivided into small cells and projected onto terrain with a slight clearance.
 Interior samples correct small ridge intersections. Surface tags select reusable

@@ -1294,14 +1294,21 @@ fingerprint and OSM provenance and is included in multiplayer asset packs.
 OSM shorelines, islands and waterway centre lines determine where the water
 goes. Lake surfaces sit level and streams follow the terrain. Missing depths
 and widths use gameplay dimensions. Rákos-patak defaults to a 4 m wetted
-channel, a 3 m bank-to-bed drop and 35 cm of water. The banks target a 57%
-grade (about 30°) for walking in and out. Narrow ditches receive finer terrain
-triangles. Long buried conduits, intermittent waterways and infiltration
-basins without mapped standing water are omitted.
+channel, a 3 m bank-to-bed drop and 35 cm of water. Open banks target a 57%
+grade (about 30°) for walking in and out. The terrain mesh follows the edges
+of paths, roads and railway beds. Where a route crowds a channel, the bank
+on that side steepens to keep the pavement on solid ground. A nearly vertical
+edge can require walking out on the opposite bank. Where a road covers an
+entire narrow ditch, the water can disappear beneath the road.
+Long buried conduits, intermittent waterways and infiltration basins without
+mapped standing water are omitted.
 
 At crossings, the original road, path or track surface stays at its published
-height. Concrete underneath follows bends, width changes and adjoining ways
-across the cut until the banks support the surface again. At angled road or
+height. Road and path spans use at least the wider of the two connecting
+approaches. Preparation follows joined ways across the cut, choosing the
+straightest continuation at a fork. The water companion fills any missing
+pavement and tapers the extra width into narrower approaches. Concrete
+underneath follows the widened surface and its bends. At angled road or
 path joints, exposed wedges take the pavement material of the wider way.
 Vehicle roads and railways use 60 cm slabs with 30 cm of overhang per side.
 Footways, cycleways, other paths and roads explicitly closed to motorcars use
@@ -1311,6 +1318,14 @@ a lane count. Preparing water for an older town adds the extra pavement
 beside its original path. Players and vehicles use the deck above,
 while characters can follow the bed below where there is headroom. The shared
 collision world uses the carved terrain and solid decks.
+
+Dark green handrails follow both exposed sides of a crossing. They stand
+1.1 m above the slab and use a separate painted steel texture with crossed
+braces. On shared decks the rails follow the outside edge, with openings
+where roads, paths and tracks join. Like fences, the panels block movement
+and sight even through the gaps in the texture. The viewer's `--no-fences`
+option also removes bridge handrails. Re-run water preparation to add them
+to an older map.
 
 Water draws in the opaque town pass. Looking across it picks up the sky
 color and a streak of sunlight broken by ripples. The glints receive the

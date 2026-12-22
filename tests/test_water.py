@@ -3,14 +3,19 @@
 import unittest
 
 import numpy as np
+import shapely
 import trimesh
+from PIL import Image
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
+from src.bridge_handrails import handrail_lines
 from src.osm_water import parse_water
 from src.terrain import Terrain
+from src.water_banks import fit_banks
 from src.water_crossings import crossing_decks, crossing_footprints, deck_meshes
 from src.water_features import water_profiles
+from src.water_terrain import carve_terrain
 
 
 class LocalCoordinates:
@@ -68,6 +73,101 @@ class WaterTests(unittest.TestCase):
         }
         waters = water_profiles(parse_water(data, self.frame), self.terrain, self.clip)
         self.assertEqual([w.source for w in waters], ["way/1"])
+
+    def test_sloping_path_retains_ground_to_its_edge_on_a_diagonal_bank(self):
+        x, y = np.meshgrid(np.linspace(-30, 30, 5), np.linspace(30, -30, 5))
+        terrain = Terrain(.08 * x + .01 * y, self.clip.bounds)
+        mesh = terrain.mesh(Image.new("RGB", (2, 2)))
+        line = LineString([(-7, -25), (7, 25)])
+        creek = {"id": "creek", "geometry": line, "tags": {"waterway": "river"}}
+        waters = water_profiles([creek], terrain, self.clip)
+        _, cut = carve_terrain(terrain, mesh.vertices, mesh.faces, waters)
+        for side in (-1, 1):
+            with self.subTest(side=side):
+                trail = line.offset_curve(2.5 * side)
+                path = {"id": "trail", "geometry": trail, "tags": {"highway": "footway", "width": "1.5"}}
+                bank = fit_banks(cut, terrain, waters, [path], {}, {}, [])
+                # Check the whole pavement, including triangle interiors between samples.
+                lowered = terrain(*bank.vertices[:, :2].T) - bank.vertices[:, 2] > .001
+                faces = bank.triangles[lowered[bank.faces].any(axis=1)]
+                # Leave 1 mm for float32 rounding on the sides and both flat ends.
+                pavement = trail.buffer(.75, cap_style="flat").buffer(-.001)
+                self.assertFalse(shapely.intersects(shapely.polygons(faces[:, :, :2]), pavement).any())
+                self.assertAlmostEqual(bank.triangles_cross[:, 2].sum(), cut.triangles_cross[:, 2].sum(), places=3)
+                self.assertTrue((bank.triangles_cross[:, 2] > 0).all())
+                far = shapely.dwithin(shapely.points(bank.vertices[:, :2]), line.offset_curve(-2.5 * side), .6)
+                self.assertTrue(lowered[far].any())
+
+    def test_split_bridge_fits_wider_approach_without_following_side_road(self):
+        creek = {"id": "creek", "tags": {"waterway": "stream"}, "geometry": LineString([(0, -30), (0, 30)])}
+        waters = water_profiles([creek], self.terrain, self.clip)
+        for left, right in [(4, 7), (7, 4)]:
+            with self.subTest(left=left):
+                routes = [
+                    {"id": name, "geometry": LineString([(a, 0), (b, 0)]),
+                     "tags": {"highway": "residential", "width": str(width), "bridge": bridge}}
+                    for name, a, b, width, bridge in [
+                        ("west", -4, -26, left, "no"), ("span", -4, 1, 3, "yes"),
+                        ("split", 4, 1, 3, "yes"), ("east", 4, 26, right, "no"),
+                    ]
+                ]
+                routes.append({"id": "side", "tags": {"highway": "primary", "width": "10"},
+                               "geometry": LineString([(4, 0), (4, 24)])})
+                decks = crossing_decks(routes, waters, {}, self.clip)
+                self.assertEqual([info["road_width_m"] for _, info in decks], [7])
+                areas, patches = crossing_footprints(decks, routes, self.terrain, None, {}, self.clip)
+                concrete = unary_union(list(areas.values()))
+                added = unary_union([part for part, _, _ in patches])
+                self.assertAlmostEqual(concrete.intersection(LineString([(0, -15), (0, 15)])).length, 7.6)
+                self.assertFalse(concrete.covers(Point(4, 9)))
+                self.assertTrue(added.covers(Point(-2, -3.49)))
+                self.assertFalse(added.covers(Point(-2, 0)))
+                self.assertFalse(added.covers(Point(-20, -3.49)))
+
+    def test_turn_onto_bank_path_sets_width_without_extending_slab_upstream(self):
+        creek = {"id": "creek", "tags": {"waterway": "river"}, "geometry": LineString([(0, -30), (0, 30)])}
+        waters = water_profiles([creek], self.terrain, self.clip)
+        routes = [
+            {"id": "crossing", "geometry": LineString([(-12, 0), (3, 0)]),
+             "tags": {"highway": "footway", "width": "1.5", "bridge": "yes"}},
+            {"id": "trail", "geometry": LineString([(3, 0), (3, 25)]),
+             "tags": {"highway": "cycleway", "width": "2.5"}},
+        ]
+        mesh = self.terrain.mesh(Image.new("RGB", (2, 2)))
+        _, cut = carve_terrain(self.terrain, mesh.vertices, mesh.faces, waters)
+        decks = crossing_decks(routes, waters, {}, self.clip)
+        areas, patches = crossing_footprints(decks, routes, self.terrain, cut, {}, self.clip)
+        slab = unary_union(list(areas.values()))
+        self.assertAlmostEqual(slab.intersection(LineString([(0, -10), (0, 10)])).length, 2.8)
+        self.assertTrue(unary_union([part for part, _, _ in patches]).covers(Point(0, 1.24)))
+        self.assertFalse(slab.covers(Point(3, 5)))
+
+    def test_handrails_follow_shared_edges_and_leave_side_path_open(self):
+        creek = {"id": "creek", "tags": {"waterway": "river"}, "geometry": LineString([(0, -30), (0, 30)])}
+        waters = water_profiles([creek], self.terrain, self.clip)
+        routes = [
+            {"id": "road", "tags": {"highway": "residential", "width": "6"},
+             "geometry": LineString([(-25, 0), (25, 0)])},
+            {"id": "walk", "tags": {"highway": "footway", "width": "2"},
+             "geometry": LineString([(-25, -4), (25, -4)])},
+            {"id": "trail", "tags": {"highway": "footway", "width": "1.5"},
+             "geometry": LineString([(2.6, 0), (2.6, 25)])},
+        ]
+        mesh = self.terrain.mesh(Image.new("RGB", (2, 2)))
+        _, cut = carve_terrain(self.terrain, mesh.vertices, mesh.faces, waters)
+        decks = crossing_decks(routes, waters, {}, self.clip)
+        self.assertEqual(len(decks), 2)
+        areas, paving = crossing_footprints(decks, routes, self.terrain, cut, {}, self.clip)
+        bank = fit_banks(cut, self.terrain, waters, routes, {}, areas, paving)
+        rails = unary_union([line for line, _ in handrail_lines(areas, bank, self.terrain, routes, {}, paving)])
+        hits = shapely.get_coordinates(rails.intersection(LineString([(0, -10), (0, 10)])))
+        self.assertEqual(len(hits), 2)
+        self.assertTrue(-5.15 < hits[:, 1].min() < -5)
+        self.assertTrue(3 < hits[:, 1].max() < 3.30)
+        self.assertGreater(rails.distance(routes[2]["geometry"]), .75)
+        self.assertTrue(rails.intersects(LineString([(2.6, -4), (2.6, -6)])))
+        for route in routes:
+            self.assertTrue(rails.disjoint(route["geometry"]))
 
     def test_skew_crossing_and_overlapping_walkway_make_one_solid(self):
         water = {

@@ -2088,8 +2088,6 @@ int run(const Options& options) {
             }
         }
     }
-    if (options.noFences)
-        std::cout << "Fences disabled: " << viewer::removeFenceDraws(model) << " draw instances removed\n";
     std::optional<viewer::TreeLayer> trees;
     const auto vegetation = viewer::vegetationPaths(options.vegetation, options.model,
         VIEWER_FOREST_CONFIG, options.trees);
@@ -2121,6 +2119,9 @@ int run(const Options& options) {
                       << "\nRun tools/prepare_water.py for this map.\n";
         }
     }
+    // The water companion contributes fence panels along bridge edges.
+    if (options.noFences)
+        std::cout << "Fences disabled: " << viewer::removeFenceDraws(model) << " draw instances removed\n";
     auto physics = std::make_shared<viewer::PhysicsWorld>(std::filesystem::path(VIEWER_WEAPON_CONFIGS).parent_path(),
                                                          viewer::PhysicsWorld::simulationWorkers());
     viewer::DoorLayer doors(viewer::prepareDoorPanels(model), physics, viewer::loadDoorConfig(VIEWER_DOOR_CONFIG));

@@ -99,7 +99,7 @@ void applyWaterLayer(Model& town, const std::filesystem::path& path, const std::
     const auto& metadata = document.at("scenes").at(document.value("scene", 0)).at("extras");
     const auto& version = metadata.at("version");
     if (metadata.at("schema") != "godollo.water" || !version.is_number_integer() ||
-        (version != 1 && version != 2) || metadata.at("map_sha256") != fileSha256(map))
+        (version != 1 && version != 2 && version != 3) || metadata.at("map_sha256") != fileSha256(map))
         throw std::runtime_error("Water companion does not match the map or schema: " + path.string());
     if (!document.value("skins", Json::array()).empty() || !document.value("animations", Json::array()).empty())
         throw std::runtime_error("Water companion must be static");
@@ -117,8 +117,12 @@ void applyWaterLayer(Model& town, const std::filesystem::path& path, const std::
     auto patch = layer.draws.end();
     for (auto it = layer.draws.begin(); it != layer.draws.end(); ++it) {
         if (it->name == "water_terrain_patch" && patch == layer.draws.end()) patch = it;
-        else if (it->name.rfind("water_surface_", 0) != 0 && it->name.rfind("bridge_slab_", 0) != 0 &&
-                 !(version == 2 && crossingPavement(*it)))
+        else if (version == 3 && it->fence && it->name.rfind("bridge_handrails_", 0) == 0) {
+            const auto& rail = layer.materials.at(layer.primitives.at(it->primitive).material);
+            if (rail.alphaMode != "MASK" || !rail.doubleSided || rail.baseColorTexture < 0)
+                throw std::runtime_error("Bridge handrails require a double-sided textured mask");
+        } else if (it->name.rfind("water_surface_", 0) != 0 && it->name.rfind("bridge_slab_", 0) != 0 &&
+                   !(version >= 2 && crossingPavement(*it)))
             throw std::runtime_error("Unexpected water companion geometry");
     }
     if ((patch == layer.draws.end()) != removed.empty())
@@ -131,7 +135,7 @@ void applyWaterLayer(Model& town, const std::filesystem::path& path, const std::
     }
     const auto originalDraws = town.draws.size();
     appendStaticModel(town, std::move(layer));
-    if (version == 2) {
+    if (version >= 2) {
         const auto firstPatch = town.draws.begin() + originalDraws;
         for (auto it = firstPatch; it != town.draws.end(); ++it) {
             if (!crossingPavement(*it)) continue;

@@ -43,12 +43,16 @@ def make_fixture(directory):
          "geometry": LineString([(-18, -28), (1, -28)])},
         {"id": "way/13", "tags": {"highway": "footway", "width": "2.4", "surface": "gravel"},
          "geometry": LineString([(1, -28), (4, -23), (16, -23)])},
+        {"id": "way/14", "tags": {"highway": "path"},
+         "geometry": LineString([(2.6, 55), (2.6, 90)])},
     ]
     road_stats = add_roads(scene, roads, terrain, config)
     add_fences(scene, [
         {"id": "way/5", "tags": {"barrier": "fence"}, "geometry": LineString([(-16, 36), (16, 36)])},
         {"id": "way/6", "tags": {"barrier": "fence"}, "geometry": LineString([(-16, 40), (16, 40)]),
          "openings": [{"id": "node/7", "tags": {"barrier": "gate", "width": "2"}, "geometry": Point(-4, 40)}]},
+        {"id": "way/15", "tags": {"barrier": "fence"}, "geometry": LineString([(-16, 75), (16, 75)]),
+         "openings": [{"id": "node/16", "tags": {"barrier": "gate", "width": "1.5"}, "geometry": Point(2.6, 75)}]},
     ], terrain, config)
     y_up = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]])
     scene.graph.update(frame_from="world", frame_to="local_meters", matrix=y_up)
@@ -95,7 +99,7 @@ def make_fixture(directory):
                 "type": "way",
                 "id": 3,
                 "tags": {"waterway": "stream", "name": "Rákos-patak"},
-                "geometry": channel(0, (-50, 50)),
+                "geometry": channel(0, (-50, 95)),
             },
             {"type": "way", "id": 4, "tags": {"waterway": "ditch"}, "geometry": channel(23, (-20, 15))},
         ]
