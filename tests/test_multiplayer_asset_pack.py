@@ -32,6 +32,8 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         self.map = self.write("output/town.glb", glb({"scenes": [{"extras": {
+            "crs": "EPSG:32634", "origin_projected_m": [123, 456], "units": "meters",
+            "gltf_axes": {"X": "projected east", "Y": "up", "Z": "projected south"},
             "sources": {"osm": {}, "copernicus_dem": {}, "sentinel": {
                 "datetime": "2021-08-13T09:47:43Z", "item_id": "selected-sentinel-item"}},
             "attribution": "Additional notice from the map's author."}}]}))
@@ -133,6 +135,89 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         texture.write_bytes(b"damaged")
         with self.assertRaisesRegex(ValueError, "Stale fingerprint"):
             self.package()
+
+    def plant_cover(self, *kinds, version=2):
+        layer = {"schema": "godollo.crop-fields", "version": version, "cell_m": 8,
+                 "map_sha256": self.digest(self.map), "crs": "EPSG:32634", "origin_projected_m": [123, 456],
+                 "attribution": "Field boundary notice", "fields": [{"crop": kind} for kind in kinds]}
+        if version == 2:
+            layer.update(water_sha256=self.digest(self.root / "output/water.glb"),
+                         cover_attribution="Plant cover notice")
+        return self.json("output/osm/crops.json", layer)
+
+    def test_plant_cover_includes_all_used_textures_and_notices_without_forests(self):
+        crops = ("maize", "sunflower", "wheat", "hedge", "reedbed")
+        layer = self.plant_cover(*crops, "scrub", "wheat")
+        textures = [f"assets/crops/{kind}{suffix}.png" for kind in crops for suffix in ("", "_top")]
+        textures.extend(("assets/forests/shrub.png", "assets/forests/top.png"))
+        for name in textures:
+            self.write(name, name.encode())
+        self.write("assets/crops/farmland.geojson", b"preparation input")
+        prepare_map(self.map)
+        self.package(forests=False)
+        with zipfile.ZipFile(self.output) as archive:
+            files = json.loads(archive.read("asset-pack.json"))["files"]
+            for name in ["output/osm/crops.json", *textures]:
+                self.assertEqual(files[name], self.digest(self.root / name))
+                self.assertEqual(archive.read(name), (self.root / name).read_bytes())
+            self.assertNotIn("assets/crops/farmland.geojson", files)
+            self.assertNotIn("output/osm/forest_patches.json", files)
+            credits = archive.read("credits/assets/VEGETATION.txt").decode()
+            for notice in (self.digest(layer), "Field boundary notice", "Plant cover notice"):
+                self.assertIn(notice, credits)
+
+    def test_field_only_layer_and_disabled_vegetation(self):
+        self.plant_cover("wheat", version=1)
+        for name in ("wheat.png", "wheat_top.png", "hedge.png"):
+            self.write(f"assets/crops/{name}", b"texture")
+        self.package()
+        with zipfile.ZipFile(self.output) as archive:
+            self.assertEqual({name for name in archive.namelist() if name.startswith("assets/crops/")},
+                             {"assets/crops/wheat.png", "assets/crops/wheat_top.png"})
+        for options in ({"trees": False}, {"vegetation": "none"}):
+            self.package(**options)
+            with zipfile.ZipFile(self.output) as archive:
+                self.assertNotIn("output/osm/crops.json", archive.namelist())
+                self.assertFalse(any(name.startswith("assets/crops/") for name in archive.namelist()))
+
+    def test_campaign_plant_cover_uses_its_own_water_and_credits(self):
+        campaign = "output/mariabesnyo"
+        self.write(f"{campaign}/mariabesnyo.glb", self.map.read_bytes())
+        self.json(f"{campaign}/trees.instances.json", {
+            "map": {"map_sha256": self.digest(self.map)}, "source": {"default_preparation": "osm-tuned2"}})
+        name = f"{campaign}/osm/crops.json"
+        self.json(name, {"schema": "godollo.crop-fields", "version": 2, "cell_m": 8,
+                         "map_sha256": self.digest(self.map), "crs": "EPSG:32634", "origin_projected_m": [123, 456],
+                         "fields": [{"crop": "reedbed"}]})
+        for texture in ("reedbed.png", "reedbed_top.png"):
+            self.write(f"assets/crops/{texture}", b"texture")
+        self.package(forests=False)
+        with zipfile.ZipFile(self.output) as archive:
+            self.assertIn(name, archive.namelist())
+            self.assertNotIn(b"crops.json", archive.read("credits/assets/VEGETATION.txt"))
+            notice = f"credits/assets/levels/{campaign}/mariabesnyo.glb.vegetation.txt"
+            self.assertIn(name.encode(), archive.read(notice))
+        self.write(f"{campaign}/water.glb", (self.root / "output/water.glb").read_bytes())
+        with self.assertRaisesRegex(ValueError, "water fingerprint"):
+            self.package(forests=False)
+
+    def test_bad_plant_cover_preserves_previous_pack(self):
+        self.package()
+        previous = self.output.read_bytes()
+        layer = self.plant_cover("hedge")
+        document = json.loads(layer.read_bytes())
+        for changed, error in (({"map_sha256": "stale"}, "map fingerprint"),
+                               ({"water_sha256": "stale"}, "water fingerprint"),
+                               ({"origin_projected_m": [123, 457]}, "coordinate frame"),
+                               ({"version": 1}, "Unknown crop"),
+                               ({"fields": [{"crop": "../private"}]}, "Unknown crop"),
+                               ({"fields": []}, "Unsupported crop"),
+                               ({}, "hedge.png")):
+            with self.subTest(changed=changed):
+                layer.write_text(json.dumps(document | changed))
+                with self.assertRaisesRegex(ValueError, error):
+                    self.package()
+                self.assertEqual(self.output.read_bytes(), previous)
 
     def test_legacy_vegetation_date_requires_the_fingerprinted_raster(self):
         raster = self.write("data/reference.tif", b"original raster")

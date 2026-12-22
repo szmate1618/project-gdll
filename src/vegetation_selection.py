@@ -2,6 +2,9 @@
 from pathlib import Path
 
 VEGETATION_PRESETS = ('osm-tuned2', 'orthophoto', 'osm', 'sentinel-astra', 'none')
+CROP_CELL_METERS = 8
+CROPS = ("maize", "sunflower", "wheat")
+COVER = ("hedge", "reedbed", "scrub")
 
 
 def vegetation_paths(root, map_path, preset='osm-tuned2'):

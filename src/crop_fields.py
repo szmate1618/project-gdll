@@ -22,10 +22,7 @@ from .map_osm import load_map_osm
 from .osm import parse_osm, parse_railways
 from .roads import road_width
 from .tree_map import load_tree_map
-
-CELL = 8
-CROPS = ("maize", "sunflower", "wheat")
-COVER = ("hedge", "reedbed", "scrub")
+from .vegetation_selection import COVER, CROPS, CROP_CELL_METERS as CELL
 
 
 def _cover_kind(tags):

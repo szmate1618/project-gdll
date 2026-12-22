@@ -1,8 +1,12 @@
 # Gödöllő fields, hedges, reedbeds and scrub
 
-This optional standalone viewer layer depicts a summer landscape. The field
-boundaries are mapped. **Every crop choice in this dataset is an estimate.**
-Walking, collision, AI vision, projectiles, and the multiplayer map are unchanged.
+The game displays this summer landscape by default on levels with a prepared
+`osm/crops.json`. The [town packager](../../multiplayer/README.md#portable-asset-pack)
+includes the layer and its textures. The standalone viewer uses `--crops` or
+`--scrub-clumps` to opt in. Both programs suppress the layer with `--no-trees`
+or `--vegetation none`. Field boundaries are mapped. **Every crop choice in
+this dataset is an estimate.** The plants have no effect on movement, collision,
+AI vision or projectiles.
 
 ```sh
 .venv/bin/python tools/prepare_crops.py
@@ -17,8 +21,7 @@ map, the adjacent `water.glb` or the source outlines. Use `--map`, `--config`,
 The loader checks the map SHA-256, CRS and projected origin before building
 any render geometry. Version 2 also checks the water companion's presence
 and SHA-256. Use `--fields-only` during preparation to reproduce the original
-version 1 layer. Both formats work with `--crops`. The viewer skips the layer
-unless you pass `--crops` or `--scrub-clumps`.
+version 1 layer. Both formats work in the game and the standalone viewer.
 
 | Place | Viewer spawn X Z in metres |
 | --- | --- |
@@ -70,7 +73,8 @@ are visual estimates.
   all three within 35 m of their bounds and just the dominant viewing axis
   beyond that. A block can visibly change shape at the transition.
 
-The optional `--scrub-clumps` flag includes `--crops`. Beyond the same
+The game enables distant clumps by default. In the standalone viewer,
+`--scrub-clumps` includes `--crops`. Beyond the same
 35 m cutoff it replaces groups of three or more overlapping shrubs with
 low, eight-triangle mounds textured with a warmer version of the forest
 canopy. Each member must overlap the central bush in the same 64 m block

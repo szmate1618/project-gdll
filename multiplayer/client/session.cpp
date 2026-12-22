@@ -65,6 +65,7 @@ struct GLFWwindow;
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <map>
@@ -556,6 +557,13 @@ struct Graphics {
         renderer = std::make_unique<viewer::Renderer>(scene.model, shaders, scene.trees ? &*scene.trees : nullptr,
             &scene.zombies, scene.forests ? &*scene.forests : nullptr, &scene.dogs, weather.changing || weather.treeWind);
         renderer->configureWeather(weather, *scene.collision, true, options.rainEffects);
+        if (options.trees && options.vegetation.source != viewer::VegetationSource::None &&
+            !scene.mapPath.empty() && std::filesystem::exists(scene.mapPath.parent_path() / "osm/crops.json")) {
+            viewer::CropRenderOptions cover;
+            cover.scrubClumps = true;
+            renderer->loadCrops(scene.mapPath, multiplayer::resourceRoot() / "assets/crops", scene.model, cover);
+            std::cout << "Loaded mapped plant cover for " << scene.mapPath << '\n';
+        }
         if (options.streetlights && !scene.mapPath.empty())
             renderer->setStreetlights(scene.mapPath.parent_path() / "poles.instances.json");
         renderer->setFlashlightDust(true);

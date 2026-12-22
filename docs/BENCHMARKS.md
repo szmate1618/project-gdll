@@ -154,6 +154,10 @@ movement = "idle"
 
 ## Crop field cost
 
+The [packaged foliage comparison](benchmarks/packaged-foliage-2026-12-22.md)
+measures the complete layer at 720p and 1080p across 14 fixed views and
+six moving paths, with the original trees, forests and water present.
+
 The [mapped cover comparison](benchmarks/plant-cover-2026-12-18.md) uses
 [reed, hedge and shrub cameras](../tests/cover_views.txt). Pass `--water` to
 load the published water surfaces and graded banks before vegetation.

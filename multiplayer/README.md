@@ -476,6 +476,15 @@ runtime assets. Separate raw tree inputs and orthophoto backups are excluded.
 the packager and client/server. Use the same preset on both peers;
 `asset-pack.json` records the packaged choice.
 
+Run `.venv/bin/python tools/prepare_crops.py` after publishing the town map
+and water to prepare [fields, hedges, reedbeds and scrub](../assets/crops/README.md).
+The packager includes each level's `osm/crops.json` when present, checks its
+map and water fingerprints and includes the textures it uses. The graphical
+client renders this cover automatically, including distant scrub clumps.
+Levels without the file still work. Both `--no-trees` and `--vegetation none`
+disable the layer. With `--no-forests`, mapped scrub still uses the shared
+shrub and canopy textures. This visual layer leaves server simulation unchanged.
+
 To [bake compressed assets](../docs/ASSET_COMPRESSION.md) for both Linux and
 Windows, build `prepare_vegetation` and `prepare_zombie_animations`, then run `tools/prepare_runtime_assets.py`
 in the project Python environment. The packager verifies prepared maps with
@@ -522,7 +531,7 @@ notice. Missing credit files or a missing Sentinel acquisition date prevent
 publication. Existing attribution embedded in the map is retained in the notice.
 
 The asset pack also generates `credits/assets/VEGETATION.txt` from its selected
-published tree/forest documents. It records their hashes, counts and Sentinel
+tree, forest and plant cover documents. It records their hashes, counts and Sentinel
 reference dates independently of the map texture. Generated-artwork provenance
 and a runtime/preparation software inventory accompany both archives under
 `credits/`; JSON/stb notices are also present in the client `licenses/` folder.

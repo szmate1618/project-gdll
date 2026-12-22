@@ -170,6 +170,18 @@ Use this guide as a navigation aid; read the relevant code for current behavior.
   scan per physics step or a draw call per tree. GPU timing stays asynchronous;
   presentation/VSync waits stay outside the render timers.
 
+### Shipping new content
+
+- Assume new player-facing content belongs in the packaged game by default.
+  Trace it from preparation to the installed client's loading path. Explain
+  any intentional omission, such as a viewer-only experiment.
+- Include runtime files, dependencies and credits. Check
+  `tools/package_multiplayer_assets.py` for shared and per-level content,
+  `multiplayer/linux/package.cmake` and `.github/workflows/build-apps.yml`
+  for the Linux and Windows applications. Keep source and editing files out.
+- Add a packaging regression check and verify the feature in an extracted
+  build away from the checkout so local assets cannot hide missing files.
+
 ### Multiplayer resource fingerprints
 
 - Keep `storage/weapons/*.toml`, `storage/weapons/*.tags.txt`, `inventory.toml`,

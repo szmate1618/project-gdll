@@ -69,6 +69,16 @@ decoded blocks directly. The original plant files remain in the pack for
 geometry, content checks and fallback. Missing or invalid prepared assets
 and drivers without S3TC use the original images.
 
+The [mapped plant cover](../assets/crops/README.md) has a separate path.
+Run `.venv/bin/python tools/prepare_crops.py` after preparing the town and
+water, before packaging. The ZIP compresses `osm/crops.json` and includes
+the PNGs used by that level. The [crop loader](../src/crop_layer.cpp)
+halves both dimensions of the field, hedge and reed textures at load time.
+Scrub reuses the forest shrub atlas and canopy image. On S3TC drivers the
+game requests BC1 for opaque tops and BC3 for cutouts during upload. Other
+drivers use sRGB RGBA8. The crop renderer reads PNGs even when the forest
+renderer can load precomputed KTX2 files.
+
 Zombie vision always uses the source shrub alpha mask. The standalone
 viewer reads the original shrub atlas once when building its sight index
 and releases the temporary pixels. The multiplayer server builds this index

@@ -111,6 +111,12 @@ def vegetation_credits(preset: str, layers: list, *, data_root: Path | None = No
             lines.append(f'Individual trees (including row samples): {len(document["instances"])}')
         if isinstance(document.get('patches'), list):
             lines.append(f'Forest patches: {len(document["patches"])}')
+        if document.get('schema') == 'godollo.crop-fields':
+            lines.append(f'Mapped fields and plant cover: {len(document["fields"])}')
+            for key in ('attribution', 'cover_attribution'):
+                notice = document.get(key)
+                if isinstance(notice, str) and notice:
+                    notices.add(notice)
         lines.append('')
         visit(document.get('source', {}))
     if preset in ('osm-tuned2', 'osm') and layers:
