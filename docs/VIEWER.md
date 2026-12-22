@@ -3026,10 +3026,12 @@ rear seat on that side. At an open luggage lid, walk in to tuck into the
 trunk. The player crouches under tall hatches and lies prone in smaller boots.
 This position travels with the car and has no driving controls.
 
-**Getting out.** While seated or in the trunk, hold **Ctrl + W** to push
-the door or lid open and **Ctrl + S** to close it. Release the controls,
-look out through your opening and hold **W** to climb back down. If the
-ground outside is blocked, the player stays inside. You can still
+**Getting out.** While seated or in the trunk, hold **Ctrl + W** to open
+your door or lid and **Ctrl + S** to close it. Release the keys, then move
+toward the opening for about a quarter of a second. If you're looking
+straight ahead, hold **A** to exit on the left, **D** on the right or **S**
+to back out of a rear trunk. If the ground outside is blocked, you stay inside.
+You can still
 [escape into deep water](#driving-and-escaping-in-water) with **Ctrl + Space**.
 
 **Driving.** In the front-left seat press **Enter** to start driving. Press
@@ -3430,7 +3432,7 @@ fires. Seated lean ignores vehicle hull collision.
 | Walk into open door or luggage space | Climb inside. Hold Ctrl for a rear seat in a two-door car |
 | Enter in driver seat | Start or stop driving while staying seated |
 | Ctrl + W / S while inside | Open / close your door or lid while parked |
-| Face opening and hold W | Climb out onto clear ground |
+| Move toward your open door or lid | Climb out onto clear ground |
 | Ctrl + Space in deep water | Escape from a submerged car |
 | Ctrl (hold) | Crouch on the ground; tuck legs in the air without lowering the camera |
 | C | Toggle prone in walking mode; an airborne press waits for landing |

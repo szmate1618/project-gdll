@@ -54,8 +54,9 @@ the destination during the crossing and releases it on exit or disconnect.
 
 In the driver seat **Enter** enables or disables driving. Disabling driving
 applies the brakes and keeps the seat reserved. To climb out, open the panel
-with **Ctrl + W**, release the keys, face the opening and walk forward. The
-landing must have clear standing room on the same side of the car.
+with **Ctrl + W**, release the keys and move toward the opening. You can
+strafe or back out while looking elsewhere. The landing must have clear
+standing room on the same side of the car.
 
 The initial masses are gameplay tuning values. Seat, wheel and light positions
 are approximate per-type fits. [Dimensions and reference assumptions](../assets/vehicles/DIMENSIONS.md)

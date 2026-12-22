@@ -11,6 +11,7 @@ using Part = VehiclePart;
 using glm::vec3;
 constexpr float stoppedSpeed = .65f;
 constexpr float intentSeconds = .22f;
+constexpr float minOpeningAlignment = .72f;
 constexpr unsigned openTravel = 190; // About 54 degrees on a side door.
 struct Opening {
     vec3 sill, outward;
@@ -32,6 +33,10 @@ vec3 worldPoint(const BoxPose& box, vec3 point) { return box.center + box.rotati
 vec3 forward(float degrees) {
     const auto a = glm::radians(degrees);
     return {std::cos(a),0,std::sin(a)};
+}
+std::optional<float> movementYawDegrees(const FPSInput& input) {
+    if (std::hypot(input.forward,input.right) < .5f) return {};
+    return input.yawDegrees + glm::degrees(std::atan2(input.right,input.forward));
 }
 bool stopped(const VehicleLayer& cars, std::size_t car) {
     return glm::length(cars.velocity(car)) < stoppedSpeed &&
@@ -143,7 +148,7 @@ std::optional<VehicleSeatRef> vehicleApproach(const VehicleLayer& cars, vec3 eye
             const auto diff = inv*(eye-box.center)-door.sill;
             const float distance = glm::dot(diff,door.outward);
             const float inward = -glm::dot(facing,door.outward);
-            if (distance < .12f || distance > .88f || inward < .72f || std::abs(diff.y) > 1.15f) continue;
+            if (distance < .12f || distance > .88f || inward < minOpeningAlignment || std::abs(diff.y) > 1.15f) continue;
             // Where would this movement cross the plane of the closed leaf?
             const auto intercept = diff + facing * (distance/inward);
             const float side = part == Part::Trunk ? intercept.x : intercept.z;
@@ -183,10 +188,11 @@ std::optional<VehicleSeatRef> VehicleAccess::board(float dt, const VehicleLayer&
     const auto previous = target_;
     target_.reset();
     if (!player.grounded() || player.stance()==PlayerStance::Prone || player.movementState().vault ||
-        player.water().swimming || input.jump || std::hypot(input.forward,input.right) < .5f) return {};
+        player.water().swimming || input.jump) return {};
+    const auto direction = movementYawDegrees(input);
+    if (!direction) return {};
     const auto outside = player.eyePosition();
-    const float direction = input.yawDegrees + glm::degrees(std::atan2(input.right,input.forward));
-    const auto place = vehicleApproach(cars,outside,direction,input.crouch,available);
+    const auto place = vehicleApproach(cars,outside,*direction,input.crouch,available);
     if (!place || !vehicleOpeningClear(cars,*place)) return {};
     const auto box = cars.pose(place->car).chassis;
     const auto local = glm::conjugate(box.rotation)*(player.feet()-box.center);
@@ -287,8 +293,9 @@ std::optional<FPSState> VehicleAccess::update(float dt, VehicleLayer& cars, Vehi
     }
     const auto box = cars.pose(car).chassis;
     const auto door = opening(layout,part);
-    if (input.forward < .5f || !parked || !vehicleOpeningClear(cars,place) ||
-        glm::dot(forward(input.yawDegrees),box.rotation*door.outward) < .72f) {
+    const auto direction = movementYawDegrees(input);
+    if (!direction || !parked || !vehicleOpeningClear(cars,place) ||
+        glm::dot(forward(*direction),box.rotation*door.outward) < minOpeningAlignment) {
         intentSeconds_ = 0;
         return {};
     }

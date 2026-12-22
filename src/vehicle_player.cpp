@@ -134,7 +134,7 @@ std::string VehiclePlayer::exitPrompt(const VehicleLayer& cars) const {
     if (seat_ == 0) status += "Enter to drive / ";
     const auto part = vehicleOpening(cars.panelLayout(*car_),seat_);
     if (vehicleOpeningClear(cars,{*car_,seat_}))
-        return status + "Face opening and hold W to leave / Ctrl + S to close";
+        return status + "Move toward the opening to exit / Ctrl + S to close";
     return status + (part==VehiclePart::Trunk ? "Ctrl + W to lift lid" : "Ctrl + W to open door");
 }
 

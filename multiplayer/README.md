@@ -1109,7 +1109,8 @@ reach a rear seat through a front door on a two-door car.
 
 In the front-left seat, **Enter** starts or stops driving. WASD drives and
 Space brakes. Stop driving to use **Ctrl + W/S** to open or close your door.
-Release the keys, look through the open door and hold **W** to climb out.
+Release the keys, then move toward your open door to climb out. When
+looking straight ahead, hold **A** for the left door or **D** for the right.
 **Ctrl + Space** allows [deep-water escape](../docs/VIEWER.md#driving-and-escaping-in-water)
 even when the vehicle is moving. Alt toggles
 first/third person for any occupied seat. Home releases/recaptures the mouse; F12 opens/closes Settings.

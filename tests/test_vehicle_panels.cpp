@@ -179,8 +179,15 @@ void intent(const VehicleConfig& type) {
     for (int i=0;i<40;++i) seated.update(.02f,blocked.cars,{0,0},blocked.world,player,toward);
     require(!seated.climb,"Climbed through wall outside door");
     c.cars.movePanel(0,Part::FrontLeft,255);
-    for (int i=0;i<20 && !seated.climb;++i) seated.update(.02f,c.cars,{0,0},c.world,player,toward);
-    require(seated.climb && seated.climb->exiting,"Clear exit did not start");
+    // Looking toward the left door, W+D moves past it and W+A moves through it.
+    auto diagonal=toward;
+    diagonal.yawDegrees=-150;
+    diagonal.right=1;
+    for (int i=0;i<20;++i) seated.update(.02f,c.cars,{0,0},c.world,player,diagonal);
+    require(!seated.climb,"Looking at the door overrode movement past it");
+    diagonal.right=-1;
+    for (int i=0;i<20 && !seated.climb;++i) seated.update(.02f,c.cars,{0,0},c.world,player,diagonal);
+    require(seated.climb && seated.climb->exiting,"Diagonal movement through the open door did not start an exit");
     c.world.setBoxes(&c.boxes);
     c.boxes.add(seated.climb->outsideEye-V(0,.95f,0),V(.5f,1.5f,.5f));
     for (int i=0;i<50;++i)
@@ -200,13 +207,14 @@ void driverControls(const VehicleConfig& type) {
     VehiclePlayer driver;
     require(!driver.toggleDriving(c.cars),"Enter boarded while on foot");
     rig.camera().setOrientation(-glm::degrees(.7f),0);
-    const auto step=[&](float forward) {
+    const auto step=[&](float forward,float right=0) {
         FPSInput input;
         input.forward=forward;
+        input.right=right;
         input.yawDegrees=rig.camera().yawDegrees();
         driver.move(1.f/60,input,c.cars,rig,c.world);
         if (driver.occupied()) driver.updateCamera(c.cars,rig.camera(),c.world);
-        else rig.update(1.f/60,forward,0,0,false,false);
+        else rig.update(1.f/60,forward,right,0,false,false);
     };
     for (int i=0;i<110;++i) {
         const auto eye=rig.camera().position();
@@ -222,8 +230,11 @@ void driverControls(const VehicleConfig& type) {
     for (int i=0;i<20;++i) step(1);
     require(!driver.climbing(),"Throttle carried into exit");
     step(0);
-    for (int i=0;i<85 && driver.occupied();++i) step(1);
-    require(!driver.occupied() && rig.walking() && rig.player().grounded(),"Driver did not resume walking");
+    rig.camera().setOrientation(-90-glm::degrees(.7f),0);
+    for (int i=0;i<20;++i) step(0,1);
+    require(!driver.climbing(),"Strafing away from the driver's door started an exit");
+    for (int i=0;i<85 && driver.occupied();++i) step(0,-1);
+    require(!driver.occupied() && rig.walking() && rig.player().grounded(),"Strafing left did not exit the driver seat");
 }
 void grabAndRelease(const VehicleConfig& type) {
     Car c(type);

@@ -553,8 +553,10 @@ void luggage(const Options& o) {
     const auto seated=wire(world.snapshot(id)).players[0];
     require(!seated.vehicleClimb && seated.movement.stance==viewer::PlayerStance::Prone &&
             seated.seat==viewer::vehicleTrunk && !scene.vehicles->simulating(0),"Trunk posture or parked physics lost");
-    vehicle_fixture::leave(world,id,enter);
-    require(world.snapshot(id).players[0].vehicle==noVehicle,"Trunk exit failed");
+    auto backOut=enter;
+    backOut.movement.forward=-1;
+    vehicle_fixture::walk(world,id,backOut);
+    require(world.snapshot(id).players[0].vehicle==noVehicle,"Backing out of the trunk failed");
 }
 void passengerOnly(const Options& o) {
     Scene scene(o); openGround(scene); scene.vehicles->add({0,.68f,0});
@@ -646,10 +648,12 @@ void passengers(const Options& o) {
         world.submit(occupants[0],Commands{{driver}}); world.step(); }
     Command neutral; neutral.sequence=++rider.sequence;
     world.submit(occupants[1],Commands{{neutral}}); world.step();
-    vehicle_fixture::leave(world,occupants[1],vehicle_fixture::approach(scene,1));
+    Command strafe;
+    strafe.movement.right=1;
+    vehicle_fixture::walk(world,occupants[1],strafe);
     snapshot=wire(world.snapshot(occupants[0]));
     require(snapshot.players[1].vehicle==noVehicle && snapshot.players[0].vehicle==0,
-            "Passenger walk-out did not release only its own seat beside a stopped car");
+            "Strafing right should release only the passenger's seat beside a stopped car");
 }
 
 void extrapolation(const Options& o) {
