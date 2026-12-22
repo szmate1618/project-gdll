@@ -3,6 +3,8 @@
 #include "fps_controller.hpp"
 #include "player_locomotion.hpp"
 #include "player_rig.hpp"
+#include "player_model.hpp"
+#include "player_fists.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +16,23 @@ namespace {
 using namespace viewer;
 void require(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
+}
+
+void packagedModel() {
+    // Packaged games have neither a loose human.gdr nor a development key.
+    const auto skin = playerModel({},{});
+    require(skin.size() == 3888, "Missing full player mesh");
+    glm::vec3 low(2), high(-2);
+    for (const auto& v : skin) {
+        low = glm::min(low,v.position);
+        high = glm::max(high,v.position);
+    }
+    require(std::abs(low.y)<.001f && std::abs(high.y-1.8f)<.001f && low.x<-.28f && high.x>.28f,
+            "Packaged player has the wrong proportions");
+    const PlayerFistMesh parts(skin);
+    for (int i=0; i<2; ++i)
+        require(!parts.arms[i].empty() && !parts.open[i].empty() && !parts.closed[i].empty(),
+                "The packaged player must include both arms and both hand poses");
 }
 
 const PlayerGaits& clips() {
@@ -1237,6 +1256,7 @@ void independentPlayers(const CollisionWorld& world) {
 } // namespace
 
 int main() try {
+    packagedModel();
     const viewer::CollisionWorld world(locomotion::course());
     const viewer::CollisionWorld visible(locomotion::course(true));
     swimmingPose(world);

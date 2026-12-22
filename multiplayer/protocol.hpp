@@ -4,6 +4,7 @@
 #include "inventory/player_inventory.hpp"
 #include "inventory/crafted_item.hpp"
 #include "grip_preview.hpp"
+#include "player_grip.hpp"
 #include "punch_samples.hpp"
 
 #include "fps_controller.hpp"
@@ -203,14 +204,7 @@ struct RaceProgress {
     double seconds = 0;
     bool finished = false;
 };
-// A replicated rigid body carries its contact in local metres. Other props
-// supply a world point without exposing process-local physics handles.
-struct PlayerGrip {
-    enum class Space : std::uint8_t { World = 1, Box, GroundItem };
-    Space space = Space::World;
-    std::uint64_t id = 0;
-    glm::vec3 point{0};
-};
+using viewer::PlayerGrip;
 struct PlayerState {
     std::uint32_t id = 0;
     std::uint64_t resolved = 0;

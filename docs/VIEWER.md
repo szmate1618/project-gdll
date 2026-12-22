@@ -3730,8 +3730,16 @@ continues to operate the equipped action, including scope zoom and grenade charg
 while the selector stays open. Selecting the equipped action does nothing;
 Escape cancels the preview. The initial slots are 0 Object handling, 1 Punch, 2 pistol, 3 SMG,
 4 shotgun, 5 sniper, 6 HE grenade, 7 Molotov cocktail, 8 Stake, and 9 Axe. `inventory.toml` accepts owned item IDs and
-`skill:<ID>` references registered in `skills.toml`; editing assignments in the UI
-is not implemented. Punch equips the existing fists, which use no ammunition.
+`skill:<ID>` references registered in `skills.toml`. Preview **1** and confirm
+with **left click** to see both fists. Click again to punch or hold **B** to guard.
+
+The [first-person hands](../src/first_person_hands.cpp) follow the equipped
+weapon through sway, recoil, pump travel and melee swings. Crafted weapons
+use their saved grips. Confirm **0** for open hands, or hold **Alt** to handle
+an object temporarily. The left hand follows the grab point on a prop, door
+or window. Fingers curl around small parts and palms rest against broad
+surfaces. A second contact on a large box or paired grip frees the right
+hand by hiding the lowered weapon. Release the object to restore it.
 
 Assign `skill:sword` to a hotbar slot in `inventory.toml`, then select and
 confirm it with **left click** to equip the Sword melee skill. The silver blade has a narrow hexagonal outline. Hold **left click**
@@ -3977,11 +3985,10 @@ sit 8 cm forward of each shoulder, 1 cm inward, and about 1.7 cm below shoulder
 height at reference size, preserving the 31 cm upper arm and 28 cm forearm
 lengths. A punch releases just that arm into its
 constrained shoulder, elbow and wrist joints; player arms use no springs.
-With the [optional player rig](../tasks/player-locomotion.md#try-the-rig-in-multiplayer),
-the viewer skins both arms and fits closed fists to the existing wrists. The
+The [built-in player rig](../tasks/player-locomotion.md#try-the-rig-in-multiplayer)
+skins both arms and fits closed fists to the existing wrists. The
 first-person view raises the guard into the frame and fades this offset out
-as the fist extends. Collision always uses the physical pose. Without a local
-rig the viewer draws the box arms, whose guard sits below a level camera.
+as the fist extends. Collision always uses the physical pose.
 Moving arms draw four faint poses over the previous 32 ms. These trails
 fade as motion stops and respect scene depth without writing depth.
 Unequipping or teleporting clears the trail history.

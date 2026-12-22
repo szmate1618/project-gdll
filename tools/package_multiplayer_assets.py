@@ -367,7 +367,7 @@ def main(argv=None):
                         help="Preset to package; default: OSM forests, trees/rows and tuned2")
     parser.add_argument("--no-trees", action="store_true", help="Omit detected trees and runtime forests")
     parser.add_argument("--no-forests", action="store_true")
-    parser.add_argument("--player-rig", type=Path, help="Include this protected human.gdr in a private pack. Excludes the key.")
+    parser.add_argument("--player-rig", type=Path, help="Add an optional encrypted human.gdr override without its key. The client already includes the full model.")
     args = parser.parse_args(argv)
     try:
         count, size = package_assets(ROOT, args.map, args.output, None if args.no_zombies else args.zombies.resolve(),

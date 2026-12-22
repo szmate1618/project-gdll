@@ -16,7 +16,7 @@ public:
     // Optional borrowed geometry owner must outlive this renderer.
     explicit PlayerRenderer(viewer::WeaponOverlay* sharedWeapon = nullptr);
     ~PlayerRenderer();
-    // Optional client-only asset. Missing or invalid private data leaves the normal renderer active.
+    // Load the embedded model or a local override and attach the shared motion library.
     bool loadLocalRig(viewer::PlayerBodyRenderer* firstPerson = nullptr);
     void enableRig(const std::vector<viewer::PlayerSkinVertex>& mesh, const std::filesystem::path& clips);
     void updateLocomotion(const std::vector<PlayerState>& players, std::uint32_t self, double seconds,

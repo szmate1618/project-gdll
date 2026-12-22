@@ -10,7 +10,7 @@ std::optional<multiplayer::VehicleState> car;
 std::vector<std::vector<unsigned char>> frames;
 int frame = 0;
 bool departed = false;
-viewer::PlayerBodyPose punchPose;
+viewer::PlayerBodyPose punchPose, idleFists;
 viewer::FPSState onFootAfterExit;
 glm::vec3 punchEye{0};
 constexpr HSteamNetConnection testConnection = 1;
@@ -32,12 +32,12 @@ double sessionSeconds() {
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
-std::size_t differences(std::size_t a, std::size_t b) {
+std::size_t differences(std::size_t a, std::size_t b, int left=0, int right=frameWidth) {
     std::size_t count = 0;
     // Compare the world/held-weapon area. The HUD intentionally differs between
     // connection, equipment, cooldown, interaction and vehicle states.
     for (int y = 0; y < frameHeight; ++y)
-        for (int x = 0; x < frameWidth; ++x) {
+        for (int x = left; x < right; ++x) {
             const bool hud = (x > 410 && x < 870 && y > 630) || (x > 1000 && y > 550) ||
                 (x < 310 && y < 145) || (x > 425 && x < 910 && y < 95) || (x > 1030 && y < 115) ||
                 (x > 310 && x < 970 && y > 95 && y < 135);
@@ -172,7 +172,10 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
         case 6: capture("sniper"); authoritative.slot = viewer::handlingSlot; break;
         case 7: {
             capture("object-handling");
-            require(differences(0, 6) < 100, "Weapon remained visible with Object handling selected");
+            require(differences(0,6,0,frameWidth/2)>500 && differences(0,6,frameWidth/2)>500,
+                    "Object handling must show both free hands");
+            require(differences(0,6,frameWidth/2-85,frameWidth/2+85)<100 &&
+                    differences(5,6)>500, "Weapon remained visible between the open hands");
             button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
             // Hidden windows do not warp the OS pointer; drive its callback.
             in.firstMouse=true;
@@ -576,7 +579,9 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             in.camera.setOrientation(-90,0); authoritative.yaw=-90; authoritative.pitch=0;
             auto physics=std::make_shared<viewer::PhysicsWorld>(); viewer::PlayerBody body(physics,1.7f);
             viewer::FPSController controller; controller.restoreMovement(authoritative.movement);
-            body.follow(controller.eyePosition(),{0,0,-1},true); body.punch({0,0,-1});
+            body.follow(controller.eyePosition(),{0,0,-1},true);
+            idleFists=body.pose();
+            body.punch({0,0,-1});
             const auto start=body.fistPosition(true);
             for (int n=0;n<20 && glm::distance(start,body.fistPosition(true))<.3f;++n)
                 physics->step(1.f/60,[&](float step){body.beforeStep(step);},[&](float){body.afterStep();});
@@ -602,7 +607,9 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             authoritative.slot=viewer::handlingSlot;
             break;
         case 34:
-            require(differences(31,33)<100,"Object handling retained the local physical fists");
+            require(differences(31,33,0,frameWidth/2)>500 && differences(31,33,frameWidth/2)>500 &&
+                    differences(30,33)>500,
+                    "Object handling must replace the physical fists with open hands");
             authoritative.slot=viewer::punchSlot; key(window,GLFW_KEY_2,0,GLFW_PRESS,0);
             button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_PRESS,0);
             button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_RELEASE,0);
@@ -866,8 +873,23 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
         case 60:
             if (!stakeClickSent) { --frame; break; }
             button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+            // Compare a fresh equip to an empty frame from the same camera.
+            // Adjacent active poses would still be blending on the first frame.
+            authoritative.slot=viewer::punchSlot;
+            authoritative.melee={};
+            break;
+        case 61:
+            authoritative.melee=idleFists;
+            break;
+        case 62: {
+            capture("fists-at-rest");
+            const auto current=frames.size()-1;
+            require(differences(current-1,current,0,frameWidth/2)>500 &&
+                    differences(current-1,current,frameWidth/2)>500,
+                    "Equipping Punch must show both fists before the first strike");
             glfwSetWindowShouldClose(window, true);
             break;
+        }
     }
     // This fixture also scripts external authoritative equipment changes.
     // Their matching requests stand in for completed user selections.
@@ -899,6 +921,10 @@ int main(int argc, char** argv) {
         std::filesystem::copy_file(source / "doors.toml", fixture / "doors.toml", std::filesystem::copy_options::overwrite_existing);
         std::filesystem::copy(source / "shaders", fixture / "shaders", copy);
         std::filesystem::copy(source / "ui", fixture / "ui", copy);
+        std::filesystem::create_directories(fixture / "assets/player");
+        for (const auto* file : {"locomotion.json","seats.json"})
+            std::filesystem::copy_file(source / "assets/player" / file,fixture / "assets/player" / file,
+                                       std::filesystem::copy_options::overwrite_existing);
         std::filesystem::create_directories(fixture / "assets/pigeon");
         std::filesystem::copy_file(source / "assets/pigeon/flock.json", fixture / "assets/pigeon/flock.json",
                                    std::filesystem::copy_options::overwrite_existing);
@@ -957,7 +983,7 @@ int main(int argc, char** argv) {
             glfwPollEvents();
             clientOptions.screenshot = fixture / "scaled-window.ppm";
         }
-        require(multiplayer::runClientSession(clientOptions, sharedWindow.get()) == 0 && frame == 61 && stakeClickSent,
+        require(multiplayer::runClientSession(clientOptions, sharedWindow.get()) == 0 && frame == 63 && stakeClickSent,
                 "Graphical client did not finish all weapon, command wheel, page-tab and stake-click states");
         if (scaledDisplay) {
             std::ifstream screenshot(clientOptions.screenshot);

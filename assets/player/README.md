@@ -1,4 +1,13 @@
-# Player locomotion clips and seated poses
+# Player model, locomotion clips and seated poses
+
+The viewer and multiplayer client include the full
+[Low Poly Human](https://www.cgtrader.com/free-3d-models/character/man/low-poly-human-14e42a91-2872-4de6-93f7-b83aef1e7bf3)
+from CGTrader. The game uses a custom skeleton and skin weights. The build
+embeds the encoded mesh in the executable. Players need no separate model
+file, key or installation step. Keep the original FBX and development keys
+out of source control and packages.
+
+## Animation sources
 
 The [demo and multiplayer renderer](../../tasks/player-locomotion.md) load `locomotion.json`.
 Seven clips come from the [Quaternius Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)
@@ -11,8 +20,8 @@ ten [diagonal transitions](../../tools/player_locomotion/diagonals.py),
 three [turns in place](../../tools/player_locomotion/turns.py)
 and six [crouch and prone cycles](../../tools/player_locomotion/postures.py)
 were hand-keyed for this project's player rig.
-The file contains no character mesh, skin weights or textures. Keep the
-separately licensed CGTrader model outside the repository and public packages.
+The CC0 motion licence applies to the source clips. The character mesh
+is a separate asset.
 
 ## Reproduce the joint tracks
 

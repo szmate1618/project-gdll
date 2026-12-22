@@ -22,6 +22,7 @@ def check_credits(package):
         "SENTINEL.txt": "Contains modified Copernicus Sentinel data",
         "COPERNICUS_DEM.txt": "do not incur any liability",
         "WEAPONS.txt": "chilly_durango",
+        "PLAYER.txt": "Low Poly Human",
         "ZOMBIES.txt": "Denys Almaral",
         "UNDEAD_DOGS.txt": "Lowbit Lab",
         "AUDIO.txt": "Michel Baradari",
@@ -129,9 +130,12 @@ def main():
             raise RuntimeError("Package is missing player locomotion clips")
         if not (package / "assets/player/seats.json").is_file():
             raise RuntimeError("Package is missing player seat fits")
+        if any(path.suffix.lower() in {".fbx", ".gdp", ".gdr", ".key"} for path in package.rglob("*")):
+            raise RuntimeError("Loose player model or development key in the standard package")
         client, asset = package / "run-client.sh", package / "assets/test.glb"
         environment = dict(os.environ)
         environment.pop("LD_LIBRARY_PATH", None)
+        environment.pop("GD_PLAYER_RIG_KEY", None)
         subprocess.run([client, "--help"], cwd=destination, env=environment, check=True, capture_output=True)
         subprocess.run([sys.executable, Path(__file__).resolve().with_name("loopback.py"), args.server.resolve(), client, asset],
                        cwd=destination, env=environment, check=True)
@@ -166,6 +170,8 @@ def main():
                                               cwd=destination, capture_output=True, text=True, timeout=30, env=environment)
                     if rendered.returncode or not screenshot.is_file() or "OpenGL renderer:" not in rendered.stdout:
                         raise RuntimeError("Packaged graphical client failed:\n" + rendered.stdout + rendered.stderr)
+                    if "Using the standard player body" in rendered.stderr:
+                        raise RuntimeError("Packaged player model failed to load:\n" + rendered.stderr)
                     # A broken relocated package must not silently load the
                     # development checkout's copy of a missing model.
                     for model in (package / "assets/weapons/pistol.glb", grip):

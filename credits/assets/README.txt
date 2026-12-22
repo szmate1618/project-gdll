@@ -5,6 +5,7 @@ Software dependency licenses in client distributions are in licenses/.
 credits/software/ also records preparation tools and the bundled JSON/stb notices.
 
 WEAPONS.txt       Bundled chilly_durango firearm models (CC0).
+PLAYER.txt        Full player mesh and animation sources.
 HUD_ICONS.txt     Game-icons.net HUD symbols and author attribution (CC BY 3.0).
 CHARACTER_FACES.txt Game-icons.net character face stamps (CC BY 3.0).
 FONTS.txt         IBM Plex UI fonts (SIL Open Font License 1.1).

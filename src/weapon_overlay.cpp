@@ -107,11 +107,18 @@ WeaponOverlay::WeaponOverlay(const std::filesystem::path& shaders, const std::fi
     glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(OverlayVertex), reinterpret_cast<void*>(offsetof(OverlayVertex, normal)));
     glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(OverlayVertex), reinterpret_cast<void*>(offsetof(OverlayVertex, color)));
     glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(OverlayVertex), reinterpret_cast<void*>(offsetof(OverlayVertex, pump)));
+    glGenVertexArrays(1, &handVao_); glGenBuffers(1, &handBuffer_);
+    glBindVertexArray(handVao_); glBindBuffer(GL_ARRAY_BUFFER, handBuffer_);
+    for (GLuint attribute = 0; attribute < 3; ++attribute) glEnableVertexAttribArray(attribute);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(HandVertex), nullptr);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(HandVertex), reinterpret_cast<void*>(offsetof(HandVertex, normal)));
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(HandVertex), reinterpret_cast<void*>(offsetof(HandVertex, color)));
     glBindVertexArray(static_cast<GLuint>(previousVao));
     glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(previousBuffer));
 }
 
 WeaponOverlay::~WeaponOverlay() {
+    glDeleteBuffers(1, &handBuffer_); glDeleteVertexArrays(1, &handVao_);
     for (const auto& [key,mesh]:craftedMeshes_) {
         (void)key;
         glDeleteBuffers(1,&mesh.buffer); glDeleteVertexArrays(1,&mesh.vao);
@@ -123,28 +130,46 @@ glm::vec3 WeaponOverlay::muzzlePosition(std::size_t slot, glm::vec3 modelMuzzle,
     return glm::vec3(animatedWeaponPose(poses_.at(slot), motion) * glm::vec4(modelMuzzle, 1));
 }
 
+void WeaponOverlay::drawHands(const ViewHands& hands, const glm::mat4& projection,
+                              const MuzzleFlashLight& flash, glm::vec3 tint) {
+    buildHandMesh(handVertices_, hands, tint);
+    if (handVertices_.empty()) return;
+    GLint buffer;
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &buffer);
+    glBindBuffer(GL_ARRAY_BUFFER, handBuffer_);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(handVertices_.size()*sizeof(HandVertex)), handVertices_.data(), GL_STREAM_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(buffer));
+    drawMesh(handVao_, {0, static_cast<GLsizei>(handVertices_.size())}, projection, glm::mat4(1), flash);
+}
+
+void WeaponOverlay::drawHandling(const Camera& camera, float aspect, const HandContacts& contacts,
+                                 bool rightOccupied, glm::vec3 tint) {
+    auto hands = handlingHands(contacts, camera.view());
+    if (rightOccupied) hands.right.reset();
+    const WeaponDrawState restore(false);
+    drawHands(hands, sceneProjection(camera, aspect), {}, tint);
+}
+
 void WeaponOverlay::draw(std::size_t slot, int width, int height, const MuzzleFlashLight& flash,
-                         const WeaponMotionPose& motion,const Item* crafted,double seconds,glm::vec3 worldUpInEye) {
-    const auto drawFlames=[&](const glm::mat4& projection,const glm::mat4& modelToEye) {
-        if (!crafted || !itemHasTorchParts(*crafted)) return;
-        const auto flames=itemTorchFlames(*crafted,modelToEye,worldUpInEye);
-        if (!torchFire_) torchFire_=std::make_unique<FireRenderer>(shaderDirectory_);
-        torchFire_->drawTorches(projection,{1,0,0},worldUpInEye,flames,seconds);
-    };
-    if (slot==craftedSlot) {
-        if (width<=0 || height<=0 || !prepareCrafted(crafted)) return;
-        const WeaponDrawState restore(true);
-        const auto projection=glm::perspective(glm::radians(60.f),static_cast<float>(width)/height,.01f,5.f);
-        drawCrafted(sceneLocalProjection(projection),animatedWeaponPose(swordRestPose(),motion),flash);
-        drawFlames(sceneLocalProjection(projection),animatedWeaponPose(swordRestPose(),motion)*craftedItemToGrip(*crafted));
-        return;
-    }
-    if (slot >= ranges_.size() || ranges_[slot].count == 0 || width <= 0 || height <= 0) return;
+                         const WeaponMotionPose& motion, const Item* crafted, double seconds,
+                         glm::vec3 worldUpInEye, WeaponHold hold) {
+    if (width <= 0 || height <= 0 || slot >= ranges_.size()) return;
+    if (slot == craftedSlot ? !prepareCrafted(crafted) : !ranges_[slot].count) return;
     const WeaponDrawState restore(true);
-    const auto projection = glm::perspective(glm::radians(60.0f), static_cast<float>(width) / height, .01f, 5.0f);
-    const auto pose = animatedWeaponPose(poses_[slot], motion);
-    drawGeometry(slot, sceneLocalProjection(projection), pose, flash, motion.pumpTravel);
-    drawFlames(sceneLocalProjection(projection),pose);
+    const auto projection = sceneLocalProjection(glm::perspective(glm::radians(60.f),float(width)/height,.01f,5.f));
+    const auto pose = animatedWeaponPose(poses_[slot],motion);
+    drawGeometry(slot,projection,pose,flash,motion.pumpTravel);
+    if (hold != WeaponHold::ModelOnly) {
+        auto hands = weaponHands(slot,pose,motion.pumpTravel,crafted);
+        if (hold == WeaponHold::Lowered) hands.left.reset();
+        drawHands(hands,projection,flash,glm::vec3(1));
+    }
+    if (crafted && itemHasTorchParts(*crafted)) {
+        const auto frame = slot == craftedSlot ? pose*craftedItemToGrip(*crafted) : pose;
+        const auto flames = itemTorchFlames(*crafted,frame,worldUpInEye);
+        if (!torchFire_) torchFire_ = std::make_unique<FireRenderer>(shaderDirectory_);
+        torchFire_->drawTorches(projection,{1,0,0},worldUpInEye,flames,seconds);
+    }
 }
 std::vector<TorchFlame> WeaponOverlay::torchFlames(std::size_t slot,const Item* item,const WeaponMotionPose& motion,
     const glm::mat4& eyeToWorld) const {
@@ -159,14 +184,8 @@ std::vector<TorchFlame> WeaponOverlay::torchFlames(std::size_t slot,const Item* 
 
 void WeaponOverlay::drawWorld(std::size_t slot, const Camera& camera, float aspect, const glm::mat4& eyeToWorld,
                               const MuzzleFlashLight& worldFlash, const WeaponMotionPose& motion,const Item* crafted) {
-    if (slot==craftedSlot) {
-        if (!std::isfinite(aspect) || aspect<=0 || !prepareCrafted(crafted)) return;
-        const WeaponDrawState restore(false);
-        const auto view=camera.view();
-        drawCrafted(sceneProjection(camera,aspect),view*eyeToWorld*animatedWeaponPose(swordRestPose(),motion),worldFlash.transformed(view));
-        return;
-    }
-    if (slot >= ranges_.size() || ranges_[slot].count == 0 || !std::isfinite(aspect) || aspect <= 0) return;
+    if (slot >= ranges_.size() || !std::isfinite(aspect) || aspect <= 0) return;
+    if (slot == craftedSlot ? !prepareCrafted(crafted) : !ranges_[slot].count) return;
     const WeaponDrawState restore(false);
     const auto view = camera.view();
     const auto pose = view * eyeToWorld * animatedWeaponPose(poses_[slot], motion);
@@ -205,21 +224,17 @@ bool WeaponOverlay::prepareCrafted(const Item* item) {
     activeCrafted_=&craftedMeshes_.emplace(std::move(key),mesh).first->second;
     return activeCrafted_->count>0;
 }
-void WeaponOverlay::drawCrafted(const glm::mat4& projection,const glm::mat4& modelToEye,const MuzzleFlashLight& flash) {
-    glUseProgram(program_); glBindVertexArray(activeCrafted_->vao);
-    const auto transform=projection*modelToEye;
-    glUniformMatrix4fv(transform_,1,GL_FALSE,glm::value_ptr(transform));
-    glUniformMatrix4fv(pose_,1,GL_FALSE,glm::value_ptr(modelToEye));
-    glUniform1f(pumpTravel_,0);
-    glUniform3fv(flashPosition_,1,glm::value_ptr(flash.position));
-    glUniform3fv(flashColor_,1,glm::value_ptr(flash.color));
-    glUniform1f(flashRange_,flash.range);
-    glDrawArrays(GL_TRIANGLES,0,activeCrafted_->count);
-}
-
 void WeaponOverlay::drawGeometry(std::size_t slot, const glm::mat4& projection, const glm::mat4& modelToEye,
                                  const MuzzleFlashLight& flash, float pumpTravel) {
-    glUseProgram(program_); glBindVertexArray(vao_);
+    if (slot == craftedSlot)
+        drawMesh(activeCrafted_->vao, {0, activeCrafted_->count}, projection, modelToEye, flash);
+    else
+        drawMesh(vao_, ranges_[slot], projection, modelToEye, flash, pumpTravel);
+}
+
+void WeaponOverlay::drawMesh(GLuint vao, Range range, const glm::mat4& projection, const glm::mat4& modelToEye,
+                             const MuzzleFlashLight& flash, float pumpTravel) {
+    glUseProgram(program_); glBindVertexArray(vao);
     const auto transform = projection * modelToEye;
     glUniformMatrix4fv(transform_, 1, GL_FALSE, glm::value_ptr(transform));
     glUniformMatrix4fv(pose_, 1, GL_FALSE, glm::value_ptr(modelToEye));
@@ -227,6 +242,6 @@ void WeaponOverlay::drawGeometry(std::size_t slot, const glm::mat4& projection, 
     glUniform3fv(flashPosition_, 1, glm::value_ptr(flash.position));
     glUniform3fv(flashColor_, 1, glm::value_ptr(flash.color));
     glUniform1f(flashRange_, flash.range);
-    glDrawArrays(GL_TRIANGLES, ranges_[slot].first, ranges_[slot].count);
+    glDrawArrays(GL_TRIANGLES, range.first, range.count);
 }
 } // namespace viewer

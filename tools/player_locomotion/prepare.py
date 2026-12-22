@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind and protect the private Human+LowPoly1 player for the local multiplayer client."""
+"""Bind Human+LowPoly1 for the game or prepare an encrypted local override."""
 from __future__ import annotations
 
 import argparse
@@ -144,6 +144,18 @@ def bind(source: bytes) -> bytes:
     return vertices + struct.pack(f"<{INDICES}H", *indices)
 
 
+def pack(fbx: Path, destination: Path):
+    """Transpose the bind records into byte planes for compression and embedding."""
+    import zstandard
+    data = bind(fbx.read_bytes())
+    split = VERTICES * VERTEX.size
+    vertices, indices = data[:split], data[split:]
+    planes = b"".join(vertices[i::VERTEX.size] for i in range(VERTEX.size))
+    planes += indices[::2] + indices[1::2]
+    packed = zstandard.ZstdCompressor(level=19, write_checksum=True).compress(planes)
+    destination.write_bytes(packed)
+
+
 def prepare(fbx: Path, model: Path, key: Path):
     try:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -169,10 +181,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fbx", type=Path)
     parser.add_argument("--build", type=Path, default=ROOT / "build")
+    parser.add_argument("--pack", type=Path, help="Write the encoded game mesh for embedding instead of a local override")
     args = parser.parse_args()
     output = args.build / "multiplayer/assets/player/human.gdr"
     try:
-        prepare(args.fbx, output, args.build / "private-player/human.key")
+        if args.pack:
+            pack(args.fbx, args.pack)
+            output = args.pack
+        else:
+            prepare(args.fbx, output, args.build / "private-player/human.key")
     except (OSError, ValueError) as error:
         parser.error(str(error))
-    print(f"Prepared the local player rig at {output}")
+    print(f"Prepared the player rig at {output}")

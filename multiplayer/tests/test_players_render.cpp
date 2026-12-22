@@ -337,22 +337,7 @@ void riggedPlayers(const std::filesystem::path& screenshot) {
     scene.setHaze(false);
     scene.setGroundFog(false);
     PlayerRenderer renderer;
-    if (!screenshot.empty() && std::filesystem::exists(executableDirectory() / "assets/player/human.gdr")) {
-        if (!renderer.loadLocalRig()) throw std::runtime_error("Cannot preview the prepared local rig");
-    } else {
-        // Also exercise the actual skinning shader and painted face on clean
-        // checkouts. Two front-facing patches use separate moving joints.
-        std::vector<viewer::PlayerSkinVertex> mesh;
-        const auto patch = [&](float halfWidth, float bottom, float top, int joint) {
-            for (const int corner : {0, 1, 2, 0, 2, 3}) {
-                const auto x = (corner == 1 || corner == 2) ? halfWidth : -halfWidth;
-                mesh.push_back({{x, corner >= 2 ? top : bottom, .1f}, {float(joint), 0, 0, 0}});
-            }
-        };
-        patch(.18f, .9f, 1.45f, viewer::playerRig::chest);
-        patch(.08f, 1.565f, 1.765f, viewer::playerRig::head);
-        renderer.enableRig(mesh, resourceRoot() / "assets/player/locomotion.json");
-    }
+    if (!renderer.loadLocalRig()) throw std::runtime_error("Cannot load the player model and animation clips");
     std::vector<PlayerState> players(3);
     for (int i = 0; i < 3; ++i) {
         auto& p = players[i];
@@ -505,20 +490,7 @@ void punchViews(const std::filesystem::path& screenshot) {
     scene.setShadows(false); scene.setHaze(false); scene.setGroundFog(false);
     PlayerBodyRenderer arms(VIEWER_SHADER_DIR);
     multiplayer::PlayerRenderer other;
-    if (!screenshot.empty() && std::filesystem::exists(multiplayer::executableDirectory() / "assets/player/human.gdr")) {
-        if (!other.loadLocalRig(&arms)) throw std::runtime_error("Cannot preview first-person fists");
-    } else {
-        // A forearm triangle per side is enough to exercise both closed meshes
-        // without the private model. Discarding all hand vertices would fail.
-        std::vector<PlayerSkinVertex> skin;
-        for (int i = 0; i < 2; ++i) {
-            const playerRig::Side side(i);
-            for (auto v : {side.elbow, side.wrist + glm::vec3(.01f,0,0), side.wrist - glm::vec3(.01f,0,0)})
-                skin.push_back({v, {float(side.forearm),0,0,0}});
-        }
-        arms.enableRig(skin);
-        other.enableRig(skin, multiplayer::resourceRoot() / "assets/player/locomotion.json");
-    }
+    if (!other.loadLocalRig(&arms)) throw std::runtime_error("Cannot load first-person fists");
     Camera camera;
     camera.setPosition({0,1.7f,0}); camera.setOrientation(-90,0);
     Camera observer;

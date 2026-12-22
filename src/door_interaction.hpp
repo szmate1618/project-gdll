@@ -27,7 +27,8 @@ public:
     std::optional<std::uint32_t> grabbedWindow() const {
         return sash_ ? std::optional<std::uint32_t>(sash_->id) : std::nullopt;
     }
-    void pressWindow(const Camera& camera, WindowLayer& layer, std::uint32_t id);
+    void pressWindow(const Camera& camera, WindowLayer& layer, std::uint32_t id, glm::vec3 hit);
+    std::optional<glm::vec3> panelPoint() const;
     bool press(const Camera& camera, DoorLayer& doors, const CollisionWorld& world);
     void release() { grab_.reset(); sash_.reset(); vehicle_.reset(); }
     // Pixels, positive dy upwards: drag right/left or push forward/pull back.
@@ -49,6 +50,7 @@ private:
         WindowLayer* layer;
         std::uint32_t id;
         glm::vec3 eye;
+        glm::vec2 local;
         float start, drag;
     };
     std::optional<Sash> sash_;

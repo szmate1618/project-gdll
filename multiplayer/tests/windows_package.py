@@ -15,7 +15,7 @@ def check_contents(package):
         "storage/equipment.toml", "storage/backpacks.toml", "storage/loadout.toml",
         "assets/test.glb", "assets/test.navmesh", "inventory.toml", "doors.toml", "skills.toml", "skills/melee/punch.skill.toml",
         "assets/player/locomotion.json", "assets/player/seats.json", "assets/pigeon/flock.json",
-        "credits/assets/PIGEONS.txt", "credits/assets/UNDEAD_DOGS.txt",
+        "credits/assets/PIGEONS.txt", "credits/assets/UNDEAD_DOGS.txt", "credits/assets/PLAYER.txt",
         "assets/terrain/Grass004_1K-JPG_Color.jpg", "credits/assets/TERRAIN_GRASS.txt",
         "assets/crafting/grip_hand.glb", "assets/crafting/grip_hand/README.md", "assets/crafting/grip_hand/LICENSE.txt",
         "shaders/grip.vert", "shaders/grip.frag",
@@ -38,6 +38,8 @@ def check_contents(package):
     for name in required:
         if not (package / name).is_file():
             raise RuntimeError("Package is missing " + name)
+    if any(path.suffix.lower() in {".fbx", ".gdp", ".gdr", ".key"} for path in package.rglob("*")):
+        raise RuntimeError("Loose player model or development key in the standard package")
     license = (package / "credits/assets/IBM_PLEX_OFL.txt").read_bytes()
     if b"SIL OPEN FONT LICENSE Version 1.1" not in license or license != (package / "licenses/IBM-Plex.txt").read_bytes():
         raise RuntimeError("Packaged IBM Plex license must match the original notice")

@@ -1,6 +1,7 @@
 #include "scene_depth.hpp"
 #include "players.hpp"
 #include "player_body_renderer.hpp"
+#include "player_model.hpp"
 #include "player_fists.hpp"
 #include "player_injury_animation.hpp"
 #include "player_dimensions.hpp"
@@ -15,7 +16,6 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include <array>
-#include <cstdlib>
 #include <iostream>
 #include <cstddef>
 #include <cmath>
@@ -135,16 +135,13 @@ bool PlayerRenderer::loadLocalRig(viewer::PlayerBodyRenderer* firstPerson) {
     try {
         const auto& directory = executableDirectory();
         const auto model = directory / "assets/player/human.gdr";
-        if (!std::filesystem::exists(model)) return false;
         const auto clips = resourceRoot() / "assets/player/locomotion.json";
-        if (!std::filesystem::exists(clips)) return false;
-        const auto* keyPath = std::getenv("GD_PLAYER_RIG_KEY");
-        if ((!keyPath || !*keyPath) && directory == resourceRoot()) return false;
-        const auto key = keyPath && *keyPath ? std::filesystem::u8path(keyPath) :
+        // Only a development build looks for a key outside its own folder.
+        const auto key = directory == resourceRoot() ? std::filesystem::path{} :
             directory.parent_path() / "private-player/human.key";
-        const auto skin = viewer::loadPlayerSkin(model, key);
-        enableRig(skin, clips);
+        const auto skin = viewer::playerModel(model, key);
         if (firstPerson) firstPerson->enableRig(skin);
+        enableRig(skin, clips);
         return true;
     } catch (const std::exception& e) {
         std::cerr << "Using the standard player body. " << e.what() << '\n';

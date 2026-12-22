@@ -1,0 +1,14 @@
+PLAYER MODEL AND ANIMATION
+
+Low Poly Human (Human+LowPoly1), CGTrader
+https://www.cgtrader.com/free-3d-models/character/man/low-poly-human-14e42a91-2872-4de6-93f7-b83aef1e7bf3
+The game scales and binds the mesh to its player skeleton and embeds the
+prepared geometry in the executable.
+
+Seven retargeted clips from the Quaternius Universal Animation Library
+via the KinemIQ v1.0 GLB collection (CC0 1.0)
+https://quaternius.com/packs/universalanimationlibrary.html
+https://github.com/Kinemiq/free-game-animations/releases/tag/v1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+
+See assets/player/README.md for the clip list and original game animations.

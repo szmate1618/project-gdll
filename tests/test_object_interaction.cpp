@@ -1,7 +1,10 @@
 #include "interior_fixture.hpp"
 #include "box_layer.hpp"
 #include "collision_world.hpp"
+#include "ground_items.hpp"
+#include "melee_grip.hpp"
 #include "object_interaction.hpp"
+#include "player_grip.hpp"
 #include "player_interaction.hpp"
 #include "player_health.hpp"
 #include "physics_scene.hpp"
@@ -177,6 +180,51 @@ void heldGripAndLook() {
     input.cancel();
     input.release(Hand::Throw, f.camera, doors, f.boxes, f.world, 2);
     require(!input.grabbing() && glm::distance(before, f.boxes.velocity(0)) < .001f, "Unequipping or suspending input must cancel without a throw");
+}
+void handContacts() {
+    Fixture f;
+    viewer::GroundItems items(f.physics);
+    viewer::PlayerInteraction hand;
+    viewer::DoorLayer doors({}, f.physics);
+    f.camera.setPosition({0,1,.75f});
+    f.camera.setOrientation(-90,0);
+    f.boxes.add({0,1,0}, {.6f,.4f,.3f});
+    require(hand.press(Hand::Left,f.camera,doors,f.boxes,f.world,0), "Cannot pick up test crate");
+    const auto pick = viewer::playerGrip(hand,f.boxes,items);
+    require(pick && pick->space == viewer::PlayerGrip::Space::Box, "Lost picked box");
+    const auto contacts = viewer::handlingContacts(pick,f.camera,f.boxes,items);
+    require(contacts.left && contacts.right && contacts.left->orientation &&
+            glm::distance(contacts.left->palm, {0,1,.15f}) < .001f &&
+            contacts.right->palm.x > .1f && contacts.left->radii.x == 0,
+            "The main palm must rest on the selected face and leave room for support");
+    hand.cancel();
+    require(!viewer::playerGrip(hand,f.boxes,items), "Release retained the previous grip");
+    f.boxes.remove(0);
+    require(!viewer::handlingContacts(pick,f.camera,f.boxes,items).left, "Missing crate kept a visible grip");
+
+    viewer::ItemInventoryConfig config;
+    config.name="Handle"; config.type="equipment"; config.width=config.height=1;
+    viewer::ItemModelPart part;
+    part.name="Handle"; part.material="wood"; part.size={.04f,.6f,.06f};
+    config.model.parts.push_back(part);
+    const viewer::Item handle("hand_test",config,{},{});
+    const auto rotation = glm::angleAxis(.4f,glm::vec3(0,0,1));
+    const glm::vec3 center(.1f,1,.1f);
+    const auto id = items.add(handle,0,{},center,{},rotation);
+    const auto palm = viewer::handlingContacts(viewer::PlayerGrip{viewer::PlayerGrip::Space::GroundItem,id,
+                                              {0,.1f,.03f}},f.camera,f.boxes,items);
+    require(palm.left && !palm.right && palm.left->radii.x > 0 &&
+            glm::distance(palm.left->palm,center + rotation*glm::vec3(0,.1f,0)) < .001f,
+            "A loose handle must be enclosed at the picked height");
+    const auto tool = handle.withCrafting(config.model, {viewer::modelYMeleeGrip({0,-.12f,.03f}),
+                                                        viewer::modelYMeleeGrip({0,.12f,.03f})});
+    const auto paired = items.add(tool,0,{},center,{},rotation);
+    require(hand.grip(f.camera,f.boxes,*items.prop(paired)), "Cannot take the paired tool");
+    const auto hands = viewer::handlingContacts(viewer::playerGrip(hand,f.boxes,items),f.camera,f.boxes,items);
+    require(hands.left && hands.right && glm::distance(hands.left->radii,{.03f,.02f}) < .001f &&
+            glm::distance(hands.left->palm,center + rotation*glm::vec3(0,-.12f,0)) < .001f &&
+            glm::distance(hands.right->palm,center + rotation*glm::vec3(0,.12f,0)) < .001f,
+            "Both saved contacts must fit the rotated handle");
 }
 void freehandTranslation() {
     Fixture f;
@@ -523,6 +571,7 @@ void rotationSelection() {
 int main() {
     try {
         reselectParkedProp();
+        handContacts();
         picking(); throws(); automaticThrows(); heldGripAndLook(); freehandTranslation(); injuredGrip(); heldRotation(); pushReachAndOcclusion(); heldMovementAndDrop(); liftingDraggingAndCollisions(); routingAndCancellation(); craftingSuspension(); dragDistance(); rotationSelection();
         std::cout << "Object picking, hands, throw directions, strength, movement and collision tests passed\n";
         return 0;

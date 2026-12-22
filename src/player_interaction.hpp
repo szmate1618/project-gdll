@@ -17,6 +17,7 @@ public:
     std::optional<std::uint32_t> grabbedWindow() const { return doors_.grabbedWindow(); }
     std::optional<std::size_t> grabbedDoor() const { return doors_.grabbedDoor(); }
     std::optional<DoorInteraction::VehicleGrip> grabbedPanel() const { return doors_.grabbedPanel(); }
+    std::optional<glm::vec3> panelPoint() const { return doors_.panelPoint(); }
     std::optional<std::size_t> heldBox() const { return objects_.heldBox(); }
     std::optional<PhysicsProp> heldProp() const { return objects_.heldProp(); }
     std::optional<HeldPropGrip> heldGrip() const { return objects_.heldGrip(); }

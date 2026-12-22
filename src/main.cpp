@@ -61,6 +61,7 @@
 #include "weapon_overlay.hpp"
 #include "player_body.hpp"
 #include "player_body_renderer.hpp"
+#include "player_model.hpp"
 #include "application_paths.hpp"
 #include <cstdlib>
 #include "player_presentation.hpp"
@@ -2519,13 +2520,7 @@ int run(const Options& options) {
         const auto& root = viewer::executableDirectory();
         const auto installed = root / "assets/player/human.gdr";
         const auto model = std::filesystem::exists(installed) ? installed : root / "multiplayer/assets/player/human.gdr";
-        if (std::filesystem::exists(model)) try {
-            const auto* key = std::getenv("GD_PLAYER_RIG_KEY");
-            bodyRenderer.enableRig(viewer::loadPlayerSkin(model, key && *key ? std::filesystem::u8path(key) :
-                                                         root / "private-player/human.key"));
-        } catch (const std::exception& e) {
-            std::cerr << "Using the standard player body. " << e.what() << '\n';
-        }
+        bodyRenderer.enableRig(viewer::playerModel(model, root / "private-player/human.key"));
     }
     app.body = &playerBody; app.melee = &melee;
     viewer::MuzzleFlash muzzleFlash;
@@ -2963,10 +2958,21 @@ int run(const Options& options) {
         const auto viewCamera = app.combatCamera.camera(app.weaponMotion.aimCamera(presentedCamera, app.weapons.slot(),
             simulationClock.seconds(), !app.driver.occupied() && !app.handling() && app.weapons.equipped().owned, sway),
             simulationClock.seconds());
+        const auto& heldWeapon = app.weapons.equipped();
+        const bool handsVisible = !sleepPlan.state().asleep(1) && !app.weaponSwitch.pending() &&
+            viewCamera.viewMode() == viewer::Camera::ViewMode::original;
+        const bool showHandling = handsVisible && !app.driver.occupied() && app.handling() &&
+            !app.rig.player().movementState().vault;
+        const auto contacts = showHandling ? viewer::handlingContacts(
+            viewer::playerGrip(app.interaction, boxes, groundItems), viewCamera, boxes, groundItems) : viewer::HandContacts{};
+        const bool showWeapon = handsVisible && !contacts.right && heldWeapon.owned &&
+            app.weapons.slot() != viewer::handlingSlot && app.weapons.slot() != viewer::punchSlot &&
+            (!app.driver.occupied() || (!app.driver.climbing() && !app.driver.thirdPerson() && app.weapons.slot() < 4)) &&
+            viewer::weaponViewVisible(heldWeapon.config, heldWeapon.loaded, simulationClock.seconds() < heldWeapon.readyAt);
         const auto heldMotion=viewer::directionalMeleeSlot(app.weapons.slot()) && !app.temporaryHandling() ?
             viewer::swordMotion(app.weapons.directionalMelee().pose(simulationClock.seconds())) :
             app.weaponMotion.pose(app.weapons.slot(),simulationClock.seconds(),app.temporaryHandling());
-        const auto* localTorch=!app.driver.occupied() && !app.weaponSwitch.pending() ?
+        const auto* localTorch=!app.driver.occupied() && !app.weaponSwitch.pending() && !contacts.right ?
             viewer::equippedTorchItem(app.weapons,app.inventory) : nullptr;
         renderer.setFlashlight(app.flashlight && !localTorch);
         const auto heldFlames=weaponOverlay.torchFlames(app.weapons.slot(),localTorch,heldMotion,glm::inverse(viewCamera.view()));
@@ -3015,6 +3021,8 @@ int run(const Options& options) {
         renderer.updateFloorplans(floorplans);
         if (sleepPlan.state().asleep(1)) renderer.renderBlack();
         else renderer.render(viewCamera, app.displayedAnimationSeconds, [&] {
+            if (showHandling)
+                weaponOverlay.drawHandling(viewCamera, float(renderWidth)/renderHeight, contacts, showWeapon, dayNightTint);
             if (!app.driver.occupied() && !app.weaponSwitch.pending() && !app.handling() && app.weapons.slot() == viewer::punchSlot)
                 bodyRenderer.drawPose(presentedBody, viewCamera.projection(float(renderWidth) / renderHeight) *
                                        viewCamera.view(), renderWidth, renderHeight,
@@ -3056,15 +3064,13 @@ int run(const Options& options) {
         if (walk) walk->sample(frameCount,renderWidth,renderHeight,renderer.distantCacheStats().active);
         if (app.collisionDebug && !sleepPlan.state().asleep(1))
             debug->draw(viewCamera, overlay, renderWidth, renderHeight);
-        const auto& heldWeapon = app.weapons.equipped();
         {
             viewer::frame_stage_profile::Timer timer(viewer::frame_stage_profile::Stage::overlay);
-            if (!sleepPlan.state().asleep(1) && (!app.driver.occupied() || (!app.driver.climbing() && !app.driver.thirdPerson() && app.weapons.slot() < 4 && !heldWeapon.config.grenade)) && !app.weaponSwitch.pending() && heldWeapon.owned && app.weapons.slot() != viewer::handlingSlot &&
-                app.rig.camera().viewMode() == viewer::Camera::ViewMode::original &&
-                viewer::weaponViewVisible(heldWeapon.config, heldWeapon.loaded, simulationClock.seconds() < heldWeapon.readyAt))
+            if (showWeapon)
                 weaponOverlay.draw(app.weapons.slot(), renderWidth, renderHeight, flash,
                                    heldMotion,localTorch ? localTorch : app.weapons.craftedItem(),simulationClock.seconds(),
-                                   glm::vec3(viewCamera.view()*glm::vec4(0,1,0,0)));
+                                   glm::vec3(viewCamera.view()*glm::vec4(0,1,0,0)),
+                                   showHandling ? viewer::WeaponHold::Lowered : viewer::WeaponHold::Equipped);
             if (!sleepPlan.state().asleep(1))
                 renderer.applyTunnelVision(app.vitals.healthState().bloodLoss());
             const auto overlayViewport = renderer.beginOverlay(app.width, app.height);

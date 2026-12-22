@@ -75,7 +75,7 @@ bool PlayerInteraction::press(Hand hand, const Camera& camera, DoorLayer& doors,
         if (hit && (!door || hit->distance<door->distance) && (!prop || hit->distance<prop->distance) &&
             (!panel || hit->distance<panel->distance) &&
             world.lineOfSight(camera.position(),hit->point)) {
-            doors_.pressWindow(camera,*windows,hit->id);
+            doors_.pressWindow(camera,*windows,hit->id,hit->point);
             return true;
         }
     }

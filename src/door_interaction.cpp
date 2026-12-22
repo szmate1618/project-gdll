@@ -18,9 +18,22 @@ bool DoorInteraction::press(const Camera& camera, DoorLayer& doors, const Collis
     grab_ = Grab{&doors, hit->door, hit->localPoint, hit->point - camera.position(), forward, right, glm::vec2(0)};
     return true;
 }
-void DoorInteraction::pressWindow(const Camera& camera,WindowLayer& layer,std::uint32_t id) {
+void DoorInteraction::pressWindow(const Camera& camera,WindowLayer& layer,std::uint32_t id,glm::vec3 hit) {
     release();
-    sash_=Sash{&layer,id,camera.position(),layer.state(id).angle*.01f,0};
+    sash_=Sash{&layer,id,camera.position(),layer.leaf(id).local(hit),layer.state(id).angle*.01f,0};
+}
+std::optional<glm::vec3> DoorInteraction::panelPoint() const {
+    if (grab_ && grab_->doors->present(grab_->door))
+        return grab_->doors->pointState(grab_->door, grab_->localPoint).point;
+    if (sash_) return sash_->layer->leaf(sash_->id).point(sash_->local.x, sash_->local.y);
+    if (!vehicle_) return {};
+    const auto& g = *vehicle_;
+    const auto& cars = *g.world->vehicles();
+    const auto& state = cars.panels(g.car);
+    const auto chassis = cars.pose(g.car).chassis;
+    const auto transform = cars.panelLayout(g.car).hingeTransform(g.area->hinge, state);
+    const auto point = g.local + (g.initialSlide - state.slide(g.area->part)) * g.area->up;
+    return chassis.center + chassis.rotation * glm::vec3(transform * glm::vec4(point, 1));
 }
 bool tryMoveVehiclePanel(VehicleLayer& cars, const CollisionWorld& world, std::size_t car,
                          VehiclePart part, std::uint8_t travel) {
@@ -100,13 +113,7 @@ void DoorInteraction::update(const Camera& camera, float dt) {
         auto& cars=*g.world->vehicles();
         const auto part=g.area->part;
         const auto& state=cars.panels(g.car);
-        const auto& layout=cars.panelLayout(g.car);
-        const auto chassis=cars.pose(g.car).chassis;
-        const auto transform=layout.hingeTransform(g.area->hinge,state);
-        const auto point=[&](const glm::mat4& m,glm::vec3 p) {
-            return chassis.center+chassis.rotation*glm::vec3(m*glm::vec4(p,1));
-        };
-        const auto grip=point(transform,g.local+(g.initialSlide-state.slide(part))*g.area->up);
+        const auto grip=*panelPoint();
         if (state.brokenPane(part) || glm::distance(camera.position(),grip)>2.5f ||
             glm::length(cars.velocity(g.car))>1.5f || !g.world->lineOfSight(camera.position(),grip)) {
             release();

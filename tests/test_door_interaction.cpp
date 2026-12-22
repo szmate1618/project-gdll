@@ -192,8 +192,13 @@ void applicationPoint() {
     edge.grab();
     hinge.input.look(hinge.camera, 0, -150);
     edge.input.look(edge.camera, 0, -150);
+    const auto before = edge.input.panelPoint();
     hinge.advance();
     edge.advance();
+    const auto after = edge.input.panelPoint();
+    require(before && after && glm::distance(*before,*after)>.1f, "Hand must stay on the swinging door");
+    edge.input.release();
+    require(!edge.input.panelPoint(),"Released door kept a stale hand contact");
     // Both surface hits have finite leverage; compare their resulting motion
     // rather than treating the collider's front face as the exact hinge axis.
     require(std::abs(hinge.doors.angle(0)) < edge.doors.angle(0) * .25f && edge.doors.angle(0) > .3f,

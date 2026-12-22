@@ -481,10 +481,19 @@ target_link_libraries(viewer_fps PUBLIC viewer_collision viewer_camera viewer_no
 viewer_warnings(viewer_fps)
 
 set(VIEWER_PLAYER_GAITS "${CMAKE_CURRENT_SOURCE_DIR}/assets/player/locomotion.json")
+# The game carries its encoded skin inside the executable. No raw mesh or
+# local override key is copied into either platform's package.
+set(player_mesh "${CMAKE_CURRENT_SOURCE_DIR}/assets/player/skin.gdp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${player_mesh}")
+file(READ "${player_mesh}" player_bytes HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," player_bytes "${player_bytes}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/player_mesh.inc" CONTENT "${player_bytes}\n" @ONLY)
+unset(player_bytes)
 add_library(viewer_player_locomotion STATIC src/player_locomotion.cpp src/player_ground.cpp src/player_terrain.cpp src/player_posture.cpp src/player_gaits.cpp
     src/player_motion_matching.cpp src/player_inertialization.cpp src/player_rig.cpp src/player_body_ik.cpp
     src/player_seated.cpp src/player_skin.cpp src/player_fists.cpp src/player_injury_animation.cpp)
-target_link_libraries(viewer_player_locomotion PUBLIC viewer_collision PRIVATE OpenSSL::Crypto)
+target_link_libraries(viewer_player_locomotion PUBLIC viewer_collision PRIVATE OpenSSL::Crypto ${GD_ZSTD})
+target_include_directories(viewer_player_locomotion PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_include_directories(viewer_player_locomotion SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_player_locomotion)
 
@@ -549,7 +558,7 @@ if(BUILD_TESTING)
 endif()
 
 add_library(viewer_objects STATIC src/building_shell.cpp src/building_use.cpp src/building_activity.cpp src/utility_floorplan.cpp src/building_sections.cpp src/building_storeys.cpp src/building_footprints.cpp src/player_house.cpp src/house_navigation.cpp src/house_navigation_geometry.cpp src/house_navigation_space.cpp src/prefab_floorplan.cpp src/apartment_layout.cpp src/house_polygon.cpp src/house_floorplan.cpp src/basic_floorplan.cpp src/small_building_floorplan.cpp src/low_rise_floorplan.cpp src/complex_floorplan.cpp src/open_building_layout.cpp src/authored_floorplan.cpp src/house_basement.cpp src/house_layout.cpp src/house_layout_rules.cpp src/house_upper_layout.cpp src/house_layout_geometry.cpp src/floorplan_layer.cpp src/interior_objects.cpp src/physics_scene.cpp src/dropped_weapons.cpp src/ground_items.cpp src/ground_item_acquisition.cpp src/canopy.cpp src/hand_inventory.cpp src/nail_placement.cpp src/binding_geometry.cpp src/binding_placement.cpp src/grip_placement.cpp src/crafting_interaction.cpp)
-target_sources(viewer_objects PRIVATE src/window_shards.cpp src/window_save.cpp)
+target_sources(viewer_objects PRIVATE src/player_grip.cpp src/window_shards.cpp src/window_save.cpp)
 target_link_libraries(viewer_objects PRIVATE viewer_fingerprints)
 target_sources(viewer_objects PRIVATE src/interior_furniture.cpp src/interior_wall_mount.cpp src/ground_item_mount.cpp)
 target_sources(viewer_objects PRIVATE src/apartment_rooms.cpp src/apartment_common.cpp)
@@ -667,7 +676,7 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_meshes.cpp src/
     src/grenade_renderer.cpp
     src/vehicle_renderer.cpp src/vehicle_visibility.cpp src/vehicle_appearance.cpp src/vehicle_paint.cpp src/vehicle_patch_renderer.cpp
     src/vehicle_panel_draws.cpp
-    src/weapon_overlay.cpp src/player_body_renderer.cpp
+    src/weapon_overlay.cpp src/first_person_hands.cpp src/hand_geometry.cpp src/player_body_renderer.cpp
     src/building_renderer.cpp src/railing_visibility.cpp src/gpu_buildings.cpp src/gpu_trees.cpp
     src/tree_renderer.cpp src/forest_renderer.cpp src/crop_renderer.cpp src/vegetation_cache.cpp
     src/dog_renderer.cpp src/zombie_renderer.cpp src/zombie_instance_stream.cpp src/zombie_gpu_crowd.cpp

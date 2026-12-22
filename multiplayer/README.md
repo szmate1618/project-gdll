@@ -179,26 +179,20 @@ server validates and retains it for the active player, distributes it to every
 connected client, and sends existing appearances to late arrivals. It removes
 cached appearances on disconnect. Save before starting/joining to use the latest
 draft; saving during a session does not update that session's appearance.
-Remote players render the same six finished textures, including tinted icons
-and brush painting, with the face aligned to their look direction. With the
-default renderer, custom characters retain the authored box in melee mode,
-with authoritative physical arms and fists. When the optional player rig is
-available, both the local first-person arms and the remote body have skinned
-arms and closed fists while Punch is equipped. Other actions retain the
-original open hands. Clients without the rig use the physical boxes.
-
-The optional [player rig](../tasks/player-locomotion.md#try-the-rig-in-multiplayer)
-preserves paint and face icons while remote players walk, crouch, crawl, lean
-and ride in vehicles. The client uses the [version 3 motion library](../assets/player/README.md)
+Remote players use the [full player model](../tasks/player-locomotion.md#try-the-rig-in-multiplayer)
+included in the client. The rig preserves the six painted textures and face
+icons while players walk, crouch, crawl, lean and ride in vehicles. Punch
+shows closed fists in both views. The [first-person hands](../src/first_person_hands.cpp)
+wrap around weapons, open for Object handling and follow the selected prop.
+The client uses the [motion library](../assets/player/README.md)
 to animate strafes, backpedals and pivots from interpolated movement.
 These clips require no additional network data.
 Occupants follow the predicted chassis and use [vehicle seat fits](../assets/player/README.md#vehicle-seat-fits).
 Drivers keep both palms on the steering wheel and passengers rest their
 hands on their thighs. On foot, the rig follows physical hand poses, turns
 palms against box faces and uses paired grips on held items within reach.
-A missing contact falls back to a general reach. Dead players and clients
-without the private model and key use the original renderer. Players with
-different local model setups can join the same server.
+A missing contact falls back to a general reach. The original renderer handles
+dead players and missing motion clips. The model requires no separate key.
 
 Textures are opaque 256×256 RGB for each of six sides. Lossless run-length
 compression is used when smaller than raw RGB. Fixed-size 8 KiB chunks use the

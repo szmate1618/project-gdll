@@ -4,6 +4,7 @@
 #include <map>
 #include "opengl.hpp"
 #include "weapon_view_pose.hpp"
+#include "first_person_hands.hpp"
 #include "weapon_motion.hpp"
 #include "muzzle_flash.hpp"
 #include "weapons.hpp"
@@ -13,6 +14,7 @@
 
 namespace viewer {
 class FireRenderer;
+enum class WeaponHold { Equipped, Lowered, ModelOnly };
 // Shared weapon meshes, without collision or shadow casters. The local overlay
 // clears depth for self-occlusion; remote world draws retain scene depth.
 class WeaponOverlay {
@@ -28,17 +30,24 @@ public:
         const glm::mat4& eyeToWorld) const;
     void draw(std::size_t slot, int width, int height, const MuzzleFlashLight& flash = {},
               const WeaponMotionPose& motion = {}, const Item* crafted = nullptr,double seconds = 0,
-              glm::vec3 worldUpInEye = {0,1,0});
+              glm::vec3 worldUpInEye = {0,1,0}, WeaponHold hold = WeaponHold::Equipped);
+    // In the scene pass, share depth with the object being manipulated.
+    void drawHandling(const Camera& camera, float aspect, const HandContacts& contacts,
+                      bool rightOccupied, glm::vec3 tint);
     // The remote player supplies its eye-to-world transform. Reuse the exact
     // local mount and geometry while testing against the viewing scene's depth.
     void drawWorld(std::size_t slot, const Camera& viewingCamera, float aspect, const glm::mat4& eyeToWorld,
                    const MuzzleFlashLight& worldFlash = {}, const WeaponMotionPose& motion = {}, const Item* crafted = nullptr);
 private:
+    void drawHands(const ViewHands& hands, const glm::mat4& projection, const MuzzleFlashLight& flash, glm::vec3 tint);
+    GLuint handVao_ = 0, handBuffer_ = 0;
+    std::vector<HandVertex> handVertices_;
     bool prepareCrafted(const Item* item);
-    void drawCrafted(const glm::mat4& projection,const glm::mat4& modelToEye,const MuzzleFlashLight& flash);
+    struct Range { GLint first = 0; GLsizei count = 0; };
+    void drawMesh(GLuint vao, Range range, const glm::mat4& projection, const glm::mat4& modelToEye,
+                  const MuzzleFlashLight& flash, float pumpTravel = 0);
     void drawGeometry(std::size_t slot, const glm::mat4& projection, const glm::mat4& modelToEye,
                       const MuzzleFlashLight& flash, float pumpTravel);
-    struct Range { GLint first = 0; GLsizei count = 0; };
     std::array<Range, equipmentSlotCount> ranges_{};
     std::array<glm::mat4, equipmentSlotCount> poses_{};
     GLuint program_ = 0, vao_ = 0, buffer_ = 0;

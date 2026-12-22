@@ -56,14 +56,14 @@ ctest --test-dir build -R '^viewer_player_(locomotion|adaptation|vault)$' --outp
 ./build/player_locomotion_demo
 ```
 
-By default the demo uses a built-in articulated figure. For a private preview
+By default the demo uses a built-in articulated figure. For a local preview
 with the detailed [CGTrader mannequin](https://www.cgtrader.com/free-3d-models/character/man/low-poly-human-14e42a91-2872-4de6-93f7-b83aef1e7bf3),
 use the original 650-vertex FBX and Python 3 with the `cryptography` package.
 The [launcher](../tools/player_locomotion/preview.py)
 checks the exact file because the joint locations and skin weights are specific
 to that mesh. It prepares the encrypted rig and key in a private temporary
-directory under `build/` and removes both on exit. Keep all source and
-converted models out of Git and public archives.
+directory under `build/` and removes both on exit. Keep the FBX, temporary
+override and development key out of Git and game archives.
 
 ```bash
 python3 tools/player_locomotion/preview.py "$HOME/Downloads/Human+LowPoly1.fbx"
@@ -179,14 +179,12 @@ frames. **F** toggles the separate 3D knee and contact markers.
 
 ## Try the rig in multiplayer
 
-Build with graphics and multiplayer enabled. Run the [local preparation
-tool](../tools/player_locomotion/prepare.py) once with the same original FBX.
+Build with graphics and multiplayer enabled. The full model is built in.
 
 ```bash
 cmake -S . -B build -DGD_VIEWER=ON -DGD_MULTIPLAYER=ON
 cmake --build build -j4 --target godollo_client godollo_server test_remote_locomotion test_player_playback test_players_render
 ctest --test-dir build -R '^multiplayer_(player_playback|remote_locomotion)$' --output-on-failure
-python3 tools/player_locomotion/prepare.py "$HOME/Downloads/Human+LowPoly1.fbx"
 ./build/multiplayer/test_players_render build/players
 ```
 
@@ -196,11 +194,12 @@ The last command checks the prepared model on an OpenGL display and saves
 `build/players-fists-*.ppm` and `build/players-remote-*.ppm` punch views.
 Compare the injured walkers on either side of the healthy walker in
 `build/players-limp-*.ppm`. The `injured`, `block`, `break` and `restored`
-views show the [arm reactions](../docs/VIEWER.md#injury-animations). Without a screenshot
-argument the test uses small synthetic patches so a clean checkout can run it.
+views show the [arm reactions](../docs/VIEWER.md#injury-animations). Without
+a screenshot argument the same model is tested without saving images.
 Join a [multiplayer session](../multiplayer/README.md) to see other players move.
-The same prepared model also enables skinned first-person arms in the client
-and standalone viewer. Without it, the physical box arms still work.
+The same model supplies first-person Punch arms in both the client and
+standalone viewer. Weapons and object handling use [articulated hands](../src/hand_geometry.cpp)
+that adapt to each grip.
 
 - The preparation tool verifies the source hash, normalizes the model to
   1.8 m, binds the original edge loops and mirrors the joint weights across X.
@@ -254,23 +253,29 @@ change. Gaps over 250 ms discard the missing segment. A late packet cannot
 change a previously displayed endpoint, and a hard correction can replant
 both feet even if the animation clock is stopped.
 
-### Private model and packaging
+### Player model and packaging
 
-The tool writes only `build/multiplayer/assets/player/human.gdr` and
-`build/private-player/human.key`. It reuses the 32-byte key and generates a new
-nonce per conversion. The [loader](../src/player_skin.cpp) authenticates the
-AES-256-GCM payload before decoding it in memory. An absent model, unavailable
-key, damaged file or missing clips leaves the original body available.
+The [converter](../tools/player_locomotion/prepare.py) packs the vertex and
+index bytes into separate planes and compresses them with Zstandard. CMake
+embeds `assets/player/skin.gdp` in the viewer and multiplayer client. The
+[loader](../src/player_skin.cpp) reconstructs the triangles in memory. This
+discourages casual extraction, but a running game still has readable geometry.
+The client package carries the motion library, seat fits and credits. It
+needs no separate model, asset ZIP or key for the character.
 
-The standard client packages include the motion library, seat fits and credits.
-The ordinary asset ZIP also omits the private rig by default. For a private
-pack, add `--player-rig build/multiplayer/assets/player/human.gdr` to
-`tools/package_multiplayer_assets.py`. This adds one encrypted entry at
-`assets/player/human.gdr` and leaves the rest of the ZIP unchanged. Keep the
-key separate. Set `GD_PLAYER_RIG_KEY` to the **path** of the matching key file
-for a packaged client. The development build finds the separate key under
-`build/private-player/` automatically. Encryption protects the file at rest.
-A running client must still have access to the decrypted geometry.
+To regenerate the embedded data from the original mesh, run
+
+```bash
+.venv/bin/python tools/player_locomotion/prepare.py "$HOME/Downloads/Human+LowPoly1.fbx" --pack assets/player/skin.gdp
+```
+
+Without `--pack` the converter still creates an optional AES-256-GCM
+override in `build/multiplayer/assets/player/human.gdr` and keeps its key
+under `build/private-player/human.key`. The development build finds that key
+automatically. To test the override in an asset ZIP, pass `--player-rig` and
+the path to `human.gdr` to the asset packager, then set `GD_PLAYER_RIG_KEY`
+to the matching key file's path on the test machine. Missing or invalid
+overrides fall back to the embedded model.
 
 ## Current approach
 

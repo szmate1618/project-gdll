@@ -44,84 +44,6 @@ viewer::PlayerPalette seatedPose(const PlayerState& player, const viewer::Vehicl
     return palette;
 }
 
-struct Contact {
-    vec3 palm;
-    std::optional<glm::quat> orientation;
-};
-struct Contacts {
-    std::optional<Contact> left, right;
-};
-constexpr float palmSpacing = .115f;
-
-vec3 boxInward(const viewer::BoxPose& box, vec3 point) {
-    const auto scale = glm::abs(point / box.halfExtents);
-    int axis = scale.y > scale.x ? 1 : 0;
-    if (scale.z > scale[axis]) axis = 2;
-    vec3 inward(0);
-    inward[axis] = point[axis] > 0 ? -1.f : 1.f;
-    return inward;
-}
-
-Contact boxContact(const viewer::BoxPose& box, vec3 point, vec3 inward) {
-    // Keep the fingers tangent to the face in the rotating box's frame.
-    const auto along = std::abs(inward.y) > .95f ? vec3(0,0,-1) : vec3(0,1,0);
-    const auto across = glm::normalize(glm::cross(along, inward));
-    const auto rotation = glm::quat_cast(glm::mat3(across, glm::cross(inward, across), inward));
-    return {box.center + box.rotation * point, box.rotation * rotation};
-}
-
-Contacts itemContacts(const viewer::GroundItemBody& root, vec3 point) {
-    const auto& pose = root.pose;
-    const auto& grips = root.item.grips();
-    const auto world = [&](vec3 local) { return pose.center + pose.rotation * local; };
-    Contacts result{Contact{world(point), {}}, {}};
-    // A click within a palm's width can use the authored orientation
-    // without snapping the physical grab away from the point picked.
-    const auto match = std::find_if(grips.begin(), grips.end(), [&](const viewer::ItemGrip& grip) {
-        return glm::distance(grip.position, point) < .04f;
-    });
-    if (match == grips.end()) return result;
-    result.left->orientation = pose.rotation * match->rotation;
-    if (match == grips.begin() && grips.size() >= 2 && glm::distance(grips[1].position, point) > palmSpacing)
-        result.right = Contact{world(grips[1].position), pose.rotation * grips[1].rotation};
-    return result;
-}
-
-Contacts propContacts(const PlayerGrip& grip, PlayerPoseSources sources, vec3 shoulders, vec3 right) {
-    // Left is the physical grab. Resolve against the live object even when
-    // its presentation clock runs ahead of the buffered player sample.
-    if (grip.space == PlayerGrip::Space::World) return {Contact{grip.point, {}}, {}};
-    if (grip.space == PlayerGrip::Space::GroundItem) {
-        if (sources.items) {
-            if (const auto root = sources.items->rootBody(grip.id))
-                return itemContacts(*root, grip.point);
-        }
-        return {};
-    }
-    if (!sources.boxes || grip.id >= sources.boxes->count() || !sources.boxes->active(grip.id)) return {};
-    const auto box = sources.boxes->pose(grip.id);
-    const auto inverse = glm::inverse(box.rotation);
-    auto point = grip.point;
-    if (point == vec3(0)) {
-        // A centre constraint has no surface point. Intersect the ray
-        // toward the body with the near face instead of burying the palm.
-        const auto local = inverse * (shoulders - .19f * right - box.center);
-        const auto scale = glm::abs(local / box.halfExtents);
-        const float extent = std::max({scale.x, scale.y, scale.z});
-        if (extent > 1.f) point = local / extent;
-    }
-    Contacts result{boxContact(box, point, boxInward(box, point)), {}};
-    // Use the nearest point on the visible box for the supporting hand,
-    // leaving small objects in one hand when the palms would overlap.
-    const auto local = inverse * (shoulders + .19f * right - box.center);
-    const auto support = glm::clamp(local, -box.halfExtents, box.halfExtents);
-    // At an edge, use the approach direction to turn the palm gradually
-    // between adjacent faces. Either face alone would give a 90 degree pop.
-    if (glm::distance(support, local) > .0001f && glm::distance(support, point) > palmSpacing)
-        result.right = boxContact(box, support, glm::normalize(support - local));
-    return result;
-}
-
 void upperBody(viewer::PlayerUpperBody& pose, const PlayerState& player, const viewer::PlayerLocomotionPose& locomotion,
                float dt, bool snap, glm::vec3 displacement, PlayerPoseSources sources) {
     const auto& movement = player.movement;
@@ -140,8 +62,9 @@ void upperBody(viewer::PlayerUpperBody& pose, const PlayerState& player, const v
     }
     const float angle = glm::radians(torsoYaw);
     const vec3 right(-std::sin(angle), 0, std::cos(angle));
-    const auto contacts = player.grip ? propContacts(*player.grip, sources, eye - vec3(0,.26f,0), right)
-                                      : Contacts{};
+    const auto contacts = player.grip ? propContacts(*player.grip, sources.boxes, sources.items,
+                                                     eye - vec3(0,.26f,0), right)
+                                      : viewer::HandContacts{};
 
     // Blend flags on the same playback clock as the feet. Discontinuous
     // samples start directly in the new pose, without old hand constraints.

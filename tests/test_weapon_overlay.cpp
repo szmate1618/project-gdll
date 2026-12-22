@@ -44,7 +44,7 @@ int main(int argc, char** argv) {
             glDepthFunc(GL_GREATER); glDepthMask(GL_FALSE);
             glDepthRange(.2, .8);
             glEnable(GL_SCISSOR_TEST); glScissor(0, 0, 1, 1);
-            overlay.draw(slot, width, height);
+            overlay.draw(slot, width, height, {}, {}, nullptr, 0, {0,1,0}, viewer::WeaponHold::ModelOnly);
             GLint program = -1, vao = -1, front = -1, cull = -1, depthFunction = 0;
             GLboolean depthWrite = GL_FALSE;
             GLdouble clearDepth = 1, depthRange[2]{};
@@ -84,10 +84,11 @@ int main(int argc, char** argv) {
         viewer::WeaponMotion motion;
         GLuint query; glGenQueries(1, &query);
         const auto render = [&](std::size_t slot, const viewer::WeaponMotionPose& pose, const std::string& phase,
-                                const viewer::Item* crafted=nullptr,double seconds=0) {
+                                const viewer::Item* crafted=nullptr,double seconds=0,
+                                viewer::WeaponHold hold=viewer::WeaponHold::ModelOnly) {
             glClearDepth(1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             glBeginQuery(GL_PRIMITIVES_GENERATED, query);
-            overlay.draw(slot, width, height, {}, pose, crafted,seconds);
+            overlay.draw(slot, width, height, {}, pose, crafted,seconds,{0,1,0},hold);
             glEndQuery(GL_PRIMITIVES_GENERATED);
             GLuint triangles = 0; glGetQueryObjectuiv(query, GL_QUERY_RESULT, &triangles);
             std::vector<unsigned char> result(pixels.size());
@@ -235,7 +236,76 @@ int main(int argc, char** argv) {
                 for (const double elapsed : {.12,.24,.36,.50,.66})
                     render(slot,motion.pose(slot,10+elapsed),std::to_string(elapsed));
         }
+        // Keep the exact model triangle and pump checks above independent of
+        // the additional hand geometry. Every visible item also needs a grip.
+        using viewer::WeaponHold;
+        const auto withHands = [&](std::size_t slot, const viewer::WeaponMotionPose& pose, const std::string& phase,
+                                   const viewer::Item* item = nullptr) {
+            return render(slot,pose,phase,item,0,WeaponHold::Equipped);
+        };
+        for (std::size_t slot=0; slot<viewer::equipmentSlotCount; ++slot) {
+            if (slot==viewer::handlingSlot || slot==viewer::punchSlot) continue;
+            const auto* item = slot==viewer::craftedSlot ? &custom : nullptr;
+            const auto bare = render(slot,{},"model",item);
+            const auto held = withHands(slot,{},"held",item);
+            if (held.second <= bare.second || held.first == bare.first)
+                throw std::runtime_error("Missing first-person grip for slot " + std::to_string(slot));
+            if (slot<4) {
+                withHands(slot,motion.pose(slot,10),"held-kick");
+                if (held != withHands(slot,motion.pose(slot,11),"held-recovered"))
+                    throw std::runtime_error("Grip did not recover with the firearm");
+            }
+        }
+        withHands(2,motion.pose(2,10.36),"held-pumped");
+        const auto rotated = glm::rotate(glm::mat4(1), glm::radians(90.f), glm::vec3(0,1,0));
+        const auto start = viewer::weaponHands(2,rotated,0);
+        const auto slide = viewer::weaponHands(2,rotated,.08f);
+        if (!start.left || !start.right || !slide.left || !slide.right ||
+            glm::distance(slide.left->center - start.left->center, {.08f,0,0}) > .0001f ||
+            slide.right->center != start.right->center || !start.right->trigger ||
+            slide.right->trigger != start.right->trigger)
+            throw std::runtime_error("Only the support hand must travel with the rotated pump");
+        const auto paired = base.withCrafting(spearModel, {viewer::modelYMeleeGrip({0,.15f,.0175f}),
+                                                           viewer::modelYMeleeGrip({0,.42f,.0175f})});
+        const auto grip = viewer::weaponHands(viewer::craftedSlot,glm::mat4(1),0,&paired);
+        if (!grip.right || !grip.left || glm::distance(grip.right->center,{0,0,-.0175f}) > .001f ||
+            glm::distance(grip.left->center - grip.right->center, {0,.27f,0}) > .001f ||
+            glm::distance(grip.left->radii,{.0175f,.0175f}) > .001f)
+            throw std::runtime_error("Crafted grips must remain on the shaft in the equipped frame");
+        withHands(viewer::craftedSlot,{},"held-pair",&paired);
+        withHands(viewer::swordSlot,viewer::swordMotion({{-1,0},.22f}),"held-cut");
+        withHands(viewer::craftedSlot,viewer::swordMotion(thrust),"held-spear",&spear);
         glDeleteQueries(1, &query);
+        const auto handling = [&](const viewer::HandContacts& contacts,const std::string& phase,
+                                  bool occupied=false, bool occluded=false) {
+            viewer::Camera camera;
+            camera.setPosition({0,0,0}); camera.setOrientation(-90,0);
+            glClearDepth(occluded ? 0 : 1); glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+            overlay.drawHandling(camera,float(width)/height,contacts,occupied,glm::vec3(1));
+            std::vector<unsigned char> result(pixels.size());
+            glReadPixels(0,0,width,height,GL_RGB,GL_UNSIGNED_BYTE,result.data());
+            if (argc>1) {
+                std::ofstream capture(std::string(argv[1])+"-"+phase+".ppm",std::ios::binary);
+                capture<<"P6\n"<<width<<' '<<height<<"\n255\n";
+                for (int y=height-1;y>=0;--y)
+                    capture.write(reinterpret_cast<const char*>(result.data()+y*width*3),width*3);
+            }
+            return result;
+        };
+        const auto open = handling({},"open");
+        if (open == handling({},"left-only",true))
+            throw std::runtime_error("A lowered weapon must free only the left hand");
+        viewer::HandContacts grab;
+        grab.left = viewer::PalmContact{{-.08f,-.04f,-.65f},{}};
+        const auto reach = handling(grab,"reach");
+        if (open == reach) throw std::runtime_error("Object handling did not reach the contact");
+        grab.right = viewer::PalmContact{{.14f,-.04f,-.65f},{}};
+        if (reach == handling(grab,"support")) throw std::runtime_error("Missing second contact");
+        const auto hidden = handling(grab,"hidden",false,true);
+        for (std::size_t i=3;i<hidden.size();++i)
+            if (hidden[i] != hidden[i%3]) throw std::runtime_error("Handling hands drew through scene depth");
+        grab.left->palm.z = grab.right->palm.z = .1f;
+        if (open != handling(grab,"behind")) throw std::runtime_error("Contacts crossed the eye plane");
         viewer::PlayerBodyRenderer bodyRenderer(VIEWER_SHADER_DIR);
         auto physics = std::make_shared<viewer::PhysicsWorld>();
         viewer::PlayerBody body(physics, 1.7f);

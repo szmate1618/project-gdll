@@ -1514,12 +1514,22 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 pointLights.insert(pointLights.end(), remoteFlashes.begin(), remoteFlashes.end());
                 const auto viewCamera = in.combatCamera.camera(in.weaponMotion.aimCamera(in.camera, in.equippedSlot, now,
                     !in.driver.occupied() && !in.handling(), swayScale()), now);
+                const bool handsVisible = prediction.ready() && !in.inSleepSession && !in.weaponSwitching &&
+                    viewCamera.viewMode() == viewer::Camera::ViewMode::original && ownState.health > 0;
+                const bool showHandling = handsVisible && in.handling() && !in.driver.occupied() &&
+                    !prediction.controller().movementState().vault;
+                const auto contacts = showHandling ? viewer::handlingContacts(
+                    ownState.grip, viewCamera, *scene.boxes, *scene.groundItems) : viewer::HandContacts{};
+                const bool showWeapon = handsVisible && !contacts.right &&
+                    in.equippedSlot != viewer::handlingSlot && in.equippedSlot != viewer::punchSlot &&
+                    (!in.driver.occupied() || (!in.driver.climbing() && !in.driver.thirdPerson() && in.seatedFirearm)) &&
+                    viewer::weaponViewVisible(weaponDefinitions.equipped().config, ownState.loaded, ownState.weaponCoolingDown);
                 const auto heldMotion=(ownState.slot==viewer::axeSlot || ownState.slot==viewer::craftedSlot ||
                     (ownState.slot==viewer::swordSlot && ownState.sword.attack==viewer::MeleeAttack::Thrust)) && !in.temporaryHandling() ?
                     viewer::swordMotion(viewer::advanceMeleePose(ownState.sword,now-ownStateReceivedAt,ownState.sword.playbackRate)) :
                     ownState.slot==viewer::swordSlot && !in.temporaryHandling() ? viewer::swordMotion(in.sword.pose(now)) :
                     in.weaponMotion.pose(ownState.slot,now,in.temporaryHandling());
-                const auto* localTorch=inventory && !in.driver.occupied() && !in.weaponSwitching ?
+                const auto* localTorch=inventory && !in.driver.occupied() && !in.weaponSwitching && !contacts.right ?
                     viewer::equippedTorchItem(weaponDefinitions,*inventory) : nullptr;
                 renderer.setFlashlight(in.flashlight && !localTorch);
                 auto flames=graphics.players->torchFlames(snapshots.players(),self,snapshots.animationSeconds());
@@ -1555,6 +1565,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 else renderer.render(viewCamera, snapshots.animationSeconds(), [&] {
                     graphics.players->draw(viewCamera, snapshots.players(), self, renderWidth, renderHeight,
                                            snapshots.animationSeconds(), dayNightTint, renderer.streetlightFrame());
+                    if (showHandling)
+                        graphics.weapon->drawHandling(viewCamera,renderAspect,contacts,showWeapon,dayNightTint);
                     graphics.body->drawPose(ownBody, viewCamera.projection(renderAspect) * viewCamera.view(),
                                             renderWidth, renderHeight, 0, renderer.streetlightFrame(), viewCamera.direction(), dayNightTint);
                     const auto cameraAtmosphere = renderer.cameraAtmosphere();
@@ -1564,12 +1576,11 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     graphics.birds->drawDiveShadows(light, snapshots.animationSeconds(),
                                                     birdPoses, birds.simulation().state());
                 });
-                if (!in.inSleepSession && prediction.ready() && (!in.driver.occupied() || (!in.driver.climbing() && !in.driver.thirdPerson() && in.seatedFirearm)) && in.equippedSlot != viewer::handlingSlot &&
-                    in.camera.viewMode() == viewer::Camera::ViewMode::original &&
-                    !in.weaponSwitching && viewer::weaponViewVisible(weaponDefinitions.equipped().config, ownState.loaded, ownState.weaponCoolingDown))
+                if (showWeapon)
                     graphics.weapon->draw(ownState.slot, renderWidth, renderHeight, flash,
                                           heldMotion,localTorch ? localTorch : weaponDefinitions.craftedItem(),now,
-                                          glm::vec3(viewCamera.view()*glm::vec4(0,1,0,0)));
+                                          glm::vec3(viewCamera.view()*glm::vec4(0,1,0,0)),
+                                          showHandling ? viewer::WeaponHold::Lowered : viewer::WeaponHold::Equipped);
                 if (!in.inSleepSession)
                     renderer.applyTunnelVision(ownState.medical ? ownState.medical->bloodLoss() : 0.f);
                 const auto overlayViewport = renderer.beginOverlay(width, height);

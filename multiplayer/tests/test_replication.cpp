@@ -8,6 +8,7 @@
 #include "../../tests/window_fixture.hpp"
 #include "window_layer.hpp"
 #include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iostream>
@@ -296,6 +297,11 @@ void windowCommands(Options options) {
             "server grip did not swing the neighboring sash inward");
     const auto snapshot=world.snapshot(id);
     require(snapshot.windows.size()==2,"command changes missing from world snapshot");
+    const auto actor=std::find_if(snapshot.players.begin(),snapshot.players.end(),[&](const auto& p){return p.id==id;});
+    const auto contact=indoor.interaction.panelPoint();
+    require(actor!=snapshot.players.end() && actor->grip && actor->grip->space==PlayerGrip::Space::World &&
+            contact && glm::distance(actor->grip->point,*contact)<.001f,
+            "The client's hand needs the live point on the moving sash");
 }
 void windows(const Options& options) {
     Scene host(options), client(options);

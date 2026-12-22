@@ -1,10 +1,13 @@
-#include "player_rig.hpp"
+#include "player_model.hpp"
 
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
+#include <zstd.h>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iostream>
 #include <memory>
 #include <stdexcept>
 
@@ -42,10 +45,7 @@ std::vector<unsigned char> decrypt(const std::filesystem::path& model, const std
         throw std::runtime_error("Player rig authentication failed");
     return bytes;
 }
-} // namespace
-
-std::vector<PlayerSkinVertex> loadPlayerSkin(const std::filesystem::path& model, const std::filesystem::path& key) {
-    const auto bytes = decrypt(model, key);
+std::vector<PlayerSkinVertex> decode(const std::vector<unsigned char>& bytes) {
     std::vector<PlayerSkinVertex> mesh(vertices);
     for (int i = 0; i < vertices; ++i) {
         const auto* p = bytes.data() + stride * i;
@@ -71,5 +71,39 @@ std::vector<PlayerSkinVertex> loadPlayerSkin(const std::filesystem::path& model,
     for (int i = 0; i < indices; ++i, index += 2)
         triangles.push_back(mesh.at(index[0] | (index[1] << 8)));
     return triangles;
+}
+
+std::vector<PlayerSkinVertex> builtInPlayerSkin() {
+    static constexpr unsigned char packed[] = {
+#include "player_mesh.inc"
+    };
+    std::vector<unsigned char> planes(payloadSize), bytes(payloadSize);
+    if (ZSTD_decompress(planes.data(), planes.size(), packed, sizeof(packed)) != planes.size())
+        throw std::runtime_error("Invalid built-in player mesh");
+    // Undo prepare.py's byte planes before applying the same topology,
+    // joint and weight checks used for a local model.
+    constexpr int split = vertices * stride;
+    for (int i = 0; i < split; ++i) bytes[i] = planes[(i % stride) * vertices + i / stride];
+    for (int i = 0; i < 2 * indices; ++i) bytes[split + i] = planes[split + (i % 2) * indices + i / 2];
+    return decode(bytes);
+}
+} // namespace
+
+std::vector<PlayerSkinVertex> loadPlayerSkin(const std::filesystem::path& model, const std::filesystem::path& key) {
+    return decode(decrypt(model, key));
+}
+
+std::vector<PlayerSkinVertex> playerModel(const std::filesystem::path& model,
+                                         const std::filesystem::path& defaultKey) {
+    try {
+        if (std::filesystem::exists(model)) {
+            const auto* key = std::getenv("GD_PLAYER_RIG_KEY");
+            if (key && *key) return loadPlayerSkin(model, std::filesystem::u8path(key));
+            if (!defaultKey.empty()) return loadPlayerSkin(model, defaultKey);
+        }
+    } catch (const std::exception& e) {
+        std::cerr << "Using the built-in player model. " << e.what() << '\n';
+    }
+    return builtInPlayerSkin();
 }
 } // namespace viewer
