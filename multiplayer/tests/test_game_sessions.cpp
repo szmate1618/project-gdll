@@ -78,7 +78,7 @@ void parser() {
     };
     using multiplayer::GameMode;
     const auto defaults = parse({"game"}).scene;
-    require(defaults.distantSceneCache && defaults.graphics.distantScenery == viewer::distantSceneryShortcutIndex &&
+    require(defaults.graphics.distantScenery == viewer::distantSceneryShortcutIndex &&
             !defaults.graphics.sceneryAtlas, "New clients must start with the single image at 1 km");
     require(defaults.graphics.worldShadingCache, "New clients must enable world shading by default");
     require(defaults.graphics.predictiveScenery && defaults.graphics.gpuQueueLimit == 0,
@@ -106,7 +106,7 @@ void parser() {
     saved.graphics.predictiveScenery = false;
     saved.graphics.gpuQueueLimit = 3;
     const auto restored = parse({"game"}, saved).scene;
-    require(!restored.display.fullscreen && restored.display.renderSize() == glm::ivec2(1920,1080) && restored.distantSceneCache &&
+    require(!restored.display.fullscreen && restored.display.renderSize() == glm::ivec2(1920,1080) &&
             restored.graphics.distantScenery == 0 && restored.graphics.sceneryAtlas && restored.graphics.shadowCasters == viewer::ShadowCasters::Trees &&
             restored.graphics.skipHighestDetail && restored.graphics.ambientOcclusion && !restored.graphics.worldShadingCache &&
             !restored.graphics.predictiveScenery && restored.graphics.gpuQueueLimit == 3 &&

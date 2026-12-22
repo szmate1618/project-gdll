@@ -33,20 +33,23 @@ void RuntimeGraphicsSettings::setFullscreen(bool enabled) {
     if (enabled) maximizeApplicationWindow(window_);
     else glfwRestoreWindow(window_);
 }
-void RuntimeGraphicsSettings::apply(const GraphicsSettings& next) {
+void applyRendererSettings(Renderer& renderer, const Model& model, const GraphicsSettings& next) {
     validateGraphicsSettings(next);
+    renderer.setSceneryAtlas(next.sceneryAtlas);
+    renderer.setPredictiveScenery(next.predictiveScenery);
+    renderer.frameQueue().setLimit(next.gpuQueueLimit);
+    const bool distant = next.distantScenery != distantSceneryDisabledIndex;
+    // Reapplying unrelated settings must not invalidate the current image.
+    if (renderer.distantSceneCacheEnabled() != distant) renderer.setDistantSceneCache(distant);
+    renderer.setDistantSceneDistance(distantSceneryDistances[next.distantScenery]);
+    renderer.setShadowCasters(next.shadowCasters);
+    renderer.setSkipHighestDetail(next.skipHighestDetail);
+    renderer.setAmbientOcclusion(next.ambientOcclusion);
+    renderer.setWorldShadingCache(next.worldShadingCache, model);
+}
+void RuntimeGraphicsSettings::apply(const GraphicsSettings& next) {
+    applyRendererSettings(renderer_, model_, next);
     if (next.fullscreen != settings_.fullscreen) setFullscreen(next.fullscreen);
-    if (next.distantScenery != settings_.distantScenery) {
-        renderer_.setDistantSceneDistance(distantSceneryDistances[next.distantScenery]);
-        renderer_.setDistantSceneCache(next.distantScenery != distantSceneryDisabledIndex);
-    }
-    renderer_.setSceneryAtlas(next.sceneryAtlas);
-    renderer_.setPredictiveScenery(next.predictiveScenery);
-    renderer_.frameQueue().setLimit(next.gpuQueueLimit);
-    renderer_.setWorldShadingCache(next.worldShadingCache, model_);
-    renderer_.setShadowCasters(next.shadowCasters);
-    renderer_.setSkipHighestDetail(next.skipHighestDetail);
-    renderer_.setAmbientOcclusion(next.ambientOcclusion);
     settings_ = next;
 }
 void RuntimeGraphicsSettings::syncDistantScenery(bool enabled) {

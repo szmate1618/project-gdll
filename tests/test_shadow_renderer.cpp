@@ -252,9 +252,15 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     }
     renderer.setShadowCasters(viewer::ShadowCasters::Objects); renderer.render(view);
     require(clear - brightness(view, {0, 0, 0}) > 40, "Objects preset must include prop shadows");
-    renderer.setWorldShadingCache(true, model);
+    viewer::GraphicsSettings startup;
+    startup.distantScenery = viewer::distantSceneryDisabledIndex;
+    startup.shadowCasters = viewer::ShadowCasters::Trees;
+    viewer::applyRendererSettings(renderer, model, startup);
     viewer::RuntimeGraphicsSettings graphics(window, renderer, model, false, {1280, 720});
     auto settings = graphics.settings();
+    require(settings.distantScenery == viewer::distantSceneryDisabledIndex &&
+            settings.shadowCasters == viewer::ShadowCasters::Trees,
+            "Live settings must reflect the initial scenery and shadow choices");
     require(settings.worldShadingCache, "Graphics must reflect the active world shading cache");
     require(!settings.skipHighestDetail, "Highest-detail restriction must default off");
     int originalWidth, originalHeight; glfwGetWindowSize(window, &originalWidth, &originalHeight);

@@ -34,6 +34,10 @@ struct GraphicsSettings {
     int gpuQueueLimit = 0; // Maximum outstanding frames. Zero leaves scheduling to the driver.
 };
 
+// Shared by initial scene setup and live menu changes. Window mode and
+// presentation size belong to the application, outside the renderer.
+void applyRendererSettings(Renderer& renderer, const Model& model, const GraphicsSettings& settings);
+
 // Application-thread display/renderer adapter. Preserves window position and
 // size across fullscreen changes. GUI pixels always follow the framebuffer.
 class RuntimeGraphicsSettings {

@@ -88,7 +88,12 @@ int main(int argc, char** argv) {
         }
         {
             const char* args[] = {"client", "--distant-scene-cache"};
-            require(multiplayer::parseOptions(2, const_cast<char**>(args), false).distantSceneCache,
+            viewer::Settings saved;
+            saved.graphics.distantScenery = viewer::distantSceneryDisabledIndex;
+            require(multiplayer::parseOptions(1, const_cast<char**>(args), false, saved).graphics.distantScenery ==
+                        viewer::distantSceneryDisabledIndex &&
+                    multiplayer::parseOptions(2, const_cast<char**>(args), false, saved).graphics.distantScenery ==
+                        viewer::distantSceneryShortcutIndex,
                     "Client ignored the distant cache flag");
         }
         for (const bool server : {false, true}) {
@@ -152,7 +157,7 @@ int main(int argc, char** argv) {
         require(multiplayer::sceneFingerprint(options, 7, spawn, {second}) == fingerprint,
                 "Resource paths changed the fingerprint");
         auto cachedOptions = options;
-        cachedOptions.distantSceneCache = !options.distantSceneCache;
+        cachedOptions.graphics.distantScenery = viewer::distantSceneryDisabledIndex;
         cachedOptions.graphics.sceneryAtlas = true;
         require(multiplayer::sceneFingerprint(cachedOptions, 7, spawn, {first}) == fingerprint,
                 "Client scenery cache must not change shared world identity");

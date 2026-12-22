@@ -1842,9 +1842,10 @@ using a jittered grid with a 2 m center clearing; its default radius is 100 m.
 Insufficient safe ground reports an error with the accepted count. Increase the
 radial radius or reduce the count for a smaller or densely built scene.
 
-Idle, walk, and run deformation is sampled once at startup at 30 samples per second.
-Shared vertex animation buffers hold the resulting positions and normals; the
-GPU interpolates adjacent samples and loops using elapsed time. Every zombie
+The viewer prefers [prepared animation buffers](ASSET_COMPRESSION.md#zombie-animation)
+beside each zombie GLB. If a file is missing or stale, it bakes that mesh
+from source at startup. Both paths use 30 samples per second for idle, walk
+and run. The GPU interpolates adjacent positions and normals. Every zombie
 has its own phase offset. Meshes, textures, and animation samples are shared by
 all instances of a variant, with one instanced draw per character primitive.
 
@@ -1861,8 +1862,9 @@ glibc they return free heap pages to the OS before and after compacting the
 buildings. See the [viewer measurements](ASSET_COMPRESSION.md#standalone-viewer-after-upload)
 and [client texture measurements](benchmarks/client-textures-2026-12-21.md).
 
-GPU animation storage is packed once at upload. When vertices share a position
-in every baked frame, the renderer can store that trajectory once while keeping
+Animation data is packed during preparation or at upload for source-only
+meshes. When vertices share a position in every baked frame, the renderer
+can store that trajectory once while keeping
 the original per-vertex shading, UVs and skin weights. Each frame stores an
 RGBA16F texel per distinct position and two octahedrally encoded normals per
 texel. The shader decodes each normal before blending poses. This introduces a

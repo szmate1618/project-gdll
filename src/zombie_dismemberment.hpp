@@ -32,8 +32,7 @@ struct ZombieJointContact {
 
 // Optional BASE.hitboxes.json beside the original asset. Present but stale or
 // malformed definitions fail loading rather than combining incompatible rigs.
-ZombieDismembermentAsset loadZombieDismemberment(const std::filesystem::path& basePath,
-                                                const AnimatedModel& base, bool prepared = false);
+ZombieDismembermentAsset loadZombieDismemberment(const std::filesystem::path& basePath, const AnimatedModel& base);
 // Call only after uploading the severed mesh and its wound
 // closures. Keep exact bind positions and triangle indices for CPU queries.
 void compactSeveredMesh(AnimatedModel& mesh);

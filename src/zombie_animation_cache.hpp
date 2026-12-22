@@ -15,9 +15,9 @@ struct ZombieAnimationUpload {
     std::string texels;
 };
 
-// The client uses optional .glb.zanim sidecars. Missing or stale data falls
-// back independently for each GLB, keeping source-only installs usable.
-AnimatedModel loadClientZombieModel(const std::filesystem::path& path, ZombieMeshKind kind);
+// All runtime roles prefer a validated .glb.zanim file. Missing or stale
+// data falls back per mesh. The offline baker always reads the source.
+AnimatedModel loadRuntimeZombieModel(const std::filesystem::path& path, ZombieMeshKind kind);
 std::shared_ptr<const PreparedZombieAnimation> preparedWoundClosure(const AnimatedModel& asset);
 ZombieAnimationUpload zombieAnimationUpload(const AnimatedModel& asset, std::size_t primitive, bool severed);
 

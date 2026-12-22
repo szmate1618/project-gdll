@@ -36,7 +36,17 @@ void checkUploadMemory(multiplayer::Scene& replica) {
     auto& lod = replica.zombies.lodAssets.back().front();
     lod.model.primitives = severed.model.primitives;
     lod.animation = severed.animation;
+    auto& dog = replica.dogs.assets.back();
+    dog.animation.emplace_back();
+    for (auto* mesh : {&severed, &lod, &dog}) {
+        mesh->animation.front().frames.resize(2);
+        mesh->animation.front().frames.back().position = glm::vec4(position, 1);
+    }
     multiplayer::releaseClientUploadMemory(replica);
+    for (const auto* mesh : {&severed, &lod, &dog})
+        require(mesh->animation.front().frames.capacity() == 0 && mesh->bakedBounds &&
+                mesh->bakedBounds->maximum.x == position.x && mesh->bakedBounds->minimum.y == position.y,
+                "Scene cleanup must preserve animation bounds before freeing CPU frames");
     require(severed.model.primitives.front().vertices.capacity() == 0 &&
             severed.animation.front().skinning.capacity() == 0 &&
             severed.animation.front().bindPositions == std::vector<glm::vec3>{position} &&
@@ -174,6 +184,8 @@ int main(int argc, char** argv) {
         rejects([&] { multiplayer::Scene invalid(options); }, "129 skeleton nodes");
         zombie["nodes"].erase(zombie["nodes"].end() - 1);
         const auto boundary = root / "boundary-rig.glb"; write(boundary, zombie, binary);
+        require(bool(std::ofstream(root / "boundary-rig.glb.zanim", std::ios::binary) << "invalid animation cache"),
+                "Could not write animation cache fixture");
         options.zombieAssets = boundary;
         multiplayer::Scene atLimit(options);
         require(atLimit.zombies.assets[0].skeleton.size() == multiplayer::maxBones, "Compatible boundary skeleton rejected");
@@ -181,6 +193,11 @@ int main(int argc, char** argv) {
         // only shared assets and hidden ID slots, without a placement search.
         options.zombieCount = multiplayer::maxZombies;
         multiplayer::Scene replica(options, {}, std::nullopt, multiplayer::SceneRole::Replica);
+        for (const auto* layer : {&atLimit.zombies, &replica.zombies}) {
+            const auto& asset = layer->assets.front();
+            require(!asset.preparedAnimation && !asset.animation.at(0).frames.empty(),
+                    "Both authority and replica must bake from source when the animation cache is invalid");
+        }
         require(replica.zombies.instances.size() == 110000 &&
             std::all_of(replica.zombies.instances.begin(), replica.zombies.instances.end(),
                 [](const auto& instance) { return instance.removed; }) && !replica.zombies.navigation(),

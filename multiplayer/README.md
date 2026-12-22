@@ -488,7 +488,8 @@ in the project Python environment. The packager verifies prepared maps with
 the `zstandard` module in `requirements.txt`. A prepared map ships as
 `.glb.zst` alone. Tree and forest sources ship alongside their KTX2 files
 for graphics fallback. Zombie GLBs ship with optional `.glb.zanim` files
-that let the client upload animation without baking vertex frames at startup.
+that let the server and client skip baking vertex frames at startup. Only
+the renderer decompresses the animation buffers.
 Use a game build with compressed asset support.
 
 On Linux, package the already prepared town with

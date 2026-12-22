@@ -578,20 +578,10 @@ struct Graphics {
             atmosphere.groundFog.baseHeight = scene.spawnEye.y - atmosphere.groundFog.height;
         }
         renderer->setAtmosphere(atmosphere);
-        in.distantSceneCache = options.distantSceneCache;
-        renderer->setSceneryAtlas(options.graphics.sceneryAtlas);
-        renderer->setPredictiveScenery(options.graphics.predictiveScenery);
-        renderer->frameQueue().setLimit(options.graphics.gpuQueueLimit);
-        renderer->setDistantSceneCache(in.distantSceneCache);
-        renderer->setDistantSceneDistance(viewer::distantSceneryDistances[options.graphics.distantScenery]);
-        renderer->setShadowCasters(options.graphics.shadowCasters);
-        renderer->setSkipHighestDetail(options.graphics.skipHighestDetail);
-        renderer->setAmbientOcclusion(options.graphics.ambientOcclusion);
-        renderer->setWorldShadingCache(options.graphics.worldShadingCache, scene.model);
+        viewer::applyRendererSettings(*renderer, scene.model, options.graphics);
+        in.distantSceneCache = renderer->distantSceneCacheEnabled();
         settings = std::make_unique<viewer::RuntimeGraphicsSettings>(window, *renderer, scene.model, options.display.fullscreen,
             options.display.renderSize());
-        scene.zombies.releaseAnimationVertices();
-        scene.dogs.releaseAnimationVertices();
         renderer->setGroundItems(*scene.groundItems, scene.groundModels);
         renderer->setGripModel(viewer::loadModel(multiplayer::gripModelPath()));
         gpuTimer = std::make_unique<viewer::GpuTimer>();

@@ -54,15 +54,17 @@ Other stale collision definitions still fail validation.
 After preparing all GLBs, LoDs and severed meshes, build
 `cmake --build build --target prepare_zombie_animations` and run
 `.venv/bin/python tools/prepare_runtime_assets.py --animations-only`.
-The [client animation cache](../../docs/ASSET_COMPRESSION.md#zombie-animation)
+The [runtime animation cache](../../docs/ASSET_COMPRESSION.md#zombie-animation)
 is optional. Repeat the bake after replacing a GLB or changing the GPU format.
 The multiplayer packager includes verified `.glb.zanim` files automatically.
 
 The viewer and graphical multiplayer client upload the shared vertex animations
 once, including animated cavity closures for the original and severed meshes.
-On a cache hit the client decompresses one primitive at a time for upload.
-For meshes baked at startup, `ZombieLayer::releaseAnimationVertices()` then
-frees CPU vertex frames and their spare capacity for every level. Bone frames, bind
+On a cache hit both decompress one primitive at a time for upload. The
+server can use the prepared bounds without decompressing vertex frames.
+For meshes baked at startup, shared scene cleanup calls
+`ZombieLayer::releaseAnimationVertices()` to free CPU vertex frames and
+their spare capacity for every level. Bone frames, bind
 geometry and skin weights remain available for attacks, hit tests and ragdolls.
 Previously visible zombies within 16 m crossfade between locomotion/idle clips
 and out of physical attacks over 180 ms. These brief transitions blend local
@@ -186,9 +188,9 @@ the viewer will report the affected companion file instead of using an
 incompatible mesh. Custom assets without a companion file retain ordinary
 body/head health hits.
 
-After GPU upload the graphical client retains the original FP32 positions
+After GPU upload the viewer and client retain the original FP32 positions
 and indices for each severed variant. Wounds use the reference-pose points
-captured before the client releases the other vertex attributes and weights.
+captured before cleanup releases the other vertex attributes and weights.
 See [resident zombie data](../../docs/ASSET_COMPRESSION.md#resident-zombie-data).
 
 Runtime checks (without generating assets):

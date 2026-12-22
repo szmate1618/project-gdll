@@ -168,7 +168,6 @@ struct Options {
     std::optional<viewer::BeforeTerrain> beforeTerrain;
     bool roofBatching = true;
     bool wallBatching = true;
-    bool distantSceneCache = true;
     bool haze = true;
     bool groundFog = true;
     bool noTrees = false, treeCulling = true, treeCollisions = true, sceneCulling = true;
@@ -208,7 +207,6 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         options.fullscreen = saved->graphics.fullscreen;
         const auto size = viewer::renderResolutions[saved->graphics.resolution];
         options.width = size.x; options.height = size.y;
-        options.distantSceneCache = saved->graphics.distantScenery != viewer::distantSceneryDisabledIndex;
         options.shadows = saved->graphics.shadowCasters != viewer::ShadowCasters::None;
         options.treeShadows = saved->graphics.shadowCasters >= viewer::ShadowCasters::Trees;
         options.zombieShadows = saved->graphics.shadowCasters >= viewer::ShadowCasters::Npcs;
@@ -393,7 +391,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         else if (argument == "--window-save") options.windowSave = value();
         else if (argument == "--no-fences") options.noFences = true;
         else if (argument == "--no-roof-batching") options.roofBatching = false;
-        else if (argument == "--distant-scene-cache") { options.distantSceneCache = true; options.graphics.distantScenery = viewer::distantSceneryShortcutIndex; }
+        else if (argument == "--distant-scene-cache") options.graphics.distantScenery = viewer::distantSceneryShortcutIndex;
         else if (argument == "--predictive-scenery") options.graphics.predictiveScenery = true;
         else if (argument == "--no-predictive-scenery") options.graphics.predictiveScenery = false;
         else if (argument == "--gpu-queue-limit") options.graphics.gpuQueueLimit = viewer::parseGpuQueueLimit(value());
@@ -2470,8 +2468,6 @@ int run(const Options& options) {
         renderer.loadCrops(options.model, std::filesystem::path(VIEWER_FOREST_CONFIG).parent_path() / "assets/crops",
                            model, options.cropOptions);
     app.renderer = &renderer;
-    if (zombies) zombies->releaseAnimationVertices();
-    dogs.releaseAnimationVertices();
     if (doodads) {
         doodads->update(app.rig.camera().position(),physicsScene,doors);
         renderer.setDoodads(*doodads,doodadModels);
@@ -2553,7 +2549,6 @@ int run(const Options& options) {
         renderer.setPlayerAttributes(app.vitals.attributes());
         if (birdRenderer) birdRenderer->setPlayerAttributes(app.vitals.attributes());
     }
-    renderer.setZombieShadows(options.zombieShadows);
     renderer.setSceneCulling(options.sceneCulling);
     if (options.cameraOcclusion)
         renderer.setCameraOcclusion(&cameraOcclusion.emplace(model, *options.cameraOcclusion));
@@ -2568,19 +2563,13 @@ int run(const Options& options) {
     if (options.terrainMaterial) renderer.setTerrainMaterial(*options.terrainMaterial);
     if (options.beforeTerrain) renderer.setBeforeTerrain(*options.beforeTerrain);
     renderer.setRoofBatching(options.roofBatching);
-    app.distantSceneCache = options.distantSceneCache;
-    renderer.setSceneryAtlas(options.graphics.sceneryAtlas);
-    renderer.setPredictiveScenery(options.graphics.predictiveScenery);
-    renderer.frameQueue().setLimit(options.graphics.gpuQueueLimit);
-    renderer.setDistantSceneCache(app.distantSceneCache);
+    viewer::applyRendererSettings(renderer, model, options.graphics);
+    app.distantSceneCache = renderer.distantSceneCacheEnabled();
     renderer.setVegetationCacheDistance(options.vegetationCacheDistance);
-    renderer.setDistantSceneDistance(viewer::distantSceneryDistances[options.graphics.distantScenery]);
-    renderer.setSkipHighestDetail(options.graphics.skipHighestDetail);
-    renderer.setAmbientOcclusion(options.graphics.ambientOcclusion);
-    renderer.setWorldShadingCache(options.graphics.worldShadingCache, model);
     renderer.setSurfaceBuffer(options.surfaceBuffer);
-    renderer.setObjectShadows(options.graphics.shadowCasters >= viewer::ShadowCasters::Objects);
     renderer.setWallBatching(options.wallBatching);
+    // The viewer also accepts independent shadow overrides for benchmarks.
+    renderer.setZombieShadows(options.zombieShadows);
     renderer.setShadows(options.shadows);
     renderer.setFlashlightShadows(options.flashlightShadows);
     renderer.setTreeShadows(options.treeShadows);

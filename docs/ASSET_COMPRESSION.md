@@ -84,16 +84,19 @@ Each `.glb.zanim` file holds the original idle extent used for spawn height,
 the extent of all poses for visibility, and one independent Zstandard level 3
 frame per GPU buffer. Each frame contains the [existing GPU layout](benchmarks/zombie-animation-layouts-2026-12-21.md)
 and any shared-position indices. This preserves the paired and FP32 fallback
-formats. The baker decodes each buffer through the client reader and compares
+formats. The baker decodes each buffer through the runtime reader and compares
 the bytes, indices, bounds and gameplay poses before publishing the set.
 
-The [client loader](../src/zombie_animation_cache.cpp) checks the version,
-mesh role, source and payload SHA-256, frame counts and closure topology.
-It retains offsets for GPU upload. Each decoded buffer is released after
-upload. The client still loads bind geometry, weights and textures from the
-original GLB and samples full-precision bone transforms for gameplay. The
-server, standalone viewer and client fallback use the original source path.
-Missing or stale files fall back per mesh, with a warning for invalid files.
+The standalone OpenGL viewer, multiplayer client and server use the same
+[runtime loader](../src/zombie_animation_cache.cpp) for base models, reduced
+levels and severed meshes. It checks the version, mesh role, source and
+payload SHA-256, frame counts and closure topology. It still loads the bind
+geometry, weights and textures from the original GLB and samples full-precision
+bone transforms for gameplay. The server uses the saved bounds and skips
+vertex baking without decompressing GPU buffers. Both graphical programs
+decode one buffer at a time during upload and release it immediately.
+Missing or stale files fall back to source baking per mesh, with a warning
+for invalid files. The offline baker always starts from source.
 The packager rejects stale files. Prepared bytes stay outside the multiplayer
 fingerprint. Bump the format version when changing clip sampling, closure
 geometry or packing in a way that invalidates existing files.
@@ -141,14 +144,17 @@ layouts. All static collision and building geometry stays resident.
 
 ## Standalone viewer after upload
 
-The [OpenGL viewer](../src/main.cpp) runs the shared cleanup after the
-renderer, minimap, visibility data and graphics settings are ready. It
-releases CPU pixels for trees, forest volumes, zombies and dogs, including
-their mesh variants. It keeps the scene and item images, compacts severed
-meshes and buildings, and asks glibc to return unused heap pages. The viewer
-already released baked animation vertices. It still bakes animations from
-source at startup. The Vulkan viewer follows a separate path.
+The [OpenGL viewer](../src/main.cpp) and [client](../multiplayer/client/session.cpp)
+apply the same [renderer settings](../src/graphics_settings.cpp) at startup
+and on menu changes. The viewer also accepts per-light benchmark overrides.
+After setup, [scene cleanup](../src/scene_upload_memory.hpp) saves animation
+bounds and frees CPU vertex frames for locally baked animations. It releases
+CPU pixels for trees, forest volumes, zombies and dogs, including their mesh
+variants. It keeps the scene and item images, compacts severed meshes and
+buildings, and asks glibc to return unused heap pages. The Vulkan viewer
+follows a separate path.
 
+The original cleanup comparison used source-baked animations in both builds.
 The baseline was `18a77b12`. Both Linux Release builds ran the
 [street walk](BENCHMARKS.md#first-person-gameplay-walk) on the Radeon 660M
 at 1280×720. Each build used a fresh settings directory, separate doodad
@@ -195,6 +201,64 @@ and world shading enabled matched pixel for pixel with identical geometry
 and draw counts. Mean frame time was 3.23 ms before and 3.24 ms after.
 The open-field control drew 100,000 zombies in ten calls and produced an
 identical image. It averaged 5.00 ms before and 4.99 ms after.
+
+## Shared animation loader measurements
+
+The baseline was `6857e224`. Both versions already ran post-upload cleanup.
+The viewer gained prepared animations. The multiplayer client already used
+them. Both versions ran on the same Linux Release build configuration,
+Radeon 660M and 1280×720 render resolution, with warm filesystem caches.
+Each result averages two process launches per build and population. Peak
+RSS is the kernel high-water mark. Gameplay RSS averages the median for
+each run. No measured process swapped.
+
+The viewer repeated the [fixed-step street walk](#standalone-viewer-after-upload)
+above. Loading ends just before the simulation loop. The client joined the
+same separate private server build with the packaged Zstandard map, the
+`osm-tuned2` vegetation preset and the same spawn and noon lighting. Client
+loading ends at player spawn and includes renderer setup and the network
+join. Client RSS excludes the server. Gameplay samples cover three seconds
+after spawn through 0.2 seconds before the end of each 12-second bot run.
+
+| Program | Outdoor zombies | Load before → after (s) | Peak RSS before → after (MiB) | Gameplay RSS before → after (MiB) |
+|---|---:|---:|---:|---:|
+| Viewer | 100 | 13.73 → 11.07 | 1986.6 → 1104.2 | 971.6 → 964.0 |
+| Viewer | 100,000 | 13.99 → 11.41 | 2114.2 → 1107.9 | 1083.9 → 1082.4 |
+| Client | 100 | 12.34 → 12.38 | 1232.8 → 1232.7 | 898.2 → 896.4 |
+| Client | 100,000 | 12.44 → 12.49 | 1233.1 → 1233.1 | 1019.1 → 1017.8 |
+
+With 100,000 zombies the viewer saved 1006.3 MiB at peak and reached the
+simulation loop 2.59 s sooner, calculated before rounding. The old viewer
+already freed CPU animation frames during setup, which explains the small
+change in gameplay RSS. The client's time to `Scene ready` changed from
+9.83 to 9.87 s with 100 zombies and stayed at 9.90 s with 100,000. These
+short runs show little change for the client. Scene fingerprints matched.
+
+Viewer frame times averaged 2.75 ms before and after with 100 zombies and
+10.38 versus 10.34 ms with 100,000. All 16 scene color and depth samples,
+camera positions and draw counts matched for each population. The authored
+character and ragdoll test captures matched byte for byte between source
+baking and the prepared loader.
+
+### Isolating post-upload cleanup
+
+A temporary build repeated the 100,000-zombie walk eight times with prepared
+animations. It ran cleanup off, on, on, off, then repeated that order. Both
+paths released any locally baked animation frames. The switch controlled
+CPU image release, compact severed and building meshes, and glibc heap trimming.
+
+| Cleanup | Load (s) | Peak RSS (MiB) | Gameplay RSS (MiB) | Mean ms/frame | Run means (ms/frame) |
+|---|---:|---:|---:|---:|---|
+| Off | 11.28 | 1184.4 | 1180.7 | 9.98 | 9.94, 9.98, 10.06, 9.93 |
+| On | 11.46 | 1108.8 | 1082.6 | 10.41 | 10.35, 10.42, 10.47, 10.40 |
+
+Cleanup saved 98.1 MiB during gameplay and increased mean frame time by
+0.43 ms (4.3%). Every enabled run took longer per frame than every disabled
+run. All eight walks matched the baseline scene samples, path and draw
+counts. The earlier 3.1% effect persisted with prepared animations on this
+route. The test isolates the combined effect of cleanup and does not
+establish which operation causes the difference. The switch is absent
+from production builds.
 
 ## Client measurements
 

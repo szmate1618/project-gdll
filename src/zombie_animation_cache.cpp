@@ -171,7 +171,7 @@ AnimatedModel readPreparedZombieModel(const fs::path& path, ZombieMeshKind kind,
     return asset;
 }
 
-AnimatedModel loadClientZombieModel(const fs::path& path, ZombieMeshKind kind) {
+AnimatedModel loadRuntimeZombieModel(const fs::path& path, ZombieMeshKind kind) {
     auto file = path;
     file += ".zanim";
     try {

@@ -50,8 +50,7 @@ void validateRig(const AnimatedModel& base, const AnimatedModel& mesh) {
 }
 }
 
-ZombieDismembermentAsset loadZombieDismemberment(const std::filesystem::path& basePath, const AnimatedModel& base,
-                                                bool prepared) {
+ZombieDismembermentAsset loadZombieDismemberment(const std::filesystem::path& basePath, const AnimatedModel& base) {
     auto manifest = basePath; manifest.replace_extension(".hitboxes.json");
     if (!std::filesystem::exists(manifest)) return {};
     try {
@@ -99,7 +98,7 @@ ZombieDismembermentAsset loadZombieDismemberment(const std::filesystem::path& ba
             if (relative.is_absolute() || tail.empty() || *tail.begin() == ".." || path.extension() != ".glb")
                 throw std::runtime_error("Severed mesh path leaves the asset directory");
             if (fileSha256(path) != entry.at("mesh_sha256")) throw std::runtime_error("Severed mesh fingerprint mismatch");
-            auto mesh = prepared ? loadClientZombieModel(path, ZombieMeshKind::severed) : loadIdleModel(path, "Severed");
+            auto mesh = loadRuntimeZombieModel(path, ZombieMeshKind::severed);
             validateRig(base, mesh);
             result.resources.push_back(path);
             result.joints.push_back(std::move(joint));

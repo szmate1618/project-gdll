@@ -2,7 +2,6 @@
 #include "renderer.hpp"
 #include "scene_upload_memory.hpp"
 #include "zombie_animation.hpp"
-#include "zombie_animation_cache.hpp"
 #include "zombie_animation_blend.hpp"
 #include "combat_camera_feedback.hpp"
 #include "zombie_lod.hpp"
@@ -1797,13 +1796,21 @@ void renderAuthoredAssets(const std::filesystem::path& directory, const std::fil
             }
         }
         if (prepared) {
-            asset = viewer::loadClientZombieModel(path, viewer::ZombieMeshKind::base);
-            if (!asset.preparedAnimation) throw std::runtime_error("Missing prepared animation for " + path.string());
-            layer.lodAssets.push_back(viewer::loadZombieLods(path, asset, [](const std::filesystem::path& lod) {
-                auto model = viewer::loadClientZombieModel(lod, viewer::ZombieMeshKind::lod);
-                if (!model.preparedAnimation) throw std::runtime_error("Missing prepared animation for " + lod.string());
-                return model;
-            }));
+            auto runtime = viewer::loadZombieLayer(path, std::vector<glm::mat4>{glm::mat4(1)});
+            const auto check = [&](const viewer::AnimatedModel& model) {
+                if (!model.preparedAnimation || !model.bakedBounds)
+                    throw std::runtime_error("Missing prepared animation for " + path.string());
+                for (const auto& primitive : model.animation)
+                    if (primitive.frames.capacity()) throw std::runtime_error("Runtime rebaked prepared frames");
+            };
+            check(runtime.assets.front());
+            for (const auto& lod : runtime.lodAssets.front()) check(lod);
+            for (const auto& part : runtime.dismembermentAssets.front().meshes) check(part);
+            if (runtime.instances.front().removed || runtime.assets.front().boneFrames != asset.boneFrames ||
+                runtime.assets.front().model.boundsMin != low || runtime.assets.front().model.boundsMax != high)
+                throw std::runtime_error("Prepared model changed the local simulation for " + path.string());
+            asset = std::move(runtime.assets.front());
+            layer.lodAssets.push_back(std::move(runtime.lodAssets.front()));
         } else layer.lodAssets.push_back(viewer::loadZombieLods(path, asset));
         layer.assets.push_back(std::move(asset));
     }
@@ -2035,7 +2042,6 @@ void renderJointSeparations(const std::filesystem::path& path, const std::filesy
         throw std::runtime_error("Expected one prepared character with ten joint definitions");
     viewer::Model scene;
     viewer::Renderer renderer(scene, VIEWER_SHADER_DIR, nullptr, &layer);
-    layer.releaseAnimationVertices();
     viewer::releaseSceneUploadMemory(scene, nullptr, &layer);
     layer.rebuildSpatialIndex();
     renderer.resize(1280, 960); renderer.setHaze(false); renderer.setGroundFog(false);

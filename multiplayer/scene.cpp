@@ -33,11 +33,9 @@ void applySettingsDefaults(Options& options, const viewer::Settings& settings) {
     options.audioSettings = settings.audio;
     options.display.fullscreen = settings.graphics.fullscreen;
     options.display.resolution = viewer::renderResolutions.at(settings.graphics.resolution);
-    options.distantSceneCache = settings.graphics.distantScenery != viewer::distantSceneryDisabledIndex;
 }
 Options parseOptions(int argc, char** argv, bool server, const std::optional<viewer::Settings>& settingsDefaults) {
     Options o;
-    if (!server) o.distantSceneCache = o.graphics.distantScenery != viewer::distantSceneryDisabledIndex;
     if (!server && settingsDefaults) applySettingsDefaults(o, *settingsDefaults);
     auto next = [&](int& i) -> std::string {
         if (++i >= argc) throw std::runtime_error("Missing option value");
@@ -129,7 +127,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
         else if (arg == "--fog-patches" && !server) o.weather.fogPatches = true;
         else if (arg == "--streetlights" && !server) o.streetlights = true;
         else if (arg == "--no-streetlights" && !server) o.streetlights = false;
-        else if (arg == "--distant-scene-cache" && !server) { o.distantSceneCache = true; o.graphics.distantScenery = viewer::distantSceneryShortcutIndex; }
+        else if (arg == "--distant-scene-cache" && !server) o.graphics.distantScenery = viewer::distantSceneryShortcutIndex;
         else if (arg == "--predictive-scenery" && !server) o.graphics.predictiveScenery = true;
         else if (arg == "--no-predictive-scenery" && !server) o.graphics.predictiveScenery = false;
         else if (arg == "--gpu-queue-limit" && !server) o.graphics.gpuQueueLimit = viewer::parseGpuQueueLimit(next(i));

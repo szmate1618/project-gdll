@@ -26,6 +26,7 @@ inline void releaseSceneUploadMemory(Model& scene, TreeLayer* trees = nullptr, Z
     if (forests) releasePixels(forests->volumes);
 
     const auto releaseActors = [&](auto& layer) {
+        layer.releaseAnimationVertices();
         for (auto& asset : layer.assets) releasePixels(asset.model);
         for (auto& levels : layer.lodAssets)
             for (auto& level : levels) releasePixels(level.model);
