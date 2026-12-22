@@ -29,6 +29,7 @@ struct PlayerOutfit {
     CharacterOutfit dyes;
     glm::vec3 gloveColor(unsigned material) const;
     glm::vec3 sleeveColor() const;
+    glm::vec3 padColor(const Garment& pad) const;
     const Garment* longSleeve() const {
         const auto* shirt = layers[Garment::shirt];
         return shirt && shirt->name == "longsleeve" ? shirt : nullptr;

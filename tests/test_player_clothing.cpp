@@ -1,5 +1,6 @@
 #include "player_fists.hpp"
 #include "player_model.hpp"
+#include "../assets/player/wardrobe.hpp"
 #include "../assets/player/work_gloves.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -58,6 +59,44 @@ void checkSeams(const PlayerFistMesh& parts) {
     }
 }
 
+void checkEditorOutfits(const Mesh& skin) {
+    // Every fitted garment, including the pads, should be reachable in the six tabs.
+    const auto listed = [](std::string_view name) {
+        require(std::any_of(std::begin(clothingStyles), std::end(clothingStyles), [&](const auto& style) {
+            return style.pattern == name || style.pads == name;
+        }), "A fitted garment is missing from the editor");
+    };
+    for (const auto& pattern : wardrobe::garments) listed(pattern.name);
+    for (const auto& hat : wardrobe::hats) listed(hat.name);
+    for (const auto& glove : gloves::styles) listed(glove.name);
+    for (const auto& style : clothingStyles) {
+        require(clothingStyle(style.id) == &style, "Clothing IDs must be unique");
+        require(style.sleeveDye >= 0 && style.sleeveDye < style.channels(), "Invalid sleeve dye");
+        require(style.pads.empty() || style.channels() == 3, "Pads require a third dye");
+    }
+    CharacterOutfit character;
+    auto& upper = character[ClothingSlot::Upper];
+    auto& lower = character[ClothingSlot::Lower];
+    upper = ClothingItem(*clothingStyle("elbowpads"));
+    lower = ClothingItem(*clothingStyle("kneepads"));
+    upper.colors[2] = dye(0xff0000);
+    lower.colors[2] = dye(0x0000ff);
+    const auto outfit = fitOutfit(character);
+    require(outfit.longSleeve() && outfit.layers[Garment::bottoms], "Pads must include their base clothing");
+    const PlayerFistMesh parts(skin, outfit);
+    const auto hasPad = [](const Mesh& mesh, glm::vec4 color) {
+        return std::any_of(mesh.begin(), mesh.end(), [&](const auto& v) {
+            return v.fabric == 0 && v.garment == color;
+        });
+    };
+    for (const auto& arm : parts.arms)
+        require(hasPad(arm, {1,0,0,1}), "Elbow pads must use the upper body's third dye");
+    require(hasPad(parts.torso, {0,0,1,1}), "Knee pads must use the lower body's third dye");
+    upper = ClothingItem(*clothingStyle("tactical_vest"));
+    const auto vest = fitOutfit(character);
+    require(!vest.layers[Garment::elbows] && vest.layers[Garment::knees], "Changing shirts should only remove the elbow pads");
+}
+
 void checkHats(const Mesh& skin) {
     const PlayerFistMesh bare(skin, PlayerOutfit{});
     for (const auto name : {"baseballcap", "reversedcap", "watchcap", "tophat", "beanie", "beret", "fedora"}) {
@@ -102,6 +141,7 @@ void checkOutfit(const Mesh& skin, std::string_view names) {
 
 int main() try {
     const auto skin = viewer::playerModel({}, {});
+    checkEditorOutfits(skin);
     checkHats(skin);
     for (const auto names : {"leather,tshirt,jeans", "tactical,longsleeve,trousers,elbowpads,kneepads",
                              "gardening,tshirt,shorts,socks", "rubber,underwear", "winter,balaclava,watchcap,longsleeve,jeans,socks",

@@ -65,8 +65,11 @@ Vertex interpolate(const Vertex& a, const Vertex& b, float t) {
 
 PlayerOutfit fitOutfit(const CharacterOutfit& items) {
     PlayerOutfit outfit;
-    for (const auto& item : items.slots)
-        if (item.style) selectItem(outfit, item.style->pattern);
+    for (const auto& item : items.slots) {
+        if (!item.style) continue;
+        selectItem(outfit, item.style->pattern);
+        if (!item.style->pads.empty()) selectItem(outfit, item.style->pads);
+    }
     outfit.dyes = items;
     return outfit;
 }
@@ -81,10 +84,12 @@ glm::vec3 PlayerOutfit::gloveColor(unsigned material) const {
 glm::vec3 PlayerOutfit::sleeveColor() const {
     const auto& item = dyes[ClothingSlot::Upper];
     if (!item.style) return layers[Garment::shirt]->color;
-    // Grip geometry has no bind coordinates for a print. Use the sleeve
-    // panel color of the raglan, track and thermal cuts.
-    const auto print = item.style->print;
-    return tint(item, print == 1 || print == 6 || print == 10 ? 1 : 0);
+    return tint(item, item.style->sleeveDye);
+}
+
+glm::vec3 PlayerOutfit::padColor(const Garment& pad) const {
+    const auto& item = dyes[pad.slot == Garment::elbows ? ClothingSlot::Upper : ClothingSlot::Lower];
+    return item.style ? tint(item, 2) : pad.color;
 }
 
 PlayerOutfit parsePlayerOutfit(std::string_view items) {
@@ -119,9 +124,11 @@ void fitBody(std::vector<Vertex>& skin, const PlayerOutfit& outfit) {
     const auto cover = [&](Vertex& v, unsigned mask) {
         for (const auto* layer : outfit.layers) {
             if (!layer || !(layer->bit & mask)) continue;
+            if (layer->slot == Garment::elbows || layer->slot == Garment::knees) {
+                v.garment = glm::vec4(outfit.padColor(*layer), 1);
+                return;
+            }
             v.garment = glm::vec4(layer->color, 1);
-            // Elbow and knee pads are developer-only layers with a fixed color.
-            if (layer->slot < Garment::head) return;
             constexpr ClothingSlot slots[]{ClothingSlot::Face, ClothingSlot::Upper, ClothingSlot::Lower, ClothingSlot::Feet};
             const auto& item = outfit.dyes[slots[layer->slot - Garment::head]];
             if (item.style) {

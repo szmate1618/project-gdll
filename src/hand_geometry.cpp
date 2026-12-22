@@ -107,7 +107,8 @@ void arm(Mesh& mesh, float side, vec3 wrist, vec3 axis, const PlayerOutfit& outf
     const auto* pads = outfit.layers[Garment::elbows];
     const auto section = [&](vec3 center, float width, float depth, const Garment* layer, float shade = 1.f) {
         const float extra = layer ? layer->clearance : 0;
-        return Joint{center, width + extra, depth + extra, layer ? (layer == shirt ? outfit.sleeveColor() : layer->color) : skin * shade};
+        const auto color = !layer ? skin * shade : layer == pads ? outfit.padColor(*pads) : outfit.sleeveColor();
+        return Joint{center, width + extra, depth + extra, color};
     };
     std::array<Joint, 7 + std::size(gloves::cuff)> sections{{
         section(shoulder,.068f,.067f,shirt,.83f),

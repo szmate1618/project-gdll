@@ -58,6 +58,24 @@ int shirtPanel(vec3 p) {
             (!sleeve && abs(x - .101) < .024 && y > 1.339)) return 2;
         return y < 1.148 ? 1 : 0;
     }
+    if (uPrint == 13) { // Zip jacket with two slanted pocket openings.
+        if (p.z > 0.) {
+            if (x < .006 || (x < .014 && y > 1.36 && y < 1.399)) return 2;
+            if (x < .017) return 1;
+            if (x > .057 && x < .135 && abs(y - 1.238 + x) < .011) return 1;
+        }
+        bool shoulder = y > 1.357 + .24 * x;
+        return trim || hem || shoulder || (x > .137 && !sleeve && y < 1.27) ? 1 : 0;
+    }
+    if (uPrint == 14) { // The vest has two rows of three pouches.
+        if (hem || collar || x > .155 || (y > 1.342 && abs(x - .105) > .032)) return 1;
+        if (p.z > 0. && y > 1.052 && y < 1.324 && x < .135) {
+            float edge = abs(mod(p.x + .045, .09) - .045);
+            float row = mod(y - 1.052, .136);
+            if (edge < .039 && row > .008 && abs(row - .092) > .005) return 2;
+        }
+        return 0;
+    }
     return trim || hem ? 2 : sleeve ? 1 : 0;
 }
 

@@ -140,6 +140,11 @@ the trial with your current outfit. **Cancel preview** ends the trial.
 - **Equip**, double-click a row or drag the row onto the player to wear it.
   Each item replaces just its own slot. A cap and a face covering can coexist.
   Click the equipped row and choose **Remove** to empty its slot.
+- **Upper body** includes a jacket, a tactical vest over a T-shirt and a
+  long sleeve with elbow pads. **Lower body** includes trousers with knee
+  pads. The jacket and vest match the pocket layouts in
+  [equipment.toml](../storage/equipment.toml). Selecting them here changes
+  appearance only. Your session loadout still determines storage capacity.
 - Select a primary, secondary or tertiary color where available. Each button
   names the part it changes. Pick a swatch or type a six-digit RGB hex value.
   **Reset** beside the swatches restores this item's original colors.

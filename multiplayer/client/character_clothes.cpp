@@ -184,8 +184,10 @@ void CharacterCreation::drawGarment(glm::ivec4 viewport, const viewer::ClothingS
     }
     if (!thumb.count) return;
     const float h = thumb.scale * .5f, w = h * viewport.z / viewport.w;
-    const float angle = style.slot == ClothingSlot::Head || style.slot == ClothingSlot::Feet ? .8f : .07f;
-    const auto view = glm::lookAt(thumb.center + glm::vec3(angle, .13f, 1), thumb.center, glm::vec3(0,1,0));
+    const float side = style.slot == ClothingSlot::Head || style.slot == ClothingSlot::Feet ? .8f : .07f;
+    // The fitted elbow guards face away from the front of the model.
+    const float facing = style.pads == "elbowpads" ? -1.f : 1.f;
+    const auto view = glm::lookAt(thumb.center + glm::vec3(side, .13f, facing), thumb.center, glm::vec3(0,1,0));
     const auto matrix = glm::ortho(-w, w, -h, h, .01f, 5.f) * view;
     glViewport(viewport.x, viewport.y, viewport.z, viewport.w);
     glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LESS); glDepthRange(0,1);

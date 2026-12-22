@@ -51,6 +51,10 @@ void checkGloves(const viewer::ViewHands& hands) {
         buildHandMesh(mesh, isolated, tint, fitOutfit(character));
         if (!has({1,1,0}) || !has({1,0,0}) || !has({0,1,0}) || !has({0,0,1}))
             throw std::runtime_error("First-person grips must preserve the character's sleeve and three glove dyes");
+        shirt = ClothingItem(*clothingStyle("elbowpads"));
+        shirt.colors[2] = dye(0xff00ff);
+        buildHandMesh(mesh, isolated, tint, fitOutfit(character));
+        if (!has({1,0,1})) throw std::runtime_error("First-person grips lost the elbow pad dye");
         buildHandMesh(mesh, isolated, tint, parsePlayerOutfit("tshirt"));
         if (!has({.80f,.56f,.40f}) || !has(parsePlayerOutfit("tshirt").layers[Garment::shirt]->color))
             throw std::runtime_error("Missing short sleeve or bare hand during grip");

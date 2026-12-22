@@ -13,6 +13,9 @@ The character editor offers six slots under **Characters → Clothes**. The
 editable style list lives in `assets/player/clothing/styles.inc` in the
 source checkout. Each row gives the permanent save ID, slot, existing fitted
 pattern, print number, display name, type, part labels and default RGB colors.
+Two optional fields select the zero-based sleeve dye for first-person grips
+and a fitted pad pattern. A padded item equips its base layer and pads in one
+slot. Its third color controls both the pads and trim.
 To add another colorway, copy a row, choose a new unique ID, name and colors,
 and rebuild the client. Keep IDs and channel ordering stable across releases.
 Shirt prints use bind-pose coordinates in `multiplayer/client/character_creation.frag`.

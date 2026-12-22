@@ -22,6 +22,8 @@ struct ClothingStyle {
     const char* type;
     std::array<std::string_view, 3> parts;
     std::array<Dye, 3> defaults;
+    int sleeveDye = 0; // Channel for first-person grip geometry.
+    std::string_view pads{}; // Optional fitted layer sharing the third dye.
     int channels() const { return parts[1].empty() ? 1 : parts[2].empty() ? 2 : 3; }
 };
 
