@@ -262,6 +262,40 @@ from production builds.
 
 ## Client measurements
 
+### Client post-upload cleanup
+
+The client comparison used `811d4991` on Linux with the Radeon 660M at
+1280×720. A temporary Release build disabled VSync and logged the client's
+one-second frame counters. Both paths released locally baked animation
+frames. The switch controlled the same image release, mesh compaction and
+heap trimming as the [viewer comparison](#isolating-post-upload-cleanup).
+
+Each 16-second bot run joined a fresh private server on the same machine
+with 100,000 outdoor zombies and 10,000 interior slots. The client used the
+packaged map, `osm-tuned2` vegetation, all ten prepared characters, noon
+lighting and the same spawn at (−526.465, 296.095). The server simulated the
+population. The client received a changing subset over loopback.
+
+The eight runs used one client executable. Cleanup was off, on, on, off in
+the first four runs and on, off, off, on in the last four. Each run's frame
+time is elapsed time divided by total frames over the final ten complete
+one-second intervals. Gameplay RSS is the median from three seconds after spawn until
+0.2 seconds before the end of the session. It excludes the separate server
+process. Each condition averages four runs.
+
+| Cleanup | Spawn (s) | Gameplay RSS (MiB) | Mean ms/frame | Mean FPS | Run means (ms/frame) |
+|---|---:|---:|---:|---:|---|
+| Off | 12.42 | 1164.7 | 6.251 | 160.0 | 6.155, 6.193, 6.383, 6.271 |
+| On | 12.54 | 1014.2 | 6.291 | 159.0 | 6.233, 6.399, 6.162, 6.369 |
+
+Cleanup saved 150.4 MiB of gameplay RSS and added 0.12 s to mean spawn
+time, calculated before rounding. Mean frame time rose by 0.040 ms (0.64%).
+It rose 2.3% in the first four runs and fell 1.0% in the last four. Scene
+fingerprints matched and no client swapped. The client tracked about 8,500
+zombies and rendered about 2,300 on average. The workload varied slightly
+between sessions. These runs did not reproduce the viewer's consistent
+4.3% slowdown.
+
 ### Map and vegetation
 
 Local Release build on Linux, Radeon 660M, Mesa 24.2.8, 1280×720. The client
