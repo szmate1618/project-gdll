@@ -12,17 +12,16 @@ from shapely.geometry import box
 import trimesh
 from trimesh.visual.texture import TextureVisuals
 
-from .osm import RAILWAY_TYPES
-from .roads import parse_width
+from .roads import railway_parts
 from .railway_texture import track_material, track_phases, track_uv
-from .terrain_surfaces import geometry_parts, surface_mesh
+from .terrain_surfaces import surface_mesh, visible_footprints
 from .terrain import Terrain
 
 
 LOG = logging.getLogger(__name__)
 
 
-def add_railways(scene: trimesh.Scene, features: list, elevation: Callable, config: dict) -> dict:
+def add_railways(scene: trimesh.Scene, features: list, elevation: Callable, config: dict, *, trim_overlaps=True) -> dict:
     """Add buffered railway centerlines with a shared metric track texture.
 
     Each OSM way represents a mapped track; ``tracks`` and ``passenger_lines``
@@ -49,42 +48,26 @@ def add_railways(scene: trimesh.Scene, features: list, elevation: Callable, conf
     meshes = []
     source_ids = []
     categories = Counter()
-    segment_count = 0
-    skipped_count = 0
-    lines = [line for feature in features if feature.get("geometry") is not None
-             and feature.get("tags", {}).get("railway") in RAILWAY_TYPES
-             for line in geometry_parts(feature["geometry"], "LineString") if line.length >= 0.01]
-    phases = iter(track_phases(lines))
-    for index, feature in enumerate(features):
-        tags = feature.get("tags", {})
-        category = tags.get("railway")
-        geometry = feature.get("geometry")
-        if geometry is None or category not in RAILWAY_TYPES:
-            skipped_count += 1
+    accepted = set()
+    parts = list(railway_parts(features, settings))
+    phases = track_phases([line for _, line, _ in parts])
+    beds = [bed for _, _, bed in parts]
+    if trim_overlaps:
+        # Keep the longer track continuous through a turnout. Each surviving
+        # piece retains the UVs and sleeper phase of its original centreline.
+        priorities = [(line.length, str(features[i].get("id", i))) for i, line, _ in parts]
+        beds = visible_footprints(beds, priorities)
+    for (index, line, _), phase, buffered in zip(parts, phases, beds):
+        if clipping is not None:
+            buffered = buffered.intersection(clipping)
+        mesh = surface_mesh(buffered, elevation, spacing, offset)
+        if mesh is None:
             continue
-        track_width = parse_width(tags.get("width")) or width
-        accepted = False
-        for line in geometry_parts(geometry, "LineString"):
-            if line.length < 0.01:
-                continue
-            phase = next(phases)
-            # Flat ends let adjoining mapped ways meet without end-cap bumps.
-            buffered = line.buffer(track_width / 2, cap_style=2, join_style=1, quad_segs=3)
-            if clipping is not None:
-                buffered = buffered.intersection(clipping)
-            if buffered.is_empty:
-                continue
-            mesh = surface_mesh(buffered, elevation, spacing, offset)
-            if mesh is None:
-                continue
-            mesh.visual = TextureVisuals(uv=track_uv(mesh.vertices, line, phase))
-            meshes.append(mesh)
-            source_ids.append(str(feature.get("id", index)))
-            categories[category] += 1
-            segment_count += 1
-            accepted = True
-        if not accepted:
-            skipped_count += 1
+        mesh.visual = TextureVisuals(uv=track_uv(mesh.vertices, line, phase))
+        meshes.append(mesh)
+        source_ids.append(str(features[index].get("id", index)))
+        categories[features[index]["tags"]["railway"]] += 1
+        accepted.add(index)
 
     triangle_count = 0
     if meshes:
@@ -93,6 +76,7 @@ def add_railways(scene: trimesh.Scene, features: list, elevation: Callable, conf
         mesh.visual = TextureVisuals(uv=uv, material=track_material())
         mesh.metadata.update({
             "kind": "railway",
+            "trim_overlaps": trim_overlaps,
             "source": "OpenStreetMap",
             "osm_ids": source_ids,
             "railway_categories": dict(categories),
@@ -100,12 +84,12 @@ def add_railways(scene: trimesh.Scene, features: list, elevation: Callable, conf
         })
         scene.add_geometry(mesh, geom_name="railways_ballast", node_name="railways_ballast")
         triangle_count = len(mesh.faces)
-    LOG.info("Created %d railway segments in %d ballast meshes", segment_count, int(bool(meshes)))
+    LOG.info("Created %d railway segments in %d ballast meshes", len(meshes), int(bool(meshes)))
     return {
-        "railway_segments": segment_count,
+        "railway_segments": len(meshes),
         **({"width_m": width, "offset_m": offset} if meshes else {}),
         "railway_meshes": int(bool(meshes)),
         "railway_triangles": triangle_count,
         "railway_categories": dict(categories),
-        "railways_skipped": skipped_count,
+        "railways_skipped": len(features) - len(accepted),
     }

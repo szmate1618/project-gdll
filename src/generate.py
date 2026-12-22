@@ -104,7 +104,7 @@ def run(config: dict, *, root: Path | None = None, output_path: Path | None = No
              len(buildings), len(roads), len(railways), len(fences))
     building_stats = add_buildings(scene, buildings, terrain, config, roads=roads)
     geometry_config = {**config, "_clip_polygon": frame["clip"]}
-    road_stats = add_roads(scene, roads, terrain, geometry_config)
+    road_stats = add_roads(scene, roads, terrain, geometry_config, railways=railways)
     railway_stats = add_railways(scene, railways, terrain, geometry_config)
     fence_stats = add_fences(scene, fences, terrain, geometry_config)
     if not building_stats.get("buildings") or not road_stats.get("road_segments"):

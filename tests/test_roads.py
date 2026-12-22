@@ -3,13 +3,39 @@
 import unittest
 
 import numpy as np
+import shapely
 from shapely.geometry import LineString, MultiLineString, Point, Polygon
 import trimesh
 
+from src.railways import add_railways
 from src.roads import _surface_mesh, add_roads, parse_width, road_surface, road_width
+from src.terrain import Terrain
 
 
 class RoadTests(unittest.TestCase):
+    def test_tracks_over_vehicle_roads_over_paths_regardless_of_material(self):
+        terrain = Terrain(np.array([[0., 1., 2.], [1., 2., 1.], [2., 0., 1.]]), (-16, -16, 16, 16))
+        rail = {"tags": {"railway": "rail", "width": "3"}, "geometry": LineString([(2, -12), (2, 12)])}
+        street = {"tags": {"highway": "service", "width": "4", "surface": "gravel"},
+                  "geometry": LineString([(-12, 0), (12, 0)])}
+        path = {"tags": {"highway": "footway", "width": "6", "surface": "asphalt"},
+                "geometry": LineString([(0, -12), (0, 12)])}
+        for roads in ([street, path], [path, street]):
+            scene = trimesh.Scene()
+            add_roads(scene, roads, terrain, {}, railways=[rail])
+            add_railways(scene, [rail], terrain, {})
+            footprints = {}
+            for name, mesh in scene.geometry.items():
+                points = mesh.triangles_center
+                np.testing.assert_allclose(points[:, 2] - terrain(*points[:, :2].T), .001, atol=1e-6)
+                footprints[name] = shapely.union_all(shapely.polygons(mesh.triangles[:, :, :2]))
+            self.assertAlmostEqual(footprints["railways_ballast"].area, 3 * 24)
+            self.assertAlmostEqual(footprints["roads_gravel"].area, 4 * (24 - 3))
+            self.assertAlmostEqual(footprints["roads_asphalt"].area, (6 - 2.5) * (24 - 4))
+            self.assertTrue(footprints["railways_ballast"].contains(Point(2, 0)))
+            self.assertTrue(footprints["roads_gravel"].contains(Point(0, 0)))
+            self.assertAlmostEqual(shapely.union_all(list(footprints.values())).area, 226.)
+
     def test_width_precedence_and_units(self):
         self.assertEqual(road_width({"width": "7.5 m", "lanes": "4", "highway": "primary"}), 7.5)
         self.assertEqual(road_width({"width": "unknown", "lanes": "2", "highway": "footway"}), 6)
@@ -99,7 +125,6 @@ class RoadTests(unittest.TestCase):
             add_roads(trimesh.Scene(), [], lambda x, y: 0, {"roads": {"sample_spacing_m": 0}})
 
     def test_road_interiors_clear_a_terrain_ridge(self):
-        from src.terrain import Terrain
         terrain = Terrain(np.array([[0., 3., 0.], [0., 3., 0.], [0., 3., 0.]]), (0, 0, 20, 20))
         footprint = Polygon([(1, 1), (19, 1), (19, 19), (1, 19)])
         mesh = _surface_mesh(footprint, terrain, 8, .25)

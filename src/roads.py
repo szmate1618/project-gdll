@@ -18,7 +18,8 @@ from trimesh.visual.material import PBRMaterial
 from trimesh.visual.texture import TextureVisuals
 
 from .crosswalks import RoadPart, add_crosswalks
-from .terrain_surfaces import geometry_parts as _parts, surface_mesh as _surface_mesh
+from .osm import RAILWAY_TYPES
+from .terrain_surfaces import geometry_parts as _parts, surface_mesh as _surface_mesh, visible_footprints
 from .terrain import Terrain
 
 
@@ -109,6 +110,26 @@ def road_footprint(line, width):
     return line.buffer(width / 2, cap_style="flat", quad_segs=3)
 
 
+def railway_width(tags, settings):
+    return parse_width(tags.get("width")) or settings.get("width_m", 4.0)
+
+
+def railway_parts(features, settings):
+    """Use exactly the same track outlines for the ballast and the gaps in roads."""
+    for index, feature in enumerate(features):
+        tags = feature.get("tags", {})
+        if tags.get("railway") not in RAILWAY_TYPES or feature.get("geometry") is None:
+            continue
+        for line in _parts(feature["geometry"], "LineString"):
+            if line.length >= .01:
+                yield index, line, road_footprint(line, railway_width(tags, settings))
+
+
+def motor_road(tags):
+    access = tags.get("motorcar", tags.get("motor_vehicle", tags.get("vehicle")))
+    return tags.get("highway") not in PATHS and access != "no"
+
+
 def road_category(tags: dict) -> str:
     """Group OSM highway values into readable scene statistics."""
     highway = tags.get("highway", "unclassified")
@@ -148,7 +169,7 @@ def road_material(surface):
                        metallicFactor=0.0, roughnessFactor=0.95, doubleSided=True)
 
 
-def add_roads(scene: trimesh.Scene, features: list, elevation: Callable, config: dict) -> dict:
+def add_roads(scene: trimesh.Scene, features: list, elevation: Callable, config: dict, *, railways=()) -> dict:
     """Add roads from local-XY LineString/MultiLineString features to a scene.
 
     ``elevation(x, y)`` must return local Z for NumPy coordinate arrays (or a
@@ -168,50 +189,52 @@ def add_roads(scene: trimesh.Scene, features: list, elevation: Callable, config:
     clipping = config.get("_clip_polygon")
     if clipping is None and config.get("_clip_bounds") is not None:
         clipping = box(*config["_clip_bounds"])
+    parts = []
+    accepted = set()
+    for index, feature in enumerate(features):
+        tags = feature.get("tags", {})
+        geometry = feature.get("geometry")
+        if geometry is None or tags.get("highway") not in ROAD_WIDTHS:
+            continue
+        width = road_width(tags, lane_width)
+        for line in _parts(geometry, "LineString"):
+            if line.length < .01:
+                continue
+            buffered = road_footprint(line, width)
+            if clipping is not None:
+                buffered = buffered.intersection(clipping)
+            if buffered.area > 1e-10:
+                parts.append(RoadPart(str(feature.get("id", index)), tags, line, width, buffered))
+                accepted.add(index)
+
+    # Clip before grouping by material. A gravel street takes precedence
+    # over an asphalt footpath, even when the path is wider.
+    beds = [bed for _, _, bed in railway_parts(railways, config.get("railways", {}))]
+    priorities = [(motor_road(p.tags), p.width, p.osm_id) for p in parts]
+    visible = visible_footprints([p.surface for p in parts], priorities, reserved=beds)
     groups = defaultdict(list)
     categories = Counter()
     materials = Counter()
     source_ids = defaultdict(list)
     streets, walks = [], []
-    segment_count = 0
-    skipped_count = 0
-    for index, feature in enumerate(features):
-        tags = feature.get("tags", {})
-        highway = tags.get("highway")
-        geometry = feature.get("geometry")
-        if geometry is None or highway not in ROAD_WIDTHS:
-            skipped_count += 1
-            continue
-        width = road_width(tags, lane_width)
-        material_name = road_surface(tags)
-        accepted = False
-        for line in _parts(geometry, "LineString"):
-            if line.length < 0.01:
-                continue
-            buffered = road_footprint(line, width)
-            if clipping is not None:
-                buffered = buffered.intersection(clipping)
-            if buffered.is_empty:
-                continue
-            mesh = _surface_mesh(buffered, elevation, spacing, offset)
-            if mesh is None:
-                continue
-            groups[material_name].append(mesh)
-            source_id = str(feature.get("id", index))
-            source_ids[material_name].append(source_id)
-            category = road_category(tags)
-            categories[category] += 1
-            if (category in {"major", "secondary", "residential", "service"}
-                    and material_name in {"asphalt", "paving_stones"}):
-                streets.append(RoadPart(source_id, tags, line, width, buffered))
-            elif (highway in {"footway", "pedestrian", "path"}
-                  or (highway == "cycleway" and tags.get("footway") == "crossing")):
-                walks.append(RoadPart(source_id, tags, line, width, buffered))
-            materials[material_name] += 1
-            segment_count += 1
-            accepted = True
-        if not accepted:
-            skipped_count += 1
+    for part, surface in zip(parts, visible):
+        tags = part.tags
+        highway = tags["highway"]
+        category = road_category(tags)
+        material = road_surface(tags)
+        categories[category] += 1
+        materials[material] += 1
+        # A completely covered crossing way still identifies a zebra crossing.
+        if (category in {"major", "secondary", "residential", "service"}
+                and material in {"asphalt", "paving_stones"} and motor_road(tags)):
+            streets.append(part)
+        elif (highway in {"footway", "pedestrian", "path"}
+              or (highway == "cycleway" and tags.get("footway") == "crossing")):
+            walks.append(part)
+        mesh = _surface_mesh(surface, elevation, spacing, offset)
+        if mesh is not None:
+            groups[material].append(mesh)
+            source_ids[material].append(part.osm_id)
 
     triangle_count = 0
     for material_name, meshes in sorted(groups.items()):
@@ -226,16 +249,16 @@ def add_roads(scene: trimesh.Scene, features: list, elevation: Callable, config:
         })
         scene.add_geometry(mesh, geom_name=f"roads_{material_name}", node_name=f"roads_{material_name}")
         triangle_count += len(mesh.faces)
-    crossings, paint_triangles = add_crosswalks(scene, streets, walks, elevation, spacing, offset)
-    LOGGER.info("Created %d road segments and %d crosswalks", segment_count, crossings)
+    crossings, paint_triangles = add_crosswalks(scene, streets, walks, elevation, spacing, offset, beds)
+    LOGGER.info("Created %d road segments and %d crosswalks", len(parts), crossings)
     return {
-        "road_segments": segment_count,
+        "road_segments": len(parts),
         "road_meshes": len(groups) + int(bool(crossings)),
         "road_triangles": triangle_count + paint_triangles,
         "crosswalks": crossings,
         "road_materials": dict(materials),
         "road_categories": dict(categories),
-        "roads_skipped": skipped_count,
+        "roads_skipped": len(features) - len(accepted),
         "lane_width_m": lane_width,
         "path_bridge_width_m": PATH_BRIDGE_WIDTH_M,
         "offset_m": offset,

@@ -54,6 +54,17 @@ class CrosswalkTests(unittest.TestCase):
         self.assertEqual(count, 1)
         self.assertAlmostEqual(paint.area, 18.)
 
+    def test_hidden_walk_still_marks_pavement_but_never_the_railway(self):
+        scene = trimesh.Scene()
+        walk = way("footway", [(0, -3), (0, 3)], footway="crossing", surface="gravel")
+        rail = {"tags": {"railway": "rail", "width": "2"}, "geometry": LineString([(-10, 0), (10, 0)])}
+        stats = add_roads(scene, [walk, self.street], lambda x, y: 0., {}, railways=[rail])
+        self.assertNotIn("roads_gravel", scene.geometry)
+        self.assertEqual(stats["crosswalks"], 1)
+        paint = scene.geometry["roads_crosswalk"]
+        self.assertAlmostEqual(paint.area, 3 * (6 - 2))
+        self.assertTrue(np.all(np.abs(paint.vertices[:, 1]) >= 1))
+
     def test_mapped_crossing_can_end_on_centerline_and_span_distinct_roads(self):
         second = way("service", [(-10, 9), (10, 9)], service="parking_aisle")
         walk = way("cycleway", [(0, 0), (0, 15)], footway="crossing")

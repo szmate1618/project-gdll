@@ -12,7 +12,7 @@ from trimesh.visual.material import PBRMaterial
 from trimesh.visual.texture import TextureVisuals
 
 from .terrain import Terrain
-from .terrain_surfaces import geometry_parts, surface_mesh
+from .terrain_surfaces import geometry_parts, surface_mesh, visible_footprints
 
 
 @dataclass
@@ -112,14 +112,19 @@ def _paint():
                        alphaCutoff=.55, metallicFactor=0., roughnessFactor=.9, doubleSided=True)
 
 
-def add_crosswalks(scene, streets, walks, elevation, spacing, road_offset):
+def add_crosswalks(scene, streets, walks, elevation, spacing, road_offset, railway_beds=()):
     """Batch crosswalks into a single textured road overlay 1 mm above the paving."""
-    meshes, uvs, sources = [], [], set()
+    markings = []
     for point, roads_here, walks_here in _intersections(streets, walks):
         result = _footprint(point, roads_here, walks_here)
-        if result is None:
-            continue
-        footprint, across, width = result
+        if result is not None:
+            footprint, across, width = result
+            markings.append((footprint, point, across, width, roads_here + walks_here))
+
+    # The paint sits above the pavement, but never covers the tracks.
+    meshes, uvs, sources = [], [], set()
+    visible = visible_footprints([m[0] for m in markings], [m[3] for m in markings], reserved=railway_beds)
+    for footprint, (_, point, across, width, parts) in zip(visible, markings):
         mesh = surface_mesh(footprint, elevation, spacing, road_offset + .001)
         if mesh is None:
             continue
@@ -128,7 +133,7 @@ def add_crosswalks(scene, streets, walks, elevation, spacing, road_offset):
         u = (transverse / width + .5) * max(1, round(width))
         uvs.append(np.column_stack((u, np.full_like(u, .5))))
         meshes.append(mesh)
-        sources.update(part.osm_id for part in roads_here + walks_here)
+        sources.update(part.osm_id for part in parts)
     if not meshes:
         return 0, 0
     mesh = trimesh.util.concatenate(meshes)

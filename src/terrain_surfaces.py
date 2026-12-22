@@ -11,6 +11,7 @@ import math
 from typing import Callable
 
 import numpy as np
+import shapely
 from shapely.geometry import Polygon, box
 from shapely.geometry.base import BaseGeometry
 import trimesh
@@ -27,6 +28,21 @@ def geometry_parts(geometry: BaseGeometry, geom_type: str):
     elif hasattr(geometry, "geoms"):
         for part in geometry.geoms:
             yield from geometry_parts(part, geom_type)
+
+
+def visible_footprints(polygons, priorities, *, reserved=()):
+    """Keep one surface per point before clipping the result to terrain.
+
+    Higher priorities win. Original order breaks exact ties. Reserved areas
+    such as railway beds take precedence over all input polygons.
+    """
+    index = shapely.STRtree([*polygons, *reserved])
+    for i, area in enumerate(polygons):
+        hits = index.query(area, predicate="intersects")
+        above = [j for j in hits if j >= len(polygons) or (priorities[j], -j) > (priorities[i], -i)]
+        if above:
+            area = area.difference(shapely.union_all(index.geometries[above]))
+        yield area
 
 
 def surface_cells(polygon: BaseGeometry, spacing: float):

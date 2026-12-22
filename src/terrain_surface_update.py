@@ -40,7 +40,7 @@ def update_terrain_surfaces(map_path: Path, config: dict, osm_path: Path, proven
     railways = parse_railways(payload, frame["transformer"], frame["origin"], frame["clip"])
     scene = trimesh.Scene()
     settings = {**config, "_clip_polygon": frame["clip"]}
-    road_stats = add_roads(scene, roads, terrain, settings)
+    road_stats = add_roads(scene, roads, terrain, settings, railways=railways)
     railway_stats = add_railways(scene, railways, terrain, settings)
     document, binary = replace_scene_meshes(original, scene, ("roads_", "railways_"),
                                            tree_postprocessor=configure_track_sampler)

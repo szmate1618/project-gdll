@@ -57,6 +57,13 @@ class RailwayTests(unittest.TestCase):
         self.assertEqual(stats["railway_meshes"], 1)
         self.assertEqual(stats["railway_categories"], {"rail": 2, "light_rail": 1})
         mesh = scene.geometry["railways_ballast"]
+        # Two 4 m wide beds cross the shorter line. Each crossing has a
+        # single set of sleepers and the rest of the line keeps its phase.
+        self.assertAlmostEqual(mesh.area, 2 * 4 * 100 + 4 * (50 - 2 * 4))
+        along = mesh.vertices[:, 1]
+        for y in (8, 12, 28, 32):
+            rows = mesh.visual.uv[np.isclose(along, y), 1]
+            self.assertTrue(np.any(np.isclose(rows, (y + 10) / .6)))
         self.assertTrue(np.all(mesh.vertices[:, :2] >= [0, 0]))
         self.assertTrue(np.all(mesh.vertices[:, :2] <= [100, 50]))
         loaded = trimesh.load(io.BytesIO(scene.export(file_type="glb")), file_type="glb", force="scene")

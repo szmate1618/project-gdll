@@ -485,6 +485,13 @@ asphalt, gravel, dirt, or paving-stone materials. Segments share one mesh per
 material to keep the scene compact.
 Road counts refer to accepted clipped centerline parts, not triangles.
 
+Full builds and `--surfaces-only` trim overlapping surfaces before
+triangulation. Railway beds take precedence over vehicle roads, which take
+precedence over pedestrian and cycle paths. This also keeps road markings
+off the tracks. Within each road class the wider way wins. At a track
+junction the longer way keeps its sleepers continuous. The generator leaves
+ground and collision heights unchanged.
+
 Full builds and `--surfaces-only` add zebra crossings where pedestrian ways
 intersect paved roads. A mapped crossing can end at the road centerline.
 Otherwise the generator looks for a footway, path or pedestrian street that

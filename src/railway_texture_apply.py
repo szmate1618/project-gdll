@@ -116,11 +116,11 @@ def apply_railway_texture(map_path: Path, config: dict) -> dict:
     scene = trimesh.Scene()
     # Reconstruct the published topology, retaining strict XY/index validation
     # for both legacy sampled beds and the terrain-conforming experiment.
-    conforming = any(mesh.get("name") == "railways_ballast" and
-                     mesh.get("extras", {}).get("terrain_conforming") is True
-                     for mesh in document["meshes"])
-    sampler = terrain if conforming else lambda x, y: 0
-    add_railways(scene, features, sampler, {**config, "_clip_polygon": frame["clip"]})
+    extras = next((mesh.get("extras", {}) for mesh in document["meshes"]
+                   if mesh.get("name") == "railways_ballast"), {})
+    sampler = terrain if extras.get("terrain_conforming") else lambda x, y: 0
+    add_railways(scene, features, sampler, {**config, "_clip_polygon": frame["clip"]},
+                 trim_overlaps=extras.get("trim_overlaps", False))
     if "railways_ballast" not in scene.geometry:
         raise ValueError("The cached OSM extract contains no usable railway beds")
     patched = prepare_texture_patch(original, scene.geometry["railways_ballast"])

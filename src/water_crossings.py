@@ -11,7 +11,7 @@ from shapely.ops import unary_union
 
 from .crossing_pavement import PAVEMENT_CLEARANCE, bridge_pavement, collect_ends, missing_joints
 from .osm import RAILWAY_TYPES
-from .roads import PATHS, PATH_BRIDGE_WIDTH_M, ROAD_WIDTHS, parse_width, road_footprint, road_surface, road_width
+from .roads import PATH_BRIDGE_WIDTH_M, ROAD_WIDTHS, motor_road, railway_width, road_footprint, road_surface, road_width
 from .terrain_surfaces import geometry_parts, surface_mesh
 
 
@@ -22,11 +22,10 @@ def route_dimensions(tags, config):
         return None
     settings = config.get("railways" if rail else "roads", {})
     if rail:
-        width = parse_width(tags.get("width")) or settings.get("width_m", 4.0)
+        width = railway_width(tags, settings)
     else:
         width = road_width(tags, settings.get("lane_width_m", 3.0))
-    motor_access = tags.get("motorcar", tags.get("motor_vehicle", tags.get("vehicle")))
-    heavy = rail or (highway not in PATHS and motor_access != "no")
+    heavy = rail or motor_road(tags)
     thickness, extra = (0.60, 0.30) if heavy else (0.30, 0.15)
     return width, thickness, extra, float(settings.get("offset_m", 0.001)) - PAVEMENT_CLEARANCE
 
