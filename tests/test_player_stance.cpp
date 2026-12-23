@@ -215,7 +215,9 @@ void groundStances() {
     settleStance(player, world, input);
     require(player.stance() == PlayerStance::Prone && std::abs(player.bodyHeight() - .45f) < 1e-5f &&
             std::abs(player.eyeHeight() - .35f) < 1e-5f, "One prone press must lower the body and camera");
-    require(player.collisionBox().has_value(), "Prone must use the separate box collider");
+    const auto prone = player.collisionBox();
+    require(prone && std::abs(prone->halfExtents.x - .30f) < .0001f,
+            "Ordinary prone movement must keep the 60 cm box");
     input.toggleProne = false; input.forward = 1; input.yawDegrees = 0; input.run = true; input.crouch = true;
     run(player, world, .625f, input); // Reach crawling speed before measuring steady travel.
     const float startX = player.feet().x;

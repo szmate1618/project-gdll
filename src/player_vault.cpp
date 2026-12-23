@@ -18,6 +18,10 @@ constexpr float minClimb = .55f, maxClimb = 1.55f, maxLedge = 2.25f;
 constexpr float platformInset = .60f;
 // Cross far enough for the trailing end of a prone body to clear the board.
 constexpr float gateInset = 1.15f;
+// A 55 cm opening leaves 2.5 cm per shoulder, including the 1.4 cm of
+// sash that projects into the opening even at full swing.
+constexpr float minWindowWidth = .55f, windowTuckWidth = .50f;
+constexpr float maxWindowShift = .12f;
 constexpr float maxLandingChange = .18f;
 constexpr float maxArmImpairment = .6f;
 constexpr float runOutDistance = .24f, runOutStart = .60f;
@@ -39,7 +43,14 @@ VaultSample sample(const PlayerVault& path, float t, float radius, float tuckHei
         const float fold = glm::smoothstep(0.f,.22f,t) - glm::smoothstep(.78f,1.f,t);
         const float lift = glm::smoothstep(.06f,.33f,t);
         const float lower = glm::smoothstep(.67f,.94f,t);
-        auto feet = path.start + travel * glm::smoothstep(.33f,.67f,t);
+        const float slide = glm::smoothstep(.33f,.67f,t);
+        auto feet = path.start + travel * slide;
+        if (path.surface == PlayerVault::Surface::window) {
+            // Tuck before shifting towards an inward-swinging sash.
+            const auto axis = glm::normalize(path.crossingVector());
+            const auto shift = travel - axis * glm::dot(travel,axis);
+            feet += shift * (glm::smoothstep(.17f,.33f,t) - slide);
+        }
         feet.y = glm::mix(glm::mix(path.start.y,path.ledge.y+.02f,lift),path.landing.y,lower);
         const float base = path.style() == PlayerVault::Style::window ? 0.f : 1.f;
         return {feet,glm::mix(base,2.f,fold)};
@@ -94,6 +105,18 @@ bool FPSController::vaultPoseClear(const CollisionWorld& world, vec3 feet, float
     return clearPose(contactsAt(feet, posture, world));
 }
 
+float FPSController::proneWidth(const PlayerVault* plan) const {
+    // The box needs to clear the sash from the moment it replaces the
+    // rounded capsule, both in the planned path and during the climb.
+    if (!plan && vault_) plan = &*vault_;
+    if (!plan || plan->surface != PlayerVault::Surface::window) return config_.proneWidth;
+    return std::min(config_.proneWidth,windowTuckWidth);
+}
+
+vec3 PlayerVault::crossingVector() const {
+    return horizontal(landing - (surface == Surface::window ? ledge : start));
+}
+
 PlayerVault::Style PlayerVault::style() const {
     const float rise = ledge.y - start.y;
     if (surface == Surface::window) return Style::window;
@@ -108,16 +131,17 @@ bool PlayerVault::valid() const {
         !(effort >= 0 && effort <= 1 && approachSpeed >= 0 && approachSpeed <= 12)) return false;
     if (fromWater && (!climb || surface != Surface::solid || foldsFlat() || caught)) return false;
     if (caught && (!climb || foldsFlat() || fence())) return false;
-    const auto travel = horizontal(landing - start);
+    const auto travel = crossingVector();
     const float distance = glm::length(travel);
     if (!(distance > .4f && distance < 2.55f)) return false;
     const auto axis = travel / distance;
     const auto offset = horizontal(ledge - start);
     const float approach = glm::dot(offset, axis);
+    const float alignment = surface == Surface::window ? maxWindowShift + .002f : .005f;
     if (!(progress >= 0 && progress < 1 && approach > 0 && approach <= reach + .002f &&
-          glm::length(offset - approach * axis) < .005f)) return false;
+          glm::length(offset - approach * axis) < alignment)) return false;
     const float rise = ledge.y - start.y;
-    const float beyond = distance - approach;
+    const float beyond = surface == Surface::window ? distance : distance - approach;
     if (foldsFlat()) {
         const float drop = ledge.y - landing.y;
         if (std::abs(beyond - gateInset) > .005f) return false;
@@ -213,7 +237,7 @@ bool supported(const CollisionWorld& world, const PlayerVault& path, vec3 forwar
     return true;
 }
 
-std::optional<vec3> windowSill(const WindowLayer& windows, vec3 feet, vec3& forward, float range, float width) {
+std::optional<vec3> windowSill(const WindowLayer& windows, vec3 feet, vec3& forward, float range) {
     const vec3 area{range,2.4f,range};
     for (auto id : windows.nearby(feet-area,feet+area)) {
         const auto state = windows.state(id);
@@ -223,9 +247,13 @@ std::optional<vec3> windowSill(const WindowLayer& windows, vec3 feet, vec3& forw
         const float distance = glm::dot(leaf.center-feet,axis);
         if (distance < .28f || distance > range || glm::dot(axis,forward) < facingLimit) continue;
         const auto half = state.angle < 7500 ? leaf.halfGlass() : .5f * glm::vec2(leaf.width,leaf.height);
-        if (std::abs(leaf.local(feet).x) + width*.5f + .01f > half.x) continue;
+        if (2 * half.x + .0001f < minWindowWidth) continue;
+        const float room = std::max(0.f,half.x - .5f * minWindowWidth);
+        const float offset = leaf.local(feet).x;
+        const float shift = std::clamp(offset,-room,room) - offset;
+        if (std::abs(shift) > maxWindowShift) continue;
         forward = axis;
-        auto sill = feet + distance * axis;
+        auto sill = feet + distance * axis + shift * leaf.right;
         sill.y = leaf.center.y - half.y;
         return sill;
     }
@@ -296,7 +324,7 @@ std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const
     }
     if ((posture_ != 0 && !water_.swimming) || input.crouch) return {};
     if (allowClimb && !airborne && !water_.swimming && world.windows() && world.windows()->hasCutouts()) {
-        if (const auto sill = windowSill(*world.windows(),feet_,forward,range,config_.proneWidth)) {
+        if (const auto sill = windowSill(*world.windows(),feet_,forward,range)) {
             if (sill->y - feet_.y > climbLimit || !land(*sill+gateInset*forward,sill->y-maxClimb,sill->y-.25f)) return {};
             path.surface = Surface::window;
             path.ledge = *sill;
@@ -388,12 +416,12 @@ bool FPSController::vaultClear(const PlayerVault& path, const CollisionWorld& wo
     const float tuck = config_.height - stanceHeight(PlayerStance::Crouched);
     // Planning precedes the body turn. Check the folded torso at the
     // aligned route yaw, even when approaching a window diagonally.
-    const auto travel = path.landing - path.start;
+    const auto travel = path.crossingVector();
     const float yaw = glm::degrees(std::atan2(travel.z,travel.x));
     for (int i = int(path.progress * pathSamples) + 1; i <= pathSamples; ++i) {
         const auto p = sample(path, float(i) / pathSamples, config_.radius, tuck);
         if (p.posture > 1) {
-            if (!clearPose(world.contacts(proneBox(p.feet,yaw,p.posture),0,ContactPolicy::player))) return false;
+            if (!clearPose(world.contacts(proneBox(p.feet,yaw,p.posture,&path),0,ContactPolicy::player))) return false;
         } else if (!vaultPoseClear(world, p.feet, p.posture)) return false;
     }
     return true;
@@ -401,7 +429,7 @@ bool FPSController::vaultClear(const PlayerVault& path, const CollisionWorld& wo
 
 bool FPSController::advanceVault(float dt, const CollisionWorld& world, const FPSInput& input, bool jump) {
     auto& path = *vault_;
-    const auto forward = glm::normalize(horizontal(path.landing-path.start));
+    const auto forward = glm::normalize(path.crossingVector());
     const auto release = [&] {
         traversal_.grabDelay = .5f;
         vault_.reset();
@@ -455,13 +483,21 @@ bool FPSController::advanceVault(float dt, const CollisionWorld& world, const FP
         crossing + .12f * glm::length(horizontal(path.landing - path.start)));
     const float end = style == PlayerVault::Style::ledge && path.progress < PlayerVault::hangProgress
         ? PlayerVault::hangProgress : 1.f;
-    const float next = std::min(end, path.progress + dt / duration);
-    const int steps = std::max(1, int(std::ceil((next - path.progress) * pathSamples)));
+    const bool backingOut = style == PlayerVault::Style::window && input.forward < -.5f;
+    float next = backingOut ? std::max(0.f, path.progress - dt / duration) :
+                              std::min(end, path.progress + dt / duration);
+    const int steps = std::max(1, int(std::ceil(std::abs(next - path.progress) * pathSamples)));
     const float tuck = config_.height - stanceHeight(PlayerStance::Crouched);
     const auto previous = feet_;
     for (int i = 1; i <= steps; ++i) {
         const auto p = sample(path, glm::mix(path.progress, next, float(i) / steps), config_.radius, tuck);
         if (!vaultPoseClear(world, p.feet, p.posture)) {
+            if (style == PlayerVault::Style::window) {
+                // Releasing here could expand the torso inside a narrow frame.
+                // Stay tucked until the path clears or the player backs out.
+                next = glm::mix(path.progress, next, float(i-1) / steps);
+                break;
+            }
             // A moving body entered the route. Drop from the last clear
             // position and let ordinary collision and gravity take over.
             return release();
@@ -474,8 +510,8 @@ bool FPSController::advanceVault(float dt, const CollisionWorld& world, const FP
     const float carry = input.forward > .5f ? path.approachSpeed * (path.climb ? .32f : .8f) : 0;
     const float exitSpeed = path.foldsFlat() ? 0 : std::max(carry,
         path.climb ? 0.f : 2 * runOutDistance / ((1 - runOutStart) * duration));
-    const auto velocity = next < 1 ? (feet_ - previous) / dt :
-        glm::normalize(horizontal(path.landing - path.start)) * exitSpeed;
+    const bool finished = next == 1 || (backingOut && next == 0);
+    const auto velocity = finished ? forward * exitSpeed : (feet_ - previous) / dt;
     horizontalVelocity_ = {velocity.x, velocity.z};
     verticalVelocity_ = velocity.y;
     stance_ = posture_ > 1 ? PlayerStance::Prone : posture_ > 0 ? PlayerStance::Crouched : PlayerStance::Standing;
@@ -484,7 +520,7 @@ bool FPSController::advanceVault(float dt, const CollisionWorld& world, const FP
         horizontalVelocity_ = {};
         verticalVelocity_ = 0;
     }
-    if (next == 1) {
+    if (finished) {
         if (style == PlayerVault::Style::straddle || style == PlayerVault::Style::twoHand)
             traversal_.landingBrace = .28f;
         vault_.reset();

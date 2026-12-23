@@ -494,9 +494,16 @@ surfaces, including the uppermost box in a stack. Props must weigh at
 least 10 kg and move slower than 0.35 m/s at the contact. Losing a moving
 support during a climb releases the grip.
 
-A wide open or broken window uses the folded collision box from covered
-truck boarding. The route checks the sash, frame, sill and space to stand
-on the far side. [Passage assistance](../src/player_passage.cpp) ducks
+Window climbs use the folded pose from covered truck boarding. Each
+opening must measure at least 55 cm between the fixed frame edges, or
+between the remaining rails when climbing through broken glass. During
+the lift the player can shift up to 12 cm sideways to line up with one
+opening. Only window climbs narrow the default 60 cm torso box to 50 cm
+to clear the inward-swinging sash. The route checks the sash, frame, sill
+and space to stand on the far side. A new obstruction pauses the climb so
+the torso stays tucked inside the frame. Holding **S** retraces the route.
+
+[Passage assistance](../src/player_passage.cpp) ducks
 under low beams, turns the shoulders between two walls and pushes outward
 on hinged doors during a run. Only the server and standalone simulation
 apply those additional impulses.

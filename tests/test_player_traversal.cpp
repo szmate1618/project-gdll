@@ -34,12 +34,12 @@ FPSController start(const CollisionWorld& scene, vec3 feet = {0,.002f,.6f}) {
     require(player.grounded(),"Missing fixture support");
     return player;
 }
-void finish(FPSController& player, const CollisionWorld& scene) {
+void finish(FPSController& player, const CollisionWorld& scene, FPSInput input = {}) {
     FPSController replay;
     replay.restoreMovement(player.movementState());
     for (int i=0; i<360 && player.movementState().vault; ++i) {
-        player.update(tick,{},scene);
-        replay.update(tick,{},scene);
+        player.update(tick,input,scene);
+        replay.update(tick,input,scene);
         require(glm::distance(player.feet(),replay.feet()) < .0001f,"Traversal diverged after replay");
         const auto box = player.collisionBox();
         const auto hits = box ? scene.contacts(*box,0,ContactPolicy::player) :
@@ -283,6 +283,98 @@ void windows() {
         }
     }
 }
+
+void blockedWindow(CollisionWorld& world) {
+    const auto center = world.windows()->leaf(4,0).center;
+    const vec3 outside{center.x,.002f,center.z+.6f};
+    auto player = start(world,outside);
+    player.update(.8f,jump,world);
+    BoxLayer boxes(std::make_shared<PhysicsWorld>());
+    world.setBoxes(&boxes);
+    boxes.add({center.x,1.24f,center.z-.6f},{.2f,.4f,.1f});
+    player.update(.8f,{},world);
+    const auto stopped = player.movementState();
+    const auto box = player.collisionBox();
+    require(stopped.vault && box && world.contacts(*box,0,ContactPolicy::player).empty() &&
+            glm::length(stopped.horizontalVelocity)<.001f,"Expanded into the frame when the route closed");
+    // Look back at the approach side. S still retreats and W still continues.
+    finish(player,world,{-1,0,90});
+    require(glm::distance(player.feet(),outside)<.001f,"Could not back out of a blocked window");
+    player.restoreMovement(stopped);
+    world.setBoxes(nullptr);
+    finish(player,world,{1,0,90});
+    require(player.feet().z<center.z-.9f,"Did not resume after the obstruction moved");
+}
+
+void narrowWindows() {
+    auto model = window_fixture::house();
+    CollisionWorld world(model);
+    world.enableWindows(model);
+    auto& glass = *world.windows();
+    glass.setObservers({{{2.6f,1.5f,7}}});
+    for (auto id : {4u,5u}) {
+        const auto leaf = glass.leaf(id,0);
+        require(leaf.width >= .55f && leaf.width < .56f,"Expected a standard double window");
+        const auto approach = [&](float distance,float offset) {
+            auto feet = leaf.center + distance * leaf.outward + offset * leaf.right;
+            feet.y = .002f;
+            auto player = start(world,feet);
+            auto input = jump;
+            input.yawDegrees = distance > 0 ? -70.f : 90.f;
+            player.update(tick,input,world);
+            return player;
+        };
+        glass.apply({id,0,0,128,128});
+        require(!approach(1,0).movementState().vault,"Squeezed through a narrow broken frame");
+        glass.apply({id,7500});
+        require(!approach(1,0).movementState().vault,"Clipped a partly open sash");
+        glass.setAngle(id,90);
+        for (float distance : {.9f,-.9f,-.6f}) {
+            auto player = approach(distance,distance == -.6f ? 0.f : .08f);
+            const auto path = player.movementState().vault;
+            require(path && path->style()==PlayerVault::Style::window,"Could not enter a 55 cm window");
+            require(glm::distance(player.feet(),path->start)<.001f,"Snapped sideways at takeoff");
+            finish(player,world);
+            const float beyond = glm::dot(player.feet()-leaf.center,leaf.outward);
+            require((distance > 0 ? beyond < -.9f : beyond > .9f) && player.stance()==PlayerStance::Standing,
+                    "Failed to stand on the far side of the double window");
+        }
+        glass.setAngle(id,0);
+    }
+    glass.setAngle(4,90);
+    glass.setAngle(5,90);
+    const auto middle = glass.opening(4).center;
+    auto player = start(world,{middle.x,.002f,middle.z+.9f});
+    player.update(tick,jump,world);
+    require(!player.movementState().vault,"Crossed the center post between two open leaves");
+    blockedWindow(world);
+
+    // Test the cutoff itself on a rotated wall, with the player centered.
+    for (float width : {.54f,.55f}) {
+        const auto rotation = glm::rotate(glm::mat4(1),glm::radians(30.f),vec3(0,1,0));
+        auto scaled = window_fixture::house(true,glm::scale(rotation,{width/glass.leaf(4,0).width,1,1}));
+        CollisionWorld scene(scaled);
+        scene.enableWindows(scaled);
+        auto& windows = *scene.windows();
+        const auto opening = windows.leaf(4);
+        require(std::abs(opening.width-width)<.0001f,"Wrong window fixture width");
+        windows.setObservers({{opening.center + opening.outward}});
+        windows.setAngle(4,90);
+        auto feet = opening.center + .6f * opening.outward;
+        feet.y = .002f;
+        auto crossing = start(scene,feet);
+        crossing.update(tick,{1,0,-120,false,true},scene);
+        if (width < .55f) {
+            require(!crossing.movementState().vault,"Climbed through a 54 cm opening");
+            continue;
+        }
+        crossing.update(1.1f,{},scene);
+        const auto box = crossing.collisionBox();
+        require(box && std::abs(box->halfExtents.x-.25f)<.0001f,"Missing window-only shoulder tuck");
+        finish(crossing,scene);
+        require(glm::dot(crossing.feet()-opening.center,opening.outward)<-.9f,"Did not clear 55 cm opening");
+    }
+}
 } // namespace
 int main() try {
     timing();
@@ -292,6 +384,7 @@ int main() try {
     passages();
     doors();
     windows();
+    narrowWindows();
     std::cout << "Traversal timing, panels, grabs, prop stability, passages and windows passed\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

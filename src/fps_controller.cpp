@@ -271,7 +271,7 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
         if (!traversal_.sideways && (bankClimb || grounded_ || catchLedge))
             vault_ = planVault(input, world, launch, jump || catchLedge, catchLedge);
         if (vault_) {
-            const auto travel = vault_->landing - vault_->start;
+            const auto travel = vault_->crossingVector();
             bodyYawDegrees_ = glm::degrees(std::atan2(travel.z, travel.x));
         }
         // A failed automatic probe must leave ordinary running untouched.

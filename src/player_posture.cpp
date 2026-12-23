@@ -98,7 +98,7 @@ void PlayerLocomotion::vault(const PlayerVault& path) {
     const auto pulse = [t](float in, float full, float release, float out) {
         return glm::smoothstep(in, full, t) * (1 - glm::smoothstep(release, out, t));
     };
-    const auto forward = glm::normalize((path.landing - path.start) * vec3(1, 0, 1));
+    const auto forward = glm::normalize(path.crossingVector());
     const auto right = glm::cross(forward, up);
     const float yaw = glm::degrees(std::atan2(forward.z, forward.x));
     pose.torsoYaw = pose.pelvisYaw = yaw;

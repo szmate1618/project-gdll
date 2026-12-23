@@ -4531,6 +4531,13 @@ window. Approach within 25° of straight on. The controller checks overhead
 clearance and the landing before committing. You can look around during
 the move. Weapons lower while your hands are busy.
 
+For a double window, **open one half fully** and face the middle of that
+half. The player can shift up to 12 cm sideways to line up with a 55 cm
+opening. The center post stays solid, and breaking the glass alone leaves
+too little room in a standard double window. If something blocks the way
+mid-climb, wait for it to clear or hold **S** to back out, regardless of
+which way you're looking.
+
 | Obstacle | Movement at default strength with light equipment |
 | --- | --- |
 | Low barrier up to 1 m | Hurdle, one-hand vault or two-hand vault |

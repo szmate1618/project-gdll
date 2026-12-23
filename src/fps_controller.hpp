@@ -74,6 +74,8 @@ struct PlayerVault {
     bool caught = false; // A lip reached during flight, relative to the catch position.
     float effort = 0, approachSpeed = 0;
     Style style() const;
+    // Horizontal travel through the obstacle, excluding any sideways alignment at takeoff.
+    glm::vec3 crossingVector() const;
     bool foldsFlat() const { return style() == Style::tailgate || style() == Style::window; }
     bool fence() const { return surface == Surface::fence || surface == Surface::wire; }
     bool hanging() const { return progress == hangProgress && style() == Style::ledge; }
@@ -196,7 +198,9 @@ private:
     bool vaultClear(const PlayerVault& path, const CollisionWorld& world) const;
     bool vaultPoseClear(const CollisionWorld& world, glm::vec3 feet, float posture) const;
     void turnBody(float yawDegrees, const CollisionWorld& world);
-    [[nodiscard]] CollisionBox proneBox(glm::vec3 feet, float yawDegrees, float posture) const;
+    [[nodiscard]] float proneWidth(const PlayerVault* plan = nullptr) const;
+    [[nodiscard]] CollisionBox proneBox(glm::vec3 feet, float yawDegrees, float posture,
+                                        const PlayerVault* plan = nullptr) const;
     [[nodiscard]] std::vector<Contact> contactsAt(glm::vec3 feet, float posture,
         const CollisionWorld& world, float skin = 0) const;
     [[nodiscard]] std::optional<std::pair<float, glm::vec3>> proneSupport(

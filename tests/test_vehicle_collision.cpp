@@ -282,7 +282,9 @@ void coveredBoarding(const VehicleConfig& type) {
         input.jump = false;
         input.forward = 0;
         player.update(1.f,input,f.world);
-        require(player.collisionBox().has_value(), "Player did not tuck through the loading opening");
+        const auto box = player.collisionBox();
+        require(box && std::abs(box->halfExtents.x - .30f) < .0001f,
+                "Tailgate crossing must keep the 60 cm box");
         FPSController prediction;
         prediction.restoreMovement(player.movementState());
         for (auto* controller : {&player,&prediction}) {

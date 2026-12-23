@@ -10,12 +10,12 @@ namespace {
 constexpr float tolerance = .0001f;
 }
 
-CollisionBox FPSController::proneBox(glm::vec3 feet, float yawDegrees, float posture) const {
+CollisionBox FPSController::proneBox(glm::vec3 feet, float yawDegrees, float posture, const PlayerVault* plan) const {
     const float yaw = glm::radians(yawDegrees);
     const glm::vec3 forward(std::cos(yaw), 0, std::sin(yaw));
     const float blend = std::clamp(posture - 1, 0.f, 1.f);
     CollisionBox box;
-    box.halfExtents = {config_.proneWidth * .5f, postureHeight(posture) * .5f,
+    box.halfExtents = {proneWidth(plan) * .5f, postureHeight(posture) * .5f,
                        glm::mix(config_.radius, config_.proneLength * .5f, blend)};
     // The eye/feet anchor is near the head: 20% of the head/torso length lies
     // ahead and 80% behind it. Legs are outside this movement approximation.
