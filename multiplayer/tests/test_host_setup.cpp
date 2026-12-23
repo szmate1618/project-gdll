@@ -37,6 +37,16 @@ int main(int argc, char** argv) {
                     scenario.category == multiplayer::HostScenarioCategory::Campaign)) ||
                     scenario.category == multiplayer::HostScenarioCategory::Test,
                     "Existing scenarios and the default session must belong to Test scenarios");
+        require(setup.preloadMap() == defaults.map, "Default host draft should warm the configured map");
+        for (std::size_t i = 0; i < setup.scenarios().size(); ++i) {
+            const auto& scenario = setup.scenarios()[i];
+            if (scenario.category == multiplayer::HostScenarioCategory::Arena ||
+                scenario.category == multiplayer::HostScenarioCategory::Racing) {
+                setup.selectScenario(i);
+                require(setup.preloadMap().empty(), "Generated level retained the town preload");
+            }
+        }
+        setup.selectScenario(0);
         auto options = setup.options();
         require(options.scene.dogCount == 1000,"Host defaults lost dog count");
         setup.dogCount = 1500;
@@ -107,6 +117,7 @@ int main(int argc, char** argv) {
                 categorized.raceLaps = "12";
                 categorized.raceCar = categorized.raceCars().back().id;
                 const auto race = categorized.options();
+                require(categorized.preloadMap() == race.scene.map, "Race draft used the wrong menu map");
                 require(race.scenario == std::filesystem::weakly_canonical(catalog / "racing/time-trial/scenario.toml"),
                         "Selecting a categorized scenario must preserve its source path");
                 require(race.generatedScenario && race.generatedScenario->race && race.generatedScenario->count() == 7 &&

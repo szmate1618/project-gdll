@@ -1,3 +1,4 @@
+#include "zombie_models.hpp"
 #include "zombie_scenario.hpp"
 #include "scenario_coordinates.hpp"
 #include "scenario_density.hpp"
@@ -262,10 +263,19 @@ ZombieLayer loadZombieScenario(const std::filesystem::path& source,
                               const CollisionWorld& world, const Model& scene,
                               const std::filesystem::path& navmeshPath,
                               const ZombieScenarioConfig& config, std::size_t dormant) {
+    const auto count = config.count() + dormant;
+    ZombieModelLoad models(count ? zombieModelFiles(source) : std::vector<std::filesystem::path>{}, count, false);
+    return loadZombieScenario(models, world, scene, navmeshPath, config, dormant);
+}
+
+ZombieLayer loadZombieScenario(ZombieModelLoad& models,
+                              const CollisionWorld& world, const Model& scene,
+                              const std::filesystem::path& navmeshPath,
+                              const ZombieScenarioConfig& config, std::size_t dormant) {
     std::unique_ptr<ZombieNavigation> navigation;
     if (config.needsNavigation()) navigation = std::make_unique<ZombieNavigation>(navmeshPath, config.count() + dormant);
     auto population = generateZombieScenario(world, scene, navigation ? &navigation->mesh() : nullptr, config);
-    auto layer = loadZombieLayer(source, population.placements, false, dormant);
+    auto layer = models.place(population.placements, false, dormant);
     if (navigation) {
         layer.enableNavigation(std::move(navigation));
         population.destinations.resize(layer.instances.size());

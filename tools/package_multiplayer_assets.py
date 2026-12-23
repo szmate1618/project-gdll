@@ -23,6 +23,7 @@ from src.vegetation_selection import VEGETATION_PRESETS, vegetation_paths, crop_
 from src.vegetation_preparation import prepared_directory
 from src.zombie_animation_preparation import animation_path, verify_animation, zombie_sources
 from src.map_compression import compressed_path, verify_map
+from src.prepared_map import prepared_path, verify_prepared_map
 from src.asset_pack_runtime import collect_navigation, pack_instructions
 from src.asset_pack_dogs import collect_dogs
 from tools.player_locomotion.prepare import HEADER as RIG_HEADER, PROTECTED_SIZE as RIG_SIZE
@@ -332,15 +333,23 @@ def package_assets(root, map_path, output, zombies, *, dogs=None, trees=True, fo
                     if key in group:
                         assets.add(assets.reference(path.parent, group[key]))
     # Verify placements, navigation and credits against the original GLB first.
-    # Installed levels keep their logical .glb name even with Zstandard storage.
+    # Resolve each logical .glb to exactly one physical file. A standalone
+    # scene needs neither the source GLB nor the older compressed copy.
+    installed = {}
     for source in levels:
+        prepared = prepared_path(source)
         packed = compressed_path(source)
-        if packed.is_file():
-            assets.add(packed)
+        if prepared.is_file():
+            installed[source] = assets.add(assets.reference(source.parent, prepared.name))
+            verify_prepared_map(prepared, assets.files[source])
+        elif packed.is_file():
+            installed[source] = assets.add(assets.reference(source.parent, packed.name))
             verify_map(packed, source.stat().st_size, assets.files[source])
-            del assets.files[source]
-    installed_map = map_path if map_path in assets.files else compressed_path(map_path)
-    map_name = installed_map.relative_to(root).as_posix()
+        else:
+            installed[source] = source
+            continue
+        del assets.files[source]
+    map_name = installed[map_path].relative_to(root).as_posix()
     launch, generated = pack_instructions(map_name,
                                         zombies.relative_to(root).as_posix() if zombies else None,
                                         vegetation, trees, forests,

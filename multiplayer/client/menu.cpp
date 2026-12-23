@@ -1,4 +1,5 @@
 #include "menu.hpp"
+#include "scene_preload.hpp"
 #include "menu_view.hpp"
 #include "character_creation.hpp"
 #include "window.hpp"
@@ -118,7 +119,7 @@ void GameMenu::focus(GLFWwindow* window, int focused) {
         if (self.characterCreation_) self.characterCreation_->releasePointer();
     }
 }
-GameMode GameMenu::choose(const std::string& message) {
+GameMode GameMenu::choose(const std::string& message, const Options& defaults, ScenePreload& preload) {
     choice_ = GameMode::Menu; cancelled_ = false;
     view_->connection(port, address); callbacks();
     status_ = message;
@@ -136,7 +137,18 @@ GameMode GameMenu::choose(const std::string& message) {
                 leaveCharacterCreation();
             }
         }
-        draw(status_); handleCommand(); glfwWaitEventsTimeout(.016);
+        draw(status_);
+        handleCommand();
+        if (choice_ == GameMode::Menu && !closed()) {
+            // The first frame is already on screen. Never resolve a host draft
+            // by launching it (that could create a save or generate a race).
+            const auto map = setupMode_ == GameMode::Menu ? defaults.map : view_->preloadMap();
+            const auto trees = !map.empty() && defaults.trees ?
+                viewer::vegetationPaths(defaults.vegetation, map, resourceRoot() / "forest_patches.json").trees :
+                std::filesystem::path{};
+            preload.request(map, trees);
+        }
+        glfwWaitEventsTimeout(.016);
     }
     return closed() ? GameMode::Quit : choice_;
 }

@@ -17,6 +17,7 @@ from tools.package_multiplayer_assets import package_assets, main
 from src.asset_credits import ASSET_CREDIT_FILES, SOFTWARE_CREDIT_FILES
 from src.asset_pack_runtime import pack_instructions
 from src.map_compression import prepare_map
+from src.prepared_map import prepared_path
 from src.zombie_animation_preparation import animation_path
 
 
@@ -111,6 +112,47 @@ class MultiplayerAssetPackTests(unittest.TestCase):
 
     def package(self, **kwargs):
         return package_assets(self.root, self.map, self.output, self.zombies, **kwargs)
+
+    def test_only_one_binary_per_prepared_level_and_reject_bad_scenes_before_publication(self):
+        import zstandard as zstd
+
+        campaign = self.write("output/mariabesnyo/mariabesnyo.glb", self.map.read_bytes())
+        race = self.write("levels/race/course.glb", self.map.read_bytes())
+        self.racing_scenario("levels/race/course.glb")
+        prepare_map(self.map)
+        prepare_map(campaign)
+        frame = zstd.ZstdCompressor().compress(b"test scene")
+        header = b"GDMAP002" + self.digest(self.map).encode()
+
+        def checked(data):
+            return data + hashlib.sha256(data).hexdigest().encode()
+
+        scene = checked(header + frame)
+        for level in (self.map, campaign, race):
+            prepared_path(level).write_bytes(scene)
+        self.package(trees=False, forests=False)
+        with zipfile.ZipFile(self.output) as archive:
+            manifest = json.loads(archive.read("asset-pack.json"))
+            self.assertEqual(manifest["map"], "output/town.glb.gdmap")
+            self.assertEqual(manifest["launch"]["arguments"][0], manifest["map"])
+            for name in ("play-town.cmd", "play-town.sh"):
+                self.assertIn(b"output/town.glb.gdmap", archive.read(name))
+            for level in (self.map, campaign, race):
+                binary = prepared_path(level)
+                name = binary.relative_to(self.root).as_posix()
+                self.assertEqual(archive.read(name), scene)
+                self.assertEqual(manifest["files"][name], self.digest(binary))
+                plain = level.relative_to(self.root).as_posix()
+                for other in (plain, plain + ".zst"):
+                    self.assertNotIn(other, archive.namelist())
+                    self.assertNotIn(other, manifest["files"])
+        previous = self.digest(self.output)
+        for invalid in (checked(b"GDMAP001" + header[8:] + frame), checked(header[:8] + b"0"*64 + frame),
+                        scene[:-1], scene[:-1] + b"!", checked(header + frame*2)):
+            prepared_path(campaign).write_bytes(invalid)
+            with self.assertRaisesRegex(ValueError, "prepared map"):
+                self.package(trees=False, forests=False)
+            self.assertEqual(self.digest(self.output), previous)
 
     def test_prepared_map_and_vegetation_are_verified_before_packaging(self):
         packed = prepare_map(self.map)

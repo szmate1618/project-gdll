@@ -1,4 +1,5 @@
 #pragma once
+#include "map_source.hpp"
 
 #include "forest_geometry.hpp"
 #include "scrub_clumps.hpp"
@@ -40,7 +41,7 @@ struct CropLayout {
     std::vector<CropField> fields;
     std::array<std::filesystem::path, cropCount> masks;
 };
-CropLayout loadCropLayout(const std::filesystem::path& map, const std::filesystem::path& textures,
+CropLayout loadCropLayout(const MapSource& map, const std::filesystem::path& textures,
                           const Model& scene);
 
 struct CropBlock {

@@ -1,5 +1,4 @@
 #include "window_save.hpp"
-#include "file_fingerprint.hpp"
 #include "window_layer.hpp"
 #include <fstream>
 #include <stdexcept>
@@ -35,11 +34,11 @@ std::vector<WindowState> read(const std::filesystem::path& path,const WindowLaye
 }
 } // namespace
 
-WindowSave::WindowSave(WindowLayer* layer,const std::filesystem::path& path,const std::filesystem::path& map)
+WindowSave::WindowSave(WindowLayer* layer,const std::filesystem::path& path,const MapSource& map)
     : layer_(layer),path_(path) {
     if (path_.empty()) return;
     if (!layer_) throw std::runtime_error("This map has no interactive windows to save");
-    fingerprint_=fileSha256(map);
+    fingerprint_=map.sha256();
     if (std::filesystem::exists(path_)) {
         const auto records=read(path_,*layer_,fingerprint_);
         for (auto state:records) layer_->apply(state);

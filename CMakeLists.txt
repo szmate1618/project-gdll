@@ -172,11 +172,15 @@ if(BUILD_TESTING)
 endif()
 
 add_library(viewer_model STATIC src/model.cpp src/model_merge.cpp src/glb_document.cpp src/authored_floorplan_io.cpp
-    src/stair_geometry.cpp src/building_geometry.cpp)
+    src/stair_geometry.cpp src/building_geometry.cpp src/prepared_map.cpp src/map_binary.cpp)
 target_include_directories(viewer_model PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(viewer_model SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 target_link_libraries(viewer_model PUBLIC glm::glm PRIVATE viewer_fingerprints)
 viewer_warnings(viewer_model)
+
+add_executable(prepare_map EXCLUDE_FROM_ALL tools/prepare_map.cpp)
+target_link_libraries(prepare_map PRIVATE viewer_model)
+viewer_warnings(prepare_map)
 
 add_library(viewer_scenario_config STATIC src/zombie_scenario_config.cpp src/scenario_coordinates.cpp src/race_scenario_config.cpp)
 target_include_directories(viewer_scenario_config PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -203,7 +207,7 @@ add_library(viewer_building_batches STATIC src/building_appearance.cpp src/wall_
 target_link_libraries(viewer_building_batches PUBLIC viewer_visibility)
 viewer_warnings(viewer_building_batches)
 
-add_library(viewer_fingerprints STATIC src/file_fingerprint.cpp src/compressed_map.cpp)
+add_library(viewer_fingerprints STATIC src/file_fingerprint.cpp src/compressed_map.cpp src/prepared_map_file.cpp)
 target_include_directories(viewer_fingerprints PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(viewer_fingerprints PRIVATE OpenSSL::Crypto ${GD_ZSTD})
 viewer_warnings(viewer_fingerprints)
@@ -407,7 +411,7 @@ target_link_libraries(viewer_sleep_world PUBLIC viewer_sleep viewer_zombies view
 viewer_warnings(viewer_sleep_world)
 
 add_library(viewer_zombies STATIC src/zombie_animation_cache.cpp src/animated_model.cpp src/zombie_placement.cpp src/zombie_park.cpp src/interior_zombie_placement.cpp src/interior_zombies.cpp src/zombie_interior_behavior.cpp src/zombie_respawn.cpp src/zombie_player_collision.cpp
-    src/zombie_layer.cpp src/zombie_bounds.cpp src/zombie_lod.cpp src/zombie_lod_assets.cpp src/zombie_hit.cpp src/zombie_damage.cpp src/zombie_dismemberment.cpp src/zombie_shooting.cpp src/zombie_chase.cpp src/zombie_attack.cpp src/zombie_lunge.cpp src/zombie_melee_attack.cpp src/zombie_behavior.cpp src/zombie_flanking.cpp src/zombie_animation.cpp src/zombie_animation_blend.cpp
+    src/zombie_layer.cpp src/zombie_models.cpp src/zombie_bounds.cpp src/zombie_lod.cpp src/zombie_lod_assets.cpp src/zombie_hit.cpp src/zombie_damage.cpp src/zombie_dismemberment.cpp src/zombie_shooting.cpp src/zombie_chase.cpp src/zombie_attack.cpp src/zombie_lunge.cpp src/zombie_melee_attack.cpp src/zombie_behavior.cpp src/zombie_flanking.cpp src/zombie_animation.cpp src/zombie_animation_blend.cpp
     src/player_kick.cpp src/melee_combat.cpp src/melee_contact_mesh.cpp src/zombie_bone_collision.cpp src/zombie_ragdoll.cpp src/zombie_detached_parts.cpp src/zombie_ragdoll_pose.cpp src/zombie_active_attack.cpp src/zombie_spatial_index.cpp src/zombie_crowd.cpp src/zombie_crowd_steering.cpp src/zombie_movement.cpp src/zombie_door_collision.cpp src/zombie_perception.cpp src/zombie_render_updates.cpp
     src/zombie_navigation.cpp src/zombie_scenario.cpp src/scenario_density.cpp src/zombie_scenario_routes.cpp src/zombie_travel.cpp src/zombie_hit_capsules.cpp src/zombie_shot_query.cpp src/zombie_melee_hit.cpp src/zombie_melee_query.cpp
     src/zombie_wounds.cpp src/zombie_wound_surface.cpp src/zombie_cavity_physics.cpp src/zombie_house_investigation.cpp src/zombie_house_search.cpp
@@ -416,7 +420,8 @@ target_link_libraries(viewer_zombies PUBLIC viewer_model viewer_collision viewer
     viewer_zombie_steering viewer_scenario_config viewer_visibility viewer_zombie_animation_buffer viewer_day_night_clock)
 target_include_directories(viewer_zombies SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_zombies)
-target_link_libraries(viewer_zombies PRIVATE ${GD_ZSTD})
+find_package(Threads REQUIRED)
+target_link_libraries(viewer_zombies PRIVATE ${GD_ZSTD} Threads::Threads)
 
 add_executable(prepare_zombie_animations EXCLUDE_FROM_ALL tools/prepare_zombie_animations.cpp)
 target_link_libraries(prepare_zombie_animations PRIVATE viewer_zombies ${GD_ZSTD})

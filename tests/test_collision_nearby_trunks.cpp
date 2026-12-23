@@ -88,6 +88,37 @@ void nearbyTrunkQueries() {
             "Invalid and empty nearby trunk queries must reset output status");
     require(allocations.load() == before, "Nearby trunk queries must not allocate");
 }
+void stagedTrunks() {
+    viewer::Model model;
+    auto& p = model.primitives.emplace_back();
+    p.vertices = {{{-4,0,-4}}, {{0,0,4}}, {{4,0,-4}}};
+    p.indices = {0,1,2};
+    model.draws.emplace_back().name = "terrain";
+    viewer::CollisionWorld world(model);
+    const auto before = world.stats();
+    const auto ground = world.groundAt(0,0,-1,1,true);
+    viewer::TrunkCandidates candidates;
+    viewer::NearbyTrunk hit;
+    bool overflow = false;
+    const auto query = [&] { return world.nearbyTrunks({0,0,0},1.8f,1,&hit,1,overflow,&candidates); };
+    require(ground && !query(), "Forest placement must see the ground without tree collisions");
+    const std::vector<viewer::TrunkCollider> trunks{{{5,0,1},.2f,3}, {{0,0,0},.2f,3}};
+    auto invalid = trunks;
+    invalid.back().radius = -1;
+    try { world.installTrunks(invalid); throw std::runtime_error("Invalid trunk accepted"); }
+    catch (const std::invalid_argument&) {}
+    require(!query() && world.stats().allocatedBytes == before.allocatedBytes,
+            "Rejected trunk batch changed the placement world");
+    world.installTrunks(trunks);
+    const viewer::CollisionWorld reference(model, trunks);
+    require(query() == 1 && !overflow && hit.id == 1 && hit.collider.base == trunks[1].base &&
+            world.groundAt(0,0,-1,1,true).has_value() && world.stats().bvhNodes == before.bvhNodes &&
+            world.stats().allocatedBytes == reference.stats().allocatedBytes &&
+            world.stats().trunks == trunks.size(), "Staged trunk installation lost terrain or reused stale candidates");
+    try { world.installTrunks(trunks); throw std::runtime_error("Trunks installed twice"); }
+    catch (const std::logic_error&) {}
+    require(query() == 1 && hit.id == 1 && !overflow, "Duplicate installation changed the active trunk index");
+}
 void cachedQueries() {
     std::vector<viewer::TrunkCollider> trunks;
     for (int x=-8;x<=8;++x) for(int z=-8;z<=8;++z)
@@ -138,6 +169,7 @@ void cachedQueries() {
 
 int main() try {
     nearbyTrunkQueries();
+    stagedTrunks();
     cachedQueries();
     std::cout << "Indexed nearby-trunk boundary, overflow, exhaustive and allocation checks passed\n";
     return 0;

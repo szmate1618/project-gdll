@@ -340,6 +340,9 @@ void MenuView::configureHost(const Options& defaults, const std::vector<std::fil
     impl_->host = std::make_unique<HostSetupView>(*impl_->document, defaults, directories, campaignDirectory);
     impl_->refreshContinue();
 }
+std::filesystem::path MenuView::preloadMap() const {
+    return impl_->host->preloadMap();
+}
 ServerOptions MenuView::hostOptions(bool singlePlayer) {
     if (!impl_->host) throw std::runtime_error("Host setup is not configured");
     return impl_->host->options(singlePlayer);

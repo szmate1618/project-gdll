@@ -28,6 +28,7 @@ std::string dataSha256(std::string_view data) {
 }
 std::string fileSha256(const std::filesystem::path& path) {
     const auto stored = storedMapPath(path);
+    if (isPreparedMap(stored)) return preparedMapFingerprint(stored);
     return isCompressedMap(stored) ? compressedMapFingerprint(stored) : storedFileSha256(stored);
 }
 std::string storedFileSha256(const std::filesystem::path& path) {

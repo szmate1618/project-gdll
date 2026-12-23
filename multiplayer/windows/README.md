@@ -19,8 +19,9 @@ It requires a graphics driver supporting OpenGL 3.3 and the Microsoft Visual C++
 https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 
 Extract the complete ZIP and double-click **`run-game.cmd`**. The launcher sets
-its working directory to the package folder and opens the game menu. It uses
-`output/godollo.glb.zst` or `output/godollo.glb` when the town pack is installed.
+its working directory to the package folder and opens the game menu. It looks
+for `output/godollo.glb.gdmap` first, then `output/godollo.glb.zst` or
+`output/godollo.glb` for older packs.
 Otherwise it selects the included sample scene with trees and zombies disabled.
 The same content ZIP works on Linux and Windows. The game reads Zstandard
 and KTX2 directly and uses the original vegetation images if the graphics

@@ -1,6 +1,11 @@
 #include "compressed_map.hpp"
+#include "prepared_map.hpp"
 #include "crop_cover.hpp"
 #include "scene.hpp"
+#include "scene_preload.hpp"
+#include "zombie_models.hpp"
+#include "zombie_placement.hpp"
+#include <future>
 #include "arena.hpp"
 #include "campaign.hpp"
 #include "arena_level.hpp"
@@ -147,7 +152,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
         else if (arg == "--bot" && !server) o.bot = true;
         else if (arg == "--screenshot" && !server) o.screenshot = next(i);
         else if (arg == "--help") {
-            std::cout << (server ? "godollo_server" : "godollo_client") << " [map.glb|map.glb.zst] "
+            std::cout << (server ? "godollo_server" : "godollo_client") << " [map.glb.gdmap|map.glb|map.glb.zst] "
                 << (server ? "[--port 27020] [--no-zombie-perception]" : "[--connect 127.0.0.1:27020] [--fullscreen|--windowed] [--resolution WxH] [--headless] [--hidden] [--bot] [--no-audio] [--look YAW PITCH] [--screenshot FILE]")
                 << "\nShared: --dogs PATH --dog-count N (0.." << viewer::maxDogs << ") --no-dogs --spawn X Z --zombies PATH --zombie-count N --zombie-radius METERS\n"
                    "        --vegetation osm-tuned2|orthophoto|osm|sentinel-astra|none\n"
@@ -177,7 +182,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
         else throw std::runtime_error("Unknown option: " + arg);
     }
     if (o.arenaMode) configureArenaSession(o);
-    if (viewer::logicalMapPath(o.map).extension() != ".glb") throw std::runtime_error("Multiplayer requires a self-contained GLB map");
+    if (viewer::logicalMapPath(o.map).extension() != ".glb") throw std::runtime_error("Multiplayer requires a self-contained GLB or prepared map");
     o.graphics.fullscreen = o.display.fullscreen;
     for (std::size_t i = 0; i < viewer::renderResolutions.size(); ++i)
         if (viewer::renderResolutions[i] == o.display.renderSize()) o.graphics.resolution = static_cast<int>(i);
@@ -186,7 +191,8 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
 
 std::string sceneFingerprint(const Options& o, std::size_t count, glm::vec3 spawnEye,
                              const std::vector<std::filesystem::path>& content,
-                             const std::string& generatedGeometryFingerprint) {
+                             const std::string& generatedGeometryFingerprint,
+                             const viewer::MapSource* map) {
     // Fixed-width little-endian settings avoid platform/locale-dependent float formatting.
     static_assert(sizeof(float) == sizeof(std::uint32_t) && std::numeric_limits<float>::is_iec559);
     std::string identity;
@@ -237,6 +243,7 @@ std::string sceneFingerprint(const Options& o, std::size_t count, glm::vec3 spaw
         identity += generatedGeometryFingerprint;
     }
     // File hashes are fixed-width hex strings; paths are deliberately excluded.
+    if (map && !map->path().empty()) identity += map->sha256();
     for (const auto& file : content) identity += viewer::fileSha256(file);
     unsigned char digest[EVP_MAX_MD_SIZE]; unsigned int bytes = 0;
     if (EVP_Digest(identity.data(), identity.size(), digest, &bytes, EVP_sha256(), nullptr) != 1)
@@ -252,9 +259,9 @@ std::string sceneFingerprint(const Options& o, std::size_t count, glm::vec3 spaw
 
 Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
              const std::optional<viewer::ZombieScenarioConfig::Player>& playerSpawn, SceneRole role,
-             const DogPopulationLoader& dogPopulationLoader, const std::optional<viewer::RaceScenarioConfig>& raceConfig) :
-    mapPath(o.proceduralRace || o.arenaMode ? std::filesystem::path{} : o.map),
-    model(o.arenaMode ? viewer::buildArenaLevel() : o.proceduralRace ? viewer::Model{} : loadSessionMap(o.map)),
+             const DogPopulationLoader& dogPopulationLoader, const std::optional<viewer::RaceScenarioConfig>& raceConfig,
+             ScenePreload* preload) :
+    mapSource(o.proceduralRace || o.arenaMode ? std::filesystem::path{} : o.map),
     physics(std::make_shared<viewer::PhysicsWorld>(resourceRoot() / "storage",
         role == SceneRole::Authority ? viewer::PhysicsWorld::simulationWorkers() : 1u)),
     dayNight(o.dayNight),
@@ -266,6 +273,15 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     if (arenaMode && (o.raceMode || o.proceduralRace || !o.sessionLevel.empty() || populationLoader || raceConfig ||
         o.cars || o.trees || o.forests || o.birds || o.dogCount || o.zombieCount != arenaZombieCapacity))
         throw std::runtime_error("Conflicting arena session settings");
+    const auto vegetation = o.proceduralRace || arenaMode ? viewer::VegetationPaths{} :
+        viewer::vegetationPaths(o.vegetation, o.map, resourceRoot() / "forest_patches.json");
+    auto menuMap = preload ? preload->take(mapSource.path(), o.trees ? vegetation.trees : std::filesystem::path{}) : nullptr;
+    if (menuMap) {
+        mapSource = std::move(menuMap->source);
+        model = std::move(menuMap->model);
+    } else if (arenaMode) model = viewer::buildArenaLevel();
+    else if (!o.proceduralRace) model = viewer::loadSceneMap(mapSource, true);
+
     std::string generatedGeometryFingerprint;
     if (arenaMode) generatedGeometryFingerprint=viewer::arenaLevelFingerprint(model);
     if (o.proceduralRace) {
@@ -284,14 +300,13 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
         throw std::runtime_error("Zombie population exceeds multiplayer capacity");
     static_assert(maxZombies == maxOutdoorZombies + viewer::interiorZombieReserve);
     std::vector<std::filesystem::path> content;
-    if (!o.proceduralRace && !arenaMode) content.push_back(o.map);
     const auto adjacent = [&](const char* name) { return o.map.parent_path() / name; };
     if (!o.proceduralRace && !arenaMode && std::filesystem::exists(adjacent("poles.instances.json"))) {
-        viewer::appendPoleLayer(model, viewer::loadPoleLayer(adjacent("poles.instances.json"), o.map));
+        viewer::appendPoleLayer(model, viewer::loadPoleLayer(adjacent("poles.instances.json"), mapSource));
         content.push_back(adjacent("poles.instances.json"));
     }
     if (!o.proceduralRace && !arenaMode && std::filesystem::exists(adjacent("guardrails.glb"))) {
-        viewer::appendStaticModel(model, viewer::loadGuardrailLayer(adjacent("guardrails.glb"), o.map).model);
+        viewer::appendStaticModel(model, viewer::loadGuardrailLayer(adjacent("guardrails.glb"), mapSource).model);
         content.push_back(adjacent("guardrails.glb"));
     }
     doors = std::make_unique<viewer::DoorLayer>(viewer::prepareDoorPanels(model), physics,
@@ -311,44 +326,70 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     vehicles = std::make_unique<viewer::VehicleLayer>(physics, viewer::loadVehicleConfigs(resourceRoot() / "vehicles"));
     if (!o.proceduralRace) race = raceConfig;
     if (o.cars && !o.raceMode && !o.proceduralRace) {
-        vehiclePlacements = viewer::loadVehiclePlacements(o.map);
+        vehiclePlacements = viewer::loadVehiclePlacements(mapSource);
         if (vehiclePlacements) content.push_back(adjacent("abandoned_cars.instances.json"));
     } else {
         // An explicitly empty population also suppresses the server's fallback car.
         vehiclePlacements.emplace();
     }
-    const auto vegetation = o.proceduralRace || arenaMode ? viewer::VegetationPaths{} :
-        viewer::vegetationPaths(o.vegetation, o.map, resourceRoot() / "forest_patches.json");
     if (o.trees && !vegetation.trees.empty() &&
             (vegetation.requireTrees || std::filesystem::exists(vegetation.trees))) {
-        trees = viewer::loadTreeLayer(vegetation.trees, o.map, role == SceneRole::Replica);
+        trees = menuMap && menuMap->trees ?
+            viewer::buildTreeLayer(std::move(*menuMap->trees), role == SceneRole::Replica) :
+            viewer::loadTreeLayer(vegetation.trees, mapSource, role == SceneRole::Replica);
         content.push_back(vegetation.trees);
     }
     if (!o.proceduralRace && !arenaMode && std::filesystem::exists(adjacent("water.glb"))) {
-        viewer::applyWaterLayer(model, adjacent("water.glb"), o.map, trees ? &*trees : nullptr);
+        viewer::applyWaterLayer(model, adjacent("water.glb"), mapSource, trees ? &*trees : nullptr);
         content.push_back(adjacent("water.glb"));
     }
+
+    // Water is the last terrain edit. From here through placement the model
+    // is read-only. Independent file work overlaps the static collision build.
+    const auto extent = model.boundsMax - model.boundsMin;
+    birdsEnabled = o.birds;
+    const std::size_t count = role == SceneRole::Replica && o.replicaZombieCount ? *o.replicaZombieCount :
+        arenaMode || campaignMode || populationLoader || (extent.x >= 100 && extent.z >= 100) ? o.zombieCount : 0;
+    if (count > maxZombies) throw std::runtime_error("Zombie population exceeds multiplayer capacity");
+    // Reserve once for the session; do not classify/generate every house here.
+    const auto dormant = role == SceneRole::Authority && count && doors->count() && !campaignMode ? viewer::interiorZombieReserve : 0;
+    if (count > maxZombies - dormant) throw std::runtime_error("Zombie population exceeds multiplayer capacity");
+    auto characters = count ? viewer::zombieModelFiles(o.zombieAssets) : std::vector<std::filesystem::path>{};
+    for (const auto& file : characters)
+        if (file.extension() != ".glb") throw std::runtime_error("Multiplayer requires self-contained GLB zombie assets");
+    viewer::ZombieModelLoad models(std::move(characters), count + dormant, true);
+    std::future<viewer::CropLayout> cropTask;
+    std::optional<viewer::CropLayout> layout;
+    if (o.trees && o.vegetation.source != viewer::VegetationSource::None &&
+        !mapSource.path().empty() && std::filesystem::exists(adjacent("osm/crops.json"))) {
+        cropTask = std::async(std::launch::async | std::launch::deferred, [this] {
+            return viewer::loadCropLayout(mapSource, resourceRoot() / "assets/crops", model);
+        });
+    }
     const auto& forestConfig = vegetation.forests;
-    if (o.trees && o.forests && !forestConfig.empty() &&
-            (vegetation.requireForests || (model.geographicFrame && std::filesystem::exists(forestConfig)))) {
+    const bool plantForest = o.trees && o.forests && !forestConfig.empty() &&
+        (vegetation.requireForests || (model.geographicFrame && std::filesystem::exists(forestConfig)));
+    // The overlay experiment includes extra road/rail faces only in gameplay.
+    collision = std::make_unique<viewer::CollisionWorld>(model, std::vector<viewer::TrunkCollider>{},
+        doors.get(), !plantForest && o.collideTerrainOverlays);
+    if (cropTask.valid()) layout.emplace(cropTask.get());
+    if (plantForest) {
         if (!trees) trees.emplace();
-        viewer::CollisionWorld placement(model, {}, doors.get());
-        forests = viewer::loadForestLayer(forestConfig, o.map, model, placement, *trees, role == SceneRole::Replica);
+        // The crop layout already indexes the same published terrain triangles.
+        forests = viewer::loadForestLayer(forestConfig, mapSource, model, *collision, *trees,
+            role == SceneRole::Replica, layout ? layout->ground : viewer::ForestGround{});
+        if (o.collideTerrainOverlays) {
+            collision.reset();
+            collision = std::make_unique<viewer::CollisionWorld>(model, std::vector<viewer::TrunkCollider>{},
+                doors.get(), true);
+        }
         content.push_back(forestConfig);
     }
-    std::vector<viewer::TrunkCollider> trunks;
     if (trees) {
         for (const auto& asset : trees->assets) content.push_back(asset.path);
-        trunks.reserve(trees->instances.size());
-        for (const auto& tree : trees->instances) {
-            if (!tree.collidable) continue;
-            const float h = tree.dimensions.y;
-            const float radius = std::min(h * .5f, glm::clamp(.035f * std::min(tree.dimensions.x, tree.dimensions.z), .10f, .50f));
-            trunks.push_back({glm::vec3(tree.transform[3]), radius, h});
-        }
+        viewer::installTreeTrunks(*collision, *trees);
+        undergrowth = viewer::UndergrowthIndex(*trees);
     }
-    if (trees) undergrowth = viewer::UndergrowthIndex(*trees);
-    collision = std::make_unique<viewer::CollisionWorld>(model, trunks, doors.get(), o.collideTerrainOverlays);
     collision->enableWindows(model);
     if (trees && role == SceneRole::Authority) collision->setShrubCover(*trees);
     collision->setBoxes(boxes.get());
@@ -370,42 +411,32 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
         const float yaw=glm::radians(spawnOrientation.x);
         groundItems->addStartingLiquids(initialInventory,*collision,player.feet(),{std::cos(yaw),0,std::sin(yaw)});
     }
-    const auto extent = model.boundsMax - model.boundsMin;
-    birdsEnabled = o.birds;
-    const std::size_t count = role == SceneRole::Replica && o.replicaZombieCount ? *o.replicaZombieCount :
-        arenaMode || campaignMode || populationLoader || (extent.x >= 100 && extent.z >= 100) ? o.zombieCount : 0;
-    if (count > maxZombies) throw std::runtime_error("Zombie population exceeds multiplayer capacity");
-    if (o.trees && o.vegetation.source != viewer::VegetationSource::None &&
-        !mapPath.empty() && std::filesystem::exists(adjacent("osm/crops.json"))) {
-        auto layout = viewer::loadCropLayout(mapPath, resourceRoot() / "assets/crops", model);
+    if (layout) {
         content.push_back(adjacent("osm/crops.json"));
-        for (const auto& mask : layout.masks)
+        for (const auto& mask : layout->masks)
             if (!mask.empty()) content.push_back(mask);
         if (role == SceneRole::Authority)
-            viewer::setCropGameplay(std::move(layout),undergrowth,count ? collision.get() : nullptr);
+            viewer::setCropGameplay(std::move(*layout),undergrowth,count ? collision.get() : nullptr);
         else if (!o.headless) {
-            if (o.audio) viewer::setCropGameplay(layout,undergrowth,nullptr);
-            crops = std::move(layout);
+            if (o.audio) viewer::setCropGameplay(*layout,undergrowth,nullptr);
+            crops = std::move(*layout);
         }
     }
-    // Reserve once for the session; do not classify/generate every house here.
-    const auto dormant = role == SceneRole::Authority && count && doors->count() && !campaignMode ? viewer::interiorZombieReserve : 0;
-    if (count > maxZombies - dormant) throw std::runtime_error("Zombie population exceeds multiplayer capacity");
     if (dormant) interiorZombies = std::make_unique<viewer::InteriorZombies>(count, dormant);
     if (count) {
-        if (std::filesystem::is_directory(o.zombieAssets))
-            for (const auto& entry : std::filesystem::directory_iterator(o.zombieAssets))
-                if (entry.path().extension() == ".gltf") throw std::runtime_error("Multiplayer requires self-contained GLB zombie assets");
         if (role == SceneRole::Replica) {
             // Positions arrive over the network. Hidden slots need no placement
             // search or population-sized simulation indexes on the client.
-            zombies = viewer::loadZombieLayer(o.zombieAssets,
-                std::vector<glm::mat4>(count, glm::mat4(1)), true);
+            zombies = models.place(std::vector<glm::mat4>(count, glm::mat4(1)), true, 0);
+        } else if (arenaMode || campaignMode) {
+            zombies = models.place({}, false, count);
+            zombies.boundsMin = model.boundsMin;
+            zombies.boundsMax = model.boundsMax;
+        } else if (populationLoader) {
+            zombies = populationLoader(models, *collision, model, dormant);
         } else {
-            zombies = arenaMode || campaignMode ? viewer::loadZombieLayer(o.zombieAssets,std::vector<glm::mat4>{},false,count) :
-                populationLoader ? populationLoader(o.zombieAssets, *collision, model, dormant) :
-                viewer::loadZombieLayer(o.zombieAssets, *collision, model, spawn, count, o.zombieRadius, {}, dormant);
-            if (arenaMode || campaignMode) { zombies.boundsMin=model.boundsMin; zombies.boundsMax=model.boundsMax; }
+            auto starts = viewer::placeZombies(*collision, model, spawn, count, o.zombieRadius);
+            zombies = models.place(starts, false, dormant);
         }
         if (zombies.instances.size() != count + dormant)
             throw std::runtime_error("Scenario population does not match the requested zombie count");
@@ -415,16 +446,7 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
             content.insert(content.end(), prepared.resources.begin(), prepared.resources.end());
         for (const auto& prepared : zombies.capsuleAssets)
             content.insert(content.end(), prepared.resources.begin(), prepared.resources.end());
-        if (std::filesystem::is_directory(o.zombieAssets)) {
-            std::vector<std::filesystem::path> assets;
-            for (const auto& entry : std::filesystem::directory_iterator(o.zombieAssets))
-                if (entry.path().extension() == ".glb") assets.push_back(entry.path());
-            std::sort(assets.begin(), assets.end());
-            content.insert(content.end(), assets.begin(), assets.end());
-        } else {
-            if (o.zombieAssets.extension() != ".glb") throw std::runtime_error("Multiplayer requires GLB zombie assets");
-            content.push_back(o.zombieAssets);
-        }
+        content.insert(content.end(), models.files().begin(), models.files().end());
     }
     std::vector<std::filesystem::path> definitions;
     for (const auto* directory : {"storage/weapons", "storage/ammo", "storage/medical", "storage/items"})
@@ -456,20 +478,19 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
         if (dogs.instances.size() != o.dogCount) throw std::runtime_error("Scenario does not match the requested dog count");
         if (role == SceneRole::Authority) dogs.setPhysicsWorld(physics);
         if (role == SceneRole::Authority)
-            viewer::configureDogHunting(dogs,o.map,floorplans->footprints(),
+            viewer::configureDogHunting(dogs,mapSource,floorplans->footprints(),
                 zombies.navigation() ? zombies.navigation()->sharedMesh() : nullptr);
         const auto paths = viewer::dogAssetPaths(o.dogAssets);
         content.insert(content.end(),paths.begin(),paths.end());
     }
     for (const auto& path : content) {
-        if (path == o.map) continue; // The map was validated before loading it.
         auto extension = path.extension().string();
         std::transform(extension.begin(), extension.end(), extension.begin(),
             [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         if (extension == ".glb" || extension == ".gltf") validateSessionGlb(path);
     }
     if (o.birds) content.push_back(resourceRoot() / "assets/pigeon/flock.json");
-    fingerprint = sceneFingerprint(o, zombies.instances.size(), spawnEye, content, generatedGeometryFingerprint);
+    fingerprint = sceneFingerprint(o, zombies.instances.size(), spawnEye, content, generatedGeometryFingerprint, &mapSource);
     zombieCollisions = std::make_unique<viewer::ZombiePlayerCollision>(zombies, role == SceneRole::Replica);
     collision->setCharacterContacts(zombieCollisions->source());
     std::cout << "Scene ready: " << zombies.instances.size() << " zombies, " << dogs.instances.size() << " dogs, fingerprint " << fingerprint << '\n';

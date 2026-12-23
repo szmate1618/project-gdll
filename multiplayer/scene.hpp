@@ -1,6 +1,7 @@
 #pragma once
 #include "protocol.hpp"
 #include "resources.hpp"
+#include "map_source.hpp"
 #include "box_layer.hpp"
 #include "ground_items.hpp"
 #include "collision_world.hpp"
@@ -31,7 +32,9 @@
 #include <memory>
 #include <optional>
 
+namespace viewer { class ZombieModelLoad; }
 namespace multiplayer {
+class ScenePreload;
 struct Options {
     std::filesystem::path map = "output/godollo.glb";
     std::string sessionLevel; // Portable content-root map key negotiated before loading.
@@ -85,9 +88,10 @@ void applySettingsDefaults(Options& options, const viewer::Settings& settings);
 // Count includes dormant slots, after checking the map extent.
 std::string sceneFingerprint(const Options& options, std::size_t count, glm::vec3 spawnEye,
                              const std::vector<std::filesystem::path>& content,
-                             const std::string& generatedGeometryFingerprint = {});
+                             const std::string& generatedGeometryFingerprint = {},
+                             const viewer::MapSource* map = nullptr);
 using ZombiePopulationLoader = std::function<viewer::ZombieLayer(
-    const std::filesystem::path&, const viewer::CollisionWorld&, const viewer::Model&, std::size_t dormant)>;
+    viewer::ZombieModelLoad&, const viewer::CollisionWorld&, const viewer::Model&, std::size_t dormant)>;
 using DogPopulationLoader = std::function<viewer::DogLayer(
     const std::filesystem::path&, const viewer::CollisionWorld&, const viewer::Model&)>;
 enum class SceneRole { Authority, Replica };
@@ -97,8 +101,9 @@ struct Scene {
     explicit Scene(const Options& options, const ZombiePopulationLoader& populationLoader = {},
                    const std::optional<viewer::ZombieScenarioConfig::Player>& player = std::nullopt,
                    SceneRole role = SceneRole::Authority, const DogPopulationLoader& dogPopulationLoader = {},
-                   const std::optional<viewer::RaceScenarioConfig>& raceConfig = std::nullopt);
-    std::filesystem::path mapPath;
+                   const std::optional<viewer::RaceScenarioConfig>& raceConfig = std::nullopt,
+                   ScenePreload* preload = nullptr);
+    viewer::MapSource mapSource;
     viewer::Model model;
     std::shared_ptr<viewer::PhysicsWorld> physics;
     std::unique_ptr<viewer::DoorLayer> doors;

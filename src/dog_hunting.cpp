@@ -18,18 +18,18 @@ constexpr float strongScent = .1f; // One tenth of a fresh outdoor deposit at th
 constexpr double checkInterval = 4;
 constexpr unsigned scentCandidates = 3;
 }
-void configureDogHunting(DogLayer& dogs, const std::filesystem::path& map,
+void configureDogHunting(DogLayer& dogs, const MapSource& map,
                          const BuildingFootprints& footprints,
                          std::shared_ptr<const navmesh_path::Mesh> sharedMesh) {
     if (dogs.instances.empty()) return;
-    auto path = logicalMapPath(map); path.replace_extension(".navmesh");
+    auto path = logicalMapPath(map.path()); path.replace_extension(".navmesh");
     if (!sharedMesh && !std::filesystem::exists(path)) return;
     if (!sharedMesh) sharedMesh = std::make_shared<const navmesh_path::Mesh>(navmesh_path::Mesh::load(path.string()));
     auto metadata = path; metadata += ".json";
     if (std::filesystem::exists(metadata)) {
         std::ifstream stream(metadata);
         const auto document = nlohmann::json::parse(stream);
-        if (document.at("map_sha256").get<std::string>() != fileSha256(map) ||
+        if (document.at("map_sha256").get<std::string>() != map.sha256() ||
             document.at("source_sha256").get<std::string>() != sharedMesh->sourceSha256() ||
             document.at("output_sha256").get<std::string>() != fileSha256(path))
             throw std::runtime_error("Dog hunting navigation does not match the published map: " + path.string());

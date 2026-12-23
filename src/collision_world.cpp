@@ -26,8 +26,8 @@ namespace viewer {
 namespace {
 
 constexpr float epsilon = 1e-5f;
-// Lifetime identity survives moves and cannot alias a newly constructed world
-// at the same address. Only construction mutates this shared counter.
+// Index identity survives moves. Assign a new one when installing trunks
+// so cached queries cannot alias a previous index at the same address.
 std::atomic<std::uint64_t> nextWorldId{1};
 
 struct Bounds {
@@ -632,7 +632,16 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
         data.triangles.swap(sorted);
     }
     data.stats.bvhNodes = data.nodes.size();
-    data.trunks.reserve(trunks.size());
+    data.stats.allocatedBytes = data.triangles.capacity()*sizeof(Triangle) +
+        data.faceIds.capacity()*sizeof(std::uint32_t) + data.nodes.capacity()*sizeof(Impl::Node) +
+        data.groups.capacity()*sizeof(Impl::Group) + data.crawlOpenings.capacity()*sizeof(CrawlOpening);
+    if (!trunks.empty()) installTrunks(trunks);
+}
+
+void CollisionWorld::installTrunks(std::vector<TrunkCollider> trunks) {
+    auto& data = *impl_;
+    if (!data.trunks.empty()) throw std::logic_error("Trunks already installed");
+    if (trunks.empty()) return;
     for (const auto& trunk : trunks) {
         if (!finite(trunk.base) || !std::isfinite(trunk.radius) || !std::isfinite(trunk.height) ||
             trunk.radius <= 0 || trunk.height < 2 * trunk.radius) {
@@ -642,16 +651,18 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
         if (!finite(bounds.low) || !finite(bounds.high)) {
             throw std::invalid_argument("Trunk collision capsule bounds exceed floating-point range");
         }
-        data.trunks.push_back(trunk);
     }
-    Impl::buildIndex(data.trunkNodes, data.trunkOrder, data.trunks.size(),
-                     [&](std::size_t i) { return trunkBounds(data.trunks[i]); });
+    std::vector<Impl::Node> nodes;
+    std::vector<std::uint32_t> order;
+    Impl::buildIndex(nodes, order, trunks.size(), [&](std::size_t i) { return trunkBounds(trunks[i]); });
+    data.trunks = std::move(trunks);
+    data.trunkNodes = std::move(nodes);
+    data.trunkOrder = std::move(order);
+    // Invalidate any candidates collected before the trunk index existed.
+    data.worldId = nextWorldId.fetch_add(1, std::memory_order_relaxed);
     data.stats.trunks = data.trunks.size();
     data.stats.trunkBvhNodes = data.trunkNodes.size();
-    data.stats.allocatedBytes = data.triangles.capacity()*sizeof(Triangle) +
-        data.faceIds.capacity()*sizeof(std::uint32_t) + data.nodes.capacity()*sizeof(Impl::Node) +
-        data.groups.capacity()*sizeof(Impl::Group) + data.crawlOpenings.capacity()*sizeof(CrawlOpening) +
-        data.trunks.capacity()*sizeof(TrunkCollider) +
+    data.stats.allocatedBytes += data.trunks.capacity()*sizeof(TrunkCollider) +
         data.trunkOrder.capacity()*sizeof(std::uint32_t) + data.trunkNodes.capacity()*sizeof(Impl::Node);
 }
 

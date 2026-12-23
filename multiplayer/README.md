@@ -92,11 +92,19 @@ matching paths. Existing `NAME.toml` and `NAME/scenario.toml` definitions belong
 these files. Travelling groups need the map's `.navmesh`; the menu never downloads or generates one.
 The menu does not edit scenario definitions.
 
-Joining clients first read the host's world settings through a short-lived
-connection, then load their local map/assets and perform the normal fingerprint
-handshake. Population, spawn, clock, vegetation, cars and birds follow the host;
-local asset paths, display/audio preferences and explicit camera-look overrides
-remain local. Scenario definitions, placements and navigation stay server-owned.
+After the first menu frame, a background worker loads the default map and
+tree placements into RAM. Selecting another level in host or single-player
+setup cancels the previous load. Starting early uses the work in progress.
+The first scene checks the content again and takes ownership of matching
+data. The game writes no extra cache files. See the
+[startup measurements and memory use](../docs/ASSET_COMPRESSION.md#menu-preloading).
+
+Joining clients read the host's world settings through a short-lived
+connection. They discard incompatible menu data, finish loading local assets
+and perform the normal fingerprint handshake. Population, spawn, clock,
+vegetation, cars and birds follow the host. Asset paths, display and audio
+preferences and explicit camera-look overrides remain local. The server
+owns scenario definitions, placements and navigation.
 Default random races include the server's final height grid and course samples
 in this reliable discovery transfer (about 170 KiB). Clients reconstruct their
 terrain, roads, collision and minimap from those samples; noise generation runs
@@ -536,15 +544,18 @@ images or shrub atlas used for sight. Distant clumps and GPU formats remain
 local rendering choices.
 
 To [bake compressed assets](../docs/ASSET_COMPRESSION.md) for both Linux and
-Windows, build `prepare_vegetation` and `prepare_zombie_animations`, then run `tools/prepare_runtime_assets.py`
-in the project Python environment. The packager verifies prepared maps with
-the `zstandard` module in `requirements.txt`. A prepared map ships as
-`.glb.zst` alone. Trees, forests and mapped plant cover ship with their
+Windows, build `prepare_map`, `prepare_vegetation` and `prepare_zombie_animations`,
+then run `tools/prepare_runtime_assets.py` in the project Python environment.
+Prepare each level, including Máriabesnyő if installed. The packager verifies
+the original map hash and Zstandard frame, then ships the `.glb.gdmap` alone.
+Levels without a prepared scene ship as a single `.glb.zst` or `.glb`.
+Use a game build with standalone binary scene support. Hosts and joining
+players can use different storage formats for the same original GLB.
+Trees, forests and mapped plant cover ship with their
 prepared KTX2 files and original sources for graphics fallback. Zombie
 GLBs ship with optional `.glb.zanim` files
 that let the server and client skip baking vertex frames at startup. Only
 the renderer decompresses the animation buffers.
-Use a game build with compressed asset support.
 
 On Linux, package the already prepared town with
 

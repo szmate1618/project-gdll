@@ -4,6 +4,7 @@
 #include "zombie_scenario_config.hpp"
 
 namespace viewer {
+class ZombieModelLoad;
 namespace navmesh_path { class Mesh; }
 
 struct ZombieScenarioPopulation {
@@ -28,6 +29,11 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
 // Authoritative cold load: create the population, load its character assets,
 // attach one shared navigation mesh and preplan only travel members when needed.
 ZombieLayer loadZombieScenario(const std::filesystem::path& source,
+                              const CollisionWorld& world, const Model& scene,
+                              const std::filesystem::path& navmeshPath,
+                              const ZombieScenarioConfig& config, std::size_t dormant = 0);
+// Multiplayer starts reading characters while the scene is being built.
+ZombieLayer loadZombieScenario(ZombieModelLoad& models,
                               const CollisionWorld& world, const Model& scene,
                               const std::filesystem::path& navmeshPath,
                               const ZombieScenarioConfig& config, std::size_t dormant = 0);

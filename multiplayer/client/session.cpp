@@ -563,10 +563,10 @@ struct Graphics {
             cover.scrubClumps = true;
             renderer->loadCrops(std::move(*scene.crops), cover);
             scene.crops.reset();
-            std::cout << "Loaded mapped plant cover for " << scene.mapPath << '\n';
+            std::cout << "Loaded mapped plant cover for " << scene.mapSource.path() << '\n';
         }
-        if (options.streetlights && !scene.mapPath.empty())
-            renderer->setStreetlights(scene.mapPath.parent_path() / "poles.instances.json");
+        if (options.streetlights && !scene.mapSource.path().empty())
+            renderer->setStreetlights(scene.mapSource.path().parent_path() / "poles.instances.json");
         renderer->setFlashlightDust(true);
         if (options.indoorWallOcclusion)
             renderer->setCameraOcclusion(&cameraOcclusion.emplace(scene.model));
@@ -738,18 +738,21 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
 }
 int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* window,
                                   const SessionFeedback& feedback, const std::function<void()>& checkServer,
-                                  const std::function<std::optional<double>()>& serverSimulationMilliseconds) {
+                                  const std::function<std::optional<double>()>& serverSimulationMilliseconds,
+                                  ScenePreload* preload) {
 #ifndef MP_GRAPHICS
     (void)serverSimulationMilliseconds;
 #endif
     const auto configured = discoverSession(requestedOptions, feedback, checkServer);
     if (!configured) return 0;
     const auto& options = *configured;
+    const auto load = [&] {
+        return std::make_unique<Scene>(options, ZombiePopulationLoader{}, std::nullopt, SceneRole::Replica,
+            DogPopulationLoader{}, std::nullopt, preload);
+    };
     std::unique_ptr<Scene> loaded;
     if (feedback) {
-        auto loading = std::async(std::launch::async, [&] {
-            return std::make_unique<Scene>(options, ZombiePopulationLoader{}, std::nullopt, SceneRole::Replica);
-        });
+        auto loading = std::async(std::launch::async, load);
         bool cancelled = false;
         while (loading.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) {
             if (!feedback(cancelled ? "Cancelling - finishing scene preparation..." : "Loading scene...")) cancelled = true;
@@ -757,7 +760,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         }
         loaded = loading.get();
         if (cancelled) return 0;
-    } else loaded = std::make_unique<Scene>(options, ZombiePopulationLoader{}, std::nullopt, SceneRole::Replica);
+    } else loaded = load();
     auto& scene = *loaded;
     for (auto& instance : scene.zombies.instances) instance.removed = true;
     multiplayer::Prediction prediction;

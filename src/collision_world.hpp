@@ -148,6 +148,9 @@ public:
     CollisionWorld(const CollisionWorld&) = delete;
     CollisionWorld& operator=(const CollisionWorld&) = delete;
 
+    // Install once during scene construction, after forest placement has used
+    // the town BVH. Trunk IDs are the indices in the final placement list.
+    void installTrunks(std::vector<TrunkCollider> trunks);
     const WaterWorld& water() const;
     std::optional<WaterColumn> waterColumn(float x, float z) const;
 

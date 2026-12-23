@@ -209,9 +209,13 @@ children = []
 with log.open("w") as output:
     # Desktop input methods may consume synthetic XSendEvent text without
     # delivering GLFW character callbacks. Use local XIM for this ASCII test.
-    game = subprocess.Popen([client, *base, "--port", str(port), "--no-audio", "--look", "0", "-10"],
+    # Keep captures small and let Mesa present even when the desktop only
+    # issues one refresh per second. The test drives input between frames.
+    game = subprocess.Popen([client, *base, "--port", str(port), "--no-audio", "--look", "0", "-10",
+                             "--windowed", "--resolution", "960x540"],
                             stdout=output, stderr=subprocess.STDOUT,
-                            env=dict(os.environ, XMODIFIERS="@im=none", GD_CHARACTER_PROFILE=str(directory / "character.json")))
+                            env=dict(os.environ, XMODIFIERS="@im=none", vblank_mode="0",
+                                     GD_CHARACTER_PROFILE=str(directory / "character.json")))
     children.append(game)
     try:
         window = wait_for(lambda: owned_window(game.pid), "Game window not found")
@@ -224,12 +228,15 @@ with log.open("w") as output:
         key("Escape")
         wait_for(lambda: "Choose a game mode" in title(window), "Character creation did not restore menu")
         for cycle in range(2):
+            previous_loads = log.read_text().count("Reused menu map")
             key("1")
             wait_for(lambda: "| Single player" in title(window), "Single-player setup did not open")
             if cycle == 0:
                 capture("single-player-setup")
             key("Return")
             start_mission()
+            if log.read_text().count("Reused menu map") != previous_loads + 1:
+                raise RuntimeError("The menu must hand its map to the first scene exactly once")
             if cycle == 0:
                 time.sleep(.15)
                 capture("single-player")
@@ -246,12 +253,20 @@ with log.open("w") as output:
         key("2")
         wait_for(lambda: "| Host game" in title(window), "Host setup did not open")
         capture("host-setup")
+        previous_loads = log.read_text().count("Reused menu map")
         key("Return")
         start_mission()
+        if log.read_text().count("Reused menu map") != previous_loads + 1:
+            raise RuntimeError("The host did not use the menu map exactly once")
         remote = subprocess.Popen([client, *base, "--connect", f"127.0.0.1:{port}", "--headless"],
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         children.append(remote)
         wait_for(lambda: "Joined player 2" in log.read_text(), "Remote client did not join integrated host")
+        # The server logs the join before the graphical client sees the new
+        # mission revision. Opening the pause menu during that transition can
+        # lose the confirmation when the next snapshot resets HUD input.
+        wait_for(lambda: "Character appearance received for player 2" in log.read_text() and "| Player" in title(window),
+                 "Graphical host did not receive the remote player")
         abandon_mission()
         wait_for(lambda: "| Host game" in title(window), "Host leave did not preserve setup")
         key("Escape")
@@ -280,8 +295,11 @@ with log.open("w") as output:
             for char in f"127.0.0.1:{port}":
                 key({".": "period", ":": "colon"}.get(char, char))
             key("Return")
+            previous_loads = log.read_text().count("Reused menu map")
             key("3")
             start_mission()
+            if log.read_text().count("Reused menu map") != previous_loads + 1:
+                raise RuntimeError("Joining a matching server did not use the fresh menu map")
             wait_for(lambda: "Joined player 1" in server_log.read_text(), "Join did not reach dedicated server")
             joined = len(server_log.read_text())
             game.send_signal(signal.SIGSTOP)

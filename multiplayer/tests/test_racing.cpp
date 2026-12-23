@@ -105,7 +105,7 @@ void settingsChecks(const std::filesystem::path& root, const viewer::RaceScenari
     invalid=settings; invalid.raceCheckpoints.front().x=1e8f;
     rejects([&]{encode(invalid);},"Network accepted an out-of-bounds checkpoint marker");
     Scene replica(configured,{},std::nullopt,SceneRole::Replica);
-    require(replica.mapPath==options.map && replica.fingerprint==authority.fingerprint,"Negotiated race level did not preserve the content fingerprint");
+    require(replica.mapSource.path()==options.map && replica.fingerprint==authority.fingerprint,"Negotiated race level did not preserve the content fingerprint");
     require(replica.vehicles->count()==0 && authority.vehiclePlacements->empty(),"Race scene loaded ordinary parked cars");
     settings.sessionLevel="../outside.glb"; rejects([&]{encode(settings);},"Network accepted a parent-relative level path");
     settings.sessionLevel="/tmp/outside.glb"; rejects([&]{encode(settings);},"Network accepted an absolute level path");

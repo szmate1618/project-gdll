@@ -44,7 +44,7 @@ add_library(multiplayer_core STATIC server/dog_replication.cpp client/dog_playba
     client/blood_playback.cpp client/ragdoll_playback.cpp client/zombie_prediction.cpp client/zombie_presentation_clock.cpp client/firearm_hits.cpp client/weapon_feedback.cpp client/weapon_audio.cpp client/sound_cues.cpp client/remote_weapon_playback.cpp)
 target_include_directories(multiplayer_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(multiplayer_core PUBLIC viewer_sleep_world)
-target_sources(multiplayer_core PRIVATE arena.cpp server/arena_session.cpp server/voice_relay.cpp)
+target_sources(multiplayer_core PRIVATE scene_preload.cpp arena.cpp server/arena_session.cpp server/voice_relay.cpp)
 target_sources(multiplayer_core PRIVATE server/player_sessions.cpp client/connection.cpp client/hosted_session.cpp
     client/punch_prediction.cpp)
 target_link_libraries(multiplayer_core PRIVATE OpenSSL::Crypto)
@@ -62,7 +62,7 @@ if(GD_VIEWER)
 endif()
 viewer_warnings(multiplayer_core)
 
-find_package(Threads REQUIRED)
+target_link_libraries(multiplayer_core PRIVATE Threads::Threads)
 add_library(multiplayer_server_runtime STATIC server/runtime.cpp server/options.cpp)
 target_link_libraries(multiplayer_server_runtime PUBLIC multiplayer_core Threads::Threads)
 viewer_warnings(multiplayer_server_runtime)

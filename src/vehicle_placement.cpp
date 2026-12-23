@@ -1,5 +1,4 @@
 #include "vehicle_placement.hpp"
-#include "file_fingerprint.hpp"
 #include <json.hpp>
 #include <cmath>
 #include <fstream>
@@ -16,15 +15,15 @@ float number(const nlohmann::json& value) {
     return static_cast<float>(n);
 }
 }
-std::optional<std::vector<VehiclePlacement>> loadVehiclePlacements(const std::filesystem::path& map) {
-    const auto path = map.parent_path() / "abandoned_cars.instances.json";
+std::optional<std::vector<VehiclePlacement>> loadVehiclePlacements(const MapSource& map) {
+    const auto path = map.path().parent_path() / "abandoned_cars.instances.json";
     if (!std::filesystem::exists(path)) return {};
     try {
         std::ifstream stream(path);
         const auto document = nlohmann::json::parse(stream);
         if (document.at("schema") != "godollo.abandoned-car-placements" || !document.at("version").is_number_integer() || document.at("version") != 1)
             throw std::runtime_error("Unsupported vehicle placement schema/version");
-        if (document.at("map").at("map_sha256") != fileSha256(map))
+        if (document.at("map").at("map_sha256") != map.sha256())
             throw std::runtime_error("Vehicle placement map fingerprint mismatch");
         const auto& frame = document.at("transforms");
         const auto& axes = frame.at("asset_axes");

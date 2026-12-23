@@ -1,5 +1,6 @@
 #include "options.hpp"
 #include "session.hpp"
+#include "scene_preload.hpp"
 #include "hosted_session.hpp"
 #include "server/runtime.hpp"
 #ifdef MP_GRAPHICS
@@ -33,8 +34,11 @@ int main(int argc, char** argv) {
         auto mode = game.mode;
         std::string message;
         while (true) {
+            // Outlives the embedded server and the joined client loader. Only
+            // the first scene gets the menu data; their worlds stay independent.
+            multiplayer::ScenePreload preload;
 #ifdef MP_GRAPHICS
-            if (mode == multiplayer::GameMode::Menu) mode = menu->choose(message);
+            if (mode == multiplayer::GameMode::Menu) mode = menu->choose(message, game.scene, preload);
 #endif
             if (mode == multiplayer::GameMode::Quit) break;
             std::unique_ptr<multiplayer::LocalServer> server;
@@ -75,7 +79,7 @@ int main(int argc, char** argv) {
                     authoritative.scene.seconds = 0;
                     const bool single = mode == multiplayer::GameMode::SinglePlayer;
                     server = std::make_unique<multiplayer::LocalServer>(authoritative,
-                        multiplayer::ServerSettings{single, single ? 1u : multiplayer::maxPlayers});
+                        multiplayer::ServerSettings{single, single ? 1u : multiplayer::maxPlayers, &preload});
                     bool cancelled = false;
                     while (!server->state().port && !server->state().finished) {
                         if (feedback && !feedback(single ? "Starting private local server..." : "Starting host server...")) {
@@ -97,7 +101,10 @@ int main(int argc, char** argv) {
                     if (state.finished) throw std::runtime_error(state.error.empty() ? "Local server stopped" : state.error);
                 };
                 const auto started = std::chrono::steady_clock::now();
-                const auto play = [&] { multiplayer::runClientSession(options, window, feedback, checkServer, serverSimulationMilliseconds); };
+                const auto play = [&] {
+                    multiplayer::runClientSession(options, window, feedback, checkServer,
+                        serverSimulationMilliseconds, server ? nullptr : &preload);
+                };
                 if (mode == multiplayer::GameMode::Host) multiplayer::runHostingClient(play, [&](const std::string& status) {
                     checkServer();
                     std::cerr << "Game: " << status << std::endl;

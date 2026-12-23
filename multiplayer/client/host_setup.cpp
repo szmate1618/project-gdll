@@ -69,7 +69,7 @@ HostSetup::HostSetup(const Options& defaults, const std::vector<std::filesystem:
     campaign.category=HostScenarioCategory::Campaign; campaign.name="Máriabesnyő";
     campaign.description="Three cooperative missions. Switch between independent named runs; progress is saved on this host.";
     campaign.authoredDogs=0;
-    try { auto options=defaults; configureCampaign(options); }
+    try { auto options=defaults; configureCampaign(options); campaign.map=options.map; }
     catch (const std::exception& error) { campaign.error=error.what(); }
     scenarios_.push_back(std::move(campaign));
     std::map<std::filesystem::path, HostScenarioCategory> paths;
@@ -117,9 +117,18 @@ HostSetup::HostSetup(const Options& defaults, const std::vector<std::filesystem:
             }
             if (item.authoredDogs) item.description += " " + std::to_string(*item.authoredDogs) + " dogs placed by the scenario.";
             validateScenario(file, level);
+            item.map = level;
         } catch (const std::exception& error) { item.error = error.what(); }
         scenarios_.push_back(std::move(item));
     }
+}
+std::filesystem::path HostSetup::preloadMap() const {
+    if (selected >= scenarios_.size()) return {};
+    const auto& scenario = scenarios_[selected];
+    if (!scenario.error.empty() || scenario.category == HostScenarioCategory::Arena) return {};
+    if (scenario.category == HostScenarioCategory::Racing && !scenario.race && raceGenerator != "in-town")
+        return {};
+    return scenario.map.empty() ? defaults_.map : scenario.map;
 }
 void HostSetup::selectScenario(std::size_t index) {
     const auto& scenario = scenarios_.at(index);
@@ -196,8 +205,7 @@ ServerOptions HostSetup::options(bool singlePlayer) const {
                 return result;
             }
             if (raceGenerator != "in-town") throw std::runtime_error("Choose a supported race generator.");
-            validateSessionGlb(defaults_.map);
-            const auto model = viewer::loadModel(defaults_.map);
+            const auto model = loadSessionMap(defaults_.map);
             const viewer::CollisionWorld collision(model);
             config.seed = seed;
             config.race = viewer::generateRaceScenario(model, collision,

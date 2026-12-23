@@ -1,8 +1,9 @@
 # Preparing the map, vegetation and zombie animation
 
-The Linux and Windows OpenGL clients use the same content ZIP. Rebuild the
-game before installing a pack that contains only compressed maps. Players
-do not need Python, a texture encoder or separate KTX and Zstandard tools.
+The Linux and Windows OpenGL clients use the same content ZIP. Use a matching
+game build that can read standalone `.glb.gdmap` scenes. Extract into a fresh
+game folder to avoid leaving maps from older packs on disk. Players do not
+need Python, a texture encoder or separate KTX and Zstandard tools.
 
 ## Bake existing assets
 
@@ -12,15 +13,19 @@ vegetation. The following commands preserve the original files and placements.
 
 ```sh
 .venv/bin/python -m pip install -r requirements.txt
-cmake --build build --parallel 4 --target prepare_vegetation prepare_zombie_animations
+cmake --build build --parallel 4 --target prepare_map prepare_vegetation prepare_zombie_animations
 .venv/bin/python tools/prepare_runtime_assets.py
+if test -f output/mariabesnyo/mariabesnyo.glb; then
+    .venv/bin/python tools/prepare_runtime_assets.py --map output/mariabesnyo/mariabesnyo.glb --vegetation none --no-zombies
+fi
 .venv/bin/python tools/package_multiplayer_assets.py
 ```
 
 For a Visual Studio build use `cmake --build build --config Release --target
-prepare_vegetation prepare_zombie_animations` and the Python interpreter from
-the Windows environment. Use `--baker PATH` and `--animation-baker PATH` for
-another build directory. Both tools run without a graphics context.
+prepare_map prepare_vegetation prepare_zombie_animations` and the Python interpreter from
+the Windows environment. Use `--map-baker PATH`, `--baker PATH` and
+`--animation-baker PATH` for another build directory. All three tools run
+without a graphics context.
 
 * The default input is `output/godollo.glb` with `--vegetation osm-tuned2`.
   Use the same vegetation preset for baking and packaging.
@@ -35,31 +40,102 @@ another build directory. Both tools run without a graphics context.
   Use `--no-zombies` to skip this step or `--animations-only` to run it
   separately. Use the same `--zombies PATH` for custom models and packaging.
 * Full map generation publishes a verified `.glb.zst` alongside the GLB.
+  When `prepare_map` is built it also publishes a `.glb.gdmap` binary scene.
+  In-place map updates refresh an existing binary scene when the tool is available.
   [Tree preparation](TREES.md) also bakes textures when the native tool is
   built. Rerun the explicit preparation command after editing existing assets.
-* The [packager](../tools/package_multiplayer_assets.py) checks each compressed
+* The [packager](../tools/package_multiplayer_assets.py) checks each selected
   map against the original GLB and validates the prepared texture hashes.
-  It rejects stale outputs. A level without prepared files keeps its original
-  format. The packer can recover an older tree layer's missing imagery date
+  It rejects stale outputs before replacing the previous ZIP.
+  The packer can recover an older tree layer's missing imagery date
   from the locally recorded raster metadata only when the raster hash, path,
   dimensions and coordinate system match. The source raster stays out of the ZIP.
 
 ## What the game loads
 
-The [map encoder](../src/map_compression.py) writes a single checksummed
-Zstandard frame at level 3. It decodes the frame and compares the SHA-256
-and size to the original before publishing. The ZIP carries one map per
-level. The [runtime reader](../src/compressed_map.cpp) decodes to memory at
-load time. Scene fingerprints, placement layers, navigation, save names and
-session level names keep the original map identity. Multiplayer still checks
-for external references before loading the decoded GLB.
+The ZIP carries **one map file per level**, including campaign and racing
+levels. A prepared level ships as `.glb.gdmap` only. If that file is absent,
+the packager selects a verified [Zstandard-compressed GLB](../src/map_compression.py)
+(`.glb.zst`) or, as a last resort, the original `.glb`. The source files stay
+in the checkout for generation, editing and validation.
 
-In the checkout `output/godollo.glb` opens the original when both files
-exist. Pass `output/godollo.glb.zst` explicitly to exercise compressed
-loading. A logical `.glb` path also works in a compressed-only install.
-The map decoder restores the original geometry. The standalone OpenGL viewer
-and graphical multiplayer client then [compact resident geometry](#resident-collision-and-building-geometry)
-after GPU upload.
+The launchers name the installed map directly. The [runtime reader](../src/compressed_map.cpp)
+also resolves logical names such as `mariabesnyo/mariabesnyo.glb` when only
+the binary exists. Saves, navigation and scenarios retain those logical names.
+The standalone OpenGL viewer and graphical multiplayer client
+[compact resident geometry](#resident-collision-and-building-geometry) after GPU upload.
+
+### Faster map loading
+
+The [map baker](../tools/prepare_map.cpp) converts the self-contained GLB
+once and writes a [versioned binary scene](../src/map_binary.cpp) next to it.
+To update one map or replace an older binary format, run
+
+```sh
+cmake --build build --target prepare_map
+.venv/bin/python tools/prepare_runtime_assets.py --map output/godollo.glb --vegetation none --no-zombies
+```
+
+The [standalone format](../src/prepared_map_file.cpp) starts with `GDMAP002`,
+the original GLB's SHA-256 and one Zstandard level 3 frame. A trailing SHA-256
+covers the version, original digest and compressed frame. The packager checks
+the original digest against the source GLB and verifies the frame and checksum.
+The [scene loader](../src/prepared_map.cpp) verifies the file and decodes the
+scene directly. Layer loaders, saves and the multiplayer handshake reuse the
+original digest without reading or parsing the GLB. The binary preserves
+vertex and index order, texture pixels, materials, transforms, geographic
+coordinates and building metadata. Authored floorplans go through the same
+layout validation on both paths. Bump the format version when changing
+the binary layout or how the source GLB is interpreted.
+
+In the checkout, opening a source GLB or `.glb.zst` computes its original
+digest once. Multiplayer checks for external resources before using a
+matching binary sibling. If the sibling is absent, outdated or damaged, the
+game parses the GLB. In a binary-only installation a damaged map stops loading.
+Re-extract the map from a verified asset pack to recover.
+
+### Package size and repeated data
+
+The two-town ZIP measured 359,022,592 bytes with standalone maps, down from
+413,041,058 bytes when it also contained both compressed GLBs. These sizes
+come from the same source maps and shared assets.
+
+| Content | Installed | Inside ZIP |
+|---|---:|---:|
+| Gödöllő binary scene | 46.98 MiB | 46.70 MiB |
+| Máriabesnyő binary scene | 3.51 MiB | 3.50 MiB |
+| Máriabesnyő companions and attribution in the level folder | 2.16 MiB | 0.46 MiB |
+
+Every file in the ZIP uses DEFLATE. After extraction, the binary scene stays
+Zstandard-compressed while the tree placements, forest patches, navigation
+files and credits expand. Both levels reference the same tree models and
+forest textures. Three of the four images inside Máriabesnyő's map also
+occur inside Gödöllő's map. Their 2.59 MiB of decoded pixels cost about
+0.32 MiB when compressed. Keeping them embedded lets each map load independently.
+
+Across the asset ZIP, four extra copies of small acoustics files total
+762 bytes. Repeated blocks inside separate GLBs account for much more.
+A size experiment replaced identical glTF buffer views within each asset
+family with references to earlier blocks. Each file and its reference table
+used DEFLATE level 6. Reconstructing the 242 original models in order
+reproduced every byte.
+
+| Model files | Repeated bytes before compression | Estimated ZIP savings |
+|---|---:|---:|
+| 140 zombies | 125.07 MiB | 35.87 MiB |
+| 90 vehicles | 12.21 MiB | 10.85 MiB |
+| 12 dogs | 2.37 MiB | 0.75 MiB |
+
+This experiment leaves the shipped GLBs unchanged. Sharing these blocks
+would require an installer or a loader that can reconstruct self-contained
+models. The separate `.zanim` files contain only 35,539 bytes of repeated
+compressed buffers. Plant sources use 51.90 MiB in the ZIP alongside
+8.95 MiB of KTX2 textures. The sections below explain why both are used.
+The two `.navigation.json` replays add 1.36 MiB to the ZIP. The packager
+checks them against the navigation meshes and their metadata. The native
+game reads the meshes and metadata directly.
+
+### Vegetation
 
 The [vegetation baker](../tools/prepare_vegetation.cpp) stores each tree,
 shrub, crop and forest image beside its source in `<source>.vegetation/`. A
@@ -146,6 +222,11 @@ layouts. All static collision and building geometry stays resident.
   left child immediately follows it. A leaf stores a range of triangles
   in traversal order. Physics and breakable windows still receive the
   original face IDs. The client, standalone viewer and server share this code.
+  Forest placement queries the town index before the game installs a
+  separate index for the final trunk capsules. This keeps placement free of
+  tree collisions and lets gameplay reuse the same town geometry. The optional
+  terrain-overlay collision experiment still needs separate geometry because
+  placement excludes its road and rail faces.
 * The standalone OpenGL viewer and graphical multiplayer client use the
   [same cleanup routine](../src/scene_upload_memory.hpp) to replace CPU
   buffers for walls, roofs, windows and doors after GPU upload.
@@ -277,6 +358,73 @@ establish which operation causes the difference. The switch is absent
 from production builds.
 
 ## Client measurements
+
+### Server and client scene loading
+
+On a Ryzen 5 7535HS running Linux, a Release build loaded the Gödöllő
+scene with 100 outdoor zombies, the standard interior reserve, parked
+vehicles and `osm-tuned2` vegetation. A temporary harness timed construction
+of the server scene followed by a client scene using the advertised settings.
+Each build ran twice with warm files, in baseline, updated, updated, baseline
+order. These times exclude networking and graphics initialization.
+
+| Scene | Baseline (`17ab5019`) | Prepared scene, reused hash and collision index | Time saved |
+|---|---:|---:|---:|
+| Server | 10.88 s | 7.06 s | 35% |
+| Joining client | 9.84 s | 6.20 s | 37% |
+
+Both builds read the original GLB. The updated build also used its binary
+scene. The multiplayer fingerprint, spawn, geometry, material and texture
+data, and tree transforms matched across all runs. Each scene had 1,380,256
+static collision triangles and 155,285 trunk capsules.
+
+In one launch of the extracted Linux package with only the binary scene,
+`./play-town.sh --single-player --zombie-count 100 --hidden --no-audio --seconds 2`
+opened the local server after 6.7 s and reported player spawn after 15.7 s
+including graphics setup on a Radeon 660M. The same launch with both the
+compressed GLB and its binary sibling took 7.5 s and 17.3 s respectively.
+These single runs check the installed game and do not establish an average.
+
+### Menu preloading
+
+After drawing the first menu frame, the client starts one background job
+to decode the selected map and parse tree placements into RAM. Changing
+levels cancels the previous selection. The first matching scene can claim
+this data once, even if the worker is still running. This is the server
+scene when hosting and the client scene after discovery when joining.
+The loader checks the map and tree file hashes again before reuse and
+loads changed inputs normally. The menu creates no GPU resources for the
+level and writes no cache files.
+
+During scene construction, up to four workers load zombie models while
+the main loader builds collision data. The loader applies models in sorted
+file order so client and server agree on variant IDs. Crops and forests
+share a terrain index when both are present. These changes also apply to
+sessions launched without the menu.
+
+On 23 December 2026, Linux Release runs on the Ryzen 5 7535HS and Radeon
+660M compared the binary-only package above with the same assets and all
+five startup changes. The original build ran first. Each build alternated
+hosting and joining for three rounds. Each entry is the median of three
+fresh processes, timed from the final input after 3.3 s in the menu.
+
+| Gödöllő | Before | After | Time saved |
+|---|---:|---:|---:|
+| Host starts listening | 6.704 s | 3.159 s | 52.9% |
+| Host player spawns | 15.740 s | 9.703 s | 38.4% |
+| Joining player spawns | 9.175 s | 5.486 s | 40.2% |
+
+Hosting includes the embedded server and local client. Joins used the
+same pre-change dedicated server already listening on loopback. The
+hidden OpenGL window rendered at 1280×720 with automatic deployment,
+audio off, warm files, `osm-tuned2` vegetation, 100 outdoor zombies and
+10,000 interior slots. All runs matched the original scene fingerprint
+and spawn position. Cold storage and internet latency were outside the test.
+
+Median process RSS in the host menu rose from 131.6 to 533.3 MiB. In
+two separate checks, starting after 0.16 s in the menu took 10.97 s
+to spawn as host and starting after 0.12 s took 6.72 s to join. These
+single samples exercised the handoff while the worker was still loading.
 
 ### Client post-upload cleanup
 

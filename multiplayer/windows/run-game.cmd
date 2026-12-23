@@ -2,9 +2,13 @@
 setlocal
 cd /d "%~dp0"
 if not "%~1"=="" goto arguments
+if exist "output\godollo.glb.gdmap" goto prepared
 if exist "output\godollo.glb.zst" goto compressed
 if not exist "output\godollo.glb" goto sample
 "%~dp0godollo_client.exe" output/godollo.glb
+exit /b %errorlevel%
+:prepared
+"%~dp0godollo_client.exe" output/godollo.glb.gdmap
 exit /b %errorlevel%
 :compressed
 "%~dp0godollo_client.exe" output/godollo.glb.zst

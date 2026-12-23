@@ -246,9 +246,9 @@ ScrubDraw selectScrub(const CropBlock& block, glm::vec3 eye, bool useClumps) {
     return {range,merge ? block.volume[0] : CropRange{}};
 }
 
-CropLayout loadCropLayout(const std::filesystem::path& map, const std::filesystem::path& textures,
+CropLayout loadCropLayout(const MapSource& map, const std::filesystem::path& textures,
                           const Model& scene) {
-    std::ifstream input(map.parent_path() / "osm/crops.json");
+    std::ifstream input(map.path().parent_path() / "osm/crops.json");
     if (!input) throw std::runtime_error("Missing osm/crops.json, run tools/prepare_crops.py");
     const auto doc = Json::parse(input);
     const bool cover = doc.at("version")==2;
@@ -257,9 +257,9 @@ CropLayout loadCropLayout(const std::filesystem::path& map, const std::filesyste
         throw std::runtime_error("Unsupported crop layer");
     if (!scene.geographicFrame || doc.at("crs")!=scene.geographicFrame->crs ||
         glm::length(point(doc.at("origin_projected_m"))-scene.geographicFrame->origin)>1e-5 ||
-        doc.at("map_sha256")!=fileSha256(map))
+        doc.at("map_sha256")!=map.sha256())
         throw std::runtime_error("Crop layer does not match map, rerun tools/prepare_crops.py");
-    const auto water = map.parent_path() / "water.glb";
+    const auto water = map.path().parent_path() / "water.glb";
     if (cover && (doc.contains("water_sha256")!=std::filesystem::exists(water) ||
                   (doc.contains("water_sha256") && doc.at("water_sha256")!=fileSha256(water))))
         throw std::runtime_error("Water companion changed, rerun tools/prepare_crops.py");

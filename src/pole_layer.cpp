@@ -1,6 +1,5 @@
 #include "pole_layer.hpp"
 #include "model_merge.hpp"
-#include "file_fingerprint.hpp"
 
 #include <json.hpp>
 
@@ -106,7 +105,7 @@ Model buildPoleBatches(const std::vector<PoleColumn>& columns) {
     return model;
 }
 
-PoleLayer loadPoleLayer(const std::filesystem::path& manifest, const std::filesystem::path& map) {
+PoleLayer loadPoleLayer(const std::filesystem::path& manifest, const MapSource& map) {
     try {
         std::ifstream stream(manifest);
         if (!stream) throw std::runtime_error("Cannot open pole manifest");
@@ -115,7 +114,7 @@ PoleLayer loadPoleLayer(const std::filesystem::path& manifest, const std::filesy
             !document.at("version").is_number_integer() ||
             (document.at("version") != 1 && document.at("version") != 2))
             throw std::runtime_error("Unsupported pole schema/version");
-        if (document.at("map").at("map_sha256") != fileSha256(map))
+        if (document.at("map").at("map_sha256") != map.sha256())
             throw std::runtime_error("Pole layer map fingerprint mismatch; regenerate pole placements");
         const auto& columns = document.at("columns");
         if (!columns.is_array()) throw std::runtime_error("columns must be an array");

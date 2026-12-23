@@ -1,4 +1,5 @@
 #pragma once
+#include "map_source.hpp"
 #include "scent_grid.hpp"
 #include <filesystem>
 #include <memory>
@@ -19,7 +20,7 @@ struct DogHunting {
 };
 // Authority only. Missing companion navigation leaves ordinary dog behavior
 // available; a present but invalid cache is an error, as for scenario travel.
-void configureDogHunting(DogLayer& dogs, const std::filesystem::path& map,
+void configureDogHunting(DogLayer& dogs, const MapSource& map,
                          const BuildingFootprints& footprints,
                          std::shared_ptr<const navmesh_path::Mesh> sharedMesh = {});
 } // namespace viewer

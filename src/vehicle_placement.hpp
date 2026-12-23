@@ -1,4 +1,5 @@
 #pragma once
+#include "map_source.hpp"
 #include "vehicle_layer.hpp"
 #include <optional>
 
@@ -12,7 +13,7 @@ struct VehiclePlacement {
 };
 // Missing sidecars return nullopt. Invalid/stale publications throw before any
 // rigid bodies are created. An empty publication intentionally places no cars.
-std::optional<std::vector<VehiclePlacement>> loadVehiclePlacements(const std::filesystem::path& map);
+std::optional<std::vector<VehiclePlacement>> loadVehiclePlacements(const MapSource& map);
 // Shared by standalone and authoritative servers, including the fallback car.
 // With the same placement order and config catalog, types repeat across loads.
 inline constexpr std::uint32_t vehiclePlacementSeed = 42;

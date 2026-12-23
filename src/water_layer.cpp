@@ -1,6 +1,5 @@
 #include "water_layer.hpp"
 #include "collision_world.hpp"
-#include "file_fingerprint.hpp"
 #include "glb_document.hpp"
 #include "model_merge.hpp"
 #include "tree_layer.hpp"
@@ -93,13 +92,13 @@ void replaceTerrain(Model& town, Model& layer, std::vector<DrawInstance>::iterat
 }
 }
 
-void applyWaterLayer(Model& town, const std::filesystem::path& path, const std::filesystem::path& map,
+void applyWaterLayer(Model& town, const std::filesystem::path& path, const MapSource& map,
                      TreeLayer* trees) {
     const auto document = readGlbDocument(path);
     const auto& metadata = document.at("scenes").at(document.value("scene", 0)).at("extras");
     const auto& version = metadata.at("version");
     if (metadata.at("schema") != "godollo.water" || !version.is_number_integer() ||
-        (version != 1 && version != 2 && version != 3) || metadata.at("map_sha256") != fileSha256(map))
+        (version != 1 && version != 2 && version != 3) || metadata.at("map_sha256") != map.sha256())
         throw std::runtime_error("Water companion does not match the map or schema: " + path.string());
     if (!document.value("skins", Json::array()).empty() || !document.value("animations", Json::array()).empty())
         throw std::runtime_error("Water companion must be static");

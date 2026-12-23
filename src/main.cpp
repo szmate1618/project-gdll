@@ -1,4 +1,5 @@
 #include "compressed_map.hpp"
+#include "prepared_map.hpp"
 #include "crop_cover.hpp"
 #include "crop_layer.hpp"
 #include "fire_effects.hpp"
@@ -585,7 +586,7 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
 }
 
 void printHelp() {
-    std::cout << "Usage: godollo_viewer [model.glb|model.gltf] [options]\n"
+    std::cout << "Usage: godollo_viewer [map.glb.gdmap|model.glb|model.glb.zst|model.gltf] [options]\n"
               << "Default model: " << VIEWER_DEFAULT_ASSET << "\n\n"
               << "W/S forward/back, A/D strafe, Q/E down/up, mouse look, Shift faster\n"
               << "Slot 0 or held Alt: Object handling; hold left to drag, release to drop; right-drag rotates the held object\n"
@@ -2079,14 +2080,15 @@ int run(const Options& options) {
 #endif
     }
     std::cout << "Loading: " << options.model << '\n';
-    auto model = viewer::loadModel(options.model);
+    viewer::MapSource mapSource(options.model);
+    auto model = viewer::loadSceneMap(mapSource);
     std::filesystem::path streetlightPoles;
     if (!options.noPoles) {
         const bool explicitPoles = !options.poles.empty();
         const auto path = explicitPoles ? options.poles : options.model.parent_path() / "poles.instances.json";
         if (explicitPoles || std::filesystem::exists(path)) {
             try {
-                auto poles = viewer::loadPoleLayer(path, options.model);
+                auto poles = viewer::loadPoleLayer(path, mapSource);
                 std::cout << "Poles: " << poles.columns.size() << " columns in "
                           << poles.batches.draws.size() << " spatial batches\n";
                 viewer::appendPoleLayer(model, std::move(poles));
@@ -2103,7 +2105,7 @@ int run(const Options& options) {
         const auto path = explicitGuardrails ? options.guardrails : options.model.parent_path() / "guardrails.glb";
         if (explicitGuardrails || std::filesystem::exists(path)) {
             try {
-                auto layer = viewer::loadGuardrailLayer(path, options.model);
+                auto layer = viewer::loadGuardrailLayer(path, mapSource);
                 std::cout << "Guardrails: " << layer.ways << " mapped ways, " << layer.lengthMeters
                           << " m in " << layer.model.draws.size() << " spatial batches\n";
                 viewer::appendStaticModel(model, std::move(layer.model));
@@ -2123,7 +2125,7 @@ int run(const Options& options) {
         if (explicitTrees || std::filesystem::exists(path)) {
             try {
                 std::cout << "Loading trees: " << path << '\n';
-                trees = viewer::loadTreeLayer(path, options.model, !options.vulkan);
+                trees = viewer::loadTreeLayer(path, mapSource, !options.vulkan);
                 std::cout << "Trees: " << trees->instances.size() << " instances, " << trees->assets.size()
                           << " shared assets; frustum culling " << (options.treeCulling ? "on" : "off") << '\n';
                 for (const auto& asset : trees->assets)
@@ -2139,7 +2141,7 @@ int run(const Options& options) {
     const auto water = options.model.parent_path() / "water.glb";
     if (std::filesystem::exists(water)) {
         try {
-            viewer::applyWaterLayer(model, water, options.model, trees ? &*trees : nullptr);
+            viewer::applyWaterLayer(model, water, mapSource, trees ? &*trees : nullptr);
         } catch (const std::exception& error) {
             std::cerr << "Adjacent water layer skipped: " << error.what()
                       << "\nRun tools/prepare_water.py for this map.\n";
@@ -2158,6 +2160,7 @@ int run(const Options& options) {
     std::cout << "Loaded " << model.primitives.size() << " primitives, " << model.draws.size()
               << " draw instances, " << triangles << " triangles, " << model.images.size() << " images\n";
     for (const auto& warning : model.warnings) std::cerr << "Model warning: " << warning << '\n';
+    viewer::CollisionWorld collision(model, {}, &doors);
     std::optional<viewer::ForestLayer> forests;
     if (!options.noTrees && !options.noForests && !vegetation.forests.empty()) {
         const bool explicitForests = vegetation.requireForests;
@@ -2166,9 +2169,8 @@ int run(const Options& options) {
             try {
                 if (!trees) trees.emplace();
                 const auto before = trees->instances.size();
-                const viewer::CollisionWorld placementWorld(model, {}, &doors);
                 std::cout << "Loading runtime forests: " << path << '\n';
-                forests = viewer::loadForestLayer(path, options.model, model, placementWorld, *trees, !options.vulkan);
+                forests = viewer::loadForestLayer(path, mapSource, model, collision, *trees, !options.vulkan);
                 std::cout << "Forests: " << forests->patches.size() << " patches, "
                           << trees->instances.size()-before << " deterministic trees/shrubs; individual vegetation within "
                           << forests->detailDistance << " m or through either scope\n";
@@ -2178,23 +2180,12 @@ int run(const Options& options) {
             }
         }
     }
-    std::vector<viewer::TrunkCollider> trunks;
-    if (trees && options.treeCollisions) {
-        trunks.reserve(trees->instances.size());
-        for (const auto& tree : trees->instances) {
-            if (!tree.collidable) continue;
-            const auto height = tree.dimensions.y;
-            const auto radius = std::min(height * .5f,
-                glm::clamp(.035f * std::min(tree.dimensions.x, tree.dimensions.z), .10f, .50f));
-            trunks.push_back({glm::vec3(tree.transform[3]), radius, height});
-        }
-    }
     // Town geometry, trunks and live props participate in walking collision.
     // Shrub cards provide vision cover separately from solid collision.
     viewer::BoxLayer boxes(physics);
     viewer::Grenades grenades(physics);
     viewer::FireEffects fireEffects;
-    viewer::CollisionWorld collision(model, trunks, &doors);
+    if (trees && options.treeCollisions) viewer::installTreeTrunks(collision, *trees);
     collision.enableWindows(model);
 #ifdef GD_VULKAN
     if (options.vulkan) {
@@ -2241,7 +2232,7 @@ int run(const Options& options) {
                                    forests ? &*forests : nullptr, vk);
     }
 #endif
-    viewer::WindowSave windowSave(collision.windows(),options.windowSave,options.model);
+    viewer::WindowSave windowSave(collision.windows(),options.windowSave,mapSource);
     if (trees) viewer::setForestShrubCover(collision, *trees);
     auto undergrowth = trees ? viewer::UndergrowthIndex(*trees) : viewer::UndergrowthIndex{};
     viewer::UndergrowthEmitter undergrowthEmitter;
@@ -2267,7 +2258,7 @@ int run(const Options& options) {
             doodadSave = viewer::logicalMapPath(options.model);
             doodadSave.replace_extension(".doodads.json");
         }
-        doodadState.emplace(viewer::fileSha256(options.model)+":"+viewer::fileSha256(vegetation.forests));
+        doodadState.emplace(mapSource.sha256()+":"+viewer::fileSha256(vegetation.forests));
         try {
             doodadState->load(doodadSave);
         } catch (const std::exception& error) {
@@ -2352,7 +2343,7 @@ int run(const Options& options) {
         collision.setCharacterContacts(zombieCollisions->source());
     }
     if (!dogs.instances.empty())
-        viewer::configureDogHunting(dogs,options.model,floorplans.footprints(),
+        viewer::configureDogHunting(dogs,mapSource,floorplans.footprints(),
             zombies && zombies->navigation() ? zombies->navigation()->sharedMesh() : nullptr);
     GLFWLifetime lifetime;
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
@@ -2397,7 +2388,7 @@ int run(const Options& options) {
         app.rig.camera().frame(zombies->boundsMin, zombies->boundsMax, renderAspect);
     viewer::VehicleLayer cars(physics, viewer::loadVehicleConfigs(VIEWER_VEHICLES));
     const auto placements = options.noCars ? std::optional<std::vector<viewer::VehiclePlacement>>{} :
-        viewer::loadVehiclePlacements(options.model);
+        viewer::loadVehiclePlacements(mapSource);
     if (placements) {
         viewer::placeVehicles(cars, *placements);
         std::cout << "Loaded " << cars.count() << " parked cars with repeatable vehicle types (seed "
@@ -2493,7 +2484,7 @@ int run(const Options& options) {
                               options.weather.treeWind || options.weather.changing);
     if (options.crops && !options.noTrees && options.vegetation.source != viewer::VegetationSource::None) {
         const auto textures = std::filesystem::path(VIEWER_FOREST_CONFIG).parent_path() / "assets/crops";
-        auto layout = viewer::loadCropLayout(options.model, textures, model);
+        auto layout = viewer::loadCropLayout(mapSource, textures, model);
         viewer::setCropGameplay(layout,undergrowth,zombies ? &collision : nullptr);
         renderer.loadCrops(std::move(layout), options.cropOptions);
     }

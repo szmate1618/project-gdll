@@ -55,7 +55,7 @@ void wireChecks(const ProceduralRaceDescriptor& descriptor) {
 void sceneChecks(const std::filesystem::path& missingMap, const ProceduralRaceDescriptor& descriptor) {
     auto authorityOptions=options(missingMap,descriptor);
     Scene authority(authorityOptions);
-    require(authority.mapPath.empty() && authority.race && authority.race->starts.size()==descriptor.players &&
+    require(authority.mapSource.path().empty() && authority.race && authority.race->starts.size()==descriptor.players &&
         !authority.model.primitives.empty() && !authority.trees && !authority.forests,
         "Procedural scene did not adopt the generated world and grid");
     require(!std::filesystem::exists(missingMap),"Procedural scene unexpectedly wrote a map file");
@@ -73,7 +73,7 @@ void sceneChecks(const std::filesystem::path& missingMap, const ProceduralRaceDe
     Scene replica(configured,{},std::nullopt,SceneRole::Replica);
     require(authority.fingerprint==replica.fingerprint && authority.model.boundsMin==replica.model.boundsMin &&
         authority.model.boundsMax==replica.model.boundsMax,"Clients reconstructed a different terrain world");
-    require(replica.vehicles->count()==0 && replica.mapPath.empty(),"Replica tried to load a procedural map file or author cars");
+    require(replica.vehicles->count()==0 && replica.mapSource.path().empty(),"Replica tried to load a procedural map file or author cars");
     const auto normal=applySessionSettings(configured,SessionSettings{});
     require(!normal.proceduralRace && !normal.proceduralRaceData && !normal.raceMode && normal.raceCheckpoints.empty(),
         "Ordinary session retained a previous procedural descriptor or terrain");

@@ -1,15 +1,22 @@
 #include "asset_validation.hpp"
+#include "compressed_map.hpp"
 #include "file_fingerprint.hpp"
+#include "prepared_map.hpp"
 #include "race_level.hpp"
 #include <zstd.h>
 #include "client/upload_memory.hpp"
 #include "scene.hpp"
+#include "scene_preload.hpp"
+#include "zombie_models.hpp"
+#include <chrono>
+#include <thread>
 #include "session_settings.hpp"
 #include <json.hpp>
 #include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 
 namespace {
@@ -106,6 +113,91 @@ template<class F> void rejects(F run, const std::string& expected) {
     }
     throw std::runtime_error("Incompatible asset accepted");
 }
+void waitForMenuMap(const multiplayer::ScenePreload& preload) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!preload.ready()) {
+        require(std::chrono::steady_clock::now() < deadline, "Menu worker did not finish");
+        std::this_thread::yield();
+    }
+}
+
+void checkMenuPreload(const std::filesystem::path& root, multiplayer::Options options) {
+    namespace fs = std::filesystem;
+    fs::create_directories(root);
+    const auto first = root/"town.glb", other = root/"other.glb", trees = root/"trees.instances.json";
+    std::vector<std::uint8_t> binary;
+    auto doc = geometry(binary, false);
+    write(first, doc, binary);
+    doc["nodes"][0]["name"] = "another";
+    write(other, doc, binary);
+    const auto digest = viewer::fileSha256(first);
+    Json manifest = {{"schema", "godollo.tree-instances"}, {"version", 1}, {"map", {{"map_sha256", digest}}},
+                     {"assets", Json::object()}, {"instances", Json::array()}};
+    std::ofstream(trees) << manifest.dump();
+    {
+        multiplayer::ScenePreload preload;
+        preload.request(first, trees);
+        // Play before the task finishes must wait for the matching data only.
+        auto data = preload.take(first, trees);
+        require(data && data->source.sha256() == digest && data->trees && data->model.draws.at(0).name == "terrain",
+                "Matching menu data was not handed to the scene");
+        require(!preload.take(first, trees), "Menu data was published twice");
+    }
+    {
+        multiplayer::ScenePreload preload;
+        preload.request(first, trees);
+        preload.request(other, {});
+        waitForMenuMap(preload);
+        preload.request(other, {});
+        auto data = preload.take(other, {});
+        require(data && !data->trees && data->model.draws.at(0).name == "another",
+                "Cancelled map replaced a newer draft");
+    }
+    {
+        multiplayer::ScenePreload preload;
+        preload.request(first, trees);
+        require(!preload.take(other, {}), "Remote level selection consumed a different menu map");
+    }
+    {
+        multiplayer::ScenePreload preload;
+        preload.request(first, trees);
+        waitForMenuMap(preload);
+        auto data = preload.take(first, {});
+        require(data && !data->trees, "Join used trees after discovery disabled vegetation");
+    }
+    {
+        multiplayer::ScenePreload preload;
+        preload.request(first, trees);
+        waitForMenuMap(preload);
+        const auto time = fs::last_write_time(trees);
+        manifest["version"] = 9;
+        std::ofstream(trees) << manifest.dump();
+        fs::last_write_time(trees, time);
+        auto data = preload.take(first, trees);
+        require(data && !data->trees, "Stale tree placements survived a same-time replacement");
+        options.trees = true;
+        options.map = first;
+        multiplayer::ScenePreload invalid;
+        invalid.request(first, trees);
+        rejects([&] { multiplayer::Scene scene(options, {}, std::nullopt, multiplayer::SceneRole::Replica,
+                                                {}, std::nullopt, &invalid); }, "Unsupported tree instance version");
+    }
+    {
+        multiplayer::ScenePreload preload;
+        preload.request(first, {});
+        waitForMenuMap(preload);
+        const auto time = fs::last_write_time(first);
+        write(first, doc, binary);
+        fs::last_write_time(first, time);
+        require(!preload.take(first, {}), "Stale map survived a same-time replacement");
+    }
+    {
+        multiplayer::ScenePreload closing;
+        closing.request(first, {});
+        closing.request({}, {});
+    }
+}
+
 void checkPlantCover(const std::filesystem::path& root, multiplayer::Options options) {
     std::filesystem::create_directories(root/"osm");
     options.map = root/"town.glb";
@@ -155,6 +247,102 @@ void compressFixture(const std::filesystem::path& original, const std::filesyste
     out.write(frame.data(),length);
     require(bool(out),"Cannot write compressed map");
 }
+void checkPreparedMap(const std::filesystem::path& root, multiplayer::Options options) {
+    namespace fs = std::filesystem;
+    fs::create_directories(root);
+    const auto path = root / "level.glb", packed = root / "level.glb.zst", cache = root / "level.glb.gdmap";
+    fs::remove(cache);
+    std::vector<std::uint8_t> binary;
+    auto doc = geometry(binary, false);
+    doc["nodes"][0]["translation"] = {1, 2, 3};
+    doc["materials"] = Json::array({{{"doubleSided", true}, {"alphaMode", "MASK"}, {"alphaCutoff", .25f}}});
+    doc["meshes"][0]["primitives"][0]["material"] = 0;
+    write(path, doc, binary);
+    options.map = path;
+    const multiplayer::Scene original(options);
+    const auto digest = viewer::fileSha256(path);
+    viewer::bakeSceneMap(path, cache);
+    const auto load = [&](viewer::MapSource& source, bool prepared) {
+        // Check the actual branch, since a silent GLB fallback also returns valid geometry.
+        std::ostringstream messages;
+        struct Restore {
+            std::streambuf* previous;
+            ~Restore() { std::cout.rdbuf(previous); }
+        } restore{std::cout.rdbuf(messages.rdbuf())};
+        auto model = viewer::loadSceneMap(source, true);
+        require((messages.str().find("Using prepared map") != std::string::npos) == prepared,
+                "Unexpected prepared map selection");
+        require(model.draws.at(0).transform[3] == glm::vec4(1,2,3,1) &&
+                model.materials.at(0).doubleSided && model.materials.at(0).alphaCutoff == .25f &&
+                model.primitives.at(0).indices == original.model.primitives.at(0).indices &&
+                model.boundsMin == original.model.boundsMin && model.boundsMax == original.model.boundsMax,
+                "Prepared map changed geometry or materials");
+        return model.draws.at(0).name;
+    };
+    viewer::MapSource first(path);
+    require(load(first, true) == "terrain" && first.sha256() == digest, "Wrong prepared map identity");
+    compressFixture(path, packed);
+    fs::remove(path);
+    for (const auto& file : {path, packed}) {
+        viewer::MapSource compressed(file);
+        require(load(compressed, true) == "terrain" && compressed.sha256() == digest,
+                "Compressed map lost its prepared companion");
+    }
+    fs::remove(packed);
+    for (const auto& file : {path, cache}) {
+        viewer::MapSource standalone(file);
+        require(load(standalone, true) == "terrain" && standalone.sha256() == digest &&
+                viewer::fileSha256(file) == digest && viewer::logicalMapPath(file) == path &&
+                viewer::loadModel(file).boundsMin == original.model.boundsMin,
+                "Standalone map did not preserve the original GLB identity and geometry");
+        multiplayer::validateSessionGlb(file);
+    }
+    const auto resolved = multiplayer::resolveSessionLevel(root/"other.glb", "level.glb");
+    require(viewer::storedMapPath(resolved) == fs::weakly_canonical(cache) &&
+            multiplayer::resolveSessionLevel(cache, "level.glb") == fs::weakly_canonical(cache),
+            "Session discovery lost a binary-only level");
+    const multiplayer::Scene installed(options, {}, std::nullopt, multiplayer::SceneRole::Replica);
+    options.map = cache;
+    multiplayer::ScenePreload preload;
+    preload.request(cache, {});
+    const multiplayer::Scene host(options, {}, std::nullopt, multiplayer::SceneRole::Authority, {}, std::nullopt, &preload);
+    require(installed.fingerprint == original.fingerprint && installed.spawnEye == original.spawnEye &&
+            host.fingerprint == original.fingerprint && host.spawnEye == original.spawnEye,
+            "Prepared replica and ordinary host disagree");
+
+    write(path, doc, binary);
+    const auto time = fs::last_write_time(path);
+    doc["nodes"][0]["name"] = "changed";
+    write(path, doc, binary);
+    fs::last_write_time(path, time);
+    viewer::MapSource changed(path);
+    require(load(changed, false) == "changed" && changed.sha256() != digest && first.sha256() == digest,
+            "Replacing same-size GLB with the same timestamp reused the wrong load's identity");
+    doc["nodes"][0]["name"] = "terrain";
+    write(path, doc, binary);
+    std::ifstream input(cache, std::ios::binary);
+    const std::string good((std::istreambuf_iterator<char>(input)), {});
+    input.close();
+    for (const auto offset : {std::size_t(7), std::size_t(8), std::size_t(80), good.size()-1, good.size()/2}) {
+        auto damaged = good;
+        if (offset == good.size()/2) damaged.resize(offset);
+        else damaged[offset] ^= 1;
+        std::ofstream(cache, std::ios::binary).write(damaged.data(), damaged.size());
+        viewer::MapSource fallback(path);
+        require(load(fallback, false) == "terrain" && fallback.sha256() == digest,
+                "Invalid prepared data broke source fallback");
+        fs::remove(path);
+        rejects([&] { multiplayer::loadSessionMap(path); }, "prepared map");
+        rejects([&] { viewer::fileSha256(cache); }, "prepared map");
+        write(path, doc, binary);
+    }
+    doc["buffers"][0]["uri"] = "outside.bin";
+    write(path, doc, binary);
+    // Even a matching cache header must never bypass multiplayer source validation.
+    const auto retagged = good.substr(0,8) + viewer::fileSha256(path) + good.substr(72,good.size()-72-64);
+    std::ofstream(cache, std::ios::binary) << retagged << viewer::dataSha256(retagged);
+    rejects([&] { multiplayer::loadSessionMap(path); }, "External buffers URI");
+}
 }
 int main(int argc, char** argv) {
     try {
@@ -163,6 +351,8 @@ int main(int argc, char** argv) {
         std::vector<std::uint8_t> binary; auto document = geometry(binary, false);
         const auto map = root / "ground.glb"; write(map, document, binary);
         multiplayer::Options options; options.map = map; options.trees = options.forests = false; options.zombieCount = 0;
+        checkPreparedMap(root / "prepared", options);
+        checkMenuPreload(root / "menu", options);
         multiplayer::Scene valid(options);
         const auto packed = root / "packed.glb.zst";
         const auto logical = root / "packed.glb";
@@ -225,6 +415,19 @@ int main(int argc, char** argv) {
         const auto boundary = root / "boundary-rig.glb"; write(boundary, zombie, binary);
         require(bool(std::ofstream(root / "boundary-rig.glb.zanim", std::ios::binary) << "invalid animation cache"),
                 "Could not write animation cache fixture");
+        const auto characters = root / "variants";
+        std::filesystem::create_directories(characters);
+        for (const auto* name : {"c", "a", "b"}) {
+            zombie["nodes"][0]["name"] = name;
+            write(characters / (std::string(name) + ".glb"), zombie, binary);
+        }
+        viewer::ZombieModelLoad models(viewer::zombieModelFiles(characters), 5, true);
+        auto parallel = models.place({glm::mat4(1), glm::mat4(1)}, false, 3);
+        require(parallel.assets.size() == 3 && parallel.instances.size() == 5 &&
+                parallel.assets[0].skeleton[0].name == "a" && parallel.assets[1].skeleton[0].name == "b" &&
+                parallel.assets[2].skeleton[0].name == "c" && parallel.instances[4].asset == 1 &&
+                parallel.instances[4].removed && !parallel.instances[1].removed,
+                "Concurrent model loading changed character order or dormant slot IDs");
         options.zombieAssets = boundary;
         multiplayer::Scene atLimit(options);
         checkPlantCover(root/"mapped-cover",options);

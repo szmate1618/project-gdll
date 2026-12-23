@@ -11,7 +11,7 @@
 #define TINYGLTF_NO_STB_IMAGE_WRITE
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
-#include <tiny_gltf.h>
+#include "map_binary.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -446,7 +446,7 @@ void readMaterialsAndImages(const tinygltf::Model& source, Model& output) {
     }
 }
 
-Model convert(const tinygltf::Model& source) {
+Model convert(const tinygltf::Model& source, std::vector<MapFloorplan>* plans) {
     Model output;
     const std::set<std::string> supportedExtensions{"KHR_materials_unlit", "KHR_mesh_quantization"};
     for (const auto& extension : source.extensionsRequired) {
@@ -555,7 +555,9 @@ Model convert(const tinygltf::Model& source) {
                 if (name.size() <= suffix.size() || name.compare(name.size() - suffix.size(), suffix.size(), suffix))
                     fail("Authored floorplan must belong to its original building wall mesh");
                 const auto building = name.substr(0, name.size() - suffix.size());
-                if (!output.authoredFloorplans.emplace(building, readAuthoredFloorplan(mesh.extras.Get("authored_floorplan"), transform)).second)
+                const auto& metadata = mesh.extras.Get("authored_floorplan");
+                if (plans) plans->push_back({building, transform, metadata});
+                if (!output.authoredFloorplans.emplace(building, readAuthoredFloorplan(metadata, transform)).second)
                     fail("Duplicate authored building floorplan");
             }
             const bool fence = (mesh.extras.IsObject() && mesh.extras.Has("kind") &&
@@ -624,7 +626,8 @@ Model convert(const tinygltf::Model& source) {
 
 }  // namespace
 
-static Model loadSource(const std::filesystem::path& path, std::string_view bytes, bool metadataOnly) {
+static Model loadSource(const std::filesystem::path& path, std::string_view bytes, bool metadataOnly,
+                        std::vector<MapFloorplan>* plans = nullptr) {
     try {
         if (bytes.empty() && !std::filesystem::is_regular_file(path)) fail("File does not exist or is not a regular file");
         tinygltf::TinyGLTF loader;
@@ -644,12 +647,17 @@ static Model loadSource(const std::filesystem::path& path, std::string_view byte
         else if (extension == ".gltf") loaded = loader.LoadASCIIFromFile(&source, &error, &warning, path.string());
         else fail("Expected a .glb or .gltf file");
         if (!loaded) fail(error.empty() ? "glTF parser could not load the file" : error);
-        auto output = convert(source);
+        auto output = convert(source, plans);
         if (!warning.empty()) output.warnings.insert(output.warnings.begin(), warning);
         return output;
     } catch (const std::exception& error) {
         throw std::runtime_error("Failed to load model '" + path.string() + "': " + error.what());
     }
+}
+
+Model convertMapForBake(const std::filesystem::path& path, std::string_view bytes,
+                        std::vector<MapFloorplan>& plans) {
+    return loadSource(path, bytes, false, &plans);
 }
 
 Model loadGlbMemory(const std::filesystem::path& path, std::string_view bytes) {
@@ -661,6 +669,7 @@ Model loadModelGeometry(const std::filesystem::path& path) {
 }
 Model loadModel(const std::filesystem::path& path) {
     const auto stored = storedMapPath(path);
+    if (isPreparedMap(stored)) return decodeMap(readPreparedScene(stored).bytes);
     if (isCompressedMap(stored)) return loadGlbMemory(path, readCompressedMap(stored));
     return loadSource(path, {}, false);
 }

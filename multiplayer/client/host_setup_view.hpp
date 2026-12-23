@@ -16,6 +16,7 @@ public:
     void ProcessEvent(Rml::Event& event) override;
     ServerOptions options(bool singlePlayer = false);
     bool canStart() const;
+    std::filesystem::path preloadMap() const { return setup_.preloadMap(); }
     void refreshCampaignProgress();
     bool selectCampaignRun(const std::string& id);
     const CampaignRun* latestCampaignRun() const;

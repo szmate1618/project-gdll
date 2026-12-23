@@ -29,6 +29,7 @@ struct HostScenario {
     std::optional<std::size_t> authoredDogs{}; // Empty retains the host's ordinary dog-count control.
     HostScenarioCategory category = HostScenarioCategory::Test;
     std::optional<viewer::RaceScenarioConfig> race{};
+    std::filesystem::path map{}; // Already resolved while scanning installed scenarios.
 };
 
 // A session draft. Selecting an authored scenario never changes its file.
@@ -48,6 +49,8 @@ public:
     std::filesystem::path campaignDirectory = campaignSaveDirectory();
     void selectScenario(std::size_t index);
     void restoreOptions();
+    // Side-effect free. In particular this must never create a campaign save.
+    std::filesystem::path preloadMap() const;
     // Revalidates files; offline play ignores the host port and requests an ephemeral one.
     ServerOptions options(bool singlePlayer = false) const;
 private:

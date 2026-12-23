@@ -1,4 +1,5 @@
 #pragma once
+#include "map_source.hpp"
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -10,7 +11,7 @@ class WindowLayer;
 // The map and layer outlive the save. An empty path keeps state session-local.
 class WindowSave {
 public:
-    WindowSave(WindowLayer* layer, const std::filesystem::path& path, const std::filesystem::path& map);
+    WindowSave(WindowLayer* layer, const std::filesystem::path& path, const MapSource& map);
     void update(double realSeconds);
     void flush();
 private:

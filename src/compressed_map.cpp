@@ -1,5 +1,6 @@
 #include "compressed_map.hpp"
 #include "file_fingerprint.hpp"
+#include "map_source.hpp"
 #include <zstd.h>
 #include <array>
 #include <fstream>
@@ -11,8 +12,11 @@ namespace fs = std::filesystem;
 bool isCompressedMap(const fs::path& path) {
     return path.extension() == ".zst" && path.stem().extension() == ".glb";
 }
+bool isPreparedMap(const fs::path& path) {
+    return path.extension() == ".gdmap" && path.stem().extension() == ".glb";
+}
 fs::path logicalMapPath(fs::path path) {
-    if (isCompressedMap(path)) path.replace_extension();
+    if (isCompressedMap(path) || isPreparedMap(path)) path.replace_extension();
     return path;
 }
 fs::path storedMapPath(const fs::path& path) {
@@ -20,6 +24,9 @@ fs::path storedMapPath(const fs::path& path) {
         auto packed = path;
         packed += ".zst";
         if (fs::is_regular_file(packed)) return packed;
+        auto binary = path;
+        binary += ".gdmap";
+        if (fs::is_regular_file(binary)) return binary;
     }
     return path;
 }
@@ -80,5 +87,32 @@ std::string compressedMapFingerprint(const fs::path& stored) {
     const auto digest = storedFileSha256(stored);
     if (lastMap.stored != digest) readAndFingerprint(stored,digest);
     return lastMap.decoded;
+}
+
+MapSource::Contents MapSource::read() {
+    const auto stored = storedMapPath(path_);
+    if (isPreparedMap(stored)) {
+        auto scene = readPreparedScene(stored);
+        digest_ = std::move(scene.sourceHash);
+        return {std::move(scene.bytes), true};
+    }
+    if (isCompressedMap(stored)) {
+        auto bytes = readCompressedMap(stored);
+        digest_ = lastMap.decoded;
+        return {std::move(bytes)};
+    }
+    const auto size = fs::file_size(stored);
+    if (size < 20 || size > 0xffffffffu) throw std::runtime_error("Invalid GLB size: " + stored.string());
+    std::ifstream input(stored, std::ios::binary);
+    std::string bytes(static_cast<std::size_t>(size), '\0');
+    if (!input.read(bytes.data(), static_cast<std::streamsize>(size)) ||
+        input.peek() != std::char_traits<char>::eof() || input.bad())
+        throw std::runtime_error("Cannot read GLB: " + stored.string());
+    digest_ = dataSha256(bytes);
+    return {std::move(bytes)};
+}
+
+std::string MapSource::sha256() const {
+    return digest_.empty() ? fileSha256(path_) : digest_;
 }
 } // namespace viewer

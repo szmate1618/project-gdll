@@ -12,6 +12,7 @@ config.local.json
 *.vegetation/
 *.glb.zanim
 *.glb.zst
+*.glb.gdmap
 
 # Downloaded data and generated scene output
 data/**

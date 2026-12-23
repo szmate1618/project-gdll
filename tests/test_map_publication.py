@@ -7,9 +7,29 @@ from unittest.mock import patch
 
 from src.map_compression import compressed_path, verify_map
 from src.map_publication import publish_files
+from src.prepared_map import prepared_path
 
 
 class MapPublicationTests(unittest.TestCase):
+    def test_map_update_refreshes_existing_binary_or_preserves_the_whole_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target, staged = root / "level.glb", root / "pending.glb"
+            binary = prepared_path(target)
+            binary.write_bytes(b"old")
+            staged.write_bytes(b"glTF" + bytes(range(32)))
+            with patch("src.map_publication.BAKER", staged), patch("src.map_publication.stage_binary_map") as bake:
+                bake.side_effect = lambda source, output, tool: output.write_bytes(source.read_bytes() + b"cache")
+                publish_files({target: staged}, map_path=target)
+                self.assertEqual(binary.read_bytes(), target.read_bytes() + b"cache")
+                previous = {path: path.read_bytes() for path in (target, binary, compressed_path(target))}
+                staged.write_bytes(b"glTF" + bytes(range(64)))
+                bake.side_effect = ValueError("invalid scene")
+                with self.assertRaisesRegex(ValueError, "invalid scene"):
+                    publish_files({target: staged}, map_path=target)
+                for path, data in previous.items():
+                    self.assertEqual(path.read_bytes(), data)
+
     def test_map_and_verified_zstd_frame_publish_and_roll_back_together(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

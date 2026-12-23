@@ -6,6 +6,7 @@ import shutil
 import tempfile
 
 from .map_compression import compress_map, compressed_path
+from .prepared_map import BAKER, prepared_path, stage_binary_map
 
 
 def publish_files(pending: dict[Path, Path], *, map_path: Path | None = None) -> None:
@@ -23,6 +24,12 @@ def publish_files(pending: dict[Path, Path], *, map_path: Path | None = None) ->
             packed = scratch / "validated.glb.zst"
             compress_map(pending[map_path], packed)
             pending = {**pending, compressed_path(map_path): packed}
+            # In-place geometry updates must refresh an existing binary scene too.
+            binary = prepared_path(map_path)
+            if binary not in pending and binary.is_file() and BAKER.is_file():
+                staged = scratch / binary.name
+                stage_binary_map(pending[map_path], staged, BAKER)
+                pending[binary] = staged
         backups = {}
         for index, path in enumerate(pending):
             # Prepared layers can have the same basename in different folders

@@ -1,4 +1,5 @@
 #pragma once
+#include "map_source.hpp"
 
 #include "model.hpp"
 
@@ -23,7 +24,7 @@ struct PoleLayer {
 // regular town culling, shadows and collision operate on the resulting meshes.
 Model buildPoleBatches(const std::vector<PoleColumn>& columns);
 // Validate a versioned manifest against the published map SHA-256 before use.
-PoleLayer loadPoleLayer(const std::filesystem::path& manifest, const std::filesystem::path& map);
+PoleLayer loadPoleLayer(const std::filesystem::path& manifest, const MapSource& map);
 // Transfer owned untextured batches into the town before collision/render setup.
 void appendPoleLayer(Model& town, PoleLayer&& layer);
 

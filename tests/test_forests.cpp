@@ -599,6 +599,11 @@ void checkLoader() {
         } else require(!tree.blastResponsive, "Trunk trees unexpectedly acquired shrub deformation");
     }
     require(shrubCount>0, "Loader did not spawn any non-colliding shrubs");
+    viewer::CollisionWorld withTrunks(scene);
+    viewer::installTreeTrunks(withTrunks, trees);
+    require(withTrunks.stats().trunks == trees.instances.size() - shrubCount &&
+            withTrunks.stats().triangles == world.stats().triangles,
+            "The gameplay trunk index must exclude shrubs and preserve the placement surface");
     for (const auto& patch:layer.patches)
         for (auto i=patch.firstTree;i<patch.firstTree+patch.treeCount;++i) {
             const auto bounds=viewer::vegetationBlastBounds(trees.instances[i]);

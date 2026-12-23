@@ -1,3 +1,4 @@
+#include "zombie_models.hpp"
 #include "server/options.hpp"
 #include "server/world.hpp"
 #include "zombie_replication_fixture.hpp"
@@ -187,9 +188,9 @@ void scenarioPopulation(const std::filesystem::path& asset, const std::filesyste
     options.trees = options.forests = false;
     options.zombieCount = 1;
     unsigned calls = 0;
-    const multiplayer::ZombiePopulationLoader loader = [&](const auto& source, const auto&, const auto&, std::size_t dormant) {
+    const multiplayer::ZombiePopulationLoader loader = [&](const auto& models, const auto&, const auto&, std::size_t dormant) {
         require(dormant == 0, "A map without building doors must not reserve interior actors");
-        require(source == asset, "Authoritative population did not receive the selected zombie assets");
+        require(models.files().size() == 1 && models.files().front() == asset, "Authoritative population did not receive the selected zombie assets");
         ++calls;
         viewer::ZombieLayer layer;
         layer.assets.emplace_back();
@@ -230,7 +231,7 @@ void scenarioPopulation(const std::filesystem::path& asset, const std::filesyste
     scene.spawnEye = {12, 1.7f, 10};
     // A prepared scenario owns its mesh already. Starting the world must retain
     // its preplanned routes without loading a second mesh or requiring players.
-    scene.mapPath = cache.parent_path() / "unneeded.glb";
+    scene.mapSource = cache.parent_path() / "unneeded.glb";
     multiplayer::World world(scene);
     require(scene.zombies.navigation()->pathFor(0) == planned,
         "World startup discarded a preplanned scenario route");
@@ -255,7 +256,7 @@ void idleScenarioPopulation(const std::filesystem::path& asset, const std::files
     auto scene = sceneFixture(asset, {});
     scene->zombies.behaviors.remove(0);
     scene->zombies.setScenarioRoutes({std::nullopt});
-    scene->mapPath = directory / "idle-without-navigation.glb";
+    scene->mapSource = directory / "idle-without-navigation.glb";
     const auto initial = scene->zombies.instances[0].restRoot;
     require(!scene->zombies.navigation() && !scene->zombies.scenarioDestination(0),
             "An idle scenario fixture must have no navigation ownership");
@@ -279,7 +280,7 @@ void idleScenarioPopulation(const std::filesystem::path& asset, const std::files
 void failures(const std::filesystem::path& asset, const std::filesystem::path& directory,
               const std::filesystem::path& cache) {
     auto scene = sceneFixture(asset, {});
-    scene->mapPath = directory / "missing.glb";
+    scene->mapSource = directory / "missing.glb";
     {
         multiplayer::World world(*scene);
         const auto player = world.join();

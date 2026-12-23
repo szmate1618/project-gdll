@@ -152,7 +152,7 @@ void server(const fs::path& map, const fs::path& savePath, const std::string& po
     options.zombieCount = std::stoul(population);
     options.zombieRadius = options.zombieCount == 100 ? 100 : 1000;
     Scene scene(options);
-    viewer::WindowSave save(scene.collision->windows(), savePath, scene.mapPath);
+    viewer::WindowSave save(scene.collision->windows(), savePath, scene.mapSource);
     World world(scene);
     benchmark::ServerPeers peers(world, scene);
     double total = 0;

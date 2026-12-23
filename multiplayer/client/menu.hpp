@@ -19,7 +19,7 @@ public:
     GameMenu(const GameMenu&) = delete;
     GameMenu& operator=(const GameMenu&) = delete;
     GLFWwindow* window() const { return window_; }
-    GameMode choose(const std::string& message);
+    GameMode choose(const std::string& message, const Options& defaults, ScenePreload& preload);
     bool progress(const std::string& message);
     bool waitWhileHosting(const std::string& message, const std::function<void()>& checkServer);
     bool closed() const;

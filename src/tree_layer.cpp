@@ -1,4 +1,4 @@
-#include "tree_layer.hpp"
+#include "tree_manifest.hpp"
 #include "prepared_vegetation.hpp"
 
 #include <json.hpp>
@@ -96,7 +96,7 @@ void validateModel(const Model& model) {
     }
 }
 
-void computeBounds(TreeInstance& instance, const Model& model, const Json& declaration) {
+void computeBounds(TreeInstance& instance, const Model& model, const std::optional<TreeManifest::Bounds>& declaration) {
     const glm::dvec3 lo(model.boundsMin), hi(model.boundsMax);
     const glm::dmat3 linear(instance.transform);
     const glm::dvec3 center = linear * ((lo + hi) * .5) + glm::dvec3(instance.transform[3]);
@@ -105,10 +105,9 @@ void computeBounds(TreeInstance& instance, const Model& model, const Json& decla
     for (int column = 0; column < 3; ++column)
         radius += glm::abs(linear[column]) * extent[column];
     const glm::dvec3 minimum = center - radius, maximum = center + radius;
-    if (!declaration.is_null()) {
-        if (!declaration.is_object()) fail("bounds must contain min/max vectors");
-        const auto statedMin = vectorValue(declaration.at("min"), "bounds.min");
-        const auto statedMax = vectorValue(declaration.at("max"), "bounds.max");
+    if (declaration) {
+        const auto& statedMin = declaration->minimum;
+        const auto& statedMax = declaration->maximum;
         for (int axis = 0; axis < 3; ++axis)
             if (statedMin[axis] > statedMax[axis] || !near(statedMin[axis], minimum[axis], .01) ||
                 !near(statedMax[axis], maximum[axis], .01))
@@ -154,13 +153,19 @@ void validateCounts(const Json& document) {
 }
 } // namespace
 
-TreeLayer loadTreeLayer(const std::filesystem::path& manifest, const std::filesystem::path& map, bool usePrepared) {
+TreeManifest parseTreeManifest(const std::filesystem::path& manifest, const MapSource& map, bool fingerprint) {
     try {
-        TreeLayer layer;
+        TreeManifest layer;
         layer.source = std::filesystem::absolute(manifest).lexically_normal();
-        std::ifstream stream(layer.source);
+        std::ifstream stream(layer.source, std::ios::binary);
         if (!stream) fail("Cannot open instance manifest");
-        const auto document = Json::parse(stream);
+        Json document;
+        if (fingerprint) {
+            // Hash the same bytes we parse, even during atomic replacement.
+            const std::string bytes((std::istreambuf_iterator<char>(stream)), {});
+            layer.digest = dataSha256(bytes);
+            document = Json::parse(bytes);
+        } else document = Json::parse(stream);
         if (!document.is_object() || document.value("schema", std::string{}) != "godollo.tree-instances")
             fail("Unsupported tree instance schema");
         if (!document.contains("version") || !document.at("version").is_number_integer() || document.at("version") != 1)
@@ -169,8 +174,8 @@ TreeLayer loadTreeLayer(const std::filesystem::path& manifest, const std::filesy
         if (!instances.is_array()) fail("instances must be an array");
         validateCounts(document);
         const auto expectedMap = expectedHash(document.at("map").at("map_sha256"), "map.map_sha256");
-        if (fileSha256(map) != expectedMap)
-            fail("Selected map SHA-256 mismatch for '" + map.string() + "'; regenerate tree instances for this map");
+        if (map.sha256() != expectedMap)
+            fail("Selected map SHA-256 mismatch for '" + map.path().string() + "'; regenerate tree instances for this map");
         // The manifest's recorded map path is informational: matching bytes
         // are sufficient when a map and its placement file have been relocated.
         const auto& assets = document.at("assets");
@@ -188,13 +193,9 @@ TreeLayer loadTreeLayer(const std::filesystem::path& manifest, const std::filesy
                 const auto expected = expectedHash(record.at("sha256"), "asset sha256");
                 auto loaded = loadedPaths.find(path.string());
                 if (loaded == loadedPaths.end()) {
-                    const auto actual = fileSha256(path);
-                    if (actual != expected) fail("Asset SHA-256 mismatch for '" + path.string() + "'; regenerate instances or restore the matching asset");
-                    auto asset = loadVegetationAsset(id, path, usePrepared);
-                    validateModel(asset.model);
                     const auto index = layer.assets.size();
-                    layer.assets.push_back(std::move(asset));
-                    loaded = loadedPaths.emplace(path.string(), std::make_pair(actual, index)).first;
+                    layer.assets.push_back({id, path, expected});
+                    loaded = loadedPaths.emplace(path.string(), std::make_pair(expected, index)).first;
                 }
                 if (loaded->second.first != expected) fail("Asset SHA-256 mismatch for reused file '" + path.string() + "'");
                 assetIndices.emplace(id, loaded->second.second);
@@ -203,6 +204,7 @@ TreeLayer loadTreeLayer(const std::filesystem::path& manifest, const std::filesy
             }
         }
         layer.instances.reserve(instances.size());
+        layer.declaredBounds.reserve(instances.size());
         std::unordered_set<std::string> identifiers;
         identifiers.reserve(instances.size());
         for (std::size_t index = 0; index < instances.size(); ++index) {
@@ -225,7 +227,13 @@ TreeLayer loadTreeLayer(const std::filesystem::path& manifest, const std::filesy
                         if (!near(position[axis], instance.transform[3][axis]))
                             fail("position disagrees with the authoritative matrix translation");
                 }
-                computeBounds(instance, layer.assets[instance.asset].model, record.value("bounds", Json{}));
+                auto& bounds = layer.declaredBounds.emplace_back();
+                if (record.contains("bounds") && !record.at("bounds").is_null()) {
+                    const auto& value = record.at("bounds");
+                    if (!value.is_object()) fail("bounds must contain min/max vectors");
+                    bounds = TreeManifest::Bounds{vectorValue(value.at("min"), "bounds.min"),
+                                                  vectorValue(value.at("max"), "bounds.max")};
+                }
                 layer.instances.push_back(std::move(instance));
             } catch (const std::exception& error) {
                 fail("Instance " + std::to_string(index) + ": " + error.what());
@@ -235,5 +243,35 @@ TreeLayer loadTreeLayer(const std::filesystem::path& manifest, const std::filesy
     } catch (const std::exception& error) {
         throw std::runtime_error("Failed to load tree layer '" + manifest.string() + "': " + error.what());
     }
+}
+
+TreeLayer buildTreeLayer(TreeManifest manifest, bool usePrepared) {
+    TreeLayer layer;
+    layer.source = std::move(manifest.source);
+    layer.instances = std::move(manifest.instances);
+    for (const auto& asset : manifest.assets) {
+        try {
+            if (fileSha256(asset.path) != asset.digest)
+                fail("Asset SHA-256 mismatch for '" + asset.path.string() + "'; regenerate instances or restore the matching asset");
+            auto loaded = loadVegetationAsset(asset.id, asset.path, usePrepared);
+            validateModel(loaded.model);
+            layer.assets.push_back(std::move(loaded));
+        } catch (const std::exception& error) {
+            fail("Failed to load tree layer '" + layer.source.string() + "': Asset '" + asset.id + "': " + error.what());
+        }
+    }
+    for (std::size_t index = 0; index < layer.instances.size(); ++index) {
+        auto& instance = layer.instances[index];
+        try {
+            computeBounds(instance, layer.assets.at(instance.asset).model, manifest.declaredBounds.at(index));
+        } catch (const std::exception& error) {
+            fail("Failed to load tree layer '" + layer.source.string() + "': Instance " + std::to_string(index) + ": " + error.what());
+        }
+    }
+    return layer;
+}
+
+TreeLayer loadTreeLayer(const std::filesystem::path& manifest, const MapSource& map, bool usePrepared) {
+    return buildTreeLayer(parseTreeManifest(manifest, map), usePrepared);
 }
 } // namespace viewer

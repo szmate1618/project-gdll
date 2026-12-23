@@ -28,6 +28,7 @@ from .data import download_osm, download_sources
 from .fences import add_fences
 from .fence_scene_update import update_fences
 from .map_publication import publish_files
+from .prepared_map import BAKER as MAP_BAKER, prepare_binary_map
 from .navmesh_preparation import prepare_navmesh
 from .osm import parse_fences, parse_osm, parse_railways
 from .railways import add_railways
@@ -144,6 +145,9 @@ def run(config: dict, *, root: Path | None = None, output_path: Path | None = No
             water = prepare_water(pending, config, json.load(stream), roads, railways, provenance["water"])
         LOG.info("Baking tree-free zombie navigation from the verified map")
         navigation = prepare_navmesh(pending, staging / out.with_suffix(".navmesh").name)
+        if MAP_BAKER.is_file():
+            LOG.info("Preparing the binary runtime map")
+            prepare_binary_map(pending)
         report = {**metadata, "created_utc": datetime.now(timezone.utc).isoformat(),
                   "output": str(out.relative_to(root)) if out.is_relative_to(root) else str(out),
                   "elapsed_seconds": round(time.monotonic() - started, 2),

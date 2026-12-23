@@ -3,7 +3,6 @@
 #include "prepared_vegetation.hpp"
 #include "vegetation_blast.hpp"
 #include "collision_world.hpp"
-#include "file_fingerprint.hpp"
 
 #include <json.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -132,6 +131,21 @@ bool forestUsesTrees(const ForestPatch& patch,glm::vec3 eye,bool scoped,float di
     return scoped || glm::length(eye-nearest)<=distance;
 }
 
+void installTreeTrunks(CollisionWorld& world, const TreeLayer& trees) {
+    std::vector<TrunkCollider> trunks;
+    // This allocation stays in the world. Exclude nonblocking shrubs from its capacity.
+    trunks.reserve(std::count_if(trees.instances.begin(), trees.instances.end(),
+                                 [](const auto& tree) { return tree.collidable; }));
+    for (const auto& tree : trees.instances) {
+        if (!tree.collidable) continue;
+        const auto height = tree.dimensions.y;
+        const auto radius = std::min(height * .5f,
+            glm::clamp(.035f * std::min(tree.dimensions.x, tree.dimensions.z), .10f, .50f));
+        trunks.push_back({glm::vec3(tree.transform[3]), radius, height});
+    }
+    world.installTrunks(std::move(trunks));
+}
+
 void setForestShrubCover(CollisionWorld& world, TreeLayer& trees) {
     // The standalone viewer both renders and simulates. Its prepared shrub
     // has no pixels, and BC3 alpha must never decide whether AI can see.
@@ -146,15 +160,15 @@ void setForestShrubCover(CollisionWorld& world, TreeLayer& trees) {
     for (auto* image : temporary) std::vector<std::uint8_t>().swap(image->rgba);
 }
 
-ForestLayer loadForestLayer(const std::filesystem::path& path,const std::filesystem::path& map,
-    const Model& scene,const CollisionWorld& placementWorld,TreeLayer& trees,bool usePrepared) {
+ForestLayer loadForestLayer(const std::filesystem::path& path,const MapSource& map,
+    const Model& scene,const CollisionWorld& placementWorld,TreeLayer& trees,bool usePrepared,const ForestGround& sharedGround) {
     try {
         std::ifstream stream(path);
         if (!stream) throw std::runtime_error("Cannot open forest config");
         const auto doc=Json::parse(stream);
         if (doc.at("schema")!="godollo.forest_patches"||!doc.at("version").is_number_integer()||doc.at("version")!=1)
             throw std::runtime_error("Unsupported forest config schema/version");
-        if (doc.at("source").at("map_sha256")!=fileSha256(map))
+        if (doc.at("source").at("map_sha256")!=map.sha256())
             throw std::runtime_error("Forest map SHA-256 mismatch; revalidate polygons for this map");
         const auto& frame=doc.at("coordinate_frame");
         if (!scene.geographicFrame||frame.at("units")!="meters"||
@@ -236,7 +250,7 @@ ForestLayer loadForestLayer(const std::filesystem::path& path,const std::filesys
             for (auto& image:layer.volumes.images)
                 if (image.rgba.empty()) image=loadVegetationTexture(prepared->images.front().source);
         }
-        const auto ground=vegetationGround(scene);
+        const auto ground=sharedGround ? sharedGround : vegetationGround(scene);
         // Avoid adding a second tree next to existing detector placements.
         std::map<std::pair<int,int>,std::vector<glm::vec2>> detected;
         for (const auto& t:trees.instances) {

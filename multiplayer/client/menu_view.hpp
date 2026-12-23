@@ -19,6 +19,7 @@ public:
     void connection(const std::string& port, const std::string& address);
     void configureHost(const Options& defaults, const std::vector<std::filesystem::path>& scenarioDirectories,
                        const std::filesystem::path& campaignDirectory = {});
+    std::filesystem::path preloadMap() const;
     ServerOptions hostOptions(bool singlePlayer = false);
     void editCharacter(CharacterCreation& creation); // Borrows the menu-owned preview until view destruction.
     std::string port() const;

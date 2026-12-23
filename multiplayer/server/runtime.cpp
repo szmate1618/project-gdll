@@ -67,15 +67,15 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         if (!scenario.race && !options.spawn && scenario.player)
             options.spawn = glm::vec2(scenario.player->spawn[0], scenario.player->spawn[1]);
         if (!scenario.hordes.empty())
-            populationLoader = [scenario, navmesh](const auto& source, const auto& collision, const auto& model, std::size_t dormant) {
-                return viewer::loadZombieScenario(source, collision, model, navmesh, scenario, dormant);
+            populationLoader = [scenario, navmesh](auto& models, const auto& collision, const auto& model, std::size_t dormant) {
+                return viewer::loadZombieScenario(models, collision, model, navmesh, scenario, dormant);
             };
     }
     multiplayer::Scene scene(options, populationLoader, scenarioPlayer, SceneRole::Authority, dogPopulationLoader,
-        selectedScenario ? selectedScenario->race : std::nullopt);
+        selectedScenario ? selectedScenario->race : std::nullopt, settings.preload);
     const auto configuration = sessionSettings(options, scene);
     if (shouldStop()) return;
-    viewer::WindowSave windowSave(scene.collision->windows(),serverOptions.windowSave,scene.mapPath);
+    viewer::WindowSave windowSave(scene.collision->windows(),serverOptions.windowSave,scene.mapSource);
     multiplayer::World world(scene,{true,serverOptions.briefingTitle,serverOptions.briefingDescription,
         serverOptions.campaignRun,serverOptions.campaignDirectory.empty()?campaignSaveDirectory():serverOptions.campaignDirectory,
         !serverOptions.windowSave.empty()});

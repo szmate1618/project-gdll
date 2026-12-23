@@ -8,5 +8,6 @@ namespace multiplayer {
 using SessionFeedback = std::function<bool(const std::string&)>;
 int runClientSession(const Options& options, GLFWwindow* window = nullptr,
                      const SessionFeedback& feedback = {}, const std::function<void()>& checkServer = {},
-                     const std::function<std::optional<double>()>& serverSimulationMilliseconds = {});
+                     const std::function<std::optional<double>()>& serverSimulationMilliseconds = {},
+                     ScenePreload* preload = nullptr);
 }
