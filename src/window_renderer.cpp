@@ -107,27 +107,29 @@ void Renderer::streamWindowMesh(ModelGPU& gpu,const Primitive& mesh) {
     glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(mesh.vertices.size()*sizeof(Vertex)),mesh.vertices.data(),GL_DYNAMIC_DRAW);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER,GLsizeiptr(mesh.indices.size()*sizeof(std::uint32_t)),mesh.indices.data(),GL_DYNAMIC_DRAW);
 }
-bool Renderer::drawWindowBuilding(std::size_t draw) {
-    if (!windowWorld_) return false;
+const WindowBuilding* Renderer::modifiedWindowBuilding(std::size_t draw) const {
+    if (!windowWorld_) return nullptr;
     const auto& layer=*windowWorld_->windows();
     const auto* building=layer.forDraw(draw);
-    if (!building || building->draw!=draw) return false;
-    const auto& owner=layer.building(2*building->first);
-    if (owner.modified.empty()) return false;
-    auto& cached=windowMeshes_[draw];
+    if (!building || building->draw!=draw) return nullptr;
+    return layer.building(2*building->first).modified.empty() ? nullptr : building;
+}
+void Renderer::drawWindowBuilding(const WindowBuilding& building) {
+    const auto& layer=*windowWorld_->windows();
+    const auto& owner=layer.building(2*building.first);
+    auto& cached=windowMeshes_[building.draw];
     cached.visible=true;
     if (cached.revision!=owner.revision) {
-        streamWindowMesh(cached.gpu,windowMesh(layer,*building));
+        streamWindowMesh(cached.gpu,windowMesh(layer,building));
         cached.revision=owner.revision;
     }
     const auto& mesh=cached.gpu.meshes.front();
     setGroundSurface(GroundSurface::None);
-    applyMaterial(model_,model_.meshes.at(sceneDraws_[draw].primitive).material,false);
+    applyMaterial(model_,model_.meshes.at(sceneDraws_[building.draw].primitive).material,false);
     glUniformMatrix4fv(modelLocation_,1,GL_FALSE,glm::value_ptr(glm::mat4(1)));
     glUniformMatrix3fv(normalLocation_,1,GL_FALSE,glm::value_ptr(glm::mat3(1)));
     glBindVertexArray(mesh.vao);
     glDrawElements(GL_TRIANGLES,mesh.count,GL_UNSIGNED_INT,nullptr);
-    return true;
 }
 void Renderer::drawWindowShards(glm::vec3 eye) {
     if (!windowWorld_) return;

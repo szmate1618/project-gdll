@@ -499,6 +499,10 @@ also used outside buildings retain standalone 32-bit buffers. The uploader
 never splits a mesh to fit a page. Moving doors update their transforms
 and broken windows still use separate replacement geometry.
 
+The [procedural window update](benchmarks/procedural-windows-2026-12-23.md)
+moves eligible intact glass out of these pages. A single instance buffer
+stores each opening in 36 bytes. The measurements below predate that change.
+
 The baseline was `0a06062d`. Both Linux Release clients joined the same
 separate server using the packaged town and the 1280×720 Radeon 660M
 procedure above. Each population included 10,000 extra interior slots.

@@ -1560,6 +1560,13 @@ and paired windows share four 128 × 128 textures (light and dark frames for
 each layout), with 40% opacity at pane centers. The building identity selects
 the layout consistently because most generated openings have the same size.
 
+The OpenGL viewer and multiplayer client draw intact windows from a shared
+[buffer of 36-byte records](benchmarks/procedural-windows-2026-12-23.md).
+The vertex shader reconstructs each pair of triangles in its original order.
+Opening or breaking a leaf switches the affected building's glass to its
+dynamic mesh. Closing the last open leaf on an undamaged building restores
+the static draw. The map, collision geometry and saved window IDs stay unchanged.
+
 At load time the renderer merges fixed roofs, entrance ramps and landings, and
 balcony railings by material and 128 m world X/Z cell. Roofs and entrances use
 opaque materials. Railings can also use cutout materials, with the same texture,

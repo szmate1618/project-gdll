@@ -125,7 +125,7 @@ def main():
         for name in ("README.md", "LICENSE.txt"):
             if not (package / "assets/crafting/grip_hand" / name).is_file():
                 raise RuntimeError("Package is missing the Set grip hand provenance: " + name)
-        for name in ("grip.vert", "grip.frag", "crop.vert", "scrub_depth.frag"):
+        for name in ("grip.vert", "grip.frag", "crop.vert", "scrub_depth.frag", "window.vert"):
             if not (package / "shaders" / name).is_file():
                 raise RuntimeError("Package is missing a shader: " + name)
         if not (package / "assets/pigeon/flock.json").is_file():

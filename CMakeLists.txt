@@ -669,7 +669,7 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_meshes.cpp src/
     src/boid/bird_renderer.cpp
     src/gpu_timer.cpp src/gpu_frame_queue.cpp
     src/box_renderer.cpp
-    src/floorplan_renderer.cpp src/window_renderer.cpp
+    src/floorplan_renderer.cpp src/window_renderer.cpp src/window_quads.cpp
     src/doodad_renderer.cpp
     src/dropped_weapon_renderer.cpp
     src/liquid_renderer.cpp

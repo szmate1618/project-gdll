@@ -20,6 +20,7 @@
 #include "frame_stage_profile.hpp"
 #include "door_layer.hpp"
 #include "floorplan_layer.hpp"
+#include "window_quads.hpp"
 #include "rain_renderer.hpp"
 #include "flashlight_dust.hpp"
 #include "sky_renderer.hpp"
@@ -80,7 +81,7 @@ struct Renderer::GroundEffects {
 
 Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirectory,
                    const TreeLayer* trees, const ZombieLayer* zombies, const ForestLayer* forests, const DogLayer* dogs,
-                   bool treeWind)
+                   bool treeWind, WindowGeometry windows)
     : shaderDirectory_(shaderDirectory), sceneVisibility_(model) {
     try {
         weather_.wind = treeWind ? 1.f : 0.f;
@@ -103,6 +104,7 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
             daylightTownUniforms_ = BasicShaderUniforms(daylightTownProgram_);
         }
         fallback_.baseColor = glm::vec4(0.65f, 0.68f, 0.72f, 1.0f);
+        if (windows == WindowGeometry::Procedural) windowQuads_ = std::make_unique<WindowQuadBuffer>();
         uploadModel(model, model_);
         std::vector<VisibilityBounds> waterBounds;
         for (const auto& source : model.draws) {
@@ -511,7 +513,7 @@ void Renderer::applyMaterial(const ModelGPU& model, const Material& mat, bool mi
     materialState_ = state;
 }
 
-const Renderer::MeshGPU& Renderer::bindSceneMesh(const DrawGPU& draw) {
+const Renderer::MeshGPU& Renderer::applySceneDraw(const DrawGPU& draw) {
     setGroundSurface(draw.surface);
     const auto& mesh = model_.meshes[draw.primitive];
     const auto& surface = material(model_, mesh.material);
@@ -523,6 +525,11 @@ const Renderer::MeshGPU& Renderer::bindSceneMesh(const DrawGPU& draw) {
     }
     glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(draw.transform));
     glUniformMatrix3fv(normalLocation_, 1, GL_FALSE, glm::value_ptr(draw.normalMatrix));
+    return mesh;
+}
+
+const Renderer::MeshGPU& Renderer::bindSceneMesh(const DrawGPU& draw) {
+    const auto& mesh = applySceneDraw(draw);
     glBindVertexArray(mesh.vao);
     return mesh;
 }
@@ -1411,10 +1418,29 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
+        bool preparedGlass = false, drawingGlass = false;
         for (const auto index : transparentScene_) {
-            if (!drawWindowBuilding(index)) draw(sceneDraws_[index]);
+            const auto& source = sceneDraws_[index];
+            const auto* modified = modifiedWindowBuilding(index);
+            const bool procedural = !modified && model_.meshes[source.primitive].storage == MeshGPU::Storage::WindowQuads;
+            // Preserve the sorted blend order, even when a swung sash or
+            // another transparent material separates two intact buildings.
+            if (procedural != drawingGlass) {
+                if (procedural) {
+                    bindBasicProgram(windowQuads_->program, windowQuads_->uniforms);
+                    if (!preparedGlass) prepareCameraProgram();
+                    preparedGlass = true;
+                } else selectTownShader();
+                drawingGlass = procedural;
+            }
+            if (procedural) {
+                const auto& mesh = applySceneDraw(source);
+                windowQuads_->draw(mesh.firstIndex, mesh.count / 6);
+            } else if (modified) drawWindowBuilding(*modified);
+            else draw(source);
             ++sceneStats_.drawCalls;
         }
+        if (drawingGlass) selectTownShader();
         drawWindowShards(camera.position());
         glDepthMask(GL_TRUE);
         selectBasicShader();

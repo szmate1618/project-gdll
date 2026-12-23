@@ -843,6 +843,13 @@ to enable the 1 km scenery cache on the same fixed 60 Hz timeline. The
 [live terrain and building comparison](benchmarks/live-town-2026-12-12.md)
 uses `tests/outdoor_views.txt` to include five daytime street-level cameras.
 
+For the [procedural window comparison](benchmarks/procedural-windows-2026-12-23.md),
+run the same cameras with and without `--mesh-windows` in separate processes.
+Include `--building-appearance` for frame textures and per-view depth hashes.
+`metadata.txt` reports the OpenGL buffer sizes for ordinary scene meshes
+and procedural window records separately. Add them for the total source
+geometry upload. The query runs before any timed draws.
+
 Use `--compare-gpu-scenery --throughput` to compare the original renderer,
 GPU tree selection, GPU building occlusion and both trials together on
 OpenGL 4.3. This comparison keeps the previous trunk split and full-width

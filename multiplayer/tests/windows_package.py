@@ -19,7 +19,7 @@ def check_contents(package):
         "credits/assets/PIGEONS.txt", "credits/assets/UNDEAD_DOGS.txt", "credits/assets/PLAYER.txt",
         "assets/terrain/Grass004_1K-JPG_Color.jpg", "credits/assets/TERRAIN_GRASS.txt",
         "assets/crafting/grip_hand.glb", "assets/crafting/grip_hand/README.md", "assets/crafting/grip_hand/LICENSE.txt",
-        "shaders/grip.vert", "shaders/grip.frag",
+        "shaders/grip.vert", "shaders/grip.frag", "shaders/window.vert",
         "ui/main-menu.rml", "ui/main-menu.rcss", "ui/main-menu-classic.rcss", "ui/main-menu-modern.rcss",
         "ui/fonts/menu-pixel.ttf", "ui/character-editor.rcss", "ui/character-clothes.rcss", "ui/host-game.rcss",
         "ui/fonts/plex/IBMPlexSans-Regular.ttf", "ui/fonts/plex/IBMPlexSansCondensed-Medium.ttf",

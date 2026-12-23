@@ -8,12 +8,22 @@ for third-party code and licenses.
   [opaque draws](#opaque-building-and-scene-draw-ordering),
   [crowd collisions](#reusing-crowd-collision-lookups),
   [distant scenery](#dynamic-impostors-for-distant-scenery),
-  [vehicle texture filtering](#vehicle-texture-filtering) and
+  [vehicle texture filtering](#vehicle-texture-filtering),
+  [procedural windows](#procedural-windows) and
   [offline asset compression](#offline-asset-compression).
 - [Optimization experiments](#optimization-experiments) include trials
   that stayed on experimental branches.
 - [Published methods identified later](#published-methods-identified-later)
   match the implementation but have no recorded source in the original work.
+
+## Procedural windows
+
+Daniel Vogel's [Malé environment demonstration](https://x.com/EpicVogel/status/2135074158677557334)
+inspired the use of small instance records for repeated building details.
+Our [encoder](../src/window_quads.cpp) extracts the dimensions and corner
+choices from the existing window triangles. The [vertex shader](../shaders/window.vert)
+reconstructs those triangles while preserving the original blend order.
+The record layout and implementation are local. No code or assets were copied.
 
 ## Adaptive SIMD byte-array scan for zombie visibility
 

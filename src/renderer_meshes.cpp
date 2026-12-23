@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "window_quads.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -92,7 +93,7 @@ void Renderer::uploadMeshes(const std::vector<Primitive>& source, ModelGPU& dest
                             const std::vector<DrawInstance>* sceneDraws) {
     // A primitive can have multiple instances. If any uses another render
     // path (including spatial chunks with their own EBO), keep it standalone.
-    enum class Use { Unused, Building, Standalone };
+    enum class Use { Unused, Building, Window, Standalone };
     std::vector<Use> usage;
     if (sceneDraws) {
         usage.resize(source.size(), Use::Unused);
@@ -101,7 +102,10 @@ void Renderer::uploadMeshes(const std::vector<Primitive>& source, ModelGPU& dest
             auto& use = usage.at(draw.primitive);
             if (draw.name.rfind("building_", 0) != 0 || largeSceneDraw(sceneVisibility_.drawBounds(i)))
                 use = Use::Standalone;
-            else if (use == Use::Unused)
+            else if (use == Use::Unused && windowQuads_ && draw.name.size() >= 8 &&
+                     draw.name.compare(draw.name.size() - 8, 8, "_windows") == 0)
+                use = Use::Window;
+            else if (use != Use::Standalone)
                 use = Use::Building;
         }
     }
@@ -109,6 +113,7 @@ void Renderer::uploadMeshes(const std::vector<Primitive>& source, ModelGPU& dest
     BuildingUploadPage<Vertex> full;
     BuildingUploadPage<TownVertex> packed;
     std::vector<TownVertex> packedVertices;
+    std::vector<WindowQuad> windows;
     destination.meshes.resize(source.size());
     for (std::size_t i = 0; i < source.size(); ++i) {
         auto& mesh = destination.meshes[i];
@@ -120,9 +125,19 @@ void Renderer::uploadMeshes(const std::vector<Primitive>& source, ModelGPU& dest
         glm::vec3 lo(std::numeric_limits<float>::max()), hi(std::numeric_limits<float>::lowest());
         for (const auto& vertex : input.vertices) { lo = glm::min(lo, vertex.position); hi = glm::max(hi, vertex.position); }
         mesh.center = (lo + hi) * 0.5f;
+        if (sceneDraws && usage[i] == Use::Window) {
+            const auto& surface = material(destination, input.material);
+            const auto first = windows.size();
+            if (surface.alphaMode == "BLEND" && surface.wallFinish == WallFinish::None &&
+                appendWindowQuads(input, windows)) {
+                mesh.storage = MeshGPU::Storage::WindowQuads;
+                mesh.firstIndex = static_cast<GLuint>(first);
+                continue;
+            }
+        }
         const bool byteColors = input.vertices.size() >= 128 && (&destination == &model_ || &destination == &buildingModel_) &&
                                 packTownVertices(input.vertices, packedVertices);
-        if (sceneDraws && usage[i] == Use::Building) {
+        if (sceneDraws && (usage[i] == Use::Building || usage[i] == Use::Window)) {
             const bool shared = byteColors ? packed.append(mesh, packedVertices, input.indices)
                                            : full.append(mesh, input.vertices, input.indices);
             if (shared) continue;
@@ -135,6 +150,25 @@ void Renderer::uploadMeshes(const std::vector<Primitive>& source, ModelGPU& dest
     }
     full.flush();
     packed.flush();
+    if (!windows.empty()) windowQuads_->upload(windows, shaderDirectory_);
+}
+
+Renderer::SceneBufferSizes Renderer::sceneBufferSizes() const {
+    GLint previous = 0;
+    glGetIntegerv(GL_COPY_READ_BUFFER_BINDING, &previous);
+    const auto bytes = [](GLuint buffer) {
+        if (!buffer) return std::size_t(0);
+        glBindBuffer(GL_COPY_READ_BUFFER, buffer);
+        GLint64 size = 0;
+        glGetBufferParameteri64v(GL_COPY_READ_BUFFER, GL_BUFFER_SIZE, &size);
+        return static_cast<std::size_t>(size);
+    };
+    SceneBufferSizes result;
+    // Only the owning mesh has buffer names, even on a shared page.
+    for (const auto& mesh : model_.meshes) result.meshBytes += bytes(mesh.vbo) + bytes(mesh.ebo);
+    if (windowQuads_) result.windowQuadBytes = bytes(windowQuads_->buffer);
+    glBindBuffer(GL_COPY_READ_BUFFER, previous);
+    return result;
 }
 
 void Renderer::bindMeshAttributes(bool byteColors) {
@@ -159,7 +193,7 @@ void Renderer::MeshGPU::drawBound() const {
 
 void Renderer::releaseMeshes(const ModelGPU& model) noexcept {
     for (const auto& mesh : model.meshes) {
-        if (mesh.storage == MeshGPU::Storage::PageMember) continue;
+        if (mesh.storage == MeshGPU::Storage::PageMember || mesh.storage == MeshGPU::Storage::WindowQuads) continue;
         glDeleteVertexArrays(1, &mesh.vao);
         glDeleteBuffers(1, &mesh.vbo);
         glDeleteBuffers(1, &mesh.ebo);

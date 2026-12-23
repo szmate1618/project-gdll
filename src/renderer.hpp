@@ -92,6 +92,8 @@ class DoorLayer;
 class FloorplanLayer;
 class CameraOcclusion;
 class WindowLayer;
+class WindowQuadBuffer;
+struct WindowBuilding;
 class CollisionWorld;
 class SceneryAtlas;
 enum class SceneryStage;
@@ -105,6 +107,7 @@ struct CropRenderer;
 class VegetationCache;
 class TerrainShading;
 enum class TerrainMaterial { Full, Half, Adaptive };
+enum class WindowGeometry { Procedural, Mesh };
 enum class GroundSurface;
 
 struct TreeRenderStats {
@@ -171,7 +174,7 @@ public:
     Renderer(const Model& model, const std::filesystem::path& shaderDirectory,
              const TreeLayer* trees = nullptr, const ZombieLayer* zombies = nullptr,
              const ForestLayer* forests = nullptr, const DogLayer* dogs = nullptr,
-             bool treeWind = false);
+             bool treeWind = false, WindowGeometry windows = WindowGeometry::Procedural);
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
@@ -354,6 +357,11 @@ public:
     Atmosphere cameraAtmosphere() const;
     const VisibilityIndex& cameraBuildingIndex() const { return buildingVisibility_.cameraIndex(); }
     const SceneRenderStats& sceneStats() const { return sceneStats_; }
+    // Diagnostic GL buffer queries for the original scene upload, outside frame timing.
+    struct SceneBufferSizes {
+        std::size_t meshBytes = 0, windowQuadBytes = 0;
+    };
+    SceneBufferSizes sceneBufferSizes() const;
     void setVehicleAssets(const std::filesystem::path& directory, const CollisionWorld* ground = nullptr);
     void setVehicleInstancing(bool enabled) { vehicleInstancing_ = enabled; }
     void setVehicleDistanceDetail(bool enabled) { vehicleDistanceDetail_ = enabled; }
@@ -471,10 +479,10 @@ private:
         glm::vec3 center{0};
         // The first mesh owns all three GL names for a page. Other meshes
         // borrow its VAO and address their own local 16-bit index range.
-        enum class Storage { Standalone, PageOwner, PageMember };
+        enum class Storage { Standalone, PageOwner, PageMember, WindowQuads };
         Storage storage = Storage::Standalone;
         GLint baseVertex = 0;
-        GLuint firstIndex = 0;
+        GLuint firstIndex = 0; // First record for procedural glass.
         void createBuffers();
         void drawBound() const;
     };
@@ -509,7 +517,9 @@ private:
         bool acquire(const ImageData&, const Texture&, GLint format, GLfloat anisotropy, GLuint& binding);
         void releaseFrom(std::size_t first = 0) noexcept;
     };
-    bool drawWindowBuilding(std::size_t draw);
+    std::unique_ptr<WindowQuadBuffer> windowQuads_;
+    const WindowBuilding* modifiedWindowBuilding(std::size_t draw) const;
+    void drawWindowBuilding(const WindowBuilding& building);
     void drawWindowShards(glm::vec3 eye);
     struct WindowMesh { ModelGPU gpu; std::uint64_t revision=0; bool visible=false; };
     std::unordered_map<std::size_t,WindowMesh> windowMeshes_;
@@ -810,6 +820,7 @@ private:
     void setGroundSurface(GroundSurface surface);
     void updateGroundField(glm::vec3 eye);
     void drawSurfaceRegion(std::size_t index, const VisibilityBounds& area, GLint modelLocation);
+    const MeshGPU& applySceneDraw(const DrawGPU& draw);
     const MeshGPU& bindSceneMesh(const DrawGPU& draw);
     void draw(const DrawGPU& draw);
     void drawGrenades(const glm::mat4& projectionView);

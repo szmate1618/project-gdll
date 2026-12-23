@@ -233,6 +233,7 @@ int main(int argc, char** argv) {
     std::optional<std::filesystem::path> cacheProfile;
     bool compareDepth = false, throughput = false, distantCache = false, surfaces = false;
     bool buildingAppearance = false, worldShading = false, water = false;
+    auto windows = viewer::WindowGeometry::Procedural;
     std::vector<char*> positional{argv[0]};
     for (int i=1;i<argc;++i) {
         const std::string arg(argv[i]);
@@ -268,6 +269,7 @@ int main(int argc, char** argv) {
         else if (arg == "--distant-cache") distantCache = true;
         else if (arg == "--surface-buffer") surfaces = true;
         else if (arg == "--building-appearance") buildingAppearance = true;
+        else if (arg == "--mesh-windows") windows = viewer::WindowGeometry::Mesh;
         else if (arg == "--water") water = true;
         else if (arg == "--world-shading-cache") worldShading = true;
         else if (arg == "--1080p") { width = 1920; height = 1080; }
@@ -275,7 +277,7 @@ int main(int argc, char** argv) {
     }
     argc = int(positional.size()); argv = positional.data();
     if (argc < 7 || argc > 11) {
-        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-dense-trees [--tree-wind] [--terrain-walk] | --compare-tree-cards [--gpu-trees] [--tree-wind] | --compare-shrub-cards [--tree-wind] | --compare-gpu-scenery | --compare-depth | --compare-crops | --compare-scrub-clumps [--terrain-walk] | --compare-scrub-near [--compare-scrub-clumps] [--terrain-walk] | --compare-vegetation-cache | --compare-adaptive-terrain [--terrain-walk | --terrain-sweep] | --compare-terrain-order | --compare-terrain-shading | --compare-outdoor | --compare-cached-horizon SETTINGS | --compare-scenery-occlusion SETTINGS] [--turn] [--1080p] [--throughput] [--distant-cache] [--surface-buffer] [--building-appearance] [--world-shading-cache] [--water]\n";
+        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-dense-trees [--tree-wind] [--terrain-walk] | --compare-tree-cards [--gpu-trees] [--tree-wind] | --compare-shrub-cards [--tree-wind] | --compare-gpu-scenery | --compare-depth | --compare-crops | --compare-scrub-clumps [--terrain-walk] | --compare-scrub-near [--compare-scrub-clumps] [--terrain-walk] | --compare-vegetation-cache | --compare-adaptive-terrain [--terrain-walk | --terrain-sweep] | --compare-terrain-order | --compare-terrain-shading | --compare-outdoor | --compare-cached-horizon SETTINGS | --compare-scenery-occlusion SETTINGS] [--turn] [--1080p] [--throughput] [--distant-cache] [--surface-buffer] [--building-appearance] [--mesh-windows] [--world-shading-cache] [--water]\n";
         return 1;
     }
     try {
@@ -351,7 +353,9 @@ int main(int argc, char** argv) {
         // Match the viewer's render-only finishing step after the geometry
         // queries. Keep the original raw-map benchmark comparable by default.
         if (buildingAppearance) viewer::prepareBuildingAppearance(scene);
-        viewer::Renderer renderer(scene, shaders, &trees, nullptr, &forest, nullptr, treeWind);
+        viewer::Renderer renderer(scene, shaders, &trees, nullptr, &forest, nullptr, treeWind, windows);
+        const auto buffers = renderer.sceneBufferSizes();
+        viewer::Renderer::checkErrors("Scene buffer sizes");
         // Keep the original GPU scenery comparison reproducible. The card
         // comparison exercises both CPU and GPU selection with fitted trees.
         if (gpuScenery) renderer.setTreeCardShape(viewer::TreeCardShape::Split);
@@ -399,6 +403,9 @@ int main(int argc, char** argv) {
                  << "\ncompare_outdoor=" << outdoor << "\nturn=" << turn
                  << "\nsurface_buffer=" << surfaces
                  << "\nbuilding_appearance=" << buildingAppearance
+                 << "\nprocedural_windows=" << (windows == viewer::WindowGeometry::Procedural)
+                 << "\nscene_mesh_bytes=" << buffers.meshBytes
+                 << "\nwindow_quad_bytes=" << buffers.windowQuadBytes
                  << "\nworld_shading_cache=" << worldShading
                  << "\ncompare_depth=" << compareDepth << "\nwarmup=" << warmup << "\nprofile_stages=" << profileStages
                  << "\nshader_directory=" << shaders.generic_string()
@@ -434,6 +441,7 @@ int main(int argc, char** argv) {
             if (computeTrees) settings << "sha256 scenery_trees.comp " << viewer::fileSha256(shaders/"scenery_trees.comp") << '\n';
         }
         if (water) settings << "water_sha256=" << viewer::fileSha256(waterPath) << '\n';
+        if (buffers.windowQuadBytes) settings << "sha256 window.vert " << viewer::fileSha256(shaders/"window.vert") << '\n';
         if (fields)
             for (const auto* file : {"crop.vert","scrub_depth.frag"})
                 settings << "sha256 " << file << ' ' << viewer::fileSha256(shaders/file) << '\n';
@@ -782,6 +790,13 @@ int main(int argc, char** argv) {
             } else if (!fields && !terrainOrder && !adaptiveTerrain && !sceneryTrial) {
                 renderer.render(view.camera, 0, {}, 0);
                 renderer.writeScreenshot(output / (view.name + ".ppm"));
+                if (buildingAppearance) {
+                    std::vector<float> depth(width*height);
+                    glReadPixels(0,0,width,height,GL_DEPTH_COMPONENT,GL_FLOAT,depth.data());
+                    settings << "depth_sha256 " << view.name << ' ' << viewer::dataSha256({
+                        reinterpret_cast<const char*>(depth.data()), depth.size()*sizeof(float)}) << '\n';
+                    viewer::Renderer::checkErrors("Building depth capture");
+                }
             }
             // Clear the borrowed pointer before destroying this view's car.
             renderer.updateVehicles(emptyCars);

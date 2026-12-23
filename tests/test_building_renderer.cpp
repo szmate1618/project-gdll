@@ -6,6 +6,7 @@
 #include "window_fixture.hpp"
 #include "collision_world.hpp"
 #include "window_layer.hpp"
+#include "window_quads.hpp"
 
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -756,6 +757,85 @@ void checkSceneOrdering() {
     }
 }
 
+void checkWindowQuads() {
+    viewer::Model model;
+    viewer::Material glass;
+    glass.alphaMode = "BLEND";
+    glass.doubleSided = true;
+    glass.baseColorTexture = 0;
+    model.materials.push_back(glass);
+    model.textures.push_back({0});
+    model.images.push_back({2, 2, {225,40,55,120, 25,50,175,170, 170,255,170,80, 110,70,50,220}});
+    for (int i = 0; i < 3; ++i) {
+        card(model, {float(i-1),3,float(i-9)}, {3,3}, 0);
+        model.draws.back().name = "building_" + std::to_string(i) + "_windows";
+        auto& mesh = model.primitives.back();
+        mesh.vertices[1].uv = {1,0};
+        mesh.vertices[2].uv = {1,1};
+        mesh.vertices[3].uv = {0,1};
+    }
+    // Alternate diagonal, two instances and a reflected node. The second
+    // building must switch back to ordinary glass between procedural draws.
+    auto& pair = model.primitives.front();
+    auto second = pair.vertices;
+    for (auto v : second) {
+        v.position.x -= 3;
+        pair.vertices.push_back(v);
+    }
+    pair.indices.insert(pair.indices.end(), {7,6,5, 5,4,7});
+    model.draws.front().transform[0][0] = -1;
+    model.primitives[1].vertices.back().uv.y = .75f;
+    // Z-up source, diagonal wall, tilted into runtime coordinates by the node.
+    for (auto& v : model.primitives.back().vertices) {
+        v.position = {v.position.x, -v.position.z + .2f*v.position.x, v.position.y};
+        v.normal = glm::normalize(glm::vec3(.2f,-1,0));
+    }
+    model.draws.back().transform = glm::rotate(glm::mat4(1), glm::radians(-90.f), glm::vec3(1,0,0));
+
+    std::vector<viewer::WindowQuad> records;
+    require(viewer::appendWindowQuads(pair, records) && records.size() == 2, "Two window records expected");
+    const auto reject = [&](const viewer::Primitive& input) {
+        require(!viewer::appendWindowQuads(input, records) && records.size() == 2,
+                "Unsupported second panel must roll back only this draw");
+    };
+    auto invalid = pair;
+    invalid.vertices.back().color.r = .9f;
+    reject(invalid);
+    invalid = pair;
+    invalid.vertices.back().position.x += .25f;
+    reject(invalid);
+    invalid = pair;
+    invalid.vertices.back().normal = {1,0,0};
+    reject(invalid);
+    invalid = pair;
+    invalid.indices.back() = 99;
+    reject(invalid);
+    invalid.indices.pop_back();
+    reject(invalid);
+
+    viewer::Renderer original(model, VIEWER_SHADER_DIR, nullptr, nullptr, nullptr, nullptr,
+                              false, viewer::WindowGeometry::Mesh);
+    viewer::Renderer procedural(model, VIEWER_SHADER_DIR);
+    const auto before = original.sceneBufferSizes(), after = procedural.sceneBufferSizes();
+    require(before.windowQuadBytes == 0 && after.windowQuadBytes == 3*36 &&
+            before.meshBytes - after.meshBytes == 12*sizeof(viewer::Vertex) + 18*sizeof(std::uint16_t),
+            "Procedural glass must replace its vertex and index ranges, keeping only the fallback");
+    viewer::Camera camera;
+    camera.setPosition({0,3,0});
+    camera.setOrientation(-90,0);
+    const auto image = [&](viewer::Renderer& renderer, bool night) {
+        renderer.setNight(night);
+        renderer.resize(width,height);
+        renderer.render(camera);
+        require(renderer.sceneStats().drawCalls == 3, "Window draw order fixture was culled or split");
+        return colorPixels();
+    };
+    for (bool night : {false,true,false})
+        require(image(original,night) == image(procedural,night),
+                "Window instancing changed the blended frame, orientation, UVs or lighting");
+    viewer::Renderer::checkErrors("procedural glass");
+}
+
 void checkWindowLeaves(const std::filesystem::path& capture) {
     auto model=window_fixture::house();
     viewer::DoorLayer doors(viewer::prepareDoorPanels(model),std::make_shared<viewer::PhysicsWorld>());
@@ -763,6 +843,7 @@ void checkWindowLeaves(const std::filesystem::path& capture) {
     world.enableWindows(model);
     viewer::prepareBuildingAppearance(model);
     viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+    require(renderer.sceneBufferSizes().windowQuadBytes == 4*36, "Intact windows must use the compact buffer");
     renderer.setShadows(false);
     renderer.setGroundFog(false);
     renderer.setHaze(false);
@@ -877,6 +958,7 @@ int main(int argc, char** argv) {
         checkRailingMask();
         checkBuildingSourcePages();
         checkBuildingAppearance();
+        checkWindowQuads();
         checkSceneOrdering();
         checkWindowLeaves(argc >= 2 ? std::filesystem::path(argv[argc-1]) : std::filesystem::path{});
         checkHingedDoor(argc == 3 ? std::filesystem::path(std::string(argv[2]) + ".hinge.ppm") : std::filesystem::path{});
