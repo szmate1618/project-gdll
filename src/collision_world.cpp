@@ -353,12 +353,12 @@ struct CollisionWorld::Impl {
         return visit(t);
     }
     template<class Visitor>
-    bool visitSashes(const Bounds& region, Visitor visit, bool swungOnly=false) const {
+    bool visitSashes(const Bounds& region, Visitor visit, bool swungOnly=false, std::uint32_t omit=UINT32_MAX) const {
         if (windows && windows->hasCutouts()) {
             const auto ids=swungOnly ? windows->nearbySwung(region.low,region.high)
                                      : windows->nearby(region.low,region.high);
             for (auto id:ids) {
-                if (!windows->active(windows->building(id))) continue;
+                if (id==omit || !windows->active(windows->building(id))) continue;
                 for (const auto& box:windows->colliders(id)) {
                     // The grid covers the whole swing. Test each actual rail
                     // before sending it to the convex contact solver.
@@ -860,11 +860,28 @@ std::vector<Contact> CollisionWorld::contacts(glm::vec3 feet, float radius, floa
 }
 
 std::vector<Contact> CollisionWorld::contacts(const CollisionBox& box, float skin, ContactPolicy policy) const {
+    return boxContacts(box,skin,policy,{});
+}
+
+bool CollisionWorld::panelBlocked(const CollisionBox& box, MovingPanel moving) const {
+    const auto hits = boxContacts(box,0,ContactPolicy::player,moving);
+    return !hits.empty() && hits.front().depth > .002f;
+}
+
+std::vector<Contact> CollisionWorld::boxContacts(const CollisionBox& box, float skin, ContactPolicy policy,
+                                                  MovingPanel moving) const {
     std::vector<Contact> result;
     if (!validCollisionBox(box) || !std::isfinite(skin) || skin < 0) return result;
     const auto bounds = collisionBoxBounds(box, skin);
     Bounds region; region.include(bounds.first); region.include(bounds.second);
     const auto contactTriangle=[&](const Triangle& triangle) {
+        // A latched pane still belongs to the solid wall. Ignore just its
+        // mounting plane when probing the first few degrees of travel.
+        if (moving.window != UINT32_MAX && impl_->wall(triangle)==windows()->building(moving.window).wall) {
+            const auto& w=windows()->opening(moving.window);
+            if (std::abs(glm::dot(w.outward(),triangle.normal))>.999f &&
+                std::abs(glm::dot(w.outward(),triangle.a-w.center))<.025f) return true;
+        }
         auto contact = collisionBoxTriangleContact(box, {triangle.a, triangle.b, triangle.c}, skin);
         if (!contact) return true;
         const auto groundNormal = triangle.normal.y < 0 ? -triangle.normal : triangle.normal;
@@ -878,7 +895,7 @@ std::vector<Contact> CollisionWorld::contacts(const CollisionBox& box, float ski
     impl_->visitSashes(region,[&](const CollisionBox& obstacle) {
         if (auto c=collisionBoxContact(box,obstacle,skin)) result.push_back(*c);
         return true;
-    });
+    },false,moving.window);
     impl_->visitTrunksIndexed(region, [&](std::uint32_t, const TrunkCollider& trunk) {
         const auto contact = collisionBoxCapsuleContact(box,
             trunk.base + glm::vec3(0, trunk.radius, 0),
@@ -892,13 +909,14 @@ std::vector<Contact> CollisionWorld::contacts(const CollisionBox& box, float ski
     }
     if (impl_->doors) {
         for (const auto& door : impl_->doors->colliders(bounds.first, bounds.second)) {
+            if (door.door == moving.door) continue;
             auto contact = collisionBoxContact(box, {door.center, door.halfExtents, door.rotation}, skin);
             if (contact) { contact->door = true; result.push_back(*contact); }
         }
     }
     for (const auto* boxes : impl_->boxLayers())
         if (boxes) boxes->appendContacts(box, skin, result);
-    if (impl_->vehicles && policy != ContactPolicy::seatedLean) impl_->vehicles->appendContacts(box, skin, result);
+    if (impl_->vehicles && policy != ContactPolicy::seatedLean) impl_->vehicles->appendContacts(box,skin,result,moving.car);
     if ((policy == ContactPolicy::player || policy == ContactPolicy::zombie) && impl_->characters.box)
         impl_->characters.box(impl_->characters.context, box, skin, policy,
             {&result, [](void* target, const Contact& contact) {

@@ -819,7 +819,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 119. Rebuild both client and server together.
+The current wire protocol is version 120. Rebuild both client and server together.
 Vehicle updates include the position of each opening panel and the broken panes.
 Cars with the original closed, intact body omit this extra payload.
 Movement checkpoints carry swimming state, breath, time toward the next
@@ -970,6 +970,11 @@ Holding **Alt** on foot temporarily enables Object handling without changing the
 equipped weapon. The weapon lowers while Alt is held. Releasing Alt cancels the
 grip/charge and restores weapon controls; held mouse buttons must be released
 before firing again. In any vehicle seat, Alt toggles first/third-person view.
+
+Aim at a door or window within 1.5 m and press **Enter** or **keypad Enter**.
+The server opens the leaf if it's less than 45° open and closes it otherwise.
+Another player's grip takes priority. A fully closed window only opens from
+inside. The server checks obstacles as the panel moves.
 
 **Object handling** is the default skill in hotbar slot **0**. Hold left mouse to grab
 one nearby door, window leaf or prop. Only someone indoors can unlatch a
@@ -1132,14 +1137,22 @@ when running separate clients and a server, pass it to all of them so their
 scene fingerprints match.
 If the sidecar is absent, the server places one random shared car near the initial
 spawn when clear supported terrain is available within 25 m. An empty sidecar
-suppresses this fallback. Open a door or lid, release it and
+suppresses this fallback. Aim at a painted door or luggage lid within 1.8 m
+and press **Enter** to climb in. The door closes after you sit down. The
+trunk lid stays open after you climb in. You can also open a door or lid, release it and
 [walk into the opening](../docs/VIEWER.md#prototype-vehicles). The server
 checks the approach, reserves the seat or luggage space during the climb
 and sends the crossing and driving state to all clients. Hold **Ctrl** to
 reach a rear seat through a front door on a two-door car.
 
-In the front-left seat, **Enter** starts or stops driving. WASD drives and
-Space brakes. Stop driving and release the movement keys. Move toward your
+In the front-left seat, look forward and press **Enter** to drive. WASD drives and
+Space brakes. While driving, **Enter** always stops driving first. Once stopped,
+aim at your door and press **Enter** to climb out and close it. From the trunk,
+press **Enter** to get out and close the lid. Aim at a side window from inside
+and press **Enter** to lower or raise the glass. Aim at its fully raised position
+even when the glass is down.
+
+For manual control, stop driving and release the movement keys. Move toward your
 door to push it open and climb out. Face the opening and hold **S** to close
 it. Move across your row to change seats, then release and move again to
 get out on that side. The server reserves both seats during the transfer.

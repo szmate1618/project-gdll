@@ -25,7 +25,7 @@ void constrainArenaCommand(Command& command, bool canAct) {
     command.crafting=command.objectHandling=command.flashlight=command.reload=false;
     command.interactionDirection.reset();
     command.gripScroll=0;
-    command.preserveEquippedSlot=command.toggleDriving=false;
+    command.preserveEquippedSlot=command.contextAction=false;
     if (!canAct) {
         command.left=command.right=command.throwHeld=false;
         command.drag={};

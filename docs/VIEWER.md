@@ -3023,7 +3023,14 @@ This fallback type uses the same fixed seed. For six nearby parked cars and a
 Use `--no-cars` to disable both the parked population and the fallback car
 for performance comparisons.
 
-On foot, hold **Alt** or select **Object handling** (default slot **0**).
+On foot, aim at a painted door or luggage lid within 1.8 m of a stopped
+vehicle and press **Enter** once. The player steps clear of the door,
+opens it, climbs into the corresponding seat and pulls the door shut.
+Hold **Ctrl** when pressing Enter for the rear seat in a two-door car.
+Entering the trunk **leaves the lid open**. The player stays outside if
+the seat is taken, the panel can't open far enough or the route is blocked.
+
+For manual control, hold **Alt** or select **Object handling** (default slot **0**).
 Stand within 1.8 m of a stopped or slow car, point at the part you want and
 hold the **left mouse button**. Release it to leave the part where it is.
 
@@ -3058,7 +3065,7 @@ The chassis still supports players and props. A player climbing through an open 
 can cross that part of the shell. The moving leaf, nearby cars, walls and
 props still block the path.
 
-**Getting in.** In walking mode, open a door wide, release it and walk into
+**Walking in.** In walking mode, open a door wide, release it and walk into
 the opening. Keep moving inward for about a quarter of a second. Walking
 past the door or tapping a movement key leaves you on foot. You can also
 strafe into the opening. The car must be nearly stationary, the route clear
@@ -3067,12 +3074,21 @@ rear seat on that side. At an open luggage lid, walk in to tuck into the
 trunk. The player crouches under tall hatches and lies prone in smaller boots.
 This position travels with the car and has no driving controls.
 
-**Getting out.** If you're driving, press **Enter** to release the controls.
-Let the car settle, release the movement keys, then move toward your door
+**Getting out.** While driving, **Enter** always releases the controls first.
+Once the car settles, aim at the painted part of your door and press **Enter**
+to open it, climb out and close it. In the trunk, press **Enter** to climb
+out and close the lid. A closed lid opens first.
+
+For a manual exit, release the movement keys, then move toward your door
 as you would when walking in. Face it and hold **W**, or strafe toward it.
 After about a quarter of a second you start pushing the door open. Keep
 moving to climb out. To pull the door shut, face the opening and hold **S**.
 In the trunk, move toward the lid to get out or away from it to close it.
+
+**Side windows.** From a seat, aim where the fully raised side glass would
+be and press **Enter** to lower or raise it. This works even when the
+crosshair points through the empty space above the lowered glass. The door
+stays put. Broken panes stay broken.
 
 **Changing seats.** Move toward the free seat across your row. For example,
 when facing forward in the driver's seat, hold **A** to get out or **D**
@@ -3094,7 +3110,7 @@ to crawl out low. A crossing stops if the car moves or the landing becomes
 blocked. In deep water you can [swim out](#driving-and-escaping-in-water)
 while the car drifts.
 
-**Driving.** In the front-left seat press **Enter** to start driving. Press
+**Driving.** In the front-left seat look forward and press **Enter** to start driving. Press
 it again to apply the brakes and stay seated. Stop driving before climbing
 out. Passengers have no control over the car.
 See [vehicle definitions](../vehicles/README.md) for the per-type TOML fields.
@@ -3490,7 +3506,10 @@ fires. Seated lean ignores vehicle hull collision.
 | S + Space while hanging | Jump away from the wall |
 | S or Left Ctrl while hanging | Let go and fall |
 | Walk into open door or luggage space | Climb inside. Hold Ctrl for a rear seat in a two-door car |
-| Enter in driver seat | Start or stop driving while staying seated |
+| Enter or keypad Enter on foot | Open or close a building door or window, or board through a vehicle door or lid |
+| Enter while seated | Aim at your door to exit, or at the full side window to raise or lower the glass |
+| Enter in trunk | Climb out and close the lid |
+| Enter in driver seat | Look forward to start driving. While driving, stop and stay seated regardless of aim |
 | Move toward your door or trunk lid | Push it open and keep moving to climb out |
 | Face your open door and hold S | Pull the door shut |
 | Move toward the other seat in your row | Change seats if the seat is free |
@@ -3518,7 +3537,13 @@ limited to avoid flipping the camera. The camera initially frames the imported
 scene's transformed bounds, including scenes away from the origin, and chooses
 a movement speed based on scene size.
 
-Select the **Object handling** skill (default hotbar slot **0**), then aim the
+Aim at a building door or window leaf within 1.5 m and press **Enter** or
+**keypad Enter** once. The leaf opens if it's less than 45° open and closes
+otherwise. Aim at the moving panel itself. Obstructions can stop the swing,
+and other players retain control of leaves they are holding. A fully closed
+window can only be opened from indoors. Either side can move an ajar window.
+
+For manual control, select the **Object handling** skill (default hotbar slot **0**), then aim the
 center crosshair at a door within 1.5 m and hold the left mouse button.
 Release left mouse to let go; right click can also drop the grip. Walls and
 solid trunks block the grab. The selected

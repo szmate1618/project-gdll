@@ -30,7 +30,7 @@ const viewer::VehicleAccess& VehicleSeats::access(std::uint32_t player) const {
     return access_.at(player);
 }
 bool VehicleSeats::move(std::uint32_t player, float dt, const Command& command,
-                        viewer::FPSController& controller, viewer::Camera& camera, bool allowEntry) {
+                        viewer::FPSController& controller, viewer::Camera& camera, bool allowEntry, viewer::VehicleUse& use) {
     auto& motion = access_[player];
     auto& cars = *scene_.vehicles;
     const auto occupied = occupants_.find(player);
@@ -48,16 +48,16 @@ bool VehicleSeats::move(std::uint32_t player, float dt, const Command& command,
     };
     if (occupied == occupants_.end()) {
         const auto place = motion.board(dt,cars,*scene_.collision,controller,
-            allowEntry ? command.movement : viewer::FPSInput{},available);
+            allowEntry ? command.movement : viewer::FPSInput{},available,&use);
         if (!place) return false;
         occupants_.emplace(player,*place);
         updateSeat(player,controller,camera);
         return true;
     }
     auto& place = occupied->second;
-    if (command.toggleDriving) motion.toggleDriving(cars,place);
-    if (command.punchWindow) motion.punchWindow(cars,place,*scene_.collision,camera.direction());
-    const auto exit = motion.update(dt,cars,place,*scene_.collision,controller,command.movement,available);
+    if (command.punchWindow && !use.toggleDriving && use.kind == viewer::VehicleUse::none)
+        motion.punchWindow(cars,place,*scene_.collision,camera.direction());
+    const auto exit = motion.update(dt,cars,place,*scene_.collision,controller,command.movement,available,&use);
     if (!exit) return false;
     controller.restoreMovement(*exit);
     leave(player);

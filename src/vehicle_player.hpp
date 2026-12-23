@@ -33,7 +33,7 @@ public:
     bool thirdPerson() const { return thirdPerson_; }
     // Only first-person occupants use the cabin waterline instead of the lake.
     std::optional<float> cameraWaterDepth(const VehicleLayer& cars) const;
-    std::string exitPrompt(const VehicleLayer& cars) const;
+    std::string exitPrompt(const VehicleLayer& cars, const Camera& view, const CollisionWorld& world) const;
     bool climbing() const { return access_.climb.has_value(); }
     bool busy() const { return climbing() || access_.strike.has_value(); }
     const VehicleAccess& access() const { return access_; }
@@ -41,7 +41,8 @@ public:
     bool punchWindow(const VehicleLayer& cars, const CollisionWorld& world, glm::vec3 aim);
     bool toggleDriving(VehicleLayer& cars) { return car_ && access_.toggleDriving(cars,{*car_,seat_}); }
     const char* status() const;
-    bool move(float dt, const FPSInput& input, VehicleLayer& cars, CameraRig& rig, const CollisionWorld& world);
+    bool move(float dt, const FPSInput& input, VehicleLayer& cars, CameraRig& rig, const CollisionWorld& world,
+              VehicleUse* use = nullptr);
     bool toggleThirdPerson(const VehicleLayer& cars, Camera& camera, const CollisionWorld& world);
     void updateCamera(const VehicleLayer& cars, Camera& camera, const CollisionWorld& world);
     void updateLean(float dt, float requested, const VehicleLayer& cars, Camera& camera, const CollisionWorld& world);

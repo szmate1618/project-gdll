@@ -56,6 +56,25 @@ bool tryMoveVehiclePanel(VehicleLayer& cars, const CollisionWorld& world, std::s
             const auto edge = part==VehiclePart::Trunk ? leaf->point(t,0) : leaf->point(1,t);
             if (!world.lineOfSight(point(start,edge),point(end,edge))) return false;
         }
+        // A neighboring car can block the middle of the panel without
+        // intercepting a free-edge sight ray. Sweep the lower door solid
+        // (the upper paint mask can extend beyond the roof in a rollover)
+        // or both surfaces of the luggage lid.
+        const int from = state.travel[partIndex(part)];
+        const int steps = (std::abs(travel-from)+4)/5;
+        for (int i=1;i<=steps;++i) {
+            next.travel[partIndex(part)] = std::uint8_t(from+(travel-from)*i/steps);
+            for (const auto& area : layout.areas) {
+                if (area.part != part) continue;
+                const auto posed = layout.posed(area,next);
+                const auto axes = glm::mat3(glm::normalize(posed.across),glm::normalize(posed.up),posed.normal());
+                const CollisionBox panel{box.center+box.rotation*posed.point(.5f,.5f),
+                    {.5f*glm::length(posed.across),.5f*glm::length(posed.up),.025f},
+                    box.rotation*glm::quat_cast(axes)};
+                if (world.panelBlocked(panel,{SIZE_MAX,UINT32_MAX,car})) return false;
+                if (part != VehiclePart::Trunk) break;
+            }
+        }
     }
     cars.movePanel(car,part,travel);
     return true;

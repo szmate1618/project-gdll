@@ -243,9 +243,7 @@ void retiredBoxes(Scene& scene, const Options& options) {
     require(client.boxes->count() == 3 && client.boxes->active(2) && !client.boxes->active(0),
             "Later snapshots must not resurrect retired bodies or shift IDs");
 }
-void windowCommands(Options options) {
-    options.cars=false;
-    Scene scene(options);
+void installHouse(Scene& scene) {
     scene.floorplans.reset();
     scene.collision.reset();
     scene.model=window_fixture::house();
@@ -253,6 +251,49 @@ void windowCommands(Options options) {
     scene.collision=std::make_unique<viewer::CollisionWorld>(scene.model,std::vector<viewer::TrunkCollider>{},scene.doors.get());
     scene.collision->enableWindows(scene.model);
     scene.floorplans=std::make_unique<viewer::FloorplanLayer>(scene.model,*scene.doors,*scene.collision);
+}
+void doorCommands(Options options) {
+    options.cars=false;
+    Scene scene(options);
+    installHouse(scene);
+    scene.spawnEye={0,1.7f,7.3f};
+    World world(scene);
+    const auto outside=world.join();
+    const auto inside=world.join();
+    auto& indoor=const_cast<ServerPlayer&>(world.players().at(inside));
+    indoor.controller.teleport({0,.05f,5});
+    for (int i=0;i<6;++i) world.step();
+    Command grip;
+    grip.objectHandling=true;
+    grip.movement.yawDegrees=90;
+    const auto hold=[&](bool down) {
+        ++grip.sequence;
+        grip.left=down;
+        world.submit(inside,Commands{{grip}});
+        world.step();
+    };
+    hold(false);
+    hold(true);
+    require(indoor.interaction.grabbedDoor()==1,"Server door grab fixture failed");
+    Command press;
+    press.movement.yawDegrees=-90;
+    press.contextAction=true;
+    press.sequence=1;
+    world.submit(outside,Commands{{press}});
+    for (int i=0;i<10;++i) hold(true);
+    require(std::abs(scene.doors->angle(1))<.02f,"Enter took control from another player's grip");
+    hold(false);
+    for (int i=0;i<15;++i) world.step();
+    require(std::abs(scene.doors->angle(1))<.02f,"A blocked press was replayed after release");
+    ++press.sequence;
+    world.submit(outside,Commands{{press,press}});
+    for (int i=0;i<100;++i) world.step();
+    require(scene.doors->angle(1)>1.45f,"Enter did not open released door exactly once");
+}
+void windowCommands(Options options) {
+    options.cars=false;
+    Scene scene(options);
+    installHouse(scene);
     const auto& layer=*scene.collision->windows();
     scene.spawnEye=layer.leaf(4).center+glm::vec3(0,.2f,1);
     World world(scene);
@@ -302,6 +343,14 @@ void windowCommands(Options options) {
     require(actor!=snapshot.players.end() && actor->grip && actor->grip->space==PlayerGrip::Space::World &&
             contact && glm::distance(actor->grip->point,*contact)<.001f,
             "The client's hand needs the live point on the moving sash");
+    command.left=false;
+    command.drag={};
+    send();
+    command.objectHandling=false;
+    command.contextAction=true;
+    send();
+    for (int i=0;i<45;++i) world.step();
+    require(layer.state(5).angle==9000 && !layer.state(4).angle,"Enter failed to finish opening a released sash");
 }
 void windows(const Options& options) {
     Scene host(options), client(options);
@@ -418,7 +467,7 @@ int main(int argc, char** argv) {
         if (argc != 2) throw std::runtime_error("Test asset argument missing");
         staggeredSnapshots(); pacedSnapshots(); poseProtocol();
         Options options; options.map = argv[1]; options.trees = options.forests = false; options.zombieCount = 0;
-        windowCommands(options); windows(options);
+        doorCommands(options); windowCommands(options); windows(options);
         Scene scene(options); retiredBoxes(scene, options);
         for (const auto kind : {PhysicalPose::corpse, PhysicalPose::blast, PhysicalPose::vehicle, PhysicalPose::attack})
             poseCadence(scene, kind);

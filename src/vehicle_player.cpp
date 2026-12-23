@@ -1,5 +1,6 @@
 #include "vehicle_player.hpp"
 #include "vehicle_escape.hpp"
+#include "context_action.hpp"
 #include "physics_scene.hpp"
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
@@ -141,7 +142,7 @@ const char* VehiclePlayer::status() const {
     if (seat_ == vehicleTrunk) return "TRUNK";
     return seat_ == 0 ? "DRIVER SEAT" : "PASSENGER";
 }
-std::string VehiclePlayer::exitPrompt(const VehicleLayer& cars) const {
+std::string VehiclePlayer::exitPrompt(const VehicleLayer& cars, const Camera& view, const CollisionWorld& world) const {
     const auto pose = cars.pose(car_.value());
     const auto water = pose.water;
     std::string status;
@@ -152,23 +153,29 @@ std::string VehiclePlayer::exitPrompt(const VehicleLayer& cars) const {
     if (climbing()) return access_.climb->exiting ? "Climbing out" : "Climbing in";
     if (driving()) return status + "Enter to stop driving / Space to brake / Alt for camera";
     if (water.fill > 0) return status + "Move toward a side to swim out";
-    if (seat_ == 0) status += "Enter to drive / ";
     const VehicleSeatRef place{*car_,seat_};
+    auto aim = view;
+    aim.setPosition(eyePosition(cars));
+    const auto action = seatAction(aim,world,place,false);
+    if (action.kind == VehicleUse::lower) return status+"Enter to lower window / F to punch";
+    if (action.kind == VehicleUse::raise) return status+"Enter to raise window";
+    if (action.kind == VehicleUse::exit && seat_ != vehicleTrunk) return status+"Enter to climb out and close door";
+    if (action.toggleDriving) status += "Enter to drive / ";
     const auto part = vehicleOpening(cars.panelLayout(*car_),seat_);
     const auto travel = cars.panels(*car_).travel[partIndex(part)];
     if (part == VehiclePart::Trunk)
-        return status + (travel ? "Move toward lid to exit or away to close" : "Move toward lid to open and exit");
+        return status + (travel ? "Enter to climb out / Move away from lid to close" : "Enter to open lid and climb out");
     const auto side = pose.chassis.rotation*glm::vec3(seat_%2 ? 1 : -1,0,0);
     if (std::abs(side.y) > .7f) {
         if (thirdPerson_) return status + "Alt for first person / Look up and move forward";
         status += side.y < 0 ? "Look up and hold W to change seats" : "Look up and hold W to climb out";
-    } else status += "Move toward your door or a free seat";
+    } else status += "Aim at your door and press Enter to exit";
     if (vehicleEscapeOpen(cars,place,VehicleRoute::endWindow))
         return status + (seat_ < 2 ? " / Move through windshield" : " / Move through rear glass");
     if (vehicleOpeningClear(cars,place)) return status + " / Face door and hold S to close";
     if (cars.panels(*car_).brokenPane(VehiclePart(partIndex(VehiclePart::LeftGlass)+seat_)))
         return status + " / Move through broken window";
-    return status + (thirdPerson_ ? " / Alt for first person" : " / Aim at glass and press F to punch");
+    return status + (thirdPerson_ ? " / Alt for first person" : " / Aim at side glass for window");
 }
 
 std::optional<float> VehiclePlayer::cameraWaterDepth(const VehicleLayer& cars) const {
@@ -218,10 +225,11 @@ std::optional<FPSState> VehiclePlayer::traversalPose(const VehicleLayer& cars) c
     if (!car_ || !climbing() || !access_.climb->emergency()) return {};
     return vehicleTraversalPose(cars,{*car_,seat_},*access_.climb);
 }
-bool VehiclePlayer::move(float dt, const FPSInput& input, VehicleLayer& cars, CameraRig& rig, const CollisionWorld& world) {
+bool VehiclePlayer::move(float dt, const FPSInput& input, VehicleLayer& cars, CameraRig& rig, const CollisionWorld& world,
+                         VehicleUse* use) {
     if (!car_) {
         if (!rig.walking()) return false;
-        const auto place = access_.board(dt,cars,world,rig.player(),input);
+        const auto place = access_.board(dt,cars,world,rig.player(),input,{},use);
         if (!place) return false;
         rig.enterFreeFly();
         followCar(place->car,cars,rig.camera(),place->seat,access_.climb,false);
@@ -229,7 +237,7 @@ bool VehiclePlayer::move(float dt, const FPSInput& input, VehicleLayer& cars, Ca
         return true;
     }
     VehicleSeatRef place{*car_,seat_};
-    const auto exit = access_.update(dt,cars,place,world,rig.player(),input);
+    const auto exit = access_.update(dt,cars,place,world,rig.player(),input,{},use);
     seat_ = place.seat;
     if (exit) {
         if (driving()) cars.setDriven(*car_,false);

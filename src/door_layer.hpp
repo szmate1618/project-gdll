@@ -52,6 +52,8 @@ public:
     // Force applies to the next physics step; continuous force must be reapplied.
     void applyForce(std::size_t door, glm::vec3 force, glm::vec3 point);
     void applyImpulse(std::size_t door, glm::vec3 impulse, glm::vec3 point);
+    // Bounded hinge assistance in radians/s for the next fixed solve only.
+    void swing(std::size_t door, float radiansPerSecond);
     float angle(std::size_t door) const; // Radians: zero closed, positive outward.
     glm::mat4 transform(std::size_t door) const;
     // Apply a server angle without advancing local physics; radians, positive outward.

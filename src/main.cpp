@@ -28,6 +28,7 @@
 #include "window_layer.hpp"
 #include "window_save.hpp"
 #include "player_interaction.hpp"
+#include "context_action.hpp"
 #include "interaction_camera.hpp"
 #include "hand_inventory.hpp"
 #include "physics_world.hpp"
@@ -748,6 +749,8 @@ struct AppState {
     viewer::CameraRig rig;
     viewer::Renderer* renderer = nullptr; // Borrowed displayed poses for chase-camera aim.
     viewer::PlayerInteraction interaction;
+    viewer::ContextAction context;
+    bool enterQueued = false;
     viewer::Weapons weapons{VIEWER_WEAPON_CONFIGS, VIEWER_INVENTORY, true};
     viewer::PlayerInventory inventory = viewer::loadPlayerInventory(std::filesystem::path(VIEWER_INVENTORY).parent_path());
     viewer::HandInventory handInventory{inventory};
@@ -853,6 +856,7 @@ void captureMouse(GLFWwindow* window, bool captured) {
     app.equipmentCursor = false;
     app.capture = captured;
     if (!captured) {
+        app.enterQueued = false;
         if (app.groundItems) app.handInventory.release(app.interaction, *app.groundItems, app.weapons);
         else app.interaction.cancel();
         app.weapons.cancelTrigger();
@@ -882,6 +886,7 @@ void showHudScreen(GLFWwindow* window, viewer::HudScreen screen) {
         app.craftingHandling = preserveGrip && holding;
     }
     app.hudScreen = screen;
+    app.enterQueued = false;
     app.interaction.setCraftingMode(screen == viewer::HudScreen::Crafting,app.groundItems);
     if (app.interaction.takeNailDriven() && app.groundItems)
         app.handInventory.finishCraftingPlacement(app.interaction,*app.groundItems,app.weapons);
@@ -956,6 +961,7 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int) {
         return;
     }
     if (key == GLFW_KEY_TAB) {
+        app.enterQueued = false;
         app.equipmentCursor = app.capture; app.capture = !app.capture;
         app.firstMouse = true; app.actionSelection.close(); app.weapons.cancelTrigger();
         if (!app.hidden) glfwSetInputMode(window, GLFW_CURSOR, app.capture && !app.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
@@ -966,8 +972,8 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int) {
         std::cout << "Distant scenery cache: " << (app.distantSceneCache ? "on" : "off") << '\n';
         return;
     }
-    if (key == GLFW_KEY_ENTER && app.cars && app.capture) {
-        app.driver.toggleDriving(*app.cars);
+    if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) {
+        if (app.capture && !app.driver.busy() && !app.actionSelection.open()) app.enterQueued = true;
         return;
     }
     if (key == GLFW_KEY_F && app.driver.occupied() && app.capture && app.cars && app.vitals.health() > 0 &&
@@ -1312,6 +1318,8 @@ void moveCamera(AppState& app, float dt) {
     if (app.hudScreen != viewer::HudScreen::Crafting && !app.interaction.grabbing() && !app.handInventory.active())
         app.craftingHandling = false;
     if (app.sleepPlan && app.sleepPlan->state().asleep(1)) {
+        app.enterQueued = false;
+        app.context = {};
         app.rig.restSleeping(dt);
         app.playerVelocity = {};
         return;
@@ -1320,15 +1328,29 @@ void moveCamera(AppState& app, float dt) {
     const auto held = [&](int key) { return app.keys[static_cast<std::size_t>(key)] ? 1.0f : 0.0f; };
     const float lean = app.capture && viewer::hudShowsGameplay(app.hudScreen) ? held(GLFW_KEY_E) - held(GLFW_KEY_Q) : 0;
     viewer::FPSInput vehicleInput;
+    vehicleInput.yawDegrees = app.rig.camera().yawDegrees();
+    vehicleInput.pitchDegrees = app.rig.camera().pitchDegrees();
     if (app.capture && viewer::hudShowsGameplay(app.hudScreen) && !app.interaction.grabbing() && !app.handInventory.active()) {
         vehicleInput.forward = held(GLFW_KEY_W) - held(GLFW_KEY_S);
         vehicleInput.right = held(GLFW_KEY_D) - held(GLFW_KEY_A);
-        vehicleInput.yawDegrees = app.rig.camera().yawDegrees();
-        vehicleInput.pitchDegrees = app.rig.camera().pitchDegrees();
         vehicleInput.jump = app.keys[GLFW_KEY_SPACE];
         vehicleInput.crouch = app.keys[GLFW_KEY_LEFT_CONTROL] || app.keys[GLFW_KEY_RIGHT_CONTROL];
     }
-    if (app.cars && app.driver.move(dt,vehicleInput,*app.cars,app.rig,app.world)) {
+    if (app.doors && (app.rig.walking() || app.driver.occupied()) && app.vitals.health() > 0 &&
+        !app.handInventory.active() && !app.rig.player().movementState().vault) {
+        std::optional<viewer::VehicleSeatRef> seat;
+        auto camera = app.rig.camera();
+        if (const auto car = app.driver.car()) {
+            seat = {*car,app.driver.seat()};
+            camera.setPosition(app.driver.eyePosition(*app.cars));
+        }
+        const auto latch = app.context.update(dt,app.enterQueued && app.capture && !app.driver.busy() &&
+            app.hudScreen == viewer::HudScreen::Gameplay,camera,*app.doors,app.world,app.interaction,vehicleInput.crouch,
+            seat,app.driver.driving());
+        if (latch && app.audio) app.audio->grabDoor(*app.doors,*latch);
+    } else app.context = {};
+    app.enterQueued = false;
+    if (app.cars && app.driver.move(dt,vehicleInput,*app.cars,app.rig,app.world,&app.context.vehicle)) {
         app.weapons.cancelTrigger(); app.interaction.cancel(); app.proneToggleQueued = false;
         app.playerVelocity = {};
         while (app.rig.camera().viewMode() != viewer::Camera::ViewMode::original)
@@ -1346,7 +1368,10 @@ void moveCamera(AppState& app, float dt) {
         return;
     }
     const auto previousFeet = app.rig.player().feet();
-    const auto landing = app.rig.update(dt, held(GLFW_KEY_W) - held(GLFW_KEY_S), held(GLFW_KEY_D) - held(GLFW_KEY_A),
+    const auto& use = app.context.vehicle;
+    const auto walk = use.kind == viewer::VehicleUse::enter ? use.walk :
+        glm::vec2(held(GLFW_KEY_W) - held(GLFW_KEY_S),held(GLFW_KEY_D) - held(GLFW_KEY_A));
+    const auto landing = app.rig.update(dt, walk.x, walk.y,
                    held(GLFW_KEY_E) - held(GLFW_KEY_Q),
                    app.keys[GLFW_KEY_LEFT_SHIFT] || app.keys[GLFW_KEY_RIGHT_SHIFT], app.keys[GLFW_KEY_SPACE],
                    app.keys[GLFW_KEY_LEFT_CONTROL] || app.keys[GLFW_KEY_RIGHT_CONTROL], app.proneToggleQueued,
@@ -2411,7 +2436,7 @@ int run(const Options& options) {
         const auto type = std::uniform_int_distribution<std::size_t>(0,cars.typeCount()-1)(random);
         if (viewer::placeVehicleNear(cars, collision, carOrigin, model.boundsMin, model.boundsMax,type)) {
             const auto p = cars.pose(0).chassis.center;
-            std::cout << "Car at (" << p.x << ", " << p.y << ", " << p.z << "); open the driver door, walk in, then press Enter to drive\n";
+            std::cout << "Car at (" << p.x << ", " << p.y << ", " << p.z << "); aim at the driver door and press Enter to get in\n";
         } else std::cout << "No clear terrain footprint near spawn for the prototype car\n";
     }
     collision.setVehicles(&cars);
@@ -3164,7 +3189,7 @@ int run(const Options& options) {
         if (const auto* timing = app.weaponSwitch.timing()) hudState.weaponSwitchDuration = timing->total();
         hudState.reloadRemaining = app.weaponReload.remaining(simulationClock.seconds());
         hudState.reloadDuration = app.weaponReload.duration();
-        if (app.driver.occupied()) hudState.prompt = app.driver.exitPrompt(cars);
+        if (app.driver.occupied()) hudState.prompt = app.driver.exitPrompt(cars,app.rig.camera(),app.world);
         else if (app.interaction.charging()) hudState.prompt = "Release F: throw / push";
         else if (app.interaction.grabbedWindow()) hudState.prompt = "Drag up to push or down to pull the window";
         else if (const auto grip=app.interaction.grabbedPanel())
@@ -3172,10 +3197,9 @@ int run(const Options& options) {
                 grip->second==viewer::VehiclePart::Trunk ? "Drag up to lift the lid or down to close it" :
                 "Pull down to open the door or push up to close it";
         else if (app.interaction.grabbing()) hudState.prompt = "Right-drag: rotate; F: throw; G: backpack; H: equip";
-        else if (const auto entry = app.rig.walking() ? viewer::vehicleApproach(cars,app.rig.player().eyePosition(),
-                     app.rig.camera().yawDegrees(),app.keys[GLFW_KEY_LEFT_CONTROL] || app.keys[GLFW_KEY_RIGHT_CONTROL]) :
-                     std::optional<viewer::VehicleSeatRef>{}) hudState.prompt = viewer::vehicleEntryLabel(cars,*entry);
-        else if (app.handling()) hudState.prompt = "Hold left: drag; F: push; G: backpack; H: equip";
+        else if (app.rig.walking()) hudState.prompt = viewer::ContextAction::prompt(app.rig.camera(),doors,app.world,
+            app.keys[GLFW_KEY_LEFT_CONTROL] || app.keys[GLFW_KEY_RIGHT_CONTROL]);
+        if (hudState.prompt.empty() && app.handling()) hudState.prompt = "Hold left: drag; F: push; G: backpack; H: equip";
         if (birds && app.rig.walking() && !app.driver.occupied() && app.vitals.health() > 0) {
             const auto& player = app.rig.player();
             const auto alert = birdFeedback.update(birds->simulation().state(), 1, player.feet(),

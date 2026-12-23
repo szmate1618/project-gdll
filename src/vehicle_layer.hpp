@@ -55,7 +55,9 @@ public:
     const VehiclePanels& panels(std::size_t car) const;
     const VehiclePanelLayout& panelLayout(std::size_t car) const;
     std::vector<std::size_t> panelCandidates(glm::vec3 origin, glm::vec3 end, float padding) const;
-    std::optional<VehiclePanelHit> panelHit(glm::vec3 origin, glm::vec3 direction, float reach) const;
+    // Only the inside window control targets the fully raised pane footprint.
+    std::optional<VehiclePanelHit> panelHit(glm::vec3 origin, glm::vec3 direction, float reach,
+                                            std::optional<std::size_t> raisedGlassCar = {}) const;
     void movePanel(std::size_t car, VehiclePart part, std::uint8_t travel);
     bool breakPane(std::size_t car, VehiclePart part);
     // Replicated rigid poses for clients that do not step vehicle physics.
@@ -81,7 +83,8 @@ public:
     bool overlaps(glm::vec3 minimum, glm::vec3 maximum) const;
     void appendContacts(glm::vec3 feet, float radius, float height, float skin,
                         std::vector<Contact>& contacts, std::optional<std::size_t> throughOpening = {}) const;
-    void appendContacts(const CollisionBox& box, float skin, std::vector<Contact>& contacts) const;
+    void appendContacts(const CollisionBox& box, float skin, std::vector<Contact>& contacts,
+                        std::size_t omitCar = SIZE_MAX) const;
     std::optional<GroundHit> groundAt(float x, float z, float minY, float maxY,
                                       std::size_t* supportingCar = nullptr) const;
     // Top edge of a covered cargo gate approached from the road or deck.

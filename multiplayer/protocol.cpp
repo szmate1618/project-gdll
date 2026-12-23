@@ -364,7 +364,7 @@ void command(Wire& w, Command& c) {
     w.flag(c.preserveEquippedSlot); w.flag(c.reload); w.integer(c.slot);
     if (c.interactionDirection && !c.crafting && !c.objectHandling && c.slot != viewer::handlingSlot)
         throw std::runtime_error("Interaction ray requires object handling");
-    w.flag(c.toggleDriving); w.flag(c.punchWindow); w.flag(c.flashlight);
+    w.flag(c.contextAction); w.flag(c.punchWindow); w.flag(c.flashlight);
     bool hasSleepAction = c.sleepAction.has_value(); w.flag(hasSleepAction);
     if (hasSleepAction) {
         if (w.reading) c.sleepAction.emplace();

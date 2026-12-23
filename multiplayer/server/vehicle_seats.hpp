@@ -14,7 +14,7 @@ public:
     std::uint8_t seat(std::uint32_t player) const;
     bool occupied(std::size_t car) const; // Any driver or passenger reserves the car against grid reset.
     bool move(std::uint32_t player, float dt, const Command& command,
-              viewer::FPSController& controller, viewer::Camera& camera, bool allowEntry);
+              viewer::FPSController& controller, viewer::Camera& camera, bool allowEntry, viewer::VehicleUse& use);
     const viewer::VehicleAccess& access(std::uint32_t player) const;
     // Explicit authored driver/passenger placement, with the same ownership rules.
     void assign(std::uint32_t player, std::size_t car, std::size_t seat,

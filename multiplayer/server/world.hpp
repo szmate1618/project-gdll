@@ -5,6 +5,7 @@
 #include "physics_scene.hpp"
 #include "stake_projectiles.hpp"
 #include "player_interaction.hpp"
+#include "context_action.hpp"
 #include "hand_inventory.hpp"
 #include "weapons.hpp"
 #include "weapon_switch.hpp"
@@ -54,6 +55,7 @@ struct ServerPlayer {
     viewer::WeaponReload weaponReload;
     viewer::PlayerBody body;
     viewer::PlayerInteraction interaction;
+    viewer::ContextAction context;
     viewer::UndergrowthEmitter undergrowth;
     std::map<std::uint64_t, Command> pending;
     Command held;

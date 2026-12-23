@@ -31,6 +31,7 @@
 #include "player_eyesight.hpp"
 
 #include "vehicle_player.hpp"
+#include "context_action.hpp"
 #include "water_interaction.hpp"
 #include "race_progress.hpp"
 #include "inventory/inventory_config.hpp"
@@ -87,7 +88,7 @@ struct Input {
     std::size_t equippedSlot = 0; // Authoritative slot, independent of requested slot.
 
     viewer::VehiclePlayer driver;
-    bool toggleDriving = false, toggleDrivingCamera = false, punchWindow = false;
+    bool contextAction = false, toggleDrivingCamera = false, punchWindow = false;
     bool capture = true, firstMouse = true, prone = false, reload = false;
     bool equipmentCursor = false, equipmentGripHeld = false;
     bool craftingReturnCapture = true, craftingReturnEquipmentCursor = false;
@@ -190,7 +191,7 @@ void showHudScreen(GLFWwindow* window, Input& in, viewer::HudScreen screen) {
     in.cancelSignal();
     in.actionSelection.close();
     in.leftPressed = in.rightPressed = in.prone = in.reload = false;
-    in.toggleDriving = in.toggleDrivingCamera = in.punchWindow = false;
+    in.contextAction = in.toggleDrivingCamera = in.punchWindow = false;
     if (!preserveGrip) {
         in.craftingExitPending = false; in.craftingExitSequence = 0;
         in.craftingHandling = screen == viewer::HudScreen::Crafting;
@@ -272,6 +273,7 @@ void key(GLFWwindow* window, int code, int, int action, int) {
         return;
     }
     if (code == GLFW_KEY_TAB) {
+        in.contextAction = false;
         in.equipmentCursor = in.capture; in.capture = !in.capture;
         if (in.equipmentCursor) in.equipmentGripHeld = in.handling() && in.leftHeld;
         if (!in.handling()) {
@@ -293,8 +295,11 @@ void key(GLFWwindow* window, int code, int, int action, int) {
     if (in.wheelOpen && code != GLFW_KEY_HOME) return;
     if (code == GLFW_KEY_ESCAPE && in.actionSelection.open()) { in.actionSelection.close(); return; }
     if (code == GLFW_KEY_ESCAPE) { showHudScreen(window, in, viewer::HudScreen::MissionMenu); return; }
-    if (code == GLFW_KEY_ENTER && in.capture && in.driver.occupied() && in.driver.seat()==0 && !in.driver.busy())
-        in.toggleDriving = true;
+    if (code == GLFW_KEY_ENTER || code == GLFW_KEY_KP_ENTER) {
+        if (in.capture && !in.driver.busy() && !in.actionSelection.open() && !in.arenaMode)
+            in.contextAction = true;
+        return;
+    }
     if (code == GLFW_KEY_F && in.driver.occupied() && in.capture && !in.driver.thirdPerson() &&
         !in.driver.driving() && !in.driver.busy() && !in.actionSelection.open() && !in.weaponSwitching && !in.weaponReloading)
         in.punchWindow = true;
@@ -314,6 +319,7 @@ void key(GLFWwindow* window, int code, int, int action, int) {
         in.leftPressed = false;
     }
     if (code == GLFW_KEY_HOME) {
+        in.contextAction = false;
         in.equipmentCursor = false;
         in.altHeld.fill(false);
         in.cancelInteraction = true;
@@ -492,7 +498,7 @@ void focus(GLFWwindow* window, int focused) {
         in.actionSelection.close();
         if (in.hud) in.hud->cancelPointerInteraction();
         in.drag = {}; in.gripScroll = 0; in.prone = in.reload = false;
-        in.toggleDriving = in.toggleDrivingCamera = in.punchWindow = false;
+        in.contextAction = in.toggleDrivingCamera = in.punchWindow = false;
         in.leftPressed = in.rightPressed = in.leftHeld = false;
         glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
     }
@@ -691,7 +697,7 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
     (void)releasePointer;
 #endif
     c.flashlight = in.flashlight;
-    if (in.inSleepSession) { c.cancelInteraction = true; return c; }
+    if (in.inSleepSession) { in.contextAction = false; c.cancelInteraction = true; return c; }
     if (bot) { c.movement.forward = 1; c.movement.yawDegrees = 0; c.pitch = 0; return c; }
     c.cancelInteraction = true;
     if (!window) return c;
@@ -699,7 +705,8 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
     if (viewer::hudShowsGameplay(in.hudScreen) && (in.capture || in.crafting())) {
         const auto held = [&](int code) { return glfwGetKey(window, code) == GLFW_PRESS ? 1.0f : 0.0f; };
         c.movement.forward = held(GLFW_KEY_W) - held(GLFW_KEY_S); c.movement.right = held(GLFW_KEY_D) - held(GLFW_KEY_A);
-        c.movement.run = held(GLFW_KEY_LEFT_SHIFT); c.movement.jump = held(GLFW_KEY_SPACE); c.movement.crouch = held(GLFW_KEY_LEFT_CONTROL);
+        c.movement.run = held(GLFW_KEY_LEFT_SHIFT); c.movement.jump = held(GLFW_KEY_SPACE);
+        c.movement.crouch = held(GLFW_KEY_LEFT_CONTROL) || held(GLFW_KEY_RIGHT_CONTROL);
         c.movement.toggleProne = in.prone; in.prone = false;
         if (in.capture && !in.wheelOpen && !in.actionSelection.open())
             c.movement.lean = held(GLFW_KEY_E) - held(GLFW_KEY_Q);
@@ -727,7 +734,7 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
     if (!viewer::hudShowsGameplay(in.hudScreen)) return c;
     c.cancelInteraction = in.cancelInteraction || in.wheelOpen || in.signalMouseSuppressed;
     in.cancelInteraction = false;
-    c.toggleDriving = in.toggleDriving; in.toggleDriving = false;
+    c.contextAction = std::exchange(in.contextAction,false) && !in.wheelOpen && !in.actionSelection.open();
     c.punchWindow = std::exchange(in.punchWindow,false) && !c.cancelInteraction && in.driver.occupied();
     c.reload = in.reload; in.reload = false; c.drag = in.drag; in.drag = {};
     c.signal = in.pendingSignal; in.pendingSignal = multiplayer::SignalKind::None;
@@ -1708,7 +1715,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 else if (ownState.race) {
                     hudState.equipment = raceProgressLabel(*ownState.race);
                     hudState.mode = "RACING";
-                    hudState.prompt = in.driver.occupied() ? in.driver.exitPrompt(*scene.vehicles) : "Return to your race car to continue";
+                    hudState.prompt = in.driver.occupied() ? in.driver.exitPrompt(*scene.vehicles,in.camera,*scene.collision) :
+                        "Return to your race car to continue";
                 }
                 else if (ownState.arena) {
                     hudState.equipment = multiplayer::arenaProgressLabel(*ownState.arena,arenaRecord ? arenaRecord->best() : 0);
@@ -1716,15 +1724,16 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     hudState.prompt = ownState.arena->finished ? "Run ended / Esc: mission menu" :
                         ownState.health<=0 ? "You are down / Team still fighting / Esc: mission menu" : "Reference axe / Left-drag: chop / Right click: thrust";
                 }
-                else if (in.driver.occupied()) hudState.prompt = in.driver.exitPrompt(*scene.vehicles);
-                else if (const auto entry = viewer::vehicleApproach(*scene.vehicles,in.camera.position(),
-                             in.camera.yawDegrees(),glfwGetKey(graphics.window,GLFW_KEY_LEFT_CONTROL)==GLFW_PRESS,
-                             [&](std::size_t car, std::size_t seat) {
-                                 for (const auto& other : snapshots.latest().players)
-                                     if (other.vehicle==car && other.seat==seat) return false;
-                                 return true;
-                             })) hudState.prompt = viewer::vehicleEntryLabel(*scene.vehicles,*entry);
-                else if (in.handling())
+                else if (in.driver.occupied()) hudState.prompt = in.driver.exitPrompt(*scene.vehicles,in.camera,*scene.collision);
+                else hudState.prompt = viewer::ContextAction::prompt(in.camera,*scene.doors,*scene.collision,
+                    glfwGetKey(graphics.window,GLFW_KEY_LEFT_CONTROL)==GLFW_PRESS ||
+                    glfwGetKey(graphics.window,GLFW_KEY_RIGHT_CONTROL)==GLFW_PRESS,
+                    [&](std::size_t car, std::size_t seat) {
+                        for (const auto& other : snapshots.latest().players)
+                            if (other.vehicle==car && other.seat==seat) return false;
+                        return true;
+                    });
+                if (hudState.prompt.empty() && in.handling())
                     hudState.prompt = "Hold left: drag; right-drag: rotate; F: throw; G: backpack; H: equip";
                 if (birds.ready() && prediction.ready() && !in.driver.occupied() && ownState.health > 0) {
                     const auto& player = prediction.controller();

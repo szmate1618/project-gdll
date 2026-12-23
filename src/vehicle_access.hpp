@@ -12,6 +12,21 @@ struct VehicleSeatRef { std::size_t car = 0, seat = 0; };
 constexpr std::uint8_t vehicleTrunk = 254;
 using VehicleAvailability = std::function<bool(std::size_t, std::size_t)>;
 
+// Authority-side intent survives the change between seated and walking
+// controllers so a door can finish closing after a successful exit.
+struct VehicleUse {
+    enum Kind { none, enter, exit, close, lower, raise };
+    Kind kind = none;
+    VehicleSeatRef place;
+    VehiclePart part = VehiclePart::None;
+    float fraction = 0;
+    float approachSeconds = 0;
+    // Forward/right inputs for the normal walking controller while
+    // stepping out of the selected door's swing.
+    glm::vec2 walk{0};
+    bool toggleDriving = false; // Independent of a door still swinging shut.
+};
+
 enum class VehicleRoute : std::uint8_t { normal, across, door, sideWindow, endWindow };
 struct VehicleClimb {
     glm::vec3 outsideEye{}; // World anchor. The sill and inside end follow the chassis.
@@ -36,9 +51,11 @@ glm::vec3 vehicleCabinEye(const VehicleConfig& config, std::size_t seat, float t
 glm::vec3 vehicleSeat(const VehicleLayer& cars, std::size_t car, std::size_t seat);
 VehiclePart vehicleOpening(const VehiclePanelLayout& layout, std::size_t seat);
 bool vehicleOpeningClear(const VehicleLayer& cars, VehicleSeatRef place);
+std::optional<VehicleSeatRef> vehiclePlaceForOpening(const VehicleLayer& cars, std::size_t car,
+                                                      VehiclePart part, bool rear);
 std::optional<VehicleSeatRef> vehicleApproach(const VehicleLayer& cars, glm::vec3 eye,
                                             float yawDegrees, bool rear, const VehicleAvailability& available = {});
-std::string vehicleEntryLabel(const VehicleLayer& cars, const VehicleSeatRef& entry);
+std::string vehicleEntryLabel(const VehicleLayer& cars, const VehicleSeatRef& entry, bool aimed = false);
 
 // Shared by standalone and server authority. During a climb the opening is
 // reserved, driving is disabled and only the approved path crosses the shell.
@@ -48,12 +65,13 @@ struct VehicleAccess {
     bool driving = false;
     bool toggleDriving(VehicleLayer& cars, VehicleSeatRef place);
     bool punchWindow(const VehicleLayer& cars, VehicleSeatRef place, const CollisionWorld& world, glm::vec3 aim);
-    std::optional<VehicleSeatRef> board(float dt, const VehicleLayer& cars, const CollisionWorld& world,
-        const FPSController& player, const FPSInput& input, const VehicleAvailability& available = {});
+    std::optional<VehicleSeatRef> board(float dt, VehicleLayer& cars, const CollisionWorld& world,
+        const FPSController& player, const FPSInput& input, const VehicleAvailability& available = {},
+        VehicleUse* use = nullptr);
     // A seat transfer commits to place only after the crossing succeeds.
     std::optional<FPSState> update(float dt, VehicleLayer& cars, VehicleSeatRef& place,
         const CollisionWorld& world, const FPSController& player, const FPSInput& input,
-        const VehicleAvailability& available = {});
+        const VehicleAvailability& available = {}, VehicleUse* use = nullptr);
     glm::vec3 eye(const VehicleLayer& cars, VehicleSeatRef place) const;
     FPSState movement(const VehicleLayer& cars, VehicleSeatRef place, const FPSController& player, float yaw) const;
     PlayerStance stance(const VehicleLayer& cars, VehicleSeatRef place) const;
@@ -63,6 +81,8 @@ private:
     std::optional<FPSState> moveInside(float dt, VehicleLayer& cars, VehicleSeatRef place,
         const CollisionWorld& world, const FPSController& player, const FPSInput& input,
         const VehicleAvailability& available);
+    void startExit(const VehicleLayer& cars, VehicleSeatRef place, const CollisionWorld& world,
+                   const FPSController& player, const FPSInput& input, bool closing);
     std::optional<VehicleSeatRef> target_;
     float intentSeconds_ = 0;
     bool release_ = false;

@@ -4,7 +4,8 @@
 #include <cmath>
 
 namespace viewer {
-std::optional<VehiclePanelHit> VehicleLayer::panelHit(glm::vec3 origin,glm::vec3 direction,float reach) const {
+std::optional<VehiclePanelHit> VehicleLayer::panelHit(glm::vec3 origin,glm::vec3 direction,float reach,
+                                                       std::optional<std::size_t> raisedGlassCar) const {
     const float length=glm::length(direction);
     if (!(length>0 && std::isfinite(length) && reach>0 && std::isfinite(reach) && std::isfinite(glm::length(origin))))
         return {};
@@ -13,7 +14,11 @@ std::optional<VehiclePanelHit> VehicleLayer::panelHit(glm::vec3 origin,glm::vec3
     for (const auto id:panelCandidates(origin,origin+direction*reach,.65f)) {
         const auto& layout=panelLayout(id);
         if (layout.areas.empty()) continue;
-        const auto& state=panels(id);
+        auto state=panels(id);
+        if (id==raisedGlassCar) {
+            for (auto i=partIndex(VehiclePart::LeftGlass);i<state.travel.size();++i)
+                state.travel[i]=0;
+        }
         const auto chassis=pose(id).chassis;
         const auto inverse=glm::conjugate(chassis.rotation);
         const auto start=inverse*(origin-chassis.center), ray=inverse*direction;
@@ -52,7 +57,9 @@ std::optional<VehiclePanelHit> VehicleLayer::panelHit(glm::vec3 origin,glm::vec3
             nearest=VehiclePanelHit{id,VehiclePart::None,origin+direction*reach,reach};
         }
         for (const auto& area:layout.areas) {
-            if (state.brokenPane(area.part)) continue;
+            // A broken slider still owns this control area. It consumes
+            // Enter without falling through to the driver's controls.
+            if (state.brokenPane(area.part) && !(id==raisedGlassCar && vehicleSlider(area.part))) continue;
             const auto leaf=layout.posed(area,state);
             const auto d=leaf.intersect(start,ray,reach);
             if (!d || (nearest && *d>=reach)) continue;

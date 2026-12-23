@@ -56,6 +56,7 @@ struct DoorLayer::Impl {
     std::vector<Entry> exterior;
     std::vector<RuntimeSlot> runtime;
     std::vector<std::size_t> active;
+    std::vector<b3JointId> assisted;
     // Strongest event per door/audience since the last drain. Bounded by the
     // door population even if a consumer pauses; repeated bounces cannot grow it.
     std::map<std::pair<std::size_t, NoiseAudience>, NoiseEvent> noises;
@@ -165,6 +166,11 @@ struct DoorLayer::Impl {
                 queueNoise(id, {slam->position, slam->decibels, NoiseEvent::Kind::doorSlam});
         }
     }
+    void releaseMotors() {
+        for (auto joint : assisted)
+            if (b3Joint_IsValid(joint)) b3RevoluteJoint_EnableMotor(joint,false);
+        assisted.clear();
+    }
     Entry& activate(std::size_t index) {
         auto& e = resident(index);
         if (b3Body_IsValid(e.body)) return e;
@@ -246,7 +252,11 @@ DoorLayer::DoorLayer(std::vector<DoorPanel> panels, std::shared_ptr<PhysicsWorld
         impl_->maximum = glm::max(impl_->maximum, p.hinge + swept);
     }
     impl_->world->registerStepCallbacks(impl_.get(), [state = impl_.get()] { state->prepareSprings(); },
-                                       [state = impl_.get()] { state->finishStrain(); state->finishSounds(); });
+                                       [state = impl_.get()] {
+                                           state->releaseMotors();
+                                           state->finishStrain();
+                                           state->finishSounds();
+                                       });
 }
 DoorLayer::~DoorLayer() = default;
 std::vector<NoiseEvent> DoorLayer::takeNoises() {
@@ -329,6 +339,15 @@ void DoorLayer::applyImpulse(std::size_t door, glm::vec3 impulse, glm::vec3 poin
     if (!finite(impulse) || !finite(point)) throw std::invalid_argument("Door impulse must be finite");
     b3Body_ApplyLinearImpulse(impl_->activate(door).body, vector(impulse), position(point), true);
 }
+void DoorLayer::swing(std::size_t door, float radiansPerSecond) {
+    if (!std::isfinite(radiansPerSecond)) throw std::invalid_argument("Invalid door speed");
+    auto& e=impl_->activate(door);
+    if (!b3RevoluteJoint_IsMotorEnabled(e.joint)) impl_->assisted.push_back(e.joint);
+    b3Body_SetAwake(e.body,true);
+    b3RevoluteJoint_SetMaxMotorTorque(e.joint,160.f * 2 * e.panel.halfExtents.x);
+    b3RevoluteJoint_SetMotorSpeed(e.joint,radiansPerSecond);
+    b3RevoluteJoint_EnableMotor(e.joint,true);
+}
 float DoorLayer::angle(std::size_t door) const {
     const auto& e = impl_->geometry(door);
     return b3Body_IsValid(e.body) ? b3RevoluteJoint_GetAngle(e.joint) : 0;
@@ -346,6 +365,7 @@ DoorRestraintState DoorLayer::restraint(std::size_t door) const {
     return impl_->slot(door).saved;
 }
 void DoorLayer::reset() {
+    impl_->releaseMotors();
     for (const auto id:impl_->active) {
         auto& entry=impl_->resident(id);
         b3DestroyBody(entry.body); b3DestroyBody(entry.anchor);

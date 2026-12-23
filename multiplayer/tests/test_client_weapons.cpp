@@ -457,7 +457,7 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             key(window, GLFW_KEY_ENTER, 0, GLFW_PRESS, 0);
             button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
             const auto previewCommand = command(in, window, false, 0.0);
-            require(!previewCommand.toggleDriving && !previewCommand.left && !previewCommand.reload &&
+            require(!previewCommand.contextAction && !previewCommand.left && !previewCommand.reload &&
                     previewCommand.movement.forward == 0, "Prototype screen passed gameplay input through");
             key(window, GLFW_KEY_ESCAPE, 0, GLFW_PRESS, 0);
             require(in.hudScreen == viewer::HudScreen::Gameplay && !in.leave, "Escape must close skills before leaving session");
@@ -467,14 +467,23 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             require(!in.capture && !in.driver.thirdPerson(), "Home must release the mouse without changing camera mode");
             key(window, GLFW_KEY_HOME, 0, GLFW_PRESS, 0);
             key(window, GLFW_KEY_ENTER, 0, GLFW_PRESS, 0);
-            require(command(in, window, false, 0.0).toggleDriving && !command(in, window, false, 0.0).toggleDriving,
-                    "Enter must queue exactly one driving toggle");
+            key(window, GLFW_KEY_ENTER, 0, GLFW_REPEAT, 0);
+            require(command(in, window, false, 0.0).contextAction && !command(in, window, false, 0.0).contextAction,
+                    "Enter must queue exactly one action in the driver seat");
             authoritative.vehicle = multiplayer::noVehicle; authoritative.seat = multiplayer::noVehicleSeat; authoritative.driving = false;
             authoritative.movement = onFootAfterExit;
             break;
         }
         case 27: {
             require(!in.driver.driving() && !in.driver.thirdPerson(), "Confirmed exit must restore walking camera");
+            key(window, GLFW_KEY_KP_ENTER, 0, GLFW_PRESS, 0);
+            require(command(in,window,false,0).contextAction, "Keypad Enter must work on foot");
+            key(window, GLFW_KEY_KP_ENTER, 0, GLFW_REPEAT, 0);
+            require(!command(in,window,false,0).contextAction, "Held Enter repeated an action");
+            key(window, GLFW_KEY_ENTER, 0, GLFW_PRESS, 0);
+            key(window, GLFW_KEY_HOME, 0, GLFW_PRESS, 0);
+            key(window, GLFW_KEY_HOME, 0, GLFW_PRESS, 0);
+            require(!command(in,window,false,0).contextAction, "Enter survived loss of gameplay capture");
             // Finish the map-page mouse gesture before starting a fresh drag.
             button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
             const auto slotBeforeAlt = in.slot;
@@ -557,7 +566,8 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_RELEASE,0);
             capture("passenger_third_person");
             key(window, GLFW_KEY_ENTER, 0, GLFW_PRESS, 0);
-            require(!command(in, window, false, 0.0).toggleDriving, "Passenger Enter must leave controls alone");
+            require(command(in,window,false,0).contextAction && !in.driver.driving(),
+                    "Passenger Enter must send an action without taking control");
             authoritative.vehicle = multiplayer::noVehicle; authoritative.seat = multiplayer::noVehicleSeat; authoritative.driving = false;
             authoritative.movement = onFootAfterExit;
             break;

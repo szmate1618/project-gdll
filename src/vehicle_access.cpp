@@ -71,18 +71,57 @@ vec3 cabinDirection(const FPSInput& input, const BoxPose& box) {
 
 // Keep sub-byte travel at high frame rates. A wall may stop the leaf early
 // and still leave a wide enough opening for the normal clearance check.
-bool swingPanel(float dt, float& fraction, VehicleLayer& cars, VehicleSeatRef place,
-                const CollisionWorld& world, Part part, bool close) {
+enum class Travel { moving, ready, blocked };
+Travel swingPanel(float dt, float& fraction, VehicleLayer& cars, VehicleSeatRef place,
+                  const CollisionWorld& world, Part part, bool close) {
     const auto travel = cars.panels(place.car).travel[partIndex(part)];
     const int target = close ? 0 : 255;
-    if (travel == target) return true;
+    if (travel == target) return Travel::ready;
     fraction += dt * 360.f;
     const int steps = int(fraction);
     fraction -= steps;
     const int next = std::clamp(travel + (close ? -steps : steps),0,255);
     if (!tryMoveVehiclePanel(cars,world,place.car,part,static_cast<std::uint8_t>(next)))
-        return !close && travel >= openTravel;
-    return next == target;
+        return !close && !vehicleSlider(part) && travel >= openTravel ? Travel::ready : Travel::blocked;
+    return next == target ? Travel::ready : Travel::moving;
+}
+
+bool approachOpening(VehicleUse& use, const VehicleLayer& cars, const FPSController& player, float yaw) {
+    const auto place = use.place;
+    const auto& layout = cars.panelLayout(place.car);
+    const auto door = opening(layout,vehicleOpening(layout,place.seat));
+    const auto box = cars.pose(place.car).chassis;
+    const auto local = glm::conjugate(box.rotation)*(player.feet()-box.center);
+    const auto delta = local-door.sill;
+    const float distance = glm::dot(delta,door.outward);
+    const float along = place.seat == vehicleTrunk ? delta.x : delta.z+.18f*door.width;
+    if (distance < .12f || distance > 1.8f || std::abs(along) > .5f*door.width+.45f ||
+        std::abs(local.y+vehiclePivotHeight) > .55f) return false;
+    use.walk = {};
+    if (place.seat == vehicleTrunk || vehicleOpeningClear(cars,place)) return true;
+
+    // Stand just beyond the arc of the free edge. A player near the hinge
+    // also steps toward the handle so the open door won't cut off the route.
+    const auto alongHinge = local.z-layout.hinges[partIndex(use.part)].pivot.z;
+    const glm::vec2 here(distance,alongHinge);
+    glm::vec2 goal(distance,std::max(alongHinge,.68f*door.width));
+    const auto radius = door.width+player.bodyRadius()+.08f;
+    if (glm::length(goal) < radius) goal = glm::normalize(goal)*radius;
+    const auto step = goal-here;
+    if (glm::length(step) > .04f) {
+        const auto direction = box.rotation*(door.outward*step.x+vec3(0,0,step.y));
+        const auto facing = forward(yaw);
+        const auto right = glm::cross(facing,vec3(0,1,0));
+        use.walk = glm::vec2(glm::dot(facing,direction),glm::dot(right,direction)) *
+                   std::min(3.f,.75f/glm::length(step));
+    }
+    return true;
+}
+
+void finishPanel(float dt, VehicleLayer& cars, const CollisionWorld& world, VehicleUse& use) {
+    if (cars.panels(use.place.car).brokenPane(use.part) ||
+        swingPanel(dt,use.fraction,cars,use.place,world,use.part,use.kind!=VehicleUse::lower) != Travel::moving)
+        use = {};
 }
 
 bool clearAcross(const VehicleLayer& cars, VehicleSeatRef place, const CollisionWorld& world,
@@ -156,13 +195,24 @@ glm::vec3 vehicleSeat(const VehicleLayer& cars, std::size_t car, std::size_t sea
     return worldPoint(box,eye);
 }
 
+std::optional<VehicleSeatRef> vehiclePlaceForOpening(const VehicleLayer& cars, std::size_t car,
+                                                      VehiclePart part, bool rear) {
+    if (part > Part::Trunk || !stopped(cars,car)) return {};
+    if (part == Part::Trunk) return VehicleSeatRef{car,vehicleTrunk};
+    auto seat = partIndex(part);
+    const auto count = cars.config(car).seats.size();
+    if (seat >= count) return {};
+    if (rear && seat < 2 && seat+2 < count && !cars.panelLayout(car).hinges[seat+2].radians) seat += 2;
+    return VehicleSeatRef{car,seat};
+}
+
 std::optional<VehicleSeatRef> vehicleApproach(const VehicleLayer& cars, vec3 eye, float yawDegrees,
                                              bool rear, const VehicleAvailability& available) {
     std::optional<VehicleSeatRef> best;
     float nearest = 2.f;
     for (const auto car : cars.panelCandidates(eye,eye,1.8f)) {
         const auto& layout = cars.panelLayout(car);
-        if (layout.areas.empty() || !stopped(cars,car)) continue;
+        if (layout.areas.empty()) continue;
         const auto box = cars.pose(car).chassis;
         const auto inv = glm::conjugate(box.rotation);
         const auto facing = inv * forward(yawDegrees);
@@ -180,14 +230,12 @@ std::optional<VehicleSeatRef> vehicleApproach(const VehicleLayer& cars, vec3 eye
             const float half = .5f*door.width;
             const float center = part == Part::Trunk ? 0 : -.18f*door.width;
             if (std::abs(side-center) > half-.055f) continue;
-            const auto& seats = cars.config(car).seats;
-            const auto seat = part == Part::Trunk ? vehicleTrunk :
-                rear && i<2 && i+2<seats.size() && !layout.hinges[i+2].radians ? i+2 : i;
-            if (seat != vehicleTrunk && seat >= seats.size()) continue;
             const float score = distance + std::abs(side);
             if (score < nearest) {
+                const auto place = vehiclePlaceForOpening(cars,car,part,rear);
+                if (!place) continue;
                 nearest = score;
-                best = VehicleSeatRef{car,seat};
+                best = place;
             }
         }
     }
@@ -196,24 +244,57 @@ std::optional<VehicleSeatRef> vehicleApproach(const VehicleLayer& cars, vec3 eye
     if (best && available && !available(best->car,best->seat)) return {};
     return best;
 }
-std::string vehicleEntryLabel(const VehicleLayer& cars, const VehicleSeatRef& entry) {
+std::string vehicleEntryLabel(const VehicleLayer& cars, const VehicleSeatRef& entry, bool aimed) {
     const bool trunk = entry.seat == vehicleTrunk;
-    if (!vehicleOpeningClear(cars,entry))
-        return trunk ? "Alt + left-drag up to lift lid" : "Alt + left-drag down to open door";
-    const auto& layout = cars.panelLayout(entry.car);
-    const bool twoDoor = !trunk && entry.seat<2 && cars.config(entry.car).seats.size()>entry.seat+2 &&
-                         !layout.hinges[entry.seat+2].radians;
-    if (trunk) return "Walk into the trunk";
-    return std::string("Walk in for the ") + vehicleSeatName(entry.seat) + " seat" +
+    if (!aimed && !vehicleOpeningClear(cars,entry))
+        return trunk ? "Aim at the lid and press Enter" : "Aim at the door and press Enter";
+    if (trunk) return aimed ? "Enter to climb into trunk" : "Walk into the trunk";
+    const auto rear = vehiclePlaceForOpening(cars,entry.car,VehiclePart(entry.seat),true);
+    const bool twoDoor = rear && rear->seat != entry.seat;
+    return std::string(aimed ? "Enter for the " : "Walk in for the ") + vehicleSeatName(entry.seat) + " seat" +
         (twoDoor ? " / Hold Ctrl for rear seat" : "");
 }
 
-std::optional<VehicleSeatRef> VehicleAccess::board(float dt, const VehicleLayer& cars, const CollisionWorld& world,
-        const FPSController& player, const FPSInput& input, const VehicleAvailability& available) {
+std::optional<VehicleSeatRef> VehicleAccess::board(float dt, VehicleLayer& cars, const CollisionWorld& world,
+        const FPSController& player, const FPSInput& input, const VehicleAvailability& available, VehicleUse* use) {
     const auto previous = target_;
     target_.reset();
+    if (use && use->kind == VehicleUse::close) {
+        if (stopped(cars,use->place.car)) finishPanel(dt,cars,world,*use);
+        else *use = {};
+        return {};
+    }
     if (!player.grounded() || player.stance()==PlayerStance::Prone || player.movementState().vault ||
-        player.water().swimming || input.jump) return {};
+        player.water().swimming || input.jump) {
+        if (use) *use = {};
+        return {};
+    }
+    if (use && use->kind == VehicleUse::enter) {
+        const auto place = use->place;
+        if (!stopped(cars,place.car) || !approachOpening(*use,cars,player,input.yawDegrees) ||
+            (available && !available(place.car,place.seat))) {
+            *use = {};
+            return {};
+        }
+        if (use->walk != glm::vec2(0)) {
+            use->approachSeconds += dt;
+            if (use->approachSeconds > 1.5f) { *use = {}; return {}; }
+            if (glm::length(use->walk) > .55f) return {};
+        }
+        const auto result = swingPanel(dt,use->fraction,cars,place,world,use->part,false);
+        if (result == Travel::moving) return {};
+        const auto eye = player.eyePosition();
+        if (result == Travel::blocked || !clearRoute(cars,place,world,eye)) {
+            *use = {};
+            return {};
+        }
+        climb = VehicleClimb{eye,0,false};
+        release_ = true;
+        intentSeconds_ = 0;
+        // A trunk stays open for the player who just climbed in.
+        use->kind = place.seat == vehicleTrunk ? VehicleUse::none : VehicleUse::close;
+        return place;
+    }
     const auto direction = movementYawDegrees(input);
     if (!direction) return {};
     const auto outside = player.eyePosition();
@@ -292,12 +373,22 @@ FPSState VehicleAccess::movement(const VehicleLayer& cars, VehicleSeatRef place,
 }
 std::optional<FPSState> VehicleAccess::update(float dt, VehicleLayer& cars, VehicleSeatRef& place,
         const CollisionWorld& world, const FPSController& player, const FPSInput& input,
-        const VehicleAvailability& available) {
+        const VehicleAvailability& available, VehicleUse* use) {
     if (input.forward == 0 && input.right == 0) release_ = false;
     const auto car = place.car;
+    if (use && use->toggleDriving) {
+        toggleDriving(cars,place);
+        release_ = input.forward != 0 || input.right != 0;
+        use->toggleDriving = false;
+        if (use->kind == VehicleUse::exit) *use = {};
+        return {};
+    }
     // Keep the immediate deep-water rescue available even at the wheel.
     if (!climb && input.crouch && input.jump) {
-        if (auto exit = vehicleSwimExit(cars,car,place.seat,world,player)) return exit;
+        if (auto exit = vehicleSwimExit(cars,car,place.seat,world,player)) {
+            if (use) *use = {};
+            return exit;
+        }
     }
     if (strike) {
         const auto before = strike->progress;
@@ -316,6 +407,13 @@ std::optional<FPSState> VehicleAccess::update(float dt, VehicleLayer& cars, Vehi
         return {};
     }
     const auto& layout = cars.panelLayout(car);
+    if (use && !climb && (use->kind == VehicleUse::close || use->kind == VehicleUse::lower ||
+                          use->kind == VehicleUse::raise)) {
+        intent_ = Intent::none;
+        intentSeconds_ = 0;
+        finishPanel(dt,cars,world,*use);
+        return {};
+    }
     if (driving || layout.areas.empty()) return {};
     if (climb) {
         const bool leaving = climb->exiting;
@@ -346,12 +444,27 @@ std::optional<FPSState> VehicleAccess::update(float dt, VehicleLayer& cars, Vehi
                              !clearAt(cars,car,world,eye(cars,place));
         if (!blocked && climb->progress < 1.f) return {};
         climb.reset();
+        if (blocked && use) *use = {};
         // An interrupted entry returns outside until the sill is crossed.
         // On exit we keep the seat until the landing is checked a second time.
         if ((leaving && !blocked) || (!leaving && blocked && t0 < .5f)) {
             const auto point = outside - vec3(0,player.config().eyeHeight,0);
             return vehicleLanding(world,player,point,input.yawDegrees,input.jump);
         }
+        return {};
+    }
+    if (use && use->kind == VehicleUse::exit) {
+        intent_ = Intent::none;
+        intentSeconds_ = 0;
+        const auto part = use->part;
+        if (!settled(cars,place) || (cars.pose(car).chassis.rotation*opening(layout,part).outward).y < -.35f) {
+            *use = {};
+            return {};
+        }
+        const auto result = swingPanel(dt,use->fraction,cars,place,world,part,false);
+        if (result == Travel::moving) return {};
+        if (result == Travel::ready) startExit(cars,place,world,player,input,true);
+        use->kind = climb ? VehicleUse::close : VehicleUse::none;
         return {};
     }
     if (release_ || (intent_ == Intent::none && !input.forward && !input.right)) return {};
@@ -412,7 +525,7 @@ std::optional<FPSState> VehicleAccess::moveInside(float dt, VehicleLayer& cars, 
         return {};
     }
     if (request == Intent::close) {
-        if (swingPanel(dt,panelFraction_,cars,place,world,part,true)) {
+        if (swingPanel(dt,panelFraction_,cars,place,world,part,true) == Travel::ready) {
             intentSeconds_ = 0;
             release_ = true;
         }
@@ -426,29 +539,53 @@ std::optional<FPSState> VehicleAccess::moveInside(float dt, VehicleLayer& cars, 
         cars.panels(car).brokenPane(Part(partIndex(Part::LeftGlass)+place.seat));
     if (window) {
         if (!vehicleEscapeOpen(cars,place,VehicleRoute::sideWindow) &&
-            !swingPanel(dt,panelFraction_,cars,place,world,part,true)) return {};
+            swingPanel(dt,panelFraction_,cars,place,world,part,true) != Travel::ready) return {};
         intentSeconds_ = 0;
         climb = vehicleEscape(cars,place,VehicleRoute::sideWindow,world,player);
         return {};
     }
-    if (!swingPanel(dt,panelFraction_,cars,place,world,part,false)) return {};
+    if (swingPanel(dt,panelFraction_,cars,place,world,part,false) != Travel::ready) return {};
     intentSeconds_ = 0;
+    startExit(cars,place,world,player,input,false);
+    return {};
+}
+
+void VehicleAccess::startExit(const VehicleLayer& cars, VehicleSeatRef place, const CollisionWorld& world,
+                              const FPSController& player, const FPSInput& input, bool closing) {
+    const auto car = place.car;
     if (!stopped(cars,car)) {
         climb = vehicleEscape(cars,place,VehicleRoute::door,world,player);
-        return {};
+        return;
     }
-    for (float distance : {.76f,.58f,1.f}) {
-        auto local = door.sill + distance*door.outward;
+    const auto& layout = cars.panelLayout(car);
+    const auto door = opening(layout,vehicleOpening(layout,place.seat));
+    const auto box = cars.pose(car).chassis;
+    const auto land = [&](vec3 local) {
         local.y = -vehiclePivotHeight;
         const auto exit = vehicleLanding(world,player,worldPoint(box,local),input.yawDegrees,input.jump);
-        if (!exit) continue;
+        if (!exit) return false;
         const auto outside = exit->feet + vec3(0,player.config().eyeHeight,0);
-        if (!clearRoute(cars,place,world,outside)) continue;
+        if (!clearRoute(cars,place,world,outside)) return false;
         climb = VehicleClimb{outside,0,true};
-        return {};
+        return true;
+    };
+    if (closing) {
+        // Land beyond the swing so pulling the door shut won't shove the
+        // walking capsule back against the sill. Prefer the handle end.
+        if (place.seat == vehicleTrunk) {
+            if (land(door.sill+1.15f*door.outward)) return;
+        } else {
+            const auto radius = door.width+player.config().radius+.08f;
+            for (float along : {.90f,.75f,1.05f}) {
+                const float z = along*door.width;
+                const auto away = std::sqrt(std::max(0.f,radius*radius-z*z));
+                if (land(door.sill+away*door.outward+vec3(0,0,(along-.68f)*door.width))) return;
+            }
+        }
     }
+    for (float distance : {.76f,.58f,1.f})
+        if (land(door.sill+distance*door.outward)) return;
     // The usual standing exit may lack headroom under an obstruction.
     climb = vehicleEscape(cars,place,VehicleRoute::door,world,player);
-    return {};
 }
 } // namespace viewer

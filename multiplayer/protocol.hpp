@@ -56,7 +56,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 119; // Acknowledged wound contents and linked torso segments.
+constexpr std::uint32_t protocolVersion = 120; // Enter now resolves the aimed interaction on the server.
 constexpr std::size_t maxWoundContents = 512;
 constexpr std::size_t maxTrackedContents = 2*maxWoundContents; // Also keep unconfirmed removals.
 constexpr std::size_t maxWindowUpdates = 128;
@@ -143,7 +143,7 @@ struct Command {
     bool crafting = false; // Persistent manipulation; distinct from ordinary hold-to-grab handling.
     std::optional<glm::vec3> interactionDirection{}; // Normalized world ray; authoritative eye remains server-owned.
     std::uint8_t slot = 0;
-    bool toggleDriving = false; // Enter toggles the controls while in the driver seat.
+    bool contextAction = false; // One Enter press. The server resolves the seat and aim.
     bool punchWindow = false; // One press, resolved from the authoritative seat and aim.
     std::vector<viewer::InventoryDragAction> inventoryActions{};
     SignalKind signal = SignalKind::None; // One-shot, resolved with this command's aim.

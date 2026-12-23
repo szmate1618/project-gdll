@@ -29,6 +29,7 @@ void World::returnToBriefing(const std::string& notice) {
     for (auto& [id,player]:players_) {
         player.handInventory.release(player.interaction,*scene_.groundItems,player.weapons);
         player.interaction.cancel();
+        player.context = {};
         player.body.follow(player.camera.position(),player.camera.direction(),false);
         vehicleSeats_.leave(id);
         sleepPlan_.leave(id,viewer::SimulationClock::instance().seconds());
@@ -41,6 +42,7 @@ void World::prepareMission() {
     for (auto& [id,player]:players_) {
         player.handInventory.release(player.interaction,*scene_.groundItems,player.weapons);
         player.interaction.cancel(); vehicleSeats_.leave(id);
+        player.context = {};
         if (race_) race_->leave(id);
         player.body.follow(player.camera.position(),player.camera.direction(),false);
         player.vitals={}; player.combatFeedback={}; player.velocity={};

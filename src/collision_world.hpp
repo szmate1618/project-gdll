@@ -54,6 +54,14 @@ struct ContactVisitor {
 // through. Clearance probes and lunging movement omit player body contacts.
 enum class ContactPolicy { complete, walking, player, zombie, zombieEnvironment, seatedLean };
 
+// Test a proposed panel pose without colliding with its current pose or
+// the solid walking hull of its own car.
+struct MovingPanel {
+    std::size_t door = SIZE_MAX;
+    std::uint32_t window = UINT32_MAX;
+    std::size_t car = SIZE_MAX;
+};
+
 // Borrowed, synchronous character obstacles. Player queries see living NPC
 // bodies; zombie queries see players. Complete scene queries stay separate
 // so props, support, and weapon traces do not acquire character geometry.
@@ -172,6 +180,7 @@ public:
     // Oriented-box queries use the same static BVHs and current live colliders.
     std::vector<Contact> contacts(const CollisionBox& box, float skin = 0.0f,
                                   ContactPolicy policy = ContactPolicy::complete) const;
+    bool panelBlocked(const CollisionBox& box, MovingPanel moving) const;
     // Same contact generation, without allocating/sorting a full static list.
     // Return as soon as the visitor declines another contact. The walking policy allows
     // certified nonblocking supports to be omitted (zombie walking rules only).
@@ -263,6 +272,8 @@ public:
     std::vector<std::pair<std::size_t, TrunkCollider>> staticTrunks(glm::vec3 minimum, glm::vec3 maximum) const;
 
 private:
+    std::vector<Contact> boxContacts(const CollisionBox& box, float skin, ContactPolicy policy,
+                                     MovingPanel moving) const;
     void prepareContactCandidates(glm::vec3 minimum, glm::vec3 maximum, ContactCandidates& cache) const;
     void prepareWalkingBounds(ContactCandidates& cache) const;
     bool walkingRegionClear(float feetY, float radius, float skin, float wallClearance, ContactCandidates& cache) const;

@@ -279,6 +279,7 @@ void World::interruptConnection(std::uint32_t id) {
     neutral.preserveEquippedSlot = true;
     neutral.flashlight = player.held.flashlight;
     player.held = std::move(neutral);
+    player.context = {};
     player.reloadRequested = false;
     player.weapons.cancelTrigger();
     player.inventoryDrag.cancel();
@@ -467,7 +468,7 @@ void World::step() {
             command.signal = SignalKind::None;
             command.removeMapMark = 0;
             command.sleepAction.reset();
-            command.toggleDriving = false;
+            command.contextAction = false;
             command.punchWindow = false;
             if (player.started && !player.pending.empty()) {
                 const auto first = player.pending.begin();
@@ -482,7 +483,7 @@ void World::step() {
                 command.movement = {}; command.movement.yawDegrees = player.camera.yawDegrees();
                 command.left = command.right = command.throwHeld = command.reload = command.guard = false;
                 command.crafting = false; command.interactionDirection.reset();
-                command.toggleDriving = false;
+                command.contextAction = false;
                 command.movement.jump = vehicleSeats_.car(id) != noVehicle; // Stop an unattended car.
                 player.handInventory.interrupt(player.interaction, *scene_.groundItems, player.weapons);
             }
@@ -492,6 +493,7 @@ void World::step() {
             if (command.sleepAction) sleepPlan_.apply(id, *command.sleepAction, now);
             if (!wasAsleep && sleepPlan_.state().asleep(id)) player.sleepDamageEvents = player.vitals.damageEvents();
             if (sleepPlan_.state().inSleepSession(id)) {
+                player.context = {};
                 player.kick.cancel();
                 player.weapons.cancelTrigger();
                 player.interaction.cancel();
@@ -526,8 +528,31 @@ void World::step() {
             if (player.weaponSwitch.pending() || player.weaponReload.pending() || command.cancelInteraction ||
                 player.vitals.health() <= 0) command.punchWindow = false;
             command.movement.pitchDegrees = command.pitch;
+            if (player.handInventory.active() || player.vitals.health() <= 0 || player.controller.movementState().vault)
+                player.context = {};
+            else {
+                std::optional<viewer::VehicleSeatRef> seat;
+                bool driving = false, busy = false;
+                if (const auto car = vehicleSeats_.car(id); car != noVehicle) {
+                    seat = {car,vehicleSeats_.seat(id)};
+                    const auto& access = vehicleSeats_.access(id);
+                    driving = access.driving;
+                    busy = access.climb || access.strike;
+                }
+                const auto latch = player.context.update(tickSeconds/inputs,command.contextAction && !busy,
+                    player.camera,*scene_.doors,*scene_.collision,player.interaction,command.movement.crouch,seat,driving,
+                    [&](const viewer::ContextAction& action) {
+                        for (const auto& [otherId,other] : players_)
+                            if (otherId != id && other.deployed && action.conflicts(other.interaction,other.context))
+                                return true;
+                        return false;
+                    });
+                if (latch && std::abs(scene_.doors->angle(*latch)) <= .025f)
+                    sounds_.emit(tick_,SoundKind::doorLatch,id,scene_.doors->panel(*latch).center);
+            }
             if (vehicleSeats_.move(id,tickSeconds/inputs,command,player.controller,player.camera,
-                                   !arena_ && !player.interaction.grabbing() && !player.handInventory.active())) {
+                                   !arena_ && !player.interaction.grabbing() && !player.handInventory.active(),
+                                   player.context.vehicle)) {
                 // Never turn a crossing into impact velocity.
                 movementOrigin = player.controller.feet();
                 player.handInventory.release(player.interaction, *scene_.groundItems, player.weapons); player.weapons.cancelTrigger();
@@ -560,7 +585,12 @@ void World::step() {
                 // Derive this from server-owned equipment and swing timing, never
                 // from the client's movement request.
                 command.movement.swingMovementScale = player.weapons.swingMovementScale(now);
-                const auto landing = player.controller.update(tickSeconds / inputs, command.movement, *scene_.collision);
+                auto movement = command.movement;
+                if (const auto& use = player.context.vehicle; use.kind == viewer::VehicleUse::enter) {
+                    movement.forward = use.walk.x;
+                    movement.right = use.walk.y;
+                }
+                const auto landing = player.controller.update(tickSeconds / inputs, movement, *scene_.collision);
                 if (!command.objectHandling && scene_.doors)
                     player.controller.pushObstacles(tickSeconds / inputs, command.movement, *scene_.collision, *scene_.doors);
                 player.vitals.drown(player.controller.drowningDamage());

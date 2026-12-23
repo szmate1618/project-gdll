@@ -30,8 +30,8 @@ std::optional<WindowHit> intersect(const WindowLayer& layer,std::uint32_t id,glm
 CollisionBox WindowLeaf::box() const {
     return {center,{width*.5f,height*.5f,.014f},glm::quat_cast(glm::mat3(right,glm::vec3(0,1,0),outward))};
 }
-std::vector<CollisionBox> WindowLayer::colliders(std::uint32_t id) const {
-    const auto panel=leaf(id);
+std::vector<CollisionBox> WindowLayer::colliders(std::uint32_t id,std::uint16_t angle) const {
+    const auto panel=leaf(id,angle);
     const auto box=panel.box();
     if (!state(id).broken()) return {box};
     std::vector<CollisionBox> out;

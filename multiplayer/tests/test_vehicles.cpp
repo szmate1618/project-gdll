@@ -101,9 +101,9 @@ void protocolChecks() {
             "Occupancy must allow a car retained from earlier partial updates");
     s.players[0].vehicle = 0; s.vehicles[0].wheels[2].rotation = {0, 0, 0, 0};
     rejects([&] { encode(s); }, "Invalid wheel quaternion accepted");
-    Command c; c.sequence = 1; c.toggleDriving = true;
+    Command c; c.sequence = 1; c.contextAction = true;
     const auto bytes = encode(Commands{{c}});
-    require(std::get<Commands>(decode(bytes.data(), bytes.size())).commands[0].toggleDriving, "Enter press lost on wire");
+    require(std::get<Commands>(decode(bytes.data(), bytes.size())).commands[0].contextAction, "Enter press lost on wire");
 }
 void parkedPopulation(const Options& o, const std::filesystem::path& directory) {
     std::filesystem::create_directories(directory);
@@ -303,6 +303,72 @@ void panelInteractions(const Options& o) {
     server.spawnEye.x=-6;
     const auto late=world.join();
     require(wire(world.snapshot(late)).vehicles.at(0).panels==cars.panels(0),"Late join lost panel state");
+}
+void contextBoarding(const Options& o) {
+    using Part=viewer::VehiclePart;
+    Scene scene(o);
+    openGround(scene);
+    auto& cars=*scene.vehicles;
+    std::size_t type=0;
+    while (type<cars.typeCount() && cars.typeConfig(type).id!="toyota_corolla_1999") ++type;
+    cars.add({0,viewer::vehiclePivotHeight,0},0,type);
+    scene.spawnEye={-1.6f,1.7f,.19f};
+    World world(scene);
+    const auto id=world.join();
+    const auto press=[&](std::uint32_t actor,glm::vec3 target,int frames) {
+        const auto& player=world.players().at(actor);
+        const auto aim=player.camera.aimed(target-player.camera.position());
+        Command command;
+        command.movement.yawDegrees=aim.yawDegrees();
+        command.pitch=aim.pitchDegrees();
+        command.contextAction=true;
+        command.sequence=player.resolved+1;
+        const auto bytes=encode(Commands{{command}});
+        const auto commands=std::get<Commands>(decode(bytes.data(),bytes.size()));
+        world.submit(actor,commands);
+        world.submit(actor,commands);
+        for (int i=0;i<frames;++i) world.step();
+    };
+    const glm::vec3 door(-.80f,.76f,.19f), glass(-.67f,1.13f,0);
+    press(id,door,80);
+    const auto crossing=wire(world.snapshot(id)).players.front();
+    require(crossing.seat==0 && crossing.vehicleClimb && !crossing.driving,
+            "One Enter did not start a physical server crossing");
+    for (int i=0;i<100;++i) world.step();
+    require(!cars.panels(0).travel[viewer::partIndex(Part::FrontLeft)] &&
+            world.snapshot(id).players.front().seat==0,"Server entry failed to close the door");
+    scene.spawnEye.x-=1;
+    const auto other=world.join();
+    press(other,door,50);
+    require(world.snapshot(other).players.back().vehicle==noVehicle && !cars.panels(0).changed(),
+            "An occupied seat was opened or stolen");
+    world.leave(other);
+    press(id,glass,60);
+    require(cars.panels(0).travel[viewer::partIndex(Part::LeftGlass)]==255 &&
+            !cars.panels(0).travel[viewer::partIndex(Part::FrontLeft)],"Server glass action opened door");
+    press(id,glass,60);
+    require(!cars.panels(0).changed(),"Server could not raise the lowered glass");
+    press(id,door,98);
+    const auto landing=world.players().at(id).controller.feet();
+    for (int i=0;i<60;++i) world.step();
+    require(world.snapshot(id).players.front().vehicle==noVehicle && !cars.panels(0).changed(),
+            "Enter did not walk out and shut the door on the server");
+    require(glm::distance(landing,world.players().at(id).controller.feet())<.05f,
+            "The closing door pushed the player away from the landing");
+
+    vehicle_fixture::approach(scene,viewer::vehicleTrunk,2);
+    cars.movePanel(0,Part::Trunk,0);
+    const auto luggage=world.join();
+    const auto& layout=cars.panelLayout(0);
+    const auto lid=std::find_if(layout.areas.begin(),layout.areas.end(),[](const auto& a){return a.part==Part::Trunk;});
+    press(luggage,cars.pose(0).chassis.center+lid->point(.5f,.7f),180);
+    const auto seated=wire(world.snapshot(luggage));
+    require(seated.players.back().seat==viewer::vehicleTrunk && !seated.players.back().vehicleClimb &&
+            seated.vehicles.at(0).panels.travel[viewer::partIndex(Part::Trunk)]==255,
+            "Entering the trunk must leave its lid open on the server and replicas");
+    press(luggage,{0,2,0},130);
+    require(world.snapshot(luggage).players.back().vehicle==noVehicle && !cars.panels(0).changed(),
+            "Enter in the trunk must climb out and close the lid");
 }
 void seatedExertion(const Options& o) {
     Scene scene(o); openGround(scene); scene.vehicles->add({0, .8f, 0});
@@ -621,7 +687,7 @@ void ownershipAndDriving(const Options& o) {
     const auto seated = prediction.eye();
     prediction.advance(drive, *client.collision);
     require(prediction.eye() == seated, "Driving input must not predict walking through the car");
-    drive.toggleDriving = true; drive.sequence = ++sequence;
+    drive.contextAction = true; drive.sequence = ++sequence;
     world.submit(first, Commands{{drive}}); world.step();
     require(world.snapshot(first).players[0].vehicle == 0 && !world.snapshot(first).players[0].driving,
             "Enter must stop driving without ejecting the driver");
@@ -653,7 +719,7 @@ void luggage(const Options& o) {
     auto enter = vehicle_fixture::approach(scene,viewer::vehicleTrunk);
     World world(scene);
     const auto id = world.join();
-    // Enter by itself has no on-foot action. Repeating movement at a
+    // Looking above the car misses the lid. Repeating movement at a
     // closed lid must not reserve the trunk or any of the passenger seats.
     vehicle_fixture::drive(world,id);
     scene.vehicles->movePanel(0,viewer::VehiclePart::Trunk,0);
@@ -869,14 +935,14 @@ void physicsParity(const Options& o) {
         });
     };
     for (int i = 0; i < 120; ++i) { world.step(); localStep(); }
-    Command command; command.sequence = vehicle_fixture::walk(world,id,approach)+1; command.toggleDriving = true;
+    Command command; command.sequence = vehicle_fixture::walk(world,id,approach)+1; command.contextAction = true;
     for (int i=0;i<74;++i) localStep();
     // Enter immediately submits neutral driving controls on the authority.
     // Match its released brake, rather than only activating parked physics.
     local.vehicles->drive(0,0,0,false);
     world.submit(id, Commands{{command}}); world.step(); localStep();
     require(world.snapshot(id).players[0].vehicle == 0, "Parity fixture must occupy the car");
-    command.toggleDriving = false; command.movement.forward = 1; command.movement.right = .3f;
+    command.contextAction = false; command.movement.forward = 1; command.movement.right = .3f;
     local.vehicles->drive(0, 1, .3f, false);
     for (int i = 0; i < 120; ++i) {
         ++command.sequence; world.submit(id, Commands{{command}}); world.step(); localStep();
@@ -933,7 +999,7 @@ int main(int argc, char** argv) {
             std::cout << "Multiplayer kei truck entry, two-seat limit, driving and late-join checks passed\n";
             return 0;
         }
-        protocolChecks(); floodedPassenger(o); panelInteractions(o); luggage(o); emergencyExit(o); upperWindow(o);
+        protocolChecks(); floodedPassenger(o); panelInteractions(o); contextBoarding(o); luggage(o); emergencyExit(o); upperWindow(o);
         acknowledgedUpdates(o); seatedExertion(o); leaningAndFiring(o); seatedGunSelection(o); chaseCameraAim(o); ownershipAndDriving(o); passengerOnly(o); keiTruck(o); passengers(o);
         extrapolation(o); zombieImpacts(o); physicsParity(o); environmentalActivation(o); parkedPopulation(o,argv[2]);
         std::cout << "Multiplayer vehicle ownership, physics, late join, timeout, camera and wire checks passed\n";

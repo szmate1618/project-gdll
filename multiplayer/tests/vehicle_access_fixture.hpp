@@ -41,7 +41,7 @@ inline std::uint64_t walk(World& world, std::uint32_t id, Command command, std::
 inline std::uint64_t drive(World& world, std::uint32_t id) {
     Command command;
     command.sequence = world.players().at(id).resolved+1;
-    command.toggleDriving = true;
+    command.contextAction = true;
     world.submit(id,Commands{{command}});
     world.submit(id,Commands{{command}});
     world.step();

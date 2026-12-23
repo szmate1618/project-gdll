@@ -89,7 +89,8 @@ public:
     }
     std::vector<std::uint32_t> nearby(glm::vec3 low, glm::vec3 high) const;
     std::vector<std::uint32_t> nearbySwung(glm::vec3 low, glm::vec3 high) const;
-    std::vector<CollisionBox> colliders(std::uint32_t id) const;
+    std::vector<CollisionBox> colliders(std::uint32_t id, std::uint16_t angle) const;
+    std::vector<CollisionBox> colliders(std::uint32_t id) const { return colliders(id,state(id).angle); }
     // Null means use the original solid face. A cut can leave zero triangles.
     // Borrowed by synchronous queries until a window or observer update.
     const std::vector<MasonryFace>* masonry(const StaticCollisionFace& face) const;

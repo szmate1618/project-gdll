@@ -443,16 +443,18 @@ void VehicleLayer::appendContacts(glm::vec3 feet, float radius, float height, fl
             return true;
         }, &q);
 }
-void VehicleLayer::appendContacts(const CollisionBox& box, float skin, std::vector<Contact>& contacts) const {
+void VehicleLayer::appendContacts(const CollisionBox& box, float skin, std::vector<Contact>& contacts,
+                                  std::size_t omitCar) const {
     if (!validCollisionBox(box) || !std::isfinite(skin) || skin < 0) return;
-    struct Query { const VehicleLayer* layer; const CollisionBox* box; float skin; std::vector<Contact>* out; };
-    Query q{this, &box, skin, &contacts};
+    struct Query { const VehicleLayer* layer; const CollisionBox* box; float skin; std::vector<Contact>* out; std::size_t omitCar; };
+    Query q{this, &box, skin, &contacts, omitCar};
     const auto bounds = collisionBoxBounds(box, skin);
     auto filter = b3DefaultQueryFilter(); filter.maskBits = vehicleBodyCategory;
     b3World_OverlapAABB(impl_->world->id(), {vector(bounds.first), vector(bounds.second)}, filter,
         [](b3ShapeId shape, void* context) {
             auto& query = *static_cast<Query*>(context);
-            if (query.layer->carForBody(b3Shape_GetBody(shape))) {
+            const auto id=query.layer->carForBody(b3Shape_GetBody(shape));
+            if (id && *id!=query.omitCar) {
                 const auto contact = vehicleContact(shape,*query.box,query.skin);
                 if (contact) query.out->push_back(*contact);
             }
