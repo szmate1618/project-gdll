@@ -391,6 +391,21 @@ Measure startup, first-frame work and steady frames separately.
   spent in [GroundItems::prepare](../src/ground_items.cpp), including static
   collider creation. Verify support is present before the first physics step.
 
+## 12. Reduce packaged texture duplication
+
+- [ ] **Ship prepared textures without duplicate source images.** Start with
+  the ten crop PNGs, which take about 33.7 MiB in the town ZIP. Keep the
+  originals for authoring. Extend the [KTX2 reader](../src/vegetation_ktx.cpp)
+  to decode BC1 and BC3 mip levels to RGBA8 on the CPU when S3TC is unavailable.
+  Update [packaging](../tools/package_multiplayer_assets.py) and runtime
+  validation so an extracted build can load and verify textures without
+  source PNGs. Test both upload paths and damaged files.
+- [ ] **Audit other assets before dropping their source images.** Store the
+  original [shrub alpha mask](../src/shrub_cover.cpp) losslessly for zombie
+  sight. Check the server and Vulkan loader. Preserve geometry and multiplayer
+  fingerprints when separating textures from tree, vehicle, weapon and
+  character models. Measure package size, load time and GPU memory.
+
 ## Parallel physics
 
 - [x] [Shared simulation worlds](../src/physics_world.cpp) select the Box3D

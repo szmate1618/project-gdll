@@ -1,5 +1,6 @@
 #include "crop_renderer.hpp"
 #include "ground_detail.hpp"
+#include "prepared_vegetation.hpp"
 #include "renderer.hpp"
 #include "shader_program.hpp"
 #include "world_shading.hpp"
@@ -34,11 +35,12 @@ void Renderer::loadCrops(const std::filesystem::path& map, const std::filesystem
     if (crops_) throw std::logic_error("Crop layer already loaded");
     crops_ = std::make_unique<CropRenderer>();
     auto& data = *crops_;
-    data.layer = loadCropLayer(map,textures,scene,options.scrubClumps);
+    PreparedVegetation prepared;
+    data.layer = loadCropLayer(map,textures,scene,options.scrubClumps,&prepared);
     data.useScrubClumps = options.scrubClumps;
     if (!data.layer.columns.primitives[2*std::size_t(Crop::Scrub)+1].indices.empty())
         setFastScrub(options.fastScrub);
-    uploadModel(data.layer.columns,cropModel_);
+    uploadModel(data.layer.columns,cropModel_,nullptr,nullptr,&prepared);
     data.layer.columns = {};
     data.columns.load(shaderDirectory_,cropFlags+"\n#define CROP_COLUMN 1");
     data.rows.load(shaderDirectory_,cropFlags);

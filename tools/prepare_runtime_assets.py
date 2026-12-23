@@ -42,7 +42,9 @@ def main():
                 parser.error("Build the encoder with cmake --build build --target prepare_vegetation")
             packed = prepare_map(source)
             report.update(map=str(packed), source_bytes=source.stat().st_size, compressed_bytes=packed.stat().st_size)
-            report.update(prepare_vegetation(trees, forests, args.baker.resolve()))
+            crops = source.parent / "osm/crops.json"
+            report.update(prepare_vegetation(trees, forests, args.baker.resolve(),
+                                             crop_layer=crops if args.vegetation != "none" and crops.exists() else None))
         if bake:
             assets = RuntimeAssets(zombies if zombies.is_dir() else zombies.parent)
             report.update(prepare_animations(assets, zombies, args.animation_baker.resolve()))

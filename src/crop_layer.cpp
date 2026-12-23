@@ -1,7 +1,6 @@
 #include "crop_layer.hpp"
 #include "file_fingerprint.hpp"
 #include "forest_layer.hpp"
-#include "forest_shrub.hpp"
 #include "prepared_vegetation.hpp"
 #include "scrub_clumps.hpp"
 
@@ -17,28 +16,6 @@ namespace viewer {
 namespace {
 using Json = nlohmann::json;
 constexpr std::array<const char*, cropCount> names{"maize", "sunflower", "wheat", "reedbed", "hedge", "scrub"};
-
-// Start the mip chain one level down. Weight by coverage so transparent
-// texels around the leaves don't darken the edges of the cutout.
-ImageData cropTexture(const std::filesystem::path& path) {
-    auto source = loadVegetationTexture(path);
-    if (source.width < 2 || source.height < 2) return source;
-    ImageData result{source.width/2, source.height/2, {}};
-    result.rgba.reserve(result.width*result.height*4);
-    for (int y=0; y<result.height; ++y) {
-        for (int x=0; x<result.width; ++x) {
-            const auto* p = source.rgba.data()+8*(y*source.width+x);
-            const auto* q = p+4*source.width;
-            const int a = p[3]+p[7]+q[3]+q[7];
-            for (int c=0; c<3; ++c) {
-                const int sum = p[c]*p[3]+p[c+4]*p[7]+q[c]*q[3]+q[c+4]*q[7];
-                result.rgba.push_back(a ? (sum+a/2)/a : 0);
-            }
-            result.rgba.push_back((a+2)/4);
-        }
-    }
-    return result;
-}
 
 glm::dvec2 point(const Json& p) {
     if (!p.is_array() || p.size() != 2 || !p[0].is_number() || !p[1].is_number())
@@ -251,7 +228,7 @@ ScrubDraw selectScrub(const CropBlock& block, glm::vec3 eye, bool useClumps) {
 }
 
 CropLayer loadCropLayer(const std::filesystem::path& map, const std::filesystem::path& textures,
-                        const Model& scene, bool prepareClumps) {
+                        const Model& scene, bool prepareClumps, PreparedVegetation* prepared) {
     std::ifstream input(map.parent_path() / "osm/crops.json");
     if (!input) throw std::runtime_error("Missing osm/crops.json, run tools/prepare_crops.py");
     const auto doc = Json::parse(input);
@@ -271,6 +248,15 @@ CropLayer loadCropLayer(const std::filesystem::path& map, const std::filesystem:
     layer.ground = vegetationGround(scene);
     auto& model = layer.columns;
     Primitive shrubCards;
+    if (prepared) *prepared = {};
+    const auto addImage = [&](const std::string& kind, const std::filesystem::path& path) {
+        auto asset = loadVegetationAsset(kind,path,prepared!=nullptr);
+        if (kind=="forest_shrub") shrubCards = std::move(asset.model.primitives.at(0));
+        // Image order depends on which crops the map uses. Keep prepared
+        // entries aligned even if an individual image falls back to PNG.
+        if (prepared) prepared->images.push_back(asset.prepared ? asset.prepared->images.at(0) : PreparedImage{});
+        model.images.push_back(std::move(asset.model.images.at(0)));
+    };
     model.textures.resize(2*cropCount);
     model.materials.resize(2*cropCount);
     model.primitives.resize(2*cropCount);
@@ -289,12 +275,10 @@ CropLayer loadCropLayer(const std::filesystem::path& map, const std::filesystem:
             if (texture.image>=0 || (crop==Crop::Scrub && idx%2==0)) continue;
             texture.image = static_cast<int>(model.images.size());
             if (crop==Crop::Scrub) {
-                auto shrub = forestShrubModel(loadVegetationTexture(textures.parent_path()/"forests/shrub.png"));
-                shrubCards = std::move(shrub.primitives.front());
-                model.images.push_back(std::move(shrub.images.front()));
+                addImage("forest_shrub",textures.parent_path()/"forests/shrub.png");
                 texture.wrapS = 33071;
             } else {
-                model.images.push_back(cropTexture(textures / (name+(face ? ".png" : "_top.png"))));
+                addImage(face ? "crop_side" : "crop_top",textures / (name+(face ? ".png" : "_top.png")));
             }
             if (idx%2) {
                 texture.minFilter = 9984; // Match tree cards. Filter the repeating roof separately.
@@ -322,16 +306,7 @@ CropLayer loadCropLayer(const std::filesystem::path& map, const std::filesystem:
         texture.image = static_cast<int>(model.images.size());
         texture.minFilter = 9984;
         texture.magFilter = 9728;
-        // Warm the repeating forest roof and lift its dark areas to match
-        // the shrub atlas. Bake this once before the GPU builds mipmaps.
-        auto foliage = cropTexture(textures.parent_path()/"forests/top.png");
-        auto& pixels = foliage.rgba;
-        for (std::size_t p=0; p<pixels.size(); p+=4) {
-            pixels[p]   = std::min(255,36+int(1.16f*pixels[p]));
-            pixels[p+1] = std::min(255,34+int(1.04f*pixels[p+1]));
-            pixels[p+2] = 19+int(.80f*pixels[p+2]);
-        }
-        model.images.push_back(std::move(foliage));
+        addImage("scrub_top",textures.parent_path()/"forests/top.png");
         model.primitives[scrub].material = scrub;
         model.materials[scrub].baseColorTexture = scrub;
         model.materials[scrub].unlit = true;

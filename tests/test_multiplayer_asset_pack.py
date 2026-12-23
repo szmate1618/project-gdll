@@ -181,6 +181,39 @@ class MultiplayerAssetPackTests(unittest.TestCase):
                 self.assertNotIn("output/osm/crops.json", archive.namelist())
                 self.assertFalse(any(name.startswith("assets/crops/") for name in archive.namelist()))
 
+    def test_prepared_cover_verifies_each_used_texture_without_forests(self):
+        self.plant_cover("hedge", "scrub")
+        # A partial bake is valid. The forest canopy and the scrub variant
+        # share a source file but only the latter is needed without forests.
+        self.write("assets/crops/hedge_top.png", b"unprepared roof")
+        expected = set()
+        for source, kind, suffix in (("crops/hedge.png", "crop_side", ".vegetation"),
+                                     ("forests/shrub.png", "forest_shrub", ".vegetation"),
+                                     ("forests/top.png", "scrub_top", ".scrub.vegetation")):
+            png = self.write(f"assets/{source}", source.encode())
+            directory = f"assets/{source}{suffix}"
+            texture = self.write(f"{directory}/0.ktx2", kind.encode())
+            manifest = self.json(f"{directory}/manifest.json", {
+                "version": 1, "kind": kind, "source": self.digest(png),
+                "images": [{"sha256": self.digest(texture)}]})
+            expected.update((png, manifest, texture))
+        self.write("assets/forests/top.png.vegetation/manifest.json", b"unused")
+        self.package(forests=False)
+        with zipfile.ZipFile(self.output) as archive:
+            files = json.loads(archive.read("asset-pack.json"))["files"]
+            for path in expected:
+                name = path.relative_to(self.root).as_posix()
+                self.assertEqual(files[name], self.digest(path))
+                self.assertEqual(archive.read(name), path.read_bytes())
+            self.assertIn("assets/crops/hedge_top.png", files)
+            self.assertNotIn("assets/forests/top.png.vegetation/manifest.json", files)
+        self.write("assets/crops/hedge.png.vegetation/0.ktx2", b"damaged")
+        with self.assertRaisesRegex(ValueError, "Stale fingerprint"):
+            self.package(forests=False)
+        self.write("assets/crops/hedge.png", b"edited source")
+        with self.assertRaisesRegex(ValueError, "Stale prepared vegetation"):
+            self.package(forests=False)
+
     def test_campaign_plant_cover_uses_its_own_water_and_credits(self):
         campaign = "output/mariabesnyo"
         self.write(f"{campaign}/mariabesnyo.glb", self.map.read_bytes())

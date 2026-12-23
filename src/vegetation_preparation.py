@@ -1,4 +1,4 @@
-"""Bake shared tree and forest sources once, outside the running game."""
+"""Bake shared tree, forest and mapped plant textures outside the running game."""
 from __future__ import annotations
 
 import hashlib
@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 from .map_publication import publish_files
-from .vegetation_selection import forest_sources
+from .vegetation_selection import crop_sources, forest_sources
 
 ROOT = Path(__file__).resolve().parents[1]
 BAKER = ROOT / "build" / ("prepare_vegetation.exe" if os.name == "nt" else "prepare_vegetation")
@@ -18,11 +18,12 @@ if os.name == "nt" and not BAKER.is_file():
     BAKER = BAKER.parent / "Release" / BAKER.name
 
 
-def prepared_directory(path):
-    return path.with_name(path.name + ".vegetation")
+def prepared_directory(path, kind=None):
+    # Scrub uses a half-size, warmer variant of the forest canopy.
+    return path.with_name(path.name + (".scrub.vegetation" if kind == "scrub_top" else ".vegetation"))
 
 
-def prepare_vegetation(tree_manifest, forest_config, baker=BAKER, *, exclusions_only=False):
+def prepare_vegetation(tree_manifest, forest_config, baker=BAKER, *, exclusions_only=False, crop_layer=None, root=ROOT):
     sources = {}
     if tree_manifest:
         document = json.loads(tree_manifest.read_text(encoding="utf-8"))
@@ -39,9 +40,14 @@ def prepare_vegetation(tree_manifest, forest_config, baker=BAKER, *, exclusions_
             # installing the optional forest rendering assets.
             if not exclusions_only or path.is_file():
                 sources.setdefault(path, kind)
+    jobs = set(sources.items())
+    if crop_layer is not None:
+        layer = json.loads(crop_layer.read_text(encoding="utf-8"))
+        # Share the full-size shrub atlas with forests, even on maps with several scrub patches.
+        jobs.update(crop_sources(root.resolve(), crop_layer, layer))
     total = 0
-    for source, kind in sources.items():
-        dest = prepared_directory(source)
+    for source, kind in sorted(jobs):
+        dest = prepared_directory(source, kind)
         with tempfile.TemporaryDirectory(prefix=".vegetation-", dir=source.parent) as tmp:
             stage = Path(tmp) / "prepared"
             try:
@@ -53,4 +59,4 @@ def prepare_vegetation(tree_manifest, forest_config, baker=BAKER, *, exclusions_
             total += sum(path.stat().st_size for path in files)
             # Publish the manifest last. Hash mismatches fall back to source.
             publish_files({dest / f.name: f for f in [*files, stage / "manifest.json"]})
-    return {"sources": len(sources), "ktx2_bytes": total}
+    return {"sources": len(jobs), "ktx2_bytes": total}

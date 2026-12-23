@@ -319,6 +319,51 @@ viewer::Model terrainScene() {
     model.draws.push_back({0,root,"terrain"});
     return model;
 }
+void checkPreparedCropTextures(const Fixtures& files, const viewer::Model& scene, const viewer::CropLayer& original) {
+    const auto crops = files.directory/"crops", forests = files.directory/"forests";
+    const auto prepare = [](const std::filesystem::path& source, const char* kind, const char* suffix=".vegetation") {
+        auto directory = source;
+        directory += suffix;
+        std::filesystem::create_directory(directory);
+        // The CPU loader validates metadata. Only GPU upload opens the KTX2.
+        std::ofstream(directory/"0.ktx2") << "placeholder";
+        const auto asset = viewer::loadVegetationAsset(kind,source,false);
+        viewer::writeVegetationMetadata(asset,directory,viewer::fileSha256(source));
+    };
+    prepare(forests/"shrub.png","forest_shrub");
+    prepare(forests/"top.png","forest_volume");
+    prepare(forests/"top.png","scrub_top",".scrub.vegetation");
+    prepare(crops/"hedge_top.png","crop_top");
+    prepare(crops/"reedbed.png","crop_side");
+    viewer::PreparedVegetation prepared;
+    const auto layer = viewer::loadCropLayer(files.map,crops,scene,true,&prepared);
+    const auto& model = layer.columns;
+    require(prepared.images.size()==6 && model.images.size()==6, "Lost partially prepared crop images");
+    const auto index = [&](viewer::Crop crop, int face) { return model.textures.at(2*std::size_t(crop)+face).image; };
+    using Kind = viewer::VegetationTexture;
+    for (auto entry : {std::pair{index(viewer::Crop::Scrub,0),Kind::ScrubTop},
+                       std::pair{index(viewer::Crop::Scrub,1),Kind::Original},
+                       std::pair{index(viewer::Crop::Hedge,0),Kind::CropTop},
+                       std::pair{index(viewer::Crop::Reedbed,1),Kind::CropSide}}) {
+        const auto& image = prepared.images.at(entry.first);
+        require(!image.ktx.empty() && image.kind==entry.second && model.images.at(entry.first).rgba.empty(),
+                "Prepared crop image was decoded or assigned to the wrong slot");
+    }
+    for (int i : {index(viewer::Crop::Hedge,1),index(viewer::Crop::Reedbed,0)})
+        require(model.images.at(i).rgba==original.columns.images.at(i).rgba && !model.images.at(i).rgba.empty(),
+                "Partial bake lost unprepared crop pixels");
+    const auto shrub = 2*std::size_t(viewer::Crop::Scrub)+1;
+    const auto& cards = model.primitives.at(shrub);
+    const auto& raw = original.columns.primitives.at(shrub);
+    require(cards.indices==raw.indices && cards.vertices.size()==raw.vertices.size(),"Prepared scrub changed the cards");
+    for (std::size_t i=0; i<cards.vertices.size(); ++i)
+        require(cards.vertices[i].uv==raw.vertices[i].uv,"Prepared scrub changed atlas coordinates");
+    std::ofstream(forests/"top.png.scrub.vegetation/manifest.json") << "{}";
+    const auto fallback = viewer::loadCropLayer(files.map,crops,scene,true,&prepared);
+    const auto roof = index(viewer::Crop::Scrub,0);
+    require(fallback.columns.images.at(roof).rgba==std::vector<std::uint8_t>{36,117,19,255} &&
+            prepared.images.at(roof).ktx.empty(), "Invalid scrub metadata lost the warm half-size roof");
+}
 void checkCropColumns() {
     const Fixtures files;
     const auto scene = terrainScene();
@@ -399,6 +444,7 @@ void checkCropColumns() {
     std::ofstream(path)<<clustered.dump();
     std::filesystem::copy_file(files.directory/"tile.png",files.directory/"forests/top.png");
     const auto trial = viewer::loadCropLayer(files.map,assets,scene,true);
+    checkPreparedCropTextures(files,scene,trial);
     const auto& group = trial.blocks.front();
     const auto& volume = trial.columns.primitives.at(2*std::size_t(viewer::Crop::Scrub));
     const auto& cards = trial.columns.primitives.at(2*std::size_t(viewer::Crop::Scrub)+1);

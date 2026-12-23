@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.asset_credits import ASSET_CREDIT_FILES, SOFTWARE_CREDIT_FILES, map_credits, vegetation_credits
-from src.vegetation_selection import COVER, CROPS, CROP_CELL_METERS, VEGETATION_PRESETS, vegetation_paths, forest_sources
+from src.vegetation_selection import VEGETATION_PRESETS, vegetation_paths, crop_sources, forest_sources
 from src.vegetation_preparation import prepared_directory
 from src.zombie_animation_preparation import animation_path, verify_animation, zombie_sources
 from src.map_compression import compressed_path, verify_map
@@ -59,7 +59,7 @@ class RuntimeAssets:
 
     def prepared_vegetation(self, source, kind):
         source = source.resolve()
-        directory = prepared_directory(source)
+        directory = prepared_directory(source, kind)
         manifest = directory / "manifest.json"
         if not manifest.is_file():
             return
@@ -108,15 +108,11 @@ class RuntimeAssets:
 def collect_plant_cover(assets, path, map_document, map_hash, water_hash):
     """Match loadCropLayer's field and cover formats and their texture dependencies."""
     layer = assets.document(path)
-    version = layer.get("version")
-    fields = layer.get("fields")
-    if (layer.get("schema") != "godollo.crop-fields" or type(version) is not int or version not in (1, 2)
-            or layer.get("cell_m") != CROP_CELL_METERS or not isinstance(fields, list) or not fields):
-        raise ValueError(f"Unsupported crop layer in {path}")
+    sources = crop_sources(assets.root, path, layer)
     if layer.get("map_sha256") != map_hash:
         raise ValueError(f"Stale map fingerprint in {path}; rerun tools/prepare_crops.py")
-    if version == 2 and (("water_sha256" in layer) != (water_hash is not None)
-                         or layer.get("water_sha256") != water_hash):
+    if layer["version"] == 2 and (("water_sha256" in layer) != (water_hash is not None)
+                                  or layer.get("water_sha256") != water_hash):
         raise ValueError(f"Stale water fingerprint in {path}; rerun tools/prepare_crops.py")
     scenes = map_document.get("scenes", [])
     frame = scenes[map_document.get("scene", 0)].get("extras", {}) if scenes else {}
@@ -130,21 +126,9 @@ def collect_plant_cover(assets, path, map_document, map_hash, water_hash):
             or frame.get("gltf_axes") != {"X": "projected east", "Y": "up", "Z": "projected south"}
             or not valid_origin(origin) or not valid_origin(map_origin) or math.dist(origin, map_origin) > 1e-5):
         raise ValueError(f"Crop layer coordinate frame does not match map in {path}")
-    kinds = set()
-    allowed = CROPS + COVER if version == 2 else CROPS
-    for field in fields:
-        kind = field.get("crop") if isinstance(field, dict) else None
-        if kind not in allowed:
-            raise ValueError(f"Unknown crop {kind!r} in {path}")
-        kinds.add(kind)
-    for kind in sorted(kinds):
-        if kind == "scrub":
-            # Scrub reuses these even when forest polygons are disabled.
-            assets.add(assets.root / "assets/forests/shrub.png")
-            assets.add(assets.root / "assets/forests/top.png")
-        else:
-            assets.add(assets.root / f"assets/crops/{kind}.png")
-            assets.add(assets.root / f"assets/crops/{kind}_top.png")
+    for source, kind in sources:
+        assets.add(source)
+        assets.prepared_vegetation(source, kind)
     return layer
 
 

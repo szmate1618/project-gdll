@@ -148,7 +148,8 @@ to preserve gaps between leaves.
 
 The baker and [reader](../src/vegetation_ktx.cpp) use Khronos
 [KTX-Software](https://github.com/KhronosGroup/KTX-Software/tree/v4.4.2)
-to store and retrieve complete BC3 mip chains. Yann Collet's
+to store and retrieve complete BC1 mip chains for opaque crop and scrub
+canopies and BC3 mip chains for cutouts and forest textures. Yann Collet's
 [Zstandard](https://github.com/facebook/zstd) losslessly compresses each mip
 level, the [published GLB](../src/map_compression.py) and the
 [packed animation buffers](../tools/prepare_zombie_animations.cpp). One frame

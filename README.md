@@ -246,7 +246,7 @@ The real town is supplied separately with the
 [portable asset pack](multiplayer/README.md#portable-asset-pack). After preparing
 the town and water, run `.venv/bin/python tools/prepare_crops.py` to include
 [fields, hedges, reedbeds and scrub](assets/crops/README.md). To bake the
-[compressed map, BC3 vegetation and zombie animations](docs/ASSET_COMPRESSION.md)
+[compressed map, KTX2 vegetation and zombie animations](docs/ASSET_COMPRESSION.md)
 from existing data, build the `prepare_vegetation` and `prepare_zombie_animations` targets and run
 `.venv/bin/python tools/prepare_runtime_assets.py`. Then run
 `.venv/bin/python tools/package_multiplayer_assets.py` locally, extract its

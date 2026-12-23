@@ -257,24 +257,23 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination,
     }
     const float anisotropy = std::any_of(fenceTextures.begin(), fenceTextures.end(),
                                        [](bool fence) { return fence; }) ? fenceAnisotropy() : 1;
-    const bool nativeBC3 = prepared && hasTextureExtension("GL_EXT_texture_compression_s3tc");
-    std::vector<ImageData> fallback;
-    const bool compressCrops = &destination == &cropModel_ && hasTextureExtension("GL_EXT_texture_compression_s3tc");
+    const bool crops = &destination == &cropModel_;
+    const bool s3tc = (prepared || crops) && hasTextureExtension("GL_EXT_texture_compression_s3tc");
+    // glcorearb.h omits the sRGB S3TC tokens.
+    constexpr GLenum srgbDxt1 = 0x8C4C, srgbAlphaDxt5 = 0x8C4F;
+    std::vector<ImageData> glbFallback;
     for (std::size_t i = 0; i < model.textures.size(); ++i) {
         const auto& texture = model.textures[i];
         if (texture.image < 0 || static_cast<std::size_t>(texture.image) >= model.images.size()) continue;
         const auto& image = model.images[static_cast<std::size_t>(texture.image)];
-        if (image.rgba.empty() && !prepared) continue;
+        const auto* baked = prepared && image.rgba.empty() ? &prepared->images.at(texture.image) : nullptr;
+        if (image.rgba.empty() && !baked) continue;
         if (image.width > maximumTexture || image.height > maximumTexture)
             throw std::runtime_error("Model texture exceeds this GPU's maximum texture size");
         // The procedural wall channels store linear masks, not sRGB paint.
         GLint format = wallPatterns[i] ? GL_RGBA8 : GL_SRGB8_ALPHA8;
-        if (compressCrops) {
-            // glcorearb.h omits the sRGB S3TC tokens. Each pair is an
-            // opaque BC1 canopy followed by a BC3 row with an alpha mask.
-            constexpr GLint srgbDxt1 = 0x8C4C, srgbAlphaDxt5 = 0x8C4F;
-            format = i%2 ? srgbAlphaDxt5 : srgbDxt1;
-        }
+        // Keep driver compression for unprepared crop PNGs, including fallback.
+        if (crops && s3tc) format = i%2 ? srgbAlphaDxt5 : srgbDxt1;
         const auto textureAnisotropy = fenceTextures[i] ? anisotropy : 1.f;
         auto& binding = destination.textures[i];
         if (shared) {
@@ -282,12 +281,12 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination,
         } else glGenTextures(1, &binding);
         glBindTexture(GL_TEXTURE_2D, binding);
         bool uploaded=false;
-        if (nativeBC3) {
+        if (baked && s3tc) {
             try {
-                readVegetationKtx(prepared->images.at(texture.image),
-                    [](int level,int w,int h,const std::uint8_t* bytes,std::size_t size) {
-                        constexpr GLenum srgbAlphaDxt5=0x8C4F;
-                        glCompressedTexImage2D(GL_TEXTURE_2D,level,srgbAlphaDxt5,w,h,0,
+                const auto blockFormat = vegetationFormat(baked->kind)==vegetationBC1 ? srgbDxt1 : srgbAlphaDxt5;
+                readVegetationKtx(*baked,
+                    [blockFormat](int level,int w,int h,const std::uint8_t* bytes,std::size_t size) {
+                        glCompressedTexImage2D(GL_TEXTURE_2D,level,blockFormat,w,h,0,
                                                static_cast<GLsizei>(size),bytes);
                     });
                 uploaded=true;
@@ -296,14 +295,17 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination,
             }
         }
         if (!uploaded) {
-            if (prepared && fallback.empty()) {
-                const auto& path=prepared->images.front().source;
-                if (path.extension()==".glb") fallback=loadModel(path).images;
-                else for (const auto& file:prepared->images) fallback.push_back(loadVegetationTexture(file.source));
+            const auto* pixels = &image;
+            ImageData png;
+            if (baked && baked->source.extension()==".glb") {
+                if (glbFallback.empty()) glbFallback=loadModel(baked->source).images;
+                pixels=&glbFallback.at(texture.image);
+            } else if (baked) {
+                png=loadVegetationTexture(baked->source,baked->kind);
+                pixels=&png;
             }
-            const auto& pixels=prepared ? fallback.at(texture.image) : image;
-            glTexImage2D(GL_TEXTURE_2D, 0, format, pixels.width, pixels.height,
-                         0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.rgba.data());
+            glTexImage2D(GL_TEXTURE_2D, 0, format, pixels->width, pixels->height,
+                         0, GL_RGBA, GL_UNSIGNED_BYTE, pixels->rgba.data());
         }
         // glTF UVs have their origin at the image's first row. Do not flip.
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, texture.minFilter);

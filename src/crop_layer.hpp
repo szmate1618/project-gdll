@@ -37,8 +37,10 @@ struct CropLayer {
     Model columns; // Two primitives per crop, released after static upload.
 };
 
+struct PreparedVegetation;
+// With an upload destination, prepared images have dimensions but no RGBA pixels.
 CropLayer loadCropLayer(const std::filesystem::path& map, const std::filesystem::path& textures,
-                        const Model& scene, bool prepareClumps = false);
+                        const Model& scene, bool prepareClumps = false, PreparedVegetation* prepared = nullptr);
 struct ScrubDraw { CropRange cards, clumps; };
 ScrubDraw selectScrub(const CropBlock& block, glm::vec3 eye, bool useClumps);
 

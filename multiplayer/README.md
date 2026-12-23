@@ -532,8 +532,9 @@ To [bake compressed assets](../docs/ASSET_COMPRESSION.md) for both Linux and
 Windows, build `prepare_vegetation` and `prepare_zombie_animations`, then run `tools/prepare_runtime_assets.py`
 in the project Python environment. The packager verifies prepared maps with
 the `zstandard` module in `requirements.txt`. A prepared map ships as
-`.glb.zst` alone. Tree and forest sources ship alongside their KTX2 files
-for graphics fallback. Zombie GLBs ship with optional `.glb.zanim` files
+`.glb.zst` alone. Trees, forests and mapped plant cover ship with their
+prepared KTX2 files and original sources for graphics fallback. Zombie
+GLBs ship with optional `.glb.zanim` files
 that let the server and client skip baking vertex frames at startup. Only
 the renderer decompresses the animation buffers.
 Use a game build with compressed asset support.

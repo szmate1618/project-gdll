@@ -5,7 +5,6 @@
 #include "tree_color.hpp"
 
 #include <json.hpp>
-#include <stb_image.h>
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -13,17 +12,6 @@
 
 namespace viewer {
 namespace fs = std::filesystem;
-ImageData loadVegetationTexture(const std::filesystem::path& path) {
-    ImageData result; int channels=0;
-    if (!stbi_info(path.u8string().c_str(),&result.width,&result.height,&channels) ||
-        result.width<1||result.height<1||result.width>4096||result.height>4096)
-        throw std::runtime_error("Invalid vegetation texture: "+path.string());
-    std::unique_ptr<unsigned char,decltype(&stbi_image_free)> pixels(
-        stbi_load(path.u8string().c_str(),&result.width,&result.height,&channels,4),stbi_image_free);
-    if (!pixels) throw std::runtime_error("Cannot decode vegetation texture: "+path.string());
-    result.rgba.assign(pixels.get(),pixels.get()+static_cast<std::size_t>(result.width)*result.height*4);
-    return result;
-}
 
 void prepareVegetationGeometry(const TreeAsset& asset, PreparedVegetation& result) {
     const auto& source = asset.model;
@@ -44,7 +32,8 @@ namespace {
 using Json = nlohmann::json;
 constexpr unsigned version = 1;
 std::string kind(const TreeAsset& asset) {
-    if (asset.id=="forest_volume" || asset.id=="forest_shrub" || asset.id=="pine") return asset.id;
+    if (asset.id=="forest_volume" || asset.id=="forest_shrub" || asset.id=="pine" ||
+        vegetationTextureKind(asset)!=VegetationTexture::Original) return asset.id;
     return asset.matchCanopyColor ? "tree" : "dry";
 }
 Json encode(const Primitive& mesh, const TreeCardRanges& cards) {
@@ -100,12 +89,13 @@ void loadPrepared(TreeAsset& asset, const fs::path& directory) {
     const auto doc = Json::parse(input);
     require(doc.at("version")==version && doc.at("kind")==kind(asset) &&
             doc.at("source")==fileSha256(asset.path));
+    const auto textureKind = vegetationTextureKind(asset);
     auto data = std::make_shared<PreparedVegetation>();
     for (const auto& item : doc.at("images")) {
         auto path = directory/(std::to_string(data->images.size())+".ktx2");
         const int w=item.at("width").get<int>(), h=item.at("height").get<int>();
         require(w>0 && w<=4096 && h>0 && h<=4096 && fs::is_regular_file(path));
-        data->images.push_back({asset.path,path,item.at("sha256").get<std::string>(),w,h});
+        data->images.push_back({asset.path,path,item.at("sha256").get<std::string>(),w,h,textureKind});
     }
     for (const auto& rgb : doc.at("means")) {
         if (rgb.is_null()) data->means.emplace_back();
@@ -115,8 +105,10 @@ void loadPrepared(TreeAsset& asset, const fs::path& directory) {
     const auto& first = data->images.at(0);
     ImageData dimensions{first.width, first.height, {}};
     Model model;
-    if (asset.id=="forest_volume") model=volume(std::move(dimensions));
-    else if (asset.id=="forest_shrub") {
+    if (asset.id=="forest_volume" || textureKind!=VegetationTexture::Original) {
+        require(vegetationTextureSize(asset.path,textureKind)==glm::ivec2(first.width,first.height));
+        model=volume(std::move(dimensions));
+    } else if (asset.id=="forest_shrub") {
         // prepareShrubCards keeps the original three quads first.
         auto original=data->geometry.at(0);
         require(original.vertices.size()>=12 && data->cards.at(0).original.count==18);
@@ -142,7 +134,8 @@ void loadPrepared(TreeAsset& asset, const fs::path& directory) {
 TreeAsset loadVegetationAsset(const std::string& id, const fs::path& path, bool usePrepared, bool matchCanopy) {
     TreeAsset asset{id,path,{},matchCanopy};
     auto directory=path;
-    directory+=".vegetation";
+    const auto textureKind = vegetationTextureKind(asset);
+    directory+=textureKind==VegetationTexture::ScrubTop ? ".scrub.vegetation" : ".vegetation";
     if (usePrepared && fs::is_regular_file(directory/"manifest.json")) {
         try {
             loadPrepared(asset,directory);
@@ -151,7 +144,8 @@ TreeAsset loadVegetationAsset(const std::string& id, const fs::path& path, bool 
             std::cerr<<"Using original vegetation "<<path<<" ("<<e.what()<<")\n";
         }
     }
-    if (id=="forest_volume") asset.model=volume(loadVegetationTexture(path));
+    if (id=="forest_volume" || textureKind!=VegetationTexture::Original)
+        asset.model=volume(loadVegetationTexture(path,textureKind));
     else if (id=="forest_shrub") asset.model=forestShrubModel(loadVegetationTexture(path));
     else asset.model=loadModel(path);
     return asset;

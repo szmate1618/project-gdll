@@ -24,6 +24,10 @@ another build directory. Both tools run without a graphics context.
 
 * The default input is `output/godollo.glb` with `--vegetation osm-tuned2`.
   Use the same vegetation preset for baking and packaging.
+* For [mapped crops, hedges, reedbeds and scrub](../assets/crops/README.md),
+  run `.venv/bin/python tools/prepare_crops.py` after publishing the map
+  and water, before running `tools/prepare_runtime_assets.py`. The baker
+  selects textures from the level's `osm/crops.json` when present.
 * Run the preparation command with `--map PATH.glb` for another level.
   Add `--vegetation none` for a map alone, for example when different maps
   share the same tree and forest sources.
@@ -58,26 +62,27 @@ and graphical multiplayer client then [compact resident geometry](#resident-coll
 after GPU upload.
 
 The [vegetation baker](../tools/prepare_vegetation.cpp) stores each tree,
-shrub and forest image beside its source in `<source>.vegetation/`. A
+shrub, crop and forest image beside its source in `<source>.vegetation/`. A
 versioned manifest holds source and texture hashes, material color averages
-and the card meshes fitted to the original alpha masks. Each KTX2 file
-contains sRGB BC3 blocks at every mip level down to 1×1. Zstandard compresses
-each level losslessly after the lossy BC3 encoding step.
+and the card meshes fitted to the original alpha masks. KTX2 files contain
+sRGB BC1 blocks for opaque crop and scrub tops and sRGB BC3 for all other
+vegetation. Zstandard compresses each mip level down to 1×1 losslessly
+after the lossy block encoding step.
 
 On S3TC-capable drivers the [renderer](../src/renderer.cpp) uploads the
 decoded blocks directly. The original plant files remain in the pack for
 geometry, content checks and fallback. Missing or invalid prepared assets
 and drivers without S3TC use the original images.
 
-The [mapped plant cover](../assets/crops/README.md) has a separate path.
-Run `.venv/bin/python tools/prepare_crops.py` after preparing the town and
-water, before packaging. The ZIP compresses `osm/crops.json` and includes
-the PNGs used by that level. The [crop loader](../src/crop_layer.cpp)
-halves both dimensions of the field, hedge and reed textures at load time.
-Scrub reuses the forest shrub atlas and canopy image. On S3TC drivers the
-game requests BC1 for opaque tops and BC3 for cutouts during upload. Other
-drivers use sRGB RGBA8. The crop renderer reads PNGs even when the forest
-renderer can load precomputed KTX2 files.
+The [crop loader](../src/crop_layer.cpp) accepts a mix of prepared and
+original textures. The baker and PNG fallback use the same
+[alpha-weighted filter](../src/vegetation_texture.cpp) to halve the width
+and height of field, hedge and reed textures. Scrub uses the full-size
+forest shrub atlas and its original three cards. Distant clumps use a
+warmer half-size version of `assets/forests/top.png` stored separately in
+`top.png.scrub.vegetation/`. The packager includes both scrub textures
+even with `--no-forests`. On S3TC drivers a fallback PNG still gets driver
+compression. Other drivers use sRGB RGBA8.
 
 Zombie vision always uses the source shrub alpha mask. The standalone
 viewer reads the original shrub atlas once when building its sight index
@@ -331,6 +336,23 @@ Across 35 matched camera views the mean absolute RGB channel change was
 0.98 on a 0–255 scale. Depth changed at 0.19% of pixels, including leaf edges.
 The same session fingerprint was observed with the prepared pack and with
 damaged texture copies that exercised the fallback.
+
+### Mapped foliage load time
+
+On a Linux Release build with a Radeon 660M, the median time to load
+the town's mapped foliage fell from **1,435 ms to 715 ms**. Six warm
+runs per path alternated order on the same extracted town pack. The
+measurement covered `Renderer::loadCrops` through GPU completion, including
+map verification, placement, geometry, shaders and upload with scrub clumps
+enabled. The scene and renderer were already loaded. These timings apply
+only to this layer.
+
+The 12 KTX2 textures totaled 3.52 MiB, including the shared forest shrub.
+The driver received all 124 mip levels directly. The original PNGs remain
+in the pack. Across the [nine field](../tests/crop_views.txt) and
+[eight cover](../tests/cover_views.txt) cameras at 1280×720, the mean
+absolute RGB channel difference from driver compression was 2.32 on a
+0–255 scale. The largest view average was 4.72 in the maize overview.
 
 ### Zombie animation and draw buffers
 

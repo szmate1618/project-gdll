@@ -2,16 +2,19 @@
 import hashlib
 import json
 from pathlib import Path
+import struct
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import trimesh
+from PIL import Image
 from pyproj import Transformer
 from shapely import box, union_all
 from shapely.geometry import LineString, Point, Polygon, mapping
 
 from src.crop_fields import fields, prepare_crops, render_cells, scrub_clusters, water_footprint
+from src.vegetation_preparation import BAKER, prepare_vegetation
 
 
 def feature(identifier, polygon, **tags):
@@ -29,6 +32,38 @@ def rebuild(cells):
 
 
 class CropFieldsTest(unittest.TestCase):
+    @unittest.skipUnless(BAKER.is_file(), "Build prepare_vegetation for CPU texture baking")
+    def test_bake_used_cover_with_bc1_tops_bc3_cutouts_and_zstd(self):
+        import zstandard
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            layer = root / "crops.json"
+            layer.write_text(json.dumps({"schema": "godollo.crop-fields", "version": 2, "cell_m": 8,
+                                         "fields": [{"crop": name} for name in ("reedbed", "scrub", "reedbed")]}))
+            cases = [("crops/reedbed.png", "crop_side", 138, 9, 5, [96, 16, 16, 16]),
+                     ("crops/reedbed_top.png", "crop_top", 132, 9, 5, [48, 8, 8, 8]),
+                     ("forests/top.png", "scrub_top", 132, 9, 5, [48, 8, 8, 8]),
+                     ("forests/shrub.png", "forest_shrub", 138, 18, 10, [240, 96, 16, 16, 16])]
+            for name, *_ in cases:
+                path = root / "assets" / name
+                path.parent.mkdir(exist_ok=True, parents=True)
+                Image.new("RGBA", (18, 10), (40, 80, 20, 255)).save(path)
+            report = prepare_vegetation(None, None, crop_layer=layer, root=root)
+            self.assertEqual(report["sources"], 4)
+            self.assertFalse((root / "assets/forests/top.png.vegetation").exists())
+            for name, kind, fmt, width, height, sizes in cases:
+                suffix = ".scrub.vegetation" if kind == "scrub_top" else ".vegetation"
+                directory = root / "assets" / (name + suffix)
+                self.assertEqual(json.loads((directory / "manifest.json").read_bytes())["kind"], kind)
+                payload = (directory / "0.ktx2").read_bytes()
+                self.assertEqual(struct.unpack_from("<9I", payload, 12),
+                                 (fmt, 1, width, height, 0, 0, 1, len(sizes), 2))
+                for level, size in enumerate(sizes):
+                    offset, stored, original = struct.unpack_from("<3Q", payload, 80 + level * 24)
+                    self.assertEqual(original, size)
+                    blocks = zstandard.ZstdDecompressor().decompress(payload[offset:offset+stored])
+                    self.assertEqual(len(blocks), size)
+
     def test_explicit_tag_reserves_land_before_estimates(self):
         plot = box(90, 190, 132, 216)
         source = {"features": [

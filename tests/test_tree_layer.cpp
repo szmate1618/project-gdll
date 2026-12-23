@@ -148,9 +148,9 @@ void testRelativeSharingAndBounds(Fixtures& files) {
                 require(point[axis] >= instance.boundsMin[axis] && point[axis] <= instance.boundsMax[axis],
                         "Computed bounds must enclose actual rendered geometry");
         }
-    // Aliased asset IDs pointing at one physical file still share the Model.
-    document["assets"]["alias"] = document["assets"]["tree"];
-    document["instances"][1]["asset"] = "alias";
+    // Even an alias matching a crop texture role still refers to the same GLB.
+    document["assets"]["crop_side"] = document["assets"]["tree"];
+    document["instances"][1]["asset"] = "crop_side";
     files.write(document);
     layer = viewer::loadTreeLayer(files.manifest, files.map);
     require(layer.assets.size() == 1 && layer.instances[0].asset == layer.instances[1].asset,

@@ -22,6 +22,10 @@ The loader checks the map SHA-256, CRS and projected origin before building
 any render geometry. Version 2 also checks the water companion's presence
 and SHA-256. Use `--fields-only` during preparation to reproduce the original
 version 1 layer. Both formats work in the game and the standalone viewer.
+To [bake the textures](../../docs/ASSET_COMPRESSION.md) for a level with
+`osm/crops.json`, build `prepare_vegetation` and run
+`.venv/bin/python tools/prepare_runtime_assets.py --no-zombies` before packaging.
+Use the same `--map` for both preparation steps.
 
 | Place | Viewer spawn X Z in metres |
 | --- | --- |
@@ -151,10 +155,14 @@ several plants per repeat. Separate opaque overhead textures tile across the
 canopy. Like the [tree and shrub cards](../forests/README.md), the sides use
 nearest texels, mipmaps, depth-writing cutouts and the game's unlit foliage
 lighting. Overhead textures use trilinear filtering to limit aliasing.
-The loader halves both dimensions with an alpha-weighted box filter. This
-leaves visible pixels on leaves at arm's length. On S3TC hardware the
-renderer uploads BC1 canopies and BC3 cutouts. Other devices use sRGB RGBA8.
-Both paths leave the original PNGs untouched.
+The [shared image filter](../../src/vegetation_texture.cpp) halves both
+dimensions and weights colors by alpha to keep leaf edges bright. The
+offline baker stores BC1 canopies and BC3 cutouts in KTX2 with Zstandard
+compression. It reuses the full-size forest shrub atlas and prepares a
+separate warm canopy for distant scrub. On S3TC hardware the renderer
+uploads all mip levels directly. Missing or invalid prepared files fall
+back to the same filtering on the original PNG and driver compression.
+Other devices use sRGB RGBA8.
 
 * **At a distance** the [loader](../../src/crop_layer.cpp) uses the forest
   volume triangulator on 8 m cells with clipped boundaries and holes.

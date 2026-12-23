@@ -22,6 +22,31 @@ def vegetation_paths(root, map_path, preset='osm-tuned2'):
     raise ValueError(f'Unknown vegetation preset: {preset}')
 
 
+def crop_sources(root, path, layer):
+    """Select the same PNGs and processing as loadCropLayer, independently of forests."""
+    version = layer.get("version")
+    fields = layer.get("fields")
+    if (layer.get("schema") != "godollo.crop-fields" or type(version) is not int or version not in (1, 2)
+            or layer.get("cell_m") != CROP_CELL_METERS or not isinstance(fields, list) or not fields):
+        raise ValueError(f"Unsupported crop layer in {path}")
+    kinds = set()
+    allowed = CROPS + COVER if version == 2 else CROPS
+    for field in fields:
+        kind = field.get("crop") if isinstance(field, dict) else None
+        if kind not in allowed:
+            raise ValueError(f"Unknown crop {kind!r} in {path}")
+        kinds.add(kind)
+    sources = []
+    for kind in sorted(kinds):
+        if kind == "scrub":
+            sources.append((root / "assets/forests/shrub.png", "forest_shrub"))
+            sources.append((root / "assets/forests/top.png", "scrub_top"))
+        else:
+            sources.append((root / f"assets/crops/{kind}.png", "crop_side"))
+            sources.append((root / f"assets/crops/{kind}_top.png", "crop_top"))
+    return sources
+
+
 def forest_sources(config, settings, resolve):
     """Match the C++ forest loader, including the legacy bush atlas name."""
     parent = config.parent
