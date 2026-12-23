@@ -41,9 +41,10 @@ public:
                   float secondsBehindNewest = 0, const StreetlightRenderer* lights = nullptr,
                   glm::vec3 viewDirection = {}, glm::vec3 tint = glm::vec3(1));
 private:
+    enum class View { walking, seated, chase, strike, escape };
     void draw(const PlayerBodyPose& pose, const glm::mat4& projectionView, int width, int height,
               float secondsBehindNewest, const StreetlightRenderer* lights, glm::vec3 viewDirection,
-              glm::vec3 tint, const PlayerPalette* driver, bool thirdPerson);
+              glm::vec3 tint, const PlayerPalette* driver, View view);
     struct Uniforms {
         GLint transform, opacity, projectionView, skinned, joints, tint;
         Uniforms() = default;

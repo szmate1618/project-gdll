@@ -5,6 +5,7 @@
 #include "fps_controller.hpp"
 #include "ground_items.hpp"
 #include "vehicle_layer.hpp"
+#include "vehicle_escape.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -16,7 +17,7 @@ using glm::vec3;
 viewer::PlayerPalette seatedPose(const PlayerState& player, const viewer::VehicleLayer& cars,
                                  const viewer::PlayerSeatFits& fits) {
     const auto& config = cars.config(player.vehicle);
-    const auto eye = config.seats.at(player.seat).eyePosition;
+    const auto eye = viewer::vehicleCabinEye(config,player.seat,player.vehicleClimb ? player.vehicleClimb->progress : 0);
     const float yaw = glm::radians(player.yaw), pitch = glm::radians(player.pitch);
     const vec3 direction{std::cos(yaw)*std::cos(pitch), std::sin(pitch), std::sin(yaw)*std::cos(pitch)};
     const auto found = fits.find(config.id);
@@ -24,8 +25,8 @@ viewer::PlayerPalette seatedPose(const PlayerState& player, const viewer::Vehicl
     // the same range as authored fits so the knee solver can reach it.
     const auto fit = found != fits.end() ? found->second :
         viewer::PlayerSeatFit{std::clamp(eye.y + viewer::vehiclePivotHeight - .16f, .88f, 1.21f)};
-    return viewer::vehiclePlayerSkinMatrices(cars.pose(player.vehicle),eye,fit,player.seat==0,
-                                              direction,player.movement.lean);
+    return viewer::vehiclePlayerSkinMatrices(cars.pose(player.vehicle),eye,fit,player.seat==0 && !player.vehicleClimb,
+        direction,player.movement.lean,player.vehicleStrike ? &*player.vehicleStrike : nullptr);
 }
 
 void upperBody(viewer::PlayerUpperBody& pose, const PlayerState& player, const viewer::PlayerLocomotionPose& locomotion,
@@ -127,13 +128,16 @@ void RemoteLocomotion::update(const std::vector<PlayerState>& players, std::uint
         if (!supported(p)) continue;
         auto [it, created] = actors_.try_emplace(p.id, gaits_);
         auto& actor = it->second;
-        if (p.vehicle != noVehicle && p.seat != viewer::vehicleTrunk && !p.vehicleClimb) {
+        if (p.vehicle != noVehicle && p.seat != viewer::vehicleTrunk &&
+            (!p.vehicleClimb || p.vehicleClimb->route == viewer::VehicleRoute::across)) {
             // Cars are predicted independently of the buffered player clock.
             actor.palette = seatedPose(p, *sources.vehicles, seats_);
             actor.seated = true;
             continue;
         }
-        const auto& movement = p.movement;
+        auto movement = p.movement;
+        if (p.vehicleClimb && p.vehicleClimb->emergency())
+            movement = viewer::vehicleTraversalPose(*sources.vehicles,{p.vehicle,p.seat},*p.vehicleClimb);
         // An authoritative warp can arrive just as the player buffer
         // empties. A stopped clock must not leave the rig at the old root.
         const bool warp = seconds == actor.time && glm::distance(movement.feet, actor.feet) > .4f;

@@ -28,11 +28,26 @@ std::optional<VehiclePanelHit> VehicleLayer::panelHit(glm::vec3 origin,glm::vec3
         for (const auto& body:collision(id).body) {
             const auto hit=b3RayCastHull(body.hull.get(),&input);
             if (!hit.hit) continue;
-            const float distance=hit.fraction*range;
+            float distance=hit.fraction*range;
+            if (hit.fraction==0) {
+                // Box3D reports initial overlap for a ray from a seat.
+                // Intersect the actual exit face so the roof and pillars
+                // still stop the ray while a pane can be hit from inside.
+                const float span=2*collision(id).radius+.1f;
+                const auto outside=start+ray*span;
+                b3RayCastInput back{};
+                back.origin={outside.x,outside.y,outside.z};
+                back.translation={-ray.x*span,-ray.y*span,-ray.z*span};
+                back.maxFraction=1;
+                const auto exit=b3RayCastHull(body.hull.get(),&back);
+                if (!exit.hit) continue;
+                distance=(1-exit.fraction)*span;
+                if (distance>reach) continue;
+            }
             const auto point=start+ray*distance;
             if (std::any_of(layout.areas.begin(),layout.areas.end(),
                     [&](const auto& a){return a.contains(point,.045f);})) continue;
-            input.maxFraction=hit.fraction;
+            input.maxFraction=distance/range;
             reach=distance;
             nearest=VehiclePanelHit{id,VehiclePart::None,origin+direction*reach,reach};
         }

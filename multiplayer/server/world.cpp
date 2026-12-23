@@ -468,6 +468,7 @@ void World::step() {
             command.removeMapMark = 0;
             command.sleepAction.reset();
             command.toggleDriving = false;
+            command.punchWindow = false;
             if (player.started && !player.pending.empty()) {
                 const auto first = player.pending.begin();
                 if (first->first == player.resolved + 1) {
@@ -522,6 +523,8 @@ void World::step() {
                 player.secondaryNeedsRelease |= command.right;
                 command.left = command.right = command.throwHeld = false;
             }
+            if (player.weaponSwitch.pending() || player.weaponReload.pending() || command.cancelInteraction ||
+                player.vitals.health() <= 0) command.punchWindow = false;
             if (vehicleSeats_.move(id,tickSeconds/inputs,command,player.controller,player.camera,
                                    !arena_ && !player.interaction.grabbing() && !player.handInventory.active())) {
                 // Never turn a crossing into impact velocity.
@@ -538,12 +541,14 @@ void World::step() {
                 const bool submerged = viewer::vehicleMouthSubmerged(*scene_.vehicles, vehicleSeats_.car(id),
                                                                      player.controller.eyePosition());
                 auto seatedInput = command.movement;
-                if (vehicleSeats_.access(id).climb || vehicleSeats_.seat(id) == viewer::vehicleTrunk) seatedInput.lean = 0;
-                if (vehicleSeats_.access(id).climb) command.left = false;
+                const auto& access = vehicleSeats_.access(id);
+                if (access.climb || access.strike || vehicleSeats_.seat(id) == viewer::vehicleTrunk) seatedInput.lean = 0;
+                if (access.climb || access.strike) command.left = command.reload = false;
                 player.controller.updateSeated(tickSeconds / inputs, seatedInput, *scene_.collision, submerged);
                 player.vitals.drown(player.controller.drowningDamage());
                 playerVelocity = scene_.vehicles->velocity(vehicleSeats_.car(id));
-                if (command.slot >= 4) command.slot = static_cast<std::uint8_t>(player.weapons.slot());
+                if (access.climb || access.strike || (command.slot >= 4 && command.slot != viewer::punchSlot))
+                    command.slot = static_cast<std::uint8_t>(player.weapons.slot());
                 command.objectHandling = command.crafting = command.right = command.throwHeld = false;
                 const auto& heldConfig = player.weapons.equipped().config;
                 if (player.weapons.slot() >= 4 || heldConfig.grenade || heldConfig.melee) command.left = false;
@@ -962,6 +967,7 @@ Snapshot World::snapshot(std::uint32_t id) {
         if (s.players.back().vehicle != noVehicle) {
             const auto& access = vehicleSeats_.access(playerId);
             s.players.back().vehicleClimb = access.climb;
+            s.players.back().vehicleStrike = access.strike;
             s.players.back().driving = access.driving;
         }
         s.players.back().damageEvents = player.vitals.damageEvents();

@@ -11,6 +11,7 @@
 #include "player_fists.hpp"
 #include "physics_world.hpp"
 #include "vehicle_layer.hpp"
+#include "vehicle_player.hpp"
 #include "weapon_overlay.hpp"
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -503,6 +504,69 @@ void riggedPlayers(const std::filesystem::path& screenshot) {
     viewer::Renderer::checkErrors("rigged players, fallbacks and streetlights");
 }
 
+void escapeViews(const std::filesystem::path& output) {
+    using namespace viewer;
+    using namespace multiplayer;
+    Model model;
+    model.materials.emplace_back();
+    interior_fixture::quad(model,{-10,0,-10},{-10,0,10},{10,0,10},{10,0,-10},"terrain");
+    interior_fixture::bounds(model);
+    CollisionWorld world(model);
+    Renderer scene(model,VIEWER_SHADER_DIR);
+    scene.resize(width,height);
+    scene.setShadows(false); scene.setHaze(false); scene.setGroundFog(false);
+    scene.setVehicleAssets(resourceRoot()/"assets/vehicles/models",&world);
+    PlayerBodyRenderer arms(VIEWER_SHADER_DIR);
+    PlayerRenderer other;
+    if (!other.loadLocalRig(&arms)) throw std::runtime_error("Missing vehicle escape rig");
+    const auto type = loadVehicleConfig(resourceRoot()/"vehicles/toyota_corolla_1999.toml");
+    for (int roll : {0,-90,180}) {
+        VehicleLayer cars(std::make_shared<PhysicsWorld>(),{type});
+        world.setVehicles(&cars);
+        const auto rotation = glm::angleAxis(glm::radians(float(roll)),glm::vec3(0,0,1));
+        cars.add({0,roll==-90 ? .83f : roll ? .71f : vehiclePivotHeight,0},rotation);
+        VehiclePlayer local;
+        CameraRig rig(world,model.boundsMin,model.boundsMax,1.5f);
+        local.followCar(0,cars,rig.camera());
+        rig.camera().setOrientation(roll==180 ? 0 : 180,roll==-90 ? 76 : 0);
+        if (!local.punchWindow(cars,world,rig.camera().direction())) throw std::runtime_error("Missing glass strike");
+        PlayerState actor;
+        actor.id=2; actor.vehicle=0; actor.seat=0;
+        actor.yaw=rig.camera().yawDegrees(); actor.pitch=rig.camera().pitchDegrees();
+        other.resetLocomotion();
+        for (int frame=0;frame<=114;++frame) {
+            FPSInput input;
+            input.crouch=input.jump=frame==30;
+            // Look down the path at the hands after the outward strike.
+            if (frame==30) rig.camera().setOrientation(roll==180 ? 0 : 180,roll==-90 ? -55 : -38);
+            local.move(1.f/60,input,cars,rig,world);
+            local.updateCamera(cars,rig.camera(),world);
+            actor.vehicleStrike=local.access().strike;
+            actor.vehicleClimb=local.access().climb;
+            actor.movement=rig.player().movementState();
+            other.updateLocomotion({actor},1,frame/60.,world,{&cars});
+            if (const auto traversal=local.traversalPose(cars))
+                arms.updateTraversal(*traversal,world,1.f/60,rig.camera().position());
+            if (frame!=11 && frame!=61 && frame!=82 && frame!=104) continue;
+            const auto prefix=output.string()+"-escape-"+std::to_string(roll)+"-"+std::to_string(frame);
+            if (!local.busy()) throw std::runtime_error("Missing vehicle escape pose");
+            scene.updateVehicles(cars,0);
+            scene.render(rig.camera(),frame/60.,[&] {
+                arms.drawDriver(local,cars,scene.drivingSeat(),rig.camera(),width,height,nullptr,glm::vec3(1));
+            });
+            scene.writeScreenshot(prefix+"-local.ppm");
+            const float side=roll==180 ? 1.f : -1.f;
+            Camera view;
+            const glm::vec3 focus(side*.6f,roll==-90 ? 1.65f : roll ? .6f : 1.1f,0);
+            view.setPosition(focus+glm::vec3(side*1.9f,roll==-90 ? 1.75f : .45f,2.1f));
+            view=view.aimed(focus-view.position());
+            scene.updateVehicles(cars);
+            scene.render(view,frame/60.,[&] {other.draw(view,{actor},1,width,height,frame/60.);});
+            scene.writeScreenshot(prefix+"-remote.ppm");
+        }
+        world.setVehicles(nullptr);
+    }
+}
 void punchViews(const std::filesystem::path& screenshot) {
     using namespace viewer;
     Model model;
@@ -663,6 +727,7 @@ void check(const std::filesystem::path& screenshot) {
     dayNightPlayers(renderer, screenshot);
     riggedPlayers(screenshot);
     punchViews(screenshot);
+    if (!screenshot.empty()) escapeViews(screenshot);
     viewer::Renderer::checkErrors("multiplayer players and glass");
 }
 }

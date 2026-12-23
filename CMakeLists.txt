@@ -575,7 +575,7 @@ target_link_libraries(viewer_objects PUBLIC viewer_collision viewer_physics view
 viewer_warnings(viewer_objects)
 include(cmake/Doodads.cmake)
 
-add_library(viewer_vehicles STATIC src/vehicle_player.cpp src/vehicle_access.cpp src/vehicle_placement.cpp src/vehicle_zombie_collision.cpp)
+add_library(viewer_vehicles STATIC src/vehicle_player.cpp src/vehicle_access.cpp src/vehicle_escape.cpp src/vehicle_placement.cpp src/vehicle_zombie_collision.cpp)
 target_link_libraries(viewer_vehicles PUBLIC viewer_objects viewer_fps viewer_zombies)
 target_include_directories(viewer_vehicles SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_vehicles)

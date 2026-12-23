@@ -1,11 +1,20 @@
 #include "vehicle_access.hpp"
 #include "vehicle_player.hpp"
+#include "vehicle_escape.hpp"
 #include "door_interaction.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
 namespace viewer {
+glm::vec3 vehicleCabinEye(const VehicleConfig& config, std::size_t seat, float transfer) {
+    const auto from = config.seats.at(seat).eyePosition;
+    const auto other = oppositeSeat(seat);
+    if (transfer <= 0 || other >= config.seats.size()) return from;
+    const float t = glm::smoothstep(0.f,1.f,transfer);
+    // Duck forward over the console in chassis space, even after a roll.
+    return glm::mix(from,config.seats[other].eyePosition,t) + glm::vec3(0,-.12f,-.08f)*(4*t*(1-t));
+}
 namespace {
 using Part = VehiclePart;
 using glm::vec3;
@@ -42,6 +51,26 @@ bool stopped(const VehicleLayer& cars, std::size_t car) {
     return glm::length(cars.velocity(car)) < stoppedSpeed &&
            (cars.pose(car).chassis.rotation*vec3(0,1,0)).y > .75f;
 }
+bool settled(const VehicleLayer& cars, VehicleSeatRef place) {
+    return glm::length(cars.velocity(place.car)) < stoppedSpeed &&
+        glm::length(cars.pointVelocity(place.car,vehicleSeat(cars,place.car,place.seat))) < stoppedSpeed;
+}
+bool clearAcross(const VehicleLayer& cars, VehicleSeatRef place, const CollisionWorld& world,
+                 const VehicleAvailability& available) {
+    const auto other = oppositeSeat(place.seat);
+    const auto& config = cars.config(place.car);
+    if (other >= config.seats.size() || (available && !available(place.car,other))) return false;
+    const auto box = cars.pose(place.car).chassis;
+    auto previous = worldPoint(box,vehicleCabinEye(config,place.seat));
+    for (int i=1; i<=12; ++i) {
+        const auto eye = worldPoint(box,vehicleCabinEye(config,place.seat,i/12.f));
+        const auto center = eye-box.rotation*vec3(0,.18f,0);
+        if (!world.lineOfSight(previous,eye) ||
+            !vehiclePassageClear(cars,place.car,world,center-vec3(0,.16f,0),.16f,.32f)) return false;
+        previous = eye;
+    }
+    return true;
+}
 
 vec3 threshold(const VehicleLayer& cars, VehicleSeatRef place) {
     const auto& layout = cars.panelLayout(place.car);
@@ -67,12 +96,7 @@ vec3 pathEye(vec3 outside, vec3 through, vec3 inside, float t) {
     return p;
 }
 bool clearAt(const VehicleLayer& cars, std::size_t car, const CollisionWorld& world, vec3 eye) {
-    // The tucked head/shoulders clear the frame. Only the selected car's
-    // solid core is hollow here. All swung-out leaves and other cars remain.
-    const auto base = eye - vec3(0,.54f,0);
-    auto contacts = world.contacts(base,.20f,.66f,0,0,ContactPolicy::seatedLean);
-    cars.appendContacts(base,.20f,.66f,0,contacts,car);
-    return std::none_of(contacts.begin(),contacts.end(),[](const auto& c){ return c.depth > .005f; });
+    return vehiclePassageClear(cars,car,world,eye-vec3(0,.54f,0),.20f,.66f);
 }
 bool clearRoute(const VehicleLayer& cars, VehicleSeatRef place, const CollisionWorld& world, vec3 outside) {
     const auto through = threshold(cars,place);
@@ -81,35 +105,6 @@ bool clearRoute(const VehicleLayer& cars, VehicleSeatRef place, const CollisionW
     for (int i=0; i<=16; ++i)
         if (!clearAt(cars,place.car,world,pathEye(outside,through,inside,i/16.f))) return false;
     return true;
-}
-std::optional<FPSState> landing(const CollisionWorld& world, const FPSController& player, vec3 point,
-                                 float yaw, bool jump) {
-    const auto& config = player.config();
-    const auto ground = world.groundAt(point.x,point.z,point.y-1.6f,point.y+.55f);
-    if (!ground || ground->normal.y < .707f) return {};
-    // Match the walking capsule's tangent point on a slope.
-    const float rise = (config.radius+config.skin)/ground->normal.y - config.radius;
-    const vec3 feet(point.x,ground->height+rise,point.z);
-    if (world.water().immersion(feet) >= .67f*config.height ||
-        world.insideBuilding(feet,config.radius,config.height)) return {};
-    for (const auto& c : world.contacts(feet,config.radius,config.height,0,0,ContactPolicy::player))
-        if (c.depth > .002f) return {};
-    // Never use a spawn search here. A blocked landing must not move us
-    // through a wall, onto the roof or to the other side of the car.
-    const auto previous = player.movementState();
-    FPSState state;
-    state.feet = feet;
-    state.grounded = true;
-    state.groundNormal = ground->normal;
-    state.jumpHeld = jump;
-    state.bodyYawDegrees = yaw;
-    state.exertion = previous.exertion;
-    state.injuryMovement = previous.injuryMovement;
-    state.attributes = previous.attributes;
-    state.equipmentMassKg = previous.equipmentMassKg;
-    state.water = previous.water;
-    state.water.swimming = false;
-    return state;
 }
 }
 
@@ -124,7 +119,7 @@ bool vehicleOpeningClear(const VehicleLayer& cars, VehicleSeatRef place) {
 }
 glm::vec3 vehicleSeat(const VehicleLayer& cars, std::size_t car, std::size_t seat) {
     const auto box = cars.pose(car).chassis;
-    if (seat != vehicleTrunk) return worldPoint(box,cars.config(car).seats.at(seat).eyePosition);
+    if (seat != vehicleTrunk) return worldPoint(box,vehicleCabinEye(cars.config(car),seat));
     const auto lid = opening(cars.panelLayout(car),Part::Trunk);
     auto eye = lid.sill - lid.outward*.43f;
     eye.y = lid.ceiling >= .78f ? .65f : std::min(.09f,lid.ceiling-.14f);
@@ -210,17 +205,31 @@ std::optional<VehicleSeatRef> VehicleAccess::board(float dt, const VehicleLayer&
     return place;
 }
 bool VehicleAccess::toggleDriving(VehicleLayer& cars, VehicleSeatRef place) {
-    if (place.seat != 0 || climb) return false;
+    if (place.seat != 0 || climb || strike) return false;
     driving = !driving;
     cars.setDriven(place.car,driving);
     release_ = true;
     intentSeconds_ = 0;
     return true;
 }
+bool VehicleAccess::punchWindow(const VehicleLayer& cars, VehicleSeatRef place,
+                                const CollisionWorld& world, vec3 aim) {
+    if (driving || climb || strike || place.seat == vehicleTrunk) return false;
+    const auto origin = vehicleSeat(cars,place.car,place.seat);
+    const auto hit = cars.panelHit(origin,aim,VehicleStrike::reach);
+    if (!hit || hit->car != place.car || !vehicleGlass(hit->part) ||
+        !world.lineOfSight(origin,hit->point)) return false;
+    const auto box = cars.pose(place.car).chassis;
+    strike = VehicleStrike{glm::conjugate(box.rotation)*(hit->point-box.center),hit->part};
+    intentSeconds_ = 0;
+    return true;
+}
 glm::vec3 VehicleAccess::eye(const VehicleLayer& cars, VehicleSeatRef place) const {
-    const auto inside = vehicleSeat(cars,place.car,place.seat);
-    if (!climb) return inside;
-    return pathEye(climb->outsideEye,threshold(cars,place),inside,
+    if (!climb) return vehicleSeat(cars,place.car,place.seat);
+    if (climb->route == VehicleRoute::across)
+        return worldPoint(cars.pose(place.car).chassis,vehicleCabinEye(cars.config(place.car),place.seat,climb->progress));
+    if (climb->emergency()) return vehicleEscapeEye(cars,place,*climb);
+    return pathEye(climb->outsideEye,threshold(cars,place),vehicleSeat(cars,place.car,place.seat),
                    climb->exiting ? 1-climb->progress : climb->progress);
 }
 PlayerStance VehicleAccess::stance(const VehicleLayer& cars, VehicleSeatRef place) const {
@@ -251,13 +260,29 @@ FPSState VehicleAccess::movement(const VehicleLayer& cars, VehicleSeatRef place,
     state.feet = eye(cars,place) - vec3(0,height,0);
     return state;
 }
-std::optional<FPSState> VehicleAccess::update(float dt, VehicleLayer& cars, VehicleSeatRef place,
-        const CollisionWorld& world, const FPSController& player, const FPSInput& input) {
+std::optional<FPSState> VehicleAccess::update(float dt, VehicleLayer& cars, VehicleSeatRef& place,
+        const CollisionWorld& world, const FPSController& player, const FPSInput& input,
+        const VehicleAvailability& available) {
     if (input.forward == 0 && input.right == 0) release_ = false;
     const auto car = place.car;
     if (!climb && input.crouch && input.jump) {
-        const auto exit = vehicleExitState(cars,car,place.seat,world,player);
-        if (exit && exit->water.swimming) return exit;
+        if (auto exit = vehicleSwimExit(cars,car,place.seat,world,player)) return exit;
+    }
+    if (strike) {
+        const auto before = strike->progress;
+        strike->progress += dt/VehicleStrike::seconds;
+        if (before < VehicleStrike::contact && strike->progress >= VehicleStrike::contact) {
+            // Recast at contact. A door swung away or a new blocker can
+            // spoil the strike, and a miss never transfers to another pane.
+            const auto origin = vehicleSeat(cars,car,place.seat);
+            const auto target = worldPoint(cars.pose(car).chassis,strike->localHit);
+            const auto hit = cars.panelHit(origin,target-origin,VehicleStrike::reach);
+            if (hit && hit->car == car && hit->part == strike->pane &&
+                glm::distance(hit->point,target) < .05f && world.lineOfSight(origin,hit->point))
+                cars.breakPane(car,hit->part);
+        }
+        if (strike->progress >= 1) strike.reset();
+        return {};
     }
     const auto& layout = cars.panelLayout(car);
     if (driving || layout.areas.empty()) return {};
@@ -266,7 +291,27 @@ std::optional<FPSState> VehicleAccess::update(float dt, VehicleLayer& cars, Vehi
         const bool leaving = climb->exiting;
         const auto outside = climb->outsideEye;
         const float t0 = climb->progress;
-        climb->progress = std::min(1.f,t0 + dt/VehicleClimb::seconds);
+        climb->progress = std::min(1.f,t0 + dt/climb->duration());
+        if (climb->route == VehicleRoute::across) {
+            if (settled(cars,place) && clearAcross(cars,place,world,available)) {
+                if (climb->progress < 1.f) return {};
+                place.seat = oppositeSeat(place.seat);
+            }
+            climb.reset();
+            release_ = true;
+            return {};
+        }
+        if (climb->emergency()) {
+            const bool clear = settled(cars,place) && vehicleEscapeClear(cars,place,world,*climb,t0);
+            if (clear && climb->progress < 1.f) return {};
+            climb.reset();
+            if (!clear) return {};
+            const auto& cfg = player.config();
+            const auto feet = outside-vec3(0,cfg.crouchHeight-(cfg.height-cfg.eyeHeight),0);
+            auto exit = vehicleLanding(world,player,feet,input.yawDegrees,input.jump,true);
+            if (exit && glm::distance(exit->feet,feet) < .08f) return exit;
+            return {};
+        }
         const bool blocked = !parked || !vehicleOpeningClear(cars,place) || !clearAt(cars,car,world,eye(cars,place));
         if (!blocked && climb->progress < 1.f) return {};
         climb.reset();
@@ -274,13 +319,25 @@ std::optional<FPSState> VehicleAccess::update(float dt, VehicleLayer& cars, Vehi
         // On exit we keep the seat until the landing is checked a second time.
         if ((leaving && !blocked) || (!leaving && blocked && t0 < .5f)) {
             const auto point = outside - vec3(0,player.config().eyeHeight,0);
-            return landing(world,player,point,input.yawDegrees,input.jump);
+            return vehicleLanding(world,player,point,input.yawDegrees,input.jump);
         }
         return {};
     }
+    if (input.crouch && input.jump) {
+        intentSeconds_ = 0;
+        if (settled(cars,place)) climb = vehicleEscape(cars,place,world,player);
+        return {};
+    }
     if (release_) return {};
+    if (input.crouch && !input.forward && input.right != 0 && place.seat != vehicleTrunk &&
+        (input.right > 0) == (place.seat%2 == 0)) {
+        intentSeconds_ = 0;
+        if (settled(cars,place) && clearAcross(cars,place,world,available))
+            climb = VehicleClimb{{},0,false,VehicleRoute::across};
+        return {};
+    }
     const auto part = vehicleOpening(layout,place.seat);
-    if (input.crouch && input.forward != 0 && parked) {
+    if (input.crouch && input.forward != 0 && settled(cars,place)) {
         // Keep sub-byte travel at high frame rates.
         const auto index = partIndex(part);
         panelFraction_ += dt * input.forward * 360.f;
@@ -305,7 +362,7 @@ std::optional<FPSState> VehicleAccess::update(float dt, VehicleLayer& cars, Vehi
     for (float distance : {.76f,.58f,1.f}) {
         auto local = door.sill + distance*door.outward;
         local.y = -vehiclePivotHeight;
-        const auto exit = landing(world,player,worldPoint(box,local),input.yawDegrees,input.jump);
+        const auto exit = vehicleLanding(world,player,worldPoint(box,local),input.yawDegrees,input.jump);
         if (!exit) continue;
         const auto outside = exit->feet + vec3(0,player.config().eyeHeight,0);
         if (!clearRoute(cars,place,world,outside)) continue;

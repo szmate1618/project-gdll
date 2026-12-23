@@ -19,6 +19,8 @@ inline bool vehicleMouthSubmerged(const VehicleLayer& cars, std::size_t car, glm
 }
 std::optional<FPSState> vehicleExitState(const VehicleLayer& cars, std::size_t car, std::size_t seat,
                                         const CollisionWorld& world, const FPSController& player);
+std::optional<FPSState> vehicleSwimExit(const VehicleLayer& cars, std::size_t car, std::size_t seat,
+                                       const CollisionWorld& world, const FPSController& player);
 std::vector<glm::vec3> vehicleExits(const VehicleLayer& cars, std::size_t car,
                                   const CollisionWorld& world, const FPSConfig& config, std::size_t seat = 0);
 class VehiclePlayer {
@@ -32,6 +34,10 @@ public:
     std::optional<float> cameraWaterDepth(const VehicleLayer& cars) const;
     std::string exitPrompt(const VehicleLayer& cars) const;
     bool climbing() const { return access_.climb.has_value(); }
+    bool busy() const { return climbing() || access_.strike.has_value(); }
+    const VehicleAccess& access() const { return access_; }
+    std::optional<FPSState> traversalPose(const VehicleLayer& cars) const;
+    bool punchWindow(const VehicleLayer& cars, const CollisionWorld& world, glm::vec3 aim);
     bool toggleDriving(VehicleLayer& cars) { return car_ && access_.toggleDriving(cars,{*car_,seat_}); }
     const char* status() const;
     bool move(float dt, const FPSInput& input, VehicleLayer& cars, CameraRig& rig, const CollisionWorld& world);
@@ -47,7 +53,8 @@ public:
                         float targetDistance = 2048) const;
     // Adopt server-confirmed occupancy; camera mode remains local to this client.
     void followCar(std::optional<std::size_t> car, const VehicleLayer& cars, Camera& camera, std::size_t seat = 0,
-                   std::optional<VehicleClimb> climb = {}, bool driving = false);
+                   std::optional<VehicleClimb> climb = {}, bool driving = false,
+                   std::optional<VehicleStrike> strike = {});
     void predictClimb(float dt);
 private:
     std::optional<std::size_t> car_;

@@ -1,4 +1,5 @@
 #include "vehicle_player.hpp"
+#include "vehicle_escape.hpp"
 #include "physics_scene.hpp"
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
@@ -54,9 +55,7 @@ std::vector<glm::vec3> vehicleExits(const VehicleLayer& cars, std::size_t car,
     }
     return exits;
 }
-std::optional<FPSState> vehicleExitState(const VehicleLayer& cars, std::size_t car, std::size_t seat,
-                                        const CollisionWorld& world, const FPSController& player) {
-    const auto& config = player.config();
+static FPSState dismounted(const FPSController& player) {
     const auto previous = player.movementState();
     FPSState exit;
     exit.attributes = previous.attributes;
@@ -66,6 +65,11 @@ std::optional<FPSState> vehicleExitState(const VehicleLayer& cars, std::size_t c
     exit.bodyYawDegrees = previous.bodyYawDegrees;
     exit.water = previous.water;
     exit.water.swimming = false;
+    return exit;
+}
+std::optional<FPSState> vehicleSwimExit(const VehicleLayer& cars, std::size_t car, std::size_t seat,
+                                       const CollisionWorld& world, const FPSController& player) {
+    const auto& config = player.config();
     const auto box = cars.pose(car).chassis;
     const auto& seats = cars.config(car).seats;
     const auto eye = vehicleSeat(cars, car, seat);
@@ -95,6 +99,7 @@ std::optional<FPSState> vehicleExitState(const VehicleLayer& cars, std::size_t c
                 if (c.depth > .002f) clear = false;
             if (!clear) continue;
             const auto velocity = cars.pointVelocity(car,opening);
+            auto exit = dismounted(player);
             exit.feet = feet;
             exit.water.swimming = true;
             exit.stance = exit.takeoffStance = PlayerStance::Crouched;
@@ -104,11 +109,18 @@ std::optional<FPSState> vehicleExitState(const VehicleLayer& cars, std::size_t c
             return exit;
         }
     }
+    return {};
+}
+std::optional<FPSState> vehicleExitState(const VehicleLayer& cars, std::size_t car, std::size_t seat,
+                                        const CollisionWorld& world, const FPSController& player) {
+    if (auto swim = vehicleSwimExit(cars,car,seat,world,player)) return swim;
+    const auto& config = player.config();
     // Resolve the capsule's precise ground contact before the first walking
     // tick. A delayed snap would be counted as impact velocity by the server.
     FPSController candidate(config);
     for (const auto feet : vehicleExits(cars, car, world, config, seat)) {
         if (!candidate.spawn(feet + glm::vec3(0,config.eyeHeight,0), world)) continue;
+        auto exit = dismounted(player);
         exit.feet = candidate.feet();
         exit.grounded = candidate.grounded();
         exit.groundNormal = candidate.groundNormal();
@@ -118,6 +130,8 @@ std::optional<FPSState> vehicleExitState(const VehicleLayer& cars, std::size_t c
 }
 
 const char* VehiclePlayer::status() const {
+    if (access_.strike) return "STRIKING";
+    if (climbing() && access_.climb->route == VehicleRoute::across) return "CHANGING SEATS";
     if (climbing()) return "CLIMBING";
     if (driving()) return "DRIVING";
     if (seat_ == vehicleTrunk) return "TRUNK";
@@ -128,14 +142,29 @@ std::string VehiclePlayer::exitPrompt(const VehicleLayer& cars) const {
     std::string status;
     if (water.stalled) status = "Engine flooded / ";
     if (water.fill > 0) status += "Cabin " + std::to_string(int(std::ceil(100*water.fill))) + "% full / ";
+    if (access_.strike) return "Striking window";
+    if (climbing() && access_.climb->route == VehicleRoute::across) return "Moving across the cabin";
     if (climbing()) return access_.climb->exiting ? "Climbing out" : "Climbing in";
     if (water.fill > 0) status += "Ctrl + Space to swim out / ";
     if (driving()) return status + "Enter to stop driving / Space to brake / Alt for camera";
     if (seat_ == 0) status += "Enter to drive / ";
+    const VehicleSeatRef place{*car_,seat_};
+    const auto& panels = cars.panels(*car_);
     const auto part = vehicleOpening(cars.panelLayout(*car_),seat_);
-    if (vehicleOpeningClear(cars,{*car_,seat_}))
-        return status + "Move toward the opening to exit / Ctrl + S to close";
-    return status + (part==VehiclePart::Trunk ? "Ctrl + W to lift lid" : "Ctrl + W to open door");
+    if (seat_ != vehicleTrunk && oppositeSeat(seat_) < cars.config(*car_).seats.size())
+        status += seat_%2 ? "Ctrl+A switch seat / " : "Ctrl+D switch seat / ";
+    if (vehicleOpeningClear(cars,place)) {
+        const auto up = cars.pose(*car_).chassis.rotation*glm::vec3(0,1,0);
+        return status + (up.y > .75f ? "Move out or Ctrl+Space / Ctrl+S close" : "Ctrl+Space climb out / Ctrl+S close");
+    }
+    const auto travel = panels.travel[partIndex(part)];
+    if (part == VehiclePart::Trunk) return status+"Ctrl+W lift lid";
+    if (vehicleEscapeOpen(cars,place,VehicleRoute::sideWindow) || vehicleEscapeOpen(cars,place,VehicleRoute::endWindow))
+        return status+"Glass broken / Ctrl+Space climb out / Ctrl+W open";
+    if (travel && panels.brokenPane(VehiclePart(partIndex(VehiclePart::LeftGlass)+seat_)))
+        return status+"Ctrl+S close door to use broken window";
+    return status + (thirdPerson_ ? "Alt first person / " : "Aim + F punch glass / ") +
+        (travel ? "Ctrl+W/S open/close" : "Ctrl+W open");
 }
 
 std::optional<float> VehiclePlayer::cameraWaterDepth(const VehicleLayer& cars) const {
@@ -178,6 +207,13 @@ void prepareVehicleScene(const VehicleLayer& cars, PhysicsScene& scene) {
                          p + glm::max(travel, glm::vec3(0)) + glm::vec3(5));
     }
 }
+bool VehiclePlayer::punchWindow(const VehicleLayer& cars, const CollisionWorld& world, glm::vec3 aim) {
+    return car_ && !thirdPerson_ && access_.punchWindow(cars,{*car_,seat_},world,aim);
+}
+std::optional<FPSState> VehiclePlayer::traversalPose(const VehicleLayer& cars) const {
+    if (!car_ || !climbing() || !access_.climb->emergency()) return {};
+    return vehicleTraversalPose(cars,{*car_,seat_},*access_.climb);
+}
 bool VehiclePlayer::move(float dt, const FPSInput& input, VehicleLayer& cars, CameraRig& rig, const CollisionWorld& world) {
     if (!car_) {
         if (!rig.walking()) return false;
@@ -188,7 +224,9 @@ bool VehiclePlayer::move(float dt, const FPSInput& input, VehicleLayer& cars, Ca
         rig.setOccupantState(access_.movement(cars,*place,rig.player(),input.yawDegrees));
         return true;
     }
-    const auto exit = access_.update(dt,cars,{*car_,seat_},world,rig.player(),input);
+    VehicleSeatRef place{*car_,seat_};
+    const auto exit = access_.update(dt,cars,place,world,rig.player(),input);
+    seat_ = place.seat;
     if (exit) {
         if (driving()) cars.setDriven(*car_,false);
         followCar({},cars,rig.camera());
@@ -200,8 +238,10 @@ bool VehiclePlayer::move(float dt, const FPSInput& input, VehicleLayer& cars, Ca
     return false;
 }
 void VehiclePlayer::followCar(std::optional<std::size_t> car, const VehicleLayer& cars, Camera& camera,
-                              std::size_t seat, std::optional<VehicleClimb> climb, bool driving) {
-    const bool changed = car != car_ || (car && seat != seat_);
+                              std::size_t seat, std::optional<VehicleClimb> climb, bool driving,
+                              std::optional<VehicleStrike> strike) {
+    const bool switchingSeats = car && car == car_ && seat != seat_;
+    const bool changed = car != car_ || switchingSeats;
     if (!changed && !car) return;
     if (changed) {
         if (car) (void)vehicleSeat(cars,*car,seat);
@@ -217,21 +257,24 @@ void VehiclePlayer::followCar(std::optional<std::size_t> car, const VehicleLayer
     if (!car) return;
     access_.driving = driving && seat == 0 && !climb;
     access_.climb = climb;
+    access_.strike = strike;
     if (changed) {
         lastYaw_ = yaw(cars.pose(*car).chassis);
         camera.setPosition(access_.eye(cars,{*car,seat}));
-        if (climb && !climb->exiting) {
+        if (climb && !climb->exiting && climb->route == VehicleRoute::normal) {
             turnYaw_ = std::remainder(lastYaw_ - camera.yawDegrees(),360.f);
             turnPitch_ = -camera.pitchDegrees();
-        } else if (!climb) camera.setOrientation(lastYaw_, 0);
+        } else if (!climb && !switchingSeats) camera.setOrientation(lastYaw_, 0);
     }
 }
 void VehiclePlayer::predictClimb(float dt) {
     if (auto& climb = access_.climb)
-        climb->progress = std::min(1.f,climb->progress + dt/VehicleClimb::seconds);
+        climb->progress = std::min(1.f,climb->progress + dt/climb->duration());
+    if (auto& hit = access_.strike)
+        hit->progress = std::min(1.f,hit->progress + dt/VehicleStrike::seconds);
 }
 bool VehiclePlayer::toggleThirdPerson(const VehicleLayer& cars, Camera& camera, const CollisionWorld& world) {
-    if (!occupied() || (climbing() && !thirdPerson_)) return false;
+    if (!occupied() || (busy() && !thirdPerson_)) return false;
     thirdPerson_ = !thirdPerson_;
     if (thirdPerson_) {
         firstPersonPitch_ = camera.pitchDegrees();
@@ -242,7 +285,7 @@ bool VehiclePlayer::toggleThirdPerson(const VehicleLayer& cars, Camera& camera, 
 }
 glm::vec3 VehiclePlayer::eyePosition(const VehicleLayer& cars) const {
     const auto eye = access_.eye(cars,{car_.value(),seat_});
-    return climbing() || seat_ == vehicleTrunk ? eye : eye + playerLeanEyeOffset(1.7f, leanYaw_, lean_);
+    return busy() || seat_ == vehicleTrunk ? eye : eye + playerLeanEyeOffset(1.7f, leanYaw_, lean_);
 }
 Camera VehiclePlayer::firingCamera(const VehicleLayer& cars, const Camera& view, const CollisionWorld& world,
                                    float targetDistance) const {
@@ -273,7 +316,7 @@ Camera VehiclePlayer::firingCamera(const VehicleLayer& cars, const Camera& view,
 }
 void VehiclePlayer::updateLean(float dt, float requested, const VehicleLayer& cars, Camera& camera, const CollisionWorld& world) {
     if (!car_) return;
-    if (climbing() || seat_ == vehicleTrunk) { lean_ = 0; return; }
+    if (busy() || seat_ == vehicleTrunk) { lean_ = 0; return; }
     lean_ = updatePlayerLean(lean_, requested, dt, vehicleSeat(cars, *car_, seat_),
         1.7f, camera.yawDegrees(), world, true);
     updateCamera(cars, camera, world);
@@ -282,7 +325,7 @@ void VehiclePlayer::updateCamera(const VehicleLayer& cars, Camera& camera, const
     if (!car_) return;
     const auto box = cars.pose(*car_).chassis;
     const float current = yaw(box);
-    const auto fraction = climbing() && !access_.climb->exiting ?
+    const auto fraction = climbing() && !access_.climb->exiting && access_.climb->route == VehicleRoute::normal ?
         glm::smoothstep(.38f,1.f,access_.climb->progress) : 1.f;
     const auto turn = fraction - turned_;
     camera.setOrientation(camera.yawDegrees() + std::remainder(current - lastYaw_, 360.f) + turn*turnYaw_,

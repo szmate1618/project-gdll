@@ -364,7 +364,7 @@ void command(Wire& w, Command& c) {
     w.flag(c.preserveEquippedSlot); w.flag(c.reload); w.integer(c.slot);
     if (c.interactionDirection && !c.crafting && !c.objectHandling && c.slot != viewer::handlingSlot)
         throw std::runtime_error("Interaction ray requires object handling");
-    w.flag(c.toggleDriving); w.flag(c.flashlight);
+    w.flag(c.toggleDriving); w.flag(c.punchWindow); w.flag(c.flashlight);
     bool hasSleepAction = c.sleepAction.has_value(); w.flag(hasSleepAction);
     if (hasSleepAction) {
         if (w.reading) c.sleepAction.emplace();
@@ -971,10 +971,30 @@ void payload(Wire& w, Snapshot& s) {
                 if (w.reading) p.vehicleClimb.emplace();
                 auto& climb = *p.vehicleClimb;
                 w.vector(climb.outsideEye); w.number(climb.progress); w.flag(climb.exiting);
-                if (!(climb.progress >= 0 && climb.progress <= 1))
-                    throw std::runtime_error("Invalid vehicle climb progress");
+                using Route = viewer::VehicleRoute;
+                auto route = static_cast<std::uint8_t>(climb.route);
+                w.integer(route);
+                climb.route = static_cast<Route>(route);
+                if (!(climb.progress >= 0 && climb.progress <= 1) || climb.route > Route::endWindow ||
+                    (climb.emergency() && !climb.exiting) ||
+                    (climb.route == Route::across && climb.exiting) ||
+                    (p.seat == viewer::vehicleTrunk && climb.route != Route::normal && climb.route != Route::door))
+                    throw std::runtime_error("Invalid vehicle climb");
             }
-        } else if (p.driving || p.vehicleClimb) throw std::runtime_error("Vehicle climb without a vehicle");
+            bool striking = p.vehicleStrike.has_value();
+            w.flag(striking);
+            if (striking) {
+                if (w.reading) p.vehicleStrike.emplace();
+                auto& strike = *p.vehicleStrike;
+                w.vector(strike.localHit); w.number(strike.progress);
+                auto pane = static_cast<std::uint8_t>(strike.pane);
+                w.integer(pane);
+                strike.pane = static_cast<viewer::VehiclePart>(pane);
+                if (climbing || p.driving || p.seat == viewer::vehicleTrunk ||
+                    !viewer::vehicleGlass(strike.pane) || strike.progress < 0 || strike.progress > 1)
+                    throw std::runtime_error("Invalid seated strike");
+            }
+        } else if (p.driving || p.vehicleClimb || p.vehicleStrike) throw std::runtime_error("Vehicle action without a vehicle");
         w.animationWeight(p.melee.armInjury.x);
         w.animationWeight(p.melee.armInjury.y);
         w.flag(p.melee.enabled);
@@ -1281,6 +1301,9 @@ void payload(Wire& w, Snapshot& s) {
         // Playback checks its existence and configured seat against that cache.
         if (!occupied.emplace(p.vehicle, p.seat).second)
             throw std::runtime_error("Invalid vehicle occupancy");
+        if (p.vehicleClimb && p.vehicleClimb->route == viewer::VehicleRoute::across &&
+            !occupied.emplace(p.vehicle, viewer::oppositeSeat(p.seat)).second)
+            throw std::runtime_error("Occupied vehicle transfer destination");
     }
     sleepPlan(w, s.sleepPlan);
     w.list(s.gripPreviews,32,[&](viewer::GripPreviewPose& pose) {

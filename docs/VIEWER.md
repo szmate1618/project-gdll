@@ -3027,6 +3027,7 @@ hatch. The Fiat 126p variants have their luggage lid at the front. The trucks
 have cab doors and no luggage lid.
 
 Bullets, hard melee strikes and fast prop impacts can break the glass.
+The crash of a breaking pane can attract nearby zombies.
 Each side pane, each half of the windshield and each half of the rear window
 breaks separately. The Ural has no rear cab pane. A shot stops at the first
 intact pane. Shoot again through the opening. Positions and broken panes
@@ -3059,8 +3060,26 @@ your door or lid and **Ctrl + S** to close it. Release the keys, then move
 toward the opening for about a quarter of a second. If you're looking
 straight ahead, hold **A** to exit on the left, **D** on the right or **S**
 to back out of a rear trunk. If the ground outside is blocked, you stay inside.
-You can still
-[escape into deep water](#driving-and-escaping-in-water) with **Ctrl + Space**.
+
+**Blocked doors and rollovers.** Wait for the vehicle to settle. If you are
+driving, press **Enter** to release the controls.
+
+1. If your side is pinned, use **Ctrl + A** to move to the left seat or
+   **Ctrl + D** to move to the right seat in your row. The seat must be free.
+   Left and right follow the car, even when it is upside down.
+2. Push the door open with **Ctrl + W**, or break a window. In first person
+   aim at nearby glass and press **F** for a short punch. Left click with
+   **Punch** equipped does the same. A firearm can hit glass farther away.
+   If a door is partly open, close it with **Ctrl + S** to line up its window.
+3. Press **Ctrl + Space**. Your character tries the open door, the broken
+   side window, then the broken half of the windshield or rear window on
+   your side. If the car is on its side, pull yourself up through the upper
+   opening. If the car is upside down, crawl out low. You land in a crouch.
+
+The seat stays reserved until you reach a clear landing. If the vehicle
+starts moving or something blocks the crossing, you stay in your seat.
+The trunk has its own lid and no seat transfer. In deep water **Ctrl + Space**
+still lets you [swim out](#driving-and-escaping-in-water) even while moving.
 
 **Driving.** In the front-left seat press **Enter** to start driving. Press
 it again to apply the brakes and stay seated. Stop driving before climbing
@@ -3460,7 +3479,10 @@ fires. Seated lean ignores vehicle hull collision.
 | Walk into open door or luggage space | Climb inside. Hold Ctrl for a rear seat in a two-door car |
 | Enter in driver seat | Start or stop driving while staying seated |
 | Ctrl + W / S while inside | Open / close your door or lid while parked |
+| Ctrl + A / D while seated | Move to a free left / right seat in the same row |
+| F in first person while seated | Punch the window you are aiming at within reach |
 | Move toward your open door or lid | Climb out onto clear ground |
+| Ctrl + Space in a stopped vehicle | Climb through an open door or broken window, including after a rollover |
 | Ctrl + Space in deep water | Escape from a submerged car |
 | Ctrl (hold) | Crouch on the ground; tuck legs in the air without lowering the camera |
 | C | Toggle prone in walking mode; an airborne press waits for landing |

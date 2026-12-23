@@ -109,13 +109,21 @@ void PhysicsImpacts::capture() {
         }
         if (categories & (zombieAttackBodyCategory | zombieDoorBlockerCategory))
             event.audience = NoiseAudience::playersOnly;
-        noises_.push_back({hit.position,event.noiseDb,NoiseEvent::Kind::generic,event.audience});
-        if (events_.size() < 64) events_.push_back(event);
-        else {
-            const auto weakest = std::min_element(events_.begin(), events_.end(),
-                [](const auto& a, const auto& b) { return a.sound.gain < b.sound.gain; });
-            if (weakest->sound.gain < event.sound.gain) *weakest = event;
-        }
+        record(event);
+    }
+}
+void PhysicsImpacts::glassBreak(glm::vec3 position) {
+    // A pane releases one sharp impact regardless of the weapon or prop.
+    constexpr AcousticConfig glass{AcousticMaterial::glass,.45f,1.f,.9f};
+    record({makeImpactSound(glass,1,6,1,true,position),impactNoiseDb(glass,1,6)});
+}
+void PhysicsImpacts::record(const PhysicsImpact& event) {
+    noises_.push_back({event.sound.position,event.noiseDb,NoiseEvent::Kind::generic,event.audience});
+    if (events_.size() < 64) events_.push_back(event);
+    else {
+        const auto weakest = std::min_element(events_.begin(), events_.end(),
+            [](const auto& a, const auto& b) { return a.sound.gain < b.sound.gain; });
+        if (weakest->sound.gain < event.sound.gain) *weakest = event;
     }
 }
 std::vector<PhysicsImpact> PhysicsImpacts::take() {

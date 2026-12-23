@@ -86,7 +86,14 @@ void protocolChecks() {
     s.players.back().driving = false;
     s.players.back().vehicleClimb=viewer::VehicleClimb{{},1.5f,true};
     rejects([&] { encode(s); }, "Impossible climb progress accepted");
+    s.players.back().vehicleClimb=viewer::VehicleClimb{{},.5f,false,viewer::VehicleRoute::sideWindow};
+    rejects([&] { encode(s); }, "Window escape marked as entry");
+    s.players.back().vehicleClimb->route=viewer::VehicleRoute::across;
+    rejects([&] { encode(s); }, "Transfer to occupied seat accepted");
     s.players.back().vehicleClimb.reset();
+    s.players.back().vehicleStrike=viewer::VehicleStrike{{},viewer::VehiclePart::FrontLeft,.5f};
+    rejects([&] { encode(s); }, "Melee broke painted metal");
+    s.players.back().vehicleStrike.reset();
     s.players.back().seat = 4;
     rejects([&] { encode(s); }, "A fifth seat was accepted");
     s.players.pop_back(); s.players[0].vehicle = 1;
@@ -421,10 +428,90 @@ void seatedGunSelection(const Options& o) {
         require(player.shots==shots+1, "Driver and passenger must fire after drawing the gun in their seat");
     }
 }
+void emergencyExit(const Options& o) {
+    using Part = viewer::VehiclePart;
+    using Route = viewer::VehicleRoute;
+    Scene scene(o);
+    openGround(scene);
+    auto& cars = *scene.vehicles;
+    std::size_t type = 0;
+    while (type < cars.typeCount() && cars.typeConfig(type).id != "toyota_corolla_1999") ++type;
+    cars.add({0,viewer::vehiclePivotHeight,0},0,type);
+    World world(scene);
+    const auto left = vehicle_fixture::approach(scene,0);
+    const auto driver = world.join();
+    vehicle_fixture::walk(world,driver,left);
+    const auto right = vehicle_fixture::approach(scene,1,1);
+    const auto passenger = world.join();
+    vehicle_fixture::walk(world,passenger,right);
+    cars.movePanel(0,Part::FrontLeft,0);
+    cars.movePanel(0,Part::FrontRight,0);
+    Command c;
+    c.sequence = world.players().at(driver).resolved;
+    const auto send = [&] {
+        ++c.sequence;
+        const auto bytes = encode(Commands{{c}});
+        world.submit(driver,std::get<Commands>(decode(bytes.data(),bytes.size())));
+        world.step();
+    };
+    const auto state = [&] { return wire(world.snapshot(driver)).players.front(); };
+    require(state().seat==0 && world.snapshot(passenger).players.back().seat==1,"Missing two-seat fixture");
+    c.movement.crouch = true;
+    c.movement.right = 1;
+    send();
+    require(!state().vehicleClimb,"Seat change displaced a passenger");
+    c.movement = {};
+    c.movement.yawDegrees = 180;
+    c.left = true;
+    c.firearmShot = FirearmShot{0,{}};
+    send();
+    require(cars.panels(0).brokenPane(Part::LeftGlass) && !cars.panels(0).brokenPane(Part::RightGlass),
+            "Server did not trace a shot out through the driver window");
+    c.left = false;
+    c.firearmShot.reset();
+    world.leave(passenger);
+    c.movement.crouch = true;
+    c.movement.right = 1;
+    send();
+    const auto shifting = state();
+    require(shifting.vehicleClimb && shifting.vehicleClimb->route == Route::across && shifting.seat==0,
+            "Seat change was not replicated before handoff");
+    c.movement = {};
+    for (int i=0;i<60;++i) send();
+    require(state().seat==1 && !state().driving && !state().vehicleClimb,"Seat transfer did not commit");
+    c.movement.yawDegrees = 0;
+    c.punchWindow = true;
+    send();
+    const auto hit = state();
+    require(hit.vehicleStrike && hit.vehicleStrike->pane==Part::RightGlass && !cars.panels(0).brokenPane(Part::RightGlass),
+            "Strike was not replicated before contact");
+    c.punchWindow = false;
+    for (int i=0;i<32;++i) send();
+    require(!state().vehicleStrike && cars.panels(0).brokenPane(Part::RightGlass) && state().shots==1,
+            "Server did not break the second window with an unarmed strike");
+    c.movement.crouch = c.movement.jump = true;
+    send();
+    const auto climbing = state();
+    require(climbing.vehicleClimb && climbing.vehicleClimb->route==Route::sideWindow &&
+            climbing.vehicleClimb->exiting && climbing.seat==1,"Window route did not survive the wire");
+    c.movement = {};
+    for (int i=0;i<95;++i) send();
+    const auto outside = state();
+    require(outside.vehicle==noVehicle && outside.movement.grounded && outside.movement.feet.x>1,
+            "Server did not release the passenger onto the right side");
+}
 void chaseCameraAim(const Options& o) {
     Scene scene(o); openGround(scene); scene.vehicles->add({0,.8f,0});
     viewer::VehiclePlayer occupant; viewer::Camera view;
+    occupant.followCar(0,*scene.vehicles,view,0);
+    view.setOrientation(12,21);
+    const auto windowAim = view.direction();
+    occupant.followCar(0,*scene.vehicles,view,0,viewer::VehicleClimb{{},1,false,viewer::VehicleRoute::across});
+    occupant.updateCamera(*scene.vehicles,view,*scene.collision);
+    const auto eye = view.position();
     occupant.followCar(0,*scene.vehicles,view,1);
+    require(glm::distance(eye,view.position())<.001f && glm::dot(windowAim,view.direction())>.9999f,
+            "Passenger seat handoff jumped or reset the player's aim");
     const auto seated = occupant.firingCamera(*scene.vehicles,view,*scene.collision);
     require(seated.position()==occupant.eyePosition(*scene.vehicles) && seated.direction()==view.direction(),
         "First-person shooting must retain seat eye and direction");
@@ -805,7 +892,7 @@ int main(int argc, char** argv) {
             std::cout << "Multiplayer kei truck entry, two-seat limit, driving and late-join checks passed\n";
             return 0;
         }
-        protocolChecks(); floodedPassenger(o); panelInteractions(o); luggage(o);
+        protocolChecks(); floodedPassenger(o); panelInteractions(o); luggage(o); emergencyExit(o);
         acknowledgedUpdates(o); seatedExertion(o); leaningAndFiring(o); seatedGunSelection(o); chaseCameraAim(o); ownershipAndDriving(o); passengerOnly(o); keiTruck(o); passengers(o);
         extrapolation(o); zombieImpacts(o); physicsParity(o); environmentalActivation(o); parkedPopulation(o,argv[2]);
         std::cout << "Multiplayer vehicle ownership, physics, late join, timeout, camera and wire checks passed\n";

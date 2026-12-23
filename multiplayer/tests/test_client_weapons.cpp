@@ -513,6 +513,13 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             require(in.driver.occupied() && !in.driver.driving() && in.driver.seat() == 1 && !in.canScope,
                     "Confirmed passenger seat enabled driver controls or scope");
             const auto oldSlot = in.slot;
+            (void)command(in,window,false,0);
+            key(window,GLFW_KEY_F,0,GLFW_PRESS,0);
+            key(window,GLFW_KEY_F,0,GLFW_REPEAT,0);
+            key(window,GLFW_KEY_F,0,GLFW_RELEASE,0);
+            const auto glass = command(in,window,false,0);
+            require(glass.punchWindow && !glass.left && glass.inventoryActions.empty() &&
+                    !command(in,window,false,0).punchWindow,"Seated F must strike once without discarding equipment");
             key(window, GLFW_KEY_LEFT_ALT, 0, GLFW_PRESS, 0);
             key(window, GLFW_KEY_LEFT_ALT, 0, GLFW_RELEASE, 0);
             key(window, GLFW_KEY_2, 0, GLFW_PRESS, 0);
@@ -525,6 +532,10 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             const auto previousEquipped = in.equippedSlot;
             in.equippedSlot = viewer::punchSlot; in.seatedFirearm = false;
             in.slot = static_cast<std::uint8_t>(viewer::punchSlot);
+            button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_PRESS,0);
+            const auto punch = command(in,window,false,0);
+            button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_RELEASE,0);
+            require(punch.punchWindow && !punch.left,"Seated punch must target the window");
             key(window, GLFW_KEY_1, 0, GLFW_PRESS, 0);
             button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
             require(in.slot == 0 && !in.leftPressed && !in.actionSelection.open() && in.suppressLeftUntilRelease,

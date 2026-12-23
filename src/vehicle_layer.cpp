@@ -10,6 +10,7 @@
 #include "window_layer.hpp"
 #include <unordered_map>
 #include "physics_world.hpp"
+#include "physics_impacts.hpp"
 #include "collision_world.hpp"
 #include "collision_box.hpp"
 #include <box3d/box3d.h>
@@ -187,7 +188,11 @@ bool VehicleLayer::breakPane(std::size_t index,VehiclePart part) {
     auto state=car.panels;
     if (!vehicleGlass(part) || state.brokenPane(part)) return false;
     const auto& areas=car.collision.panels.areas;
-    if (std::none_of(areas.begin(),areas.end(),[&](const auto& a){return a.part==part;})) return false;
+    const auto face = std::find_if(areas.begin(),areas.end(),[&](const auto& a){return a.part==part;});
+    if (face == areas.end()) return false;
+    const auto point = car.collision.panels.posed(*face,state).point(.5f,.5f);
+    const auto chassis = pose(index).chassis;
+    impl_->world->impacts().glassBreak(chassis.center+chassis.rotation*point);
     state.broken |= 1u << (partIndex(part)-partIndex(VehiclePart::LeftGlass));
     car.setPanels(state);
     return true;

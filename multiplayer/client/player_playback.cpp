@@ -97,6 +97,11 @@ void interpolate(PlayerState& p, const PlayerState& before, float t, glm::vec3 s
     if (t < .5f) movement.grounded = old.grounded;
     movement.lean = glm::mix(old.lean, movement.lean, t);
     movement.posture = glm::mix(old.posture, movement.posture, t);
+    if (p.vehicleClimb && before.vehicleClimb && p.vehicleClimb->route == before.vehicleClimb->route &&
+        p.vehicleClimb->exiting == before.vehicleClimb->exiting)
+        p.vehicleClimb->progress = glm::mix(before.vehicleClimb->progress,p.vehicleClimb->progress,t);
+    if (p.vehicleStrike && before.vehicleStrike && p.vehicleStrike->pane == before.vehicleStrike->pane)
+        p.vehicleStrike->progress = glm::mix(before.vehicleStrike->progress,p.vehicleStrike->progress,t);
     // A shimmy moves both grips with the hanging player.
     if (auto& path = movement.vault) {
         const auto& from = old.vault;

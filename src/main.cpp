@@ -970,6 +970,11 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int) {
         app.driver.toggleDriving(*app.cars);
         return;
     }
+    if (key == GLFW_KEY_F && app.driver.occupied() && app.capture && app.cars && app.vitals.health() > 0 &&
+        !app.actionSelection.open() && !app.weaponSwitch.pending() && !app.weaponReload.pending()) {
+        if (app.driver.punchWindow(*app.cars,app.world,app.rig.camera().direction())) app.weapons.cancelTrigger();
+        return;
+    }
     if (app.driver.occupied() && key != GLFW_KEY_ESCAPE && key != GLFW_KEY_HOME &&
         key != GLFW_KEY_LEFT_ALT && key != GLFW_KEY_RIGHT_ALT && key != GLFW_KEY_R &&
         key != GLFW_KEY_GRAVE_ACCENT && !(key >= GLFW_KEY_0 && key <= GLFW_KEY_9)) return;
@@ -986,7 +991,7 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int) {
         app.actionSelection.highlight((key == GLFW_KEY_0 || key == GLFW_KEY_GRAVE_ACCENT) ? 0 : key - GLFW_KEY_1 + 1);
         app.weapons.cancelPrimaryTrigger();
     } else if (key == GLFW_KEY_R) {
-        if (app.temporaryHandling() || app.weaponSwitch.pending() || app.actionSelection.open() ||
+        if (app.driver.busy() || app.temporaryHandling() || app.weaponSwitch.pending() || app.actionSelection.open() ||
             playerWater(app).submerged()) return;
         if (app.weaponReload.begin(app.weapons, app.inventory, viewer::SimulationClock::instance().seconds()) && app.audio)
             app.audio->reload(app.weapons.slot());
@@ -1126,14 +1131,19 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
     if (action != GLFW_PRESS || !app.capture || !viewer::hudShowsGameplay(app.hudScreen)) return;
     if (button == GLFW_MOUSE_BUTTON_LEFT && app.actionSelection.open()) {
         const auto target = app.actionSelection.confirm(viewer::actionShortcuts(app.inventory), app.weapons.slot());
-        if (target && (!app.driver.occupied() || *target < 4) && app.groundItems && app.weaponSwitch.begin(app.weapons, app.inventory, *app.groundItems, app.rig.camera(), app.world, *target, viewer::SimulationClock::instance().seconds())) {
+        if (target && (!app.driver.occupied() || (!app.driver.busy() && (*target < 4 || *target == viewer::punchSlot))) && app.groundItems && app.weaponSwitch.begin(app.weapons, app.inventory, *app.groundItems, app.rig.camera(), app.world, *target, viewer::SimulationClock::instance().seconds())) {
             app.interaction.cancel();
             while (app.rig.camera().viewMode() != viewer::Camera::ViewMode::original)
                 app.rig.camera().cycleViewMode();
         }
         return; // Confirmation never fires, punches or grabs an object.
     }
-    if (app.driver.occupied() && (app.driver.climbing() || app.weapons.slot() >= 4 || app.weapons.equipped().config.grenade ||
+    if (app.driver.occupied() && app.weapons.slot() == viewer::punchSlot && button == GLFW_MOUSE_BUTTON_LEFT &&
+        app.cars && app.vitals.health() > 0 && !app.weaponSwitch.pending() && !app.weaponReload.pending()) {
+        app.driver.punchWindow(*app.cars,app.world,app.rig.camera().direction());
+        return;
+    }
+    if (app.driver.occupied() && (app.driver.busy() || app.weapons.slot() >= 4 || app.weapons.equipped().config.grenade ||
             app.weapons.equipped().config.melee)) return;
     if (app.weaponSwitch.pending() || app.weaponReload.pending()) return;
     if (button == GLFW_MOUSE_BUTTON_RIGHT && !app.handling()) {
@@ -1199,7 +1209,7 @@ bool updateWeapons(AppState& app, double seconds) {
     app.weapons.setMeleeStrength(app.vitals.attributes().upperBodyMuscleMass());
     const bool kicking = app.weapons.slot() == viewer::kickSlot;
     if (!kicking) app.kick.cancel();
-    if ((app.driver.occupied() && (app.driver.climbing() || app.weapons.slot() >= 4 ||
+    if ((app.driver.occupied() && (app.driver.busy() || app.weapons.slot() >= 4 ||
             app.weapons.equipped().config.grenade || app.weapons.equipped().config.melee)) || !app.capture || app.weaponSwitch.pending() ||
         app.handling() || !app.weapons.equipped().owned ||
         app.rig.player().movementState().vault || (kicking && (!app.rig.walking() || app.vitals.health() <= 0))) {
@@ -2986,15 +2996,16 @@ int run(const Options& options) {
             viewer::playerGrip(app.interaction, boxes, groundItems), viewCamera, boxes, groundItems) : viewer::HandContacts{};
         bool showWeapon = handsVisible && !contacts.right && heldWeapon.owned &&
             app.weapons.slot() != viewer::handlingSlot && !viewer::unarmedSlot(app.weapons.slot()) &&
-            (!app.driver.occupied() || (!app.driver.climbing() && !app.driver.thirdPerson() && app.weapons.slot() < 4)) &&
+            (!app.driver.occupied() || (!app.driver.busy() && !app.driver.thirdPerson() && app.weapons.slot() < 4)) &&
             viewer::weaponViewVisible(heldWeapon.config, heldWeapon.loaded, simulationClock.seconds() < heldWeapon.readyAt);
         auto heldMotion=viewer::directionalMeleeSlot(app.weapons.slot()) && !app.temporaryHandling() ?
             viewer::swordMotion(app.weapons.directionalMelee().pose(simulationClock.seconds())) :
             app.weaponMotion.pose(app.weapons.slot(),simulationClock.seconds(),app.temporaryHandling());
         if (showWeapon && movement.vault) showWeapon = heldMotion.lowerForTraversal(movement.vault->progress);
-        const bool traversing = bodyRenderer.updateTraversal(movement, app.world, dt, viewCamera.position(),
-            handsVisible && !showWeapon && app.rig.walking() && !app.driver.occupied() &&
-            (movement.vault || (!app.handling() && viewer::unarmedSlot(app.weapons.slot()))),
+        const auto escape = app.driver.traversalPose(cars);
+        const bool traversing = bodyRenderer.updateTraversal(escape ? *escape : movement, app.world, dt, viewCamera.position(),
+            handsVisible && !showWeapon && (escape || (app.rig.walking() && !app.driver.occupied() &&
+            (movement.vault || (!app.handling() && viewer::unarmedSlot(app.weapons.slot()))))),
             app.kick.pose(simulationClock.seconds()));
         const auto* localTorch=!movement.vault && !app.driver.occupied() && !app.weaponSwitch.pending() && !contacts.right ?
             viewer::equippedTorchItem(app.weapons,app.inventory) : nullptr;

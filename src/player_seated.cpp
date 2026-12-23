@@ -1,6 +1,7 @@
 #include "player_seated.hpp"
 #include "player_lean.hpp"
 #include "vehicle_layer.hpp"
+#include "vehicle_access.hpp"
 
 #include <json.hpp>
 #include <algorithm>
@@ -76,6 +77,7 @@ PlayerPalette seatedPlayerSkinMatrices(PlayerUpperBody body, const PlayerSeatFit
         // Keep both palms on opposite sides of the rim as it turns.
         // Passengers rest their hands face down above their thighs.
         auto& target = body.targets[i];
+        const auto strike = target;
         vec3 fingers, inward;
         if (driver) {
             // The authored radius ends at the centreline. Let the inner
@@ -91,16 +93,34 @@ PlayerPalette seatedPlayerSkinMatrices(PlayerUpperBody body, const PlayerSeatFit
         }
         target.orientation = glm::quat_cast(glm::mat3(glm::cross(fingers, inward), fingers, inward));
         target.elbow = {side * .278f, driver ? -.49f : -.54f, -.005f};
+        if (strike.weight > 0) {
+            target.palm = glm::mix(target.palm,strike.palm,strike.weight);
+            target.elbow = glm::mix(target.elbow,strike.elbow,strike.weight);
+            target.orientation.reset();
+        }
         target.weight = 1;
     }
     return playerSkinMatrices(pose, body);
 }
 
 PlayerPalette vehiclePlayerSkinMatrices(const VehiclePose& car, glm::vec3 eye, const PlayerSeatFit& fit,
-                                        bool driver, glm::vec3 viewDirection, float lean) {
+                                        bool driver, glm::vec3 viewDirection, float lean, const VehicleStrike* strike) {
     const auto& chassis = car.chassis;
     const auto direction = glm::inverse(chassis.rotation) * viewDirection;
     PlayerUpperBody body;
+    if (strike) {
+        const auto contact = strike->localHit-eye;
+        const float t = strike->progress;
+        const float amount = glm::smoothstep(.06f,VehicleStrike::contact,t) *
+            (1-glm::smoothstep(VehicleStrike::contact,1.f,t));
+        const int hand = contact.x < 0 ? 0 : 1;
+        const float side = hand ? 1.f : -1.f;
+        auto& target = body.targets[hand];
+        target.weight = body.punchReach = amount;
+        body.punchTurn = side*amount;
+        target.palm = contact*.94f;
+        target.elbow = glm::vec3(.30f*side,-.30f,.02f)+.28f*contact;
+    }
     body.yawOffset = glm::degrees(std::atan2(direction.x, -direction.z));
     body.pitch = glm::degrees(std::asin(std::clamp(direction.y, -1.f, 1.f)));
     if (driver) {

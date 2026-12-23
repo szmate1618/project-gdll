@@ -55,7 +55,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 117; // Kick equipment and authoritative leg pose.
+constexpr std::uint32_t protocolVersion = 118; // Vehicle escape routes and seated glass strikes.
 constexpr std::size_t maxWindowUpdates = 128;
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
@@ -141,6 +141,7 @@ struct Command {
     std::optional<glm::vec3> interactionDirection{}; // Normalized world ray; authoritative eye remains server-owned.
     std::uint8_t slot = 0;
     bool toggleDriving = false; // Enter toggles the controls while in the driver seat.
+    bool punchWindow = false; // One press, resolved from the authoritative seat and aim.
     std::vector<viewer::InventoryDragAction> inventoryActions{};
     SignalKind signal = SignalKind::None; // One-shot, resolved with this command's aim.
     // Reports share this command's sequence and are retried/deduplicated with it.
@@ -229,6 +230,7 @@ struct PlayerState {
     std::vector<std::string> ammoItemIds{};
     bool driving = false;
     std::optional<viewer::VehicleClimb> vehicleClimb{};
+    std::optional<viewer::VehicleStrike> vehicleStrike{};
     bool flashlight = true;
     bool handInventoryActive = false;
     float handAccessRemaining = 0;

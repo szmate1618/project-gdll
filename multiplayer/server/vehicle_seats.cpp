@@ -34,26 +34,30 @@ bool VehicleSeats::move(std::uint32_t player, float dt, const Command& command,
     auto& motion = access_[player];
     auto& cars = *scene_.vehicles;
     const auto occupied = occupants_.find(player);
+    const auto available = [&](std::size_t car, std::size_t seat) {
+        const auto& layout = cars.panelLayout(car);
+        for (const auto& [id,other] : occupants_) {
+            if (id == player || other.car != car) continue;
+            if (other.seat == seat) return false;
+            const auto& crossing = access(id).climb;
+            if (!crossing) continue;
+            if (crossing->route == viewer::VehicleRoute::across && viewer::oppositeSeat(other.seat) == seat) return false;
+            if (viewer::vehicleOpening(layout,seat) == viewer::vehicleOpening(layout,other.seat)) return false;
+        }
+        return true;
+    };
     if (occupied == occupants_.end()) {
         const auto place = motion.board(dt,cars,*scene_.collision,controller,
-            allowEntry ? command.movement : viewer::FPSInput{}, [&](std::size_t car, std::size_t seat) {
-                for (const auto& [id,other] : occupants_) {
-                    if (other.car != car) continue;
-                    if (other.seat == seat) return false;
-                    const auto& layout = cars.panelLayout(car);
-                    if (access(id).climb && viewer::vehicleOpening(layout,seat) == viewer::vehicleOpening(layout,other.seat))
-                        return false;
-                }
-                return true;
-            });
+            allowEntry ? command.movement : viewer::FPSInput{},available);
         if (!place) return false;
         occupants_.emplace(player,*place);
         updateSeat(player,controller,camera);
         return true;
     }
-    const auto place = occupied->second;
+    auto& place = occupied->second;
     if (command.toggleDriving) motion.toggleDriving(cars,place);
-    const auto exit = motion.update(dt,cars,place,*scene_.collision,controller,command.movement);
+    if (command.punchWindow) motion.punchWindow(cars,place,*scene_.collision,camera.direction());
+    const auto exit = motion.update(dt,cars,place,*scene_.collision,controller,command.movement,available);
     if (!exit) return false;
     controller.restoreMovement(*exit);
     leave(player);
@@ -65,8 +69,11 @@ void VehicleSeats::assign(std::uint32_t player, std::size_t car, std::size_t sea
     if (occupants_.count(player)) throw std::runtime_error("Player already occupies a vehicle");
     (void)scene_.vehicles->config(car).seats.at(seat);
     for (const auto& [id, occupied] : occupants_) {
-        (void)id;
-        if (occupied.car == car && occupied.seat == seat) throw std::runtime_error("Vehicle seat is occupied");
+        if (occupied.car != car) continue;
+        const auto& crossing = access(id).climb;
+        if (occupied.seat == seat ||
+            (crossing && crossing->route == viewer::VehicleRoute::across && viewer::oppositeSeat(occupied.seat) == seat))
+            throw std::runtime_error("Vehicle seat is occupied");
     }
     if (seat == 0) access_[player].toggleDriving(*scene_.vehicles,{car,seat});
     else access_[player] = {};

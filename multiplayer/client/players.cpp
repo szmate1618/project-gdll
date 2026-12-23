@@ -174,7 +174,10 @@ void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<Player
             glBindVertexArray(rigVao_);
             glUniformMatrix4fv(uniforms.matrix, 1, GL_FALSE, glm::value_ptr(vp));
             glUniformMatrix4fv(uniforms.joints, palette->size(), GL_FALSE, glm::value_ptr(palette->front()));
-            if (p.vehicle != noVehicle && p.seat == 0 && !p.vehicleClimb) {
+            if (p.vehicleStrike) {
+                glDrawArrays(GL_TRIANGLES, 0, rigCount_);
+                for (const auto& hand : hands_) glDrawArrays(GL_TRIANGLES,hand.closed,hand.closedCount);
+            } else if (p.vehicle != noVehicle && p.seat == 0 && !p.vehicleClimb) {
                 glDrawArrays(GL_TRIANGLES, 0, rigCount_);
                 glDrawArrays(GL_TRIANGLES, hands_[0].grip, hands_[0].openCount + hands_[1].openCount);
             } else if (!p.melee.enabled || p.movement.vault) {

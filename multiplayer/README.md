@@ -814,7 +814,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 117. Rebuild both client and server together.
+The current wire protocol is version 118. Rebuild both client and server together.
 Vehicle updates include the position of each opening panel and the broken panes.
 Cars with the original closed, intact body omit this extra payload.
 Movement checkpoints carry swimming state, breath, time toward the next
@@ -1136,6 +1136,13 @@ In the front-left seat, **Enter** starts or stops driving. WASD drives and
 Space brakes. Stop driving to use **Ctrl + W/S** to open or close your door.
 Release the keys, then move toward your open door to climb out. When
 looking straight ahead, hold **A** for the left door or **D** for the right.
+For [blocked doors and rollovers](../docs/VIEWER.md#prototype-vehicles),
+**Ctrl + A/D** moves to the free seat on that side of your row. Aim at
+glass in first person and press **F** or left click with Punch equipped.
+You can also shoot the pane. **Ctrl + Space** climbs through an open door
+or broken window once the car settles. The server reserves both seats
+during a transfer, checks the strike at contact and verifies the exit
+and landing. Clients use the same crawl and pull-up animations.
 **Ctrl + Space** allows [deep-water escape](../docs/VIEWER.md#driving-and-escaping-in-water)
 even when the vehicle is moving. Alt toggles
 first/third person for any occupied seat. Home releases/recaptures the mouse; F12 opens/closes Settings.

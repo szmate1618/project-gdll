@@ -27,10 +27,12 @@ public:
     void beginSettling(b3BodyId body);
     void endSettling(b3BodyId body);
     void capture();
+    void glassBreak(glm::vec3 position);
     std::vector<PhysicsImpact> take();
     // Gameplay events are independent of the 64-event playback budget.
     std::vector<NoiseEvent> takeNoises();
 private:
+    void record(const PhysicsImpact& event);
     struct Body {
         AcousticConfig config;
         float scale;
